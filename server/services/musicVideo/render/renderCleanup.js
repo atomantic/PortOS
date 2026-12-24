@@ -108,6 +108,15 @@ async function inspectFinalFiles(project, history, pending) {
   return { current, hasCurrent, files };
 }
 
+// Every other kind of record that names a video, such as a post draft, a film take or a storyboard. Music videos are read here.
+const isUsedElsewhere = async (entry) => {
+  const { assertMediaDeletable } = await import('../../mediaUsage.js');
+  return assertMediaDeletable(`video:${entry.id}`, { ignoreSources: ['music-video'] }).then(() => false, (error) => {
+    if (error.code === 'MEDIA_IN_USE') return true;
+    throw error;
+  });
+};
+
 const PREVIOUS_FINAL_REASON = 'Previous final kept so you can switch back to it';
 
 // The newest master final other than the current one (history is newest-first). Journaled retirements are
@@ -141,7 +150,7 @@ async function finalInventory(project, history, pending, observed, boardOwners =
         loomOwners ?? looms.listRaw().then(records => records.filter(record => record?.deleted !== true))]))].flat();
   })();
   const isReferenced = async (entry, ids) => [...history, ...pending].some(other => other.id !== entry.id && references(other, ids))
-    || (await loadOwners()).some(owner => references(owner, ids));
+    || (await loadOwners()).some(owner => references(owner, ids)) || isUsedElsewhere(entry);
   const kitActive = isPublishKitBuildActive(projectId) || isDcpActive(projectId);
   const current = history.find(entry => entry.id === project.renderHistoryId);
   const hasCurrent = observed.hasCurrent && isDeepStrictEqual(current, observed.current);
