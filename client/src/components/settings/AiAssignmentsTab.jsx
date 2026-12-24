@@ -95,6 +95,8 @@ export default function AiAssignmentsTab() {
   // the page doesn't mount every provider/model <option> per row (thousands of
   // DOM nodes); dirty rows stay open regardless, so drafts are never hidden.
   const [editing, setEditing] = useState({});
+  const editingNow = useRef(editing);
+  editingNow.current = editing;
   const focusRequest = useRef(null);
   const isLg = useMediaQuery('(min-width: 1024px)');
   // Filters live in the URL (?q=&area=&type=&provider=) so a reload or shared
@@ -146,8 +148,9 @@ export default function AiAssignmentsTab() {
     await getAiAssignments({ silent: true })
       .then((next) => {
         setData(next);
-        setDrafts(Object.fromEntries((next.assignments || []).map((entry) => [entry.id, getDraft(entry)])));
-        setEditing({});
+        // A row that is open keeps what was picked in it.
+        const closed = (next.assignments || []).map((entry) => entry.id).filter((id) => !editingNow.current[id]);
+        setDrafts((prev) => reconcileDrafts(prev, next.assignments, closed));
         setLoadError(null);
       })
       .catch(setLoadError)
@@ -328,11 +331,11 @@ export default function AiAssignmentsTab() {
     else if (errors.size) toast.error(`${result}. ${bulkTargets.length - savedIds.length} failed: ${[...errors].join('; ')}`);
   };
 
-  if (loading) {
+  if (loading && !data.assignments?.length) {
     return <div className="text-sm text-gray-400">Loading AI assignments...</div>;
   }
 
-  if (loadError) return <ListLoadError what="AI assignments" error={loadError} onRetry={load} />;
+  if (loadError && !loading) return <ListLoadError what="AI assignments" error={loadError} onRetry={load} />;
 
   // Both layouts render from these parts so draft state, handlers and ids
   // never diverge; `isLg` picks exactly one tree, keeping label ids unique.
@@ -673,8 +676,8 @@ export default function AiAssignmentsTab() {
             {assignmentTypes.map((type) => <option key={type} value={type}>{type === 'all' ? 'All assignment types' : type}</option>)}
           </select>
         </FormField>
-        <button type="button" onClick={load} className="flex items-center justify-center gap-1.5 px-3 py-2 bg-port-border hover:bg-port-border/80 text-sm text-white rounded">
-          <RefreshCw size={14} />
+        <button type="button" onClick={load} disabled={loading} className="flex items-center justify-center gap-1.5 px-3 py-2 bg-port-border hover:bg-port-border/80 text-sm text-white rounded">
+          <RefreshCw size={14} className={loading ? 'animate-spin' : ''} />
           Refresh
         </button>
       </div>
