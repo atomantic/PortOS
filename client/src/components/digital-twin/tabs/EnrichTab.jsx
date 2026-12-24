@@ -123,6 +123,8 @@ export default function EnrichTab({ onRefresh }) {
   const questionRequestRef = useRef(0);
   // Questions skipped since the category was opened. They come back when it is opened again.
   const [skippedIndices, setSkippedIndices] = useState([]);
+  // A skipped follow-up question ends the list until the user asks for another one: each is a model call.
+  const [followUpSkipped, setFollowUpSkipped] = useState(false);
 
   // Writing sample analysis.
   // Each entry is { value: string, _key: number } so we have a stable key
@@ -220,6 +222,7 @@ export default function EnrichTab({ onRefresh }) {
     const requestId = ++questionRequestRef.current;
     setLoadingQuestion(true);
     setQuestionError(null);
+    setFollowUpSkipped(false);
     const result = await getDigitalTwinEnrichQuestion(categoryId, undefined, undefined, skipList.length ? skipList : undefined, { silent: true, dimension: gapDimension })
       .then((question) => ({ question, error: null }), (error) => ({ question: null, error }));
     if (requestId !== questionRequestRef.current) return;
@@ -305,9 +308,10 @@ export default function EnrichTab({ onRefresh }) {
 
   const skipQuestion = async () => {
     const idx = currentQuestion?.questionType === 'scale' ? -(currentQuestion.scaleIndex + 1) : currentQuestion?.questionIndex;
-    // Fallback/generated questions have no index — treat skip as category-complete
+    // Generated questions have no index.
     if (idx == null) {
       setCurrentQuestion(null);
+      setFollowUpSkipped(true);
       return;
     }
     const nextSkipped = [...skippedIndices, idx];
@@ -405,6 +409,17 @@ export default function EnrichTab({ onRefresh }) {
               error={questionError.error}
               onRetry={() => loadQuestion(questionError.categoryId, questionError.skipList, questionError.gapDimension)}
             />
+          </div>
+        ) : followUpSkipped ? (
+          <div key="skipped" ref={viewRef} role="group" aria-label="Question skipped" className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-port-border bg-port-card p-4">
+            <p className="text-port-text">You skipped this question.</p>
+            <button
+              type="button"
+              onClick={() => loadQuestion(activeCategory, skippedIndices, dimension)}
+              className="port-btn port-btn-secondary min-h-[44px]"
+            >
+              Ask another question
+            </button>
           </div>
         ) : (
           <div key="end" ref={viewRef} role="group" aria-label="No more questions" className="p-4 bg-port-success/10 border border-port-success/30 rounded-lg">
