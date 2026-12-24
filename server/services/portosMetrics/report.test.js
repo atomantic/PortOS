@@ -137,6 +137,74 @@ describe('summarizeDifficulty', () => {
       },
     });
   });
+
+  it('marks ladders disabled when practice topics are off or progressive is off while retaining level data', () => {
+    const mastery = {
+      multiplication: { level: 4, floorLevel: 3 },
+      powers: { level: 2, floorLevel: 1 },
+      appliedNumeracy: { level: 3, floorLevel: 2 },
+      cognitive: {
+        'n-back': { level: 5, floorLevel: 4 },
+        stroop: { level: 2, floorLevel: 1 },
+      },
+    };
+
+    // Topics switched off in Practice Plan even though module/drill flags remain true.
+    expect(summarizeDifficulty(mastery, {
+      topics: { math: { enabled: false }, cognitive: { enabled: false } },
+      mentalMath: {
+        enabled: true,
+        drillTypes: {
+          multiplication: { enabled: true, progressive: true },
+          powers: { enabled: true, progressive: true },
+          'applied-numeracy': { enabled: true, progressive: true },
+        },
+      },
+      cognitive: {
+        enabled: true,
+        drillTypes: {
+          'n-back': { enabled: true, progressive: true },
+          stroop: { enabled: true, progressive: true },
+        },
+      },
+    })).toEqual({
+      multiplication: { status: 'disabled', level: 4, floorLevel: 3 },
+      powers: { status: 'disabled', level: 2, floorLevel: 1 },
+      appliedNumeracy: { status: 'disabled', level: 3, floorLevel: 2 },
+      cognitive: {
+        'n-back': { status: 'disabled', level: 5, floorLevel: 4 },
+        stroop: { status: 'disabled', level: 2, floorLevel: 1 },
+      },
+    });
+
+    // Per-drill progressive switch turned off while topics and drill enabled flags stay on.
+    expect(summarizeDifficulty(mastery, {
+      topics: { math: { enabled: true }, cognitive: { enabled: true } },
+      mentalMath: {
+        enabled: true,
+        drillTypes: {
+          multiplication: { enabled: true, progressive: false },
+          powers: { enabled: true, progressive: true },
+          'applied-numeracy': { enabled: true, progressive: false },
+        },
+      },
+      cognitive: {
+        enabled: true,
+        drillTypes: {
+          'n-back': { enabled: true, progressive: false },
+          stroop: { enabled: true, progressive: true },
+        },
+      },
+    })).toEqual({
+      multiplication: { status: 'disabled', level: 4, floorLevel: 3 },
+      powers: { status: 'ok', level: 2, floorLevel: 1 },
+      appliedNumeracy: { status: 'disabled', level: 3, floorLevel: 2 },
+      cognitive: {
+        'n-back': { status: 'disabled', level: 5, floorLevel: 4 },
+        stroop: { status: 'ok', level: 2, floorLevel: 1 },
+      },
+    });
+  });
 });
 
 describe('summarizeRecallHorizons', () => {
@@ -460,8 +528,8 @@ describe('buildPortosMetricsReport', () => {
     expect(unreadable.dailyStatus).toEqual({ status: 'unavailable', reason: 'post-read-failed' });
   });
 
-  it('marks disabled memory and learn modules as disabled across summaries and recall horizons', () => {
-    const report = buildPortosMetricsReport({
+  it('marks disabled memory and learn modules or practice topics as disabled across summaries and recall horizons', () => {
+    const moduleDisabled = buildPortosMetricsReport({
       engagement: { today, post: okPost, creativeCommissions: creative },
       progress,
       postConfig: {
@@ -471,12 +539,41 @@ describe('buildPortosMetricsReport', () => {
         learn: { enabled: false },
       },
     });
-    expect(report.dailyStatus).toEqual({ status: 'ok' });
-    expect(report.post.learning.memory).toEqual({ status: 'disabled' });
-    expect(report.post.learning.newMaterial).toEqual({ status: 'disabled' });
-    expect(report.post.learning.recallHorizons.memory).toEqual({ status: 'disabled' });
-    expect(report.post.learning.recallHorizons.learn).toEqual({ status: 'disabled' });
-    expect(report.post.learning.recallHorizons.skills.status).toBe('ok');
+    expect(moduleDisabled.dailyStatus).toEqual({ status: 'ok' });
+    expect(moduleDisabled.post.learning.memory).toEqual({ status: 'disabled' });
+    expect(moduleDisabled.post.learning.newMaterial).toEqual({ status: 'disabled' });
+    expect(moduleDisabled.post.learning.recallHorizons.memory).toEqual({ status: 'disabled' });
+    expect(moduleDisabled.post.learning.recallHorizons.learn).toEqual({ status: 'disabled' });
+    expect(moduleDisabled.post.learning.recallHorizons.skills.status).toBe('ok');
+
+    // Practice Plan topic switches turned off while module blocks stay enabled and historical data is retained.
+    const topicDisabled = buildPortosMetricsReport({
+      engagement: { today, post: okPost, creativeCommissions: creative },
+      progress,
+      postConfig: {
+        topics: { memory: { enabled: false }, learn: { enabled: false } },
+        mentalMath: { enabled: true, drillTypes: {} },
+        cognitive: { enabled: true, drillTypes: { 'n-back': { enabled: true } } },
+        memory: { enabled: true },
+        learn: { enabled: true, drillTypes: { 'learn-cards': { enabled: true } } },
+      },
+    });
+    expect(topicDisabled.post.learning.memory).toEqual({ status: 'disabled' });
+    expect(topicDisabled.post.learning.newMaterial).toEqual({ status: 'disabled' });
+    expect(topicDisabled.post.learning.recallHorizons.memory).toEqual({ status: 'disabled' });
+    expect(topicDisabled.post.learning.recallHorizons.learn).toEqual({ status: 'disabled' });
+
+    // Learn drill-type switch turned off while topic and module remain enabled.
+    const learnDrillDisabled = buildPortosMetricsReport({
+      engagement: { today, post: okPost, creativeCommissions: creative },
+      progress,
+      postConfig: {
+        topics: { learn: { enabled: true } },
+        learn: { enabled: true, drillTypes: { 'learn-cards': { enabled: false } } },
+      },
+    });
+    expect(learnDrillDisabled.post.learning.newMaterial).toEqual({ status: 'disabled' });
+    expect(learnDrillDisabled.post.learning.recallHorizons.learn).toEqual({ status: 'disabled' });
   });
 
   it('keeps partial unavailable sub-stores consistent across summary fields and recall horizons, while preserving real zeros', () => {

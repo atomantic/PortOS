@@ -214,6 +214,34 @@ describe('getPortosMetricsReport — sub-store isolation and strict history shar
     expect(report.post.learning.difficulty.cognitive['n-back']).toMatchObject({ status: 'ok', level: 0 });
   });
 
+  it('respects Practice Plan topic switches and per-drill progressive switches even with retained history', async () => {
+    mock.getPostConfig.mockResolvedValue({
+      ...DEFAULT_POST_CONFIG,
+      topics: {
+        cognitive: { enabled: false },
+        memory: { enabled: false },
+        learn: { enabled: false },
+      },
+      mentalMath: {
+        enabled: true,
+        drillTypes: {
+          ...DEFAULT_POST_CONFIG.mentalMath.drillTypes,
+          multiplication: { enabled: true, progressive: false },
+        },
+      },
+    });
+
+    const report = await getPortosMetricsReport({ now: NOW });
+
+    expect(report.post.learning.difficulty.multiplication).toMatchObject({ status: 'disabled', level: 0 });
+    expect(report.post.learning.difficulty.powers).toMatchObject({ status: 'ok', level: 0 });
+    expect(report.post.learning.difficulty.cognitive['n-back']).toMatchObject({ status: 'disabled', level: 0 });
+    expect(report.post.learning.memory).toEqual({ status: 'disabled' });
+    expect(report.post.learning.newMaterial).toEqual({ status: 'disabled' });
+    expect(report.post.learning.recallHorizons.memory).toEqual({ status: 'disabled' });
+    expect(report.post.learning.recallHorizons.learn).toEqual({ status: 'disabled' });
+  });
+
   it('treats an unreadable post-config.json as an explicit degraded read without fabricating enabled states', async () => {
     mock.getPostConfig.mockRejectedValue(new Error('corrupt post-config.json'));
 

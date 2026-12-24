@@ -25,6 +25,11 @@ import {
   RHETORIC_DRILL_TYPES,
 } from '../../lib/post/postDrillTypes.js';
 import { MORSE_DRILL_TYPES } from '../../lib/morseModes.js';
+import {
+  isMemoryPracticeEnabled,
+  isTopicEnabled,
+  resolveTopicForDrillType,
+} from '../../lib/post/postTopics.js';
 
 export const PORTOS_METRICS_SCHEMA = 'portos.metrics';
 // Bump when a field changes meaning or is removed; adding a field is compatible.
@@ -120,10 +125,21 @@ const isPostConfigUnavailable = (postConfig) => postConfig === null
 const hasReadablePostConfig = (postConfig) => Boolean(
   postConfig && typeof postConfig === 'object' && !isPostConfigUnavailable(postConfig),
 );
-const isDrillEnabled = (postConfig, sectionKey, drillType) => (
-  postConfig?.[sectionKey]?.enabled !== false
-  && postConfig?.[sectionKey]?.drillTypes?.[drillType]?.enabled !== false
+const isLadderEnabled = (postConfig, sectionKey, drillType) => {
+  const topic = resolveTopicForDrillType(drillType);
+  if (topic && !isTopicEnabled(postConfig, topic.id)) return false;
+  const section = postConfig?.[sectionKey];
+  if (section?.enabled === false) return false;
+  const drill = section?.drillTypes?.[drillType];
+  return drill?.enabled !== false && drill?.progressive !== false;
+};
+const isLearnPracticeEnabled = (postConfig) => (
+  isTopicEnabled(postConfig, 'learn')
+  && postConfig?.learn?.enabled !== false
+  && postConfig?.learn?.drillTypes?.['learn-cards']?.enabled !== false
 );
+const isMemoryDisabled = (postConfig) => hasReadablePostConfig(postConfig) && !isMemoryPracticeEnabled(postConfig);
+const isLearnDisabled = (postConfig) => hasReadablePostConfig(postConfig) && !isLearnPracticeEnabled(postConfig);
 
 const pickLadderLevel = (entry, postConfig, sectionKey, drillType) => {
   if (!entry || typeof entry !== 'object') return null;
@@ -140,7 +156,7 @@ const pickLadderLevel = (entry, postConfig, sectionKey, drillType) => {
   }
   if (hasReadablePostConfig(postConfig)) {
     return {
-      status: isDrillEnabled(postConfig, sectionKey, drillType) ? 'ok' : 'disabled',
+      status: isLadderEnabled(postConfig, sectionKey, drillType) ? 'ok' : 'disabled',
       ...base,
     };
   }
@@ -176,8 +192,8 @@ export function summarizeDifficulty(mastery, postConfig) {
  * `null` percentages rather than `0`.
  */
 export function summarizeRecallHorizons(mastery, postConfig) {
-  const learnDisabled = hasReadablePostConfig(postConfig) && postConfig.learn?.enabled === false;
-  const memoryDisabled = hasReadablePostConfig(postConfig) && postConfig.memory?.enabled === false;
+  const learnDisabled = isLearnDisabled(postConfig);
+  const memoryDisabled = isMemoryDisabled(postConfig);
 
   const reviews = mastery?.reviews;
   const skills = reviews && typeof reviews === 'object'
@@ -335,8 +351,8 @@ export function buildPortosMetricsReport({ engagement, progress, outputs, genera
   const aggregate = toProductMetricsAggregate(engagement);
   const today = aggregate.today || null;
   const postEnabled = engagement.post?.status !== 'disabled';
-  const memoryDisabled = hasReadablePostConfig(postConfig) && postConfig.memory?.enabled === false;
-  const learnDisabled = hasReadablePostConfig(postConfig) && postConfig.learn?.enabled === false;
+  const memoryDisabled = isMemoryDisabled(postConfig);
+  const learnDisabled = isLearnDisabled(postConfig);
   const configUnavailable = isPostConfigUnavailable(postConfig);
   let post;
   let dailyStatus;
