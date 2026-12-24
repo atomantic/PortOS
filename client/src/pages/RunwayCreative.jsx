@@ -1,5 +1,6 @@
 import LimitedTextarea, { isTextOverLimit } from '../components/ui/LimitedTextarea.jsx';
 import { useEffect, useRef, useState } from 'react';
+import useMounted from '../hooks/useMounted.js';
 import { useInRouterContext, useSearchParams } from '../lib/router/index.js';
 import GalleryImagePicker from '../components/imageGen/GalleryImagePicker.jsx';
 import { loadTasks, makeRoom, saveTasks, TASKS_KEY } from '../lib/runwayCreativeTasks.js';
@@ -68,7 +69,7 @@ function RunwayCreativeView({ embedded = false, routerSearchParams = null, setRo
   const [error, setError] = useState(null);
   const pending = useRef(false);
   const initial = useRef(null);
-  const mountedRef = useRef(true);
+  const mountedRef = useMounted();
   // A Remix hand-off: the stored record waits here until the catalog is loaded, then fills the form once.
   const [remixSource, setRemixSource] = useState(null);
   const [remixNote, setRemixNote] = useState(null);
@@ -104,11 +105,6 @@ function RunwayCreativeView({ embedded = false, routerSearchParams = null, setRo
     };
     window.addEventListener('storage', adopt);
     return () => window.removeEventListener('storage', adopt);
-  }, []);
-
-  useEffect(() => {
-    mountedRef.current = true;
-    return () => { mountedRef.current = false; };
   }, []);
 
   const routerRemixParam = routerSearchParams?.get('remix') ?? null;

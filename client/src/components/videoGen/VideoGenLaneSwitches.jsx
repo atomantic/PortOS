@@ -32,8 +32,8 @@ const BACKEND_TITLES = {
  * switching to one snaps an unsupported mode back to the nearest one.
  * `laneEnabled` maps each hosted lane id to whether it is usable here.
  */
-export function VideoGenBackendSwitch({ laneEnabled, backend, onBackendChange, loading = false, showRunway = false }) {
-  const runwayVisible = Boolean(laneEnabled.runway || showRunway || backend === 'runway');
+export function VideoGenBackendSwitch({ laneEnabled, backend, onBackendChange, loading = false }) {
+  const runwayVisible = Boolean(laneEnabled.runway || backend === 'runway');
   const hasHostedBackend = Object.values(laneEnabled).some(Boolean) || runwayVisible;
   if (!hasHostedBackend && !loading) return null;
   const lanes = [

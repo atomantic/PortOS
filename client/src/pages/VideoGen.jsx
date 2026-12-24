@@ -358,7 +358,7 @@ export default function VideoGen() {
         onOpenSettings={openSettings}
       />
 
-      <VideoGenBackendSwitch loading={lanesLoading} laneEnabled={laneEnabled} backend={lane.backend} onBackendChange={lane.handleBackendChange} showRunway />
+      <VideoGenBackendSwitch loading={lanesLoading} laneEnabled={laneEnabled} backend={lane.backend} onBackendChange={lane.handleBackendChange} />
 
       {!runwayCreativeOnly && (
         <>
