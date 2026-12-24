@@ -3,9 +3,9 @@
  */
 
 import { readFile, unlink } from 'node:fs/promises';
-import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { atomicWrite, PATHS } from '../lib/fileUtils.js';
+import { escapeRegExp } from '../lib/textUtils.js';
 import { MEMORY_HEADINGS, renderedLines, renderTasteMemory } from '../lib/digitalTwin/tasteMemory.js';
 import { TASTE_SECTIONS, resolveQuestionText } from '../lib/digitalTwin/tasteSections.js';
 import { loadMeta, saveMeta, withMetaLock } from './digitalTwin/digital-twin-meta.js';
@@ -65,31 +65,38 @@ export const appendToAestheticsDoc = (...args) => publishAestheticsDoc(() => app
 
 async function appendToAestheticsFile(sectionId, config, questionText, answer) {
   const targetPath = join(DIGITAL_TWIN_DIR, AESTHETICS_DOC);
-  let content = '';
+  const current = (await readAestheticsBytes(targetPath))?.toString('utf-8') ?? `${TITLE}\n\n`;
+  const content = insertAnswer(current, config.label, questionText, answer);
+  if (content === current) return false;
+  await atomicWrite(targetPath, content, { mode: 0o600, dirMode: 0o700 });
+  return true;
+}
 
-  if (existsSync(targetPath)) {
-    content = await readFile(targetPath, 'utf-8');
-  } else {
-    content = '# Aesthetic Preferences\n\n';
-  }
+/** Index of `heading` standing as a whole line, or -1. */
+const headingIndex = (text, heading) => text.search(new RegExp(`^${escapeRegExp(heading)}[ \t\r]*$`, 'm'));
 
-  const sectionHeader = `## ${config.label}`;
+/** `document` with the block of one answer under its section heading. */
+function insertAnswer(document, label, questionText, answer) {
+  const sectionHeader = `## ${label}`;
   const entryHeading = `### ${questionText}\n\n`;
   const entry = `${entryHeading}${answer}\n\n`;
 
+  // A last line the user left open would otherwise run into the next heading.
+  let content = document.endsWith('\n') ? document : `${document}\n\n`;
+
   // Add section header if not present
-  if (!content.includes(sectionHeader)) {
+  if (headingIndex(content, sectionHeader) < 0) {
     content += `\n${sectionHeader}\n\n`;
   }
 
   // Insert after the section header. A retry whose profile row already saved
   // must not copy the same block again when the body still has it.
-  const headerIdx = content.indexOf(sectionHeader);
+  const headerIdx = headingIndex(content, sectionHeader);
   const afterHeader = headerIdx + sectionHeader.length;
   const nextSection = content.indexOf('\n## ', afterHeader + 1);
   const sectionEnd = nextSection > -1 ? nextSection : content.length;
   const sectionBody = content.slice(afterHeader, sectionEnd);
-  if (sectionBody.includes(entry)) return false;
+  if (sectionBody.includes(entry)) return document;
 
   // An answer edit replaces the question's existing block instead of stacking
   // a second block for the same question under the section.
@@ -98,14 +105,36 @@ async function appendToAestheticsFile(sectionId, config, questionText, answer) {
     const blockStart = afterHeader + existingIdx + 1;
     const nextEntry = content.indexOf('\n### ', blockStart + entryHeading.length);
     const blockEnd = nextEntry > -1 && nextEntry < sectionEnd ? nextEntry + 1 : sectionEnd;
-    content = content.slice(0, blockStart) + entry + content.slice(blockEnd);
-  } else {
-    content = content.slice(0, sectionEnd) + entry + content.slice(sectionEnd);
+    return content.slice(0, blockStart) + entry + content.slice(blockEnd);
   }
+  return content.slice(0, sectionEnd) + entry + content.slice(sectionEnd);
+}
 
+/**
+ * Add the block of each answer whose question heading its section lacks. Other text stays as it is,
+ * and a missing document stays missing: the user may have deleted it.
+ */
+export const addMissingAestheticsAnswers = (completedSections) => publishAestheticsDoc(async () => {
+  const targetPath = join(DIGITAL_TWIN_DIR, AESTHETICS_DOC);
+  const current = (await readAestheticsBytes(targetPath))?.toString('utf-8') ?? null;
+  if (current === null) return UNCHANGED;
+  const labels = [...new Set([...Object.keys(TASTE_SECTIONS), ...completedSections.map(([id]) => id)].map(sectionLabel))];
+  // A section runs to the next section's heading, because an answer can hold `## ` lines of its own.
+  const nextSection = new RegExp(`^(?=## (?:${labels.map(escapeRegExp).join('|')})[ \\t\\r]*$)`, 'm');
+  let content = current;
+  for (const [sectionId, { responses }] of completedSections) {
+    const label = sectionLabel(sectionId);
+    for (const response of responses) {
+      const question = resolveQuestionText(sectionId, response);
+      const present = content.split(nextSection).some((part) =>
+        headingIndex(part, `## ${label}`) === 0 && headingIndex(part, `### ${question}`) > 0);
+      if (!present) content = insertAnswer(content, label, question, response.answer);
+    }
+  }
+  if (content === current) return UNCHANGED;
   await atomicWrite(targetPath, content, { mode: 0o600, dirMode: 0o700 });
   return true;
-}
+});
 
 /**
  * Take reset answers out of AESTHETICS.md. Each entry is `{ question, otherSections, answers, keep }`:
@@ -191,9 +220,11 @@ export const writeAestheticsMemory = (memory, { earlier = [], completedSections 
   return true;
 });
 
-// The layout `appendToAestheticsFile` extends.
+// A section synced from a newer PortOS version has no local definition.
+const sectionLabel = (sectionId) => TASTE_SECTIONS[sectionId]?.label || sectionId;
+
+// The layout `insertAnswer` extends.
 const renderAnswers = (completedSections) => completedSections.map(([sectionId, { responses }]) => [
-  // A section synced from a newer PortOS version has no local definition.
-  `## ${TASTE_SECTIONS[sectionId]?.label || sectionId}`,
+  `## ${sectionLabel(sectionId)}`,
   ...responses.map((response) => `### ${resolveQuestionText(sectionId, response)}\n\n${response.answer}`),
 ].join('\n\n')).join('\n\n');

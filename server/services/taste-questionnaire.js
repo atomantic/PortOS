@@ -28,7 +28,9 @@ import {
 } from '../lib/digitalTwin/tasteSections.js';
 import { emptyTasteMemory, liveEntries } from '../lib/digitalTwin/tasteMemory.js';
 import { loadMeta, withMetaLock } from './digitalTwin/digital-twin-meta.js';
-import { appendToAestheticsDoc, removeAestheticsAnswers, writeAestheticsMemory } from './tasteAestheticsDoc.js';
+import {
+  addMissingAestheticsAnswers, appendToAestheticsDoc, removeAestheticsAnswers, writeAestheticsMemory,
+} from './tasteAestheticsDoc.js';
 
 // Existing importers read the section catalog from this module.
 export { TASTE_SECTIONS };
@@ -181,13 +183,18 @@ function resetAnswerEntries(sectionId, section, sides, asked = []) {
 
 /**
  * Bring AESTHETICS.md in line after a sync: the document that won may be the peer's, written from the peer's memory,
- * or one that never saw a section reset. `memories` and `sections` are this machine's before the sync and the peer's.
+ * or one that never saw a section reset or an answer. `memories` and `sections` are this machine's before the sync and
+ * the peer's; `documentReceived` says the sync wrote the peer's AESTHETICS.md here.
  */
-export function publishMergedTasteDocument({ memories, sections }) {
+export function publishMergedTasteDocument({ memories, sections, documentReceived }) {
   return withBackupAssetPublication(() => mutateTasteProfile(async (profile) => {
     const reset = Object.entries(profile.sections).filter(([, section]) => section?.resetAt);
     await removeAestheticsAnswers(reset.flatMap(([id, section]) =>
       resetAnswerEntries(id, section, sections.map((side) => side?.[id]))));
+    // A heading the user removed by hand stays out unless the sync brought a document or changed answers.
+    const answersChanged = Object.entries(profile.sections).some(([id, section]) =>
+      responsesFingerprint(section?.responses) !== responsesFingerprint(sections[0]?.[id]?.responses));
+    if (documentReceived || answersChanged) await addMissingAestheticsAnswers(sectionsWithResponses(profile));
     if (profile.memory) await writeAestheticsMemory(profile.memory, { earlier: memories });
   }));
 }
