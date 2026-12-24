@@ -438,15 +438,13 @@ function MediaCollectionDetailContent() {
                 >
                   <CheckSquare className="w-3.5 h-3.5" /> Select
                 </button>
-                {!isUnsorted && (
-                  <Link
-                    to={`/media/history?collection=${encodeURIComponent(id)}`}
-                    className="min-h-[44px] pointer-fine:sm:min-h-0 px-2.5 py-1 text-xs bg-port-border hover:bg-port-border/70 text-white rounded flex items-center gap-1.5"
-                    title="Search this collection in Media History"
-                  >
-                    <Search className="w-3.5 h-3.5" /> Search
-                  </Link>
-                )}
+                <Link
+                  to={`/media/history?collection=${encodeURIComponent(id)}`}
+                  className="min-h-[44px] pointer-fine:sm:min-h-0 px-2.5 py-1 text-xs bg-port-border hover:bg-port-border/70 text-white rounded flex items-center gap-1.5"
+                  title="Search this collection in Media History"
+                >
+                  <Search className="w-3.5 h-3.5" /> Search
+                </Link>
               </>
             )}
             <OverflowMenu

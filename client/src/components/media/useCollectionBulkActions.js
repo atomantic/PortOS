@@ -13,6 +13,8 @@ function chunkItems(items, size) {
   return chunks;
 }
 
+// Without a source `collection` (Media History) a selection can only be added to a collection: leave out
+// `setCollection`, `isUnsorted` and `refresh`, and use the 'copy' picker mode.
 export default function useCollectionBulkActions({
   collection, setCollection, selectedItems, setSelected, updateAnnotationsBulk, isUnsorted,
   pickerMode, setPickerMode, returningBulkFocus, exitSelectMode, refresh, refreshPage,
@@ -126,9 +128,10 @@ export default function useCollectionBulkActions({
         if (lastOk) { setCollection(lastOk); refreshPage(); }
       }
     }
+    if (!collection && placedItems.length > 0) refreshPage();
     setBulkBusy(false);
     settleSelection([...placedItems.filter(item => removeFailedKeys.has(item.key)), ...strandedItems]);
-    const verb = mode === 'move' ? (isUnsorted ? 'Filed' : 'Moved') : 'Copied';
+    const verb = !collection ? 'Added' : mode === 'move' ? (isUnsorted ? 'Filed' : 'Moved') : 'Copied';
     const note = dupes > 0 ? ` (${dupes} already there)` : '';
     const stranded = strandedItems.length;
     const addNote = stranded > 0 ? `; ${stranded} failed to add` : '';

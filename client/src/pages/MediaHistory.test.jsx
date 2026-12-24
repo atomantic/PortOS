@@ -20,7 +20,14 @@ import { MemoryRouter, useLocation, useNavigate } from '../lib/router/index.js';
 const { fetchPage, deleteImage, saveAnnotation, getGalleryImages, getVideoHistoryItem, listImageVariants, stitchVideos, uploadGalleryImage, toast, socketHandlers } = vi.hoisted(() => ({ stitchVideos: vi.fn(), uploadGalleryImage: vi.fn(), toast: Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn(), dismiss: vi.fn() }), socketHandlers: new Map(), fetchPage: vi.fn(), deleteImage: vi.fn(), saveAnnotation: vi.fn(), getGalleryImages: vi.fn(), getVideoHistoryItem: vi.fn(), listImageVariants: vi.fn() }));
 const primaryApi = vi.hoisted(() => ({ listMediaCollectionSummaries: vi.fn(), getMediaCollectionPrimary: vi.fn(), setMediaCollectionPrimary: vi.fn() }));
 const deleteApi = vi.hoisted(() => ({ deleteVideoHistoryItem: vi.fn(), cancelVideoPendingDelete: vi.fn(), cancelImagePendingDelete: vi.fn(), getInstances: vi.fn() }));
+const bulkApi = vi.hoisted(() => ({ annotations: {}, updateAnnotationsBulk: vi.fn(), bulkUpdateMediaCollectionItems: vi.fn(), exportToShareBucket: vi.fn() }));
+vi.mock('../services/apiSharing.js', () => ({
+  listShareBuckets: async () => ({ buckets: [{ id: 'b1', name: 'Friends', mode: 'inbox', path: '/example' }] }),
+  exportToShareBucket: bulkApi.exportToShareBucket,
+}));
 vi.mock('../services/apiImageVideo', () => ({
+  bulkUpdateMediaCollectionItems: bulkApi.bulkUpdateMediaCollectionItems,
+  createMediaCollection: vi.fn(),
   listMediaGalleryPage: fetchPage,
   listMediaCollectionSummaries: primaryApi.listMediaCollectionSummaries,
   getGalleryImages,
@@ -39,7 +46,7 @@ vi.mock('../services/apiInstances.js', () => ({ getInstances: deleteApi.getInsta
 vi.mock('../services/socket', () => ({ default: { on: (event, fn) => socketHandlers.set(event, fn), off: (event) => socketHandlers.delete(event) } }));
 vi.mock('../components/ui/Toast', () => ({ default: toast }));
 vi.mock('../hooks/useMediaCompletionRefresh', () => ({ useMediaCompletionRefresh: () => {} }));
-vi.mock('../hooks/useMediaAnnotations', () => ({ useMediaAnnotations: () => ({ annotations: {}, updateAnnotation: saveAnnotation, getCardProps: () => ({}) }) }));
+vi.mock('../hooks/useMediaAnnotations', () => ({ useMediaAnnotations: () => ({ annotations: bulkApi.annotations, updateAnnotation: saveAnnotation, updateAnnotationsBulk: bulkApi.updateAnnotationsBulk, getCardProps: () => ({}) }) }));
 vi.mock('../hooks/useMediaPreviewActions', () => ({ default: () => ({}) }));
 vi.mock('../components/media/VideoUpscaleDrawer', () => ({ default: () => null }));
 vi.mock('../components/media/MediaJobsQueue', () => ({ default: ({ kind, hideWhenEmpty, allowClearFailed }) => <div data-testid="queue">{JSON.stringify({ kind, hideWhenEmpty, allowClearFailed })}</div> }));
@@ -941,5 +948,122 @@ describe('compare two generations', () => {
     expect(diff.textContent).toContain('Model');
     fireEvent.click(within(screen.getByRole('region', { name: 'Item A' })).getByRole('button', { name: 'Favorite' }));
     await waitFor(() => expect(saveAnnotation).toHaveBeenCalledWith('image:a.png', { starred: true }));
+  });
+});
+
+describe('select many (#26670)', () => {
+  const pick = name => fireEvent.click(screen.getByRole('button', { name: `Pick ${name}` }));
+  const search = async (q, found) => {
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: q } });
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Pick 0.png' })).toBeNull());
+    await screen.findByRole('button', { name: `Pick ${found}` });
+  };
+  const start = async (url) => {
+    const view = openTracked(url);
+    await screen.findByRole('button', { name: 'Picture 0' });
+    fireEvent.click(screen.getByRole('button', { name: 'Select' }));
+    return view;
+  };
+  const addTo = async (name) => {
+    fireEvent.click(screen.getByRole('button', { name: 'Add to…' }));
+    await act(async () => fireEvent.click(await screen.findByRole('button', { name: new RegExp(name) })));
+  };
+
+  it('adds what was picked over two searches to a collection in one step', async () => {
+    bulkApi.bulkUpdateMediaCollectionItems.mockResolvedValue({ collection: { id: 'col-1' }, added: 5 });
+    await start('/media/history');
+    expect(screen.queryByRole('button', { name: /Move|Remove/ })).toBeNull();
+    pick('0.png'); pick('1.png'); pick('2.png');
+    await search('Picture 4', '44.png');
+    pick('44.png'); pick('45.png');
+    expect(screen.getByText('5').parentElement).toHaveTextContent('5 selected');
+    await addTo('Test Collection');
+    expect(bulkApi.bulkUpdateMediaCollectionItems).toHaveBeenCalledExactlyOnceWith('col-1', {
+      add: ['0.png', '1.png', '2.png', '44.png', '45.png'].map(ref => ({ kind: 'image', ref })),
+    }, { silent: true });
+    expect(toast.success).toHaveBeenCalledWith('Added 5 to "Test Collection"');
+    expect(screen.getByRole('button', { name: 'Select' })).toHaveAttribute('aria-pressed', 'false');
+  });
+
+  it('adds the loaded items to a selection from another search', async () => {
+    await start('/media/history');
+    pick('0.png');
+    await search('Picture 44', '44.png');
+    fireEvent.click(screen.getByRole('button', { name: 'Select all' }));
+    expect(screen.getByRole('button', { name: 'Cancel Select (2)' })).toBeInTheDocument();
+  });
+
+  it('keeps what failed selected for another try', async () => {
+    bulkApi.bulkUpdateMediaCollectionItems.mockRejectedValueOnce(new Error('disk full')).mockResolvedValueOnce({ collection: { id: 'col-1' }, added: 1 });
+    await start('/media/history');
+    pick('0.png');
+    await addTo('Test Collection');
+    expect(toast.error).toHaveBeenCalledWith('Added 0 to "Test Collection"; 1 failed: disk full');
+    expect(screen.getByRole('button', { name: 'Cancel Select (1)' })).toBeInTheDocument();
+    await addTo('Test Collection');
+    expect(toast.success).toHaveBeenCalledWith('Added 1 to "Test Collection"');
+  });
+
+  it('takes filed items out of the Unsorted list', async () => {
+    bulkApi.bulkUpdateMediaCollectionItems.mockImplementation(async () => {
+      rows = rows.filter(row => row.data.filename !== '0.png');
+      return { collection: { id: 'col-1' }, added: 1 };
+    });
+    await start('/media/history?collection=unsorted');
+    const filter = screen.getByRole('combobox', { name: 'Filter by collection' });
+    expect(filter).toHaveDisplayValue('Unsorted');
+    expect([...filter.options].map(option => option.text)).toEqual(['All media', 'Unsorted', 'Test Collection']);
+    pick('0.png');
+    await addTo('Test Collection');
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Picture 0' })).toBeNull());
+    // An item filed from its own menu, or on another machine, reaches the page as an event for the other collection.
+    rows = rows.filter(row => row.data.filename !== '1.png');
+    await act(async () => socketHandlers.get('media-collection:changed')({ id: 'col-1' }));
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Picture 1' })).toBeNull());
+  });
+
+  it('unstars the selection, and reads the Favorites list again only when that is saved', async () => {
+    let saved;
+    bulkApi.updateAnnotationsBulk.mockReturnValue(new Promise(resolve => { saved = resolve; }));
+    await start('/media/history?fav=1');
+    pick('0.png'); pick('1.png');
+    const reads = fetchPage.mock.calls.length;
+    fireEvent.click(screen.getByRole('button', { name: 'Unstar' }));
+    expect(bulkApi.updateAnnotationsBulk).toHaveBeenCalledWith(['image:0.png', 'image:1.png'], { starred: false }, { silent: true });
+    expect(fetchPage).toHaveBeenCalledTimes(reads);
+    rows = rows.slice(2);
+    await act(async () => saved({ updatedCount: 2, failedCount: 0 }));
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Picture 0' })).toBeNull());
+    expect(toast.success).toHaveBeenCalledWith('Unfavorited 2 items');
+  });
+
+  it('shares the files of the selection', async () => {
+    rows.unshift({ kind: 'video', data: { id: 'v1', filename: 'v1.mp4', prompt: 'Clip', createdAt: '2026-01-01' } });
+    bulkApi.exportToShareBucket.mockResolvedValue({ exports: [] });
+    await start('/media/history');
+    pick('v1.mp4'); pick('0.png');
+    fireEvent.click(screen.getByRole('button', { name: 'Share…' }));
+    fireEvent.click(await screen.findByRole('button', { name: /Friends/ }));
+    await waitFor(() => expect(bulkApi.exportToShareBucket).toHaveBeenCalledWith('b1', {
+      kind: 'media', items: [{ kind: 'video', ref: 'v1.mp4' }, { kind: 'image', ref: '0.png' }],
+    }, { silent: true }));
+  });
+
+  it('replaces the other modes, is replaced by them, and stays through a change of view', async () => {
+    await start('/media/history');
+    pick('0.png');
+    fireEvent.click(screen.getByRole('button', { name: 'Grid' }));
+    expect(screen.getByRole('button', { name: 'Cancel Select (1)' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Select image: Picture 1' }));
+    expect(screen.getByRole('button', { name: 'Select image: Picture 1' })).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(screen.getByRole('button', { name: 'Timeline' }));
+    for (const [enter, leave] of [['Stitch', /^Cancel \(0/], ['Select to compare', /^Cancel Compare/], ['Verify Images', /^Cancel Verify/]]) {
+      fireEvent.click(screen.getByRole('button', { name: enter }));
+      expect(screen.queryByRole('button', { name: 'Exit select mode' })).toBeNull();
+      expect(screen.getByRole('button', { name: leave })).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'Select' }));
+      expect(screen.queryByRole('button', { name: leave })).toBeNull();
+      expect(screen.getByRole('button', { name: 'Cancel Select (0)' })).toBeInTheDocument();
+    }
   });
 });

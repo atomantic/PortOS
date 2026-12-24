@@ -11,7 +11,7 @@
 
 import { useState, useId, useCallback, useEffect, useMemo, useRef } from 'react';
 import { Link, useNavigate } from '../lib/router/index.js';
-import { Combine, ShieldCheck, HardDrive, LayoutGrid, Upload, RefreshCw, Columns, History as HistoryIcon } from '../components/icons';
+import { CheckSquare, Combine, ShieldCheck, HardDrive, LayoutGrid, Upload, RefreshCw, Columns, History as HistoryIcon } from '../components/icons';
 import MediaBatchImport from '../components/media/MediaBatchImport';
 import MediaCompareDialog from '../components/media/MediaCompareDialog';
 import { comparablePair } from '../lib/mediaSettingsDiff';
@@ -31,6 +31,8 @@ import MediaJobsQueue from '../components/media/MediaJobsQueue';
 import FavoritesFilterChip from '../components/media/FavoritesFilterChip';
 import RatingFilterChips from '../components/media/RatingFilterChips';
 import BatchVerificationBar from '../components/media/BatchVerificationBar';
+import CollectionSelectToolbar from '../components/media/CollectionSelectToolbar';
+import useCollectionBulkActions from '../components/media/useCollectionBulkActions';
 import CollectionPrimaryControl, { SHARED_MEDIA_ID } from '../components/media/CollectionPrimaryControl';
 import useListResource from '../hooks/useListResource';
 import useCoalescedRead from '../hooks/useCoalescedRead';
@@ -47,6 +49,7 @@ import { subscribeSocketEvent, subscribeSocketReconcile, useSocketEvent } from '
 import useMounted from '../hooks/useMounted';
 import useUnusedMedia from '../hooks/useUnusedMedia';
 import { plural } from '../lib/formatters';
+import { UNSORTED_ID } from '../lib/unsorted';
 import { getMediaJob } from '../services/apiMediaJobs';
 import { stitchVideos, listMediaCollectionSummaries, uploadGalleryImage } from '../services/apiImageVideo.js';
 import { safeReadStorage, safeWriteStorage } from '../lib/safeStorage';
@@ -155,18 +158,25 @@ export default function MediaHistory() {
   const [stitching, setStitching] = useState(false);
   const stitchToggleRef = useRef(null);
   const compareToggleRef = useRef(null);
+  const [selectMode, setSelectMode] = useState(false);
+  const [bulkSelected, setBulkSelected] = useState(() => new Map()); // picked media items by key, for the bulk bar
+  const [pickerMode, setPickerMode] = useState(null);
+  const selectToggleRef = useRef(null);
+  const returningBulkFocus = useRef(false);
   const [galleryUploading, setGalleryUploading] = useState(false);
   // Stitch job ids still running server-side; the toast waits for the job's own
   // terminal event rather than the enqueue response (#13000). The button frees
   // at enqueue: a repeat POST of the same ids returns the live job server-side.
   const stitchJobsRef = useRef(new Set());
   const mounted = useMounted();
-  const { annotations, updateAnnotation: saveAnnotation, getCardProps } = useMediaAnnotations();
+  const { annotations, updateAnnotation: saveAnnotation, updateAnnotationsBulk: saveAnnotations, getCardProps } = useMediaAnnotations();
   const [annotationSaves, setAnnotationSaves] = useState(0);
-  const updateAnnotation = useCallback(async (...args) => {
+  const countSave = useCallback(async (save) => {
     setAnnotationSaves(n => n + 1);
-    return saveAnnotation(...args).finally(() => setAnnotationSaves(n => n - 1));
-  }, [saveAnnotation]);
+    return save().finally(() => setAnnotationSaves(n => n - 1));
+  }, []);
+  const updateAnnotation = useCallback((...args) => countSave(() => saveAnnotation(...args)), [countSave, saveAnnotation]);
+  const updateAnnotationsBulk = useCallback((...args) => countSave(() => saveAnnotations(...args)), [countSave, saveAnnotations]);
   const toggleStar = useCallback(item => item?.key && updateAnnotation(item.key, { starred: !annotations[item.key]?.starred }), [annotations, updateAnnotation]);
   const annotationRevision = favoritesOnly || ratingFilter ? JSON.stringify(Object.entries(annotations).map(([key, value]) => [key, value.starred, value.rating, value.updatedAt]).sort()) : '';
   // Visible rows only, as compact cards (#8292): the full record — prompt,
@@ -181,17 +191,21 @@ export default function MediaHistory() {
   const page = useGalleryPage(galleryFilters, { media: true, preserveLoadedOnRefresh: true, revision: annotationRevision, paused: (favoritesOnly || !!ratingFilter) && annotationSaves > 0 });
   const { loading, counts, refresh } = page;
   const items = useMemo(() => page.items.map(normalizeMediaRow), [page.items]);
-  const dropComparePick = useCallback((item) => setComparePickedItems((picks) => picks.filter((pick) => pick.key !== item.key)), []);
+  const dropPick = useCallback((item) => {
+    setComparePickedItems((picks) => picks.filter((pick) => pick.key !== item.key));
+    setBulkSelected((picks) => new Map([...picks].filter(([key]) => key !== item.key)));
+  }, []);
   // This page lists visible items only, so a hidden one leaves the list; a new
   // image copy cannot match a video-size filter.
-  const actions = useMediaLibraryActions({ page, items, listsVisibleOnly: true, prependDerived: !videoSizeOverBytes && !use, onRemoved: dropComparePick });
+  const actions = useMediaLibraryActions({ page, items, listsVisibleOnly: true, prependDerived: !videoSizeOverBytes && !use, onRemoved: dropPick });
   const cleanup = useUnusedMedia({ filters: galleryFilters, page, annotations, onDeleted: announceCleanup });
   const [preview, setPreview, previewMissing] = useHydratedPreviewRoute(items);
   useMediaCompletionRefresh({ onImageCompleted: refresh, onVideoCompleted: refresh, refreshOnHolderChange: localOnly });
 
   useSocketEvent('media-collection:changed', (event) => {
     rereadCollections();
-    if (collectionId && event?.id === collectionId) refresh();
+    // Unsorted holds what no collection has, so any change applies to it.
+    if (collectionId && (collectionId === UNSORTED_ID || event?.id === collectionId)) refresh();
   }, { reconcile: rereadCollections });
 
   const toggleComparePick = useCallback((item) => {
@@ -203,7 +217,7 @@ export default function MediaHistory() {
     setComparing(false);
   }, []);
   // A pick stays in the pair when search or a filter takes its row off screen: the kept item stands in for it.
-  // Deletion removes it (dropComparePick); hiding does not.
+  // Deletion removes it (dropPick); hiding does not.
   const comparePicks = useMemo(
     () => comparePickedItems.map((pick) => items.find((it) => it.key === pick.key) ?? pick),
     [comparePickedItems, items],
@@ -215,8 +229,8 @@ export default function MediaHistory() {
   }, []);
 
   const [verifyMode, setVerifyMode] = useState(false);
-  // Picking files to stitch, compare or verify has its own bar.
-  const cleaningUp = Boolean(use) && !stitchMode && !verifyMode && !compareMode;
+  // Picking files for another job has its own bar.
+  const cleaningUp = Boolean(use) && !stitchMode && !verifyMode && !compareMode && !selectMode;
   const [verifyProfile, setVerifyProfile] = useState(DEFAULT_VERIFICATION_PROFILE);
   const verification = useBatchImageVerification({
     onVerified: (filename, result) => actions.updateRow({ key: `image:${filename}` }, data => ({ ...data, verification: result })),
@@ -228,6 +242,36 @@ export default function MediaHistory() {
     verification.cancel();
     setVerifyMode(false);
   };
+
+  const toggleBulkPick = useCallback((item) => setBulkSelected((picks) => {
+    const next = new Map(picks);
+    if (!next.delete(item.key)) next.set(item.key, item);
+    return next;
+  }), []);
+  const bulkItems = useMemo(
+    () => [...bulkSelected.values()].map((pick) => items.find((it) => it.key === pick.key) ?? pick),
+    [bulkSelected, items],
+  );
+  const exitSelect = () => {
+    setSelectMode(false);
+    setBulkSelected(new Map());
+    setPickerMode(null);
+  };
+  const { bulkBusy, ...bulkActions } = useCollectionBulkActions({
+    selectedItems: bulkItems, setSelected: setBulkSelected, updateAnnotationsBulk,
+    pickerMode, setPickerMode, returningBulkFocus, exitSelectMode: exitSelect, refreshPage: refresh,
+  });
+  // Leaving by a tool button also stops a running verification: its bar with Cancel goes away.
+  const leaveSelect = () => {
+    if (bulkActions.verifying) bulkActions.cancelVerify();
+    exitSelect();
+  };
+  // The bar's buttons are disabled while an action runs, and the bar goes away when it succeeds.
+  useEffect(() => {
+    if (bulkBusy || !returningBulkFocus.current) return;
+    returningBulkFocus.current = false;
+    if (document.activeElement === document.body) selectToggleRef.current?.focus({ preventScroll: true });
+  }, [bulkBusy]);
 
   const setLibraryView = useCallback((nextGallery) => {
     safeWriteStorage(HISTORY_GALLERY_KEY, nextGallery ? '1' : '0');
@@ -372,7 +416,7 @@ export default function MediaHistory() {
             placeholder="Search prompt, model, character, place…"
             className="min-w-0 sm:flex-1 sm:max-w-md"
           />
-          {collections.length > 0 && (
+          {(collections.length > 0 || collectionId === UNSORTED_ID) && (
             <select
               aria-label="Filter by collection"
               value={collectionId}
@@ -380,6 +424,7 @@ export default function MediaHistory() {
               className="min-h-[44px] pointer-fine:sm:min-h-0 w-full sm:w-auto sm:max-w-[220px] rounded-lg border border-port-border bg-port-card px-2.5 py-1 text-xs text-port-text truncate"
             >
               <option value="">All media</option>
+              <option value={UNSORTED_ID}>Unsorted</option>
               {collections.map((c) => (
                 <option key={c.id} value={c.id}>{c.name}</option>
               ))}
@@ -500,6 +545,7 @@ export default function MediaHistory() {
                 setVerifyMode(true);
                 setStitchMode(false);
                 exitCompare();
+                leaveSelect();
               }
             }}
             className={`flex min-h-[44px] pointer-fine:sm:min-h-0 items-center gap-1.5 px-2 py-1 text-xs rounded border ${
@@ -518,6 +564,7 @@ export default function MediaHistory() {
               setStitchMode((m) => !m);
               setSelected([]);
               exitCompare();
+              leaveSelect();
               if (verifyMode) handleCancelVerify();
             }}
             className={`flex min-h-[44px] pointer-fine:sm:min-h-0 items-center gap-1.5 px-2 py-1 text-xs rounded border ${
@@ -537,6 +584,7 @@ export default function MediaHistory() {
               setCompareMode(true);
               setStitchMode(false);
               setSelected([]);
+              leaveSelect();
               if (verifyMode) handleCancelVerify();
             }}
             className={`flex min-h-[44px] pointer-fine:sm:min-h-0 items-center gap-1.5 px-2 py-1 text-xs rounded border ${
@@ -549,6 +597,27 @@ export default function MediaHistory() {
           </button>
             </>
           )}
+          <button
+            ref={selectToggleRef}
+            type="button"
+            aria-pressed={selectMode}
+            title="Select several items to star, share, add to a collection or verify"
+            onClick={() => {
+              if (selectMode) { leaveSelect(); return; }
+              setSelectMode(true);
+              setStitchMode(false);
+              setSelected([]);
+              exitCompare();
+              if (verifyMode) handleCancelVerify();
+            }}
+            className={`flex min-h-[44px] pointer-fine:sm:min-h-0 items-center gap-1.5 px-2 py-1 text-xs rounded border ${
+              selectMode
+                ? 'bg-port-accent text-port-on-accent border-port-accent'
+                : 'border-port-border text-port-text-muted hover:text-port-text hover:bg-port-border/50'
+            }`}
+          >
+            <CheckSquare className="w-3.5 h-3.5" /> {selectMode ? `Cancel Select (${bulkSelected.size})` : 'Select'}
+          </button>
           <div role="group" aria-label="Library view" className="min-h-[44px] pointer-fine:sm:min-h-0 inline-flex items-center rounded-lg border border-port-border overflow-hidden">
             <button
               type="button"
@@ -619,6 +688,24 @@ export default function MediaHistory() {
         </div>
       )}
 
+      {selectMode && (
+        <CollectionSelectToolbar
+          items={items}
+          hasMore={page.hasMore}
+          selected={bulkSelected}
+          setSelected={setBulkSelected}
+          selectedItems={bulkItems}
+          pickerMode={pickerMode}
+          setPickerMode={setPickerMode}
+          collections={collectionsResource.state === 'ready' ? collections : null}
+          collectionsError={collectionsResource.error}
+          retryCollections={collectionsResource.retry}
+          bulkBusy={bulkBusy}
+          {...bulkActions}
+          exitSelectMode={() => { selectToggleRef.current?.focus(); exitSelect(); }}
+        />
+      )}
+
       {showTools && showHosting && <CollectionPrimaryControl collectionId={SHARED_MEDIA_ID} oneShot />}
 
       {showTools && verifyMode && (
@@ -656,6 +743,8 @@ export default function MediaHistory() {
             ? <>No matches for <span className="text-gray-300">"{query}"</span>.</>
             : use
               ? 'No unused files here.'
+            : collectionId === UNSORTED_ID
+              ? 'No matching unsorted media.'
             : collectionId
               ? 'No matching media in this collection.'
             : videoSizeOverBytes
@@ -687,13 +776,17 @@ export default function MediaHistory() {
             actions={actions}
             galleryView={galleryView}
             density={density}
-            selecting={stitchMode || verifyMode || compareMode}
-            autoLoad={!stitchMode && !compareMode}
+            selecting={stitchMode || verifyMode || compareMode || selectMode}
+            autoLoad={!stitchMode && !compareMode && !selectMode}
             onPreview={setPreview}
             getCardProps={getCardProps}
             onToggleStar={toggleStar}
             renderOverlay={cleaningUp ? (it) => (
               <UnusedTileMarks item={it} picked={cleanup.selected.has(it.key)} disabled={Boolean(cleanup.progress)} onToggle={cleanup.toggle} showReplacement={galleryView} />
+            ) : selectMode ? (it) => bulkSelected.has(it.key) && (
+              <div className="absolute top-1.5 right-1.5 w-7 h-7 rounded-full bg-port-accent text-port-on-accent flex items-center justify-center pointer-events-none">
+                <CheckSquare className="w-4 h-4" />
+              </div>
             ) : undefined}
             itemProps={(it) => {
               const inStitch = stitchMode && it.kind === 'video';
@@ -702,8 +795,8 @@ export default function MediaHistory() {
                 : compareMode ? comparePicks.findIndex((pick) => pick.key === it.key) : -1;
               return {
                 onClick: inStitch ? () => toggleSelect(it.id) : inVerify ? () => toggleSelectVerify(it.filename)
-                  : compareMode ? () => toggleComparePick(it) : undefined,
-                selected: order !== -1,
+                  : compareMode ? () => toggleComparePick(it) : selectMode ? toggleBulkPick : undefined,
+                selected: order !== -1 || (selectMode && bulkSelected.has(it.key)),
                 selectionLabel: order !== -1 ? order + 1 : null,
                 disabled: (stitchMode && it.kind !== 'video') || (verifyMode && it.kind !== 'image'),
               };
