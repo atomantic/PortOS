@@ -1,5 +1,6 @@
 import { GROK_OUTPUT_UNAVAILABLE_CODE } from '../../lib/grok/restrictedVideo.js';
 import { broadcastSse } from '../../lib/sseUtils.js';
+import { submitWasRefused } from '../../lib/provider/providerFailureEvidence.js';
 import { isRemoteMediaJob } from './remoteMediaJob.js';
 import { recordQuotaCooldown, recordRateLimitCooldown } from './limits.js';
 import { persist } from './persistence.js';
@@ -232,6 +233,7 @@ export function createJobHandlers(job, { sseEntry, permit, terminate, requeue, e
         terminate('failed', (j) => {
           recordPartialOutputs(j);
           j.error = exhaustedTransientError(j, payload, payload.error || 'unknown error');
+          if (!j.remoteSubmittedAt && submitWasRefused(payload)) j.submitRefused = true;
           // retryMediaJob refuses a restricted render this Grok build would refuse again (#24727).
           if (payload.code === GROK_OUTPUT_UNAVAILABLE_CODE) j.errorCode = payload.code;
           // Evidence only — this job still fails through the normal terminal

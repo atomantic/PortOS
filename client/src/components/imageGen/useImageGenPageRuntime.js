@@ -31,7 +31,7 @@ import { useFalImageCatalog } from '../../hooks/useFalImageCatalog.js';
 import { useModelInputPreview } from '../../hooks/useModelInputPreview';
 import toast from '../ui/Toast';
 import { buildFormData, cancelImageGen, generateImageMultipart, getActiveImageJob, getFlux2Status, getRegenAvailability, previewImagePrompt, regenerateGalleryImage, generateImage, getImageGenStatus } from '../../services/apiImageVideo.js';
-import { listMediaJobs } from '../../services/apiMediaJobs.js';
+import { listQueueMediaJobs } from '../../services/apiMediaJobs.js';
 import { musicVideoFilingFields } from '../../lib/musicVideoFiling';
 import { filesOntoShot, filmFilingFields } from '../../lib/filmFiling';
 import useMediaPreviewActions from '../../hooks/useMediaPreviewActions';
@@ -312,7 +312,7 @@ export function useImageGenPageRuntime() {
   }, [settingsOpen, previewOpen, refreshRegenAvailability, form.settings.reloadBackends, refreshHfTokenStatus, backend.refreshStatus, effectiveMode, fields.modelId]);
 
   const { data: queueJobs, updateData: updateQueueJobs } = useSocketResource(
-    () => listMediaJobs({ kind: 'image' }),
+    () => listQueueMediaJobs({ kind: 'image' }),
     { events: IMAGE_QUEUE_EVENTS },
   );
   const previousQueueRef = useRef(null);

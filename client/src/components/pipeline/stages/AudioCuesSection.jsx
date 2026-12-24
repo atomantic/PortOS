@@ -6,6 +6,7 @@ import { generatePipelineAudioCues, patchPipelineAudioCuePrompt, renderPipelineA
 import toast from '../../ui/Toast';
 import AudioRenderProgress, { isAudioRenderActive } from './AudioRenderProgress';
 import { generatorUnavailableReason } from './audioGeneratorReadiness.js';
+import useSwapFocus from '../../../hooks/useSwapFocus.js';
 
 const CUE_PROMPT_LIMIT = 2000;
 
@@ -21,6 +22,7 @@ export default function AudioCuesSection({ issueId, cues: stageCues, audioMode, 
   // Inline confirm row (user-preferred over a two-click arm) for the
   // destructive re-derive that replaces an existing cues[].
   const [confirmRederive, setConfirmRederive] = useState(false);
+  const deriveRef = useSwapFocus(confirmRederive);
   // Drain pending prompt saves before submitting renders so every queued job
   // snapshots the latest committed cue text.
   const cueSaveTailRef = useRef(Promise.resolve());
@@ -177,6 +179,7 @@ export default function AudioCuesSection({ issueId, cues: stageCues, audioMode, 
             <span className="inline-flex flex-wrap items-center gap-2 text-xs text-gray-300">
               <span className="italic">Replace {cues.length} cue{cues.length === 1 ? '' : 's'}? (rendered audio is kept by label)</span>
               <button
+                ref={deriveRef}
                 type="button"
                 onClick={() => setConfirmRederive(false)}
                 className="px-2 py-1 rounded border border-port-border text-gray-300 hover:border-gray-500"
@@ -193,6 +196,7 @@ export default function AudioCuesSection({ issueId, cues: stageCues, audioMode, 
             </span>
           ) : (
             <button
+              ref={deriveRef}
               type="button"
               onClick={handleGenerateCues}
               disabled={derivingCues || renderingAllCues || audioModeSaving}

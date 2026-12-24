@@ -1,6 +1,7 @@
 /** Apply peer changes and maintain Brain tombstones and record origins. */
 import { mergeIncomingLinkRecord } from '../../../lib/brainLinkLocalFields.js';
 import { parseTsMs, compareNewerWins } from '../../../lib/lwwTimestamp.js';
+import { mapWithConcurrency } from '../../../lib/mapWithConcurrency.js';
 import { getInstanceId } from '../../instanceIdentity.js';
 import {
   BRAIN_ENTITY_TYPES, brainEvents, emitRecordChanged, isTombstone, makeTombstone, storeFor,
@@ -76,7 +77,8 @@ export async function applyRemoteRecord(type, id, record, op) {
       // stale create for that id is rejected instead of resurrecting.
       await store.saveOneNow(id, makeTombstone(
         record.updatedAt,
-        record.originInstanceId ?? existing?.originInstanceId
+        record.originInstanceId ?? existing?.originInstanceId,
+        existing
       ));
     } else {
       // Guard also fires when `existing` is a tombstone — a stale create (older
@@ -90,7 +92,7 @@ export async function applyRemoteRecord(type, id, record, op) {
       // direct caller bypassing brainSync's reroute) must persist as a proper
       // tombstone, never as a malformed live record missing `deletedAt`.
       await store.saveOneNow(id, record._deleted
-        ? makeTombstone(record.updatedAt, record.originInstanceId ?? existing?.originInstanceId)
+        ? makeTombstone(record.updatedAt, record.originInstanceId ?? existing?.originInstanceId, existing)
         : (type === 'links' ? mergeIncomingLinkRecord(record, existing) : { ...record }));
     }
 
@@ -117,6 +119,30 @@ export async function hasStoredRecord(type, id) {
   return !!(await storeFor(type).loadOne(id));
 }
 
+/** The deleted conversations whose files are still on this machine's disk, among `ids` or among all memories. */
+export async function listErasures(ids) {
+  const store = storeFor('memories');
+  const candidates = ids ?? await store.listIds();
+  const erasing = await mapWithConcurrency(candidates, 16, async (id) => !!(await store.loadOne(id))?.erasing);
+  return candidates.filter((_, i) => erasing[i]);
+}
+
+/**
+ * Run `removeFiles({ id, sourceRef, content })` for a deleted conversation and, once it resolves,
+ * forget what was to be removed. Inside the record's write queue, so a newer edit that brings the
+ * record back either comes first and keeps the files, or waits.
+ */
+export async function finishErasure(id, removeFiles) {
+  const store = storeFor('memories');
+  await store.queueRecordWrite(id, async () => {
+    const record = await store.loadOne(id);
+    if (!record?.erasing) return;
+    const { erasing, ...tombstone } = record;
+    await removeFiles({ id, ...erasing });
+    await store.saveOneNow(id, tombstone);
+  });
+}
+
 /**
  * Hard-prune tombstones older than `cutoffMs` (a Date.now()-style epoch ms).
  * Called by the brain tombstone GC sweep on the orchestrator's interval.
@@ -132,7 +158,8 @@ export async function pruneTombstones(type, cutoffMs) {
   // count is order-independent.
   const results = await Promise.all(ids.map((id) => store.queueRecordWrite(id, async () => {
     const record = await store.loadOne(id);
-    if (!isTombstone(record)) return false;
+    // A delete made long ago can arrive today: its tombstone still names files to remove.
+    if (!isTombstone(record) || record.erasing) return false;
     const deletedAt = Date.parse(record.deletedAt ?? record.updatedAt ?? '');
     if (Number.isFinite(deletedAt) && deletedAt < cutoffMs) {
       await store.deleteOneNow(id);

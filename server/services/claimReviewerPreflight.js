@@ -43,7 +43,7 @@ export async function preflightClaimReviewers(app, config, { metadata = {}, appO
       : Array.isArray(appOverrideMetadata[field])
         ? `Apps → Automation → ${taskType} → Reviewers (taskMetadata.${field})`
         : Array.isArray(metadata[field])
-          ? `Tasks → Schedule → ${taskType} → Reviewers (taskMetadata.${field})`
+          ? `Chief of Staff → Schedule → ${taskType} → Reviewers (taskMetadata.${field})`
           : `${CODE_REVIEWERS_PAGE_BREADCRUMB} (${field})`;
     return `@${entry.token}: ${entry.reason}. Repair the @${entry.token} entry in ${setting}.`;
   };

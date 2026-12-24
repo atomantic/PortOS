@@ -237,7 +237,12 @@ export async function purgeDisabledSubcalendars(accountId) {
         ...(disabledSubcalendarIds.length > 0 ? { subcalendarIds: disabledSubcalendarIds } : {}),
         ...(removedEventKeys.length > 0 ? { calendarEventIds: removedEventKeys } : {}),
       };
-      await humanActivity.deleteEvents({ ...scope, source: 'calendar' });
+      const { days } = await humanActivity.deleteEvents({ ...scope, source: 'calendar' });
+      // First, because a retry of this delete no longer knows the days; the later steps can be repeated.
+      if (days?.length) {
+        const { refreshDigestsAfterErase } = await import('./activityDigest.js');
+        await refreshDigestsAfterErase(days);
+      }
       await deleteAutoTouchpoints(scope);
     }
     if (removed.length > 0) {

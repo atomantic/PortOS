@@ -28,20 +28,27 @@ import {
 // (creativeCommissionSpec.parity.test.js), which fails with ERR_MODULE_NOT_FOUND
 // if anything here pulls in a browser-only package.
 import { RENDER_TARGET_BACKEND_AUTO as RENDER_BACKEND_AUTO, modeLabel } from '../../lib/imageGenModes.js';
+import { fpsForModel } from '../../../../server/lib/video/videoFrameOptions.js';
+import { QUALITY_PRESETS } from '../../../../server/lib/creative/creativeDirectorPresets.js';
 
 // Pause and Delete are real STOPS, not just "skip the next tick": the server also
-// tears down the Creative Director projects the commission already spawned
+// tears down the Creative Director projects the commission already spawned and
+// cancels the waiting renders of its sketches
 // (server/services/creativeCommissions/projectControl.js). Both surfaces must say
 // so — a user watching a retry loop has no other way to know it just ended — and
 // both must say it the same way, which is why the strings live here.
-export const COMMISSION_STOP_COPY = Object.freeze({
-  pausedToast: 'Commission paused — stopping any generation still in flight',
-  resumedToast: 'Schedule resumed',
-  deletedToast: 'Commission deleted — stopping any generation still in flight',
-  pauseTitle: 'Pause — stops the schedule and any generation still in flight',
-  resumeTitle: 'Resume the schedule',
-  deleteTitle: 'Delete commission — also stops any generation still in flight',
-});
+export const commissionStopCopy = ({ sketchSet }) => {
+  const stopped = sketchSet ? 'Renders that had not started are canceled.' : 'Everything it was still making is stopped.';
+  const alsoStops = sketchSet ? 'cancel renders that have not started' : 'stop everything it is still making';
+  return {
+    pausedToast: `Commission paused. ${stopped}`,
+    resumedToast: 'Schedule resumed',
+    deletedToast: `Commission deleted. ${stopped}`,
+    pauseTitle: `Pause the schedule and ${alsoStops}`,
+    resumeTitle: 'Resume the schedule',
+    deleteTitle: `Delete commission and ${alsoStops}`,
+  };
+};
 
 export const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
@@ -418,6 +425,12 @@ export function patchFormState(prev, path, value) {
   if (path.length === 1) next[path[0]] = value;
   else next[path[0]] = { ...prev[path[0]], [path[1]]: value };
   return next;
+}
+
+/** The longest clip a local video model renders, in whole seconds, or null when it lists no frame counts. */
+export function longestClipSeconds(model, quality) {
+  if (!model?.frameOptions?.length) return null;
+  return Math.floor(Math.max(...model.frameOptions) / fpsForModel(model, QUALITY_PRESETS[quality]?.fps));
 }
 
 // Validate the form before save. Returns an error string, or null when valid.

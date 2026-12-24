@@ -232,7 +232,8 @@ describe('managed app repository sources', () => {
     });
     render(<RepositorySourcePanel appId="app-example" appName="Example App" />);
 
-    expect(await screen.findByRole('status', { name: 'App operation status' })).toHaveTextContent('Installing root dependencies...');
+    expect(await screen.findByRole('status', { name: 'App operation status' })).toBeInTheDocument();
+    expect(screen.getAllByText('Installing root dependencies...').some((node) => node.getAttribute('role') === 'status')).toBe(true);
     expect(screen.getByRole('button', { name: 'Updating...' })).toBeDisabled();
   });
 

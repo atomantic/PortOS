@@ -388,6 +388,8 @@ describe('videoGen routes', () => {
         const ctx = await request(app).get('/api/video-gen/model-context');
         const status = await request(app).get('/api/video-gen/status');
         expect(ctx.body.falEnabled).toBe(true);
+        expect(ctx.body.usableBackends).toEqual(expect.arrayContaining(['local', 'fal', 'gemini']));
+        expect(ctx.body.defaultBackend).toBe('local');
         const enabledKeys = ['falEnabled', 'geminiEnabled', 'googleEnabled', 'higgsfieldEnabled', 'reactorEnabled', 'runwayEnabled', 'vivixEnabled'];
         expect(Object.keys(status.body).filter(key => key.endsWith('Enabled')).sort()).toEqual(enabledKeys);
         for (const key of enabledKeys) {
@@ -442,6 +444,24 @@ describe('videoGen routes', () => {
       const present = await request2('/example/hub/models--FastVideo--FastMetal-5B-QAD/snapshots/partial');
       expect(present.models.map((m) => m.id)).toEqual(['fastmetal_5b_qad', 'ltx2_unified']);
       expect(present.defaultModel).toBe('fastmetal_5b_qad');
+    });
+
+    it('reports the LTX-2.3 remix modes unavailable only when no ltx2 model has weights on disk', async () => {
+      const ltx23 = { id: 'ltx23_dgrauet_q4', name: 'LTX-2.3 Q4', runtime: 'ltx2', repo: 'dgrauet/ltx-2.3-mlx-q4', supportedModes: ['text'] };
+      const read = async (snapshotPath) => {
+        videoGenService.listVideoModels.mockReturnValueOnce([ltx23]).mockReturnValueOnce([ltx23]);
+        inspectModelCache.mockResolvedValue({ cached: false, sizeBytes: 0, snapshotPath });
+        return (await request(app).get('/api/video-gen/model-context')).body;
+      };
+      const actual = await vi.importActual('../lib/hfCache.js');
+      expect((await read(null)).ltx2Available).toBe(false);
+      expect(videoGenService.listVideoModels).toHaveBeenCalledWith({ includeDisabled: true });
+      expect((await read('/example/hub/snapshots/abc')).ltx2Available).toBe(true);
+      // A probe that fails is unknown, not "not installed".
+      inspectModelCache.mockRejectedValue(new Error('EIO'));
+      videoGenService.listVideoModels.mockReturnValueOnce([ltx23]).mockReturnValueOnce([ltx23]);
+      expect((await request(app).get('/api/video-gen/model-context')).body.ltx2Available).toBe(true);
+      inspectModelCache.mockImplementation(actual.inspectModelCache);
     });
 
     it('uses the saved local video model as the form default when available', async () => {

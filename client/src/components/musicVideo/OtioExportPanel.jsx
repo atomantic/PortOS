@@ -5,6 +5,7 @@ import { useSseProgress } from '../../hooks/useSseProgress.js';
 import { cancelMusicVideoOtio, exportMusicVideoOtio, getMusicVideoOtioPreflight, musicVideoOtioDownloadUrl, musicVideoOtioEventsUrl } from '../../services/apiMusicVideo.js';
 import { formatBytes, formatCount } from '../../lib/formatters.js';
 import PublishCard from './publish/PublishCard.jsx';
+import JobProgress from '../ui/JobProgress.jsx';
 
 const button = 'inline-flex items-center rounded border border-port-border px-3 py-2 min-h-[44px] hover:border-port-accent/60 disabled:opacity-50';
 // Publish and Files can mount independently. Retain only the opaque handle
@@ -125,10 +126,8 @@ export default function OtioExportPanel({ projectId, cardId = 'otio', defaultOpe
     {report && <button type="button" className={button} disabled={!!pending || active || !!report.blocking.length} onClick={start}>
       {pending === 'start' ? 'Starting…' : 'Create editable package'}
     </button>}
-    {active && <div className="flex flex-wrap items-center gap-2">
-      <p role="status">{progress?.stage || 'Preparing the package'} {progress?.total ? `(${formatCount(progress.completed)} / ${formatCount(progress.total)})` : ''}</p>
-      <button type="button" className={button} disabled={!!pending} onClick={cancel}>Cancel export</button>
-    </div>}
+    {active && <JobProgress icon={null} label={progress?.stage || 'Preparing the package'} detail={progress?.total ? `(${formatCount(progress.completed)} / ${formatCount(progress.total)})` : ''}
+      onCancel={cancel} cancelLabel="Cancel export" cancelClassName={button} cancelDisabled={!!pending} />}
     {progress?.type === 'complete' && <a className={button} href={musicVideoOtioDownloadUrl(projectId, jobId)} download>Download editable cut ZIP</a>}
     {progress?.type === 'canceled' && <p role="status">Export canceled.</p>}
     {error && <p role="alert" className="text-port-error">{error}</p>}

@@ -1,6 +1,7 @@
 import { DatabaseZap } from '../icons';
 import BrailleSpinner from '../BrailleSpinner';
 import { formatCount } from '../../lib/formatters';
+import JobProgress from '../ui/JobProgress.jsx';
 
 function joinAnd(parts) {
   if (parts.length <= 1) return parts[0] || '';
@@ -51,8 +52,8 @@ export default function UsageReconcileCard({ backfill, startBackfill, reconcilin
           Re-read saved transcripts, Grok sessions, and Antigravity media to replace older estimates and record media, long-context, and speed premiums. This changes this machine’s recorded history but makes no provider calls. It cannot repair peer classifications or restore deleted transcripts; use the chart’s coverage details for those gaps.
         </p>
         {backfill?.status === 'running' && (
-          <p className="text-xs text-port-accent mt-1" role="status">
-            Processing {backfill.processed || 0} of {backfill.total || 0} runs…
+          <p className="text-xs text-port-accent mt-1">
+            <JobProgress icon={null} label="Processing…" detail={`${backfill.processed || 0} of ${backfill.total || 0} runs`} />
           </p>
         )}
         {backfill?.status === 'complete' && (

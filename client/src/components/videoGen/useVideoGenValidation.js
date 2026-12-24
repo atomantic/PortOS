@@ -8,6 +8,7 @@
 
 import { useMemo } from 'react';
 import { IC_LORA_MODES, icLoraFrameIssue } from '../../../../server/lib/icLoraRegistry.js';
+import { ENV_SETTING_STEPS } from '../../../../server/lib/ui/copyGlossary.js';
 import { isAudioToVideoRuntime, isLtx2FamilyRuntime } from '../../lib/runnerFamilies.js';
 import {
   computeFflfSafeFrames,
@@ -33,7 +34,7 @@ export function validateVideoKeyframes({
       return `Keyframe ${index + 1} frame ${keyframe.index} must be below numFrames (${frames}).`;
     }
     if (maxSafeFrames < frames && keyframe.index > maxSafeFrames - 1) {
-      return `Keyframe ${index + 1} frame ${keyframe.index} exceeds the ${width}×${height} pixel budget (max frame ${maxSafeFrames - 1}). Lower the resolution or raise FFLF_LTX2_PIXEL_BUDGET.`;
+      return `Keyframe ${index + 1} frame ${keyframe.index} exceeds the ${width}×${height} pixel budget (max frame ${maxSafeFrames - 1}). Lower the resolution or raise FFLF_LTX2_PIXEL_BUDGET ${ENV_SETTING_STEPS}.`;
     }
     if (keyframe.index <= previousIndex) return 'Keyframe frame indices must be strictly ascending.';
     previousIndex = keyframe.index;

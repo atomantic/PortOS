@@ -70,7 +70,7 @@ function resolveFableLoomBackend(params, mode, settings) {
   const referenceLimit = referenceImageCap({ peerRouted, mode, localModel: selected, fableLoom: true, cloudModel: cloud?.modelId });
   const inputLimit = inputImageCap({ peerRouted, mode, localModel: selected, cloudModel: cloud?.modelId });
   const initCount = Number(Boolean(params.initImagePath));
-  // Keep cloud canon selection stable for replay. Local canon can use the
+  // Cloud providers get the default canon budget. Local canon can use the
   // selected runner's expanded capacity, subject to any combined input cap.
   const canonLimit = selected ? referenceLimit : Math.min(DEFAULT_CANON_REFERENCE_BUDGET, referenceLimit);
   const inputBudget = Math.max(0, Math.min(canonLimit, inputLimit ?? canonLimit) - initCount);
@@ -199,7 +199,7 @@ async function buildFableLoomVisualConditioning(params, compiled, adapters, { pr
     },
   } : null;
   if (params.visualConditioning && !sanitizeVisualConditioning(params.visualConditioning)) {
-    throw new ServerError('These FableLoom inputs cannot be preserved for exact replay. Check image filenames and adapter paths and scales.', {
+    throw new ServerError('FableLoom cannot record these inputs with the scene. Check image filenames and adapter paths and scales.', {
       status: 400, code: 'FABLELOOM_PROVENANCE_UNAVAILABLE',
     });
   }

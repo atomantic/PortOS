@@ -810,6 +810,14 @@ describe('prepareVideoGenParams — MiniMax H3 contract', () => {
     })).rejects.toMatchObject({ status: 400, code });
   });
 
+  it('renders a FableLoom scene, which asks for a silent clip, on a model that always makes audio', async () => {
+    listVideoModels.mockReturnValue([{ ...H3_MODEL, supportsDisableAudio: false }]);
+    const prepared = await prepare({
+      modelId: H3_MODEL.id, mode: 'text', disableAudio: true, fableLoom: { loomId: 'loom-example', episodeId: 'episode-example', nodeId: 'node-example' },
+    });
+    expect(prepared.effectiveModelId).toBe(H3_MODEL.id);
+  });
+
   it('rejects chunks > 1 only while the entry lacks image-to-video', async () => {
     listVideoModels.mockReturnValue([{ ...H3_MODEL, supportedModes: ['text'] }]);
     await expect(prepare({

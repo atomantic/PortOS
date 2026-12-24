@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { RefreshCw, Sparkles } from '../icons';
 import Pill from '../ui/Pill';
+import useSwapFocus from '../../hooks/useSwapFocus.js';
 
 // Built-in default banner — shows the shipped-default label and an inline-
 // confirmed "Refresh from template" action (restores shipped content, keeps the
@@ -8,6 +9,7 @@ import Pill from '../ui/Pill';
 // arm so the destructive-of-edits nature is explicit without a hidden re-click.
 export default function RoundBuiltInBanner({ onRefresh, refreshing }) {
   const [confirming, setConfirming] = useState(false);
+  const refreshRef = useSwapFocus(confirming);
   return (
     <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-2 sm:gap-3 bg-port-accent/5 border border-port-accent/20 rounded-lg px-3 py-2">
       <Pill tone="accent" icon={Sparkles}>Built-in default</Pill>
@@ -26,6 +28,7 @@ export default function RoundBuiltInBanner({ onRefresh, refreshing }) {
             {refreshing ? 'Refreshing…' : 'Refresh'}
           </button>
           <button
+            ref={refreshRef}
             type="button"
             onClick={() => setConfirming(false)}
             className="flex-1 sm:flex-none px-2.5 py-1.5 text-xs rounded-lg border border-port-border text-gray-300 hover:text-white"
@@ -35,6 +38,7 @@ export default function RoundBuiltInBanner({ onRefresh, refreshing }) {
         </span>
       ) : (
         <button
+          ref={refreshRef}
           type="button"
           onClick={() => setConfirming(true)}
           disabled={refreshing}

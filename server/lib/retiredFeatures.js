@@ -68,6 +68,14 @@ export const RETIRED_FEATURES = Object.freeze([
     tables: Object.freeze([]),
   }),
   Object.freeze({
+    id: 'twin-feedback',
+    label: 'Digital Twin "sounds like me" ratings',
+    retiredIn: 'v10.0.0',
+    description: 'Ratings on test responses, taste summaries and document weights from the feedback loop, with the excerpts they saved. Ratings no longer change the twin.',
+    dataDirs: Object.freeze(['digital-twin/feedback.json']),
+    tables: Object.freeze([]),
+  }),
+  Object.freeze({
     id: 'brain-digests',
     label: 'Brain digests and weekly reviews',
     retiredIn: 'v10.0.0',

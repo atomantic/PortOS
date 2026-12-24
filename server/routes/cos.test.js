@@ -722,6 +722,16 @@ describe('CoS Routes', () => {
       );
     });
 
+    it('passes null pins through, which ask for the default (#26025)', async () => {
+      agentOrchestrator.resumeAgent.mockResolvedValue({ success: true, agentId: 'agent-001', taskId: 'task-abc', mode: 'requeued' });
+      const pins = { provider: null, model: null, effort: null };
+
+      const response = await request(app).post('/api/cos/agents/agent-001/resume').send(pins);
+
+      expect(response.status).toBe(200);
+      expect(agentOrchestrator.resumeAgent).toHaveBeenCalledWith('agent-001', pins);
+    });
+
     it('accepts an empty body — an untouched dialog resumes exactly as paused', async () => {
       agentOrchestrator.resumeAgent.mockResolvedValue({ success: true, agentId: 'agent-001', taskId: 'task-abc', mode: 'requeued' });
 
@@ -775,6 +785,16 @@ describe('CoS Routes', () => {
   });
 
   describe('POST /api/cos/agents/:id/relaunch', () => {
+    it('passes null pins through, which ask for the default (#26025)', async () => {
+      agentOrchestrator.relaunchAgent.mockResolvedValue({ success: true, agentId: 'agent-001' });
+      const pins = { provider: null, model: null, effort: null };
+
+      const response = await request(app).post('/api/cos/agents/agent-001/relaunch').send(pins);
+
+      expect(response.status).toBe(200);
+      expect(agentOrchestrator.relaunchAgent).toHaveBeenCalledWith('agent-001', pins);
+    });
+
     it('forwards executionOptions instead of stripping them (#17931)', async () => {
       agentOrchestrator.relaunchAgent.mockResolvedValue({ success: true, agentId: 'agent-001' });
 

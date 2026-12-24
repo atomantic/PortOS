@@ -40,7 +40,7 @@ import { CLIP_SPEED_FPS_RANGE, clipSpeedRate } from '../../lib/musicVideo/musicV
 import { sceneCutEffect } from '../../lib/musicVideo/musicVideoCutEffects.js';
 import { MUSIC_VIDEO_SHOT_GLITCH_LIMIT, MUSIC_VIDEO_TRANSITIONS } from '../../lib/musicVideo/musicVideoTransitions.js';
 import { isValidVideoHistoryId } from '../../lib/video/videoHistoryReadValidation.js';
-import { IMAGE_ASSET_KINDS, AUDIO_ASSET_KINDS, MAX_SEGMENTS, MAX_OVERLAYS, MAX_FADE_SEC, MAX_STILL_SEC, MAX_VOLUME, MAX_HOLD_SEC } from '../../lib/video/videoTimelineConstraints.js';
+import { IMAGE_ASSET_KINDS, AUDIO_ASSET_KINDS, MAX_SEGMENTS, MAX_OVERLAYS, MAX_FADE_SEC, MAX_STILL_SEC, MAX_VOLUME, MAX_HOLD_SEC, TRACK_LABEL_MAX } from '../../lib/video/videoTimelineConstraints.js';
 export { IMAGE_ASSET_KINDS, AUDIO_ASSET_KINDS, MAX_SEGMENTS, MAX_OVERLAYS, MAX_FADE_SEC, MAX_STILL_SEC, MAX_VOLUME, MAX_HOLD_SEC } from '../../lib/video/videoTimelineConstraints.js';
 
 export { fitFades } from '../../lib/video/videoTimelineFades.js';
@@ -123,6 +123,12 @@ export function resolveAsset(assetKind, assetFile, { allowedKinds = null, requir
 const holdFields = (raw) => {
   const holdSec = clamp(num(raw?.holdSec, 0), 0, MAX_HOLD_SEC);
   return holdSec > 0 ? { holdSec } : {};
+};
+
+// An audio track's name for the editor; omitted when it has none.
+const trackLabel = (raw) => {
+  const label = typeof raw.label === 'string' ? raw.label.trim().slice(0, TRACK_LABEL_MAX) : '';
+  return label ? { label } : {};
 };
 
 // Hand-set playback speed (`speedFps` around 24 fps) and reverse play; omitted when default so untouched clips round-trip identically.
@@ -288,6 +294,7 @@ export function validateAudio(raw) {
     return {
       assetKind,
       assetFile,
+      ...trackLabel(entry),
       startSec: Math.max(0, num(entry.startSec, 0)),
       offsetSec: Math.max(0, num(entry.offsetSec, 0)),
       durationSec,
@@ -438,6 +445,7 @@ export function normalizeProject(project) {
       ? rawAudio.tracks.filter((t) => t && typeof t === 'object').map((t) => ({
         assetKind: String(t.assetKind || ''),
         assetFile: String(t.assetFile || ''),
+        ...trackLabel(t),
         startSec: Math.max(0, num(t.startSec, 0)),
         offsetSec: Math.max(0, num(t.offsetSec, 0)),
         durationSec: Math.max(0, num(t.durationSec, 0)),

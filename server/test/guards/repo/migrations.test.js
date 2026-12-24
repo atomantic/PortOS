@@ -336,6 +336,9 @@ function missingShippedMigrations(
 
 const LAST_LEGACY_PREFIX = 462;
 const LAST_LEGACY_DB_PREFIX = 33;
+// Two pull requests took number 521 at the same time, and both files shipped. Installs record a migration by its
+// file name, and each of these changes its own data file, so neither the shared number nor their order matters.
+const SHIPPED_COLLISION = new Set(['521-claude-current-models.js', '521-quiet-wake-image-to-creative-play.js']);
 
 function collidingMigrationPrefixes(
   baseNames,
@@ -353,7 +356,7 @@ function collidingMigrationPrefixes(
     byPrefix.set(prefix, names);
   }
   return [...byPrefix].filter(([prefix, names]) => names.length > 1 && names.some(name =>
-    current.has(name) && (prefix > lastLegacyPrefix || !base.has(name)),
+    current.has(name) && !SHIPPED_COLLISION.has(name) && (prefix > lastLegacyPrefix || !base.has(name)),
   )).map(([, names]) => names);
 }
 
@@ -440,6 +443,12 @@ describe('shipped migration filenames stay stable', () => {
     it('keeps checking collisions after the legacy cutoff on a current base', () => {
       const names = ['463-first.js', '463-second.js'];
       expect(collidingMigrationPrefixes(names, names)).toEqual([names]);
+    });
+
+    it('accepts the shipped pair with number 521, but no third file', () => {
+      const pair = ['521-claude-current-models.js', '521-quiet-wake-image-to-creative-play.js'];
+      expect(collidingMigrationPrefixes(pair, pair)).toEqual([]);
+      expect(collidingMigrationPrefixes(pair, [...pair, '521-third.js'])).toEqual([[...pair, '521-third.js']]);
     });
 
     it('honours an explicit retirement and ignores test siblings', () => {

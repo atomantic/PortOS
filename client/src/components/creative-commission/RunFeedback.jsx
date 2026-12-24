@@ -45,7 +45,7 @@ export function RunFeedback({ runId, name = null, current, onRate, tasteAware = 
 
   const submit = async (value) => {
     setBusy(true);
-    try { await onRate(runId, value, note.trim(), tags); }
+    try { await onRate(runId, value, note.trim(), tasteAware ? tags : undefined); }
     finally { setBusy(false); }
   };
 

@@ -60,6 +60,24 @@ const adopt = op => {
 const recoverySnapshot = op => Object.freeze({ id: op.id, kind: op.kind, resource: op.resource, pid: op.pid, startedAt: op.startedAt,
   unsettled: op.unsettled === true, uncertaintyStamp: op.uncertaintyStamp });
 
+/**
+ * Resolves true once `admission` holds no new work, false when `signal` aborts
+ * first. The listener is removed either way, so nothing stays behind.
+ */
+export const maintenanceEnded = (admission, signal) => new Promise((resolve) => {
+  if (signal?.aborted) { resolve(false); return; }
+  const settle = (ended) => {
+    admission.events.off('changed', check);
+    signal?.removeEventListener('abort', abort);
+    resolve(ended);
+  };
+  const check = () => { if (!admission.held()) settle(true); };
+  const abort = () => settle(false);
+  admission.events.on('changed', check);
+  signal?.addEventListener('abort', abort, { once: true });
+  check();
+});
+
 export function createMaintenanceAdmission(dataDir = PATHS.data, { io = fs, ioPromises = io.promises ?? fsPromises, assertWrite = assertNotRealDataWrite,
   makeId = randomUUID, now = Date.now, verifyExclusiveReceipt = () => false, harnessAbsent, harnessOwnerPresent, harnessParentPid,
   lockRetryAttempts, lockRetryDelayMs } = {}) {

@@ -363,7 +363,7 @@ function SceneClipActionBar({
             title={videoRefusal || `Render this shot's clip as a ${tier} at ${resolution}`}>
             {sendingClip ? <Activity size={14} className="animate-spin" /> : <Video size={14} />}
             {sendingClip ? 'Sending…' : `Render ${tier}`}
-            <span className="opacity-80">{`${resolution}${tierPriced && costUsd != null ? ` · ${formatUsd(costUsd)}` : ''}`}</span>
+            <span>{`${resolution}${tierPriced && costUsd != null ? ` · ${formatUsd(costUsd)}` : ''}`}</span>
           </button>
         ))}
         {!storyboardDefault && !tierChoices && (
