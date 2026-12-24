@@ -49,7 +49,9 @@ describe('SetupBanner', () => {
     api.getCapabilities.mockResolvedValue(incomplete);
     renderBanner();
 
-    expect(await screen.findByText('Finish setup: Enable MagicDNS and a ready AI provider.')).toBeInTheDocument();
+    const messageEl = await screen.findByText('Finish setup: Enable MagicDNS and a ready AI provider.');
+    expect(messageEl).toBeInTheDocument();
+    expect(messageEl.className).not.toContain('line-clamp-2');
     await userEvent.click(screen.getByRole('button', { name: 'Review setup' }));
     expect(await screen.findByRole('link', { name: 'Leave setup' })).toBeInTheDocument();
     expect(api.getCapabilities).toHaveBeenCalledTimes(2);

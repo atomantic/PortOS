@@ -3,7 +3,7 @@ import { Link, useLocation, useNavigate, useSearchParams } from '../../lib/route
 import {
   ArrowRight, Brain, Clapperboard, ListChecks, Monitor, Sparkles, X,
 } from '../icons';
-import { PasswordRiskBlocksWelcome } from '../PasswordRiskWarning.jsx';
+import { HostSecurityStatus } from '../PasswordRiskWarning.jsx';
 import { useSocketResource } from '../../hooks/useSocketResource';
 import { getCapabilities } from '../../services/apiAppShell.js';
 import { readShellBootstrap } from '../../services/shellBootstrap.js';
@@ -51,8 +51,46 @@ function EssentialSetupRow({ dotClass, label, statusText, statusClass, actionLab
   );
 }
 
+const HOST_SECURITY_DISPLAY = {
+  protected: {
+    dotClass: 'bg-port-success',
+    statusText: 'Protected',
+    statusClass: 'text-port-success',
+    actionLabel: 'Review',
+    accent: false,
+  },
+  risk_accepted: {
+    dotClass: 'bg-port-warning',
+    statusText: 'Risk accepted',
+    statusClass: 'text-port-warning',
+    actionLabel: 'Set password',
+    accent: true,
+  },
+  unprotected: {
+    dotClass: 'bg-port-warning',
+    statusText: 'Action needed',
+    statusClass: 'text-port-warning',
+    actionLabel: 'Set password',
+    accent: true,
+  },
+  checking: {
+    dotClass: 'bg-port-text-muted',
+    statusText: 'Checking…',
+    statusClass: 'text-port-text-muted',
+    actionLabel: 'Set password',
+    accent: false,
+  },
+  unknown: {
+    dotClass: 'bg-port-text-muted',
+    statusText: 'Status unknown',
+    statusClass: 'text-port-text-muted',
+    actionLabel: 'Set password',
+    accent: false,
+  },
+};
+
 function EssentialSetupChecklist() {
-  const passwordRisk = useContext(PasswordRiskBlocksWelcome);
+  const hostSecurityStatus = useContext(HostSecurityStatus);
   const started = useRef(false);
   const { data: setupState } = useSocketResource(() => {
     const read = () => getCapabilities({ silent: true });
@@ -71,11 +109,7 @@ function EssentialSetupChecklist() {
   const providerReady = providers?.setupComplete === true || providers?.status === 'ok';
   const networkReady = network?.setupComplete === true || network?.status === 'ok';
 
-  const securityStatus = passwordRisk === true
-    ? { dotClass: 'bg-port-warning', statusText: 'Action needed', statusClass: 'text-port-warning', actionLabel: 'Set password', accent: true }
-    : passwordRisk === null
-      ? { dotClass: 'bg-gray-500', statusText: 'Checking…', statusClass: 'text-gray-400', actionLabel: 'Set password', accent: false }
-      : { dotClass: 'bg-port-success', statusText: 'Protected', statusClass: 'text-port-success', actionLabel: 'Review', accent: false };
+  const securityStatus = HOST_SECURITY_DISPLAY[hostSecurityStatus] || HOST_SECURITY_DISPLAY.unknown;
 
   return (
     <div className="mt-3 sm:mt-4 border-t border-port-border/80 pt-3 sm:pt-4">

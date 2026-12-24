@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { createMemoryRouter, RouterProvider } from '../../lib/router/index.js';
 
 const mock = vi.hoisted(() => ({
@@ -27,7 +27,7 @@ import {
   FIRST_RUN_MISSIONS,
   FIRST_RUN_SESSION_KEY,
 } from '../../lib/firstRunMissions.js';
-import { PasswordRiskBlocksWelcome } from '../PasswordRiskWarning.jsx';
+import { HostSecurityStatus } from '../PasswordRiskWarning.jsx';
 import FirstRunCard from './FirstRunCard.jsx';
 
 const FEATURES = [
@@ -37,7 +37,7 @@ const FEATURES = [
 
 const heading = 'Where do you want to start?';
 
-const renderCard = async (path = '/', { passwordRisk = false } = {}) => {
+const renderCard = async (path = '/', { hostSecurityStatus = 'protected' } = {}) => {
   const router = createMemoryRouter([
     { path: '/', element: <FirstRunCard /> },
     { path: '/apps', element: <FirstRunCard /> },
@@ -49,9 +49,9 @@ const renderCard = async (path = '/', { passwordRisk = false } = {}) => {
     { path: '/capabilities', element: <div>Capabilities</div> },
   ], { initialEntries: [path] });
   render(
-    <PasswordRiskBlocksWelcome.Provider value={passwordRisk}>
+    <HostSecurityStatus.Provider value={hostSecurityStatus}>
       <RouterProvider router={router} />
-    </PasswordRiskBlocksWelcome.Provider>,
+    </HostSecurityStatus.Provider>,
   );
   await act(async () => {});
   return router;
@@ -207,13 +207,15 @@ describe('FirstRunCard mission feature writes', () => {
 });
 
 describe('FirstRunCard essential setup checklist', () => {
-  it('renders inline without opening a modal and navigates to /settings/security when passwordRisk is true', async () => {
-    const router = await renderCard('/', { passwordRisk: true });
+  it('renders inline without opening a modal and navigates to /settings/security when unprotected', async () => {
+    const router = await renderCard('/', { hostSecurityStatus: 'unprotected' });
     expect(await screen.findByRole('heading', { name: heading })).toBeInTheDocument();
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(screen.getByText('Essential setup')).toBeInTheDocument();
     expect(screen.getByText('Host security')).toBeInTheDocument();
-    expect(screen.getByText('Action needed')).toBeInTheDocument();
+    const statusText = screen.getByText('Action needed');
+    expect(statusText).toBeInTheDocument();
+    expect(statusText).toHaveClass('text-port-warning');
     expect(screen.getByText('AI provider')).toBeInTheDocument();
     expect(screen.getByText('Not connected')).toBeInTheDocument();
     expect(screen.getByText('Tailscale HTTPS')).toBeInTheDocument();
@@ -227,6 +229,27 @@ describe('FirstRunCard essential setup checklist', () => {
     });
   });
 
+  it('shows amber Risk accepted and Set password link when risk is accepted without a password', async () => {
+    await renderCard('/', { hostSecurityStatus: 'risk_accepted' });
+    const statusText = await screen.findByText('Risk accepted');
+    expect(statusText).toHaveClass('text-port-warning');
+    expect(screen.queryByText('Protected')).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Set password' })).toHaveAttribute('href', '/settings/security');
+  });
+
+  it('shows neutral Status unknown and Checking… for unknown and checking postures', async () => {
+    await renderCard('/', { hostSecurityStatus: 'unknown' });
+    const unknownText = await screen.findByText('Status unknown');
+    expect(unknownText).toHaveClass('text-port-text-muted');
+    expect(screen.getByRole('link', { name: 'Set password' })).toHaveAttribute('href', '/settings/security');
+    cleanup();
+
+    await renderCard('/', { hostSecurityStatus: 'checking' });
+    const checkingText = await screen.findByText('Checking…');
+    expect(checkingText).toHaveClass('text-port-text-muted');
+    expect(screen.getByRole('link', { name: 'Set password' })).toHaveAttribute('href', '/settings/security');
+  });
+
   it('reflects ready capabilities and protected host security status', async () => {
     mock.getCapabilities.mockResolvedValue({
       capabilities: [
@@ -234,8 +257,9 @@ describe('FirstRunCard essential setup checklist', () => {
         { id: 'network', status: 'ok', setupComplete: true, settingsPath: '/capabilities' },
       ],
     });
-    await renderCard('/', { passwordRisk: false });
-    expect(await screen.findByText('Protected')).toBeInTheDocument();
+    await renderCard('/', { hostSecurityStatus: 'protected' });
+    const protectedText = await screen.findByText('Protected');
+    expect(protectedText).toHaveClass('text-port-success');
     expect(await screen.findAllByText('Ready')).toHaveLength(2);
     expect(screen.getByRole('link', { name: 'Review' })).toHaveAttribute('href', '/settings/security');
   });
