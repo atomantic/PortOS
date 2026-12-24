@@ -1,5 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, act, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import toast from '../ui/Toast';
 import AddToCollectionMenu from './AddToCollectionMenu';
 
 const api = vi.hoisted(() => ({
@@ -180,5 +182,78 @@ describe('AddToCollectionMenu holding collections first', () => {
 
     expect(await screen.findByRole('button', { name: /Brand New/ })).toHaveAttribute('aria-pressed', 'true');
     expect(rowTitles()[0]).toBe('Brand New');
+  });
+});
+
+describe('AddToCollectionMenu typing at once (#26672)', () => {
+  const search = () => screen.queryByRole('textbox', { name: 'Search collections…' });
+  const newName = () => screen.getByRole('textbox', { name: 'New collection name' });
+  const openLate = async () => {
+    let arrive;
+    api.listMediaCollectionSummaries.mockReturnValue(new Promise((resolve) => { arrive = resolve; }));
+    const user = userEvent.setup();
+    render(<AddToCollectionMenu item={item} />);
+    await user.click(screen.getByTitle('Add to collection'));
+    return { user, arrive: (list) => act(async () => arrive(list)) };
+  };
+
+  it('searches with what is typed before the list arrives, and Enter creates nothing', async () => {
+    const { user, arrive } = await openLate();
+    await user.keyboard('keepers{Enter}');
+    expect(search()).toHaveValue('keepers');
+    await arrive(collections);
+    expect(rowTitles()).toEqual(['Keepers']);
+    expect(search()).toHaveFocus();
+    await user.keyboard('{Enter}');
+    expect(api.createMediaCollection).not.toHaveBeenCalled();
+  });
+
+  it('creates nothing from the field for a new name until the list has loaded', async () => {
+    const { user, arrive } = await openLate();
+    await user.type(newName(), 'Fresh');
+    expect(screen.getByRole('button', { name: 'Create and add' })).toBeDisabled();
+    fireEvent.submit(newName().closest('form'));
+    expect(api.createMediaCollection).not.toHaveBeenCalled();
+    await arrive(collections);
+    expect(newName()).toHaveFocus();
+    expect(screen.getByRole('button', { name: 'Create and add' })).toBeEnabled();
+  });
+
+  it('moves the focus to the field for a new name when there are no collections', async () => {
+    const { arrive } = await openLate();
+    expect(search()).toHaveFocus();
+    await arrive([]);
+    expect(search()).toBeNull();
+    expect(newName()).toHaveFocus();
+  });
+
+  it('keeps a search in use when the list turns out short', async () => {
+    const { user, arrive } = await openLate();
+    await user.keyboard('wall');
+    await arrive(collections.slice(3));
+    expect(search()).toHaveFocus();
+    expect(rowTitles()).toEqual(['Wallpapers']);
+    await user.clear(search());
+    expect(search()).toHaveFocus();
+    expect(rowTitles()).toHaveLength(3);
+  });
+
+  it('shows the row of a name that exists, in any capitals, and creates nothing', async () => {
+    await openMenu();
+    const user = userEvent.setup();
+    await user.type(newName(), '  wallPAPERS {Enter}');
+    expect(api.createMediaCollection).not.toHaveBeenCalled();
+    expect(rowTitles()).toEqual(['Wallpapers']);
+    expect(toast).toHaveBeenCalledWith('You already have a collection with this name. Pick it in the list.');
+  });
+
+  it('keeps the focus in the window through a failed load and Retry', async () => {
+    api.listMediaCollectionSummaries.mockRejectedValueOnce(new Error('boom'));
+    const user = userEvent.setup();
+    render(<AddToCollectionMenu item={item} />);
+    await user.click(screen.getByTitle('Add to collection'));
+    await user.click(await screen.findByRole('button', { name: 'Retry' }));
+    await screen.findByRole('button', { name: /Keepers/ });
+    expect(search()).toHaveFocus();
   });
 });

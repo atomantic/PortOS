@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Plus, Search } from '../icons';
 import BrailleSpinner from '../BrailleSpinner';
@@ -43,6 +43,10 @@ import { sortByLabel } from '../../lib/sortByLabel.js';
 // `excludeId` is a single-item allow-list filter so BulkTargetPicker can hide
 // the current collection from its move/copy target list.
 //
+// The search field shows from the start and stays when the list has SEARCH_THRESHOLD
+// rows or more. `noun` names a record in messages. A new name that is already in the
+// list creates nothing: its row is searched for and shown.
+//
 // `listFirst(record)` lists the rows it accepts above the rest, each part in
 // the usual order. The split is taken once per load, so a row the user ticks
 // keeps its place. A record created after the load is judged by `listFirst`
@@ -54,6 +58,8 @@ const MENU_GAP = 6;
 const SEARCH_THRESHOLD = 6;
 
 const loadCollectionSummaries = (options) => listMediaCollectionSummaries({}, options);
+const normalizedName = (name) => (name || '').trim().toLowerCase();
+const showRow = (row) => row?.scrollIntoView?.({ block: 'nearest' });
 const collectionTitle = (record) => splitCollectionName(record.name).title;
 
 // The ids of a loaded list, and which of them `listFirst` put first. Ids not in `known` came after the load.
@@ -96,6 +102,7 @@ export default function CollectionPickerShell({
   // provenance and would misread a board that merely looks like one.
   getSortLabel = collectionTitle,
   searchPlaceholder = 'Search collections…',
+  noun = 'collection',
   listFirst = null,
 }) {
   const [collectionsState, setCollectionsState] = useState(collectionsProp ?? null);
@@ -103,7 +110,12 @@ export default function CollectionPickerShell({
   // the load error with Retry instead of the empty message ("you have no collections").
   const [loadError, setLoadError] = useState(null);
   const [loadAttempt, setLoadAttempt] = useState(0);
-  const [query, setQuery] = useState('');
+  // null until the user searches: a search in use stays on screen, however short the loaded list is.
+  const [query, setQuery] = useState(null);
+  // The row of a name that was entered as a new one but exists already.
+  const [existingId, setExistingId] = useState(null);
+  const searchRef = useRef(null);
+  const newNameRef = useRef(null);
   const [creating, setCreating] = useState(false);
   const [newName, setNewName] = useState('');
   // Taken from each loaded list as it arrives, so it never describes the list of an earlier item.
@@ -132,8 +144,8 @@ export default function CollectionPickerShell({
     triggerRef.current?.focus();
   });
 
-  // Wait for placement before claiming focus; the loading state already has
-  // a stable create field, so resolving the list never strands keyboard focus.
+  // Wait for placement before claiming focus. The search field is there while the
+  // list loads, so it takes the focus and what the user types at once is a search.
   useFocusTrap(open && Boolean(style), menuRef);
 
   // Close on outside-click — placement and scroll/resize reflow are
@@ -144,11 +156,27 @@ export default function CollectionPickerShell({
   // ref, so the inline arrow doesn't resubscribe on every parent render.
   useClickOutside([triggerRef, menuRef], open, () => onClose?.());
 
+  const receiveList = (list) => {
+    // A short list has no search field, so hand its focus on before it goes away.
+    const search = searchRef.current;
+    if (list && list.length < SEARCH_THRESHOLD && search && !search.value && search === document.activeElement) {
+      newNameRef.current?.focus();
+    }
+    setCollectionsState(list);
+  };
+
   // When the parent owns `collections`, mirror it into local state on each
   // change so the same render path works for both modes.
   useEffect(() => {
-    if (collectionsProp !== undefined) setCollectionsState(collectionsProp);
+    if (collectionsProp !== undefined) receiveList(collectionsProp);
   }, [collectionsProp]);
+
+  // Each opening starts with an empty search.
+  useEffect(() => {
+    if (open) return;
+    setQuery(null);
+    setExistingId(null);
+  }, [open]);
 
   // Auto-load only when uncontrolled (no `collections` prop) and no error. Mirrors the old
   // AddToCollectionMenu behavior of fetching when the popover opens.
@@ -161,7 +189,7 @@ export default function CollectionPickerShell({
       (data) => {
         if (cancelled) return;
         const list = Array.isArray(data) ? data : [];
-        setCollectionsState(list);
+        receiveList(list);
         if (listFirst) setLeads(leadSnapshot(list, listFirst));
         onCollectionsLoaded?.(list);
       },
@@ -173,7 +201,12 @@ export default function CollectionPickerShell({
     return () => { cancelled = true; };
   }, [open, collectionsProp, loadItems, loadAttempt]);
 
-  const retryLoad = useCallback(() => setLoadAttempt((n) => n + 1), []);
+  const retryLoad = () => {
+    // The Retry button goes away while the list loads again.
+    (searchRef.current ?? newNameRef.current)?.focus();
+    if (error) onRetry();
+    else setLoadAttempt((n) => n + 1);
+  };
 
   const filtered = useMemo(() => {
     if (!collectionsState) return null;
@@ -199,7 +232,18 @@ export default function CollectionPickerShell({
   const handleCreate = async (e) => {
     e.preventDefault();
     const name = newName.trim();
-    if (!name) return;
+    if (!name || collectionsState == null) return;
+    const existing = collectionsState.find((record) => normalizedName(record.name) === normalizedName(name));
+    if (existing) {
+      if (existing.id === excludeId) {
+        toast(`This is the ${noun} the items are in.`);
+        return;
+      }
+      setQuery(name);
+      setExistingId(existing.id);
+      toast(`You already have a ${noun} with this name. Pick it in the list.`);
+      return;
+    }
     setCreating(true);
     const created = await createItem({ name }, { silent: true }).catch((err) => {
       toast.error(err?.message || 'Create failed');
@@ -217,7 +261,7 @@ export default function CollectionPickerShell({
 
   if (!open) return null;
 
-  const showSearch = (collectionsState?.length || 0) >= SEARCH_THRESHOLD;
+  const showSearch = collectionsState == null || collectionsState.length >= SEARCH_THRESHOLD || query !== null;
   // `filtered` is null only while the list is still loading (same sentinel as
   // `collectionsState`), so it is the single render source once loaded.
   const list = filtered;
@@ -252,9 +296,13 @@ export default function CollectionPickerShell({
         <div className="relative shrink-0 mb-1.5">
           <Search className="absolute left-2 top-1/2 -translate-y-1/2 w-3 h-3 text-gray-500 pointer-events-none" />
           <input
+            ref={searchRef}
             type="text"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
+            value={query ?? ''}
+            onChange={(e) => {
+              setQuery(e.target.value || (collectionsState == null ? null : ''));
+              setExistingId(null);
+            }}
             placeholder={searchPlaceholder}
             aria-label={searchPlaceholder}
             className="w-full bg-port-bg border border-port-border rounded pl-7 pr-2 py-1 text-[11px] text-white focus:outline-none focus:border-port-accent"
@@ -264,7 +312,7 @@ export default function CollectionPickerShell({
       <div className="flex-1 min-h-0 overflow-y-auto">
         {error || loadError ? (
           <div className="p-2">
-            <ListLoadError what="collections" error={error || loadError} onRetry={error ? onRetry : retryLoad} />
+            <ListLoadError what={`${noun}s`} error={error || loadError} onRetry={error && !onRetry ? null : retryLoad} />
           </div>
         ) : (
           <>
@@ -275,14 +323,14 @@ export default function CollectionPickerShell({
               <div className="text-[11px] text-gray-500 px-2 py-2">{emptyMessage}</div>
             )}
             {list != null && collectionsState?.length > 0 && list.length === 0 && (
-              <div className="text-[11px] text-gray-500 px-2 py-2">{noMatchMessage(query)}</div>
+              <div className="text-[11px] text-gray-500 px-2 py-2">{noMatchMessage(query ?? '')}</div>
             )}
             {list != null && list.length > 0 && (
               // A real list — "list, N items" is the honest announcement for these
               // rows; the roles menu/menuitem promised arrow-key navigation this
               // popover does not implement.
               <ul>
-                {list.map((c) => <li key={c.id}>{renderItem(c, { updateCollections })}</li>)}
+                {list.map((c) => <li key={c.id} ref={c.id === existingId ? showRow : undefined}>{renderItem(c, { updateCollections })}</li>)}
               </ul>
             )}
           </>
@@ -290,6 +338,7 @@ export default function CollectionPickerShell({
       </div>
       <form onSubmit={handleCreate} className="mt-1.5 pt-1.5 border-t border-port-border flex gap-1 shrink-0">
         <input
+          ref={newNameRef}
           type="text"
           value={newName}
           onChange={(e) => setNewName(e.target.value)}
@@ -301,7 +350,7 @@ export default function CollectionPickerShell({
         />
         <button
           type="submit"
-          disabled={creating || busy || !newName.trim()}
+          disabled={creating || busy || collectionsState == null || !newName.trim()}
           className="port-studio-btn port-btn-tint pointer-coarse:min-h-11 pointer-coarse:min-w-11 px-2 py-1 text-[11px] rounded disabled:opacity-40 flex items-center gap-1"
           title={createTitle} aria-label={createTitle}
         >

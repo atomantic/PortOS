@@ -93,7 +93,7 @@ describe('lightbox organization keyboard ownership', () => {
     expect(trigger).toHaveFocus();
   });
 
-  it('keeps the loading focus target usable, then preserves row focus after a successful action', async () => {
+  it('searches while loading, hands focus to the create field for a short list, then preserves row focus after a successful action', async () => {
     let resolveList;
     api.listMediaCollectionSummaries.mockReturnValue(new Promise((resolve) => { resolveList = resolve; }));
     api.addMediaCollectionItem.mockResolvedValue({ ...records(1)[0], items: [{ kind: item.kind, ref: item.filename }] });
@@ -102,7 +102,7 @@ describe('lightbox organization keyboard ownership', () => {
     await user.click(screen.getByRole('button', { name: 'Add to collection' }));
     const picker = screen.getByRole('dialog', { name: 'Collections' });
     const createField = within(picker).getByRole('textbox', { name: 'New collection name' });
-    await waitFor(() => expect(document.activeElement).toBe(createField));
+    await waitFor(() => expect(within(picker).getByRole('textbox', { name: 'Search collections…' })).toHaveFocus());
     await act(async () => resolveList(records(1)));
     expect(document.activeElement).toBe(createField);
     await user.tab();
