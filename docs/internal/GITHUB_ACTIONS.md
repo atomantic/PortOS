@@ -243,20 +243,41 @@ Dispatch the hosted enforcement pass with
    PR checks still run.
 
 `main-health.yml` reads every finished run on `main`. A red run opens or updates the
-`main is red` issue at once, with the failed jobs and tests, a run link and the merge
-range since the nearest recorded green run. The test jobs have already run their
+`main is red` issue at once, with the failed jobs and tests, a run link, a
+`Required recovery tier: full|push` marker, and the merge range since the nearest
+recorded green run of the matching tier. The test jobs have already run their
 failed tests twice, so the report does not wait for a rerun. It used to, and a newer
 push cancelled the rerun: 33 of the 73 red runs from December 19 to 24, 2026 had no
 issue for that reason. Agents claim this issue before all others, whatever its age
 (`isMainRedIssue` in `server/lib/cos/githubActionsIssueAuthor.js`). It asks for the
 smallest change that turns `main` green, and for other faults in a second pull request.
 
+- **Coverage tiers and sticky recovery**: `scripts/ci-nightly-report.js` classifies
+  `main` runs into `full` (`Full CI Gate` passed, or `schedule` runs), `push`
+  (`Server tests (...)` passed on `push`), or `scoped` (neither passed, such as
+  generated-snapshot pushes). A red `schedule` run marks `main is red` with
+  `Required recovery tier: full`; a red `push` run marks it `push`, unless an open
+  issue already requires `full` (or has no tier marker), in which case `full` stays
+  sticky.
+- **Tier-matched bisect base and superseding**: A red `schedule` run computes its
+  suspect merge range from the latest earlier green `schedule` run with a passing
+  `Full CI Gate` job, skipping intervening green `push` runs. A red `push` run
+  compares against the latest earlier green `push` or `schedule` run. A newer `push`
+  run never supersedes an older red `schedule` run, while a newer `schedule` run can
+  supersede both `schedule` and `push` runs.
+- **Tier-matched closure proof**: Closing a `full`-tier (or legacy unmarked) alert
+  requires a passing `Full CI Gate` job across the closing run's attempts; closing a
+  `push`-tier alert requires a passing `Server tests (...)` (or `Full CI Gate`) job.
+  `server/services/mainHealthClosure.js` enforces the same tier-matched job proof via
+  the GitHub Actions jobs API before settling a claim as `ci-recovered`, failing
+  closed when job proof or tier markers are missing or unreadable.
 - A run that fails outside the tests, like an install, gets one failed-job rerun
   first, unless the run before it was red too. A green rerun with no open alert names
   the first-attempt failures in its summary.
 - A red run that was queued before a fix merged files nothing, because a newer run
   has the fix.
-- A conclusive green run closes the alert. Cancellation leaves it unchanged.
+- A conclusive green run that satisfies the open issue's required tier closes the
+  alert. Cancellation leaves it unchanged.
 - Tests that passed only in the second run are filed as `Flaky on main: <file>`.
 
 When the only blocking jobs were cancelled before GitHub assigned a runner,
