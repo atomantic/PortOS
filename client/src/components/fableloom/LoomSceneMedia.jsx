@@ -64,6 +64,7 @@ export default function LoomSceneMedia({
   onAttachVideo,
   onCancelFalVideo,
   clipLabel = null,
+  videoProvider = null,
   compact = false,
   generationDisabled = false,
   generationDisabledReason = '',
@@ -148,6 +149,7 @@ export default function LoomSceneMedia({
         onGenerateImage={onGenerateImage}
         onGenerateVideo={onGenerateVideo}
         clipLabel={clipLabel}
+        videoProvider={videoProvider}
         onAutomateFalVideo={onAutomateFalVideo}
         falActive={falActive}
         freeToolDisabled={freeToolDisabled}
@@ -198,7 +200,7 @@ function SceneMediaPreviewStatus({ compact, activeLabel, noticeJob, noticeLabel,
 
 function SceneMediaActions({
   node, compact, imageActive, videoActive, videoJob, generationDisabled,
-  generationDisabledReason, onGenerateImage, onGenerateVideo, clipLabel, onAutomateFalVideo, falActive,
+  generationDisabledReason, onGenerateImage, onGenerateVideo, clipLabel, videoProvider, onAutomateFalVideo, falActive,
   freeToolDisabled, freeToolDisabledReason, onCancelFalVideo, onAttachVideo,
   setVideoPickerOpen,
 }) {
@@ -211,7 +213,7 @@ function SceneMediaActions({
     : 'inline-flex items-center justify-center gap-1.5 rounded border border-port-border px-2.5 py-1.5 text-xs text-port-text hover:border-port-accent hover:text-port-accent disabled:opacity-45';
   return (
     <div
-      className={`grid shrink-0 gap-1 ${compact ? 'grid-cols-3' : 'grid-cols-2'}`}
+      className={`grid shrink-0 gap-1 ${compact ? 'grid-cols-[1fr_auto_1fr]' : 'grid-cols-2'}`}
       onPointerDown={stopNodeActivation}
       onClick={stopNodeActivation}
       onKeyDown={stopNodeActivation}
@@ -235,6 +237,8 @@ function SceneMediaActions({
       >
         {videoActive ? <Loader2 size={compact ? 13 : 12} className="animate-spin" /> : <Video size={compact ? 13 : 12} />}
         <span className={labelClass}>{videoActive ? 'Generating video' : node.videoHistoryId ? 'Regenerate video' : 'Generate video'}</span>
+        {/* The provider may be a paid one, so an icon alone is not enough here. */}
+        {compact && videoProvider && !videoActive && <span className="ml-1 truncate">{videoProvider}</span>}
       </button>
       <button
         type="button"
