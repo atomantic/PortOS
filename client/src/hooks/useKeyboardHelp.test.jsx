@@ -46,6 +46,40 @@ describe('useKeyboardHelp', () => {
     expect(result.current.open).toBe(false);
   });
 
+  it('toggles open on AltGr ? when single-character shortcuts are enabled and suppresses it when disabled', () => {
+    const { result } = renderHook(() => useKeyboardHelp());
+    const dispatchCtrlAltQuestion = (altGraph) => {
+      const event = new KeyboardEvent('keydown', {
+        key: '?',
+        ctrlKey: true,
+        altKey: true,
+        bubbles: true,
+        cancelable: true,
+      });
+      // happy-dom aliases getModifierState('AltGraph') to altKey, so stub explicitly to test both cases.
+      Object.defineProperty(event, 'getModifierState', {
+        value: (mod) => (mod === 'AltGraph' ? altGraph : false),
+      });
+      document.dispatchEvent(event);
+    };
+
+    // Plain Ctrl+Alt+? without AltGraph is treated as a command chord and ignored.
+    act(() => { dispatchCtrlAltQuestion(false); });
+    expect(result.current.open).toBe(false);
+
+    // AltGr+? (Windows international layouts set ctrlKey+altKey alongside AltGraph) toggles help when enabled.
+    act(() => { dispatchCtrlAltQuestion(true); });
+    expect(result.current.open).toBe(true);
+
+    act(() => { dispatchCtrlAltQuestion(true); });
+    expect(result.current.open).toBe(false);
+
+    // Disabling single-character shortcuts suppresses AltGr+? too.
+    window.localStorage.setItem(SINGLE_CHAR_SHORTCUTS_KEY, '0');
+    act(() => { dispatchCtrlAltQuestion(true); });
+    expect(result.current.open).toBe(false);
+  });
+
   it('ignores ? while another aria-modal dialog is open', () => {
     const { result } = renderHook(() => useKeyboardHelp());
     const dialog = document.createElement('div');

@@ -8,10 +8,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { LOCAL_STORAGE_BOOL_CHANGED } from '../constants/events.js';
 import {
+  clearBoolStorageFallback,
+  safeReadBoolStorage,
   safeReadJsonStorage,
-  safeReadStorage,
+  safeWriteBoolStorage,
   safeWriteJsonStorage,
-  safeWriteStorage,
 } from '../lib/safeStorage.js';
 
 // Boolean-valued `useState` mirror that round-trips through `localStorage`.
@@ -43,6 +44,7 @@ export function useLocalStorageBool(key, defaultValue = false, { format = '1' } 
     };
     const onStorage = (event) => {
       if (event.key !== null && event.key !== key) return;
+      clearBoolStorageFallback(event.key);
       syncValue(readBool(key, defaultValue));
     };
     window.addEventListener(LOCAL_STORAGE_BOOL_CHANGED, onLocalChange);
@@ -93,13 +95,11 @@ export function useLocalStoragePersisted(key, defaultValue, { parse } = {}) {
 }
 
 function readBool(key, defaultValue) {
-  const raw = safeReadStorage(key);
-  if (raw === null) return defaultValue;
-  return raw === '1' || raw === 'true';
+  return safeReadBoolStorage(key, defaultValue);
 }
 
 function writeBool(key, bool, format) {
-  safeWriteStorage(key, format === 'true' ? String(bool) : (bool ? '1' : '0'));
+  safeWriteBoolStorage(key, bool, { format });
   if (typeof window !== 'undefined' && typeof CustomEvent === 'function') {
     window.dispatchEvent(new CustomEvent(LOCAL_STORAGE_BOOL_CHANGED, { detail: { key, value: bool } }));
   }

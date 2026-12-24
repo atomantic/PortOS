@@ -266,14 +266,47 @@ describe('shouldIgnoreGlobalKey', () => {
     expect(shouldIgnoreGlobalKey({ key: 'z', ctrlKey: true, target: plainTarget }, { allowChords: true })).toBe(false);
     expect(shouldIgnoreGlobalKey({ key: 'N', altKey: true, shiftKey: true, target: plainTarget }, { allowChords: true })).toBe(false);
   });
+
+  it('treats AltGraph-composed printable characters as printable when enabled and suppresses them when disabled', () => {
+    const altGrQuestion = {
+      key: '?',
+      ctrlKey: true,
+      altKey: true,
+      metaKey: false,
+      target: plainTarget,
+      getModifierState: (mod) => mod === 'AltGraph',
+    };
+    const ctrlAltQuestion = {
+      key: '?',
+      ctrlKey: true,
+      altKey: true,
+      metaKey: false,
+      target: plainTarget,
+      getModifierState: () => false,
+    };
+
+    expect(shouldIgnoreGlobalKey(altGrQuestion)).toBe(false);
+    expect(shouldIgnoreGlobalKey(ctrlAltQuestion)).toBe(true);
+
+    window.localStorage.setItem(SINGLE_CHAR_SHORTCUTS_KEY, '0');
+    expect(shouldIgnoreGlobalKey(altGrQuestion)).toBe(true);
+    expect(shouldIgnoreGlobalKey(altGrQuestion, { enabledInDialog: true })).toBe(true);
+  });
 });
 
 describe('isSingleCharKey', () => {
-  it('matches printable single characters and Space without non-printable modifiers', () => {
+  it('matches printable single characters, Space, and AltGraph-composed characters without command modifiers', () => {
     for (const key of ['a', 'A', '0', '?', ',', '.', '[', ']', '+', '=', '-', ' ', 'Spacebar']) {
       expect(isSingleCharKey({ key }), key).toBe(true);
     }
     expect(isSingleCharKey({ key: '?', shiftKey: true })).toBe(true);
+    expect(isSingleCharKey({
+      key: '?',
+      ctrlKey: true,
+      altKey: true,
+      metaKey: false,
+      getModifierState: (mod) => mod === 'AltGraph',
+    })).toBe(true);
   });
 
   it('rejects non-character keys, modifier chords, and missing events', () => {
@@ -283,6 +316,8 @@ describe('isSingleCharKey', () => {
     expect(isSingleCharKey({ key: 's', metaKey: true })).toBe(false);
     expect(isSingleCharKey({ key: 'f', ctrlKey: true })).toBe(false);
     expect(isSingleCharKey({ key: 'n', altKey: true })).toBe(false);
+    expect(isSingleCharKey({ key: '?', ctrlKey: true, altKey: true, getModifierState: () => false })).toBe(false);
+    expect(isSingleCharKey({ key: '?', metaKey: true, getModifierState: (mod) => mod === 'AltGraph' })).toBe(false);
     expect(isSingleCharKey(null)).toBe(false);
     expect(isSingleCharKey({})).toBe(false);
   });

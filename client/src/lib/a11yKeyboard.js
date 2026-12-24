@@ -4,37 +4,57 @@
  * Makes an element with `onClick` keyboard-operable (Enter/Space, `role`, `tabIndex`), plus predicates global key handlers consult: `<div onClick={select} {...clickableProps(select)}>`.
  */
 
-import { safeReadStorage } from './safeStorage.js';
+import { safeReadBoolStorage } from './safeStorage.js';
 
 /** Storage key for the persisted single-character shortcuts preference (default enabled). */
 export const SINGLE_CHAR_SHORTCUTS_KEY = 'portos:singleCharShortcuts';
 
 /**
  * True when bare single-character shortcuts are enabled (default `true` when unset).
- * Reads through `safeReadStorage` so restricted storage environments fall back cleanly.
+ * Reads through `safeReadBoolStorage` so restricted storage environments share the
+ * in-memory fallback with `useLocalStorageBool` controls.
  * @returns {boolean}
  */
 export function areSingleCharShortcutsEnabled() {
-  const raw = safeReadStorage(SINGLE_CHAR_SHORTCUTS_KEY);
-  if (raw === null) return true;
-  return raw === '1' || raw === 'true';
+  return safeReadBoolStorage(SINGLE_CHAR_SHORTCUTS_KEY, true);
+}
+
+function isPrintableSingleChar(key) {
+  if (key === 'Spacebar') return true;
+  if (typeof key !== 'string' || key.length === 0) return false;
+  const chars = Array.from(key);
+  if (chars.length !== 1) return false;
+  const code = chars[0].codePointAt(0);
+  return code >= 0x20 && code !== 0x7f;
+}
+
+function isAltGraphPrintable(event) {
+  // Windows international layouts report AltGr as ctrlKey+altKey alongside AltGraph;
+  // Linux reports AltGraph without ctrlKey/altKey (already not a command chord).
+  return !event.metaKey
+    && Boolean(event.ctrlKey && event.altKey)
+    && isPrintableSingleChar(event.key)
+    && event.getModifierState?.('AltGraph') === true;
+}
+
+function isCommandChord(event) {
+  if (!event) return false;
+  if (event.metaKey) return true;
+  if (event.ctrlKey || event.altKey) return !isAltGraphPrintable(event);
+  return false;
 }
 
 /**
  * True for a bare single-character printable key (letters, numbers, punctuation, symbols, and Space)
- * without a non-printable modifier (`metaKey`, `ctrlKey`, `altKey`). Shift+character (such as `?`, `+`, `A`)
- * still counts as a single-character shortcut under WCAG 2.2 SC 2.1.4.
+ * without a command modifier (`metaKey`, `ctrlKey`, `altKey`). Shift+character (such as `?`, `+`, `A`)
+ * and AltGraph-composed printable characters (which Windows reports with `ctrlKey`+`altKey` and
+ * `getModifierState('AltGraph')`) still count as single-character shortcuts under WCAG 2.2 SC 2.1.4.
  * @param {KeyboardEvent} event
  * @returns {boolean}
  */
 export function isSingleCharKey(event) {
-  if (!event || event.metaKey || event.ctrlKey || event.altKey) return false;
-  if (event.key === 'Spacebar') return true;
-  if (typeof event.key !== 'string' || event.key.length === 0) return false;
-  const chars = Array.from(event.key);
-  if (chars.length !== 1) return false;
-  const code = chars[0].codePointAt(0);
-  return code >= 0x20 && code !== 0x7f;
+  if (!event || isCommandChord(event)) return false;
+  return isPrintableSingleChar(event.key);
 }
 
 /**
@@ -293,7 +313,7 @@ function isWidgetNavigation(event) {
  */
 export function shouldIgnoreGlobalKey(event, { enabledInDialog = false, ignoreRepeat = true, allowChords = false } = {}) {
   // Cheapest guards first: runs on every keystroke of every mounted consumer.
-  if (!allowChords && (event.metaKey || event.ctrlKey || event.altKey)) return true;
+  if (!allowChords && isCommandChord(event)) return true;
   if (ignoreRepeat && event.repeat) return true;
   if (!areSingleCharShortcutsEnabled() && isSingleCharKey(event)) return true;
   // A range slider moves by the navigation keys only (`isWidgetNavigation`): Space and letters stay with the page.

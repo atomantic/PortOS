@@ -27,6 +27,9 @@ export function useKeyboardHelp(disabled = false) {
         return;
       }
 
+      // ? toggle — shouldIgnoreGlobalKey treats AltGraph-composed printable characters
+      // (ctrlKey+altKey with AltGraph active) as printable rather than command chords,
+      // while still suppressing them when single-character shortcuts are disabled.
       if (e.key === '?') {
         if (shouldIgnoreGlobalKey(e, { enabledInDialog: openRef.current })) return;
         e.preventDefault();
