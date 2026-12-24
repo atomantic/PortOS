@@ -1,6 +1,6 @@
-import { execFileSync, spawnSync } from 'child_process';
-import { mkdirSync } from 'fs';
-import { join } from 'path';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { mkdirSync } from 'node:fs';
+import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../lib/mockPathsDataRoot.js';
 

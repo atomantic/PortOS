@@ -4,8 +4,8 @@
  * symlink-aware containment for publishing generated files into a managed app's repo, shared by the chiptune and sprite publishers. `lstat`-walks every existing component below the real root and refuses any symlink (dangling or contained), a wrong-kind leaf, or a realpath outside the root; a missing tail is allowed below a verified ancestor. The lexical `isPathInsideDir` can't see that `<repo>/linked-assets` is a symlink to a directory elsewhere, so a string-checked publish can be redirected out of the repo (#10894, after the Sprite equivalent #9668).
  */
 
-import { lstat, realpath } from 'fs/promises';
-import { join, relative, resolve, sep } from 'path';
+import { lstat, realpath } from 'node:fs/promises';
+import { join, relative, resolve, sep } from 'node:path';
 import { isPathAtOrInsideDir } from './pathContainment.js';
 
 /**

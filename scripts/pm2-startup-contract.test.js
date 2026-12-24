@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { readFileSync } from 'fs';
-import { createRequire } from 'module';
-import { join } from 'path';
+import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { join } from 'node:path';
 import { DEV_PM2_APPS } from './dev-start.js';
 
 const require = createRequire(import.meta.url);

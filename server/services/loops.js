@@ -12,9 +12,9 @@ import { withBackupAssetPublication } from '../lib/backupSnapshotBoundary.js';
 import { removeLegacyLoopOutput } from '../lib/loops/legacyOutput.js';
 
 import { loopEvents } from './socket/loopEvents.js';
-import { join } from 'path';
+import { join } from 'node:path';
 import { PATHS, atomicWrite, readJSONFile } from '../lib/fileUtils.js';
-import { randomUUID } from 'crypto';
+import { randomUUID } from 'node:crypto';
 import { ServerError } from '../lib/errorHandler.js';
 import { MAX_INTERVAL_MS, MIN_INTERVAL_MS, isValidLoopInterval, parseInterval } from '../lib/loopInterval.js';
 import { stopRun } from './runner.js';

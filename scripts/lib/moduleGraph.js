@@ -21,7 +21,7 @@
  * local pregate must see the next edit.
  */
 
-import { posix } from 'path';
+import { posix } from 'node:path';
 import { GUARD_CHECK_DIRS } from './guardScanners.js';
 import { MOCK_CALL_RE, moduleImports, moduleMockCalls } from './sourceTokens.js';
 

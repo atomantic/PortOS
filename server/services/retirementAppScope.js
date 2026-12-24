@@ -1,4 +1,4 @@
-import { stat } from 'fs/promises';
+import { stat } from 'node:fs/promises';
 
 /** A repository path grants no app identity; retirement needs one exact registry match. */
 export async function resolveRetirementApp(repoPath) {

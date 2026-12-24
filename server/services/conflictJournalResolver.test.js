@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterAll } from 'vitest';
-import { mkdtempSync, rmSync, mkdirSync } from 'fs';
-import { tmpdir } from 'os';
-import { join } from 'path';
+import { mkdtempSync, rmSync, mkdirSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { mockNoPeerSync, mockNoPeers, makePathsProxy } from '../lib/mockPathsDataRoot.js';
 
 const TEST_DATA_ROOT = mkdtempSync(join(tmpdir(), 'cj-resolver-test-'));
@@ -21,8 +21,8 @@ vi.mock('./creativeDirector/completionHook.js', () => ({ advanceAfterSceneSettle
 vi.mock('./creativeDirector/planAdvance.js', () => ({ advanceAfterPlanStepSettled: (...args) => dispatched(...args) }));
 
 let uuidCounter = 0;
-vi.mock('crypto', async () => {
-  const actual = await vi.importActual('crypto');
+vi.mock('node:crypto', async () => {
+  const actual = await vi.importActual('node:crypto');
   return { ...actual, randomUUID: () => `00000000-${String(++uuidCounter).padStart(8, '0')}` }; // hex, so Writers Room ids validate
 });
 

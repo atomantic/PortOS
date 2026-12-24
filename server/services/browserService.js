@@ -8,7 +8,7 @@
  */
 
 import { ISOLATED_SIDECARS_REASON, usesInstallSidecars } from '../lib/runtimeEnv.js';
-import { join } from 'path';
+import { join } from 'node:path';
 import { safeJSONParse, PATHS, sleep } from '../lib/fileUtils.js';
 import { PORTS } from '../lib/ports.js';
 import { fetchWithTimeout } from '../lib/fetchWithTimeout.js';

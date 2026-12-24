@@ -11,9 +11,9 @@
  */
 
 import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js';
-import { rename, readdir, rm, stat, cp } from 'fs/promises';
-import { existsSync } from 'fs';
-import { basename, dirname, join } from 'path';
+import { rename, readdir, rm, stat, cp } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { basename, dirname, join } from 'node:path';
 import { AGENTS_DIR, withStateLock } from './cosState.js';
 import { atomicWrite, ensureDir, safeJSONParse, tryReadFileStrict } from '../../lib/fileUtils.js';
 import { agentMatchesHistorySearch } from '../../lib/cos/cosAgentListProjection.js';

@@ -1,5 +1,5 @@
-import { spawnSync } from 'child_process';
-import { fileURLToPath } from 'url';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { parseImageExecutionMarker } from '../server/services/imageGen/local.js';
 

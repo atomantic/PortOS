@@ -1,5 +1,5 @@
 /** Brain settings: one shared meta document. */
-import { join } from 'path';
+import { join } from 'node:path';
 import { atomicWrite, ensureDir, readJSONFile, PATHS } from '../../../lib/fileUtils.js';
 import { createFileWriteQueue } from '../../../lib/fileWriteQueue.js';
 import { brainEvents } from './recordStore.js';

@@ -6,8 +6,8 @@
  * per draft; startup marks abandoned sends `delivery_unknown` without contacting a
  * provider, and such a draft stays locked until the operator records the outcome.
  */
-import { join } from 'path';
-import { isDeepStrictEqual } from 'util';
+import { join } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import { z } from '../lib/schema/index.js';
 import { v4 as uuidv4 } from '../lib/uuid.js';
 import { atomicWrite, ensureDir, PATHS, readJSONFileStrict } from '../lib/fileUtils.js';

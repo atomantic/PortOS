@@ -19,11 +19,11 @@
  * once bytes exist on disk (copied, generated, or "Copy locally") the entry is
  * ignored and pruned lazily.
  */
-import { join, extname, basename } from 'path';
-import { existsSync } from 'fs';
-import { stat } from 'fs/promises';
-import { pipeline } from 'stream/promises';
-import { randomUUID } from 'crypto';
+import { join, extname, basename } from 'node:path';
+import { existsSync } from 'node:fs';
+import { stat } from 'node:fs/promises';
+import { pipeline } from 'node:stream/promises';
+import { randomUUID } from 'node:crypto';
 import { PATHS, readJSONFile, atomicWrite } from '../../lib/fileUtils.js';
 import { localMediaFilenames } from '../../lib/mediaFileInfo.js';
 import { mapWithConcurrency } from '../../lib/mapWithConcurrency.js';

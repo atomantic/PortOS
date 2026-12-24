@@ -1,8 +1,8 @@
 /** Locate dependency directories in the checkout and its direct child packages. */
 
-import { existsSync } from 'fs';
-import { readdir, lstat } from 'fs/promises';
-import { join } from 'path';
+import { existsSync } from 'node:fs';
+import { readdir, lstat } from 'node:fs/promises';
+import { join } from 'node:path';
 
 // Dependencies are linked from the source checkout for ordinary ephemeral
 // worktrees. Dependency-update tasks opt out so package managers cannot mutate

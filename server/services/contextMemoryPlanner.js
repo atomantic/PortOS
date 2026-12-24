@@ -8,9 +8,9 @@
  * context fills instead of reserving it at load, so its native maximum is safe
  * to request and is what it recommends.
  */
-import { readFile } from 'fs/promises'
-import { homedir } from 'os'
-import { join } from 'path'
+import { readFile } from 'node:fs/promises'
+import { homedir } from 'node:os'
+import { join } from 'node:path'
 import {
   effectiveKvCacheType,
   kvLayoutFromModelInfo,

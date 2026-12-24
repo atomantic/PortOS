@@ -1,10 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-vi.mock('fs/promises', () => ({ access: vi.fn(async () => { throw Object.assign(new Error('ENOENT'), { code: 'ENOENT' }); }) }));
+vi.mock('node:fs/promises', () => ({ access: vi.fn(async () => { throw Object.assign(new Error('ENOENT'), { code: 'ENOENT' }); }) }));
 // These boot-flow tests model "the file is there" through the fs/promises mock; asset
 // completion has its own coverage in voiceModelAssets.test.js.
 vi.mock('../../lib/voice/modelAssets.js', async (importOriginal) => {
-  const { access } = await import('fs/promises');
+  const { access } = await import('node:fs/promises');
   return {
     ...(await importOriginal()),
     inspectVoiceAssetAsync: async (_kind, path) => (
@@ -21,7 +21,7 @@ vi.mock('../pm2.js', () => ({
   getAppStatusStrict: vi.fn(async () => ({ status: 'not_found' })),
 }));
 vi.mock('../../lib/fetchWithTimeout.js', () => ({ fetchWithTimeout: vi.fn(async () => ({})) }));
-vi.mock('net', () => ({ createServer: () => {
+vi.mock('node:net', () => ({ createServer: () => {
   const handlers = {};
   const server = {
     once: (event, callback) => { handlers[event] = callback; },
@@ -45,7 +45,7 @@ vi.mock('../../lib/childProcess.js', () => ({ execFile: vi.fn() }));
 vi.mock('./realtimeRuntime.js', () => ({ stopRealtimeSidecar: vi.fn(async () => {}) }));
 vi.mock('../settings.js', () => ({ getSettings: vi.fn(), updateSettings: vi.fn() }));
 
-import { access } from 'fs/promises';
+import { access } from 'node:fs/promises';
 const mockExists = (fn) => access.mockImplementation(async (path) => {
   if (!fn(path)) throw Object.assign(new Error('ENOENT'), { code: 'ENOENT' });
 });

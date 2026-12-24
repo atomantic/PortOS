@@ -12,7 +12,7 @@
  */
 
 import { createFileWriteQueue } from '../lib/fileWriteQueue.js';
-import { join } from 'path';
+import { join } from 'node:path';
 import { PATHS, atomicWrite, readJSONFile, ensureDir } from '../lib/fileUtils.js';
 import { codedError } from '../lib/codedError.js';
 import { ID_PATTERN, ID_MAX_LENGTH, NAME_MAX_LENGTH, WIDGETS_MAX, WIDGET_ID_MAX_LENGTH, GRID_COLS, GRID_ORDER_MAX, GRID_ITEM_H_MAX, GRID_LEGACY_Y_MAX, TIME_STRING_RE } from '../lib/dashboardLayoutConstraints.js';

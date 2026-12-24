@@ -10,9 +10,9 @@
  */
 
 import { bufferedSpawn } from '../lib/bufferedSpawn.js';
-import { existsSync } from 'fs';
-import { access, mkdtemp, readdir, rename, rm } from 'fs/promises';
-import { dirname, join, resolve } from 'path';
+import { existsSync } from 'node:fs';
+import { access, mkdtemp, readdir, rename, rm } from 'node:fs/promises';
+import { dirname, join, resolve } from 'node:path';
 import { ensureDir, PATHS } from '../lib/fileUtils.js';
 import { redactRemoteUrlCredentials } from '../lib/gitRemote.js';
 import { ServerError } from '../lib/http/serverError.js';

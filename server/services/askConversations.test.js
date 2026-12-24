@@ -1,10 +1,10 @@
 import { describe, it, expect, vi, beforeEach, afterAll } from 'vitest';
-import { mkdirSync, rmSync } from 'fs';
+import { mkdirSync, rmSync } from 'node:fs';
 
 const { TEMP_ROOT } = vi.hoisted(() => {
-  const { mkdtempSync } = require('fs');
-  const { tmpdir } = require('os');
-  const { join } = require('path');
+  const { mkdtempSync } = require('node:fs');
+  const { tmpdir } = require('node:os');
+  const { join } = require('node:path');
   return { TEMP_ROOT: mkdtempSync(join(tmpdir(), 'ask-conversations-')) };
 });
 
@@ -241,7 +241,7 @@ describe('askConversations', () => {
       const stale = await convs.createConversation({ title: 'stale' });
       // Backdate the file by writing a stale updatedAt. We cheat by re-saving
       // the conversation with an old timestamp via the underlying path.
-      const { writeFileSync, readFileSync } = await import('fs');
+      const { writeFileSync, readFileSync } = await import('node:fs');
       const path = convs.__test.pathFor(stale.id);
       const data = JSON.parse(readFileSync(path, 'utf-8'));
       data.updatedAt = new Date(Date.now() - 31 * 24 * 60 * 60 * 1000).toISOString();
@@ -253,7 +253,7 @@ describe('askConversations', () => {
 
     it('does not prune a conversation that received a turn after the sweep first read it', async () => {
       const stale = await convs.createConversation({ title: 'raced' });
-      const { writeFileSync, readFileSync } = await import('fs');
+      const { writeFileSync, readFileSync } = await import('node:fs');
       const path = convs.__test.pathFor(stale.id);
       const data = JSON.parse(readFileSync(path, 'utf-8'));
       data.updatedAt = new Date(Date.now() - 31 * 24 * 60 * 60 * 1000).toISOString();
@@ -282,7 +282,7 @@ describe('askConversations', () => {
 
     it('omits a conversation deleted after the sweep first read it', async () => {
       const gone = await convs.createConversation({ title: 'deleted mid-sweep' });
-      const { writeFileSync, readFileSync } = await import('fs');
+      const { writeFileSync, readFileSync } = await import('node:fs');
       const path = convs.__test.pathFor(gone.id);
       const data = JSON.parse(readFileSync(path, 'utf-8'));
       data.updatedAt = new Date(Date.now() - 31 * 24 * 60 * 60 * 1000).toISOString();
@@ -298,7 +298,7 @@ describe('askConversations', () => {
     it('keeps promoted conversations regardless of age', async () => {
       const promoted = await convs.createConversation({ title: 'pinned' });
       await convs.setPromoted(promoted.id, true);
-      const { writeFileSync, readFileSync } = await import('fs');
+      const { writeFileSync, readFileSync } = await import('node:fs');
       const path = convs.__test.pathFor(promoted.id);
       const data = JSON.parse(readFileSync(path, 'utf-8'));
       data.updatedAt = new Date(Date.now() - 365 * 24 * 60 * 60 * 1000).toISOString();

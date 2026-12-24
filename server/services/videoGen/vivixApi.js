@@ -15,7 +15,7 @@
  * an abandoned job keeps rendering and is billed.
  */
 
-import { readFile } from 'fs/promises';
+import { readFile } from 'node:fs/promises';
 import { assertHeaderSafeKey } from '../../lib/headerSafeKey.js';
 import { maintenance } from '../../lib/maintenanceAdmission.js';
 import { cancelRemoteJobOnce, createRemoteJobEntry, pollRemoteJob } from '../../lib/provider/remoteMediaJobPoll.js';

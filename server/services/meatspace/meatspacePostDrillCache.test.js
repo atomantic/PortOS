@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 // Mock file I/O so tests never touch disk. readFile rejects (no cache file
 // on disk yet) so loadCache() starts every CACHEABLE_TYPES entry at [].
-vi.mock('fs/promises', () => ({
+vi.mock('node:fs/promises', () => ({
   readFile: vi.fn().mockRejectedValue(new Error('ENOENT')),
 }));
 
@@ -123,7 +123,7 @@ describe('meatspacePostDrillCache — on-disk cache shape', () => {
   });
 
   it('infers primed from a legacy flat-shape file ({ [type]: [...] }, no primedTypes key)', async () => {
-    const { readFile } = await import('fs/promises');
+    const { readFile } = await import('node:fs/promises');
     readFile.mockResolvedValueOnce(JSON.stringify({
       'compound-chain': [{ type: 'compound-chain', challenges: [] }],
       'bridge-word': [],
@@ -136,7 +136,7 @@ describe('meatspacePostDrillCache — on-disk cache shape', () => {
   });
 
   it('stays warm across a restart that lands mid-drain (persisted primedTypes, 0 on-disk drills)', async () => {
-    const { readFile } = await import('fs/promises');
+    const { readFile } = await import('node:fs/promises');
     readFile.mockResolvedValueOnce(JSON.stringify({
       drills: { 'compound-chain': [] },
       primedTypes: ['compound-chain'],

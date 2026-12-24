@@ -1,6 +1,6 @@
 import { exec, execFile } from '../../lib/childProcess.js';
 import { basename } from 'node:path';
-import { promisify } from 'util';
+import { promisify } from 'node:util';
 import { getSpawnedAgent, getSpawnedAgentPids } from './agentState.js';
 import { killAgent } from './agentOrchestrator.js';
 

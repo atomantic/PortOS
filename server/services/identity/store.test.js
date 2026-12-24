@@ -1,9 +1,9 @@
 import { meatspaceEvents } from '../meatspace/meatspaceEvents.js';
 import { dashboardEvents } from '../dashboardEvents.js';
 import { describe, it, expect, vi, beforeEach, afterAll } from 'vitest';
-import { chmodSync, statSync, mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'fs';
-import { tmpdir } from 'os';
-import { join } from 'path';
+import { chmodSync, statSync, mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { makePathsProxy } from '../../lib/mockPathsDataRoot.js';
 
 // Real files off a temp tree — the point of these tests is the READ path, so

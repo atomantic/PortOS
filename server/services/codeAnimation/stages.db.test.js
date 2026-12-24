@@ -1,14 +1,14 @@
 /** Bounded production stages → PostgreSQL → managed files; synthetic renders, no provider. */
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
-import { access, readFile } from 'fs/promises';
-import { join } from 'path';
-import { createHash } from 'crypto';
+import { access, readFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { createHash } from 'node:crypto';
 import { lazyTempDataRoot, makePathsProxy, cleanupTempDataRoots } from '../../lib/mockPathsDataRoot.js';
 vi.mock('../../lib/paths.js', async importOriginal =>
   makePathsProxy(await importOriginal(), { dataRoot: () => lazyTempDataRoot('code-animation-stages-') }));
 // Inject faults into the selected owned staging tree; all other storage stays real.
 const stagingFaults = vi.hoisted(() => ({ write: false, cleanup: false, afterReserve: null, target: '/render/', directory: null, publication: false, beforeStart: null, beforeHistory: null }));
-vi.mock('fs/promises', async importOriginal => {
+vi.mock('node:fs/promises', async importOriginal => {
   const real = await importOriginal();
   return {
     ...real,

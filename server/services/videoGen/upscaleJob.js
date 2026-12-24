@@ -19,10 +19,10 @@
  *    peer. See the privacy rules in AGENTS.md.
  */
 
-import { existsSync } from 'fs';
-import { randomUUID, randomInt } from 'crypto';
-import { join } from 'path';
-import { tmpdir } from 'os';
+import { existsSync } from 'node:fs';
+import { randomUUID, randomInt } from 'node:crypto';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
 import { PATHS } from '../../lib/fileUtils.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { createLineReader } from '../../lib/streamLines.js';

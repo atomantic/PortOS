@@ -4,10 +4,10 @@ import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js'
 import { FINISHED_OUTPUT_ADMISSION_MS } from '../../lib/backupPublicationWait.js';
 import { discardUnpublishedVideo } from './generateVideoHelpers.js';
 
-import { existsSync } from 'fs';
-import { join, basename } from 'path';
-import { tmpdir } from 'os';
-import { randomUUID } from 'crypto';
+import { existsSync } from 'node:fs';
+import { join, basename } from 'node:path';
+import { tmpdir } from 'node:os';
+import { randomUUID } from 'node:crypto';
 import { PATHS, writeFileGuarded, unlinkGuarded } from '../../lib/fileUtils.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { carriedPromptAdditions, sentPromptRecord } from '../../lib/modelInput.js';

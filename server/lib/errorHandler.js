@@ -7,7 +7,7 @@
  */
 
 import { emitToOperatorsOn } from './socketAudience.js';
-import { EventEmitter } from 'events';
+import { EventEmitter } from 'node:events';
 import { getErrorCode, ServerError } from './http/serverError.js';
 import { scrubSecretTokens } from './secretText.js';
 import { redactOutput } from './commandSecurity.js';

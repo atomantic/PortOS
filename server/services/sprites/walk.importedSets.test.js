@@ -1,8 +1,8 @@
 import { TEST_ROOT, executeTuiRun, it, runWalkPostprocess, sha256 } from './walk.testFixtures.js';
 import { describe, expect } from 'vitest';
-import { existsSync } from 'fs';
-import { join } from 'path';
-import { mkdir, writeFile, readFile } from 'fs/promises';
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
+import { mkdir, writeFile, readFile } from 'node:fs/promises';
 import { lockAllAnchors } from './spriteTestFixtures.js';
 const records = await import('./records.js');
 

@@ -1,4 +1,4 @@
-import { join } from 'path';
+import { join } from 'node:path';
 import { getProviderById } from '../provider/providers.js';
 import { buildPrompt } from '../promptService.js';
 import { extractJson } from '../../lib/jsonExtract.js';

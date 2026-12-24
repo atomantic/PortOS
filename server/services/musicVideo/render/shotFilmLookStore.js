@@ -1,7 +1,7 @@
 /** Store video-wide film looks for cached Music Video renders. */
 
-import { mkdir, readFile } from 'fs/promises';
-import { join } from 'path';
+import { mkdir, readFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { safeJSONParse, atomicWrite } from '../../../lib/fileUtils.js';
 import { createKeyCachedQueue } from '../../../lib/createKeyCachedQueue.js';
 import { hash } from './shotSegmentPlan.js';

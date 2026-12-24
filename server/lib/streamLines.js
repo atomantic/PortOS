@@ -5,7 +5,7 @@
 // across a boundary stitches back instead of becoming two replacement characters; plain strings pushed by tests pass straight through. Each stream needs its OWN reader (a shared carry would splice a stdout partial onto a stderr chunk and corrupt marker lines).
 // `splitRe` defaults to `/\r?\n/` (blank lines preserved as empty strings); pass `/[\r\n]+/` for torch/tqdm progress bars redrawing with a bare `\r`. A collapsing regex collapses runs WITHIN a chunk, but a run split across a boundary can yield one empty segment: every caller of that option filters empty lines.
 
-import { StringDecoder } from 'string_decoder';
+import { StringDecoder } from 'node:string_decoder';
 
 const DEFAULT_SPLIT_RE = /\r?\n/;
 // Clamp so a stream that never emits a separator (a child writing megabytes with no newline) can't grow the carry buffer without bound: at the threshold the oversized carry is flushed as a line and reset.

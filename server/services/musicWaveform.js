@@ -29,9 +29,9 @@
  * Provider Usage Policy — no cold bootstrap).
  */
 
-import { mkdtemp, rm } from 'fs/promises';
-import { tmpdir } from 'os';
-import { join } from 'path';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { ServerError } from '../lib/errorHandler.js';
 import { trimTo } from '../lib/textUtils.js';
 import { pcmToWavBuffer } from '../lib/chiptuneRender.js';

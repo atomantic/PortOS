@@ -1,5 +1,5 @@
 /** Persist completion and cleanup receipts on live or archived CoS completion records. */
-import { join } from 'path';
+import { join } from 'node:path';
 import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js';
 import { tryReadFile } from '../../lib/fileUtils.js';
 import { COMPLETION_RECEIPT_VERSION } from '../../lib/agent/agentCompletionStages.js';

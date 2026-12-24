@@ -20,7 +20,7 @@
 // missing/failed/scoped gate, an unreachable checks API — reports
 // `verified=false`, and the release workflow runs the complete suite.
 
-import { spawnSync } from 'child_process';
+import { spawnSync } from 'node:child_process';
 import { isDirectlyInvoked } from './lib/directInvocation.js';
 import { writeStepOutput } from './lib/githubOutput.js';
 

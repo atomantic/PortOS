@@ -1,5 +1,5 @@
 /** Validates a local source clip and identifies the file that fal may upload for editing or extension. */
-import { lstat } from 'fs/promises';
+import { lstat } from 'node:fs/promises';
 import { ServerError } from '../../lib/errorHandler.js';
 import { probeVideoDuration, probeVideoStreamInfo, safeUnder } from '../../lib/ffmpeg.js';
 import { PATHS } from '../../lib/fileUtils.js';

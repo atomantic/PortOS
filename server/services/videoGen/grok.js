@@ -22,10 +22,10 @@
 
 import { cliExitFailure, createCliMediaJobRunner, harvestStagedFile } from '../../lib/cliMediaJobRunner.js';
 import { storyboardGuidanceMeta } from './storyboardGuidance.js';
-import { mkdir, stat } from 'fs/promises';
-import { basename, join } from 'path';
-import { tmpdir } from 'os';
-import { randomUUID } from 'crypto';
+import { mkdir, stat } from 'node:fs/promises';
+import { basename, join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { randomUUID } from 'node:crypto';
 import { atomicWrite, ensureDir, PATHS, copyFileGuarded, unlinkGuarded } from '../../lib/fileUtils.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { closeJobAfterDelay } from '../../lib/sseUtils.js';

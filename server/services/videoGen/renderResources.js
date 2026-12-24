@@ -1,7 +1,7 @@
 /** Manages execution evidence, the heavy-job claim and unpublished files for a local video render. */
 
 import { createFileWriteQueue } from '../../lib/fileWriteQueue.js';
-import { join } from 'path';
+import { join } from 'node:path';
 import { PATHS, rmGuarded } from '../../lib/fileUtils.js';
 import { claimHeavyLocalJob } from '../../lib/heavyJobClaim.js';
 import { killWithEscalation } from '../../lib/killWithEscalation.js';

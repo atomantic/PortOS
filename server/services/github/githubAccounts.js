@@ -16,7 +16,7 @@
  * and left untouched. Rsync backups include it. Removing an account also
  * deletes its rows in the notification tables and its decision examples.
  */
-import { join } from 'path';
+import { join } from 'node:path';
 import { z } from '../../lib/schema/index.js';
 import { v4 as uuidv4 } from '../../lib/uuid.js';
 import { atomicWrite, ensureDir, PATHS, readJSONFile } from '../../lib/fileUtils.js';

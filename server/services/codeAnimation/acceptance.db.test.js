@@ -1,9 +1,9 @@
 /** Public acceptance routes: frozen promotion, stale detection, and failed-run isolation. */
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 import express from '../../lib/http/index.js';
-import { chmod, mkdir, readFile, writeFile } from 'fs/promises';
-import { createHash, randomUUID } from 'crypto';
-import { join } from 'path';
+import { chmod, mkdir, readFile, writeFile } from 'node:fs/promises';
+import { createHash, randomUUID } from 'node:crypto';
+import { join } from 'node:path';
 import { lazyTempDataRoot, makePathsProxy, cleanupTempDataRoots } from '../../lib/mockPathsDataRoot.js';
 vi.mock('../../lib/paths.js', async original => makePathsProxy(await original(), { dataRoot: () => lazyTempDataRoot('animation-acceptance-') }));
 const historyFault = vi.hoisted(() => ({ beforeSave: null }));

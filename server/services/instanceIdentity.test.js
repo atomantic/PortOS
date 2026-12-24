@@ -17,7 +17,7 @@ const { ensureDirMock, atomicWriteMock } = vi.hoisted(() => ({
 }));
 
 // Mock dependencies before importing the module
-vi.mock('fs/promises', () => ({
+vi.mock('node:fs/promises', () => ({
   writeFile: vi.fn().mockResolvedValue(undefined),
   rename: vi.fn().mockResolvedValue(undefined),
   chmod: vi.fn().mockResolvedValue(undefined)

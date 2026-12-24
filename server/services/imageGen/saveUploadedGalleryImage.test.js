@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeAll, afterAll, afterEach } from 'vitest';
-import { mkdtempSync, rmSync, existsSync, readFileSync, readdirSync, writeFileSync } from 'fs';
-import { join } from 'path';
-import { tmpdir } from 'os';
+import { mkdtempSync, rmSync, existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
 import sharp from 'sharp';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { makePathsProxy } from '../../lib/mockPathsDataRoot.js';
@@ -83,7 +83,7 @@ vi.mock('../../lib/backupSnapshotBoundary.js', async original => {
   } };
 });
 
-vi.mock('fs/promises', async original => {
+vi.mock('node:fs/promises', async original => {
   const actual = await original();
   return { ...actual, rename: (...args) => measureStage('publish-rename', () => actual.rename(...args)) };
 });

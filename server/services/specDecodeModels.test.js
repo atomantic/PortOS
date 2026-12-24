@@ -1,8 +1,8 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'fs/promises';
-import { homedir, tmpdir } from 'os';
-import { dirname, isAbsolute, join, relative, resolve } from 'path';
-import { Readable } from 'stream';
+import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { homedir, tmpdir } from 'node:os';
+import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
+import { Readable } from 'node:stream';
 import {
   downloadSpecDecodeModel,
   cancelSpecDecodeModelDownload,
@@ -426,7 +426,7 @@ describe('downloadSpecDecodeModel', () => {
 
     await expect(downloadSpecDecodeModel({ presetId: 'test-preset', role: 'model' }))
       .rejects.toThrow(/connection reset/);
-    const { readdir } = await import('fs/promises');
+    const { readdir } = await import('node:fs/promises');
     // The partial survives for a Range-resume, alongside the ETag sidecar
     // recorded up front so that resume can send If-Range.
     expect((await readdir(dir)).sort()).toEqual(['base.gguf.partial', 'base.gguf.partial.etag']);
@@ -457,7 +457,7 @@ describe('downloadSpecDecodeModel', () => {
     expect(cancelSpecDecodeModelDownload({ presetId: 'test-preset', role: 'model' })).toBe(true);
     await expect(download).rejects.toMatchObject({ code: 'SPEC_DOWNLOAD_CANCELLED' });
 
-    const { readdir } = await import('fs/promises');
+    const { readdir } = await import('node:fs/promises');
     expect(await readdir(dir)).toEqual([]);
     expect(frames.at(-1)).toMatchObject({ event: 'cancelled', message: 'Download cancelled' });
   });

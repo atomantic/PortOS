@@ -1,6 +1,6 @@
 /** Probe registered peers, handle announcements and wake peers in backoff. */
-import net from 'net';
-import dns from 'dns/promises';
+import net from 'node:net';
+import dns from 'node:dns/promises';
 import { PROBE_TIMEOUT_MS, peerLogLabel, validHost, validName } from './peerRecord.js';
 import { listPendingDiscoveries, recordPendingDiscovery } from './peerDiscoveryQueue.js';
 import { connectToPeer, disconnectFromPeer } from '../peer/peerSocketRelay.js';

@@ -14,7 +14,7 @@
  * from here, so importing it back would close a load-order cycle.
  */
 
-import { existsSync } from 'fs';
+import { existsSync } from 'node:fs';
 import { sha256File, rmGuarded } from '../../lib/fileUtils.js';
 import { deleteSyncBaseHash, withBaseHashFlushBatch } from '../../lib/conflictJournal.js';
 import { backupSnapshotCutPending, withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js';

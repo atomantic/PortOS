@@ -9,8 +9,8 @@
 // boot, firing any that came due while the process was down), and a near-
 // identical `(label, fireAt)` request is collapsed onto the existing timer.
 
-import { randomUUID } from 'crypto';
-import { join } from 'path';
+import { randomUUID } from 'node:crypto';
+import { join } from 'node:path';
 import { PATHS, atomicWrite, readJSONFile } from '../../lib/fileUtils.js';
 import { createFileWriteQueue } from '../../lib/fileWriteQueue.js';
 import { addNotification, NOTIFICATION_TYPES, PRIORITY_LEVELS } from '../notifications.js';

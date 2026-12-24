@@ -1,6 +1,6 @@
 /** Sync only the fields MortalLoom and PortOS both understand. Planning data lives in PortOS. */
-import { randomUUID } from 'crypto';
-import { isDeepStrictEqual } from 'util';
+import { randomUUID } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
 import { storeFailure } from './mortalLoomCommit.js';
 import { NATIVE_CATEGORIES, NATIVE_GOAL_STATUSES, NATIVE_GOAL_TYPES, NATIVE_HORIZONS } from './mortalLoomSchema.js';
 

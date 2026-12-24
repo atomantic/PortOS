@@ -11,7 +11,7 @@
 
 import { applyImageVisualProfile } from './imageGen/visualProfile.js';
 import { resolveUniverseVisualProfile } from '../lib/universe/universeVisualProfile.js';
-import { randomUUID } from 'crypto';
+import { randomUUID } from 'node:crypto';
 import * as svc from './universeBuilder.js';
 import { assertMediaQueueRoom } from './mediaJobQueue/index.js';
 import { enqueueImageBatch } from './mediaJobQueue/admission.js';

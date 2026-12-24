@@ -2,8 +2,8 @@ import { TEST_ROOT, executeTuiRun, it, prepareWalkAnchorChromaInput, probeVideoD
 import { on } from 'node:events';
 import { spriteEvents } from './events.js';
 import { describe, expect, vi } from 'vitest';
-import { join } from 'path';
-import { mkdir, writeFile, readFile } from 'fs/promises';
+import { join } from 'node:path';
+import { mkdir, writeFile, readFile } from 'node:fs/promises';
 import { acquireBackupSnapshotCut, _backupSnapshotWaitersForTests } from '../../lib/backupSnapshotBoundary.js';
 import { lockAllAnchors, lockAllAnchorsReal, expectCarriesCorrection, normalizeManifestForComparison } from './spriteTestFixtures.js';
 const records = await import('./records.js');

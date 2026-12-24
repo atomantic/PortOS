@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { mkdtemp, readFile, rm, writeFile } from 'fs/promises';
-import { tmpdir } from 'os';
-import { join } from 'path';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { createDaemonLogFiles, createDaemonWatcher, createOnDemandDaemon, createPm2ExitTail, waitForDaemonReady, reapIdleDaemons, _resetIdleDaemonsForTests } from './managedDaemon.js';
 
 const makeWatcher = (overrides = {}) => {

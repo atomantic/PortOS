@@ -33,8 +33,8 @@
  * is the shared jev agreement counter — counts only, never a premise.
  */
 
-import { join } from 'path';
-import { stat } from 'fs/promises';
+import { join } from 'node:path';
+import { stat } from 'node:fs/promises';
 import { tryReadFileStrict } from '../lib/jsonIo.js';
 import { formatClauseCitation, parsePrdClauses, PRD_CLAUSE_SOURCES } from '../lib/prdClauses.js';
 import {

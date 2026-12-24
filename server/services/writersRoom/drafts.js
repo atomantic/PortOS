@@ -1,10 +1,10 @@
 // Writers Room drafts — draft body persistence, lineage edits, version snapshots and the Film soundtrack/finishing/previz slot saves, all under the per-work write queue.
 
 import { ServerError } from '../../lib/errorHandler.js';
-import { randomUUID } from 'crypto';
+import { randomUUID } from 'node:crypto';
 import { isUtf8 } from 'node:buffer';
 import { isDeepStrictEqual } from 'node:util';
-import { readFile } from 'fs/promises';
+import { readFile } from 'node:fs/promises';
 import { filmScript, stableFilmShotIds } from '../../lib/film/filmScript.js';
 import { cleanShotFinishing } from '../../lib/film/shotFinishing.js';
 import { cleanCameraSetups } from '../../lib/film/camera/filmCameraSetups.js';

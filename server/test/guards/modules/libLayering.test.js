@@ -13,10 +13,10 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import { readdirSync } from 'fs';
+import { readdirSync } from 'node:fs';
 import { isBuiltin } from 'node:module';
 import { posix } from 'node:path';
-import { dirname, join, relative, resolve, sep } from 'path';
+import { dirname, join, relative, resolve, sep } from 'node:path';
 import { guardCorpus, readText, REPO_ROOT } from '../../../../scripts/lib/guardCorpus.js';
 import { moduleImports } from '../../../../scripts/lib/sourceTokens.js';
 

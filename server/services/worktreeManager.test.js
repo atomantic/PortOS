@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeAll, afterAll, beforeEach, afterEach } from 'vitest';
-import { dirname, join } from 'path';
+import { dirname, join } from 'node:path';
 
 // Stub every git operation; lifecycle tests exercise the real service without
 // creating, changing or removing a live repository.
@@ -14,12 +14,12 @@ const execGitMock = vi.fn();
 vi.mock('../lib/execGit.js', () => ({ execGit: (...args) => execGitMock(...args) }));
 
 // Stub filesystem effects as well as git so destructive cleanup stays in fixtures.
-vi.mock('fs', () => {
+vi.mock('node:fs', () => {
   const realpathSync = vi.fn(p => p);
   realpathSync.native = realpathSync;
   return { existsSync: vi.fn().mockReturnValue(true), realpathSync };
 });
-vi.mock('fs/promises', () => ({
+vi.mock('node:fs/promises', () => ({
   lstat: vi.fn().mockResolvedValue({}),
   readFile: vi.fn().mockResolvedValue(''),
   readdir: vi.fn().mockResolvedValue([]),
@@ -73,9 +73,9 @@ const {
   WORKTREE_ADD_TIMEOUT_MS,
 } = await import('./worktreeManager.js');
 const { isPathInsideDir } = await import('../lib/fileUtils.js');
-const { win32 } = await import('path');
-const { existsSync, realpathSync } = await import('fs');
-const { lstat, readdir, rm, rmdir, stat, readlink, symlink, unlink } = await import('fs/promises');
+const { win32 } = await import('node:path');
+const { existsSync, realpathSync } = await import('node:fs');
+const { lstat, readdir, rm, rmdir, stat, readlink, symlink, unlink } = await import('node:fs/promises');
 const { PATHS } = await import('../lib/fileUtils.js');
 
 describe('completed branch archival boundary', () => {
@@ -2167,8 +2167,8 @@ describe.skipIf(skipHeavyIntegration)('removeWorktree prunable empty residue (re
     vi.doMock('../lib/paths.js', async importOriginal => pathsMock.makeProxy(await importOriginal()));
     vi.doMock('./instanceIdentity.js', () => mockTestIdentity());
 
-    ({ existsSync: realExistsSync } = await import('fs'));
-    ({ mkdir: realMkdir, readdir: realReaddir, rm: realRm, writeFile: realWriteFile } = await import('fs/promises'));
+    ({ existsSync: realExistsSync } = await import('node:fs'));
+    ({ mkdir: realMkdir, readdir: realReaddir, rm: realRm, writeFile: realWriteFile } = await import('node:fs/promises'));
     ({ execGit: realExecGit } = await import('../lib/execGit.js'));
     ({ materializeGitRepo } = await import('../lib/gitTestRepo.js'));
     ({ PATHS: realPaths } = await import('../lib/fileUtils.js'));

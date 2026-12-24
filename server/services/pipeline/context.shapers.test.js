@@ -12,8 +12,8 @@ tryReadFile: vi.fn().mockResolvedValue(null),
 }));
 
 let uuidCounter = 0;
-vi.mock('crypto', async () => {
-  const actual = await vi.importActual('crypto');
+vi.mock('node:crypto', async () => {
+  const actual = await vi.importActual('node:crypto');
   return { ...actual, randomUUID: () => `uuid-${++uuidCounter}` };
 });
 

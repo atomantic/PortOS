@@ -1,6 +1,6 @@
 /** Read-only workspace/dependency ownership shared by startup and pregate. */
-import { lstatSync, readFileSync, realpathSync, readlinkSync } from 'fs';
-import { join, resolve } from 'path';
+import { lstatSync, readFileSync, realpathSync, readlinkSync } from 'node:fs';
+import { join, resolve } from 'node:path';
 
 export function dependencyWorkspaces(root) {
   return ['client', 'server'].map(label => ({

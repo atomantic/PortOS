@@ -1,9 +1,9 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
-import { Readable, Writable } from 'stream';
-import { deflateRawSync } from 'zlib';
-import { writeFile, rm, mkdtemp } from 'fs/promises';
-import { join } from 'path';
-import { tmpdir } from 'os';
+import { Readable, Writable } from 'node:stream';
+import { deflateRawSync } from 'node:zlib';
+import { writeFile, rm, mkdtemp } from 'node:fs/promises';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
 import { parseZip, collectZipEntry, isZipUpload, collectZipEntries } from './zipStream.js';
 
 const LOCAL_SIG = 0x04034b50;

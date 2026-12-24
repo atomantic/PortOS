@@ -1,11 +1,11 @@
 import { describe, it, expect, vi, beforeEach, afterEach, beforeAll } from 'vitest';
-import { readFile, writeFile, rm, mkdir } from 'fs/promises';
-import { mkdtempSync, rmSync, writeFileSync, readFileSync, readdirSync, existsSync, mkdirSync } from 'fs';
-import { join } from 'path';
-import { tmpdir } from 'os';
-import { createHash } from 'crypto';
+import { readFile, writeFile, rm, mkdir } from 'node:fs/promises';
+import { mkdtempSync, rmSync, writeFileSync, readFileSync, readdirSync, existsSync, mkdirSync } from 'node:fs';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { createHash } from 'node:crypto';
 import { pinPlatform } from './testHelper.js';
-import * as fsPromises from 'fs/promises';
+import * as fsPromises from 'node:fs/promises';
 
 const { execFileMock } = vi.hoisted(() => ({ execFileMock: vi.fn() }));
 vi.mock('./childProcess.js', async (importOriginal) => ({
@@ -14,7 +14,7 @@ vi.mock('./childProcess.js', async (importOriginal) => ({
 }));
 // Every wrapped fs/promises function delegates to the real implementation by default;
 // individual tests override with `mockRejectedValueOnce` etc. (see fileUtils.testFixtures.js).
-vi.mock('fs/promises', async (importOriginal) => {
+vi.mock('node:fs/promises', async (importOriginal) => {
   const actual = await importOriginal();
   return {
     ...actual,
@@ -426,10 +426,10 @@ describe('fileUtils', () => {
         // default — a plain writeFile(existing) kept the inode's mode, and
         // atomicWrite mirrors that.
         writeFileSync(target, '{"token":"old"}', { mode: 0o600 });
-        const { chmodSync } = await import('fs');
+        const { chmodSync } = await import('node:fs');
         chmodSync(target, 0o600); // ensure 600 regardless of umask at creation
         await atomicWrite(target, { token: 'new' });
-        const { statSync } = await import('fs');
+        const { statSync } = await import('node:fs');
         expect(statSync(target).mode & 0o777).toBe(0o600);
         expect(JSON.parse(await readFile(target, 'utf8'))).toEqual({ token: 'new' });
       }
@@ -472,7 +472,7 @@ describe('fileUtils', () => {
         // atomic-write semantics — it does NOT follow the symlink to update the
         // backing file. Following would reintroduce the non-atomic in-place
         // truncate atomicWrite exists to avoid. See the JSDoc + issue #1893.
-        const { symlinkSync, lstatSync } = await import('fs');
+        const { symlinkSync, lstatSync } = await import('node:fs');
         const backing = join(tmpRoot, 'backing.json');
         const link = join(tmpRoot, 'link.json');
         writeFileSync(backing, '{"orig":true}');

@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import os from 'os';
-import path from 'path';
-import fs from 'fs';
+import os from 'node:os';
+import path from 'node:path';
+import fs from 'node:fs';
 
 // `lms` drives the tuned load. Stubbed rather than shelled out to: the tests must
 // stay hermetic, and a real `lms load` would page a multi-gigabyte GGUF into the
@@ -13,7 +13,7 @@ vi.mock('../lib/bufferedSpawn.js', () => ({ bufferedSpawn: (...args) => lmsSpawn
 // macOS). Redirected to a temp dir so the assertion never depends on whether
 // the developer's machine happens to have LM Studio.
 const fakeHome = { path: null };
-vi.mock('os', async (importOriginal) => {
+vi.mock('node:os', async (importOriginal) => {
   const actual = await importOriginal();
   const homedir = () => fakeHome.path ?? actual.homedir();
   return { ...actual, homedir, default: { ...actual, homedir } };

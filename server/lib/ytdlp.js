@@ -3,7 +3,7 @@
  * cached lookup after a package change so it takes effect without a restart.
  */
 
-import { existsSync } from 'fs';
+import { existsSync } from 'node:fs';
 import { whichFirst } from './processEnv.js';
 
 const IS_WIN = process.platform === 'win32';

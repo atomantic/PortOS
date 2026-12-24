@@ -10,9 +10,9 @@
 import { describe, it, expect, vi, afterAll, beforeAll, beforeEach } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import express from '../../../lib/http/index.js';
-import { rmSync } from 'fs';
+import { rmSync } from 'node:fs';
 import { mkdir, writeFile } from 'node:fs/promises';
-import { join } from 'path';
+import { join } from 'node:path';
 import { captureClipReferenceDependency, captureMusicVideoEvidence, musicVideoDependencyImpact } from '../../../lib/musicVideo/musicVideoDependencies.js';
 import { musicVideoClipReferenceChoices } from '../../../lib/musicVideo/musicVideoConditioning.js';
 import { checkHealth, ensureSchema, query, close } from '../../../lib/db.js';

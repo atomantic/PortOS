@@ -34,7 +34,7 @@ import { NON_COMMITTING_COORDINATOR_TASK_TYPES } from './taskTypeHooks.js'
 import { modeContractFor, defaultFileIssuesFor, auditDoWorkRequiresWorktree, AUDIT_TASK_TYPE_LIST, isAuditTaskType } from '../lib/auditCatalog.js'
 import { NO_CHANGE_SCHEDULED_TYPES } from '../lib/noChangeCompletion.js'
 import { readJSONFile } from '../lib/fileUtils.js'
-import { writeFile } from 'fs/promises'
+import { writeFile } from 'node:fs/promises'
 
 const idle = { hasActiveTask: () => false };
 

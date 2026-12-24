@@ -13,9 +13,9 @@ vi.mock('../instanceIdentity.js', () => ({ ensureInstanceId: vi.fn(async () => '
  */
 
 import { describe, it, expect, vi, beforeEach, afterAll } from 'vitest';
-import { mkdtempSync, rmSync } from 'fs';
-import { tmpdir } from 'os';
-import { join } from 'path';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 const TEST_DATA_ROOT = mkdtempSync(join(tmpdir(), 'cd-projects-file-test-'));
 const writeCounter = vi.hoisted(() => ({ project: 0, baseHash: 0 }));

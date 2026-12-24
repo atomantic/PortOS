@@ -21,7 +21,7 @@
  * run under the same policy.
  */
 
-import { createHash } from 'crypto';
+import { createHash } from 'node:crypto';
 
 export const SUPERCOLLIDER_VERSION = '3.14.1';
 /** Bump with any change to the recipe's pinned inputs. */

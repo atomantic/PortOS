@@ -1,5 +1,5 @@
 /** Prepare the one-shot provider invocation, workspace and wrapped prompt. */
-import { basename, isAbsolute, join, resolve } from 'path';
+import { basename, isAbsolute, join, resolve } from 'node:path';
 import { access } from 'node:fs/promises';
 import { ensureDir, PATHS } from '../../lib/fileUtils.js';
 import { runOwnership } from '../../lib/aiToolkit/internal/runOwnership.js';

@@ -40,8 +40,8 @@
  * the operator's own repository.
  */
 
-import { promisify } from 'util';
-import { join } from 'path';
+import { promisify } from 'node:util';
+import { join } from 'node:path';
 import { execFile } from '../lib/childProcess.js';
 import { atomicWrite, ensureDir, safeJSONParse } from '../lib/fileUtils.js';
 import {

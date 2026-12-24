@@ -7,7 +7,7 @@ import { treeEntryPath, walkTree } from '../../lib/walkTree.js';
 import { spawn } from '../../lib/childProcess.js';
 import { killWithEscalation } from '../../lib/killWithEscalation.js';
 import { lstat as lstatCallback, realpathSync } from 'node:fs';
-import { access, chmod, constants, lstat, mkdir, readdir, rmdir, stat, unlink, utimes } from 'fs/promises';
+import { access, chmod, constants, lstat, mkdir, readdir, rmdir, stat, unlink, utimes } from 'node:fs/promises';
 import { dirname, isAbsolute, join, relative, resolve as resolvePath, sep } from 'node:path';
 import { BACKUP_CREDENTIAL_RSYNC_FILTERS, isOsMetadataFile, RESTORE_CREDENTIAL_FILES, RESTORE_CREDENTIAL_RSYNC_EXCLUDES } from './excludes.js';
 import { directoryIdentity, sameDirectory } from './directoryIdentity.js';

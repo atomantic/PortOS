@@ -1,7 +1,7 @@
 /** Shared attribution, upscale source validation and derived-video publication. */
 
-import { existsSync } from 'fs';
-import { join } from 'path';
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
 import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js';
 import { FINISHED_OUTPUT_ADMISSION_MS } from '../../lib/backupPublicationWait.js';
 import { ServerError } from '../../lib/errorHandler.js';

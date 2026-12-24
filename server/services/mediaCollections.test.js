@@ -1,8 +1,8 @@
 import { describe, it, expect, vi, beforeEach, afterAll } from 'vitest';
-import { mkdtempSync, rmSync, mkdirSync } from 'fs';
-import { writeFile, mkdir, readFile } from 'fs/promises';
-import { tmpdir } from 'os';
-import { join } from 'path';
+import { mkdtempSync, rmSync, mkdirSync } from 'node:fs';
+import { writeFile, mkdir, readFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { mockNoPeerSync } from '../lib/mockPathsDataRoot.js';
 
 // Real per-suite tmpdir backing the per-record media-collections/ layout that
@@ -32,8 +32,8 @@ vi.mock('../lib/fileUtils.js', async (importOriginal) => {
 vi.mock('./sharing/peerSync.js', () => mockNoPeerSync());
 
 let uuidCounter = 0;
-vi.mock('crypto', async () => {
-  const actual = await vi.importActual('crypto');
+vi.mock('node:crypto', async () => {
+  const actual = await vi.importActual('node:crypto');
   return { ...actual, randomUUID: () => `uuid-${++uuidCounter}` };
 });
 

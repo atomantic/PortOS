@@ -1,8 +1,8 @@
 // Exercises setup-image-video.sh through the shared shell fixture.
 import { REPO_ROOT, REQUIREMENTS_DIR, createTempRoot, installTestHooks, lockedCudaInstaller, source } from './setup-image-video.testFixtures.js';
-import { spawnSync } from 'child_process';
-import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'fs';
-import { join, sep } from 'path';
+import { spawnSync } from 'node:child_process';
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join, sep } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { resolveBashBinary } from '../server/lib/bashResolver.js';
 

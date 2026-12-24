@@ -5,8 +5,8 @@
  * loads for the isolated `portos-cos` PM2 process.
  */
 
-import { join } from 'path';
-import { readFile } from 'fs/promises';
+import { join } from 'node:path';
+import { readFile } from 'node:fs/promises';
 import { atomicWrite, PATHS } from '../lib/fileUtils.js';
 import { isPlainObject } from '../lib/objects.js';
 

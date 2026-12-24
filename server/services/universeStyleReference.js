@@ -7,7 +7,7 @@
  */
 
 import { PROVIDERS_PAGE_BREADCRUMB } from '../lib/navManifest.js';
-import { randomUUID } from 'crypto';
+import { randomUUID } from 'node:crypto';
 import { parseLLMJSON, resolveAPIProvider } from './aiProvider.js';
 import { ServerError } from '../lib/errorHandler.js';
 import { assertProvider, assertVisionRunUsedImages, runPromptThroughProvider } from './promptRunner.js';

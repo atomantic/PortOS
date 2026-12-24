@@ -35,8 +35,8 @@ vi.mock('../reviewInfrastructureFailure.js', () => ({ reportReviewInfrastructure
  */
 
 import { afterAll, afterEach, describe, it, expect, vi, beforeEach } from 'vitest';
-import { rmSync } from 'fs';
-import { join } from 'path';
+import { rmSync } from 'node:fs';
+import { join } from 'node:path';
 import { makePathsProxy } from '../../lib/mockPathsDataRoot.js';
 
 // A spawn that reaches the dispatch writes `prompt.txt` into `PATHS.cosAgents`.
@@ -44,9 +44,9 @@ import { makePathsProxy } from '../../lib/mockPathsDataRoot.js';
 // install's agent archive. Allocated inside `vi.hoisted` because
 // `agentLifecycle.js` reads `PATHS.cosAgents` at import time.
 const { TEMP_ROOT } = await vi.hoisted(async () => {
-  const { mkdtempSync } = await import('fs');
-  const { tmpdir } = await import('os');
-  const { join: joinPath } = await import('path');
+  const { mkdtempSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { join: joinPath } = await import('node:path');
   return { TEMP_ROOT: mkdtempSync(joinPath(tmpdir(), 'portos-block-and-bail-')) };
 });
 

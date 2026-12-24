@@ -6,9 +6,9 @@
  * never through PortOS federation.
  */
 
-import { homedir, tmpdir } from 'os';
-import { join } from 'path';
-import { stat } from 'fs/promises';
+import { homedir, tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { stat } from 'node:fs/promises';
 import { dashboardEvents } from '../dashboardEvents.js';
 import { invalidateMeatspace, invalidateMortalLoomChanges, meatspaceEvents } from '../meatspace/meatspaceEvents.js';
 import { safeJSONParse, sleep } from '../../lib/fileUtils.js';

@@ -6,9 +6,9 @@
  */
 
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { access, mkdtemp, readdir, rm, writeFile } from 'fs/promises';
-import { tmpdir } from 'os';
-import { join } from 'path';
+import { access, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { PATHS } from '../lib/fileUtils.js';
 
 // Mock PATHS to use a temp directory
@@ -125,7 +125,7 @@ describe('mergeIntoDay', () => {
 
     // Verify file was written
     const dayPath = join(PATHS.health, '2024-01-15.json');
-    const content = await import('fs/promises').then(m => m.readFile(dayPath, 'utf-8'));
+    const content = await import('node:fs/promises').then(m => m.readFile(dayPath, 'utf-8'));
     const data = JSON.parse(content);
     expect(data.metrics.step_count).toHaveLength(1);
     expect(data.metrics.step_count[0].qty).toBe(9000);
@@ -152,7 +152,7 @@ describe('mergeIntoDay', () => {
     expect(result.updated).toBe(1);
     expect(result.totalPoints).toBe(1);
 
-    const content = await import('fs/promises').then(m => m.readFile(dayPath, 'utf-8'));
+    const content = await import('node:fs/promises').then(m => m.readFile(dayPath, 'utf-8'));
     const data = JSON.parse(content);
     expect(data.metrics.step_count[0].qty).toBe(9000);
   });
@@ -178,7 +178,7 @@ describe('mergeIntoDay', () => {
     expect(result.added).toBe(0);
     expect(result.updated).toBe(0);
 
-    const content = await import('fs/promises').then(m => m.readFile(dayPath, 'utf-8'));
+    const content = await import('node:fs/promises').then(m => m.readFile(dayPath, 'utf-8'));
     const data = JSON.parse(content);
     // File should not have been rewritten, so updated timestamp should still match original
     expect(data.updated).toBe(originalTime);
@@ -194,7 +194,7 @@ describe('mergeIntoDay', () => {
     ]);
 
     const dayPath = join(PATHS.health, '2024-01-15.json');
-    const content = await import('fs/promises').then(m => m.readFile(dayPath, 'utf-8'));
+    const content = await import('node:fs/promises').then(m => m.readFile(dayPath, 'utf-8'));
     const data = JSON.parse(content);
 
     expect(data.metrics.step_count).toHaveLength(1);
@@ -397,14 +397,14 @@ describe('ingestHealthData', () => {
     expect(result.daysAffected).toBe(2);
 
     // Verify both day files exist
-    const content14 = await import('fs/promises').then(m =>
+    const content14 = await import('node:fs/promises').then(m =>
       m.readFile(join(PATHS.health, '2024-01-14.json'), 'utf-8')
     );
     const data14 = JSON.parse(content14);
     expect(data14.metrics.step_count).toHaveLength(1);
     expect(data14.metrics.heart_rate).toHaveLength(1);
 
-    const content15 = await import('fs/promises').then(m =>
+    const content15 = await import('node:fs/promises').then(m =>
       m.readFile(join(PATHS.health, '2024-01-15.json'), 'utf-8')
     );
     const data15 = JSON.parse(content15);
@@ -431,7 +431,7 @@ describe('ingestHealthData', () => {
     expect(result.recordsIngested).toBe(1);
 
     const dayPath = join(PATHS.health, '2024-01-15.json');
-    const content = await import('fs/promises').then(m => m.readFile(dayPath, 'utf-8'));
+    const content = await import('node:fs/promises').then(m => m.readFile(dayPath, 'utf-8'));
     const data = JSON.parse(content);
     // Should be stored under the normalized name
     expect(data.metrics.heart_rate_variability_sdnn).toHaveLength(1);

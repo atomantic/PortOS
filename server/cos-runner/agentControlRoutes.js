@@ -1,5 +1,5 @@
-import { join } from 'path';
-import { writeFile as defaultWriteFile, readFile as defaultReadFile } from 'fs/promises';
+import { join } from 'node:path';
+import { writeFile as defaultWriteFile, readFile as defaultReadFile } from 'node:fs/promises';
 import { confirmWindowsProcessTreeExit } from '../lib/bufferedSpawn.js';
 import { getProcessStats as defaultGetProcessStats } from './processStats.js';
 import { usableAgentPid, runnerAgentLivenessFields } from '../lib/runnerAgentLiveness.js';

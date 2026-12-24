@@ -10,7 +10,7 @@
  * treatmentService.js).
  */
 
-import { unlink } from 'fs/promises';
+import { unlink } from 'node:fs/promises';
 import { PATHS } from '../../../lib/fileUtils.js';
 import { safeUnder } from '../../../lib/ffmpeg.js';
 import { listProjects, mutateProjectRecord } from '../projects/projects.js';

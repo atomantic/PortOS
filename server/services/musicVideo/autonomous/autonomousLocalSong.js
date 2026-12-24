@@ -17,7 +17,7 @@
  * the flow is unit-testable without a GPU.
  */
 
-import { randomUUID } from 'crypto';
+import { randomUUID } from 'node:crypto';
 import { ServerError } from '../../../lib/errorHandler.js';
 import { sleep as defaultSleep } from '../../../lib/fileCore.js';
 import { trimTo } from '../../../lib/textUtils.js';

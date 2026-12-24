@@ -1,9 +1,9 @@
 // test-memo: git-fixture — git only ever runs in repositories this suite creates under the temp directory (docs/internal/TEST_MEMO.md#git-fixtures).
 import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
-import { chmod, mkdtemp, mkdir, stat, writeFile, readFile, rm } from 'fs/promises';
-import { tmpdir } from 'os';
-import { join } from 'path';
-import { execFileSync } from 'child_process';
+import { chmod, mkdtemp, mkdir, stat, writeFile, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { execFileSync } from 'node:child_process';
 import { createStagedFixStore, isAutofixerSessionId, buildAutofixerSessionId, processNameFromSessionId } from './stagedFixes.js';
 let root, repo, store, restart;
 const id = 'autofixer_example_123';

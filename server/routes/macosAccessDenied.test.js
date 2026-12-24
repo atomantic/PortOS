@@ -1,5 +1,5 @@
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { opendir, readdir } from 'fs/promises';
+import { opendir, readdir } from 'node:fs/promises';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import express from '../lib/http/index.js';
@@ -19,7 +19,7 @@ const NOTE_PATH = 'example.md';
 vi.mock('../lib/fileUtils.js', async importOriginal =>
   makePathsProxy(await importOriginal(), { dataRoot: tempRoot })
 );
-vi.mock('fs/promises', async importOriginal => ({
+vi.mock('node:fs/promises', async importOriginal => ({
   ...await importOriginal(),
   opendir: vi.fn(),
   readdir: vi.fn(),

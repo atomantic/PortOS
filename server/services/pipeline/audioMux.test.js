@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { mkdir, readdir, readFile, rm, writeFile } from 'fs/promises';
-import { join } from 'path';
-import { tmpdir } from 'os';
+import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
 import { escapeRegExp } from '../../lib/textUtils.js';
 import { EventEmitter } from 'node:events';
 
@@ -50,7 +50,7 @@ let mockStderr = '';
 let mockSkipOutputWrite = false;
 vi.mock('../../lib/childProcess.js', async () => {
   const actual = await vi.importActual('../../lib/childProcess.js');
-  const fs = await import('fs/promises');
+  const fs = await import('node:fs/promises');
   return {
     ...actual,
     spawn: (bin, args, _opts) => {

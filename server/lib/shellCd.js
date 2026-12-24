@@ -3,7 +3,7 @@
  *
  * The Shell page's "cd to app" picker once sent a hard-coded POSIX `cd '<path>'`, which fails twice on Windows' default `cmd.exe` (`COMSPEC`): it has no single-quote quoting (the quotes became part of the path: "The filename, directory name, or volume label syntax is incorrect."), and a bare `cd` doesn't switch drives (`cd /d` is required). So the command is built from the session's real shell binary: • `cmd` → `cd /d "<path>"` (double quotes, /d); • `powershell` → `Set-Location -LiteralPath '<path>'` (doubled `'`; crosses drives itself, -LiteralPath skips glob expansion so `[` in a folder name resolves); • `posix` → `cd '<path>'` (shellQuote). A Windows host running a POSIX shell (git-bash `bash.exe`) is detected by binary name, not platform, so it keeps POSIX quoting (MSYS translates the Win32 path at the syscall layer).
  */
-import { win32 } from 'path';
+import { win32 } from 'node:path';
 import { shellQuote } from './shellQuote.js';
 
 /**

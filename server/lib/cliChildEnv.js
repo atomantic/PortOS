@@ -30,7 +30,7 @@ import { isLocalInstanceEndpoint } from './localEndpoint.js';
 import { SPLASH_CONTEXT } from './splashRuntime.js';
 import { splashHarnessTarget } from './provider/splashHarnessContext.js';
 import { agentGuardEnv } from './agentGuard/index.js';
-import { join, resolve } from 'path';
+import { join, resolve } from 'node:path';
 import { buildSafeCliBaseEnv, withTorchCompilerCacheEnv } from './processEnv.js';
 import { isPublicReviewNoToolProfile, isPublicReviewRestrictedProfile } from './agent/agentExecutionProfiles.js';
 

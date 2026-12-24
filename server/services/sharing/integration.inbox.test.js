@@ -1,7 +1,7 @@
 import { describe, it as vitestIt, expect, beforeEach, afterEach, afterAll, vi } from 'vitest';
-import { mkdtempSync, rmSync, writeFileSync, mkdirSync } from 'fs';
-import { tmpdir } from 'os';
-import { join } from 'path';
+import { mkdtempSync, rmSync, writeFileSync, mkdirSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { makePathsProxy, mockNoPeerSync, mockNoPeers, mockTestIdentity, ownTestBodies } from '../../lib/mockPathsDataRoot.js';
 import { pngBytes, sha256Hex, simulateRemoteSender, tempBuckets } from './integration.testFixtures.js';
 
@@ -237,7 +237,7 @@ it('skips self-authored manifests on import and prunes pre-existing self-authore
     // Pre-fix bug: simulate a stale inbox entry from before the filter existed
     // (no senderInstanceId field). processBacklog should backfill from the
     // manifest file on disk and prune it.
-    const fs = await import('fs');
+    const fs = await import('node:fs');
     const inboxFile = join(tempData, 'sharing', 'inbox', `${bucket.id}.json`);
     mkdirSync(join(tempData, 'sharing', 'inbox'), { recursive: true });
     fs.writeFileSync(inboxFile, JSON.stringify({ items: [{
@@ -268,7 +268,7 @@ it('processBacklog prunes orphaned inbox items whose manifest file is no longer 
     const { sharingEvents } = await import('./importer.js');
     const bucket = await buckets.createBucket({ name: 'OrphanBucket', path: tempBucket, mode: 'inbox' });
 
-    const fs = await import('fs');
+    const fs = await import('node:fs');
     const inboxFile = join(tempData, 'sharing', 'inbox', `${bucket.id}.json`);
     mkdirSync(join(tempData, 'sharing', 'inbox'), { recursive: true });
     fs.writeFileSync(inboxFile, JSON.stringify({ items: [{
@@ -308,7 +308,7 @@ it('processBacklog prunes orphaned inbox items whose manifest file is no longer 
     // (senderInstanceId inst-OLD) — same source as the incoming manifest,
     // same record, 60 days old.
     const sixtyDaysAgo = new Date(Date.now() - 60 * 24 * 60 * 60 * 1000).toISOString();
-    const fs = await import('fs');
+    const fs = await import('node:fs');
     const inboxFile = join(tempData, 'sharing', 'inbox', `${bucket.id}.json`);
     mkdirSync(join(tempData, 'sharing', 'inbox'), { recursive: true });
     fs.writeFileSync(inboxFile, JSON.stringify({ items: [{
@@ -354,7 +354,7 @@ it('preserves a same-source-different-sender row that is younger than the rotati
     // could plausibly be a second device of the same user (both named
     // "MacBook") rather than a rotation orphan. Preserve it.
     const twoDaysAgo = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000).toISOString();
-    const fs = await import('fs');
+    const fs = await import('node:fs');
     const inboxFile = join(tempData, 'sharing', 'inbox', `${bucket.id}.json`);
     mkdirSync(join(tempData, 'sharing', 'inbox'), { recursive: true });
     fs.writeFileSync(inboxFile, JSON.stringify({ items: [{
@@ -402,7 +402,7 @@ it('persists a rotation-orphan cull even when the freshness gate forces an early
 
     const sixtyDaysAgo = new Date(Date.now() - 60 * 24 * 60 * 60 * 1000).toISOString();
     const yesterday = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
-    const fs = await import('fs');
+    const fs = await import('node:fs');
     const inboxFile = join(tempData, 'sharing', 'inbox', `${bucket.id}.json`);
     mkdirSync(join(tempData, 'sharing', 'inbox'), { recursive: true });
     fs.writeFileSync(inboxFile, JSON.stringify({ items: [
@@ -472,7 +472,7 @@ it('preserves a different-source row even when older than the rotation cull wind
     // Different source name, different senderInstanceId — definitely a
     // different peer, regardless of age. Preserve.
     const sixtyDaysAgo = new Date(Date.now() - 60 * 24 * 60 * 60 * 1000).toISOString();
-    const fs = await import('fs');
+    const fs = await import('node:fs');
     const inboxFile = join(tempData, 'sharing', 'inbox', `${bucket.id}.json`);
     mkdirSync(join(tempData, 'sharing', 'inbox'), { recursive: true });
     fs.writeFileSync(inboxFile, JSON.stringify({ items: [{
@@ -508,7 +508,7 @@ it('preserves a different-source row even when older than the rotation cull wind
 
 it('content-addressed blob is shared when two manifests reference identical bytes under different filenames', async () => {
     const bucket = await buckets.createBucket({ name: 'DedupBucket', path: tempBucket, mode: 'auto-merge' });
-    const fs = await import('fs');
+    const fs = await import('node:fs');
     const universeBuilder = await import('../universeBuilder.js');
     const mediaCollections = await import('../mediaCollections.js');
 
@@ -573,7 +573,7 @@ it('content-addressed blob is shared when two manifests reference identical byte
 
 it('importer rejects manifest asset refs whose hash is not a 64-char hex string (path-traversal guard)', async () => {
     const bucket = await buckets.createBucket({ name: 'HostileBucket', path: tempBucket, mode: 'auto-merge' });
-    const fs = await import('fs');
+    const fs = await import('node:fs');
     const { SHARING_SCHEMA_VERSION } = await import('./version.js');
 
     // Plant a file outside the blob dir that a path-traversal attempt would target.
@@ -658,7 +658,7 @@ it('bucketBlobPath / bucketBlobSidecarPath throw on malformed hash (defense-in-d
 
 it('importer falls back to legacy assets/<kind>/<filename> when manifest asset ref omits hash (v1 compat)', async () => {
     const bucket = await buckets.createBucket({ name: 'LegacyImportBucket', path: tempBucket, mode: 'auto-merge' });
-    const fs = await import('fs');
+    const fs = await import('node:fs');
     const { SHARING_SCHEMA_VERSION } = await import('./version.js');
 
     // Hand-craft a v1-style bucket: blob lives at assets/images/<filename>,

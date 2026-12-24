@@ -1,22 +1,22 @@
 import { describe, expect, it, vi } from 'vitest';
-import { mkdtemp, readFile, rm, utimes, writeFile } from 'fs/promises';
-import { existsSync } from 'fs';
+import { mkdtemp, readFile, rm, utimes, writeFile } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
 import * as fileUtils from '../../lib/fileUtils.js';
-import { tmpdir } from 'os';
-import { join } from 'path';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { createAgentSentinelAccess } from './agentSentinelWatcher.js';
 
 const mockedExistsSync = vi.hoisted(() => vi.fn());
 const realExistsSync = vi.hoisted(() => ({ current: null }));
 const mockedWriteFile = vi.hoisted(() => vi.fn());
 const realWriteFile = vi.hoisted(() => ({ current: null }));
-vi.mock('fs', async importOriginal => {
+vi.mock('node:fs', async importOriginal => {
   const original = await importOriginal();
   realExistsSync.current = original.existsSync;
   mockedExistsSync.mockImplementation(original.existsSync);
   return { ...original, existsSync: mockedExistsSync };
 });
-vi.mock('fs/promises', async importOriginal => {
+vi.mock('node:fs/promises', async importOriginal => {
   const original = await importOriginal();
   realWriteFile.current = original.writeFile;
   mockedWriteFile.mockImplementation((...args) => realWriteFile.current(...args));

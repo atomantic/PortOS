@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
-import { tmpdir } from 'os';
-import { mkdtempSync, rmSync } from 'fs';
-import { join } from 'path';
+import { tmpdir } from 'node:os';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { join } from 'node:path';
 import {
   diagnosePtySpawnFailure,
   probePtyRuntime,

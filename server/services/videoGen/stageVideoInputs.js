@@ -1,8 +1,8 @@
 /** Owns durable upload staging, rollback and resolution of the primary inputs for local and hosted video renders. */
 
-import { existsSync } from 'fs';
-import { randomUUID } from 'crypto';
-import { join, extname } from 'path';
+import { existsSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
+import { join, extname } from 'node:path';
 import { ServerError } from '../../lib/errorHandler.js';
 import { REFERENCE_AUDIO_FIELDS, REFERENCE_IMAGE_UPLOAD_FIELDS, VIDEO_REFERENCE_IMAGE_FIELDS } from './requestFields.js';
 import { PATHS, ensureDir, resolveGalleryImage, copyFileGuarded, unlinkGuarded } from '../../lib/fileUtils.js';

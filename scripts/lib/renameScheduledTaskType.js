@@ -9,8 +9,8 @@
  * migrations (408 react-lifecycle → ui-lifecycle, 417 release-check → do-release).
  */
 
-import { readFile } from 'fs/promises';
-import { join } from 'path';
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { atomicWrite } from '../../server/lib/fileCore.js';
 
 const SCHEDULE_PATH = join('data', 'cos', 'task-schedule.json');

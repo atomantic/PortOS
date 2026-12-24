@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { mkdir, readFile, rm, symlink, utimes, writeFile } from 'fs/promises';
-import { createServer } from 'http';
-import { join } from 'path';
+import { mkdir, readFile, rm, symlink, utimes, writeFile } from 'node:fs/promises';
+import { createServer } from 'node:http';
+import { join } from 'node:path';
 import { WebSocketServer } from 'ws';
 import express from '../lib/http/index.js';
 import { request } from '../lib/testHelper.js';
@@ -1042,7 +1042,7 @@ describe('read-only browser observation', () => {
 
   it('reports an unreadable downloads folder as its own error and keeps status and pages', async () => {
     const downloads = join(tempRoot, 'downloads');
-    vi.doMock('fs/promises', async importOriginal => {
+    vi.doMock('node:fs/promises', async importOriginal => {
       const actual = await importOriginal();
       return { ...actual, readdir: async (path, ...rest) => {
         if (path !== downloads) return actual.readdir(path, ...rest);

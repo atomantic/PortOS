@@ -40,7 +40,7 @@
  * suffix or a guard directory. The detectors select nothing.
  */
 import { describe, it, expect } from 'vitest';
-import { join } from 'path';
+import { join } from 'node:path';
 import {
   GUARD_CHECK_DIRS, findUnsuffixedScanners, guardCheckModules, guardTestFiles, isGuardCheck, isGuardTest, isTreeScanner,
 } from '../../../../scripts/lib/guardScanners.js';

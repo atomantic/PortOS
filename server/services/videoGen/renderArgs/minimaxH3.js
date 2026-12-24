@@ -1,4 +1,4 @@
-import { totalmem } from 'os';
+import { totalmem } from 'node:os';
 import { ServerError } from '../../../lib/errorHandler.js';
 import { miniMaxH3SpeedProfileDeclineReason } from '../../../lib/minimaxH3SpeedProfiles.js';
 import { minimaxH3ControlError } from '../minimaxH3Controls.js';

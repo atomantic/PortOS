@@ -27,10 +27,10 @@
  * dropped with the project and pruned when a final render publishes.
  */
 
-import { createHash } from 'crypto';
-import { stat } from 'fs/promises';
-import { tmpdir } from 'os';
-import { join } from 'path';
+import { createHash } from 'node:crypto';
+import { stat } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { atomicWrite, readJSONFile } from '../../../lib/fileUtils.js';
 import { createKeyCachedQueue } from '../../../lib/createKeyCachedQueue.js';
 import { ServerError } from '../../../lib/errorHandler.js';

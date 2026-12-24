@@ -32,8 +32,8 @@ import { withDeliveryActivity } from './agentDeliveryActivity.js';
 import { storeCompletionData, readCompletionData, completionReplayInput } from './agentCompletionData.js';
 
 import { declaresNoCommitCriterion, resolveTaskHookType } from '../taskTypeHooks.js';
-import { join, relative, resolve, sep } from 'path';
-import { unlink, rm } from 'fs/promises';
+import { join, relative, resolve, sep } from 'node:path';
+import { unlink, rm } from 'node:fs/promises';
 import { emitLog } from '../cos/cosEvents.js';
 import { updateAgent, getAgent, getAgentRecord, recordCompletionCleanup, retryCompletionCheckoutCapture } from '../cos/cosAgentLifecycle.js';
 import { updateTask, addTask, reviveBlockedTask, getTaskById } from '../cos/cosTaskStore.js';

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeAll, afterAll } from 'vitest';
-import { readFile } from 'fs/promises';
+import { readFile } from 'node:fs/promises';
 
 vi.mock('../../lib/fileUtils.js', async (importOriginal) => {
   const { makePathsProxy, lazyTempDataRoot } = await import('../../lib/mockPathsDataRoot.js');
@@ -85,7 +85,7 @@ describe('Ask history erasure for deleted Brain records and goals', () => {
     const idea = await createIdea({ title: 'Unerasable idea' });
     const broken = await saveCitations([`goal:${goal.id}`]);
     const healthy = await saveCitations([`goal:${goal.id}`, `brain-note:idea:${idea.id}`]);
-    const { writeFile } = await import('fs/promises');
+    const { writeFile } = await import('node:fs/promises');
     await writeFile(__test.pathFor(broken), 'private words, not JSON');
     const errorLog = vi.spyOn(console, 'error').mockImplementation(() => {});
 

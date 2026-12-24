@@ -8,8 +8,8 @@
  * CRUD/search logic and events on top of these primitives.
  */
 
-import { existsSync } from 'fs';
-import { join, resolve, relative, isAbsolute } from 'path';
+import { existsSync } from 'node:fs';
+import { join, resolve, relative, isAbsolute } from 'node:path';
 import { ensureDir, ensureDirs, readJSONFile, atomicWrite, rmGuarded, PATHS } from '../../lib/fileUtils.js';
 import { createMutex } from '../../lib/asyncMutex.js';
 

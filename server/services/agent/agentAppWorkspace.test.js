@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { join } from 'path';
-import { homedir } from 'os';
+import { join } from 'node:path';
+import { homedir } from 'node:os';
 
 vi.mock('../../lib/fileUtils.js', async (importOriginal) => ({
   ...(await importOriginal()),

@@ -123,9 +123,9 @@ describe('scripts that must load from a bare checkout', () => {
   // verified against this file's own known imports rather than trusted.
   it('bareSpecifiersReachableFrom follows relative imports and collects bare ones', () => {
     const found = bareSpecifiersReachableFrom('scripts/ci-base-sha.js');
-    expect(found).toContain('child_process');
+    expect(found).toContain('node:child_process');
     // Reached only through ./lib/directInvocation.js — proves it recursed.
-    expect(found).toContain('fs');
+    expect(found).toContain('node:fs');
     expect(found.every(isBuiltin)).toBe(true);
     expect(isBuiltin('zod')).toBe(false);
   });

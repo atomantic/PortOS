@@ -9,8 +9,8 @@ import {
   installPeerSyncHooks,
 } from './peerSync.test.fixture.js';
 import { describe, it, expect, vi } from 'vitest';
-import { mkdir, writeFile, readFile } from 'fs/promises';
-import { join } from 'path';
+import { mkdir, writeFile, readFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { PATHS } from '../../lib/fileUtils.js';
 import { PORTOS_SCHEMA_VERSIONS } from '../../lib/schemaVersions.js';
 import {
@@ -308,7 +308,7 @@ describe('peerSync', () => {
       const { PATHS: livePaths } = await import('../../lib/fileUtils.js');
       livePaths.imageRefs = join(tmp, 'image-refs');
       livePaths.videos = join(tmp, 'videos');
-      const { writeFile: writeFileFs } = await import('fs/promises');
+      const { writeFile: writeFileFs } = await import('node:fs/promises');
       await writeFileFs(join(livePaths.imageRefs, 'ref.png'), localImageRefBytes);
       await writeFileFs(join(livePaths.videos, 'clip.mp4'), localVideoBytes);
       const remoteFakeSha = 'f'.repeat(64);
@@ -877,7 +877,7 @@ describe('peerSync', () => {
     });
 
     it("does not re-pull a held origin-less image's sidecar because the sender's copy names its origin", async () => {
-      const { createHash } = await import('crypto');
+      const { createHash } = await import('node:crypto');
       const { sidecarGenParamsHash } = await import('../../lib/assetHash.js');
       await writeFile(join(PATHS.images, 'legacy.png'), 'legacy bytes');
       await writeFile(join(PATHS.images, 'legacy.metadata.json'), '{"prompt":"a fox"}');

@@ -19,8 +19,8 @@
  *               pending: { requestId, jobId, mode, requestedAt } | null,
  *               lastError: string | null }
  */
-import { randomUUID } from 'crypto';
-import { basename } from 'path';
+import { randomUUID } from 'node:crypto';
+import { basename } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js';
 import { ensureDir, PATHS } from '../../lib/fileUtils.js';

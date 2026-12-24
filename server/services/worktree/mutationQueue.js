@@ -1,7 +1,7 @@
 /** Shared per-repository admission for branch attachments and retirement. */
 
-import { realpathSync } from 'fs';
-import { isAbsolute } from 'path';
+import { realpathSync } from 'node:fs';
+import { isAbsolute } from 'node:path';
 import { execGit } from '../../lib/execGit.js';
 import { createKeyCachedQueue } from '../../lib/createKeyCachedQueue.js';
 import { withGitMutationLifetime } from '../../lib/gitMutationLifetime.js';

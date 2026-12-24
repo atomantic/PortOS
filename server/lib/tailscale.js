@@ -3,10 +3,10 @@
  * backend/MagicDNS/peer snapshot (`getTailscaleStatus` / `isTailscaleUp`).
  */
 
-import { existsSync } from 'fs';
-import { join, delimiter } from 'path';
+import { existsSync } from 'node:fs';
+import { join, delimiter } from 'node:path';
 import { execFile } from './childProcess.js';
-import { promisify } from 'util';
+import { promisify } from 'node:util';
 import { safeJSONParse } from './fileUtils.js';
 
 const execFileAsync = promisify(execFile);

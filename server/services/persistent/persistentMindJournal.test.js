@@ -1,11 +1,11 @@
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'fs';
-import { join } from 'path';
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 
 const { JOURNAL_DIR } = await vi.hoisted(async () => {
-  const { mkdtempSync } = await import('fs');
-  const { tmpdir } = await import('os');
-  const { join: pathJoin } = await import('path');
+  const { mkdtempSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { join: pathJoin } = await import('node:path');
   return { JOURNAL_DIR: mkdtempSync(pathJoin(tmpdir(), 'portos-mind-journal-')) };
 });
 

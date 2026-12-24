@@ -1,8 +1,8 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { mkdtemp, rm, writeFile } from 'fs/promises';
-import { tmpdir } from 'os';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import express from '../../lib/http/index.js';
-import { join } from 'path';
+import { join } from 'node:path';
 import { request } from '../../lib/testHelper.js';
 import launchRoutes, { resolveEditorLaunch } from './launch.js';
 
@@ -17,7 +17,7 @@ vi.mock('../../services/xcodeScripts.js', () => ({
 
 // `pathExists` (shared.js) is the only fs/promises consumer this router hits —
 // stub `access` so the test controls which candidate paths "exist" on disk.
-vi.mock('fs/promises', async (importOriginal) => ({
+vi.mock('node:fs/promises', async (importOriginal) => ({
   ...(await importOriginal()),
   access: vi.fn()
 }));
@@ -29,7 +29,7 @@ vi.mock('../../lib/childProcess.js', async (importOriginal) => ({
 
 import * as appsService from '../../services/apps.js';
 import { deriveProjectInfo } from '../../services/xcodeScripts.js';
-import { access } from 'fs/promises';
+import { access } from 'node:fs/promises';
 import { spawn } from '../../lib/childProcess.js';
 
 const REPO_PATH = '/example/repos/my-client';

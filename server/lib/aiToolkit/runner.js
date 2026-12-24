@@ -1,6 +1,6 @@
 /** Compose run creation, execution, history and host-run lifecycle operations. */
-import { readFile } from 'fs/promises';
-import { join } from 'path';
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { ERROR_CATEGORIES } from './errorDetection.js';
 import { createApiStreamExecutor } from './internal/apiStreamExecutor.js';
 import { killProcessTree } from '../bufferedSpawn.js';

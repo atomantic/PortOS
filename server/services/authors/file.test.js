@@ -11,9 +11,9 @@
  */
 
 import { describe, it, expect, vi, beforeEach, afterAll } from 'vitest';
-import { mkdtempSync, rmSync, } from 'fs';
-import { tmpdir } from 'os';
-import { join } from 'path';
+import { mkdtempSync, rmSync, } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 // tmpdir backing data/authors.json + data/sharing/ (base hashes) +
 // data/conflict-journal/. The fileUtils mock points PATHS.data here; everything

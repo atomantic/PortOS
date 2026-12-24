@@ -26,10 +26,10 @@
 
 import { isLipSyncScene, selectedPerformanceInstruction } from '../../../lib/musicVideo/musicVideoShotTiming.js';
 import { analyzeTemporalPerformance } from '../temporalPerformance.js';
-import { unlink } from 'fs/promises';
-import { existsSync } from 'fs';
-import { join } from 'path';
-import { promisify } from 'util';
+import { unlink } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
+import { promisify } from 'node:util';
 import { ServerError } from '../../../lib/errorHandler.js';
 import { trimTo } from '../../../lib/textUtils.js';
 import { maintenance, maintenanceEnded, refusedByHold } from '../../../lib/maintenanceAdmission.js';

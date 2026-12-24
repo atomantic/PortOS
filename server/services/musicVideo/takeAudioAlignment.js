@@ -22,7 +22,7 @@
  * instruction exactly as planned.
  */
 
-import { existsSync } from 'fs';
+import { existsSync } from 'node:fs';
 import { PATHS } from '../../lib/fileUtils.js';
 import { hasAudioStream, safeUnder } from '../../lib/ffmpeg.js';
 import { computeRmsEnvelope, envelopeOffsetSec, FINGERPRINT_RATE_HZ } from '../../lib/audioFingerprint.js';

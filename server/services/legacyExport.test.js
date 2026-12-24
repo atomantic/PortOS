@@ -1,8 +1,8 @@
 import { recordingOperatorIo } from '../test/recordingOperatorIo.js';
 import { afterAll, describe, it, expect, vi } from 'vitest';
-import { rm } from 'fs/promises';
-import { join } from 'path';
-import { Readable, Writable } from 'stream';
+import { rm } from 'node:fs/promises';
+import { join } from 'node:path';
+import { Readable, Writable } from 'node:stream';
 import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../lib/mockPathsDataRoot.js';
 import { PERSISTENT_MIND_ID } from '../lib/persistent/persistentMindTrajectory.js';
 

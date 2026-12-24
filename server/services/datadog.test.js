@@ -4,7 +4,7 @@ const { writeFileMock } = vi.hoisted(() => ({
   writeFileMock: vi.fn(),
 }));
 
-vi.mock('fs/promises', () => {
+vi.mock('node:fs/promises', () => {
   const mod = {
     readFile: vi.fn(),
     writeFile: writeFileMock,
@@ -13,7 +13,7 @@ vi.mock('fs/promises', () => {
   return { ...mod, default: mod };
 });
 
-vi.mock('fs', () => ({
+vi.mock('node:fs', () => ({
   existsSync: vi.fn(() => true)
 }));
 
@@ -36,7 +36,7 @@ vi.mock('../lib/httpClient.js', () => ({
   }))
 }));
 
-import { writeFile, mkdir } from 'fs/promises';
+import { writeFile, mkdir } from 'node:fs/promises';
 import { atomicWrite } from '../lib/fileCore.js';
 import { readJSONFile } from '../lib/fileUtils.js';
 import { createHttpClient } from '../lib/httpClient.js';

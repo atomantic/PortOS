@@ -8,7 +8,7 @@
  * through the normal scene-video hook, which never replaces a selected clip.
  * A batch is just its jobs, tagged `musicVideo.batchId`; there is no separate record.
  */
-import { basename } from 'path';
+import { basename } from 'node:path';
 import { authoredShotPrompt } from '../../lib/musicVideo/musicVideoShotPrompt.js';
 import { ltxReferenceFrames, sceneRenderShot } from '../../lib/musicVideo/musicVideoShotTiming.js';
 import { shotWantsClipSound } from '../../lib/musicVideo/musicVideoClipSound.js';

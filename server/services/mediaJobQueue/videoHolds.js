@@ -4,7 +4,7 @@
  * lane does the same through laneHolds.js. Both surface as `job.hold` and share
  * one resume path.
  */
-import { randomUUID } from 'crypto';
+import { randomUUID } from 'node:crypto';
 import { z } from '../../lib/schema/index.js';
 import { CLOUD_VIDEO_GEN_MODES } from '../../lib/generationModes.js';
 import { normalizeVideoFailure } from '../../lib/video/videoFailure.js';

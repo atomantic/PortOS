@@ -15,9 +15,9 @@
 import { ownRecord } from '../../lib/objects.js';
 import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js';
 import { isDeepStrictEqual } from 'node:util';
-import { readFile, rm, stat } from 'fs/promises';
-import { existsSync } from 'fs';
-import { join } from 'path';
+import { readFile, rm, stat } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
 import { cosEvents } from './cosEvents.js';
 import { dashboardEvents } from '../dashboardEvents.js';
 import { ServerError } from '../../lib/errorHandler.js';

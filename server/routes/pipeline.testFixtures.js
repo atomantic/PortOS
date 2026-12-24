@@ -41,8 +41,8 @@ vi.mock('../services/instanceIdentity.js', () => mockTestIdentity());
 vi.mock('../services/sharing/peerSync.js', () => mockNoPeerSync());
 
 const pipelineState = { uuidCounter: 0, lastImportedName: null, stagedMusicUploadPath: undefined };
-vi.mock('crypto', async () => {
-  const actual = await vi.importActual('crypto');
+vi.mock('node:crypto', async () => {
+  const actual = await vi.importActual('node:crypto');
   return { ...actual, randomUUID: () => `uuid-${++pipelineState.uuidCounter}` };
 });
 

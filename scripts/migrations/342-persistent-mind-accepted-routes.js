@@ -4,8 +4,8 @@
  * Old temporary messages keep their content and get an explicit missing-route
  * sentinel. Execution refuses them until the user submits a fresh message.
  */
-import { readFile } from 'fs/promises';
-import { join } from 'path';
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { atomicWrite, safeJSONParse } from '../../server/lib/fileUtils.js';
 
 export default {

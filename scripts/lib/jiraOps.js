@@ -2,8 +2,8 @@
  * Shared helpers for JIRA operator CLI scripts under `scripts/ops/`.
  */
 
-import fs from 'fs/promises';
-import { join } from 'path';
+import fs from 'node:fs/promises';
+import { join } from 'node:path';
 import { safeJSONParse } from '../../server/lib/jsonIo.js';
 
 const __dirname = import.meta.dirname;

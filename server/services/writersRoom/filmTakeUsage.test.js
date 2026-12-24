@@ -4,7 +4,7 @@ import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mockPathsDataRoot } from '../../lib/mockPathsDataRoot.js';
 
 const readFileHook = vi.hoisted(() => ({ wrap: null }));
-vi.mock('fs/promises', async (orig) => {
+vi.mock('node:fs/promises', async (orig) => {
   const actual = await orig();
   return {
     ...actual,

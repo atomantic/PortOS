@@ -2,7 +2,7 @@
 import { authorityBodies, snapshotCutSeam, testDataRoot } from './backup.test.fixture.js';
 import { join } from 'node:path';
 import { describe, expect, vi } from 'vitest';
-import * as fs from 'fs/promises';
+import * as fs from 'node:fs/promises';
 import { getState, listSnapshots } from './backup.js';
 import { restoreSnapshot } from './backup/restore.js';
 import { linkBackupFiles } from './backup/rsync.js';

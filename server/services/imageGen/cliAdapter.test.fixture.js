@@ -1,8 +1,8 @@
 // Shared doubles for the CLI image adapter contract suite
 // (cliAdapterContract.test.js). Pure helpers only: vi.mock registrations stay in
 // the suite, because Vitest applies them per test file.
-import { EventEmitter } from 'events';
-import { readdirSync } from 'fs';
+import { EventEmitter } from 'node:events';
+import { readdirSync } from 'node:fs';
 import { vi } from 'vitest';
 
 export const flush = () => new Promise(resolve => setImmediate(resolve));

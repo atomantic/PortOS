@@ -10,7 +10,7 @@ import {
   app,
 } from './fixtures/imageGen.testFixtures.js';
 import { createHash } from 'node:crypto';
-import { basename, join as pathJoin } from 'path';
+import { basename, join as pathJoin } from 'node:path';
 import { pinPlatform, request } from '../lib/testHelper.js';
 
 describe('Image Gen Routes', () => {

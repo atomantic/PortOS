@@ -8,7 +8,7 @@ import {
   prepareRemoteMediaJob,
   app,
 } from './fixtures/imageGen.testFixtures.js';
-import { join as pathJoin } from 'path';
+import { join as pathJoin } from 'node:path';
 import { request } from '../lib/testHelper.js';
 
 describe('Image Gen Routes', () => {

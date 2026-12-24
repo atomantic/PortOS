@@ -9,7 +9,7 @@
  * writes the local version. `producedByVersion` (app version) is informational only.
  */
 
-import { readFile } from 'fs/promises';
+import { readFile } from 'node:fs/promises';
 
 export const SHARING_SCHEMA_VERSION = 2;
 

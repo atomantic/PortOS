@@ -9,7 +9,7 @@
  * Task completions are categorized by keywords and mapped to goal progress.
  */
 
-import { join } from 'path'
+import { join } from 'node:path'
 import { readJSONFile, PATHS, tryReadFile } from '../lib/fileUtils.js'
 
 const GOALS_FILE = join(PATHS.root, 'docs', 'GOALS_OPERATIONAL.md')

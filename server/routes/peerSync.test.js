@@ -50,9 +50,9 @@ import * as integritySvc from '../services/sharing/integrity.js';
 import * as sidecarSvc from '../services/sharing/sidecarSync.js';
 import peerSyncRoutes from './peerSync.js';
 import { PATHS } from '../lib/fileUtils.js';
-import { mkdir, writeFile, rm } from 'fs/promises';
-import { join } from 'path';
-import { tmpdir } from 'os';
+import { mkdir, writeFile, rm } from 'node:fs/promises';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
 
 const buildApp = () => {
   const app = express();

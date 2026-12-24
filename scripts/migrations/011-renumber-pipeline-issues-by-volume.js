@@ -15,8 +15,8 @@
  * issues already match the derived order is left alone.
  */
 
-import { readFile, writeFile } from 'fs/promises';
-import { join } from 'path';
+import { readFile, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { applyVolumeOrderedNumbers } from '../../server/lib/pipeline/pipelineIssueOrder.js';
 
 const readJson = async (path, fallback) => {

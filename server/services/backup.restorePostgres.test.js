@@ -1,14 +1,14 @@
 /** Backup service suite: restorePostgres: dump admission, committed-restore recovery and federation resync. Shared mocks and helpers live in backup.test.fixture.js (#16215). */
 import { poolConfig, catalogRepair, reconcileMediaAssets, executionRestore, rewindPostgresSyncCursors, machineHost, fakeProc, flush, assertPoolToolSpawn, DUMP_HEADER, DUMP_TABLES, DUMP_TRAILER, COMPLETE_DUMP, realFsSync, mockDumpStream, RECOVERY_JOURNAL, readRecoveryJournal, restoreDbAnswer } from './backup.test.fixture.js';
 import { describe, it, expect, vi, beforeEach, afterEach, afterAll } from 'vitest';
-import { createReadStream, existsSync, readFileSync, rmSync, statSync, writeFileSync } from 'fs';
+import { createReadStream, existsSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { ensureSchema, query, withDatabaseMaintenance, checkHealth, getServerMajorVersion } from '../lib/db.js';
 import { runDbMigrations } from '../scripts/run-db-migrations.js';
-import { createHash } from 'crypto';
+import { createHash } from 'node:crypto';
 import { spawn as spawnChild } from 'node:child_process';
 import { spawn } from '../lib/childProcess.js';
-import { resolve } from 'path';
-import * as fs from 'fs/promises';
+import { resolve } from 'node:path';
+import * as fs from 'node:fs/promises';
 import { maintenance } from '../lib/maintenanceAdmission.js';
 import { execFileAsync } from '../lib/fileUtils.js';
 import { posixPath } from '../lib/testHelper.js';
@@ -21,7 +21,7 @@ describe('restorePostgres', () => {
       if (String(path).endsWith('manifest.json')) {
         throw Object.assign(new Error('missing'), { code: 'ENOENT' });
       }
-      return (await vi.importActual('fs/promises')).readFile(path, ...args);
+      return (await vi.importActual('node:fs/promises')).readFile(path, ...args);
     });
     mockDumpStream(...reads);
   };
@@ -31,7 +31,7 @@ describe('restorePostgres', () => {
     // listSnapshots installs a persistent readdir spy that returns Dirents.
     // Restore string-returning filesystem reads before Windows ENOENT handling
     // checks for an atomic-write swap sibling.
-    const realFs = await vi.importActual('fs/promises');
+    const realFs = await vi.importActual('node:fs/promises');
     if (vi.isMockFunction(fs.readdir)) {
       fs.readdir.mockImplementation((...args) => realFs.readdir(...args));
     }
@@ -655,7 +655,7 @@ describe('restorePostgres', () => {
       const originalHash = createHash('sha256').update(sql).digest('hex');
       vi.spyOn(fs, 'readFile').mockImplementation(async (path, ...args) => {
         if (String(path).endsWith('manifest.json')) return JSON.stringify({ files: { '../portos-db.sql': originalHash } });
-        return (await vi.importActual('fs/promises')).readFile(path, ...args);
+        return (await vi.importActual('node:fs/promises')).readFile(path, ...args);
       });
       mockDumpStream(sql);
       const proc = fakeProc();

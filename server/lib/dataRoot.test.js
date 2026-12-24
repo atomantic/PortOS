@@ -1,7 +1,7 @@
 import { describe, it, expect, afterEach, vi } from 'vitest';
-import { mkdtempSync, rmSync, writeFileSync } from 'fs';
-import { tmpdir } from 'os';
-import { join, sep } from 'path';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, sep } from 'node:path';
 import { DATA_ROOT_ENV, DISPOSABLE_ROOT_MARKER, resolveInstallRoot, isWorktreeRoot } from './dataRoot.js';
 
 const REAL_ROOT = join(sep, 'Users', 'me', 'PortOS');

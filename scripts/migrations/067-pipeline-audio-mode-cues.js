@@ -21,8 +21,8 @@
  * already carries an `audioMode` is left untouched.
  */
 
-import { readFile, writeFile, readdir, stat } from 'fs/promises';
-import { join } from 'path';
+import { readFile, writeFile, readdir, stat } from 'node:fs/promises';
+import { join } from 'node:path';
 
 const readJsonOrNull = async (path) => {
   const raw = await readFile(path, 'utf-8').catch((err) => {

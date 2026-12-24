@@ -26,9 +26,9 @@
  * never has to clone manually; first `check` initializes the clone.
  */
 
-import { existsSync, statSync } from 'fs';
-import { readdir, rm } from 'fs/promises';
-import { join, relative, resolve, sep } from 'path';
+import { existsSync, statSync } from 'node:fs';
+import { readdir, rm } from 'node:fs/promises';
+import { join, relative, resolve, sep } from 'node:path';
 import { v4 as uuidv4 } from '../lib/uuid.js';
 import { ensureDir, expandHome, PATHS } from '../lib/fileUtils.js';
 import { UUID_RE } from '../lib/fileCore.js';

@@ -1,11 +1,11 @@
-import { spawn } from 'child_process';
-import { EventEmitter } from 'events';
-import { createServer } from 'http';
-import { fileURLToPath } from 'url';
+import { spawn } from 'node:child_process';
+import { EventEmitter } from 'node:events';
+import { createServer } from 'node:http';
+import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { mkdir as makeDir, mkdtemp, readFile, rm, stat, writeFile } from 'fs/promises';
-import { tmpdir } from 'os';
-import { join } from 'path';
+import { mkdir as makeDir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { applyDownloadDirPreference, createChromeLauncher } from './chromeLaunch.js';
 import { createBrowserSupervisor, ensureDirectory, shouldStartSupervisor } from './server.js';
 

@@ -37,7 +37,7 @@ tryReadFile: vi.fn().mockResolvedValue(null),
   DAY: 24 * 60 * 60 * 1000
 }))
 
-vi.mock('fs/promises', () => ({
+vi.mock('node:fs/promises', () => ({
   writeFile: vi.fn().mockResolvedValue(),
   readFile: vi.fn().mockResolvedValue('{}'),
   rename: vi.fn().mockResolvedValue(),
@@ -46,7 +46,7 @@ vi.mock('fs/promises', () => ({
   rm: vi.fn().mockResolvedValue()
 }))
 
-vi.mock('fs', () => ({
+vi.mock('node:fs', () => ({
   existsSync: vi.fn().mockReturnValue(false)
 }))
 

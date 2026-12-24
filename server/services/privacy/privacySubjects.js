@@ -33,7 +33,7 @@
  * plaintext-never-logged posture); logs carry id + relationship only.
  */
 
-import { randomUUID } from 'crypto';
+import { randomUUID } from 'node:crypto';
 import { query, withTransaction } from '../../lib/db.js';
 import { createKeyCachedQueue } from '../../lib/createKeyCachedQueue.js';
 import { ServerError } from '../../lib/errorHandler.js';

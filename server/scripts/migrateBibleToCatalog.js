@@ -20,7 +20,7 @@ import { getCatalogIdentityAccess } from '../services/catalogDB/identityAccess.j
  * the marker file so the walk only runs once per install.
  */
 
-import { createHash } from 'crypto';
+import { createHash } from 'node:crypto';
 import { readMarker, writeMarker } from '../lib/migrationMarker.js';
 import { BIBLE_KINDS, BIBLE_FIELD } from '../lib/story/storyBible.js';
 import { collectUniverseCanonIngredientIds } from '../lib/catalog/catalogUniverseContext.js';

@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const state = vi.hoisted(() => ({ root: '', records: new Map(), rmError: null }));
 
-vi.mock('fs/promises', async (importActual) => {
+vi.mock('node:fs/promises', async (importActual) => {
   const actual = await importActual();
   return {
     ...actual,

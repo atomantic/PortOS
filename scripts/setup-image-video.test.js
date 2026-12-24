@@ -1,7 +1,7 @@
 import { SETUP_SCRIPT, createTempRoot, createVenv, existsHelper, helper, installTestHooks, pythonRequired, pythonRequiredHelper, resolveVenvPython, shellIfBlocks, source, venvExists } from './setup-image-video.testFixtures.js';
-import { execFileSync, spawnSync } from 'child_process';
-import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'fs';
-import { join } from 'path';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { BYOV_RUNTIME_INFO } from '../server/services/videoGen/runtimes.js';
 

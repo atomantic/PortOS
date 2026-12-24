@@ -1,9 +1,9 @@
 /** Test-owned control directories, process cleanup, and stream helpers for detached launch contracts. */
 
-import { mkdtemp, readFile, rm } from 'fs/promises';
-import { tmpdir } from 'os';
-import { join } from 'path';
-import { promisify } from 'util';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { promisify } from 'node:util';
 import { execFile } from '../lib/childProcess.js';
 import { isProcessAlive } from './processAlive.js';
 

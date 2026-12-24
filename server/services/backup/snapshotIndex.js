@@ -4,8 +4,8 @@
  * Storage: `ephemeral-file` on this install only. The snapshot manifests own
  * the metadata and the index is excluded from backup and federation.
  */
-import { stat } from 'fs/promises';
-import { join, resolve } from 'path';
+import { stat } from 'node:fs/promises';
+import { join, resolve } from 'node:path';
 import { setImmediate } from 'node:timers/promises';
 import { z } from '../../lib/schema/index.js';
 import { PATHS, atomicWrite, readJSONFile, readJSONFileStrict } from '../../lib/fileUtils.js';

@@ -12,8 +12,8 @@
  * backups, the DB, privacy exports) is outside every root.
  */
 
-import { realpath, stat } from 'fs/promises';
-import { basename, extname, isAbsolute, join, relative, sep } from 'path';
+import { realpath, stat } from 'node:fs/promises';
+import { basename, extname, isAbsolute, join, relative, sep } from 'node:path';
 import { PATHS } from './paths.js';
 import { NOTIFICATION_TYPES } from './notificationTypes.js';
 

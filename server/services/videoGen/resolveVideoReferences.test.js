@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, beforeEach, expect, it, vi } from 'vitest';
-import { mkdir, writeFile } from 'fs/promises';
-import { join } from 'path';
+import { mkdir, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { mockPathsDataRoot } from '../../lib/mockPathsDataRoot.js';
 
 const { makeProxy, tempRoot, cleanup } = mockPathsDataRoot({ prefix: 'portos-video-references-' });

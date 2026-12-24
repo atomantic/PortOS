@@ -6,7 +6,7 @@
  * Storage: `file-primary`, machine-local (`data/film-reference-takes/<workId>.json`). It names a task in this machine's
  * Runway workspace, so it does not federate; the finished clip does, through Media History and the screenplay.
  */
-import { join } from 'path';
+import { join } from 'node:path';
 import { ServerError } from '../../../lib/errorHandler.js';
 import { atomicWrite, PATHS, readJSONFile } from '../../../lib/fileUtils.js';
 import { createKeyCachedQueue } from '../../../lib/createKeyCachedQueue.js';

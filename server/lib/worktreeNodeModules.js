@@ -10,8 +10,8 @@
  * are recreated with the same targets so they resolve inside the worktree.
  */
 
-import { mkdir, readdir, readlink, rm, rmdir, symlink, unlink, writeFile } from 'fs/promises';
-import { dirname, isAbsolute, join, relative, resolve, sep } from 'path';
+import { mkdir, readdir, readlink, rm, rmdir, symlink, unlink, writeFile } from 'node:fs/promises';
+import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 
 // Marks a directory this module built, so cleanup never mistakes a real
 // `npm install` (whose workspace links look identical) for provisioned links.

@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, afterAll, vi } from 'vitest';
-import { writeFileSync, readFileSync, mkdirSync } from 'fs';
-import { join } from 'path';
+import { writeFileSync, readFileSync, mkdirSync } from 'node:fs';
+import { join } from 'node:path';
 import { modelLifecycleEvents } from '../modelLifecycleEvents.js';
 import { writersRoomEvents } from '../writersRoomEvents.js';
 import { mockPathsDataRoot } from '../../lib/mockPathsDataRoot.js';

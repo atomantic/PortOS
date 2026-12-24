@@ -4,8 +4,8 @@
  * against the remaining routes is unchanged.
  */
 
-import { existsSync } from 'fs';
-import { unlink } from 'fs/promises';
+import { existsSync } from 'node:fs';
+import { unlink } from 'node:fs/promises';
 import { Router } from '../lib/http/index.js';
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';
 import { validateRequest } from '../lib/validateRequest.js';

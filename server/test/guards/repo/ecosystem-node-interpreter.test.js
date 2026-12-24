@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { createRequire } from 'module';
-import path from 'path';
+import { createRequire } from 'node:module';
+import path from 'node:path';
 import { resolvePinnedNodeInterpreter } from '../../../lib/nodeInterpreterPin.js';
 
 /**

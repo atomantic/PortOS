@@ -1,4 +1,4 @@
-import { execFileSync } from 'child_process';
+import { execFileSync } from 'node:child_process';
 import { PROMPT_HASH_SUBDIRS } from './shippedPromptHashes.js';
 
 const runGit = (args, cwd, encoding = 'utf8') =>

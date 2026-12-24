@@ -18,8 +18,8 @@
  * Idempotent by construction (the `EXISTS` gate means a second run matches nothing),
  * and recorded in `schema_migrations` so it only runs once anyway.
  */
-import { readFile } from 'fs/promises';
-import { join } from 'path';
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { PATHS } from '../../lib/fileUtils.js';
 import { isPlainObject } from '../../lib/objects.js';
 import { stripParticipantsForAccount } from '../../services/humanActivity.js';

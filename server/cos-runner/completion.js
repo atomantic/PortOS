@@ -1,5 +1,5 @@
-import { join } from 'path';
-import { readFile } from 'fs/promises';
+import { join } from 'node:path';
+import { readFile } from 'node:fs/promises';
 import { atomicWrite } from '../lib/fileUtils.js';
 import { publishRuntimeFiles } from '../lib/runtimeFilePublication.js';
 import { runnerAgentIdSchema } from './agentIdValidation.js';

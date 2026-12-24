@@ -15,9 +15,9 @@
  * the keep/revert gate (and a manual UI revert) can always restore prior prose.
  */
 
-import { join } from 'path';
-import { randomUUID } from 'crypto';
-import { readFile, readdir } from 'fs/promises';
+import { join } from 'node:path';
+import { randomUUID } from 'node:crypto';
+import { readFile, readdir } from 'node:fs/promises';
 import { atomicWrite, ensureDir, safeJSONParse } from '../../lib/fileUtils.js';
 import { createSseRunner } from '../../lib/sseUtils.js';
 import { computeSlopPenalty } from '../../lib/editorial/slopScore.js';

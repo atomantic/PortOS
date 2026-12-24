@@ -17,8 +17,8 @@ import {
   seed,
   testDeps,
 } from './castAndSetsService.testFixtures.js';
-import { readFileSync } from 'fs';
-import { join } from 'path';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { request } from '../../../lib/testHelper.js';
 
 describe('Cast & Sets procedural check-in', () => {

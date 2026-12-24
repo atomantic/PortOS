@@ -24,7 +24,7 @@ import { localBackendForProvider } from '../lib/modelPinMembership.js'
 import { isLocalInstanceHost } from '../lib/localEndpoint.js'
 import { localModelSafety } from '../lib/localModelSafety.js';
 import { execFile } from '../lib/childProcess.js'
-import { promisify } from 'util'
+import { promisify } from 'node:util'
 import { readPortosEnvValue, upsertPortosEnvLine } from '../lib/portosEnv.js'
 import { ServerError } from '../lib/errorHandler.js'
 import { assessDownloadPreflight, diskInsufficientError, DOWNLOAD_VERDICTS } from '../lib/downloadPreflight.js'

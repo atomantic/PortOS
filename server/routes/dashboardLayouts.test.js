@@ -1,7 +1,7 @@
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import express from '../lib/http/index.js';
-import { rm, writeFile, mkdir } from 'fs/promises';
-import { join } from 'path';
+import { rm, writeFile, mkdir } from 'node:fs/promises';
+import { join } from 'node:path';
 import { request } from '../lib/testHelper.js';
 import { errorMiddleware } from '../lib/errorHandler.js';
 import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../lib/mockPathsDataRoot.js';

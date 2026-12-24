@@ -7,8 +7,8 @@
  * user-managed reference value byte-for-byte otherwise.
  */
 
-import { readFile, rename, writeFile } from 'fs/promises';
-import { join } from 'path';
+import { readFile, rename, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 
 const readJson = async (path) => {
   const raw = await readFile(path, 'utf8').catch((err) => {

@@ -4,21 +4,21 @@
  */
 
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { readdirSync, rmSync } from 'fs';
-import { readFile, writeFile } from 'fs/promises';
-import { join } from 'path';
+import { readdirSync, rmSync } from 'node:fs';
+import { readFile, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../../lib/mockPathsDataRoot.js';
 
 const ROOT = () => lazyTempDataRoot('mv-dev-artifact-store-test-');
 vi.mock('../../lib/paths.js', async (importOriginal) => makePathsProxy(await importOriginal(), { dataRoot: ROOT }));
 
-const realFsPromises = await vi.importActual('fs/promises');
+const realFsPromises = await vi.importActual('node:fs/promises');
 const fsHooks = vi.hoisted(() => ({
   writeFile: null,
   copyFile: null,
   open: null,
 }));
-vi.mock('fs/promises', async (importOriginal) => {
+vi.mock('node:fs/promises', async (importOriginal) => {
   const actual = await importOriginal();
   return {
     ...actual,

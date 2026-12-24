@@ -8,7 +8,7 @@
  * take hook warms the memo and the shot panel asks for it here.
  */
 
-import { existsSync } from 'fs';
+import { existsSync } from 'node:fs';
 import { PATHS } from '../../lib/fileUtils.js';
 import { safeUnder } from '../../lib/ffmpeg.js';
 import { createConcurrencyGate } from '../../lib/concurrencyGate.js';

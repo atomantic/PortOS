@@ -16,7 +16,7 @@
  * runHistory snapshot for undo, same as manuscriptFix.js.
  */
 
-import { randomUUID } from 'crypto';
+import { randomUUID } from 'node:crypto';
 import { updateStagesWithLatest } from './issues.js';
 import { collectManuscriptSections } from './arcPlanner.js';
 import { SAFE_CUT_TYPES, CUT_TYPES } from '../../lib/editorial/checkInfra/craftStages.js';

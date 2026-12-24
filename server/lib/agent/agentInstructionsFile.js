@@ -7,8 +7,8 @@
  * names, grok, would ingest the body twice).
  */
 
-import { writeFile } from 'fs/promises';
-import { join } from 'path';
+import { writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 
 /** Canonical filename holding the content. */
 export const AGENT_INSTRUCTIONS_FILENAME = 'AGENTS.md';

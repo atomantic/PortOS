@@ -18,8 +18,8 @@ import {
   testDeps,
   productionCheckin,
 } from './castAndSetsService.testFixtures.js';
-import { writeFileSync } from 'fs';
-import { join } from 'path';
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { request } from '../../../lib/testHelper.js';
 
 describe('Cast & Sets per-item actions', () => {

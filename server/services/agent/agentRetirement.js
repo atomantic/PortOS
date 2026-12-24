@@ -3,7 +3,7 @@
 import { isCleanupOnlyRecovery, verifyCleanupCompletion } from '../cleanupOnlyCompletion.js';
 import { isPrivateSecurityTask } from '../../lib/privateSecurityPolicy.js';
 import { DELIVERY_RECOVERY_BLOCKED_CATEGORIES } from '../../lib/taskBlockCategories.js';
-import { join } from 'path';
+import { join } from 'node:path';
 import { resolveTaskOutcome } from '../../lib/agent/agentOutcome.js';
 import { PATHS, tryReadFile } from '../../lib/fileUtils.js';
 import { emitLog } from '../cos/cosEvents.js';

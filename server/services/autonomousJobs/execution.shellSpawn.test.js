@@ -12,7 +12,7 @@
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { EventEmitter } from 'events'
+import { EventEmitter } from 'node:events'
 import { killProcessTree, prepareCliSpawn } from '../../lib/bufferedSpawn.js'
 import { saveJobs } from './store.js'
 import { cosEvents } from '../cos/cosEvents.js'

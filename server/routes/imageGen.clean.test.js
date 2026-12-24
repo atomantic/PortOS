@@ -1,10 +1,10 @@
 import { describe, it as vitestIt, expect, beforeEach, beforeAll, afterAll, vi } from 'vitest';
 import express from '../lib/http/index.js';
 import sharp from 'sharp';
-import { mkdtemp, rm, writeFile, readFile, stat } from 'fs/promises';
-import { existsSync } from 'fs';
-import { join } from 'path';
-import { tmpdir } from 'os';
+import { mkdtemp, rm, writeFile, readFile, stat } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
 import { request } from '../lib/testHelper.js';
 import { ownTestBodies } from '../lib/mockPathsDataRoot.js';
 import { errorMiddleware } from '../lib/errorHandler.js';

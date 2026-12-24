@@ -20,7 +20,7 @@ const fixture = await vi.hoisted(async () => {
   const base = await mkdtemp(join(tmpdir(), 'cos-archive-backup-'));
   return { base, root: join(base, 'agents'), state: null, beforeIndex: null, beforeRemove: null, bypass: false, withStateLock: createFileWriteQueue() };
 });
-vi.mock('fs/promises', async original => {
+vi.mock('node:fs/promises', async original => {
   const actual = await original();
   const { basename } = await import('node:path');
   return { ...actual, rm: async (path, options) => {

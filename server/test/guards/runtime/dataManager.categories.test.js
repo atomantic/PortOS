@@ -21,8 +21,8 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import { readdirSync } from 'fs';
-import { join, sep } from 'path';
+import { readdirSync } from 'node:fs';
+import { join, sep } from 'node:path';
 import { PATHS } from '../../../lib/paths.js';
 import { DEFAULT_EXCLUDES } from '../../../services/backup/excludes.js';
 import { CATEGORIES } from '../../../services/dataManagerCategories.js';

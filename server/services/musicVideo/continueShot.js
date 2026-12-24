@@ -1,5 +1,5 @@
 /** Reuse the visible edge of a neighboring shot as a selected frame take. */
-import { existsSync } from 'fs';
+import { existsSync } from 'node:fs';
 import { ServerError } from '../../lib/errorHandler.js';
 import { PATHS } from '../../lib/fileUtils.js';
 import { probeVideoGeometry, safeUnder } from '../../lib/ffmpeg.js';

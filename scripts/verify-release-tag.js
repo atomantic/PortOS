@@ -10,7 +10,7 @@
 //
 // Run again with REQUIRE_TAG=true to verify the tag exists after publication.
 
-import { spawnSync } from 'child_process';
+import { spawnSync } from 'node:child_process';
 import { isDirectlyInvoked } from './lib/directInvocation.js';
 import { writeStepOutput } from './lib/githubOutput.js';
 

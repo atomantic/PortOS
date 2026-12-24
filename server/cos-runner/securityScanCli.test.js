@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { mkdtemp, mkdir, realpath, rm, symlink, writeFile } from 'fs/promises';
-import { delimiter, dirname, join, resolve } from 'path';
-import { tmpdir } from 'os';
+import { mkdtemp, mkdir, realpath, rm, symlink, writeFile } from 'node:fs/promises';
+import { delimiter, dirname, join, resolve } from 'node:path';
+import { tmpdir } from 'node:os';
 import { resolveInstalledSecurityScanner } from './securityScanCli.js';
 
 let root;

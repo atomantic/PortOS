@@ -1,7 +1,7 @@
 /** Manage persisted run directories, metadata, and cached history. */
-import { mkdir, readFile, readdir, rm, stat } from 'fs/promises';
-import { existsSync } from 'fs';
-import { join } from 'path';
+import { mkdir, readFile, readdir, rm, stat } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
 import { atomicWrite } from '../../fileCore.js';
 import { PRIVATE_RUN_DIR_MODE, PRIVATE_RUN_FILE_MODE } from './createRun.js';
 

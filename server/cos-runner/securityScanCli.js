@@ -1,6 +1,6 @@
-import { readFile, readdir, realpath, stat } from 'fs/promises';
-import { delimiter, dirname, isAbsolute, join, resolve } from 'path';
-import { homedir } from 'os';
+import { readFile, readdir, realpath, stat } from 'node:fs/promises';
+import { delimiter, dirname, isAbsolute, join, resolve } from 'node:path';
+import { homedir } from 'node:os';
 import { isPathAtOrInsideDir } from '../lib/pathContainment.js';
 
 async function packageCli(directory, expectedEntry) {

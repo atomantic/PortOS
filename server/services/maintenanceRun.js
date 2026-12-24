@@ -36,7 +36,7 @@
 
 import { isLegacyDeepAudit, deepAuditProof, EXTENDED_AUDIT_WORKFLOW } from '../lib/auditWorkflow.js';
 
-import { join } from 'path';
+import { join } from 'node:path';
 import { ServerError } from '../lib/errorHandler.js';
 import { atomicWrite, PATHS, readJSONFile } from '../lib/fileUtils.js';
 import { createFileWriteQueue } from '../lib/fileWriteQueue.js';

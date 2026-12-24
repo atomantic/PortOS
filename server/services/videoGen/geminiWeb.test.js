@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterAll } from 'vitest';
-import { chmod, copyFile, mkdir, rm, writeFile, access, readFile, symlink } from 'fs/promises';
-import { basename, dirname, join } from 'path';
-import { tmpdir } from 'os';
+import { chmod, copyFile, mkdir, rm, writeFile, access, readFile, symlink } from 'node:fs/promises';
+import { basename, dirname, join } from 'node:path';
+import { tmpdir } from 'node:os';
 
 const TEST_ROOT = join(tmpdir(), `portos-gemini-video-test-${process.pid}-${Date.now()}`);
 

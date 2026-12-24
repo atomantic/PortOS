@@ -1,7 +1,7 @@
-import { open, rename } from 'fs/promises';
-import { existsSync } from 'fs';
-import { extname, join } from 'path';
-import { randomUUID } from 'crypto';
+import { open, rename } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { extname, join } from 'node:path';
+import { randomUUID } from 'node:crypto';
 import { trashFiles } from '../../lib/trashFiles.js';
 import { atomicWrite, assertSafeFilename, ensureDir, listDirectoryByExtension, PATHS, unlinkGuarded } from '../../lib/fileUtils.js';
 import { detectImageFormat } from '../../lib/mimeTypes.js';

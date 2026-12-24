@@ -3,7 +3,7 @@
  */
 
 import { z } from './schema/index.js';
-import { isAbsolute } from 'path';
+import { isAbsolute } from 'node:path';
 
 // Shared: safe relative path (no traversal, no absolute/drive/UNC forms).
 // Rejects:

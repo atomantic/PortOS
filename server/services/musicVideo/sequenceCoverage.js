@@ -9,7 +9,7 @@
  * `submitSequenceCoverage` queues one planned run.
  */
 
-import { basename } from 'path';
+import { basename } from 'node:path';
 import { ServerError } from '../../lib/errorHandler.js';
 import { buildFalVideoRequest } from '../../lib/falVideoModels.js';
 import {

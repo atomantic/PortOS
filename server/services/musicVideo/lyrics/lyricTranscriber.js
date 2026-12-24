@@ -21,10 +21,10 @@
  * where `transcribe` returns words on the SONG clock.
  */
 
-import { mkdtemp, readFile, rm, writeFile } from 'fs/promises';
-import { createServer } from 'net';
-import { homedir, tmpdir } from 'os';
-import { basename, join } from 'path';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { createServer } from 'node:net';
+import { homedir, tmpdir } from 'node:os';
+import { basename, join } from 'node:path';
 import { ServerError } from '../../../lib/errorHandler.js';
 import { spawn } from '../../../lib/childProcess.js';
 import { whichFirst } from '../../../lib/processEnv.js';

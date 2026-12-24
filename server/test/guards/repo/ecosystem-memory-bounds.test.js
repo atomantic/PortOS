@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { createRequire } from 'module';
-import path from 'path';
+import { createRequire } from 'node:module';
+import path from 'node:path';
 
 /**
  * Every pm2 app needs BOTH memory bounds, and they have to be in the right order.

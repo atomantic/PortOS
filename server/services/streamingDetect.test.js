@@ -1,7 +1,7 @@
 import { describe, it, expect, afterEach, vi } from 'vitest';
-import { mkdirSync, mkdtempSync, writeFileSync, readFileSync, rmSync } from 'fs';
-import { tmpdir, homedir } from 'os';
-import { join } from 'path';
+import { mkdirSync, mkdtempSync, writeFileSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir, homedir } from 'node:os';
+import { join } from 'node:path';
 import { detectGodotNativeLaunch, parseEcosystemConfig, resolveViteConfigPortForProcess, writeEcosystemPortEdits, streamDetection, classifyNonNodeType, isStandardizable, NON_NODE_TYPES, NON_STANDARDIZABLE_TYPES } from './streamingDetect.js';
 import { usesPm2, DESKTOP_TYPES, NON_PM2_TYPES, } from './appProcessTypes.js';
 import { planEcosystemPortEdits } from '../lib/ecosystemPortEdits.js';
@@ -15,7 +15,7 @@ const pm2Mock = vi.hoisted(() => ({ processes: [] }));
 const osMock = vi.hoisted(() => ({ username: 'synthetic-user' }));
 vi.mock('./pm2.js', () => ({ listProcessesStrict: vi.fn(async () => pm2Mock.processes) }));
 vi.mock('./appIconDetect.js', () => ({ detectAppIcon: vi.fn(async () => null) }));
-vi.mock('os', async (importOriginal) => ({
+vi.mock('node:os', async (importOriginal) => ({
   ...(await importOriginal()),
   userInfo: () => ({ username: osMock.username }),
 }));

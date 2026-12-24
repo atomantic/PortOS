@@ -2,8 +2,8 @@ import { describe, it, expect, beforeEach, afterEach, afterAll, vi } from 'vites
 import { writeFileSync } from 'node:fs';
 import { lstat, mkdtemp, mkdir, utimes, writeFile, rm } from 'node:fs/promises';
 import { constants as zstdConstants, createZstdDecompress, zstdCompressSync } from 'node:zlib';
-import { tmpdir } from 'os';
-import { dirname, join } from 'path';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
 import { mockPathsDataRoot } from '../../lib/mockPathsDataRoot.js';
 
 const { makeProxy, cleanup: cleanupDataRoot } = mockPathsDataRoot({ prefix: 'portos-usage-reconciler-' });

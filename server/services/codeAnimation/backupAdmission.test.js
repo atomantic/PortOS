@@ -7,9 +7,9 @@
  * renders and the database are doubled; revision and run files are real.
  */
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { mkdir, readFile, writeFile } from 'fs/promises';
-import { join } from 'path';
-import { createHash, randomUUID } from 'crypto';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { createHash, randomUUID } from 'node:crypto';
 import { lazyTempDataRoot, makePathsProxy, cleanupTempDataRoots } from '../../lib/mockPathsDataRoot.js';
 
 // Poster cleanup looks up sibling jobs; answer that there are none.

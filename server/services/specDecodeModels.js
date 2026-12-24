@@ -18,8 +18,8 @@
  * about which file a relative or `~`-prefixed path means.
  */
 
-import { readdir, stat, unlink } from 'fs/promises';
-import { join } from 'path';
+import { readdir, stat, unlink } from 'node:fs/promises';
+import { join } from 'node:path';
 import { getHfCacheRoot, repoToDirName } from '../lib/hfCache.js';
 import { isProjectorName, isShardedGguf } from '../lib/localLlmDisk.js';
 import { ServerError } from '../lib/errorHandler.js';

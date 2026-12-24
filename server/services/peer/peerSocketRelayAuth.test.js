@@ -12,12 +12,12 @@
  */
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { once } from 'node:events';
-import { createServer } from 'http';
+import { createServer } from 'node:http';
 import express from '../../lib/http/index.js';
 import { Server } from '../../lib/realtime/server.js';
 import { io as ioClient } from '../../lib/realtime/nodeClient.js';
-import { writeFileSync } from 'fs';
-import { join } from 'path';
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { mockPathsDataRoot } from '../../lib/mockPathsDataRoot.js';
 import { DEV_PROXY_CLIENT_ADDRESS_HEADER } from '../../../lib/portosAuthCore.js';
 

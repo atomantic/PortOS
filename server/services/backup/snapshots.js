@@ -7,11 +7,11 @@
 import { dashboardEvents } from '../dashboardEvents.js';
 import { spawn } from '../../lib/childProcess.js';
 import { killWithEscalation } from '../../lib/killWithEscalation.js';
-import { access, link, lstat, readdir, readFile, realpath, rename, stat, unlink, writeFile } from 'fs/promises';
+import { access, link, lstat, readdir, readFile, realpath, rename, stat, unlink, writeFile } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import { PassThrough } from 'node:stream';
 import { MACHINE_HOST } from '../../lib/backup/snapshotIdentity.js';
-import { basename, dirname, join, resolve, relative, isAbsolute, posix } from 'path';
+import { basename, dirname, join, resolve, relative, isAbsolute, posix } from 'node:path';
 import { PATHS, readJSONFile, readJSONFileStrict } from '../../lib/fileUtils.js';
 import { syncDirectory } from '../../lib/fileCore.js';
 import { createKeyedFileWriteQueue } from '../../lib/fileWriteQueue.js';

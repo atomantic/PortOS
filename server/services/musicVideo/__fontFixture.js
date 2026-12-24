@@ -5,7 +5,7 @@
  * Enough for the family-name reader and the upload path; they carry no glyphs, so nothing renders
  * from them (the suites fake the renderer).
  */
-import { brotliCompressSync } from 'zlib';
+import { brotliCompressSync } from 'node:zlib';
 
 // A `name` table with the given [platformID, nameID, text] records (UTF-16BE on platform 3, latin1 on 1).
 function nameTable(records) {

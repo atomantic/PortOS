@@ -1,7 +1,7 @@
 // =============================================================================
 // PM2 Ecosystem Configuration - shared constants and app definitions
 // =============================================================================
-const path = require('path');
+const path = require('node:path');
 // PM2 formats this with dayjs in the daemon process, whose timezone is NOT forced
 // to UTC by the child env. `Z` emits the real offset (+00:00 on UTC hosts, -08:00
 // elsewhere); a bracketed [Z] literal mislabels local wall-clock time as UTC (#11436).
@@ -69,7 +69,7 @@ const SERVER_OPTIONAL_SETTINGS = {
 const isUsableNodeInterpreter = (candidate) => typeof candidate === 'string'
   && path.isAbsolute(candidate)
   && ['node', 'node.exe'].includes(path.basename(candidate).toLowerCase())
-  && require('fs').existsSync(candidate);
+  && require('node:fs').existsSync(candidate);
 const NODE_INTERPRETER = [process.env.PORTOS_NODE_INTERPRETER, envValue('PORTOS_NODE_INTERPRETER')]
   .find(isUsableNodeInterpreter) || 'node';
 

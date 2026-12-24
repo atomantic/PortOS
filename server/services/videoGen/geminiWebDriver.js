@@ -18,7 +18,7 @@
  * supplies what differs: how it turns the tool on, which element it reads and how
  * it downloads the result.
  */
-import { writeFile } from 'fs/promises';
+import { writeFile } from 'node:fs/promises';
 import { sleep } from '../../lib/fileCore.js';
 import { escapeRegExp } from '../../lib/textUtils.js';
 import { step } from '../musicVideo/publish/browser.js';

@@ -7,8 +7,8 @@
  *
  *   data/film-shot-tests/<workId>.json   { workId, tests: [...] }   machine-local
  */
-import { randomUUID } from 'crypto';
-import { join } from 'path';
+import { randomUUID } from 'node:crypto';
+import { join } from 'node:path';
 import { ServerError } from '../../../lib/errorHandler.js';
 import { atomicWrite, PATHS, readJSONFile } from '../../../lib/fileUtils.js';
 import { createKeyCachedQueue } from '../../../lib/createKeyCachedQueue.js';

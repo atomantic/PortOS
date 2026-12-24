@@ -3,9 +3,9 @@
  * picture and its full-size download. The chat and the wait for the answer are the shared driver's
  * (videoGen/geminiWebDriver.js, `GEMINI_WEB_TOOLS.image`).
  */
-import { mkdtemp, readFile, rm } from 'fs/promises';
-import { tmpdir } from 'os';
-import { join } from 'path';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { detectImageFormat } from '../../lib/mimeTypes.js';
 import { ISOLATED_SIDECARS_REASON } from '../../lib/runtimeEnv.js';
 import { getBrowserHealthProbe } from '../browserService.js';

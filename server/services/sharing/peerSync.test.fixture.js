@@ -2,9 +2,9 @@
 // cursors and asset files still use the real implementation on a test data root.
 
 import { beforeEach, afterEach, vi } from 'vitest';
-import { mkdir, rm } from 'fs/promises';
-import { join } from 'path';
-import { tmpdir } from 'os';
+import { mkdir, rm } from 'node:fs/promises';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
 import { PATHS } from '../../lib/fileUtils.js';
 import { allSyncCategoriesOn } from '../../lib/instanceSyncCategories.js';
 import { PORTOS_SCHEMA_VERSIONS } from '../../lib/schemaVersions.js';

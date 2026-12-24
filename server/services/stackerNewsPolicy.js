@@ -1,4 +1,4 @@
-import { createHash } from 'crypto';
+import { createHash } from 'node:crypto';
 import { z } from '../lib/schema/index.js';
 
 export const POLICY_VERSION = 'v1';

@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 const { write, read } = vi.hoisted(() => ({ write: vi.fn(), read: vi.fn() }));
 vi.mock('../../fileCore.js', () => ({ atomicWrite: write }));
-vi.mock('fs/promises', () => ({ readFile: read }));
+vi.mock('node:fs/promises', () => ({ readFile: read }));
 import { createRunFinalizer } from './runFinalizer.js';
 afterEach(() => { write.mockReset(); read.mockReset(); });
 const fixture = (hooks = {}, extra = {}) => {

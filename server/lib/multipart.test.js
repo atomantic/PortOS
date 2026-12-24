@@ -1,12 +1,12 @@
 import { describe, it, expect, vi } from 'vitest';
-import { PassThrough, Readable } from 'stream';
+import { PassThrough, Readable } from 'node:stream';
 import { once } from 'node:events';
 import { createHash } from 'node:crypto';
-import { createWriteStream } from 'fs';
+import { createWriteStream } from 'node:fs';
 import { readFile, stat, unlink } from 'node:fs/promises';
 import { uploadSingle, uploadFields } from './multipart.js';
 
-vi.mock('fs', () => ({
+vi.mock('node:fs', () => ({
   createWriteStream: vi.fn((path) => {
     const chunks = [];
     const handlers = {};
@@ -100,7 +100,7 @@ describe('multipart parser', () => {
   });
 
   it.skipIf(process.platform === 'win32')('creates owner-only temporary uploads on disk', async () => {
-    const realFs = await vi.importActual('fs');
+    const realFs = await vi.importActual('node:fs');
     vi.mocked(createWriteStream).mockImplementationOnce(realFs.createWriteStream);
     const req = makeMultipartReq([
       { name: 'sourceImage', filename: 'a.png', body: 'example bytes' },
@@ -116,7 +116,7 @@ describe('multipart parser', () => {
   });
 
   it('preserves a pre-existing file when exclusive creation fails', async () => {
-    const realFs = await vi.importActual('fs');
+    const realFs = await vi.importActual('node:fs');
     let path;
     let closed;
     vi.mocked(createWriteStream).mockImplementationOnce((target, options) => {
@@ -155,7 +155,7 @@ describe('multipart parser', () => {
     // end handler called tick() while writeStream was already null, crashing
     // with "Cannot read properties of null (reading 'write')".
     vi.resetModules();
-    vi.doMock('fs', () => ({
+    vi.doMock('node:fs', () => ({
       createWriteStream: (path) => {
         const handlers = {};
         return {

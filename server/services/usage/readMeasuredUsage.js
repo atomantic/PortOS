@@ -1,6 +1,6 @@
 /** Fold per-family transcript reads into one measured result and roll back unbillable reads. */
 
-import { homedir } from 'os';
+import { homedir } from 'node:os';
 import { totalTranscriptTokens } from '../../lib/provider/transcriptUsage/core.js';
 import { createReadClaims, WINDOW_SLACK_MS } from './usageClaims.js';
 import { addBuckets } from './usageBuckets.js';

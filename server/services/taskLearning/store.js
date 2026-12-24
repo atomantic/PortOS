@@ -8,7 +8,7 @@
  * durations modules.
  */
 
-import { join } from 'path';
+import { join } from 'node:path';
 import { cosEvents, emitLog } from '../cos/cosEvents.js';
 import { ensureDir, readJSONFile, PATHS, atomicWrite, tryReadFile } from '../../lib/fileUtils.js';
 import { createMutex } from '../../lib/asyncMutex.js';

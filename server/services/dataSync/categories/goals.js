@@ -1,7 +1,7 @@
 /** Projects and applies the federated goals snapshot, including metadata and tombstones. */
 
-import { join } from 'path';
-import { isDeepStrictEqual } from 'util';
+import { join } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import { readJSONFile, PATHS } from '../../../lib/fileUtils.js';
 import { canonicalStringify } from '../../../lib/objects.js';
 import { parseTsMs } from '../../../lib/lwwTimestamp.js';

@@ -6,8 +6,8 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import { existsSync } from 'fs';
-import { join, dirname, normalize } from 'path';
+import { existsSync } from 'node:fs';
+import { join, dirname, normalize } from 'node:path';
 import { lineOf, maskComments, stringLiterals } from '../../classNameScan.js';
 import { readText, REPO_ROOT } from '../../../../../scripts/lib/guardCorpus.js';
 

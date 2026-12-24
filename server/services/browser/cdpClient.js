@@ -5,9 +5,9 @@
  * browser/ submodules so none of them import the facade back.
  */
 import { ISOLATED_SIDECARS_REASON, usesInstallSidecars } from '../../lib/runtimeEnv.js';
-import { stat } from 'fs/promises';
-import { join } from 'path';
-import { EventEmitter } from 'events';
+import { stat } from 'node:fs/promises';
+import { join } from 'node:path';
+import { EventEmitter } from 'node:events';
 import { ensureDir, safeJSONParse, PATHS, readJSONFileStrict, unreadableStoreError, atomicWrite } from '../../lib/fileUtils.js';
 import { PORTS } from '../../lib/ports.js';
 import { normalizeBrowserConfig } from '../../lib/browserConfig.js';

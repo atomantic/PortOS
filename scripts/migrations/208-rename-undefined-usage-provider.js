@@ -7,8 +7,8 @@
  * additively to preserve every count across partial/manual prior repairs.
  */
 
-import { readFile, rename, writeFile } from 'fs/promises';
-import { join } from 'path';
+import { readFile, rename, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 
 const mergeObjects = (target, source) => {
   const merged = { ...(target || {}) };

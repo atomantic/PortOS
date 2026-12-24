@@ -17,11 +17,11 @@
  */
 
 import { describe, it, expect, afterAll, vi } from 'vitest';
-import { mkdtempSync, rmSync } from 'fs';
-import { tmpdir } from 'os';
-import { join } from 'path';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import sharp from 'sharp';
-import { mkdir, readFile } from 'fs/promises';
+import { mkdir, readFile } from 'node:fs/promises';
 import { findFfmpeg, runFfmpegProcess } from '../../lib/ffmpeg.js';
 import { runWalkPostprocess, WALK_PHASES, WALK_CELL_SIZE, WALK_DEFAULT_FRAME_COUNT, WALK_DEFAULT_FPS } from './walkPostprocess.js';
 import { walkPhaseLabels } from './walkBounds.js';
@@ -196,7 +196,7 @@ const parityRun = process.env.SPRITE_WALK_PARITY_RUN;
 
 describe.skipIf(!ffmpegBin || !parityRun)('parity vs an imported production run', () => {
   it('reproduces the imported manifest geometry from the same source video', async () => {
-    const importedManifestName = (await import('fs/promises'))
+    const importedManifestName = (await import('node:fs/promises'))
       .readdir(join(parityRun, 'generated'));
     const names = await importedManifestName;
     const manifestFile = names.find((n) => /-walk-.+-manifest\.json$/.test(n));

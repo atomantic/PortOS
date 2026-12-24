@@ -30,10 +30,10 @@
  * only difference is the `assetResolver`.
  */
 
-import { createReadStream } from 'fs';
-import { rename, lstat, readdir } from 'fs/promises';
-import { join, parse } from 'path';
-import { Writable } from 'stream';
+import { createReadStream } from 'node:fs';
+import { rename, lstat, readdir } from 'node:fs/promises';
+import { join, parse } from 'node:path';
+import { Writable } from 'node:stream';
 import { PATHS, ensureDir, createWriteStreamGuarded, unlinkGuarded } from '../lib/fileUtils.js';
 import { getMimeType } from '../lib/mimeTypes.js';
 import { isTopLevelEntryName } from '../lib/pathSafety.js';

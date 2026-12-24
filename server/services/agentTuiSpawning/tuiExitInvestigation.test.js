@@ -8,9 +8,9 @@
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { mkdtemp, rm } from 'fs/promises';
-import { tmpdir } from 'os';
-import { join } from 'path';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 vi.mock('../cos/cosEvents.js', () => ({ emitLog: vi.fn() }));
 vi.mock('../cos/cosState.js', () => ({ getConfig: vi.fn().mockResolvedValue({ autoApproveInvestigations: true }) }));

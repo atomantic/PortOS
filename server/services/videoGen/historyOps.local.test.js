@@ -10,7 +10,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 // loaded the same way so its state objects outlive vi.resetModules().
 const fx = await vi.hoisted(() => import('./local.testFixtures.js'));
 
-vi.mock('os', async (importOriginal) => fx.osFactory(importOriginal));
+vi.mock('node:os', async (importOriginal) => fx.osFactory(importOriginal));
 vi.mock('../../lib/heavyJobClaim.js', () => fx.heavyJobClaimFactory());
 vi.mock('../localMemory.js', async (importOriginal) => fx.localMemoryFactory(importOriginal));
 vi.mock('../../lib/fileUtils.js', () => fx.fileUtilsFactory());
@@ -22,7 +22,7 @@ vi.mock('./extendSplice.js', () => fx.extendSpliceFactory());
 vi.mock('../../lib/lipsyncAlign.js', () => fx.lipsyncAlignFactory());
 vi.mock('../hfToken.js', () => fx.hfTokenFactory());
 vi.mock('../../lib/hfCache.js', async (original) => fx.hfCacheFactory(original));
-vi.mock('fs', () => fx.fsFactory());
+vi.mock('node:fs', () => fx.fsFactory());
 vi.mock('../../lib/frameQuality.js', async (importOriginal) => fx.frameQualityFactory(importOriginal));
 vi.mock('./runtimes.js', async (importOriginal) => fx.runtimesFactory(importOriginal));
 vi.mock('../loras.js', () => fx.lorasFactory());
@@ -30,7 +30,7 @@ vi.mock('../loraEffectProbe.js', () => fx.loraEffectProbeFactory());
 vi.mock('./ensureWeights.js', async (importOriginal) => fx.ensureWeightsFactory(importOriginal));
 vi.mock('../../lib/childProcess.js', () => fx.childProcessFactory());
 vi.mock('../../lib/detachedSpawn.js', () => fx.detachedSpawnFactory());
-vi.mock('fs/promises', () => fx.fsPromisesMock);
+vi.mock('node:fs/promises', () => fx.fsPromisesMock);
 
 // ─── module under test ───────────────────────────────────────────────────────
 let updateHistoryItemPrompt;

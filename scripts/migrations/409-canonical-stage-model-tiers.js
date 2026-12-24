@@ -14,8 +14,8 @@
  * missing file (fresh install before setup-data) is a no-op.
  */
 
-import { readFile } from 'fs/promises';
-import { join } from 'path';
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { atomicWrite } from '../../server/lib/fileCore.js';
 
 const STAGE_CONFIG_PATH = join('data', 'prompts', 'stage-config.json');

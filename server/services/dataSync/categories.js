@@ -1,6 +1,6 @@
 /** Registers federation categories, their wire handlers, and the sources that invalidate their checksums. */
 
-import { join } from 'path';
+import { join } from 'node:path';
 import { PATHS } from '../../lib/fileUtils.js';
 import { RECORD_KIND_SCHEMA_CATEGORIES } from '../../lib/schemaVersions.js';
 import { getChangeToken } from '../changeToken.js';

@@ -12,7 +12,7 @@
  * directory of thousands of historical runs.
  */
 
-import { join } from 'path';
+import { join } from 'node:path';
 import { PATHS, readJSONFile, atomicWrite, sha256Text } from '../../lib/fileUtils.js';
 import { RUN_EVENT_READ_LIMITS } from '../../lib/agent/agentRunEvents.js';
 import { reconcileRunRecords, planRunRecordRepair, isAgentFallbackKey } from '../../lib/agent/agentRunReconcile.js';

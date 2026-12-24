@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { mkdtemp, readFile, rm } from 'fs/promises';
-import { tmpdir } from 'os';
-import { join } from 'path';
-import vm from 'vm';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import vm from 'node:vm';
 
 const state = vi.hoisted(() => ({ dataRoot: null, job: null, html: '', track: null }));
 
@@ -195,7 +195,7 @@ describe('startCodeAnimationExport', () => {
   });
 
   it('removes the staging directory when the render cannot be queued', async () => {
-    const { access } = await import('fs/promises');
+    const { access } = await import('node:fs/promises');
     const full = vi.fn(async ({ params }) => { lastDirectory = params.directory; throw new Error('media queue is full'); });
     await expect(startCodeAnimationExport(JOB_ID, { enqueueJob: full, beatGrid: vi.fn(async () => null) })).rejects.toThrow('media queue is full');
     expect(full).toHaveBeenCalledTimes(1);

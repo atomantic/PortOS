@@ -1,9 +1,9 @@
 import { describe, it, expect } from 'vitest';
-import { Readable, Writable } from 'stream';
+import { Readable, Writable } from 'node:stream';
 import { execFileSync } from './childProcess.js';
-import { writeFileSync, mkdtempSync, rmSync } from 'fs';
-import { join } from 'path';
-import { tmpdir } from 'os';
+import { writeFileSync, mkdtempSync, rmSync } from 'node:fs';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
 import { createZip, createZipAsync, crc32 } from './zipWriter.js';
 import { parseZip } from './zipStream.js';
 

@@ -10,8 +10,8 @@
  * A star re-export of a bare package cannot be followed from here, so it throws
  * rather than leaving a hole a guard would read as "nothing forwarded".
  */
-import { readFileSync } from 'fs';
-import { dirname, resolve } from 'path';
+import { readFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
 import { parse } from '@babel/parser';
 
 const moduleName = (node) => node.type === 'Identifier' ? node.name : node.value;

@@ -11,8 +11,8 @@
 
 import { noteReadinessChanged } from './readinessSignal.js';
 
-import { join } from 'path';
-import { homedir } from 'os';
+import { join } from 'node:path';
+import { homedir } from 'node:os';
 import { tryReadFile } from '../lib/fileUtils.js';
 import { notificationEvents } from './notifications.js';
 import { forwardNotification as forwardToTelegram } from './telegramForward.js';

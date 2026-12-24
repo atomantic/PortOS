@@ -3,9 +3,9 @@
 // which must stay the first import that can resolve a mocked module.
 import { describe, it, expect, vi } from 'vitest';
 import { catalogDispatch, tempDataDir, atomicWriteSpy, queueSnapshotJobs, stubs, mediaJobQueue, videoGenEvents, imageGenEvents, audioGenEvents, importFresh, flush, remoteMediaParams, remoteImageMediaParams, remoteVideoMediaParams, waitFor, persistedJobs } from './index.test.fixture.js';
-import { mkdirSync, rmSync, writeFileSync, readFileSync, renameSync, lstatSync, existsSync } from 'fs';
+import { mkdirSync, rmSync, writeFileSync, readFileSync, renameSync, lstatSync, existsSync } from 'node:fs';
 import { createHash } from 'node:crypto';
-import { join } from 'path';
+import { join } from 'node:path';
 import { isGrokRestrictedRender } from '../../lib/grok/restrictedVideo.js';
 import { IMAGE_GEN_MODE } from '../imageGen/modes.js';
 

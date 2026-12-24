@@ -1,8 +1,8 @@
 /** Watch managed PM2 daemons, collect bounded logs and wait for startup, readiness and port release. */
 
-import { writeFile } from 'fs/promises';
-import { tmpdir } from 'os';
-import { join } from 'path';
+import { writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { ServerError } from './errorHandler.js';
 import { daemonReleaseReason } from './idleDaemonReaper.js';
 import { redactLocalServerKeys } from './localServerKeyToken.js';

@@ -5,7 +5,7 @@
  * patching, and soft-deleting series records plus draft-parent universe promotion.
  */
 
-import { randomUUID } from 'crypto';
+import { randomUUID } from 'node:crypto';
 import { sanitizeSeriesDesign } from '../../lib/story/storyArc.js';
 import {
   emitRecordUpdated, emitRecordDeleted, emitRecordInvalidated,

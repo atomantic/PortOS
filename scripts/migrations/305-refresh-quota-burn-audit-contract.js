@@ -18,8 +18,8 @@
  * carried, which is how a user's own procedure is recognized and left alone.
  */
 
-import { readFile } from 'fs/promises';
-import { join } from 'path';
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { atomicWrite } from '../../server/lib/fileCore.js';
 import { upgradeStoredAuditPrompt } from './_quotaBurnPresets.js';
 

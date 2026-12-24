@@ -17,9 +17,9 @@
  * already cleared, or the records have since been imported successfully).
  */
 
-import { readFile, writeFile } from 'fs/promises';
-import { existsSync } from 'fs';
-import { join } from 'path';
+import { readFile, writeFile } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
 
 const readJson = async (path, fallback) => {
   const raw = await readFile(path, 'utf-8').catch((err) => {

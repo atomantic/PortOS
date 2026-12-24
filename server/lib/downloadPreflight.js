@@ -13,11 +13,11 @@
  * consulted before spending tens of gigabytes.
  */
 
-import { createWriteStream } from 'fs';
-import { readFile, readdir, rm, stat, statfs, rename, writeFile } from 'fs/promises';
-import { dirname, join, sep } from 'path';
-import { Readable, Transform } from 'stream';
-import { pipeline } from 'stream/promises';
+import { createWriteStream } from 'node:fs';
+import { readFile, readdir, rm, stat, statfs, rename, writeFile } from 'node:fs/promises';
+import { dirname, join, sep } from 'node:path';
+import { Readable, Transform } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
 import { ServerError } from './errorHandler.js';
 import { ensureDir, sha256File } from './fileCore.js';
 

@@ -8,7 +8,7 @@
  * media, edits a source project or take decision, spends credits or publishes.
  */
 
-import { randomUUID } from 'crypto';
+import { randomUUID } from 'node:crypto';
 import { ServerError } from '../../lib/errorHandler.js';
 import { canonicalSnapshotChecksum } from '../../lib/snapshotChecksum.js';
 import {
@@ -175,7 +175,7 @@ export async function exportReviewListeningSample(id, itemId) {
   if (!range) throw new ServerError('This event is not placed in the export. Set its timing first.', { status: 422, code: 'EXPORT_REVIEW_UNPLACED' });
   if (review.hasAudio !== true) return { status: review.hasAudio === false ? 'absent' : 'unavailable', clips: [] };
   const [{ findFfmpeg }, { inspectVideoAudioPreviews }, { videoThumbnailUrl }, { ensureDir, PATHS }, { join }] = await Promise.all([
-    import('../../lib/ffmpeg.js'), import('../videoInspection/audioPreviews.js'), import('../videoInspection.js'), import('../../lib/fileUtils.js'), import('path'),
+    import('../../lib/ffmpeg.js'), import('../videoInspection/audioPreviews.js'), import('../videoInspection.js'), import('../../lib/fileUtils.js'), import('node:path'),
   ]);
   const ffmpeg = await findFfmpeg();
   if (!ffmpeg) return { status: 'unavailable', clips: [] };

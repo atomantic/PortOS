@@ -14,7 +14,7 @@
  * that would render on an unknown model.
  */
 
-import { basename } from 'path';
+import { basename } from 'node:path';
 import { ensureDir, PATHS } from '../../lib/fileUtils.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { RUNWAY_DEFAULT_IMAGE_VIDEO_MODEL, buildRunwayVideoRequest, getRunwayVideoModel } from '../../lib/runwayVideoModels.js';

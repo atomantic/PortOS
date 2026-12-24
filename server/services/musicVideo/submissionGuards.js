@@ -8,7 +8,7 @@
  * project and refuses a submission whose scene or song moved meanwhile.
  * Loaded on demand by `videoGen/submitJob.js`, only for a tagged submission.
  */
-import { basename } from 'path';
+import { basename } from 'node:path';
 import { musicVideoAspect } from '../../lib/musicVideo/musicVideoAspect.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { musicVideoGenerationAllowance, musicVideoNoVideoMessage } from '../../lib/musicVideo/musicVideoMediumPlan.js';

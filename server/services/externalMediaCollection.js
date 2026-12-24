@@ -12,8 +12,8 @@
  * once means an item the user later removes from the collection stays removed.
  */
 
-import { join } from 'path';
-import { readdir, writeFile, access } from 'fs/promises';
+import { join } from 'node:path';
+import { readdir, writeFile, access } from 'node:fs/promises';
 import { PATHS } from '../lib/fileUtils.js';
 
 // Filename shapes the downloaders write (see videoDownload.js, moodBoard/

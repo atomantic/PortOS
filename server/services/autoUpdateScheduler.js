@@ -36,7 +36,7 @@
  */
 
 import { emitToOperatorsOn } from './socketIo.js';
-import { join, resolve } from 'path';
+import { join, resolve } from 'node:path';
 import { PATHS } from '../lib/fileUtils.js';
 import { execGit } from '../lib/execGit.js';
 import { createSettingsGatedScheduler } from './createSettingsGatedScheduler.js';

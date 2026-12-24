@@ -19,8 +19,8 @@
  * imported from a peer later — by re-reading that one day and backfilling it.
  */
 
-import { readFile } from 'fs/promises';
-import { join } from 'path';
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { atomicWrite } from '../../server/lib/fileUtils.js';
 import {
   decodeCompletionOrder,

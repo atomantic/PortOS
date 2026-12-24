@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterAll } from 'vitest';
-import { mkdtempSync, rmSync, mkdirSync } from 'fs';
-import { tmpdir } from 'os';
-import { join } from 'path';
+import { mkdtempSync, rmSync, mkdirSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { mockNoPeerSync, mockNoPeers, makePathsProxy } from '../lib/mockPathsDataRoot.js';
 
 const TEST_DATA_ROOT = mkdtempSync(join(tmpdir(), 'record-merge-test-'));
@@ -12,8 +12,8 @@ vi.mock('./instances.js', () => mockNoPeers());
 vi.mock('./sharing/peerSync.js', () => mockNoPeerSync());
 
 let uuidCounter = 0;
-vi.mock('crypto', async () => {
-  const actual = await vi.importActual('crypto');
+vi.mock('node:crypto', async () => {
+  const actual = await vi.importActual('node:crypto');
   return { ...actual, randomUUID: () => `uuid-${String(++uuidCounter).padStart(8, '0')}` };
 });
 

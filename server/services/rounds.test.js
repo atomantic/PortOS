@@ -1,13 +1,13 @@
 import { describe, it, expect, beforeEach, afterAll, vi } from 'vitest';
-import { existsSync, unlinkSync, rmSync } from 'fs';
-import { join } from 'path';
+import { existsSync, unlinkSync, rmSync } from 'node:fs';
+import { join } from 'node:path';
 
 // The service captures STATE_PATH at module-load time, so the scratch dir must
 // exist before the import resolves. vi.hoisted runs before imports.
 const scratch = vi.hoisted(() => {
-  const { mkdtempSync, mkdirSync } = require('fs');
-  const { tmpdir } = require('os');
-  const { join: j } = require('path');
+  const { mkdtempSync, mkdirSync } = require('node:fs');
+  const { tmpdir } = require('node:os');
+  const { join: j } = require('node:path');
   const dir = mkdtempSync(j(tmpdir(), 'rounds-svc-'));
   mkdirSync(j(dir, 'data'), { recursive: true });
   return { dir };

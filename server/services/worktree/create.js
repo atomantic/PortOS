@@ -1,8 +1,8 @@
 /** Ephemeral worktree creation, adoption and release of branch holders. */
 
-import { existsSync } from 'fs';
-import { stat } from 'fs/promises';
-import { join } from 'path';
+import { existsSync } from 'node:fs';
+import { stat } from 'node:fs/promises';
+import { join } from 'node:path';
 import { claimBranchAdmission } from '../../lib/claimContinuation.js';
 import { ensureDir, isPathInsideDir } from '../../lib/fileUtils.js';
 import { execGit } from '../../lib/execGit.js';

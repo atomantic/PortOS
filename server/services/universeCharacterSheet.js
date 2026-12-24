@@ -12,7 +12,7 @@
  * `character.referenceSheetImageRef` once the render completes.
  */
 
-import { join, basename } from 'path';
+import { join, basename } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { PATHS, ensureDir, shortId, copyFileGuarded } from '../lib/fileUtils.js';
 import { ServerError } from '../lib/errorHandler.js';

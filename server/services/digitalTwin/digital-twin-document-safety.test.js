@@ -11,7 +11,7 @@ vi.mock('../../lib/fileUtils.js', async original => {
   const actual = await original();
   return { ...actual, PATHS: { ...actual.PATHS, digitalTwin: root } };
 });
-vi.mock('fs/promises', async original => {
+vi.mock('node:fs/promises', async original => {
   const actual = await original();
   return { ...actual, ...Object.fromEntries(['readFile', 'stat', 'unlink'].map(method => [method, (...args) => {
     calls.push({ method, path: args[0] });

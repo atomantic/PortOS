@@ -34,7 +34,7 @@ vi.mock('../projects/projects.js', () => {
   };
 });
 vi.mock('../../mediaJobQueue/index.js', async () => ({
-  mediaJobEvents: new (await import('events')).EventEmitter(),
+  mediaJobEvents: new (await import('node:events')).EventEmitter(),
   listJobs: ({ kind } = {}) => {
     // One unreadable queue read: a transient fault inside a step (#23970).
     const fault = h.listFault;

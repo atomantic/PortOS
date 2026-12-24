@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it as vitestIt, vi } from 'vitest';
-import { readFile, readdir, writeFile } from 'fs/promises';
-import { join } from 'path';
+import { readFile, readdir, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 
 const observation = vi.hoisted(() => ({ commands: [], target: null, before: null, after: null, override: null }));
 vi.mock('../lib/execGit.js', async importOriginal => {

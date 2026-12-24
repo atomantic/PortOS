@@ -9,8 +9,8 @@
  * opens no usage session, or opens two of either for one request.
  */
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { mkdir, readdir, readFile, rm, writeFile } from 'fs/promises';
-import { join } from 'path';
+import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { mockPathsDataRoot } from '../lib/mockPathsDataRoot.js';
 import { mockJsonResponse } from '../lib/testHelper.js';
 

@@ -11,7 +11,7 @@
  * and WOFF2 (the `name` table is stored untransformed inside the container's
  * one brotli stream). Returns null for anything else, including collections.
  */
-import { brotliDecompressSync } from 'zlib';
+import { brotliDecompressSync } from 'node:zlib';
 
 const FAMILY_NAME_IDS = [16, 1];
 const SFNT_FLAVORS = new Set([0x00010000, 0x4f54544f, 0x74727565]); // 1.0 (TrueType), 'OTTO' (CFF), 'true'

@@ -41,7 +41,7 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock('../catalog/catalogDB.js', () => ({ getIngredient: mocks.getIngredient, listMediaForIngredient: mocks.listMediaForIngredient }));
 
-vi.mock('fs/promises', async (load) => ({ ...await load(), unlink: mocks.unlink }));
+vi.mock('node:fs/promises', async (load) => ({ ...await load(), unlink: mocks.unlink }));
 vi.mock('./modelSelection.js', () => ({ resolveVideoModelSelection: mocks.resolveVideoModelSelection }));
 vi.mock('../federatedMedia/sourceAudio.js', async (load) => ({
   ...await load(),

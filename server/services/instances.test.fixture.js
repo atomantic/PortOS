@@ -13,7 +13,7 @@ const { ensureDirMock, atomicWriteMock } = vi.hoisted(() => ({
 }));
 
 // Mock dependencies before importing the module
-vi.mock('fs/promises', () => ({
+vi.mock('node:fs/promises', () => ({
   writeFile: vi.fn().mockResolvedValue(undefined),
   rename: vi.fn().mockResolvedValue(undefined),
   chmod: vi.fn().mockResolvedValue(undefined)
@@ -39,7 +39,7 @@ vi.mock('../lib/asyncMutex.js', () => ({
   createMutex: () => (fn) => fn()
 }));
 
-vi.mock('dns/promises', () => ({ default: { lookup: vi.fn() } }));
+vi.mock('node:dns/promises', () => ({ default: { lookup: vi.fn() } }));
 
 // HTTPS must use the same per-test transport as HTTP, after real host admission.
 vi.mock('../lib/httpClient.js', async (importOriginal) => ({

@@ -6,7 +6,7 @@
  * Builtins only: the planner runs before `npm ci`.
  */
 
-import { join } from 'path';
+import { join } from 'node:path';
 import { OPERATOR_SCRIPT_CALLER_FILES } from '../../server/lib/apiRouteCallerAllowlist.js';
 import { CLIENT_LINT_RE, SERVER_LINT_RE } from './serverLintSurface.js';
 import { selectWorkflowFiles } from './actionlint.js';

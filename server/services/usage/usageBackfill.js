@@ -1,9 +1,9 @@
 import { createFileWriteQueue } from '../../lib/fileWriteQueue.js';
 import { registerShutdownHook } from '../../lib/lifecycle/shutdownHooks.js';
 import { notifyUsageBackfillUpdated } from './usageBackfillEvents.js';
-import { Worker } from 'worker_threads';
+import { Worker } from 'node:worker_threads';
 import { randomUUID } from 'node:crypto';
-import { homedir } from 'os';
+import { homedir } from 'node:os';
 import { atomicWrite, PATHS, readJSONFile } from '../../lib/fileUtils.js';
 import { isHostShuttingDown } from '../../lib/hostShutdown.js';
 import { applyGrokUsageRepair } from '../grokUsageBackfill.js';

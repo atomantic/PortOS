@@ -16,9 +16,9 @@
  *   - Schema must be initialized (happens automatically via init-db.sql)
  */
 
-import { readFile } from 'fs/promises';
-import { existsSync } from 'fs';
-import { join } from 'path';
+import { readFile } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
 import { query, withTransaction, close } from '../lib/db.js';
 import { isDirectlyInvoked } from '../../scripts/lib/directInvocation.js';
 import { PATHS } from '../lib/fileUtils.js';

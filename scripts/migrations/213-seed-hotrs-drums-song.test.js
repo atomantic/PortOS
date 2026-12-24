@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { readFileSync } from 'fs';
+import { readFileSync } from 'node:fs';
 
 import migration from './213-seed-hotrs-drums-song.js';
 import { runBrainSeedMigrationTests } from './_brainSeedTestHelpers.js';

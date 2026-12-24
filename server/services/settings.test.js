@@ -31,9 +31,9 @@ vi.mock('../lib/fileUtils.js', async (importActual) => {
 // round trip is covered end-to-end in settings.userActions.test.js.
 vi.mock('./userActions.js', () => ({ recordUserAction: vi.fn() }));
 
-import { mkdtempSync, rmSync } from 'fs';
-import { join as joinPath } from 'path';
-import { tmpdir } from 'os';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { join as joinPath } from 'node:path';
+import { tmpdir } from 'node:os';
 import { atomicWrite, tryReadFile, tryReadFileStrict } from '../lib/fileUtils.js';
 import { recordUserAction } from './userActions.js';
 import { getSettings, updateSettings, updateSettingsWith, refreshSettingsIfChangedOnDisk, settingsEvents, flushSettingsLedger, __resetSettingsCache, readSettingsStrict } from './settings.js';

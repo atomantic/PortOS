@@ -12,7 +12,7 @@
  * imported lazily so the options/prompt path and its tests stay light.
  */
 
-import { randomUUID } from 'crypto';
+import { randomUUID } from 'node:crypto';
 import { ServerError } from '../../lib/errorHandler.js';
 import { decodeKeysetCursor, encodeKeysetCursor, isIsoTimestamp } from '../../lib/http/keysetCursor.js';
 import { isVisionCapableCliProvider } from '../../lib/localModelHeuristics.js';

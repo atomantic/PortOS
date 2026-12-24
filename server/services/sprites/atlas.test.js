@@ -12,12 +12,12 @@
  */
 
 import { describe, it, expect, beforeEach, afterEach, afterAll, vi } from 'vitest';
-import { mkdtempSync, rmSync } from 'fs';
-import { tmpdir } from 'os';
-import { join } from 'path';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import sharp from 'sharp';
-import { mkdir, writeFile, readFile, readdir, rm } from 'fs/promises';
-import { createHash } from 'crypto';
+import { mkdir, writeFile, readFile, readdir, rm } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
 import {
   capSharpThreads,
   lockAllAnchors as lockAllAnchorsFixture,

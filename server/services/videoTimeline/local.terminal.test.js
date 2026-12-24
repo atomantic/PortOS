@@ -37,8 +37,8 @@ vi.mock('../../lib/databaseMaintenanceJournal.js', async importOriginal => ({
   ...await importOriginal(),
   assertDatabaseAdmission: () => {},
 }));
-vi.mock('fs', () => ({ existsSync: vi.fn(() => true) }));
-vi.mock('fs/promises', () => ({ unlink: vi.fn(async () => {}) }));
+vi.mock('node:fs', () => ({ existsSync: vi.fn(() => true) }));
+vi.mock('node:fs/promises', () => ({ unlink: vi.fn(async () => {}) }));
 vi.mock('../../lib/fileUtils.js', () => ({
   ensureDir: vi.fn(async () => {}),
   atomicWrite: vi.fn(async () => {}),
@@ -70,7 +70,7 @@ vi.mock('../videoGen/history.js', () => ({
 }));
 
 import { renderProject, projectRenderState, getRenderJobStatus, cancelRender } from './local.js';
-import { unlink } from 'fs/promises';
+import { unlink } from 'node:fs/promises';
 import { CANCEL_ALREADY_TERMINAL } from '../../lib/cancelResponse.js';
 import { findFfmpeg } from '../../lib/ffmpeg.js';
 import { killWithEscalation } from '../../lib/killWithEscalation.js';

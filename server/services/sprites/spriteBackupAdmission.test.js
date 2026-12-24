@@ -8,11 +8,11 @@
  * it, and a workflow requested mid-cut must not change a byte until the cut ends.
  */
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { mkdtempSync, rmSync } from 'fs';
-import { tmpdir } from 'os';
-import { join } from 'path';
-import { createHash } from 'crypto';
-import { mkdir, readFile, stat, writeFile } from 'fs/promises';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createHash } from 'node:crypto';
+import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { capSharpThreads, lockAllAnchors, placeCandidate as placeCandidateFixture } from './spriteTestFixtures.js';
 
 const restoreSharpThreads = capSharpThreads();

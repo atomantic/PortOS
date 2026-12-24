@@ -4,8 +4,8 @@
  * Mounted on `/api/music-video` from `routes/musicVideo/index.js`.
  */
 
-import { pipeline } from 'stream/promises';
-import { basename } from 'path';
+import { pipeline } from 'node:stream/promises';
+import { basename } from 'node:path';
 import { probeVideoDuration } from '../../lib/ffmpeg.js';
 import { voiceOverPreviewSchema } from '../../lib/projectVoiceOver.js';
 import { emptyQuerySchema } from '../../lib/queryValidation.js';

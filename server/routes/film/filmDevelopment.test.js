@@ -8,8 +8,8 @@
  */
 
 import { describe, it, expect, vi, afterAll } from 'vitest';
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'fs';
-import { join } from 'path';
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import express from '../../lib/http/index.js';
 import { errorMiddleware } from '../../lib/errorHandler.js';
 import { closeLoopbackServer, request, startLoopbackServer } from '../../lib/testHelper.js';

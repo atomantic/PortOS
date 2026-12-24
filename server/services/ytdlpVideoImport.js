@@ -12,8 +12,8 @@
  * and URL validation, so the core never sees an unvetted URL.
  */
 
-import { readdir, unlink } from 'fs/promises';
-import { join, dirname } from 'path';
+import { readdir, unlink } from 'node:fs/promises';
+import { join, dirname } from 'node:path';
 import { ensureDir } from '../lib/fileUtils.js';
 import { runYtDlp, ytdlpMarkerArgs, describeYtDlpFailure } from './ytdlpRun.js';
 

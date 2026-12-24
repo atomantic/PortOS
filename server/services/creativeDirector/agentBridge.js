@@ -14,7 +14,7 @@
  * not git-based.
  */
 
-import { randomUUID } from 'crypto';
+import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { addTask, reviveBlockedTask } from '../cos/cosTaskStore.js';
 import { cosEvents } from '../cos/cosEvents.js';

@@ -13,7 +13,7 @@
  * everything.
  */
 
-import { join, basename, sep } from 'path';
+import { join, basename, sep } from 'node:path';
 import { processManifest, processBacklog, handleUnshare, sharingEvents } from './importer.js';
 import { deleteBucket, getBucket, listBuckets, ensureBucketLayout, ERR_NOT_FOUND } from './buckets.js';
 import { isManifestPruning, pruneBucketManifests, removeBucketCursor } from './manifest.js';

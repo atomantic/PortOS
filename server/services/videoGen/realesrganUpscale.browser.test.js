@@ -19,7 +19,7 @@ import { browserSuiteCanRun } from '../../lib/browserSuiteGate.js';
 import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../../lib/mockPathsDataRoot.js';
 
 const state = vi.hoisted(() => ({ home: null, history: [], queued: [] }));
-vi.mock('os', async (importOriginal) => {
+vi.mock('node:os', async (importOriginal) => {
   const actual = await importOriginal();
   return { ...actual, homedir: () => state.home ?? actual.homedir() };
 });

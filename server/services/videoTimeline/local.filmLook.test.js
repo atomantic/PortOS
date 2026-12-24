@@ -35,8 +35,8 @@ vi.mock('../../lib/databaseMaintenanceJournal.js', async importOriginal => ({
   ...await importOriginal(),
   assertDatabaseAdmission: () => {},
 }));
-vi.mock('fs', () => ({ existsSync: vi.fn(() => true) }));
-vi.mock('fs/promises', () => ({ unlink: vi.fn(async () => {}) }));
+vi.mock('node:fs', () => ({ existsSync: vi.fn(() => true) }));
+vi.mock('node:fs/promises', () => ({ unlink: vi.fn(async () => {}) }));
 vi.mock('../../lib/fileUtils.js', () => ({
   ensureDir: vi.fn(async () => {}),
   atomicWrite: vi.fn(async () => {}),
@@ -73,7 +73,7 @@ vi.mock('../musicVideo/filmLookFinish.js', async (importOriginal) => ({
 }));
 
 import { renderProject, getRenderJobStatus, cancelRender } from './local.js';
-import { unlink } from 'fs/promises';
+import { unlink } from 'node:fs/promises';
 import { generateThumbnail } from '../../lib/ffmpeg.js';
 import { readJSONFile } from '../../lib/fileUtils.js';
 import { loadHistory, mutateVideoHistory } from '../videoGen/history.js';

@@ -11,9 +11,9 @@
 
 import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js';
 import { randomUUID } from 'node:crypto';
-import { readdir, rename, rm, rmdir } from 'fs/promises';
-import { existsSync } from 'fs';
-import { join } from 'path';
+import { readdir, rename, rm, rmdir } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
 import { cosEvents } from './cosEvents.js';
 import * as cosState from './cosState.js';
 import { ownRecord } from '../../lib/objects.js';

@@ -33,9 +33,9 @@
  * so it federates through the project's `music` asset manifest.
  */
 
-import { existsSync } from 'fs';
-import { unlink } from 'fs/promises';
-import { basename, join } from 'path';
+import { existsSync } from 'node:fs';
+import { unlink } from 'node:fs/promises';
+import { basename, join } from 'node:path';
 import { ServerError } from '../../lib/errorHandler.js';
 import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js';
 import { PATHS } from '../../lib/fileUtils.js';

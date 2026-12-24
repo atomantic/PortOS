@@ -33,9 +33,9 @@
  * has nothing to migrate and writes nothing.
  */
 
-import { readFile } from 'fs/promises';
+import { readFile } from 'node:fs/promises';
 import { writeJsonAtomic } from './_lib.js';
-import { join } from 'path';
+import { join } from 'node:path';
 import { derivedContributionId } from '../../server/lib/eidoverse/eidoverseFoundations.js';
 import { foundationSandbox } from '../../server/lib/eidoverse/eidoverseFoundationSandbox.js';
 import { findControllerDefinitionById } from '../../server/services/eidoverse/eidoverseControllerRegistry.js';

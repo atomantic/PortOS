@@ -31,9 +31,9 @@
  * DB connection uses standard PG env (PGHOST/PGPORT/PGUSER/PGPASSWORD/PGDATABASE)
  * or pass --port=5432.
  */
-import { readFileSync, writeFileSync, copyFileSync, existsSync } from 'fs';
-import { execFileSync } from 'child_process';
-import { join } from 'path';
+import { readFileSync, writeFileSync, copyFileSync, existsSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { join } from 'node:path';
 
 const args = process.argv.slice(2);
 const has = (f) => args.includes(f);

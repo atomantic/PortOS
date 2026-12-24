@@ -5,9 +5,9 @@
  * and verifying the model can correctly interpret them.
  */
 
-import { readFile, readdir, writeFile, rm, mkdtemp } from 'fs/promises';
-import { tmpdir } from 'os';
-import { extname, join } from 'path';
+import { readFile, readdir, writeFile, rm, mkdtemp } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { extname, join } from 'node:path';
 import { getProviderById } from './provider/providers.js';
 import { PATHS, resolveScreenshot } from '../lib/fileUtils.js';
 import { describeFrameStats, isDegenerateFrame } from '../lib/image/imageFrameStats.js';

@@ -1,7 +1,7 @@
 import { describe, it, expect, afterEach, vi } from 'vitest';
-import { mkdir, writeFile } from 'fs/promises';
-import { rmSync } from 'fs';
-import { join } from 'path';
+import { mkdir, writeFile } from 'node:fs/promises';
+import { rmSync } from 'node:fs';
+import { join } from 'node:path';
 import { execGit } from '../lib/execGit.js';
 import { makeGitSandbox, destroyGitSandbox, SKIP_HEAVY_INTEGRATION } from '../lib/gitTestRepo.js';
 import { makePathsProxy } from '../lib/mockPathsDataRoot.js';

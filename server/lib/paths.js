@@ -1,6 +1,6 @@
 /** Canonical source/install `PATHS`, `dataPath`, and home-directory expansion. */
-import { homedir } from 'os';
-import { join } from 'path';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
 import { resolveCodeRootForModule, resolveInstallRoot } from './dataRoot.js';
 
 // The executing checkout's root: code/source paths (repo root for git ops, `lib/slashdo`) stay anchored here so they point at the checkout that loaded the code.

@@ -18,8 +18,8 @@
  * Other browser-config keys (chromePath, userDataDir, cdpPort, …) are preserved.
  */
 
-import { readFile, writeFile } from 'fs/promises';
-import { join } from 'path';
+import { readFile, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 
 const CONFIG_REL_PATH = 'data/browser-config.json';
 

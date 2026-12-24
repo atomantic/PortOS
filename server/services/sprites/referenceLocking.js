@@ -5,7 +5,7 @@
  * regenerated artifacts land at the next version.
  */
 
-import { join } from 'path';
+import { join } from 'node:path';
 import { pathExists, sha256File } from '../../lib/fileUtils.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js';

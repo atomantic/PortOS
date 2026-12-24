@@ -10,10 +10,10 @@
 //     `tell application` LAUNCHES iTerm2, so this is only ever called after a
 //     positive running check. The cookie and key are secrets: never log them.
 
-import { existsSync } from 'fs';
-import { homedir } from 'os';
-import { join } from 'path';
-import { promisify } from 'util';
+import { existsSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
+import { promisify } from 'node:util';
 import { execFile } from '../lib/childProcess.js';
 
 const execFileAsync = promisify(execFile);

@@ -13,7 +13,7 @@
  */
 
 import { createFileWriteQueue } from '../../lib/fileWriteQueue.js';
-import { join } from 'path';
+import { join } from 'node:path';
 import { stat, access } from 'node:fs/promises';
 import { constants } from 'node:fs';
 import { compactSource, recordSearchText } from '../mediaAssetIndex/logic.js';

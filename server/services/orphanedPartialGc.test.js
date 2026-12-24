@@ -1,16 +1,16 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { createWriteStream } from 'fs';
-import { mkdtemp, mkdir, readdir, rm, utimes, writeFile } from 'fs/promises';
-import { tmpdir } from 'os';
-import { dirname, join } from 'path';
+import { createWriteStream } from 'node:fs';
+import { mkdtemp, mkdir, readdir, rm, utimes, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
 
 vi.mock('./hfToken.js', () => ({ getHfToken: async () => null }));
-vi.mock('fs', async (importOriginal) => {
+vi.mock('node:fs', async (importOriginal) => {
   const fs = await importOriginal();
   return { ...fs, createWriteStream: vi.fn(fs.createWriteStream) };
 });
 
-const realFs = await vi.importActual('fs');
+const realFs = await vi.importActual('node:fs');
 
 const { sweepOrphanedDownloadPartials, collectPartialSweepDirs } = await import('./orphanedPartialGc.js');
 const { createDownloadSlot } = await import('../lib/downloadPreflight.js');

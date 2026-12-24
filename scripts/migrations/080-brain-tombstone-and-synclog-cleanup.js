@@ -27,9 +27,9 @@
  * schemaVersion bump and older peers are unaffected.
  */
 
-import { readFile, writeFile } from 'fs/promises';
-import { existsSync } from 'fs';
-import { join } from 'path';
+import { readFile, writeFile } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
 
 // Deliberately a standalone copy of brainStorage.BRAIN_ENTITY_TYPES: migrations
 // run in the boot-time runner BEFORE the service layer is wired up, so this file

@@ -23,8 +23,8 @@
  * unreachable holder's release is queued, drained on `peer:online`, and the item
  * stays multi-host until that peer confirms.
  */
-import { join } from 'path';
-import { existsSync } from 'fs';
+import { join } from 'node:path';
+import { existsSync } from 'node:fs';
 import { lstat, readdir } from 'node:fs/promises';
 import { isDeepStrictEqual } from 'node:util';
 import { PATHS, readJSONFile, atomicWrite, sha256File } from '../lib/fileUtils.js';

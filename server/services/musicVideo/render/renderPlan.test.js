@@ -1,8 +1,8 @@
 import { basename } from 'node:path';
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 
-vi.mock('fs/promises', async (load) => ({ ...await load(), stat: vi.fn(async () => ({ isFile: () => true })) }));
-vi.mock('fs', async (load) => ({ ...await load(), existsSync: () => true }));
+vi.mock('node:fs/promises', async (load) => ({ ...await load(), stat: vi.fn(async () => ({ isFile: () => true })) }));
+vi.mock('node:fs', async (load) => ({ ...await load(), existsSync: () => true }));
 vi.mock('../../../lib/ffmpeg.js', async (load) => ({
   ...await load(),
   findFfmpeg: vi.fn(async () => '/usr/bin/ffmpeg'),
@@ -73,7 +73,7 @@ describe('planMusicVideoRender clip probes', () => {
   });
 
   it('resolves selected footage files with async stat and classifies a missing file', async () => {
-    const { stat } = await import('fs/promises');
+    const { stat } = await import('node:fs/promises');
     stat.mockRejectedValueOnce(Object.assign(new Error('missing'), { code: 'ENOENT' }));
     loadHistory.mockResolvedValue([{ id: 'clip', filename: 'missing.mp4' }]);
     await expect(planMusicVideoRender({

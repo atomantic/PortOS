@@ -1,5 +1,5 @@
 /** Persist the one-shot TUI verdict and deliver completion once across every terminal event. */
-import { rm } from 'fs/promises';
+import { rm } from 'node:fs/promises';
 import { maintenance } from '../../lib/maintenanceAdmission.js';
 import { tryReadFile } from '../../lib/fileUtils.js';
 import { unregisterActiveRun, finalizeRunRecord } from '../runner.js';

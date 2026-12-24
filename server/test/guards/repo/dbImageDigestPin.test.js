@@ -2,7 +2,7 @@ import { execFile, execFileSync } from 'node:child_process';
 import { promisify } from 'node:util';
 import { mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'path';
+import { join } from 'node:path';
 import { describe, it, expect } from 'vitest';
 
 import { readWorktreeGit } from '../../../../lib/gitWorktree.js';

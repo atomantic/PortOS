@@ -7,7 +7,7 @@
  * so an upgrade mid-render does not queue the same entry twice.
  */
 
-import { join } from 'path';
+import { join } from 'node:path';
 import { atomicWrite, PATHS, readJSONFile } from '../../lib/fileUtils.js';
 import { createFileWriteQueue } from '../../lib/fileWriteQueue.js';
 

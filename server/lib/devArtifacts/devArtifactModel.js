@@ -30,7 +30,7 @@
  * and `artifact.status` mirrors the current version's verdict.
  */
 
-import { randomUUID } from 'crypto';
+import { randomUUID } from 'node:crypto';
 import { ServerError } from '../errorHandler.js';
 import { trimTo } from '../textUtils.js';
 

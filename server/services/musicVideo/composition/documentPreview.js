@@ -33,10 +33,10 @@ import { titleCardRuntime } from '../titleCardFonts.js';
 import { musicVideoGlitchRuntime } from '../../../lib/musicVideo/musicVideoGlitchCanvas.js';
 import { musicVideoWipeRuntime } from '../../../lib/musicVideo/musicVideoWipes.js';
 
-import { readFile } from 'fs/promises';
+import { readFile } from 'node:fs/promises';
 import { injectPreviewHead } from '../../../lib/htmlPreviewHead.js';
 import { narrativeFrameState } from '../../../lib/musicVideo/musicVideoNarrativeEvents.js';
-import { extname } from 'path';
+import { extname } from 'node:path';
 import { loadHistory } from '../../videoGen/history.js';
 import { readDocumentFiles, documentMimeType } from './compositionDocumentRead.js';
 import {

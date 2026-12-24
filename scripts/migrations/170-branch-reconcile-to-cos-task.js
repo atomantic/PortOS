@@ -26,9 +26,9 @@
  * old reconciler was disabled, only the dead key is removed (no task is enabled).
  */
 
-import { readFile } from 'fs/promises';
+import { readFile } from 'node:fs/promises';
 import { writeJsonAtomic } from './_lib.js';
-import { join } from 'path';
+import { join } from 'node:path';
 
 const SETTINGS_REL = 'data/settings.json';
 const SCHEDULE_REL = 'data/cos/task-schedule.json';

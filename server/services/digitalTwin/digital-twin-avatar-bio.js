@@ -14,7 +14,7 @@
  *     the deterministic draft into first-person, avatar-ready prose.
  */
 
-import { join } from 'path';
+import { join } from 'node:path';
 import { DIGITAL_TWIN_DIR, callProviderAI } from './digital-twin-helpers.js';
 import { loadMeta } from './digital-twin-meta.js';
 import { getTraits } from './digital-twin-analysis.js';

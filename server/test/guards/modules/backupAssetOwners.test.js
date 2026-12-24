@@ -2,8 +2,8 @@
  * Validate the recorded admission exceptions and the toolkit's injected lease.
  */
 import { describe, expect, it } from 'vitest';
-import { existsSync } from 'fs';
-import { join } from 'path';
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
 import { BACKUP_ASSET_OWNERS } from '../../../lib/backupAssetOwners.js';
 import { blankComments } from '../../guardSources.js';
 import { readText, REPO_ROOT } from '../../../../scripts/lib/guardCorpus.js';

@@ -3,8 +3,8 @@
  * Shared by `scripts/setup-data.js` so fresh seeds and existing data/ trees
  * both get the rewrite (idempotent).
  */
-import { existsSync, readFileSync, writeFileSync } from 'fs';
-import { join } from 'path';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import {
   containsPortosRootToken,
   expandPortosRootToken,

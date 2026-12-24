@@ -14,7 +14,7 @@
  * scripts/generate-provider-samples.js.
  */
 
-import { join } from 'path';
+import { join } from 'node:path';
 import { readProvidersDoc, readJsonOrNull, writeJsonAtomic } from './_lib.js';
 
 const TARGET_PROVIDER_IDS = ['opencode-zen-cli', 'opencode-zen-tui'];

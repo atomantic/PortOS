@@ -1,9 +1,9 @@
 /** Run a fal.ai derived-video job from private input staging through download, publication, and cleanup. */
 
-import { randomUUID } from 'crypto';
-import { chmod, mkdtemp, readFile, rm, writeFile } from 'fs/promises';
-import { tmpdir } from 'os';
-import { extname, join } from 'path';
+import { randomUUID } from 'node:crypto';
+import { chmod, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { extname, join } from 'node:path';
 import { ServerError } from '../../lib/errorHandler.js';
 import { stripMediaContainerMetadata } from '../../lib/ffmpeg.js';
 import { withAccountHint } from '../../lib/provider/remoteMediaJobPoll.js';

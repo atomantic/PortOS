@@ -7,9 +7,9 @@
  * the bucket names it any more. The library never changes.
  */
 
-import { join } from 'path';
-import { existsSync } from 'fs';
-import { lstat } from 'fs/promises';
+import { join } from 'node:path';
+import { existsSync } from 'node:fs';
+import { lstat } from 'node:fs/promises';
 import { copyFileGuarded, rmGuarded, sha256File } from '../../lib/fileUtils.js';
 import { codedError } from '../../lib/codedError.js';
 import { createKeyCachedQueue } from '../../lib/createKeyCachedQueue.js';

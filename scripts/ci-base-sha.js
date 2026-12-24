@@ -9,7 +9,7 @@
  * Non-pull_request runs force the complete suite (`CI_FORCE_FULL`), so they need no base. The impact job of a push to `main` opts in with `CI_GATED_BASE_LOOKUP=true` and gets `CI_GATED_BASE_SHA`: the head of the newest successful push or schedule CI run, fetched at depth 1, so the planner can skip the native single-purpose jobs whose inputs that green tree already proved. Any failure exports nothing, which runs them all.
  */
 
-import { spawnSync } from 'child_process';
+import { spawnSync } from 'node:child_process';
 import { isDirectlyInvoked } from './lib/directInvocation.js';
 import { writeStepEnv } from './lib/githubOutput.js';
 

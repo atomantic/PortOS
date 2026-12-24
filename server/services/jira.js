@@ -3,12 +3,12 @@
  * Supports multiple JIRA instances with Personal Access Tokens
  */
 
-import fs from 'fs/promises';
+import fs from 'node:fs/promises';
 import { createBoundedStateMap } from '../lib/boundedStateMap.js';
 import { createHttpClient } from '../lib/httpClient.js';
 import { ServerError } from '../lib/errorHandler.js';
 import { createSingleFlight } from '../lib/singleFlight.js';
-import path from 'path';
+import path from 'node:path';
 import { PATHS, readJSONFile } from '../lib/fileUtils.js';
 import { writeSecureJson } from '../lib/secureAuthStore.js';
 import { hostFromOriginUrl } from '../lib/workTracker.js';

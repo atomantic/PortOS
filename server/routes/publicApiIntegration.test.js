@@ -9,8 +9,8 @@
  * else is the production code path.
  */
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { writeFileSync } from 'fs';
-import { join } from 'path';
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import express from '../lib/http/index.js';
 const { request } = await import('../lib/testHelper.js');
 const { mockPathsDataRoot } = await import('../lib/mockPathsDataRoot.js');

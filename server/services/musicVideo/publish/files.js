@@ -4,7 +4,7 @@
  * Also keeps the place a clip was filmed out of what a platform receives.
  */
 import { basename, join } from 'node:path';
-import { existsSync } from 'fs';
+import { existsSync } from 'node:fs';
 import { ServerError } from '../../../lib/errorHandler.js';
 import { PATHS } from '../../../lib/fileUtils.js';
 import { safeUnder } from '../../../lib/ffmpeg.js';

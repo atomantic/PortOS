@@ -14,7 +14,7 @@
  * environment-independent, and nothing is written when the snapshot is
  * already current.
  */
-import { writeFileSync } from 'fs';
+import { writeFileSync } from 'node:fs';
 
 import * as promptDefaults from '../server/services/taskPromptDefaults.js';
 import {

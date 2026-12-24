@@ -13,9 +13,9 @@
  * its default null pin, while an explicit target pin wins.
  */
 
-import { readFile } from 'fs/promises';
+import { readFile } from 'node:fs/promises';
 import { writeJsonAtomic } from './_lib.js';
-import { join } from 'path';
+import { join } from 'node:path';
 
 const SCHEDULE_REL = 'data/cos/task-schedule.json';
 const APPS_REL = 'data/apps.json';

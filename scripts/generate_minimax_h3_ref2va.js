@@ -1,10 +1,10 @@
 #!/usr/bin/env node
 // Render a MiniMax H3 reference-to-video-with-audio clip in segments and cross-fade them.
 
-import { spawn } from 'child_process';
-import { mkdtemp, rm } from 'fs/promises';
-import { join } from 'path';
-import { tmpdir } from 'os';
+import { spawn } from 'node:child_process';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
 import { planRef2vaAudioSegments } from '../server/services/videoGen/ref2vaPlan.js';
 import { isDirectlyInvoked } from './lib/directInvocation.js';
 

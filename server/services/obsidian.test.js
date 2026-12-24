@@ -4,9 +4,9 @@
  */
 
 import { describe, it, expect, vi, beforeEach, afterAll } from 'vitest';
-import { homedir } from 'os';
-import { mkdirSync, rmSync, writeFileSync, readFileSync, readdirSync, existsSync, linkSync, statSync, symlinkSync, utimesSync } from 'fs';
-import { join, isAbsolute } from 'path';
+import { homedir } from 'node:os';
+import { mkdirSync, rmSync, writeFileSync, readFileSync, readdirSync, existsSync, linkSync, statSync, symlinkSync, utimesSync } from 'node:fs';
+import { join, isAbsolute } from 'node:path';
 import { createTempDataRoot, makePathsProxy } from '../lib/mockPathsDataRoot.js';
 
 // obsidian.js captures PATHS.brain at module load for its vaults file, so the

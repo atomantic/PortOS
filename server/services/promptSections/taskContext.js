@@ -2,7 +2,7 @@
  * Shared task, attachment, and compaction prompt sections.
  */
 
-import { join, basename } from 'path';
+import { join, basename } from 'node:path';
 import { PATHS } from '../../lib/fileUtils.js';
 import { githubCiCheckpoint, isReleaseTask, postReleaseCheckpoint } from '../../lib/agent/agentOutcome.js';
 import { TASK_PROMPT_KEY, TASK_CONTEXT_KEY } from '../../lib/cos/cosTaskPrompt.js';

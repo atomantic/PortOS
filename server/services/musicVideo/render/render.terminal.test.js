@@ -38,8 +38,8 @@ vi.mock('../../../lib/childProcess.js', async (importOriginal) => ({
   ...(await importOriginal()),
   spawn: h.spawn,
 }));
-vi.mock('fs', () => ({ existsSync: vi.fn(() => true), statSync: () => ({ isFile: () => true }) }));
-vi.mock('fs/promises', () => ({ unlink: vi.fn(async () => {}), readdir: vi.fn(async () => []), rm: vi.fn(async () => {}), stat: vi.fn(async () => ({ isFile: () => true })) }));
+vi.mock('node:fs', () => ({ existsSync: vi.fn(() => true), statSync: () => ({ isFile: () => true }) }));
+vi.mock('node:fs/promises', () => ({ unlink: vi.fn(async () => {}), readdir: vi.fn(async () => []), rm: vi.fn(async () => {}), stat: vi.fn(async () => ({ isFile: () => true })) }));
 vi.mock('../dcp.js', () => ({ sweepAbandonedDcpBuilds: vi.fn(async () => {}) }));
 vi.mock('../../../lib/fileUtils.js', () => ({
   ensureDir: vi.fn(async () => {}),
@@ -104,7 +104,7 @@ import { findFfmpeg, generateThumbnail } from '../../../lib/ffmpeg.js';
 import { loadHistory, mutateVideoHistory } from '../../videoGen/history.js';
 import { getTrack } from '../../tracks/index.js';
 import { getProject, listProjects, updateProject, mutateProjectRecord } from '../projects/projects.js';
-import { readdir, unlink } from 'fs/promises';
+import { readdir, unlink } from 'node:fs/promises';
 import { sweepFilmLookScratch } from '../filmLookFinish.js';
 import { sweepAbandonedDcpBuilds } from '../dcp.js';
 import { musicVideoEvents } from '../events.js';

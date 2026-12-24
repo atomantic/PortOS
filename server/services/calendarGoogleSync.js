@@ -1,6 +1,6 @@
 import { emitToOperatorsOn } from './socketIo.js';
 import { v4 as uuidv4 } from '../lib/uuid.js';
-import { createHash } from 'crypto';
+import { createHash } from 'node:crypto';
 import { getAccount } from './calendarAccounts.js';
 import { mutateCache } from './calendarSync.js';
 import { selectMeetingUrl } from '../lib/meetingUrl.js';

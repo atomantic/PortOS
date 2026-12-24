@@ -44,8 +44,8 @@
  * are left untouched when there is nothing to do.
  */
 
-import { readFile } from 'fs/promises';
-import { join } from 'path';
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { atomicWrite } from '../../server/lib/fileUtils.js';
 import { readCosConfig } from './_lib.js';
 import { isPromptPayload, TASK_PROMPT_KEY, TASK_CONTEXT_KEY } from '../../server/lib/cos/cosTaskPrompt.js';

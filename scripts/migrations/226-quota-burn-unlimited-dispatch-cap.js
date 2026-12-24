@@ -22,7 +22,7 @@
  * Idempotent: a plan with no remaining 5s is left untouched on a second run.
  */
 
-import { join } from 'path';
+import { join } from 'node:path';
 import { atomicWrite, readJSONFile } from '../../server/lib/fileUtils.js';
 
 /** The stored value meaning the window is not counted at all. */

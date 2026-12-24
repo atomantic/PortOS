@@ -9,7 +9,7 @@
  */
 
 import { invalidateMeatspace } from './meatspace/meatspaceEvents.js';
-import { join } from 'path';
+import { join } from 'node:path';
 import { atomicWrite, PATHS, ensureDir, readJSONFile, unlinkGuarded } from '../lib/fileUtils.js';
 import { createKeyedFileWriteQueue } from '../lib/fileWriteQueue.js';
 import { healthPointKey } from '../lib/appleHealthPoints.js';

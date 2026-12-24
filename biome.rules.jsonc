@@ -45,6 +45,9 @@
         "useValidTypeof": "error",
         "useYield": "error"
       },
+      "style": {
+        "useNodejsImportProtocol": "error"
+      },
       "suspicious": {
         "noAsyncPromiseExecutor": "error",
         "noCatchAssign": "error",

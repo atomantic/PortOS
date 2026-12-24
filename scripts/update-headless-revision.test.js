@@ -1,8 +1,8 @@
 // test-memo: git-fixture — git only runs in temporary repositories created for this suite.
 import { describe, it, expect } from 'vitest';
-import { execFileSync } from 'child_process';
-import { existsSync, readFileSync, writeFileSync } from 'fs';
-import { join } from 'path';
+import { execFileSync } from 'node:child_process';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { SKIP_HEAVY_INTEGRATION } from '../server/lib/gitTestRepo.js';
 import { pm2Calls, registerUpdateFixtures, updateOutcome } from './lib/updateHeadlessFixtures.js';
 

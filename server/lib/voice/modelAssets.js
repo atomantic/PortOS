@@ -30,9 +30,9 @@
 // re-verify sha256 so a same-size replacement cannot keep a valid receipt.
 
 import { sha256File } from '../fileCore.js';
-import { readFileSync, renameSync, statSync, writeFileSync, unlinkSync } from 'fs';
-import { readFile, stat } from 'fs/promises';
-import { basename, dirname, join, resolve } from 'path';
+import { readFileSync, renameSync, statSync, writeFileSync, unlinkSync } from 'node:fs';
+import { readFile, stat } from 'node:fs/promises';
+import { basename, dirname, join, resolve } from 'node:path';
 
 export const VOICE_ASSET_RECEIPT_VERSION = 1;
 export const VOICE_ASSET_KINDS = Object.freeze(['whisper', 'piper']);

@@ -24,7 +24,7 @@
  */
 
 import { notifyJevChanged } from './jevEvents.js';
-import { dirname, join } from 'path';
+import { dirname, join } from 'node:path';
 import { bufferedSpawn } from '../lib/bufferedSpawn.js';
 import { PATHS, safeJSONParse, tryReadFile } from '../lib/fileUtils.js';
 import { findCachedRepoFiles } from '../lib/hfCache.js';

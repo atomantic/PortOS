@@ -8,8 +8,8 @@ import { jevEvents } from './jevEvents.js';
  * function every surface has to go through, not on a rendered disabled state.
  */
 
-import { mkdir, writeFile, readFile } from 'fs/promises';
-import { join } from 'path';
+import { mkdir, writeFile, readFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { JEV_LABELS } from '../lib/jev.js';
 import { JEV_HEAD_POOLING, JEV_HEAD_SCHEMA_VERSION } from '../lib/jevHead.js';
@@ -55,7 +55,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
-  const { rm } = await import('fs/promises');
+  const { rm } = await import('node:fs/promises');
   await rm(jevHeadsDir(), { recursive: true, force: true });
   resetJevHeadCache();
 });

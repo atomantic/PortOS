@@ -5,9 +5,9 @@
  * home directory, and while no running process may be using it. The folder itself is kept.
  */
 
-import { homedir } from 'os';
-import { join, relative, sep } from 'path';
-import { lstat, readdir } from 'fs/promises';
+import { homedir } from 'node:os';
+import { join, relative, sep } from 'node:path';
+import { lstat, readdir } from 'node:fs/promises';
 import { dirSize, rmGuarded } from '../../lib/fileCore.js';
 import { isHostCacheBusy, resolveHostCaches } from '../../lib/hostCaches.js';
 import { snapshotProcesses } from '../../lib/processSnapshot.js';

@@ -28,13 +28,13 @@ const listJournals = vi.fn(async () => ({ records: [] }));
 const getJournal = vi.fn(async () => null);
 const writeThroughMock = async (filePath, data) => {
   const payload = (typeof data === 'string' || Buffer.isBuffer(data)) ? data : JSON.stringify(data, null, 2);
-  const { writeFile } = await import('fs/promises');
+  const { writeFile } = await import('node:fs/promises');
   return writeFile(filePath, payload);
 };
 const atomicWrite = vi.fn(writeThroughMock);
 
-vi.mock('fs', () => ({ existsSync: vi.fn(() => bridgeFileContents !== null) }));
-vi.mock('fs/promises', () => ({
+vi.mock('node:fs', () => ({ existsSync: vi.fn(() => bridgeFileContents !== null) }));
+vi.mock('node:fs/promises', () => ({
   readFile: vi.fn(async (path) => {
     if (!isPendingPath(path)) return bridgeFileContents ?? '{}';
     if (pendingFileContents === null) throw Object.assign(new Error('ENOENT'), { code: 'ENOENT' });
@@ -64,7 +64,7 @@ vi.mock('../memory/memoryBackend.js', () => ({
 }));
 vi.mock('../memory/memoryEmbeddings.js', () => ({ generateMemoryEmbedding }));
 vi.mock('./brainStorage.js', () => {
-  const { EventEmitter } = require('events');
+  const { EventEmitter } = require('node:events');
   return { brainEvents: new EventEmitter(), getById, hasStoredRecord, getAll, listLiveIds };
 });
 vi.mock('./brainJournal.js', () => ({ listJournals, getJournal, iterateJournals: async function* () { const { records } = await listJournals(); yield* records; } }));

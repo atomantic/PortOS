@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { resolve as resolvePath } from 'path';
+import { resolve as resolvePath } from 'node:path';
 import { resolveA2vLoraStageCapable } from './runtimes.js';
 vi.mock('./runtimes.js', async (importOriginal) => ({
   ...(await importOriginal()),
@@ -73,13 +73,13 @@ vi.mock('../../lib/fileUtils.js', () => ({
   sha256File: vi.fn(async () => 'a'.repeat(64)),
 }));
 
-vi.mock('fs', () => ({ existsSync: vi.fn(() => true) }));
-vi.mock('fs/promises', () => ({
+vi.mock('node:fs', () => ({ existsSync: vi.fn(() => true) }));
+vi.mock('node:fs/promises', () => ({
   unlink: unlinkMock,
   copyFile: copyFileMock,
 }));
 
-import { unlink } from 'fs/promises';
+import { unlink } from 'node:fs/promises';
 import { resolveGalleryImage } from '../../lib/fileUtils.js';
 import { getProject as getMusicVideoProject } from '../musicVideo/projects/projects.js';
 import { getTrack } from '../tracks/index.js';

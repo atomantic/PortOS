@@ -40,10 +40,10 @@ import { normalizeTemplateEffects, templateEffects } from '../../../lib/musicVid
 import { documentHandheld } from '../../../lib/handheldCamera.js';
 import { documentSceneCameo, documentCameos } from '../../../lib/musicVideo/musicVideoCameos.js';
 
-import { constants as fsConstants } from 'fs';
-import { copyFile, mkdir, rm, writeFile } from 'fs/promises';
-import { existsSync } from 'fs';
-import { join } from 'path';
+import { constants as fsConstants } from 'node:fs';
+import { copyFile, mkdir, rm, writeFile } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
 import { ServerError } from '../../../lib/errorHandler.js';
 import { requireTrustedMusicVideoSource } from '../importedSourceTrust.js';
 import { PATHS } from '../../../lib/fileUtils.js';

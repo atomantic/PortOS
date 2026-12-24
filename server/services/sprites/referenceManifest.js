@@ -1,7 +1,7 @@
 /** Sprites — reference manifest storage, candidate provenance and catalog views. */
 
-import { join } from 'path';
-import { readdir } from 'fs/promises';
+import { join } from 'node:path';
+import { readdir } from 'node:fs/promises';
 import {
   PATHS, ensureDir, sha256File, atomicWrite, pathExists, readJSONFile,
   listDirectoryByExtension, copyFileGuarded,

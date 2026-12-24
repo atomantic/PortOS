@@ -19,9 +19,9 @@ import { withBackupAssetPublication } from '../lib/backupSnapshotBoundary.js';
 import { maintenance, isMaintenanceHold } from '../lib/maintenanceAdmission.js';
 import { isHostShuttingDown } from '../lib/hostShutdown.js';
 
-import { join } from 'path';
-import { readdir, stat } from 'fs/promises';
-import { existsSync } from 'fs';
+import { join } from 'node:path';
+import { readdir, stat } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
 import { emitLog, cosEvents } from './cos/cosEvents.js';
 import { updateAgent } from './cos/cosAgentLifecycle.js';
 import { initProviderStatus } from './provider/providerStatus.js';

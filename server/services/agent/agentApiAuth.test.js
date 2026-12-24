@@ -10,7 +10,7 @@
  * path, since a stale token fails exactly like having none.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { EventEmitter } from 'events';
+import { EventEmitter } from 'node:events';
 
 const authEvents = new EventEmitter();
 const isAuthEnabled = vi.fn();

@@ -1,13 +1,13 @@
 /** Backup service suite: restoreSnapshot manifest verification of store-split and older snapshots, OS metadata, selective restore scope, real-rsync byte checks and snapshot source lifetime. Shared mocks and helpers live in backup.test.fixture.js (#16215). */
 import { runFileMigrations, machineHost, fakeProc, flush, useManifestVerification } from './backup.test.fixture.js';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { existsSync } from 'fs';
-import { tmpdir } from 'os';
-import { join as joinPath } from 'path';
+import { existsSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join as joinPath } from 'node:path';
 import { spawn as spawnChild, spawnSync } from 'node:child_process';
 import { spawn } from '../lib/childProcess.js';
 import { PATHS } from '../lib/fileUtils.js';
-import * as fs from 'fs/promises';
+import * as fs from 'node:fs/promises';
 import { getById } from './brain/brainStorage.js';
 import { openSnapshotStream, deleteSnapshot } from './backup.js';
 import { restoreSnapshot } from './backup/restore.js';

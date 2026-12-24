@@ -3,8 +3,8 @@
 // which must stay the first import that can resolve a mocked module.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { tempDataDir, stubs, mediaJobQueue, videoGenEvents, imageGenEvents, audioGenEvents, importFresh, flush, remoteVideoMediaParams, holdNextWrite } from './index.test.fixture.js';
-import { mkdirSync, writeFileSync, existsSync, readFileSync } from 'fs';
-import { join } from 'path';
+import { mkdirSync, writeFileSync, existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 
 // Regression: three terminal failures must preserve the rest of a batch,
 // including its staged bytes, across reload and explicit resume.

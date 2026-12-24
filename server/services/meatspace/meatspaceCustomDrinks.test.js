@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-vi.mock('fs/promises', () => ({
+vi.mock('node:fs/promises', () => ({
   writeFile: vi.fn().mockResolvedValue(undefined)
 }));
 
@@ -18,12 +18,12 @@ tryReadFile: vi.fn().mockResolvedValue(null),
   // writeFile.toHaveBeenCalled / JSON.parse(calls[0][1]) asserts keep working.
   atomicWrite: vi.fn(async (filePath, data) => {
     const payload = (typeof data === 'string' || Buffer.isBuffer(data)) ? data : JSON.stringify(data, null, 2);
-    const { writeFile } = await import('fs/promises');
+    const { writeFile } = await import('node:fs/promises');
     return writeFile(filePath, payload);
   })
 }));
 
-import { writeFile } from 'fs/promises';
+import { writeFile } from 'node:fs/promises';
 import { readJSONFile } from '../../lib/fileUtils.js';
 import {
   getCustomDrinks,

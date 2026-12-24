@@ -6,11 +6,11 @@
  */
 
 import { describe, it, expect, vi, beforeEach, afterAll } from 'vitest';
-import { existsSync, mkdtempSync, rmSync } from 'fs';
-import { tmpdir } from 'os';
-import { dirname, join } from 'path';
+import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
 import sharp from 'sharp';
-import { writeFile, mkdir, readFile, readdir } from 'fs/promises';
+import { writeFile, mkdir, readFile, readdir } from 'node:fs/promises';
 
 const TEST_ROOT = mkdtempSync(join(tmpdir(), 'sprite-trim-test-'));
 

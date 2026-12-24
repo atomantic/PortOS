@@ -1,9 +1,9 @@
 import { describe, it, expect, vi, beforeEach, afterEach, afterAll } from 'vitest';
 import { EventEmitter } from 'node:events';
 import { PassThrough } from 'node:stream';
-import { readFile, rm, writeFile } from 'fs/promises';
-import { tmpdir } from 'os';
-import { basename, join } from 'path';
+import { readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { basename, join } from 'node:path';
 import { YOUTUBE_VIDEO_URL_RE } from '../lib/youtubeUrl.js';
 import { withBackupAssetPublication } from '../lib/backupSnapshotBoundary.js';
 import { FINISHED_OUTPUT_ADMISSION_MS } from '../lib/backupPublicationWait.js';
@@ -43,7 +43,7 @@ vi.mock('../lib/ytdlp.js', async (importOriginal) => ({
   findYtDlp: vi.fn(async () => '/test/yt-dlp'),
 }));
 vi.mock('../lib/backupSnapshotBoundary.js', () => ({ withBackupAssetPublication: vi.fn((work) => work()) }));
-vi.mock('fs/promises', async (importOriginal) => ({
+vi.mock('node:fs/promises', async (importOriginal) => ({
   ...(await importOriginal()),
   rename: (...args) => testDoubles.rename(...args),
 }));
@@ -165,7 +165,7 @@ describe('YouTube ingest audio handoff', () => {
   beforeEach(async () => {
     __testing.ingestJobs.clear();
     actualFileUtils = await vi.importActual('../lib/fileUtils.js');
-    actualFs = await vi.importActual('fs/promises');
+    actualFs = await vi.importActual('node:fs/promises');
     downloadedPaths = [];
     unrelatedTempPath = null;
     audioBytes = Buffer.from('complete mp3 bytes');

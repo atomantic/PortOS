@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { mkdir, rm, writeFile, readFile, readdir } from 'fs/promises';
-import { existsSync } from 'fs';
-import { join } from 'path';
+import { mkdir, rm, writeFile, readFile, readdir } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
 
 // Isolated file: the flat directory rename is forced to fail (EXDEV) so the
 // copy fallback runs, and `cp` can be made to fail halfway.
@@ -18,8 +18,8 @@ vi.mock('./cosState.js', () => ({
   withStateLock: async (fn) => fn(),
 }));
 vi.mock('../domainUsage.js', () => ({ recordDomainUsage: vi.fn(async () => {}) }));
-vi.mock('fs/promises', async () => {
-  const actual = await vi.importActual('fs/promises');
+vi.mock('node:fs/promises', async () => {
+  const actual = await vi.importActual('node:fs/promises');
   return {
     ...actual,
     rename: vi.fn(async (from, to) => {

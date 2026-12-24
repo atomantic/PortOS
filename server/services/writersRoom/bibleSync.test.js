@@ -1,6 +1,6 @@
 import { describe, it as vitestIt, expect, vi, beforeEach, afterAll } from 'vitest';
-import { rmSync, mkdirSync, writeFileSync, readFileSync } from 'fs';
-import { join } from 'path';
+import { rmSync, mkdirSync, writeFileSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { makePathsProxy, mockNoPeerSync, createTempDataRoot, ownTestBodies } from '../../lib/mockPathsDataRoot.js';
 
 const owned = ownTestBodies(vitestIt);

@@ -1,11 +1,11 @@
 import { describe, it, expect, vi, beforeEach, afterEach, afterAll } from 'vitest';
-import { mkdir, readFile, writeFile, rm } from 'fs/promises';
-import { dirname, join } from 'path';
+import { mkdir, readFile, writeFile, rm } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
 import { mockPathsDataRoot, mockNoPeers, mockNoPeerSync, mockTestIdentity } from '../lib/mockPathsDataRoot.js';
 
 // Keep the real parser/writer; inject an OS fault only for the targeted file.
 const faults = vi.hoisted(() => new Map());
-vi.mock('fs/promises', async (original) => {
+vi.mock('node:fs/promises', async (original) => {
   const actual = await original();
   return { ...actual, readFile: (...args) => faults.has(args[0])
     ? Promise.reject(Object.assign(new Error('injected read fault'), { code: faults.get(args[0]) }))

@@ -17,8 +17,8 @@
  *   who already advanced an item's schedule is never clobbered.
  */
 
-import { readFile, writeFile } from 'fs/promises';
-import { join } from 'path';
+import { readFile, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 
 // Mirror `meatspacePostMemory.DEFAULT_EASE` — the migration test asserts parity
 // so a drift fails CI rather than shipping two different defaults.

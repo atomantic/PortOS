@@ -1,7 +1,7 @@
 /** Backup service suite: restoreSnapshot manifest verification of legacy database metadata, preview-to-execution byte rechecks and the CoS legacy config slice. Shared mocks and helpers live in backup.test.fixture.js (#16215). */
 import { useManifestVerification } from './backup.test.fixture.js';
 import { describe, it, expect } from 'vitest';
-import { join as joinPath } from 'path';
+import { join as joinPath } from 'node:path';
 import { query } from '../lib/db.js';
 import { spawn } from '../lib/childProcess.js';
 import { getBackendName } from './memory/memoryBackend.js';

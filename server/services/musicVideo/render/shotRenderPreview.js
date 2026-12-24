@@ -1,9 +1,9 @@
 /** Stitch the rendered portion of a Music Video into a playable preview. */
 
-import { randomUUID } from 'crypto';
-import { existsSync } from 'fs';
-import { readdir, rename, rm } from 'fs/promises';
-import { join } from 'path';
+import { randomUUID } from 'node:crypto';
+import { existsSync } from 'node:fs';
+import { readdir, rename, rm } from 'node:fs/promises';
+import { join } from 'node:path';
 import { ServerError } from '../../../lib/errorHandler.js';
 import { runFfmpegProcess } from '../../../lib/ffmpeg.js';
 import { assertRenderCleanupIdle } from './renderCleanupActivity.js';

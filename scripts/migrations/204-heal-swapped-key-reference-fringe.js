@@ -49,9 +49,9 @@
  * once regardless.
  */
 
-import { readdir, readFile, writeFile, rename, stat, unlink } from 'fs/promises';
-import { join } from 'path';
-import { createHash } from 'crypto';
+import { readdir, readFile, writeFile, rename, stat, unlink } from 'node:fs/promises';
+import { join } from 'node:path';
+import { createHash } from 'node:crypto';
 import { normalizeAnchorFrame } from '../../server/services/sprites/normalize.js';
 
 const exists = (abs) => stat(abs).then(() => true, () => false);

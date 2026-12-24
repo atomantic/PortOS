@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { EventEmitter } from 'events';
+import { EventEmitter } from 'node:events';
 
 // eventScheduler is mocked so no real timers arm and isValidCron is deterministic.
 const scheduleMock = vi.fn();

@@ -10,7 +10,7 @@
  */
 
 import { ownRecord } from '../lib/objects.js';
-import { join } from 'path';
+import { join } from 'node:path';
 import { v4 as uuidv4 } from '../lib/uuid.js';
 import { PATHS, createCachedStore } from '../lib/fileUtils.js';
 import { recordTombstone } from '../lib/tombstones.js';

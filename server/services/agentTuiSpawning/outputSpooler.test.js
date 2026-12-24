@@ -3,7 +3,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 // Replace the disk + state + config deps so the spooler's batching/spooling
 // wiring can be asserted in isolation. Tiny caps trip the truncation paths
 // without pushing MB through the pipeline.
-vi.mock('fs/promises', () => ({
+vi.mock('node:fs/promises', () => ({
   appendFile: vi.fn().mockResolvedValue(undefined),
 }));
 vi.mock('../../lib/fileCore.js', async (original) => ({
@@ -25,7 +25,7 @@ vi.mock('../../lib/tuiHandshake.js', () => ({
   RAW_SPOOL_MAX_BYTES: 100,
 }));
 
-import { appendFile } from 'fs/promises';
+import { appendFile } from 'node:fs/promises';
 import { atomicWrite } from '../../lib/fileCore.js';
 import { appendAgentOutputLines, updateAgent } from '../cos/cosAgentLifecycle.js';
 import { createOutputSpooler, createTranscriptWriteReporter } from './outputSpooler.js';

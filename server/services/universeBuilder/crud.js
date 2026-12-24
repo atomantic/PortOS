@@ -11,7 +11,7 @@
  */
 
 import { normalizeUniverseVisualProfile } from '../../lib/universe/universeVisualProfile.js';
-import { randomUUID } from 'crypto';
+import { randomUUID } from 'node:crypto';
 import { PATHS, ensureDir, resolveImageRef } from '../../lib/fileUtils.js';
 import { BIBLE_KEYS, pruneStaleReferenceSheets, mergePreservedSheetPointers } from '../../lib/story/storyBible.js';
 import { store } from './storeFacade.js';

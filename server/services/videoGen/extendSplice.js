@@ -14,8 +14,8 @@
  * output in place and reports why. The render is never failed over this.
  */
 
-import { existsSync } from 'fs';
-import { writeFile } from 'fs/promises';
+import { existsSync } from 'node:fs';
+import { writeFile } from 'node:fs/promises';
 import { unlinkGuarded } from '../../lib/fileUtils.js';
 import {
   findFfmpeg, runFfmpegProcess, probeFrameCount, probeVideoStreamInfo,

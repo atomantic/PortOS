@@ -1,7 +1,7 @@
 /** Prepare Chrome's profile and own the browser process and CDP launch lifecycle. */
-import { readFile, writeFile, mkdir, stat } from 'fs/promises';
-import { resolve, dirname, join } from 'path';
-import { getSystemErrorMap } from 'util';
+import { readFile, writeFile, mkdir, stat } from 'node:fs/promises';
+import { resolve, dirname, join } from 'node:path';
+import { getSystemErrorMap } from 'node:util';
 import { browserExecutablePath, deriveMacAppBundleFromChromePath } from '../server/lib/browserConfig.js';
 
 const LAUNCH_POLL_MS = 500;

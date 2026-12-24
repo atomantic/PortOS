@@ -15,10 +15,10 @@
  * import via the `assets/{kind}/<filename>` fallback path.
  */
 
-import { join, basename } from 'path';
-import { readFile, stat } from 'fs/promises';
-import { existsSync } from 'fs';
-import { isDeepStrictEqual } from 'util';
+import { join, basename } from 'node:path';
+import { readFile, stat } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { isDeepStrictEqual } from 'node:util';
 import { PATHS, ensureDir, atomicWrite, readJSONFile, sha256File, copyFileGuarded } from '../../lib/fileUtils.js';
 import { getOrComputeImageSha256, stripImageSidecarLocalFields } from '../../lib/assetHash.js';
 import { safeJSONParse } from '../../lib/jsonIo.js';

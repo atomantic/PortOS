@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
-import { mkdtemp, rm, writeFile } from 'fs/promises';
-import { tmpdir } from 'os';
-import { join } from 'path';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { posixPath } from '../lib/testHelper.js';
 
 import { buildCliVisionInvocation, prepareCliVisionRun, decodeImageDataUrl } from './visionCli.js';
@@ -110,7 +110,7 @@ describe('prepareCliVisionRun', () => {
       expect(prepared.invocation.args.filter((arg) => arg === '-i')).toHaveLength(2);
       expect(prepared.invocation.cwd).toMatch(/portos-vision-run-/);
       await prepared.cleanup();
-      await expect(import('fs/promises').then(({ stat }) => stat(prepared.invocation.cwd))).rejects.toMatchObject({ code: 'ENOENT' });
+      await expect(import('node:fs/promises').then(({ stat }) => stat(prepared.invocation.cwd))).rejects.toMatchObject({ code: 'ENOENT' });
     } finally {
       await rm(sourceDir, { recursive: true, force: true });
     }

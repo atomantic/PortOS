@@ -1,5 +1,5 @@
 import { v4 as uuidv4 } from '../../lib/uuid.js';
-import { existsSync } from 'fs';
+import { existsSync } from 'node:fs';
 import { ensureDir, PATHS } from '../../lib/fileUtils.js';
 import { extractJson } from '../../lib/jsonExtract.js';
 import { isLoopbackEndpoint } from '../../lib/localEndpoint.js';

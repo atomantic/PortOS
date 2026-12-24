@@ -1,5 +1,5 @@
-import { access } from 'fs/promises';
-import { join } from 'path';
+import { access } from 'node:fs/promises';
+import { join } from 'node:path';
 import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../lib/mockPathsDataRoot.js';
 import { afterAll, describe, it, expect, vi, beforeEach } from 'vitest';
 import express from '../lib/http/index.js';

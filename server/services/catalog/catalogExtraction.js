@@ -1,5 +1,5 @@
 /** Catalog extraction returns review drafts only; commit owns all ingredient writes. */
-import { randomUUID } from 'crypto';
+import { randomUUID } from 'node:crypto';
 import { isFactualSourceKind } from '../../lib/catalog/catalogSourceKinds.js';
 import { mapWithConcurrency } from '../../lib/mapWithConcurrency.js';
 import { neutralizeFences } from '../../lib/promptFencing.js';

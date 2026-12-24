@@ -1,6 +1,6 @@
 import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js';
 import { publishImageFiles } from './publication.js';
-import { readFile } from 'fs/promises';
+import { readFile } from 'node:fs/promises';
 import { join, parse } from 'node:path';
 import { sidecarPathForImage } from '../../lib/assetHash.js';
 import { ServerError } from '../../lib/errorHandler.js';

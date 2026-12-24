@@ -6,8 +6,8 @@
  * through schemaVersion without mistaking absence for user consent.
  */
 
-import { readFile } from 'fs/promises';
-import { join } from 'path';
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { createDefaultPersistentMindState } from '../../server/lib/persistent/persistentMind.js';
 import { atomicWrite } from '../../server/lib/fileUtils.js';
 

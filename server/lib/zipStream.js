@@ -16,9 +16,9 @@
  * Central directory is not used — entries are read sequentially from the stream.
  */
 
-import { createInflateRaw } from 'zlib';
-import { createReadStream } from 'fs';
-import { PassThrough, Writable, Transform, pipeline } from 'stream';
+import { createInflateRaw } from 'node:zlib';
+import { createReadStream } from 'node:fs';
+import { PassThrough, Writable, Transform, pipeline } from 'node:stream';
 import { ServerError } from './errorHandler.js';
 
 // Local file header signature: PK\x03\x04

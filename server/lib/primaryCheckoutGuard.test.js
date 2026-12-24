@@ -11,8 +11,8 @@
  */
 
 import { describe, it, expect, beforeAll, beforeEach, afterAll } from 'vitest';
-import { rm, writeFile } from 'fs/promises';
-import { join } from 'path';
+import { rm, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { execGit } from './execGit.js';
 import {
   makeGitSandbox,

@@ -10,10 +10,10 @@
  */
 
 import { describe, it, expect, vi, beforeEach, afterAll } from 'vitest';
-import { mkdtempSync, rmSync } from 'fs';
-import { tmpdir } from 'os';
-import { join } from 'path';
-import { mkdir, writeFile, readFile } from 'fs/promises';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { mkdir, writeFile, readFile } from 'node:fs/promises';
 
 const TEST_ROOT = mkdtempSync(join(tmpdir(), 'sprite-local-render-test-'));
 

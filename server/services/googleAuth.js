@@ -1,4 +1,4 @@
-import { join } from 'path';
+import { join } from 'node:path';
 import { PATHS, tryReadFile, tryReadFileStrict, unreadableStoreError } from '../lib/fileUtils.js';
 import { ensureSecureDir, writeSecureJson } from '../lib/secureAuthStore.js';
 import { fetchWithTimeout } from '../lib/fetchWithTimeout.js';

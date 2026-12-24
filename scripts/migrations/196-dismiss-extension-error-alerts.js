@@ -31,9 +31,9 @@
  *   common case) — the file is only rewritten when something actually matched.
  */
 
-import { readFile } from 'fs/promises';
+import { readFile } from 'node:fs/promises';
 import { atomicWrite } from '../../server/lib/fileUtils.js';
-import { join } from 'path';
+import { join } from 'node:path';
 
 import { isExtensionError } from '../../server/lib/extensionErrors.js';
 

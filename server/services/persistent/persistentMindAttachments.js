@@ -6,9 +6,9 @@
  * independently of the supervisor turn execution loop.
  */
 
-import { randomUUID } from 'crypto';
-import { mkdir, readFile, readdir, stat } from 'fs/promises';
-import { join } from 'path';
+import { randomUUID } from 'node:crypto';
+import { mkdir, readFile, readdir, stat } from 'node:fs/promises';
+import { join } from 'node:path';
 import {
   PERSISTENT_MIND_LIMITS,
   PERSISTENT_MIND_IMAGE_EXTENSIONS,

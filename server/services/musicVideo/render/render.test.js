@@ -9,12 +9,12 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 // The rest of fs stays real: a render admits through the maintenance journal,
 // which mkdir's its lock with node:fs, and a mock of only existsSync makes that
 // admission look like a broken journal.
-vi.mock('fs', async (importOriginal) => {
+vi.mock('node:fs', async (importOriginal) => {
   const actual = await importOriginal();
   return { ...actual, existsSync: vi.fn(() => true), statSync: vi.fn(() => ({ isFile: () => true })) };
 });
 const { asyncAccess, asyncStat } = vi.hoisted(() => ({ asyncAccess: vi.fn(), asyncStat: vi.fn() }));
-vi.mock('fs/promises', async (importOriginal) => ({
+vi.mock('node:fs/promises', async (importOriginal) => ({
   ...(await importOriginal()),
   access: (...args) => asyncAccess(...args),
   stat: (...args) => asyncStat(...args),
@@ -31,7 +31,7 @@ vi.mock('../../videoGen/history.js', async (load) => ({ ...(await load()), loadH
 vi.mock('../../tracks/index.js', () => ({ getTrack: vi.fn() }));
 vi.mock('../projects/projects.js', () => ({ getProject: vi.fn(), updateProject: vi.fn(async () => ({})) }));
 
-import { existsSync, statSync } from 'fs';
+import { existsSync, statSync } from 'node:fs';
 import {
   planMusicVideoRender,
   beatSnapClips,

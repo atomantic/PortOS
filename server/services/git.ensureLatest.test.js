@@ -1,7 +1,7 @@
 import { describe, it as vitestIt, expect, afterEach } from 'vitest';
-import { chmod, mkdir, readFile, writeFile } from 'fs/promises';
-import { existsSync } from 'fs';
-import { dirname, join } from 'path';
+import { chmod, mkdir, readFile, writeFile } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { execGit } from '../lib/execGit.js';
 import { makeGitSandbox, destroyGitSandbox, SKIP_HEAVY_INTEGRATION } from '../lib/gitTestRepo.js';
 import { ownTestBodies } from '../lib/mockPathsDataRoot.js';

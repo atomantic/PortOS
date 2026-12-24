@@ -20,7 +20,7 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import { dirname, join, resolve, sep } from 'path';
+import { dirname, join, resolve, sep } from 'node:path';
 import { listModuleFiles, staticImportSpecifiers } from './lib/staticImportGraph.js';
 
 const SERVER_DIR = import.meta.dirname;

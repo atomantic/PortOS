@@ -12,7 +12,7 @@
  * use); the renewer is a no-op in that mode.
  */
 import { execFile } from '../lib/childProcess.js';
-import { promisify } from 'util';
+import { promisify } from 'node:util';
 import { PATHS } from '../lib/fileUtils.js';
 import { findTailscale } from '../lib/tailscale.js';
 import { certPaths } from '../../lib/certPaths.js';

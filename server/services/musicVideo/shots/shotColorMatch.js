@@ -3,11 +3,11 @@
  * The picture files stay as they are; a later segment render reads the numbers.
  */
 
-import { randomUUID } from 'crypto';
-import { existsSync } from 'fs';
-import { rm } from 'fs/promises';
-import { tmpdir } from 'os';
-import { join } from 'path';
+import { randomUUID } from 'node:crypto';
+import { existsSync } from 'node:fs';
+import { rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { createConcurrencyGate } from '../../../lib/concurrencyGate.js';
 import { ServerError } from '../../../lib/errorHandler.js';
 import { FFMPEG_FRAME_TIMEOUT_MS, findFfmpeg, probeVideoDuration, runFfmpegProcess, safeUnder } from '../../../lib/ffmpeg.js';

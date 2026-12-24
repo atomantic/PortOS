@@ -2,7 +2,7 @@
 import { isLegacyDeepAudit } from '../../lib/auditWorkflow.js';
 import { PR_COMPLETIONS, resolvePrCompletion, } from '../../lib/prDisposition.js';
 import { isAuditTaskType } from '../../lib/auditCatalog.js';
-import { join } from 'path';
+import { join } from 'node:path';
 import { PATHS, safeJSONParse, tryReadFile, readFileTail } from '../../lib/fileUtils.js';
 import { emitLog } from '../cos/cosEvents.js';
 import { getAgent, getAgentRecord, updateAgent, } from '../cos/cosAgentLifecycle.js';

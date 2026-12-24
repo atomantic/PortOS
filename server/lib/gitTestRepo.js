@@ -10,10 +10,10 @@
  *
  * Pure-logic tests should not call these helpers at all.
  */
-import { mkdtemp, rm, writeFile, cp, mkdir, readdir } from 'fs/promises';
-import { rmSync, existsSync, readFileSync } from 'fs';
-import { tmpdir } from 'os';
-import { join, basename } from 'path';
+import { mkdtemp, rm, writeFile, cp, mkdir, readdir } from 'node:fs/promises';
+import { rmSync, existsSync, readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, basename } from 'node:path';
 import { assertGitWorkSettled, execGit } from './execGit.js';
 import { releaseWindowsGitSupervisorForTests } from './windowsGitProcess.js';
 import { assertTempPath } from './tempPathGuard.js';

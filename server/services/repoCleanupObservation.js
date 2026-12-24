@@ -1,5 +1,5 @@
-import { lstat } from 'fs/promises';
-import { join } from 'path';
+import { lstat } from 'node:fs/promises';
+import { join } from 'node:path';
 import { isSafeGitRef } from '../lib/gitArgs.js';
 import { parsePullRequestUrl } from '../lib/gitForge.js';
 import { execGit } from '../lib/execGit.js';

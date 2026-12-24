@@ -10,8 +10,8 @@
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { EventEmitter } from 'events';
-import { join } from 'path';
+import { EventEmitter } from 'node:events';
+import { join } from 'node:path';
 import {
   acquireBackupSnapshotCut, runOutsideBackupAssetPublication, withBackupAssetPublication,
   _backupSnapshotWaitersForTests,

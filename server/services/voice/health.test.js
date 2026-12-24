@@ -15,7 +15,7 @@ const mocks = vi.hoisted(() => ({
   inspectVoiceAssetAsync: vi.fn(async () => ({ state: 'verified', reason: '' })),
 }));
 
-vi.mock('fs/promises', () => ({ access: mocks.access }));
+vi.mock('node:fs/promises', () => ({ access: mocks.access }));
 vi.mock('./config.js', () => ({
   getVoiceConfig: mocks.getVoiceConfig,
   voiceHome: mocks.voiceHome,

@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, afterAll } from 'vitest';
 import express from '../lib/http/index.js';
-import { existsSync, mkdirSync, readdirSync, rmSync, readFileSync, symlinkSync, writeFileSync } from 'fs';
-import { join, dirname } from 'path';
+import { existsSync, mkdirSync, readdirSync, rmSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
+import { join, dirname } from 'node:path';
 import { request } from '../lib/testHelper.js';
 import { errorMiddleware } from '../lib/errorHandler.js';
 
@@ -11,9 +11,9 @@ import { errorMiddleware } from '../lib/errorHandler.js';
 // those helpers out would defeat the point.
 vi.mock('../lib/fileUtils.js', async (importOriginal) => {
   const actual = await importOriginal();
-  const { mkdtempSync } = await import('fs');
-  const { tmpdir } = await import('os');
-  const { join: joinPath } = await import('path');
+  const { mkdtempSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { join: joinPath } = await import('node:path');
   const root = mkdtempSync(joinPath(tmpdir(), 'portos-uploads-'));
   return { ...actual, PATHS: { ...actual.PATHS, uploads: joinPath(root, 'uploads') } };
 });

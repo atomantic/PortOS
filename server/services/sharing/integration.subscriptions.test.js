@@ -1,7 +1,7 @@
 import { describe, it as vitestIt, expect, beforeEach, afterEach, afterAll, vi } from 'vitest';
-import { mkdtempSync, rmSync, writeFileSync, mkdirSync, readFileSync } from 'fs';
-import { tmpdir } from 'os';
-import { join } from 'path';
+import { mkdtempSync, rmSync, writeFileSync, mkdirSync, readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { makePathsProxy, mockNoPeerSync, mockNoPeers, mockTestIdentity, ownTestBodies } from '../../lib/mockPathsDataRoot.js';
 import { pngBytes, sha256Hex, simulateRemoteSender, tempBuckets } from './integration.testFixtures.js';
 
@@ -208,7 +208,7 @@ it('universe export bundles the linked collection — recipient gains the items'
     // Pretend universe-builder rendered two images and filed them into a
     // collection. Each item.ref points at a real file in tempData/images
     // (we seeded 'fakeasset.png' in beforeEach, but for variety, add another).
-    const fs = await import('fs');
+    const fs = await import('node:fs');
     fs.writeFileSync(join(tempData, 'images', 'second.png'), pngBytes('PNG2'));
     const collection = await mediaCollections.findOrCreateCollectionByName({
       name: `Universe: ${u.name}`, description: 'Linked', universeId: u.id,
@@ -255,7 +255,7 @@ it('series export bundles the per-series collection when the series has no unive
     const mediaCollections = await import('../mediaCollections.js');
     const s = await series.createSeries({ name: 'Indie Saga', logline: 'L' });
 
-    const fs = await import('fs');
+    const fs = await import('node:fs');
     fs.writeFileSync(join(tempData, 'images', 'cover-a.png'), pngBytes('COVA'));
     fs.writeFileSync(join(tempData, 'images', 'cover-b.png'), pngBytes('COVB'));
     const collection = await mediaCollections.findOrCreateSeriesCollection({
@@ -370,7 +370,7 @@ it('series export prefers the universe-linked collection when both exist', async
     const u = await universeBuilder.createUniverse({ name: 'Linked' });
     const s = await series.createSeries({ name: 'Series', universeId: u.id });
 
-    const fs = await import('fs');
+    const fs = await import('node:fs');
     fs.writeFileSync(join(tempData, 'images', 'uni.png'), pngBytes('UNI'));
     fs.writeFileSync(join(tempData, 'images', 'ser.png'), pngBytes('SER'));
 
@@ -404,7 +404,7 @@ it('linked series never falls through to a stray seriesId-stamped collection', a
     const u = await universeBuilder.createUniverse({ name: 'CanonOnly' });
     const s = await series.createSeries({ name: 'Bound', universeId: u.id });
 
-    const fs = await import('fs');
+    const fs = await import('node:fs');
     fs.writeFileSync(join(tempData, 'images', 'stale.png'), pngBytes('STALE'));
     // Stamp a seriesId collection directly (simulating a leftover from a
     // prior universeless phase). No universe collection exists.
@@ -430,7 +430,7 @@ it('series collection import re-routes to the universe collection when the local
     const bucket = await buckets.createBucket({ name: 'StaleSeriesPayload', path: tempBucket, mode: 'auto-merge' });
     const mediaCollections = await import('../mediaCollections.js');
     const universeBuilder = await import('../universeBuilder.js');
-    const fs = await import('fs');
+    const fs = await import('node:fs');
 
     // Sender side: universeless series + per-series collection with one cover.
     const s = await series.createSeries({ name: 'WillLink', logline: 'L' });
@@ -469,7 +469,7 @@ it('series collection import defers when the local series is missing', async () 
     const bucket = await buckets.createBucket({ name: 'DeferBucket', path: tempBucket, mode: 'auto-merge' });
     const mediaCollections = await import('../mediaCollections.js');
     const s = await series.createSeries({ name: 'Will Vanish' });
-    const fs = await import('fs');
+    const fs = await import('node:fs');
     fs.writeFileSync(join(tempData, 'images', 'late-cover.png'), pngBytes('LATE'));
     const collection = await mediaCollections.findOrCreateSeriesCollection({
       seriesId: s.id, seriesName: s.name,
@@ -502,7 +502,7 @@ it('universe export ignores a same-named unlinked collection (universeId-only ro
     const universeBuilder = await import('../universeBuilder.js');
     const mediaCollections = await import('../mediaCollections.js');
     const u = await universeBuilder.createUniverse({ name: 'Post-Epoc' });
-    const fs = await import('fs');
+    const fs = await import('node:fs');
     fs.writeFileSync(join(tempData, 'images', 'legacy.png'), pngBytes('PNG'));
 
     // Unlinked collection with the conventional name — exporter must NOT
@@ -526,7 +526,7 @@ it('keeps universe manifests retryable while Drive assets are still syncing', as
     const mediaCollections = await import('../mediaCollections.js');
     const { readCursor, hasBeenProcessed } = await import('./manifest.js');
     const u = await universeBuilder.createUniverse({ name: 'Slow Sync Universe' });
-    const fs = await import('fs');
+    const fs = await import('node:fs');
     fs.writeFileSync(join(tempData, 'images', 'late.png'), pngBytes('LATEPNG'));
 
     const collection = await mediaCollections.findOrCreateCollectionByName({
@@ -574,7 +574,7 @@ it('keeps universe manifests retryable while the record JSON itself is still syn
     const exp = await exporter.exportUniverse(u.id, bucket.id);
     simulateRemoteSender(tempBucket, exp.filename);
     // Simulate Drive delivering the manifest before the record JSON syncs.
-    const fs = await import('fs');
+    const fs = await import('node:fs');
     const recordPath = join(tempBucket, 'records', 'universes', `${u.id}.json`);
     const recordSnapshot = fs.readFileSync(recordPath);
     fs.rmSync(recordPath, { force: true });
@@ -655,7 +655,7 @@ it('keeps series manifests retryable while issue record files are still syncing'
     expect(exp.recordCount).toBe(3); // series + 2 issues
 
     // Simulate Drive having synced the manifest + series + issA but not yet issB.
-    const fs = await import('fs');
+    const fs = await import('node:fs');
     const issBPath = join(tempBucket, 'records', 'issues', `${issB.id}.json`);
     expect(fs.existsSync(issBPath)).toBe(true);
     fs.rmSync(issBPath, { force: true });
@@ -722,7 +722,7 @@ it('subscription round-trip: subscribe → mutate → re-export onto same filena
     const sub = await subscribe({ bucketId: bucket.id, recordKind: 'universe', recordId: u.id });
     const filename = subscriptionFilename({ ...sub, senderInstanceId: 'test-instance-id' });
     const filePath = join(tempBucket, 'manifests', filename);
-    const fs = await import('fs');
+    const fs = await import('node:fs');
     expect(fs.existsSync(filePath)).toBe(true);
     const first = JSON.parse(fs.readFileSync(filePath, 'utf-8'));
     expect(first.subscription).toMatchObject({ recordKind: 'universe', recordId: u.id });

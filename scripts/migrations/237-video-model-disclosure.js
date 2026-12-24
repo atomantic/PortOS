@@ -17,8 +17,8 @@
  *   - entry order is preserved; nothing else on the entry is modified
  */
 
-import { readFile } from 'fs/promises';
-import { join } from 'path';
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { atomicWrite } from '../../server/lib/fileUtils.js';
 import { applyVideoDisclosures } from '../../server/lib/video/videoDisclosure.js';
 import { LEGACY_VIDEO_BUCKET_KEYS, VIDEO_BUCKETS } from '../../server/lib/mediaModelBuckets.js';

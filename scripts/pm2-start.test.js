@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { join } from 'path';
+import { join } from 'node:path';
 import { startPm2Apps } from './pm2-start.js';
 
 const repoRoot = join(import.meta.dirname, '..');

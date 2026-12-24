@@ -1,9 +1,9 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { mkdtemp, rm, writeFile } from 'fs/promises';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import express from '../../lib/http/index.js';
 import { request } from '../../lib/testHelper.js';
-import { tmpdir } from 'os';
-import { join } from 'path';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 // The lifecycle route 400s when an app's repoPath does not exist, so these
 // fixtures need a real directory. REAL_DIR is NOT one on Windows — it resolves to

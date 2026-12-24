@@ -4,9 +4,9 @@ import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js'
 import { FINISHED_OUTPUT_ADMISSION_MS } from '../../lib/backupPublicationWait.js';
 import { discardUnpublishedVideo } from './generateVideoHelpers.js';
 
-import { existsSync } from 'fs';
-import { join } from 'path';
-import { randomUUID } from 'crypto';
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
+import { randomUUID } from 'node:crypto';
 import { isValidVideoHistoryId } from '../../lib/video/videoHistoryReadValidation.js';
 import { PATHS, copyFileGuarded, unlinkGuarded } from '../../lib/fileUtils.js';
 import { ServerError } from '../../lib/errorHandler.js';

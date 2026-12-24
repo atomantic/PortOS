@@ -19,8 +19,8 @@
  *   and skip.
  */
 
-import { readFile, writeFile, stat } from 'fs/promises';
-import { join } from 'path';
+import { readFile, writeFile, stat } from 'node:fs/promises';
+import { join } from 'node:path';
 import { SEED_500_MILES_SCORE_PARTS } from '../../server/services/rounds.js';
 
 const SONG_ID = 'seed-500-miles';

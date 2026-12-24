@@ -22,9 +22,9 @@
  * dependency to answer it would be a poor trade.
  */
 
-import { readFileSync } from 'fs';
-import { homedir } from 'os';
-import { join } from 'path';
+import { readFileSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
 
 /** Codex's config directory, honoring the CLI's own `CODEX_HOME` override. */
 export const codexHomeDir = () => process.env.CODEX_HOME || join(homedir(), '.codex');

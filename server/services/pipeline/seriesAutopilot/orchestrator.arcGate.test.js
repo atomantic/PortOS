@@ -12,7 +12,7 @@ const h = await vi.hoisted(() => import('./seriesAutopilot.testFixtures.js'));
 const { state, arcSpies, recordModelOutcome, addNotification, removeByMetadata, waitFor, seedComplete } = h;
 
 vi.mock('../../../lib/fileUtils.js', () => h.fileUtilsFactory());
-vi.mock('crypto', () => h.cryptoFactory());
+vi.mock('node:crypto', () => h.cryptoFactory());
 vi.mock('../../instanceIdentity.js', () => h.instanceIdentityFactory());
 vi.mock('../../instances.js', () => h.instancesFactory());
 vi.mock('../../sharing/peerSync.js', () => h.peerSyncFactory());

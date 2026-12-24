@@ -24,9 +24,9 @@
  * to live here rather than a separate privacyCaseStates.js.
  */
 
-import { randomUUID } from 'crypto';
-import { readFile } from 'fs/promises';
-import { join } from 'path';
+import { randomUUID } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { query, withTransaction } from '../../lib/db.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { PATHS } from '../../lib/fileUtils.js';

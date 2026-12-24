@@ -32,10 +32,10 @@
  */
 import { assertShotActionContract } from '../../lib/musicVideo/musicVideoActionContract.js';
 
-import { createHash, randomUUID } from 'crypto';
-import { createReadStream } from 'fs';
-import { access, unlink } from 'fs/promises';
-import { basename, join } from 'path';
+import { createHash, randomUUID } from 'node:crypto';
+import { createReadStream } from 'node:fs';
+import { access, unlink } from 'node:fs/promises';
+import { basename, join } from 'node:path';
 import { ServerError } from '../../lib/errorHandler.js';
 import { ensureDir, PATHS } from '../../lib/fileUtils.js';
 import { findFfmpeg, probeVideoDuration, runFfmpegProcess, safeUnder } from '../../lib/ffmpeg.js';

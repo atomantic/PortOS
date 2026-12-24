@@ -5,7 +5,7 @@
  * names the revision its edit started from.
  */
 
-import { readFile } from 'fs/promises';
+import { readFile } from 'node:fs/promises';
 import { ServerError } from '../errorHandler.js';
 import { sha256Text } from '../fileCore.js';
 

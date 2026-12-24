@@ -14,9 +14,9 @@
  * since PIL's GIF writer has no Node sibling.
  */
 
-import { join } from 'path';
-import { mkdtemp } from 'fs/promises';
-import { tmpdir } from 'os';
+import { join } from 'node:path';
+import { mkdtemp } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import {
   ensureDir, atomicWrite, pathExists, sha256File, readJSONFile, rmGuarded, writeFileGuarded,
 } from '../../lib/fileUtils.js';

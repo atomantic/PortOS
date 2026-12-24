@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, expect, it } from 'vitest';
-import { mkdtemp, writeFile, stat } from 'fs/promises';
-import { join } from 'path';
-import { tmpdir } from 'os';
-import { randomUUID } from 'crypto';
+import { mkdtemp, writeFile, stat } from 'node:fs/promises';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { randomUUID } from 'node:crypto';
 import { disposeFixture, startSupervisorFixture, waitForLaunchMarker } from './securityScan.processFixture.js';
 import { cleanupSecurityScanGroup } from './securityScanRecovery.js';
 

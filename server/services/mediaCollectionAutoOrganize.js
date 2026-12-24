@@ -100,7 +100,7 @@ function referencedMedia(value, mediaKeyOf, videos, out = []) {
 // A sprite's reference candidates record their gallery source render in a
 // `<name>.generation.json` beside the copied candidate.
 async function spriteItems(record) {
-  const [{ readdir, readFile }, { join }, { resolveSpriteAssetPath }] = await Promise.all([import('fs/promises'), import('path'), import('./sprites/paths.js')]);
+  const [{ readdir, readFile }, { join }, { resolveSpriteAssetPath }] = await Promise.all([import('node:fs/promises'), import('node:path'), import('./sprites/paths.js')]);
   const dir = resolveSpriteAssetPath(record.id, 'reference/candidates');
   const names = await readdir(dir).catch(() => []);
   const generations = await Promise.all(names.filter(name => name.endsWith('.generation.json'))

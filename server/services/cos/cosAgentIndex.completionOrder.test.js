@@ -26,7 +26,7 @@ const io = vi.hoisted(() => ({ metadata: 0, dayScans: 0 }));
 
 vi.mock('./cosState.js', () => ({ AGENTS_DIR: fixture }));
 vi.mock('../codexSummaryRepair.js', () => ({ repairCodexTaskSummary: vi.fn(async () => null) }));
-vi.mock('fs/promises', async (importOriginal) => {
+vi.mock('node:fs/promises', async (importOriginal) => {
   const actual = await importOriginal();
   const dateBucket = /[\\/]\d{4}-\d{2}-\d{2}$/;
   return {

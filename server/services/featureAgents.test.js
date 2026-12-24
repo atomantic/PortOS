@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, it, expect, vi } from 'vitest';
-import { existsSync, mkdirSync, rmSync, writeFileSync } from 'fs';
-import { join } from 'path';
+import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { isInternalTaskId } from '../lib/taskParser.js';
 import { execGit } from '../lib/execGit.js';
 import { permitsNoChangeCompletion } from '../lib/noChangeCompletion.js';

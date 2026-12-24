@@ -1,7 +1,7 @@
 import { prepareWindowsAgentLaunch, spawnPreparedAgent } from '../lib/windowsAgentProcess.js';
 import * as pty from 'node-pty';
-import os from 'os';
-import { basename } from 'path';
+import os from 'node:os';
+import { basename } from 'node:path';
 import { v4 as uuidv4 } from '../lib/uuid.js';
 import { withSpawnCwdEnv } from '../lib/spawnCwd.js';
 import { scheduleSubmitEnters, SUBMIT_KEY } from '../lib/tuiHandshake.js';

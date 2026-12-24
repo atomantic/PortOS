@@ -6,7 +6,7 @@ const h = vi.hoisted(() => ({
   spawned: [], // [{ cmd, args }]
 }));
 
-vi.mock('os', () => ({ platform: () => h.platform }));
+vi.mock('node:os', () => ({ platform: () => h.platform }));
 vi.mock('../../lib/childProcess.js', () => ({
   spawn: (cmd, args) => {
     h.spawned.push({ cmd, args });

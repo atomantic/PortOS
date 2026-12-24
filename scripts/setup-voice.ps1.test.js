@@ -4,11 +4,11 @@
 // Skipped where no PowerShell is installed; Windows and ubuntu CI runners ship one.
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'fs';
-import { spawnSync } from 'child_process';
-import { tmpdir } from 'os';
-import { join } from 'path';
-import { createHash } from 'crypto';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createHash } from 'node:crypto';
 import {
   PIPER_RELEASE_ARCHIVE_SHA256,
   PIPER_VOICES_HF_COMMIT,

@@ -4,7 +4,7 @@
  * against the remaining routes is unchanged.
  */
 
-import { unlink } from 'fs/promises';
+import { unlink } from 'node:fs/promises';
 import { Router } from '../lib/http/index.js';
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';
 import { emptyQuerySchema } from '../lib/queryValidation.js';

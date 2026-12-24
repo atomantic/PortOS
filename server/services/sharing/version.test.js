@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, } from 'vitest';
 
 const readFileMock = vi.fn();
-vi.mock('fs/promises', () => ({
+vi.mock('node:fs/promises', () => ({
   readFile: readFileMock,
 }));
 

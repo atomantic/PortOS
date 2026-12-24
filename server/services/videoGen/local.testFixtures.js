@@ -7,8 +7,8 @@
  * ONE instance of the state objects below alive across `vi.resetModules()`.
  */
 import { vi, expect } from 'vitest';
-import { join } from 'path';
-import { createHash } from 'crypto';
+import { join } from 'node:path';
+import { createHash } from 'node:crypto';
 
 export const heavyClaimRelease = vi.fn(async () => {});
 // Repointing the machine claim at the render child's PID. Stubbed rather than
@@ -475,7 +475,7 @@ export const resetSharedMocks = async () => {
   // Put the shared filesystem mock back before anything else — a test that
   // pinned existsSync/statSync to a fixed value keeps that override across
   // vi.clearAllMocks(), and the next test inherits its filesystem.
-  const { existsSync, statSync } = await import('fs');
+  const { existsSync, statSync } = await import('node:fs');
   vi.mocked(existsSync).mockImplementation(fsMockImpl.existsSync);
   vi.mocked(statSync).mockImplementation(fsMockImpl.statSync);
   const { probeFrameCount, probeVideoDuration } = await import('../../lib/ffmpeg.js');

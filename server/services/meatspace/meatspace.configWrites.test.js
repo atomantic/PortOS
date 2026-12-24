@@ -25,7 +25,7 @@ vi.mock('../mortalLoomStore.js', () => ({
   mlGetProfileIfEnabled: vi.fn(async () => null),
   mlPatchProfileIfEnabled: vi.fn(async () => {})
 }));
-vi.mock('fs/promises', () => ({ readFile: vi.fn(async () => '{}') }));
+vi.mock('node:fs/promises', () => ({ readFile: vi.fn(async () => '{}') }));
 
 const meatspace = await import('./meatspace.js');
 const { meatspaceEvents } = await import('./meatspaceEvents.js');

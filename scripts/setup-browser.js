@@ -19,11 +19,11 @@
  * Called by: npm run setup, setup.sh/ps1, update.sh/ps1.
  */
 
-import { execFileSync, spawnSync } from 'child_process';
-import { existsSync, mkdirSync, readFileSync } from 'fs';
-import { createInterface } from 'readline';
-import { join } from 'path';
-import { homedir, platform } from 'os';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, readFileSync } from 'node:fs';
+import { createInterface } from 'node:readline';
+import { join } from 'node:path';
+import { homedir, platform } from 'node:os';
 import { hasConfiguredBrowser, normalizeBrowserConfig } from '../server/lib/browserConfig.js';
 import { atomicWrite } from '../server/lib/fileUtils.js';
 

@@ -10,7 +10,7 @@
  * block PortOS added listed as a labelled addition (#11317).
  */
 
-import { randomUUID } from 'crypto';
+import { randomUUID } from 'node:crypto';
 import { ServerError } from '../../lib/errorHandler.js';
 import { PROVIDERS_PAGE_BREADCRUMB } from '../../lib/navManifest.js';
 import { CREATIVE_LATITUDE_ADDITION, withCreativeLatitude } from '../../lib/creative/creativeLatitude.js';

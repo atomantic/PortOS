@@ -1,4 +1,4 @@
-import { EventEmitter } from 'events';
+import { EventEmitter } from 'node:events';
 
 /**
  * Leaf event bus for the GitHub notifications inbox (#12871), bridged to

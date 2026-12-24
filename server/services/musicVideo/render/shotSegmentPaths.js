@@ -3,8 +3,8 @@
 // A leaf so coldOpen.js can place its audio there, the project store can drop a deleted project's
 // cache and render.js's boot recovery can sweep partials without importing shotSegment*.js, which
 // imports all of them.
-import { readdir, rm } from 'fs/promises';
-import { join } from 'path';
+import { readdir, rm } from 'node:fs/promises';
+import { join } from 'node:path';
 import { PATHS } from '../../../lib/fileUtils.js';
 import { ServerError } from '../../../lib/errorHandler.js';
 

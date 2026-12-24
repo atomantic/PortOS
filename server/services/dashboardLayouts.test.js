@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, afterAll, vi } from 'vitest';
-import { rmSync, writeFileSync, readFileSync, existsSync, unlinkSync } from 'fs';
-import { join } from 'path';
+import { rmSync, writeFileSync, readFileSync, existsSync, unlinkSync } from 'node:fs';
+import { join } from 'node:path';
 import migration502 from '../../scripts/migrations/502-seed-creative-in-progress-widget.js';
 import migration515 from '../../scripts/migrations/515-open-dashboard-on-creative-work.js';
 
@@ -9,9 +9,9 @@ import migration515 from '../../scripts/migrations/515-open-dashboard-on-creativ
 // (including the mocked module), so we mint the dir there and just clear
 // its contents between tests.
 const scratch = vi.hoisted(() => {
-  const { mkdtempSync: mk, mkdirSync: mkd } = require('fs');
-  const { tmpdir: tmp } = require('os');
-  const { join: j } = require('path');
+  const { mkdtempSync: mk, mkdirSync: mkd } = require('node:fs');
+  const { tmpdir: tmp } = require('node:os');
+  const { join: j } = require('node:path');
   const dir = mk(j(tmp(), 'dashboard-svc-'));
   mkd(j(dir, 'data'), { recursive: true });
   return { dir };

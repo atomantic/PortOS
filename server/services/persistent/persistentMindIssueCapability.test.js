@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { homedir } from 'os';
+import { homedir } from 'node:os';
 import { persistentMindIssueFileSchema } from '../../lib/persistent/persistentMindIssues.js';
 
 const mocks = vi.hoisted(() => ({

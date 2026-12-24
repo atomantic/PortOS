@@ -7,8 +7,8 @@
  * Also migrates the legacy scripts-state.json into jobs.
  */
 
-import { rename } from 'fs/promises'
-import { join } from 'path'
+import { rename } from 'node:fs/promises'
+import { join } from 'node:path'
 import { ensureDir, readJSONFile, atomicWrite, tryReadFile } from '../../lib/fileUtils.js'
 import { validateCommand } from '../../lib/commandSecurity.js'
 import { DATA_DIR, JOBS_FILE, JOB_INTERVAL_VALUES, resolveIntervalMs } from './constants.js'

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach, afterAll } from 'vitest';
-import { basename, dirname } from 'path';
+import { basename, dirname } from 'node:path';
 import { UUID_RE } from '../lib/fileCore.js';
 import { pinPlatform } from '../lib/testHelper.js';
 import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../lib/mockPathsDataRoot.js';
@@ -29,7 +29,7 @@ const TEST_TIMESTAMP = '2026-01-15T12:00:00.000Z';
 // store; a hoisted mock would hand every test the first one, and the goal CRUD
 // cases would then accumulate each other's records.
 function mockIdentityStorage() {
-  vi.doMock('fs/promises', makeFsPromisesStore);
+  vi.doMock('node:fs/promises', makeFsPromisesStore);
   vi.doMock('../lib/fileUtils.js', async () =>
     makePathsProxy(await vi.importActual('../lib/fileUtils.js'), { dataRoot: () => lazyTempDataRoot('portos-identity-') }));
 }

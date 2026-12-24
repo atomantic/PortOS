@@ -1,8 +1,8 @@
-import { pipeline } from 'stream';
+import { pipeline } from 'node:stream';
 import { Router } from '../lib/http/index.js';
-import { tmpdir } from 'os';
-import { join } from 'path';
-import { createReadStream, createWriteStream, promises as fs } from 'fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createReadStream, createWriteStream, promises as fs } from 'node:fs';
 import { uploadSingle } from '../lib/multipart.js';
 import { parseZip, collectZipEntry, createZipBudget, createZipByteLimit } from '../lib/zipStream.js';
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';

@@ -8,9 +8,9 @@
  * Anything unresolved passes through unchanged.
  */
 
-import { readFileSync, statSync } from 'fs';
-import { homedir } from 'os';
-import { join } from 'path';
+import { readFileSync, statSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
 
 // Re-stat the config at most this often: parsers run on ordinary request paths and an ssh config changes about as often as a machine is set up.
 const STAT_TTL_MS = 5000;

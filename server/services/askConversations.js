@@ -23,9 +23,9 @@
  * O(stale-files) JSON reads for the prune sweep.
  */
 
-import { join } from 'path';
-import { readdir, stat } from 'fs/promises';
-import { randomUUID } from 'crypto';
+import { join } from 'node:path';
+import { readdir, stat } from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
 import { PATHS, atomicWrite, ensureDir, readJSONFile, safeDate, unlinkGuarded } from '../lib/fileUtils.js';
 import { createKeyCachedQueue } from '../lib/createKeyCachedQueue.js';
 import { VALID_MODES, ID_RE, formatAskId } from '../lib/askConversationIds.js';

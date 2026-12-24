@@ -1,5 +1,5 @@
-import { readFile, writeFile } from 'fs/promises';
-import { join } from 'path';
+import { readFile, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { atomicWrite, ensureDir, ensureDirs, PATHS } from '../lib/fileUtils.js';
 import { CORS_SNIPPET, buildDevRunnerSnippet } from '../lib/scaffoldSnippets.js';
 

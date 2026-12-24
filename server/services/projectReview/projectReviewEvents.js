@@ -3,6 +3,6 @@
  *
  * Invalidation only: the open review drawer refetches the project's review list.
  */
-import { EventEmitter } from 'events';
+import { EventEmitter } from 'node:events';
 
 export const projectReviewEvents = new EventEmitter();

@@ -9,7 +9,7 @@
  * Single-user / single-process — in-memory rate-limit and dedup state is fine.
  */
 
-import { createHash } from 'crypto';
+import { createHash } from 'node:crypto';
 import { redactOutput } from '../lib/commandSecurity.js';
 import { stripQueryString } from '../lib/errorHandler.js';
 import { isExtensionError, originatingFrame } from '../lib/extensionErrors.js';

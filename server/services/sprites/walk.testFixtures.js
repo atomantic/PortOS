@@ -3,11 +3,11 @@
 // hooks, so every walk suite imports it first, before any mocked module.
 
 import { it as vitestIt, vi, beforeEach, afterAll } from 'vitest';
-import { mkdtempSync, rmSync } from 'fs';
-import { tmpdir } from 'os';
-import { join } from 'path';
-import { mkdir, writeFile } from 'fs/promises';
-import { createHash } from 'crypto';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { mkdir, writeFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
 import { ownTestBodies } from '../../lib/mockPathsDataRoot.js';
 import { capSharpThreads } from './spriteTestFixtures.js';
 

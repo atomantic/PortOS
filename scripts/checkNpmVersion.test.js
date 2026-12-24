@@ -15,9 +15,9 @@ import {
   readFileSync,
   rmSync,
   writeFileSync,
-} from 'fs';
-import { tmpdir } from 'os';
-import { dirname, join } from 'path';
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
 
 import {
   MIN_NPM,

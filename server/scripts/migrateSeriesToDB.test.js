@@ -6,7 +6,7 @@
  */
 
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { readFile, stat, readdir, rename } from 'fs/promises';
+import { readFile, stat, readdir, rename } from 'node:fs/promises';
 import { posixPath as toPosix } from '../lib/testHelper.js';
 
 let files = {};            // path → string (markers)
@@ -26,7 +26,7 @@ vi.mock('../lib/migrationMarker.js', () => ({
   writeMarker: vi.fn(async (name, payload) => { files[`/fake/data/${name}`] = JSON.stringify(payload, null, 2); }),
 }));
 
-vi.mock('fs/promises', () => ({
+vi.mock('node:fs/promises', () => ({
   readFile: vi.fn(async (path) => {
     const key = toPosix(path);
 

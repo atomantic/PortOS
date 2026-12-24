@@ -5,9 +5,9 @@
  * Do NOT import from server/lib or any installed package.
  */
 
-import { randomBytes } from 'crypto';
-import { chmodSync, readFileSync, realpathSync, renameSync, unlinkSync, writeFileSync } from 'fs';
-import { join } from 'path';
+import { randomBytes } from 'node:crypto';
+import { chmodSync, readFileSync, realpathSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import envFileParser from './envFile.cjs';
 
 // The grammar lives in envFile.cjs so ecosystem.config.cjs (PM2) parses `.env`

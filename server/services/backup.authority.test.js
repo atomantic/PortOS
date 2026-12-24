@@ -1,13 +1,13 @@
 /** Backup service suite: restoreSnapshot machine-local database authority. Shared mocks and helpers live in backup.test.fixture.js (#16215). */
 import { authorityBodies, fakeProc, flush, useManifestVerification } from './backup.test.fixture.js';
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { existsSync } from 'fs';
-import { dirname, join as joinPath } from 'path';
-import { createHash } from 'crypto';
+import { existsSync } from 'node:fs';
+import { dirname, join as joinPath } from 'node:path';
+import { createHash } from 'node:crypto';
 import { spawn as spawnChild, spawnSync } from 'node:child_process';
 import { spawn } from '../lib/childProcess.js';
 import { PATHS } from '../lib/fileUtils.js';
-import * as fs from 'fs/promises';
+import * as fs from 'node:fs/promises';
 import { createDatabaseAuthority } from '../lib/databaseAuthority.js';
 import { createPeerExecutionAuthority } from '../lib/peer/peerExecutionAuthority.js';
 import { resolveRsyncBinary } from './backup.js';

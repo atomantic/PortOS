@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { basename, dirname } from 'path';
+import { basename, dirname } from 'node:path';
 
 // Only the probe is stubbed — `getProviderRuntime` stays real so the "is this
 // command even in the runtime table?" branch is exercised against the shipped

@@ -12,8 +12,8 @@
  * Idempotent: a task that already carries the key is skipped; the file is untouched when there is nothing to do.
  */
 
-import { readFile, writeFile, rename } from 'fs/promises';
-import { join } from 'path';
+import { readFile, writeFile, rename } from 'node:fs/promises';
+import { join } from 'node:path';
 
 /** How the retired executor opened a burn task: `[Quota burn: <family>] …`. Requires the exact minted shape. */
 const BURN_TASK_PREFIX = '[Quota burn: ';

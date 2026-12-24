@@ -1,6 +1,6 @@
 /** Production persistence is data-only; later stages own contained execution. */
-import { randomUUID } from 'crypto';
-import { join } from 'path';
+import { randomUUID } from 'node:crypto';
+import { join } from 'node:path';
 import { PATHS } from '../../lib/paths.js';
 import { pathExists } from '../../lib/fileCore.js';
 import { moveToNativeTrash } from '../../lib/nativeTrash.js';

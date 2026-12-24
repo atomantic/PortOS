@@ -6,7 +6,7 @@
  * status reaches the parent job as "Clip N of M".
  */
 
-import { randomUUID } from 'crypto';
+import { randomUUID } from 'node:crypto';
 import { resolveGalleryImage, unlinkGuarded } from '../../lib/fileUtils.js';
 import { carriedPromptAdditions, promptAddition } from '../../lib/modelInput.js';
 import { videoGenEvents } from './events.js';

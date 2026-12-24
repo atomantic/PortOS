@@ -18,7 +18,7 @@
  * file publication and the document write cannot interleave with another.
  */
 
-import { join } from 'path';
+import { join } from 'node:path';
 import { ServerError } from '../../lib/errorHandler.js';
 import { createDevArtifactModel } from '../../lib/devArtifacts/devArtifactModel.js';
 import { atomicWrite, readJSONFile } from '../../lib/fileUtils.js';

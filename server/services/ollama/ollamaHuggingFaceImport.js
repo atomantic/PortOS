@@ -1,9 +1,9 @@
 /** Finalizes interrupted Hugging Face GGUF pulls in Ollama’s model store using digest-verified registry blobs. */
 
-import { homedir } from 'os'
-import { join } from 'path'
-import { readdir, stat, unlink } from 'fs/promises'
-import { createHash } from 'crypto'
+import { homedir } from 'node:os'
+import { join } from 'node:path'
+import { readdir, stat, unlink } from 'node:fs/promises'
+import { createHash } from 'node:crypto'
 import { fetchWithTimeout } from '../../lib/fetchWithTimeout.js'
 import { describeFetchError } from '../../lib/fetchErrorChain.js'
 import { safeJSONParse, atomicWrite } from '../../lib/fileUtils.js'

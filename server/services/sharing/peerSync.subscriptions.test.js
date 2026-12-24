@@ -1,7 +1,7 @@
 import { tmp, installPeerSyncHooks } from './peerSync.test.fixture.js';
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { writeFile, readFile } from 'fs/promises';
-import { join } from 'path';
+import { writeFile, readFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { PATHS } from '../../lib/fileUtils.js';
 import {
   PEER_SUBSCRIBABLE_KINDS,

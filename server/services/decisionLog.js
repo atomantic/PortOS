@@ -6,7 +6,7 @@
  * This helps users understand CoS behavior and identify patterns.
  */
 
-import { join } from 'path';
+import { join } from 'node:path';
 import { dashboardEvents, scheduleDashboardExpiry } from './dashboardEvents.js';
 import { atomicWrite, ensureDir, readJSONFile, PATHS } from '../lib/fileUtils.js';
 import { createFileWriteQueue } from '../lib/fileWriteQueue.js';

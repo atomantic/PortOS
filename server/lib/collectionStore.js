@@ -53,8 +53,8 @@
  *     the queued function does not wait on itself.
  */
 
-import { join } from 'path';
-import { readdir, rm } from 'fs/promises';
+import { join } from 'node:path';
+import { readdir, rm } from 'node:fs/promises';
 import { atomicWrite, readJSONFile, readJSONFileStrict, unreadableStoreError, ensureDir } from './fileUtils.js';
 import { createFileWriteQueue, createRecordWriteQueue } from './fileWriteQueue.js';
 import { isPlainObject, POLLUTING_KEYS } from './objects.js';

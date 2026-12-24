@@ -1,7 +1,7 @@
 /** Handheld camera for video-history items: a clip re-shot as if held by a walking operator, as a new gallery row. */
 
-import { join } from 'path';
-import { randomUUID } from 'crypto';
+import { join } from 'node:path';
+import { randomUUID } from 'node:crypto';
 import { PATHS } from '../../lib/fileUtils.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { filterVideoFrames, generateThumbnail, probeFrameCount, probeVideoStreamInfo } from '../../lib/ffmpeg.js';

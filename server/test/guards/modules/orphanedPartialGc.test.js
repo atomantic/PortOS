@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { join } from 'path';
+import { join } from 'node:path';
 import { staticImportClosure } from '../../../lib/staticImportGraph.js';
 import { SERVER_DIR, collectServerSources, readServerSource } from '../../guardSources.js';
 

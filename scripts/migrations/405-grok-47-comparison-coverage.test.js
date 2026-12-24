@@ -1,7 +1,7 @@
 import { afterEach, expect, it } from 'vitest';
 import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'os';
-import { join } from 'path';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import migration from './405-grok-47-comparison-coverage.js';
 
 let rootDir;

@@ -12,11 +12,11 @@ import { castAndSetsStoryInputs, directorArtGuides, productionFeedbackContext, s
 import { withMusicVideoStyle } from '../styleReferences.js';
 import { CAST_SETS_HOLD_WAITS as holdWaits, CAST_SETS_PROCESS_ID as PROCESS_ID } from '../processPins.js';
 import { castSetsInspectionInputs, currentCastSetsInspection, castSetsInspectionBlockers, sameCastSetsInspectionInputs } from '../../../lib/musicVideo/musicVideoCastSetsInspection.js';
-import { readFile } from 'fs/promises';
+import { readFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { FACE_SHEET_ANGLE_TEMPLATE } from '../../../lib/faceSheetAngleTemplate.js';
 import { atomicWrite } from '../../../lib/fileCore.js';
-import { basename, extname } from 'path';
+import { basename, extname } from 'node:path';
 import { ServerError } from '../../../lib/errorHandler.js';
 import { IMAGE_GEN_MODE, QUEUEABLE_IMAGE_MODES } from '../../../lib/generationModes.js';
 import { I2I_CAPABLE_MODES, isEditCapableMode, maxInputImages, requestTakesInputImages } from '../../../lib/image/imageGenCapabilities.js';

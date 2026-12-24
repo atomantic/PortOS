@@ -10,7 +10,7 @@
  * the same outage. Both fields are persisted, so a restart keeps the wait.
  */
 
-import { existsSync } from 'fs';
+import { existsSync } from 'node:fs';
 import { formatClockWithZone } from '../../lib/timezone.js';
 import { isTransientProviderError, TRANSIENT_RETRY_DELAYS_MS } from '../../lib/provider/providerTransientRetry.js';
 import { parseQuotaDeferral } from '../../lib/image/imageQuotaSignal.js';

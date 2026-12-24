@@ -17,8 +17,8 @@
  * at an arbitrary local file.
  */
 
-import { readFile, writeFile } from 'fs/promises';
-import { basename, extname, join } from 'path';
+import { readFile, writeFile } from 'node:fs/promises';
+import { basename, extname, join } from 'node:path';
 import { resolveImageInputPath } from '../../lib/fileUtils.js';
 import { stripImageMetadataPreservingOrientation } from '../../lib/image/imageClean.js';
 import { detectImageFormat } from '../../lib/mimeTypes.js';

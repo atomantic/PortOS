@@ -26,8 +26,8 @@
 
 import { describe, it, expect, beforeAll, beforeEach, afterAll, vi } from 'vitest';
 import pg from 'pg';
-import { readFile } from 'fs/promises';
-import { join } from 'path';
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { checkHealth, ensureSchema, close, query, withTransaction } from '../../lib/db.js';
 import * as dbConnection from '../../lib/db.js';
 import { requireDbOrSkip } from '../../lib/dbTestGate.js';

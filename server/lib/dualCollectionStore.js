@@ -6,7 +6,7 @@
  * dynamic record sanitization, mutation/change-token hooks, boot-time schema verification, and lazy backend delegation.
  */
 
-import { join } from 'path';
+import { join } from 'node:path';
 import { createCollectionStore } from './collectionStore.js';
 import { createPgFileFacade, resolvePgBackend, isFileBackend, POSTGRES_SETUP_HINT } from './pgFileFacade.js';
 import { createRecordWriteQueue } from './fileWriteQueue.js';

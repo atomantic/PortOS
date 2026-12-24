@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 // Evaluate the agent instruction context against its fixture (`npm run eval:agent-context`).
 
-import { readFile } from 'fs/promises';
-import { resolve } from 'path';
-import { fileURLToPath } from 'url';
+import { readFile } from 'node:fs/promises';
+import { resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const repoRoot = fileURLToPath(new URL('..', import.meta.url));
 const defaultFixture = resolve(repoRoot, 'server/test/fixtures/agent-context-eval.json');

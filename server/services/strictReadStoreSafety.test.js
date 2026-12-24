@@ -1,15 +1,15 @@
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
-import { mkdir, readFile, rm, writeFile } from 'fs/promises';
-import { dirname, join } from 'path';
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
 import { makePathsProxy } from '../lib/mockPathsDataRoot.js';
 
 const disk = vi.hoisted(() => {
-  const { mkdtempSync } = require('fs');
-  const { tmpdir } = require('os');
-  const { join } = require('path');
+  const { mkdtempSync } = require('node:fs');
+  const { tmpdir } = require('node:os');
+  const { join } = require('node:path');
   return { root: mkdtempSync(join(tmpdir(), 'strict-read-store-safety-')), fault: null };
 });
-vi.mock('fs/promises', async (importOriginal) => {
+vi.mock('node:fs/promises', async (importOriginal) => {
   const actual = await importOriginal();
   return {
     ...actual,

@@ -3,7 +3,7 @@
  * PATHS.data). Atomic writes keep a crash from leaving a truncated marker misread as "not applied".
  */
 
-import { join } from 'path';
+import { join } from 'node:path';
 import { PATHS, tryReadFile, atomicWrite, safeJSONParse } from './fileUtils.js';
 
 function markerPath(filename) {

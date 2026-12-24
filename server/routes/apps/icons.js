@@ -6,8 +6,8 @@
  */
 
 import { Router } from '../../lib/http/index.js';
-import { readFile, stat } from 'fs/promises';
-import { extname } from 'path';
+import { readFile, stat } from 'node:fs/promises';
+import { extname } from 'node:path';
 import * as appsService from '../../services/apps.js';
 import { notifyAppsChanged } from '../../services/apps.js';
 import { asyncHandler, ServerError } from '../../lib/errorHandler.js';

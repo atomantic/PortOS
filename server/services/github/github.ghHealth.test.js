@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { EventEmitter } from 'events';
+import { EventEmitter } from 'node:events';
 
 // `github.js` reaches for the data dir at module load; keep it off the real one.
 vi.mock('../../lib/fileUtils.js', () => ({

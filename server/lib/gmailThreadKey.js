@@ -7,7 +7,7 @@
 // (#15320). Live sync stores `threadId` as a hash of the Gmail API thread id;
 // the importer derives the same key from Takeout's `X-GM-THRID` so it can find
 // the row live sync wrote for an email before #15308.
-import { createHash } from 'crypto';
+import { createHash } from 'node:crypto';
 
 const MAX_UINT64 = (1n << 64n) - 1n;
 

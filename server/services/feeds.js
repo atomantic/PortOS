@@ -8,8 +8,8 @@
  *   { feeds: [...], items: [...] }
  */
 
-import { randomUUID } from 'crypto';
-import { join } from 'path';
+import { randomUUID } from 'node:crypto';
+import { join } from 'node:path';
 import { PATHS, createCachedStore } from '../lib/fileUtils.js';
 import { fetchPublicText } from '../lib/safeUrlFetch.js';
 import { decodeXmlEntities } from '../lib/xmlEntities.js';

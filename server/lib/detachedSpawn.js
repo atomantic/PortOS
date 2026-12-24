@@ -1,7 +1,7 @@
 /** Launch, reattach and reap detached jobs through their persisted control directories. */
 
-import { readFile, readdir, rm } from 'fs/promises';
-import { join } from 'path';
+import { readFile, readdir, rm } from 'node:fs/promises';
+import { join } from 'node:path';
 import { sleep } from './fileUtils.js';
 import { DEFAULT_POLL_MS, GROUP_KILL_MARKER, createLogTailer, isAlive, signalPid } from './detachedReattach.js';
 import { processCommandMatches, processMatches } from './processSnapshot.js';

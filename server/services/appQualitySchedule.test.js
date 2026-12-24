@@ -8,7 +8,7 @@ const updateAppTaskTypeOverrides = vi.fn();
 const loadSchedule = vi.fn();
 const getAppById = vi.fn();
 
-vi.mock('fs/promises', () => ({ readdir: (...args) => readdir(...args) }));
+vi.mock('node:fs/promises', () => ({ readdir: (...args) => readdir(...args) }));
 vi.mock('../lib/execGit.js', () => ({ execGit: (...args) => execGit(...args) }));
 vi.mock('../lib/db.js', () => ({ query: (...args) => query(...args) }));
 vi.mock('./apps.js', () => ({

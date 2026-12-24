@@ -12,10 +12,10 @@
  * becomes a new take of that track instead of a new track.
  */
 
-import { randomUUID } from 'crypto';
-import { copyFile, mkdtemp, rm, writeFile } from 'fs/promises';
-import { tmpdir } from 'os';
-import { extname, join } from 'path';
+import { randomUUID } from 'node:crypto';
+import { copyFile, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { extname, join } from 'node:path';
 import { awaitWithAbort, withAbortTimeout } from '../lib/abortTimeout.js';
 import { CANCEL_ALREADY_TERMINAL } from '../lib/cancelResponse.js';
 import { ServerError } from '../lib/errorHandler.js';

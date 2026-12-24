@@ -16,8 +16,8 @@
  * A raw `fs` write bypasses those primitives. In a CoS worktree and in hosted CI, `scripts/vitestTempRootSetup.js` fails the run for any file one leaves in `data/` (#25683).
  */
 
-import { existsSync, lstatSync, readlinkSync } from 'fs';
-import { basename, dirname, isAbsolute, join, resolve, sep } from 'path';
+import { existsSync, lstatSync, readlinkSync } from 'node:fs';
+import { basename, dirname, isAbsolute, join, resolve, sep } from 'node:path';
 import { isWorktreeRoot, resolveCodeRootForModule, resolveInstallRoot } from './dataRoot.js';
 import { canonicalizePath, isPathAtOrInsideDir } from './pathContainment.js';
 import { isVitestRunner } from './runtimeEnv.js';

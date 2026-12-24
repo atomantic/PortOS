@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import EventEmitter from 'events';
+import EventEmitter from 'node:events';
 import express from '../../lib/http/index.js';
 import { request } from '../../lib/testHelper.js';
 import brainGraphRoutes from '../../routes/brainGraph.js';

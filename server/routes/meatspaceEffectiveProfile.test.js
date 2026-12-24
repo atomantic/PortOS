@@ -1,6 +1,6 @@
 import { afterAll, beforeEach, expect, it, vi } from 'vitest';
-import { mkdir, rm, writeFile } from 'fs/promises';
-import { dirname, join } from 'path';
+import { mkdir, rm, writeFile } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
 import express from '../lib/http/index.js';
 import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../lib/mockPathsDataRoot.js';
 import { request } from '../lib/testHelper.js';
@@ -14,7 +14,7 @@ vi.mock('../lib/paths.js', async (original) => makePathsProxy(await original(), 
   dataRoot: () => lazyTempDataRoot('portos-meatspace-profile-'),
 }));
 vi.mock('../services/settings.js', async () => {
-  const { EventEmitter } = await import('events');
+  const { EventEmitter } = await import('node:events');
   return {
     settingsEvents: new EventEmitter(),
     getSettings: async () => ({
@@ -25,7 +25,7 @@ vi.mock('../services/settings.js', async () => {
 // The real commit compiles a native helper; the write itself is not under test.
 vi.mock('../services/mortalLoomCommit.js', async (original) => ({
   ...await original(),
-  commitMortalLoomRevision: async (path, _before, after) => (await import('fs/promises')).writeFile(path, after),
+  commitMortalLoomRevision: async (path, _before, after) => (await import('node:fs/promises')).writeFile(path, after),
   recordMortalLoomCommit: async () => {},
 }));
 vi.mock('../services/genome.js', () => ({ getSnpIndex: async () => null }));

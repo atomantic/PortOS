@@ -13,7 +13,7 @@ const { state, patchRunMetadata, arcSpies, judgeFoundation, applyFoundationFix, 
 
 vi.mock('../../runner.js', (importOriginal) => h.runnerFactory(importOriginal));
 vi.mock('../../../lib/fileUtils.js', () => h.fileUtilsFactory());
-vi.mock('crypto', () => h.cryptoFactory());
+vi.mock('node:crypto', () => h.cryptoFactory());
 vi.mock('../../instanceIdentity.js', () => h.instanceIdentityFactory());
 vi.mock('../../instances.js', () => h.instancesFactory());
 vi.mock('../../sharing/peerSync.js', () => h.peerSyncFactory());

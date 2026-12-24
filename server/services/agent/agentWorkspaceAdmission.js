@@ -1,6 +1,6 @@
 /** Admit pinned and claimed agent workspaces or persist the reason dispatch must wait. */
 
-import { existsSync } from 'fs';
+import { existsSync } from 'node:fs';
 import { emitLog } from '../cos/cosEvents.js';
 import { updateTask } from '../cos/cosTaskStore.js';
 import { isTruthyMeta } from './agentState.js';

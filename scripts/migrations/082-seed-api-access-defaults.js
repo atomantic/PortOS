@@ -20,10 +20,10 @@
  * service layer is wired, so it reads/writes settings.json directly.
  */
 
-import { readFile } from 'fs/promises';
+import { readFile } from 'node:fs/promises';
 import { writeJsonAtomic } from './_lib.js';
-import { existsSync } from 'fs';
-import { join } from 'path';
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
 
 export const API_ACCESS_DEFAULTS = Object.freeze({
   voice: { exposed: false, requireAuth: false },

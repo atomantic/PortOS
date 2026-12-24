@@ -29,8 +29,8 @@
  * idempotent: identical bytes → the existing version is returned untouched.
  */
 
-import { join } from 'path';
-import { readdir, readFile } from 'fs/promises';
+import { join } from 'node:path';
+import { readdir, readFile } from 'node:fs/promises';
 import {
   atomicWrite, ensureDir, pathExists, readJSONFile, sha256File, tryReadFile,
 } from '../../lib/fileUtils.js';

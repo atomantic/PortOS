@@ -1,13 +1,13 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { chmod, copyFile, mkdir, rm, readFile, writeFile, unlink, symlink } from 'fs/promises';
-import { join } from 'path';
-import { tmpdir } from 'os';
+import { chmod, copyFile, mkdir, rm, readFile, writeFile, unlink, symlink } from 'node:fs/promises';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
 
-vi.mock('fs/promises', async (importOriginal) => {
+vi.mock('node:fs/promises', async (importOriginal) => {
   const actual = await importOriginal();
   return { ...actual, unlink: vi.fn(actual.unlink) };
 });
-const { unlink: realUnlink } = await vi.importActual('fs/promises');
+const { unlink: realUnlink } = await vi.importActual('node:fs/promises');
 
 const TEST_ROOT = join(tmpdir(), `portos-fal-video-test-${process.pid}-${Date.now()}`);
 const FAKE_VIDEOS_DIR = join(TEST_ROOT, 'data-videos');

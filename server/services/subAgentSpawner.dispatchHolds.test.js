@@ -78,7 +78,7 @@ vi.mock('./agent/agentOrchestrator.js', () => ({
   completeAgent: vi.fn(),
   spawnAgentForTask: vi.fn().mockResolvedValue('agent-1'),
 }));
-vi.mock('fs', () => ({ existsSync: vi.fn().mockReturnValue(false) }));
+vi.mock('node:fs', () => ({ existsSync: vi.fn().mockReturnValue(false) }));
 
 const taskHandlers = new Map();
 

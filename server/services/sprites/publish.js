@@ -32,8 +32,8 @@
  * posture) nested inside the record's walk write tail.
  */
 
-import { dirname, join, resolve } from 'path';
-import { mkdir, readFile, realpath, stat } from 'fs/promises';
+import { dirname, join, resolve } from 'node:path';
+import { mkdir, readFile, realpath, stat } from 'node:fs/promises';
 import {
   atomicWrite, isPathInsideDir, readJSONFile, safeJSONParse, sha256File,
 } from '../../lib/fileUtils.js';

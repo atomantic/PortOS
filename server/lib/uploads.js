@@ -3,9 +3,9 @@
  *
  * `assertFileNotMediaManifest(path)` refuses a media upload whose bytes are a playlist or manifest before ffmpeg can probe it (the base64 and multipart import helpers apply the same check).
  */
-import { open, stat, unlink } from 'fs/promises';
-import { randomUUID } from 'crypto';
-import { join, resolve as resolvePath } from 'path';
+import { open, stat, unlink } from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
+import { join, resolve as resolvePath } from 'node:path';
 import { ServerError } from './errorHandler.js';
 import { copyFileGuarded, ensureDir, renameGuarded, unlinkGuarded, writeFileGuarded } from './fileCore.js';
 import {

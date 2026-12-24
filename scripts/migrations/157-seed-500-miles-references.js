@@ -25,8 +25,8 @@
  *   rename, so it targets the CURRENT `data/rounds.json` / `rounds` key.
  */
 
-import { readFile, writeFile, stat } from 'fs/promises';
-import { join } from 'path';
+import { readFile, writeFile, stat } from 'node:fs/promises';
+import { join } from 'node:path';
 import { SEED_500_MILES_REFERENCES } from '../../server/services/rounds.js';
 
 const ROUND_ID = 'seed-500-miles';

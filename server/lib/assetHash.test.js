@@ -1,8 +1,8 @@
 import { describe, it, expect, vi, beforeEach, afterEach, afterAll } from 'vitest';
-import { mkdir, rm, writeFile, readFile } from 'fs/promises';
-import { join, dirname } from 'path';
-import { tmpdir } from 'os';
-import { createHash } from 'crypto';
+import { mkdir, rm, writeFile, readFile } from 'node:fs/promises';
+import { join, dirname } from 'node:path';
+import { tmpdir } from 'node:os';
+import { createHash } from 'node:crypto';
 import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from './mockPathsDataRoot.js';
 
 // The positive sha256-compute / cache / invalidate cases need the sidecar

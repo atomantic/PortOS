@@ -17,7 +17,7 @@ const virtualPath = vi.hoisted(() => path => {
   const normalized = path.replaceAll('\\', '/');
   return normalized === '/example/agents' || normalized.startsWith('/example/agents/');
 });
-vi.mock('fs/promises', async importOriginal => {
+vi.mock('node:fs/promises', async importOriginal => {
   const actual = await importOriginal();
   return {
     ...actual,

@@ -4,7 +4,7 @@
  * should not upscale those cells when the immutable source art is available.
  */
 
-import { readFile } from 'fs/promises';
+import { readFile } from 'node:fs/promises';
 import { ServerError } from '../../lib/errorHandler.js';
 import { keyChannelSplit } from './chromaKey.js';
 import { resolveSpriteAssetPath } from './paths.js';

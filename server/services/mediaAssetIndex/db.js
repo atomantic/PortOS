@@ -28,8 +28,8 @@
  * without it.
  */
 
-import { readFile, readdir, stat } from 'fs/promises';
-import { join } from 'path';
+import { readFile, readdir, stat } from 'node:fs/promises';
+import { join } from 'node:path';
 import { GALLERY_IMAGE_EXTENSIONS, isSafeFilename } from '../../lib/pathSafety.js';
 import { sidecarPathForImage } from '../../lib/assetHash.js';
 import { query, withTransaction } from '../../lib/db.js';

@@ -17,9 +17,9 @@ import { getNavPageForPath, PROVIDERS_PAGE_BREADCRUMB } from '../lib/navManifest
 import { isVisionCapableCodexTuiProvider } from '../lib/codex.js';
 import { isValidVideoHistoryId } from '../lib/video/videoHistoryReadValidation.js';
 
-import { existsSync } from 'fs';
-import { extname, join } from 'path';
-import { randomUUID } from 'crypto';
+import { existsSync } from 'node:fs';
+import { extname, join } from 'node:path';
+import { randomUUID } from 'node:crypto';
 
 import { ServerError } from '../lib/errorHandler.js';
 import { clampToCharLimit, trimTo } from '../lib/textUtils.js';

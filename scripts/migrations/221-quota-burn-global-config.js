@@ -41,8 +41,8 @@
  * read, and an existing `quota-burn.json` is never overwritten.
  */
 
-import { mkdir, readFile, writeFile, rename } from 'fs/promises';
-import { join } from 'path';
+import { mkdir, readFile, writeFile, rename } from 'node:fs/promises';
+import { join } from 'node:path';
 
 const FAMILIES = ['claude', 'codex', 'agy', 'grok'];
 

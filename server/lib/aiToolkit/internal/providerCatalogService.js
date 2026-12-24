@@ -1,11 +1,11 @@
-import { readFile, readdir } from 'fs/promises';
-import { existsSync } from 'fs';
-import { homedir } from 'os';
-import { join } from 'path';
+import { readFile, readdir } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
 import { execFile, spawn } from '../../childProcess.js';
 import { cliProbeEnv } from '../../processEnv.js';
 import { isToolUseModel } from '../../localModelHeuristics.js';
-import { promisify } from 'util';
+import { promisify } from 'node:util';
 import { assertSecretEndpoint, evaluateSecretEndpoint } from '../endpointGuard.js';
 import { composeBootstrapSpawn } from './credentialBootstrap.js';
 import { ANTIGRAVITY_CONFIGURED_DEFAULT, parseAntigravityModelList } from './antigravity.js';

@@ -1,7 +1,7 @@
 // Probe configured notes and backup folders and cache only their type and access status.
 
-import { opendir } from 'fs/promises';
-import { join } from 'path';
+import { opendir } from 'node:fs/promises';
+import { join } from 'node:path';
 import { awaitWithAbort, withAbortTimeout } from '../lib/abortTimeout.js';
 import { BACKUP_SNAPSHOTS_DIR } from '../lib/backupConfig.js';
 import { folderAccessEvents } from '../lib/fullDiskAccess.js';

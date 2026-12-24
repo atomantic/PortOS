@@ -5,7 +5,7 @@
  * setup-data.js and smoke-boot.js also filter these paths as defense in depth. See migration 340 for
  * the failure a conflicting seed can cause.
  */
-import { join } from 'path';
+import { join } from 'node:path';
 
 /** Paths relative to `data/` (and to `data.reference/`), always posix-spelled. */
 export const MIGRATION_OWNED_PATHS = new Set([

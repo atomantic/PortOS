@@ -10,8 +10,8 @@
  */
 
 import { describe, it, expect, afterAll, beforeAll, beforeEach, vi } from 'vitest';
-import { rmSync } from 'fs';
-import { join } from 'path';
+import { rmSync } from 'node:fs';
+import { join } from 'node:path';
 import { checkHealth, ensureSchema, query, close, withTransaction } from '../../lib/db.js';
 import { requireDbOrSkip } from '../../lib/dbTestGate.js';
 import { getSyncBaseHash, __resetBaseHashCacheForTests } from '../../lib/conflictJournal.js';

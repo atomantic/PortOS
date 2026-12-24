@@ -1,4 +1,4 @@
-import { join } from 'path';
+import { join } from 'node:path';
 import { PATHS } from '../../../lib/fileUtils.js';
 
 const AV_LORA_HELPER_SCRIPT = join(PATHS.root, 'scripts', 'ml', 'generate_av_lora.py');

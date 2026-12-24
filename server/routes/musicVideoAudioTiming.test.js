@@ -1,8 +1,8 @@
 import { describe, it, expect, vi, afterAll } from 'vitest';
 import express from '../lib/http/index.js';
-import { mkdirSync, writeFileSync } from 'fs';
-import { join, basename } from 'path';
-import { createHash } from 'crypto';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join, basename } from 'node:path';
+import { createHash } from 'node:crypto';
 import { request } from '../lib/testHelper.js';
 import { errorMiddleware } from '../lib/errorHandler.js';
 import { makePathsProxy, lazyTempDataRoot, cleanupTempDataRoots } from '../lib/mockPathsDataRoot.js';

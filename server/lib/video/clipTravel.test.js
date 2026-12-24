@@ -4,9 +4,9 @@
  * across it, so the camera's way is known, and skip where ffmpeg is absent.
  */
 import { afterAll, describe, expect, it } from 'vitest';
-import { mkdtempSync, rmSync } from 'fs';
-import { tmpdir } from 'os';
-import { join } from 'path';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { findFfmpeg, runFfmpegProcess } from '../ffmpeg.js';
 import { estimateClipTravel, measureClipTravel } from './clipTravel.js';
 

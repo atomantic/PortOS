@@ -13,7 +13,7 @@ const h = vi.hoisted(() => ({
   lmUnload: vi.fn(),
 }));
 
-vi.mock('os', async importOriginal => {
+vi.mock('node:os', async importOriginal => {
   const actual = await importOriginal();
   return { ...actual, platform: () => h.platform || actual.platform(), freemem: () => {
     if (h.memoryThrows) throw new Error('memory probe unavailable');

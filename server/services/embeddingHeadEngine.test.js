@@ -5,8 +5,8 @@
  * calls, and that it never reaches a provider off this machine.
  */
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { mkdir, rm, writeFile } from 'fs/promises';
-import { join } from 'path';
+import { mkdir, rm, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { mockPathsDataRoot } from '../lib/mockPathsDataRoot.js';
 
 const mocks = vi.hoisted(() => ({

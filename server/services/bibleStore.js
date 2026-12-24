@@ -9,8 +9,8 @@
  * directly from here, and the pure sanitizer names from lib/storyBible.js.
  */
 
-import { randomUUID } from 'crypto';
-import { join } from 'path';
+import { randomUUID } from 'node:crypto';
+import { join } from 'node:path';
 import { PATHS, atomicWrite, ensureDir, readJSONFile } from '../lib/fileUtils.js';
 import { emitRecordUpdated } from './sharing/recordEvents.js';
 import { createKeyCachedQueue } from '../lib/createKeyCachedQueue.js';

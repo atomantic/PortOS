@@ -8,8 +8,8 @@
  * script's install step clears it once it has reconciled the installs. Fs-only
  * so the server, the update script and tests share one definition.
  */
-import { existsSync, mkdirSync, rmSync, writeFileSync } from 'fs';
-import { join } from 'path';
+import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 
 export const DEPENDENCY_LOCKFILES = ['server/package-lock.json', 'client/package-lock.json'];
 

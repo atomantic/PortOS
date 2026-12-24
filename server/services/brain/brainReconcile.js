@@ -28,7 +28,7 @@
  * delta sync; a newer peer reconciles on top.
  */
 
-import { createHash } from 'crypto';
+import { createHash } from 'node:crypto';
 import { stripLinkMachineLocalFields } from '../../lib/brainLinkLocalFields.js';
 import * as brainStorage from './brainStorage.js';
 import { brainEvents } from './brainStorage.js';

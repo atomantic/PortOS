@@ -6,7 +6,7 @@
  */
 
 import { sanitizeShot } from '../../lib/fableLoom/fableLoomShots.js';
-import { randomUUID } from 'crypto';
+import { randomUUID } from 'node:crypto';
 import { sanitizeLlmRoutePin } from '../../lib/llmRoutePin.js';
 import { sanitizeCharacterEvolutionList } from '../../lib/characterEvolution.js';
 import { sanitizeSeriesDesign } from '../../lib/story/storyArc.js';

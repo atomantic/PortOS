@@ -1,8 +1,8 @@
 /** Choose and materialize an excerpt of an imported Suno take for Music Video. */
 
-import { mkdtemp, rm } from 'fs/promises';
-import { tmpdir } from 'os';
-import { join } from 'path';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { ServerError } from '../../../lib/errorHandler.js';
 import { AAC_ENCODE_ARGS, edgeFadeFilter, findFfmpeg, runFfmpegProcess, safeUnder } from '../../../lib/ffmpeg.js';
 import { PATHS } from '../../../lib/paths.js';

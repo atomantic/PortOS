@@ -35,10 +35,10 @@ vi.mock('../../lib/execGit.js', async (importOriginal) => {
 import { execGit } from '../../lib/execGit.js';
 import { isRepo } from '../../services/git/status.js';
 import express from '../../lib/http/index.js';
-import { execFileSync } from 'child_process';
-import { mkdtempSync, rmSync } from 'fs';
-import { tmpdir } from 'os';
-import { join } from 'path';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { request } from '../../lib/testHelper.js';
 import { errorEvents } from '../../lib/errorHandler.js';
 import crudRoutes from './crud.js';

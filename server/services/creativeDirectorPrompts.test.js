@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { readFile } from 'fs/promises';
-import { join } from 'path';
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { expandPartials } from '../lib/promptPartials.js';
 import { applyTemplate } from '../lib/promptTemplate.js';
 import { CLOUD_VIDEO_GEN_MODES, GENERATION_MODE_LABELS } from '../lib/generationModes.js';

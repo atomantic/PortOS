@@ -1,6 +1,6 @@
 /** Projects and merges media collections while respecting parent privacy and deletion. */
 
-import { join } from 'path';
+import { join } from 'node:path';
 import { PATHS } from '../../../lib/fileUtils.js';
 import { listUniverses } from '../../universeBuilder.js';
 import { listSeries } from '../../pipeline/series.js';

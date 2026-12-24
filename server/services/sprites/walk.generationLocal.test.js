@@ -1,10 +1,10 @@
 import { H3_MODEL, TEST_ROOT, enqueuedVideoJobs, executeTuiRun, it, prepareWalkAnchorChromaInput, queuedJobsById, runWalkPostprocess, runtimeReadiness, sha256 } from './walk.testFixtures.js';
 import { spriteEvents } from './events.js';
 import { describe, expect, vi, beforeEach } from 'vitest';
-import { readFileSync } from 'fs';
-import { join } from 'path';
-import { mkdir, writeFile, readFile } from 'fs/promises';
-import { createHash } from 'crypto';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { mkdir, writeFile, readFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
 import { lockAllAnchors } from './spriteTestFixtures.js';
 const records = await import('./records.js');
 

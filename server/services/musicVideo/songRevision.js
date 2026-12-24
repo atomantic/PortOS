@@ -1,5 +1,5 @@
 /** Explicit song revision: a library track in place, or Suno candidates on a fork. Never advances on boot or selects audio automatically. */
-import { randomUUID } from 'crypto';
+import { randomUUID } from 'node:crypto';
 import { ServerError } from '../../lib/errorHandler.js';
 import { getProject, listProjects, mutateProjectRecord } from './projects/projects.js';
 import { requireProject } from './requireProject.js';

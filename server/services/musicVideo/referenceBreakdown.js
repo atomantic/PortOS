@@ -1,5 +1,5 @@
 /** Local, read-only evidence for a storyboard reference clip. */
-import { extname } from 'path';
+import { extname } from 'node:path';
 import { ServerError } from '../../lib/errorHandler.js';
 import { resolveContainedRegularFile, resolveGalleryVideo } from '../../lib/pathSafety.js';
 import { PATHS } from '../../lib/paths.js';

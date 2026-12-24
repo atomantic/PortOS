@@ -33,8 +33,8 @@
  * a no-op and the file is left untouched when nothing changes.
  */
 
-import { readFile, writeFile, rename } from 'fs/promises';
-import { join } from 'path';
+import { readFile, writeFile, rename } from 'node:fs/promises';
+import { join } from 'node:path';
 
 const HOUR_MS = 60 * 60 * 1000;
 // The release-era per-agent dedupe map. An object under a non-window key.

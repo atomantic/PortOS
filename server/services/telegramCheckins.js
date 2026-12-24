@@ -3,7 +3,7 @@
  * and strict load/save.
  */
 
-import { join } from 'path';
+import { join } from 'node:path';
 import { PATHS, readJSONFileStrict, atomicWrite } from '../lib/fileUtils.js';
 import { createFileWriteQueue } from '../lib/fileWriteQueue.js';
 

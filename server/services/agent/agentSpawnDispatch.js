@@ -1,7 +1,7 @@
 import { bindCompletionTaskDispatch } from './agentCompletionTaskHandoff.js';
 import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js';
-import { join } from 'path';
-import { existsSync } from 'fs';
+import { join } from 'node:path';
+import { existsSync } from 'node:fs';
 import { getConfig } from '../cos/cosState.js';
 import { updateTask } from '../cos/cosTaskStore.js';
 import { isExpectedUnpersistedMiss } from '../../lib/autonomousJobTask.js';

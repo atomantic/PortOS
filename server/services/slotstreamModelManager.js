@@ -24,8 +24,8 @@
  * stay where they already were.
  */
 
-import { lstat, mkdir, readdir, readlink, rm, stat, symlink, unlink, writeFile } from 'fs/promises';
-import { isAbsolute, join, resolve, sep } from 'path';
+import { lstat, mkdir, readdir, readlink, rm, stat, symlink, unlink, writeFile } from 'node:fs/promises';
+import { isAbsolute, join, resolve, sep } from 'node:path';
 import { ServerError } from '../lib/errorHandler.js';
 import { slotstreamDownloads as downloads, withCheckpointMetadata } from './localLlm/localCheckpointDownloads.js';
 import {

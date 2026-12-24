@@ -24,7 +24,7 @@
  */
 
 import { assertHeaderSafeKey } from '../lib/headerSafeKey.js';
-import { createSign } from 'crypto';
+import { createSign } from 'node:crypto';
 import { maintenance } from '../lib/maintenanceAdmission.js';
 import { markUnbilledSubmitRejection } from '../lib/provider/providerFailureEvidence.js';
 import { cancelRemoteJobOnce, createRemoteJobEntry, pollRemoteJob } from '../lib/provider/remoteMediaJobPoll.js';

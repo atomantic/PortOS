@@ -13,8 +13,8 @@
  */
 
 import { Router } from '../../lib/http/index.js';
-import { readdir, realpath } from 'fs/promises';
-import { dirname, join } from 'path';
+import { readdir, realpath } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
 import { atomicWrite, listDirectoryByExtension } from '../../lib/fileUtils.js';
 import { assertRepoDocumentRevision, readRepoDocument } from '../../lib/git/repoDocument.js';
 import { isGitStageableFilePath } from '../../lib/gitArgs.js';

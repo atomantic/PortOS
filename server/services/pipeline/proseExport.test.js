@@ -25,7 +25,7 @@ vi.mock('./seasons.js', () => ({ listSeasons: async () => structuredClone(proseS
 vi.mock('./arcPlanner.js', () => ({
   collectManuscriptSections: async () => structuredClone(proseStore.current.sections),
 }));
-import { Readable, Writable } from 'stream';
+import { Readable, Writable } from 'node:stream';
 import { pdfSnapshot, summarizePdf, textRuns } from '../../test/pdfStructure.js';
 import { __testing } from './proseExport.js';
 import { standardFont } from '../../lib/pdfStandardFonts.js';

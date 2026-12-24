@@ -1,6 +1,6 @@
-import { isMainThread, parentPort, workerData } from 'worker_threads';
-import { join } from 'path';
-import { readdir } from 'fs/promises';
+import { isMainThread, parentPort, workerData } from 'node:worker_threads';
+import { join } from 'node:path';
+import { readdir } from 'node:fs/promises';
 import { estimateTokens, estimateTokensFromChars } from '../../lib/contextBudget.js';
 import { readJSONFile, tryReadFile } from '../../lib/fileUtils.js';
 import { mapWithConcurrency } from '../../lib/mapWithConcurrency.js';

@@ -1,6 +1,6 @@
 /** Bind pre-route storage checks and the ordered database migration, recovery, and warm-up steps. */
 
-import { join } from 'path';
+import { join } from 'node:path';
 import { resolveInstallRoot } from '../../lib/dataRoot.js';
 import { tightenSecureFile } from '../../lib/secureAuthStore.js';
 import { verifyCollectionVersions } from '../../lib/collectionStore.js';

@@ -1,6 +1,6 @@
-import { mkdtemp } from 'fs/promises';
-import { tmpdir } from 'os';
-import { delimiter, join } from 'path';
+import { mkdtemp } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { delimiter, join } from 'node:path';
 import { rmGuarded } from '../../lib/fileUtils.js';
 import { execGit } from '../../lib/execGit.js';
 import { repoObservationEnv } from '../repoBranchSnapshot.js';

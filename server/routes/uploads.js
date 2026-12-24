@@ -10,8 +10,8 @@ import { Router } from '../lib/http/index.js';
 import { BOUNDED_PAGE_DEFAULT_LIMIT, BOUNDED_PAGE_MAX_LIMIT, boundedPaginationQuerySchema, confirmQuerySchema, isPaginationRequested, paginateArray } from '../lib/queryValidation.js';
 import { mapWithConcurrency } from '../lib/mapWithConcurrency.js';
 import { withBackupAssetPublication } from '../lib/backupSnapshotBoundary.js';
-import { readdir, stat } from 'fs/promises';
-import { join, resolve } from 'path';
+import { readdir, stat } from 'node:fs/promises';
+import { join, resolve } from 'node:path';
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';
 import {
   pathExists, PATHS, isPathInsideDir, unlinkGuarded,

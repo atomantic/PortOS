@@ -1,10 +1,10 @@
 import { homeStub, makeTask, installPromptBuilderHooks } from './agentPromptBuilder.test.fixture.js';
 import { mandatoryDispatchHintGuidance } from '../../lib/dispatchLabels.js';
 import { describe, it, expect, vi, beforeEach, beforeAll, afterAll } from 'vitest';
-import { join } from 'path';
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'fs';
-import { tmpdir } from 'os';
-import { execFileSync, spawnSync } from 'child_process';
+import { join } from 'node:path';
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { PATHS } from '../../lib/fileUtils.js';
 import { resolveBashBinary } from '../../lib/bashResolver.js';
 import { resolveCompletionMode } from '../../lib/agent/agentCompletionMode.js';

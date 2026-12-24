@@ -35,14 +35,14 @@
  * identically to an uploaded one.
  */
 
-import { existsSync, statSync } from 'fs';
+import { existsSync, statSync } from 'node:fs';
 import { execFile } from '../../lib/childProcess.js';
-import { platform as osPlatform, arch as osArch } from 'os';
+import { platform as osPlatform, arch as osArch } from 'node:os';
 import { isAppleSilicon } from '../../lib/platform.js';
-import { promisify } from 'util';
-import { unlink } from 'fs/promises';
-import { join } from 'path';
-import { randomUUID } from 'crypto';
+import { promisify } from 'node:util';
+import { unlink } from 'node:fs/promises';
+import { join } from 'node:path';
+import { randomUUID } from 'node:crypto';
 import { PATHS, ensureDir } from '../../lib/fileUtils.js';
 import { hfChildEnv } from '../hfToken.js';
 import { runSidecarProcess, parseSidecarResult } from '../../lib/sidecarProcess.js';

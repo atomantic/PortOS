@@ -9,11 +9,11 @@ tryReadFile: vi.fn().mockResolvedValue(null),
   atomicWrite: vi.fn()
 }));
 
-vi.mock('fs/promises', () => ({
+vi.mock('node:fs/promises', () => ({
   writeFile: vi.fn().mockResolvedValue()
 }));
 
-vi.mock('fs', () => ({
+vi.mock('node:fs', () => ({
   existsSync: vi.fn().mockReturnValue(true)
 }));
 
@@ -22,7 +22,7 @@ const { SLASHDO_COMMAND_NAMES, getSlashdoWorkflow } = await import('../lib/slash
 
 // Import after mocking
 const { atomicWrite, readJSONFile } = await import('../lib/fileUtils.js');
-const { writeFile } = await import('fs/promises');
+const { writeFile } = await import('node:fs/promises');
 const {
   getAllTemplates,
   getPopularTemplates,

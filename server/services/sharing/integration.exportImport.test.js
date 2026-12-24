@@ -1,7 +1,7 @@
 import { describe, it as vitestIt, expect, beforeEach, afterEach, afterAll, vi } from 'vitest';
-import { mkdtempSync, rmSync, writeFileSync, existsSync, mkdirSync, readFileSync, symlinkSync, truncateSync } from 'fs';
-import { tmpdir } from 'os';
-import { join } from 'path';
+import { mkdtempSync, rmSync, writeFileSync, existsSync, mkdirSync, readFileSync, symlinkSync, truncateSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import sharp from 'sharp';
 import { ASSET_PULL_MAX_BYTES, SIDECAR_MAX_BYTES } from './assetLimits.js';
@@ -309,7 +309,7 @@ it('leaves no final or temporary file after a failed publication, then imports o
     });
     await expect(importer.processManifest(bucket.id, filename)).rejects.toThrow('simulated disk full');
     expect(existsSync(join(imageDir, ref.ref))).toBe(false);
-    const { readdirSync } = await import('fs');
+    const { readdirSync } = await import('node:fs');
     expect(readdirSync(imageDir).filter(name => name.startsWith('.sharing-'))).toEqual([]);
     fileUtilsMock.atomicWrite.mockImplementation((...args) => fileUtilsMock.realAtomicWrite(...args));
     await importer.processManifest(bucket.id, filename);

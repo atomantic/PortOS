@@ -1,16 +1,16 @@
 /** Render and stitch planned Music Video segment files. */
 
-import { randomUUID } from 'crypto';
-import { existsSync } from 'fs';
+import { randomUUID } from 'node:crypto';
+import { existsSync } from 'node:fs';
 import {
   copyFile,
   mkdir,
   rename,
   rm,
   writeFile,
-} from 'fs/promises';
-import { availableParallelism, tmpdir, totalmem } from 'os';
-import { join } from 'path';
+} from 'node:fs/promises';
+import { availableParallelism, tmpdir, totalmem } from 'node:os';
+import { join } from 'node:path';
 import { anyAbortSignal } from '../../../lib/requestAbort.js';
 import { ServerError } from '../../../lib/errorHandler.js';
 import {

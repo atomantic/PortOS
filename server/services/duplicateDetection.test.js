@@ -1,7 +1,7 @@
 import { describe, it as vitestIt, expect, vi, beforeEach, afterEach, afterAll } from 'vitest';
-import { mkdtempSync, rmSync } from 'fs';
-import { tmpdir } from 'os';
-import { join } from 'path';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { mockNoPeerSync, mockNoPeers, makePathsProxy, ownTestBodies } from '../lib/mockPathsDataRoot.js';
 
 // Each test gets its own root, allocated only when the test starts — never at
@@ -29,8 +29,8 @@ vi.mock('./instances.js', () => mockNoPeers());
 vi.mock('./sharing/peerSync.js', () => mockNoPeerSync());
 
 let uuidCounter = 0;
-vi.mock('crypto', async () => {
-  const actual = await vi.importActual('crypto');
+vi.mock('node:crypto', async () => {
+  const actual = await vi.importActual('node:crypto');
   return { ...actual, randomUUID: () => `uuid-${String(++uuidCounter).padStart(8, '0')}` };
 });
 

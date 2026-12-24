@@ -1,6 +1,6 @@
 // Writers Room folders — folder CRUD for the library tree, plus the sync conflict-restore entry point.
 
-import { randomUUID } from 'crypto';
+import { randomUUID } from 'node:crypto';
 import { emitRecordDeleted, autoSubscribeRecordToAllPeers } from '../sharing/recordEvents.js';
 import { nowIso, badRequest, notFound, queueFolderWrite, restoreBodylessRecord } from './_shared.js';
 import { writersRoomStore } from './store.js';

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, it, expect } from 'vitest';
-import { mkdtempSync, rmSync } from 'fs';
-import { tmpdir } from 'os';
-import { basename, delimiter, dirname, join } from 'path';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { basename, delimiter, dirname, join } from 'node:path';
 import { CREDENTIALS } from './credentialRegistry.js';
 import { adoptPathDirs, buildSafeCliBaseEnv, cliProbeEnv, serverSecretEnvKeys, withoutServerSecretsEnv, findCommandOnPath, safeChildProcessEnv, softwareInstallerEnv, stripDebugMallocEnv, whichFirst } from './processEnv.js';
 

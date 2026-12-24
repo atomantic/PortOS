@@ -4,9 +4,9 @@
  * Handles creation, completion, and run-level usage recording for CoS agent runs.
  */
 
-import { join } from 'path';
+import { join } from 'node:path';
 import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js';
-import { mkdir } from 'fs/promises';
+import { mkdir } from 'node:fs/promises';
 import { v4 as uuidv4 } from '../../lib/uuid.js';
 import { recordSession } from '../usage/usage.js';
 import { recordCompletedRunUsage } from '../usage/usageReconciler.js';

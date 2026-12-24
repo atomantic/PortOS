@@ -1,6 +1,6 @@
 import { afterEach, describe, it, expect, vi } from 'vitest';
 import { withCodexShippedModels } from './codexShippedModels.js';
-import { EventEmitter } from 'events';
+import { EventEmitter } from 'node:events';
 
 // A fake child speaks the JSON-RPC handshake back, so this pins the PROTOCOL
 // (initialize → initialized + model/list, hidden filtering, error/timeout/exit

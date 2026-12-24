@@ -1,6 +1,6 @@
 import { describe, it, expect, afterEach, vi } from 'vitest';
-import { homedir } from 'os';
-import { join, basename, delimiter } from 'path';
+import { homedir } from 'node:os';
+import { join, basename, delimiter } from 'node:path';
 import {
   isWithinRoot,
   isWithinAllowedRoots,

@@ -6,11 +6,11 @@
  * directory helpers, `parseFilesystemStats(stats)` → canonical/byte-alias metrics or `null`, bounded
  * tail reads/watchers), time/format helpers, directory sizing, and SHA-256 helpers.
  */
-import { access, appendFile, chmod, copyFile, lstat, mkdir, open, readFile, readdir, stat, utimes, writeFile, rename, unlink, rm } from 'fs/promises';
-import { createReadStream, createWriteStream, existsSync, statSync, watch as watchFileSystem } from 'fs';
-import { createHash, randomUUID } from 'crypto';
-import { basename, dirname, extname, join } from 'path';
-import { promisify } from 'util';
+import { access, appendFile, chmod, copyFile, lstat, mkdir, open, readFile, readdir, stat, utimes, writeFile, rename, unlink, rm } from 'node:fs/promises';
+import { createReadStream, createWriteStream, existsSync, statSync, watch as watchFileSystem } from 'node:fs';
+import { createHash, randomUUID } from 'node:crypto';
+import { basename, dirname, extname, join } from 'node:path';
+import { promisify } from 'node:util';
 import { execFile } from './childProcess.js';
 import { isVitestRunner } from './runtimeEnv.js';
 

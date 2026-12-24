@@ -1,8 +1,8 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { lstat, mkdtemp, mkdir, readFile, readlink, rm, writeFile } from 'fs/promises';
+import { lstat, mkdtemp, mkdir, readFile, readlink, rm, writeFile } from 'node:fs/promises';
 import { ServerError } from '../lib/errorHandler.js';
-import { tmpdir } from 'os';
-import { join } from 'path';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 vi.mock('./hfToken.js', () => ({ getHfToken: async () => null }));
 

@@ -1,12 +1,12 @@
 import { describe, it, expect, vi, beforeEach, beforeAll } from 'vitest';
 
 // Mock dependencies before importing the module
-vi.mock('fs/promises', () => ({
+vi.mock('node:fs/promises', () => ({
   writeFile: vi.fn(),
   mkdir: vi.fn()
 }));
 
-vi.mock('fs', () => ({
+vi.mock('node:fs', () => ({
   existsSync: vi.fn(() => true)
 }));
 
@@ -22,7 +22,7 @@ tryReadFile: vi.fn().mockResolvedValue(null),
   // capture in the tests keeps working unchanged.
   atomicWrite: vi.fn(async (filePath, data) => {
     const payload = (typeof data === 'string' || Buffer.isBuffer(data)) ? data : JSON.stringify(data, null, 2);
-    const { writeFile } = await import('fs/promises');
+    const { writeFile } = await import('node:fs/promises');
     return writeFile(filePath, payload);
   }),
   PATHS: { cos: '/mock/data/cos' },
@@ -50,7 +50,7 @@ describe('decisionLog.js', () => {
 
   beforeAll(async () => {
     // Import mocks after they're set up
-    const fsPromises = await import('fs/promises');
+    const fsPromises = await import('node:fs/promises');
     writeFile = fsPromises.writeFile;
     const fileUtils = await import('../lib/fileUtils.js');
     readJSONFile = fileUtils.readJSONFile;
@@ -61,11 +61,11 @@ describe('decisionLog.js', () => {
     vi.resetModules();
 
     // Re-mock after reset
-    vi.doMock('fs/promises', () => ({
+    vi.doMock('node:fs/promises', () => ({
       writeFile: vi.fn(),
       mkdir: vi.fn()
     }));
-    vi.doMock('fs', () => ({
+    vi.doMock('node:fs', () => ({
       existsSync: vi.fn(() => true)
     }));
     vi.doMock('./cos/cosEvents.js', () => ({
@@ -75,7 +75,7 @@ describe('decisionLog.js', () => {
       ensureDir: vi.fn(),
       atomicWrite: vi.fn(async (filePath, data) => {
         const payload = (typeof data === 'string' || Buffer.isBuffer(data)) ? data : JSON.stringify(data, null, 2);
-        const { writeFile } = await import('fs/promises');
+        const { writeFile } = await import('node:fs/promises');
         return writeFile(filePath, payload);
       }),
       PATHS: { cos: '/mock/data/cos' },
@@ -83,7 +83,7 @@ describe('decisionLog.js', () => {
     }));
 
     // Re-import fresh module instances
-    const fsPromises = await import('fs/promises');
+    const fsPromises = await import('node:fs/promises');
     writeFile = fsPromises.writeFile;
     const fileUtils = await import('../lib/fileUtils.js');
     readJSONFile = fileUtils.readJSONFile;

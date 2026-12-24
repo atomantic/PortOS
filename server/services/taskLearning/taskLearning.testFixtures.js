@@ -23,8 +23,8 @@ export const cosEventsFactory = () => ({
 
 // Mock fileUtils.js to use our mocked fs/promises
 export const fileUtilsFactory = async () => {
-  const fsPromises = await import('fs/promises');
-  const fs = await import('fs');
+  const fsPromises = await import('node:fs/promises');
+  const fs = await import('node:fs');
   return {
     ensureDir: vi.fn(),
     atomicWrite: vi.fn().mockResolvedValue(undefined),

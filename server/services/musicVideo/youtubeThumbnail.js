@@ -29,9 +29,9 @@
  * up to three thumbnails on a published video. Adding one keeps the made
  * thumbnail as it is now; making the next one leaves it in place.
  */
-import { randomUUID } from 'crypto';
-import { existsSync } from 'fs';
-import { basename } from 'path';
+import { randomUUID } from 'node:crypto';
+import { existsSync } from 'node:fs';
+import { basename } from 'node:path';
 import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { ensureDir, PATHS } from '../../lib/fileUtils.js';

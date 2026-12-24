@@ -31,8 +31,8 @@
  * duplicating.
  */
 
-import { readFile, writeFile, mkdir, readdir, stat } from 'fs/promises';
-import { join } from 'path';
+import { readFile, writeFile, mkdir, readdir, stat } from 'node:fs/promises';
+import { join } from 'node:path';
 import { createHash } from 'node:crypto';
 
 // Record-shape version stamped INSIDE each universe (CURRENT_SCHEMA_VERSION in

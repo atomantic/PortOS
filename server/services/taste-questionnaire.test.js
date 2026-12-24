@@ -1,6 +1,6 @@
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { chmod, mkdir, readFile, rm, stat, writeFile } from 'fs/promises';
-import { basename, join } from 'path';
+import { chmod, mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { basename, join } from 'node:path';
 import { MAX_TWIN_CONTENT_CHARS } from '../lib/digitalTwin/inputLimits.js';
 import { mockPathsDataRoot } from '../lib/mockPathsDataRoot.js';
 

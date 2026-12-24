@@ -20,9 +20,9 @@
  * revokes the session and deletes the file. The flag lives under
  * `secrets.agentKey` so the generic settings GET/PUT never sees or sets it.
  */
-import { chmod, mkdir, readFile, rename, rm, writeFile } from 'fs/promises';
-import { dirname, join } from 'path';
-import { randomBytes } from 'crypto';
+import { chmod, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
+import { randomBytes } from 'node:crypto';
 import {
   authEvents,
   createSession,

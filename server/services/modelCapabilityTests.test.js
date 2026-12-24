@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach, afterAll, vi } from 'vitest';
-import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'fs/promises';
-import { join } from 'path';
-import { tmpdir } from 'os';
+import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
 
 const TEST_ROOT = await mkdtemp(join(tmpdir(), 'portos-captests-'));
 vi.mock('../lib/fileUtils.js', async () => {
@@ -287,7 +287,7 @@ describe('runCapabilityTest — sandbox repair', () => {
     // PortOS's own verification run really executes the sandbox test, so the
     // exit code the verdict turns on is a real one.
     bufferedSpawn.mockImplementation(async (cmd, args, opts) => {
-      const { execFileSync } = await import('child_process');
+      const { execFileSync } = await import('node:child_process');
       try {
         return spawnResult({ stdout: execFileSync(cmd, args, { cwd: opts.cwd, encoding: 'utf8', stdio: 'pipe' }) });
       } catch (err) {
@@ -499,7 +499,7 @@ describe('what the report ships', () => {
 
 describe('sandbox housekeeping', () => {
   it('keeps the newest sandboxes and prunes the rest', async () => {
-    const { mkdir, readdir } = await import('fs/promises');
+    const { mkdir, readdir } = await import('node:fs/promises');
     getAllProviders.mockResolvedValue({ activeProvider: null, providers: [OPENCODE_LLAMA] });
     const root = join(TEST_ROOT, 'model-tests', 'sandboxes');
     // 25 older runs, named the way runCapabilityTest names them (a base36

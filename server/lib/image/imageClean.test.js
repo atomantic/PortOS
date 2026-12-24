@@ -1,8 +1,8 @@
 import { describe, it, expect, vi, beforeAll, afterAll, beforeEach } from 'vitest';
-import { mkdtemp, rm, writeFile, readFile, stat } from 'fs/promises';
-import { existsSync } from 'fs';
-import { join } from 'path';
-import { tmpdir } from 'os';
+import { mkdtemp, rm, writeFile, readFile, stat } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
 import sharp from 'sharp';
 import {
   autoCleanGeneratedImage, stripPngC2PAChunk, stripPngMetadataChunks,
@@ -182,7 +182,7 @@ describe('autoCleanGeneratedImage', () => {
     });
     // Look for any orphaned `.tmp` files in the sandbox — the rename should
     // have moved the temp over the original.
-    const { readdir } = await import('fs/promises');
+    const { readdir } = await import('node:fs/promises');
     const entries = await readdir(sandbox);
     const tmps = entries.filter((n) => n.endsWith('.tmp'));
     expect(tmps).toEqual([]);

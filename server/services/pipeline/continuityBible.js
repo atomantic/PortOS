@@ -23,7 +23,7 @@
  * reverseOutline.js via lib/sseUtils.js.
  */
 
-import { join } from 'path';
+import { join } from 'node:path';
 import { contentHash } from './contentHash.js';
 import { assertValidSeriesId } from '../../lib/pipeline/pipelineIds.js';
 import { atomicWrite, readJSONFile } from '../../lib/fileUtils.js';

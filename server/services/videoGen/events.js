@@ -1,4 +1,4 @@
-import { EventEmitter } from 'events';
+import { EventEmitter } from 'node:events';
 import { makeEmitterFaultIsolating } from '../../lib/faultIsolatedEmitter.js';
 
 // Bridge for video gen progress — server/services/socket.js subscribes

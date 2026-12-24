@@ -9,7 +9,7 @@
  * customizations are preserved.
  */
 
-import { createHash } from 'crypto'
+import { createHash } from 'node:crypto'
 import { DAY, WEEK, JOB_STRUCTURAL_FIELDS, JOB_ADDITIVE_FIELDS } from './constants.js'
 import { PORTOS_CATALOG_REFRESH_JOB } from './portosCatalogRefresh.js'
 import { PORTOS_CLI_CATALOG_REFRESH_JOB } from './portosCliCatalogRefresh.js'

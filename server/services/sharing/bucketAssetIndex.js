@@ -6,7 +6,7 @@
  * stays in this install's data folder. Earlier versions kept it in the bucket; the next write moves it out.
  */
 
-import { basename, dirname, join } from 'path';
+import { basename, dirname, join } from 'node:path';
 import { PATHS, atomicWrite, readJSONFile, rmGuarded } from '../../lib/fileUtils.js';
 import { createKeyCachedQueue } from '../../lib/createKeyCachedQueue.js';
 import { isPlainObject } from '../../lib/objects.js';

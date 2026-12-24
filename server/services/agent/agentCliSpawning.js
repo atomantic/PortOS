@@ -10,7 +10,7 @@ import { prepareAgentLaunch, spawnPreparedAgent } from '../../lib/windowsAgentPr
 import { maintenance } from '../../lib/maintenanceAdmission.js';
 import { isPrivateSecurityTask } from '../../lib/privateSecurityPolicy.js';
 
-import { existsSync } from 'fs';
+import { existsSync } from 'node:fs';
 import { spawn } from '../../lib/childProcess.js';
 import { cosEvents, emitLog } from '../cos/cosEvents.js';
 // The DEFINING module, not a barrel (#3450) — see the note in

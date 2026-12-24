@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { spawnSync } from 'child_process';
+import { spawnSync } from 'node:child_process';
 import { buildLocalReviewShell } from './localReviewBridge.js';
 
 const run = (pipeline) => spawnSync('bash', ['-c', buildLocalReviewShell(pipeline)], { encoding: 'utf8' });

@@ -1,11 +1,11 @@
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { EventEmitter } from 'events';
-import { mkdir, readFile, readdir, rename, symlink, truncate, unlink, writeFile } from 'fs/promises';
-import { join } from 'path';
+import { EventEmitter } from 'node:events';
+import { mkdir, readFile, readdir, rename, symlink, truncate, unlink, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../../lib/mockPathsDataRoot.js';
 
 const state = vi.hoisted(() => ({ project: null, jobs: [], spawns: [], outputSizes: [], duringPass: null, failPass: null, realEncode: false, saveError: null, missingFfmpeg: false, cleanupError: false, observerError: null, openedFiles: [], reads: 0 }));
-vi.mock('fs/promises', async original => {
+vi.mock('node:fs/promises', async original => {
   const actual = await original();
   return { ...actual, open: async (...args) => {
     const file = await actual.open(...args);
@@ -145,7 +145,7 @@ describe('private sharing export workflow', () => {
     expect(maintenance.markResourceUnsettled).toHaveBeenCalledWith('media', '00000000-0000-4000-8000-000000000067');
     expect(state.project.publishKit).toBeUndefined();
     state.cleanupError = false;
-    const actualFs = await vi.importActual('fs/promises');
+    const actualFs = await vi.importActual('node:fs/promises');
     for (const name of await readdir(join(PATHS.videos, '.detached'))) {
       if (name.startsWith('sharing-work-')) await actualFs.rm(join(PATHS.videos, '.detached', name), { recursive: true, force: true });
     }
@@ -335,7 +335,7 @@ const realBinary = await actualFfmpeg.findFfmpeg();
 it.skipIf(!realBinary)('exports a bounded real MP4 fixture through the supervised process runner', async () => {
   state.realEncode = true;
   const { execFile } = await import('../../lib/childProcess.js');
-  const { promisify } = await import('util');
+  const { promisify } = await import('node:util');
   const { safeChildProcessOptions } = await import('../../lib/processEnv.js');
   const sourcePath = join(PATHS.videos, 'final-example.mp4');
   await promisify(execFile)(realBinary, ['-hide_banner', '-loglevel', 'error', '-f', 'lavfi', '-i', 'testsrc2=size=1312x738:rate=60', '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=48000', '-t', '1', '-c:v', 'libx264', '-threads', '2', '-preset', 'ultrafast', '-c:a', 'aac', '-y', sourcePath], safeChildProcessOptions({ timeout: 20_000 }));

@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from 'crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { query, withTransaction } from '../lib/db.js';
 import { executeXBrowserRead } from '../integrations/x/index.js';
 import { openXHandoff } from './xBrowser.js';

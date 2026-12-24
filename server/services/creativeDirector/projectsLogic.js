@@ -13,7 +13,7 @@
 import { videoSceneInputs, retainVideoCuts } from '../../lib/creative/creativeDirectorVideoReview.js';
 import { compileVideoArtifact, validateVideoShot } from '../../lib/creative/creativeDirectorVideoCompiler.js';
 
-import { randomUUID } from 'crypto';
+import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { EFFORT_LEVELS } from '../../lib/provider/providerModels.js';
 import { ServerError } from '../../lib/errorHandler.js';

@@ -13,8 +13,8 @@
  * PostgreSQL (the smoke server has none), an agent, or a local model runtime. Cover those with a route test:
  * `expectHostDetailsHidden` in server/test/helpers/hostControlTestHarness.js.
  */
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'fs';
-import { basename, dirname, join } from 'path';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { basename, dirname, join } from 'node:path';
 import { DEV_PROXY_CLIENT_ADDRESS_HEADER } from '../../lib/portosAuthCore.js';
 import { getApiRouteCatalog } from '../../server/lib/apiRouteGraph.js';
 import { APP_READ_ACCESS } from '../../server/lib/apps/readAccess.js';

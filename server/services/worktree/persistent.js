@@ -3,8 +3,8 @@
  * only checkouts made before v5.0.0; runs since then use a fresh task worktree.
  */
 
-import { existsSync } from 'fs';
-import { join } from 'path';
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
 import { execGit } from '../../lib/execGit.js';
 import { withGitMutationLifetime } from '../../lib/gitMutationLifetime.js';
 import { WORKTREES_DIR } from './paths.js';

@@ -9,9 +9,9 @@
  */
 
 import { walkTree } from './walkTree.js';
-import { lstat, readdir, readFile, stat } from 'fs/promises';
-import { homedir, totalmem } from 'os';
-import { join } from 'path';
+import { lstat, readdir, readFile, stat } from 'node:fs/promises';
+import { homedir, totalmem } from 'node:os';
+import { join } from 'node:path';
 
 /** Floor of the technique: a dense trunk plus a tiny expert pool still runs. */
 export const SLOTSTREAM_MEMORY_FLOOR_GB = 6;

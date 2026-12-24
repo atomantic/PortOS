@@ -15,8 +15,8 @@
  *
  * Single-user system: events broadcast to all connected clients.
  */
-import { EventEmitter } from 'events';
-import { randomUUID } from 'crypto';
+import { EventEmitter } from 'node:events';
+import { randomUUID } from 'node:crypto';
 
 export const aiStatusEvents = new EventEmitter();
 aiStatusEvents.setMaxListeners(50);

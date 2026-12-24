@@ -5,7 +5,7 @@
  */
 
 import { spawn } from '../childProcess.js';
-import { join } from 'path';
+import { join } from 'node:path';
 import { PATHS } from '../fileUtils.js';
 import { resolveBashBinary, toBashPath } from '../bashResolver.js';
 import { withGrokUnifiedPath } from '../grokUnifiedRuntime.js';

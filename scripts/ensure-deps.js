@@ -4,9 +4,9 @@
  * Repairs missing or stale dependencies only in workspaces that own their tree.
  * Handles ENOTEMPTY npm bug by retrying with clean node_modules.
  */
-import { existsSync, rmSync, statSync } from 'fs';
-import { execFileSync } from 'child_process';
-import { join } from 'path';
+import { existsSync, rmSync, statSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { join } from 'node:path';
 import { rebuildTrusted } from './trusted-rebuilds.js';
 import { isDirectlyInvoked } from './lib/directInvocation.js';
 import { dependencyHash, npmConfigHash, readDependencyHashes, saveDependencyHashes } from './lib/dependencyReceipts.js';

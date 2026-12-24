@@ -37,7 +37,7 @@
  * run. `mergeProjectRecord` restores the local runs over a newer remote copy.
  */
 
-import { randomUUID } from 'crypto';
+import { randomUUID } from 'node:crypto';
 import { ServerError } from '../../../lib/errorHandler.js';
 import { canonicalSnapshotChecksum } from '../../../lib/snapshotChecksum.js';
 import { isNonBlankStr, trimTo } from '../../../lib/textUtils.js';

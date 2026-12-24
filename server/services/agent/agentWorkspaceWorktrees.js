@@ -1,8 +1,8 @@
 /** Provision requested, persistent feature-agent and conflict-isolating worktrees. */
 
 import { isLegacyDeepAudit } from '../../lib/auditWorkflow.js';
-import { basename, join, resolve } from 'path';
-import { existsSync } from 'fs';
+import { basename, join, resolve } from 'node:path';
+import { existsSync } from 'node:fs';
 import { emitLog } from '../cos/cosEvents.js';
 import { protectedAgentIds } from './agentState.js';
 import { PATHS } from '../../lib/fileUtils.js';

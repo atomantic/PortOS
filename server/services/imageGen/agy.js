@@ -14,10 +14,10 @@
  */
 
 import { spawn } from '../../lib/childProcess.js';
-import { mkdir } from 'fs/promises';
-import { randomUUID } from 'crypto';
-import { basename, join } from 'path';
-import { tmpdir } from 'os';
+import { mkdir } from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
+import { basename, join } from 'node:path';
+import { tmpdir } from 'node:os';
 import {
   ANTIGRAVITY_CLI_ID,
   ensureAntigravityPrintArgs,

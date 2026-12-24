@@ -1,6 +1,6 @@
 /** Add opt-in local thinking authority and durable request state; never infer. */
-import { join } from 'path';
-import { readFile } from 'fs/promises';
+import { join } from 'node:path';
+import { readFile } from 'node:fs/promises';
 import { atomicWrite } from '../../server/lib/fileUtils.js';
 import { PERSISTENT_MIND_CAPABILITIES_SCHEMA_VERSION } from '../../server/lib/persistent/persistentMindCapabilities.js';
 import { PERSISTENT_MIND_SCHEMA_VERSION } from '../../server/lib/persistent/persistentMind.js';

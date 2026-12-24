@@ -3,13 +3,13 @@
  * delegating `vi.mock('fs/promises')` itself (vi.mock is hoisted per file); these helpers restore it.
  */
 import { vi } from 'vitest';
-import * as fsPromises from 'fs/promises';
+import * as fsPromises from 'node:fs/promises';
 
 /** The unmocked fs/promises, filled in by `loadRealFsPromises` so tests can bypass the mocks. */
 export const realFsPromises = {};
 
 export const loadRealFsPromises = async () => {
-  Object.assign(realFsPromises, await vi.importActual('fs/promises'));
+  Object.assign(realFsPromises, await vi.importActual('node:fs/promises'));
 };
 
 export const restoreFsMocks = () => {

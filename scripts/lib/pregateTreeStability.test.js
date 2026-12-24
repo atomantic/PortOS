@@ -1,8 +1,8 @@
 import { describe, it, expect } from 'vitest';
-import { execFileSync, spawnSync } from 'child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, utimesSync } from 'fs';
-import { tmpdir } from 'os';
-import { delimiter, join } from 'path';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, utimesSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { delimiter, join } from 'node:path';
 import { createWorkingTreeHasher } from './pregateTreeStability.js';
 
 import { usePregateFixture } from './pregateTestFixtures.js';

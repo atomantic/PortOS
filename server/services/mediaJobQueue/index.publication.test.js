@@ -3,8 +3,8 @@
 // which must stay the first import that can resolve a mocked module.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { tempDataDir, atomicWriteSpy, queueSnapshotJobs, currentAdmission, stubs, mediaJobQueue, videoGenEvents, imageGenEvents, audioGenEvents, importFresh, flush, waitFor, persistedJobs } from './index.test.fixture.js';
-import { mkdirSync, writeFileSync, existsSync, readFileSync, readdirSync } from 'fs';
-import { join } from 'path';
+import { mkdirSync, writeFileSync, existsSync, readFileSync, readdirSync } from 'node:fs';
+import { join } from 'node:path';
 import { once } from 'node:events';
 
 // A completion publishes a file (written by the generator before it reports

@@ -5,10 +5,10 @@
  * exits 0" contract against an empty PATH.
  */
 import { describe, expect, it } from 'vitest';
-import { execFileSync } from 'child_process';
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'fs';
-import { tmpdir } from 'os';
-import { join } from 'path';
+import { execFileSync } from 'node:child_process';
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { commandExists, ensureFfmpeg } from './ensure-ffmpeg.js';
 import { wingetFfmpegCandidates } from '../lib/wingetFfmpeg.js';
 

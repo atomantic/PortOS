@@ -17,8 +17,8 @@
  * derivation) and the file-backed CRUD.
  */
 
-import { join } from 'path';
-import { randomUUID } from 'crypto';
+import { join } from 'node:path';
+import { randomUUID } from 'node:crypto';
 import { PATHS, readJSONFile, atomicWrite } from '../lib/fileUtils.js';
 import { HARMONY_PARTS } from '../lib/songCraftRef.js';
 import { createFileWriteQueue } from '../lib/fileWriteQueue.js';

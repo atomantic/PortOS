@@ -1,11 +1,11 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { mkdir, writeFile, rm, readFile, stat, utimes } from 'fs/promises';
-import { existsSync, realpathSync } from 'fs';
-import { join, relative, resolve, basename } from 'path';
-import { tmpdir } from 'os';
-import { EventEmitter } from 'events';
+import { mkdir, writeFile, rm, readFile, stat, utimes } from 'node:fs/promises';
+import { existsSync, realpathSync } from 'node:fs';
+import { join, relative, resolve, basename } from 'node:path';
+import { tmpdir } from 'node:os';
+import { EventEmitter } from 'node:events';
 import sharp from 'sharp';
-import { ChildProcess } from 'child_process';
+import { ChildProcess } from 'node:child_process';
 import { pinPlatform } from '../../lib/testHelper.js';
 
 // Each test runs against a synthetic ~/.codex layout so it never touches
@@ -13,8 +13,8 @@ import { pinPlatform } from '../../lib/testHelper.js';
 // node's homedir() uses getpwuid() on macOS and ignores $HOME, so just
 // setting the env var isn't enough.
 const TEST_HOME = join(tmpdir(), `portos-codex-test-${process.pid}-${Date.now()}`);
-vi.mock('os', async () => {
-  const actual = await vi.importActual('os');
+vi.mock('node:os', async () => {
+  const actual = await vi.importActual('node:os');
   return { ...actual, homedir: () => TEST_HOME };
 });
 
@@ -941,7 +941,7 @@ describe('codex provider — image harvest', () => {
     await writeFile(join(codexDir, 'ig_a.png'), Buffer.from('x'));
     await mkdir(FAKE_IMAGES_DIR, { recursive: true });
 
-    const { chmod } = await import('fs/promises');
+    const { chmod } = await import('node:fs/promises');
     await chmod(FAKE_IMAGES_DIR, 0o555);
 
     const failedListener = vi.fn();
@@ -1298,7 +1298,7 @@ describe('codex provider — reference readability and missing-reference retry',
   itPosix('fails fast before spawning with the filename when a reference file is unreadable', async () => {
     await stageRef('cast.png');
     const setPath = await stageRef('unreadable-set.png');
-    const { chmod } = await import('fs/promises');
+    const { chmod } = await import('node:fs/promises');
     await chmod(setPath, 0o000);
     try {
       await expect(codex.generateImage({

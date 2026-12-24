@@ -1,12 +1,12 @@
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { mkdirSync, mkdtempSync, readFileSync } from 'fs';
-import { join } from 'path';
+import { mkdirSync, mkdtempSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../../lib/mockPathsDataRoot.js';
 
 // Several PortOS installs in one process: each has its own module graph, its own
 // data folder and its own instance id. `current` says whose code is running.
 const { current } = vi.hoisted(() => {
-  const { AsyncLocalStorage } = require('async_hooks');
+  const { AsyncLocalStorage } = require('node:async_hooks');
   return { current: new AsyncLocalStorage() };
 });
 vi.mock('../../lib/fileUtils.js', async (importOriginal) => makePathsProxy(await importOriginal(), {

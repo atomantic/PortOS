@@ -17,8 +17,8 @@
  */
 
 import { assertHeaderSafeKey } from '../lib/headerSafeKey.js';
-import { randomUUID } from 'crypto';
-import { readFile } from 'fs/promises';
+import { randomUUID } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
 import { maintenance } from '../lib/maintenanceAdmission.js';
 import { cancelRemoteJobOnce, createRemoteJobEntry, pollRemoteJob } from '../lib/provider/remoteMediaJobPoll.js';
 import { ServerError } from '../lib/errorHandler.js';

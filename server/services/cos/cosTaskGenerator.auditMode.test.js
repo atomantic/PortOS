@@ -593,7 +593,7 @@ describe('mode is honored identically from schedule, manual run, and quota burn'
   // A burn step's run parameters must reach the generator through the one
   // on-demand drain; this asserts the forwarding survives in that owner.
   it('the shared on-demand drain forwards the burn step run parameters', async () => {
-    const { readFile } = await import('fs/promises');
+    const { readFile } = await import('node:fs/promises');
     const { PATHS } = await import('../../lib/fileUtils.js');
     const source = await readFile(`${PATHS.root}/server/services/onDemandDrain.js`, 'utf8');
     expect(source).toContain('runOverrides: request.burn?.overrides?.params ?? null');

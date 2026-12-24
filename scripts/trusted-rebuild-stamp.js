@@ -27,9 +27,9 @@
  *   node scripts/trusted-rebuild-stamp.js write server   # after a rebuild
  *   node scripts/trusted-rebuild-stamp.js check server   # after a cache restore
  */
-import { createHash } from 'crypto';
-import { existsSync, readFileSync, writeFileSync } from 'fs';
-import { join } from 'path';
+import { createHash } from 'node:crypto';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 
 import { isDirectlyInvoked } from './lib/directInvocation.js';
 import { TRUSTED_REBUILDS, discoverWorkspaces, workspaceDir } from './trusted-rebuilds.js';

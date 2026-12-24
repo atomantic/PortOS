@@ -6,8 +6,8 @@
  * page's own controls overlay.
  */
 import { createFileWriteQueue } from '../../lib/fileWriteQueue.js';
-import { randomUUID } from 'crypto';
-import { rm } from 'fs/promises';
+import { randomUUID } from 'node:crypto';
+import { rm } from 'node:fs/promises';
 import { emitCodeAnimationChanged } from './events.js';
 import { getCodeAnimationJobRecord, isCodeAnimationJobId, readCodeAnimationHtml, saveCodeAnimationPoster } from './jobStore.js';
 import { stageCodeAnimationPage } from '../generatedPreview/codeAnimationPage.js';

@@ -7,9 +7,9 @@
  * list documents before they enter the local list store.
  */
 
-import { createHash } from 'crypto';
-import { existsSync } from 'fs';
-import { join } from 'path';
+import { createHash } from 'node:crypto';
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
 import * as obsidian from './obsidian.js';
 import * as ideaLoomLists from './idealoomLists.js';
 import { ideaLoomListInputSchema } from '../lib/brainSchemas.js';

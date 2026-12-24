@@ -25,8 +25,8 @@
  * script just makes the transition observable + atomic.
  */
 
-import { readFile, writeFile } from 'fs/promises';
-import { join } from 'path';
+import { readFile, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 
 const TARGET_SCHEMA_VERSION = 4;
 

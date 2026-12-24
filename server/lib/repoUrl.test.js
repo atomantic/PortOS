@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { posixPath } from './testHelper.js';
 
-import { join } from 'path';
+import { join } from 'node:path';
 import { parseRepoUrl, isRepoUrl, repoCloneUrl, repoBrowseUrl, parseGitHubUrl, isGitHubRepoUrl } from './repoUrl.js';
 
 const REPOS_ROOT = '/data/repos';

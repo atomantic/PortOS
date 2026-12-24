@@ -21,9 +21,9 @@
  * sanitizer was already preferring `physicalDescription` in that case).
  */
 
-import { readFile, writeFile } from 'fs/promises';
-import { existsSync } from 'fs';
-import { join } from 'path';
+import { readFile, writeFile } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
 
 async function readJsonOr(path, fallback) {
   if (!existsSync(path)) return fallback;

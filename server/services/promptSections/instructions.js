@@ -2,10 +2,10 @@
  * Skill-template routing and bounded AGENTS.md / CLAUDE.md discovery.
  */
 
-import { join, basename } from 'path';
-import { constants } from 'fs';
-import { open, readdir } from 'fs/promises';
-import { StringDecoder } from 'string_decoder';
+import { join, basename } from 'node:path';
+import { constants } from 'node:fs';
+import { open, readdir } from 'node:fs/promises';
+import { StringDecoder } from 'node:string_decoder';
 import { PATHS, tryReadFile } from '../../lib/fileUtils.js';
 import {
   AGENT_INSTRUCTIONS_FILENAME, CLAUDE_BRIDGE_FILENAME, ROOT_INSTRUCTION_MAX_BYTES, NESTED_INSTRUCTION_MAX_BYTES,

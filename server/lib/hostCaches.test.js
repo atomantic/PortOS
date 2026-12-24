@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isAbsolute, relative } from 'path';
+import { isAbsolute, relative } from 'node:path';
 import { isHostCacheBusy, resolveHostCaches } from './hostCaches.js';
 
 const cache = (id) => resolveHostCaches({ home: '/home/example', platform: 'darwin' }).find((entry) => entry.id === id);

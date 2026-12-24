@@ -1,5 +1,5 @@
 import { EventEmitter } from 'node:events';
-import { existsSync } from 'fs';
+import { existsSync } from 'node:fs';
 import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -16,13 +16,13 @@ const runtimeHome = await vi.hoisted(async () => {
 });
 afterAll(() => rm(runtimeHome, { recursive: true, force: true }));
 
-vi.mock('os', async (original) => {
+vi.mock('node:os', async (original) => {
   const os = await original();
   return { ...os, homedir: () => runtimeHome };
 });
 
-vi.mock('fs/promises', async (original) => ({ ...(await original()), access: async () => {} }));
-vi.mock('fs', async (importOriginal) => {
+vi.mock('node:fs/promises', async (original) => ({ ...(await original()), access: async () => {} }));
+vi.mock('node:fs', async (importOriginal) => {
   const fs = await importOriginal();
   return { ...fs, existsSync: vi.fn(fs.existsSync) };
 });

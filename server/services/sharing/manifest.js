@@ -14,9 +14,9 @@
  * stable replay order if multiple manifests land in the same poll cycle.
  */
 
-import { randomUUID } from 'crypto';
-import { basename, join } from 'path';
-import { readdir, rename, stat, unlink } from 'fs/promises';
+import { randomUUID } from 'node:crypto';
+import { basename, join } from 'node:path';
+import { readdir, rename, stat, unlink } from 'node:fs/promises';
 import { PATHS, atomicWrite, readJSONFile, ensureDir } from '../../lib/fileUtils.js';
 import { createKeyCachedQueue } from '../../lib/createKeyCachedQueue.js';
 import { isPlainObject } from '../../lib/objects.js';

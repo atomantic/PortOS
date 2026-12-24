@@ -13,9 +13,9 @@
  */
 import { describe, it, expect, vi, beforeAll, afterAll, beforeEach } from 'vitest';
 import { makePathsProxy } from '../lib/mockPathsDataRoot.js';
-import { join } from 'path';
-import { homedir } from 'os';
-import { rmSync, readFileSync, writeFileSync, existsSync } from 'fs';
+import { join } from 'node:path';
+import { homedir } from 'node:os';
+import { rmSync, readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 
 const { recordEventsMock, autoLogTouchpointsMock } = vi.hoisted(() => ({
@@ -36,15 +36,15 @@ vi.mock('../lib/createKeyCachedQueue.js', async (original) => {
 
 const dataRoot = vi.hoisted(() => {
   // Inline mkdtemp to avoid importing helpers inside the hoisted block.
-  const { mkdtempSync } = require('fs');
-  const { tmpdir } = require('os');
-  const { join: joinPath } = require('path');
+  const { mkdtempSync } = require('node:fs');
+  const { tmpdir } = require('node:os');
+  const { join: joinPath } = require('node:path');
   return mkdtempSync(joinPath(tmpdir(), 'imessage-sync-test-'));
 });
 
 vi.mock('../lib/fileUtils.js', async () => {
   const actual = await vi.importActual('../lib/fileUtils.js');
-  const { join: joinPath } = await import('path');
+  const { join: joinPath } = await import('node:path');
   return makePathsProxy(actual, {
     dataRoot,
     overrides: { dataPath: (...segments) => joinPath(dataRoot, ...segments) },

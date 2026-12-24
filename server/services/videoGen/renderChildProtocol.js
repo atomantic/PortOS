@@ -1,6 +1,6 @@
 /** Reads one render child’s progress, diagnostics and ordered output records, and supervises post-completion hangs. */
 
-import { join } from 'path';
+import { join } from 'node:path';
 import { PATHS } from '../../lib/fileUtils.js';
 import { createVideoDiagnosticTail } from '../../lib/video/videoFailure.js';
 import { createLineReader } from '../../lib/streamLines.js';

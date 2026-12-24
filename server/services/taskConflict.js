@@ -7,8 +7,8 @@
  * the checkout is dirty or the task prose overlaps.
  */
 
-import { existsSync } from 'fs';
-import { join } from 'path';
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
 import { execGit } from '../lib/execGit.js';
 
 async function isGitRepo(workspacePath) {

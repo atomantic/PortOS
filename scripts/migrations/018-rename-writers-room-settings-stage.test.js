@@ -1,12 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { mkdtemp, mkdir, readFile, rm, writeFile } from 'fs/promises';
-import { tmpdir } from 'os';
-import { join } from 'path';
+import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 import migration from './018-rename-writers-room-settings-stage.js';
 
 // Keep real filesystem behavior except for the explicitly injected write failure.
-vi.mock('fs/promises', async (importOriginal) => {
+vi.mock('node:fs/promises', async (importOriginal) => {
   const actual = await importOriginal();
   return { ...actual, writeFile: vi.fn(actual.writeFile) };
 });
@@ -97,7 +97,7 @@ describe('migration 018 Writers Room stage rename', () => {
   it.each([null, seedPrompt])('retains the legacy copy and config if destination writing fails (destination: %s)', async (current) => {
     await install({ current });
     const configBytes = await readFile(configPath());
-    const actual = await vi.importActual('fs/promises');
+    const actual = await vi.importActual('node:fs/promises');
     vi.mocked(writeFile).mockImplementation(async (path, ...args) => {
       if (path === promptPath(CURRENT)) throw Object.assign(new Error('Injected destination write failure'), { code: 'EIO' });
       return actual.writeFile(path, ...args);

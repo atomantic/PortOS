@@ -1,4 +1,4 @@
-import { readFileSync } from 'fs';
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import * as backoff from './taskScheduleBackoff.js';
 import * as constants from './taskScheduleConstants.js';

@@ -10,7 +10,7 @@
  * SELECTION_CUTS).
  */
 
-import { randomUUID } from 'crypto';
+import { randomUUID } from 'node:crypto';
 import { ServerError } from '../../../lib/errorHandler.js';
 import { normalizeBlenderRecord } from '../../../lib/musicVideo/musicVideoBlender.js';
 import { updateTrack } from '../../tracks/index.js';

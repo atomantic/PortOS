@@ -1,6 +1,6 @@
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { rm } from 'fs/promises';
-import { join } from 'path';
+import { rm } from 'node:fs/promises';
+import { join } from 'node:path';
 import { mockPathsDataRoot } from '../lib/mockPathsDataRoot.js';
 import { MAINTENANCE_TASK_ORDER } from '../lib/maintenanceSequence.js';
 
@@ -80,7 +80,7 @@ afterAll(cleanup);
 // Read it as source rather than importing client code into the server graph.
 it.each(['draft', 'inherit', undefined])('carries the browser delivery choice %s through HTTP into persisted dispatch', async prCompletion => {
   const [{ readFile }, { parse }, { runInNewContext }, { default: express }, { request }, { default: routes }] = await Promise.all([
-    import('fs/promises'), import('@babel/parser'), import('node:vm'), import('../lib/http/index.js'),
+    import('node:fs/promises'), import('@babel/parser'), import('node:vm'), import('../lib/http/index.js'),
     import('../lib/testHelper.js'), import('../routes/cosScheduleRoutes.js'),
   ]);
   const source = await readFile(new URL('../../client/src/services/apiAgents.js', import.meta.url), 'utf8');
@@ -485,7 +485,7 @@ it('extended Deep completes a useful run without exhaustive receipts and preserv
 });
 
 it('retains historical incomplete evidence and never dispatches a legacy run', async () => {
-  const { writeFile, mkdir } = await import('fs/promises');
+  const { writeFile, mkdir } = await import('node:fs/promises');
   const legacy = { id: 'legacy', appId: 'app-1', status: 'stopped', auditDepth: 'deep', steps: [], completed: {}, deepAudits: { old: { complete: false, satisfiedPasses: 3, requiredPasses: 12 } } };
   await mkdir(join(tempRoot, 'cos'), { recursive: true });
   await writeFile(join(tempRoot, 'cos', 'maintenance-runs.json'), JSON.stringify({ runs: [legacy] }));
@@ -521,7 +521,7 @@ it('holds the scheduler during durable preparation, then stops when the request 
 
 
 it('goes on with a run an older version stored after a resume and a step edit (#26039)', async () => {
-  const { readFile, writeFile } = await import('fs/promises');
+  const { readFile, writeFile } = await import('node:fs/promises');
   const { getOnDemandHandoffs } = await import('./onDemandHandoff.js');
   const { run } = await start();
   const file = join(tempRoot, 'cos', 'maintenance-runs.json');
@@ -567,7 +567,7 @@ it('scopes reversible history archiving and refuses active runs without changing
   expect((await request(http).patch(route).send({ appId: run.appId, archived: true })).status).toBe(409);
   state.tasks = [];
   const before = await getMaintenanceRun(run.id);
-  const { readFile, writeFile } = await import('fs/promises');
+  const { readFile, writeFile } = await import('node:fs/promises');
   const file = join(tempRoot, 'cos', 'maintenance-runs.json');
   const stored = JSON.parse(await readFile(file, 'utf8'));
   stored.runs.unshift(...Array.from({ length: 25 }, (_, i) => ({ id: `history-${i}`, appId: run.appId, status: 'completed' })));

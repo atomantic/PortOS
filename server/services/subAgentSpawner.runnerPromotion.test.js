@@ -54,7 +54,7 @@ vi.mock('./agent/agentOrchestrator.js', () => ({
 // reads files at module load — which this file's `fs` mock breaks. The gate's own
 // behavior is covered in cosForgeSpawnGate.test.js.
 vi.mock('./cos/cosForgeSpawnGate.js', () => ({ forgeSpawnHoldReason: vi.fn().mockResolvedValue(null) }));
-vi.mock('fs', () => ({ existsSync: vi.fn().mockReturnValue(false) }));
+vi.mock('node:fs', () => ({ existsSync: vi.fn().mockReturnValue(false) }));
 
 import { initSpawner } from './subAgentSpawner.js';
 import { initCosRunnerConnection } from './cos/cosRunnerClient.js';

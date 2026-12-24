@@ -25,8 +25,8 @@
  * Plaintext PII must NEVER be logged — callers log ids/types only.
  */
 
-import { randomBytes, createCipheriv, createDecipheriv } from 'crypto';
-import { readFileSync } from 'fs';
+import { randomBytes, createCipheriv, createDecipheriv } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { tryReadFileStrict, atomicWrite } from './fileUtils.js';
 import { createSingleFlight } from './singleFlight.js';
 import { PORTOS_ENV_PATH, queuePortosEnvWrite } from './portosEnv.js';

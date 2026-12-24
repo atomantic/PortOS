@@ -17,11 +17,11 @@
  */
 
 import { isPidPossiblyAlive as isPidAlive } from './processLiveness.js';
-import { randomUUID } from 'crypto';
-import { EventEmitter } from 'events';
-import { link, mkdir, open, readFile, readdir, unlink } from 'fs/promises';
-import { constants, existsSync, readFileSync, realpathSync, unlinkSync } from 'fs';
-import { dirname, join, resolve } from 'path';
+import { randomUUID } from 'node:crypto';
+import { EventEmitter } from 'node:events';
+import { link, mkdir, open, readFile, readdir, unlink } from 'node:fs/promises';
+import { constants, existsSync, readFileSync, realpathSync, unlinkSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
 import { PATHS, atomicWrite, sleep, writeFileGuarded } from './fileUtils.js';
 import { maintenance } from './maintenanceAdmission.js';
 

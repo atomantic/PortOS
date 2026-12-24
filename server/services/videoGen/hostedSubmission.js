@@ -5,7 +5,7 @@
  */
 
 import { isDefaultA2vLoraStages } from '../../lib/video/videoLoraStageValidation.js';
-import { basename } from 'path';
+import { basename } from 'node:path';
 import { ServerError } from '../../lib/errorHandler.js';
 import { resolveGalleryImage } from '../../lib/fileUtils.js';
 import { probeVideoDuration } from '../../lib/ffmpeg.js';

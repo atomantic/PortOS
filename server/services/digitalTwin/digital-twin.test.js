@@ -6,7 +6,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 // Mocks — must be declared before importing the module under test
 // ============================================================================
 
-vi.mock('fs/promises', () => ({
+vi.mock('node:fs/promises', () => ({
   readFile: vi.fn(),
   writeFile: vi.fn(),
   unlink: vi.fn(),
@@ -15,7 +15,7 @@ vi.mock('fs/promises', () => ({
   stat: vi.fn()
 }));
 
-vi.mock('fs', () => ({
+vi.mock('node:fs', () => ({
   existsSync: vi.fn(() => true)
 }));
 
@@ -97,8 +97,8 @@ vi.mock('../userTimezone.js', () => ({
 // Imports
 // ============================================================================
 
-import { readFile, writeFile, unlink, readdir, mkdir, stat } from 'fs/promises';
-import { existsSync } from 'fs';
+import { readFile, writeFile, unlink, readdir, mkdir, stat } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
 import { getProviderById, getActiveProvider } from '../provider/providers.js';
 import { buildPrompt } from '../promptService.js';
 import { safeJSONParse, atomicWrite, tryReadFileStrict } from '../../lib/fileUtils.js';

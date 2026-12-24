@@ -1,8 +1,8 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { mkdir, rm, writeFile, readFile, readdir, } from 'fs/promises';
-import { existsSync } from 'fs';
-import { join } from 'path';
-import { tmpdir } from 'os';
+import { mkdir, rm, writeFile, readFile, readdir, } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
 
 const TEST_HOME = join(tmpdir(), `portos-music-test-${process.pid}-${Date.now()}`);
 const FAKE_MUSIC_DIR = join(TEST_HOME, 'music');

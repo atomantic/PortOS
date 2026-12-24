@@ -8,8 +8,8 @@
  * every page it is installed in (live preview, lyric pages, document renders,
  * the composed overlay) without each page shipping font files.
  */
-import { readFileSync } from 'fs';
-import { join } from 'path';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { pathWithin } from '../../../lib/pathWithin.js';
 import { TITLE_CARD_FONT_FACES, titleCardRuntimeSource } from '../../lib/musicVideo/musicVideoTitleCard.js';
 

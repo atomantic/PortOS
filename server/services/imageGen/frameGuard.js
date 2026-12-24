@@ -4,7 +4,7 @@
  * provider calls it before it publishes a frame (job-based ones from their completion handler).
  */
 
-import { basename } from 'path';
+import { basename } from 'node:path';
 import { tryReadFile, unlinkGuarded } from '../../lib/fileUtils.js';
 import { describeFrameStats, isDegenerateFrame } from '../../lib/image/imageFrameStats.js';
 import { describeDegenerateFrame } from './noImageReason.js';

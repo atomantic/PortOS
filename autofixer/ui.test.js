@@ -8,7 +8,7 @@ import { runInNewContext } from 'node:vm';
 import { hashPassword, hashToken } from '../lib/portosAuthCore.js';
 
 const harness = vi.hoisted(() => ({ routes: new Map(), gates: [], auth: null, listen: vi.fn(), close: vi.fn(), closeAllConnections: vi.fn(), execPm2: vi.fn(), loadApps: vi.fn(), spawn: vi.fn(), listProcessesStrict: vi.fn() }));
-vi.mock('child_process', () => ({ spawn: harness.spawn }));
+vi.mock('node:child_process', () => ({ spawn: harness.spawn }));
 vi.mock('../server/lib/http/index.js', () => {
   const http = () => ({
     use: (handler) => harness.gates.push(handler),

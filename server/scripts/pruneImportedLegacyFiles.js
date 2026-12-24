@@ -74,8 +74,8 @@
  * clean, complete pass has run.
  */
 
-import { readFile, writeFile, rm, readdir, stat } from 'fs/promises';
-import { join } from 'path';
+import { readFile, writeFile, rm, readdir, stat } from 'node:fs/promises';
+import { join } from 'node:path';
 import { PATHS, tryReadFile } from '../lib/fileUtils.js';
 
 const MARKER_VERSION = 1;

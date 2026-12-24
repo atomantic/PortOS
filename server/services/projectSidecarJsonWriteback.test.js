@@ -1,6 +1,6 @@
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'fs';
-import { dirname, join } from 'path';
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { makePathsProxy, createTempDataRoot } from '../lib/mockPathsDataRoot.js';
 
 const TEST_DATA_ROOT = createTempDataRoot('project-sidecar-writeback-');
@@ -8,7 +8,7 @@ const readFault = vi.hoisted(() => ({ path: null }));
 const pipelineFixtures = vi.hoisted(() => ({ sections: [], seriesIds: [] }));
 const runStagedLLM = vi.hoisted(() => vi.fn());
 
-vi.mock('fs/promises', async (importOriginal) => {
+vi.mock('node:fs/promises', async (importOriginal) => {
   const actual = await importOriginal();
   return {
     ...actual,

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import EventEmitter from 'events';
+import EventEmitter from 'node:events';
 
 // In-memory stand-in for brainStorage's locked read-modify-write
 // (`updateWith` / `updateLinkWith`): writes to one record chain on a per-id

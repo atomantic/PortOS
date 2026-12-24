@@ -12,8 +12,8 @@
  * degrades to the ordinary orphan path.
  */
 
-import { join } from 'path';
-import { rm } from 'fs/promises';
+import { join } from 'node:path';
+import { rm } from 'node:fs/promises';
 import { PATHS, atomicWrite, readJSONFile } from './fileUtils.js';
 import { isNonBlankStr } from './textUtils.js';
 

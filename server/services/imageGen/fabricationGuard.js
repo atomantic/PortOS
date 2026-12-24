@@ -6,7 +6,7 @@
  */
 
 import { treeEntryPath, walkTree } from '../../lib/walkTree.js';
-import { extname, relative } from 'path';
+import { extname, relative } from 'node:path';
 
 // Source/markup extensions an agent would write to draw an image; narrow so CLI logs/JSON don't trip.
 const CODE_EXTENSIONS = new Set([

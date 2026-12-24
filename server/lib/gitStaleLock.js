@@ -18,8 +18,8 @@
  * Bare repos (`<name>.git/index.lock`) are out of scope: PortOS only creates them as test fixtures.
  */
 
-import { existsSync, readFileSync, readdirSync, statSync, unlinkSync } from 'fs';
-import { dirname, join, resolve } from 'path';
+import { existsSync, readFileSync, readdirSync, statSync, unlinkSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
 
 import { scrubHomePath } from './homePath.js';
 

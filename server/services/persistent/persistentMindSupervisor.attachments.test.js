@@ -55,7 +55,7 @@ vi.mock('../../lib/uploads.js', () => ({
   saveImageUpload: mocks.saveImageUpload,
 }));
 
-vi.mock('fs/promises', async (importOriginal) => ({
+vi.mock('node:fs/promises', async (importOriginal) => ({
   ...(await importOriginal()),
   mkdir: mocks.mkdir,
   readFile: mocks.readFile,

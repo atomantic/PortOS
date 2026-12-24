@@ -1,8 +1,8 @@
 /** Orphan cleanup and merged worktree reaping. */
 
-import { existsSync } from 'fs';
-import { lstat, readdir } from 'fs/promises';
-import { join, resolve } from 'path';
+import { existsSync } from 'node:fs';
+import { lstat, readdir } from 'node:fs/promises';
+import { join, resolve } from 'node:path';
 import { claimCheckoutOwnerReason } from '../../lib/claimContinuation.js';
 import { execGit } from '../../lib/execGit.js';
 import { probeProcessCwdInside } from '../../lib/processCwdProbe.js';

@@ -3,8 +3,8 @@
  * archives from federation.
  */
 
-import { join } from 'path';
-import { readFile } from 'fs/promises';
+import { join } from 'node:path';
+import { readFile } from 'node:fs/promises';
 import { hasStoredPrivacyFacts } from '../privacyPrompt.js';
 import { safeJSONParse, tryReadFile } from '../fileUtils.js';
 import { isPlainObject } from '../objects.js';

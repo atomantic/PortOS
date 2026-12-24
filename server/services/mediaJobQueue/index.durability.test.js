@@ -3,8 +3,8 @@
 // which must stay the first import that can resolve a mocked module.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { tempDataDir, atomicWriteSpy, queueSnapshotJobs, stubs, mediaJobQueue, videoGenEvents, imageGenEvents, importFresh, flush, remoteVideoMediaParams, remoteRecoverySettlement, waitFor, persistedJobs, persistedIds, holdNextWrite } from './index.test.fixture.js';
-import { mkdirSync, rmSync, writeFileSync, existsSync, readFileSync } from 'fs';
-import { join } from 'path';
+import { mkdirSync, rmSync, writeFileSync, existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 
 describe('durable remote source-audio settlement', () => {
   const startAudioJob = async (suffix = '001', directory = false) => {

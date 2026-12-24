@@ -1,8 +1,8 @@
 import { afterAll, describe, expect, it } from 'vitest';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdtempSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from 'fs';
-import { homedir, tmpdir } from 'os';
-import { join } from 'path';
+import { existsSync, mkdtempSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { homedir, tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { daemonEntryFromArgv, daemonNeedsRefresh, linkLegacyUpdaterPm2, redactPaths } from './pm2-daemon-refresh.js';
 
 // A real file on disk, because the path comparison realpath()s both sides — a

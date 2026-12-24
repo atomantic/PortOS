@@ -3,8 +3,8 @@
  * load → edit → save cycle runs under `queueMemoryWrite`.
  */
 
-import { join } from 'path';
-import { randomUUID } from 'crypto';
+import { join } from 'node:path';
+import { randomUUID } from 'node:crypto';
 import { atomicWrite, PATHS, ensureDir, readJSONFile } from '../../../lib/fileUtils.js';
 import { createFileWriteQueue } from '../../../lib/fileWriteQueue.js';
 import { defaultSchedule } from '../../../lib/spacedRepetition.js';

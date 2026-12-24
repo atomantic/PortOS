@@ -14,9 +14,9 @@
  * Music Designer code engine's browser-recorded takes.
  */
 
-import { randomUUID } from 'crypto';
-import { rename } from 'fs/promises';
-import { join } from 'path';
+import { randomUUID } from 'node:crypto';
+import { rename } from 'node:fs/promises';
+import { join } from 'node:path';
 import { atomicWrite, unlinkGuarded } from './fileUtils.js';
 import { findFfmpeg, runFfmpegProcess } from './ffmpeg.js';
 

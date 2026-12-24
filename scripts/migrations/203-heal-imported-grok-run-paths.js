@@ -56,9 +56,9 @@
  * correctly skips it too.
  */
 
-import { readdir, readFile, writeFile, rename, stat } from 'fs/promises';
-import { join } from 'path';
-import { createHash } from 'crypto';
+import { readdir, readFile, writeFile, rename, stat } from 'node:fs/promises';
+import { join } from 'node:path';
+import { createHash } from 'node:crypto';
 import { canonicalizeImportedRunPathValue, deepCanonicalizeImportedRunPaths } from '../../server/services/sprites/paths.js';
 
 const LEGACY_DIR = 'grok';

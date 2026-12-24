@@ -22,8 +22,8 @@
  * one Node bundles.
  */
 
-import { readFileSync } from 'fs';
-import { dirname, join } from 'path';
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 
 import { compareVersions } from './checkNodeVersion.js';
 import { isDirectlyInvoked } from './lib/directInvocation.js';

@@ -3,7 +3,7 @@
  * (findings + optional edit generation). Built on ./context.js.
  */
 
-import { createHash } from 'crypto';
+import { createHash } from 'node:crypto';
 import { resolveStageContext, runStagedLLM } from '../../stageRunner.js';
 import {
   estimateTokens, planManuscriptPass, fitContextToManuscriptFloor,

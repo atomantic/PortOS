@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterAll } from 'vitest';
-import { mkdtempSync, rmSync, readFileSync, writeFileSync, mkdirSync } from 'fs';
-import { tmpdir } from 'os';
-import { join } from 'path';
+import { mkdtempSync, rmSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { makePathsProxy } from '../../lib/mockPathsDataRoot.js';
 
 // The suite runs against a REAL temp data dir rather than a mocked `readFile`,
@@ -29,21 +29,21 @@ vi.mock('../../lib/fileUtils.js', async () => {
 
 // Spy on createReadStream so the tests can assert WHICH bytes were read — that
 // is the whole point of the index, and it is invisible from the return value.
-vi.mock('fs', async () => {
-  const actual = await vi.importActual('fs');
+vi.mock('node:fs', async () => {
+  const actual = await vi.importActual('node:fs');
   return { ...actual, createReadStream: vi.fn(actual.createReadStream) };
 });
 
 // appendFile and readFile are spied (not stubbed) so the one-write-per-batch
 // and skip-the-read-when-nothing-changed (#6854) contracts stay assertable
 // while the bytes still land on / come from disk for the offset assertions.
-vi.mock('fs/promises', async () => {
-  const actual = await vi.importActual('fs/promises');
+vi.mock('node:fs/promises', async () => {
+  const actual = await vi.importActual('node:fs/promises');
   return { ...actual, appendFile: vi.fn(actual.appendFile), readFile: vi.fn(actual.readFile) };
 });
 
-import { createReadStream } from 'fs';
-import { appendFile, readFile } from 'fs/promises';
+import { createReadStream } from 'node:fs';
+import { appendFile, readFile } from 'node:fs/promises';
 import { atomicWrite } from '../../lib/fileUtils.js';
 import {
   initSyncLog,

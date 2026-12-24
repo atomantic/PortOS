@@ -5,10 +5,10 @@
  * fallback provider selection when the primary provider is unavailable.
  */
 
-import { EventEmitter } from 'events';
-import { readFile } from 'fs/promises';
-import { existsSync } from 'fs';
-import { join, } from 'path';
+import { EventEmitter } from 'node:events';
+import { readFile } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { join, } from 'node:path';
 import { atomicWrite } from '../fileCore.js';
 import { isEmbeddingModel } from '../localModelHeuristics.js';
 import { providerListsModel } from '../modelPinMembership.js';

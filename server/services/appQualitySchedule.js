@@ -17,7 +17,7 @@
  * afterwards edit or delete one at a time.
  */
 
-import { readdir } from 'fs/promises';
+import { readdir } from 'node:fs/promises';
 import { execGit } from '../lib/execGit.js';
 import { query } from '../lib/db.js';
 import {

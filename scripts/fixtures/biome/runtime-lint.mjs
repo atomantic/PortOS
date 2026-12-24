@@ -54,6 +54,22 @@ test('ignores generated coverage assets but still flags undeclared variables in 
   }
 });
 
+test('enforces node: protocol for Node.js built-in imports through Biome', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'biome-node-protocol-'));
+  try {
+    const serverDir = copyServerLintConfig(dir);
+    const lint = () => spawnSync(process.execPath, [BIOME_BIN, ...SERVER_LINT_ARGS], { cwd: serverDir, encoding: 'utf8' });
+    writeFileSync(join(serverDir, 'app.js'), "import { join } from 'path';\nexport const p = join('a', 'b');\n");
+    const bare = lint();
+    assert.notEqual(bare.status, 0);
+    assert.match(bare.stderr, /useNodejsImportProtocol/);
+    writeFileSync(join(serverDir, 'app.js'), "import { join } from 'node:path';\nexport const p = join('a', 'b');\n");
+    assert.equal(lint().status, 0);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('enforces runtime syntax rules and their exemptions through Biome', () => {
   const root = mkdtempSync(join(tmpdir(), 'biome-runtime-rules-'));
   try {

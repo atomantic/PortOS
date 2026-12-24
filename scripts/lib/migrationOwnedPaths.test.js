@@ -9,9 +9,9 @@
  * `scripts/migrations/340-cos-config-seed-repair.js`.
  */
 import { describe, it, expect } from 'vitest';
-import { existsSync, readdirSync, readFileSync } from 'fs';
-import { join } from 'path';
-import { pathToFileURL } from 'url';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 
 import { MIGRATION_OWNED_PATHS } from './migrationOwnedPaths.js';
 

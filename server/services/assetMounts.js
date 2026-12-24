@@ -11,9 +11,9 @@
  */
 import express from '../lib/http/index.js';
 import { contentType, parseOriginalUrl } from '../lib/http/protocol.js';
-import { extname, join } from 'path';
+import { extname, join } from 'node:path';
 import { z } from '../lib/schema/index.js';
-import { readFile } from 'fs/promises';
+import { readFile } from 'node:fs/promises';
 import { PATHS } from '../lib/fileUtils.js';
 import { UUID_RE } from '../lib/fileCore.js';
 import { isTopLevelEntryName } from '../lib/pathSafety.js';

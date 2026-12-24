@@ -12,7 +12,7 @@
  */
 import { shotImageTreatment } from '../../lib/musicVideo/musicVideoImageTreatments.js';
 
-import { basename } from 'path';
+import { basename } from 'node:path';
 import { ServerError } from '../../lib/errorHandler.js';
 import { buildFalVideoRequest, coerceFalVideoSeconds } from '../../lib/falVideoModels.js';
 import { nearestGrokDuration } from '../../lib/grokVideoClip.js';

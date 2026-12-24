@@ -28,7 +28,7 @@
  * review-schedule state machine and one load-modify-save per session.
  */
 
-import { join } from 'path';
+import { join } from 'node:path';
 import { createFileWriteQueue } from '../../lib/fileWriteQueue.js';
 import { atomicWrite, PATHS, ensureDir, readJSONFile } from '../../lib/fileUtils.js';
 

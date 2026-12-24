@@ -31,7 +31,7 @@
  */
 
 import { createMediaJobImageHook } from './mediaJobImageHook.js';
-import { basename } from 'path';
+import { basename } from 'node:path';
 import { appendSceneTakes } from './musicVideo/projects/projects.js';
 import { musicVideoEvents } from './musicVideo/events.js';
 import { recordSceneLastFailure } from './musicVideo/sceneFailure.js';

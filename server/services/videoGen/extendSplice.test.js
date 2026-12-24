@@ -8,11 +8,11 @@
  * whenever the layout doesn't verify.
  */
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
-import { mkdtempSync, rmSync, existsSync, readFileSync, writeFileSync, renameSync } from 'fs';
-import { tmpdir } from 'os';
-import { join } from 'path';
-import { execFile } from 'child_process';
-import { promisify } from 'util';
+import { mkdtempSync, rmSync, existsSync, readFileSync, writeFileSync, renameSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 import { findFfmpeg, runFfmpegProcess, probeFrameCount, hasAudioStream, probeVideoDuration, videoFrameHashes } from '../../lib/ffmpeg.js';
 import { spliceExtendSource } from './extendSplice.js';
 import { extendMasterPath } from './extendMaster.js';

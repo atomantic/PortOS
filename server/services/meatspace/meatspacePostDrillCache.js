@@ -8,8 +8,8 @@
  * persists to disk. See "AI Provider Usage Policy" in AGENTS.md.
  */
 
-import { readFile } from 'fs/promises';
-import { join } from 'path';
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { atomicWrite, ensureDir, PATHS, safeJSONParse, sleep } from '../../lib/fileUtils.js';
 import { generateLlmDrill } from './meatspacePostLlm.js';
 

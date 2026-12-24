@@ -1,5 +1,5 @@
-import { readFile, stat } from 'fs/promises';
-import { join } from 'path';
+import { readFile, stat } from 'node:fs/promises';
+import { join } from 'node:path';
 import { DIGITAL_TWIN_DIR } from './digital-twin-helpers.js';
 import { docContentCache } from './digital-twin-cache.js';
 import { loadMeta } from './digital-twin-meta.js';

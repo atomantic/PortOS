@@ -12,10 +12,10 @@
  *     spawn cwd, and the stdin prompt references them by basename.
  */
 
-import { rm, mkdtemp, copyFile } from 'fs/promises';
-import { existsSync } from 'fs';
-import { tmpdir } from 'os';
-import { extname, join } from 'path';
+import { rm, mkdtemp, copyFile } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { extname, join } from 'node:path';
 import { buildCliArgs } from '../lib/cliProviderArgs.js';
 import { resolveCliModel, isCodexProvider, buildCodexStartupArgs, buildEffortArgs } from '../lib/provider/providerModels.js';
 

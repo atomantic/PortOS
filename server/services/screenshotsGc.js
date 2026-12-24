@@ -19,8 +19,8 @@
  * Runs outside the request lifecycle, so the handler owns its rejections.
  */
 
-import { readdir, stat } from 'fs/promises';
-import { join, basename } from 'path';
+import { readdir, stat } from 'node:fs/promises';
+import { join, basename } from 'node:path';
 import { PATHS, unlinkGuarded } from '../lib/fileUtils.js';
 import { isPersistentMindScreenshotEntry } from '../lib/persistent/persistentMindAttachmentOwnership.js';
 import { createSweepScheduler } from './sweepScheduler.js';

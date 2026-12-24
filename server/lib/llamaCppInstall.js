@@ -6,7 +6,7 @@
  */
 
 // `isWingetManagedPath` classifies a string off a Windows PATH, so it uses win32 on any host; `wingetLinkDirs` builds paths the local filesystem is asked about, so it uses the native flavour.
-import nativePath, { win32 as winPath } from 'path';
+import nativePath, { win32 as winPath } from 'node:path';
 
 export const LLAMA_CPP_DOWNLOAD_URL = 'https://github.com/ggml-org/llama.cpp/releases';
 export const LLAMA_CPP_BREW_FORMULA = 'llama.cpp';

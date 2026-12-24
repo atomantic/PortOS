@@ -22,11 +22,11 @@ vi.mock('../../services/cos/cosTaskStore.js', () => ({
 import * as appsService from '../../services/apps.js';
 import { addTask } from '../../services/cos/cosTaskStore.js';
 import { isRunning } from '../../services/cos/cos.js';
-import { writeFileSync, readFileSync, mkdirSync, rmSync, existsSync } from 'fs';
+import { writeFileSync, readFileSync, mkdirSync, rmSync, existsSync } from 'node:fs';
 import { PATHS } from '../../lib/fileUtils.js';
 import { certPaths } from '../../../lib/certPaths.js';
-import { join } from 'path';
-import { tmpdir } from 'os';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
 
 describe('Apps Vite Dev-UI host guard', () => {
   let app;

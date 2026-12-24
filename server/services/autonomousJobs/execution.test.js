@@ -3,7 +3,7 @@
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { EventEmitter } from 'events'
+import { EventEmitter } from 'node:events'
 import { loadJobs, saveJobs } from './store.js'
 import { cosEvents } from '../cos/cosEvents.js'
 import { maintenance } from '../../lib/maintenanceAdmission.js'

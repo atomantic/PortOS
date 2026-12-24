@@ -28,7 +28,7 @@
  * import it without an import cycle through `localLlm.js`.
  */
 
-import { randomUUID } from 'crypto';
+import { randomUUID } from 'node:crypto';
 import {
   ASSESSMENT_INTENTS,
   BENCHMARK_PROFILE,

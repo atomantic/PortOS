@@ -49,7 +49,7 @@
  * live one family per file in `src/test/guards/a11y/`.
  */
 
-import { join } from 'path';
+import { join } from 'node:path';
 import { trackedJsxFiles as trackedJsx, trackedSourceFiles as trackedSources } from '../test/trackedFiles.js';
 import { maskComments, } from './a11yScanNames.js';
 import { readText } from '../../../scripts/lib/guardCorpus.js';

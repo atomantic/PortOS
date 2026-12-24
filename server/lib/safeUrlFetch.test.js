@@ -9,7 +9,7 @@ import { gzipSync } from 'node:zlib';
 import { closeLoopbackServer, startLoopbackServer } from './testHelper.js';
 
 const lookupMock = vi.fn();
-vi.mock('dns/promises', () => ({
+vi.mock('node:dns/promises', () => ({
   default: { lookup: (...a) => lookupMock(...a) },
   lookup: (...a) => lookupMock(...a),
 }));

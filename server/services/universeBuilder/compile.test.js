@@ -5,7 +5,7 @@
  * mocks and fixtures live in universeBuilder.testFixtures.js.
  */
 import { describe, it, expect, vi, beforeEach, afterEach, afterAll } from "vitest";
-import { rmSync } from "fs";
+import { rmSync } from "node:fs";
 
 // vi.mock factories are hoisted above imports; the shared fixtures module is
 // loaded the same way.
@@ -15,7 +15,7 @@ vi.mock("../../lib/fileUtils.js", (importOriginal) => h.fileUtilsFactory(importO
 vi.mock("../../lib/conflictJournal.js", (importOriginal) => h.conflictJournalFactory(importOriginal));
 vi.mock("../instances.js", () => h.instancesFactory());
 vi.mock("../sharing/peerSync.js", () => h.peerSyncFactory());
-vi.mock("crypto", () => h.cryptoFactory());
+vi.mock("node:crypto", () => h.cryptoFactory());
 
 const { TEST_DATA_ROOT, seedWorld } = h;
 const svc = await import("../universeBuilder.js");

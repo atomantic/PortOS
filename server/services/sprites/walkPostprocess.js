@@ -19,9 +19,9 @@
  *   pick different frames/values under Math.round's half-up.
  */
 
-import { join } from 'path';
-import { readdir, writeFile } from 'fs/promises';
-import { createHash } from 'crypto';
+import { join } from 'node:path';
+import { readdir, writeFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
 import {
   hasAlphaVariation,
   median,

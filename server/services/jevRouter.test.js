@@ -4,8 +4,8 @@
  * holds per engine. The ladder around it is covered in untrustedContent.jev.test.js.
  */
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { mkdir, readFile, rm, writeFile } from 'fs/promises';
-import { dirname, join } from 'path';
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
 import { mockPathsDataRoot } from '../lib/mockPathsDataRoot.js';
 
 const mocks = vi.hoisted(() => ({ score: vi.fn(), head: vi.fn(), embeddingHead: vi.fn(), availability: vi.fn(), feature: vi.fn() }));

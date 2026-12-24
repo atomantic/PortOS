@@ -1,10 +1,10 @@
 import { describe, it, expect, afterEach, vi } from 'vitest';
-import { mkdtemp, mkdir, writeFile, rm, readdir } from 'fs/promises';
-import { tmpdir } from 'os';
-import { join } from 'path';
+import { mkdtemp, mkdir, writeFile, rm, readdir } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { probeDependencyManifests } from './dependencyManifestProbe.js';
 
-vi.mock('fs/promises', async importOriginal => {
+vi.mock('node:fs/promises', async importOriginal => {
   const actual = await importOriginal();
   return { ...actual, readdir: vi.fn(actual.readdir) };
 });
@@ -74,7 +74,7 @@ describe('probeDependencyManifests', () => {
   });
   it.each(['.github', '.github/workflows'])('keeps dependency updates eligible when %s cannot be read', async restricted => {
     const dir = await mk({ '.github/workflows/ci.yml': 'jobs:\n  test:\n    uses: example/workflows/test@v1\n' });
-    const actual = await vi.importActual('fs/promises');
+    const actual = await vi.importActual('node:fs/promises');
     if (restricted === '.github/workflows') vi.mocked(readdir).mockImplementationOnce(actual.readdir);
     vi.mocked(readdir).mockRejectedValueOnce(Object.assign(new Error('Unreadable directory'), { code: 'EACCES' }));
     expect((await probeDependencyManifests(dir)).hasDependencies).toBe(true);

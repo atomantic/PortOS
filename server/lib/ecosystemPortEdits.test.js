@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { homedir } from 'os';
+import { homedir } from 'node:os';
 import { discoverEcosystemConfig } from './ecosystemPortEdits.js';
 
 describe('discoverEcosystemConfig', () => {

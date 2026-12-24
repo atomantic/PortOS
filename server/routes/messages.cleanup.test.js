@@ -1,9 +1,9 @@
 import { recordingOperatorIo } from '../test/recordingOperatorIo.js';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import express from '../lib/http/index.js';
-import { mkdtempSync, rmSync } from 'fs';
-import { tmpdir } from 'os';
-import { join } from 'path';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { makePathsProxy } from '../lib/mockPathsDataRoot.js';
 import { request } from '../lib/testHelper.js';
 import { errorEvents } from '../lib/errorHandler.js';
@@ -19,7 +19,7 @@ vi.mock('../lib/fileUtils.js', async (importOriginal) => {
   };
 });
 vi.mock('../lib/paths.js', async (importOriginal) => makePathsProxy(await importOriginal(), { dataRoot: tempRoot }));
-vi.mock('fs/promises', async (importOriginal) => {
+vi.mock('node:fs/promises', async (importOriginal) => {
   const actual = await importOriginal();
   return { ...actual, unlink: vi.fn(actual.unlink) };
 });
@@ -41,9 +41,9 @@ vi.mock('../services/messageTokenExtractor.js', () => ({
 
 const { atomicWrite, PATHS } = await import('../lib/fileUtils.js');
 const { atomicWrite: persist } = await vi.importActual('../lib/fileUtils.js');
-const { readFile, stat } = await import('fs/promises');
-const { unlink } = await import('fs/promises');
-const { unlink: remove } = await vi.importActual('fs/promises');
+const { readFile, stat } = await import('node:fs/promises');
+const { unlink } = await import('node:fs/promises');
+const { unlink: remove } = await vi.importActual('node:fs/promises');
 const { jevHypotheses } = await import('../lib/jevDecisions.js');
 const accounts = await import('../services/messageAccounts.js');
 const drafts = await import('../services/messageDrafts.js');

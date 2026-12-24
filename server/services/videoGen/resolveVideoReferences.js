@@ -1,7 +1,7 @@
 /** Resolves video keyframes, cast references and prior renders into the reference inputs consumed by the worker. */
 
-import { existsSync } from 'fs';
-import { basename } from 'path';
+import { existsSync } from 'node:fs';
+import { basename } from 'node:path';
 import { ServerError } from '../../lib/errorHandler.js';
 import { REFERENCE_AUDIO_FIELDS, referenceImageUploadFiles } from './requestFields.js';
 import { PATHS, resolveGalleryImage } from '../../lib/fileUtils.js';

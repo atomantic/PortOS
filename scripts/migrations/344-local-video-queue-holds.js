@@ -1,5 +1,5 @@
 /** Add local runtime holds without changing or re-enqueueing any stored job. */
-import { join } from 'path';
+import { join } from 'node:path';
 import { writeJsonAtomic } from './_lib.js';
 import { readJSONFileStrict } from '../../server/lib/fileUtils.js';
 

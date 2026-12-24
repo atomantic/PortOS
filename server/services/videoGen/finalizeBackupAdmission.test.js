@@ -83,7 +83,7 @@ vi.mock('./runtimes.js', () => ({
   runtimeUsesMlx: () => false, invalidateByovReadyCache: () => {}, pickDeathFingerprint: async () => null,
 }));
 vi.mock('./displayPower.js', () => ({ isDisplaySleepEnabled: () => false, sleepDisplayForVideo: () => {}, wakeDisplayForVideo: () => {} }));
-vi.mock('fs', async importOriginal => ({ ...(await importOriginal()), watch: () => ({ close: () => {} }) }));
+vi.mock('node:fs', async importOriginal => ({ ...(await importOriginal()), watch: () => ({ close: () => {} }) }));
 
 console.log('🧪 Finalizer fixture collection: filesystem');
 const { PATHS } = await import('../../lib/fileUtils.js');

@@ -12,10 +12,10 @@
  * SSRF-guarded public http(s) URL), so the core never sees an unvetted URL.
  */
 
-import { existsSync } from 'fs';
-import { readdir, unlink } from 'fs/promises';
-import { tmpdir } from 'os';
-import { join, dirname } from 'path';
+import { existsSync } from 'node:fs';
+import { readdir, unlink } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join, dirname } from 'node:path';
 import { ServerError } from '../lib/errorHandler.js';
 import { findFfmpeg } from '../lib/ffmpeg.js';
 import { findYtDlp } from '../lib/ytdlp.js';

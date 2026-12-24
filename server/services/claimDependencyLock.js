@@ -1,8 +1,8 @@
 /** Compare a managed claim's root lockfile with the source checkout's install receipt. */
 
-import { lstat, readFile, stat } from 'fs/promises';
-import { join } from 'path';
-import { isDeepStrictEqual } from 'util';
+import { lstat, readFile, stat } from 'node:fs/promises';
+import { join } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 
 export const LOCKFILES = {
   pnpm: 'pnpm-lock.yaml',

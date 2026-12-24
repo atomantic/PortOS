@@ -1,6 +1,6 @@
 // Stream setup-image-video.sh progress while serializing installs of the same runtime.
 
-import { existsSync } from 'fs';
+import { existsSync } from 'node:fs';
 import { createInstallLogger } from '../installLogger.js';
 import { SETUP_IMAGE_VIDEO_SCRIPT, spawnSetupScript, stopSetupScript } from './setupScriptRunner.js';
 import { createLineReader } from '../streamLines.js';

@@ -35,7 +35,7 @@ describe('behavioral tests keep static source contracts in guards', () => {
   it('keeps database route ownership assertions in this guard suite', () => {
     const source = read('server/routes/database.js');
     expect(source).toContain("from '../services/dbAdmin.js'");
-    expect(source).not.toMatch(/childProcess|from 'fs'|from 'fs\/promises'|from '\.\.\/lib\/db\.js'/);
+    expect(source).not.toMatch(/childProcess|from '(?:node:)?fs'|from '(?:node:)?fs\/promises'|from '\.\.\/lib\/db\.js'/);
     expect(source).not.toMatch(/\b(?:execFile|spawn|query|mkdirSync|createReadStream)\s*\(/);
   });
 

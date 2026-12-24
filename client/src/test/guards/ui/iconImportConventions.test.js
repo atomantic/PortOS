@@ -6,7 +6,7 @@
  */
 
 import { describe, expect, it } from 'vitest';
-import { dirname, join, posix } from 'path';
+import { dirname, join, posix } from 'node:path';
 import { trackedSourceFiles, trackedTestFiles } from '../../trackedFiles.js';
 import { lineOf, maskComments } from '../../classNameScan.js';
 import { readText, REPO_ROOT } from '../../../../../scripts/lib/guardCorpus.js';

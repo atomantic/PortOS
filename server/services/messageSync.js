@@ -11,7 +11,7 @@ import { emitToOperators, emitToOperatorsOn } from './socketIo.js';
 import { messageLogError } from '../lib/messageLogError.js';
 
 import { browserSummaryId, browserDetailIdentities, messageIngestionIdentity, matchBrowserMessage, createBrowserMessageMatcher, retainLegacyActivityIdentities } from '../lib/messageBrowserIdentity.js';
-import { join } from 'path';
+import { join } from 'node:path';
 import { access, stat } from 'node:fs/promises';
 import { constants } from 'node:fs';
 import { atomicWrite, ensureDir, filterBySearch as genericFilterBySearch, PATHS, readJSONFileStrict, safeDate, safeJSONParse, UUID_RE, tryReadFile, unreadableStoreError } from '../lib/fileUtils.js';
@@ -241,7 +241,7 @@ export async function getMessages(options = {}) {
   } else {
     // Otherwise aggregate across all account caches
     await ensureDir(CACHE_DIR);
-    const { readdir } = await import('fs/promises');
+    const { readdir } = await import('node:fs/promises');
     const files = await readdir(CACHE_DIR).catch(() => []);
     const accountIds = files
       .filter(file => file.endsWith('.json'))
@@ -307,7 +307,7 @@ export async function deleteCache(accountId) {
   // Drain cache writers before erasing; a writer already in flight must not
   // recreate the file after deletion reports success.
   return queueAccountWrite(accountId, async () => {
-    const { unlink } = await import('fs/promises');
+    const { unlink } = await import('node:fs/promises');
     const filePath = join(CACHE_DIR, `${accountId}.json`);
     await unlink(filePath).catch(err => {
       if (err.code !== 'ENOENT') throw err;

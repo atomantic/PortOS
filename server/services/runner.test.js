@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import EventEmitter from 'events';
+import EventEmitter from 'node:events';
 import { join } from 'node:path';
 import { ChildProcess } from '../lib/childProcess.js';
 import { parseLLMJSON } from '../lib/llmText.js';
@@ -44,13 +44,13 @@ vi.mock('../lib/fileUtils.js', async (importOriginal) => {
     // route it through the mocked fs/promises.writeFile so it resolves cleanly.
     atomicWrite: vi.fn(async (filePath, data) => {
       const payload = (typeof data === 'string' || Buffer.isBuffer(data)) ? data : JSON.stringify(data, null, 2);
-      const { writeFile } = await import('fs/promises');
+      const { writeFile } = await import('node:fs/promises');
       return writeFile(filePath, payload);
     }),
   };
 });
 
-vi.mock('fs/promises', () => ({
+vi.mock('node:fs/promises', () => ({
   writeFile: vi.fn().mockResolvedValue(undefined),
   readFile: vi.fn().mockResolvedValue('{}'),
   mkdtemp: vi.fn(async () => join(TEST_WORKSPACE, '.example-opencode-cwd')),
@@ -86,7 +86,7 @@ vi.mock('../lib/backupSnapshotBoundary.js', () => ({
 }));
 
 const { spawn } = await import('../lib/childProcess.js');
-const { writeFile, readFile, rm } = await import('fs/promises');
+const { writeFile, readFile, rm } = await import('node:fs/promises');
 const { atomicWrite, tryReadFile } = await import('../lib/fileUtils.js');
 const runner = await import('./runner.js');
 const { analyzeError, ERROR_CATEGORIES } = await import('../lib/aiToolkit/errorDetection.js');

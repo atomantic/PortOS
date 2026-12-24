@@ -3,7 +3,7 @@
  *
  * Builtins only: `scripts/doctor.js` loads it from a bare checkout (`scripts/pre-install-entrypoints.test.js`).
  */
-import { homedir } from 'os';
+import { homedir } from 'node:os';
 
 /**
  * Replace the user's home directory prefix with `~` anywhere in a string.

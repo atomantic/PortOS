@@ -6,10 +6,10 @@
  * acknowledgements expire; absence means the initial revision (no seed or
  * migration), and generic settings updates cannot replace it.
  */
-import { join } from 'path';
-import { EventEmitter } from 'events';
-import { randomBytes } from 'crypto';
-import { stat } from 'fs/promises';
+import { join } from 'node:path';
+import { EventEmitter } from 'node:events';
+import { randomBytes } from 'node:crypto';
+import { stat } from 'node:fs/promises';
 import { PATHS, safeJSONParse, tryReadFile } from '../lib/fileUtils.js';
 import { createFileWriteQueue } from '../lib/fileWriteQueue.js';
 import { writeSecureJson } from '../lib/secureAuthStore.js';

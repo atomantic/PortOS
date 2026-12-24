@@ -19,7 +19,7 @@ import { maintenance } from '../../lib/maintenanceAdmission.js';
 import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js';
 import { FINISHED_OUTPUT_ADMISSION_MS } from '../../lib/backupPublicationWait.js';
 
-import { randomUUID } from 'crypto';
+import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
 import { ServerError } from '../../lib/errorHandler.js';
 import { pathExists } from '../../lib/fileCore.js';

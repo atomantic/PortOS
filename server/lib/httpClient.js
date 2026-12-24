@@ -6,7 +6,7 @@
  * carry `code: RESPONSE_TOO_LARGE`.
  */
 
-import https from 'https';
+import https from 'node:https';
 
 /**
  * `err.code` stamped on every rejection from the `insecureFetch` size cap —

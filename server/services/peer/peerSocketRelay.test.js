@@ -8,7 +8,7 @@
  * client over loopback; vitest fails the run on any uncaught error.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createServer } from 'http';
+import { createServer } from 'node:http';
 import { Server } from '../../lib/realtime/server.js';
 
 const self = vi.hoisted(() => ({ id: 'self-example-instance' }));

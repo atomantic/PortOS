@@ -4,7 +4,7 @@
  * pass and the bounded revision cycle.
  */
 
-import { randomUUID } from 'crypto';
+import { randomUUID } from 'node:crypto';
 import { recordDomainUsage } from '../../domainUsage.js';
 import { getSettings } from '../../settings.js';
 import { listIssues, getIssue, updateStageWithLatest } from '../issues.js';

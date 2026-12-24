@@ -1,6 +1,6 @@
 // Builds the ffmpeg arguments and layout for a footage Music Video render: clips, transitions, effects, grade and audio.
-import { existsSync } from 'fs';
-import { join } from 'path';
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
 import { ServerError } from '../../../lib/errorHandler.js';
 import { BT709_CONTAINER_ARGS, H264_ENCODE_ARGS, STRIP_METADATA_ARGS } from '../../../lib/ffmpeg.js';
 import { sumExpr } from '../../../lib/ffmpegExpr.js';

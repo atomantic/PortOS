@@ -6,7 +6,7 @@
  */
 
 import { meatspaceEvents, invalidateMeatspace } from './meatspaceEvents.js';
-import { join } from 'path';
+import { join } from 'node:path';
 import { atomicWrite, PATHS, ensureDir, readJSONFile, readJSONFileStrict } from '../../lib/fileUtils.js';
 import { queueConfigWrite } from './meatspaceWriteQueues.js';
 import { isPlainObject } from '../../lib/objects.js';

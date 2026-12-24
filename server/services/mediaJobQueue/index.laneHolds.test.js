@@ -4,8 +4,8 @@
 // resolve a mocked module.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { stubs, mediaJobQueue, imageGenEvents, importFresh, flush, tempDataDir } from './index.test.fixture.js';
-import { readFileSync } from 'fs';
-import { join } from 'path';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 
 const TOOL_MISSING = 'Grok did not produce an image: image_edit tool is not available in this CLI';
 

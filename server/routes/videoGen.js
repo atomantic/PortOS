@@ -3,7 +3,7 @@
 import { checkHiggsfieldNewModels } from '../services/higgsfieldCatalogCheck.js';
 import { getVivixModelCatalog } from '../services/videoGen/vivixModelCatalog.js';
 import { Router } from '../lib/http/index.js';
-import os from 'os';
+import os from 'node:os';
 import { asyncHandler } from '../lib/errorHandler.js';
 import { validateRequest } from '../lib/validateRequest.js';
 import { VIDEO_BACKEND_DISCLOSURES } from '../lib/video/videoDisclosure.js';

@@ -3,9 +3,9 @@
  *
  * Only identity and counters are projected out of each line (id, time, served model, token counters); prompt previews, message text and reasoning never leave this module. A run is attributed only when exactly one request was logged inside its window, so a concurrent client or a missing log stays unattributed and the caller keeps its generic timeout.
  */
-import { open } from 'fs/promises';
-import { homedir } from 'os';
-import { join } from 'path';
+import { open } from 'node:fs/promises';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
 
 // Request records carry the full sampler/transcript state and run to several KB each; the tail is plenty for one run's window.
 const TAIL_BYTES = 4 * 1024 * 1024;

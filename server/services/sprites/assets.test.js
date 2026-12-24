@@ -8,10 +8,10 @@
  */
 
 import { describe, it, expect, afterAll } from 'vitest';
-import { mkdtempSync, rmSync } from 'fs';
-import { tmpdir } from 'os';
-import { join } from 'path';
-import { mkdir, writeFile, access } from 'fs/promises';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { mkdir, writeFile, access } from 'node:fs/promises';
 import { vi } from 'vitest';
 
 const TEST_ROOT = mkdtempSync(join(tmpdir(), 'sprite-assets-test-'));

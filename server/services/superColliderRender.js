@@ -27,9 +27,9 @@
  * the user's explicit Render request.
  */
 
-import { createHash } from 'crypto';
-import { lstat, mkdir, readdir, readFile, rename, rm, writeFile } from 'fs/promises';
-import { join } from 'path';
+import { createHash } from 'node:crypto';
+import { lstat, mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { ServerError } from '../lib/errorHandler.js';
 import { maintenance } from '../lib/maintenanceAdmission.js';
 import { safeUnder } from '../lib/pathContainment.js';

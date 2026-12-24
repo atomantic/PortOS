@@ -11,7 +11,7 @@
  * so a malformed mutation can never persist.
  */
 
-import { randomUUID } from 'crypto';
+import { randomUUID } from 'node:crypto';
 import { ServerError } from '../../lib/errorHandler.js';
 import { findLinkedSeries, findLinkedUniverse } from './linkedRecords.js';
 import { autoSubscribeRecordToAllPeers, emitRecordDeleted, emitRecordUpdated } from '../sharing/recordEvents.js';

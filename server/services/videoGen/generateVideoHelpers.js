@@ -8,8 +8,8 @@
  * closure; the functions here own no module-level state.
  */
 
-import { stat } from 'fs/promises';
-import { join } from 'path';
+import { stat } from 'node:fs/promises';
+import { join } from 'node:path';
 import { broadcastSse } from '../../lib/sseUtils.js';
 import {
   generateThumbnail, optimizeForStreaming, probeFrameCount, probeVideoDuration,

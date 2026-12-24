@@ -1,11 +1,11 @@
 // test-memo: git-fixture
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { EventEmitter } from 'events';
+import { EventEmitter } from 'node:events';
 import { spawn as nodeSpawn } from 'node:child_process';
 import { ChildProcess } from './childProcess.js';
-import { mkdir, mkdtemp, rm, writeFile } from 'fs/promises';
-import { delimiter, join } from 'path';
-import { tmpdir } from 'os';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { delimiter, join } from 'node:path';
+import { tmpdir } from 'node:os';
 
 // Mock child_process.spawn so we can drive the buffered-spawn machinery without
 // launching real processes. Pass the real module through (importOriginal) and

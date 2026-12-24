@@ -4,7 +4,7 @@
  * HTML-composition renderer's sandbox (no network, disposable context); neither
  * calls a provider.
  */
-import { createHash } from 'crypto';
+import { createHash } from 'node:crypto';
 import { ServerError } from '../../lib/errorHandler.js';
 import { openComposition } from '../htmlComposition/browser.js';
 import { RECOVERABLE_PAGE_FAILURE } from '../htmlComposition/encode.js';

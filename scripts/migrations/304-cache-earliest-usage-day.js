@@ -3,8 +3,8 @@
  * every retained daily and monthly activity key on each request.
  */
 
-import { readFile, rename, writeFile } from 'fs/promises';
-import { join } from 'path';
+import { readFile, rename, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 
 const DAY_KEY_RE = /^\d{4}-\d{2}-\d{2}$/;
 const MONTH_KEY_RE = /^\d{4}-\d{2}$/;

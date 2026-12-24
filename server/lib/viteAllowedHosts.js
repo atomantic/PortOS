@@ -21,8 +21,8 @@
  * is too unusual to rewrite safely the rewrite bails (`ok: false`) so the caller
  * can fall back to an LLM-assisted fix instead of corrupting the file.
  */
-import { join } from 'path';
-import { readdir } from 'fs/promises';
+import { join } from 'node:path';
+import { readdir } from 'node:fs/promises';
 import { tryReadFile } from './fileUtils.js';
 
 // Vite resolves its config from any of these (TS variants included). Order

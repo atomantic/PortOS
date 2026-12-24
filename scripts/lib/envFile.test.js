@@ -1,9 +1,9 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { chmodSync, lstatSync, mkdtempSync, writeFileSync, readFileSync, mkdirSync, copyFileSync, rmSync, statSync, symlinkSync } from 'fs';
-import { spawnSync } from 'child_process';
-import { fileURLToPath } from 'url';
-import { tmpdir } from 'os';
-import { join } from 'path';
+import { chmodSync, lstatSync, mkdtempSync, writeFileSync, readFileSync, mkdirSync, copyFileSync, rmSync, statSync, symlinkSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { parseEnvFile, upsertEnvKey } from './envFile.js';
 
 const tempDirs = [];
@@ -68,7 +68,7 @@ describe('parseEnvFile', () => {
 
 describe('pre-install module boundary', () => {
   it('loads the CommonJS parser without any installed dependency', async () => {
-    const { createRequire } = await import('module');
+    const { createRequire } = await import('node:module');
     const cjs = createRequire(import.meta.url)('./envFile.cjs');
     expect(Object.keys(cjs).sort()).toEqual(['DEFAULT_HTTP_MIRROR_PORT', 'parseEnvContent', 'parseEnvFile', 'resolveHttpMirrorPort']);
     expect(cjs.parseEnvContent('A = "x y"\r\nB=\'z\'\n')).toEqual({ A: 'x y', B: 'z' });

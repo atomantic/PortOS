@@ -46,7 +46,7 @@ import { captureImageFrameDependencies, captureMusicVideoEvidence } from '../../
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach, afterAll } from 'vitest';
-import { EventEmitter } from 'events';
+import { EventEmitter } from 'node:events';
 import { canonicalSnapshotChecksum } from '../../../lib/snapshotChecksum.js';
 
 // ---- in-memory project store with a single write tail ----------------------

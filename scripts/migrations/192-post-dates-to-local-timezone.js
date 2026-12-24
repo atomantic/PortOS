@@ -27,8 +27,8 @@
  *   (a bare date-only string and no timestamp) are left untouched.
  */
 
-import { readFile, writeFile } from 'fs/promises';
-import { join } from 'path';
+import { readFile, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 
 const SESSIONS_REL = 'data/meatspace/post-sessions.json';
 const TRAINING_REL = 'data/meatspace/post-training-log.json';

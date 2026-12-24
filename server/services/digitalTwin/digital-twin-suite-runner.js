@@ -1,8 +1,8 @@
 /** Shared evaluation suite runner factory for Digital Twin Markdown test suites. */
 
-import { readFile } from 'fs/promises';
-import { existsSync } from 'fs';
-import { join } from 'path';
+import { readFile } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
 import { mapWithConcurrency } from '../../lib/mapWithConcurrency.js';
 import { answeringModel, requireEnabledProvider } from './digitalTwinProvider.js';
 import { buildPrompt } from '../promptService.js';

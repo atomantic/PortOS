@@ -1,12 +1,12 @@
 // test-memo: git-fixture
 import { EventEmitter } from 'node:events';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync } from 'fs';
-import { tmpdir } from 'os';
-import { join } from 'path';
-import { stat } from 'fs/promises';
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { stat } from 'node:fs/promises';
 
-vi.mock('fs/promises', async (original) => ({ ...(await original()), stat: vi.fn() }));
+vi.mock('node:fs/promises', async (original) => ({ ...(await original()), stat: vi.fn() }));
 
 vi.mock('../lib/childProcess.js', async (original) => ({ ...(await original()), spawn: vi.fn() }));
 // The managed-app registry read is the only thing forge auth needs from the app

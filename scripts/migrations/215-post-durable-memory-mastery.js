@@ -7,8 +7,8 @@
  * used by attestation and its one-time future spot check.
  */
 
-import { readFile, writeFile } from 'fs/promises';
-import { join } from 'path';
+import { readFile, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 
 const REL_PATH = 'data/meatspace/post-memory-items.json';
 const MIN_ATTEMPTS = 3;

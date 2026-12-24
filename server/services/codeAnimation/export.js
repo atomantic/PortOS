@@ -14,9 +14,9 @@
 
 import { maintenance } from '../../lib/maintenanceAdmission.js';
 
-import { randomUUID } from 'crypto';
-import { join } from 'path';
-import { mkdir, readdir, rm, stat } from 'fs/promises';
+import { randomUUID } from 'node:crypto';
+import { join } from 'node:path';
+import { mkdir, readdir, rm, stat } from 'node:fs/promises';
 import { ServerError } from '../../lib/errorHandler.js';
 import { PATHS } from '../../lib/paths.js';
 import { atomicWrite } from '../../lib/fileCore.js';

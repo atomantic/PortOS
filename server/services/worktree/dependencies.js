@@ -1,8 +1,8 @@
 /** Dependency links and workspace node_modules for managed worktrees. */
 
 import { worktreeDependencyPaths } from './dependencyPaths.js';
-import { lstat, readlink, readdir, rm, stat, symlink, unlink } from 'fs/promises';
-import { dirname, isAbsolute, join, resolve } from 'path';
+import { lstat, readlink, readdir, rm, stat, symlink, unlink } from 'node:fs/promises';
+import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { hasPackageLock, inspectClaimDependencyLock } from '../claimDependencyLock.js';
 import { provisionWorkspaceNodeModules, removeProvisionedNodeModules } from '../../lib/worktreeNodeModules.js';
 import { pathsEqual } from './paths.js';

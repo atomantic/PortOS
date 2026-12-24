@@ -15,9 +15,9 @@
  * Split out of the former 4,004-line peerSync.js (#1830).
  */
 import { peerLogLabel } from '../instances/peerRecord.js';
-import { dirname, join } from 'path';
-import { readdir, stat } from 'fs/promises';
-import { createHash } from 'crypto';
+import { dirname, join } from 'node:path';
+import { readdir, stat } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
 import { sidecarPathForImage } from '../../lib/assetHash.js';
 import { mapWithConcurrency } from '../../lib/mapWithConcurrency.js';
 import { PATHS } from '../../lib/fileUtils.js';

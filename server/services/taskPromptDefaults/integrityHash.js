@@ -10,9 +10,9 @@
  * Not re-exported from ../taskPromptDefaults.js: that barrel is the prompt
  * DATA leaf, and this is the snapshot's tooling.
  */
-import { createHash } from 'crypto';
-import { createRequire } from 'module';
-import { join } from 'path';
+import { createHash } from 'node:crypto';
+import { createRequire } from 'node:module';
+import { join } from 'node:path';
 import { PORTOS_API_URL } from '../../lib/portosUrls.js';
 import { AUDIT_DOMAIN_ALIASES, TASK_TYPE_RENAMES } from '../../lib/scheduledTaskTypes.js';
 

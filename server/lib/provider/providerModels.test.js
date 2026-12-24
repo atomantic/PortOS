@@ -58,8 +58,8 @@ import {
   pickAntigravityRelayModel,
   resolveInjectedTuiModel
 } from './providerModels.js';
-import { readFileSync } from 'fs';
-import { resolve } from 'path';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 
 const SHIPPED_PROVIDERS = JSON.parse(readFileSync(resolve(import.meta.dirname, '../../../data.reference/providers.json'), 'utf8'));
 

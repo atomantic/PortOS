@@ -31,7 +31,7 @@
 
 import { maintenance } from '../../lib/maintenanceAdmission.js';
 
-import { join } from 'path';
+import { join } from 'node:path';
 import { PATHS, resolveGalleryImage } from '../../lib/fileUtils.js';
 import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js';
 import { verifyVideoPlayable } from '../../lib/ffmpeg.js';

@@ -25,7 +25,7 @@
  */
 
 import { createFileWriteQueue } from '../../lib/fileWriteQueue.js';
-import { join } from 'path';
+import { join } from 'node:path';
 import { PATHS, atomicWrite, readJSONFile, ensureDir } from '../../lib/fileUtils.js';
 import { isPlainObject } from '../../lib/objects.js';
 

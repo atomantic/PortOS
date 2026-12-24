@@ -16,9 +16,9 @@
  * post-fix history. It opts into the runner's PURGE class (`purge: true`): run-migrations.js records a purge migration as applied WITHOUT executing it whenever the applied-list started empty/rebuilt; shared with 197.
  */
 
-import { readFile } from 'fs/promises';
+import { readFile } from 'node:fs/promises';
 import { atomicWrite } from '../../server/lib/fileUtils.js';
-import { join } from 'path';
+import { join } from 'node:path';
 
 import { removeTaskTypeFromLearningData } from '../../server/services/taskLearning/metrics.js';
 import { NON_COMMITTING_COORDINATOR_TASK_TYPES } from '../../server/services/taskTypeHooks.js';

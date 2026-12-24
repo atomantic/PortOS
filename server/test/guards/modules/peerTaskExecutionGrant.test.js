@@ -6,7 +6,7 @@
  * on `peerTasksMayRunHere(peer)`, never on `peer.fullSync` alone.
  */
 import { describe, expect, it } from 'vitest';
-import { join } from 'path';
+import { join } from 'node:path';
 import { readText, REPO_ROOT, trackedFiles } from '../../../../scripts/lib/guardCorpus.js';
 import { announceSchema, reciprocalSyncSchema } from '../../../lib/instancesValidation.js';
 import { peerTasksMayRunHere, redactPeerForWire } from '../../../services/instances/peerRecord.js';

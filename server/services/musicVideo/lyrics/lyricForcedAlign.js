@@ -1,10 +1,10 @@
 /** User-triggered MMS_FA alignment in a private, hash-locked Python venv. */
-import { createHash } from 'crypto';
-import { existsSync, readFileSync } from 'fs';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'fs/promises';
-import { homedir, release, tmpdir } from 'os';
-import { basename, dirname, join } from 'path';
-import { fileURLToPath } from 'url';
+import { createHash } from 'node:crypto';
+import { existsSync, readFileSync } from 'node:fs';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { homedir, release, tmpdir } from 'node:os';
+import { basename, dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { ServerError } from '../../../lib/errorHandler.js';
 import { isAppleSilicon } from '../../../lib/platform.js';
 import { whichFirst } from '../../../lib/processEnv.js';

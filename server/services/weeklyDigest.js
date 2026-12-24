@@ -6,9 +6,9 @@
  * error patterns, and accomplishments.
  */
 
-import { readdir } from 'fs/promises';
-import { existsSync } from 'fs';
-import { join } from 'path';
+import { readdir } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
 import { emitLog } from './cos/cosEvents.js';
 import { getAgents } from './cos/cosAgentLifecycle.js';
 import { getAgentDates, getAgentsByDate, selectArchivedCompletions } from './cos/cosAgentIndex.js';

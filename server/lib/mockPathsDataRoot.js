@@ -38,9 +38,9 @@
  * target the default re-rooting wouldn't produce — it merges last.
  */
 
-import { appendFileSync, mkdtempSync, readdirSync, rmSync } from 'fs';
-import { tmpdir } from 'os';
-import { basename, isAbsolute, join, relative, sep } from 'path';
+import { appendFileSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { basename, isAbsolute, join, relative, sep } from 'node:path';
 
 /**
  * Allocate a unique temp dir suitable for use as `PATHS.data` in a test file.

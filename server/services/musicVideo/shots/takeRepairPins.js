@@ -8,7 +8,7 @@
  * shot's pin, and no write touches takes, selections, approvals, grades or the script.
  */
 
-import { randomUUID } from 'crypto';
+import { randomUUID } from 'node:crypto';
 import { ServerError } from '../../../lib/errorHandler.js';
 import {
   TAKE_REPAIR_CHECKS_MAX, normalizeTakeRepairRequest, summarizeTakeRepairCheck, takeRepairCheckTimes,

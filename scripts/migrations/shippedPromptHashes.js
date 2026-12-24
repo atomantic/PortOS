@@ -23,8 +23,8 @@
  * `prompts/skills/jobs/` is not seeded from anywhere: the markdown job-skill
  * store is retired (#25790), and its prompts now live on the jobs themselves.
  */
-import { mkdir, readdir, readFile, stat } from 'fs/promises';
-import { dirname, join } from 'path';
+import { mkdir, readdir, readFile, stat } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
 
 import { md5, readJsonOrNull, writeJsonAtomic, writeTextAtomic } from './_lib.js';
 

@@ -2,7 +2,7 @@
 
 import { createFileWriteQueue } from '../../lib/fileWriteQueue.js';
 
-import { join } from 'path';
+import { join } from 'node:path';
 import { PATHS } from '../../lib/fileUtils.js';
 import { projectCollectionFor } from './projectCollection.js';
 import { createProjectFileStore } from '../projectFileStore.js';

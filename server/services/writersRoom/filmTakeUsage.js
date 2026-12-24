@@ -8,7 +8,7 @@
  * file. A file an active take already lists is not repeated as an earlier take of
  * the same shot. The work's chosen `posterFile` counts as a use too.
  */
-import { readFile } from 'fs/promises';
+import { readFile } from 'node:fs/promises';
 import { mapWithConcurrency } from '../../lib/mapWithConcurrency.js';
 import { isFilmPosterFile } from '../../lib/writersRoomValidation.js';
 import { filmDefaultTake, filmScript } from '../../lib/film/filmScript.js';

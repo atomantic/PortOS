@@ -24,8 +24,8 @@
  * still present means the trash never happened, so the tombstone is withdrawn;
  * the file gone means it did, so the tombstone commits and starts travelling.
  */
-import { stat } from 'fs/promises';
-import { join } from 'path';
+import { stat } from 'node:fs/promises';
+import { join } from 'node:path';
 import { PATHS, atomicWrite } from '../lib/fileUtils.js';
 import { withBackupAssetPublication } from '../lib/backupSnapshotBoundary.js';
 import { safeUnder } from '../lib/ffmpeg.js';

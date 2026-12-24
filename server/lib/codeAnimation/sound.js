@@ -4,7 +4,7 @@
  * Versioned frame/sample timelines, deterministic impact/reveal WAV synthesis and decoded event
  * measurements.
  */
-import { createHash } from 'crypto';
+import { createHash } from 'node:crypto';
 import { canonicalStringify } from '../objects.js';
 import { pcmToWavBuffer } from '../chiptuneRender.js';
 

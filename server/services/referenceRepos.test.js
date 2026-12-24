@@ -1,8 +1,8 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { execFileSync } from 'child_process';
-import { mkdtemp, rm } from 'fs/promises';
-import { tmpdir } from 'os';
-import { join } from 'path';
+import { execFileSync } from 'node:child_process';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { posixPath as toPosix } from '../lib/testHelper.js';
 
 // ─── mocks (must precede the import under test) ──────────────────────────────
@@ -63,7 +63,7 @@ vi.mock('./taskPromptService.js', () => ({
 // individual tests override.
 const existsMock = vi.fn(() => false);
 const statMock = vi.fn(() => ({ isDirectory: () => true }));
-vi.mock('fs', () => ({
+vi.mock('node:fs', () => ({
   existsSync: (p) => existsMock(toPosix(p)),
   statSync: (p) => statMock(toPosix(p)),
 }));

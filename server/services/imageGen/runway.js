@@ -1,5 +1,5 @@
-import { readFile } from 'fs/promises';
-import { basename } from 'path';
+import { readFile } from 'node:fs/promises';
+import { basename } from 'node:path';
 import { ensureDir, PATHS } from '../../lib/fileUtils.js';
 import { stripImageMetadataPreservingOrientation } from '../../lib/image/imageClean.js';
 import { detectImageFormat } from '../../lib/mimeTypes.js';

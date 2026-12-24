@@ -1,10 +1,10 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import EventEmitter from 'events';
+import EventEmitter from 'node:events';
 import { GROK_NO_TOOL_ARGS } from '../lib/grok.js';
 import express from '../lib/http/index.js';
 import { errorMiddleware } from '../lib/errorHandler.js';
 import { request } from '../lib/testHelper.js';
-import { readFileSync } from 'fs';
+import { readFileSync } from 'node:fs';
 import { ASK_SOURCE_KINDS, VALID_MODES } from '../lib/askConversationIds.js';
 
 // All upstream services are mocked so the unit under test is the

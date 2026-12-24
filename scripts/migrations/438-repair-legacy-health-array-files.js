@@ -32,8 +32,8 @@
  * This is a frozen transform: it does not import the live services. The repair
  * is derived from the install's own rows, so it ships no `data.reference` seed.
  */
-import { readFile } from 'fs/promises';
-import { join } from 'path';
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { writeJsonAtomic, writeTextAtomic } from './_lib.js';
 
 const TARGETS = [

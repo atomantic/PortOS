@@ -21,7 +21,7 @@
  * `data/media-jobs.json`) so re-render workflows have the prompt + params.
  */
 
-import { createHash } from 'crypto';
+import { createHash } from 'node:crypto';
 import { SHARING_SCHEMA_VERSION, isManifestCompatible } from './version.js';
 import {
   PORTOS_SCHEMA_VERSIONS, RECORD_KIND_SCHEMA_CATEGORIES, compareSchemaVersions, scopeVersionDiff,
@@ -41,9 +41,9 @@ import {
 import { copyAssetsLocally, manifestAssetRefs } from './importerAssets.js';
 import { applyAutoMerge } from './importerAutoMerge.js';
 import { logFailureWithStack } from '../../lib/failureLogging.js';
-import { join } from 'path';
-import { existsSync } from 'fs';
-import { readdir } from 'fs/promises';
+import { join } from 'node:path';
+import { existsSync } from 'node:fs';
+import { readdir } from 'node:fs/promises';
 
 export {
   dismissInboxItem, handleUnshare, listInbox, promoteInboxItem, sharingEvents,

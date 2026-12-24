@@ -1,5 +1,5 @@
 /** Hosted-provider lane circuit breaker; diagnostics never enter peer payloads. */
-import { randomUUID } from 'crypto';
+import { randomUUID } from 'node:crypto';
 import { z } from '../../lib/schema/index.js';
 import { HOSTED_FAILURE_CLASSES, normalizeHostedFailure } from '../../lib/video/videoFailure.js';
 import { jobLane, jobSwimlane } from './jobLane.js';

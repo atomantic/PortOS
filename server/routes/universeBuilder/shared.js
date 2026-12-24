@@ -4,8 +4,8 @@
  * style-reference routes both need.
  */
 
-import { existsSync } from 'fs';
-import { join } from 'path';
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
 import { ServerError, createServiceErrorMapper } from '../../lib/errorHandler.js';
 import { PATHS, resolveGalleryImage } from '../../lib/fileUtils.js';
 import { sanitizeFilename } from '../../lib/mimeTypes.js';

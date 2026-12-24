@@ -15,8 +15,8 @@
  * with an error without triggering a restart of healthy production services.
  */
 
-import { execFileSync } from 'child_process';
-import { isAbsolute, join, sep } from 'path';
+import { execFileSync } from 'node:child_process';
+import { isAbsolute, join, sep } from 'node:path';
 import { PORTS } from '../server/lib/ports.js';
 import { isDirectlyInvoked } from './lib/directInvocation.js';
 import { importPm2, normalizePath, PM2_BIN, withTimeout } from './lib/pm2Resolve.js';

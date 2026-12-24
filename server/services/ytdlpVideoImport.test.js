@@ -8,10 +8,10 @@
  */
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { mkdtemp, writeFile, rm, readdir } from 'fs/promises';
-import { EventEmitter } from 'events';
-import { join } from 'path';
-import { tmpdir } from 'os';
+import { mkdtemp, writeFile, rm, readdir } from 'node:fs/promises';
+import { EventEmitter } from 'node:events';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
 
 vi.mock('../lib/childProcess.js', async (importOriginal) => ({ ...(await importOriginal()), spawn: vi.fn() }));
 

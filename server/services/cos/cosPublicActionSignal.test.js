@@ -7,8 +7,8 @@
  * root the counters are written under.
  */
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { readFile, rm } from 'fs/promises';
-import { join } from 'path';
+import { readFile, rm } from 'node:fs/promises';
+import { join } from 'node:path';
 import { mockPathsDataRoot } from '../../lib/mockPathsDataRoot.js';
 
 const mocks = vi.hoisted(() => ({

@@ -8,7 +8,7 @@
  * admission check. A changed route, a revoked or disabled profile, or a missing model ends the hold with a visible
  * reason instead, leaving the explicit resume to the user.
  */
-import { createHash } from 'crypto';
+import { createHash } from 'node:crypto';
 import { getDomainMode } from '../../lib/domainAutonomy.js';
 import { canonicalStringify } from '../../lib/objects.js';
 import { normalizePersistentMindMaintainer } from '../../lib/persistent/persistentMindMaintainer.js';

@@ -1,5 +1,5 @@
 /** Manage queued Music Video artwork renders and reconcile interrupted requests at project read time. */
-import { randomUUID } from 'crypto';
+import { randomUUID } from 'node:crypto';
 import { ServerError } from '../../lib/errorHandler.js';
 import { requestTakesInputImages } from '../../lib/image/imageGenCapabilities.js';
 import { reconcileInputImageRoute } from '../imageGen/inputImageRoute.js';

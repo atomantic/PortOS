@@ -8,8 +8,8 @@
  * the tail read are exercised end to end rather than stubbed.
  */
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { mkdirSync, rmSync, writeFileSync } from 'fs';
-import { join } from 'path';
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { makePathsProxy } from '../../lib/mockPathsDataRoot.js';
 
 // Allocated inside `vi.hoisted` so the binding exists BEFORE the module graph is
@@ -17,9 +17,9 @@ import { makePathsProxy } from '../../lib/mockPathsDataRoot.js';
 // that read `PATHS` at import time, which runs the mock factory below while a
 // plain module-level `const` would still be in its temporal dead zone.
 const { TEMP_ROOT } = await vi.hoisted(async () => {
-  const { mkdtempSync } = await import('fs');
-  const { tmpdir } = await import('os');
-  const { join: joinPath } = await import('path');
+  const { mkdtempSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { join: joinPath } = await import('node:path');
   return { TEMP_ROOT: mkdtempSync(joinPath(tmpdir(), 'portos-transcript-rescue-')) };
 });
 

@@ -8,7 +8,7 @@
  * No Spotify password, API credential, or arbitrary URL crosses this service.
  */
 
-import { join } from 'path';
+import { join } from 'node:path';
 import { isPrivateAddress } from '../lib/safeUrlFetch.js';
 import { atomicWrite, PATHS, readJSONFile, sleep } from '../lib/fileUtils.js';
 import { analyzeImportedData } from './digitalTwin/digital-twin-import.js';

@@ -2,10 +2,10 @@
 import { readLayeredEngine } from '../layeredEngineSource.js';
 import { legacyGeneratedCanvasReference } from './generatedCanvasVersions.js';
 import { createHash } from 'node:crypto';
-import { lstat, readdir, readFile, stat } from 'fs/promises';
-import { existsSync } from 'fs';
-import { extname, join, relative, resolve, sep } from 'path';
-import { fileURLToPath } from 'url';
+import { lstat, readdir, readFile, stat } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { extname, join, relative, resolve, sep } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { pathWithin } from '../../../../lib/pathWithin.js';
 import { ServerError } from '../../../lib/errorHandler.js';
 import { PATHS } from '../../../lib/fileUtils.js';

@@ -1,11 +1,11 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import express from '../lib/http/index.js';
-import { existsSync, mkdirSync, writeFileSync } from 'fs';
-import { execFileSync, spawnSync } from 'child_process';
-import { join } from 'path';
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { join } from 'node:path';
 import { request } from '../lib/testHelper.js';
 import { errorMiddleware, ServerError } from '../lib/errorHandler.js';
-import { createHash } from 'crypto';
+import { createHash } from 'node:crypto';
 import sharp from 'sharp';
 import { canonicalStringify } from '../lib/objects.js';
 import { codeAnimationPackageSchema, createCodeAnimationPackage, summarizeCodeAnimationPackage, CODE_ANIMATION_PACKAGE_LIMITS } from '../lib/codeAnimation/package.js';

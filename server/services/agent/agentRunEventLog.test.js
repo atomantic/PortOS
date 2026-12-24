@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, afterAll, vi } from 'vitest';
-import { rmSync, writeFileSync, existsSync, readFileSync } from 'fs';
-import { join } from 'path';
+import { rmSync, writeFileSync, existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 
 // Point PATHS.cos at a throwaway dir so the suite never touches the real
 // install's ledger. Hoisted because the service resolves its file paths at
@@ -8,9 +8,9 @@ import { join } from 'path';
 // (async so the hoisted factory can `import` — hoisting runs it before this
 // module's own static imports have initialized.)
 const { LEDGER_DIR } = await vi.hoisted(async () => {
-  const { mkdtempSync: mk } = await import('fs');
-  const { tmpdir: tmp } = await import('os');
-  const { join: j } = await import('path');
+  const { mkdtempSync: mk } = await import('node:fs');
+  const { tmpdir: tmp } = await import('node:os');
+  const { join: j } = await import('node:path');
   return { LEDGER_DIR: mk(j(tmp(), 'portos-run-events-')) };
 });
 
@@ -42,7 +42,7 @@ vi.mock('../../lib/fileUtils.js', async (importOriginal) => {
   };
 });
 
-vi.mock('fs/promises', async (importOriginal) => {
+vi.mock('node:fs/promises', async (importOriginal) => {
   const actual = await importOriginal();
   return {
     ...actual,

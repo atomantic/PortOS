@@ -32,7 +32,7 @@ import { extendTakeRecord, sequenceTakeRecord, sequenceTakeSelectionPatch } from
 import { normalizeDeliveryShortfall } from '../../lib/video/deliveryShortfall.js';
 import { normalizeClipTravel } from '../../lib/video/screenTravel.js';
 import { isMusicVideoRenderTier } from '../../lib/musicVideo/musicVideoRenderTier.js';
-import { randomUUID } from 'crypto';
+import { randomUUID } from 'node:crypto';
 import { ServerError } from '../../lib/errorHandler.js';
 import { isNonBlankStr, trimTo } from '../../lib/textUtils.js';
 

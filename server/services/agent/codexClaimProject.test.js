@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { resolve } from 'path';
+import { resolve } from 'node:path';
 import { groupCodexClaimProject } from './codexClaimProject.js';
 
 const repoPath = resolve('example', 'PortOS');

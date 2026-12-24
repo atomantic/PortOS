@@ -8,7 +8,7 @@
  * content remains text.
  */
 
-import { join } from 'path';
+import { join } from 'node:path';
 import { normalizeTaskOutcome } from './agentOutcome.js';
 
 import { safeJSONParse } from '../fileUtils.js';

@@ -6,10 +6,10 @@
  * are offered as one group, and only the ones in the offer the user saw can be deleted.
  */
 
-import { createHash } from 'crypto';
-import { homedir } from 'os';
-import { existsSync } from 'fs';
-import { join } from 'path';
+import { createHash } from 'node:crypto';
+import { homedir } from 'node:os';
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
 import { runCliBounded } from '../../lib/runCliBounded.js';
 import { isPlainObject } from '../../lib/objects.js';
 import { safeJSONParse } from '../../lib/jsonIo.js';

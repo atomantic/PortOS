@@ -1,8 +1,8 @@
 import { describe, it, expect, vi, beforeEach, afterEach, afterAll } from 'vitest';
-import { tmpdir, } from 'os';
-import { join } from 'path';
-import { rm, readdir } from 'fs/promises';
-import { writeFileSync, mkdtempSync } from 'fs';
+import { tmpdir, } from 'node:os';
+import { join } from 'node:path';
+import { rm, readdir } from 'node:fs/promises';
+import { writeFileSync, mkdtempSync } from 'node:fs';
 
 const cuda = vi.hoisted(() => ({ status: 'available', maxVramGb: 40 }));
 vi.mock('../../lib/cudaCapability.js', () => ({
@@ -437,8 +437,8 @@ const spawnCalls = h.spawnCalls;
 
 // Partial: tmpdir() stays real (the suite writes fake WAVs under it); only the
 // host identity is driven by the test.
-vi.mock('os', async () => ({
-  ...(await vi.importActual('os')),
+vi.mock('node:os', async () => ({
+  ...(await vi.importActual('node:os')),
   platform: () => h.osPlatform,
   arch: () => h.osArch,
 }));

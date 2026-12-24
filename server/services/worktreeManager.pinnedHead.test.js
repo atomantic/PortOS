@@ -2,9 +2,9 @@
 // executed), so what it checks out and which remote it tracks must be proven
 // against git itself, not a scripted execGit.
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { existsSync } from 'fs';
-import { writeFile } from 'fs/promises';
-import { join } from 'path';
+import { existsSync } from 'node:fs';
+import { writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { mockPathsDataRoot, mockTestIdentity } from '../lib/mockPathsDataRoot.js';
 import { destroyGitSandbox, makeGitSandbox, SKIP_HEAVY_INTEGRATION } from '../lib/gitTestRepo.js';
 import { execGit } from '../lib/execGit.js';

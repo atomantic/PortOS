@@ -1,6 +1,6 @@
 /** Read one live or archived CoS agent record without loading its transcript. */
 import { ownRecord } from '../../lib/objects.js';
-import { join } from 'path';
+import { join } from 'node:path';
 import { safeJSONParse, tryReadFile } from '../../lib/fileUtils.js';
 import { AGENTS_DIR, loadState } from './cosState.js';
 import { loadAgentIndex } from './cosAgentIndex.js';

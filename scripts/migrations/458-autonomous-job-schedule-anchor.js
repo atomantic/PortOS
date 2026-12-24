@@ -9,8 +9,8 @@
  * (no data.reference seed, nothing derived). A job that already carries a valid
  * anchor is left alone, which also makes a re-run a no-op.
  */
-import { join } from 'path';
-import { readFile } from 'fs/promises';
+import { join } from 'node:path';
+import { readFile } from 'node:fs/promises';
 import { readJsonOrNull, writeJsonAtomic } from './_lib.js';
 import { deriveScheduleAnchor, needsScheduleAnchor } from '../../server/lib/scheduleAnchor.js';
 

@@ -1,7 +1,7 @@
 /** Resolve asset paths, tombstones, and video history for federation manifests and transfers. */
 
-import { extname, join } from 'path';
-import { stat } from 'fs/promises';
+import { extname, join } from 'node:path';
+import { stat } from 'node:fs/promises';
 import { PATHS, readJSONFile, sha256File } from '../../lib/fileUtils.js';
 import { isStr } from '../../lib/textUtils.js';
 import { mediaTombstoneStamps } from '../mediaTombstones.js';

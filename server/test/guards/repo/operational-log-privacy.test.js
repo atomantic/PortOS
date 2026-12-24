@@ -13,8 +13,8 @@
  * names.
  */
 import { describe, it, expect } from 'vitest';
-import { readFileSync } from 'fs';
-import { join } from 'path';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { REPO_ROOT, parseGuardSource, trackedFiles, walkBabelAst } from '../../../../scripts/lib/guardCorpus.js';
 
 // Keyed `<file>::<printed expression>`; the value says why that read is not private.

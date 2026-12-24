@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 // Hoisted so the vi.mock factory (also hoisted) can reference it without a TDZ error.
 const { brainEvents } = vi.hoisted(() => {
-  const { EventEmitter } = require('events');
+  const { EventEmitter } = require('node:events');
   return { brainEvents: new EventEmitter() };
 });
 

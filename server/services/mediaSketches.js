@@ -28,9 +28,9 @@
 import { withBackupAssetPublication } from '../lib/backupSnapshotBoundary.js';
 import { publishImageFiles } from './imageGen/publication.js';
 
-import { join } from 'path';
-import { randomUUID } from 'crypto';
-import { access, readdir } from 'fs/promises';
+import { join } from 'node:path';
+import { randomUUID } from 'node:crypto';
+import { access, readdir } from 'node:fs/promises';
 import { PATHS, atomicWrite, readJSONFile, ensureDir, tryReadFile, unlinkGuarded } from '../lib/fileUtils.js';
 import { isValidKey as isValidMediaKey, parseKey } from '../lib/mediaItemKey.js';
 import { codedError } from '../lib/codedError.js';

@@ -34,8 +34,8 @@
  * newer overlapping one — is a no-op via `recordEvents`'s `ON CONFLICT DO
  * NOTHING`. No AI-provider calls; parsing is deterministic and LLM-free.
  */
-import { readFile } from 'fs/promises';
-import { createHash } from 'crypto';
+import { readFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
 import { collectZipEntries, isZipUpload } from '../lib/zipStream.js';
 import { isSecretKey } from '../lib/secretKeys.js';
 import { scrubSecretTokens } from '../lib/secretText.js';

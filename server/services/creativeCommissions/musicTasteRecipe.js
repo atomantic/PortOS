@@ -7,7 +7,7 @@
  * response is allowed into the recipe or the federated commission brief.
  */
 
-import { createHash } from 'crypto';
+import { createHash } from 'node:crypto';
 import { canonicalStringify, isPlainObject as isObject } from '../../lib/objects.js';
 import {
   COMMISSION_MUSIC_TASTE_ANCHOR_MAX,

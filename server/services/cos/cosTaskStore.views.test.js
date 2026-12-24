@@ -27,7 +27,7 @@ import {
 } from './cosTaskStore.testFixtures.js';
 
 import { readFileSync as realReadFileSync } from 'node:fs';
-import { join } from 'path';
+import { join } from 'node:path';
 
 describe('cosTaskStore.getUserTasks / getCosTasks', () => {
   it('returns an empty result for an empty queue', async () => {

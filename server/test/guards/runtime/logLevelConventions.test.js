@@ -9,7 +9,7 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import { join } from 'path';
+import { join } from 'node:path';
 import { matchBracket } from '../../../lib/sourceScan.js';
 import { findConsoleCalls, lineCounter, splitCallArgs } from '../../../../scripts/lib/consoleCallScan.js';
 import { blankLiterals } from '../../guardSources.js';

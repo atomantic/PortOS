@@ -1,5 +1,5 @@
 /** User-triggered, deterministic PortOS task benchmark runs. */
-import { randomUUID } from 'crypto';
+import { randomUUID } from 'node:crypto';
 import { estimateTokens } from '../lib/contextBudget.js';
 import { estimateCostUsd, isFreeProvider, pricingAsOfForModel, resolveModelRates } from '../lib/modelPricing.js';
 import { isLoopbackEndpoint } from '../lib/localEndpoint.js';

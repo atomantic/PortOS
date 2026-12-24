@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('./modelDeduplication.js', () => ({ scanModelDuplicates: vi.fn(async () => ({ pinokioDetected: false, items: [], totalReclaimableBytes: 0 })) }));
 
-vi.mock('fs/promises', async (importOriginal) => ({
+vi.mock('node:fs/promises', async (importOriginal) => ({
   ...(await importOriginal()),
   statfs: vi.fn(async () => ({ blocks: 1000, bsize: 100, bavail: 250 })),
 }));
@@ -126,7 +126,7 @@ vi.mock('./modelManifest.js', () => ({
 }));
 
 const promptRunner = await import('./promptRunner.js');
-const fsPromises = await import('fs/promises');
+const fsPromises = await import('node:fs/promises');
 const db = await import('../lib/db.js');
 const fileUtils = await import('../lib/fileUtils.js');
 const dataManager = await import('./dataManager.js');

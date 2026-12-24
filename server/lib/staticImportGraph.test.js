@@ -17,7 +17,7 @@
  * Windows job is where they earn their keep.
  */
 import { describe, it, expect } from 'vitest';
-import { join, sep } from 'path';
+import { join, sep } from 'node:path';
 import { buildStaticImportGraph, staticImportSpecifiersFromSource, toModuleKey } from './staticImportGraph.js';
 
 const SERVICES_DIR = join(import.meta.dirname, '..', 'services');

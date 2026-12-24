@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { createProviderService } from '../../lib/aiToolkit/providers.js';
-import { join } from 'path';
+import { join } from 'node:path';
 
 /**
  * `getAllProviders()` resolves an ENVELOPE — `{ activeProvider, providers: [] }`

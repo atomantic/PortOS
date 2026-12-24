@@ -11,10 +11,10 @@ import { publishRuntimeFiles, withRuntimeFileTurn } from '../lib/runtimeFilePubl
 import { maintenance } from '../lib/maintenanceAdmission.js';
 import { withBackupAssetPublication } from '../lib/backupSnapshotBoundary.js';
 import { spawn } from '../lib/childProcess.js';
-import { mkdtemp, readFile, rm, stat } from 'fs/promises';
+import { mkdtemp, readFile, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'path';
-import { StringDecoder } from 'string_decoder';
+import { join, resolve } from 'node:path';
+import { StringDecoder } from 'node:string_decoder';
 import { atomicWrite, ensureDir, tryReadFile, PATHS } from '../lib/fileUtils.js';
 import { resolveSpawnCwd } from '../lib/spawnCwd.js';
 import { hasModelFlag, isClaudeProvider, isOpencodeCommand } from '../lib/provider/providerModels.js';

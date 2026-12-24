@@ -5,7 +5,7 @@ import { once } from 'node:events';
 
 // A name that resolves to a private address must be refused like a literal
 // one: the proxy vets the resolved address, not the spelling.
-vi.mock('dns/promises', () => ({
+vi.mock('node:dns/promises', () => ({
   default: {
     lookup: vi.fn(async (hostname) => {
       if (hostname === 'rebind.test') return { address: '192.168.1.10', family: 4 };

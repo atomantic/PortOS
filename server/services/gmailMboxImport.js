@@ -29,12 +29,12 @@
  * drafts) fall back to a hash of (instant + from + subject), scoped to the Gmail
  * thread when known. No AI-provider calls; parsing is deterministic and LLM-free.
  */
-import { createReadStream } from 'fs';
-import { stat, readdir } from 'fs/promises';
-import { createInterface } from 'readline';
-import { createHash } from 'crypto';
-import { homedir } from 'os';
-import path from 'path';
+import { createReadStream } from 'node:fs';
+import { stat, readdir } from 'node:fs/promises';
+import { createInterface } from 'node:readline';
+import { createHash } from 'node:crypto';
+import { homedir } from 'node:os';
+import path from 'node:path';
 
 import { resolveInstantIso } from '../lib/activityImportParsing.js';
 import { ServerError } from '../lib/errorHandler.js';

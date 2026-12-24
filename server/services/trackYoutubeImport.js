@@ -11,8 +11,8 @@
  * URL scope, the music-library landing, and the Track creation.
  */
 
-import { randomUUID } from 'crypto';
-import { join } from 'path';
+import { randomUUID } from 'node:crypto';
+import { join } from 'node:path';
 import { CANCEL_ALREADY_TERMINAL } from '../lib/cancelResponse.js';
 import { YOUTUBE_VIDEO_URL_RE } from '../lib/youtubeUrl.js';
 import { assertYoutubeVideoUrl } from '../lib/youtubeUrlAssert.js';

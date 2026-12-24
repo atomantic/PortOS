@@ -4,8 +4,8 @@
  * retried. Keep the frozen transform, but refuse damaged inputs before using
  * it: this repair must stay pending until the operator restores those bytes.
  */
-import { existsSync } from 'fs';
-import { join } from 'path';
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
 import moveTask from './437-github-notifications-system-task.js';
 import { readJsonOrNull } from './_lib.js';
 

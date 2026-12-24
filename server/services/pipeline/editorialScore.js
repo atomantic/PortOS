@@ -21,7 +21,7 @@
  */
 
 import { CHECK_SEVERITIES as SEVERITIES } from '../../lib/editorial/checkInfra/taxonomy.js';
-import { join } from 'path';
+import { join } from 'node:path';
 import { assertValidSeriesId } from '../../lib/pipeline/pipelineIds.js';
 import { PATHS, atomicWrite, readJSONFile } from '../../lib/fileUtils.js';
 import { createKeyedFileWriteQueue } from '../../lib/fileWriteQueue.js';

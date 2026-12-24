@@ -9,10 +9,10 @@
  * the staged directory, so nothing outside this allowlist can be imported.
  */
 
-import { createHash } from 'crypto';
-import { createRequire } from 'module';
-import { readFile } from 'fs/promises';
-import { dirname, join, posix } from 'path';
+import { createHash } from 'node:crypto';
+import { createRequire } from 'node:module';
+import { readFile } from 'node:fs/promises';
+import { dirname, join, posix } from 'node:path';
 import { injectPreviewHead } from '../../lib/htmlPreviewHead.js';
 
 // Addon modules (under three/examples/jsm) a film may import. Every relative

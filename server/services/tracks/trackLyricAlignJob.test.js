@@ -1,9 +1,9 @@
 import { afterAll, describe, expect, it, vi } from 'vitest';
 
 const { musicDir } = await vi.hoisted(async () => {
-  const { mkdtemp, writeFile } = await import('fs/promises');
-  const { tmpdir } = await import('os');
-  const { join } = await import('path');
+  const { mkdtemp, writeFile } = await import('node:fs/promises');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
   const dir = await mkdtemp(join(tmpdir(), 'track-lyric-align-'));
   await writeFile(join(dir, 'take.wav'), 'audio-bytes');
   await writeFile(join(dir, 'vocals.wav'), 'stem-bytes');
@@ -18,7 +18,7 @@ vi.mock('../trackAudioIntel/index.js', () => ({ getTrackIntel: vi.fn() }));
 vi.mock('../stemSeparation/index.js', () => ({ listSeparatedStems: vi.fn() }));
 vi.mock('./lyricCuesStore.js', () => ({ saveLyricCues: vi.fn() }));
 
-const { rm } = await import('fs/promises');
+const { rm } = await import('node:fs/promises');
 const { requireTrack } = await import('./requireTrack.js');
 const { getTrackIntel } = await import('../trackAudioIntel/index.js');
 const { listSeparatedStems } = await import('../stemSeparation/index.js');

@@ -28,7 +28,7 @@
  * middleware translates it to a 4xx response.
  */
 
-import { createHash, randomUUID } from 'crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { applyImageVisualProfile } from './visualProfile.js';
 import { MUSIC_VIDEO_MAX_REFERENCE_CHOICES, musicVideoCastGuideReferences, musicVideoConditioningReferences, musicVideoFrameReferenceFiles, musicVideoLimitReferenceFiles, musicVideoLinkedCastReferences, musicVideoMissingFrameLinkedPicks, musicVideoPanelArtReferences, musicVideoResearchReferences, musicVideoReferenceChoices, musicVideoStyleImages, musicVideoReferenceCapacity, musicVideoStylePrompt, musicVideoStyleReferenceCapacity } from '../../lib/musicVideo/musicVideoConditioning.js';
 import { castInputsFromReferences } from '../../lib/musicVideo/musicVideoCastLook.js';

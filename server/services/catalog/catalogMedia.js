@@ -17,9 +17,9 @@ import { assertCatalogIdentityWritable } from '../catalogDB/identityAccess.js';
 // (`data/models/*.glb`, `kind: model`) go only to receivers that opt in with
 // `models=1`; uploads hold the backup asset-publication lease.
 
-import { randomUUID } from 'crypto';
-import { readFile } from 'fs/promises';
-import { join } from 'path';
+import { randomUUID } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { ensureDir, PATHS, atomicWrite, resolveImageInputPath } from '../../lib/fileUtils.js';
 import { extractPngGenerationMetadata, normalizeGenerationMetadata } from '../../lib/pngMetadata.js';
 import { ServerError } from '../../lib/errorHandler.js';

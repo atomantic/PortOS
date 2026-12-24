@@ -1,7 +1,7 @@
 import { describe, it, expect, afterAll } from 'vitest';
-import { mkdtemp, rm, writeFile, access } from 'fs/promises';
-import { tmpdir } from 'os';
-import { join } from 'path';
+import { mkdtemp, rm, writeFile, access } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import sharp from 'sharp';
 
 import { degenerateFrameReason, rejectDegenerateFrame } from './frameGuard.js';

@@ -1,6 +1,6 @@
 /** Read Grok billed turns or estimate an interrupted session from its chat history. */
 
-import { join } from 'path';
+import { join } from 'node:path';
 import { readJSONFile, tryReadFile } from '../../../lib/fileUtils.js';
 import { estimateTokensFromChars } from '../../../lib/contextBudget.js';
 import { totalTranscriptTokens, UNKNOWN_MODEL } from '../../../lib/provider/transcriptUsage/core.js';

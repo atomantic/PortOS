@@ -2,10 +2,10 @@
 // test-memo: git-fixture — git only ever runs in repositories this suite creates under the temp directory (docs/internal/TEST_MEMO.md#git-fixtures).
 // Git/filesystem are synthetic in this suite; real durable admission has its own boundary tests.
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { execFileSync } from 'child_process';
-import { existsSync, realpathSync } from 'fs';
-import { mkdir, open, readFile, rm, symlink, unlink, writeFile } from 'fs/promises';
-import { join, relative } from 'path';
+import { execFileSync } from 'node:child_process';
+import { existsSync, realpathSync } from 'node:fs';
+import { mkdir, open, readFile, rm, symlink, unlink, writeFile } from 'node:fs/promises';
+import { join, relative } from 'node:path';
 import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../lib/mockPathsDataRoot.js';
 import { materializeGitRepo, resetGitWorktreeSandbox, SKIP_HEAVY_INTEGRATION } from '../lib/gitTestRepo.js';
 import { PATHS } from '../lib/fileUtils.js';
@@ -14,7 +14,7 @@ import { cleanupOrphanedWorktrees } from './worktreeManager.js';
 import { createTestPhaseDiagnostics } from '../../lib/testPhaseDiagnostics.js';
 
 
-vi.mock('fs', async (importOriginal) => {
+vi.mock('node:fs', async (importOriginal) => {
   const actual = await importOriginal();
   return { ...actual, realpathSync: Object.assign(
     path => fault.pathAlias && (path === fault.aliasTarget || path === fault.pathAlias) ? path : actual.realpathSync(path),

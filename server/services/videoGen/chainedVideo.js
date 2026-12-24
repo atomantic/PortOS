@@ -2,9 +2,9 @@
 
 import { normalizeVideoFailure } from '../../lib/video/videoFailure.js';
 
-import { join } from 'path';
-import { randomUUID } from 'crypto';
-import { tmpdir } from 'os';
+import { join } from 'node:path';
+import { randomUUID } from 'node:crypto';
+import { tmpdir } from 'node:os';
 import { PATHS, unlinkGuarded } from '../../lib/fileUtils.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { probeFrameCount, trimVideoFromFrame } from '../../lib/ffmpeg.js';

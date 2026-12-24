@@ -8,9 +8,9 @@ vi.mock('../nativeWatchHealth.js', async (importActual) => {
   const actual = await importActual();
   return { ...actual, buildHostEnvironmentSection: () => actual.buildHostEnvironmentSection(nativeWatch.state) };
 });
-import { join } from 'path';
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'fs';
-import { tmpdir } from 'os';
+import { join } from 'node:path';
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { PATHS } from '../../lib/fileUtils.js';
 import { setHttpsEnabledAtBoot } from '../../lib/httpsState.js';
 import { buildLightContextPrompt, buildAgentPrompt, getAppWorkspace, buildUiAuditRuntimeRule, UI_AUDIT_TASK_TYPES, UNATTENDED_RUN_RULE } from './agentPromptBuilder.js';
@@ -1299,7 +1299,7 @@ describe('buildAgentPrompt — slashdo-backed tasks', () => {
     [providerType, 'GitRecoveryAction.jsx', 'app-checkout-recovery'],
     [providerType, 'git/GitActionsBar.jsx', 'app-checkout-pr'],
   ]))('preserves %s checkout delivery from %s', async (providerType, sourceFile, workflow) => {
-    const { readFile } = await import('fs/promises');
+    const { readFile } = await import('node:fs/promises');
     const { parse } = await import('@babel/parser');
     const { createCosTaskSchema } = await import('../../lib/cos/cosValidation.js');
     const { buildQueuedTask } = await import('../cos/cosTaskIntake.js');
@@ -1468,8 +1468,8 @@ describe('getAppWorkspace — tilde expansion (#3180)', () => {
   // here lets a task start (the spawn path expands) and then strands its
   // worktree and branch when cleanup runs against a path that doesn't exist.
   it('returns an expanded path so worktree cleanup can use it as a cwd', async () => {
-    const { homedir } = await import('os');
-    const { join } = await import('path');
+    const { homedir } = await import('node:os');
+    const { join } = await import('node:path');
     const { readJSONFile } = await import('../../lib/fileUtils.js');
 
     readJSONFile.mockResolvedValueOnce({

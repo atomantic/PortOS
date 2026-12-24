@@ -27,10 +27,10 @@ import { invalidRefinement, sourceIdentity, verifyFalRefinementSource } from './
 import { prepareFalExtensionOutput } from './falExtensionOutput.js';
 export { verifyFalRefinementSource } from './falSourceClip.js';
 import { storyboardGuidanceMeta } from './storyboardGuidance.js';
-import { constants } from 'fs';
-import { chmod, lstat, mkdtemp, open, readFile, rm, writeFile } from 'fs/promises';
-import { tmpdir } from 'os';
-import { basename, extname, join } from 'path';
+import { constants } from 'node:fs';
+import { chmod, lstat, mkdtemp, open, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { basename, extname, join } from 'node:path';
 import { ensureDir, PATHS, resolveImageInputPath } from '../../lib/fileUtils.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import {

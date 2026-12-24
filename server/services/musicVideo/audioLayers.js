@@ -30,7 +30,7 @@
  * project body. An older peer stores it verbatim and renders without it.
  */
 
-import { randomUUID } from 'crypto';
+import { randomUUID } from 'node:crypto';
 import { ServerError } from '../../lib/errorHandler.js';
 import { isNonBlankStr } from '../../lib/textUtils.js';
 import { isSafeMusicFilename } from '../pipeline/musicLibrary.js';

@@ -1,6 +1,6 @@
 import { emitToOperatorsOn } from './socketIo.js';
-import { readdir, unlink } from 'fs/promises';
-import { join } from 'path';
+import { readdir, unlink } from 'node:fs/promises';
+import { join } from 'node:path';
 import { atomicWrite, ensureDir, filterBySearch as genericFilterBySearch, PATHS, readJSONFile, UUID_RE } from '../lib/fileUtils.js';
 import { createKeyedFileWriteQueue } from '../lib/fileWriteQueue.js';
 import { ServerError } from '../lib/errorHandler.js';

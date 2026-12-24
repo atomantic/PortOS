@@ -2,9 +2,9 @@
  * AESTHETICS.md rendering and publication for the taste questionnaire.
  */
 
-import { readFile, unlink } from 'fs/promises';
-import { existsSync } from 'fs';
-import { join } from 'path';
+import { readFile, unlink } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
 import { atomicWrite, PATHS } from '../lib/fileUtils.js';
 import { MEMORY_HEADINGS, renderedLines, renderTasteMemory } from '../lib/digitalTwin/tasteMemory.js';
 import { TASTE_SECTIONS, resolveQuestionText } from '../lib/digitalTwin/tasteSections.js';

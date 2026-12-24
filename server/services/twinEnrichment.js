@@ -24,7 +24,7 @@
  * makes no provider call.
  */
 
-import { join } from 'path';
+import { join } from 'node:path';
 import { atomicWrite, ensureDir, readJSONFile, PATHS } from '../lib/fileUtils.js';
 import { createFileWriteQueue } from '../lib/fileWriteQueue.js';
 import { query, ensureSchema } from '../lib/db.js';

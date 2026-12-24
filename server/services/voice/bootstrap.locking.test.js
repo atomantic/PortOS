@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { join } from 'path';
+import { join } from 'node:path';
 
-vi.mock('fs', async (importOriginal) => {
+vi.mock('node:fs', async (importOriginal) => {
   const actual = await importOriginal();
   return {
     constants: actual.constants,
@@ -10,8 +10,8 @@ vi.mock('fs', async (importOriginal) => {
     accessSync: vi.fn(() => { throw Object.assign(new Error('ENOENT'), { code: 'ENOENT' }); }),
   };
 });
-vi.mock('fs/promises', async (importOriginal) => {
-  const { existsSync: exists } = await import('fs');
+vi.mock('node:fs/promises', async (importOriginal) => {
+  const { existsSync: exists } = await import('node:fs');
   return {
     ...(await importOriginal()),
     access: vi.fn(async (path) => {
@@ -21,7 +21,7 @@ vi.mock('fs/promises', async (importOriginal) => {
 });
 const assetState = vi.hoisted(() => ({ override: null }));
 vi.mock('../../lib/voice/modelAssets.js', async (importOriginal) => {
-  const { existsSync: exists } = await import('fs');
+  const { existsSync: exists } = await import('node:fs');
   return {
     ...(await importOriginal()),
     inspectVoiceAssetAsync: async (kind, path) => {
@@ -37,7 +37,7 @@ vi.mock('../pm2.js', () => ({
   getAppStatusStrict: vi.fn(async () => ({ status: 'online' })),
 }));
 vi.mock('../../lib/fetchWithTimeout.js', () => ({ fetchWithTimeout: vi.fn(async () => ({})) }));
-vi.mock('net', () => ({
+vi.mock('node:net', () => ({
   createServer: () => {
     const handlers = {};
     return {
@@ -58,7 +58,7 @@ vi.mock('../../lib/childProcess.js', () => ({ execFile: vi.fn() }));
 vi.mock('./realtimeRuntime.js', () => ({ stopRealtimeSidecar: vi.fn(async () => {}) }));
 vi.mock('../settings.js', () => ({ getSettings: vi.fn(), updateSettings: vi.fn() }));
 
-import { accessSync, existsSync, statSync } from 'fs';
+import { accessSync, existsSync, statSync } from 'node:fs';
 const { whichFirst } = await import('../../lib/processEnv.js');
 const { execPm2 } = await import('../pm2.js');
 const { execFile } = await import('../../lib/childProcess.js');

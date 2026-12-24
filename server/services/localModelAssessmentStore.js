@@ -21,9 +21,9 @@
  * assessments are user-visible and end up in bug reports.
  */
 
-import { join } from 'path';
-import { rename } from 'fs/promises';
-import os from 'os';
+import { join } from 'node:path';
+import { rename } from 'node:fs/promises';
+import os from 'node:os';
 import { PATHS, atomicWrite, ensureDir, tryReadFileStrict, safeJSONParse } from '../lib/fileUtils.js';
 import { createFileWriteQueue } from '../lib/fileWriteQueue.js';
 import { ServerError } from '../lib/errorHandler.js';

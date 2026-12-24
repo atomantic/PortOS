@@ -1,4 +1,4 @@
-import { EventEmitter } from 'events';
+import { EventEmitter } from 'node:events';
 import { describe, it, expect, vi, onTestFinished } from 'vitest';
 import { DEPLOY_FLAGS as sharedDeployFlags } from '../lib/appDeployFlags.js';
 

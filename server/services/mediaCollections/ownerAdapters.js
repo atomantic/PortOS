@@ -4,7 +4,7 @@ import {
   NAME_MAX_LENGTH, ERR_VALIDATION, DESCRIPTION_MAX_LENGTH, UNIVERSE_ID_MAX, store,
   announceNewCollection, SERIES_ID_MAX, assertCollectionId, collectionError as codedError,
 } from './collectionStore.js';
-import { randomUUID } from 'crypto';
+import { randomUUID } from 'node:crypto';
 import { updateCollection } from './collectionEdits.js';
 
 // Find an existing collection by case-insensitive trimmed name, else create

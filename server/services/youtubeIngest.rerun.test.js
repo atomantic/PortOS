@@ -6,10 +6,10 @@
 
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { EventEmitter } from 'node:events';
-import { existsSync, writeFileSync } from 'fs';
-import { mkdir } from 'fs/promises';
+import { existsSync, writeFileSync } from 'node:fs';
+import { mkdir } from 'node:fs/promises';
 import { PassThrough } from 'node:stream';
-import { join } from 'path';
+import { join } from 'node:path';
 import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy, mockTestIdentity } from '../lib/mockPathsDataRoot.js';
 
 const ytDlp = vi.hoisted(() => ({ video: null, captions: null }));

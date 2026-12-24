@@ -1,7 +1,7 @@
 /** Resolve context shared by both agent briefings and collect the ordered light briefing sections. */
 
-import { join } from 'path';
-import { randomUUID } from 'crypto';
+import { join } from 'node:path';
+import { randomUUID } from 'node:crypto';
 import { isTruthyMeta, isFalsyMeta } from '../../lib/metadataFlags.js';
 import { permitsNoChangeCompletion } from '../../lib/noChangeCompletion.js';
 import { PATHS, safeJSONParse } from '../../lib/fileUtils.js';

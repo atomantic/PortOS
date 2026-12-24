@@ -1,5 +1,5 @@
-import { join } from 'path';
-import { stat } from 'fs/promises';
+import { join } from 'node:path';
+import { stat } from 'node:fs/promises';
 import { v4 as uuidv4 } from '../lib/uuid.js';
 import { appsEvents } from './socket/appsEvents.js';
 import { restampRegisteredParks } from './appRuntime/cadenceHook.js';

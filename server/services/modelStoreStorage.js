@@ -20,8 +20,8 @@
  * instead of reading it as empty and pruning the manifest.
  */
 
-import { lstat, readFile, readdir, readlink, stat } from 'fs/promises';
-import { basename, dirname, join, relative, isAbsolute, resolve } from 'path';
+import { lstat, readFile, readdir, readlink, stat } from 'node:fs/promises';
+import { basename, dirname, join, relative, isAbsolute, resolve } from 'node:path';
 import { dirSize, rmGuarded } from '../lib/fileUtils.js';
 import { ServerError } from '../lib/errorHandler.js';
 import { MODEL_STORE_BACKENDS } from '../lib/modelInventory.js';

@@ -4,9 +4,9 @@ vi.mock('./databaseWriterRegistry.js', () => ({ reserveDatabaseWriter: () => ({
 }) }));
 
 import { describe, it, expect, beforeAll, afterEach, vi } from 'vitest';
-import { mkdir, readFile, stat, writeFile } from 'fs/promises';
-import { EventEmitter } from 'events';
-import { join } from 'path';
+import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
+import { EventEmitter } from 'node:events';
+import { join } from 'node:path';
 import * as childProcess from './childProcess.js';
 import { pinPlatform } from './testHelper.js';
 import { killProcessTree } from './bufferedSpawn.js';

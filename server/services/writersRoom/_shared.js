@@ -4,7 +4,7 @@
 // byte-for-byte drift risk.
 
 import { stat } from 'node:fs/promises';
-import { join } from 'path';
+import { join } from 'node:path';
 import { ServerError } from '../../lib/errorHandler.js';
 import { PATHS } from '../../lib/fileUtils.js';
 import { createFileWriteQueue, createRecordWriteQueue } from '../../lib/fileWriteQueue.js';

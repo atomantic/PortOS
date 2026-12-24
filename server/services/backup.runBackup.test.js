@@ -3,14 +3,14 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { recordingOperatorIo } from '../test/recordingOperatorIo.js';
 import { maintenanceFence, snapshotCutSeam, machineHost, fakeProc, DUMP_HEADER, DUMP_TABLES, COMPLETE_DUMP } from './backup.test.fixture.js';
 import { describe, it, expect, vi, beforeEach, afterEach, onTestFinished } from 'vitest';
-import { rmSync } from 'fs';
+import { rmSync } from 'node:fs';
 import { createHash } from 'node:crypto';
-import { tmpdir } from 'os';
-import { basename, dirname, join as joinPath } from 'path';
+import { tmpdir } from 'node:os';
+import { basename, dirname, join as joinPath } from 'node:path';
 import { spawn } from '../lib/childProcess.js';
 import { checkHealth, getServerMajorVersion, openBackupDatabaseSnapshot } from '../lib/db.js';
 import { getBackendName } from './memory/memoryBackend.js';
-import * as fs from 'fs/promises';
+import * as fs from 'node:fs/promises';
 import { restoreSnapshot } from './backup/restore.js';
 import { reconcileBackupFiles, runRsync } from './backup/rsync.js';
 
@@ -40,7 +40,7 @@ describe('runBackup lifecycle', () => {
 
   // Real fs bound once, bypassing the module-level fs/promises mock, so the
   // helpers below read what actually landed on disk.
-  const actualFs = async () => (realFs ??= await vi.importActual('fs/promises'));
+  const actualFs = async () => (realFs ??= await vi.importActual('node:fs/promises'));
 
   // rsync/pg_dump are stubbed, so backup work completes via real async I/O
   // rather than on a fixed number of microtasks. Poll instead of guessing.

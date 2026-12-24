@@ -1,7 +1,7 @@
 /** Reads and updates POST configuration and emits changes after durable writes. */
 
-import { join } from 'path';
-import { EventEmitter } from 'events';
+import { join } from 'node:path';
+import { EventEmitter } from 'node:events';
 import {
   atomicWrite,
   PATHS,

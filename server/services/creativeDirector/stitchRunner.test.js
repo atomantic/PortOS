@@ -10,9 +10,9 @@
  * so an install failure must cost the audio overlay and nothing else.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { mkdir, rm, writeFile, readFile, readdir } from 'fs/promises';
-import { join } from 'path';
-import { tmpdir } from 'os';
+import { mkdir, rm, writeFile, readFile, readdir } from 'node:fs/promises';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
 
 const TEST_HOME = join(tmpdir(), `portos-stitchrunner-test-${process.pid}-${Date.now()}`);
 const VIDEOS_DIR = join(TEST_HOME, 'videos');
@@ -84,7 +84,7 @@ vi.mock('../../lib/childProcess.js', async () => {
       const listeners = {};
       Promise.resolve().then(async () => {
         if (ffmpegWritesOutput) {
-          const fsp = await import('fs/promises');
+          const fsp = await import('node:fs/promises');
           await fsp.writeFile(args[args.length - 1], Buffer.from(MUXED_BYTES)).catch(() => {});
         }
         listeners.close?.(0, null);

@@ -1,7 +1,7 @@
 /** Assemble sprite walk review state and enforce the set’s cycle and reopening rules. */
 
-import { join } from 'path';
-import { readdir } from 'fs/promises';
+import { join } from 'node:path';
+import { readdir } from 'node:fs/promises';
 import { ensureDir, atomicWrite, pathExists } from '../../lib/fileUtils.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { getRecord } from './records.js';

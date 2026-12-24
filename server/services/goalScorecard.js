@@ -25,7 +25,7 @@
  * insights caches. All reads are disk-only; compute is an explicit user action.
  */
 
-import { join } from 'path';
+import { join } from 'node:path';
 import { atomicWrite, ensureDir, readJSONFile, PATHS } from '../lib/fileUtils.js';
 import { createFileWriteQueue } from '../lib/fileWriteQueue.js';
 import { getGoals } from './identity/goals.js';

@@ -14,7 +14,7 @@
  * instead of being dropped. All writes share one tail (`createFileWriteQueue`).
  */
 
-import { join } from 'path';
+import { join } from 'node:path';
 import { PATHS, atomicWrite, readJSONFile } from '../lib/fileUtils.js';
 import { createFileWriteQueue } from '../lib/fileWriteQueue.js';
 import { ServerError } from '../lib/errorHandler.js';

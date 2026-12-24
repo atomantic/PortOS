@@ -2,8 +2,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import EventEmitter from 'node:events';
 import { join } from 'node:path';
 
-vi.mock('fs', () => ({ existsSync: vi.fn() }));
-vi.mock('fs/promises', () => ({
+vi.mock('node:fs', () => ({ existsSync: vi.fn() }));
+vi.mock('node:fs/promises', () => ({
   access: vi.fn(),
   mkdtemp: vi.fn(),
   readdir: vi.fn(),
@@ -19,8 +19,8 @@ vi.mock('../lib/fileUtils.js', () => ({
   PATHS: { repos: '/repos' },
 }));
 
-import { existsSync } from 'fs';
-import { access, mkdtemp, readdir, rename, rm } from 'fs/promises';
+import { existsSync } from 'node:fs';
+import { access, mkdtemp, readdir, rename, rm } from 'node:fs/promises';
 import { spawn } from '../lib/childProcess.js';
 import { cloneRepo, isDerivedClonePath, reapStaleCloneStaging, pullRepo, getCloneDir } from './repoCloner.js';
 

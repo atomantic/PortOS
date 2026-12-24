@@ -1,13 +1,13 @@
 import { describe, it, expect, vi, beforeEach, afterEach, beforeAll } from 'vitest';
-import { chmod, readFile, stat, writeFile } from 'fs/promises';
-import { mkdtempSync, rmSync } from 'fs';
-import { join } from 'path';
-import { tmpdir } from 'os';
-import * as fsPromises from 'fs/promises';
+import { chmod, readFile, stat, writeFile } from 'node:fs/promises';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import * as fsPromises from 'node:fs/promises';
 
 // Every wrapped fs/promises function delegates to the real implementation by default;
 // individual tests override with `mockRejectedValueOnce` etc. (see fileUtils.testFixtures.js).
-vi.mock('fs/promises', async (importOriginal) => {
+vi.mock('node:fs/promises', async (importOriginal) => {
   const actual = await importOriginal();
   return {
     ...actual,

@@ -110,7 +110,7 @@ describe('completeAgentRun idempotency', () => {
       readJSONFile: vi.fn().mockResolvedValue({ id: 'run-closed', endTime: '2026-07-29T00:00:00.000Z' }),
       atomicWrite,
     }));
-    vi.doMock('fs/promises', async (importOriginal) => ({
+    vi.doMock('node:fs/promises', async (importOriginal) => ({
       ...(await importOriginal()),
       writeFile,
     }));
@@ -131,7 +131,7 @@ describe('completeAgentRun idempotency', () => {
       readJSONFile: vi.fn().mockResolvedValue(null),
       atomicWrite,
     }));
-    vi.doMock('fs/promises', async (importOriginal) => ({
+    vi.doMock('node:fs/promises', async (importOriginal) => ({
       ...(await importOriginal()),
       writeFile,
     }));
@@ -162,7 +162,7 @@ describe('completeAgentRun idempotency', () => {
       }),
       atomicWrite,
     }));
-    vi.doMock('fs/promises', async (importOriginal) => ({
+    vi.doMock('node:fs/promises', async (importOriginal) => ({
       ...(await importOriginal()),
       writeFile,
     }));
@@ -187,7 +187,7 @@ describe('completeAgentRun idempotency', () => {
       }),
       atomicWrite: vi.fn(),
     }));
-    vi.doMock('fs/promises', async (importOriginal) => ({
+    vi.doMock('node:fs/promises', async (importOriginal) => ({
       ...(await importOriginal()),
       writeFile: vi.fn(),
     }));
@@ -221,7 +221,7 @@ describe('completeAgentRun lifecycle ledger', () => {
       }),
       atomicWrite: vi.fn(),
     }));
-    vi.doMock('fs/promises', async (importOriginal) => ({
+    vi.doMock('node:fs/promises', async (importOriginal) => ({
       ...(await importOriginal()),
       writeFile: vi.fn(),
     }));
@@ -286,7 +286,7 @@ describe('CoS run execution attribution', () => {
     vi.resetModules();
     const atomicWrite = vi.fn();
     vi.doMock('../../lib/fileUtils.js', async importOriginal => ({ ...await importOriginal(), atomicWrite, ensureDir: vi.fn() }));
-    vi.doMock('fs/promises', async importOriginal => ({ ...await importOriginal(), mkdir: vi.fn() }));
+    vi.doMock('node:fs/promises', async importOriginal => ({ ...await importOriginal(), mkdir: vi.fn() }));
     vi.doMock('../usage/usage.js', () => ({ recordSession: vi.fn(async () => {}) }));
     vi.doMock('../../lib/backupSnapshotBoundary.js', () => ({ withBackupAssetPublication: work => work() }));
     const { createAgentRun } = await import('./agentRunTracking.js');

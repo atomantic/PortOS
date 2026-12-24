@@ -11,9 +11,9 @@
 // The Malloc* family is documented in libmalloc(3) and only affects macOS;
 // stripping the prefix is a no-op on Linux/Windows.
 import { execFile, execFileSync } from './childProcess.js';
-import { promisify } from 'util';
-import { accessSync, constants, existsSync, statSync } from 'fs';
-import { delimiter, isAbsolute, join, resolve, win32 } from 'path';
+import { promisify } from 'node:util';
+import { accessSync, constants, existsSync, statSync } from 'node:fs';
+import { delimiter, isAbsolute, join, resolve, win32 } from 'node:path';
 import { withGrokUnifiedPath } from './grokUnifiedRuntime.js';
 import { PATHS } from './paths.js';
 import { CREDENTIALS } from './credentialRegistry.js';

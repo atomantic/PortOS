@@ -10,8 +10,8 @@
 
 import { availabilitySchema, supportRequestSchema, hfAddModelSchema, patchModelSchema } from '../lib/image/imageVideoModelsValidation.js';
 import { Router } from '../lib/http/index.js';
-import { existsSync } from 'fs';
-import { join } from 'path';
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';
 import { rmGuarded } from '../lib/fileUtils.js';
 import { getHfCacheRoot, listLinkedSharedBlobs, releaseSharedBlobs } from '../lib/hfCache.js';

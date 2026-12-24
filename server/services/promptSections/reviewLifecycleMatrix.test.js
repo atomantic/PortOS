@@ -21,7 +21,7 @@
  */
 
 import { describe, it, expect, vi } from 'vitest';
-import { join } from 'path';
+import { join } from 'node:path';
 import { shellQuote } from '../../lib/shellQuote.js';
 
 // The section embeds two agent-facing `curl` commands aimed at this install's

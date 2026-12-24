@@ -15,7 +15,7 @@
  * instead of cutting the new song on the old song's lyric positions.
  */
 
-import { randomUUID } from 'crypto';
+import { randomUUID } from 'node:crypto';
 import { trimTo } from '../../lib/textUtils.js';
 import { parseLyricSheet } from '../../lib/lyricMarkers.js';
 import { round3 } from '../../lib/primitives/roundNumber.js';

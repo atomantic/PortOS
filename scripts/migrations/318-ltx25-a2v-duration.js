@@ -5,8 +5,8 @@
  * explicit for later restarts and hand editing.
  */
 
-import { readFile } from 'fs/promises';
-import { join } from 'path';
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { atomicWrite } from '../../server/lib/fileUtils.js';
 import { VIDEO_BUCKET_MLX, readVideoBucket } from '../../server/lib/mediaModelBuckets.js';
 import { LTX25_AUDIO_PROFILE } from '../../server/lib/video/videoDurationProfiles.js';

@@ -21,7 +21,7 @@
  * now" button hits POST /brain/daily-log/:date/draft (a direct user action).
  */
 
-import { join } from 'path';
+import { join } from 'node:path';
 import { PATHS } from '../lib/fileUtils.js';
 import { createSettingsStore } from '../lib/settingsStore.js';
 import { createMutex } from '../lib/asyncMutex.js';

@@ -20,8 +20,8 @@
  *   migration can never drift from the shipped seed.
  */
 
-import { readFile, writeFile, stat } from 'fs/promises';
-import { join } from 'path';
+import { readFile, writeFile, stat } from 'node:fs/promises';
+import { join } from 'node:path';
 import { SEED_ROUNDS, sanitizeRound } from '../../server/services/rounds.js';
 
 export const ROUND_IDS = [

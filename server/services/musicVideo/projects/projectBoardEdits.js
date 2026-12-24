@@ -11,7 +11,7 @@
  * resulting changes for the editing tab.
  */
 
-import { randomUUID } from 'crypto';
+import { randomUUID } from 'node:crypto';
 import { ServerError } from '../../../lib/errorHandler.js';
 import { digitalTwinEvents } from '../../digitalTwin/digitalTwinEvents.js';
 import { plateFrameRole } from '../../../lib/musicVideo/musicVideoPlateEvidence.js';

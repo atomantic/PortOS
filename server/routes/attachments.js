@@ -5,7 +5,7 @@
 
 import { Router } from '../lib/http/index.js';
 import { withBackupAssetPublication } from '../lib/backupSnapshotBoundary.js';
-import { resolve } from 'path';
+import { resolve } from 'node:path';
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';
 import {
   pathExists, PATHS, isPathInsideDir, unlinkGuarded,

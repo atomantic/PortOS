@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { join } from 'path';
+import { join } from 'node:path';
 import { readText, REPO_ROOT, trackedFiles } from '../../../../scripts/lib/guardCorpus.js';
 
 // Guard for the render-target resolver contract (#3231 Phase 2): every

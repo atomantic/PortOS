@@ -31,7 +31,7 @@
  * the reads it exports return counts.
  */
 
-import { join } from 'path';
+import { join } from 'node:path';
 import { notifyJevChanged } from './jevEvents.js';
 import { atomicWrite, rmGuarded, safeJSONParse, tryReadFileStrict } from '../lib/fileUtils.js';
 import { createKeyedFileWriteQueue } from '../lib/fileWriteQueue.js';

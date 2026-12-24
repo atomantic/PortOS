@@ -15,11 +15,11 @@ import { prepareVideoConditioningMedia } from './conditioningMedia.js';
 import { planVideoBatch, validateVideoBatch } from './batch.js';
 import { normalizeVideoFailure } from '../../lib/video/videoFailure.js';
 
-import { existsSync } from 'fs';
-import { mkdtemp } from 'fs/promises';
-import { join, basename } from 'path';
-import { tmpdir } from 'os';
-import { randomUUID } from 'crypto';
+import { existsSync } from 'node:fs';
+import { mkdtemp } from 'node:fs/promises';
+import { join, basename } from 'node:path';
+import { tmpdir } from 'node:os';
+import { randomUUID } from 'node:crypto';
 import { ensureDir, PATHS, rmGuarded } from '../../lib/fileUtils.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { maintenance } from '../../lib/maintenanceAdmission.js';

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { readdirSync, statSync } from 'fs';
-import { dirname, join, relative, resolve } from 'path';
+import { readdirSync, statSync } from 'node:fs';
+import { dirname, join, relative, resolve } from 'node:path';
 import { readText, REPO_ROOT } from '../../../../scripts/lib/guardCorpus.js';
 
 describe('managed-runtime wake ownership (issue #8104)', () => {

@@ -33,7 +33,7 @@ vi.mock('../lib/migrationMarker.js', () => ({
   writeMarker: vi.fn(async (name, payload) => { files[`/fake/data/${name}`] = JSON.stringify(payload, null, 2); }),
 }));
 
-vi.mock('fs/promises', () => ({
+vi.mock('node:fs/promises', () => ({
   readFile: vi.fn(async (path) => {
     const key = toPosix(path);
     if (key === '/fake/data/universes/index.json' && typeIndex !== null) return JSON.stringify(typeIndex);

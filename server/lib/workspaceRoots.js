@@ -2,9 +2,9 @@
  * Shared allow-list for routes that take a caller-supplied filesystem path.
  */
 
-import { existsSync, realpathSync, statSync } from 'fs';
-import { resolve, relative, isAbsolute, delimiter, basename } from 'path';
-import { homedir, tmpdir } from 'os';
+import { existsSync, realpathSync, statSync } from 'node:fs';
+import { resolve, relative, isAbsolute, delimiter, basename } from 'node:path';
+import { homedir, tmpdir } from 'node:os';
 import { ServerError } from './errorHandler.js';
 
 // Allowed workspace roots shared by routes that accept a caller-supplied

@@ -9,8 +9,8 @@
  */
 
 import { describe, it, expect, afterAll } from 'vitest';
-import { existsSync } from 'fs';
-import { join } from 'path';
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
 import { trackedSourceFiles } from '../../trackedFiles.js';
 import { readText, REPO_ROOT } from '../../../../../scripts/lib/guardCorpus.js';
 

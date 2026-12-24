@@ -28,7 +28,7 @@
  * managed-app pull.
  */
 
-import { isAbsolute } from 'path';
+import { isAbsolute } from 'node:path';
 import { PATHS } from '../lib/fileUtils.js';
 import { execGitSafe } from '../lib/execGit.js';
 import { isRepo, getDefaultBranch, getBranch, getStatusPorcelain } from './git/status.js';

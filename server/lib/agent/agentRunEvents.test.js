@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { homedir } from 'os';
+import { homedir } from 'node:os';
 import {
   AGENT_RUN_EVENT_KINDS,
   AGENT_RUN_EVENT_SCHEMA_VERSION,
@@ -167,7 +167,7 @@ describe('redactRunEventData — privacy', () => {
     // separator (`/var/log` → `~var~log`), destroying the diagnostic to protect
     // a username that is not in the string.
     vi.resetModules();
-    vi.doMock('os', async (importOriginal) => ({ ...(await importOriginal()), homedir: () => '/' }));
+    vi.doMock('node:os', async (importOriginal) => ({ ...(await importOriginal()), homedir: () => '/' }));
     const { scrubHomePath: rootScrub } = await import('./agentRunEvents.js');
     expect(rootScrub('/var/log/example.log')).toBe('/var/log/example.log');
     // Bypass probe: on a real machine the line above passes whether or not the

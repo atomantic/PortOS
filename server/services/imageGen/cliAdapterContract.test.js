@@ -4,10 +4,10 @@
 // scratch dir lives and which spawn argument can be made to throw. The adapters'
 // own prompt, argument, harvest and catalog cases stay in their suites.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { mkdir, writeFile, rm } from 'fs/promises';
-import { existsSync } from 'fs';
-import { join } from 'path';
-import { EventEmitter, once } from 'events';
+import { mkdir, writeFile, rm } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
+import { EventEmitter, once } from 'node:events';
 import { ChildProcess } from '../../lib/childProcess.js';
 import { firstSseFrame, flush, makeFakeChild, scratchEntries, sseClient } from './cliAdapter.test.fixture.js';
 
@@ -20,7 +20,7 @@ vi.mock('../../lib/backupSnapshotBoundary.js', async original => {
   } };
 });
 
-const realOs = await vi.importActual('os');
+const realOs = await vi.importActual('node:os');
 const TEST_ROOT = join(realOs.tmpdir(), `portos-cli-contract-${process.pid}-${Date.now()}`);
 const FAKE_IMAGES_DIR = join(TEST_ROOT, 'data-images');
 const FAKE_DATA_DIR = join(TEST_ROOT, 'data');
@@ -29,8 +29,8 @@ const dirs = vi.hoisted(() => ({ tmp: '' }));
 dirs.tmp = FAKE_TMP_DIR;
 // Rooting os.tmpdir() (scratch dirs) and homedir (~/.codex) under the test root
 // keeps every adapter's scratch observable without racing sibling suites.
-vi.mock('os', async () => {
-  const actual = await vi.importActual('os');
+vi.mock('node:os', async () => {
+  const actual = await vi.importActual('node:os');
   return { ...actual, tmpdir: () => dirs.tmp, homedir: () => dirs.tmp };
 });
 

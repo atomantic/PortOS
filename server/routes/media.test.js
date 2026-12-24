@@ -1,5 +1,5 @@
 import { request as httpRequest } from 'node:http';
-import { PassThrough } from 'stream';
+import { PassThrough } from 'node:stream';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import express from '../lib/http/index.js';
 import { errorMiddleware } from '../lib/errorHandler.js';

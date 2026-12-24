@@ -17,7 +17,7 @@ vi.mock('../lib/paths.js', async (importOriginal) => {
   });
 });
 
-vi.mock('os', async (importOriginal) => {
+vi.mock('node:os', async (importOriginal) => {
   const actual = await importOriginal();
   return { ...actual, userInfo: vi.fn(actual.userInfo) };
 });
@@ -58,7 +58,7 @@ vi.mock('../services/dockerEngine.js', async (importOriginal) => ({
 // Wrap fs so a test can substitute a dump source that fails mid-stream — the
 // mid-import read error the abort path exists for. Everything else delegates
 // to the real module (the suite writes real temp dumps).
-vi.mock('fs', async (importOriginal) => {
+vi.mock('node:fs', async (importOriginal) => {
   const actual = await importOriginal();
   return {
     ...actual,
@@ -77,13 +77,13 @@ vi.mock('../lib/childProcess.js', async (importOriginal) => {
 });
 
 import { POOL_CONFIG, query, checkHealth } from '../lib/db.js';
-import { userInfo } from 'os';
+import { userInfo } from 'node:os';
 import { execFile, spawn } from '../lib/childProcess.js';
-import { EventEmitter } from 'events';
-import { PassThrough, Readable, Writable } from 'stream';
-import { writeFileSync, mkdtempSync, readFileSync, createReadStream, rmSync } from 'fs';
-import { tmpdir } from 'os';
-import { join as pathJoin } from 'path';
+import { EventEmitter } from 'node:events';
+import { PassThrough, Readable, Writable } from 'node:stream';
+import { writeFileSync, mkdtempSync, readFileSync, createReadStream, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join as pathJoin } from 'node:path';
 import databaseRoutes from './database.js';
 import { PATHS } from '../lib/paths.js';
 import { createDatabaseMaintenanceJournal } from '../lib/databaseMaintenanceJournal.js';
@@ -1037,7 +1037,7 @@ describe('POST /api/database/sync endpoint safety', () => {
     'pins %s export and import to distinct endpoints with configured credentials',
     async (mode, port, targetPort) => {
       POOL_CONFIG.port = port;
-      const fsMod = await import('fs');
+      const fsMod = await import('node:fs');
       const mkdir = vi.spyOn(fsMod, 'mkdirSync').mockImplementation(() => undefined);
       const chmod = vi.spyOn(fsMod, 'chmodSync').mockImplementation(() => undefined);
       createReadStream.mockImplementationOnce(() => Readable.from([Buffer.from('SELECT 1;\n')]));
@@ -1069,7 +1069,7 @@ describe('POST /api/database/sync endpoint safety', () => {
 
   it('provisions the native role via stdin \\getenv without leaking pgPassword into argv or error logs and removes the temporary sync dump', async () => {
     POOL_CONFIG.port = 5561;
-    const fsMod = await import('fs');
+    const fsMod = await import('node:fs');
     const mkdir = vi.spyOn(fsMod, 'mkdirSync').mockImplementation(() => undefined);
     const chmod = vi.spyOn(fsMod, 'chmodSync').mockImplementation(() => undefined);
     const rm = vi.spyOn(fsMod, 'rmSync').mockImplementation(() => undefined);
@@ -1145,8 +1145,8 @@ describe('POST /api/database/sync endpoint safety', () => {
   });
 
   it('restricts export dump permissions, scrubs home paths, and removes partial dumps on failure', async () => {
-    const fsMod = await import('fs');
-    const { homedir } = await import('os');
+    const fsMod = await import('node:fs');
+    const { homedir } = await import('node:os');
     const mkdir = vi.spyOn(fsMod, 'mkdirSync').mockImplementation(() => undefined);
     const chmod = vi.spyOn(fsMod, 'chmodSync').mockImplementation(() => undefined);
     const rm = vi.spyOn(fsMod, 'rmSync').mockImplementation(() => undefined);

@@ -1,4 +1,4 @@
-import { promisify } from 'util';
+import { promisify } from 'node:util';
 import { execFile } from '../lib/childProcess.js';
 import { isSettledProcessState } from '../lib/processSettledState.js';
 

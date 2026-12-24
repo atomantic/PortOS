@@ -11,7 +11,7 @@
  * and its shipped key order (`syncOrchestrator` compares a stored snapshot by `JSON.stringify`), so a NEW category is added here and in its slice.
  */
 
-import { join } from 'path';
+import { join } from 'node:path';
 import { PATHS, tryReadFile, safeJSONParse } from './fileUtils.js';
 import { CREATIVE_MEDIA_SCHEMA_VERSIONS } from './schemaVersions/creativeMedia.js';
 import { MUSIC_SCHEMA_VERSIONS } from './schemaVersions/music.js';

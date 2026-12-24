@@ -1,10 +1,10 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { mkdir, readFile, rm, writeFile } from 'fs/promises';
-import { dirname, join } from 'path';
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
 import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../lib/mockPathsDataRoot.js';
 
 const fault = vi.hoisted(() => ({ path: null }));
-vi.mock('fs/promises', async (original) => {
+vi.mock('node:fs/promises', async (original) => {
   const fs = await original();
   return { ...fs, readFile: (...args) => String(args[0]) === fault.path
     ? Promise.reject(Object.assign(new Error('injected read failure'), { code: 'EACCES' }))
@@ -29,7 +29,7 @@ vi.mock('./aiProvider.js', () => ({ callProviderAISimple: vi.fn(), parseLLMJSON:
 vi.mock('./promptRunner.js', () => ({ runPromptThroughProvider: vi.fn() }));
 vi.mock('../lib/db.js', () => ({ query: async () => ({ rows: [] }), ensureSchema: async () => {} }));
 vi.mock('./brain/brainStorage.js', async () => {
-  const { EventEmitter } = await import('events');
+  const { EventEmitter } = await import('node:events');
   return { brainEvents: new EventEmitter(), now: () => new Date().toISOString(),
     getAll: async () => [], listStoredIds: async () => [], getById: async () => null };
 });
@@ -43,7 +43,7 @@ vi.mock('./calendarAccounts.js', () => ({}));
 vi.mock('./identity.js', () => ({ reconcileCalendarProgress: vi.fn(), getGoals: async () => ({ goals: [] }) }));
 
 vi.mock('./settings.js', async () => {
-  const { EventEmitter } = await import('events');
+  const { EventEmitter } = await import('node:events');
   return { settingsEvents: new EventEmitter(), getSettings: async () => ({
     mortalloom: { enabled: false, path: join(lazyTempDataRoot('portos-personal-read-safety-'), 'mortal-source.json') },
   }) };

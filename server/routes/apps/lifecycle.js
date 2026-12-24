@@ -14,7 +14,7 @@
 
 import { Router } from '../../lib/http/index.js';
 import { validateRequest } from '../../lib/validateRequest.js';
-import { join, extname } from 'path';
+import { join, extname } from 'node:path';
 import { tryReadFile, safeJSONParse } from '../../lib/fileUtils.js';
 import * as appsService from '../../services/apps.js';
 import { notifyAppsChanged, PORTOS_APP_ID } from '../../services/apps.js';

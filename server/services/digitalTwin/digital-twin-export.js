@@ -1,4 +1,4 @@
-import { join } from 'path';
+import { join } from 'node:path';
 import { getStories } from '../autobiography.js';
 import { getGenomeSummary } from '../genome.js';
 import { getTasteProfile } from '../taste-questionnaire.js';

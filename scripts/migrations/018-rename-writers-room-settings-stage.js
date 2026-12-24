@@ -58,9 +58,9 @@
  * the post-rename sample copy).
  */
 
-import { readFile, writeFile, unlink, stat } from 'fs/promises';
-import { join } from 'path';
-import { createHash } from 'crypto';
+import { readFile, writeFile, unlink, stat } from 'node:fs/promises';
+import { join } from 'node:path';
+import { createHash } from 'node:crypto';
 
 const STAGE_CONFIG_REL_PATH = 'data/prompts/stage-config.json';
 const SAMPLE_CONFIG_REL_PATH = 'data.reference/prompts/stage-config.json';

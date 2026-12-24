@@ -10,7 +10,7 @@
 import { emitToOperatorsOn } from '../socketIo.js';
 import { ensureDir, PATHS } from '../../lib/fileUtils.js';
 import { registerShutdownHook } from '../../lib/lifecycle/shutdownHooks.js';
-import { join } from 'path';
+import { join } from 'node:path';
 import { attachAllWatchers, attachWatcher, detachWatcher, shutdownAllWatchers, quiesceAllWatchersForExit, listAttachedWatchers } from './watcher.js';
 import { sharingEvents } from './importer.js';
 import { installSubscriptionListener, uninstallSubscriptionListener } from './subscriptions.js';

@@ -1,16 +1,16 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { mkdtemp, rm, writeFile } from 'fs/promises';
-import { join } from 'path';
-import { tmpdir } from 'os';
-import { EventEmitter } from 'events';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { EventEmitter } from 'node:events';
 
 // Synthetic command results drive real spawn/stream lifecycle observation.
-vi.mock('child_process', async (importOriginal) => {
+vi.mock('node:child_process', async (importOriginal) => {
   const actual = await importOriginal();
   return { ...actual, spawn: vi.fn() };
 });
 
-import { spawn } from 'child_process';
+import { spawn } from 'node:child_process';
 import { createProviderService } from './providers.js';
 import { pinPlatform } from '../testHelper.js';
 

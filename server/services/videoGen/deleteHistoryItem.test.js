@@ -11,7 +11,7 @@
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { join } from 'path';
+import { join } from 'node:path';
 
 const MOCK_PATHS = {
   root: '/mock/root',
@@ -64,8 +64,8 @@ vi.mock('../hfToken.js', () => ({
 const trashFiles = vi.fn(async () => {});
 vi.mock('../../lib/trashFiles.js', () => ({ trashFiles }));
 const unlink = vi.fn(async () => {});
-vi.mock('fs/promises', () => ({ unlink, writeFile: vi.fn(async () => {}), copyFile: vi.fn(async () => {}) }));
-vi.mock('fs', () => ({ existsSync: vi.fn(() => true), statSync: vi.fn(() => ({ size: 1000 })) }));
+vi.mock('node:fs/promises', () => ({ unlink, writeFile: vi.fn(async () => {}), copyFile: vi.fn(async () => {}) }));
+vi.mock('node:fs', () => ({ existsSync: vi.fn(() => true), statSync: vi.fn(() => ({ size: 1000 })) }));
 
 // The history store the delete reads/writes. mutateVideoHistory applies the
 // mutator to the live list so the test can assert the entry really left.

@@ -3,7 +3,7 @@
  * daily-log composition for the MortalLoom iCloud store.
  */
 
-import { randomUUID } from 'crypto';
+import { randomUUID } from 'node:crypto';
 import { isPlainObject } from '../../lib/objects.js';
 import { isMortalLoomEnabled, readEnabledStore } from './icloudWatcher.js';
 

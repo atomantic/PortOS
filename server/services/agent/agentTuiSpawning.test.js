@@ -23,9 +23,9 @@ import {
   installTuiRuntimeHooks,
 } from './agentTuiSpawning.test.fixture.js';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { join } from 'path';
+import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { readFile } from 'fs/promises';
+import { readFile } from 'node:fs/promises';
 import { execFile } from '../../lib/childProcess.js';
 import { maintenance } from '../../lib/maintenanceAdmission.js';
 import { buildTuiSpawnConfig, } from './agentTuiSpawning.js';

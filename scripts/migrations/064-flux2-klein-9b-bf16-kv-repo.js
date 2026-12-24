@@ -20,9 +20,9 @@
  * writing.
  */
 
-import { readFile } from 'fs/promises';
+import { readFile } from 'node:fs/promises';
 import { atomicWrite } from '../../server/lib/fileUtils.js';
-import { join } from 'path';
+import { join } from 'node:path';
 
 const REL_PATH = 'data/media-models.json';
 

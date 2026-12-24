@@ -52,7 +52,7 @@ vi.mock('./tribeOutreach.js', () => ({ findUnansweredTribeThreads: vi.fn(async (
 vi.mock('../lib/memoryStats.js', () => ({
   getMemoryStats: vi.fn(async () => mock.memory)
 }));
-vi.mock('os', async original => {
+vi.mock('node:os', async original => {
   const os = await original();
   return { ...os, default: { ...os.default, loadavg: () => [100], cpus: () => [{}] } };
 });

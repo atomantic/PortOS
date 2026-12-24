@@ -2,7 +2,7 @@
 
 import { prepareProductionReview, attachProductionPilotProof } from './productionReviewService.js';
 import { productionReadiness, productionProofNeedsRender } from '../productionReview.js';
-import { randomUUID } from 'crypto';
+import { randomUUID } from 'node:crypto';
 import { ServerError } from '../../../lib/errorHandler.js';
 import { requireProject } from '../requireProject.js';
 import { isFreeProvider } from '../../../lib/modelPricing.js';

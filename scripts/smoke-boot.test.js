@@ -8,9 +8,9 @@
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import { EventEmitter } from 'node:events';
 import { createServer } from 'node:http';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'fs';
-import { tmpdir } from 'os';
-import { join } from 'path';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { buildSmokeEnv, checkSignIn, createSmokeRoot, monitorSmokeChild, SMOKE_DATABASE } from './smoke-boot.js';
 import { DATA_ROOT_ENV, resolveInstallRoot } from '../server/lib/dataRoot.js';
 

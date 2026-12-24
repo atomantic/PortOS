@@ -12,7 +12,7 @@
  * server boot; it only listens.
  */
 
-import { basename } from 'path';
+import { basename } from 'node:path';
 import { emitToOperators } from './socketIo.js';
 import { mediaJobEvents } from './mediaJobQueue/index.js';
 import { withBackupAssetPublication } from '../lib/backupSnapshotBoundary.js';

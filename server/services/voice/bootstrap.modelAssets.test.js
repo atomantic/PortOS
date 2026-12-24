@@ -3,13 +3,13 @@
 // in lib/voice/modelAssets.js is exercised end to end through bootstrap.js.
 
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { mkdirSync, rmSync, writeFileSync } from 'fs';
-import { join } from 'path';
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 
 const home = vi.hoisted(() => ({ dir: '' }));
-vi.mock('os', async (importOriginal) => {
+vi.mock('node:os', async (importOriginal) => {
   const actual = await importOriginal();
-  const fs = await import('fs');
+  const fs = await import('node:fs');
   home.dir = fs.mkdtempSync(actual.tmpdir() + '/voice-bootstrap-');
   return { ...actual, default: { ...actual, homedir: () => home.dir }, homedir: () => home.dir };
 });

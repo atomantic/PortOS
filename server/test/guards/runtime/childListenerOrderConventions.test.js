@@ -8,7 +8,7 @@
  */
 
 import { describe, it, expect, afterAll } from 'vitest';
-import { join } from 'path';
+import { join } from 'node:path';
 import { matchBracket, parseCallbackAt } from '../../../lib/sourceScan.js';
 import { blankLiterals } from '../../guardSources.js';
 import { readText, REPO_ROOT, trackedFiles } from '../../../../scripts/lib/guardCorpus.js';

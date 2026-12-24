@@ -3,7 +3,7 @@
  * Preserve legacy registry shapes without bootstrapping or rewriting the registry.
  */
 
-import { join } from 'path';
+import { join } from 'node:path';
 import { PATHS, readJSONFile, expandHome } from '../../lib/fileUtils.js';
 
 const ROOT_DIR = PATHS.root;

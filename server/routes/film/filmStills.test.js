@@ -1,5 +1,5 @@
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { rm } from 'fs/promises';
+import { rm } from 'node:fs/promises';
 import { makePathsProxy, lazyTempDataRoot } from '../../lib/mockPathsDataRoot.js';
 import express from '../../lib/http/index.js';
 import { errorMiddleware } from '../../lib/errorHandler.js';
@@ -11,8 +11,8 @@ import { listCharacters } from '../../services/writersRoom/characters.js';
 import { listPlaces } from '../../services/writersRoom/places.js';
 import { PATHS } from '../../lib/fileUtils.js';
 import { createProductionRule, deleteProductionRule, setProjectHouseRules } from '../../services/productionRules/store.js';
-import { mkdir, writeFile } from 'fs/promises';
-import { join } from 'path';
+import { mkdir, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 
 const CODEX = { imageGen: { mode: 'codex', codex: { enabled: true } } };
 const state = vi.hoisted(() => ({ enqueue: vi.fn(), room: vi.fn(), jobs: [], settings: null, sheets: {}, linked: [] }));

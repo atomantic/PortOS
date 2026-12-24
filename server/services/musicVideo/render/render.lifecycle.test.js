@@ -36,8 +36,8 @@ const h = vi.hoisted(() => {
 
 vi.mock('../../pipeline/projectVoiceOver.js', () => ({ mixProjectVoices: vi.fn() }));
 vi.mock('../../../lib/childProcess.js', async (importOriginal) => ({ ...(await importOriginal()), spawn: h.spawn }));
-vi.mock('fs', () => ({ existsSync: vi.fn(() => true), statSync: () => ({ isFile: () => true }) }));
-vi.mock('fs/promises', () => ({ unlink: vi.fn(async () => {}), readdir: vi.fn(async () => []), rm: vi.fn(async () => {}), stat: vi.fn(async () => ({ isFile: () => true })) }));
+vi.mock('node:fs', () => ({ existsSync: vi.fn(() => true), statSync: () => ({ isFile: () => true }) }));
+vi.mock('node:fs/promises', () => ({ unlink: vi.fn(async () => {}), readdir: vi.fn(async () => []), rm: vi.fn(async () => {}), stat: vi.fn(async () => ({ isFile: () => true })) }));
 vi.mock('../../../lib/fileUtils.js', () => ({
   ensureDir: vi.fn(async () => {}),
   PATHS: { videos: '/data/videos', videoThumbnails: '/data/thumbs', music: '/data/music', images: '/data/images', data: '/data' },
@@ -102,7 +102,7 @@ import { appendStatsOutro } from '../statsOutro.js';
 import { applyFrameHold } from '../frameHold.js';
 import { withRenderCleanupReservation } from './renderCleanupActivity.js';
 import { stitchSegments } from './shotSegmentRender.js';
-import { unlink } from 'fs/promises';
+import { unlink } from 'node:fs/promises';
 import { join } from 'node:path';
 import { musicVideoEvents } from '../events.js';
 import { broadcastSse, closeJobAfterDelay } from '../../../lib/sseUtils.js';

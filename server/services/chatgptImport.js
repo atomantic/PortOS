@@ -20,9 +20,9 @@
  * optional `{ assetResolver }`; when omitted they behave exactly as before.
  */
 
-import { join } from 'path';
+import { join } from 'node:path';
 import { CHATGPT_ROLE_LABELS, OWN_WRITING_MIN_WORDS, stripChatgptCitations } from '../lib/chatgptText.js';
-import { readdir, readFile, stat, unlink } from 'fs/promises';
+import { readdir, readFile, stat, unlink } from 'node:fs/promises';
 import { withBackupAssetPublication } from '../lib/backupSnapshotBoundary.js';
 import { atomicWrite, ensureDir, PATHS, tryReadFile, safeJSONParse, safeDate } from '../lib/fileUtils.js';
 import { mapWithConcurrency } from '../lib/mapWithConcurrency.js';

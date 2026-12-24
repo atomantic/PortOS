@@ -6,10 +6,10 @@
  * file, check that it is the requested song, and import it directly. Retries
  * reuse submitted song ids so a failed export never repeats Create.
  */
-import { copyFile, mkdtemp, open, rm } from 'fs/promises';
-import { join } from 'path';
-import { tmpdir } from 'os';
-import { promisify } from 'util';
+import { copyFile, mkdtemp, open, rm } from 'node:fs/promises';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { promisify } from 'node:util';
 import { execFile } from '../../../lib/childProcess.js';
 import { safeChildProcessOptions } from '../../../lib/processEnv.js';
 import { ServerError } from '../../../lib/errorHandler.js';

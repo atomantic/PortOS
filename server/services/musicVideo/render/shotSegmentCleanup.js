@@ -1,9 +1,9 @@
 /** Inventory and prune obsolete Music Video render cache entries. */
 
-import { existsSync } from 'fs';
+import { existsSync } from 'node:fs';
 import { isDeepStrictEqual } from 'node:util';
-import { readdir, rm, stat } from 'fs/promises';
-import { join } from 'path';
+import { readdir, rm, stat } from 'node:fs/promises';
+import { join } from 'node:path';
 import { atomicWrite, readJSONFile } from '../../../lib/fileUtils.js';
 import { isFilmLookNeutral, normalizeFilmLook } from '../../../lib/film/filmLook.js';
 import { isProjectRenderActive, projectRenders } from './renderActivityState.js';

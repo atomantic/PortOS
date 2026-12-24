@@ -5,7 +5,7 @@
  * Helps users quickly create tasks for frequently needed operations.
  */
 
-import { join } from 'path';
+import { join } from 'node:path';
 import { atomicWrite, ensureDir, readJSONFile, PATHS } from '../lib/fileUtils.js';
 import { createFileWriteQueue } from '../lib/fileWriteQueue.js';
 import { SLASHDO_WORKFLOWS } from '../lib/slashdoCatalog.js';

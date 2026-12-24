@@ -1,6 +1,6 @@
 import { vi, beforeEach, afterEach } from 'vitest';
-import { existsSync, statSync } from 'fs';
-import { readFile, } from 'fs/promises';
+import { existsSync, statSync } from 'node:fs';
+import { readFile, } from 'node:fs/promises';
 import { execFile } from '../../lib/childProcess.js';
 import { spawnTuiAgent } from './agentTuiSpawning.js';
 import { spawnTuiSessionViaRunner } from '../cos/cosRunnerClient.js';
@@ -156,7 +156,7 @@ vi.mock('../../lib/backupSnapshotBoundary.js', async importOriginal => ({
   withBackupAssetPublication: async work => work(),
 }));
 
-vi.mock('fs', () => ({
+vi.mock('node:fs', () => ({
   readdirSync: vi.fn().mockReturnValue([]),
   // Default: no .agent-done sentinel on disk. The completion-sentinel test
   // overrides this to true. Re-set in beforeEach so it can't leak between tests.
@@ -173,7 +173,7 @@ vi.mock('fs', () => ({
   }),
 }));
 
-vi.mock('fs/promises', () => ({
+vi.mock('node:fs/promises', () => ({
   writeFile: vi.fn().mockResolvedValue(undefined),
   rename: vi.fn().mockResolvedValue(undefined),
   chmod: vi.fn().mockResolvedValue(undefined),

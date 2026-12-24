@@ -1,4 +1,4 @@
-import { createHash } from 'crypto';
+import { createHash } from 'node:crypto';
 import { fetchPublicBinary } from '../lib/safeUrlFetch.js';
 
 const MAX_DOWNLOAD_BYTES = 5 * 1024 * 1024;

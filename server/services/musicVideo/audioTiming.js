@@ -4,7 +4,7 @@
  * existing db-primary project, under its write lock.
  */
 import { sha256File as sourceHash } from '../../lib/fileCore.js';
-import { basename, join } from 'path';
+import { basename, join } from 'node:path';
 import { ServerError } from '../../lib/errorHandler.js';
 import { canonicalSnapshotChecksum as checksum } from '../../lib/snapshotChecksum.js';
 import { PATHS } from '../../lib/fileUtils.js';

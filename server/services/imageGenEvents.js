@@ -1,5 +1,5 @@
 import { runOutsideBackupAssetPublication } from '../lib/backupSnapshotBoundary.js';
-import { EventEmitter } from 'events';
+import { EventEmitter } from 'node:events';
 import { makeEmitterFaultIsolating } from '../lib/faultIsolatedEmitter.js';
 
 export const imageGenEvents = makeEmitterFaultIsolating(new EventEmitter());

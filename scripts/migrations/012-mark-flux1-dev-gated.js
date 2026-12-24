@@ -13,8 +13,8 @@
  * user who customized/renamed the entry, and exits without writing.
  */
 
-import { readFile, writeFile } from 'fs/promises';
-import { join } from 'path';
+import { readFile, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 
 const REL_PATH = 'data/media-models.json';
 

@@ -1,9 +1,9 @@
 /** The boot smoke's open read check, against a stand-in server. The real run is `npm run smoke`. */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createServer } from 'node:http';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs';
-import { tmpdir } from 'os';
-import { join } from 'path';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { DEV_PROXY_CLIENT_ADDRESS_HEADER } from '../../lib/portosAuthCore.js';
 import { APP_READ_ACCESS, openApp } from '../../server/lib/apps/readAccess.js';
 import { openSettings, SETTINGS_READ_ACCESS } from '../../server/lib/settings/readAccess.js';

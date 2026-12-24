@@ -1,8 +1,8 @@
 /** Explicit, dry-run-first recovery for premature legacy import markers.
  * Reuses the importers' INSERT mappings; never changes markers or source files.
  */
-import { readdir } from 'fs/promises';
-import { join, relative } from 'path';
+import { readdir } from 'node:fs/promises';
+import { join, relative } from 'node:path';
 import { isDirectlyInvoked } from '../../scripts/lib/directInvocation.js';
 import { PATHS } from '../lib/fileUtils.js';
 import { query, close } from '../lib/db.js';

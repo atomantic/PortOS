@@ -14,7 +14,7 @@
  * git listing and the agent list stay with the caller.
  */
 
-import { isAbsolute } from 'path';
+import { isAbsolute } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { isPlainObject } from './objects.js';
 import { prHeldForOperator } from './prDisposition.js';

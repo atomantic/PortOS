@@ -30,10 +30,10 @@
 import { requireTrustedMusicVideoSource } from '../importedSourceTrust.js';
 import { requireExecutableFilmSource } from '../../film/owner.js';
 import { spawn } from '../../../lib/childProcess.js';
-import { existsSync } from 'fs';
-import { readdir, unlink } from 'fs/promises';
-import { basename, join } from 'path';
-import { tmpdir } from 'os';
+import { existsSync } from 'node:fs';
+import { readdir, unlink } from 'node:fs/promises';
+import { basename, join } from 'node:path';
+import { tmpdir } from 'node:os';
 import { isMaintenanceHold, maintenance } from '../../../lib/maintenanceAdmission.js';
 import { PATHS } from '../../../lib/fileUtils.js';
 import { ServerError } from '../../../lib/errorHandler.js';

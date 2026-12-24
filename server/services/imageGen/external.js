@@ -10,8 +10,8 @@ import { publishImageFiles } from './publication.js';
 import { rejectDegenerateFrame } from './frameGuard.js';
 import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js';
 
-import { join } from 'path';
-import { createHash, randomUUID } from 'crypto';
+import { join } from 'node:path';
+import { createHash, randomUUID } from 'node:crypto';
 import { getSettings } from '../settings.js';
 import { atomicWrite, ensureDir, PATHS, UUID_RE } from '../../lib/fileUtils.js';
 import { ServerError } from '../../lib/errorHandler.js';

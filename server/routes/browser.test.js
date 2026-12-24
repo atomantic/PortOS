@@ -29,7 +29,7 @@ import { errorMiddleware } from '../lib/errorHandler.js';
 // Default: every hostname resolves to a public address (allowed). Individual
 // tests override this to simulate a hostname that rebinds to a blocked IP.
 const lookup = vi.fn(async () => ({ address: '93.184.216.34', family: 4 }));
-vi.mock('dns/promises', () => ({ default: { lookup }, lookup }));
+vi.mock('node:dns/promises', () => ({ default: { lookup }, lookup }));
 
 const navigateToUrlPinned = vi.fn(async (url) => ({ id: 'tab-1', url }));
 vi.mock('../services/browserService.js', () => ({

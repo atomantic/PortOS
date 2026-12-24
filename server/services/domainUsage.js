@@ -14,7 +14,7 @@
  * roll over together). All writes serialize on a single file write tail.
  */
 
-import { join } from 'path';
+import { join } from 'node:path';
 import { PATHS, atomicWrite, readJSONFile } from '../lib/fileUtils.js';
 import { createFileWriteQueue } from '../lib/fileWriteQueue.js';
 import { DOMAIN_IDS } from '../lib/domainAutonomy.js';

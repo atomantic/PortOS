@@ -24,8 +24,8 @@
  * Full story in docs/PORTS.md.
  */
 import { describe, it, expect } from 'vitest';
-import { readFileSync } from 'fs';
-import { join } from 'path';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 
 import { NAV_COMMANDS } from '../../../lib/navManifest.js';
 import { ASSET_ROUTE_PREFIXES, SERVER_OWNED_PREFIXES } from '../../../lib/assetRoutePrefixes.js';

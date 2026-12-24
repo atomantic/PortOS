@@ -1,6 +1,6 @@
 /** Compose the AI Toolkit provider service, including provider records, model catalogs, refresh groups, and execution modes. */
 
-import { join } from 'path';
+import { join } from 'node:path';
 import { createProviderCrudService } from './internal/providerCrudService.js';
 import { createProviderCatalogService } from './internal/providerCatalogService.js';
 import { createProviderServiceState } from './internal/providerServiceState.js';

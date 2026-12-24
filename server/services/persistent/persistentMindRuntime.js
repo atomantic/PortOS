@@ -1,6 +1,6 @@
 /** Live, machine-local telemetry for the persistent Chief-of-Staff mind. */
 
-import os from 'os';
+import os from 'node:os';
 import { localRuntimeForProvider } from '../../lib/localProviderRuntime.js';
 import { getMemoryStats } from '../../lib/memoryStats.js';
 import { probeOpenAiModels } from '../../lib/openAiModelsProbe.js';

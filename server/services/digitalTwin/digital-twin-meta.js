@@ -1,5 +1,5 @@
-import { readFile, readdir } from 'fs/promises';
-import { join } from 'path';
+import { readFile, readdir } from 'node:fs/promises';
+import { join } from 'node:path';
 import { digitalTwinEvents } from './digitalTwinEvents.js';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { digitalTwinMetaSchema } from '../../lib/digitalTwinSchemas.js';

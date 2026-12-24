@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { mkdtempSync, rmSync, existsSync, writeFileSync, readdirSync, mkdirSync } from 'fs';
-import { tmpdir } from 'os';
-import { join } from 'path';
+import { mkdtempSync, rmSync, existsSync, writeFileSync, readdirSync, mkdirSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { vi } from 'vitest';
 import { SHARING_SCHEMA_VERSION } from './version.js';
 import { makePathsProxy } from '../../lib/mockPathsDataRoot.js';
@@ -384,7 +384,7 @@ describe('sharing/manifest activity ordering', () => {
     ];
     for (const f of files) writeFileSync(join(dir, f), '{}');
     const past = new Date('2026-11-01T00:00:00Z');
-    const { utimesSync } = await import('fs');
+    const { utimesSync } = await import('node:fs');
     utimesSync(join(dir, files[0]), past, past);
     utimesSync(join(dir, files[1]), past, past);
     utimesSync(join(dir, files[2]), new Date(), new Date());

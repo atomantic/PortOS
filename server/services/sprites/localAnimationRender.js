@@ -26,7 +26,7 @@
  * genuinely-live multi-hour render from one the server died in the middle of.
  */
 
-import { join } from 'path';
+import { join } from 'node:path';
 import { PATHS, pathExists, copyFileGuarded, sha256File } from '../../lib/fileUtils.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { getVideoModels, requiredModelCacheGroups } from '../../lib/mediaModels.js';

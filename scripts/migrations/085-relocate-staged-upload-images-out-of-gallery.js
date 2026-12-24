@@ -38,8 +38,8 @@
  * and logged, never overwritten.
  */
 
-import { mkdir, readdir, rename, stat } from 'fs/promises';
-import { join } from 'path';
+import { mkdir, readdir, rename, stat } from 'node:fs/promises';
+import { join } from 'node:path';
 
 const IMAGES_DIR = 'images';
 const IMAGE_REFS_DIR = 'image-refs';

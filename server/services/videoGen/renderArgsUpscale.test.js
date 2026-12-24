@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { existsSync } from 'fs';
+import { existsSync } from 'node:fs';
 
 // The generative-upscale runtimes are BYO-venv checkouts that do not exist on
 // CI (and are the capability gate that keeps #6511 off until #6512/#6513 land),

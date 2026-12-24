@@ -1,8 +1,8 @@
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { readFileSync } from 'fs';
-import { readFile, rm, writeFile } from 'fs/promises';
-import { join } from 'path';
-import { setImmediate } from 'timers/promises';
+import { readFileSync } from 'node:fs';
+import { readFile, rm, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { setImmediate } from 'node:timers/promises';
 import { mockPathsDataRoot } from '../lib/mockPathsDataRoot.js';
 
 const { tempRoot, makeProxy, spies, cleanup } = mockPathsDataRoot({
@@ -16,8 +16,8 @@ vi.mock('../lib/fileUtils.js', async () => {
   return makeProxy(actual);
 });
 
-vi.mock('fs/promises', async () => {
-  const actual = await vi.importActual('fs/promises');
+vi.mock('node:fs/promises', async () => {
+  const actual = await vi.importActual('node:fs/promises');
   return { ...actual, readFile: vi.fn(actual.readFile) };
 });
 
@@ -32,7 +32,7 @@ vi.mock('./userTimezone.js', async () => {
 
 const { atomicWrite } = await import('../lib/fileUtils.js');
 const fileUtils = await vi.importActual('../lib/fileUtils.js');
-const { readFile: realReadFile } = await vi.importActual('fs/promises');
+const { readFile: realReadFile } = await vi.importActual('node:fs/promises');
 
 const {
   addIntervention,

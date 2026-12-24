@@ -8,7 +8,7 @@
  * service layer rather than inline in the route.
  */
 
-import { stat } from 'fs/promises';
+import { stat } from 'node:fs/promises';
 import {
   REQUIRED_PACKAGES, detectArm64Python, HOST_ARCH, hostIsAppleSilicon, probePythonHealth, pipNameFor,
 } from '../../lib/pythonSetup.js';

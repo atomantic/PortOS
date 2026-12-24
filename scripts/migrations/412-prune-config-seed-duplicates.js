@@ -20,9 +20,9 @@
  * keeping any key the user changed. The file is deleted if nothing is left.
  */
 
-import { readFile, rm } from 'fs/promises';
-import { existsSync } from 'fs';
-import { join } from 'path';
+import { readFile, rm } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
 import { writeJsonAtomic } from './_lib.js';
 
 /**

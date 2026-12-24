@@ -11,9 +11,9 @@
  * The memo holds the MERGED table (never `null` once resolved: `walk` is always present).
  */
 
-import { readFileSync } from 'fs';
-import { join } from 'path';
-import { fileURLToPath } from 'url';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { PATHS } from './fileUtils.js';
 import {
   ANIMATION_TRACKS, WALK_TRACK, assertAnimationTrackRows, getAnimationTrack,

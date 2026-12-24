@@ -6,9 +6,9 @@
  */
 import { probeCdpVersion } from './cdpProbe.js';
 import { spawn } from '../server/lib/childProcess.js';
-import { readFile, mkdir } from 'fs/promises';
-import { resolve, join } from 'path';
-import { platform, homedir } from 'os';
+import { readFile, mkdir } from 'node:fs/promises';
+import { resolve, join } from 'node:path';
+import { platform, homedir } from 'node:os';
 import { applyDownloadDirPreference, createChromeLauncher, ensureDirectory, systemErrorCode } from './chromeLaunch.js';
 import { createBrowserHealthServer } from './healthServer.js';
 import { isDirectlyInvoked } from '../scripts/lib/directInvocation.js';

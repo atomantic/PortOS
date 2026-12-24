@@ -1,13 +1,13 @@
 import { recordingOperatorIo } from '../test/recordingOperatorIo.js';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import express from '../lib/http/index.js';
-import { basename } from 'path';
+import { basename } from 'node:path';
 
 vi.mock('../lib/fileUtils.js', async importOriginal => ({
   ...await importOriginal(), ensureDir: vi.fn(async () => {}),
   readJSONFile: vi.fn(), atomicWrite: vi.fn(),
 }));
-vi.mock('fs/promises', () => ({ readdir: vi.fn(), unlink: vi.fn() }));
+vi.mock('node:fs/promises', () => ({ readdir: vi.fn(), unlink: vi.fn() }));
 vi.mock('./calendarAccounts.js', () => ({
   getAccount: vi.fn(), listAccounts: vi.fn(), updateSyncStatus: vi.fn(async () => {}),
   updateSubcalendars: vi.fn(), mergeDiscoveredSubcalendars: vi.fn(), deleteAccount: vi.fn(),
@@ -36,7 +36,7 @@ vi.mock('./calendarApi.js', () => ({ createCalendarApi: vi.fn() }));
 
 import { atomicWrite, readJSONFile } from '../lib/fileUtils.js';
 import { request } from '../lib/testHelper.js';
-import { readdir, unlink } from 'fs/promises';
+import { readdir, unlink } from 'node:fs/promises';
 import { createCalendarApi } from './calendarApi.js';
 import calendarRoutes from '../routes/calendar.js';
 import { deleteAccount, getAccount, listAccounts, updateSubcalendars, updateSyncStatus } from './calendarAccounts.js';

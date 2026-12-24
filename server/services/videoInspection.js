@@ -8,9 +8,9 @@
  * `PATHS.videoThumbnails` (regenerable local media derivatives served through
  * the authenticated `/data/video-thumbnails/*` mount).
  */
-import { createHash } from 'crypto';
-import { access, readFile, stat, writeFile } from 'fs/promises';
-import { join } from 'path';
+import { createHash } from 'node:crypto';
+import { access, readFile, stat, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { ServerError } from '../lib/errorHandler.js';
 import { atomicWrite, ensureDir } from '../lib/fileCore.js';
 import {

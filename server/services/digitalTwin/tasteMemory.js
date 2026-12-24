@@ -7,7 +7,7 @@
  * click or on the schedule the user turned on. The record of the last run that
  * sent something, with the exact prompt, stays on this machine.
  */
-import { join } from 'path';
+import { join } from 'node:path';
 import { v4 as uuidv4 } from '../../lib/uuid.js';
 import { atomicWrite, PATHS, readJSONFile } from '../../lib/fileUtils.js';
 import { createMutex } from '../../lib/asyncMutex.js';

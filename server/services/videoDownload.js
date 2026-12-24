@@ -22,9 +22,9 @@
  * map, and the `source: 'download'` video-history entry.
  */
 
-import { basename, join } from 'path';
-import { access } from 'fs/promises';
-import { randomUUID } from 'crypto';
+import { basename, join } from 'node:path';
+import { access } from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
 import { CANCEL_ALREADY_TERMINAL } from '../lib/cancelResponse.js';
 import { ServerError } from '../lib/errorHandler.js';
 import { shortId, PATHS, unlinkGuarded } from '../lib/fileUtils.js';

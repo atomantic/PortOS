@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { join } from 'path';
+import { join } from 'node:path';
 import { PATHS } from '../lib/fileUtils.js';
 
 const addTask = vi.fn();
@@ -18,7 +18,7 @@ vi.mock('./malwareScanReports.js', () => ({
   prepareScanReportDirectory: vi.fn(async () => {}),
   reportPathForId: (id) => `/scans/${id}.md`,
 }));
-vi.mock('fs', () => ({ existsSync: (...args) => existsSync(...args) }));
+vi.mock('node:fs', () => ({ existsSync: (...args) => existsSync(...args) }));
 vi.mock('./repoCloner.js', async () => ({
   isDerivedClonePath: (await vi.importActual('./repoCloner.js')).isDerivedClonePath,
   pullRepo: (...args) => pullRepo(...args),

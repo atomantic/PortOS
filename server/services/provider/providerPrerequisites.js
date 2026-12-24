@@ -42,7 +42,7 @@ import { applyCredentialBootstrap } from '../../lib/credentialBootstrap.js';
 import { peekCodexAccountReadiness } from '../codexAppServer.js';
 import { getCodexOssSupport, peekCodexOssSupport, refreshCodexOssSupportInBackground } from '../codexOssSupport.js';
 import { codexOssLocalProvider } from '../../lib/provider/providerModels.js';
-import { delimiter, isAbsolute } from 'path';
+import { delimiter, isAbsolute } from 'node:path';
 import {
   getProviderRuntime,
   getProviderRuntimeStatus,

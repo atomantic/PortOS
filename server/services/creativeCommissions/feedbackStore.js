@@ -22,8 +22,8 @@
  * imports the `*ForSync` facades below, exactly as it imports writersRoom/sync.js.
  */
 
-import { join } from 'path';
-import { randomUUID } from 'crypto';
+import { join } from 'node:path';
+import { randomUUID } from 'node:crypto';
 import { PATHS } from '../../lib/fileUtils.js';
 import { POSTGRES_SETUP_HINT } from '../../lib/pgFileFacade.js';
 import {

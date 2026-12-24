@@ -11,8 +11,8 @@
  * `PATHS.trainingRuns` aliases are captured at load and ignore a test's redirected root.
  */
 
-import { readFile, readdir } from 'fs/promises';
-import { join } from 'path';
+import { readFile, readdir } from 'node:fs/promises';
+import { join } from 'node:path';
 import { PATHS } from '../lib/fileUtils.js';
 import { isDetachedRunning } from '../lib/detachedSpawn.js';
 import { maintenance } from '../lib/maintenanceAdmission.js';

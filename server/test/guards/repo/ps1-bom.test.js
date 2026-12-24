@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { trackedFiles } from '../../../../scripts/lib/trackedFiles.js';
-import { readFileSync } from 'fs';
-import { join } from 'path';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 
 // Regression guard for issue #1788: setup.ps1 failed to parse on Windows
 // PowerShell 5.1 ("string is missing the terminator" / "missing closing '}'").

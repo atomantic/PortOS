@@ -29,8 +29,8 @@
  */
 
 import { dependencyWorkspaces } from '../../scripts/lib/workspaceDependencies.js';
-import { join } from 'path';
-import { stat, readdir } from 'fs/promises';
+import { join } from 'node:path';
+import { stat, readdir } from 'node:fs/promises';
 import { PATHS } from '../lib/fileUtils.js';
 import { execGit } from '../lib/execGit.js';
 import { parseSubmoduleStatusLine } from '../lib/gitOutputParsers.js';

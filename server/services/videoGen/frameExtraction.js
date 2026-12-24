@@ -1,9 +1,9 @@
 /** Video frame extraction and evaluation-frame sampling. */
 
-import { existsSync, statSync } from 'fs';
-import { join } from 'path';
-import { randomUUID } from 'crypto';
-import { tmpdir } from 'os';
+import { existsSync, statSync } from 'node:fs';
+import { join } from 'node:path';
+import { randomUUID } from 'node:crypto';
+import { tmpdir } from 'node:os';
 import { isValidVideoHistoryId } from '../../lib/video/videoHistoryReadValidation.js';
 import { ensureDir, PATHS, tryReadFile, copyFileGuarded, writeFileGuarded, unlinkGuarded, rmGuarded } from '../../lib/fileUtils.js';
 import { ServerError } from '../../lib/errorHandler.js';

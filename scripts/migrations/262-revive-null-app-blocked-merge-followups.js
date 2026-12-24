@@ -54,8 +54,8 @@
  * `blockedCategory`), so a second run changes nothing.
  */
 
-import { readFile } from 'fs/promises';
-import { join } from 'path';
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { atomicWrite } from '../../server/lib/fileUtils.js';
 import { readCosConfig } from './_lib.js';
 

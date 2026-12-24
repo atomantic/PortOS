@@ -10,7 +10,7 @@
  */
 import { maintenance } from '../../lib/maintenanceAdmission.js';
 import { reconcileDeadOwnerReservations } from '../deadOwnerReservations.js';
-import { randomUUID } from 'crypto';
+import { randomUUID } from 'node:crypto';
 import { getDomainMode } from '../../lib/domainAutonomy.js';
 import {
   PERSISTENT_MIND_LIMITS,

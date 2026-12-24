@@ -428,7 +428,7 @@ describe('unreachableReviewerIncludes', () => {
 // separately without requiring a submodule in every CI shard.
 describe('bundled command context budget', () => {
   it('keeps the better entrypoint small and preserves an eager procedure', async () => {
-    const { existsSync } = await import('fs');
+    const { existsSync } = await import('node:fs');
     if (!existsSync(new URL('../../lib/slashdo/src/transformer.js', import.meta.url))) {
       requireSlashdoSubmoduleInCi(false);
       return;

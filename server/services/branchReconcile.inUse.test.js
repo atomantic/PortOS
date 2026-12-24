@@ -5,10 +5,10 @@
  * of the pure rule is in branchRetirementDecision.test.js.
  */
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { mkdir, mkdtemp, rm, unlink, utimes, writeFile } from 'fs/promises';
-import { realpathSync } from 'fs';
-import { tmpdir } from 'os';
-import { join } from 'path';
+import { mkdir, mkdtemp, rm, unlink, utimes, writeFile } from 'node:fs/promises';
+import { realpathSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { execGit } from '../lib/execGit.js';
 import { attachBareOrigin, materializeGitRepo, SKIP_HEAVY_INTEGRATION } from '../lib/gitTestRepo.js';
 import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../lib/mockPathsDataRoot.js';

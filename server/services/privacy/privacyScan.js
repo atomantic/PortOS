@@ -24,7 +24,7 @@
  * heuristic (name + location-token co-occurrence), no LLM call.
  */
 
-import { lookup } from 'dns/promises';
+import { lookup } from 'node:dns/promises';
 import { isSafeIngestUrl, isBlockedIngestHost } from '../../lib/safeUrlFetch.js';
 import { fetchPublicResponse } from '../../lib/safeUrlFetch.js';
 import { fetchUrlMainText } from '../catalog/catalogIngestSources.js';

@@ -17,7 +17,7 @@
  */
 
 import { emitToOperatorsOn } from './socketIo.js';
-import { createHash } from 'crypto';
+import { createHash } from 'node:crypto';
 import { setImmediate as yieldToEventLoop } from 'node:timers/promises';
 import { createZipAsync } from '../lib/zipWriter.js';
 import { wrapToWidth } from '../lib/pdfTextWrap.js';

@@ -1,7 +1,7 @@
-import { existsSync, realpathSync } from 'fs';
-import { join, resolve } from 'path';
-import { readFile } from 'fs/promises';
-import { tmpdir } from 'os';
+import { existsSync, realpathSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { readFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import * as gitService from './git/sync.js';
 import * as pm2Service from './pm2.js';
 import { bufferedSpawnOrThrow, prepareCliSpawn } from '../lib/bufferedSpawn.js';

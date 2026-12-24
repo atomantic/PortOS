@@ -5,7 +5,7 @@
  * (per-step status, locks, integrity hashes, and FKs to universe/series).
  */
 
-import { randomUUID } from 'crypto';
+import { randomUUID } from 'node:crypto';
 import { sanitizeOrigin } from '../../lib/sharingOrigin.js';
 import { sanitizeSoftDeleteFields } from '../../lib/syncWire.js';
 import { STEP_IDS, STEP_STATUSES, isValidStepId } from '../../lib/story/storyBuilderSteps.js';

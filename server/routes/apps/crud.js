@@ -17,8 +17,8 @@ import { publishAppQualitySnapshot } from '../../services/appQualitySnapshotFile
  */
 
 import { Router } from '../../lib/http/index.js';
-import { existsSync } from 'fs';
-import { join } from 'path';
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
 import { readJSONFile } from '../../lib/fileUtils.js';
 import { openApp } from '../../lib/apps/readAccess.js';
 import * as appsService from '../../services/apps.js';

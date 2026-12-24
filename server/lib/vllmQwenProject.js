@@ -10,9 +10,9 @@
  * (mechanics in `lib/recordedProjectDir.js`, shared with SGLang); this module states only which variable names THIS project.
  */
 
-import { readdir, stat } from 'fs/promises';
-import { join, resolve } from 'path';
-import { parseEnv } from 'util';
+import { readdir, stat } from 'node:fs/promises';
+import { join, resolve } from 'node:path';
+import { parseEnv } from 'node:util';
 
 import { completeSafetensorsCheckpoint, findComposeFile, ifMissing, isDirectory, readableFile, readText, resolveHubMainSnapshot, resolveUserHome, SINGLE_WEIGHT } from './composeCheckpoint.js';
 import { isSafeHfRepoRelativePath, repoToDirName } from './hfCache.js';

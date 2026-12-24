@@ -7,7 +7,7 @@ import {
 } from '../mediaCollections.js';
 import { logFailureWithStack } from '../../lib/failureLogging.js';
 import { getSeries, insertSeriesWithId, updateSeries } from '../pipeline/series.js';
-import { basename } from 'path';
+import { basename } from 'node:path';
 import { withReexportSuppressed, adoptImportedSubscription } from './subscriptions.js';
 import { stampRestoredRecord } from '../../lib/peer/restoredRecordStamp.js';
 import {

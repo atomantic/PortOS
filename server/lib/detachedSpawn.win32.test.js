@@ -1,10 +1,10 @@
 import { describe, it, expect, afterEach, vi } from 'vitest';
-import { readFile, rm, stat, writeFile } from 'fs/promises';
-import { join } from 'path';
+import { readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { execFile, spawn } from './childProcess.js';
-import { promisify } from 'util';
+import { promisify } from 'node:util';
 import * as childProcess from './childProcess.js';
-import { pathToFileURL } from 'url';
+import { pathToFileURL } from 'node:url';
 import { quoteForShell } from './shellCd.js';
 import { killProcessTree } from './bufferedSpawn.js';
 import { spawnDetached, isDetachedRunning, __detachedSpawnTesting } from './detachedSpawn.js';

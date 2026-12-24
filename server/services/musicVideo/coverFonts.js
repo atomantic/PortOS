@@ -22,10 +22,10 @@
  * search, so not in the DB; included in normal data backups.
  */
 import { createFileWriteQueue } from '../../lib/fileWriteQueue.js';
-import { createHash, randomUUID } from 'crypto';
-import { copyFile, readFile, rm, stat, mkdir } from 'fs/promises';
-import { homedir } from 'os';
-import { join } from 'path';
+import { createHash, randomUUID } from 'node:crypto';
+import { copyFile, readFile, rm, stat, mkdir } from 'node:fs/promises';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
 import { ServerError } from '../../lib/errorHandler.js';
 import { fontContainer, fontFamilyName } from '../../lib/fontMetadata.js';
 import { atomicWrite } from '../../lib/fileCore.js';

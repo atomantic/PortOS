@@ -4,7 +4,7 @@
  * Split from local.test.js (#16214); shared mocks live in local.testFixtures.js.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { basename, join } from 'path';
+import { basename, join } from 'node:path';
 import { pinPlatform } from '../../lib/testHelper.js';
 import { MINIMAX_H3_HOST_RESERVE_GB } from '../../lib/minimaxH3Memory.js';
 
@@ -13,7 +13,7 @@ import { MINIMAX_H3_HOST_RESERVE_GB } from '../../lib/minimaxH3Memory.js';
 const fx = await vi.hoisted(() => import('./local.testFixtures.js'));
 const { isLtx2Python, isLtx25Python, fsPromisesMock, mockInspectModelCache, mockFindCachedRepoFile, loraSidecarState, makeProc } = fx;
 
-vi.mock('os', async (importOriginal) => fx.osFactory(importOriginal));
+vi.mock('node:os', async (importOriginal) => fx.osFactory(importOriginal));
 vi.mock('../../lib/heavyJobClaim.js', () => fx.heavyJobClaimFactory());
 vi.mock('../localMemory.js', async (importOriginal) => fx.localMemoryFactory(importOriginal));
 vi.mock('../../lib/fileUtils.js', () => fx.fileUtilsFactory());
@@ -25,7 +25,7 @@ vi.mock('./extendSplice.js', () => fx.extendSpliceFactory());
 vi.mock('../../lib/lipsyncAlign.js', () => fx.lipsyncAlignFactory());
 vi.mock('../hfToken.js', () => fx.hfTokenFactory());
 vi.mock('../../lib/hfCache.js', async (original) => fx.hfCacheFactory(original));
-vi.mock('fs', () => fx.fsFactory());
+vi.mock('node:fs', () => fx.fsFactory());
 vi.mock('../../lib/frameQuality.js', async (importOriginal) => fx.frameQualityFactory(importOriginal));
 vi.mock('./runtimes.js', async (importOriginal) => fx.runtimesFactory(importOriginal));
 vi.mock('../loras.js', () => fx.lorasFactory());
@@ -33,7 +33,7 @@ vi.mock('../loraEffectProbe.js', () => fx.loraEffectProbeFactory());
 vi.mock('./ensureWeights.js', async (importOriginal) => fx.ensureWeightsFactory(importOriginal));
 vi.mock('../../lib/childProcess.js', () => fx.childProcessFactory());
 vi.mock('../../lib/detachedSpawn.js', () => fx.detachedSpawnFactory());
-vi.mock('fs/promises', () => fx.fsPromisesMock);
+vi.mock('node:fs/promises', () => fx.fsPromisesMock);
 
 // ─── module under test ───────────────────────────────────────────────────────
 let generateChainedVideo;
@@ -514,8 +514,8 @@ describe('generateVideo — MiniMax H3 MLX contract', () => {
 
   it('forwards the newest preview as currentImage and ignores events after teardown', async () => {
     const { spawnDetached } = await import('../../lib/detachedSpawn.js');
-    const { watch } = await import('fs');
-    const { readFile } = await import('fs/promises');
+    const { watch } = await import('node:fs');
+    const { readFile } = await import('node:fs/promises');
     const listeners = {};
     const proc = {
       pid: 6789,

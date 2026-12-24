@@ -138,8 +138,8 @@ vi.mock('../lib/fileUtils.js', () => ({
   resolveGalleryImage: vi.fn((name) => `/mock/images/${name}`),
 }));
 
-vi.mock('fs', () => ({ existsSync: vi.fn(() => true) }));
-vi.mock('fs/promises', () => ({ unlink: vi.fn(async () => {}), copyFile: vi.fn(async () => {}) }));
+vi.mock('node:fs', () => ({ existsSync: vi.fn(() => true) }));
+vi.mock('node:fs/promises', () => ({ unlink: vi.fn(async () => {}), copyFile: vi.fn(async () => {}) }));
 
 import videoGenRoutes from './videoGen.js';
 import {

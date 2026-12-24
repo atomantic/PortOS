@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'fs';
-import { tmpdir } from 'os';
-import { join } from 'path';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import {
   SUPERCOLLIDER_IMAGE_LABELS,
   SUPERCOLLIDER_RENDER_WRAPPER_SOURCE,
@@ -29,7 +29,7 @@ vi.mock('../lib/maintenanceAdmission.js', async importOriginal => ({
   ...await importOriginal(),
   maintenance: new Proxy({}, { get: (_target, property) => fixture.admission[property] }),
 }));
-vi.mock('fs/promises', async importOriginal => {
+vi.mock('node:fs/promises', async importOriginal => {
   const actual = await importOriginal();
   return { ...actual, rm: async (path, options) => {
     await fixture.beforeRemove?.(path);

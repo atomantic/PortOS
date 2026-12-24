@@ -15,9 +15,9 @@
  * until then git's branch uniqueness and the dispatching mark hold the tree.
  */
 
-import { existsSync } from 'fs';
-import { lstat, rm } from 'fs/promises';
-import { join } from 'path';
+import { existsSync } from 'node:fs';
+import { lstat, rm } from 'node:fs/promises';
+import { join } from 'node:path';
 import { PORTOS_APP_ID } from '../lib/appIdentity.js';
 import { execGit } from '../lib/execGit.js';
 import { PATHS, ensureDir } from '../lib/fileUtils.js';

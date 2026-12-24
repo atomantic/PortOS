@@ -9,8 +9,8 @@
  * schedule and app stores on a temp data root.
  */
 import { describe, it, expect, vi, afterEach, afterAll } from 'vitest';
-import { writeFile } from 'fs/promises';
-import { join } from 'path';
+import { writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { mockPathsDataRoot } from '../../lib/mockPathsDataRoot.js';
 
 const { tempRoot, makeProxy, cleanup } = mockPathsDataRoot({ prefix: 'portos-weekday-check-' });

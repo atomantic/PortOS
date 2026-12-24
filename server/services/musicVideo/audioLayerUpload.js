@@ -3,7 +3,7 @@
  * audio layer (audioLayers.js holds the record shape and the mix rules).
  */
 
-import { unlink } from 'fs/promises';
+import { unlink } from 'node:fs/promises';
 import { ServerError } from '../../lib/errorHandler.js';
 import { probeVideoDuration } from '../../lib/ffmpeg.js';
 import { assertFileNotMediaManifest } from '../../lib/uploads.js';

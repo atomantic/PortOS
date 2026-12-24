@@ -6,9 +6,9 @@
  * final's picture over the same frames.
  */
 import { describe, it, expect, vi, afterAll, beforeAll } from 'vitest';
-import { execFileSync, spawnSync } from 'child_process';
-import { existsSync, mkdirSync, readdirSync } from 'fs';
-import { join } from 'path';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, readdirSync } from 'node:fs';
+import { join } from 'node:path';
 import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../../lib/mockPathsDataRoot.js';
 
 const ROOT = () => lazyTempDataRoot('mv-segment-window-test-');

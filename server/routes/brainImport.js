@@ -17,7 +17,7 @@
 import { previewSchema, importSchema, zipImportBodySchema } from '../lib/brainImportValidation.js';
 import { markdownImages } from '../lib/markdownImages.js';
 import { Router } from '../lib/http/index.js';
-import { unlink } from 'fs/promises';
+import { unlink } from 'node:fs/promises';
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';
 import { validateRequest } from '../lib/validateRequest.js';
 import { chatgptArchiveQuerySchema } from '../lib/brainValidation.js';

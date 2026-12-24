@@ -4,8 +4,8 @@
  * horizontal strip keeps the authored source frames at menu presentation size.
  */
 
-import { readFile } from 'fs/promises';
-import { basename } from 'path';
+import { readFile } from 'node:fs/promises';
+import { basename } from 'node:path';
 import { ServerError } from '../../lib/errorHandler.js';
 import { sha256File } from '../../lib/fileUtils.js';
 import { keyChannelSplit } from './chromaKey.js';

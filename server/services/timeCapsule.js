@@ -5,9 +5,9 @@
  * Supports creating, listing, viewing, comparing, and deleting snapshots.
  */
 
-import { unlink, readdir } from 'fs/promises';
-import { join } from 'path';
-import { createHash } from 'crypto';
+import { unlink, readdir } from 'node:fs/promises';
+import { join } from 'node:path';
+import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { v4 as uuidv4 } from '../lib/uuid.js';
 import { atomicWrite, ensureDir, PATHS, readJSONFileStrict, tryReadFile, unreadableStoreError } from '../lib/fileUtils.js';

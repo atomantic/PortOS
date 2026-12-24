@@ -23,15 +23,15 @@
  * mock the network/Whisper boundaries without spinning up Express.
  */
 
-import { randomUUID } from 'crypto';
-import { join } from 'path';
+import { randomUUID } from 'node:crypto';
+import { join } from 'node:path';
 import * as catalogDB from './catalogDB.js';
 import * as brainStorage from '../brain/brainStorage.js';
 import { importedConversationText } from '../chatgptImport.js';
 import { extractIngredientsForScrap } from './catalogExtraction.js';
 import { transcribe } from '../voice/stt.js';
 import { navigateToUrlPinned } from '../browserService.js';
-import { lookup } from 'dns/promises';
+import { lookup } from 'node:dns/promises';
 import { PATHS, ensureDir, safeJSONParse, writeFileGuarded } from '../../lib/fileUtils.js';
 import { isSafeIngestUrl, isBlockedIngestHost } from '../../lib/safeUrlFetch.js';
 import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js';

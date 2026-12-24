@@ -1,5 +1,5 @@
 import { v4 as uuidv4 } from '../lib/uuid.js';
-import crypto from 'crypto';
+import crypto from 'node:crypto';
 import { fetchWithTimeout } from '../lib/fetchWithTimeout.js';
 import { readResponseJson } from '../lib/readResponseJson.js';
 import { getToken, clearTokenCache } from './messageTokenExtractor.js';

@@ -19,9 +19,9 @@
  * attribution, so two peers sharing the same record don't collide.
  */
 
-import { join } from 'path';
-import { unlink } from 'fs/promises';
-import { existsSync } from 'fs';
+import { join } from 'node:path';
+import { unlink } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
 import { PATHS, atomicWrite, readJSONFile, ensureDir } from '../../lib/fileUtils.js';
 import { createFileWriteQueue } from '../../lib/fileWriteQueue.js';
 import { getBucket, listBuckets } from './buckets.js';

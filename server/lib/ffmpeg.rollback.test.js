@@ -6,7 +6,7 @@ import { pinPlatform } from './testHelper.js';
 
 let failRestore = false;
 let failInitialMove = false;
-vi.mock('fs/promises', async importOriginal => {
+vi.mock('node:fs/promises', async importOriginal => {
   const actual = await importOriginal();
   return { ...actual, rename: async (from, to) => {
     if ((failRestore && from.includes('.bak.')) || (failInitialMove && to.includes('.bak.'))) {

@@ -1,5 +1,5 @@
 /** Explicit Video authorization and bounded receipts on the existing project store. */
-import { randomUUID } from 'crypto';
+import { randomUUID } from 'node:crypto';
 import { canonicalSnapshotChecksum } from '../../lib/snapshotChecksum.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { isMediaAdmissionRefusal } from '../mediaJobQueue/admission.js';

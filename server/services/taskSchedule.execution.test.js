@@ -36,7 +36,7 @@ import { DEFAULT_TASK_PROMPTS } from './taskPromptDefaults.js'
 import { RETIRED_CONSOLE_ERRORS_PROMPT } from './taskPromptDefaults/retiredPromptFixtures.js'
 import { loadState } from './cos/cosState.js'
 import { readJSONFile } from '../lib/fileUtils.js'
-import { writeFile } from 'fs/promises'
+import { writeFile } from 'node:fs/promises'
 import {
   isTaskTypeEnabledForApp,
   getAppById,

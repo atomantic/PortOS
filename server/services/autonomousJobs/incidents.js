@@ -8,8 +8,8 @@
  * Notification delivery is best-effort and never blocks or fails the job lifecycle that reports into here.
  */
 
-import { join } from 'path'
-import { randomUUID } from 'crypto'
+import { join } from 'node:path'
+import { randomUUID } from 'node:crypto'
 import { PATHS, readJSONFile, atomicWrite, ensureDir } from '../../lib/fileUtils.js'
 import { createMutex } from '../../lib/asyncMutex.js'
 import { cosEvents } from '../cos/cosEvents.js'

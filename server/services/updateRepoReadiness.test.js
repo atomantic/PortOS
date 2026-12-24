@@ -1,8 +1,8 @@
 // test-memo: git-fixture — git only ever runs in repositories this suite creates under the temp directory (docs/internal/TEST_MEMO.md#git-fixtures).
-import { mkdtempSync, rmSync, writeFileSync } from 'fs';
-import { tmpdir } from 'os';
-import { join } from 'path';
-import { execFileSync } from 'child_process';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { execFileSync } from 'node:child_process';
 import { afterAll, beforeEach, describe, expect, it as vitestIt, vi } from 'vitest';
 
 import { ownTestBodies, makePathsProxy } from '../lib/mockPathsDataRoot.js';

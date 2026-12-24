@@ -5,9 +5,9 @@
  * leave a gap in a paid take. Each file is read whole through the hosted runner's repeating download
  * first, and ffmpeg only ever opens those local copies.
  */
-import { mkdtemp, rm, writeFile } from 'fs/promises';
-import { tmpdir } from 'os';
-import { extname, join } from 'path';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { extname, join } from 'node:path';
 import { runFfmpegProcess } from '../../lib/ffmpeg.js';
 
 const isPlaylist = (bytes) => bytes.subarray(0, 7).toString('latin1') === '#EXTM3U';

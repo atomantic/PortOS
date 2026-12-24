@@ -28,7 +28,7 @@
  */
 
 import { captureTakeDependencies, musicVideoDependencyChanges, musicVideoTakeChanges } from '../../lib/musicVideo/musicVideoDependencies.js';
-import { randomUUID } from 'crypto';
+import { randomUUID } from 'node:crypto';
 import { ServerError } from '../../lib/errorHandler.js';
 import { isNonBlankStr } from '../../lib/textUtils.js';
 import { canonicalSnapshotChecksum } from '../../lib/snapshotChecksum.js';

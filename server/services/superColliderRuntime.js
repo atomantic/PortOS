@@ -20,9 +20,9 @@
  * the track render, so no durable take depends on this directory.
  */
 
-import { lstat, mkdir, readdir, readFile, rm, writeFile, chmod } from 'fs/promises';
-import { join } from 'path';
-import { randomUUID } from 'crypto';
+import { lstat, mkdir, readdir, readFile, rm, writeFile, chmod } from 'node:fs/promises';
+import { join } from 'node:path';
+import { randomUUID } from 'node:crypto';
 import { PATHS } from '../lib/paths.js';
 import { atomicWrite } from '../lib/fileCore.js';
 import { readJSONFile } from '../lib/jsonIo.js';

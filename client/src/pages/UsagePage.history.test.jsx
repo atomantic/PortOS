@@ -1,6 +1,6 @@
 import socket from '../services/socket';
 vi.mock('../services/socket', async () => {
-  const { EventEmitter } = await import('events');
+  const { EventEmitter } = await import('node:events');
   return { default: new EventEmitter() };
 });
 afterEach(() => { vi.restoreAllMocks(); vi.useRealTimers(); });

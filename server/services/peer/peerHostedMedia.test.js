@@ -5,10 +5,10 @@
  */
 import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vitest';
 import express from '../../lib/http/index.js';
-import { Readable } from 'stream';
+import { Readable } from 'node:stream';
 import { get } from 'node:http';
-import { mkdirSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'fs';
-import { join } from 'path';
+import { mkdirSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { closeLoopbackServer, request, startLoopbackServer } from '../../lib/testHelper.js';
 import { createTempDataRoot, makePathsProxy } from '../../lib/mockPathsDataRoot.js';
 

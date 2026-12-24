@@ -4,9 +4,9 @@
  * Split from local.test.js (#16214); shared mocks live in local.testFixtures.js.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { join } from 'path';
-import { tmpdir } from 'os';
-import { randomUUID } from 'crypto';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { randomUUID } from 'node:crypto';
 
 // Stateless helper, safe to import statically (it reads the current mock registry).
 import { waitForStitch } from './local.testFixtures.js';
@@ -16,7 +16,7 @@ import { waitForStitch } from './local.testFixtures.js';
 const fx = await vi.hoisted(() => import('./local.testFixtures.js'));
 const { MOCK_PATHS, fsState, anchorPick, makeProc } = fx;
 
-vi.mock('os', async (importOriginal) => fx.osFactory(importOriginal));
+vi.mock('node:os', async (importOriginal) => fx.osFactory(importOriginal));
 vi.mock('../../lib/heavyJobClaim.js', () => fx.heavyJobClaimFactory());
 vi.mock('../localMemory.js', async (importOriginal) => fx.localMemoryFactory(importOriginal));
 vi.mock('../../lib/fileUtils.js', () => fx.fileUtilsFactory());
@@ -28,7 +28,7 @@ vi.mock('./extendSplice.js', () => fx.extendSpliceFactory());
 vi.mock('../../lib/lipsyncAlign.js', () => fx.lipsyncAlignFactory());
 vi.mock('../hfToken.js', () => fx.hfTokenFactory());
 vi.mock('../../lib/hfCache.js', async (original) => fx.hfCacheFactory(original));
-vi.mock('fs', () => fx.fsFactory());
+vi.mock('node:fs', () => fx.fsFactory());
 vi.mock('../../lib/frameQuality.js', async (importOriginal) => fx.frameQualityFactory(importOriginal));
 vi.mock('./runtimes.js', async (importOriginal) => fx.runtimesFactory(importOriginal));
 vi.mock('../loras.js', () => fx.lorasFactory());
@@ -36,7 +36,7 @@ vi.mock('../loraEffectProbe.js', () => fx.loraEffectProbeFactory());
 vi.mock('./ensureWeights.js', async (importOriginal) => fx.ensureWeightsFactory(importOriginal));
 vi.mock('../../lib/childProcess.js', () => fx.childProcessFactory());
 vi.mock('../../lib/detachedSpawn.js', () => fx.detachedSpawnFactory());
-vi.mock('fs/promises', () => fx.fsPromisesMock);
+vi.mock('node:fs/promises', () => fx.fsPromisesMock);
 
 // ─── module under test ───────────────────────────────────────────────────────
 let generateChainedVideo;
@@ -519,7 +519,7 @@ describe('generateChainedVideo — continuation strategy (context window vs last
     anchorPick.best = best;
     // One hop → one anchor cache check; miss it so extraction actually runs.
     fsState.missOnce = ['anchor-'];
-    const { copyFile } = await import('fs/promises');
+    const { copyFile } = await import('node:fs/promises');
     vi.mocked(copyFile).mockClear();
 
     const { renders, innerJobIds } = await runChain({

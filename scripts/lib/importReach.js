@@ -18,9 +18,9 @@
  * Builtins only: `scripts/ci-test-plan.js` imports this before `npm ci`.
  */
 
-import { execFileSync } from 'child_process';
-import { existsSync, readFileSync } from 'fs';
-import { join } from 'path';
+import { execFileSync } from 'node:child_process';
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { MODULE_SOURCE_RE, createModuleGraph, resolveModuleCandidates } from './moduleGraph.js';
 import { isDirectlyInvoked } from './directInvocation.js';
 import { TEST_FIXTURE_HELPER_RE, globToRegExp, toWorkspacePath, workspaceTestGlobs } from './workspaceTests.js';

@@ -1,10 +1,10 @@
 import { describe, it, expect, beforeEach, afterAll, vi } from 'vitest';
 import express from '../lib/http/index.js';
-import { createServer } from 'http';
-import { randomUUID } from 'crypto';
-import { mkdtemp, rm, readdir, readFile, unlink, writeFile } from 'fs/promises';
-import { join, parse as parsePath } from 'path';
-import { tmpdir } from 'os';
+import { createServer } from 'node:http';
+import { randomUUID } from 'node:crypto';
+import { mkdtemp, rm, readdir, readFile, unlink, writeFile } from 'node:fs/promises';
+import { join, parse as parsePath } from 'node:path';
+import { tmpdir } from 'node:os';
 import { errorMiddleware } from '../lib/errorHandler.js';
 
 // Sandbox PATHS.images + PATHS.imageRefs so the route can copyFile() to real

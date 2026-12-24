@@ -13,7 +13,7 @@
  * skipped. There is no allowlist: fix the path or drop the citation.
  */
 import { describe, it, expect } from 'vitest';
-import { join } from 'path';
+import { join } from 'node:path';
 import { readText, REPO_ROOT, trackedFiles } from '../../../../scripts/lib/guardCorpus.js';
 
 const REFERENCE = /(?<![\w./-])((?:server|client\/src|scripts|autofixer|browser|docs)\/[\w./-]*[\w-]\.[A-Za-z][A-Za-z0-9]*)(?![\w-])/g;

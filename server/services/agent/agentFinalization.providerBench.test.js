@@ -256,8 +256,8 @@ describe('finalizeAgent provider sidelining', () => {
 
 describe('finalizeAgent — Creative Director scratch cleanup (#4650)', () => {
   it('removes the per-agent scratch cwd when the CD run finishes', async () => {
-    const { mkdirSync, writeFileSync, existsSync } = await import('fs');
-    const { join } = await import('path');
+    const { mkdirSync, writeFileSync, existsSync } = await import('node:fs');
+    const { join } = await import('node:path');
     const { creativeDirectorScratchCwd } = await import('../../lib/spawnCwd.js');
     const dir = creativeDirectorScratchCwd('agent-cd-fin');
     mkdirSync(dir, { recursive: true });

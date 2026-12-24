@@ -17,8 +17,8 @@
  * only after every guard passes under the lock.
  */
 
-import { access } from 'fs/promises';
-import { extname } from 'path';
+import { access } from 'node:fs/promises';
+import { extname } from 'node:path';
 import { ServerError } from '../../lib/errorHandler.js';
 import { canonicalDevArtifactExt } from '../../lib/devArtifacts/devArtifactModel.js';
 import { mapWithConcurrency } from '../../lib/mapWithConcurrency.js';

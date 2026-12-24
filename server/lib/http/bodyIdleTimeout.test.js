@@ -13,7 +13,7 @@ import { REFUSED_BODY_DRAIN_MS } from './refusedBodyDrain.js';
 const { tmpdir } = await vi.importActual('node:os');
 
 const temp = vi.hoisted(() => ({ dir: undefined }));
-vi.mock('os', async importOriginal => ({
+vi.mock('node:os', async importOriginal => ({
   ...await importOriginal(),
   tmpdir: () => temp.dir,
 }));

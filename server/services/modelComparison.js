@@ -8,9 +8,9 @@
  * last good catalog. The public view merges shipped evidence on read and persists
  * no derived store. Rsync backups include it.
  */
-import { join } from 'path';
+import { join } from 'node:path';
 import { ServerError } from '../lib/errorHandler.js';
-import { readFile } from 'fs/promises';
+import { readFile } from 'node:fs/promises';
 import { PATHS } from '../lib/paths.js';
 import { atomicWrite } from '../lib/fileCore.js';
 import { createFileWriteQueue } from '../lib/fileWriteQueue.js';

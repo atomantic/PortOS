@@ -24,7 +24,7 @@
  * holdings flip both sees the FOR UPDATE lock and rolls back with the rest on error.
  */
 
-import { randomUUID } from 'crypto';
+import { randomUUID } from 'node:crypto';
 import { query, withTransaction } from '../../lib/db.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { encryptValue, maskValue, ensureVaultKey } from '../../lib/vaultCrypto.js';

@@ -1,8 +1,8 @@
 import { describe, it, expect, vi, beforeAll, afterAll, afterEach } from 'vitest';
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'fs';
-import { tmpdir, homedir } from 'os';
-import path from 'path';
-import { Readable } from 'stream';
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
+import { tmpdir, homedir } from 'node:os';
+import path from 'node:path';
+import { Readable } from 'node:stream';
 
 const state = vi.hoisted(() => ({
   fakeHome: '',
@@ -10,7 +10,7 @@ const state = vi.hoisted(() => ({
   readStreamError: null,
 }));
 
-vi.mock('os', async (importOriginal) => {
+vi.mock('node:os', async (importOriginal) => {
   const actual = await importOriginal();
   return {
     ...actual,
@@ -18,7 +18,7 @@ vi.mock('os', async (importOriginal) => {
   };
 });
 
-vi.mock('fs/promises', async (importOriginal) => {
+vi.mock('node:fs/promises', async (importOriginal) => {
   const actual = await importOriginal();
   return {
     ...actual,
@@ -26,7 +26,7 @@ vi.mock('fs/promises', async (importOriginal) => {
   };
 });
 
-vi.mock('fs', async (importOriginal) => {
+vi.mock('node:fs', async (importOriginal) => {
   const actual = await importOriginal();
   return {
     ...actual,

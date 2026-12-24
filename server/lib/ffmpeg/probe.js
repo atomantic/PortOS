@@ -1,11 +1,11 @@
 /** Inspect media streams, timing, tags, fingerprints, and playability with FFprobe and FFmpeg. */
 
-import { randomUUID } from 'crypto';
-import { existsSync, statSync } from 'fs';
-import { open, unlink, readFile } from 'fs/promises';
-import { tmpdir } from 'os';
-import { join } from 'path';
-import { promisify } from 'util';
+import { randomUUID } from 'node:crypto';
+import { existsSync, statSync } from 'node:fs';
+import { open, unlink, readFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { promisify } from 'node:util';
 import { execFile } from '../childProcess.js';
 import { safeChildProcessEnv, safeChildProcessOptions } from '../processEnv.js';
 import { bufferedSpawn } from '../bufferedSpawn.js';

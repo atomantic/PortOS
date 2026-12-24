@@ -9,7 +9,7 @@
 
 import { Router } from '../../lib/http/index.js';
 import { spawn } from '../../lib/childProcess.js';
-import { basename, join } from 'path';
+import { basename, join } from 'node:path';
 import { ALLOWED_EDITORS, validateEditorCommand } from '../../lib/commandSecurity.js';
 import { resolveWindowsExecutable, prepareWindowsSafeSpawn } from '../../lib/aiToolkit/internal/windowsSafeSpawn.js';
 import { asyncHandler, ServerError } from '../../lib/errorHandler.js';

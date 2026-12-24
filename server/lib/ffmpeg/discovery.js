@@ -1,8 +1,8 @@
 /** Discover FFmpeg and FFprobe binaries and cache the installed build's capabilities. */
 
-import { existsSync, statSync } from 'fs';
-import { dirname, join, resolve as resolvePath } from 'path';
-import { promisify } from 'util';
+import { existsSync, statSync } from 'node:fs';
+import { dirname, join, resolve as resolvePath } from 'node:path';
+import { promisify } from 'node:util';
 import { execFile } from '../childProcess.js';
 import { safeChildProcessOptions, whichFirst } from '../processEnv.js';
 import { wingetFfmpegCandidates } from '../../../lib/wingetFfmpeg.js';

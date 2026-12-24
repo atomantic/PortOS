@@ -1,16 +1,16 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import * as fsPromises from 'fs/promises';
-import { mkdir, writeFile, rm, utimes, readdir } from 'fs/promises';
-import { existsSync } from 'fs';
-import { join } from 'path';
-import { tmpdir } from 'os';
+import * as fsPromises from 'node:fs/promises';
+import { mkdir, writeFile, rm, utimes, readdir } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
 import {
   sweepOrphanRefImages,
   collectReferencedRefBasenames,
   ORPHAN_REF_MAX_AGE_MS,
 } from './imageRefsGc.js';
 
-vi.mock('fs/promises', async importOriginal => {
+vi.mock('node:fs/promises', async importOriginal => {
   const fs = await importOriginal();
   return { ...fs, readFile: vi.fn(fs.readFile), readdir: vi.fn(fs.readdir) };
 });
@@ -127,7 +127,7 @@ describe('sweepOrphanRefImages', () => {
     await stageRef(KEPT_INIT);
     await sidecar('valid', { init: KEPT_INIT });
     const method = failure === 'gallery listing' ? 'readdir' : 'readFile';
-    const original = (await vi.importActual('fs/promises'))[method];
+    const original = (await vi.importActual('node:fs/promises'))[method];
     const target = failure === 'gallery listing' ? imagesDir : join(imagesDir, 'valid.metadata.json');
     const spy = fsPromises[method].mockImplementation((path, ...args) => {
       if (path === target) return Promise.reject(Object.assign(new Error('Fixture read failure'), {

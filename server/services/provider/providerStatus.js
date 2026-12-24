@@ -10,7 +10,7 @@
 
 import { invalidateModelObservation } from '../modelObservation.js';
 
-import { EventEmitter } from 'events';
+import { EventEmitter } from 'node:events';
 import { requireToolkit, setAIToolkitInstance } from '../../lib/aiToolkitState.js';
 
 export const providerStatusEvents = new EventEmitter();

@@ -16,9 +16,9 @@
  * discards it. listLoras() filters `.partial` files out by extension.
  */
 
-import { existsSync } from 'fs';
-import { link, readFile, rename, stat } from 'fs/promises';
-import { basename, join } from 'path';
+import { existsSync } from 'node:fs';
+import { link, readFile, rename, stat } from 'node:fs/promises';
+import { basename, join } from 'node:path';
 import { ServerError } from '../lib/errorHandler.js';
 import {
   assessDownloadPreflight,

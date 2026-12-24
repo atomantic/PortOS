@@ -1,11 +1,11 @@
 // test-memo: git-fixture — git only ever runs in repositories this suite creates under the temp directory (docs/internal/TEST_MEMO.md#git-fixtures).
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { readFileSync } from 'fs';
-import { mkdtemp, mkdir, readFile, writeFile } from 'fs/promises';
-import { join } from 'path';
-import { tmpdir } from 'os';
-import { fileURLToPath } from 'url';
-import { randomUUID } from 'crypto';
+import { readFileSync } from 'node:fs';
+import { mkdtemp, mkdir, readFile, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { fileURLToPath } from 'node:url';
+import { randomUUID } from 'node:crypto';
 import { execFileSync } from '../lib/childProcess.js';
 import { createSecurityScanManager } from './securityScan.js';
 import { cleanupSecurityScanGroup } from './securityScanRecovery.js';

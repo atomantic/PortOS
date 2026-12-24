@@ -1,5 +1,5 @@
-import { existsSync } from 'fs';
-import { basename, join, resolve as resolvePath, sep as PATH_SEP } from 'path';
+import { existsSync } from 'node:fs';
+import { basename, join, resolve as resolvePath, sep as PATH_SEP } from 'node:path';
 import { PATHS, resolveImageInputPath } from '../../lib/fileUtils.js';
 import { usesMossSwift } from '../../lib/image/imageRuntimeRemedies.js';
 import { weaveLoraTriggers } from '../../lib/loraTriggers.js';

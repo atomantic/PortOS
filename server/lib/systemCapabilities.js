@@ -13,7 +13,7 @@
  * disappear.
  */
 
-import os from 'os';
+import os from 'node:os';
 import { isLocalInstanceEndpoint } from './localEndpoint.js';
 import { localRuntimeKind } from './localProviderRuntime.js';
 import { isAppleSilicon } from './platform.js';

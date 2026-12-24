@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { Readable } from 'stream';
-import { pipeline } from 'stream/promises';
+import { Readable } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
 import {
   parseAttributes,
   createAppleHealthRecordStream,

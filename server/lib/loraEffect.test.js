@@ -6,8 +6,8 @@
  * sidecar cache and a UI badge all depend on being identical.
  */
 import { describe, it, expect } from 'vitest';
-import { readFileSync } from 'fs';
-import { join } from 'path';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import {
   LORA_EFFECT_PROBE_VERSION,
   LORA_EFFECT_STATUSES,

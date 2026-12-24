@@ -25,7 +25,7 @@ const writeFile = vi.fn();
 const unlink = vi.fn(async () => {});
 // access resolves = file exists; the default rejects = the target is absent.
 const access = vi.fn(async () => { throw new Error('ENOENT'); });
-vi.mock('fs/promises', () => ({ writeFile: (...a) => writeFile(...a), unlink: (...a) => unlink(...a), access: (...a) => access(...a) }));
+vi.mock('node:fs/promises', () => ({ writeFile: (...a) => writeFile(...a), unlink: (...a) => unlink(...a), access: (...a) => access(...a) }));
 // Keep the real detectImageFormat (byte-sniffing) — only override PATHS/ensureDir.
 vi.mock('../../lib/fileUtils.js', async (importOriginal) => ({
   ...(await importOriginal()),

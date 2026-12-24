@@ -2,7 +2,7 @@
  * Practice session submission and spaced-repetition / mastery advancement.
  */
 
-import { randomUUID } from 'crypto';
+import { randomUUID } from 'node:crypto';
 import { getUserTimezone, userLocalToday } from '../../userTimezone.js';
 import { advanceSchedule, mergeScheduleAdvance } from '../../../lib/spacedRepetition.js';
 import { saveStoredTrainingRun } from '../../postRunStore.js';

@@ -6,8 +6,8 @@
  * installs therefore receive an explicit false value during upgrade.
  */
 
-import { readFile } from 'fs/promises';
-import { join } from 'path';
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { atomicWrite, safeJSONParse } from '../../server/lib/fileUtils.js';
 
 // Historical migrations pin their source/target versions. Importing the live

@@ -1,17 +1,17 @@
 import { describe, it, expect, vi, beforeEach, afterAll } from 'vitest';
 import express from '../lib/http/index.js';
-import { mkdir, mkdtemp, readdir, rm, stat, writeFile } from 'fs/promises';
-import { tmpdir } from 'os';
-import { join } from 'path';
+import { mkdir, mkdtemp, readdir, rm, stat, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { findFfmpeg } from '../lib/ffmpeg.js';
 import { request } from '../lib/testHelper.js';
 
 // Code-engine takes land in the shared music library; point it at a temp dir
 // and keep the WAV (no ffmpeg in tests).
 const { musicDir } = await vi.hoisted(async () => {
-  const { mkdtemp } = await import('fs/promises');
-  const { tmpdir } = await import('os');
-  const { join } = await import('path');
+  const { mkdtemp } = await import('node:fs/promises');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
   return { musicDir: await mkdtemp(join(tmpdir(), 'tracks-code-take-')) };
 });
 vi.mock('../lib/fileUtils.js', async (importOriginal) => {
@@ -88,7 +88,7 @@ vi.mock('../services/pipeline/musicLibrary.js', () => ({
   // stages the upload under the OS temp dir before this is called, so the
   // mock must consume it the same way or that staged file leaks (#9032).
   importUploadedTrack: vi.fn(async (tempPath) => {
-    const { rm: rmTemp } = await import('fs/promises');
+    const { rm: rmTemp } = await import('node:fs/promises');
     if (tempPath) await rmTemp(tempPath, { force: true }).catch(() => {});
     return { filename: 'music-up.mp3', sizeBytes: 11 };
   }),

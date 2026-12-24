@@ -14,8 +14,8 @@
  * auditable while disappearing from pending action projections.
  */
 
-import { readFile } from 'fs/promises';
-import { join } from 'path';
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { atomicWrite } from '../../server/lib/fileUtils.js';
 
 const ITEMS_REL = join('data', 'review', 'items.json');

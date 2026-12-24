@@ -1,5 +1,5 @@
 import { describe, expect, it, vi, afterAll } from 'vitest';
-import { rm } from 'fs/promises';
+import { rm } from 'node:fs/promises';
 import { makePathsProxy, lazyTempDataRoot } from '../../lib/mockPathsDataRoot.js';
 import express from '../../lib/http/index.js';
 import { errorMiddleware } from '../../lib/errorHandler.js';

@@ -1,8 +1,8 @@
 /** Build FFmpeg clip transforms and run thumbnail, trim, upscale, and streaming encodes. */
 
-import { existsSync } from 'fs';
-import { chmod, unlink } from 'fs/promises';
-import { dirname, join, resolve as resolvePath } from 'path';
+import { existsSync } from 'node:fs';
+import { chmod, unlink } from 'node:fs/promises';
+import { dirname, join, resolve as resolvePath } from 'node:path';
 import { ServerError } from '../errorHandler.js';
 import { ensureDir, PATHS } from '../fileUtils.js';
 import { BT709_CONTAINER_ARGS, bt709TagFilter, findFfmpeg, vfrSyncArgs } from './discovery.js';

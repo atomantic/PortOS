@@ -2,7 +2,7 @@
  * Installs and upgrades llama.cpp through the platform package manager and reports available updates.
  */
 
-import { realpath } from 'fs/promises';
+import { realpath } from 'node:fs/promises';
 import { bufferedSpawn } from '../lib/bufferedSpawn.js';
 import { commandExists } from '../lib/commandExists.js';
 import { ServerError } from '../lib/errorHandler.js';

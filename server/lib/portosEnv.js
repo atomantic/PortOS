@@ -10,8 +10,8 @@
  * `scripts/lib/envFile.js` stays the zero-dependency copy (it runs before/around `npm install` and must not import `server/lib`): two implementations across that boundary is the right number.
  */
 
-import { readFileSync } from 'fs';
-import { join, resolve } from 'path';
+import { readFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
 import { PATHS, atomicWrite } from './fileUtils.js';
 import { escapeRegExp } from './textUtils.js';
 import { createKeyedFileWriteQueue } from './fileWriteQueue.js';

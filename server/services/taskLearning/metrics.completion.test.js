@@ -11,14 +11,14 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 const fx = await vi.hoisted(() => import('./taskLearning.testFixtures.js'));
 const { makeLearningData } = fx;
 
-vi.mock('fs/promises', () => fx.fsPromisesFactory());
-vi.mock('fs', () => fx.fsFactory());
+vi.mock('node:fs/promises', () => fx.fsPromisesFactory());
+vi.mock('node:fs', () => fx.fsFactory());
 // Mock cos.js to avoid circular dependency
 vi.mock('../cos/cos.js', () => ({}));
 vi.mock('../cos/cosEvents.js', () => fx.cosEventsFactory());
 vi.mock('../../lib/fileUtils.js', () => fx.fileUtilsFactory());
 
-import { readFile } from 'fs/promises';
+import { readFile } from 'node:fs/promises';
 import { atomicWrite } from '../../lib/fileUtils.js';
 import { SKIP_LEARNING_VERDICT } from '../../lib/learningVerdict.js';
 import { clearLearningCache, computeWindowedStats } from './store.js';

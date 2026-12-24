@@ -1,7 +1,7 @@
 import { execFile } from '../../lib/childProcess.js';
-import { promisify } from 'util';
-import { join, basename } from 'path';
-import { tmpdir } from 'os';
+import { promisify } from 'node:util';
+import { join, basename } from 'node:path';
+import { tmpdir } from 'node:os';
 import { unlinkGuarded } from '../../lib/fileUtils.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { maintenance } from '../../lib/maintenanceAdmission.js';

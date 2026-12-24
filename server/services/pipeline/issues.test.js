@@ -11,7 +11,7 @@ const h = await vi.hoisted(() => import('./issues.testFixtures.js'));
 
 vi.mock('../../lib/fileUtils.js', () => h.fileUtilsFactory());
 vi.mock('../../lib/conflictJournal.js', (importOriginal) => h.conflictJournalFactory(importOriginal));
-vi.mock('crypto', () => h.cryptoFactory());
+vi.mock('node:crypto', () => h.cryptoFactory());
 vi.mock('../instances.js', () => mockNoPeers());
 vi.mock('../sharing/peerSync.js', () => mockNoPeerSync());
 vi.mock('./seriesCoverImage.js', () => h.coverRefresh);

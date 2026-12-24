@@ -1,11 +1,11 @@
 import { EXISTING_SUITE_GROWTH_LIMIT } from './lib/importGrowth.js';
 import { describe, it, expect } from 'vitest';
-import { execFile, execFileSync, spawnSync } from 'child_process';
-import { promisify } from 'util';
+import { execFile, execFileSync, spawnSync } from 'node:child_process';
+import { promisify } from 'node:util';
 const execFileAsync = promisify(execFile);
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync } from 'fs';
-import { tmpdir } from 'os';
-import { dirname, join } from 'path';
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
 import { buildCiTestPlan } from './ci-test-plan.js';
 import { collectPlanInputs } from './lib/ciPlanInputs.js';
 import { collectPregateInputs } from './lib/pregateGitState.js';

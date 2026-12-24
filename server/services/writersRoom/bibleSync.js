@@ -1,9 +1,9 @@
 /** File-primary Writers Room bibles: optional peer assets, independent LWW per file. */
 import { z } from '../../lib/schema/index.js';
 import { withBibleWrite } from '../bibleStore.js';
-import { readFile } from 'fs/promises';
-import { createHash } from 'crypto';
-import { join } from 'path';
+import { readFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { join } from 'node:path';
 import { atomicWrite } from '../../lib/fileUtils.js';
 import { compareNewerWins } from '../../lib/lwwTimestamp.js';
 import { isPlainObject } from '../../lib/objects.js';

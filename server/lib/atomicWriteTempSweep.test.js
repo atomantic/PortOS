@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { lstat, mkdir, mkdtemp, readdir, rm, symlink, utimes, writeFile } from 'fs/promises';
-import { tmpdir } from 'os';
-import { join } from 'path';
+import { lstat, mkdir, mkdtemp, readdir, rm, symlink, utimes, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { sweepAtomicWriteTemps } from './atomicWriteTempSweep.js';
 
 const OLD = 'old.txt.1234.1000.123e4567-e89b-42d3-a456-426614174000.tmp';

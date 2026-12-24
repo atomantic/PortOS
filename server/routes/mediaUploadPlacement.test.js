@@ -5,8 +5,8 @@
 
 import { describe, it, expect, vi, afterAll } from 'vitest';
 import express from '../lib/http/index.js';
-import { readFileSync, readdirSync, existsSync } from 'fs';
-import { join } from 'path';
+import { readFileSync, readdirSync, existsSync } from 'node:fs';
+import { join } from 'node:path';
 import sharp from 'sharp';
 import { request } from '../lib/testHelper.js';
 import { errorMiddleware } from '../lib/errorHandler.js';

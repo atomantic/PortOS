@@ -8,7 +8,7 @@ vi.mock('../../lib/childProcess.js', () => ({
 }));
 
 // Mock util.promisify so execAsync uses our mocked exec
-vi.mock('util', async (importOriginal) => {
+vi.mock('node:util', async (importOriginal) => {
   const actual = await importOriginal();
   return {
     ...actual,

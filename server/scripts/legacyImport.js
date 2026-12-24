@@ -1,7 +1,7 @@
 // Shared filesystem boundaries for the legacy creative importers. Only ENOENT
 // means absence; a present source that cannot be verified keeps import pending.
-import { readFile, stat, rename } from 'fs/promises';
-import { relative } from 'path';
+import { readFile, stat, rename } from 'node:fs/promises';
+import { relative } from 'node:path';
 import { PATHS } from '../lib/fileUtils.js';
 
 const absent = error => {

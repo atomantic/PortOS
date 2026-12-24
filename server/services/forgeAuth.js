@@ -4,10 +4,10 @@
  * and pure remote/account parsing stays in lib/gitForge.js.
  */
 import { GITHUB_WORKFLOW_SCOPE_REMEDY } from '../lib/agent/agentOutcome.js';
-import { dirname, isAbsolute, join, resolve as resolvePath } from 'path';
-import { realpath, stat } from 'fs/promises';
-import { homedir } from 'os';
-import { createHash } from 'crypto';
+import { dirname, isAbsolute, join, resolve as resolvePath } from 'node:path';
+import { realpath, stat } from 'node:fs/promises';
+import { homedir } from 'node:os';
+import { createHash } from 'node:crypto';
 import { runCliBounded } from '../lib/runCliBounded.js';
 import { execGitSafe } from '../lib/execGit.js';
 import { parseGitRemote, detectForgeCli, pickGhAccountForOwner } from '../lib/gitForge.js';

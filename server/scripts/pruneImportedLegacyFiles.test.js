@@ -15,14 +15,14 @@
  */
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { mkdtemp, rm, mkdir, writeFile, stat } from 'fs/promises';
-import { tmpdir } from 'os';
-import { join } from 'path';
+import { mkdtemp, rm, mkdir, writeFile, stat } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { pruneImportedLegacyFiles } from './pruneImportedLegacyFiles.js';
 
 const fsFaults = vi.hoisted(() => ({ readdir: new Map(), stat: new Map() }));
 
-vi.mock('fs/promises', async (importOriginal) => {
+vi.mock('node:fs/promises', async (importOriginal) => {
   const actual = await importOriginal();
   const failIfScheduled = (operation, file) => {
     const fault = fsFaults[operation].get(String(file));

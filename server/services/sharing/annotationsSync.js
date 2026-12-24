@@ -6,9 +6,9 @@
  * asset, so a private note can't leak into an unrelated share.
  */
 
-import { join } from 'path';
-import { readdir, stat } from 'fs/promises';
-import { existsSync } from 'fs';
+import { join } from 'node:path';
+import { readdir, stat } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
 import { ensureDir, atomicWrite, readJSONFile } from '../../lib/fileUtils.js';
 import { withoutLocalPaths } from '../../lib/sharing/withoutLocalPaths.js';
 import { listBuckets } from './buckets.js';

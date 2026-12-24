@@ -4,7 +4,7 @@
  * attach), and arc-driven audio cues.
  */
 
-import { unlink } from 'fs/promises';
+import { unlink } from 'node:fs/promises';
 import { createKeyCachedQueue } from '../../../lib/createKeyCachedQueue.js';
 import { Router } from '../../lib/http/index.js';
 import {

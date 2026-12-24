@@ -1,6 +1,6 @@
 import { recordingOperatorIo } from '../test/recordingOperatorIo.js';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { join } from 'path';
+import { join } from 'node:path';
 
 const doubles = vi.hoisted(() => ({
   withTransaction: vi.fn(), query: vi.fn(), withSubjectConsent: vi.fn(),

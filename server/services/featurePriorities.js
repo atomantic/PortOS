@@ -12,7 +12,7 @@
  * PostgreSQL is authoritative; the file backend exists only for the dev/test escape hatch (`NODE_ENV=test` / `MEMORY_BACKEND=file`), built on `createPgFileFacade` so route suites run without a database.
  */
 
-import { join } from 'path';
+import { join } from 'node:path';
 import { ServerError } from '../lib/errorHandler.js';
 import { PORTOS_APP_ID } from '../lib/appIdentity.js';
 import { isPriorityExemptAuditType } from '../lib/auditDomains.js';

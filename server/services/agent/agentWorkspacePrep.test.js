@@ -96,7 +96,7 @@ const handBackPrRemediationMock = vi.fn().mockResolvedValue(true);
 vi.mock('../prRemediationFollowUp.js', () => ({ handBackPrRemediation: (...args) => handBackPrRemediationMock(...args) }));
 
 vi.mock('../featureAgents.js', () => ({ getFeatureAgent: vi.fn().mockResolvedValue(null) }));
-vi.mock('fs', async (importOriginal) => {
+vi.mock('node:fs', async (importOriginal) => {
   const actual = await importOriginal();
   return { ...actual, existsSync: vi.fn(actual.existsSync) };
 });
@@ -113,8 +113,8 @@ import { captureGitConflictTarget } from './gitConflictCompletion.js';
 import { getAppDataForTask } from './agentAppWorkspace.js';
 import { createJiraTicketForTask } from '../promptSections/appContext.js';
 import { getFeatureAgent } from '../featureAgents.js';
-import { existsSync } from 'fs';
-import { join } from 'path';
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
 import { execGit } from '../../lib/execGit.js';
 import { detectConflicts } from '../taskConflict.js';
 import { getAppWorkspace } from './agentAppWorkspace.js';
@@ -619,9 +619,9 @@ describe('prepareAgentWorkspace — workspace validation (#3180)', () => {
   });
 
   it('blocks when the resolved workspace is a file, not a directory', async () => {
-    const { mkdtempSync, rmSync, writeFileSync } = await import('fs');
-    const { tmpdir } = await import('os');
-    const { join } = await import('path');
+    const { mkdtempSync, rmSync, writeFileSync } = await import('node:fs');
+    const { tmpdir } = await import('node:os');
+    const { join } = await import('node:path');
     const root = mkdtempSync(join(tmpdir(), 'prep-'));
     try {
       const file = join(root, 'a-file.txt');
@@ -639,7 +639,7 @@ describe('prepareAgentWorkspace — workspace validation (#3180)', () => {
   // The repoPath field accepts a literal '~/...' — the CoS path must expand it
   // the same way the /runs path does, or every task for that app is blocked.
   it('expands a ~ repoPath instead of blocking it', async () => {
-    const { homedir } = await import('os');
+    const { homedir } = await import('node:os');
     getAppWorkspace.mockResolvedValue('~');
     const task = { id: 't-tilde', taskType: 'user', metadata: { app: 'primes', readOnly: true } };
     const r = await prepareAgentWorkspace({ agentId: 'agent-t', task });

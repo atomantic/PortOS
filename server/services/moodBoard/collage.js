@@ -15,10 +15,10 @@
 
 import { imageGenEvents } from '../imageGenEvents.js';
 import { fileOwnedMediaBestEffort, imageItem } from '../mediaCollectionRules.js';
-import { createHash } from 'crypto';
-import { mkdtemp, rm, readFile } from 'fs/promises';
-import { tmpdir } from 'os';
-import { join } from 'path';
+import { createHash } from 'node:crypto';
+import { mkdtemp, rm, readFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { ServerError } from '../../lib/errorHandler.js';
 import { PATHS, ensureDir, atomicWrite } from '../../lib/fileUtils.js';
 import { FFMPEG_FRAME_TIMEOUT_MS, findFfmpeg, runFfmpegProcess, probeVideoDuration, safeUnder } from '../../lib/ffmpeg.js';

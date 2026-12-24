@@ -13,8 +13,8 @@
  * importing it would pull client dependencies into the server's test runner.
  */
 import { describe, it, expect } from 'vitest';
-import { readFileSync } from 'fs';
-import { join } from 'path';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 
 // Dependency-free by construction — see the module's own header.
 import { resolveBundleNodeEnv } from '../../../../lib/viteBuildEnv.js';

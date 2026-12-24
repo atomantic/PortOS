@@ -47,9 +47,9 @@
  * their settings by hand lands exactly there.
  */
 
-import { readdir, readFile, rm } from 'fs/promises';
-import { isDeepStrictEqual } from 'util';
-import { basename, dirname, join } from 'path';
+import { readdir, readFile, rm } from 'node:fs/promises';
+import { isDeepStrictEqual } from 'node:util';
+import { basename, dirname, join } from 'node:path';
 
 import { writeJsonAtomic } from './_lib.js';
 

@@ -63,7 +63,7 @@ import { productionAlignmentBasis, productionReadiness } from '../productionRevi
 import { normalizeMusicVideoProductionPolicy } from '../../../lib/musicVideo/musicVideoMediumPlan.js';
 import { MUSIC_VIDEO_AUTOMATION_TOOL_IDS, normalizeMusicVideoLlmStages } from '../../../lib/musicVideo/musicVideoAutomation.js';
 import { castSetsVisionOutage } from '../../../lib/musicVideo/musicVideoCastSetsInspection.js';
-import { randomUUID } from 'crypto';
+import { randomUUID } from 'node:crypto';
 import { parseLyricSheet } from '../../../lib/lyricMarkers.js';
 import { trimTo } from '../../../lib/textUtils.js';
 import { assertFootageVideoModelsCapable, loadPoolEnv } from '../production/productionPool.js';

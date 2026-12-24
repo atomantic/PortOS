@@ -6,7 +6,7 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import { join } from 'path';
+import { join } from 'node:path';
 import { trackedSourceFiles } from '../../trackedFiles.js';
 import { lineOf, maskComments } from '../../classNameScan.js';
 import { mockDrift as scanMockDriftIn, unusedAllowed } from '../../../../../scripts/lib/mockContractScan.js';

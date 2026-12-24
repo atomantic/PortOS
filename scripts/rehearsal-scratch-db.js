@@ -14,11 +14,11 @@
 // `drop` is the only destructive verb and refuses every name that this helper
 // would not have created — including `portos` and `portos_test`.
 
-import { createRequire } from 'module';
-import { execFileSync } from 'child_process';
-import { existsSync, readFileSync } from 'fs';
-import { randomBytes } from 'crypto';
-import { dirname, join } from 'path';
+import { createRequire } from 'node:module';
+import { execFileSync } from 'node:child_process';
+import { existsSync, readFileSync } from 'node:fs';
+import { randomBytes } from 'node:crypto';
+import { dirname, join } from 'node:path';
 import databaseSettings from './lib/databaseSettings.cjs';
 import { parseEnvFile } from './lib/envFile.js';
 import { isDirectlyInvoked } from './lib/directInvocation.js';

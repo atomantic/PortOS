@@ -1,10 +1,10 @@
 /** Host-local revision guard and previous-byte recovery for the shared native store. */
-import { createHash, randomUUID } from 'crypto';
-import { chmod, lstat, mkdir, mkdtemp, readdir, readFile, rename, rm, writeFile } from 'fs/promises';
-import { homedir, tmpdir } from 'os';
-import { basename, dirname, join, resolve } from 'path';
-import { fileURLToPath } from 'url';
-import { promisify } from 'util';
+import { createHash, randomUUID } from 'node:crypto';
+import { chmod, lstat, mkdir, mkdtemp, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { homedir, tmpdir } from 'node:os';
+import { basename, dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
 import { execFile } from '../lib/childProcess.js';
 import { ServerError } from '../lib/errorHandler.js';
 import { isUbiquityPath } from '../lib/icloudFile.js';

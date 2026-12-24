@@ -1,5 +1,5 @@
-import { readFile } from 'fs/promises';
-import { join } from 'path';
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { getAgentRecord, updateAgent } from '../cos/cosAgentLifecycle.js';
 import { getAgentDir } from '../cos/cosAgentIndex.js';
 import { requestSecurityScanViaRunner } from '../cos/cosRunnerClient.js';

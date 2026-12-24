@@ -10,7 +10,7 @@
  */
 
 import { describe, it, expect, afterAll } from 'vitest';
-import { join } from 'path';
+import { join } from 'node:path';
 import { trackedSourceFiles } from '../../trackedFiles.js';
 import { escapeRegExp } from '../../../lib/textUtils.js';
 import { readText, REPO_ROOT } from '../../../../../scripts/lib/guardCorpus.js';

@@ -11,8 +11,8 @@
  * is retried, an existing destination job wins so user edits are never replaced.
  */
 
-import { readFile } from 'fs/promises'
-import { join } from 'path'
+import { readFile } from 'node:fs/promises'
+import { join } from 'node:path'
 import { atomicWrite } from '../../server/lib/fileUtils.js'
 import { PORTOS_APP_ID } from '../../server/lib/appIdentity.js'
 import {

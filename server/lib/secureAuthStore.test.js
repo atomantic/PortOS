@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
-import { mkdtemp, rm, stat, writeFile, chmod } from 'fs/promises';
-import { tmpdir } from 'os';
-import { join } from 'path';
+import { mkdtemp, rm, stat, writeFile, chmod } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { ensureSecureDir, writeSecureJson } from './secureAuthStore.js';
 
 describe.skipIf(process.platform === 'win32')('secureAuthStore', () => {

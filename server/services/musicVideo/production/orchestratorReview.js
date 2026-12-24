@@ -67,9 +67,9 @@ const SHEET_TILES = 12;
  * yields fewer (or no) images and the review says what it could not see.
  */
 export async function captureFinalReviewFrames(jobId) {
-  const { existsSync } = await import('fs');
-  const { unlink } = await import('fs/promises');
-  const { join } = await import('path');
+  const { existsSync } = await import('node:fs');
+  const { unlink } = await import('node:fs/promises');
+  const { join } = await import('node:path');
   const { PATHS, ensureDir } = await import('../../../lib/fileUtils.js');
   const { probeVideoDuration, probeVideoStreamInfo, safeUnder } = await import('../../../lib/ffmpeg.js');
   const { getHistoryItem } = await import('../../videoGen/history.js');

@@ -4,10 +4,10 @@
  * restore-level contracts live in the backup.*.test.js suites.
  */
 import { afterAll, describe, expect, it } from 'vitest';
-import { mkdtempSync, rmSync, writeFileSync, readFileSync, statSync } from 'fs';
-import { tmpdir } from 'os';
-import { join } from 'path';
-import { createHash } from 'crypto';
+import { mkdtempSync, rmSync, writeFileSync, readFileSync, statSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createHash } from 'node:crypto';
 import { inspectDatabaseDump, prepareDatabaseReplay } from './backupDatabaseDump.js';
 
 const dir = mkdtempSync(join(tmpdir(), 'portos-dump-inspect-'));

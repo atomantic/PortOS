@@ -13,10 +13,10 @@
  * care which one wrote the bytes.
  */
 
-import { stat } from 'fs/promises';
-import { existsSync } from 'fs';
-import { join, basename, extname } from 'path';
-import { randomUUID } from 'crypto';
+import { stat } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { join, basename, extname } from 'node:path';
+import { randomUUID } from 'node:crypto';
 import {
   PATHS,
   ensureDir,

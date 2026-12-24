@@ -4,8 +4,8 @@
  * `bindSettingsFile(dataRoot)` → `{ writeSettingsFile, mergeSettingsFile }` that also drop the `getSettings()` read cache. `getSettings()` (`server/services/settings.js`) memoizes the parsed file and refreshes only off the `settings:updated` event `save()`/`updateSettings()`/`updateSettingsWith()` emit, so a direct write (to flip `apiAccess`, seed `secrets`, reset to `{}`) leaves a cache warmed earlier (commonly by `setPassword()`) stale; routing every direct write here drops it in one place, as `refreshSettingsIfChangedOnDisk()` does in production (see the read-cache block in settings.js). `__resetSettingsCache` loads via a DYNAMIC import inside each helper: suites `vi.resetModules()` between builds so the app binds a FRESH `settings.js`, and a static import would bind a stale instance whose cache the app never reads (a silent no-op). A dedicated util, not a `mockPathsDataRoot` method, so the path-mock harness stays decoupled from the settings service.
  */
 
-import { readFileSync, writeFileSync } from 'fs';
-import { join } from 'path';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 
 const settingsPath = (dataRoot) => join(dataRoot, 'settings.json');
 

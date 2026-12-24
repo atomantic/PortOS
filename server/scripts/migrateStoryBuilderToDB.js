@@ -20,8 +20,8 @@
  *     the dir → next boot retries (ON CONFLICT DO NOTHING makes the retry safe).
  */
 
-import { rename, readdir } from 'fs/promises';
-import { join } from 'path';
+import { rename, readdir } from 'node:fs/promises';
+import { join } from 'node:path';
 import { PATHS } from '../lib/fileUtils.js';
 import { markerExists, writeMarker } from '../lib/migrationMarker.js';
 import { query } from '../lib/db.js';

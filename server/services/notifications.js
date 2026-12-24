@@ -7,7 +7,7 @@
  * - Health issues
  */
 
-import { join } from 'path';
+import { join } from 'node:path';
 import { v4 as uuidv4 } from '../lib/uuid.js';
 import { notificationEvents } from './socket/notificationEvents.js';
 import { ensureDir, PATHS, readJSONFile, atomicWrite } from '../lib/fileUtils.js';

@@ -8,9 +8,9 @@
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import express from '../../lib/http/index.js';
-import { mkdtemp, mkdir, writeFile, rm, readFile, symlink } from 'fs/promises';
-import { tmpdir } from 'os';
-import { join } from 'path';
+import { mkdtemp, mkdir, writeFile, rm, readFile, symlink } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { request } from '../../lib/testHelper.js';
 import { pathExists } from './shared.js';
 

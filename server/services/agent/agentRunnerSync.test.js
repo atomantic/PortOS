@@ -1,6 +1,6 @@
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { mkdir, writeFile } from 'fs/promises';
-import { join } from 'path';
+import { mkdir, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 
 // The completion-receipt reader reads PATHS.cosAgents; keep it off the live install.
 vi.mock('../../lib/fileUtils.js', async importOriginal => {

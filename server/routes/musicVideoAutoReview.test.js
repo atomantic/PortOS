@@ -10,10 +10,10 @@
 
 import { describe, it, expect, vi, beforeEach, afterEach, afterAll } from 'vitest';
 import express from '../lib/http/index.js';
-import { createHash } from 'crypto';
-import { existsSync, mkdirSync, rmSync, writeFileSync } from 'fs';
-import { dirname, join } from 'path';
-import { promisify } from 'util';
+import { createHash } from 'node:crypto';
+import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { promisify } from 'node:util';
 import { request } from '../lib/testHelper.js';
 import { errorMiddleware } from '../lib/errorHandler.js';
 import { makePathsProxy, lazyTempDataRoot, cleanupTempDataRoots } from '../lib/mockPathsDataRoot.js';
@@ -78,12 +78,12 @@ vi.mock('../services/instanceIdentity.js', () => ({ ensureInstanceId: vi.fn(asyn
 vi.mock('../lib/killWithEscalation.js', () => ({ killWithEscalation: vi.fn((proc) => proc.emit('close', null, 'SIGTERM')) }));
 // Real sheet files, so the reviewer sees a non-empty continuous strip.
 vi.mock('../services/htmlComposition/encode.js', async () => {
-  const { writeFileSync: write, mkdirSync: mkdir } = await import('fs');
-  const { dirname } = await import('path');
+  const { writeFileSync: write, mkdirSync: mkdir } = await import('node:fs');
+  const { dirname } = await import('node:path');
   return { encodeFileContactSheetAtTimes: vi.fn(async (_video, out) => { mkdir(dirname(out), { recursive: true }); write(out, 'jpg'); }) };
 });
 vi.mock('../services/mediaJobQueue/index.js', async () => ({
-  mediaJobEvents: new (await import('events')).EventEmitter(),
+  mediaJobEvents: new (await import('node:events')).EventEmitter(),
   listJobs: vi.fn(({ kind } = {}) => h.jobs.filter((j) => !kind || j.kind === kind)),
   // The frame lane's queue write — the revision guard already ran in front of it.
   enqueueJob: vi.fn(async ({ kind, params, owner }) => {

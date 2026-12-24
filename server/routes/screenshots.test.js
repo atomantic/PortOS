@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, afterAll } from 'vitest';
 import express from '../lib/http/index.js';
-import { rmSync } from 'fs';
-import { dirname, join } from 'path';
+import { rmSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { request } from '../lib/testHelper.js';
 import { errorMiddleware } from '../lib/errorHandler.js';
 
@@ -10,20 +10,20 @@ import { errorMiddleware } from '../lib/errorHandler.js';
 // created inside the (hoisted) factory to avoid a TDZ on an outer const.
 vi.mock('../lib/fileUtils.js', async (importOriginal) => {
   const actual = await importOriginal();
-  const { mkdtempSync } = await import('fs');
-  const { tmpdir } = await import('os');
-  const { join } = await import('path');
+  const { mkdtempSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
   const root = mkdtempSync(join(tmpdir(), 'portos-screenshots-'));
   return { ...actual, PATHS: { ...actual.PATHS, screenshots: join(root, 'screenshots') } };
 });
 
-vi.mock('fs/promises', async (importOriginal) => {
+vi.mock('node:fs/promises', async (importOriginal) => {
   const actual = await importOriginal();
   return { ...actual, writeFile: vi.fn((...args) => actual.writeFile(...args)) };
 });
 
-import { readFileSync, readdirSync, symlinkSync } from 'fs';
-import * as fsPromises from 'fs/promises';
+import { readFileSync, readdirSync, symlinkSync } from 'node:fs';
+import * as fsPromises from 'node:fs/promises';
 import { PATHS } from '../lib/fileUtils.js';
 import screenshotRoutes from './screenshots.js';
 

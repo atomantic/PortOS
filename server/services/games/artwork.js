@@ -3,7 +3,7 @@
  * occupied/diverged-destination guards (shared lane: publishCore.js).
  */
 
-import { join } from 'path';
+import { join } from 'node:path';
 import { ServerError } from '../../lib/errorHandler.js';
 import { PATHS } from '../../lib/fileUtils.js';
 import { publishGameBinding, readIfPresent } from './publishCore.js';

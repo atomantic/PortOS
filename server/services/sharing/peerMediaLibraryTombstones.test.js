@@ -26,7 +26,7 @@ vi.mock('../instanceIdentity.js', async importOriginal => ({ ...(await importOri
 let trashHold = null;
 vi.mock('../../lib/nativeTrash.js', () => ({ moveToNativeTrash: async paths => {
   if (trashHold) await trashHold();
-  const { rename, mkdir } = await vi.importActual('fs/promises');
+  const { rename, mkdir } = await vi.importActual('node:fs/promises');
   const bin = join(tempRoot, 'trash-bin');
   await mkdir(bin, { recursive: true });
   for (const path of paths) await rename(path, join(bin, path.split(/[\\/]/).pop()));

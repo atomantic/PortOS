@@ -31,7 +31,7 @@ tryReadFile: vi.fn().mockResolvedValue(null),
 
 // existsSync gates uploaded-screenshot preflight: any name containing "absent"
 // is treated as missing; everything else exists.
-vi.mock('fs', async (importActual) => {
+vi.mock('node:fs', async (importActual) => {
   const actual = await importActual();
   return { ...actual, existsSync: vi.fn((p) => !String(p).includes('absent')) };
 });
@@ -116,8 +116,8 @@ vi.mock('../../services/instanceIdentity.js', () => mockTestIdentity());
 vi.mock('../../services/sharing/peerSync.js', () => mockNoPeerSync());
 
 let uuidCounter = 0;
-vi.mock('crypto', async () => {
-  const actual = await vi.importActual('crypto');
+vi.mock('node:crypto', async () => {
+  const actual = await vi.importActual('node:crypto');
   return { ...actual, randomUUID: () => `uuid-${++uuidCounter}` };
 });
 

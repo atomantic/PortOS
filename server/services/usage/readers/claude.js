@@ -1,6 +1,6 @@
 /** Read token usage from Claude project transcripts and their subagents. */
 
-import { join } from 'path';
+import { join } from 'node:path';
 import { walkTree } from '../../../lib/walkTree.js';
 import { claudeProjectSlug, parseClaudeTranscriptLines } from '../../../lib/provider/transcriptUsage/claude.js';
 import { parseClaimed, transcriptStats } from './files.js';

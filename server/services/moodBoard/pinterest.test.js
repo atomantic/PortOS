@@ -24,7 +24,7 @@ vi.mock('../externalMediaCollection.js', () => ({ fileExternalMedia: vi.fn() }))
 vi.mock('../sharing/recordEvents.js', () => ({ emitRecordUpdated: (...a) => emitRecordUpdated(...a) }));
 
 const writeFile = vi.fn();
-vi.mock('fs/promises', () => ({ writeFile: (...a) => writeFile(...a) }));
+vi.mock('node:fs/promises', () => ({ writeFile: (...a) => writeFile(...a) }));
 // Keep the real detectImageFormat (byte-sniffing) — only override PATHS/ensureDir.
 vi.mock('../../lib/fileUtils.js', async (importOriginal) => ({
   ...(await importOriginal()),

@@ -2,8 +2,8 @@
 // stt.<engine> / tts.<engine> hold backend-specific options. Stored paths use `~/`
 // for portability and are expanded by `expandHome` at consumption time.
 
-import { homedir } from 'os';
-import { join } from 'path';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
 import { getSettings, updateSettingsWith } from '../settings.js';
 import { deepMerge } from '../../lib/objects.js';
 import { migrateRetiredTtsConfig } from '../../lib/voice/engines.js';

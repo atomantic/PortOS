@@ -1,10 +1,10 @@
 import { describe, it, expect } from 'vitest';
 import databaseSettings from './lib/databaseSettings.cjs';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync, readFileSync } from 'fs';
+import { mkdtempSync, rmSync, writeFileSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { runInNewContext } from 'node:vm';
-import { dirname, join } from 'path';
+import { dirname, join } from 'node:path';
 
 const parseNativePort = (value) => databaseSettings.parsePort(value, 5432);
 const parseDockerPort = (value) => databaseSettings.parsePort(value, 5561);

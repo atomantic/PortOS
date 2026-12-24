@@ -9,10 +9,10 @@
  * (and outside `[startSec, endSec]`) when `compositeMaskOnly` is enabled.
  */
 
-import { existsSync } from 'fs';
-import { chmod, mkdir, writeFile } from 'fs/promises';
-import { randomUUID } from 'crypto';
-import { join } from 'path';
+import { existsSync } from 'node:fs';
+import { chmod, mkdir, writeFile } from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
+import { join } from 'node:path';
 import { ServerError } from '../../lib/errorHandler.js';
 import { probeVideoDuration, probeVideoStreamInfo, safeUnder } from '../../lib/ffmpeg.js';
 import { PATHS } from '../../lib/fileUtils.js';

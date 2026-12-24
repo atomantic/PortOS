@@ -40,11 +40,11 @@
  * Exits 1 when any REQUIRED fact is unavailable, 0 otherwise.
  */
 
-import { existsSync } from 'fs';
-import { readdir } from 'fs/promises';
-import { createRequire } from 'module';
-import { createServer } from 'net';
-import { join } from 'path';
+import { existsSync } from 'node:fs';
+import { readdir } from 'node:fs/promises';
+import { createRequire } from 'node:module';
+import { createServer } from 'node:net';
+import { join } from 'node:path';
 
 import { probeGitMergeTree } from '../lib/gitMergeTree.js';
 import { certPaths } from '../lib/certPaths.js';

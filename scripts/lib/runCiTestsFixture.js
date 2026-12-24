@@ -1,8 +1,8 @@
 /** Isolated Git sandbox and worker read-report fixtures for CI launcher contracts. */
 
 import { execFileSync } from 'node:child_process';
-import { copyFileSync, mkdirSync, writeFileSync } from 'fs';
-import { dirname, join, relative } from 'path';
+import { copyFileSync, mkdirSync, writeFileSync } from 'node:fs';
+import { dirname, join, relative } from 'node:path';
 import { staticImportClosure } from '../../server/lib/staticImportGraph.js';
 import { destroyGitSandbox, makeGitSandbox } from '../../server/lib/gitTestRepo.js';
 

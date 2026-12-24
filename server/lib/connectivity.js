@@ -17,7 +17,7 @@
  * IPs, an online machine reads as offline, so treat `false` as indeterminate.
  */
 
-import net from 'net';
+import net from 'node:net';
 
 // Two independent resolvers so one blocked IP doesn't read as an outage.
 export const DEFAULT_PROBE_HOSTS = [

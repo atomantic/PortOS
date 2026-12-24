@@ -3,7 +3,7 @@
  * per-file turn a remover shares with them.
  */
 
-import { readFile } from 'fs/promises';
+import { readFile } from 'node:fs/promises';
 import { atomicWrite, unlinkGuarded } from './fileUtils.js';
 import { withBackupAssetPublication } from './backupSnapshotBoundary.js';
 import { createKeyCachedQueue } from './createKeyCachedQueue.js';

@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { mkdtempSync, readFileSync, rmSync } from 'fs';
-import { tmpdir } from 'os';
-import { join } from 'path';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 const { atomicWrite, setAtomicWriteDurabilityForTests } = await import('./fileCore.js');
 
@@ -15,7 +15,7 @@ describe('worker default durability (#16864)', () => {
     vi.resetModules();
     vi.stubEnv('PORTOS_TEST_FAST_WRITES', fastWrites);
     const writeFile = vi.fn(async () => { throw new Error('stop before rename'); });
-    vi.doMock('fs/promises', async (importOriginal) => ({ ...(await importOriginal()), writeFile }));
+    vi.doMock('node:fs/promises', async (importOriginal) => ({ ...(await importOriginal()), writeFile }));
     const fresh = await import('./fileCore.js');
     const dir = mkdtempSync(join(tmpdir(), 'portos-durability-default-'));
     try {

@@ -1,6 +1,6 @@
-import { existsSync } from 'fs';
-import { readdir, realpath, stat } from 'fs/promises';
-import { isAbsolute, join, extname, relative } from 'path';
+import { existsSync } from 'node:fs';
+import { readdir, realpath, stat } from 'node:fs/promises';
+import { isAbsolute, join, extname, relative } from 'node:path';
 import { isPathInsideDir, isTopLevelEntryName, safeJSONParse, tryReadFile } from '../lib/fileUtils.js';
 
 /**

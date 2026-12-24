@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import EventEmitter from 'events'
+import EventEmitter from 'node:events'
 
 vi.mock('./brainStorage.js', () => ({
   brainEvents: new EventEmitter(),

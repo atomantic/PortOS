@@ -20,9 +20,9 @@
  * the settled row and is not refused with RENDER_IN_PROGRESS.
  */
 
-import { unlink } from 'fs/promises';
-import { join } from 'path';
-import { randomUUID } from 'crypto';
+import { unlink } from 'node:fs/promises';
+import { join } from 'node:path';
+import { randomUUID } from 'node:crypto';
 import { ensureDir, PATHS } from '../../../lib/fileUtils.js';
 import { ServerError } from '../../../lib/errorHandler.js';
 import { generateThumbnail } from '../../../lib/ffmpeg.js';
