@@ -10,6 +10,7 @@ import { canonicalStringify, isPlainObject } from '../objects.js';
 import { normalizeTombstones, mergeTombstones, isTombstoned, pruneTombstones, tombstonesEqual } from '../tombstones.js';
 import { compareNewerWins, parseTsMs } from '../lwwTimestamp.js';
 import { mergeTasteMemory } from './tasteMemory.js';
+import { answeredQuestionIndexes } from './enrichmentQuestions.js';
 
 /** LWW for single objects — remote wins when its timestamp is strictly newer. */
 export function mergeObjectLWW(local, remote, timestampField = 'updatedAt') {
@@ -280,6 +281,20 @@ export function mergeTaste(local, remote) {
   return { merged, changed };
 }
 
+// The answered text questions of both sides. A side without a list sends only a count, and an
+// older peer takes that count from this machine too, so it says something new only when higher.
+function mergeAnsweredQuestions(l, r) {
+  const categories = Object.keys({ ...l.answeredQuestions, ...r.answeredQuestions });
+  const count = (side, category) => side.questionsAnswered?.[category] || 0;
+  const indexes = (side, other, category) =>
+    (side.answeredQuestions?.[category] || count(side, category) > count(other, category)
+      ? answeredQuestionIndexes(side, category) : []);
+  return Object.fromEntries(categories.map((category) => [
+    category,
+    [...new Set([...indexes(l, r, category), ...indexes(r, l, category)])].sort((a, b) => a - b),
+  ]));
+}
+
 function mergeEnrichment(local, remote) {
   const l = isPlainObject(local) ? local : {};
   const r = isPlainObject(remote) ? remote : {};
@@ -299,6 +314,7 @@ function mergeEnrichment(local, remote) {
   if (questionsAnswered.size || isPlainObject(r.questionsAnswered)) {
     merged.questionsAnswered = Object.fromEntries(questionsAnswered);
   }
+  if (l.answeredQuestions || r.answeredQuestions) merged.answeredQuestions = mergeAnsweredQuestions(l, r);
 
   if (isPlainObject(r.listItems)) {
     const localLists = isPlainObject(l.listItems) ? l.listItems : {};

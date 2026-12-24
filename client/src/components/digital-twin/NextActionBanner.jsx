@@ -66,7 +66,9 @@ export default function NextActionBanner({ gaps, status, traits, onRefresh }) {
   const [questionError, setQuestionError] = useState(null);
   const [providerName, setProviderName] = useState('');
   const [submitting, setSubmitting] = useState(false);
-  const [skippedIndices, setSkippedIndices] = useState([]);
+  // Skipped questions per category. An answer can put another gap first and bring this
+  // category back later, so the lists last until the Overview is opened again.
+  const skippedRef = useRef({});
   const [copied, copyPrompt] = useCopied();
 
   const [currentGapIdx, setCurrentGapIdx] = useState(0);
@@ -99,16 +101,16 @@ export default function NextActionBanner({ gaps, status, traits, onRefresh }) {
   const providerNameRef = useRef('');
   useEffect(() => { gapsRef.current = gaps; }, [gaps]);
 
-  const loadQuestion = useCallback(async (category, skipList = [], { generate = false } = {}) => {
+  const loadQuestion = useCallback(async (category, { generate = false } = {}) => {
     const requestId = ++requestIdRef.current;
     setLoading(true);
     setQuestionError(null);
-    const result = await getDigitalTwinEnrichQuestion(category, undefined, undefined, skipList.length ? skipList : undefined, { silent: true, structuredOnly: !generate })
+    const result = await getDigitalTwinEnrichQuestion(category, undefined, undefined, skippedRef.current[category], { silent: true, structuredOnly: !generate })
       .then((q) => ({ q, error: null }), (error) => ({ q: null, error }));
     if (requestId !== requestIdRef.current) return; // stale response — a newer request superseded this one
     if (result.error) {
       setQuestion(null);
-      setQuestionError({ error: result.error instanceof Error ? result.error : new Error('Request failed'), category, skipList, generate });
+      setQuestionError({ error: result.error instanceof Error ? result.error : new Error('Request failed'), category, generate });
       setLoading(false);
       return;
     }
@@ -139,10 +141,7 @@ export default function NextActionBanner({ gaps, status, traits, onRefresh }) {
 
   // Load a question for the active gap's category (only for Q&A categories)
   useEffect(() => {
-    if (activeCategory && !isListBased) {
-      setSkippedIndices([]);
-      loadQuestion(activeCategory);
-    }
+    if (activeCategory && !isListBased) loadQuestion(activeCategory);
   }, [activeCategory, isListBased, loadQuestion]);
 
   const handleSubmit = async () => {
@@ -177,7 +176,6 @@ export default function NextActionBanner({ gaps, status, traits, onRefresh }) {
     toast.success(isScale ? 'Rating saved' : 'Answer saved');
     setAnswer('');
     setScaleValue(null);
-    setSkippedIndices([]);
     onRefresh?.();
     await loadQuestion(activeCategory);
     setSubmitting(false);
@@ -197,9 +195,8 @@ export default function NextActionBanner({ gaps, status, traits, onRefresh }) {
       setQuestion(null);
       return;
     }
-    const nextSkipped = [...skippedIndices, idx];
-    setSkippedIndices(nextSkipped);
-    loadQuestion(activeCategory, nextSkipped);
+    skippedRef.current[activeCategory] = [...(skippedRef.current[activeCategory] ?? []), idx];
+    loadQuestion(activeCategory);
   };
 
   const handleKeyDown = (e) => {
@@ -360,14 +357,14 @@ export default function NextActionBanner({ gaps, status, traits, onRefresh }) {
             <ListLoadError
               what="the next question"
               error={questionError.error}
-              onRetry={() => loadQuestion(questionError.category, questionError.skipList, { generate: questionError.generate })}
+              onRetry={() => loadQuestion(questionError.category, { generate: questionError.generate })}
               className="my-2"
             />
           ) : question?.exhausted ? (
             <div className="flex flex-wrap items-center justify-between gap-2 py-2">
               <button
                 type="button"
-                onClick={() => loadQuestion(activeCategory, skippedIndices, { generate: true })}
+                onClick={() => loadQuestion(activeCategory, { generate: true })}
                 className="port-btn port-btn-primary min-h-[44px] flex gap-1.5"
               >
                 <Sparkles size={14} />

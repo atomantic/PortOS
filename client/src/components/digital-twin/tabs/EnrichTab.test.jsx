@@ -171,6 +171,30 @@ describe('EnrichTab answer submit', () => {
     expect(screen.getByRole('button', { name: /Skip/ })).toBeEnabled();
   });
 
+  it('keeps a skipped question skipped after an answer, and asks for it again when the category is reopened', async () => {
+    getDigitalTwinEnrichQuestion
+      .mockResolvedValueOnce(first)
+      .mockResolvedValueOnce({ questionId: 'q2', question: 'What came next?', questionIndex: 1 })
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce(first);
+    render(<MemoryRouter><EnrichTab /></MemoryRouter>);
+    fireEvent.click(await screen.findByRole('button', { name: /Core Memories/ }));
+    await screen.findByText(first.question);
+    fireEvent.click(screen.getByRole('button', { name: /Skip/ }));
+    await screen.findByText('What came next?');
+    fireEvent.change(screen.getByLabelText('Your answer'), { target: { value: 'A lake.' } });
+    fireEvent.click(screen.getByRole('button', { name: /Submit Answer/ }));
+
+    expect(await screen.findByText(/The ones you skipped come back/)).toBeInTheDocument();
+    expect(screen.queryByText(/All questions for this category have been answered/)).toBeNull();
+    expect(getDigitalTwinEnrichQuestion).toHaveBeenLastCalledWith('core_memories', undefined, undefined, [0], { silent: true });
+
+    fireEvent.click(screen.getByRole('button', { name: /Back to categories/ }));
+    fireEvent.click(await screen.findByRole('button', { name: /Core Memories/ }));
+    expect(await screen.findByText(first.question)).toBeInTheDocument();
+    expect(getDigitalTwinEnrichQuestion).toHaveBeenLastCalledWith('core_memories', undefined, undefined, undefined, { silent: true });
+  });
+
   it('does not load a question for a category the user left during the submit', async () => {
     let resolveSubmit;
     submitDigitalTwinEnrichAnswer.mockImplementationOnce(() => new Promise((resolve) => { resolveSubmit = resolve; }));
