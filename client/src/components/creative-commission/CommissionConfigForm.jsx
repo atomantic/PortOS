@@ -385,7 +385,7 @@ function GenerationSection({ ability, generation, limits, warning, patchForm }) 
   return (
     <section className="space-y-3 border-t border-port-border pt-4">
       <h3 className="text-sm font-semibold text-gray-200">Generation ({abilityLabel})</h3>
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+      <div className={`grid grid-cols-1 gap-3 ${fields.length > 1 ? 'sm:grid-cols-3' : ''}`}>
         {fields.map((field) => {
           if (field.key === 'targetDurationSeconds' && generation?.durationMode === 'auto') return null;
           const id = `commission-gen-${field.key}`;
@@ -503,7 +503,7 @@ function MusicTasteSection({ musicTaste, music, patchForm }) {
                 patchForm(['musicTaste', 'musicModelId'], '');
               }}
             >
-              <option value="">Automatic{!pickedEngineId && selectedEngine ? ` (${selectedEngine.name})` : ''}</option>
+              <option value="">Automatic</option>
               {(catalog?.engines || []).map((engine) => <option key={engine.id} value={engine.id}>{engine.name}</option>)}
             </select>
           </div>
