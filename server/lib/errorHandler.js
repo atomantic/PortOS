@@ -106,11 +106,78 @@ function boundedValidationPath(path) {
   return joined;
 }
 
+const rejectedFixedValue = (issue) => issue.code === 'invalid_value';
+const issuePathKey = (issue) => JSON.stringify(issue.path.map(String));
+const wrongRootType = (issues) => issues.length === 1 && issues[0].code === 'invalid_type' && issues[0].path.length === 0;
+
+/**
+ * Pick what to report for a union no form accepted: the issues of the closest
+ * form, relative to the union. A field the forms disagree on (`kind`) first
+ * rules out the forms that reject its value; with none left, the answer is the
+ * allowed values.
+ */
+function closestFormIssues(forms) {
+  const typed = forms.filter((form) => !wrongRootType(form));
+  if (!typed.length) {
+    const messages = [...new Set(forms.map(([issue]) => issue.message))];
+    const expected = [...new Set(forms.map(([issue]) => issue.expected))];
+    const received = messages[0].match(/, received .*$/)?.[0] ?? '';
+    return [{ ...forms[0][0], message: messages.length === 1 ? messages[0] : `Invalid input: expected ${expected.join(' or ')}${received}` }];
+  }
+
+  const rejections = new Map();
+  typed.forEach((form, index) => {
+    for (const issue of form.filter(rejectedFixedValue)) {
+      const key = issuePathKey(issue);
+      if (!rejections.has(key)) rejections.set(key, new Map());
+      rejections.get(key).set(index, issue);
+    }
+  });
+  // A field every form refuses for the same values does not tell the forms apart.
+  // Widest disagreement first; on a tie, the narrower value set is the likelier tag.
+  const tags = [...rejections.values()]
+    .map((byForm) => {
+      const issues = [...byForm.values()];
+      const values = [...new Set(issues.flatMap((issue) => issue.values))];
+      const narrowest = Math.min(...issues.map((issue) => issue.values.length));
+      const shared = byForm.size === typed.length && issues.every((issue) => issue.values.length === values.length);
+      return { byForm, values, narrowest, shared };
+    })
+    .filter((tag) => !tag.shared)
+    .sort((a, b) => b.byForm.size - a.byForm.size || a.narrowest - b.narrowest);
+
+  let fitting = typed.map((_, index) => index);
+  for (const { byForm, values } of tags) {
+    const next = fitting.filter((index) => !byForm.has(index));
+    if (next.length) fitting = next;
+    else if (byForm.size === typed.length) {
+      const [first] = byForm.values();
+      const allowed = values.map((value) => JSON.stringify(value) ?? String(value)).join('|');
+      return [{ ...first, values, message: `Invalid option: expected one of ${allowed}` }];
+    }
+  }
+  return fitting.map((index) => typed[index]).reduce((best, form) => (form.length < best.length ? form : best));
+}
+
+/**
+ * Replace each bare "no form matched" union issue with the closest form's
+ * issues, under the union's own path. A message the schema authored stays.
+ */
+const expandUnionIssues = (issues) => issues.flatMap((issue) => {
+  if (issue.code !== 'invalid_union' || !issue.errors?.length || issue.message !== 'Invalid input') return [issue];
+  const forms = issue.errors.map(expandUnionIssues);
+  return closestFormIssues(forms).map((inner) => ({ ...inner, path: [...issue.path, ...inner.path] }));
+});
+
+/** `path: message`, or the message alone when the issue is about the whole value. */
+const describeIssue = (path, message) => (path ? `${path}: ${message}` : message);
+
 export function validationErrorContext(error) {
   const details = [];
   let bytes = 2; // JSON array delimiters.
   let shortened = false;
-  for (const { path, message } of error.issues.slice(0, MAX_VALIDATION_DETAILS)) {
+  const issues = expandUnionIssues(error.issues);
+  for (const { path, message } of issues.slice(0, MAX_VALIDATION_DETAILS)) {
     const detail = {
       path: boundedValidationPath(path),
       message: message.length > MAX_VALIDATION_FIELD_CHARS
@@ -125,7 +192,7 @@ export function validationErrorContext(error) {
   }
 
   // Unvisited values might be valid, so the collected count is a lower bound.
-  const issueCount = error.issues.length;
+  const issueCount = issues.length;
   const truncated = Boolean(error.truncated || shortened || details.length < issueCount);
   return {
     details,
@@ -141,7 +208,7 @@ export function failValidation(parsed) {
   const context = validationErrorContext(parsed.error);
   const message = context.truncated
     ? 'Validation failed'
-    : 'Validation failed: ' + context.details.map((i) => `${i.path}: ${i.message}`).join(', ');
+    : 'Validation failed: ' + context.details.map((i) => describeIssue(i.path, i.message)).join(', ');
   throw new ServerError(message, {
     status: 400,
     code: 'VALIDATION_ERROR',
@@ -215,7 +282,7 @@ const describeDetailEntry = (entry) => {
   const path = Array.isArray(entry.path) ? entry.path.join('.') : entry.path;
   const { message } = entry;
   // Nullish, not truthy: a `message` of `0`/`false` is still a message.
-  if (path != null && message != null) return `${path}: ${message}`;
+  if (path != null && message != null) return describeIssue(path, message);
   if (path != null || message != null) return String(message ?? path);
   // Not a Zod-shaped issue — name its own fields rather than logging a bare '?'.
   return describeObjectEntries(entry) || '?';
