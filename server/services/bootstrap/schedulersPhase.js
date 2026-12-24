@@ -31,7 +31,7 @@ import { startOrphanedPartialGc } from '../orphanedPartialGc.js';
 import { startTribePurge } from '../tribePurge.js';
 import { startScreenshotsGc } from '../screenshotsGc.js';
 import { startContinuityReportFrameGc } from '../continuityAudit/reportFrameGc.js';
-import { initBridge as initBrainMemoryBridge } from '../brain/brainMemoryBridge.js';
+import { initBridge as initBrainMemoryBridge, refreshDailyLogMemories } from '../brain/brainMemoryBridge.js';
 import { initBrainAskErasure } from '../brain/brainAskSources.js';
 import { initConversationErasure } from '../brain/conversationErasure.js';
 import { initDrillCache } from '../meatspace/meatspacePostDrillCache.js';
@@ -63,6 +63,8 @@ export function startBackgroundSchedulers({ io, armHostedSessions }) {
   startTasteMemoryScheduler().catch(err => logBootstrapFailure('❌ Taste memory scheduler init failed', err));
   // Initialize brain→memory bridge (mirrors brain data into CoS memory for semantic search)
   initBrainMemoryBridge();
+  // Memory copies of old Daily Log days still quote Google events (#26186). Text only, no provider call.
+  refreshDailyLogMemories().catch(err => logBootstrapFailure('❌ Daily Log memory refresh failed', err));
   // Deleting a Brain record also blanks its copies in saved Ask conversations.
   initBrainAskErasure();
   // Deleting an imported conversation on another machine also removes its text and images here.
