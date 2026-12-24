@@ -615,6 +615,12 @@ export async function mergeSeries(survivorId, loserId, fieldChoices = {}, { dryR
 
   // 2.6. The other records that name the series: a link to the tombstone would be lost.
   const repointFailed = await moveLinks(links, survivorId);
+  // Canon that the folded series introduced is the kept one's now, so its Autopilot may still unlock it.
+  await updateUniverse(survivorUniverseId, ({ characters, places, objects }) => {
+    const canon = { characters, places, objects };
+    const moved = replaceIds(canon, new Map([[loserId, survivorId]]));
+    return moved === canon ? null : moved;
+  }).catch((err) => repointFailed.push({ id: survivorUniverseId, name: 'Canon of the universe', error: err?.message || String(err) }));
   if (repointFailed.length > 0) throw cascadeError('Series', survivorId, loserId, repointFailed);
 
   // 3. Fold the loser's series-collection into the survivor's, then tombstone it.
