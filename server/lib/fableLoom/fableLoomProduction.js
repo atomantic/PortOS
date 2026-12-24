@@ -280,7 +280,8 @@ export function blockUnrenderableImages(plannedAssets, { loom, nodes, universe, 
         reasons.push(`${name} cannot keep several characters apart in a locked scene. Choose Runway or a local FLUX.2 model for images, or allow a degraded draft in the scene.`);
       }
       if (pictureCount > referenceBudget) {
-        reasons.push(`This locked scene needs ${pictureCount} reference picture${pictureCount === 1 ? '' : 's'} (one for each character and one of the scene before it), but ${name} takes ${referenceBudget}. Choose an image model that takes more, or allow a degraded draft in the scene.`);
+        const needs = [characterCount && 'one for each character', image.temporalSourceNodeId && 'one of the scene before it'].filter(Boolean);
+        reasons.push(`This locked scene needs ${pictureCount} reference picture${pictureCount === 1 ? '' : 's'} (${needs.join(' and ')}), but ${name} takes ${referenceBudget}. Choose an image model that takes more, or allow a degraded draft in the scene.`);
       }
     }
     if (!reasons.length) continue;
