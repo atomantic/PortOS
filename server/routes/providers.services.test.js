@@ -17,6 +17,8 @@
  * Fixtures are synthetic. Nothing here is read out of a running install.
  */
 
+import { homedir } from 'node:os';
+import { join } from 'node:path';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import express, { Router } from '../lib/http/index.js';
 import { request } from '../lib/testHelper.js';
@@ -207,6 +209,21 @@ describe('GET /api/providers/services', () => {
     ]);
     expect(probe).not.toHaveBeenCalled();
     expect(harnessModels).not.toHaveBeenCalled();
+  });
+});
+
+describe('stored catalog errors', () => {
+  // Older rows hold raw probe output, so the scrub has to happen on read.
+  it.each(['/api/providers/services', '/api/providers/catalog'])('%s shows the home folder as ~', async (path) => {
+    const fixture = graphFixture();
+    fixture.connections[0].catalog = { state: 'failed', models: [], error: `spawn ${join(homedir(), 'bin', 'example-cli')} ENOENT` };
+    store.readGraph.mockResolvedValue(fixture);
+
+    const res = await request(app()).get(path);
+
+    expect(res.status).toBe(200);
+    expect(res.body.services.find((service) => service.id === ZEN_FREE).catalog.error).toBe(`spawn ${join('~', 'bin', 'example-cli')} ENOENT`);
+    expect(res.text).not.toContain(homedir());
   });
 });
 

@@ -54,7 +54,7 @@ function RenderProgress({ job }) {
 
 function RenderResult({ job }) {
   if (job?.state === 'canceled') return <span className="text-xs text-gray-400" role="status">Render canceled.</span>;
-  if (job?.state === 'failed') return <span className="text-xs text-red-400" role="alert">{job.error}</span>;
+  if (job?.state === 'failed') return <span className="text-xs text-red-400" role="alert">{job.error || 'The render did not finish.'}</span>;
   if (job?.state !== 'done' || !job.report) return null;
 
   const { backend, device, version } = job.report;
