@@ -25,6 +25,7 @@ import toast from '../../ui/Toast';
 import ListLoadError from '../../ui/ListLoadError';
 import useProviderList from '../../../hooks/useProviderList';
 import TwinProviderPicker from '../TwinProviderPicker.jsx';
+import RunAgainAlert from '../RunAgainAlert';
 import { startingSelection } from '../../../lib/providers/providerModels.js';
 
 import { ENRICHMENT_CATEGORIES, iconBadgeClasses } from '../constants';
@@ -715,10 +716,9 @@ export default function EnrichTab({ onRefresh }) {
             </div>
 
             {writingError && (
-              <div role="alert" className="mt-4 flex flex-wrap items-center gap-3 text-port-error text-sm">
-                <span className="min-w-0">{writingError}{writingAnalysis ? ' Below is the previous analysis.' : ''}</span>
-                <button type="button" onClick={analyzeWriting} className="port-btn port-btn-secondary">Run again</button>
-              </div>
+              <RunAgainAlert onRun={analyzeWriting}>
+                {writingError}{writingAnalysis ? ' Below is the previous analysis.' : ''}
+              </RunAgainAlert>
             )}
 
             {/* Analysis Results */}
