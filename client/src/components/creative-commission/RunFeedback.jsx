@@ -1,5 +1,5 @@
 /** Like, dislike and note control that steers a commission's next run. */
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ThumbsDown, ThumbsUp } from '../icons';
 
 const TASTE_FEEDBACK_OPTIONS = [
@@ -25,7 +25,8 @@ const TASTE_FEEDBACK_OPPOSITES = {
 // busy window never retries), and can't reliably tell "tabbed through a thumb"
 // from "clicked a thumb." A visible Save button (shown only while the note is
 // dirty) makes the unsaved state obvious and unambiguous, and Enter is a
-// shortcut for the same action. A note can't be saved before a rating exists (a
+// shortcut for the same action. Leaving the control (the next idea, a closed dialog, another page) saves
+// what is still unsaved, as leaving a pin's text on a mood board does. A note can't be saved before a rating exists (a
 // rating is required), so the affordance only appears once the run is thumbed.
 //
 // A sketch is freer: its note needs no rating, and the chosen thumb pressed again takes the rating back.
@@ -57,6 +58,9 @@ export function RunFeedback({ runId, name = null, current, onRate, tasteAware = 
   const tagsDirty = !!rating && JSON.stringify([...tags].sort()) !== JSON.stringify([...currentTags].sort());
   const feedbackDirty = noteDirty || tagsDirty;
   const saveNote = () => { if (feedbackDirty && !busy) submit(rating ?? null); };
+  const saveOnLeave = useRef(null);
+  saveOnLeave.current = () => { if (feedbackDirty && !busy) onRate(runId, rating ?? null, note.trim(), tasteAware ? tags : undefined); };
+  useEffect(() => () => saveOnLeave.current(), []);
 
   const thumbSize = sketch ? 'min-h-11 min-w-11' : '';
   const iconClass = (on) => (sketch ? `w-5 h-5 ${on ? 'fill-current' : ''}` : 'w-3.5 h-3.5');
