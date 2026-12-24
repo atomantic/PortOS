@@ -534,6 +534,21 @@ describe('LoomNodeEditor scene media', () => {
     expect(screen.getByLabelText('Protagonist presence')).toBeInTheDocument();
   });
 
+  // Nothing in Play or in an export used the ducking level (#26267).
+  it('offers no ducking control and keeps the stored level when another setting is saved', async () => {
+    const user = userEvent.setup();
+    updateLoomNode.mockResolvedValue({ id: 'loom-1' });
+    const nodes = makeNodes([existingPath]);
+    nodes[0].interactionWindow = { enabled: true, protagonistCharacterId: 'char-1', ambientDuckDb: -20 };
+    render(<LoomNodeEditor loom={loom} episode={{ id: 'ep-1', nodes }} node={nodes[0]} onLoomUpdate={vi.fn()} onClearSelection={() => {}} />);
+    expect(screen.queryByLabelText(/duck/i)).not.toBeInTheDocument();
+
+    await user.selectOptions(screen.getByLabelText('Hold rotation'), 'shuffle');
+    expect(updateLoomNode).toHaveBeenCalledWith('loom-1', 'ep-1', 'n1', {
+      interactionWindow: { ...nodes[0].interactionWindow, holdLoopRotation: 'shuffle' },
+    }, { silent: true });
+  });
+
   it('displays production readiness findings for unsafe hold loop dialogue', () => {
     const nodes = makeNodes([existingPath]);
     nodes[0].interactionWindow = { enabled: true, protagonistCharacterId: 'char-1' };

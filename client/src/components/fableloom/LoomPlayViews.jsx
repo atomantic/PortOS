@@ -1,4 +1,4 @@
-import { Loader2, RotateCcw, Send, Flag, Volume2, Mic, CheckCircle2, AlertCircle, QrCode, Smartphone, X } from '../icons';
+import { Loader2, RotateCcw, Send, Flag, Mic, CheckCircle2, AlertCircle, QrCode, Smartphone, X } from '../icons';
 import MediaImage from '../MediaImage';
 import { sceneProseClass } from './fieldStyles';
 import { audienceCanParticipate } from '../../../../server/lib/fableLoom/fableLoomParticipation.js';
@@ -171,13 +171,8 @@ export function LoomPlayStage({ playback }) {
         <p className="truncate text-sm font-medium">{scene?.title || 'Untitled scene'}</p>
       </div>
       {liveVoiceActive && (
-        <div className="port-media-overlay absolute bottom-3 left-3 right-3 flex items-center justify-between gap-3 rounded px-3 py-2 text-xs sm:bottom-4 sm:left-4 sm:right-auto sm:min-w-80" role="status">
-          <span className="flex items-center gap-1.5 font-medium">
-            <Mic size={13} className="animate-pulse" /> Off-screen voice window open
-          </span>
-          <span className="flex items-center gap-1 text-[10px]">
-            <Volume2 size={11} /> Ambience ducked {scene?.interactionWindow?.ambientDuckDb ?? -8} dB
-          </span>
+        <div className="port-media-overlay absolute bottom-3 left-3 flex items-center gap-1.5 rounded px-3 py-2 text-xs font-medium sm:bottom-4 sm:left-4" role="status">
+          <Mic size={13} className="animate-pulse" /> Off-screen voice window open
         </div>
       )}
     </section>
@@ -230,9 +225,8 @@ function PlaybackInspector({ scene, playbackPhase, currentAsset }) {
         )}
       </div>
       {scene.interactionWindow?.enabled && (
-        <div className="text-[10px] text-port-text-muted flex items-center gap-2">
-          <span>Duck level: {scene.interactionWindow.ambientDuckDb ?? -8} dB</span>
-          <span>Presence: {scene.interactionWindow.protagonistPresence || 'offscreen'}</span>
+        <div className="text-[10px] text-port-text-muted">
+          Presence: {scene.interactionWindow.protagonistPresence || 'offscreen'}
         </div>
       )}
       {scene.protagonistPresence && !scene.interactionWindow?.enabled && (

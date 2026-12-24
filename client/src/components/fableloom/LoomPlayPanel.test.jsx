@@ -747,7 +747,7 @@ describe('LoomPlayPanel', () => {
     });
 
     expect(screen.getByText('Off-screen voice window open')).toBeInTheDocument();
-    expect(screen.getByText(/Ambience ducked -10 dB/)).toBeInTheDocument();
+    expect(screen.queryByText(/duck/i)).not.toBeInTheDocument();
 
     // Loop ended again -> rotates to vid-hold-2
     fireEvent.ended(screen.getByLabelText('Courtyard'));
@@ -961,7 +961,8 @@ describe('LoomPlayPanel', () => {
     await user.click(screen.getByRole('button', { name: 'Rehearsal details' }));
 
     expect(screen.getByRole('region', { name: 'Playback rehearsal' })).toBeInTheDocument();
-    expect(screen.getByText(/Duck level: -8 dB/)).toBeInTheDocument();
+    expect(screen.getByText('Presence: offscreen')).toBeInTheDocument();
+    expect(screen.queryByText(/duck/i)).not.toBeInTheDocument();
     expect(screen.getByText(/Asset: vid-entry-hall/)).toBeInTheDocument();
   });
 
