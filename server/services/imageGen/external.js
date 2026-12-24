@@ -13,14 +13,15 @@ import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js'
 import { join } from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 import { getSettings } from '../settings.js';
-import { atomicWrite, ensureDir, PATHS, UUID_RE } from '../../lib/fileUtils.js';
+import { atomicWrite, ensureDir, PATHS, safeJSONParse, UUID_RE } from '../../lib/fileUtils.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { fetchWithTimeout } from '../../lib/fetchWithTimeout.js';
 import { autoCleanGeneratedImage } from '../../lib/image/imageClean.js';
 import { imageGenEvents } from '../imageGenEvents.js';
 import { IMAGE_GEN_MODE, configuredSdUrl } from '../../lib/generationModes.js';
 import { requestTakesInputImages } from '../../lib/image/imageGenCapabilities.js';
-import { writeLocalImageSidecarIfMissing } from './imageRecords.js';
+import { withLocalImageOrigin } from './imageRecords.js';
+import { renderTimingFields } from '../../lib/renderTiming.js';
 
 const PROGRESS_POLL_INTERVAL = 500;
 const IMAGE_PREVIEW_THROTTLE = 2000;
@@ -136,6 +137,12 @@ function startProgressPolling(baseUrl, generationId, signal) {
   return stop;
 }
 
+// The seed the server rendered with: the request's own, or the one it picked for a request without one.
+const renderedSeed = (data, requested) => {
+  const { seed } = safeJSONParse(typeof data.info === 'string' ? data.info : '', {}) ?? {};
+  return Number.isSafeInteger(seed) && seed >= 0 ? seed : requested;
+};
+
 const requests = new Map();
 
 export function cancel(jobId) {
@@ -173,6 +180,7 @@ export async function generateImage({ jobId = randomUUID(), ...params }) {
 }
 
 async function render({ prompt, negativePrompt, width, height, steps, cfgScale, seed, visualProfile, visualProfileRevision, promptAdditions, cleanC2PA = false, denoise = false }, generationId, baseUrl, model, signal) {
+  const renderStartedAtMs = Date.now();
   const isFlux = model?.toLowerCase().includes('flux');
 
   const payload = {
@@ -214,19 +222,22 @@ async function render({ prompt, negativePrompt, width, height, steps, cfgScale, 
       await ensureDir(PATHS.images);
       const filename = `${generationId}.png`;
       const pngPath = join(PATHS.images, filename);
-      const ownSidecarPath = join(PATHS.images, `${filename.slice(0, -4)}.metadata.json`);
-      const sidecarPath = visualProfile ? ownSidecarPath : null;
-      return publishImageFiles([pngPath, ownSidecarPath], async () => {
+      const sidecarPath = join(PATHS.images, `${filename.slice(0, -4)}.metadata.json`);
+      const actualSeed = renderedSeed(data, payload.seed);
+      const metadata = await withLocalImageOrigin({
+        prompt, negativePrompt: payload.negative_prompt, width: payload.width, height: payload.height,
+        steps: payload.steps, cfgScale: payload.cfg_scale, ...(actualSeed != null ? { seed: actualSeed } : {}),
+        model, mode: IMAGE_GEN_MODE.EXTERNAL, generationId, createdAt: new Date().toISOString(),
+        ...(visualProfile ? { visualProfile, visualProfileRevision } : {}), promptAdditions,
+        ...renderTimingFields(renderStartedAtMs),
+      });
+      return publishImageFiles([pngPath, sidecarPath], async () => {
         await atomicWrite(pngPath, Buffer.from(data.images[0], 'base64'));
         const reason = await rejectDegenerateFrame(pngPath);
         if (reason) throw new ServerError(reason, { status: 502, code: 'DEGENERATE_FRAME' });
-        if (sidecarPath) await atomicWrite(sidecarPath, JSON.stringify({ prompt, negativePrompt, width, height, steps, cfgScale, seed, model, mode: IMAGE_GEN_MODE.EXTERNAL, generationId, createdAt: new Date().toISOString(), visualProfile, visualProfileRevision, promptAdditions }, null, 2));
-        // A plain render keeps its PNG-only finishing, but still records that
-        // it was made here and when, for remote delete and tombstones.
-        else await writeLocalImageSidecarIfMissing(filename);
+        await atomicWrite(sidecarPath, metadata);
         // Auto-clean BEFORE the SSE complete fires so the URL the client opens
-        // serves the cleaned bytes. Profile renders also preserve their source
-        // metadata; legacy renders keep the existing PNG-only behavior.
+        // serves the cleaned bytes.
         await autoCleanGeneratedImage({ cleanC2PA, denoise, pngPath, sidecarPath, mode: IMAGE_GEN_MODE.EXTERNAL });
         const path = `/data/images/${filename}`;
         console.log(`🖼️ Image saved: ${filename}`);
