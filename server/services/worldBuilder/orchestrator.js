@@ -384,6 +384,17 @@ const withConcept = (catalogId, patch) => (current) => ({
   concepts: current.concepts.map((c) => (c.catalogId === catalogId ? { ...c, ...patch } : c)),
 });
 
+/**
+ * The scene shows the model a run published. Before the run is marked done, so whoever is told of that reads the new scene;
+ * a scene run at work keeps the models it started with, and the Scene page then offers the new one.
+ */
+async function showInScene(projectId, catalogId, blenderModelId) {
+  if (sceneRuns.has(projectId)) return;
+  const { showModelInScene } = await import('./sceneAssembly.js');
+  await showModelInScene(projectId, catalogId, blenderModelId)
+    .catch((error) => console.log(`⚠️ World Builder could not take ${blenderModelId.slice(0, 15)} into the scene: ${cleanError(error)}`));
+}
+
 async function executeBuild(projectId, runId, input, prepared, signal) {
   const catalogId = input.target.catalogId;
   const project = await getWorldProject(projectId);
@@ -404,6 +415,7 @@ async function executeBuild(projectId, runId, input, prepared, signal) {
     buildId: result.publishedBuildId,
     builtFrom: Object.fromEntries(Object.entries(prepared.context.views).filter(([, view]) => view).map(([slot, view]) => [slot, view.mediaKey])),
   } : null;
+  await showInScene(projectId, catalogId, result.blenderModelId);
   await finishRun(projectId, runId, { status: result.error ? 'failed' : 'complete', ...result }, withConcept(catalogId, {
     blenderModelId: result.blenderModelId, modelShared: false, ownModelId: null, modelBuildId: runId, publishedBuildId: result.publishedBuildId,
     modelMediaKey: result.modelMediaKey, pendingCopy, rigRunId: null, rigActions: null,
@@ -439,6 +451,7 @@ async function executeRevision(projectId, runId, input, prepared, signal) {
   });
   const { mapsUsed: _maps, ...fields } = result;
   const rigActions = motion.actions.length ? motion.actions : null;
+  await showInScene(projectId, catalogId, result.blenderModelId);
   await finishRun(projectId, runId, { status: result.error ? 'failed' : 'complete', ...fields, rigActions },
     withConcept(catalogId, { blenderModelId: result.blenderModelId, modelShared: false, ownModelId: null, modelBuildId: runId, modelMediaKey: result.modelMediaKey, publishedBuildId: result.publishedBuildId, pendingCopy: null, ...(rig ? { rigRunId: runId } : {}), rigActions }));
 }

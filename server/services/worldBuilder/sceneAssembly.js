@@ -268,20 +268,35 @@ export const addNewWorldSceneModels = (projectId) => queueSceneWrite(projectId, 
   return getWorldScene(projectId);
 });
 
-/** Re-copy one asset whose model was published again, and take in what the new model can play. */
-export const updateWorldSceneModel = (projectId, slug) => queueSceneWrite(projectId, async () => {
-  const project = await requireProject(projectId);
-  const owner = await requireScene(project);
+/** Copy the model an asset's item uses now over the scene's copy of it, and take in what it can play. */
+async function recopyModel(project, owner, previous, slug) {
   const { addFilmModel, listFilmModels, updateFilmModel } = await filmModels();
-  const previous = await readWorldData(owner);
-  // The model the asset's item uses now; when the copy is of another one, the copy is relinked to it.
+  // When the copy is of another model than the item's, it is relinked.
   const catalogId = previous?.assets.find((a) => a.slug === slug)?.catalogId;
   const modelId = project.concepts.find((c) => c.catalogId === catalogId)?.blenderModelId;
   const copy = (await listFilmModels(owner)).models.find((m) => m.slug === slug);
   if (copy && modelId && copy.sourceId !== modelId) await addFilmModel(owner, { kind: 'blender-model', id: modelId, slug, replace: true });
   else await updateFilmModel(owner, slug);
   if (previous) await writeWorldData(owner, await worldData(project, await copyModels(owner, await builtConcepts(project), previous.assets), previous));
+}
+
+/** Re-copy one asset whose model was published again. */
+export const updateWorldSceneModel = (projectId, slug) => queueSceneWrite(projectId, async () => {
+  const project = await requireProject(projectId);
+  const owner = await requireScene(project);
+  await recopyModel(project, owner, await readWorldData(owner), slug);
   return getWorldScene(projectId);
+});
+
+/** The scene, if it has this item, shows the model a run just published for it: `blenderModelId`, which the item may not name yet. */
+export const showModelInScene = (projectId, catalogId, blenderModelId) => queueSceneWrite(projectId, async () => {
+  const project = await requireProject(projectId);
+  const owner = await sceneFilmOwner(project);
+  const previous = owner && await readWorldData(owner);
+  const slug = previous?.assets.find((a) => a.catalogId === catalogId)?.slug;
+  if (!slug) return;
+  const concepts = project.concepts.map((c) => (c.catalogId === catalogId ? { ...c, blenderModelId } : c));
+  await recopyModel({ ...project, concepts }, owner, previous, slug);
 });
 
 /**

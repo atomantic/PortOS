@@ -25,9 +25,10 @@ const MAPS_PER_TYPE = 2;
 /**
  * The concept's catalog item, its view images and the images an agent is shown,
  * in order. `mapsPerType` caps candidates per view and map type (newest first);
- * `skipFailed` leaves out maps that failed their format check.
+ * `skipFailed` leaves out maps that failed their format check. An item without
+ * views is refused, unless the work has its model to go by (`needsViews: false`).
  */
-export async function conceptContext(catalogId, { mapsPerType = MAPS_PER_TYPE, skipFailed = false } = {}) {
+export async function conceptContext(catalogId, { mapsPerType = MAPS_PER_TYPE, skipFailed = false, needsViews = true } = {}) {
   const item = await getIngredient(catalogId);
   if (!item) throw new ServerError('That catalog item no longer exists.', { status: 400, code: 'WORLD_CONCEPT_MISSING' });
   const media = await listMediaForIngredient(item.id);
@@ -50,7 +51,7 @@ export async function conceptContext(catalogId, { mapsPerType = MAPS_PER_TYPE, s
     }
   }
   const attached = images.map((image) => ({ ...image, path: resolveImageInputPath(image.mediaKey) })).filter((image) => image.path);
-  if (!attached.length) {
+  if (needsViews && !attached.length) {
     throw new ServerError('This item has no view images yet. Add its views in Assets first.', { status: 400, code: 'WORLD_CONCEPT_EMPTY' });
   }
   return { item, views, images: attached };

@@ -169,8 +169,11 @@ vi.mock('../../services/catalog/catalogMedia.js', () => ({
   uploadIngredientMediaFile: vi.fn(async (input) => { blender.uploads.push(input); return { mediaKey: 'models/lamp.glb' }; }),
 }));
 
+vi.mock('../../services/worldBuilder/sceneAssembly.js', async (original) => ({ ...await original(), showModelInScene: vi.fn(async () => {}) }));
+
 const { default: routes } = await import('./projects.js');
 const { runPromptThroughProvider } = await import('../../services/promptRunner.js');
+const { showModelInScene } = await import('../../services/worldBuilder/sceneAssembly.js');
 const { __testing } = await import('../../services/worldBuilder/orchestrator.js');
 
 const app = express();
@@ -1086,8 +1089,8 @@ describe('World Builder asset build (#25620)', () => {
 
       const started = await request(app).post(`${BASE}/${ID}/runs`).send({ kind: 'rig', target: kim });
       expect(started.status, JSON.stringify(started.body)).toBe(200);
-      // The rigger sees the views, not the maps the shape was built from.
-      expect(started.body.runs.at(-1).images.map((i) => i.mediaKey)).toEqual(['kim-front.png']);
+      // The rigger sees the view and the model as it is, not the maps the shape was built from.
+      expect(started.body.runs.at(-1).images.map((i) => i.label)).toEqual(['front view', ...['front', 'right', 'back', 'left', 'three-quarter'].map((view) => `the model now from the ${view}`)]);
       await settled();
 
       const calls = runPromptThroughProvider.mock.calls.map(([args]) => args);
@@ -1111,6 +1114,7 @@ describe('World Builder asset build (#25620)', () => {
       expect(run).toMatchObject({ kind: 'rig', status: 'complete', blenderModelId: KIM_MODEL, notes: 'Added reach and carry.', rigActions: ['walk', 'sit', 'reach', 'carry'] });
       expect(run.attempts.map((a) => a.publishable)).toEqual([false, true]);
       expect(project().concepts.find((c) => c.catalogId === 'kim')).toMatchObject({ blenderModelId: KIM_MODEL, rigRunId: run.id, rigActions: ['walk', 'sit', 'reach', 'carry'] });
+      expect(showModelInScene.mock.calls).toEqual([[ID, 'kim', KIM_MODEL]]);
 
       // A rebuild from the views replaces the rig, so the concept is no longer rigged.
       blender.reports = [{ publishable: true, findings: [] }];
@@ -1354,6 +1358,24 @@ describe('World Builder asset build (#25620)', () => {
       expect(prompts[1]).toMatch(/rig-hands-missing: .*If it has no hands, answer "hands": false\./);
       expect(lastRun()).toMatchObject({ status: 'complete', rigActions: ['walk', 'talk'], notes: 'It has no hands.' });
       expect(lastRun().attempts.map((a) => a.findings.map((f) => f.code))).toEqual([['rig-actions-missing', 'rig-hands-missing'], []]);
+    });
+
+    it('moves and changes a model whose item has no drawings, by pictures of the model, and finishes though the scene cannot take it', async () => {
+      world.media.kim = [];
+      const { status, body } = await request(app).post(`${BASE}/${ID}/runs/compose`).send({ kind: 'build', target: kim, brief: 'Make the legs longer.' });
+      expect(status, JSON.stringify(body)).toBe(200);
+      expect(body.prompt).toContain('Views with an image: none.');
+      expect(body.images).toHaveLength(5);
+
+      showModelInScene.mockRejectedValueOnce(new Error('No room left on the disk'));
+      blender.reports = [rigReport()];
+      say(answer(RIGGED_PY, {}));
+      await request(app).post(`${BASE}/${ID}/runs`).send({ kind: 'rig', target: kim });
+      await settled();
+      expect(lastRun()).toMatchObject({ kind: 'rig', status: 'complete', rigActions: ['walk', 'sit', 'reach', 'carry'] });
+      const shown = runPromptThroughProvider.mock.calls[0][0].screenshots;
+      expect(shown).toHaveLength(5);
+      expect(shown[0]).toBe('/example/renders/build-20261201T000000Z-00000000/front-textured.png');
     });
 
     it('refuses a change without a model to change, and words for a job that changes none', async () => {

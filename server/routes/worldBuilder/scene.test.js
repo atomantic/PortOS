@@ -72,6 +72,12 @@ vi.mock('../../services/blenderModels/review.js', () => ({
     describe: { sizeMeters: world.models[id].declared },
     checks: { motion: world.models[id].actions ? { actions: world.models[id].actions.map((a) => ({ id: a, error: null })) } : null },
   })),
+  // `pictures` holds the review files a model has, by name; most models here were never pictured.
+  resolveBlenderModelReviewFile: vi.fn(async (id, _buildId, name) => {
+    const absolute = world.models[id].pictures?.[name];
+    if (!absolute) throw Object.assign(new Error('That review file is not on this machine'), { status: 404 });
+    return { absolute };
+  }),
 }));
 
 // The active provider can do none of the jobs, so every scene run here finds the API by itself.
@@ -152,7 +158,7 @@ vi.mock('../../services/film/sources.js', async (original) => {
 
 const { default: routes } = await import('./projects.js');
 const { __testing: orchestratorState } = await import('../../services/worldBuilder/orchestrator.js');
-const { getWorldScene, saveWorldBeats } = await import('../../services/worldBuilder/sceneAssembly.js');
+const { getWorldScene, saveWorldBeats, showModelInScene } = await import('../../services/worldBuilder/sceneAssembly.js');
 
 const app = express();
 app.use(express.json());
@@ -377,6 +383,24 @@ describe('World Builder scene', () => {
     expect((await request(app).post(`${BASE}/scene/models`).send({})).body.code).toBe('WORLD_SCENE_DATA_INVALID');
   });
 
+  it('shows a model as soon as a run has published it, also one the item does not name yet, and leaves an item outside the scene out', async () => {
+    await request(app).post(`${BASE}/scene`).send({});
+    await writeFile(world.models['bmodel-desk'].glb, 'desk-v2');
+    world.models['bmodel-desk'].actions = ['open'];
+    await showModelInScene('world-1', 'desk', 'bmodel-desk');
+    await addModel('bmodel-own-lamp', 'Desk lamp', 'lamp-v2', { x: 0.2, y: 0.2, z: 0.6 });
+    await showModelInScene('world-1', 'lamp', 'bmodel-own-lamp');
+    const { assets } = await worldJson();
+    expect(assets.map((a) => [a.slug, a.actions, a.sizeMeters.z])).toEqual([['writing-desk', ['open'], 0.75], ['desk-lamp', undefined, 0.6]]);
+    const copies = join(world.root, 'film-1', 'src', 'models');
+    expect(await readFile(join(copies, 'writing-desk.glb'), 'utf8')).toBe('desk-v2');
+    expect(await readFile(join(copies, 'desk-lamp.glb'), 'utf8')).toBe('lamp-v2');
+
+    await addModel('bmodel-girl', 'Reader', 'girl-v1');
+    await showModelInScene('world-1', 'girl', 'bmodel-girl');
+    expect((await worldJson()).assets).toEqual(assets);
+  });
+
   it('rolls the film back when the scene cannot be made, and refuses a body on scene actions', async () => {
     world.models['bmodel-desk'].glb = join(world.root, 'missing.glb');
     const res = await request(app).post(`${BASE}/scene`).send({});
@@ -490,6 +514,45 @@ describe('World Builder scene', () => {
     const { room } = await worldJson();
     expect(room).toMatchObject({ shell: 'beach', widthM: 40 });
     expect(room).not.toHaveProperty('outdoors');
+  });
+
+  it('gives the Assembler a map of a place outdoors, and a picture of each model that has no drawing', async () => {
+    const { default: sharp } = await import('sharp');
+    const pictured = async (id, name, side) => {
+      const path = join(world.root, `${id}-${name}`);
+      await sharp({ create: { width: side, height: side, channels: 3, background: '#e0c080' } }).png().toFile(path);
+      (world.models[id].pictures ||= {})[name] = path;
+    };
+    world.items.study = { id: 'study', name: 'Beach', type: 'place', payload: {} };
+    world.media.lamp = [{ mediaKey: 'lamp-front.png', kind: 'reference', library: { view: { slot: 'front' } } }];
+    await addModel('bmodel-beach', 'Beach', 'beach-v1', { x: 40, y: 30, z: 5 });
+    project().concepts[0].blenderModelId = 'bmodel-beach';
+    await pictured('bmodel-beach', 'top-textured.png', 100);
+    const about = join(world.root, 'review.json');
+    await writeFile(about, JSON.stringify({ imageSize: 100, sizeMeters: { x: 40, y: 30, z: 5 }, views: [{ id: 'top', orthoScale: 50 }] }));
+    world.models['bmodel-beach'].pictures['review.json'] = about;
+    await pictured('bmodel-desk', 'front-textured.png', 8);
+    await request(app).post(`${BASE}/scene`).send({});
+    const api = { providerId: 'api', model: null, effort: null };
+    project().roles = { assembler: api, reviewer: api };
+    const asked = async () => {
+      const res = await request(app).post(`${BASE}/runs/compose`).send({ kind: 'assemble' });
+      expect(res.status, JSON.stringify(res.body)).toBe(200);
+      return res.body;
+    };
+    const rest = ['environment front view', 'writing-desk, its model from the front', 'desk-lamp front view'];
+    const { images, prompt } = await asked();
+    expect(images.map((image) => image.label)).toEqual([rest[0], 'map of the place from above: X to the right, Y up, a line every 5 m', ...rest.slice(1)]);
+    expect(prompt).toContain('take every position from it');
+    // The picture shows 50 m; the map holds the 40 by 30 m of the place, and white around it for the numbers.
+    const { width, height } = await sharp(join(world.root, 'map.png')).metadata();
+    expect((width - 76) / (height - 76)).toBeCloseTo(40 / 30, 2);
+
+    // Seen from above, a room is its ceiling.
+    await request(app).patch(`${BASE}/scene/room`).send({ outdoors: false });
+    const room = await asked();
+    expect(room.images.map((image) => image.label)).toEqual(rest);
+    expect(room.prompt).not.toContain('off the map');
   });
 
   it('refuses to assemble a world with no scene, and keeps the saved layout when every attempt fails', async () => {

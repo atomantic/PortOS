@@ -323,9 +323,8 @@ describe('World Project workspace', () => {
 
     api.getWorldProject.mockResolvedValue(project({ concepts, conceptItems: [], runs: [run], scene }));
     renderAt(`/world-builder/${ID}/runs`);
-    expect(within(await screen.findByRole('list', { name: 'Tries' })).getAllByRole('listitem').map((li) => li.textContent)).toEqual([
-      'Try 1: not saved. Lamp and desk pass through each other.', 'Try 2: not saved. The scene changed meanwhile.', 'Try 3: saved. Desk by the wall.']);
-    expect(within(screen.getByRole('list', { name: 'Checks' })).getByText('Check 1: found nothing to fix')).toBeInTheDocument();
+    expect(within(await screen.findByRole('list', { name: 'Tries and checks' })).getAllByRole('listitem').map((li) => li.textContent)).toEqual([
+      'Try 1: not saved. Lamp and desk pass through each other.', 'Try 2: not saved. The scene changed meanwhile.', 'Try 3: saved. Desk by the wall.', 'Check of try 3: found nothing to fix']);
     expect(screen.getByText(/· the scene/)).toBeInTheDocument();
   });
 
@@ -353,8 +352,10 @@ describe('World Project workspace', () => {
     api.getWorldScene.mockResolvedValue({ filmId: 'film-9', dataValid: true, room: null, assets: [], anchors: [], beats: [], findings: [], renders: [] });
     const brief = 'She walks to the desk and reads.';
     const run = { id: 'run-b', kind: 'animate', status: 'complete', brief, agent: null, startedAt: null, finishedAt: null, error: null, target: null, verdict: 'needs-work',
-      attempts: [{ round: 0, attempt: 1, saved: false, notes: '', findings: [{ code: 'BEAT_NOT_HOLDING', message: 'Beat 2: she holds nothing to read.' }] }, { round: 0, attempt: 2, saved: true, notes: 'Walks, then reads.', findings: [] }],
-      reviews: [{ round: 0, verdict: 'needs-work', findings: [{ severity: 'minor', target: 'beat 2', summary: 'The book is small in frame.' }], beatsShown: [1, 3, 4, 6, 7, 9, 10, 12], beatCount: 12 }],
+      attempts: [{ round: 0, attempt: 1, saved: false, notes: '', findings: [{ code: 'BEAT_NOT_HOLDING', message: 'Beat 2: she holds nothing to read.' }] }, { round: 0, attempt: 2, saved: true, notes: 'Walks, then reads.', findings: [] },
+        { round: 1, attempt: 1, saved: true, notes: 'Holds the book up.', findings: [] }],
+      reviews: [{ round: 0, verdict: 'needs-work', findings: [{ severity: 'major', target: 'beat 2', summary: 'The book is out of frame.' }], beatsShown: [1, 3, 4, 6, 7, 9, 10, 12], beatCount: 12 },
+        { round: 1, verdict: 'needs-work', findings: [{ severity: 'minor', target: 'beat 2', summary: 'The book is small in frame.' }], beatsShown: [1, 3, 4, 6, 7, 9, 10, 12], beatCount: 12 }],
       coverage: { beatsShown: [1, 3, 4, 6, 7, 9, 10, 12], beatCount: 12 }, findings: [] };
     api.startWorldRun.mockResolvedValue(project({ concepts: [], conceptItems: [], runs: [{ ...run, status: 'running', verdict: undefined, attempts: [], reviews: [] }], scene }));
     renderAt(`/world-builder/${ID}/scene`);
@@ -371,11 +372,49 @@ describe('World Project workspace', () => {
 
     api.getWorldProject.mockResolvedValue(project({ concepts: [], conceptItems: [], runs: [run], scene }));
     renderAt(`/world-builder/${ID}/runs`);
-    expect(within(await screen.findByRole('list', { name: 'Tries' })).getAllByRole('listitem').map((li) => li.textContent))
-      .toEqual(['Try 1: not saved. Beat 2: she holds nothing to read.', 'Try 2: saved. Walks, then reads.']);
-    expect(within(screen.getByRole('list', { name: 'Checks' })).getByText(/beat 2: The book is small in frame./)).toBeInTheDocument();
-    expect(within(screen.getByRole('list', { name: 'Checks' })).getByText(/Check 1 on beats 1, 3, 4, 6, 7, 9, 10, 12 of 12: has suggestions/)).toBeInTheDocument();
+    // In the order things happened: each check follows the try it looked at.
+    const steps = [...(await screen.findByRole('list', { name: 'Tries and checks' })).children].map((li) => li.textContent);
+    expect(steps).toEqual([
+      'Try 1: not saved. Beat 2: she holds nothing to read.', 'Try 2: saved. Walks, then reads.',
+      'Check of try 2 on beats 1, 3, 4, 6, 7, 9, 10, 12 of 12: has suggestionsmajor · beat 2: The book is out of frame.', 'Try 3: saved. Holds the book up.',
+      'Check of try 3 on beats 1, 3, 4, 6, 7, 9, 10, 12 of 12: has suggestionsminor · beat 2: The book is small in frame.',
+    ]);
     expect(screen.getByText(`Request: ${brief}`)).toBeInTheDocument();
+  });
+
+  it('gives a cast member its movement where the person says what happens, and the scene can use it when it is done', async () => {
+    const scene = { filmId: 'film-9', createdAt: '2026-01-01T00:00:00.000Z' };
+    const rig = { id: 'run-m', kind: 'rig', status: 'running', agent: null, startedAt: null, finishedAt: null, error: null, target: { type: 'concept', catalogId: 'crab' } };
+    const world = (runs = [], concept = {}, extra = {}) => project({ concepts: [], runs, scene, ...extra,
+      conceptItems: [{ catalogId: 'crab', type: 'character', ...concept, item: worldItem({ name: 'Crab', type: 'character', model: { id: 'bmodel-1', renders: {} } }, runs) }] });
+    const read = (actions) => ({ filmId: 'film-9', dataValid: true, room: null, anchors: [], beats: [], findings: [], renders: [],
+      assets: [{ slug: 'crab', catalogId: 'crab', name: 'Crab', type: 'character', actions, inWorld: true }, { slug: 'shell', catalogId: 'shell', name: 'Shell', type: 'object', inWorld: true }] });
+    api.getWorldProject.mockResolvedValue(world());
+    api.getWorldScene.mockResolvedValue(read());
+    renderAt(`/world-builder/${ID}/scene`);
+    const cast = within(await screen.findByRole('list', { name: 'Cast that cannot move yet' }));
+    expect(cast.getAllByRole('listitem')).toHaveLength(1);
+    api.startWorldRun.mockResolvedValue(world([rig]));
+    await userEvent.click(cast.getByRole('button', { name: 'Make Crab move' }));
+    expect(api.startWorldRun).toHaveBeenCalledWith(ID, { kind: 'rig', target: { type: 'concept', catalogId: 'crab' } }, { silent: true });
+    expect(await screen.findByText('Crab: Adding movement')).toBeInTheDocument();
+    api.cancelWorldRun.mockResolvedValue(world([{ ...rig, status: 'failed', error: 'The rig still had build errors.' }]));
+    await userEvent.click(screen.getByRole('button', { name: 'Stop' }));
+    expect(api.cancelWorldRun).toHaveBeenCalledWith(ID, 'run-m', { silent: true });
+    // What went wrong stands beside the button that tries again.
+    expect(await screen.findByText('The rig still had build errors.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Make Crab move' })).toBeEnabled();
+
+    api.getWorldProject.mockResolvedValue(world([], {}, { agents: everyJob({ ...codex, error: 'Codex CLI cannot do this job.' }) }));
+    await changed();
+    expect(await screen.findByRole('button', { name: 'Make Crab move' })).toBeDisabled();
+    expect(within(screen.getByRole('region', { name: 'What happens' })).getAllByText(/Codex CLI cannot do this job\./)[0]).toBeInTheDocument();
+
+    api.getWorldProject.mockResolvedValue(world([{ ...rig, status: 'complete' }], { rigActions: ['walk', 'wave'] }));
+    api.getWorldScene.mockResolvedValue(read(['walk', 'wave']));
+    await changed();
+    expect(await screen.findByText('Crab can walk and wave.')).toBeInTheDocument();
+    expect(screen.queryByRole('list', { name: 'Cast that cannot move yet' })).toBeNull();
   });
 
   it('directs the scene: lighting by mood with a lamp, and shots framed around a subject, saved onto the revision read', async () => {
@@ -601,8 +640,8 @@ describe('World Project workspace', () => {
 
     api.getWorldProject.mockResolvedValue(project({ concepts: [], conceptItems: [], runs: [run], scene }));
     renderAt(`/world-builder/${ID}/runs`);
-    expect(within(await screen.findByRole('list', { name: 'Tries' })).getByText('Try 1: saved. Dusk, then a push-in.')).toBeInTheDocument();
-    expect(within(screen.getByRole('list', { name: 'Checks' })).getByText('Check 1: found nothing to fix')).toBeInTheDocument();
+    expect(within(await screen.findByRole('list', { name: 'Tries and checks' })).getAllByRole('listitem').map((li) => li.textContent))
+      .toEqual(['Try 1: saved. Dusk, then a push-in.', 'Check of try 1: found nothing to fix']);
   });
 
   it('holds arranging and animating while camera and light are being set, and says so', async () => {
