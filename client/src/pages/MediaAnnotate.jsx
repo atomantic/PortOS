@@ -426,7 +426,8 @@ export default function MediaAnnotate() {
               className="w-6 h-6 pointer-coarse:min-h-11 pointer-coarse:min-w-11 inline-flex items-center justify-center"
               title={`Color ${c}`}
               aria-label={`Color ${c}`}
-            ><span className={`w-6 h-6 rounded-full border-2 ${color === c && mode === 'draw' ? 'border-white' : 'border-port-border'}`} style={{ backgroundColor: c }} /></button>
+              aria-pressed={color === c && mode === 'draw'}
+            ><span className={`w-6 h-6 rounded-full border-2 border-port-border ${color === c && mode === 'draw' ? 'outline-2 outline-port-accent' : ''}`} style={{ backgroundColor: c }} /></button>
           ))}
           <label htmlFor="annotate-color" className="sr-only">Custom color</label>
           <input
