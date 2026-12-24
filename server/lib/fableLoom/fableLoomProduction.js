@@ -415,17 +415,18 @@ function collectLiveInteractionBlockers({
 }
 
 /**
- * The text of one image or clip, from the scene as it is given. The plan shows it, and a batch asks again
- * just before each job, so an edit in between is rendered. `missing` says why there is nothing to render.
+ * The text of one image or clip, from the scene as it is given. The plan shows it, the scene buttons send it,
+ * and a batch asks again just before each job, so an edit in between is rendered. `missing` says why there is nothing to render.
  */
 export function plannedAssetPrompt(loom, node, { role, transition = null }) {
   // The prose is the script of the entry clip. A path without a text shows its choice, and a hold loop
   // without one holds the start image.
-  const authored = (role === 'image' ? node.imagePrompt || node.prose
-    : transition ? transition.description || node.videoPrompt || transition.intent
-      : node.videoPrompt || (role !== 'hold' && node.prose)) || '';
+  const [imagePrompt, videoPrompt, prose] = [node.imagePrompt, node.videoPrompt, node.prose].map((value) => (value || '').trim());
+  const authored = (role === 'image' ? imagePrompt || prose
+    : transition ? transition.description || videoPrompt || transition.intent
+      : videoPrompt || (role !== 'hold' && prose)) || '';
   // Readiness reads the scene's own text: style notes alone never make an empty scene ready.
-  const isReady = authored || (role === 'hold' && node.prose);
+  const isReady = authored || (role === 'hold' && prose);
   const missing = role === 'image'
     ? 'Scene has neither imagePrompt nor prose.'
     : transition
