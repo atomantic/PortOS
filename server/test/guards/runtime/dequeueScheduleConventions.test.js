@@ -8,8 +8,8 @@
  * re-adding a bare `setImmediate(() => dequeueNextTask())`, so scan the source.
  */
 import { describe, it, expect } from 'vitest';
-import { readFileSync } from 'fs';
-import { join } from 'path';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 
 const COS_SRC = ['cos.js', 'cosDequeue.js']
   .map(file => readFileSync(join(import.meta.dirname, '../../../services/cos', file), 'utf-8'))

@@ -15,14 +15,14 @@
  * to a synthetic `.env`, then `require()`s the copy — never the checked-out one.
  */
 import { describe, it, expect, afterEach } from 'vitest';
-import { createRequire } from 'module';
+import { createRequire } from 'node:module';
 import { spawnSync } from 'node:child_process';
 import { runInNewContext } from 'node:vm';
 import databaseSettings from '../../../../scripts/lib/databaseSettings.cjs';
 import readDbCliConfig from '../../../../scripts/lib/readDbCliConfig.cjs';
-import { mkdirSync, mkdtempSync, rmSync, readFileSync, writeFileSync } from 'fs';
-import { tmpdir } from 'os';
-import { join } from 'path';
+import { mkdirSync, mkdtempSync, rmSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { parseEnvFile, resolveHttpMirrorPortForRoot } from '../../../../scripts/lib/envFile.js';
 
 const require = createRequire(import.meta.url);

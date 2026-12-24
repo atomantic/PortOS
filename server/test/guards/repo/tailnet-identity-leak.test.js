@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { execFileSync } from 'child_process';
+import { execFileSync } from 'node:child_process';
 import { REPO_ROOT } from '../../../../scripts/lib/guardCorpus.js';
 
 // Regression guard: a real Tailscale MagicDNS tailnet suffix, real device

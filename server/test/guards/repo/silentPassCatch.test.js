@@ -10,7 +10,7 @@
  *   - Promise `.catch((e) => expect(…))` chains, and assertions made through a helper.
  */
 import { describe, it, expect } from 'vitest';
-import { join } from 'path';
+import { join } from 'node:path';
 import { parseGuardSource, readText, REPO_ROOT, trackedFiles, walkBabelAst } from '../../../../scripts/lib/guardCorpus.js';
 
 const isExpectMember = (node, names) => node?.type === 'CallExpression'

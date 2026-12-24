@@ -13,7 +13,7 @@
  * a historical mention or self-test is not a pointer for the next reader.
  * No allowlist: document the script or delete it.
  */
-import { basename, dirname } from 'path';
+import { basename, dirname } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { guardCorpus, REPO_ROOT, trackedFiles } from '../../../../scripts/lib/guardCorpus.js';
 

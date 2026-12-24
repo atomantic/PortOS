@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { readFileSync } from 'fs';
+import { readFileSync } from 'node:fs';
 import { workflowJobs } from '../../../../scripts/lib/workflowJobs.js';
 
 // A hung Vitest worker or child process otherwise holds a runner for GitHub's

@@ -1,6 +1,6 @@
-import { mkdir, readFile, realpath, stat } from 'fs/promises';
-import { join, relative, resolve, isAbsolute } from 'path';
-import { promisify } from 'util';
+import { mkdir, readFile, realpath, stat } from 'node:fs/promises';
+import { join, relative, resolve, isAbsolute } from 'node:path';
+import { promisify } from 'node:util';
 import { execFile } from '../lib/childProcess.js';
 
 const exec = promisify(execFile);

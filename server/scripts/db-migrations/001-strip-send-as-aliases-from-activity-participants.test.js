@@ -26,7 +26,7 @@ import { describe, it, expect, vi } from 'vitest';
 // asks for one or not, and stays green. An explicit reset is redundant, not
 // dangerous.
 const readFile = vi.fn();
-vi.mock('fs/promises', () => ({ readFile }));
+vi.mock('node:fs/promises', () => ({ readFile }));
 
 vi.mock('../../lib/fileUtils.js', () => ({
   PATHS: { messages: '/mock/data/messages', data: '/mock/data' },

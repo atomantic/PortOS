@@ -7,8 +7,8 @@
  * transaction has imported both feeds successfully.
  */
 
-import { rename, stat } from 'fs/promises';
-import { join } from 'path';
+import { rename, stat } from 'node:fs/promises';
+import { join } from 'node:path';
 import { PATHS, readJSONFile } from '../lib/fileUtils.js';
 import { markerExists, writeMarker } from '../lib/migrationMarker.js';
 import { mirrorTimestamp } from '../lib/pgTimestamp.js';

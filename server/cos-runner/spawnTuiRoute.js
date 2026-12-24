@@ -1,6 +1,6 @@
 import { spawnPreparedAgent } from '../lib/windowsAgentProcess.js';
 import * as defaultPty from 'node-pty';
-import { basename } from 'path';
+import { basename } from 'node:path';
 import { commandExists as defaultCommandExists } from '../lib/commandExists.js';
 import { findCommandOnPath as defaultFindCommandOnPath } from '../lib/processEnv.js';
 import {

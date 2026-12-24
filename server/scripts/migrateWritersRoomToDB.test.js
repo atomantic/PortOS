@@ -34,7 +34,7 @@ vi.mock('../lib/migrationMarker.js', () => ({
   writeMarker: vi.fn(async (name, payload) => { files[`${DATA}/${name}`] = JSON.stringify(payload, null, 2); }),
 }));
 
-vi.mock('fs/promises', () => ({
+vi.mock('node:fs/promises', () => ({
   readFile: vi.fn(async (path) => {
     if (toPosix(path) in jsonByPath) return JSON.stringify(jsonByPath[toPosix(path)]);
     if (!(toPosix(path) in files)) { const e = new Error('ENOENT'); e.code = 'ENOENT'; throw e; }

@@ -15,9 +15,9 @@
  */
 
 import { describe, it, expect, afterAll, beforeAll, beforeEach } from 'vitest';
-import { mkdtemp, writeFile, rm } from 'fs/promises';
-import { tmpdir } from 'os';
-import { join } from 'path';
+import { mkdtemp, writeFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { checkHealth, ensureSchema, query, withTransaction, close } from '../lib/db.js';
 import { requireDbOrSkip } from '../lib/dbTestGate.js';
 import { runDbMigrations } from './run-db-migrations.js';

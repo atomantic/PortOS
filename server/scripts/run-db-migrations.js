@@ -29,9 +29,9 @@
  * file-migration runner's convention.
  */
 
-import { readFile } from 'fs/promises';
-import { join } from 'path';
-import { pathToFileURL } from 'url';
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { scanDatabaseMigrationFiles } from '../../scripts/lib/migrationFiles.js';
 import { isDirectlyInvoked } from '../../scripts/lib/directInvocation.js';
 

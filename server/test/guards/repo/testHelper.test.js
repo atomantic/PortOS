@@ -9,7 +9,7 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import { join, relative, sep } from 'path';
+import { join, relative, sep } from 'node:path';
 import { readText, REPO_ROOT, trackedFiles } from '../../../../scripts/lib/guardCorpus.js';
 
 // Derived, not hardcoded: this file quotes the forbidden spelling in its own

@@ -5,7 +5,21 @@
   "files": { "includes": ["**/*.js", "**/*.mjs", "**/*.cjs", "!node_modules", "!native", "!coverage"] },
   "overrides": [
     {
-      "includes": ["lib/**", "routes/**"],
+      "includes": [
+        "lib/**",
+        "routes/**",
+        "scripts/**",
+        "test/**",
+        "cos-runner/**",
+        "fixtures/**",
+        "integrations/**",
+        "runtimes/**",
+        "sockets/**",
+        "views/**",
+        "*.js",
+        "*.mjs",
+        "*.cjs"
+      ],
       "linter": {
         "rules": {
           "style": {

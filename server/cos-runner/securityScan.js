@@ -1,8 +1,8 @@
-import { mkdtemp, readFile, readdir, realpath, chmod } from 'fs/promises';
-import { join, relative, isAbsolute, resolve } from 'path';
-import { tmpdir } from 'os';
-import { randomUUID } from 'crypto';
-import { fileURLToPath } from 'url';
+import { mkdtemp, readFile, readdir, realpath, chmod } from 'node:fs/promises';
+import { join, relative, isAbsolute, resolve } from 'node:path';
+import { tmpdir } from 'node:os';
+import { randomUUID } from 'node:crypto';
+import { fileURLToPath } from 'node:url';
 import { spawn } from '../lib/childProcess.js';
 import { atomicWrite, ensureDir, writeFileGuarded, appendFileGuarded } from '../lib/fileCore.js';
 import { killProcessTree } from '../lib/bufferedSpawn.js';

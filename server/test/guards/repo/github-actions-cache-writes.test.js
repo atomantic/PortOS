@@ -1,5 +1,5 @@
-import { readdirSync } from 'fs';
-import { join, relative } from 'path';
+import { readdirSync } from 'node:fs';
+import { join, relative } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 import { readText, REPO_ROOT } from '../../../../scripts/lib/guardCorpus.js';

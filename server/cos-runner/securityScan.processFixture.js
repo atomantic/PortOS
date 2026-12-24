@@ -1,7 +1,7 @@
 // Test support for securityScan.process.test.js: a real supervised Node child
 // plus teardown that reports process-table failures without leaking the temp
 // fixture directory. Not production code.
-import { rm, readFile } from 'fs/promises';
+import { rm, readFile } from 'node:fs/promises';
 import { spawn } from '../lib/childProcess.js';
 
 /** Spawn the real supervisor and record how it exits, so a launch failure can

@@ -5,7 +5,7 @@
  *   - Nested helpers, member-access calls (`obj.run()`), namespace imports, and re-exports are not resolved.
  */
 import { describe, it, expect } from 'vitest';
-import { dirname, join, relative, resolve } from 'path';
+import { dirname, join, relative, resolve } from 'node:path';
 import { guardCorpus, parseGuardSource, readText, REPO_ROOT, trackedFiles, walkBabelAst } from '../../../../scripts/lib/guardCorpus.js';
 import { parseRuntimeAst } from '../../guardSources.js';
 

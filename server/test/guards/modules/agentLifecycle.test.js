@@ -4,8 +4,8 @@
  * covers the lifecycle guards' behaviour and the named-file source assertions.
  */
 import { describe, it, expect } from 'vitest';
-import { readdirSync } from 'fs';
-import { join } from 'path';
+import { readdirSync } from 'node:fs';
+import { join } from 'node:path';
 import { readText, REPO_ROOT } from '../../../../scripts/lib/guardCorpus.js';
 
 // ─── Coverage guard for the self-update spawn gate (issue #4124) ────────────

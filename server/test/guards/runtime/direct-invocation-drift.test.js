@@ -12,7 +12,7 @@
  * tracked tree costs ~65ms, so scoping it any tighter buys nothing.
  */
 import { describe, expect, it } from 'vitest';
-import { join } from 'path';
+import { join } from 'node:path';
 import { readText, REPO_ROOT, trackedFiles } from '../../../../scripts/lib/guardCorpus.js';
 
 /** The helper itself compares the two by definition — it is the one owner. */

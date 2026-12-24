@@ -8,7 +8,7 @@
  */
 
 import { exec } from '../lib/childProcess.js';
-import { promisify } from 'util';
+import { promisify } from 'node:util';
 
 const execAsync = promisify(exec);
 

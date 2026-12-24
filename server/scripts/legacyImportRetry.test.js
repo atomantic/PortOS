@@ -1,9 +1,9 @@
 // Regression: partial imports must survive repair/retry without replacing newer
 // DB rows. Real temporary filesystem, DB double only; never a live database.
 import { beforeEach, afterEach, expect, it, vi } from 'vitest';
-import { mkdtemp, mkdir, readFile, writeFile, rm, stat } from 'fs/promises';
-import { tmpdir } from 'os';
-import { join, dirname } from 'path';
+import { mkdtemp, mkdir, readFile, writeFile, rm, stat } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join, dirname } from 'node:path';
 
 let dataDir;
 const tables = new Map();

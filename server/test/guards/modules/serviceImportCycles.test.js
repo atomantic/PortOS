@@ -23,9 +23,9 @@
  */
 
 import { describe, it, expect, afterEach } from 'vitest';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'fs';
-import { tmpdir } from 'os';
-import { dirname, join, posix, relative, resolve } from 'path';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join, posix, relative, resolve } from 'node:path';
 import { buildStaticImportGraph, findImportCycles, findImportCycleComponents } from '../../../lib/staticImportGraph.js';
 import { staticExportNames } from '../../../lib/staticExportSurface.js';
 import { readText, REPO_ROOT } from '../../../../scripts/lib/guardCorpus.js';

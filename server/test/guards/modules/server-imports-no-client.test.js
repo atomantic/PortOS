@@ -18,7 +18,7 @@
  * `ALWAYS_RUN_TESTS`.
  */
 import { describe, it, expect } from 'vitest';
-import { join } from 'path';
+import { join } from 'node:path';
 import { readText, REPO_ROOT, trackedFiles } from '../../../../scripts/lib/guardCorpus.js';
 
 /** True when `source` imports (not merely mentions) a module under `client/`. */
