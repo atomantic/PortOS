@@ -8,10 +8,10 @@ const NotFound = lazyWithReload(() => import('../pages/NotFound'));
 const WorldBuilder = lazyWithReload(() => import('../pages/WorldBuilder'));
 const WorldBuilderDetail = lazyWithReload(() => import('../pages/WorldBuilderDetail'));
 
-// Models are built and rigged on Concepts, which is where a project's old Assets tab leads.
-function AssetsRedirect() {
+// A manifest redirect moves the list. Its static suffix rule cannot move a tab after a world id.
+function WorldTabRedirect({ tab }) {
   const { id } = useParams();
-  return <RedirectWithSearch to={worldProjectPath(id, 'concepts')} />;
+  return <RedirectWithSearch to={worldProjectPath(id, tab)} />;
 }
 
 // Everything under `/world-builder/*`, with paths relative to that mount. A tab name
@@ -21,12 +21,14 @@ export default function WorldBuilderRoutes() {
     <Routes>
       <Route element={<FullWidthMain />}>
         <Route index element={<WorldBuilder />} />
-        <Route path="overview" element={<WorldBuilder openTab="overview" />} />
-        <Route path="concepts" element={<WorldBuilder openTab="concepts" />} />
+        <Route path="settings" element={<WorldBuilder openTab="settings" />} />
+        <Route path="assets" element={<WorldBuilder openTab="assets" />} />
         <Route path="scene" element={<WorldBuilder openTab="scene" />} />
         <Route path="direct" element={<WorldBuilder openTab="direct" />} />
         <Route path="runs" element={<WorldBuilder openTab="runs" />} />
-        <Route path=":id/assets" element={<AssetsRedirect />} />
+        <Route path=":id/concepts" element={<WorldTabRedirect tab="assets" />} />
+        <Route path=":id/overview" element={<WorldTabRedirect tab="settings" />} />
+        <Route path=":id/assets/:catalogId" element={<WorldBuilderDetail />} />
         <Route path=":id/:tab?" element={<WorldBuilderDetail />} />
       </Route>
       <Route element={<PaddedMain />}>

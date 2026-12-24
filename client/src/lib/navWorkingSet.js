@@ -26,7 +26,7 @@ const isPath = (p) => typeof p === 'string' && /^\/(?!\/)/.test(p);
 const RECORD_ROUTES = [
   '/apps', '/music-video', '/film', '/creative-director', '/storyboards', '/mood-boards', '/universes',
   '/writers-room/works', '/pipeline/series', '/pipeline/issues', '/story-builder', '/code-animation/production/films',
-  '/casting', '/environments', '/objects',
+  '/casting', '/environments', '/objects', '/world-builder',
 ];
 const RECORD_PATH = new RegExp(`^((?:${RECORD_ROUTES.join('|')})/[^/?#]+)(?:[/?#]|$)`);
 

@@ -30,14 +30,14 @@ function MapSourceField({ project, saving, onSave }) {
     <section aria-labelledby="world-map-source" className="min-w-0 space-y-2 border-t border-port-border pt-4">
       <h2 id="world-map-source" className="text-sm font-medium text-port-text">Maps</h2>
       <FormField label="Make views and maps with" labelClassName={labelCls}
-        hint="Used when a check asks for new views and maps. This machine makes depth maps only; views then use the catalog's default image model.">
+        hint="With local depth, the image service chosen for the catalog draws the views and normal maps.">
         <select value={depthProvider} disabled={saving} onChange={(event) => onSave({ depthProvider: event.target.value })} className={inputCls}>
           {options.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
         </select>
       </FormField>
-      {!mapSource.ready && (
+      {(!mapSource.ready || project.imageSource?.reason) && (
         <div role="status" className="flex min-w-0 flex-wrap items-center gap-2 text-xs text-port-warning">
-          <p>{mapSource.reason} Choose another one, or set it up in <Link to="/media/image?settings=1" className="underline">Media Gen Settings</Link>.</p>
+          <p>{mapSource.reason || project.imageSource.reason} Choose a service above or open <Link to="/media/image?settings=1" className="underline">Media Gen Settings</Link>.</p>
           {backends.length > 0 && (
             <button type="button" className="port-btn port-btn-secondary text-xs" disabled={saving} onClick={() => onSave({ depthProvider: backends[0].id })}>Use {backends[0].label}</button>
           )}
@@ -66,7 +66,7 @@ export default function WorldOverviewTab({ project, draft, setDraft, onSaved, on
   const [save, saving] = useAsyncAction(async (keys, patch) => {
     onSaved(await updateWorldProject(project.id, patch, { silent: true }));
     setDraft((current) => Object.fromEntries(Object.entries(current).filter(([key]) => !keys.includes(key))));
-  }, { errorMessage: 'Could not save the project' });
+  }, { errorMessage: 'Could not save the world' });
   const saveDetails = () => save(['name', 'description'], { name: shown.name.trim(), description: shown.description.trim() });
   const saveStyle = () => save(['universeId', 'moodBoardChoice'], {
     style: { universeId: shown.universeId || null, moodBoardId: boardIdFromChoice(shown.moodBoardChoice) },
@@ -74,11 +74,11 @@ export default function WorldOverviewTab({ project, draft, setDraft, onSaved, on
   const [remove, removing] = useAsyncAction(async () => {
     await deleteWorldProject(project.id, { silent: true });
     onDeleted();
-  }, { errorMessage: 'Could not delete the project' });
+  }, { errorMessage: 'Could not delete the world' });
 
   return (
     <div className="max-w-3xl min-w-0 space-y-5">
-      <form aria-label="Project details" onSubmit={(event) => { event.preventDefault(); if (detailsDirty && detailsValid && !saving) saveDetails(); }}>
+      <form aria-label="World details" onSubmit={(event) => { event.preventDefault(); if (detailsDirty && detailsValid && !saving) saveDetails(); }}>
         <fieldset disabled={saving} className="min-w-0 space-y-3">
           <FormField label="Name" labelClassName={labelCls}>
             <input value={shown.name} maxLength={120} onChange={(event) => edit({ name: event.target.value })} className={inputCls} />
@@ -95,7 +95,7 @@ export default function WorldOverviewTab({ project, draft, setDraft, onSaved, on
       <form aria-label="Style" className="border-t border-port-border pt-4" onSubmit={(event) => { event.preventDefault(); if (!saving) saveStyle(); }}>
         <fieldset disabled={saving} className="min-w-0 space-y-3">
           <h2 className="text-sm font-medium text-port-text">Style</h2>
-          <p className="text-xs text-port-text-muted">Saving copies the style of the universe and mood board into this project. Later edits to them change nothing here until you refresh the copy.</p>
+          <p className="text-xs text-port-text-muted">Saving copies the style of the universe and mood board into this world. Later edits to them change nothing here until you refresh the copy.</p>
           <UniverseMoodBoardPicker lists={lists} universeId={shown.universeId} moodBoardChoice={shown.moodBoardChoice}
             onUniverseChange={(universeId) => edit({ universeId })} onBoardChoiceChange={(moodBoardChoice) => edit({ moodBoardChoice })}
             idPrefix="world-style" labelClass={labelCls} inputClass={inputCls} />
@@ -118,14 +118,14 @@ export default function WorldOverviewTab({ project, draft, setDraft, onSaved, on
 
       <MapSourceField project={project} saving={saving} onSave={(patch) => save([], patch)} />
 
-      <section aria-label="Delete project" className="min-w-0 space-y-2 border-t border-port-border pt-4">
+      <section aria-label="Delete world" className="min-w-0 space-y-2 border-t border-port-border pt-4">
         <button type="button" className="port-btn port-btn-danger" disabled={confirming || removing} onClick={() => setConfirming(true)}>
-          <Trash2 size={14} aria-hidden="true" /> {removing ? 'Deleting…' : 'Delete project'}
+          <Trash2 size={14} aria-hidden="true" /> {removing ? 'Deleting…' : 'Delete world'}
         </button>
         {confirming && (
           <InlineConfirmRow autoFocus aria-label={`Confirm deleting ${project.name}`}
             question={`Delete "${project.name}"? Its running work stops.`}
-            description={`The linked universe, mood board, Catalog items and Blender models are kept${project.scene?.filmId ? ', and its scene film stays in Productions' : ''}.`}
+            description={`The linked universe, mood board, items and Blender models are kept${project.scene?.filmId ? ', and its scene film stays in Productions' : ''}.`}
             onConfirm={() => { setConfirming(false); remove(); }} onCancel={() => setConfirming(false)} />
         )}
       </section>

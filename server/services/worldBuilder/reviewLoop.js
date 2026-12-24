@@ -50,7 +50,7 @@ export async function conceptContext(catalogId, { mapsPerType = MAPS_PER_TYPE, s
   }
   const attached = images.map((image) => ({ ...image, path: resolveImageInputPath(image.mediaKey) })).filter((image) => image.path);
   if (!attached.length) {
-    throw new ServerError('This concept has no view images yet. Choose its front, side and back views on its 3D tab first.', { status: 400, code: 'WORLD_CONCEPT_EMPTY' });
+    throw new ServerError('This item has no view images yet. Add its views in Assets first.', { status: 400, code: 'WORLD_CONCEPT_EMPTY' });
   }
   return { item, views, images: attached };
 }
@@ -79,7 +79,7 @@ export function buildConceptReviewPrompt(context) {
     'The attached images, in order:',
     imageList(context.images),
     '',
-    'Check that the views show the same subject at the same scale and pose, that a cast member stands in a neutral pose, and that each depth map, normal map and mask matches its view: same outline and framing, depth shading by distance only (near light, far dark), normals in the standard light-blue encoding, masks pure black and white. Name a missing view or map as a finding too.',
+    'Check that the views show the same subject at the same scale and pose, that a character is in its natural pose, and that each depth map, normal map and mask matches its view: same outline and framing, depth shading by distance only (near light, far dark), normals in the standard light-blue encoding, masks pure black and white. Name a missing view or map as a finding too.',
     'Answer with JSON only: {"verdict":"pass"|"needs-work","findings":[{"severity":"blocker"|"major"|"minor","target":"<which view or map>","summary":"<what is wrong>","suggestedFix":"<what to do>"}]}. Use an empty findings list when everything is usable.',
   ].join('\n');
 }

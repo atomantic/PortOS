@@ -166,6 +166,9 @@ export function initCatalogImageAttachHook() {
   hook.init();
 }
 
+// A completed render is usable only after its attachment, view assignment and map check finish.
+export const catalogImagesSettled = hook.settled;
+
 // Test-only reset — also clears the portrait guard the factory doesn't own.
 export const __testing = {
   reset: () => {

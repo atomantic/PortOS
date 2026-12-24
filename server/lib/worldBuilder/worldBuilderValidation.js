@@ -8,8 +8,8 @@
  */
 import { z } from '../schema/index.js';
 import { IMAGE_GEN_MODE, IMAGE_GEN_MODES } from '../generationModes.js';
-import { LOCAL_SURFACE_MAP_MODE } from '../catalog/catalogSurfaceMaps.js';
-import { STARTABLE_RUN_KINDS, WORLD_CONCEPT_TYPES } from './worldBuilderRuns.js';
+import { LOCAL_SURFACE_MAP_MODE, VIEW_SLOTS } from '../catalog/catalogSurfaceMaps.js';
+import { STARTABLE_RUN_KINDS, WORLD_CONCEPT_TYPES, sizeEstimateSchema } from './worldBuilderRuns.js';
 import { ROLE_FOR_RUN_KIND, WORLD_ROLES } from './worldRoles.js';
 import { directionSchema } from './sceneDirection.js';
 
@@ -135,7 +135,16 @@ export const worldProjectSchema = z.looseObject({
   shots: z.array(shot),
 });
 
-export const addWorldConceptSchema = z.object({ catalogId: id }).strict();
+const dataBase64 = z.string().min(1).max(32 * 1024 * 1024);
+const dimensions = sizeEstimateSchema.partial().strict().refine((value) => Object.keys(value).length > 0, 'Give at least one measurement');
+export const addWorldConceptSchema = z.union([
+  z.object({ catalogId: id }).strict(),
+  z.object({ type: z.enum(WORLD_CONCEPT_TYPES), name, description: description.optional(), dimensions: dimensions.optional(), dataBase64: dataBase64.optional() }).strict(),
+]);
+export const editWorldItemSchema = z.union([
+  z.object({ view: z.enum(VIEW_SLOTS), dataBase64 }).strict(),
+  z.object({ description: description.optional(), dimensions: dimensions.nullable().optional() }).strict().refine((input) => Object.keys(input).length > 0, 'nothing to change'),
+]);
 export const patchWorldConceptSchema = z.object({ approved: z.boolean() }).strict();
 export const setWorldConceptModelSchema = z.object({ blenderModelId: id }).strict();
 
@@ -179,17 +188,22 @@ const animateRunInput = z.object({
   brief: z.string().trim().min(1).max(WORLD_BRIEF_MAX),
   agent: agentInput.optional(),
 }).strict();
+const target = z.object({ type: z.literal('concept'), catalogId: id }).strict();
+const prepareInput = z.object({
+  kind: z.literal('prepare'), target, agent: agentInput.optional(),
+  rebuild: z.boolean().optional(), redraw: z.enum(VIEW_SLOTS).optional(),
+}).strict();
 const targetRunInput = z.object({
-  kind: z.enum(STARTABLE_RUN_KINDS.filter((kind) => !['concept', 'assemble', 'animate', 'direct'].includes(kind))),
-  target: z.object({ type: z.literal('concept'), catalogId: id }).strict(),
+  kind: z.enum(STARTABLE_RUN_KINDS.filter((kind) => !['prepare', 'concept', 'assemble', 'animate', 'direct'].includes(kind))),
+  target,
   agent: agentInput.optional(),
   // An improve run acts on this review's findings.
   parentRunId: id.optional(),
-}).strict().refine((input) => input.kind !== 'improve' || input.parentRunId, 'an improve run names the review it acts on');
-export const startWorldRunSchema = z.union([conceptRunInput, assembleRunInput, animateRunInput, targetRunInput]);
+}).strict().refine((input) => input.kind !== 'improve' || input.parentRunId, { path: ['parentRunId'], message: 'Choose the check to improve from' });
+export const startWorldRunSchema = z.discriminatedUnion('kind', [conceptRunInput, assembleRunInput, animateRunInput, targetRunInput, prepareInput]);
 
 /** Build every concept that has no up-to-date model and is not left out; `agent` overrides the modeler for these runs. */
-export const buildAllWorldConceptsSchema = z.object({ agent: agentInput.optional() }).strict();
+export const buildAllWorldConceptsSchema = z.object({ kind: z.literal('prepare').optional(), agent: agentInput.optional() }).strict();
 
 /**
  * How the scene is shot and lit (#25623): the whole direction, or null to clear it, saved onto the

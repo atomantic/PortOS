@@ -10,7 +10,7 @@ import { request } from './apiCore.js';
 
 const json = (method, body) => ({ method, body: JSON.stringify(body) });
 
-/** List rows only: name, description and dates. */
+/** List rows with item counts and up to four picture keys. */
 export const listWorldProjects = (options) => request('/world-builder/projects', options);
 
 export const createWorldProject = (input, options) => request('/world-builder/projects', { ...json('POST', input), ...options });
@@ -28,7 +28,10 @@ export const deleteWorldProject = (id, options) =>
 // Concepts (#25638) are catalog items: each call answers with the project state.
 const conceptPath = (id, catalogId) => `/world-builder/projects/${encodeURIComponent(id)}/concepts${catalogId ? `/${encodeURIComponent(catalogId)}` : ''}`;
 
-export const addWorldConcept = (id, catalogId, options) => request(conceptPath(id), { ...json('POST', { catalogId }), ...options });
+export const addWorldConcept = (id, input, options) => request(conceptPath(id), { ...json('POST', input), ...options });
+
+export const editWorldItem = (id, catalogId, patch, options) =>
+  request(`${conceptPath(id, catalogId)}/details`, { ...json('PATCH', patch), ...options });
 
 export const updateWorldConcept = (id, catalogId, patch, options) => request(conceptPath(id, catalogId), { ...json('PATCH', patch), ...options });
 

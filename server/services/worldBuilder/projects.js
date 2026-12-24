@@ -6,7 +6,7 @@
  */
 import { ServerError } from '../../lib/errorHandler.js';
 import { moodBoardSection, universeStyleLines } from '../../lib/styleSourcePrompt.js';
-import { defaultMapSource, describeMapSource } from '../../lib/worldBuilder/mapSource.js';
+import { defaultMapSource, describeMapSource, worldImageSource } from '../../lib/worldBuilder/mapSource.js';
 import { readBlenderTool } from '../blenderWorkspace/toolState.js';
 import { resolveMoodBoardStyleSource, resolveUniverseStyleSource } from '../creativeStyleSources.js';
 import { getWorldProject, insertWorldProject, mutateWorldProject } from './store.js';
@@ -21,10 +21,11 @@ export const withTool = async (project) => {
   const [{ describeConcepts }, { settleOrphanedRuns }, { describeAgents }, { getSettings }] = await Promise.all([
     import('./concepts.js'), import('./orchestrator.js'), import('./roles.js'), import('../settings.js'),
   ]);
+  const runs = settleOrphanedRuns(project.runs);
   const [tool, conceptItems, jobs, settings] = await Promise.all([
-    readBlenderTool(NEEDS_TRUSTED_LOCAL), describeConcepts(project), describeAgents(project), getSettings(),
+    readBlenderTool(NEEDS_TRUSTED_LOCAL), describeConcepts({ ...project, runs }), describeAgents(project), getSettings(),
   ]);
-  return { ...project, runs: settleOrphanedRuns(project.runs), tool, conceptItems, ...jobs, mapSource: describeMapSource(project.depthProvider, settings) };
+  return { ...project, runs, tool, conceptItems, ...jobs, imageSource: worldImageSource(project.depthProvider, settings), mapSource: describeMapSource(project.depthProvider, settings) };
 };
 
 async function requireWorldProject(id) {

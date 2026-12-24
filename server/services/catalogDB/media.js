@@ -26,8 +26,9 @@ const hasMeaningfulMetadata = (value) => value && typeof value === 'object'
 // takes a SHARE ROW EXCLUSIVE table lock and then the ingredient rows, so a
 // writer holding the row while waiting for the table would deadlock with it.
 const IMAGE_KINDS = new Set(['portrait', 'reference']);
+export const lockMediaTable = (client) => client.query('LOCK TABLE catalog_ingredient_media IN ROW EXCLUSIVE MODE');
 const lockIngredient = async (client, ingredientId) => {
-  await client.query('LOCK TABLE catalog_ingredient_media IN ROW EXCLUSIVE MODE');
+  await lockMediaTable(client);
   await client.query('SELECT id FROM catalog_ingredients WHERE id = catalog_resolve_ingredient_id($1) FOR UPDATE', [ingredientId]);
 };
 const inTransaction = (options, fn) => (options.client ? fn(options.client) : withTransaction(fn));
@@ -394,17 +395,17 @@ export async function listLiveMediaFileKeys() {
 // Casting reference library: merge a variant/tags/guide patch into one live
 // media row. Turning a guide ON is serialized on the owning ingredient row and
 // refused (409) past MAX_CAST_GUIDES so the render picker's cap holds.
-export async function updateMediaLibrary(ingredientId, mediaKey, kind, patch = {}, { preserveExisting = false, onlyIntoEmptyViewSlot = false, onlyIfMapOf } = {}) {
-  ingredientId = await assertCatalogIdentityWritable(ingredientId);
-  const media = await withTransaction(async (client) => {
+export async function updateMediaLibrary(ingredientId, mediaKey, kind, patch = {}, { preserveExisting = false, onlyIntoEmptyViewSlot = false, onlyIfMapOf, replaceViewKey, client: transaction } = {}) {
+  ingredientId = await assertCatalogIdentityWritable(ingredientId, { client: transaction });
+  const media = await inTransaction({ client: transaction }, async (client) => {
     await lockIngredient(client, ingredientId);
     // A made view (#25619) takes its slot only while no image holds it, decided under
     // the lock so a person's choice or another render's claim is never displaced.
-    if (onlyIntoEmptyViewSlot && patch.view?.slot) {
-      const held = await client.query(`SELECT 1 FROM catalog_ingredient_media
+    if ((onlyIntoEmptyViewSlot || replaceViewKey) && patch.view?.slot) {
+      const held = await client.query(`SELECT media_key FROM catalog_ingredient_media
         WHERE ingredient_id = catalog_resolve_ingredient_id($1) AND deleted = false AND library->'view'->>'slot' = $2 LIMIT 1`,
       [ingredientId, patch.view.slot]);
-      if (held.rowCount > 0) return null;
+      if (replaceViewKey ? held.rows[0]?.media_key !== replaceViewKey : held.rowCount > 0) return null;
     }
     const cur = await client.query(
       `SELECT *, (updated_at IS DISTINCT FROM created_at OR updated_at IS NULL OR created_at IS NULL) AS changed_since_creation
@@ -489,7 +490,7 @@ export async function updateMediaLibrary(ingredientId, mediaKey, kind, patch = {
     );
     return rowToMedia(result.rows[0]);
   });
-  if (media && IMAGE_KINDS.has(kind)) announceAssetsChanged(ingredientId);
+  if (media && IMAGE_KINDS.has(kind)) announceAssetsChanged(ingredientId, transaction);
   return media;
 }
 

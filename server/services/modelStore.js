@@ -146,7 +146,8 @@ export function createJsonRowStore({ table, label, changedEvent, emitter = model
       if (!current || (!includeDeleted && current.deleted)) {
         throw new ServerError(`${label} not found`, { status: 404, code: 'NOT_FOUND' });
       }
-      const next = mutate(current);
+      // A caller can include related rows in the same transaction.
+      const next = await mutate(current, client);
       if (!next) return current;
       if (deriveStatus) next.status = deriveStatus(next);
       next.updatedAt = new Date().toISOString();

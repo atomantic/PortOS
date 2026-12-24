@@ -8,8 +8,10 @@
  */
 import { ServerError } from '../../lib/errorHandler.js';
 import {
-  REFERENCE_SLOTS, SURFACE_MAP_TYPES, isModelStale, mapCandidates, modelMedia, normalizeDimensions, viewImages,
+  REFERENCE_SLOTS, SURFACE_MAP_TYPES, frontViewSource, isModelStale, mapCandidates, modelMedia, normalizeDimensions, viewImages,
 } from '../../lib/catalog/catalogSurfaceMaps.js';
+import { itemPath } from '../../lib/worldBuilder/itemPath.js';
+import { itemModel } from './itemModel.js';
 import { WORLD_CONCEPT_TYPES } from '../../lib/worldBuilder/worldBuilderValidation.js';
 import { getIngredient, getIngredientIdentityIds } from '../catalogDB/ingredients.js';
 import { listMediaForIngredient } from '../catalogDB/media.js';
@@ -22,32 +24,34 @@ async function requireProject(id) {
 }
 
 /** What one linked item's 3D references hold: filled views, passing maps per view, models, size. */
-export async function describeConcept(ref) {
-  const item = await getIngredient(ref.catalogId);
-  if (!item) return { ...ref, item: null };
-  const media = await listMediaForIngredient(item.id);
+export async function describeConcept(ref, runs = [], options) {
+  const record = await getIngredient(ref.catalogId);
+  if (!record) return { ...ref, item: null };
+  const media = await listMediaForIngredient(record.id);
   const views = viewImages(media);
   const filled = REFERENCE_SLOTS.filter((slot) => views[slot]);
-  const maps = Object.fromEntries(SURFACE_MAP_TYPES.map((type) => [type, filled.filter((slot) =>
-    mapCandidates(media, views[slot].mediaKey, type).some((m) => m.library?.map?.check?.ok === true)).length]));
+  const maps = filled.flatMap((view) => SURFACE_MAP_TYPES.flatMap((type) => {
+    const candidate = mapCandidates(media, views[view].mediaKey, type)[0];
+    const check = candidate?.library?.map?.check;
+    return candidate ? [{ view, type, mediaKey: candidate.mediaKey, ok: check?.ok === true, reasons: check?.reasons || [] }] : [];
+  }));
   const models = modelMedia(media);
-  return {
-    ...ref,
-    item: {
-      id: item.id,
-      name: item.name,
-      type: item.type,
-      imageKey: views.front?.mediaKey || null,
-      views: filled,
-      passingMaps: maps,
-      models: models.length,
-      staleModels: models.filter((m) => isModelStale(m, views)).length,
-      dimensions: normalizeDimensions(item.payload?.dimensions) || null,
-    },
+  const jobs = runs.filter((r) => r.target?.catalogId === ref.catalogId && ['prepare', 'build', 'rig'].includes(r.kind));
+  const dimensions = normalizeDimensions(record.payload?.dimensions) || null;
+  const item = {
+    id: record.id, name: record.name, type: record.type,
+    description: record.payload?.[record.type === 'character' ? 'physicalDescription' : 'description'] || '',
+    imageKey: frontViewSource(media, views)?.mediaKey || null, views: filled,
+    pictures: Object.fromEntries(filled.map((v) => [v, views[v].mediaKey])),
+    maps, passingMaps: Object.fromEntries(SURFACE_MAP_TYPES.map((type) => [type, maps.filter((m) => m.type === type && m.ok).length])),
+    models: models.length, staleModels: models.filter((m) => isModelStale(m, views)).length,
+    model: await itemModel(ref, jobs, models, views), dimensions,
+    estimated: Boolean(dimensions && ref.estimatedSize && Object.keys(ref.estimatedSize).every((key) => dimensions[key] === ref.estimatedSize[key])),
   };
+  return { ...ref, item: { ...item, path: itemPath(item, jobs, Date.now(), options) } };
 }
 
-export const describeConcepts = (project) => Promise.all((project.concepts || []).map(describeConcept));
+export const describeConcepts = (project) => Promise.all((project.concepts || []).map((ref) => describeConcept(ref, project.runs)));
 
 const blenderModels = () => import('../blenderModels/models.js');
 
@@ -73,7 +77,7 @@ export async function addWorldConcept(projectId, { catalogId }) {
   const item = await getIngredient(catalogId);
   if (!item) throw new ServerError('That catalog item no longer exists. Choose another one.', { status: 400, code: 'WORLD_CONCEPT_MISSING' });
   if (!WORLD_CONCEPT_TYPES.includes(item.type)) {
-    throw new ServerError('A world concept is a cast member, an object or an environment.', { status: 400, code: 'WORLD_CONCEPT_TYPE' });
+    throw new ServerError('Choose a cast member, an object or a place.', { status: 400, code: 'WORLD_CONCEPT_TYPE' });
   }
   // A world keeps the id it linked, so an item merged since is there under the id it had.
   const ids = await getIngredientIdentityIds(item.id);
@@ -103,10 +107,10 @@ export async function setWorldConceptModel(projectId, catalogId, { blenderModelI
   const next = await changeConcept(projectId, catalogId, (list, current) => {
     // Checked again in the write: a build admitted meanwhile would replace the choice when it ends.
     if (conceptBuilding(current, catalogId)) {
-      throw new ServerError('This concept is building. Stop that run or wait for it to finish first.', { status: 409, code: 'WORLD_BUILD_RUNNING' });
+      throw new ServerError('This model is being made. Stop it or wait for it to finish first.', { status: 409, code: 'WORLD_BUILD_RUNNING' });
     }
     return list.map((c) => (c.catalogId === catalogId
-      ? { ...c, blenderModelId: model.id, modelShared: true, modelBuildId: null, rigRunId: null, rigActions: null } : c));
+      ? { ...c, blenderModelId: model.id, modelShared: true, modelBuildId: null, modelMediaKey: null, publishedBuildId: null, pendingCopy: null, rigRunId: null, rigActions: null } : c));
   });
   const { saveModelToCatalog } = await import('./assetBuilder.js');
   await saveModelToCatalog(item, {}, model.id, model.publishedBuildId);

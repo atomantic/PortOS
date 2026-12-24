@@ -44,7 +44,7 @@ export async function rigContext(project, catalogId) {
   ]);
   const model = concept.blenderModelId ? await models.requireBlenderModel(concept.blenderModelId).catch(() => null) : null;
   const published = model?.publishedBuildId ? (model.builds || []).find((b) => b.id === model.publishedBuildId) : null;
-  if (!published) throw refuse('Build this concept\'s model before rigging it.', 'WORLD_RIG_NO_MODEL');
+  if (!published) throw refuse('Make the model before adding movement.', 'WORLD_RIG_NO_MODEL');
   const { tree } = await hashSourceEntries(await walkSourceTree(blenderModelSrcDir(model.id)));
   if (published.srcHash !== tree) {
     throw refuse('Its Blender model\'s source changed after the published build. Build it again (or publish a build of the current source), then rig it.',

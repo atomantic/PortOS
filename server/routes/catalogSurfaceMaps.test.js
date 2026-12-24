@@ -178,7 +178,8 @@ describe('catalog view images boundary (#25619)', () => {
     await request(app).post('/ingredients/prop/media/views').send({ slot: 'side' });
     const side = state.enqueue.mock.calls[1][0].params;
     expect(basename(side.initImagePath)).toBe('front.png');
-    expect(side.prompt).toMatch(/neutral pose with arms relaxed.*left side in exact profile/s);
+    expect(side.prompt).toMatch(/same character.*standing naturally.*left side in exact profile/s);
+    expect(side.prompt).not.toMatch(/arms|human|feet/);
     expect(side.catalogAttach.viewSlot).toBe('side');
   });
 

@@ -171,6 +171,7 @@ export function buildModelReviewPrompt(context, renders) {
     '',
     'The renders use flat light and the model\'s own colours. Judge silhouette, proportions, size, part placement and colours against the references.',
     'A blocker means the model is not recognisably the subject; major means a clearly wrong shape, part or proportion; minor is a detail.',
+    'Write each summary and suggested fix as a short, plain sentence for the person looking at the model. Report visible differences only. Preserve the subject’s actual anatomy.',
     'Answer with JSON only: {"verdict":"pass"|"needs-work","findings":[{"severity":"blocker"|"major"|"minor","target":"<part or view>","summary":"…","suggestedFix":"…"}]}',
   ].join('\n');
 }
@@ -216,7 +217,8 @@ export async function saveModelToCatalog(item, views, modelId, buildId, extra = 
     ingredientId: item.id, dataBase64: (await readFile(absolute)).toString('base64'),
     mimeType: 'model/gltf-binary', filename: `${slug}.glb`, library: { builtFrom, ...extra },
   });
-  return media?.mediaKey ?? null;
+  if (!media?.mediaKey) throw new Error('The file was not attached.');
+  return media.mediaKey;
 }
 
 /**
@@ -342,7 +344,7 @@ export async function runAssetBuild({
       nextPrompt = await retryPrompt({ modelPy: answer.modelPy, review: verdict.findings });
     }
     if (!clean) {
-      const next = await restoreSource() ? 'The published model and its source were kept. Run it again.' : 'Open it in the Blender model editor, or run it again.';
+      const next = await restoreSource() ? 'The published model and its source were kept. Try again.' : 'Open it in the Blender model editor or try again.';
       throw new ServerError(`The ${noun} still had build errors after ${MAX_BUILD_ATTEMPTS} attempts. ${next}`,
         { status: 422, code: 'WORLD_BUILD_UNRESOLVED' });
     }
@@ -359,7 +361,7 @@ export async function runAssetBuild({
     } catch (error) {
       // Returned, not thrown: the concept has this model now, so its ownership and rig must follow it.
       console.log(`⚠️ World Builder published ${modelId} but could not save it on ${context.item.id}: ${error.message}`);
-      result.error = `The ${noun} was built and published, but it could not be saved on the catalog item. Run it again to save it. Reason: ${error.message}`;
+      result.error = `The ${noun} was built and published, but its file could not be saved on the item. Check the model page. ${error.message}`;
     }
     return result;
   }

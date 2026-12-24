@@ -4,10 +4,10 @@
  * Writes need operator authority through the default-deny host-control gate.
  */
 import { Router } from '../../lib/http/index.js';
-import { ServerError, asyncHandler } from '../../lib/errorHandler.js';
+import { ServerError, asyncHandler, failValidation } from '../../lib/errorHandler.js';
 import { validateRequest } from '../../lib/validateRequest.js';
 import {
-  addWorldConceptSchema, buildAllWorldConceptsSchema, createWorldProjectSchema, followUpWorldRunSchema, patchWorldConceptSchema, patchWorldProjectSchema, setWorldConceptModelSchema,
+  addWorldConceptSchema, buildAllWorldConceptsSchema, createWorldProjectSchema, editWorldItemSchema, followUpWorldRunSchema, patchWorldConceptSchema, patchWorldProjectSchema, setWorldConceptModelSchema,
   putWorldDirectionSchema, putWorldRolesSchema, startWorldRunSchema, worldSceneActionSchema,
 } from '../../lib/worldBuilder/worldBuilderValidation.js';
 
@@ -17,7 +17,7 @@ const store = () => import('../../services/worldBuilder/store.js');
 
 router.get('/projects', asyncHandler(async (_req, res) => {
   const { listWorldProjects } = await store();
-  res.json(await listWorldProjects());
+  res.json(await listWorldProjects({ cards: true }));
 }));
 
 router.post('/projects', asyncHandler(async (req, res) => {
@@ -43,7 +43,15 @@ const answer = async (res, project) => res.json(await (await projects()).withToo
 
 router.post('/projects/:id/concepts', asyncHandler(async (req, res) => {
   const input = validateRequest(addWorldConceptSchema, req.body ?? {});
-  await answer(res, await (await concepts()).addWorldConcept(req.params.id, input));
+  if (input.catalogId) return answer(res, await (await concepts()).addWorldConcept(req.params.id, input));
+  const { createWorldItem } = await import('../../services/worldBuilder/itemEdits.js');
+  await answer(res, await createWorldItem(req.params.id, input));
+}));
+
+router.patch('/projects/:id/concepts/:catalogId/details', asyncHandler(async (req, res) => {
+  const patch = validateRequest(editWorldItemSchema, req.body ?? {});
+  const { editWorldItem } = await import('../../services/worldBuilder/itemEdits.js');
+  await answer(res, await editWorldItem(req.params.id, req.params.catalogId, patch));
 }));
 
 router.patch('/projects/:id/concepts/:catalogId', asyncHandler(async (req, res) => {
@@ -74,13 +82,19 @@ router.put('/projects/:id/roles', asyncHandler(async (req, res) => {
   await answer(res, await setWorldRoles(req.params.id, patch));
 }));
 
+function runInput(body) {
+  const parsed = startWorldRunSchema.safeParse(body ?? {});
+  if (!parsed.success) failValidation(parsed);
+  return parsed.data;
+}
+
 router.post('/projects/:id/runs/compose', asyncHandler(async (req, res) => {
-  const input = validateRequest(startWorldRunSchema, req.body ?? {});
+  const input = runInput(req.body);
   res.json(await (await orchestrator()).composeWorldRun(req.params.id, input));
 }));
 
 router.post('/projects/:id/runs', asyncHandler(async (req, res) => {
-  const input = validateRequest(startWorldRunSchema, req.body ?? {});
+  const input = runInput(req.body);
   await answer(res, await (await orchestrator()).startWorldRun(req.params.id, input));
 }));
 

@@ -25,6 +25,14 @@ export function describeMapSource(id, settings) {
   return { id, ready: reason === null, reason };
 }
 
+// Local depth cannot draw a view or a normal map. Respect the catalog's saved image choice.
+export function worldImageSource(source, settings) {
+  if (source !== LOCAL_SURFACE_MAP_MODE) return describeMapSource(source, settings);
+  const { mode } = resolveRenderTargetPins(settings, RENDER_TARGET.UNIVERSE_CHARACTER_SHEET, { needsInputImages: true });
+  return mode ? describeMapSource(mode, settings)
+    : { id: null, ready: false, reason: 'Choose an image service for views and normal maps.' };
+}
+
 /** The backend the catalog's own views and maps run on here, or the depth model on this machine when that one cannot run. */
 export function defaultMapSource(settings) {
   const { mode } = resolveRenderTargetPins(settings, RENDER_TARGET.UNIVERSE_CHARACTER_SHEET, { needsInputImages: true, usableInstallFallback: true });

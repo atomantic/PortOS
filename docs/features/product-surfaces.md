@@ -49,31 +49,37 @@ animation atlases for your apps. Game tools also cover tabletop design.
 - [Music Video](./music-video.md), [PortOS Synth](./portos-synth.md), and [music renderer benchmarks](./music-renderer-benchmarks.md)
 - [Blender models](./blender-models.md)
 
-**World Builder** keeps projects for 3D worlds. Name a project and link a
-universe or mood board, and PortOS saves a copy of its style. Concepts are
-catalog items (cast, objects, environments) with reference views and depth and
-normal maps. Those maps are saved hidden: they stay on the item's 3D tab, out
-of Media History, the pickers and the collections. Agents build each one as a
-Blender model, rig it, lay out the room, write the beats the cast plays and
-direct the shots and lighting. The scene is a Code Animation film. Share it as an asset pack ZIP
-(`world-manifest.json` plus the GLBs), a film bundle or a Music Video. A built
-model can be reused in another world, and Create › 3D lists the worlds that use
-it.
+**World Builder** opens each world on **Assets**. Name a world, then choose
+**Add** under Cast, Objects or Places. Give the item a name and describe it,
+drop or paste a picture, or choose a file. Press Enter to save and add the next
+item. You can give a real size in meters or search for something you already
+have. **Suggest cast, objects and places** proposes items from your description.
+Each item and its pictures live in the catalog. Removing it from a world keeps
+the original.
 
-PortOS asks once who does the work, offers an AI that can do every job, and a
-later project starts with the AI you chose last. **Who does the work** on the
-Overview tab shows who does each job now (ideas, modeling, joints and movement,
-scene layout, action, camera and light, checking, fixing pictures) and takes a
-different AI for single jobs. Without a choice, a job goes to the active
-provider. PortOS never moves a job to an AI you did not choose: a job whose AI
-is switched off or cannot do it says so, and its start buttons stay off. New
-views and maps come from the image service this install uses, or from the depth
-model on this machine when none is on.
+Choose **Make the model** to fill in the missing steps. PortOS draws a front
+view from the picture or description, matches the side and back to it, then
+makes depth and normal maps. The maps stay out of Media History and pickers.
+If you gave no size, the reviewing AI estimates one. Blender builds the model
+and checks the result. **Make all models** works through eligible items, two at
+a time. Leave an item out under **More**. Work continues when you close the
+page. After a stop, error or restart, choose **Make the model** again to
+continue from the saved steps. **Activity** shows what happened.
 
-**Build model** makes the 3D model of one item from its pictures. **Build all**
-makes every model that is missing or out of date. Check **Leave out of Build
-all** on an item to skip it. While PortOS has paused an AI for a few minutes
-after an error, its runs wait for it.
+Open an item to compare its views and model, replace or redraw a view, correct
+the size and read the check's suggestions. A model that passed the build can
+go into a scene even with suggestions. **More** also lets you make another
+model, reuse a published one or add movement. Create › 3D lists the worlds
+using a model.
+
+**Scene** brings the models together in a Code Animation film. Set the action
+there and use **Direct** for shots and lights. Share an asset pack ZIP
+(`world-manifest.json` and GLBs), a film bundle or a Music Video. In
+**Settings**, link a universe or mood board to copy its style and choose how
+to make pictures. Local depth still needs an image service for views and
+normal maps. **Who does the work** shows the AI assigned to each job.
+A world can use your previous choice, the active provider or individual
+assignments. If a job has no suitable AI, choose one before starting.
 
 [`scripts/world-builder-room-acceptance.js`](../../scripts/world-builder-room-acceptance.js)
 checks the Blender side against a real Blender in Trusted local mode. Pass
