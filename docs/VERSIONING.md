@@ -138,11 +138,20 @@ state:
    gh api --paginate repos/atomantic/PortOS/releases \
      --jq '.[] | select(.tag_name == "vX.Y.Z") | {id, tag_name, draft, prerelease, target_commitish, published_at, author: .author.login}'
 
-   # Check whether the tag already exists (do not delete or retarget it)
-   gh api repos/atomantic/PortOS/git/ref/tags/vX.Y.Z 2>/dev/null || echo "Tag does not exist"
+   # Check whether the tag already exists (do not delete or retarget it;
+   # only treat an explicit HTTP 404 as tag absence, never other gh errors)
+   if tag_resp=$(gh api -i repos/atomantic/PortOS/git/ref/tags/vX.Y.Z 2>&1); then
+     printf '%s\n' "$tag_resp"
+   elif printf '%s\n' "$tag_resp" | grep -Eq '^HTTP/[0-9.]+ 404([[:space:]]|$)'; then
+     echo "Tag does not exist (HTTP 404)"
+   else
+     printf 'Error checking tag ref (do not assume absent):\n%s\n' "$tag_resp" >&2
+   fi
    ```
 
    **Stop immediately** if any of the following is true:
+   - Either inspection command fails or returns an unreadable response (never
+     infer that a tag or release is absent on an error).
    - `draft` is not `true`, or `prerelease` is not `false`, or `published_at` is
      non-null (the release is already published or is a prerelease).
    - `author` is not `github-actions[bot]`.
