@@ -108,7 +108,8 @@ export default function MediaHistory() {
   const query = searchParams.get('q') || '';
   const minBytes = searchParams.get('minBytes');
   const videoSizeOverBytes = filter === 'video' && VIDEO_SIZE_FILTERS.some(([bytes]) => String(bytes) === minBytes) ? minBytes : '';
-  const collectionId = searchParams.get('collection') || '';
+  const collectionList = useMediaCollectionList(searchParams.get('collection') || '');
+  const { collections, collectionId } = collectionList;
   const favoritesOnly = searchParams.get('fav') === '1';
   const localOnly = searchParams.get('local') === '1';
   const rating = searchParams.get('rating');
@@ -139,8 +140,6 @@ export default function MediaHistory() {
     setDensityId(id);
     safeWriteStorage(DENSITY_STORAGE_KEY, id);
   }, []);
-  const collectionList = useMediaCollectionList();
-  const { collections } = collectionList;
   // History-only tools are shown with Cards and hidden in full-bleed Grid mode.
   const showTools = !galleryView;
   const [showFiltersAndTools, setShowFiltersAndTools] = useState(false);
