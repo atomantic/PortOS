@@ -140,7 +140,7 @@ export default function VideoTimelineWorkspace({
           portrait or square project would otherwise place them somewhere
           the export does not. */}
       <div
-        className="mx-auto w-(--timeline-preview-width) bg-black rounded-lg overflow-hidden relative"
+        className="always-dark mx-auto w-(--timeline-preview-width) bg-black rounded-lg overflow-hidden relative"
         style={{
           aspectRatio: canvasAspect,
           '--timeline-preview-width': `min(100%, calc(max(180px, 40dvh) * ${canvasAspect}))`,
