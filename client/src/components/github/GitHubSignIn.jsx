@@ -26,7 +26,8 @@ export default function GitHubSignIn({ host, label = `Sign in on ${host}`, onSig
 
   if (!active) return <button type="button" onClick={() => start()} className={className}>{label}</button>;
   return (
-    <div className="space-y-2" aria-live="polite">
+    <div className="space-y-2">
+      <div className="space-y-2" aria-live="polite">
       {device ? (
         <>
           <p className="text-xs text-gray-300">Enter this code on {host} and approve the sign-in:</p>
@@ -44,6 +45,7 @@ export default function GitHubSignIn({ host, label = `Sign in on ${host}`, onSig
       ) : (
         <BrailleSpinner text={pending ? 'Starting the sign-in' : 'Waiting for a code from GitHub'} />
       )}
+      </div>
       <button type="button" onClick={cancel} className={LINK_CLASS}>Cancel</button>
     </div>
   );
