@@ -21,7 +21,7 @@ describe('SubmodulesTab', () => {
     vi.clearAllMocks();
     mockGetSubmodules.mockResolvedValue({ submodules: [BEHIND], defaultBranch: 'trunk' });
     mockUpdateSubmodule.mockResolvedValue({
-      success: true, newCommit: 'bbbbbbb', committed: true,
+      success: true, newCommit: 'bbbbbbb', committed: true, outOfSync: false,
       commitNote: 'committed on trunk', defaultBranch: 'trunk', currentBranch: 'trunk',
     });
   });
@@ -55,7 +55,7 @@ describe('SubmodulesTab', () => {
 
   it('reports the server outcome, not the toggle, after an update', async () => {
     mockUpdateSubmodule.mockResolvedValue({
-      success: true, newCommit: 'bbbbbbb', committed: false,
+      success: true, newCommit: 'bbbbbbb', committed: false, outOfSync: true,
       commitSkipped: 'not-on-default-branch',
       commitNote: 'not committed — repo is on feature/wip, not trunk',
       defaultBranch: 'trunk', currentBranch: 'feature/wip',
@@ -71,7 +71,7 @@ describe('SubmodulesTab', () => {
     const UPDATED = { ...BEHIND, currentCommit: 'bbbbbbb', behind: 0, fetched: true, outOfSync: true };
 
     it('says so before and after a refresh, and Commit commits the pointer', async () => {
-      mockUpdateSubmodule.mockResolvedValueOnce({ success: true, newCommit: 'bbbbbbb', committed: false });
+      mockUpdateSubmodule.mockResolvedValueOnce({ success: true, newCommit: 'bbbbbbb', committed: false, outOfSync: true });
       render(<SubmodulesTab repoPath={REPO} />);
       fireEvent.click(await screen.findByRole('button', { name: 'Update' }));
       expect(await screen.findByText('update not committed')).toBeInTheDocument();
@@ -91,7 +91,7 @@ describe('SubmodulesTab', () => {
     it('keeps the row and says why when the server skips the commit', async () => {
       mockGetSubmodules.mockResolvedValue({ submodules: [UPDATED], defaultBranch: 'trunk' });
       mockUpdateSubmodule.mockResolvedValue({
-        success: true, newCommit: 'bbbbbbb', committed: false,
+        success: true, newCommit: 'bbbbbbb', committed: false, outOfSync: true,
         commitSkipped: 'not-on-default-branch', commitNote: 'not committed — repo is on feature/wip, not trunk',
       });
       render(<SubmodulesTab repoPath={REPO} />);
@@ -104,14 +104,14 @@ describe('SubmodulesTab', () => {
     it('is part of Update All only while the commit switch is on', async () => {
       const other = { ...BEHIND, name: 'other', path: 'lib/other' };
       mockGetSubmodules.mockResolvedValue({ submodules: [UPDATED, other], defaultBranch: 'trunk' });
-      mockUpdateSubmodule.mockResolvedValue({ success: true, newCommit: 'bbbbbbb', committed: false });
+      mockUpdateSubmodule.mockResolvedValue({ success: true, newCommit: 'bbbbbbb', committed: false, outOfSync: true });
       render(<SubmodulesTab repoPath={REPO} />);
       fireEvent.click(await screen.findByRole('button', { name: /Update All/ }));
       await waitFor(() => expect(screen.getAllByRole('button', { name: 'Commit' })).toHaveLength(2));
       expect(mockUpdateSubmodule).toHaveBeenCalledExactlyOnceWith('lib/other', { repoPath: REPO, commit: false });
       expect(screen.queryByRole('button', { name: /Update All/ })).not.toBeInTheDocument();
 
-      mockUpdateSubmodule.mockResolvedValue({ success: true, newCommit: 'bbbbbbb', committed: true, commitNote: 'committed on trunk' });
+      mockUpdateSubmodule.mockResolvedValue({ success: true, newCommit: 'bbbbbbb', committed: true, outOfSync: false, commitNote: 'committed on trunk' });
       fireEvent.click(screen.getByRole('switch'));
       fireEvent.click(screen.getByRole('button', { name: /Update All/ }));
       await waitFor(() => expect(screen.getAllByText('up to date')).toHaveLength(2));
@@ -124,9 +124,17 @@ describe('SubmodulesTab', () => {
       expect(screen.getByRole('button', { name: 'Update' })).toBeEnabled();
     });
 
+    it('offers Update, not Commit, for a checkout with commits of its own', async () => {
+      mockGetSubmodules.mockResolvedValue({ submodules: [{ ...UPDATED, currentCommit: 'ccccccc' }], defaultBranch: 'trunk' });
+      render(<SubmodulesTab repoPath={REPO} />);
+      expect(await screen.findByText('out of sync')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Update' })).toBeEnabled();
+      expect(screen.queryByRole('button', { name: 'Commit' })).not.toBeInTheDocument();
+    });
+
     it('does not ask for a commit when a new checkout landed on the committed pointer', async () => {
       mockGetSubmodules.mockResolvedValue({ submodules: [{ ...BEHIND, currentCommit: 'bbbbbbb', behind: 0, initialized: false }], defaultBranch: 'trunk' });
-      mockUpdateSubmodule.mockResolvedValue({ success: true, newCommit: 'bbbbbbb', committed: false });
+      mockUpdateSubmodule.mockResolvedValue({ success: true, newCommit: 'bbbbbbb', committed: false, outOfSync: false });
       render(<SubmodulesTab repoPath={REPO} />);
       fireEvent.click(await screen.findByRole('button', { name: 'Update' }));
       expect(await screen.findByText('up to date')).toBeInTheDocument();
