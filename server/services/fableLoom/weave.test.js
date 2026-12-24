@@ -2068,6 +2068,21 @@ describe('feedbackEpisode path edits', () => {
   });
 });
 
+describe('feedbackEpisode scene edits', () => {
+  it('shows the model the image prompt and path description it may revise', async () => {
+    const { loomId, episodeId } = await setup();
+    runStagedLLM.mockResolvedValueOnce({ content: generatedGraph() });
+    const gate = (await weaveEpisode(loomId, episodeId)).loom.episodes[0].nodes[0];
+    runStagedLLM.mockResolvedValueOnce({ content: { scenes: [{ id: gate.id, imagePrompt: 'a vast gate at dawn' }] } });
+
+    await feedbackEpisode(loomId, episodeId, { feedback: 'Move the gate shot to dawn.' });
+
+    const { graphDigest } = runStagedLLM.mock.calls.at(-1)[1];
+    expect(graphDigest).toContain('a vast gate at dusk');
+    expect(graphDigest).toContain('Step through.');
+  });
+});
+
 describe('the AI steps that read whole scenes', () => {
   const longScene = async () => {
     const { loomId, episodeId } = await setup();
