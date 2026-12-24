@@ -267,6 +267,7 @@ describe('draft excerpt whose ffmpeg cannot start', () => {
     expect(terminalFrames(jobId)).toEqual([{ type: 'error', error: 'Failed to spawn ffmpeg: spawn ENOENT' }]);
     expect(excerpt(id, excerptId)).toMatchObject({ status: 'error', error: 'Failed to spawn ffmpeg: spawn ENOENT', filename: null, jobId: null });
 
+    await waitForMusicVideoRenderDrain();
     const next = await startExcerptRender(id, { startSec: 0, endSec: 2 });
     lastProc().emit('spawn');
     lastProc().emit('close', 0, null);
@@ -283,6 +284,7 @@ describe('excerpt range', () => {
     expect(excerpt('excerpt-range', excerptId)).toMatchObject({ status: 'rendering', endSec: 4 });
     lastProc().emit('close', 1, null);
     await vi.waitFor(() => expect(excerpt('excerpt-range', excerptId).status).toBe('error'));
+    await waitForMusicVideoRenderDrain(); // the record settles just before the project is freed
     await expect(startExcerptRender('excerpt-range', { startSec: 0, endSec: 4.1 })).rejects.toMatchObject({ code: 'INVALID_EXCERPT_RANGE' });
   });
 });
