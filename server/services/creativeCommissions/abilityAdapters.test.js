@@ -264,6 +264,17 @@ describe('per-ability directives steer the planner to the right tools', () => {
     expect(long).toContain('Example Track');
     expect(long).toContain('soft pads');
     expect(buildCommissionDirective(commission).renderPrompt).toBeUndefined();
+
+    const styleSource = { text: 'Art direction base: ink wash', mood: 'hushed, rain-grey' };
+    const withLook = buildCommissionDirective(commission, { tasteRecipe, styleSource }).renderPrompt;
+    expect(withLook).toContain('Style: warm tape. Mood: hushed, rain-grey.\n\n');
+    expect(withLook).not.toContain('Art direction base');
+
+    // A brief that fills the prompt keeps its own words; the mood gives way.
+    const full = buildCommissionDirective(
+      { ...commission, brief: { intent: MAXED_INTENT } }, { tasteRecipe, styleSource },
+    ).renderPrompt;
+    expect(full).toBe(long);
   });
 
   it('music-video: asks for both a music bed and a video scored to it', () => {

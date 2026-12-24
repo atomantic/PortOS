@@ -30,6 +30,9 @@ vi.mock('../services/creativeCommissions/scheduler.js', () => ({
 const describeLocalWriter = vi.fn();
 vi.mock('../services/creativeSketches/sketchWriter.js', () => ({ describeLocalWriter: () => describeLocalWriter() }));
 
+const resolveStyle = vi.fn();
+vi.mock('../services/creativeCommissions/styleSource.js', () => ({ resolveCommissionStyleSource: (...a) => resolveStyle(...a) }));
+
 const routes = (await import('./creativeCommissions.js')).default;
 
 const buildApp = () => {
@@ -65,6 +68,14 @@ describe('POST /api/creative-commission', () => {
     describeLocalWriter.mockResolvedValue({ provider: 'Example Local', model: 'small' });
     const res = await request(buildApp()).get('/api/creative-commission/sketch-writer');
     expect(res.body).toEqual({ provider: 'Example Local', model: 'small' });
+    expect(svc.getCommission).not.toHaveBeenCalled();
+  });
+
+  it('returns the mood words for an unsaved style source, keeping an empty board choice', async () => {
+    resolveStyle.mockResolvedValue({ mood: 'hushed' });
+    const res = await request(buildApp()).get('/api/creative-commission/music-mood?universeId=u1&moodBoardId=');
+    expect(res.body).toEqual({ mood: 'hushed' });
+    expect(resolveStyle).toHaveBeenCalledWith({ brief: { constraints: { universeId: 'u1', moodBoardId: '' } } }, { lookOnly: true });
     expect(svc.getCommission).not.toHaveBeenCalled();
   });
 

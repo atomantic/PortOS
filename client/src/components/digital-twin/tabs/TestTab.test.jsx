@@ -195,6 +195,7 @@ describe('TestTab failed reads stay distinct from empty lists (#12783)', () => {
     expect(await screen.findByText('Recent Test Runs')).toBeInTheDocument();
     await user.click(within(alerts[0]).getByRole('button', { name: 'Retry' }));
     expect(await screen.findByRole('option', { name: 'Alice Example' })).toBeInTheDocument();
+    expect(screen.getByText('Applies to behavioral, values-alignment, adversarial and multi-turn runs.')).toBeInTheDocument();
   });
 });
 

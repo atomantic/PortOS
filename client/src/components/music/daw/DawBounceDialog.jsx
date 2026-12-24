@@ -42,6 +42,8 @@ export default function DawBounceDialog({ open, onClose, session, live, flush, o
   const [job, setJob] = useState(null); // { jobId }
   const [result, setResult] = useState(null);
   const [error, setError] = useState('');
+  // A failed cancel request is not the job's error: the bounce is still running.
+  const [cancelError, setCancelError] = useState('');
   const [starting, setStarting] = useState(false);
   const handledRef = useRef(null);
   const set = (fields) => setOptions((prev) => ({ ...prev, ...fields }));
@@ -63,6 +65,7 @@ export default function DawBounceDialog({ open, onClose, session, live, flush, o
     const key = job?.jobId && isTerminalSseFrame(latest) ? `${job.jobId}:${latest.type}` : latest;
     if (handledRef.current === key) return;
     handledRef.current = key;
+    if (isTerminalSseFrame(latest)) setCancelError('');
     if (latest.type === 'complete') {
       setResult(latest.result);
       // The track a bounce was saved to becomes the session's output track.
@@ -72,12 +75,16 @@ export default function DawBounceDialog({ open, onClose, session, live, flush, o
     else if (latest.type === 'error') setError(String(latest.error || 'The bounce failed'));
   }, [job?.jobId, latest]);
   useEffect(() => {
-    if (running && closed && !isTerminalSseFrame(latest)) setError('The bounce stopped before it finished. Try again.');
+    if (running && closed && !isTerminalSseFrame(latest)) {
+      setCancelError('');
+      setError('The bounce stopped before it finished. Try again.');
+    }
   }, [running, closed, latest]);
 
   const start = async () => {
     setStarting(true);
     setError('');
+    setCancelError('');
     setResult(null);
     try {
       await flush();
@@ -90,11 +97,15 @@ export default function DawBounceDialog({ open, onClose, session, live, flush, o
       setStarting(false);
     }
   };
-  const cancel = () => cancelDawBounce(job.jobId, { silent: true }).catch((err) => setError(err?.message || 'Could not cancel'));
+  const cancel = () => {
+    setCancelError('');
+    cancelDawBounce(job.jobId, { silent: true }).catch((err) => setCancelError(err?.message || 'The server did not accept the request'));
+  };
   const close = () => {
     setJob(null);
     setResult(null);
     setError('');
+    setCancelError('');
     onClose();
   };
   const synthProblem = bounceSynthScores(session, live).problem;
@@ -169,6 +180,7 @@ export default function DawBounceDialog({ open, onClose, session, live, flush, o
       )}
       {synthProblem && !running && <p role="status" className="mt-3 text-xs text-port-warning">{synthProblem}</p>}
       {error && <p role="alert" className="mt-3 text-xs text-port-error">{error}</p>}
+      {running && cancelError && <p role="alert" className="mt-3 text-xs text-port-error">Cancelling the bounce failed: {cancelError}</p>}
       {/* The status is there before its text, and holds no buttons: a screen reader then reads the result once, without the downloads. */}
       <div className={result ? 'mt-3 space-y-2 rounded border border-port-success/40 p-2 text-sm' : undefined}>
         <p className="text-port-success">
