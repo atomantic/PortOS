@@ -284,38 +284,17 @@ describe('taskSchedule', () => {
     });
   });
 
-  describe('layered-intelligence (programmatic-I/O agent task)', () => {
-    it('is registered as a self-improvement task with a description and an on-demand default', () => {
-      expect(SELF_IMPROVEMENT_TASK_TYPES).toContain('layered-intelligence');
-      expect(TASK_TYPE_DESCRIPTIONS['layered-intelligence']).toContain('performance metrics');
-      expect(TASK_TYPE_DESCRIPTIONS['layered-intelligence']).toContain('visibility gap');
-      expect(DEFAULT_TASK_INTERVALS['layered-intelligence']).toMatchObject({ type: INTERVAL_TYPES.ON_DEMAND, enabled: true });
-    });
-
-    it('has NO default prompt — the buildTaskInput hook renders it', () => {
-      // LI runs as a normal reasoning agent with buildTaskInput/processTaskOutput
-      // hooks (taskTypeHooks.js); the handler-backed dispatch was removed entirely.
-      // The buildTaskInput hook renders the prompt, so there is no
-      // DEFAULT_TASK_PROMPTS entry.
-      expect(DEFAULT_TASK_PROMPTS['layered-intelligence']).toBeUndefined();
-    });
-
-    it('pins the throwaway-worktree posture so the reasoning agent can not land code', () => {
-      expect(DEFAULT_TASK_INTERVALS['layered-intelligence'].taskMetadata).toMatchObject({
-        useWorktree: true, openPR: false, discardWorktree: true
-      });
-    });
-
+  describe('per-app cadence overrides', () => {
     it('decodes a legacy per-app custom+intervalMs override into an hourly cron', async () => {
       const { getAppTaskTypeInterval, getAppTaskTypeIntervalMs } = await import('./apps.js');
       cronDueNow();
       mockSchedule({
-        tasks: { 'layered-intelligence': { type: 'on-demand', enabled: true, providerId: null, model: null, prompt: null } },
-        executions: { 'task:layered-intelligence': { lastRun: new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString(), count: 1, perApp: { 'app-1': { lastRun: new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString(), count: 1 } } } }
+        tasks: { 'media-render-research': { type: 'on-demand', enabled: true, providerId: null, model: null, prompt: null } },
+        executions: { 'task:media-render-research': { lastRun: new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString(), count: 1, perApp: { 'app-1': { lastRun: new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString(), count: 1 } } } }
       });
       getAppTaskTypeInterval.mockResolvedValue('custom');
       getAppTaskTypeIntervalMs.mockResolvedValue(60 * 60 * 1000);
-      const res = await shouldRunTask('layered-intelligence', 'app-1');
+      const res = await shouldRunTask('media-render-research', 'app-1');
       expect(res).toMatchObject({ shouldRun: true, reason: 'cron-due', cronExpression: '0 * * * *' });
       getAppTaskTypeInterval.mockResolvedValue(null);
       getAppTaskTypeIntervalMs.mockResolvedValue(null);
@@ -325,10 +304,10 @@ describe('taskSchedule', () => {
       const { getAppTaskTypeInterval } = await import('./apps.js');
       cronDueNow();
       mockSchedule({
-        tasks: { 'layered-intelligence': { type: 'on-demand', enabled: true, providerId: null, model: null, prompt: null } }
+        tasks: { 'media-render-research': { type: 'on-demand', enabled: true, providerId: null, model: null, prompt: null } }
       });
       getAppTaskTypeInterval.mockResolvedValue('*/30 * * * *');
-      const res = await shouldRunTask('layered-intelligence', 'app-1');
+      const res = await shouldRunTask('media-render-research', 'app-1');
       expect(res).toMatchObject({ shouldRun: true, cronExpression: '*/30 * * * *' });
       getAppTaskTypeInterval.mockResolvedValue(null);
     });
@@ -1090,16 +1069,15 @@ describe('taskSchedule', () => {
       const apps = await import('./apps.js')
       apps.getActiveApps.mockResolvedValueOnce([{ id: 'app-1', name: 'Acme' }])
       apps.getAppTaskTypeOverrides.mockResolvedValue({
-        'layered-intelligence': { enabled: true, providerId: 'claude-ollama-tui', model: 'qwen-b' },
+        'feature-ideas': { enabled: true, providerId: 'claude-ollama-tui', model: 'qwen-b' },
         security: { enabled: true }
       })
       const status = await getScheduleStatus()
-      expect(status.tasks['layered-intelligence'].appOverrides['app-1']).toMatchObject({
+      expect(status.tasks['feature-ideas'].appOverrides['app-1']).toMatchObject({
         providerId: 'claude-ollama-tui',
         model: 'qwen-b'
       })
-      // A non-LI type surfaces the SAME pin — the capability flag is gone.
-      expect(status.tasks['layered-intelligence']).not.toHaveProperty('providerOverrideCapable')
+      expect(status.tasks['feature-ideas']).not.toHaveProperty('providerOverrideCapable')
       expect(status.tasks['security']).not.toHaveProperty('providerOverrideCapable')
       // An app that pinned nothing carries no provider keys at all — absent must
       // stay distinguishable from "explicitly pinned".

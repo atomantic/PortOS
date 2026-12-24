@@ -97,7 +97,8 @@ describe('ci.yml shard wiring', () => {
     expect(plan).toContain('run: node scripts/run-ci-tests.js db --check-remaining\n');
     expect(run).toContain('run: node scripts/run-ci-tests.js db\n');
     for (const step of [plan, run]) {
-      expect(step).toContain('CI_TEST_MODE: full');
+      expect(step).toContain('CI_TEST_MODE: ${{ fromJSON(needs.impact.outputs.plan).db_mode }}');
+      expect(step).toContain('CI_TEST_FILES: ${{ toJSON(fromJSON(needs.impact.outputs.plan).db_files) }}');
       expect(step).toContain('PGDATABASE: portos_test');
       expect(step).toContain('PORTOS_TEST_MEMO_DIR: ${{ runner.temp }}/portos-test-memo');
       expect(step).toContain('PORTOS_CI_PREPLANNED_RUN: ${{ runner.temp }}/portos-db-run.json');

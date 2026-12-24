@@ -19,6 +19,9 @@ export const joinDigestParts = ({ forModels, google }) => [
   google && `_From Google Calendar and Gmail, kept out of AI features:_\n\n${google}`,
 ].filter(Boolean).join('\n\n');
 
+/** The text of a Daily Log entry, or of a copy of it, without the whole digest. */
+export const dailyLogTextWithoutDigest = (content) => replaceMarkedSection(content, null, DIGEST_MARKERS);
+
 /** The text of a Daily Log entry without the digest lines that come from Google. */
 export const dailyLogTextForModels = (content) => {
   const digest = readMarkedSection(content, DIGEST_MARKERS);

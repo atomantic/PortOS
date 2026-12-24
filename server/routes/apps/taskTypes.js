@@ -1,14 +1,11 @@
 /**
- * Per-app task-type overrides + read-only work-tracker / layered-intelligence
- * config resolution.
+ * Per-app task-type overrides + read-only work-tracker config resolution.
  *
  *   PUT  /bulk-task-type/:taskType   → { success, appsUpdated }  (all active apps)
  *   GET  /:id/task-types             → { taskTypeOverrides }
  *   GET  /:id/work-tracker           → { tracker info }
  *   GET  /:id/work-items             → { tracker, items, reason }
  *   GET  /:id/claim-reviewers        → { source, reviewers, csv, … }
- *   GET  /:id/layered-intelligence           → { config, isPortos }
- *   GET  /:id/layered-intelligence/outcomes  → { stats, execution, metrics, approvalFunnel, rejections, recent }
  *   GET  /:id/quality-schedule                 → { checks, capabilities, plan, busySources }
  *   POST /:id/quality-schedule/preview         → { checks, capabilities, plan, busySources }
  *   POST /:id/quality-schedule/apply           → { success, plan, applied, disabled }
@@ -23,7 +20,6 @@ import { Router } from '../../lib/http/index.js';
 import { defaultsQuerySchema, workItemsQuerySchema } from '../../lib/queryValidation.js';
 import { logCosScheduleUpdate } from '../../services/userActionScheduleLog.js';
 import * as appsService from '../../services/apps.js';
-import { PORTOS_APP_ID } from '../../services/apps.js';
 import { qualitySchedulePlanSchema } from '../../lib/cos/cosValidation.js';
 import { ISSUE_AUTHOR_FILTERS } from '../../lib/cos/cosTaskMetadata.js';
 import { validateRequest } from '../../lib/validateRequest.js';
@@ -32,18 +28,10 @@ import { listWorkItems } from '../../services/workItems.js';
 import { resolveClaimWorkMetadata, resolveClaimAuthorFilter, resolveAppClaimReviewers } from '../../services/cos/cosTaskClaimWork.js';
 import { asyncHandler, ServerError } from '../../lib/errorHandler.js';
 import { SELF_IMPROVEMENT_TASK_TYPES } from '../../services/taskScheduleRegistry.js';
-import { summarizeOutcomeStats, computePostApprovalCompletion, computeProposalOutcomeMetrics, computeApprovalFunnel } from '../../services/layeredIntelligence.js';
-import { listOutcomesResult } from '../../services/layeredIntelligenceOutcomes.js';
-import { summarizeRejectionReasons } from '../../services/layeredIntelligenceRejections.js';
 import { loadApp } from './shared.js';
 import { appTaskTypeToggleBodySchema, appTaskTypeOverrideBodySchema } from '../../lib/appValidation.js';
 
 const router = Router();
-
-// How many recent outcome rows the dashboard payload carries. The aggregate
-// stats/rejection tally are computed over the FULL retained set; this cap only
-// bounds the per-record list the UI renders newest-first.
-const OUTCOMES_DASHBOARD_LIMIT = 25;
 
 // PUT /api/apps/bulk-task-type/:taskType - Enable/disable a task type for all active apps
 router.put('/bulk-task-type/:taskType', asyncHandler(async (req, res) => {
@@ -135,101 +123,6 @@ router.get('/:id/claim-reviewers', loadApp, asyncHandler(async (req, res) => {
   });
 }));
 
-// GET /api/apps/:id/layered-intelligence - Effective Layered Intelligence config
-// for this app (the self-improvement loop). Merges the app's stored partial
-// config over the shipped defaults so the UI always renders a complete, safe
-// config — including the isPortos-derived scope set. Read-only; the value is
-// saved through PUT /api/apps/:id (layeredIntelligence goes via the dedicated
-// merge helper there). See server/services/layeredIntelligence.js.
-router.get('/:id/layered-intelligence', loadApp, asyncHandler(async (req, res) => {
-  const app = req.loadedApp;
-  const config = await appsService.getAppLayeredIntelligenceConfig(app.id);
-  res.json({ appId: app.id, appName: app.name, isPortos: app.id === PORTOS_APP_ID, config });
-}));
-
-// GET /api/apps/:id/layered-intelligence/outcomes - Read-only dashboard of how
-// this app's filed LI proposals fared (#2689). Composes the same pure aggregators
-// the reasoner prompt reasons over — merge-rate, post-approval execution, and
-// rejection taxonomy — plus a capped recent list, so the diagnostics the loop
-// already produces are visible to the user. Only reads the outcome store: no tracker
-// fetch, no LLM call.
-//
-// `read: false` is surfaced verbatim from listOutcomesResult so the UI can say
-// "couldn't load" rather than the lie "nothing has ever been filed" — the same
-// sentinel discipline the reasoner's selfEval uses (an unreadable store must not
-// collapse into an empty history).
-router.get('/:id/layered-intelligence/outcomes', loadApp, asyncHandler(async (req, res) => {
-  const app = req.loadedApp;
-  // Outcomes are only RECORDED + reconciled while the app's `outcomes` telemetry
-  // source is enabled (off by default for managed apps — see the effective-config
-  // defaults in layeredIntelligence.js). Surface that so the UI can distinguish
-  // "tracking is off" from a genuinely empty history: without it, a managed app
-  // that has filed real proposals reads as "nothing filed yet", and records left
-  // from when it was on look permanently open. Same absent-vs-empty discipline the
-  // rest of this feature keeps.
-  //
-  // `tracked` also requires the LI task itself to be enabled: with the source on
-  // but the task off, the loop never reconciles, so proposals closed afterward sit
-  // as pending. `trackingReason` tells the UI which of the two is missing.
-  const [config, overrides] = await Promise.all([
-    appsService.getAppLayeredIntelligenceConfig(app.id),
-    appsService.getAppTaskTypeOverrides(app.id)
-  ]);
-  const outcomesSourceEnabled = Boolean(config?.sources?.outcomes);
-  const loopEnabled = overrides?.['layered-intelligence']?.enabled === true;
-  const tracked = outcomesSourceEnabled && loopEnabled;
-  const trackingReason = !outcomesSourceEnabled ? 'source-off' : !loopEnabled ? 'loop-disabled' : 'active';
-  const { read, outcomes } = await listOutcomesResult({ appId: app.id });
-  if (!read) {
-    return res.json({ appId: app.id, appName: app.name, read: false, tracked, trackingReason, stats: null, execution: null, metrics: null, approvalFunnel: null, rejections: null, recent: [] });
-  }
-  // Computed once and threaded into the roll-up below — `computeProposalOutcomeMetrics`
-  // is built on these same two aggregators, so handing it the results keeps the whole
-  // response to a single pass over the records instead of re-deriving both.
-  const stats = summarizeOutcomeStats(outcomes);
-  const execution = computePostApprovalCompletion(stats.filed);
-  const { total, merged, rejected, abandoned, pending, resolved, rawMergeRate } = stats;
-  const rejections = summarizeRejectionReasons(outcomes);
-  const recent = outcomes.slice(0, OUTCOMES_DASHBOARD_LIMIT).map(o => ({
-    slug: o.slug,
-    scope: o.scope,
-    outcome: o.outcome,
-    rejectionReason: o.rejectionReason,
-    issueRef: o.issueRef,
-    tracker: o.tracker,
-    filedAt: o.filedAt,
-    outcomeAt: o.outcomeAt
-  }));
-  res.json({
-    appId: app.id,
-    appName: app.name,
-    read: true,
-    tracked,
-    trackingReason,
-    // `mergeRate` is the raw 0–100 percentage over RESOLVED proposals, or null when
-    // none have resolved (still-pending ≠ 0% merged). The client rounds for display.
-    stats: { total, merged, rejected, abandoned, pending, resolved, mergeRate: rawMergeRate },
-    execution,
-    // The composed `li-outcomes` effectiveness roll-up (#3014). `stats` and `execution`
-    // above stay as the pre-existing per-facet views (existing consumers read them);
-    // `metrics` is the union neither can express — a per-scope breakdown carrying a
-    // scope's rejection count AND its delivery rate side by side, including scopes that
-    // never had an approval (absent from `execution.byScope` entirely). That union is
-    // what distinguishes "rejected" from "approved then lost". Built from the same two
-    // aggregate objects returned above, so the three blocks cannot drift.
-    metrics: computeProposalOutcomeMetrics(outcomes, { stats, execution }),
-    // The approval FUNNEL (#3120) — the human-review side none of the three blocks
-    // above can express: the windowed approval rate, the pending-review backlog with
-    // its 1d/3d/7d age buckets, filing-to-decision latency, and proposal-phase
-    // throughput (kept distinct from cosMetrics' agent-task lifecycle). Derived from the
-    // same records, so this endpoint is the queryable view of exactly what the
-    // reasoner's liSelfEval block reports — no second on-disk aggregate to drift.
-    approvalFunnel: computeApprovalFunnel(outcomes),
-    rejections,
-    recent
-  });
-}));
-
 // GET /api/apps/:id/quality-schedule - What the Quality tab's schedule form
 // renders from: every audit check with its applicability verdict and current
 // cadence, the repository shapes that verdict was derived from, the cron
@@ -287,7 +180,6 @@ router.put('/:id/task-types/:taskType', asyncHandler(async (req, res) => {
   if (!SELF_IMPROVEMENT_TASK_TYPES.includes(req.params.taskType)) {
     throw new ServerError(`Unknown task type '${req.params.taskType}'`, { status: 400, code: 'INVALID_TASK_TYPE' });
   }
-  // Per-app scheduling fields for handler-backed tasks (layered-intelligence).
   // A null intervalMs inherits the cadence. A null or empty providerId clears the pin.
   // appTaskTypeOverrideBodySchema normalizes interval and sanitizes taskMetadata.
   const { enabled, intervalMs, providerId, model, taskMetadata, interval } =

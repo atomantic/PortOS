@@ -41,12 +41,6 @@ export const SELF_IMPROVEMENT_TASK_TYPES = [
   'user-action-review',
   // buildTaskInput (errorLogTriageHooks.js) does the whole pass deterministically and never spawns an agent.
   'error-log-triage',
-  // PROGRAMMATIC-I/O task: a normal reasoning agent runs in a THROWAWAY worktree (discardWorktree,
-  // never committed/merged) between buildTaskInput (prompt) and processTaskOutput (validates the
-  // `.agent-done` payload, dedups, files ONE issue), so its only channel out is the structured payload.
-  // Scheduling lives in the per-app taskTypeOverrides, behavior in app.layeredIntelligence. No
-  // DEFAULT_TASK_PROMPTS entry. See taskTypeHooks.js + autonomousJobs/layeredIntelligenceHooks.js.
-  'layered-intelligence',
   // Programmatic handlers (services/scheduledHandlers/) PortOS executes itself: no agent, CoS task or
   // spawn slot. Install-wide (see `requiresInstallWideTarget`) and ON_DEMAND with no interval, so a
   // fresh install spends nothing until the user runs one.

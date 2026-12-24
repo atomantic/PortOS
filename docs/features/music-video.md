@@ -42,6 +42,22 @@ date. Rebuild only what the page marks.
 
 PortOS prepares the files. Public posting stays your decision.
 
+## Cuts
+
+A cut is a named copy of the edit. Save one before a large change; fork only for
+a second video that goes its own way.
+
+- Restore first saves the edit it replaces as "Before restoring …", so you can
+  return to it the same way.
+- Shots keep every take they have now. The cut decides which take is chosen.
+- A cut made with another song brings that song back and analyzes it again.
+- Media a cut uses counts as in use. If you delete it anyway, the restore leaves
+  its place empty and names it.
+- When the cut's shots differ from the board's, the board stops following the
+  storyboard.
+- Cuts stay on this machine. The database backup covers them, and deleting the
+  project deletes them.
+
 ## Before you spend
 
 - Cut a short test around the hardest interaction before a batch. Watch it

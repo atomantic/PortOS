@@ -511,7 +511,7 @@ export async function collectAppsQualityBatch(apps, days, deps = {}) {
 }
 
 export async function collectAppQuality(app, days, deps = {}) {
-  const [quality] = await collectAppsQualityBatch([app], days, { ...deps, freshPeerPull: true });
+  const [quality] = await collectAppsQualityBatch([app], days, deps);
   return quality || failedFederation();
 }
 

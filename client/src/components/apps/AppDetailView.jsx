@@ -128,8 +128,7 @@ function AppDetail() {
   const notFound = !loading && !loadError && !app;
   useRecordTitle(app?.name);
 
-  // Deep-link into the Edit App drawer (e.g. the Layered Intelligence overview
-  // links here with `?edit=1&appTab=intelligence` to open the Intelligence tab).
+  // Deep-link into the Edit App drawer (`?edit=1&appTab=<tab>`).
   // The `edit` trigger is consumed immediately so closing the drawer doesn't
   // re-open it; `appTab` is preserved for the drawer's own useDrawerTab to read.
   useEffect(() => {

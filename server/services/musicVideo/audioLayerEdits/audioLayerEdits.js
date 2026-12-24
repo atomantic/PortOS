@@ -28,16 +28,17 @@ export async function useOriginalProjectAudioLayer(projectId, layerId) {
 }
 
 /**
- * Delete the stored files the `removed` layers owned that no layer of any project names any more.
+ * Delete the stored files the `removed` layers owned that no layer of any project or saved cut names any more.
  * A stem from the shared separation cache is never a layer's to delete (layerOwnedFilename); a file a
  * remaining layer, another project, or a project's song or vocal stem still uses stays.
  */
 export async function releaseUnreferencedLayerFiles(projectId, removed) {
   const candidates = new Set(removed.map(layerOwnedFilename));
   if (!candidates.size) return [];
-  const projects = await listProjects({ stored: true });
+  const { listCutEdits } = await import('../cuts/cutStore.js');
+  const [projects, cuts] = await Promise.all([listProjects({ stored: true }), listCutEdits()]);
   const inUse = new Set();
-  for (const project of projects) {
+  for (const project of [...projects, ...cuts.map(({ data }) => data)]) {
     for (const name of layerFileReferences(projectAudioLayers(project))) inUse.add(name);
     for (const name of [project.uploadedAudioFilename, project.vocalStemFilename, project.vocalStemMasterFilename]) if (name) inUse.add(name);
   }

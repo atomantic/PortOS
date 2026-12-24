@@ -5,6 +5,7 @@
 // contain entire transcripts. Details remain available from GET /agents/:id
 // when the reader expands a card or opens Resume/Relaunch. Project only at the
 // transport boundary: reports and other service callers need the full records.
+import { isPlainObject } from '../objects.js';
 import { clampToCharLimit } from '../textUtils.js';
 
 export const AGENT_LIST_DESCRIPTION_CHARS = 2000;
@@ -37,3 +38,17 @@ export function agentMatchesHistorySearch(agent, query) {
 }
 
 export const toAgentListItems = (agents) => agents.map(toAgentListItem);
+
+const HOST_DETAIL_KEY = /(path|cwd|workspace|gitdir)$|^tuiCommand$/i;
+
+/**
+ * An agent record without the host paths and the launch line in it, for a caller without host control. It goes by the
+ * name of a key at any depth, because spawn, claims, cleanup and recovery each stamp their own path fields.
+ */
+export function withoutHostDetails(value) {
+  if (Array.isArray(value)) return value.map(withoutHostDetails);
+  if (!isPlainObject(value)) return value;
+  return Object.fromEntries(Object.entries(value)
+    .filter(([key]) => !HOST_DETAIL_KEY.test(key))
+    .map(([key, entry]) => [key, withoutHostDetails(entry)]));
+}

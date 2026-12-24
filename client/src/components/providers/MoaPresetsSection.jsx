@@ -179,7 +179,7 @@ function MoaPresetEditor({ preset, apiProviders, maxReferenceModels, instruction
           <pre className="whitespace-pre-wrap break-words bg-port-card border border-port-border rounded p-2">{instructions.advisor}</pre>
           <p className="mt-2 text-gray-500">The aggregator receives the advisors&apos; answers in a block after your prompt, then:</p>
           <pre className="whitespace-pre-wrap break-words bg-port-card border border-port-border rounded p-2">{instructions.aggregator}</pre>
-          <p className="mt-2 text-gray-500">Each run in Run History holds the exact prompt it was sent.</p>
+          <p className="mt-2 text-gray-500">Chief of Staff → Runs keeps the prompt each run was sent, except for features that keep no text in run records, such as Ask.</p>
         </details>
       )}
 

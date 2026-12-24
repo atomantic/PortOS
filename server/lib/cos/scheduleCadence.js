@@ -46,9 +46,7 @@ export const isCronExpression = isCronShaped;
 
 /**
  * Approximate a numeric interval as a 5-field cron expression. Used by the
- * `custom` → `cron` conversion (migration + runtime normalization) and by the
- * Layered Intelligence per-app cadence picker, which offers sub-daily slots the
- * named cadences never expressed.
+ * `custom` → `cron` conversion (migration + runtime normalization).
  */
 export function cronFromIntervalMs(intervalMs) {
   const ms = Number(intervalMs);

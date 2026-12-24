@@ -50,7 +50,7 @@ Splash serves one model at a time. Check **Models → Runtimes** for the current
 
 In **Models → Providers → Presets → Mixture of Agents**, select one aggregator and one to five reference models from enabled API providers. On a text run, the reference models answer in parallel, then the aggregator receives successful answers as advisory context. Each call is billed separately. An explicit selection can also be saved as a Persistent Mind thinking preset using the aggregator model without an effort pin.
 
-Choose the privacy filter for advisor output. **Display** redacts advisor output shown to the caller. **Full** also redacts the advisory block sent to the aggregator. Run History shows the exact prompts sent to each provider.
+Choose the privacy filter for advisor output. **Display** redacts advisor output shown to the caller. **Full** also redacts the advisory block sent to the aggregator. Chief of Staff → Runs keeps the prompt each run was sent, except for features that keep no text in run records, such as Ask.
 
 ### Harnesses (`/ai/harnesses`)
 

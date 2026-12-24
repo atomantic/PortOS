@@ -18,7 +18,9 @@ vi.mock('../services/apiCreativeCommission.js', async (importOriginal) => ({
 vi.mock('../services/apiProviders.js', () => ({ getProviders: async () => ({ providers: [] }) }));
 vi.mock('../services/apiSystem.js', () => ({ getSettings: async () => ({}) }));
 vi.mock('../services/apiLocalLlm.js', () => ({ getToolUseModels: async () => ({ models: [] }) }));
-vi.mock('../services/apiImageVideo.js', () => ({ listImageModels: async () => [], listVideoModels: async () => [] }));
+vi.mock('../services/apiImageVideo.js', () => ({
+  listImageModels: async () => [], listVideoModels: async () => [], getVideoGenModelContext: async () => ({ usableBackends: ['local'] }),
+}));
 vi.mock('../services/apiUniverseBuilder.js', () => ({ listUniverseNames: async () => [], listUniverseStyles: async () => [] }));
 vi.mock('../services/apiMoodBoard.js', () => ({ listMoodBoardNames: async () => [] }));
 vi.mock('../services/apiCreativeSketches.js', () => ({ listSketches: async () => [] }));
@@ -65,11 +67,12 @@ describe('CreativeCommissions run outcome', () => {
     listCommissions.mockResolvedValue([{
       id: 'commission-1', name: 'Example Commission', enabled: true, schedule: {},
       runs: [{ ranAt: '2026-12-12T00:00:00.000Z', status: 'skipped' }],
-      lastOutcome: { state: 'skipped', reason: 'Add a listening note', at: '2026-12-12T00:00:00.000Z' },
+      lastOutcome: { state: 'skipped', reason: 'Set it to Execute in Chief of Staff → Config.', at: '2026-12-12T00:00:00.000Z' },
     }]);
     await renderPage();
     expect(await screen.findByText('Skipped')).toBeInTheDocument();
-    expect(screen.getByText(/Add a listening note/)).toBeInTheDocument();
+    expect(screen.getByText(/Set it to Execute in/)).toHaveTextContent('Set it to Execute in Chief of Staff → Config.');
+    expect(screen.getByRole('link', { name: 'Chief of Staff → Config' })).toHaveAttribute('href', '/cos/config');
   });
 });
 

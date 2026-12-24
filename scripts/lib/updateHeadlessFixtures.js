@@ -38,7 +38,7 @@ const DEFAULT_WORKER_BUDGET = 4;
 const SHARED_SETUP_HOOK_TIMEOUT_MS = 180000;
 const SHARED_SETUP_DEADLINE_MS = 165000;
 const SHARED_SETUP_DRAIN_MS = 10000;
-// A Windows slot holder is one fixture of the other suite's shared setup, whose
+// A Windows slot holder is one fixture of another suite's shared setup, whose
 // hook timeout bounds it, so a waiter outside that setup needs the same budget.
 export const WINDOWS_FIXTURE_SLOT_WAIT_MS = SHARED_SETUP_HOOK_TIMEOUT_MS;
 
@@ -127,7 +127,7 @@ async function populateSandbox(sandbox, {
   failAfterDelete = true, npmShim = 'ok',
   forceClean = false, pm2OnPath = false, withoutPathPm2 = false, healthy = true, stallDelete = false, nodeVersion = null, originAhead = false, peerTarget = false, aheadRefusesInCheckout = false, unknownPrevious = false, withoutDeps = false, pm2StartFailure = false,
   lockfileOnly = false, pendingLockfiles = null, verified = false, configOnly = false,
-  privacyDrift = false, omitAfterRestart = false, browserStatus = 'online',
+  privacyDrift = false, omitAfterRestart = false, browserStatus = 'online', buildFails = false, checkoutMoves = false,
 }, setupContext = {}) {
   const { onStage, signal } = setupContext;
   if (signal?.aborted) throw abortError('Updater fixture setup aborted');
@@ -140,6 +140,16 @@ async function populateSandbox(sandbox, {
   const optionalCalls = join(scratch, 'optional-calls.log');
   const dependencyCalls = join(scratch, 'dependency-calls.log');
   const daemonEnv = join(scratch, 'pm2-privacy.json');
+  const timeline = join(scratch, 'timeline.log');
+  const servedIndex = join(repo, 'client', 'dist', 'index.html');
+  // Every faked command appends its name and which client the server would serve at that moment.
+  const timelineModule = join(scratch, 'timeline.cjs');
+  writeFileSync(timelineModule, `
+    const fs = require('node:fs');
+    exports.mark = name => fs.appendFileSync(${JSON.stringify(timeline)},
+      name + ' | ' + fs.readFileSync(${JSON.stringify(servedIndex)}, 'utf8') + '\\n');
+  `);
+  const mark = name => `import timeline from ${JSON.stringify(pathToFileURL(timelineModule).href)}; timeline.mark(${JSON.stringify(name)});\n`;
 
   mkdirSync(bin, { recursive: true });
   mkdirSync(join(repo, 'scripts'), { recursive: true });
@@ -147,7 +157,8 @@ async function populateSandbox(sandbox, {
 
   installUpdateTestSupervisor(repo, { traceDir: lockfileOnly ? scratch : null, browserRunning: browserStatus === 'online' });
   for (const file of ['update.sh', 'update.ps1', 'scripts/update.mjs', 'scripts/lib/dependencyReceipts.js', 'scripts/lib/dependencyReconcile.js',
-    'scripts/lib/workspaceDependencies.js', 'scripts/lib/pm2Resolve.js', 'server/lib/pm2Privacy.js', 'server/lib/aiToolkit/internal/windowsSafeSpawn.js']) {
+    'scripts/lib/workspaceDependencies.js', 'scripts/lib/pm2Resolve.js', 'scripts/publish-client-build.js',
+    'server/lib/http/instanceAppIcons.js', 'server/lib/pm2Privacy.js', 'server/lib/aiToolkit/internal/windowsSafeSpawn.js']) {
     mkdirSync(dirname(join(repo, file)), { recursive: true });
     copyFileSync(join(REPO_ROOT, file), join(repo, file));
   }
@@ -156,7 +167,9 @@ async function populateSandbox(sandbox, {
   writeFileSync(join(repo, 'ecosystem.config.cjs'), 'module.exports = { apps: [] };\n');
   // Mirror the production ignore rule so update.sh's own runtime log does not
   // turn an otherwise clean synthetic checkout into a dirty one.
-  writeFileSync(join(repo, '.gitignore'), 'data/*\nnode_modules/\n');
+  writeFileSync(join(repo, '.gitignore'), 'data/*\nnode_modules/\ndist/\n/client/.dist-stage-*/\n');
+  mkdirSync(dirname(servedIndex), { recursive: true });
+  writeFileSync(servedIndex, 'old client');
 
   // Records every pm2 invocation the script makes, in order. When stallDelete is
   // set the first `delete` call logs and then BLOCKS until the test deletes the
@@ -171,6 +184,7 @@ async function populateSandbox(sandbox, {
       `const fs = require('fs');
 const args = process.argv.slice(2).join(' ');
 fs.appendFileSync(${JSON.stringify(calls)}, args + '\\n');
+require(${JSON.stringify(timelineModule)}).mark('pm2 ' + args);
 if (args === 'jlist') {
   const status = ${JSON.stringify(browserStatus)};
   console.log(JSON.stringify(status === 'missing' ? [] : [{ name: 'portos-browser', pm2_env: { status } }]));
@@ -212,13 +226,18 @@ if (${pm2StartFailure} && args.startsWith('start') && !fs.existsSync(${JSON.stri
   writeFileSync(join(repo, 'scripts', 'SLASHDO_VERSION'), '0.0.0\n');
   const record = (value, exitCode) => `import { appendFileSync } from 'node:fs';
     appendFileSync(${JSON.stringify(dependencyCalls)}, ${JSON.stringify(value + '\n')}); process.exit(${exitCode});\n`;
-  writeFileSync(join(repo, 'scripts', 'trusted-rebuilds.js'), record('rebuild server', failAfterDelete ? 1 : 0));
+  writeFileSync(join(repo, 'scripts', 'trusted-rebuilds.js'), mark('trusted-rebuilds.js') + record('rebuild server', failAfterDelete ? 1 : 0));
   for (const stub of STUB_SCRIPTS) {
     const optional = ['ensure-ffmpeg.js', 'install-slashdo.js'].includes(stub);
     // Executed by the real Node process, not a simulated updater step.
-    writeFileSync(join(repo, 'scripts', stub), optional ?
+    writeFileSync(join(repo, 'scripts', stub), mark(stub) + (optional ?
       `import { appendFileSync } from 'node:fs'; appendFileSync(${JSON.stringify(optionalCalls)}, ${JSON.stringify(stub + '\n')}); process.exit(1);\n`
-      : 'process.exit(0);\n');
+      : 'process.exit(0);\n'));
+  }
+  if (checkoutMoves) {
+    writeFileSync(join(repo, 'scripts', 'setup-browser.js'), `${mark('setup-browser.js')}
+      import { execFileSync } from 'node:child_process';
+      execFileSync('git', ['commit', '--allow-empty', '-m', 'moved during the update']);\n`);
   }
   writeFileSync(join(repo, 'scripts', 'setup-guide.js'), `
     if (process.argv[2] === '--updated-build') {
@@ -262,7 +281,14 @@ if (${pm2StartFailure} && args.startsWith('start') && !fs.existsSync(${JSON.stri
     writeFileSync(join(repo, ws, 'package.json'), JSON.stringify({ name: ws, version: '0.0.0', type: 'module' }));
   }
   mkdirSync(join(repo, 'client', 'node_modules', 'vite', 'bin'), { recursive: true });
-  writeFileSync(join(repo, 'client', 'node_modules', 'vite', 'bin', 'vite.js'), '');
+  // The real build script runs this in place of Vite, so staging and publishing are not simulated.
+  const viteFixture = `import { appendFileSync, writeFileSync } from 'node:fs';
+    import { join } from 'node:path';
+    ${mark('build')}
+    appendFileSync(${JSON.stringify(dependencyCalls)}, 'build client\\n');
+    writeFileSync(join(process.argv[process.argv.indexOf('--outDir') + 1], 'index.html'), 'new client');
+    process.exit(${buildFails ? 1 : 0});\n`;
+  writeFileSync(join(repo, 'client', 'node_modules', 'vite', 'bin', 'vite.js'), viteFixture);
 
   const packages = {
     client: ['vite'],
@@ -292,11 +318,13 @@ if (${pm2StartFailure} && args.startsWith('start') && !fs.existsSync(${JSON.stri
   writeFileSync(npmScript, `
     import { appendFileSync, mkdirSync, writeFileSync, readFileSync } from 'node:fs';
     import { basename, dirname, join } from 'node:path';
+    import timeline from ${JSON.stringify(pathToFileURL(timelineModule).href)};
     const args = process.argv.slice(2);
     const dir = process.cwd();
     const name = basename(dir);
     const label = ['client', 'server'].includes(name) ? name : 'root';
     appendFileSync(${JSON.stringify(dependencyCalls)}, label + ' ' + args.join(' ') + ${JSON.stringify('\n')});
+    timeline.mark('npm ' + args[0] + ' ' + label);
     if (${verified && npmCode === 0} && args[0] === 'install') {
       const { packages } = JSON.parse(readFileSync(join(dir, 'package-lock.json'), 'utf8'));
       const write = (rel, value) => {
@@ -307,7 +335,7 @@ if (${pm2StartFailure} && args.startsWith('start') && !fs.existsSync(${JSON.stri
       for (const [path, pkg] of Object.entries(packages)) {
         if (path) write(join(path, 'package.json'), JSON.stringify(pkg));
       }
-      if (label === 'client') write('node_modules/vite/bin/vite.js', '');
+      if (label === 'client') write('node_modules/vite/bin/vite.js', ${JSON.stringify(viteFixture)});
       if (label === 'server') write('node_modules/pm2/bin/pm2', ${JSON.stringify(pm2Fixture)});
     }
     process.exit(${npmCode});
@@ -437,7 +465,7 @@ if (${pm2StartFailure} && args.startsWith('start') && !fs.existsSync(${JSON.stri
   }
 
 
-  return { scratch, repo, bin, calls, npxCalls, withoutPathPm2, optionalCalls, dependencyCalls, daemonEnv, forceClean, releaseFile, nodeOptions: flags.join(' '), headSha, aheadSha, peerTarget };
+  return { scratch, repo, bin, calls, npxCalls, withoutPathPm2, optionalCalls, dependencyCalls, timeline, servedIndex, daemonEnv, forceClean, releaseFile, nodeOptions: flags.join(' '), headSha, aheadSha, peerTarget };
 }
 
 function terminatePosixTree(rootPid, killSignal) {
@@ -492,7 +520,7 @@ export function updateOutcome({ status, signal, stdout }) {
   return `updater exited with status ${status}${signal ? ` (signal ${signal})` : ''}; output (stdout and stderr):\n${stdout}`;
 }
 
-export function runUpdate(sandbox, { onStart, automatic = false, operationId, applyPm2Privacy = false, signal, localHead, releaseTag, targetCommit } = {}) {
+export function runUpdate(sandbox, { onStart, automatic = false, interrupt = false, operationId, applyPm2Privacy = false, signal, localHead, releaseTag, targetCommit, env: extraEnv } = {}) {
   if (signal?.aborted) return Promise.reject(abortError('Updater run aborted before start'));
   return new Promise((resolve, reject) => {
     let hostPath = (process.env.PATH || process.env.Path || '').split(delimiter);
@@ -501,7 +529,7 @@ export function runUpdate(sandbox, { onStart, automatic = false, operationId, ap
       hostPath = hostPath.filter(dir => dir && !names.some(name => existsSync(join(dir, name))));
     }
     const env = { ...process.env, PORTOS_DATA_ROOT: sandbox.repo, HOME: sandbox.scratch,
-      PATH: [sandbox.bin, ...hostPath].join(delimiter) };
+      PATH: [sandbox.bin, ...hostPath].join(delimiter), ...extraEnv };
     delete env.PORTOS_UPDATE_LOCAL_HEAD;
     if (localHead) env.PORTOS_UPDATE_LOCAL_HEAD = localHead;
     delete env.PORTOS_UPDATE_RELEASE_TAG;
@@ -523,7 +551,7 @@ export function runUpdate(sandbox, { onStart, automatic = false, operationId, ap
       env.PORTOS_PEER_UPDATE_EXPECTED_SHA = sandbox.headSha;
     }
     const prefix = WINDOWS ? ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File'] : [];
-    const child = spawn(WINDOWS ? 'powershell' : 'bash', [...prefix, join(sandbox.repo, SHIM), ...(automatic ? ['--automatic'] : [])],
+    const child = spawn(WINDOWS ? 'powershell' : 'bash', [...prefix, join(sandbox.repo, SHIM), ...(automatic ? ['--automatic'] : []), ...(interrupt ? ['--interrupt'] : [])],
       { cwd: sandbox.repo, env });
     let settled = false;
     let aborted = false;
@@ -671,11 +699,16 @@ export function waitForFile(path, timeoutMs = 30000) {
   });
 }
 
+/** The faked commands an update ran, in order, each with the client that was being served when it ran. */
+export const timelineOf = (sandbox) =>
+  (existsSync(sandbox.timeline) ? readFileSync(sandbox.timeline, 'utf8') : '').split(/\r?\n/).filter(Boolean)
+    .map(line => { const [name, client] = line.split(' | '); return { name, client }; });
+
 export const pm2Calls = (sandbox) =>
   (existsSync(sandbox.calls) ? readFileSync(sandbox.calls, 'utf8') : '').split(/\r?\n/).filter(Boolean);
 
-// The two Windows suites run in separate workers. Share the existing host
-// cap within the Vitest run so an idle worker's slot can serve the other suite.
+// The three suites run in separate Windows workers. Share the existing host
+// cap within the Vitest run so an idle worker's slot can serve another suite.
 // A crashed worker's claim remains until run teardown. The setup deadline
 // bounds waiters, and no process can reclaim the slot while children may live.
 export async function withWindowsFixtureSlot(run, signal, root = tmpdir()) {
@@ -706,12 +739,12 @@ export function registerUpdateFixtures(cases) {
 
   beforeAll(async () => {
     const entries = Object.entries(cases);
-    // POSIX budgets are split evenly between the two suites. Windows workers
+    // POSIX budgets are split evenly between the three suites. Windows workers
     // instead borrow from the same two run-scoped slots.
-    const concurrency = WINDOWS ? WINDOWS_FIXTURE_CONCURRENCY_CAP : Math.floor(resolveFixtureConcurrency() / 2);
+    const concurrency = WINDOWS ? WINDOWS_FIXTURE_CONCURRENCY_CAP : Math.floor(resolveFixtureConcurrency() / 3);
     let setupFinished = false;
     try {
-      await runFixtureSetup(entries, async (name, { automatic = false, applyPm2Privacy = false, prepare, ...options }, { setStage, signal }) => {
+      await runFixtureSetup(entries, async (name, { automatic = false, interrupt = false, applyPm2Privacy = false, prepare, ...options }, { setStage, signal }) => {
         const run = async () => {
           const box = await makeSandbox({ ...options, onStage: setStage, signal });
           if (setupFinished || signal.aborted) {
@@ -721,8 +754,8 @@ export function registerUpdateFixtures(cases) {
           }
           sandboxes[name] = box;
           const updateOptions = await prepare?.(box);
-          setStage(`run updater (${automatic ? 'automatic' : 'manual'})`);
-          results[name] = await runUpdate(box, { automatic, applyPm2Privacy, ...updateOptions, signal });
+          setStage(`run updater (${automatic ? 'automatic' : interrupt ? 'interrupt' : 'manual'})`);
+          results[name] = await runUpdate(box, { automatic, interrupt, applyPm2Privacy, ...updateOptions, signal });
         };
         if (!WINDOWS) return run();
         setStage('wait for Windows fixture slot');

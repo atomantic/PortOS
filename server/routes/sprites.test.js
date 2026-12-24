@@ -136,6 +136,7 @@ import * as atlas from '../services/sprites/atlas.js';
 import * as publish from '../services/sprites/publish.js';
 import * as assets from '../services/sprites/assets.js';
 import { errorMiddleware } from '../lib/errorHandler.js';
+import { expectHostDetailsHidden } from '../test/helpers/hostControlTestHarness.js';
 import spriteRoutes from './sprites.js';
 import { cloudModelIdString } from '../lib/sharedSchemas.js';
 
@@ -173,6 +174,15 @@ describe('sprites routes', () => {
     expect(r.body.total).toBe(5);
     expect(r.body.limit).toBe(2);
     expect(r.body.offset).toBe(1);
+  });
+
+  it.each(['', '?limit=5', '/example'])('gives the folder that a record was imported from to an operator only (GET /api/sprites%s)', async (path) => {
+    const record = { id: 'example', kind: 'prop', name: 'Example', importedFrom: { sourceRoot: '/example/HOST-sprites', importedAt: '2026-01-01T00:00:00.000Z' } };
+    records.listRecords.mockResolvedValue([record]);
+    records.getRecordWithAssets.mockResolvedValue({ record, assets: [] });
+    const { device } = await expectHostDetailsHidden(['/api/sprites', spriteRoutes], path, /HOST-/);
+    const shown = device.record ?? (device.items ?? device)[0];
+    expect(shown).toEqual({ ...record, importedFrom: { importedAt: '2026-01-01T00:00:00.000Z' } });
   });
 
   it('POST / rejects an invalid explicit id at the schema', async () => {

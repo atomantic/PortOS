@@ -1,9 +1,11 @@
+import { createHash } from 'node:crypto';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../../lib/mockPathsDataRoot.js';
 import { PATHS } from '../../lib/paths.js';
 import { CLOUD_VIDEO_GEN_MODES } from '../../lib/generationModes.js';
+import { captureMusicVideoEvidence } from '../../lib/musicVideo/musicVideoDependencies.js';
 
 vi.mock('../../lib/paths.js', async (importOriginal) =>
   makePathsProxy(await importOriginal(), { dataRoot: () => lazyTempDataRoot('portos-greybox-video-') }));
@@ -26,6 +28,8 @@ const mocks = vi.hoisted(() => ({
   prepareVideoGenParams: vi.fn(),
   preparePerformanceShot: vi.fn(async () => null),
   assertRevisionOpen: vi.fn(async () => {}),
+  releasePerformanceRepairSubmission: vi.fn(async () => {}),
+  prepareContinuityVideo: vi.fn(),
   assertProductionSubmission: vi.fn(async () => {}),
   resolveVideoModelSelection: vi.fn(),
   prepareSourceAudioWindow: vi.fn(),
@@ -63,7 +67,16 @@ vi.mock('../mediaJobQueue/index.js', () => ({ enqueueJob: mocks.enqueueJob }));
 vi.mock('../musicVideo/projects/projects.js', () => ({ getProject: mocks.getMusicVideoProject }));
 vi.mock('../musicVideo/clipCastReferences.js', () => ({ musicVideoClipCastReferences: mocks.musicVideoClipCastReferences, musicVideoClipReferences: mocks.musicVideoClipReferences }));
 vi.mock('../musicVideo/performanceShot.js', () => ({ preparePerformanceShot: mocks.preparePerformanceShot }));
-vi.mock('../musicVideo/revisionService.js', () => ({ assertRevisionOpen: mocks.assertRevisionOpen }));
+vi.mock('../musicVideo/revisionService.js', () => ({
+  assertRevisionOpen: mocks.assertRevisionOpen,
+  releasePerformanceRepairSubmission: mocks.releasePerformanceRepairSubmission,
+}));
+// Real unless a test supplies the shot's facts for one call.
+vi.mock('../continuityAudit/videoInputs.js', async (load) => {
+  const actual = await load();
+  mocks.prepareContinuityVideo.mockImplementation(actual.prepareContinuityVideo);
+  return { ...actual, prepareContinuityVideo: mocks.prepareContinuityVideo };
+});
 vi.mock('../musicVideo/production/productionService.js', () => ({ assertProductionSubmission: mocks.assertProductionSubmission }));
 vi.mock('./prepareParams.js', async (importOriginal) => ({
   ...await importOriginal(),
@@ -107,7 +120,7 @@ describe('submitVideoGenJob', () => {
     mocks.getMusicVideoProject.mockResolvedValue(null);
   });
 
-  it('submits a federated job with only the remote-media marker', async () => {
+  it('submits a federated job with only the remote-media marker and its record tags', async () => {
     const request = { engine: 'video', modelId: 'remote-model' };
     const remoteMedia = { wireVersion: 1, peerId: 'peer-1', request };
     mocks.buildFederatedMediaRequest.mockReturnValue(request);
@@ -120,6 +133,9 @@ describe('submitVideoGenJob', () => {
       prompt: 'Example shot',
       mediaProviderPeerId: 'peer-1',
       modelId: 'remote-model',
+      musicVideoProjectId: 'mv-1',
+      filmShot: { projectId: 'film-1', shotId: 'shot-1' },
+      collectionName: 'Example collection',
     }, {})).resolves.toEqual({
       ...queued,
       generationId: queued.jobId,
@@ -130,7 +146,12 @@ describe('submitVideoGenJob', () => {
     });
     expect(mocks.enqueueJob).toHaveBeenCalledWith({
       kind: 'video',
-      params: { remoteMedia },
+      params: {
+        remoteMedia,
+        musicVideoProjectId: 'mv-1',
+        filmShot: { projectId: 'film-1', shotId: 'shot-1' },
+        collectionName: 'Example collection',
+      },
     });
     expect(mocks.prepareVideoGenParams).not.toHaveBeenCalled();
   });
@@ -282,8 +303,9 @@ describe('submitVideoGenJob', () => {
 
     await submitVideoGenJob({ prompt: 'Manual render', mindResearch: true }, {});
     expect(mocks.enqueueJob.mock.calls[0][0].params).not.toHaveProperty('mindResearch');
-    await submitVideoGenJob({ prompt: 'Mind render' }, {}, { mindResearch: true });
-    expect(mocks.enqueueJob.mock.calls[1][0].params).toMatchObject({ mindResearch: true });
+    const mindMediaOrigin = { kind: 'x-draft', accountId: 'account-example' };
+    await submitVideoGenJob({ prompt: 'Mind render' }, {}, { mindResearch: true, mindMediaOrigin });
+    expect(mocks.enqueueJob.mock.calls[1][0].params).toMatchObject({ mindResearch: true, mindMediaOrigin });
   });
 
   it('persists prepared chunk beats byte-for-byte into queued params', async () => {
@@ -875,6 +897,98 @@ describe('submitVideoGenJob', () => {
       expect(mocks.assertProductionSubmission).toHaveBeenCalledWith('mv-1', 'mvpr-1', tagged.productionStepKey,
         { sceneId: musicVideo.sceneId, kind: 'video' });
       expect(prepared.cleanupStaged).toHaveBeenCalledTimes(1);
+      expect(mocks.enqueueJob).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('carries the run window, song, facts and shot to the queue', () => {
+    it.each([
+      { startAt: '2030-01-01T01:00:00.000Z', stopBy: '2030-01-01T07:00:00.000Z' },
+      { startAt: '2030-01-01T01:00:00.000Z' },
+      { stopBy: '2030-01-01T07:00:00.000Z' },
+    ])('keeps the overnight run window %o', async (schedule) => {
+      mocks.prepareVideoGenParams.mockResolvedValue(localPrepared());
+
+      await submitVideoGenJob({ prompt: 'Overnight shot', schedule }, {});
+      expect(mocks.enqueueJob.mock.calls[0][0].params.schedule).toEqual(schedule);
+    });
+
+    it('adds continuity facts to the prompt as labeled additions and saves them for the check', async () => {
+      const chip = { id: 'coat', label: 'Continuity: coat', text: 'The coat stays red.', referenceImages: [] };
+      const audit = { factsHash: 'facts-example', chips: [chip] };
+      mocks.prepareContinuityVideo.mockImplementationOnce(async (body) => ({ body, chips: [chip], audit }));
+      mocks.prepareVideoGenParams.mockResolvedValue(localPrepared());
+
+      await submitVideoGenJob({ prompt: 'A walk in the rain', continuityShot: { shotId: 'shot-1' } }, {});
+      const { params } = mocks.enqueueJob.mock.calls[0][0];
+      expect(params.prompt).toBe('A walk in the rain\n\nThe coat stays red.');
+      expect(params.promptAdditions).toEqual([{ id: 'continuity-coat', label: chip.label, text: chip.text, referenceImages: [] }]);
+      expect(params.continuityAudit).toEqual(audit);
+    });
+
+    // The vivix case sits exactly on its 15 s ceiling.
+    it.each([
+      ['vivix', 'vivixDuration', 15],
+      ['higgsfield', 'higgsfieldDuration', 10],
+    ])('sends a %s shot its song slice, and deletes it if the queue refuses', async (backend, durationField, seconds) => {
+      const recording = 'example recording';
+      mkdirSync(PATHS.music, { recursive: true });
+      writeFileSync(join(PATHS.music, 'song.wav'), recording);
+      const project = { id: 'mv-1', uploadedAudioFilename: 'song.wav',
+        scenes: [{ sceneId: 'mvs-1', startSec: 0, endSec: seconds, shotMode: 'cutaway' }] };
+      const slice = '/example/uploads/mv-source-audio.wav';
+      mocks.getMusicVideoProject.mockResolvedValue(project);
+      mocks.prepareVideoGenParams.mockImplementation(async () => (
+        { backend, cleanupStaged: vi.fn(async () => {}), sourceImagePath: '/example/images/frame.png', uploadedTempPath: null }));
+      mocks.prepareSourceAudioWindow.mockResolvedValue({
+        audioFilePath: slice,
+        audioDependencies: captureMusicVideoEvidence(project, { sceneIds: [], composition: false }),
+        songInterval: { startSec: 0, endSec: seconds },
+        audioConditioning: { sourceSha256: createHash('sha256').update(recording).digest('hex'), startSample: 0 },
+      });
+      const submit = () => submitVideoGenJob({ prompt: 'A dancer turns', backend, mode: 'image', [durationField]: seconds,
+        musicVideo: { projectId: 'mv-1', sceneId: 'mvs-1', songAudio: true } }, {});
+
+      await submit();
+      expect(mocks.enqueueJob.mock.calls[0][0].params).toMatchObject({ audioFilePath: slice, uploadedTempPaths: [slice] });
+      expect(mocks.discardSourceAudioWindow).not.toHaveBeenCalled();
+
+      const failure = new Error('queue full');
+      mocks.enqueueJob.mockRejectedValueOnce(failure);
+      await expect(submit()).rejects.toBe(failure);
+      expect(mocks.discardSourceAudioWindow).toHaveBeenCalledWith(slice);
+    });
+
+    it('refuses a Vivix song reference longer than 15 seconds', async () => {
+      mocks.getMusicVideoProject.mockResolvedValue({ id: 'mv-1', scenes: [{ sceneId: 'mvs-1', startSec: 0, endSec: 16 }] });
+      mocks.prepareVideoGenParams.mockResolvedValue({ backend: 'vivix', cleanupStaged: vi.fn(async () => {}), sourceImagePath: null });
+
+      await expect(submitVideoGenJob({ prompt: 'A dancer turns', backend: 'vivix', mode: 'image', vivixDuration: 16,
+        musicVideo: { projectId: 'mv-1', sceneId: 'mvs-1', songAudio: true } }, {}))
+        .rejects.toMatchObject({ status: 400, code: 'VALIDATION_ERROR', message: expect.stringContaining('at most 15 seconds') });
+      expect(mocks.prepareSourceAudioWindow).not.toHaveBeenCalled();
+      expect(mocks.enqueueJob).not.toHaveBeenCalled();
+    });
+
+    it('returns a performance repair its attempt when the queue refuses the render', async () => {
+      const failure = new Error('queue full');
+      mocks.prepareVideoGenParams.mockResolvedValue({ backend: 'fal', cleanupStaged: vi.fn(async () => {}),
+        sourceImagePath: '/example/images/frame.png', uploadedTempPath: null });
+      mocks.preparePerformanceShot.mockResolvedValue({ audioFilePath: '/example/uploads/performance.wav',
+        modelId: 'fal-lipsync-example', resolution: '1080P', enableTranscription: false,
+        shotInstruction: { version: 1, shotMode: 'performance', repair: { attempt: 1 } } });
+      mocks.enqueueJob.mockRejectedValueOnce(failure);
+
+      await expect(submitVideoGenJob({ prompt: 'singer', backend: 'fal', mode: 'image',
+        musicVideo: { projectId: 'mv-1', sceneId: 'mvs-1', revisionId: 'rev-1' } }, {})).rejects.toBe(failure);
+      expect(mocks.releasePerformanceRepairSubmission).toHaveBeenCalledWith('mv-1', 'rev-1');
+    });
+
+    it('refuses Diffusion decoding on a local model that cannot do it', async () => {
+      mocks.prepareVideoGenParams.mockResolvedValue(localPrepared());
+
+      await expect(submitVideoGenJob({ prompt: 'a clip', ltxVideoDecoder: 'diffusion' }, {}))
+        .rejects.toMatchObject({ status: 400, code: 'VIDEO_DECODER_UNSUPPORTED' });
       expect(mocks.enqueueJob).not.toHaveBeenCalled();
     });
   });

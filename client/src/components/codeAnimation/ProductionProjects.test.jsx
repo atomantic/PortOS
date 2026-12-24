@@ -239,6 +239,20 @@ describe('Production project rendered interactions', () => {
     expect(api.probeCodeAnimationExecution).toHaveBeenCalledTimes(1);
   });
 
+  it('shows a ready Blender without asking for its path when PortOS leaves the path out', async () => {
+    api.getCodeAnimationExecution.mockResolvedValue(execution({
+      executionMode: 'trusted-local', tools: { blender: { problem: null, engine: 'CYCLES' } },
+      lanes: { browser: { mechanism: 'chromium-cdp-sandbox' }, blender: { ready: true, reason: null } },
+    }));
+    renderPage('/code-animation/production');
+    expect(await screen.findByText(/Changing Blender setup needs an operator session/)).toBeInTheDocument();
+    expect(screen.getByText(/Ready for production rendering/)).toBeInTheDocument();
+    expect(executionPanel()).not.toHaveTextContent(/Enter a Blender executable path|Looking for installed Blender/);
+    expect(screen.queryByLabelText('Blender executable (operator-owned)')).not.toBeInTheDocument();
+    expect(api.findCodeAnimationBlender).not.toHaveBeenCalled();
+    for (const name of ['Save tool', 'Run execution check']) expect(screen.getByRole('button', { name })).toBeDisabled();
+  });
+
   it('says contained mode has no GPU, and warns when EEVEE is selected', async () => {
     const user = userEvent.setup();
     const notice = 'Contained mode has no GPU: EEVEE needs Trusted local mode.';

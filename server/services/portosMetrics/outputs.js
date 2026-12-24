@@ -85,18 +85,6 @@ export function summarizeCosAgentRuns({ archived = [], live = [], now = new Date
   }));
 }
 
-/**
- * Layered Intelligence proposals: the user rates one by merging or closing it.
- * An `observed` outcome time is only the reconcile clock, so it dates nothing.
- */
-export function summarizeCosProposals({ records = [], now }) {
-  return summarizeOutputItems(asArray(records).map((record) => ({
-    producedAt: record?.filedAt,
-    approved: record?.outcome ? record.outcome === 'merged' : null,
-    feedbackAt: record?.outcome && record.outcomeAtSource !== 'observed' ? record.outcomeAt : null,
-  })), now);
-}
-
 /** Persistent Mind completed wakes, with the owner's thumbs, plus the Mind's sketches in the Ideas feed. */
 export function summarizePersistentMind({ events = [], sketches = [], now }) {
   const wakes = new Map();
@@ -199,13 +187,6 @@ async function readCosAgentRuns({ since, now }) {
   return summarizeCosAgentRuns({ archived, live, now });
 }
 
-async function readCosProposals({ now }) {
-  const { outcomesStore } = await import('../layeredIntelligenceOutcomes.js');
-  const { records, failedIds } = await outcomesStore().loadAllResult();
-  if (failedIds.length) throw new Error(`${failedIds.length} proposal record(s) unreadable`);
-  return summarizeCosProposals({ records, now });
-}
-
 async function readPersistentMind({ since, now }) {
   const { loadConfig } = await import('../cos/cosState.js');
   const config = await loadConfig();
@@ -297,7 +278,6 @@ export async function getOutputMetrics({ now = new Date() } = {}) {
   media.catch(() => {});
   const sources = {
     cosAgentRuns: readCosAgentRuns({ since, now: nowDate }),
-    cosProposals: readCosProposals({ now: nowDate }),
     persistentMind: readPersistentMind({ since, now: nowDate }),
     creativeDirector: readCreativeDirector({ media, now: nowDate }),
     mediaGen: readMediaGen({ media, now: nowDate }),

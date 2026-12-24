@@ -24,10 +24,9 @@ describe('programmatic scheduled handlers — registration parity', () => {
     expect(isProgrammaticScheduledTaskType('constructor')).toBe(false);
   });
 
-  it('exports the countPending/run contract from every handler module', async () => {
+  it('exports the run contract from every handler module', async () => {
     for (const taskType of PROGRAMMATIC_SCHEDULED_TASK_TYPES) {
       const mod = await SCHEDULED_HANDLER_MODULES[taskType]();
-      expect(typeof mod.countPending, taskType).toBe('function');
       expect(typeof mod.run, taskType).toBe('function');
     }
   });

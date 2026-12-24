@@ -1,11 +1,10 @@
 /** What one run of a sketch set makes, and which backends render it. Controlled by the commission form. */
-import { useEffect, useState } from 'react';
 import { CREATIVE_COMMISSION_ASPECT_RATIOS, SKETCH_NOTES_MAX, SKETCH_SET_MAX } from '../../../../server/lib/creative/creativeCommissionSpec.js';
 import { MEDIA_BACKEND_BILLING } from '../../../../server/lib/generationModes.js';
-import { deriveAvailableBackends } from '../../lib/imageGenBackends';
-import { getSettings } from '../../services/apiSystem.js';
+import { Link } from '../../lib/router/index.js';
 import { FormField } from '../ui/FormField';
-import { IMAGE_BACKEND_OPTIONS, RENDER_BACKEND_AUTO, VIDEO_BACKEND_OPTIONS, inputCls, labelCls, sketchSetSize } from './commissionForm.js';
+import useMissingBackend from './useMissingBackend.js';
+import { IMAGE_BACKEND_OPTIONS, MEDIA_SETTINGS_PATH, RENDER_BACKEND_AUTO, VIDEO_BACKEND_OPTIONS, inputCls, labelCls, sketchSetSize } from './commissionForm.js';
 
 const COUNTS = [['image', 'Images'], ['clip', 'Clips'], ['synth', 'Tunes'], ['text', 'Texts']];
 const SOURCES = [
@@ -23,22 +22,19 @@ const isPaid = (id) => MEDIA_BACKEND_BILLING.some((backend) => backend.id === id
 export default function SketchSetSection({ sketchSet, aspectRatio, patchForm }) {
   const { counts, imageMode, clipMode, sources, explorePercent, notes } = sketchSet;
   const size = sketchSetSize(sketchSet);
-  const [settings, setSettings] = useState(null);
-  useEffect(() => {
-    let cancelled = false;
-    getSettings({ silent: true })
-      .then((value) => { if (!cancelled) setSettings(value); })
-      .catch(() => { /* only the hint about a backend that is not set up is missing */ });
-    return () => { cancelled = true; };
-  }, []);
-  const imagesReady = !settings || deriveAvailableBackends(settings).some(({ id }) => id === imageMode);
   const makes = (kind) => Number(counts[kind]) > 0;
+  const missingBackend = useMissingBackend({ image: makes('image'), video: makes('clip') });
   const backend = (field, label, value, options) => (
     <FormField label={label} labelClassName={labelCls}>
       <select className={inputCls} value={value} onChange={(e) => patchForm(['sketchSet', field], e.target.value)}>
         {options.map(([id, name]) => <option key={id} value={id}>{name}{isPaid(id) ? ' (paid)' : ''}</option>)}
       </select>
     </FormField>
+  );
+  const notSetUp = (sketchKind, kind, mode) => makes(sketchKind) && missingBackend(kind, mode) && (
+    <p className="text-xs text-port-warning">
+      This {sketchKind} backend is not set up. Set it up in <Link to={MEDIA_SETTINGS_PATH} className="underline">Media Gen Settings</Link>, or choose another one.
+    </p>
   );
   const bills = (kind, mode, noun) => makes(kind) && isPaid(mode) && (
     <p className="text-xs text-port-warning">Every run bills {counts[kind]} {noun}{Number(counts[kind]) === 1 ? '' : 's'} to your account with this backend.</p>
@@ -77,9 +73,8 @@ export default function SketchSetSection({ sketchSet, aspectRatio, patchForm }) 
           </FormField>
         </div>
       )}
-      {makes('image') && !imagesReady && (
-        <p className="text-xs text-port-warning">This image backend is not set up. Set it up in Media Gen Settings, or choose another one.</p>
-      )}
+      {notSetUp('image', 'image', imageMode)}
+      {notSetUp('clip', 'video', clipMode)}
       {bills('image', imageMode, 'image')}
       {bills('clip', clipMode, 'clip')}
     </section>

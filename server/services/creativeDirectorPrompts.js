@@ -137,6 +137,30 @@ function chosenLengthRange(project, videoModel, { videoBackend, videoModelId }) 
   return shortest === longest ? `${longest} seconds, the only length it has` : `${shortest} to ${longest} seconds`;
 }
 
+// What the planner is told about its renderer. On a hosted backend that is the hosted model and its limits,
+// never this machine's default model.
+const localRenderer = (videoModel, modelId) => ({
+  modelId,
+  modelName: videoModel?.name || modelId,
+  options: {
+    resolutions: videoModel?.resolutionOptions || [],
+    frameCounts: videoModel?.frameOptions || [],
+    fps: videoModel?.fpsOptions || [],
+    samplerLocked: videoModel?.samplerLocked === true,
+  },
+});
+
+function hostedRenderer(project, pin) {
+  const hasImage = Boolean(project.startingImageFile);
+  const clip = videoShotClipOptions(pin, hasImage);
+  const provider = GENERATION_MODE_LABELS[pin.mode];
+  return {
+    modelId: clip?.model.id ?? pin.mode,
+    modelName: clip ? `${clip.model.label} on ${provider}` : provider,
+    options: { clipSeconds: hostedLengthChoices(pin, hasImage), resolutions: clip?.resolutions, promptMaxChars: clip?.promptMaxChars ?? undefined },
+  };
+}
+
 // CDO Phase 2 (#2184) — the planner view. `toolSpecs` is the resolved
 // getToolSpecs() output from the creative tool registry, passed IN by the
 // caller (agentBridge) rather than imported here: the registry is a services
@@ -157,8 +181,10 @@ function buildPlanView(project, toolSpecs, videoModels, { videoBackend, videoMod
   // server forces these onto every video render (see media.js
   // enforceVideoRenderPreset). `width`/`height` degrade to 0 on an unknown ratio.
   const aspect = resolveAspectDimensions(project.aspectRatio, { width: 0, height: 0 });
-  const modelId = (videoBackend === VIDEO_GEN_MODE.LOCAL && videoModelId) || project.modelId;
-  const videoModel = videoModels.find((model) => model.id === modelId) || null;
+  const hosted = videoBackend && videoBackend !== VIDEO_GEN_MODE.LOCAL;
+  const localModelId = (videoBackend && videoModelId) || project.modelId;
+  const videoModel = hosted ? null : videoModels.find((model) => model.id === localModelId) || null;
+  const { modelId, modelName, options } = hosted ? hostedRenderer(project, { mode: videoBackend, modelId: videoModelId }) : localRenderer(videoModel, localModelId);
   const choosesLength = directorChoosesLength(project);
   const render = {
     aspectRatio: project.aspectRatio,
@@ -169,14 +195,9 @@ function buildPlanView(project, toolSpecs, videoModels, { videoBackend, videoMod
     lengthRange: choosesLength ? chosenLengthRange(project, videoModel, { videoBackend, videoModelId }) : '',
     hasMusicBed: directive.constraints?.targetAbility === 'music-video',
     modelId,
-    modelName: videoModel?.name || modelId,
+    modelName,
     supportsNegativePrompt: !VIDEO_BACKENDS_WITHOUT_NEGATIVE_PROMPT.includes(videoBackend) && videoModel?.supportsNegativePrompt !== false,
-    modelOptionsJson: JSON.stringify({
-      resolutions: videoModel?.resolutionOptions || [],
-      frameCounts: videoModel?.frameOptions || [],
-      fps: videoModel?.fpsOptions || [],
-      samplerLocked: videoModel?.samplerLocked === true,
-    }),
+    modelOptionsJson: JSON.stringify(options),
   };
   return {
     project: buildProjectView(project),

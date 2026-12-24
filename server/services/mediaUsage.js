@@ -122,6 +122,17 @@ const USAGE_SOURCES = Object.freeze([
     href: (id) => `/film/${enc(id)}`, locate: filmTakeRole },
   { source: 'catalog', label: 'Catalog', ...table('catalog_ingredients', { titleSql: 'name', dataSql: "jsonb_build_object('type', type, 'payload', payload)" }),
     href: () => null, catalog: true },
+  // Its own source, not part of `music-video`: a caller that vets boards itself still learns of a cut.
+  // Cuts never change, so ids and the project names shown with them are the whole fingerprint.
+  { source: 'music-video-cut', label: 'Music video cut',
+    sql: `SELECT c.id, COALESCE(NULLIF(p.name, '') || ' · ', '') || c.label AS title, jsonb_build_object('projectId', c.project_id, 'edit', c.data) AS data
+      FROM music_video_cuts c JOIN music_video_projects p ON p.id = c.project_id WHERE p.deleted = FALSE`,
+    fingerprint: `SELECT count(*) || ':' || COALESCE(md5(string_agg(c.id || ':' || COALESCE(p.name, ''), ',' ORDER BY c.id)), '')
+      FROM music_video_cuts c JOIN music_video_projects p ON p.id = c.project_id WHERE p.deleted = FALSE`,
+    href: () => null, locate: (path, data) => ({
+      href: `/music-video/${enc(data.projectId)}/setup?mvPanel=project`,
+      role: path[1] === 'renderHistoryId' ? 'Final render' : path[1] === 'scenes' && typeof path[2] === 'number' ? `Shot ${path[2] + 1}` : null,
+    }) },
 ]);
 
 const CATALOG_LIBRARIES = { character: ['/casting', 'Casting'], place: ['/environments', 'Environment'], object: ['/objects', 'Object'] };

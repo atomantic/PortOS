@@ -18,6 +18,7 @@ const updateMemoryEmbedding = vi.fn(async () => {});
 const purgeMemory = vi.fn(async () => ({ success: true }));
 const generateMemoryEmbedding = vi.fn(async () => [0.1, 0.2, 0.3]);
 const getMemoryIdsMissingEmbedding = vi.fn(async () => new Set());
+const listDailyLogDigestMemories = vi.fn(async () => []);
 const getById = vi.fn(async () => null);
 // Default: a tombstone/archived file still exists (soft-archive path).
 const hasStoredRecord = vi.fn(async () => true);
@@ -52,7 +53,7 @@ vi.mock('../../lib/fileUtils.js', () => ({
   atomicWrite,
 }));
 vi.mock('../memory/memoryBackend.js', () => ({
-  createMemory, updateMemory, updateMemoryEmbedding, purgeMemory, getMemoryIdsMissingEmbedding,
+  createMemory, updateMemory, updateMemoryEmbedding, purgeMemory, getMemoryIdsMissingEmbedding, listDailyLogDigestMemories,
   getBrainMemoryLinks: vi.fn(async legacyMap => legacyMap),
   upsertBrainMemory: vi.fn(async (_key, data, embedding, legacyId) => {
     const updated = legacyId && await updateMemory(legacyId, { ...data, status: 'active' });
@@ -1070,6 +1071,27 @@ describe('brain bridge durable identity (#11007)', () => {
         'people:example', 'people:second', 'people:third',
       ]);
     });
+  });
+});
+
+// The rewrite itself runs against PostgreSQL in brainMemoryBridge.db.test.js.
+describe('brainMemoryBridge — refreshDailyLogMemories (#26186)', () => {
+  it('goes on after a day that fails, and logs the failure without the text of the day', async () => {
+    const bridge = await loadBridge();
+    const errorLog = vi.spyOn(console, 'error').mockImplementation(() => {});
+    listDailyLogDigestMemories.mockResolvedValue(['2026-06-08', '2026-06-09'].map((date) => (
+      { date, id: `mem-${date}`, status: 'active', content: 'Example old copy' })));
+    getJournal.mockRejectedValueOnce(new SyntaxError('Unexpected token in "Example clinic visit"'));
+    getJournal.mockResolvedValue({ id: '2026-06-09', date: '2026-06-09', content: 'a good day' });
+
+    await bridge.refreshDailyLogMemories();
+
+    expect(errorLog).toHaveBeenCalledExactlyOnceWith('❌ Daily Log memory refresh failed for 2026-06-08: SyntaxError');
+    expect(updateMemory).toHaveBeenCalledExactlyOnceWith('mem-2026-06-09', expect.objectContaining({
+      content: 'Daily Log — 2026-06-09\na good day',
+    }));
+    expect(generateMemoryEmbedding).not.toHaveBeenCalled();
+    errorLog.mockRestore();
   });
 });
 

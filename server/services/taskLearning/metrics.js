@@ -77,7 +77,7 @@ const emptyDurationBucket = () => ({
  * below so the two dimensions can never disagree about what an ETA is.
  *
  * The bounded `recentOutcomes` ring stays at the call site — only `byTaskType` carries
- * one (it feeds LI's windowed success rate, which the duration-only execution bucket
+ * one (it feeds the windowed success rate, which the duration-only execution bucket
  * has no part in).
  */
 function foldDurationOutcome(metrics, { success, duration = 0, at } = {}) {
@@ -352,96 +352,16 @@ export function recordFailureSignature(data, context, { at } = {}) {
 }
 
 /**
- * Build the per-proposal-domain execution payload (#2765) from a completed task that
- * took the Layered-Intelligence hand-off path, or null when the task carries no LI
- * marker. The marker (`metadata.taskLiProposal`) is projected onto the agent by
- * agentLifecycle and reconstructed onto the task by the completion listener; it names
- * the proposal's app, slug, and domain (scope). `success` is the validation-authoritative
- * learning outcome, so it agrees with the byTaskType aggregate for the same run.
- */
-function deriveLiExecutionPayload(task, success, { errorCategory = null, validationPassed = null } = {}) {
-  const li = task?.metadata?.taskLiProposal;
-  if (!li || typeof li !== 'object' || Array.isArray(li)) return null;
-  if (!li.appId || !li.slug) return null;
-  // Carry the run's failure signal so the outcome store can classify the
-  // execution-failure taxonomy (#2764 §1). The store keys classification off
-  // `success` and ignores these on a successful run (where they are already null
-  // upstream anyway — a clean run has no failureSignature), so they are forwarded
-  // as-is. `errorCategory` is the raw agentErrorAnalysis category; `validationPassed`
-  // distinguishes a clean-exit criterion miss (→ testing) when no error matched.
-  return {
-    appId: li.appId,
-    slug: li.slug,
-    scope: li.scope ?? null,
-    success: !!success,
-    errorCategory,
-    validationPassed
-  };
-}
-
-/**
- * Build the cross-peer LI hand-off EXECUTION verdict (#2779) from a completing agent's
- * raw signals — the SAME small payload `recordProposalExecution` consumes, stamped by the
- * executing peer into the federated task metadata (LI_EXECUTION_VERDICT_KEY) so the
- * originating peer can derive the outcome from the terminal synced task.
- *
- * Exported (unlike the private `deriveLiExecutionPayload`) so the completion chokepoint in
- * agentLifecycle.finalizeAgent can stamp the verdict as part of the task's completion write
- * — the reconstructed-task learning hook there projects `taskLiProposal`, but the persisted
- * task carries `metadata.liProposal`, so this takes the proposal object directly to stay
- * agnostic to the field name.
- *
- * Parity with the LOCAL write: it computes the validation-authoritative `outcomeSuccess`
- * (a declared verdict overrides the exit code, #2344) and applies the SAME environmental
- * gate (#2618) the local recordTaskCompletion path uses — a rate-limit/outage says nothing
- * about the proposal's domain, so it yields null (no stamp) exactly as it yields no local
- * write. Returns null for a non-hand-off task (no `liProposal`) or a proposal missing its
- * (appId, slug) identity. Pure.
- *
- * `executedAt` (ISO) stamps WHEN this execution completed. It rides the verdict so the
- * originating peer's consume can be durably idempotent AND retry-correct: it records only
- * when its li-outcomes record has no execution yet OR this verdict is NEWER than the stored
- * one (a re-synced terminal task is a no-op; a genuinely re-executed hand-off overwrites,
- * matching the local latest-wins). Defaults to now so a caller that omits it still gets a
- * usable stamp.
- *
- * @param {{ liProposal?:object|null, success?:boolean, validationPassed?:boolean|null,
- *           errorAnalysis?:{category?:string|null, origin?:string|null}|null, executedAt?:string }} args
- * @returns {{ appId:string, slug:string, scope:string|null, success:boolean,
- *             errorCategory:string|null, validationPassed:boolean|null, executedAt:string } | null}
- */
-export function buildLiExecutionVerdict({ liProposal, success, validationPassed, errorAnalysis, executedAt } = {}) {
-  if (!liProposal || typeof liProposal !== 'object' || Array.isArray(liProposal)) return null;
-  if (!liProposal.appId || !liProposal.slug) return null;
-  const vp = typeof validationPassed === 'boolean' ? validationPassed : null;
-  const outcomeSuccess = vp === null ? !!success : vp;
-  const errorCategory = errorAnalysis?.category || null;
-  // `?? null` (not `|| null`) preserves a malformed falsy origin ('') so the gate's
-  // allowlist rejects it, mirroring recordTaskCompletion's handling (#2642).
-  const errorOrigin = errorAnalysis?.origin ?? null;
-  if (shouldDivertToEnvironmental(outcomeSuccess, errorCategory, errorOrigin)) return null;
-  return {
-    appId: liProposal.appId,
-    slug: liProposal.slug,
-    scope: liProposal.scope ?? null,
-    success: outcomeSuccess,
-    errorCategory,
-    validationPassed: vp,
-    executedAt: typeof executedAt === 'string' && executedAt ? executedAt : new Date().toISOString()
-  };
-}
-
-/**
  * Fold a non-environmental completion into the aggregates success rates and ETAs
  * are read from: the task-type bucket and its recency ring, and the
  * execution-scoped duration bucket. Mutates `data`.
  */
 function foldRoutableCompletion(data, { agent, telemetry, taskType, outcomeSuccess, duration, at }) {
-  // Bounded recency ring (issue #2460) — feeds the windowed rate LI reads.
+  // Bounded recency ring (issue #2460) — feeds the windowed success rate.
   if (!data.byTaskType[taskType]) data.byTaskType[taskType] = { ...emptyDurationBucket(), recentOutcomes: [] };
 
   const typeMetrics = foldDurationOutcome(data.byTaskType[taskType], { success: outcomeSuccess, duration, at });
-  // The lifetime counters above never decay; the ring lets LI read a
+  // The lifetime counters above never decay; the ring gives a
   // recency-windowed rate so a since-resolved failure burst ages out. Prefer the
   // runner's measured duration; fall back to the wall split so a coordinator that
   // never stamped `result.duration` still feeds the short-lived-burst detector.
@@ -568,12 +488,7 @@ export async function recordTaskCompletion(agent, task) {
     return null;
   }
 
-  // Per-proposal-domain execution attribution (#2765) — captured inside the lock (it
-  // needs this run's validation-authoritative outcome) but WRITTEN after it, so the LI
-  // outcome store's I/O never runs under the learning lock and the generic learning
-  // store stays statically decoupled from LI (lazy import below).
-  let liExecPayload = null;
-  const result = await withLock(async () => {
+  return withLock(async () => {
   const data = await loadLearningData();
 
   // Idempotence (#13095): an agent already folded into the aggregates (by the live
@@ -614,11 +529,6 @@ export async function recordTaskCompletion(agent, task) {
   // signals and pre-marker records (null origin) keep the category-only behavior.
   const isEnvironmentalFailure = shouldDivertToEnvironmental(outcomeSuccess, errorCategory, errorOrigin);
 
-  // Attribute an LI hand-off's outcome to the proposal's DOMAIN (#2765). Only a
-  // non-environmental completion counts: a rate-limit/outage says nothing about the
-  // domain, exactly as it is barred from denting the byTaskType aggregate below.
-  liExecPayload = isEnvironmentalFailure ? null : deriveLiExecutionPayload(task, outcomeSuccess, { errorCategory, validationPassed: telemetry.validationPassed });
-
   if (isEnvironmentalFailure) {
     // Divert to the separate environmental record (issue #2618): the event stays
     // visible (count + lastOccurred + affected task types) without touching any
@@ -647,17 +557,6 @@ export async function recordTaskCompletion(agent, task) {
 
   return data;
   });
-
-  // Post-lock, best-effort: record the LI hand-off execution outcome keyed to the
-  // proposal's domain (#2765). Lazy import keeps the learning store's static module
-  // graph free of LI; a failure here never disturbs the learning write above.
-  if (liExecPayload) {
-    await import('../layeredIntelligenceOutcomes.js')
-      .then(m => m.recordProposalExecution(liExecPayload))
-      .catch(err => console.error(`❌ 📚 TaskLearning: failed to record LI proposal execution: ${err.message}`));
-  }
-
-  return result;
 }
 
 // `resetTaskTypeLearning` + `removeTaskTypeFromLearningData` live in the reset

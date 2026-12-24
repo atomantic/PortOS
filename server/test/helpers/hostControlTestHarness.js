@@ -88,3 +88,40 @@ export const expectAuthorizedWorkflows = async ({ auth, mounts, workflows, opera
     expect(effect).toHaveBeenCalledTimes(before);
   }
 };
+
+const NO_PASSWORD = { enabled: false, authenticated: false, method: null };
+const SESSION = { enabled: true, authenticated: true, method: 'session' };
+/** `[address, what authGate resolves]` of each caller, for a router suite that does not mount the gates. */
+const CALLERS = {
+  device: [REMOTE_ADDRESS, NO_PASSWORD],
+  local: ['127.0.0.1', NO_PASSWORD],
+  operator: [REMOTE_ADDRESS, SESSION],
+  agent: [REMOTE_ADDRESS, { ...SESSION, sessionLabel: 'agent' }],
+};
+
+/**
+ * An open GET leaves `secret` (a RegExp) out for another device on a password-free install, and gives it to a local
+ * operator, a signed-in operator and a delegated agent. Resolves the two bodies, so the suite can check what stays.
+ */
+export const expectHostDetailsHidden = async ([mount, router], path, secret) => {
+  const read = async (caller) => {
+    const [address, context] = CALLERS[caller];
+    const app = express();
+    app.use((req, _res, next) => {
+      Object.defineProperty(req.socket, 'remoteAddress', { value: address });
+      req.portosAuthContext = context;
+      next();
+    });
+    app.use(mount, router);
+    app.use(errorMiddleware);
+    const response = await request(app).get(`${mount}${path}`);
+    expect(response.status, `${caller}: GET ${mount}${path}`).toBe(200);
+    return response.body;
+  };
+  const device = await read('device');
+  expect(JSON.stringify(device), `another device: GET ${mount}${path}`).not.toMatch(secret);
+  for (const caller of ['local', 'agent']) expect(JSON.stringify(await read(caller)), caller).toMatch(secret);
+  const operator = await read('operator');
+  expect(JSON.stringify(operator), 'operator').toMatch(secret);
+  return { device, operator };
+};

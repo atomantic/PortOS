@@ -1,8 +1,8 @@
 import { useCallback } from 'react';
 import useListResource from '../../hooks/useListResource';
+import useVideoContext from '../../hooks/useVideoContext';
 import { GENERATION_MODE_LABELS } from '../../../../server/lib/generationModes.js';
 import { asFableLoomRenderPreferences } from '../../../../server/lib/fableLoom/fableLoomProduction.js';
-import { useVideoContext } from './useLoomVideoBackends';
 
 // Loaded only for a loom with planned shots: the rule brings every hosted provider's catalog with it.
 const loadClipRule = () => import('../../../../server/lib/video/shotClipLength.js').then(({ shotClipLength }) => [shotClipLength]);

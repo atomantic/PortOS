@@ -3,7 +3,7 @@
 import { useState, useRef, useEffect, useLayoutEffect, useId } from 'react';
 import { createPortal } from 'react-dom';
 import { useNavigate } from '../lib/router/index.js';
-import { Bell, X, CheckCheck, Trash2, Brain, ListTodo, AlertTriangle, Code, HelpCircle, BellRing, Film, Sparkles, AlarmClock, Share2, GitPullRequest } from './icons';
+import { Bell, X, CheckCheck, Trash2, ListTodo, AlertTriangle, Code, HelpCircle, BellRing, Film, Sparkles, AlarmClock, Share2, GitPullRequest } from './icons';
 import { timeAgo } from '../lib/formatters';
 import { useActionQueue } from '../hooks/useActionQueue';
 import ActionQueuePreview from './ActionQueuePreview';
@@ -15,11 +15,6 @@ import useClickOutside from '../hooks/useClickOutside.js';
 import usePopoverPosition, { VIEWPORT_PADDING } from '../hooks/usePopoverPosition.js';
 
 const NOTIFICATION_TYPE_CONFIG = {
-  memory_approval: {
-    icon: Brain,
-    color: 'text-purple-400',
-    bgColor: 'bg-purple-500/20'
-  },
   task_approval: {
     icon: ListTodo,
     color: 'text-yellow-400',

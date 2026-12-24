@@ -23,8 +23,7 @@ export async function loadUniverses(params) {
  *
  * `rowsFor(universe)` returns outstanding rows (cooldown already applied). `sortRows`
  * orders only the chosen universe's rows; others contribute just a count. Returns
- * `{ picked, total, max }`; `picked` carries id and name, not the multi-megabyte record,
- * because the probe result goes to the client in the status payload.
+ * `{ picked, total, max }`; `picked` carries id and name, not the multi-megabyte record.
  */
 export async function collectUniverseBacklog(params, { rowsFor, sortRows } = {}) {
   const max = clampMaxEntries(params);

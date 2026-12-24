@@ -6,9 +6,7 @@ import { resolveFlux2Python } from '../../lib/pythonSetup.js';
 import { localImageInputLimits } from '../../lib/localImageInputRules.js';
 import { flux2Bf16BaseRepo, flux2RepoRevision, isErnie, isFlux2, isHiDream, isQwen, usesDiffusersRunner } from '../../lib/runners.js';
 import { imageRuntimeFor } from './isolatedRuntimes.js';
-import { getNavPageForPath } from '../../lib/navManifest.js';
-
-const imagePage = () => getNavPageForPath('/media/image')?.breadcrumb || 'the image generation page';
+import { imagePage } from './imagePage.js';
 
 const diffusersRenderArgs = ({ model, prompt, negativePrompt, width, height, steps, guidance, seed, outputPath, loraPaths = [], loraScales = [], stepwiseDir, initImagePath, initImageStrength, referenceImagePaths = [] }) => {
   const modelId = model?.id;

@@ -80,7 +80,6 @@ describe('stage classification', () => {
     for (const stage of [
       'brain-classifier',
       'cos-task-enhance',
-      'memory-evaluate',
       'model-personality-profile',
       'soul-writing-analyzer',
       'twin-trait-extractor',

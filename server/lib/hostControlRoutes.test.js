@@ -75,7 +75,7 @@ describe('isHostControlRoute (#16018)', () => {
     for (const path of [
       '/api/feature-agents', '/api/feature-agents/example-agent', '/api/feature-agents/example-agent/runs',
       '/api/feature-agents/example-agent/output', '/api/apps/example-app/work-tracker',
-      '/api/apps/example-app/claim-reviewers', '/api/apps/example-app/layered-intelligence/outcomes',
+      '/api/apps/example-app/claim-reviewers',
     ]) {
       expect(isHostControlRoute('GET', path), path).toBe(true);
       expect(isHostControlRoute('HEAD', `${path.toUpperCase()}/`), path).toBe(true);

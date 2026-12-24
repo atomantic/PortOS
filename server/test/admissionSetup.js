@@ -24,14 +24,16 @@ vi.mock('../lib/maintenanceAdmission.js', async (importOriginal) => {
   const root = io.mkdtempSync(join(tmpdir(), 'maintenance-workflow-'));
   const entry = { io, root, closed: false };
   coordinatorTestRoots.push(entry);
-  // Exactly the 1 GiB agent disk headroom: spawns must not depend on this machine's free space.
+  // Exactly the 1 GiB agent disk headroom: neither the shared gate nor one a suite builds may depend
+  // on this machine's free space. A suite testing the disk guard passes its own `io`.
   const headroom = { bsize: 4096, bavail: 262144 };
   const fixedIo = { ...io, statfsSync: () => headroom, promises: { ...io.promises, statfs: async () => headroom } };
   entry.maintenance = actual.createMaintenanceAdmission(root, { io: fixedIo, makeId: randomUUID, assertWrite: path => {
     // Domain suites mock fs/UUIDs wholesale. Keep the journal private and real.
     if (entry.closed || path !== join(root, 'workflow-maintenance')) throw new Error('Unexpected maintenance test path');
   } });
-  return { ...actual, maintenance: entry.maintenance };
+  return { ...actual, maintenance: entry.maintenance,
+    createMaintenanceAdmission: (dataDir, options) => actual.createMaintenanceAdmission(dataDir, { io: fixedIo, ...options }) };
 });
 
 // Publication admission remains real, but never shares ownership with the install

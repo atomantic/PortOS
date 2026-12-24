@@ -25,6 +25,11 @@ export const deleteDigitalTwinDocument = (id) => request(`/digital-twin/document
 
 // Digital Twin - Testing
 export const getDigitalTwinTests = (options) => request('/digital-twin/tests', options);
+export const addDigitalTwinTests = (tests, options = {}) => request('/digital-twin/tests', {
+  method: 'POST',
+  body: JSON.stringify({ tests }),
+  ...options
+});
 export const runDigitalTwinTests = (providerId, model, testIds = null, personaId = null) => request('/digital-twin/tests/run', {
   method: 'POST',
   body: JSON.stringify({ providerId, model, testIds, personaId })

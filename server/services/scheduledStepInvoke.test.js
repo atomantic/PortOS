@@ -3,38 +3,25 @@
  *
  * Every collaborator this module reaches is a service with its own storage, so
  * they are doubled and the module's OWN contract is what is under test: which
- * reference shape routes where, which gate refuses with which reason, what the
+ * gate refuses with which reason, what the
  * effective settings resolve to, and what provenance reaches the queue. The
- * doubles record their calls so the two negative contracts that matter most —
- * "a refusal dispatches nothing" and "a step does not inherit the manual
- * endpoint's privileges" — are asserted directly rather than inferred.
+ * doubles record their calls so the negative contract that matters most —
+ * "a refusal dispatches nothing" — is asserted directly rather than inferred.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { PR_COMPLETIONS, resolvePrCompletion } from '../lib/prDisposition.js';
-import { generateTaskFromJob } from './autonomousJobs/skillTemplates.js';
-import { buildQueuedTask } from './cos/cosTaskIntake.js';
 
 const state = {
   schedule: {},
   apps: [],
   appOverrides: {},
   features: {},
-  jobs: [],
   providers: [],
   combinations: [],
   onDemandRequests: [],
-  inFlightJobIds: [],
-  agents: {},
   improveEnabled: true,
   cosStateReadable: true,
-  config: {},
   triggered: [],
   triggerResult: null,
-  added: [],
-  addResult: null,
-  handlerCalls: [],
-  handlerRun: { dispatched: true, summary: 'rendered 3' },
-  generated: null,
 };
 
 vi.mock('./taskScheduleStore.js', () => ({
@@ -52,41 +39,14 @@ vi.mock('./apps.js', () => ({
   getActiveApps: vi.fn(async () => state.apps.map((app) => ({ ...app, taskTypeOverrides: state.appOverrides[app.id] || {} }))),
 }));
 
-vi.mock('./cos/cosJobScheduler.js', () => ({
-  isJobFireInFlight: vi.fn((jobId) => state.inFlightJobIds.includes(jobId)),
-}));
-
-vi.mock('./autonomousJobs/notepad.js', () => ({ buildJobNotepadPromptSection: async () => '' }));
-
-// `lib/autonomousJobTask.js` is deliberately NOT doubled: it is a pure
-// projection, and the point of sharing it is that the burn lane cannot drop a
-// key the generator emits — a double would assert nothing.
-vi.mock('./autonomousJobs.js', () => ({
-  getAllJobs: vi.fn(async () => state.jobs),
-  generateTaskFromJob: vi.fn(async (job) => (state.generated = {
-    id: `${job.id}-gen`,
-    description: `Run ${job.name}`,
-    priority: 'MEDIUM',
-    metadata: { autonomousJob: true, jobId: job.id, prompt: 'do the work', app: job.appId || undefined },
-  })),
-}));
-
 vi.mock('./provider/providers.js', () => ({
   getAllProviders: vi.fn(async () => ({ providers: state.providers })),
   getProviderById: vi.fn(async (id) => state.providers.concat(state.combinations).find((provider) => provider.id === id) || null),
 }));
 
 vi.mock('./cos/cosState.js', () => ({
-  getConfig: vi.fn(async () => state.config),
-  loadState: vi.fn(async () => (state.cosStateReadable ? { agents: state.agents } : null)),
+  loadState: vi.fn(async () => (state.cosStateReadable ? {} : null)),
   isImprovementEnabled: vi.fn(() => state.improveEnabled),
-}));
-
-vi.mock('./cos/cosTaskStore.js', () => ({
-  addTask: vi.fn(async (task, taskType, options) => {
-    state.added.push({ task, taskType, options });
-    return state.addResult ?? { id: 'sys-1', ...task };
-  }),
 }));
 
 vi.mock('./taskSchedule.js', () => ({
@@ -100,22 +60,12 @@ vi.mock('./taskSchedule.js', () => ({
   }),
 }));
 
-vi.mock('./scheduledHandlers/index.js', () => ({
-  runScheduledHandler: vi.fn(async (args) => {
-    state.handlerCalls.push({ op: 'run', ...args });
-    return state.handlerRun;
-  }),
-}));
-
 const {
   effectiveSettings,
   getScheduledStepCatalog,
   invokeScheduledStep,
-  isInvokableCustomJob,
   resolveScheduledStep,
 } = await import('./scheduledStepInvoke.js');
-const { addTask } = await import('./cos/cosTaskStore.js');
-const { generateTaskFromJob: generateJobMock } = await import('./autonomousJobs.js');
 
 const grok = { id: 'grok' };
 
@@ -128,18 +78,12 @@ beforeEach(() => {
   state.schedule = {
     'design-usability': { enabled: true, providerId: null, model: 'saved-model', effort: 'medium', taskMetadata: { fileIssues: true, depth: 'full' } },
     'pr-reviewer': { enabled: true, taskMetadata: {} },
-    'universe-bible-images': { enabled: true, providerId: null, model: null, effort: null, taskMetadata: { maxEntries: 5 } },
     'jira-sprint-manager': { enabled: true, feature: 'jira', taskMetadata: {} },
     'model-comparison-refresh': { enabled: true, taskMetadata: {} },
   };
   state.apps = [{ id: 'app-1', name: 'Example App' }];
   state.appOverrides = { 'app-1': { 'design-usability': { enabled: true }, 'pr-reviewer': { enabled: true } } };
   state.features = {};
-  state.jobs = [
-    { id: 'job-a', name: 'Nightly sweep', type: 'agent', enabled: true, autonomyLevel: 'manager', appId: 'app-1', providerId: null, model: null, effort: null, taskMetadata: { useWorktree: true } },
-    { id: 'job-shell', name: 'Disk check', type: 'shell', enabled: true, autonomyLevel: 'yolo' },
-    { id: 'job-script', name: 'Catalog refresh', type: 'script', enabled: true, autonomyLevel: 'yolo' },
-  ];
   state.providers = [
     { id: 'grok-cli', command: '/usr/local/bin/grok', type: 'cli', enabled: true },
     { id: 'grok-tui', command: '/usr/local/bin/grok', type: 'tui', enabled: true },
@@ -147,18 +91,10 @@ beforeEach(() => {
   ];
   state.combinations = [];
   state.onDemandRequests = [];
-  state.inFlightJobIds = [];
-  state.agents = {};
   state.improveEnabled = true;
   state.cosStateReadable = true;
-  state.config = {};
   state.triggered = [];
   state.triggerResult = null;
-  state.added = [];
-  state.addResult = null;
-  state.handlerCalls = [];
-  state.handlerRun = { dispatched: true, summary: 'rendered 3' };
-  state.generated = null;
   vi.clearAllMocks();
 });
 
@@ -179,16 +115,6 @@ describe('getScheduledStepCatalog', () => {
     expect(builtin['design-usability'].appIds).toEqual(['app-1']);
   });
 
-  it('marks shell and script jobs ineligible and agent jobs eligible', async () => {
-    const { custom } = await getScheduledStepCatalog();
-    expect(custom['job-a'].eligible).toBe(true);
-    expect(custom['job-shell'].eligible).toBe(false);
-    expect(custom['job-script'].eligible).toBe(false);
-  });
-
-  it('treats a job written before `type` existed as an agent job', () => {
-    expect(isInvokableCustomJob({ id: 'legacy' })).toBe(true);
-  });
 });
 
 describe('resolved effective settings', () => {
@@ -219,8 +145,6 @@ describe('refusal paths', () => {
 
   const dispatchedNothing = () => {
     expect(state.triggered).toHaveLength(0);
-    expect(state.added).toHaveLength(0);
-    expect(state.handlerCalls.filter((call) => call.op === 'run')).toHaveLength(0);
   };
 
   it('refuses a disabled task type', async () => {
@@ -258,25 +182,6 @@ describe('refusal paths', () => {
   it('refuses an app the type is not configured for', async () => {
     const result = await refuse({ taskRef: { kind: 'builtin', taskType: 'design-usability', appId: 'app-9' } });
     expect(result.reason).toContain("is not enabled for app 'app-9'");
-    dispatchedNothing();
-  });
-
-  it('refuses a dangling custom-job reference', async () => {
-    const result = await refuse({ taskRef: { kind: 'custom', jobId: 'job-gone' } });
-    expect(result.reason).toContain('no longer exists');
-    dispatchedNothing();
-  });
-
-  it('refuses a disabled custom job', async () => {
-    state.jobs[0].enabled = false;
-    const result = await refuse({ taskRef: { kind: 'custom', jobId: 'job-a' } });
-    expect(result.reason).toContain('is disabled');
-    dispatchedNothing();
-  });
-
-  it.each(['job-shell', 'job-script'])('refuses non-agent custom job %s', async (jobId) => {
-    const result = await refuse({ taskRef: { kind: 'custom', jobId } });
-    expect(result.reason).toContain('cannot be invoked by a scheduled step');
     dispatchedNothing();
   });
 
@@ -361,15 +266,6 @@ describe('refusal paths', () => {
     });
   });
 
-  it('still refuses an ineligible task under force', async () => {
-    // Force bypasses window, reserve, cap and denial checks. Task eligibility still applies.
-    const forced = (raw) => invokeScheduledStep({ step: step(raw), family: grok, force: true });
-    expect((await forced({ taskRef: { kind: 'custom', jobId: 'job-shell' } })).dispatched).toBe(false);
-    state.schedule['design-usability'].enabled = false;
-    expect((await forced({ taskRef: { kind: 'builtin', taskType: 'design-usability', appId: 'app-1' } })).reason).toContain('is disabled');
-    dispatchedNothing();
-  });
-
   it('refuses when the catalog could not be read, rather than running on overrides alone', async () => {
     // An empty catalog is what a transient store failure degrades to. Display
     // tolerates it (the plan is not orphaned); dispatch must not — with no saved
@@ -383,40 +279,14 @@ describe('refusal paths', () => {
     dispatchedNothing();
   });
 
-  // Both the custom and the programmatic lane run WITHOUT reaching
-  // `triggerOnDemandTask`, which is where the built-in lane inherits this gate.
-  // Every other way those two fire is gated on it, so a burn that ignored it
-  // would be the one path that spends a subscription while the user has CoS
-  // improvement switched off.
-  it('refuses the custom and programmatic lanes while master Improve is off', async () => {
-    state.improveEnabled = false;
-    expect((await refuse({ taskRef: { kind: 'custom', jobId: 'job-a' } })).reason).toContain('Improvement is disabled');
-    expect((await refuse({ taskRef: { kind: 'builtin', taskType: 'universe-bible-images' } })).reason).toContain('Improvement is disabled');
+  it.each([
+    ['improveEnabled', 'Improvement is disabled'],
+    ['cosStateReadable', 'could not be read'],
+  ])('refuses while master Improve is off or unreadable (%s)', async (flag, reason) => {
+    state[flag] = false;
+    expect((await refuse({ taskRef: { kind: 'builtin', taskType: 'design-usability', appId: 'app-1' } })).reason).toContain(reason);
     dispatchedNothing();
   });
-
-  it('fails closed when CoS state cannot be read at all', async () => {
-    state.cosStateReadable = false;
-    expect((await refuse({ taskRef: { kind: 'custom', jobId: 'job-a' } })).reason).toContain('could not be read');
-    dispatchedNothing();
-  });
-
-  // A forced run of a NAMED step skips the probe (the click IS the selection),
-  // so the duplicate checks have to live on the RUN path too. The built-in lane
-  // has no backstop at all — `triggerOnDemandTask` appends unconditionally — so
-  // without this two clicks queue the same task twice and charge the cap twice.
-  it('refuses a duplicate even under force, on both agent lanes', async () => {
-    state.onDemandRequests = [{ id: 'demand-0', taskType: 'design-usability', appId: 'app-1' }];
-    state.inFlightJobIds = ['job-a'];
-    const forced = (raw) => invokeScheduledStep({ step: step(raw), family: grok, force: true });
-
-    expect((await forced({ taskRef: { kind: 'builtin', taskType: 'design-usability', appId: 'app-1' } })).reason)
-      .toContain('already queued');
-    expect((await forced({ taskRef: { kind: 'custom', jobId: 'job-a' } })).reason)
-      .toContain('already in flight');
-    dispatchedNothing();
-  });
-
 });
 
 describe('built-in agent task invocation', () => {
@@ -428,9 +298,6 @@ describe('built-in agent task invocation', () => {
     expect(state.triggered).toHaveLength(0);
     const overridden = await invokeScheduledStep({ step: auditStep({ fileIssues: true, runInapplicableAudit: true }), family: grok });
     expect(overridden.dispatched).toBe(true);
-    // A forced ▶ on the step is the user choosing it, like a manual Run.
-    const forced = await invokeScheduledStep({ step: auditStep({ fileIssues: true }), family: grok, force: true });
-    expect(forced.dispatched).toBe(true);
     inapplicable.byType = {};
   });
 
@@ -477,8 +344,6 @@ describe('built-in agent task invocation', () => {
         },
       },
     }]);
-    // Canonical generation owns the task; nothing is queued behind its back.
-    expect(state.added).toHaveLength(0);
   });
 
   it('reports the schedule\'s own refusal verbatim instead of dispatching', async () => {
@@ -487,150 +352,12 @@ describe('built-in agent task invocation', () => {
     expect(result).toEqual({ dispatched: false, reason: state.triggerResult.error });
   });
 
-  // #6379. This is the ONLY lane whose acceptance is asynchronous — an engine
-  // may still refuse the request — so it has to say so.
+  // #6379. Acceptance is asynchronous — an engine may still refuse the request —
+  // so the dispatch has to say so.
   it('names the request it is awaiting', async () => {
     const result = await invokeScheduledStep({ step: designStep(), family: grok });
     expect(result.awaiting).toEqual({ requestId: 'demand-1' });
   });
-});
-
-describe('custom app job invocation', () => {
-  const jobStep = () => step({ taskRef: { kind: 'custom', jobId: 'job-a' }, overrides: { model: 'burn-model' } });
-
-  it('queues through the job\'s own generator with the step\'s overrides and step provenance', async () => {
-    const result = await invokeScheduledStep({ step: jobStep(), family: grok });
-    expect(result.dispatched).toBe(true);
-    expect(state.added).toHaveLength(1);
-    const [{ task, taskType, options }] = state.added;
-    expect(taskType).toBe('internal');
-    expect(options).toEqual({ suppressDequeue: true });
-    expect(task).toMatchObject({
-      // Carried by the shared `generatedJobTaskFields` projection…
-      jobId: 'job-a',
-      autonomousJob: true,
-      app: 'app-1',
-      // …and overridden by the step's own posture.
-      provider: 'grok-tui',
-      model: 'burn-model',
-      quotaBurnFamily: 'grok',
-      quotaBurnStepId: 'step-1',
-    });
-    // Accepted on return — the task is queued right here — so there is nothing
-    // to wait on (#6379).
-    expect(result.awaiting).toBeUndefined();
-    expect(result.detail.taskId).toBe('sys-1');
-  });
-
-  it.each([
-    [PR_COMPLETIONS.LEAVE_OPEN, PR_COMPLETIONS.LEAVE_OPEN],
-    [PR_COMPLETIONS.DRAFT, PR_COMPLETIONS.LEAVE_OPEN],
-    [PR_COMPLETIONS.REVIEW_THEN_MERGE, PR_COMPLETIONS.REVIEW_THEN_MERGE],
-  ])('queues the stored %s PR policy with step pins', async (prCompletion, completion) => {
-    Object.assign(state.jobs[0], {
-      promptTemplate: 'Review the changes',
-      providerId: 'grok-cli', model: 'saved-model', effort: 'low',
-      taskMetadata: { useWorktree: true, openPR: true, prCompletion },
-    });
-    generateJobMock.mockImplementationOnce(generateTaskFromJob);
-    const result = await invokeScheduledStep({
-      step: step({
-        taskRef: { kind: 'custom', jobId: 'job-a' },
-        overrides: { providerId: 'grok-tui', model: 'burn-model', effort: 'high' },
-      }),
-      family: grok,
-    });
-
-    expect(result.dispatched).toBe(true);
-    const [{ task, taskType }] = state.added;
-    const { metadata } = buildQueuedTask(task, taskType);
-    expect(metadata).toMatchObject({ prCompletion, provider: 'grok-tui', model: 'burn-model', effort: 'high' });
-    expect(resolvePrCompletion(metadata)).toBe(completion);
-  });
-
-  it('records the file-issues mode on the queued custom job', async () => {
-    Object.assign(state.jobs[0], { promptTemplate: 'Audit the changes', taskMetadata: { fileIssues: true } });
-    generateJobMock.mockImplementationOnce(generateTaskFromJob);
-
-    const result = await invokeScheduledStep({ step: jobStep(), family: grok });
-
-    expect(result.dispatched).toBe(true);
-    const [{ task, taskType }] = state.added;
-    expect(buildQueuedTask(task, taskType).metadata.fileIssues).toBe(true);
-  });
-
-  it.each(['manager', undefined, 'yolo'])('queues a custom job with autonomy level %s', async (autonomyLevel) => {
-    if (autonomyLevel === undefined) delete state.jobs[0].autonomyLevel;
-    else state.jobs[0].autonomyLevel = autonomyLevel;
-
-    const args = { step: jobStep(), family: grok };
-    expect(await invokeScheduledStep(args)).toMatchObject({ dispatched: true });
-    expect(state.added[0].task.approvalRequired).toBe(false);
-  });
-
-  it('queues configured held kinds for approval even when forced', async () => {
-    state.jobs[0].name = 'Federate records';
-    state.config.safetyKindApproval = { enabled: true, alwaysApproveKinds: ['federation'] };
-    const result = await invokeScheduledStep({ step: jobStep(), family: grok, force: true });
-    expect(result).toMatchObject({ dispatched: true });
-    const [{ task, taskType }] = state.added;
-    expect(buildQueuedTask(task, taskType)).toMatchObject({
-      approvalRequired: true,
-      autoApproved: false,
-      metadata: { approvalReason: 'safety-kind:federation' },
-    });
-  });
-
-  it('queues without force-spawning or reviving a task', async () => {
-    await invokeScheduledStep({ step: jobStep(), family: grok });
-    expect(addTask).toHaveBeenCalledTimes(1);
-  });
-
-  it('declines rather than reviving when a blocked twin already exists', async () => {
-    state.addResult = { id: 'sys-9', duplicate: true, status: 'blocked' };
-    const result = await invokeScheduledStep({ step: jobStep(), family: grok });
-    expect(result).toEqual({ dispatched: false, reason: expect.stringContaining('already blocked') });
-  });
-
-  // Same attribution contract as the built-in lane, in the log line AND on the queued
-  // task's context, which is what the task card shows.
-  it('attributes a maintenance custom-job dispatch to the run, in the log and the task context', async () => {
-    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
-    try {
-      await invokeScheduledStep({ step: jobStep(), family: grok, maintenanceRunId: 'maint-7' });
-      expect(log).toHaveBeenCalledWith('🧹 Maintenance run maint-7 queued custom job job-a as task sys-1');
-      const [{ task }] = state.added;
-      expect(task.context).toBe('Maintenance run maint-7: Nightly sweep');
-    } finally {
-      log.mockRestore();
-    }
-  });
-});
-
-describe('programmatic handler invocation', () => {
-  const imagesStep = () => step({
-    taskRef: { kind: 'builtin', taskType: 'universe-bible-images' },
-    overrides: { params: { maxEntries: 2 } },
-  });
-
-  it('runs the shared handler inline, pinned to the step\'s family', async () => {
-    const context = { scanned: true };
-    const result = await invokeScheduledStep({ step: imagesStep(), family: grok, context, force: true });
-    expect(result).toEqual(state.handlerRun);
-    expect(state.handlerCalls).toEqual([{
-      op: 'run',
-      taskType: 'universe-bible-images',
-      params: { maxEntries: 2 },
-      job: { providerId: null, model: null, effort: null, params: { maxEntries: 2 } },
-      family: grok,
-      context,
-      force: true,
-    }]);
-    // No task, no request: PortOS performs this work itself.
-    expect(state.added).toHaveLength(0);
-    expect(state.triggered).toHaveLength(0);
-  });
-
 });
 
 describe('duplicate work', () => {
@@ -641,14 +368,5 @@ describe('duplicate work', () => {
       family: grok,
     })).toEqual({ dispatched: false, reason: 'an on-demand run of "design-usability" is already queued' });
     expect(state.triggered).toHaveLength(0);
-  });
-
-  it('declines a custom job whose run is already in flight', async () => {
-    // Through the scheduler's OWN admission predicate, which also covers the
-    // spawn window this module cannot see.
-    state.inFlightJobIds = ['job-a'];
-    expect(await invokeScheduledStep({ step: step({ taskRef: { kind: 'custom', jobId: 'job-a' } }), family: grok }))
-      .toEqual({ dispatched: false, reason: 'a run of "Nightly sweep" is already in flight' });
-    expect(state.added).toHaveLength(0);
   });
 });

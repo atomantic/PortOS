@@ -3,12 +3,6 @@ import { render, screen, fireEvent, waitFor, within, act } from '@testing-librar
 import { awaitEnabled } from '../../../test/enabledBarrier.js';
 import { PRIVATE_SECURITY_DELIVERY, PRIVATE_SECURITY_TASK_TYPE } from '../../../../../server/lib/privateSecurityPolicy.js';
 
-// ── Mock router — capture navigate calls, no real Router needed ────────────────
-const mockNavigate = vi.hoisted(() => vi.fn());
-vi.mock('../../../lib/router/index.js', async (importOriginal) => ({
-  ...(await importOriginal()),
-  useNavigate: () => mockNavigate,
-}));
 import { MemoryRouter, useLocation } from '../../../lib/router/index.js';
 
 // ── Mock toast ────────────────────────────────────────────────────────────────
@@ -62,7 +56,7 @@ const SCHEDULE = {
   tasks: {
     // Every row honors a per-app provider/model pin (#4783); the task's own pin
     // is what a row inherits when the app pins nothing.
-    'layered-intelligence': { type: 'daily', taskMetadata: {}, providerId: 'global-claude' },
+    'feature-ideas': { type: 'daily', taskMetadata: {}, providerId: 'global-claude' },
     'app-improvement': { type: 'rotation', taskMetadata: {} },
     security: { type: 'weekly', taskMetadata: { fileIssues: false }, fileIssuesCapable: true, defaultFileIssues: false },
   },
@@ -178,7 +172,7 @@ describe('AutomationTab per-app options', () => {
     api.getCosJobs.mockResolvedValue({ jobs: [] });
     api.getSettings.mockResolvedValue({ timezone: 'UTC' });
     const { container } = mountTab();
-    await screen.findByText('layered-intelligence');
+    await screen.findByText('feature-ideas');
     await act(async () => {});
 
     // The tab used to cap itself well below the window, leaving the right of a
@@ -233,7 +227,7 @@ describe('AutomationTab per-app options', () => {
 
   it('Configure toggle expands the provider override panel', async () => {
     await renderTab();
-    const row = rowFor('layered-intelligence');
+    const row = rowFor('feature-ideas');
     const configureBtn = within(row).getByRole('button', { name: /show provider and model options/i });
     expect(configureBtn).toHaveAttribute('aria-expanded', 'false');
     // Provider selector is not rendered until expanded.
@@ -246,29 +240,29 @@ describe('AutomationTab per-app options', () => {
   });
 
   it('flags a provider override that diverges from the schedule pin, collapsed', async () => {
-    // Schedule pins layered-intelligence to 'global-claude'; the app overrides
+    // Schedule pins feature-ideas to 'global-claude'; the app overrides
     // it to a DIFFERENT provider — the exact silent-shadowing scenario #4783
     // documents. Must be visible without expanding Configure.
-    await renderTab({ 'layered-intelligence': { providerId: 'claude-cli' } });
-    const row = rowFor('layered-intelligence');
+    await renderTab({ 'feature-ideas': { providerId: 'claude-cli' } });
+    const row = rowFor('feature-ideas');
     expect(within(row).getByText('Provider override')).toBeInTheDocument();
   });
 
   it('does not flag an override that matches the schedule pin', async () => {
-    await renderTab({ 'layered-intelligence': { providerId: 'global-claude' } });
-    const row = rowFor('layered-intelligence');
+    await renderTab({ 'feature-ideas': { providerId: 'global-claude' } });
+    const row = rowFor('feature-ideas');
     expect(within(row).queryByText('Provider override')).toBeNull();
   });
 
   it('does not flag a task type with no app override', async () => {
     await renderTab();
-    const row = rowFor('layered-intelligence');
+    const row = rowFor('feature-ideas');
     expect(within(row).queryByText('Provider override')).toBeNull();
   });
 
   it('changing the provider PATCHes updateAppTaskTypeOverride with providerId + cleared model', async () => {
     await renderTab();
-    const row = rowFor('layered-intelligence');
+    const row = rowFor('feature-ideas');
     fireEvent.click(within(row).getByRole('button', { name: /show provider and model options/i }));
 
     const providerSelect = within(row).getByLabelText('Provider override');
@@ -277,22 +271,22 @@ describe('AutomationTab per-app options', () => {
     await waitFor(() => expect(api.updateAppTaskTypeOverride).toHaveBeenCalled());
     expect(api.updateAppTaskTypeOverride).toHaveBeenCalledWith(
       'app-1',
-      'layered-intelligence',
+      'feature-ideas',
       { providerId: 'claude-cli', model: null },
       { silent: true }
     );
   });
 
   it('changing the model PATCHes updateAppTaskTypeOverride with the model', async () => {
-    await renderTab({ 'layered-intelligence': { providerId: 'claude-cli' } });
-    const row = rowFor('layered-intelligence');
+    await renderTab({ 'feature-ideas': { providerId: 'claude-cli' } });
+    const row = rowFor('feature-ideas');
     fireEvent.click(within(row).getByRole('button', { name: /show provider and model options/i }));
 
     fireEvent.change(within(row).getByLabelText('Model'), { target: { value: 'sonnet' } });
 
     await waitFor(() => expect(api.updateAppTaskTypeOverride).toHaveBeenCalledWith(
       'app-1',
-      'layered-intelligence',
+      'feature-ideas',
       { providerId: 'claude-cli', model: 'sonnet' },
       { silent: true }
     ));
@@ -300,21 +294,11 @@ describe('AutomationTab per-app options', () => {
 
   it('excludes disabled providers from the picker', async () => {
     await renderTab();
-    const row = rowFor('layered-intelligence');
+    const row = rowFor('feature-ideas');
     fireEvent.click(within(row).getByRole('button', { name: /show provider and model options/i }));
     const providerSelect = within(row).getByLabelText('Provider override');
     expect(within(providerSelect).queryByText('Disabled')).toBeNull();
     expect(within(providerSelect).getByText('Claude Code')).toBeInTheDocument();
-  });
-
-  it('layered-intelligence row shows a behavior link that deep-links to the Intelligence tab', async () => {
-    await renderTab();
-    const row = rowFor('layered-intelligence');
-    fireEvent.click(within(row).getByRole('button', { name: /show provider and model options/i }));
-
-    const link = within(row).getByRole('button', { name: /configure behavior/i });
-    fireEvent.click(link);
-    expect(mockNavigate).toHaveBeenCalledWith('/apps/app-1?edit=1&appTab=intelligence');
   });
 
   // The pin reaches the spawn for EVERY task type now (#4783), so the picker is
@@ -393,7 +377,7 @@ describe('AutomationTab private security assessment', () => {
 });
 
 describe('AutomationTab task visibility filter', () => {
-  const cardOrder = () => ['layered-intelligence', 'app-improvement', 'security']
+  const cardOrder = () => ['feature-ideas', 'app-improvement', 'security']
     .map(t => [t, screen.queryByText(t)])
     .filter(([, el]) => el)
     .sort(([, a], [, b]) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1))
@@ -414,7 +398,7 @@ describe('AutomationTab task visibility filter', () => {
 
   it('lists switched-on tasks first on All, then alphabetical', async () => {
     await renderTab({ security: { enabled: true } }, '/?show=all');
-    expect(cardOrder()).toEqual(['security', 'app-improvement', 'layered-intelligence']);
+    expect(cardOrder()).toEqual(['security', 'app-improvement', 'feature-ideas']);
   });
 
   it('keeps show and q in the URL, dropping each at its default', async () => {
@@ -491,7 +475,7 @@ describe('AutomationTab read failures', () => {
     expect(alert).toBeInTheDocument();
     expect(screen.queryByRole('switch')).toBeNull();
     expect(screen.queryByRole('group', { name: 'Task visibility' })).toBeNull();
-    expect(screen.queryByText('layered-intelligence')).toBeNull();
+    expect(screen.queryByText('feature-ideas')).toBeNull();
 
     api.getAppTaskTypes.mockResolvedValue({ taskTypeOverrides: { security: { enabled: true } } });
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));

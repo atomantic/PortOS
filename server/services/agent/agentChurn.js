@@ -21,7 +21,7 @@ import { NON_COMMITTING_COORDINATOR_TASK_TYPES } from '../taskTypeHooks.js';
 // legitimate drain. Eight completions is already more than a healthy
 // coordinator should need to re-state the same finding.
 export const CHURN_WINDOW_MS = 6 * 60 * 60 * 1000;
-export const SHORT_LIVED_MS = 5 * 60 * 1000;
+const SHORT_LIVED_MS = 5 * 60 * 1000;
 export const CHURN_MIN_RUNS = 8;
 export const CHURN_SHORT_LIVED_RATIO = 0.7;
 export const RAPID_GAP_MS = 15 * 60 * 1000;

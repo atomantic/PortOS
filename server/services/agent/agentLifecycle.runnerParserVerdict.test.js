@@ -21,7 +21,6 @@ vi.mock('../cos/cosAgentLifecycle.js', () => ({
 }));
 vi.mock('./agentFinalization.js', () => ({
   finalizeAgent: vi.fn().mockResolvedValue(undefined),
-  stampLiExecutionVerdict: vi.fn(async (update) => update),
   retireDeadAgent: vi.fn(async ({ success }) => ({ success })),
 }));
 vi.mock('./agentManagement.js', () => ({ handleOrphanedTask: vi.fn().mockResolvedValue(undefined) }));

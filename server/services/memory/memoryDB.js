@@ -13,7 +13,8 @@
  * `memory_versions` history (cascading FK; a row trigger snapshots semantic-field changes
  * only) stays machine-local too: memory sync keeps current-row last-writer-wins, a sender
  * includes its version only for a receiver requesting `PORTOS_SCHEMA_VERSIONS.memoryHistory`,
- * and received counters never replace local ones.
+ * and received counters never replace local ones. The versions of a Daily Log mirror hold no
+ * Activity Digest, so an erased Timeline event does not stay in them (#26184).
  */
 
 import { ServerError } from '../../lib/errorHandler.js';
@@ -29,7 +30,7 @@ import { query, withTransaction } from '../../lib/db.js';
 import { UUID_RE } from '../../lib/fileCore.js';
 import { cosEvents } from '../cos/cosEvents.js';
 import * as notifications from '../notifications.js';
-import { generateSummary, decrementAgentPendingApproval } from './memoryConfig.js';
+import { generateSummary } from './memoryConfig.js';
 import { getInstanceId } from '../instanceIdentity.js';
 import { finishMemoryPurge } from './purgeEffects.js';
 import { canFederate, lockPurgeMarkers, recordDeletions } from './federatedPurge.js';
@@ -41,6 +42,7 @@ import {
   rowToMemory,
 } from './memoryDBShared.js';
 import { peekMemory } from './memoryReadDB.js';
+import { removeDigestFromHistory } from './dailyLogMemoriesDB.js';
 
 export {
   countMemories,
@@ -52,7 +54,6 @@ export {
   peekMemories,
   peekMemory,
   recordMemoryAccess,
-  withPendingMemories,
 } from './memoryReadDB.js';
 export {
   hybridSearchMemories,
@@ -66,6 +67,7 @@ export {
   invalidateCaches,
   selectMindMemoryForReview,
 } from './memoryMaintenanceDB.js';
+export { listDailyLogDigestMemories, removeDigestFromHistory } from './dailyLogMemoriesDB.js';
 
 // =============================================================================
 // Write & Lifecycle CRUD Operations
@@ -213,7 +215,7 @@ export async function upsertBrainMemory(key, data, embedding = null, legacyId = 
       'SELECT memory_id FROM brain_memory_links WHERE bridge_key = $1 FOR UPDATE', [key]
     );
     const id = link.rows[0].memory_id;
-    let memory = await updateMemoryWithClient(client, id, { ...data, status: 'active' });
+    let memory = await updateMemoryWithClient(client, id, { status: 'active', ...data });
     const created = !memory;
     if (created) {
       memory = await insertMemory(client, data, embedding);
@@ -225,6 +227,8 @@ export async function upsertBrainMemory(key, data, embedding = null, legacyId = 
       memory.embedding = columns.value ? embedding : null;
       memory.embeddingModel = columns.model;
     }
+    // The update has just saved the replaced text as a version.
+    if (key.startsWith('journals:')) await removeDigestFromHistory(memory.id, client);
     return { memory, created };
   });
   const { memory, created } = result;
@@ -335,7 +339,7 @@ async function retireMemory(id, { reason, supersededBy, authority }, expectedSta
         [supersededBy, id, reason ?? null]
       );
     }
-    return { success: true, sourceAgentId: row.source_agent_id };
+    return { success: true };
   });
 }
 
@@ -390,7 +394,6 @@ export async function approveMemory(id) {
   cosEvents.emit('memory:approved', { id, memory });
 
   await notifications.removeByMetadata('memoryId', id);
-  await decrementAgentPendingApproval(row.source_agent_id);
 
   return { success: true, memory };
 }
@@ -401,13 +404,11 @@ export async function approveMemory(id) {
 export async function rejectMemory(id, options = {}) {
   const result = await retireMemory(id, { ...options, reason: options.reason ?? 'Rejected' }, 'pending_approval');
   if (!result.success) return result;
-  const { sourceAgentId } = result;
 
   console.log(`🧠 Memory rejected: ${id}`);
   cosEvents.emit('memory:rejected', { id });
 
   await notifications.removeByMetadata('memoryId', id);
-  await decrementAgentPendingApproval(sourceAgentId);
 
   return { success: true, id };
 }

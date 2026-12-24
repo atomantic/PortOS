@@ -329,12 +329,13 @@ export default function OverviewTab({ status, settings, onRefresh, onSettingsCha
                   onChange={(e) => setSettingsForm({ ...settingsForm, includePrivacyContext: e.target.checked })}
                   className="w-4 h-4 mt-1 rounded border-port-border bg-port-bg text-port-accent focus:ring-port-accent"
                 />
-                <span className="text-white">
+                <span className="text-port-text">
                   Inject Privacy Vault identity facts
-                  <span className="block text-xs text-gray-500 mt-0.5">
+                  <span className="block text-xs text-port-text-muted mt-0.5">
                     Adds vault records you marked &ldquo;share with twin&rdquo; (legal name, contact
-                    details, addresses) plus a one-line org summary to twin prompts and to CoS tasks that include the twin.
-                    Decrypted only at injection time, never cached. Off by default — sharing PII is
+                    details, addresses) plus a one-line org summary to Chief of Staff tasks with <strong>Include Digital
+                    Twin</strong> on. The provider that runs the task receives them. Nothing else gets them, so Ask
+                    does not know them. Decrypted only at injection time, never cached. Off by default — sharing PII is
                     opt-in per-field <em>and</em> globally here.
                   </span>
                 </span>

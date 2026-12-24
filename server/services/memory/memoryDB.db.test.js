@@ -28,7 +28,6 @@ import { describe, it, expect, beforeAll, beforeEach, afterAll, vi } from 'vites
 import pg from 'pg';
 import { readFile } from 'fs/promises';
 import { join } from 'path';
-import { registerLateBoundService } from '../../lib/lateBoundServices.js';
 import { checkHealth, ensureSchema, close, query, withTransaction } from '../../lib/db.js';
 import * as dbConnection from '../../lib/db.js';
 import { requireDbOrSkip } from '../../lib/dbTestGate.js';
@@ -411,36 +410,13 @@ describe.skipIf(!runDb)('memoryDB CRUD (#3447)', () => {
     expect(await memoryDB.peekMemory(row.id)).toMatchObject({ status: 'active', tags: [tag] });
   });
 
-  it('locks current pending records throughout approval publication and omits retired records', async () => {
-    const pending = await memoryDB.createMemory({ type: 'fact', content: 'Original preview.', status: 'pending_approval' }, VEC_A);
-    const active = await memoryDB.createMemory({ type: 'fact', content: 'Active memory.' });
-    await memoryDB.updateMemory(pending.id, { content: 'Current preview.' });
-
-    await memoryDB.withPendingMemories([active.id, pending.id], async records => {
-      expect(records).toMatchObject([{ id: pending.id, content: 'Current preview.', embedding: null }]);
-      // A second connection cannot acquire the lock that DELETE requires.
-      await expect(withTransaction(client =>
-        client.query('SELECT id FROM memories WHERE id = $1 FOR UPDATE NOWAIT', [pending.id])
-      )).rejects.toMatchObject({ code: '55P03' });
-    });
-
-    await memoryDB.purgeMemory(pending.id);
-    await memoryDB.withPendingMemories([pending.id], records => expect(records).toEqual([]));
-  });
-
-  it('removes persisted purge notifications and decrements pending approval once', async () => {
+  it('removes persisted purge notifications', async () => {
     const { addNotification } = await import('../notifications.js');
-    const updateAgent = vi.fn();
-    registerLateBoundService('cosAgentLifecycle', () => ({
-      getAgent: async () => ({ memoryExtraction: { pendingApproval: 2 } }),
-      updateAgent,
-    }));
-    const sourceAgentId = '00000000-0000-4000-8000-00000000aa01';
     const memory = await memoryDB.createMemory({
-      type: 'fact', content: 'Synthetic pending memory.', status: 'pending_approval', sourceAgentId
+      type: 'fact', content: 'Synthetic pending memory.', status: 'pending_approval'
     });
     const matching = await addNotification({
-      type: 'memory_approval', title: 'Approval', description: memory.content, metadata: { memoryId: memory.id }
+      type: 'agent_warning', title: 'Approval', description: memory.content, metadata: { memoryId: memory.id }
     });
     const unrelated = await addNotification({ type: 'info', title: 'Unrelated' });
 
@@ -451,9 +427,6 @@ describe.skipIf(!runDb)('memoryDB CRUD (#3447)', () => {
     expect(notifications.map(item => item.id)).toContain(unrelated.id);
     expect(notifications.map(item => item.id)).not.toContain(matching.id);
     expect(await memoryDB.peekMemory(memory.id)).toBeNull();
-    expect(updateAgent).toHaveBeenCalledExactlyOnceWith(sourceAgentId, {
-      memoryExtraction: { pendingApproval: 1 }
-    });
   });
 
   it('approves and rejects pending memories, and rejects the transition from any other status', async () => {

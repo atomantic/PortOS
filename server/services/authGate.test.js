@@ -1985,7 +1985,6 @@ describe('host-control on private-data and host-probing reads (#23134, #23135, #
     '/api/feature-agents/example/output',
     '/api/apps/example/work-tracker',
     '/api/apps/example/claim-reviewers',
-    '/api/apps/example/layered-intelligence/outcomes',
     '/api/providers/fleet-host/usage',
     '/api/providers/fleet-peer-hosts',
     '/api/sync/tombstones/status',

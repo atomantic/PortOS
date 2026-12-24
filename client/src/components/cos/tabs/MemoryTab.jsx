@@ -30,8 +30,7 @@ import InlineConfirmRow from '../../ui/InlineConfirmRow';
 import CopyableId from '../../ui/CopyableId';
 import { useConfirmDelete } from '../../../hooks/useConfirmDelete';
 
-const MEMORY_EVENTS = ['cos:memory:created', 'cos:memory:updated', 'cos:memory:deleted', 'cos:memory:extracted'];
-const QUEUE_EVENTS = [...MEMORY_EVENTS, 'cos:memory:approval-needed'];
+const MEMORY_EVENTS = ['cos:memory:created', 'cos:memory:updated', 'cos:memory:deleted'];
 const MODEL_STATUS_EVENTS = ['memory:models:changed', 'providers:changed'];
 const BACKEND_STATUS_EVENTS = [];
 const MEMORY_PAGE_SIZE = 50;
@@ -46,12 +45,6 @@ function embeddingStatusLabel(status) {
   if (status.disabled) return 'Embeddings disabled';
   if (status.available && status.modelPresent === false) return 'Embeddings model missing';
   return 'Embeddings offline';
-}
-
-function classifierStatusLabel(status) {
-  if (status.disabled) return 'Memory extraction disabled';
-  if (status.unassigned) return 'Memory extraction not configured';
-  return 'Memory extraction offline';
 }
 
 export default function MemoryTab({ apps = [] }) {
@@ -119,7 +112,7 @@ export default function MemoryTab({ apps = [] }) {
     const pending = await getMemories({ status: 'pending_approval', limit: 50, appId }, { signal, silent: true });
     if (!Array.isArray(pending?.memories)) throw new Error('Invalid pending memory response');
     return { memories: pending.memories, total: Number.isSafeInteger(pending.total) ? pending.total : pending.memories.length };
-  }, { namespace: 'cos', events: QUEUE_EVENTS, resourceKey: sourceFilter });
+  }, { namespace: 'cos', events: MEMORY_EVENTS, resourceKey: sourceFilter });
   // Counts and pending approvals fail independently: a stats outage must never
   // discard a usable approval queue (or vice versa).
   const counts = useSocketResource(
@@ -128,7 +121,7 @@ export default function MemoryTab({ apps = [] }) {
       if (!Number.isFinite(result?.active)) throw new Error('Invalid memory counts response');
       return result;
     },
-    { namespace: 'cos', events: QUEUE_EVENTS }
+    { namespace: 'cos', events: MEMORY_EVENTS }
   );
 
   const modelStatus = useSocketResource(
@@ -146,7 +139,6 @@ export default function MemoryTab({ apps = [] }) {
   const [pendingLoadingMore, setPendingLoadingMore] = useState(false);
   const stats = counts.data;
   const embeddingStatus = modelStatus.data;
-  const classifierStatus = embeddingStatus?.classifier;
   const backendStatus = backend.data;
   const fetchData = useCallback(() => {
     list.refetch();
@@ -298,13 +290,6 @@ export default function MemoryTab({ apps = [] }) {
               <> * {!embeddingStatus.disabled && embeddingStatus.available && embeddingStatus.modelPresent !== false ? 'Embeddings online' : (
                 <Link to="/models/embeddings" className="text-port-accent underline">
                   {embeddingStatusLabel(embeddingStatus)}
-                </Link>
-              )}</>
-            )}
-            {classifierStatus && (
-              <> * {classifierStatus.available ? 'Memory extraction online' : (
-                <Link to="/settings/ai-assignments?q=Memory+extraction+model" className="text-port-accent underline">
-                  {classifierStatusLabel(classifierStatus)}
                 </Link>
               )}</>
             )}

@@ -617,7 +617,7 @@ export async function generateSelfImprovementTaskForType(taskType, state, option
   // Programmatic pre-agent input hook (taskTypeHooks.js) — the install-wide
   // lane mirrors the per-app one so a hook-gated type (user-action-review's
   // empty-ledger check) can skip here too, without burning an agent. Gated to
-  // INSTALL-WIDE types: the per-app hooks (issue-watcher, layered-intelligence)
+  // INSTALL-WIDE types: the per-app hooks (issue-watcher)
   // guard on `!app`, and the synthetic `{ id: null }` row below is truthy — an
   // ungated call would march issue-watcher into resolving the PortOS repo as
   // its app via getOriginInfo's cwd default. The synthetic row only labels the

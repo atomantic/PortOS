@@ -11,7 +11,7 @@ import {
 } from '../../../test/musicVideoPageMocks.jsx';
 import { screen, waitFor, fireEvent, within, act } from '@testing-library/react';
 import toast from '../../ui/Toast';
-import { listMusicVideoProjects, createMusicVideoProject, renderMusicVideoProject, updateMusicVideoProject, deleteMusicVideoProject, transcribeMusicVideoMidi, prepareMusicVideoSong, importMusicVideoLyrics, alignMusicVideoLyrics, getMusicVideoActiveJobs, getMusicVideoProject } from '../../../services/apiMusicVideo.js';
+import { listMusicVideoProjects, createMusicVideoProject, renderMusicVideoProject, updateMusicVideoProject, deleteMusicVideoProject, transcribeMusicVideoMidi, prepareMusicVideoSong, importMusicVideoLyrics, alignMusicVideoLyrics, getMusicVideoActiveJobs, getMusicVideoProject, saveMusicVideoCutBeforeSongChange, cloneMusicVideoProject, reviseMusicVideoSongFromTrack } from '../../../services/apiMusicVideo.js';
 import { importTrackFromYoutube, importTrackFromSuno, trackImportEventsUrl, listTrackSummaries, getTrack } from '../../../services/apiTracks.js';
 import { locator } from '../../../test/locator.js';
 
@@ -501,6 +501,36 @@ describe('MusicVideo YouTube audio import (#1945)', () => {
       },
       { silent: true },
     ));
+  });
+
+  it('saves the current edit as a cut before a track change that clears timing, and stops when it cannot', async () => {
+    listTrackSummaries.mockResolvedValue([{ id: 't1', title: 'Neon Song' }, { id: 'track-new', title: 'Solar Flare' }]);
+    updateMusicVideoProject.mockResolvedValue({ ...PROJECT_ANALYZED, trackId: 'track-new' });
+    await openProject(PROJECT_ANALYZED, 'setup');
+    const change = async () => {
+      fireEvent.change(screen.getByRole('combobox', { name: 'Change track' }), { target: { value: 'track-new' } });
+      fireEvent.click(await screen.findByRole('button', { name: 'Change track' }));
+    };
+    saveMusicVideoCutBeforeSongChange.mockRejectedValueOnce(new Error('Could not save the cut'));
+    await change();
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Could not save the cut'));
+    expect(updateMusicVideoProject).not.toHaveBeenCalled();
+
+    saveMusicVideoCutBeforeSongChange.mockResolvedValueOnce({ cut: {} });
+    await change();
+    await waitFor(() => expect(updateMusicVideoProject).toHaveBeenCalledWith(PROJECT_ANALYZED.id, { trackId: 'track-new' }, { silent: true }));
+    expect(cloneMusicVideoProject).not.toHaveBeenCalled();
+  });
+
+  it('shows a revised song on the open project instead of opening another one', async () => {
+    listTrackSummaries.mockResolvedValue([{ id: 't1', title: 'Neon Song' }, { id: 'track-new', title: 'Solar Flare' }]);
+    reviseMusicVideoSongFromTrack.mockResolvedValue({ project: { ...PROJECT_WITH_CLIP, trackId: 'track-new' }, retimeJobId: null, cut: { label: 'Before changing the song to Solar Flare' } });
+    await openProject(PROJECT_WITH_CLIP, 'setup');
+    fireEvent.click(screen.getByRole('button', { name: 'Revise song' }));
+    fireEvent.change(screen.getByLabelText('Or a song already in the library'), { target: { value: 'track-new' } });
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith(expect.stringContaining('Before changing the song to Solar Flare')));
+    expect(screen.getByRole('combobox', { name: 'Change track' })).toHaveValue('track-new');
+    expect(screen.getByRole('heading', { level: 2, name: PROJECT_WITH_CLIP.name })).toBeInTheDocument();
   });
 
   it('blocks relinking the track while a render is in progress for the selected project', async () => {

@@ -9,7 +9,10 @@ import { fileURLToPath } from 'node:url';
 import { stripVTControlCharacters } from 'node:util';
 
 import { cosWorkerBudget } from './lib/cosWorkerBudget.js';
-import { EXCLUSIVE_CAPTURE_TESTS, applyRunnerSelection, vitestCaptureProjects, vitestCiPool, vitestRunnerSelection } from './vitestCiPool.js';
+import {
+  EXCLUSIVE_CAPTURE_TESTS, EXCLUSIVE_TESTS, GUARD_AGGREGATE_RUNNERS, applyRunnerSelection, exclusiveTestsFor,
+  vitestCaptureProjects, vitestCiPool, vitestRunnerSelection,
+} from './vitestCiPool.js';
 
 describe('vitestCiPool', () => {
   const original = process.env.CI;
@@ -154,6 +157,8 @@ it.concurrent.each([1, 2])('runs parallel units before exclusive, nonduplicated 
     delete env.PORTOS_TEST_TEMP_ROOT;
     delete env.VITEST_FAST;
     delete env.PORTOS_CI_BROWSER_OWNER;
+    // Hosted Linux shortens the one-at-a-time list; prove the full one on every host.
+    delete env.CI;
     const config = join(scratch, 'vitest.config.js');
     const baseConfig = fileURLToPath(new URL('../server/vitest.config.js', import.meta.url));
     writeFileSync(config, `import config from ${JSON.stringify(baseConfig)};
@@ -211,19 +216,41 @@ describe('vitestRunnerSelection', () => {
     }
   });
 
-  it('collects the aggregate server guards only in the exclusive group, including in focused runs', () => {
-    const guards = [
-      'test/guards/modules.guard.test.js',
-      'test/guards/repo.guard.test.js',
-      'test/guards/runtime.guard.test.js',
-    ];
-    for (const include of [null, ['lib/a.test.js', ...guards]]) {
+  it.each([
+    ['macOS', { CI: 'true' }, 'darwin'],
+    ['Windows', { CI: 'true' }, 'win32'],
+    ['a local Linux run', {}, 'linux'],
+    ['the guard budget pass', { CI: 'true', PORTOS_GUARD_LOAD_LOG: 'guard-loads.jsonl' }, 'linux'],
+  ])('keeps the whole one-at-a-time list on %s, including in focused runs', (_host, env, platform) => {
+    const exclusiveTests = exclusiveTestsFor(env, platform);
+    expect(exclusiveTests).toEqual(EXCLUSIVE_TESTS);
+    for (const include of [null, ['lib/a.test.js', ...GUARD_AGGREGATE_RUNNERS]]) {
       const [parallel, capture] = vitestCaptureProjects({ include: include ?? ['**/*.test.js'], exclude: [] },
-        { selection: { include, exclude: [] } });
-      expect(parallel.test.exclude).toEqual(expect.arrayContaining(guards));
-      expect(capture.test.include).toEqual(include === null ? expect.arrayContaining(guards) : guards);
+        { selection: { include, exclude: [] }, exclusiveTests });
+      expect(parallel.test.exclude).toEqual(expect.arrayContaining([...GUARD_AGGREGATE_RUNNERS]));
+      expect(capture.test.include).toEqual(include === null ? EXCLUSIVE_TESTS : GUARD_AGGREGATE_RUNNERS);
       expect(capture.test.fileParallelism).toBe(false);
     }
+  });
+
+  it('runs the guard runners and scripts suites beside other tests on hosted Linux', () => {
+    const exclusiveTests = exclusiveTestsFor({ CI: 'true' }, 'linux');
+    const shared = [...GUARD_AGGREGATE_RUNNERS, ...EXCLUSIVE_TESTS.filter(file => file.startsWith('../scripts/'))];
+    expect(shared.length).toBeGreaterThan(GUARD_AGGREGATE_RUNNERS.length);
+    // Only those move: captures, ffmpeg and process-deadline suites stay.
+    expect(exclusiveTests).toEqual(EXCLUSIVE_TESTS.filter(file => !shared.includes(file)));
+    // A full plan has no selection; related and light plans name their files.
+    for (const include of [null, [...shared, EXCLUSIVE_CAPTURE_TESTS[0]]]) {
+      const [parallel, capture] = vitestCaptureProjects({ include: include ?? ['**/*.test.js'], exclude: [] },
+        { selection: { include, exclude: [] }, exclusiveTests });
+      expect(parallel.test.include).toEqual(include ?? ['**/*.test.js']);
+      expect(parallel.test.exclude.filter(file => shared.includes(file))).toEqual([]);
+      expect(capture.test.include).toEqual(include === null ? exclusiveTests : [EXCLUSIVE_CAPTURE_TESTS[0]]);
+    }
+  });
+
+  it('picks the list for the current host by default', () => {
+    expect(vitestCaptureProjects({ include: [], exclude: [] })[1].test.include).toEqual(exclusiveTestsFor());
   });
 
   it('refuses a selection it cannot read rather than widening to the whole suite', () => {

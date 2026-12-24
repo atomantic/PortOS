@@ -251,26 +251,40 @@ export function forgetPoolAssets(project, keys) {
   return { project: { ...project, scenes, assetMarks }, removed };
 }
 
-/** Revalidate newly selected local media while project mutation admission is held.
- * Existing missing selections and peer-qualified references retain their legacy semantics.
+/** Each media key `after` selects that `before` did not, with its local file or history entry (null when gone).
+ * Peer-qualified references are left out: this machine cannot tell whether they exist.
  */
-export async function assertNewMediaSelections(before, after) {
+async function newMediaSelections(before, after) {
   const previous = usedKeys(before);
   const added = [...usedKeys(after)].filter(key => !previous.has(key));
-  if (!added.length) return;
+  if (!added.length) return [];
   const [{ resolveGalleryImage }, { getHistoryItem }] = await Promise.all([
     import('../../lib/pathSafety.js'), import('../videoGen/history.js'),
   ]);
+  const selections = [];
   for (const key of added) {
     const separator = key.indexOf(':');
     const kind = key.slice(0, separator);
     const assetId = key.slice(separator + 1);
     if (assetId.includes(':') || assetId.includes('/')) continue;
-    const exists = kind === 'image' ? resolveGalleryImage(assetId) : await getHistoryItem(assetId);
-    if (kind === 'video' && exists?.greyboxMotion) {
+    selections.push({ key, kind, found: (kind === 'image' ? resolveGalleryImage(assetId) : await getHistoryItem(assetId)) || null });
+  }
+  return selections;
+}
+
+/** The `<kind>:<id>` keys `after` newly selects whose media this install no longer has. */
+export const missingMediaSelections = async (before, after) => (await newMediaSelections(before, after))
+  .filter(({ found }) => !found).map(({ key }) => key);
+
+/** Revalidate newly selected local media while project mutation admission is held.
+ * Existing missing selections and peer-qualified references retain their legacy semantics.
+ */
+export async function assertNewMediaSelections(before, after) {
+  for (const { kind, found } of await newMediaSelections(before, after)) {
+    if (kind === 'video' && found?.greyboxMotion) {
       throw new ServerError('A greybox motion guide is for clip refinement and reference stills.', { status: 422, code: 'GREYBOX_GUIDE_REFERENCE_ONLY' });
     }
-    if (!exists) throw new ServerError(`${kind === 'image' ? 'Image' : 'Video'} not found in this install's media library`, { status: 400, code: 'TAKE_ASSET_NOT_FOUND' });
+    if (!found) throw new ServerError(`${kind === 'image' ? 'Image' : 'Video'} not found in this install's media library`, { status: 400, code: 'TAKE_ASSET_NOT_FOUND' });
   }
 }
 

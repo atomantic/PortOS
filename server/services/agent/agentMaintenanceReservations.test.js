@@ -15,7 +15,8 @@ let root;
 const resources = () => gateRef.gate.status().blockers.map(b => b.resource).sort();
 beforeEach(() => {
   root = fs.mkdtempSync(join(tmpdir(), 'agent-reservations-'));
-  gateRef.gate = createMaintenanceAdmission(root);
+  // The mock above replaces the shared one that fixes free space, so fix it here too.
+  gateRef.gate = createMaintenanceAdmission(root, { io: { ...fs, statfsSync: () => ({ bsize: 4096, bavail: 262144 }) } });
 });
 afterEach(() => fs.rmSync(root, { recursive: true, force: true }));
 
