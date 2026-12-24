@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Link } from '../../lib/router/index.js';
 import { CartesianGrid, LabelList, ResponsiveContainer, Scatter, ScatterChart, Tooltip, XAxis, YAxis } from '../ui/charts';
 import { getModelComparison, getModelComparisonEvidence } from '../../services/apiProviders';
@@ -6,6 +6,7 @@ import { safeReadJsonStorage, safeWriteJsonStorage } from '../../lib/safeStorage
 import { formatCount, formatUsd, formatPercent, timeAgo } from '../../lib/formatters';
 import { modelMaker } from './modelMakers';
 import ListLoadError from '../ui/ListLoadError';
+import DataTable, { DataTableHead, DataTableHeaderCell } from '../ui/DataTable';
 import ComparisonResearch from './ComparisonResearch';
 import MetricEvidence from './ComparisonMetricEvidence';
 import ComparisonValueGuide from './ComparisonValueGuide';
@@ -79,6 +80,7 @@ function AxisEvidence({ row, axis }) {
 const BLENDED_METHOD = '3:1 uncached input/output token mix; USD per 1M total tokens. API reference, not subscription or local operating cost.';
 
 function GenerationDelta({ rows, axis }) {
+  const headingId = useId();
   const priceId = axis.id;
   const models = [...new Set(rows.map(row => row.model))].sort();
   if (models.length !== 2) return null;
@@ -88,16 +90,16 @@ function GenerationDelta({ rows, axis }) {
     return metrics.length && new Set(metrics.map(metric => metric.value)).size === 1 ? metrics[0] : null;
   };
   return <section className="rounded-xl border border-port-border bg-port-card p-4" aria-label="Pair comparison">
-    <h3 className="font-semibold break-words">{models[1]} compared with {models[0]}</h3>
+    <h3 id={headingId} className="font-semibold break-words">{models[1]} compared with {models[0]}</h3>
     <p className="text-xs text-port-text-muted">Matched effort levels. Differences with estimates carry ≈. Index and task-cost differences require the same benchmark version. Multiple provider prices require a narrower provider selection.</p>
-    <div className="overflow-x-auto"><table className="mt-2 w-full text-left text-sm"><thead><tr><th className="p-2">Effort</th><th className="p-2">Intelligence change</th><th className="p-2">{AXIS_TITLE[axis.kind]} change</th></tr></thead><tbody>{efforts.map(effort => {
+    <div className="overflow-x-auto"><DataTable ariaLabelledBy={headingId} className="mt-2 w-full text-left text-sm"><DataTableHead><tr><DataTableHeaderCell className="p-2">Effort</DataTableHeaderCell><DataTableHeaderCell className="p-2">Intelligence change</DataTableHeaderCell><DataTableHeaderCell className="p-2">{AXIS_TITLE[axis.kind]} change</DataTableHeaderCell></tr></DataTableHead><tbody>{efforts.map(effort => {
       const before = metricFor(models[0], effort, 'quality'), after = metricFor(models[1], effort, 'quality');
       const oldCost = metricFor(models[0], effort, priceId), newCost = metricFor(models[1], effort, priceId);
       const sameBenchmark = before?.benchmark === after?.benchmark;
       const delta = before && after && sameBenchmark ? after.value - before.value : null;
       const costChange = oldCost && newCost && oldCost.value > 0 && (priceId !== 'costPerTask' || sameBenchmark) ? (newCost.value - oldCost.value) / oldCost.value * 100 : null;
       return <tr key={effort} className="border-t border-port-border"><td className="p-2">{effort}</td><td className="p-2">{delta === null ? 'Not comparable' : `${before.estimated || after.estimated ? '≈ ' : ''}${delta > 0 ? '+' : ''}${formatCount(delta, { maximumFractionDigits: 2 })} points`}</td><td className="p-2">{costChange === null ? 'Not comparable' : `${oldCost.estimated || newCost.estimated ? '≈ ' : ''}${costChange > 0 ? '+' : ''}${formatPercent(costChange, { decimals: 1 })}`}</td></tr>;
-    })}</tbody></table></div>
+    })}</tbody></DataTable></div>
   </section>;
 }
 
@@ -191,23 +193,24 @@ function ComparisonPlot({ plotted, groups, axis, scoredModels, log, zoom, height
 }
 
 function SelectedEvidence({ selected, axis, onOpen }) {
+  const summaryId = useId();
   const [evidenceOpen, setEvidenceOpen] = useState(false);
   const [evidenceLimit, setEvidenceLimit] = useState(100);
   const axisTitle = AXIS_TITLE[axis.kind];
 
   return <details open={evidenceOpen} onToggle={event => { setEvidenceOpen(event.currentTarget.open); if (event.currentTarget.open) onOpen(); }} className="rounded-xl border border-port-border bg-port-card p-4">
-    <summary className="cursor-pointer font-medium">Selected configurations and evidence ({formatCount(selected.length)})</summary>
+    <summary id={summaryId} className="cursor-pointer font-medium">Selected configurations and evidence ({formatCount(selected.length)})</summary>
     {evidenceOpen && <>
       <div className="mt-3 overflow-x-auto">
-        <table className="w-full min-w-[800px] text-left text-sm">
-          <thead><tr>
-            <th className="p-2">Model / provider</th>
-            <th className="p-2">Effort</th>
-            <th className="p-2">Intelligence</th>
-            <th className="p-2">{axisTitle}</th>
-            <th className="p-2">Performance evidence</th>
-            <th className="p-2">{axisTitle} evidence</th>
-          </tr></thead>
+        <DataTable ariaLabelledBy={summaryId} className="w-full min-w-[800px] text-left text-sm">
+          <DataTableHead><tr>
+            <DataTableHeaderCell className="p-2">Model / provider</DataTableHeaderCell>
+            <DataTableHeaderCell className="p-2">Effort</DataTableHeaderCell>
+            <DataTableHeaderCell className="p-2">Intelligence</DataTableHeaderCell>
+            <DataTableHeaderCell className="p-2">{axisTitle}</DataTableHeaderCell>
+            <DataTableHeaderCell className="p-2">Performance evidence</DataTableHeaderCell>
+            <DataTableHeaderCell className="p-2">{axisTitle} evidence</DataTableHeaderCell>
+          </tr></DataTableHead>
           <tbody>{selected.slice(0, evidenceLimit).map(row => <tr key={row.id} className="border-t border-port-border">
             <td className="p-2">{row.model}<span className="block text-xs text-port-text-muted">{row.provider}{row.endpointModel !== row.model ? ` · ${row.endpointModel}` : ''}</span></td>
             <td className="p-2">{row.effort}</td>
@@ -216,7 +219,7 @@ function SelectedEvidence({ selected, axis, onOpen }) {
             <td className="p-2">{row.incomparableReason ? <p className="max-w-sm whitespace-normal">{row.incomparableReason}</p> : <MetricEvidence metric={row.quality} />}</td>
             <td className="p-2"><AxisEvidence row={row} axis={axis} /></td>
           </tr>)}</tbody>
-        </table>
+        </DataTable>
       </div>
       {selected.length > evidenceLimit && <button type="button" className={buttonClass} onClick={() => setEvidenceLimit(value => value + 100)}>Show 100 more configurations</button>}
     </>}

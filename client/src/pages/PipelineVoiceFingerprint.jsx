@@ -220,14 +220,16 @@ function FingerprintMatrix({ columns, issues, seriesStats, outlierSet, baselineM
   return (
     <div className="overflow-x-auto border border-port-border rounded-lg">
       <table className="border-collapse font-mono text-xs w-full">
+        <caption className="sr-only">Voice fingerprint metrics by issue</caption>
         <thead>
           <tr className="bg-port-card">
-            <th className="sticky left-0 z-10 bg-port-card text-left text-gray-400 font-medium px-3 py-2 min-w-[4rem]">
+            <th scope="col" className="sticky left-0 z-10 bg-port-card text-left text-gray-400 font-medium px-3 py-2 min-w-[4rem]">
               Issue
             </th>
             {columns.map((col) => (
               <th
                 key={col.key}
+                scope="col"
                 className="px-2 py-2 text-right text-gray-400 font-medium whitespace-nowrap align-bottom"
                 title={`${col.label} — high = ${col.higher}; low = ${col.lower}`}
               >

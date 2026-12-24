@@ -259,14 +259,15 @@ function PlotlineGrid({ rows, scenes, selected, onSelect }) {
   return (
     <div className="overflow-x-auto border border-port-border rounded-lg">
       <table className="border-collapse">
+        <caption className="sr-only">Plotline scene grid</caption>
         <thead>
           <tr>
-            <th className="sticky left-0 z-10 bg-port-card text-left text-xs text-gray-500 font-normal px-3 py-2 min-w-[10rem]">
+            <th scope="col" className="sticky left-0 z-10 bg-port-card text-left text-xs text-gray-500 font-normal px-3 py-2 min-w-[10rem]">
               Plotline
             </th>
             {scenes.map((scene) => (
-              <th key={scene.id} className="px-0.5 py-2 text-[10px] text-gray-600 font-normal align-bottom">
-                {scene.issueNumber != null ? scene.issueNumber : ''}
+              <th key={scene.id} scope="col" className="min-w-6 px-0.5 py-2 text-[10px] text-gray-600 font-normal align-bottom">
+                {scene.issueNumber != null ? scene.issueNumber : <span className="sr-only">{scene.heading || 'Scene'}</span>}
               </th>
             ))}
           </tr>
@@ -274,29 +275,40 @@ function PlotlineGrid({ rows, scenes, selected, onSelect }) {
         <tbody>
           {rows.map(({ plotline, cells }) => (
             <tr key={plotline.id} className="border-t border-port-border/50">
-              <td className="sticky left-0 z-10 bg-port-card px-3 py-1.5 min-w-[10rem]">
+              <th scope="row" className="sticky left-0 z-10 bg-port-card px-3 py-1.5 min-w-[10rem] text-left font-normal">
                 <span className="inline-flex items-center gap-1.5 text-xs text-gray-300">
-                  <span className="w-2.5 h-2.5 rounded-sm shrink-0" style={{ backgroundColor: plotline.color }} />
+                  <span aria-hidden="true" className="w-2.5 h-2.5 rounded-sm shrink-0" style={{ backgroundColor: plotline.color }} />
                   <span className="truncate max-w-[8rem]" title={plotline.label}>{plotline.label}</span>
                 </span>
-              </td>
-              {cells.map((cell, i) => (
-                <td key={scenes[i].id} className="px-0.5 py-1.5 text-center">
-                  {cell ? (
-                    <button
-                      type="button"
-                      onClick={() => onSelect(cell.scene)}
-                      title={`${scenes[i].heading || 'Scene'}${cell.role === 'secondary' ? ' (secondary)' : ''}`}
-                      className={`w-3.5 h-3.5 rounded-full inline-block align-middle transition-transform hover:scale-125 ${selected?.id === cell.scene.id ? 'ring-2 ring-white' : ''}`}
-                      style={cell.role === 'primary'
-                        ? { backgroundColor: plotline.color }
-                        : { boxShadow: `inset 0 0 0 2px ${plotline.color}` }}
-                    />
-                  ) : (
-                    <span className="w-3.5 h-3.5 inline-block align-middle" />
-                  )}
-                </td>
-              ))}
+              </th>
+              {cells.map((cell, i) => {
+                const sceneTitle = `${scenes[i].heading || 'Scene'}${cell?.role === 'secondary' ? ' (secondary)' : ''}`;
+                const isSelected = Boolean(cell && selected?.id === cell.scene.id);
+                return (
+                  <td key={scenes[i].id} className="min-w-6 px-0.5 py-1.5 text-center">
+                    {cell ? (
+                      <button
+                        type="button"
+                        onClick={() => onSelect(cell.scene)}
+                        aria-label={`${plotline.label}: ${sceneTitle}`}
+                        aria-pressed={isSelected}
+                        title={sceneTitle}
+                        className="inline-flex items-center justify-center min-w-6 min-h-6 pointer-coarse:min-h-11 pointer-coarse:min-w-11 rounded-full align-middle group"
+                      >
+                        <span
+                          aria-hidden="true"
+                          className={`w-3.5 h-3.5 rounded-full transition-transform group-hover:scale-125 ${isSelected ? 'ring-2 ring-white' : ''}`}
+                          style={cell.role === 'primary'
+                            ? { backgroundColor: plotline.color }
+                            : { boxShadow: `inset 0 0 0 2px ${plotline.color}` }}
+                        />
+                      </button>
+                    ) : (
+                      <span aria-hidden="true" className="w-3.5 h-3.5 inline-block align-middle" />
+                    )}
+                  </td>
+                );
+              })}
             </tr>
           ))}
         </tbody>

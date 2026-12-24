@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { compareLook } from '../../services/apiImageVideo.js';
 import { formatPercent } from '../../lib/formatters.js';
 import { formatSeconds } from '../../lib/lookCompareFormat.js';
+import DataTable, { DataTableHead, DataTableHeaderCell } from '../ui/DataTable.jsx';
 
 const pts = (n) => `${n > 0 ? '+' : ''}${(n * 100).toFixed(1)}`;
 const toRef = (entry, stage) => ({ ...entry.ref, ...(entry.trim ? { trim: entry.trim } : {}), stage });
@@ -26,15 +27,24 @@ function Window({ role, entry }) {
 }
 
 function RoleTable({ title, role, onPick, pickedAt }) {
+  const headingId = useId();
   const rows = role.vsTarget?.samples || [];
   return (
     <section aria-label={`${title} differences`} className="space-y-1">
-      <h4 className="text-[11px] font-medium text-port-text">{title} vs target (points of full scale, source minus target)</h4>
+      <h4 id={headingId} className="text-[11px] font-medium text-port-text">{title} vs target (points of full scale, source minus target)</h4>
       <div className="overflow-x-auto">
-        <table className="w-full text-left text-[11px]">
-          <thead className="text-port-text-muted">
-            <tr><th className="pr-2">Time</th><th className="pr-2">Shadows</th><th className="pr-2">Mid</th><th className="pr-2">Highlights</th><th className="pr-2">Hue</th><th className="pr-2">Clip</th><th /></tr>
-          </thead>
+        <DataTable ariaLabelledBy={headingId} className="w-full text-left text-[11px]">
+          <DataTableHead className="text-port-text-muted">
+            <tr>
+              <DataTableHeaderCell className="pr-2">Time</DataTableHeaderCell>
+              <DataTableHeaderCell className="pr-2">Shadows</DataTableHeaderCell>
+              <DataTableHeaderCell className="pr-2">Mid</DataTableHeaderCell>
+              <DataTableHeaderCell className="pr-2">Highlights</DataTableHeaderCell>
+              <DataTableHeaderCell className="pr-2">Hue</DataTableHeaderCell>
+              <DataTableHeaderCell className="pr-2">Clip</DataTableHeaderCell>
+              <DataTableHeaderCell><span className="sr-only">Actions</span></DataTableHeaderCell>
+            </tr>
+          </DataTableHead>
           <tbody>
             {rows.map((row) => (
               <tr key={row.atSec} className={pickedAt === row.atSec ? 'bg-port-accent/10' : undefined}>
@@ -52,7 +62,7 @@ function RoleTable({ title, role, onPick, pickedAt }) {
               </tr>
             ))}
           </tbody>
-        </table>
+        </DataTable>
       </div>
       {role.vsTarget && (
         <p className="text-[11px] text-port-text-muted">

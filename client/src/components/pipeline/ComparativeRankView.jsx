@@ -16,6 +16,7 @@ import BrailleSpinner from '../BrailleSpinner';
 import { getComparativeRank, runComparativeRank } from '../../services/apiPipeline';
 import { useAsyncAction } from '../../hooks/useAsyncAction';
 import ListLoadError from '../ui/ListLoadError';
+import DataTable, { DataTableHead, DataTableHeaderCell } from '../ui/DataTable';
 
 const fmtRating = (r) => (Number.isFinite(r) ? Math.round(r) : '—');
 
@@ -101,15 +102,15 @@ export default function ComparativeRankView({ seriesId, hasContent }) {
         </div>
       ) : status === 'complete' && ranking.length ? (
         <div className="overflow-x-auto rounded-lg border border-port-border">
-          <table className="w-full text-sm">
-            <thead>
+          <DataTable caption="Comparative issue ranking" className="w-full text-sm">
+            <DataTableHead>
               <tr className="text-[11px] uppercase tracking-wider text-gray-500 bg-port-bg/60">
-                <th className="text-left font-medium px-3 py-2">#</th>
-                <th className="text-left font-medium px-3 py-2">Issue</th>
-                <th className="text-right font-medium px-3 py-2">Elo</th>
-                <th className="text-right font-medium px-3 py-2">W–L</th>
+                <DataTableHeaderCell className="text-left font-medium px-3 py-2">#</DataTableHeaderCell>
+                <DataTableHeaderCell className="text-left font-medium px-3 py-2">Issue</DataTableHeaderCell>
+                <DataTableHeaderCell className="text-right font-medium px-3 py-2">Elo</DataTableHeaderCell>
+                <DataTableHeaderCell className="text-right font-medium px-3 py-2">W–L</DataTableHeaderCell>
               </tr>
-            </thead>
+            </DataTableHead>
             <tbody>
               {ranking.map((row) => (
                 <tr
@@ -129,7 +130,7 @@ export default function ComparativeRankView({ seriesId, hasContent }) {
                 </tr>
               ))}
             </tbody>
-          </table>
+          </DataTable>
         </div>
       ) : (
         <p className="text-xs text-gray-500 italic">
