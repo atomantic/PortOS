@@ -1,7 +1,11 @@
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import express from '../lib/http/index.js';
 import { request } from '../lib/testHelper.js';
 import { errorMiddleware } from '../lib/errorHandler.js';
+import { expectHostDetailsHidden } from '../test/helpers/hostControlTestHarness.js';
 import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../lib/mockPathsDataRoot.js';
 
 const { auth, settings, discover } = vi.hoisted(() => ({
@@ -70,6 +74,21 @@ describe('Code Animation execution route auth gates', () => {
       .post('/api/code-animation/execution/probe');
     expect(probeRefused.status).toBe(403);
     expect(probeRefused.body.code).toBe('HOST_CONTROL_FORBIDDEN');
+  });
+
+  it('gives the path and fingerprint of Blender to an operator only', async () => {
+    const dir = realpathSync(mkdtempSync(join(tmpdir(), 'HOST-blender-')));
+    const executable = join(dir, 'blender');
+    writeFileSync(executable, '', { mode: 0o755 });
+    settings.current = { codeAnimationExecution: { blender: { executable, executionMode: 'trusted-local', engine: 'CYCLES' } } };
+    try {
+      const { device, operator } = await expectHostDetailsHidden(['/api/code-animation/execution', router], '', /HOST-/);
+      const { executable: path, fingerprint, ...open } = operator.tools.blender;
+      expect([path, fingerprint]).toEqual([executable, expect.any(String)]);
+      expect(device).toEqual({ ...operator, tools: { blender: open } });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it('enforces authGate when auth is enabled and admits verified operator sessions', async () => {

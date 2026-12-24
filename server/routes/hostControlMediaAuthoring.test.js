@@ -195,10 +195,10 @@ describe('media authoring behind the default-deny gate (#9512, #9869, #16114)', 
     await expectAuthorizedWorkflows({ auth, mounts, workflows: reads });
   });
 
-  it('keeps the remembered release answers out of the posting platforms a remote device reads (#26131)', async () => {
+  it('keeps the posting account and the remembered release answers out of the platforms a remote device reads (#26131, #26189)', async () => {
     const read = async (address) => (await callRoute(await hostControlApp(address, mounts), ['get', '/api/music-video/publish/platforms'])).body.platforms;
-    expect(await read('192.0.2.10')).toEqual({ x: { enabled: true, account: 'example' }, distrokid: { enabled: true, account: null } });
-    expect((await read('127.0.0.1')).distrokid.defaults).toEqual({ songwriterFirstName: 'Example' });
+    expect(await read('192.0.2.10')).toEqual({ x: { enabled: true }, distrokid: { enabled: true } });
+    expect(await read('127.0.0.1')).toMatchObject({ x: { account: 'example' }, distrokid: { defaults: { songwriterFirstName: 'Example' } } });
   });
 
   it('analyzes a library reference only under operator authority and never accepts a URL', async () => {

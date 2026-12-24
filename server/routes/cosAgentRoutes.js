@@ -13,7 +13,7 @@ import { getHealthStatus, runHealthCheck } from '../services/cos/cosHealthMonito
 // Lifecycle transitions go through the facade (#3450).
 import * as agentOrchestrator from '../services/agent/agentOrchestrator.js';
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';
-import { toAgentListItems } from '../lib/cos/cosAgentListProjection.js';
+import { toAgentListItems, withoutHostDetails } from '../lib/cos/cosAgentListProjection.js';
 import { requestHasHostControl } from '../lib/requestOrigin.js';
 import { isFederatableCosAgent } from '../lib/cos/cosFederationPolicy.js';
 import { retryHoldOwnerId } from '../lib/taskRetryHold.js';
@@ -119,8 +119,9 @@ router.get('/agents', asyncHandler(async (req, res) => {
     getAgents(),
     active ? getTaskView({ kind: 'queue' }) : null,
   ]);
-  // A paired peer or password-free remote caller never sees private-security, machine-local or Privacy-Vault runs.
-  const forPeer = list => hostControl ? list : list.filter(isFederatableCosAgent);
+  // A paired peer or password-free remote caller never sees private-security, machine-local or Privacy-Vault runs,
+  // nor the folders and launch line of the others.
+  const forPeer = list => hostControl ? list : list.filter(isFederatableCosAgent).map(withoutHostDetails);
   if (!active) return res.json(toAgentListItems(forPeer(agents)));
 
   const resident = new Map(agents.map(agent => [agent.id, agent]));

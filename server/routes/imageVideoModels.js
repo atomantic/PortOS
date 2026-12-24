@@ -24,6 +24,8 @@ import {
   removeUserModelEntry,
 } from '../lib/mediaModels.js';
 import { publicTextEncoderOption, videoTextEncoderOptions } from '../lib/video/videoTextEncoders.js';
+import { withoutPaths } from '../lib/objects.js';
+import { requestHasHostControl } from '../lib/requestOrigin.js';
 import { validateRequest } from '../lib/validateRequest.js';
 import { addModelFromHuggingface } from '../services/mediaModelInstall.js';
 import { getMediaModelStorage } from '../services/mediaModelStorage.js';
@@ -39,8 +41,9 @@ const router = Router();
 // would make a downloaded encoder impossible to delete from this UI.
 const HF_HUB_DIR = getHfCacheRoot;
 
-router.get('/', asyncHandler(async (_req, res) => {
-  res.json(await getMediaModelStorage());
+router.get('/', asyncHandler(async (req, res) => {
+  const storage = await getMediaModelStorage();
+  res.json(requestHasHostControl(req) ? storage : withoutPaths(storage, 'hubDir'));
 }));
 
 // GET /registry — the media-model registry as the manager UI needs it:

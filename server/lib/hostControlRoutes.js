@@ -428,8 +428,9 @@ export const HOST_CONTROL_GET_ROUTES = Object.freeze([
   'GET /api/settings/credentials',
   // Probes the host Python runtime and lists unshared local model inventory (#24422).
   'GET /api/settings/media-share-candidates',
-  // Which binaries, args and endpoints a provider can run with (#8721).
+  // Which binaries, args and endpoints a provider can run with (#8721), and the launch wrappers' commands (#26189).
   'GET /api/providers/:id/execution-options',
+  'GET /api/providers/bootstraps',
   // The managed browser carries the operator's signed-in sessions and saves
   // downloads silently, so listing its pages/downloads or reading its PM2 logs
   // is operator work (#12488, #18224); browser and harness update checks belong

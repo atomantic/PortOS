@@ -15,6 +15,7 @@
  */
 
 import { getSettings } from '../settings.js';
+import { scrubHomePath } from '../../lib/homePath.js';
 import { getImageModels } from '../../lib/mediaModels.js';
 import { getSetupCheck } from './setup.js';
 import { isFlux2VenvHealthy, FLUX2_KV_PIPELINE_CLASS, FLUX2_VENV_DEFAULT } from '../../lib/pythonSetup.js';
@@ -115,8 +116,8 @@ export async function diagnoseLocalRuntime({ modelId: requestedModelId, settings
       return verdict({
         readiness: UNAVAILABLE,
         reason: baseHealthy
-          ? `The shared torch image runtime is installed but too old for ${model.pipelineClass} — it needs an update (${FLUX2_VENV_DEFAULT})`
-          : `The shared torch image runtime is not installed or healthy (expected at ${FLUX2_VENV_DEFAULT})`,
+          ? `The shared torch image runtime is installed but too old for ${model.pipelineClass} — it needs an update (${scrubHomePath(FLUX2_VENV_DEFAULT)})`
+          : `The shared torch image runtime is not installed or healthy (expected at ${scrubHomePath(FLUX2_VENV_DEFAULT)})`,
         remedy: {
           kind: IMAGE_RUNTIME_REMEDY.INSTALL_TORCH_VENV,
           label: baseHealthy ? 'Update runtime' : 'Install runtime',
@@ -143,7 +144,7 @@ export async function diagnoseLocalRuntime({ modelId: requestedModelId, settings
       reason: `Python architecture ${setup.interpreterArch || 'unknown'} is incompatible with this ${setup.hostArch || 'host'} runtime`,
       remedy: {
         kind: IMAGE_RUNTIME_REMEDY.SWITCH_PYTHON,
-        label: setup.suggestedArm64Python ? `Switch to ${setup.suggestedArm64Python}` : 'Choose a matching Python',
+        label: setup.suggestedArm64Python ? `Switch to ${scrubHomePath(setup.suggestedArm64Python)}` : 'Choose a matching Python',
         pythonPath: setup.suggestedArm64Python || null,
       },
     });
