@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { act, render, screen, fireEvent } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter } from '../../../lib/router/index.js';
+import { Link, MemoryRouter, Route, Routes } from '../../../lib/router/index.js';
 
 vi.mock('../../../services/apiDigitalTwin.js', () => ({
   getAvatarBio: vi.fn(),
@@ -20,6 +20,7 @@ vi.mock('../../../services/apiDefaultModel.js', async (importOriginal) => ({
   getActiveProvider,
 }));
 vi.mock('../../ui/Toast');
+vi.mock('../../../lib/clipboard.js', () => ({ copyToClipboard: vi.fn(async () => true) }));
 
 import AvatarBioTab from './AvatarBioTab';
 import { getAvatarBio, polishAvatarBio } from '../../../services/apiDigitalTwin.js';
@@ -123,4 +124,62 @@ it('keeps focus on the chosen length and the old draft uncopyable until the new 
   expect(screen.getByRole('button', { name: 'Persona' })).toHaveFocus();
   expect(screen.getByRole('button', { name: 'Persona' })).toHaveAttribute('aria-pressed', 'true');
   expect(screen.getByRole('button', { name: 'Blurb' })).toHaveAttribute('aria-pressed', 'false');
+});
+
+describe('a refined bio that was not copied (#26856)', () => {
+  const QUESTION = 'Discard the refined bio that you did not copy?';
+  const refine = () => screen.getByRole('button', { name: 'Refine with AI' });
+  const renderRefined = async (user) => {
+    vi.clearAllMocks();
+    getActiveProvider.mockResolvedValue({ id: 'llm', name: 'Example LLM' });
+    getAvatarBio.mockResolvedValue(BIO);
+    polishAvatarBio.mockReset().mockResolvedValueOnce({ content: 'First text', tokenEstimate: 10 });
+    render(
+      <MemoryRouter initialEntries={['/bio']}>
+        <Link to="/other">Leave</Link>
+        <Routes><Route path="/bio" element={<AvatarBioTab />} /><Route path="/other" element={<p>Other page</p>} /></Routes>
+      </MemoryRouter>
+    );
+    await screen.findByText('Draft');
+    await user.click(refine());
+    await screen.findByText('First text');
+  };
+
+  it('asks before another length or page drops it, and not once it is copied', async () => {
+    const user = userEvent.setup();
+    await renderRefined(user);
+    await user.click(screen.getByRole('button', { name: 'Persona' }));
+    expect(screen.queryByText(QUESTION)).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Blurb' }));
+    expect(screen.getByText(QUESTION)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Keep it' }));
+    expect(screen.getByRole('button', { name: 'Persona' })).toHaveAttribute('aria-pressed', 'true');
+    await user.click(screen.getByRole('link', { name: 'Leave' }));
+    expect(screen.getByText(QUESTION)).toBeInTheDocument();
+    expect(screen.queryByText('Other page')).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Keep it' }));
+
+    await user.click(screen.getByRole('button', { name: 'Copy the refined bio' }));
+    await user.click(screen.getByRole('link', { name: 'Leave' }));
+    expect(await screen.findByText('Other page')).toBeInTheDocument();
+  });
+
+  it.each([
+    ['fails', () => polishAvatarBio.mockRejectedValueOnce(new Error('offline'))],
+    ['cannot be read', () => polishAvatarBio.mockResolvedValueOnce({ error: 'Failed to parse', rawResponse: 'x' })],
+  ])('asks before a second run, and keeps the text when that run %s', async (_how, arrange) => {
+    const user = userEvent.setup();
+    await renderRefined(user);
+    arrange();
+    await user.click(refine());
+    expect(polishAvatarBio).toHaveBeenCalledTimes(1);
+    await user.click(screen.getByRole('button', { name: 'Discard' }));
+    expect(polishAvatarBio).toHaveBeenCalledTimes(2);
+    expect(screen.getByText('First text')).toBeInTheDocument();
+    polishAvatarBio.mockResolvedValueOnce({ content: 'Second text', tokenEstimate: 10 });
+    await user.click(refine());
+    await user.click(screen.getByRole('button', { name: 'Discard' }));
+    expect(await screen.findByText('Second text')).toBeInTheDocument();
+    expect(screen.queryByText('First text')).toBeNull();
+  });
 });

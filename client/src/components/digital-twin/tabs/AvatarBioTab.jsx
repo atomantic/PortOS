@@ -21,6 +21,8 @@ import useDefaultModel, { defaultModelSelection } from '../../../hooks/useDefaul
 import { pickedSelection } from '../../../lib/providers/providerModels';
 import { DefaultModelRunsOn } from '../../models/DefaultModelWidget';
 import useCopied from '../../../hooks/useCopied';
+import useDraftExit from '../../../hooks/useDraftExit.js';
+import UnsavedChangesConfirm from '../../ui/UnsavedChangesConfirm';
 
 const LENGTHS = [
   { id: 'blurb', label: 'Blurb', hint: 'One tight paragraph per section' },
@@ -34,10 +36,10 @@ const SECTION_META = [
   { key: 'whatIKnow', title: 'What I Know', icon: BookOpen, accent: 'text-emerald-400' }
 ];
 
-function CopyButton({ getText, label = 'Copy', ariaLabel, disabled = false }) {
+function CopyButton({ getText, label = 'Copy', ariaLabel, disabled = false, onCopied }) {
   const [copied, copy] = useCopied();
   // The success toast is what announces the copy, so no separate live region.
-  const onCopy = () => copy(getText(), true, 'Copied to clipboard');
+  const onCopy = async () => { if (await copy(getText(), true, 'Copied to clipboard')) onCopied?.(); };
   return (
     <button
       onClick={onCopy}
@@ -64,6 +66,10 @@ export default function AvatarBioTab() {
 
   const [polishing, setPolishing] = useState(false);
   const [polished, setPolished] = useState(null);
+  const [polishedCopied, setPolishedCopied] = useState(false);
+  const [unreadable, setUnreadable] = useState(false);
+  // The refined text is on this page only, until the user copies it.
+  const draft = useDraftExit(Boolean(polished) && !polishedCopied);
 
   // Each length change starts a new generation. A slow in-flight load or refine
   // from a prior length bails on the generation check so its result can't
@@ -96,6 +102,7 @@ export default function AvatarBioTab() {
     // New generation: reset the polish panel and reload the draft for this length.
     const gen = ++genRef.current;
     setPolished(null);
+    setUnreadable(false);
     setPolishing(false);
     loadBio(length, gen);
   }, [length, loadBio]);
@@ -103,17 +110,18 @@ export default function AvatarBioTab() {
   const handlePolish = async () => {
     const gen = genRef.current;
     setPolishing(true);
-    setPolished(null);
+    setUnreadable(false);
     const res = await polishAvatarBio({ length, ...pickedSelection(selection) }, { silent: true })
       .catch((err) => ({ error: err.message }));
 
     if (!mountedRef.current || gen !== genRef.current) return; // length changed mid-refine — drop stale result
     if (res?.error && res.rawResponse) {
-      setPolished(res); // surface the unparseable-response notice inline
+      setUnreadable(true);
     } else if (res?.error) {
       toast.error(res.error);
     } else {
       setPolished(res);
+      setPolishedCopied(false);
       toast.success('Avatar bio refined');
     }
     setPolishing(false);
@@ -149,7 +157,7 @@ export default function AvatarBioTab() {
           {LENGTHS.map(({ id, label, hint }) => (
             <button
               key={id}
-              onClick={() => setLength(id)}
+              onClick={() => { if (id !== length) draft.leave(() => setLength(id)); }}
               aria-pressed={length === id}
               title={hint}
               className={`px-3 py-1.5 min-h-[36px] rounded-md text-sm border transition-colors ${
@@ -238,7 +246,7 @@ export default function AvatarBioTab() {
 
         <div className="flex justify-end">
           <button
-            onClick={handlePolish}
+            onClick={() => draft.leave(handlePolish)}
             disabled={polishing}
             className="port-btn port-btn-primary flex gap-2 min-h-[48px] px-6 py-3"
           >
@@ -250,14 +258,23 @@ export default function AvatarBioTab() {
           </button>
         </div>
 
-        {polished && polished.content && (
+        <UnsavedChangesConfirm
+          guard={draft.exit}
+          question="Discard the refined bio that you did not copy?"
+          cancelText="Keep it"
+          label="Discard the refined bio"
+          onDiscard={draft.discard}
+          variant="box"
+        />
+
+        {polished && (
           <div className="bg-port-bg rounded-lg border border-port-success/30 p-5 space-y-3">
             <div className="flex items-center justify-between">
               <h4 className="text-sm font-semibold text-port-success">Refined bio</h4>
               <div className="flex items-center gap-3">
                 <TwinContextChip context={polished.context} />
                 <span className="text-xs text-gray-500">~{formatCount(polished.tokenEstimate)} tokens</span>
-                <CopyButton getText={() => polished.content} />
+                <CopyButton ariaLabel="Copy the refined bio" getText={() => polished.content} onCopied={() => setPolishedCopied(true)} />
               </div>
             </div>
             <pre className="text-sm text-gray-300 whitespace-pre-wrap break-words font-sans leading-relaxed">
@@ -266,7 +283,7 @@ export default function AvatarBioTab() {
           </div>
         )}
 
-        {polished && polished.error && polished.rawResponse && (
+        {unreadable && (
           <div role="alert" className="flex items-center gap-3 text-sm text-gray-400">
             <AlertCircle size={16} className="text-port-warning" />
             The model response could not be parsed as an avatar bio.
