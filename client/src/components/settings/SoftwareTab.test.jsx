@@ -380,7 +380,7 @@ describe('Settings › Software', () => {
   });
 
   it('checks software and Homebrew together, filters the full list, and shows saved runs', async () => {
-    getSoftwareHistory.mockResolvedValue({ runs: [{ at: '2026-11-03T21:00:00Z', component: 'yt-dlp', kind: 'ytdlp-update', before: '1', after: '2', error: 'brew refused' }] });
+    getSoftwareHistory.mockResolvedValue({ runs: [{ at: '2026-11-03T21:00:00Z', component: 'yt-dlp', kind: 'ytdlp-update', before: '1', after: '2', error: 'brew refused' }, { at: '2026-11-02T21:00:00Z', component: 'Codex CLI', kind: 'harness-update', before: '1.0.0', after: '1.1.0', note: 'updated, updater complained' }] });
     renderTab();
     fireEvent.click(await screen.findByRole('button', { name: 'Check now' }));
     await waitFor(() => expect(getSoftwareInventory).toHaveBeenCalledWith({ fresh: true }));
@@ -391,6 +391,7 @@ describe('Settings › Software', () => {
     expect(screen.queryByText('Node.js')).not.toBeInTheDocument();
     fireEvent.click(screen.getByText('Recent activity'));
     expect(screen.getByText(/brew refused/)).toBeInTheDocument();
+    expect(screen.getByText('updated, updater complained')).toBeInTheDocument();
   });
 
   it.each([

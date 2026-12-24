@@ -44,6 +44,8 @@ vi.mock('../lib/maintenanceDeferredUpdate.js', async () => {
 });
 const supervisor = vi.hoisted(() => ({ spawnHarnessActionSupervisor: vi.fn() }));
 vi.mock('../services/harnessActionSupervisor.js', () => supervisor);
+// The history file lives under the real data root, which tests may not write.
+vi.mock('../services/softwareHistory.js', () => ({ recordSoftwareMaintenance: async () => {} }));
 
 import { createPortOSProviderRoutes } from './providers.js';
 import { __resetHarnessActionGuard } from '../services/harnessActionStream.js';
