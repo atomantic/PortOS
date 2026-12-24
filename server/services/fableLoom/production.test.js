@@ -6,6 +6,7 @@ import { prepareFableLoomImageParams } from '../imageGen/fableLoomParams.js';
 import { initFableLoomSceneImageHook, __testing as sceneImageHookTesting } from '../fableLoomSceneImageHook.js';
 import { initFableLoomSceneVideoHook, __testing as sceneVideoHookTesting } from '../fableLoomSceneVideoHook.js';
 import { withPlaybackClip } from '../../lib/fableLoom/fableLoomClips.js';
+import { HOLD_LOOP_ADDITION } from '../../lib/fableLoom/fableLoomVisualPrompts.js';
 import { fableLoomRunEvents } from './runEvents.js';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { VIDEO_GEN_MODES } from '../../lib/generationModes.js';
@@ -990,8 +991,8 @@ describe('fableLoom production service', () => {
     await finishBatch(run);
     const clips = queueMocks.enqueueJob.mock.calls.map(([job]) => job).filter(({ kind }) => kind === 'video');
     expect(Object.fromEntries(clips.map(({ params }) => [params.fableLoom.transitionId || params.fableLoom.role, params.prompt])))
-      .toEqual({ entry: 'The gate opens', hold: 'The gate opens', 'tr-1': 'She walks on', 'tr-2': 'The gate opens' });
-    expect(clips.some(({ params }) => 'promptAdditions' in params)).toBe(false);
+      .toEqual({ entry: 'The gate opens', hold: `The gate opens\n\n${HOLD_LOOP_ADDITION.text}`, 'tr-1': 'She walks on', 'tr-2': 'The gate opens' });
+    expect(clips.flatMap(({ params }) => params.promptAdditions || [])).toEqual([HOLD_LOOP_ADDITION]);
   });
 
   it('fails a scene whose text was removed and queues nothing for it', async () => {
@@ -1149,16 +1150,20 @@ describe('fableLoom production service', () => {
     expect(await hold()).toMatchObject({ existingAssetId: 'landscape-loop', status: 'already_rendered' });
   });
 
-  it('tells a hold loop without a video prompt what to do in a story without a universe, and never sends it the prose', async () => {
+  it.each([
+    ['without a video prompt, and never sends it the prose', ''],
+    ['with a video prompt', 'Aria asks: left or right?'],
+  ])('tells a hold loop what to do in a story without a universe: %s', async (_case, videoPrompt) => {
     const loom = decisionLoom();
-    Object.assign(loom.episodes[0].nodes[0], { videoPrompt: '', image: 'example-frame.png' });
+    Object.assign(loom.episodes[0].nodes[0], { videoPrompt, image: 'example-frame.png' });
     records.getLoom.mockResolvedValue(loom);
     await startEpisodeProductionBatch('loom-1', 'ep-1', { videoMode: 'local', assetTypes: ['video_hold'] });
     await vi.waitFor(() => expect(queueMocks.enqueueJob).toHaveBeenCalled());
     const { prompt, promptAdditions, fableLoom } = queueMocks.enqueueJob.mock.calls[0][0].params;
     expect(fableLoom.role).toBe('hold');
-    expect(prompt).toMatch(/^Hold loop: .*Nobody speaks/);
-    expect(promptAdditions).toEqual([{ id: 'hold-loop', label: 'Hold loop', text: prompt }]);
+    const [addition] = promptAdditions;
+    expect(promptAdditions).toEqual([{ id: 'hold-loop', label: 'Hold loop', text: expect.stringMatching(/^Hold loop: .*Nobody speaks/) }]);
+    expect(prompt).toBe([videoPrompt, addition.text].filter(Boolean).join('\n\n'));
   });
 
   it('starts each clip of a draft or unbound scene from the image the same batch made', async () => {
