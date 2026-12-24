@@ -36,6 +36,7 @@ import {
 } from '../lib/post/postValidation.js';
 import * as postService from '../services/meatspace/meatspacePost.js';
 import { recordPostFunnelStep } from '../services/meatspace/meatspacePostFunnel.js';
+import { completeNotificationActions, NOTIFICATION_TYPES } from '../services/notifications.js';
 import { reviewEvents } from '../services/review.js';
 // Named at their declaring modules, not through a re-export off meatspacePost.js
 // (that convenience re-export closed a static import cycle — issue #5690).
@@ -57,6 +58,15 @@ import * as morseService from '../services/meatspace/meatspacePostMorse.js';
 // for the lifetime of the process.
 
 const router = Router();
+
+/** After today's POST or training is saved: count it, and take the reminder that asked for it out of the bell. */
+async function noteCompleted() {
+  await recordPostFunnelStep('completed');
+  // The result is saved, so a failure here must not make the page send it again.
+  await completeNotificationActions(({ type }) => type === NOTIFICATION_TYPES.DAILY_POST_REMINDER)
+    .catch((err) => console.error(`❌ POST reminder could not be cleared from the bell: ${err.message}`));
+  reviewEvents.emit('queue:changed');
+}
 
 // =============================================================================
 // POST (Power On Self Test)
@@ -125,8 +135,7 @@ router.get('/post/sessions/:id', asyncHandler(async (req, res) => {
 router.post('/post/sessions', asyncHandler(async (req, res) => {
   const data = validateRequest(postSessionSubmitSchema, req.body);
   const session = await postService.submitPostSession(data);
-  await recordPostFunnelStep('completed');
-  reviewEvents.emit('queue:changed');
+  await noteCompleted();
   res.status(201).json(session);
 }));
 
@@ -386,8 +395,7 @@ router.post('/post/drill-cache/fill', asyncHandler(async (req, res) => {
 router.post('/post/training', asyncHandler(async (req, res) => {
   const data = validateRequest(trainingEntrySchema, req.body);
   const entry = await trainingService.submitTrainingEntry(data);
-  await recordPostFunnelStep('completed');
-  reviewEvents.emit('queue:changed');
+  await noteCompleted();
   res.status(201).json(entry);
 }));
 
@@ -398,8 +406,7 @@ router.post('/post/training', asyncHandler(async (req, res) => {
 router.post('/post/training/runs', asyncHandler(async (req, res) => {
   const data = validateRequest(trainingRunSubmitSchema, req.body);
   const run = await trainingService.submitTrainingRun(data);
-  await recordPostFunnelStep('completed');
-  reviewEvents.emit('queue:changed');
+  await noteCompleted();
   res.status(201).json(run);
 }));
 
@@ -514,7 +521,7 @@ router.post('/post/memory-items/:id/practice', asyncHandler(async (req, res) => 
   const data = validateRequest(memoryPracticeSchema, req.body);
   const result = await memoryService.submitPractice(req.params.id, data);
   if (!result) throw new ServerError('Memory item not found', { status: 404, code: 'NOT_FOUND' });
-  await recordPostFunnelStep('completed');
+  await noteCompleted();
   res.json(result);
 }));
 

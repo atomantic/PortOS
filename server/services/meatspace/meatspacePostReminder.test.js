@@ -40,7 +40,7 @@ vi.mock('../instanceFeatures.js', () => ({
   isInstanceFeatureEnabled: vi.fn().mockResolvedValue(true),
 }));
 vi.mock('../notifications.js', () => ({
-  addNotification: vi.fn().mockResolvedValue({ id: 'n1' }),
+  replaceByMetadata: vi.fn().mockResolvedValue({ id: 'n1' }),
   getNotifications: vi.fn().mockResolvedValue([]),
   NOTIFICATION_TYPES: { DAILY_POST_REMINDER: 'daily_post_reminder' },
   PRIORITY_LEVELS: { LOW: 'low' }
@@ -55,7 +55,7 @@ const { getPostConfig } = await import('./postConfig.js');
 const { getPostSessions } = await import('./postSessionHistory.js');
 const { getAllTrainingEntries } = await import('../postTrainingLogStore.js');
 const { isInstanceFeatureEnabled } = await import('../instanceFeatures.js');
-const { addNotification, getNotifications } = await import('../notifications.js');
+const { replaceByMetadata, getNotifications } = await import('../notifications.js');
 const { recordPostFunnelStep } = await import('./meatspacePostFunnel.js');
 const {
   registerPostReminderSchedule,
@@ -84,12 +84,14 @@ describe('firePostReminderIfIncomplete', () => {
   it('nudges to the POST launcher when no session exists at all', async () => {
     await firePostReminderIfIncomplete();
 
-    expect(addNotification).toHaveBeenCalledTimes(1);
-    expect(addNotification.mock.calls[0][0]).toMatchObject({
+    expect(replaceByMetadata).toHaveBeenCalledTimes(1);
+    expect(replaceByMetadata.mock.calls[0][2]).toMatchObject({
       type: 'daily_post_reminder',
       priority: 'low',
       link: '/post/launcher?start=one&from=reminder'
     });
+    // The reminder of an earlier day says "today" and goes.
+    expect(replaceByMetadata.mock.calls[0].slice(0, 2)).toEqual(['actionId', 'product:daily-post']);
     expect(recordPostFunnelStep).toHaveBeenCalledWith('shown', 'reminder');
   });
 
@@ -98,7 +100,7 @@ describe('firePostReminderIfIncomplete', () => {
 
     await firePostReminderIfIncomplete();
 
-    expect(addNotification).not.toHaveBeenCalled();
+    expect(replaceByMetadata).not.toHaveBeenCalled();
   });
 
   it('does not nag once a training entry exists for today in the user timezone', async () => {
@@ -108,7 +110,7 @@ describe('firePostReminderIfIncomplete', () => {
 
     await firePostReminderIfIncomplete();
 
-    expect(addNotification).not.toHaveBeenCalled();
+    expect(replaceByMetadata).not.toHaveBeenCalled();
   });
 
   it('nags when the only training entry is from yesterday in the user timezone', async () => {
@@ -118,7 +120,7 @@ describe('firePostReminderIfIncomplete', () => {
 
     await firePostReminderIfIncomplete();
 
-    expect(addNotification).toHaveBeenCalledTimes(1);
+    expect(replaceByMetadata).toHaveBeenCalledTimes(1);
   });
 
   it('nags when every session on record is from a different local day', async () => {
@@ -126,7 +128,7 @@ describe('firePostReminderIfIncomplete', () => {
 
     await firePostReminderIfIncomplete();
 
-    expect(addNotification).toHaveBeenCalledTimes(1);
+    expect(replaceByMetadata).toHaveBeenCalledTimes(1);
   });
 
   it('falls back to stored date when a legacy session has no timestamp instant', async () => {
@@ -134,7 +136,7 @@ describe('firePostReminderIfIncomplete', () => {
 
     await firePostReminderIfIncomplete();
 
-    expect(addNotification).not.toHaveBeenCalled();
+    expect(replaceByMetadata).not.toHaveBeenCalled();
   });
 
   it('ignores an undatable session missing both timestamps and date rather than crashing', async () => {
@@ -142,7 +144,7 @@ describe('firePostReminderIfIncomplete', () => {
 
     await firePostReminderIfIncomplete();
 
-    expect(addNotification).toHaveBeenCalledTimes(1);
+    expect(replaceByMetadata).toHaveBeenCalledTimes(1);
   });
 
   it('does not nag once a training entry has been completed today', async () => {
@@ -152,7 +154,7 @@ describe('firePostReminderIfIncomplete', () => {
 
     await firePostReminderIfIncomplete();
 
-    expect(addNotification).not.toHaveBeenCalled();
+    expect(replaceByMetadata).not.toHaveBeenCalled();
   });
 
   it('nags when training entries are only from a different local day', async () => {
@@ -162,7 +164,7 @@ describe('firePostReminderIfIncomplete', () => {
 
     await firePostReminderIfIncomplete();
 
-    expect(addNotification).toHaveBeenCalledTimes(1);
+    expect(replaceByMetadata).toHaveBeenCalledTimes(1);
   });
 
   it('suppresses reminders for an evening training run matching today in the user local timezone', async () => {
@@ -175,7 +177,7 @@ describe('firePostReminderIfIncomplete', () => {
 
     await firePostReminderIfIncomplete();
 
-    expect(addNotification).not.toHaveBeenCalled();
+    expect(replaceByMetadata).not.toHaveBeenCalled();
   });
 
   // Regression: sessions are day-bucketed server-side by a raw-UTC
@@ -194,7 +196,7 @@ describe('firePostReminderIfIncomplete', () => {
 
     await firePostReminderIfIncomplete();
 
-    expect(addNotification).toHaveBeenCalledTimes(1);
+    expect(replaceByMetadata).toHaveBeenCalledTimes(1);
   });
 });
 
