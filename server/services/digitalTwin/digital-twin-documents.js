@@ -191,6 +191,7 @@ async function updateDocumentLeased(id, updates, operatorAuthored) {
 
   // Update metadata
   if (updates.title) docMeta.title = updates.title;
+  if (updates.category) docMeta.category = updates.category;
   if (updates.enabled !== undefined) docMeta.enabled = updates.enabled;
   if (updates.priority !== undefined) {
     docMeta.priority = updates.priority;

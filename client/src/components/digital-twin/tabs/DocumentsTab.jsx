@@ -39,6 +39,10 @@ import { DOCUMENT_CATEGORIES } from '../constants';
 import { onRovingListKeyDown } from '../../../lib/a11yKeyboard.js';
 import { timeAgo } from '../../../lib/formatters';
 
+// Behavioral tests are written elsewhere.
+const CATEGORY_OPTIONS = Object.entries(DOCUMENT_CATEGORIES).filter(([key]) => key !== 'behavioral')
+  .map(([key, { label }]) => <option key={key} value={key}>{label}</option>);
+
 const EMPTY_DOC = { filename: '', title: '', category: 'core', content: '' };
 const fetchDocuments = () => getDigitalTwinDocuments({ silent: true });
 
@@ -215,6 +219,13 @@ export default function DocumentsTab({ onRefresh }) {
       onRefresh();
     });
   };
+
+  const handleCategory = (category) => runMutation(async () => {
+    const saved = await updateDigitalTwinDocument(selectedDoc.id, { category });
+    applyUpdated(selectedDoc, saved?.id ? saved : { category });
+    toast.success('Category saved');
+    onRefresh();
+  });
 
   const saveWeight = async (doc, weight) => {
     const save = { next: weight };
@@ -450,9 +461,21 @@ export default function DocumentsTab({ onRefresh }) {
                       <button type="button" onClick={() => setTitleDraft(null)} disabled={mutating} className="port-btn port-btn-secondary min-h-[40px]">Cancel</button>
                     </form>
                   )}
-                  <span className={`hidden sm:inline text-xs px-2 py-0.5 rounded shrink-0 ${DOCUMENT_CATEGORIES[categoryOf(selectedDoc)].color}`}>
-                    {DOCUMENT_CATEGORIES[categoryOf(selectedDoc)].label}
-                  </span>
+                  {inPrompts ? (
+                    <select
+                      aria-label="Document category"
+                      value={categoryOf(selectedDoc)}
+                      disabled={mutating}
+                      onChange={(e) => handleCategory(e.target.value)}
+                      className="min-h-[40px] pointer-coarse:min-h-11 max-w-40 px-2 text-xs bg-port-bg border border-port-border rounded text-port-text disabled:opacity-50"
+                    >
+                      {CATEGORY_OPTIONS}
+                    </select>
+                  ) : (
+                    <span className={`hidden sm:inline text-xs px-2 py-0.5 rounded shrink-0 ${DOCUMENT_CATEGORIES.behavioral.color}`}>
+                      {DOCUMENT_CATEGORIES.behavioral.label}
+                    </span>
+                  )}
                   {selectedDoc.version && (
                     <span className="hidden sm:inline text-xs text-gray-500 shrink-0">v{selectedDoc.version}</span>
                   )}
@@ -618,9 +641,7 @@ export default function DocumentsTab({ onRefresh }) {
               onChange={(e) => setNewDoc({ ...newDoc, category: e.target.value })}
               className="w-full px-3 py-3 min-h-[44px] bg-port-bg border border-port-border rounded-lg text-white"
             >
-              {Object.entries(DOCUMENT_CATEGORIES).filter(([key]) => key !== 'behavioral').map(([key, config]) => (
-                <option key={key} value={key}>{config.label}</option>
-              ))}
+              {CATEGORY_OPTIONS}
             </select>
           </FormField>
 
