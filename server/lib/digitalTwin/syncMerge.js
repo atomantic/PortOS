@@ -397,28 +397,23 @@ function mergeTraits(local, remote) {
 }
 
 /**
- * Merge the analyzed personality-trait confidence block (meta.confidence). The
- * per-dimension scores accumulate monotonically as enrichment answers are
- * processed on a machine (digital-twin-enrichment.js boosts then clamps to 1),
- * so the union that loses no analysis is max-per-dimension — mirroring how
- * mergeEnrichment maxes questionsAnswered. `overall` is recomputed as the mean
- * of the merged dimensions (matching the enrichment formula), `lastCalculated`
- * takes the newer stamp, and `gaps` are carried from the more-recently-calculated
- * side (advisory only — a local enrichment answer regenerates them). Key-presence
- * guarded: a peer that sends no confidence can't blank the local analysis.
+ * Merge the analyzed personality-trait confidence block (meta.confidence).
+ * Key-presence guarded: a peer that sends no confidence can't blank the local
+ * analysis. The local estimate is counted again from the documents and answers
+ * after each change, so the newer one wins whole and a lowered score stays lower.
  * A model's scores and the local estimate (`source`) are different measures, so
  * those never mix: the newer block wins whole, and the model's wins a tie. The
- * same holds for two model runs, told apart by `scoredAt`: the newer run wins, so
- * a lower score stays lower. A block without that time comes from an older version
- * and merges as one run, which then has the time of the other side.
+ * same holds for two model runs, told apart by `scoredAt`. A model block without
+ * that time comes from an older version and merges as one run, the higher score per
+ * dimension, which then has the time of the other side.
  */
 export function mergeConfidence(local, remote) {
   if (!isPlainObject(remote)) return { merged: local, changed: false };
   if (!isPlainObject(local)) return { merged: remote, changed: true };
 
-  if (local.source !== remote.source) {
+  if (local.source !== 'model' || remote.source !== 'model') {
     const remoteWins = compareNewerWins(remote.lastCalculated, local.lastCalculated)
-      || (remote.source === 'model' && !compareNewerWins(local.lastCalculated, remote.lastCalculated));
+      || (local.source !== 'model' && remote.source === 'model' && !compareNewerWins(local.lastCalculated, remote.lastCalculated));
     return remoteWins ? { merged: remote, changed: true } : { merged: local, changed: false };
   }
 
