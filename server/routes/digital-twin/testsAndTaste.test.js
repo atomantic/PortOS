@@ -16,6 +16,7 @@ vi.mock('../../services/digitalTwin/digital-twin.js', () => ({
   addTestsToSuite: vi.fn(),
   getPersonaById: vi.fn(),
   getTestHistory: vi.fn(),
+  getRunDetails: vi.fn(),
   generateDynamicTests: vi.fn(),
   parseValuesAlignmentSuite: vi.fn(),
   runValuesAlignmentTests: vi.fn(),
@@ -89,6 +90,14 @@ describe('Digital Twin behavioral test routes', () => {
     expect(response.status).toBe(400);
     expect(response.body.code).toBe('VALIDATION_ERROR');
     expect(history).not.toHaveBeenCalled();
+  });
+
+  it('GET /test-runs/:runId returns what each test got, or null when none was kept', async () => {
+    const tests = [{ testId: 1, testName: 'Example', result: 'failed', reasoning: 'Too cold' }];
+    twin.getRunDetails.mockResolvedValueOnce(tests).mockResolvedValueOnce(null);
+    expect((await request(app).get(`${base}/test-runs/run-1`)).body).toEqual({ tests });
+    expect(twin.getRunDetails).toHaveBeenCalledExactlyOnceWith('run-1');
+    expect((await request(app).get(`${base}/test-runs/run-2`)).body).toEqual({ tests: null });
   });
 
   it.each(suites)('POST $path/run forwards selected tests and a verified persona', async ({ path, run }) => {

@@ -18,6 +18,7 @@ import {
 } from './digital-twin-helpers.js';
 import { loadMeta, mutateMeta, cache, CACHE_TTL_MS } from './digital-twin-meta.js';
 import { getDigitalTwinForPrompt } from './digital-twin-context.js';
+import { saveRunDetails } from './digital-twin-run-details.js';
 
 export const EVALUATION_HISTORY_LIMIT = 50;
 
@@ -111,6 +112,9 @@ export function createEvaluationSuiteRunner({
           ...(Array.isArray(latest[historyKey]) ? latest[historyKey] : [])
         ].slice(0, EVALUATION_HISTORY_LIMIT);
       });
+      // The run is paid for and its answers are only in this reply, so a failed write here must not lose them.
+      await saveRunDetails(historyKey, historyEntry.runId, results)
+        .catch(err => console.error(`❌ The details of a Digital Twin test run were not saved: ${err.message}`));
     }
 
     console.log(`${logPrefix}: ${positive}/${total} ${verdicts.positive}${notScored > 0 ? `, ${notScored} not scored` : ''}`);

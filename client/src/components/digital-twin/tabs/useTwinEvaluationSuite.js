@@ -15,6 +15,7 @@ import { useState, useEffect, useRef } from 'react';
 import toast from '../../ui/Toast';
 import useMounted from '../../../hooks/useMounted';
 import { toastRunDone } from '../RunScore';
+import { RECENT_RUNS } from '../constants';
 
 /**
  * Shared lifecycle for the Digital Twin evaluation-suite panels (M34 P6) —
@@ -80,7 +81,7 @@ export function useTwinEvaluationSuite({
     // than blocking the whole panel.
     const [{ tests, error }, historyData] = await Promise.all([
       getTests({ silent: true }).then((tests) => ({ tests, error: null }), (error) => ({ tests: [], error })),
-      getHistory(5, { silent: true }).catch(() => [])
+      getHistory(RECENT_RUNS, { silent: true }).catch(() => [])
     ]);
     if (!mountedRef.current) return;
     setLoadError(error);
@@ -134,7 +135,7 @@ export function useTwinEvaluationSuite({
         personaName: r.personaName,
         [countField]: r[countField]
       }));
-    if (fresh.length) setHistory(prev => [...fresh, ...prev].slice(0, 5));
+    if (fresh.length) setHistory(prev => [...fresh, ...prev].slice(0, RECENT_RUNS));
     runningRef.current = false;
     setRunning(false);
 

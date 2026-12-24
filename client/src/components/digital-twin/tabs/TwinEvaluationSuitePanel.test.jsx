@@ -1,10 +1,14 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { render as renderBare, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { pressControl } from '../../../test/pressControl.js';
 import useBusyControlFocus from '../../../hooks/useBusyControlFocus.js';
 
 vi.mock('../../ui/Toast');
+vi.mock('../../../services/apiDigitalTwin.js', () => ({ getDigitalTwinRunDetails: vi.fn() }));
+
+import { MemoryRouter } from '../../../lib/router/index.js';
+import { getDigitalTwinRunDetails } from '../../../services/apiDigitalTwin.js';
 
 import TwinEvaluationSuitePanel, { SuiteModelResponses } from './TwinEvaluationSuitePanel';
 
@@ -12,6 +16,7 @@ import TwinEvaluationSuitePanel, { SuiteModelResponses } from './TwinEvaluationS
 // load-error state with Retry, never collapse into the genuinely-empty
 // "No suite" copy. These tests cover both the failure and empty responses.
 
+const render = (ui) => renderBare(ui, { wrapper: MemoryRouter });
 const StubIcon = (props) => <svg data-testid="stub-icon" {...props} />;
 
 const makeSuite = (overrides = {}) => ({
@@ -202,4 +207,17 @@ describe('TwinEvaluationSuitePanel tests that were not scored', () => {
     expect(table).toHaveTextContent('100%(2/2)');
     expect(screen.getByText(/2\/2 aligned • 1 not scored/)).toBeInTheDocument();
   });
+});
+
+it('opens a recent run with the verdicts of its own suite (#26791)', async () => {
+  getDigitalTwinRunDetails.mockResolvedValue({ tests: [{ testId: 1, testName: 'Trolley', result: 'misaligned', reasoning: 'Chose the lie.' }] });
+  renderPanel(makeSuite({
+    getTests: vi.fn().mockResolvedValue([{ testId: 1, testName: 'Trolley' }]),
+    getHistory: vi.fn().mockResolvedValue([{ runId: 'r1', model: 'm1', score: 0, aligned: 0, total: 1, timestamp: new Date().toISOString() }]),
+    statusMap: { misaligned: { label: 'Misaligned', color: 'x y' } },
+  }));
+  await userEvent.click(await screen.findByRole('button', { name: /0\/1 aligned/ }));
+  const item = await screen.findByRole('listitem');
+  expect(item).toHaveTextContent('1. Trolley — Misaligned');
+  expect(within(item).getByText('Chose the lie.')).toBeInTheDocument();
 });
