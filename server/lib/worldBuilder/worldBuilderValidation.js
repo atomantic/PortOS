@@ -178,9 +178,10 @@ const conceptRunInput = z.object({
   conceptType: z.enum(WORLD_CONCEPT_TYPES).optional(),
   agent: agentInput.optional(),
 }).strict();
-// An assemble run lays out the whole scene, so it names no concept.
+// An assemble run lays out the whole scene, so it names no concept. Without a brief it goes by the pictures alone.
 const assembleRunInput = z.object({
   kind: z.literal('assemble'),
+  brief: brief.optional(),
   agent: agentInput.optional(),
 }).strict();
 // An animate run turns a brief into the scene's beats; a direct run an instruction into its shots and lights.

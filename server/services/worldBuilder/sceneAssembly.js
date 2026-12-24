@@ -203,7 +203,7 @@ async function writeWorldData(owner, data) {
 /** Make the world's scene film. A world that still has one, or has no built model yet, is refused. */
 export async function createWorldScene(projectId) {
   const project = await requireProject(projectId);
-  if (await sceneFilmOwner(project)) throw new ServerError('This world already has a scene. Use Update from assets on its Scene tab instead.', { status: 409, code: 'WORLD_SCENE_EXISTS' });
+  if (await sceneFilmOwner(project)) throw new ServerError('This world already has a scene. Choose Update the scene on its Scene tab instead.', { status: 409, code: 'WORLD_SCENE_EXISTS' });
   const built = await builtConcepts(project);
   if (!built.length) {
     throw new ServerError('Make at least one model in Assets first.', { status: 409, code: 'WORLD_SCENE_NO_MODELS' });
@@ -363,7 +363,7 @@ export async function sceneStills(owner) {
 async function requirePlayingStarter(owner) {
   const { edited } = await updateWorldStarter(owner);
   if (edited.length) {
-    throw new ServerError(`The scene film's own code was edited (${edited.join(', ')}), so it may not shoot or light the scene as directed. Refresh the starter on the Scene tab first.`,
+    throw new ServerError(`The scene film's own code was edited (${edited.join(', ')}), so it may not film or light the scene as you set it. Choose PortOS's version on the Scene tab first.`,
       { status: 409, code: 'WORLD_SCENE_STARTER_EDITED' });
   }
 }

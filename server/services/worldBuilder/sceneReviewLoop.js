@@ -78,13 +78,13 @@ const blocking = (findings) => findings.filter((f) => f.severity === 'blocker' |
  * parsed answer; `save(answer, { signal, expectedRevision })` returns `{ saved, changed, findings, revision }`;
  * `reviewItems(current)` the items to sheet `{ items, total }`; `reviewPrompt(current, sheets)` the
  * reviewer's prompt and `review(prompt, screenshots)` its verdict; `coverage(sheets, total)` what a review
- * records of what it saw. `words` name the agent (`agent`), what it makes (`things`) and its action (`verb`).
+ * records of what it saw.
  *
  * A review counts only for what its sheets show: when world.json changes while they render or are
  * reviewed, the run stops.
  */
 export async function runSceneReviewLoop({
-  projectId, context, signal, record, ask, review, prompt, save, reviewItems, reviewPrompt, coverage, words, render = renderMomentSheets,
+  projectId, context, signal, record, ask, review, prompt, save, reviewItems, reviewPrompt, coverage, render = renderMomentSheets,
 }) {
   const attempts = [];
   const reviews = [];
@@ -113,20 +113,20 @@ export async function runSceneReviewLoop({
       if (!savedRevision) {
         if (saved) break;
         throw new Error(findings.length
-          ? `The ${words.agent}'s ${words.things} kept failing the checks: ${findings.map((f) => f.message).join(' ')}`.slice(0, 1500)
-          : `The scene kept changing while the ${words.agent} worked. ${words.verb} again once it is settled.`);
+          ? `Every try failed the checks: ${findings.map((f) => f.message).join(' ')}`.slice(0, 1500)
+          : 'The scene kept changing during the work. Start again when nothing else changes it.');
       }
       saved = true;
       const unchanged = () => {
         if (current.revision !== savedRevision) {
-          throw new Error(`The scene changed while its ${words.things} were rendered or reviewed, so the review would not match them. ${words.verb} again.`);
+          throw new Error('The scene changed while its pictures were made or checked, so the check would not match it. Start again.');
         }
       };
       unchanged();
       const { items, total } = reviewItems(current);
       signal.throwIfAborted();
       const sheets = await render(context.project.scene.filmId, context.owner, signal, items, dir);
-      if (!sheets.length) throw new Error(`The ${words.things} rendered no contact sheets to review.`);
+      if (!sheets.length) throw new Error('The scene rendered no pictures to check.');
       current = { ...context, ...(await readWorldScene(projectId)) };
       unchanged();
       const verdict = await review(reviewPrompt(current, sheets), sheets.map((sheet) => sheet.path));

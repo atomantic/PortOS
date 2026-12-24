@@ -111,7 +111,6 @@ export function runSceneDirection({ projectId, context, ask, review, record, sig
   const shotsOf = (current) => sceneShots(current.data, context.durationSec);
   return runSceneReviewLoop({
     projectId, context, ask, review, record, signal, render,
-    words: { agent: 'director', things: 'shots and lights', verb: 'Direct' },
     prompt: buildDirectorPrompt,
     save: (answer, options) => applyWorldDirection(projectId, answer.direction, options),
     reviewItems: (current) => {

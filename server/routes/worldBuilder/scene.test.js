@@ -402,16 +402,20 @@ describe('World Builder scene', () => {
     const prompts = [];
     world.prompt = async (args) => { prompts.push(args); return answers.shift(); };
 
-    const preview = await request(app).post(`${BASE}/runs/compose`).send({ kind: 'assemble' });
+    const asked = { kind: 'assemble', brief: 'The desk stands at the back.' };
+    const preview = await request(app).post(`${BASE}/runs/compose`).send(asked);
     expect(preview.status, JSON.stringify(preview.body)).toBe(200);
     expect(preview.body.images.map((image) => image.label)).toEqual(['environment front view']);
-    const res = await request(app).post(`${BASE}/runs`).send({ kind: 'assemble' });
+    const res = await request(app).post(`${BASE}/runs`).send(asked);
     expect(res.status, JSON.stringify(res.body)).toBe(200);
     await runsSettled();
 
     const run = world.rows.get('world-1').runs.at(-1);
-    expect(run, JSON.stringify(run)).toMatchObject({ kind: 'assemble', status: 'complete', target: null, verdict: 'pass' });
+    expect(run, JSON.stringify(run)).toMatchObject({ kind: 'assemble', status: 'complete', target: null, verdict: 'pass', brief: asked.brief });
     expect(run.prompt).toBe(preview.body.prompt);
+    // The person's words reach both, and a layout that was saved once is kept but for what they or a finding change.
+    for (const i of [0, 1, 2, 3, 4]) expect(prompts[i].prompt).toContain(asked.brief);
+    expect(prompts.map((p) => p.prompt.includes('Keep what neither the brief nor a finding asks to change.'))).toEqual([false, false, false, true, false]);
     expect(run.attempts.map((a) => [a.round, a.attempt, a.saved])).toEqual([[0, 1, false], [0, 2, true], [1, 1, true]]);
     expect(run.attempts[0].findings.map((f) => f.code)).toEqual(['OVERLAP']);
     expect(run.reviews.map((r) => r.verdict)).toEqual(['needs-work', 'pass']);
@@ -458,7 +462,7 @@ describe('World Builder scene', () => {
     await runsSettled();
     const run = world.rows.get('world-1').runs.at(-1);
     expect(run.status).toBe('failed');
-    expect(run.error).toMatch(/kept failing the checks/);
+    expect(run.error).toMatch(/Every arrangement failed the checks/);
     expect(run.attempts).toHaveLength(3);
     expect(await worldJson()).toEqual(before);
     expect(world.renders).toBe(0);
@@ -528,7 +532,7 @@ describe('World Builder scene', () => {
       await runsSettled();
       const run = world.rows.get('world-1').runs.at(-1);
       expect(run.status).toBe('failed');
-      expect(run.error).toMatch(/changed while its layout was rendered/);
+      expect(run.error).toMatch(/changed while its pictures were made/);
       expect(run.reviews).toBeUndefined();
       // The reviewer was never asked, and the hand edit stands.
       expect(answers).toHaveLength(1);

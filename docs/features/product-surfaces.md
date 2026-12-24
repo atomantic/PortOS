@@ -77,10 +77,15 @@ movement with **Make it move**. A person learns to walk, sit, reach and carry.
 An animal without hands gets its own way of moving, and any item can have
 actions of its own, such as talk. Create › 3D lists the worlds using a model.
 
-**Scene** brings the models together in a Code Animation film. Set the action
-there and use **Direct** for shots and lights. Share an asset pack ZIP
-(`world-manifest.json` and GLBs), a film bundle or a Music Video. In
-**Settings**, link a universe or mood board to copy its style and choose how
+**Scene** brings the models together in a Code Animation film. Say where things
+should be and choose **Arrange the scene**, then say what should happen and
+choose **Animate**. **Camera and light** takes a description too, or set the
+shots and lamps yourself. After each step PortOS renders the scene, checks the
+pictures and corrects what it can. **Use the suggestions** puts what is left
+into the field for the next try. **Watch and render** opens the film. Share an
+asset pack ZIP (`world-manifest.json` and GLBs), a film bundle or a Music Video.
+
+In **Settings**, link a universe or mood board to copy its style and choose how
 to make pictures. Local depth still needs an image service for views and
 normal maps. **Who does the work** shows the AI assigned to each job.
 A world can use your previous choice, the active provider or individual

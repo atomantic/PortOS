@@ -147,7 +147,7 @@ const RAW_NAV_COMMANDS = [
   // ⌘K / voice only, no sidebar rows: these tabs belong to one project, so each opens the list to choose it.
   { id: 'nav.create.world-builder.assets', path: '/world-builder/assets', label: 'World Builder Assets', section: 'Create', previousPaths: ['/world-builder/concepts'] },
   { id: 'nav.create.world-builder.scene', path: '/world-builder/scene', label: 'World Builder Scene', section: 'Create' },
-  { id: 'nav.create.world-builder.direct', path: '/world-builder/direct', label: 'World Builder Direct', section: 'Create' },
+  { id: 'nav.create.world-builder.direct', path: '/world-builder/direct', label: 'World Builder Camera and Light', section: 'Create' },
   { id: 'nav.create.world-builder.runs', path: '/world-builder/runs', label: 'World Builder Activity', section: 'Create' },
   { id: 'nav.create.world-builder.settings', path: '/world-builder/settings', label: 'World Builder Settings', section: 'Create', previousPaths: ['/world-builder/overview'] },
   { id: 'nav.create.authors', path: '/authors', label: 'Authors', section: 'Create', parentPath: '/writers-room' },

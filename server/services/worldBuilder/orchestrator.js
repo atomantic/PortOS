@@ -96,7 +96,7 @@ function requireReview(project, parentRunId) {
 async function prepareWork(project, { kind, target, brief, conceptType }, parent) {
   if (kind === 'concept') return { context: null, prompt: await buildConceptDesignPrompt(project, { brief, conceptType }) };
   if (kind === 'assemble') {
-    const context = await assemblerContext(project.id);
+    const context = await assemblerContext(project.id, brief);
     return { context, prompt: buildAssemblerPrompt(context) };
   }
   if (kind === 'animate') {
@@ -326,7 +326,7 @@ async function refuseSceneRun(project) {
   await requireBlenderFilmTool();
   const edited = await readySceneStarter(project.id);
   if (edited.length) {
-    throw new ServerError(`The scene film's own code was edited (${edited.join(', ')}), so it may not build or play everything world.json holds. Refresh the starter on the Scene tab, or edit world.json by hand.`,
+    throw new ServerError(`The scene film's own code was edited (${edited.join(', ')}), so it may leave out parts of the scene. Choose PortOS's version on the Scene tab first.`,
       { status: 409, code: 'WORLD_SCENE_STARTER_EDITED' });
   }
   if (sceneRuns.has(project.id)) throw sceneBusy();
