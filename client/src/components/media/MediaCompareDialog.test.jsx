@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 
 vi.mock('./mediaDetail.js', () => ({ hydrateMediaItem: async (item) => item }));
 const { default: MediaCompareDialog } = await import('./MediaCompareDialog.jsx');
@@ -65,6 +66,20 @@ describe('MediaCompareDialog', () => {
     at(b, 8, 8, true);
     fireEvent.ended(b);
     expect(screen.getByRole('button', { name: 'Play' })).toBeTruthy();
+  });
+
+  it('plays and pauses with Space from the start and after a click on another control', async () => {
+    const user = userEvent.setup();
+    const calls = handlers();
+    render(<MediaCompareDialog items={[video('a'), video('b')]} {...calls} />);
+    await screen.findByRole('button', { name: 'Play' });
+    await user.keyboard(' ');
+    expect(await screen.findByRole('button', { name: 'Pause' })).toBeInTheDocument();
+    expect(calls.onClose).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: 'Unmute' }));
+    await user.keyboard(' ');
+    expect(screen.getByRole('button', { name: 'Play' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Mute' })).toBeInTheDocument();
   });
 
   it('applies one zoom to both images and offers the swipe divider', async () => {
