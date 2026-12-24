@@ -27,6 +27,7 @@ import * as embeddings from '../memory/memoryEmbeddings.js';
 import { atomicWrite, ensureDir, PATHS } from '../../lib/fileUtils.js';
 import { createKeyedFileWriteQueue } from '../../lib/fileWriteQueue.js';
 import { BRAIN_BRIDGE_SOURCE_AGENT_ID } from '../../lib/brainBridgeSource.js';
+import { dailyLogTextForModels } from '../../lib/brain/activityDigestSection.js';
 import { iterateJournals, getJournal } from './brainJournal.js';
 
 const BRIDGE_MAP_PATH = join(PATHS.brain, 'memory-bridge-map.json');
@@ -168,10 +169,9 @@ function composeJournalContent(r) {
   return parts.join('\n');
 }
 
+// Ask and the agents read this copy, so it holds the day without its Google Calendar and Gmail lines.
 function composeDailyLogContent(r) {
-  const parts = [`Daily Log — ${r.date}`];
-  if (r.content) parts.push(r.content);
-  return parts.join('\n');
+  return [`Daily Log — ${r.date}`, dailyLogTextForModels(r.content)].filter(Boolean).join('\n');
 }
 
 // SongBook repertoire entry (brain type `songs`). The sheet body
