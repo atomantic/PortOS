@@ -445,9 +445,8 @@ function buildMemoriesMd(memories) {
 
 function buildGoalsMd(goals) {
   const out = [mdHeader('Goals & Milestones', `${goals.length} ${goals.length === 1 ? 'goal' : 'goals'}`)];
-  const active = goals.filter(g => g.status !== 'abandoned');
-  for (const g of active) {
-    const status = g.status === 'completed' ? ' [completed]' : num(g.progress) != null ? ` (${g.progress}%)` : '';
+  for (const g of goals) {
+    const status = ['completed', 'abandoned'].includes(g.status) ? ` [${g.status}]` : num(g.progress) != null ? ` (${g.progress}%)` : '';
     out.push(`## ${redactSecrets(String(g.title || 'Untitled'))}${status}`);
     if (g.description) out.push(redactSecrets(String(g.description)));
     const ms = Array.isArray(g.milestones) ? g.milestones : [];
