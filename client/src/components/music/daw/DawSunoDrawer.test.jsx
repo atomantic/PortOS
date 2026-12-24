@@ -143,7 +143,10 @@ describe('DawSunoDrawer', () => {
     const onImportTake = vi.fn();
     render(<Harness initial={baseSession({ ingredients: [ingredient({ songIds: [SONG] })] })} onImportTake={onImportTake} />);
     fireEvent.click(screen.getAllByRole('button', { name: /^Import to lane/ })[0]);
-    fireEvent.click(await screen.findByRole('button', { name: 'Cancel import' }));
+    const cancel = await screen.findByRole('button', { name: 'Cancel import' });
+    fireEvent.click(screen.getByRole('button', { name: /^Close/ }));
+    expect(screen.getByRole('alert')).toHaveTextContent('Suno is still working. Wait for it to finish, or cancel the import.');
+    fireEvent.click(cancel);
     expect(cancelTrackImport).toHaveBeenCalledWith('import-2');
     end({ type: 'canceled' });
     expect(await screen.findByText('Import cancelled.')).toBeInTheDocument();
