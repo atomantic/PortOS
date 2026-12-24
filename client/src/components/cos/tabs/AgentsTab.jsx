@@ -264,7 +264,7 @@ export default function AgentsTab({ agentsLoaded = true, agentsError = null, onR
         {!agentsLoaded && !agentsError && <div role="status">Loading active agents…</div>}
         {runningAgents.length === 0 && agentsLoaded && !agentsError && (
           <div className="bg-port-card border border-port-border rounded-lg p-6 text-center text-gray-500">
-            No active agents. Start Agent Ops and add tasks to see agents working.
+            No active agents. Start Chief of Staff and add tasks to see agents working.
           </div>
         )}
         {runningAgents.length > 0 && (

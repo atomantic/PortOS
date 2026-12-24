@@ -114,7 +114,7 @@ Use a named feature branch, never a direct push to the default branch. Commit on
     });
     setOpeningPullRequest(false);
     if (result) {
-      toast.success(`Pull request agent queued for ${appName} — check Agent Ops Agents`);
+      toast.success(`Pull request agent queued for ${appName} — check Chief of Staff → Agents`);
       await forceCosEvaluate({ silent: true, hostControlOptional: true }).catch(() => null);
     }
   };

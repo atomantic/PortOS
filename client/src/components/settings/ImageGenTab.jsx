@@ -494,7 +494,7 @@ export function ImageGenTab({ onDirtyStateChange }) {
       syncTool({
         id: SDAPI_TOOL_ID, registered: toolRegistered, data: sdToolData,
         shouldCreate: sdEnabled, onCreated: () => setToolRegistered(true),
-        errLabel: 'Agent Ops tools registry',
+        errLabel: 'External Imagegen tool',
       }),
       syncTool({
         id: CODEX_TOOL_ID, registered: codexToolRegistered, data: codexToolData,
@@ -653,7 +653,7 @@ export function ImageGenTab({ onDirtyStateChange }) {
         {toolRegistered && (
           <>
             <Wrench className="w-3 h-3" />
-            Registered as Agent Ops tool — agents can use this backend for briefings, avatars, and visual content.
+            Registered as an agent tool — agents can use this backend for briefings, avatars, and visual content.
           </>
         )}
       </div>

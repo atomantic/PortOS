@@ -607,7 +607,7 @@ function AgentToolsView() {
         </div>
         <div className="rounded-xl border border-port-border bg-port-card p-4">
           <div className="flex flex-wrap items-center gap-2">
-            <h3 className="text-sm font-medium text-white">Agent Ops MCP</h3>
+            <h3 className="text-sm font-medium text-white">Agent Tools (MCP)</h3>
             <span className={`rounded px-1.5 py-0.5 text-[10px] ${agentContext.enabled ? 'bg-port-success/10 text-port-success' : 'bg-port-bg text-gray-500'}`}>{agentContext.enabled ? 'enabled' : 'disabled'}</span>
           </div>
           <p className="mt-1 text-xs text-gray-500">Loopback-only Streamable HTTP. {agentCatalog.stats.granted} of {agentCatalog.stats.total} semantic actions granted, plus bounded context tools.</p>
@@ -626,7 +626,7 @@ function AgentToolsView() {
             </span>
             {agentToolsByName.has(tool.name) ? (
               <span className={`inline-flex items-center gap-1 rounded px-2 py-0.5 text-xs ${agentToolsByName.get(tool.name).granted ? 'bg-port-success/10 text-port-success' : 'bg-port-bg text-gray-500'}`}>
-                {agentToolsByName.get(tool.name).granted && <CheckCircle2 size={11} />}Agent Ops MCP: {agentToolsByName.get(tool.name).granted ? 'granted' : 'disabled'}
+                {agentToolsByName.get(tool.name).granted && <CheckCircle2 size={11} />}Agent Tools: {agentToolsByName.get(tool.name).granted ? 'granted' : 'disabled'}
               </span>
             ) : <span className="rounded bg-port-bg px-2 py-0.5 text-xs text-gray-500">Mind-only</span>}
             <span className="rounded bg-port-bg px-2 py-0.5 text-xs text-gray-500">{tool.policy.sideEffect}</span>
@@ -639,7 +639,7 @@ function AgentToolsView() {
               <p className="mt-1">Read actions: {tool.recipe.underlyingTools?.join(', ') || 'unavailable'}</p>
               {!tool.granted && tool.recipe.disabledReason && <p className="mt-1 text-port-warning">Mind: {tool.recipe.disabledReason}</p>}
               {agentToolsByName.get(tool.name)?.granted === false && agentToolsByName.get(tool.name)?.recipe?.disabledReason && (
-                <p className="mt-1 text-port-warning">Agent Ops MCP: {agentToolsByName.get(tool.name).recipe.disabledReason}</p>
+                <p className="mt-1 text-port-warning">Agent Tools: {agentToolsByName.get(tool.name).recipe.disabledReason}</p>
               )}
             </div>
           )}

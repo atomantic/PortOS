@@ -146,7 +146,7 @@ export default function ScheduleTab({ apps, appsStatus, onReadApps, providers, p
     const appName = appId ? apps?.find(app => app.id === appId)?.name || 'selected app' : null;
     const queuedMsg = `Queued ${taskType} request${appName ? ` for ${appName}` : ''}`;
     if (daemonRunning === false) {
-      toast.error(`${queuedMsg} — but the Agent Ops daemon is stopped, so it will not run until you start it`);
+      toast.error(`${queuedMsg} — but Chief of Staff is stopped, so it will not run until you start it`);
     } else {
       toast.success(`${queuedMsg} — it will appear in Tasks when evaluation begins`);
     }
@@ -233,7 +233,7 @@ export default function ScheduleTab({ apps, appsStatus, onReadApps, providers, p
         <Banner size="md" icon={AlertCircle} title="Improvement is disabled">
           <div className="text-xs text-port-warning/80 mt-1">
             No scheduled or on-demand improvement tasks will run. Enable the <span className="font-mono">Improve</span> toggle in
-            {' '}<Link to="/cos/config" className="underline hover:text-port-warning">Agent Ops → Config</Link> to use this page.
+            {' '}<Link to="/cos/config" className="underline hover:text-port-warning">Chief of Staff → Config</Link> to use this page.
           </div>
         </Banner>
       )}
@@ -246,7 +246,7 @@ export default function ScheduleTab({ apps, appsStatus, onReadApps, providers, p
         >
           {daemonRunning === false && (
             <div className="text-sm mb-2">
-              The Agent Ops daemon is stopped, so these requests will not run until it's started — use the Start button above.
+              Chief of Staff is stopped, so these requests will not run until it's started — use the Start button above.
             </div>
           )}
           <div className="space-y-1 mt-2">

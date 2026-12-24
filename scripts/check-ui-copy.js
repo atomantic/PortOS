@@ -10,7 +10,7 @@ const repoRoot = join(import.meta.dirname, '..');
 
 // Allowlisted developer / system-administration views that intentionally expose
 // low-level transport, process manager, or schedule-syntax terms.
-// `CoS` has NO allowlist — all user-facing views must use `Agent Ops` or `agent`.
+// `CoS` has NO allowlist — all user-facing views must use `Chief of Staff` (the page and the service) or `agent`.
 export const UI_COPY_ALLOWLIST = {
   CoS: [],
   TUI: [
@@ -42,7 +42,8 @@ export const UI_COPY_ALLOWLIST = {
 };
 
 export const BANNED_UI_TERMS = [
-  { name: 'CoS', pattern: /\bCoS\b/, suggestion: 'Use "Agent Ops" or "agent" instead of "CoS".' },
+  { name: 'CoS', pattern: /\bCoS\b/, suggestion: 'Use "Chief of Staff" or "agent" instead of "CoS".' },
+  { name: 'Agent Ops', pattern: /\bAgent Ops\b/, suggestion: 'No page has this name. Use "Chief of Staff" or "agent" instead of "Agent Ops".' },
   { name: 'TUI', pattern: /\bTUI\b/, suggestion: 'Use plain language (e.g. "interactive session" or "coding agent") instead of "TUI".' },
   { name: 'PM2', pattern: /\bPM2\b/, suggestion: 'Use plain language (e.g. "background apps" or "managed services") instead of "PM2".' },
   { name: 'cron', pattern: /\bcron\b/i, suggestion: 'Use plain language (e.g. "schedule" or "cadence") instead of "cron".' },

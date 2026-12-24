@@ -69,7 +69,7 @@ export default function CustomTasksSection({ appId, appName, providerCatalog, ac
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h2 className="text-lg font-semibold text-white">Custom Tasks</h2>
-          <p className="text-sm text-gray-500">Your own prompt + schedule, run by an Agent Ops agent against this app</p>
+          <p className="text-sm text-gray-500">Your own prompt + schedule, run by an agent against this app</p>
         </div>
         <button
           onClick={() => setShowCreate(v => !v)}

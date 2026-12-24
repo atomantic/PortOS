@@ -654,7 +654,7 @@ export default function MediaModels() {
       <details className="bg-port-card border border-port-border rounded-xl p-5">
         <summary className="cursor-pointer text-sm font-medium text-gray-300 pointer-coarse:min-h-11 pointer-coarse:content-center">Request new model or method support</summary>
         <form onSubmit={requestSupport} className="mt-3 space-y-3">
-          <p className="text-xs text-gray-400">Ask an Agent Ops agent to research compatibility, implement support, and open a PortOS PR with a shipped catalog option. This queues AI-backed work using your configured Agent Ops provider; progress appears in Agent Ops tasks.</p>
+          <p className="text-xs text-gray-400">Ask an agent to research compatibility, implement support, and open a PortOS PR with a shipped catalog option. This queues AI-backed work using your configured Chief of Staff provider; progress appears in Chief of Staff → Tasks.</p>
           <label htmlFor="support-kind" className="block text-xs text-gray-400">Generation type</label>
           <select id="support-kind" value={supportKind} disabled={requestingSupport} onChange={e => setSupportKind(e.target.value)} className="bg-port-bg border border-port-border rounded p-2 text-port-text pointer-coarse:min-h-11">
             <option value="image">Image</option><option value="video">Video</option>
@@ -662,7 +662,7 @@ export default function MediaModels() {
           <label htmlFor="model-support-request" className="block text-xs text-gray-400">Model or method, source links, and desired capabilities</label>
           <LimitedTextarea id="model-support-request" value={supportRequest} disabled={requestingSupport} onChange={e => setSupportRequest(e.target.value)} limit={REQUEST_LIMIT} rows={3} className="w-full bg-port-bg border border-port-border rounded p-2 text-white" />
           <button type="submit" disabled={requestingSupport || supportRequest.trim().length < 3 || isTextOverLimit(supportRequest, REQUEST_LIMIT)} className="port-btn port-btn-tint px-4 py-2 pointer-coarse:min-h-11 text-sm rounded disabled:opacity-50">{requestingSupport ? 'Queuing…' : 'Investigate and open PR'}</button>
-          {supportTask && <p role="status" className="text-sm text-port-success">{supportTask.duplicate ? 'Existing request found' : 'Request queued'}: {supportTask.id}. <Link to="/cos/tasks" className="underline">View Agent Ops tasks</Link></p>}
+          {supportTask && <p role="status" className="text-sm text-port-success">{supportTask.duplicate ? 'Existing request found' : 'Request queued'}: {supportTask.id}. <Link to="/cos/tasks" className="underline">View tasks in Chief of Staff</Link></p>}
         </form>
       </details>
 

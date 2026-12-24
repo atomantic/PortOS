@@ -347,7 +347,7 @@ export default function VoiceLlmSection({ cfg, patch, inputCls, traitsSyncRef, g
         <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-baseline gap-x-3 gap-y-0.5 min-w-0 flex-1">
           <span className="text-sm text-white">Allow proactive speech</span>
           <span className="text-xs text-gray-500">
-            Agent Ops can speak first for alerts and reminders. Disabled by default.
+            Chief of Staff can speak first for alerts and reminders. Disabled by default.
           </span>
         </div>
       </label>

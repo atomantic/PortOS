@@ -60,7 +60,7 @@ function HandoffLine({ handoff }) {
         <> for <Link to={`/apps/${encodeURIComponent(handoff.appId)}/${lane.tab}`} className="text-port-accent">{handoff.appName || handoff.appId}</Link></>
       )}
       {!handoff.appId && handoff.taskId && (
-        <> (<Link to="/cos/tasks" className="text-port-accent">Agent Ops task</Link>)</>
+        <> (<Link to="/cos/tasks" className="text-port-accent">Chief of Staff task</Link>)</>
       )}
       {handoff.batchSize > 1 && `, in one run with ${handoff.batchSize - 1} other notification${handoff.batchSize === 2 ? '' : 's'}`}
     </p>

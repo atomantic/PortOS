@@ -23,7 +23,7 @@ const ReadinessIcon = ({ readiness }) => {
 };
 
 const REPAIR_ACTIONS = Object.freeze({
-  dependencies: { guidance: 'Install dependencies in the affected workspace using its documented setup command, then recheck. An Agent Ops agent can do this as part of its task.' },
+  dependencies: { guidance: 'Install dependencies in the affected workspace using its documented setup command, then recheck. An agent can do this as part of its task.' },
   engines: { guidance: 'Use a Node.js and package-manager version satisfying the requirements below. These versions describe the PortOS process environment; an agent shell may use a different runtime. Restart PortOS after changing its runtime, then recheck.' },
   submodules: { label: 'Manage submodules', href: (appId) => `/apps/${encodeURIComponent(appId)}/submodules` },
   forge: { label: 'Open app Git settings', href: (appId) => `/apps/${encodeURIComponent(appId)}/git` },
@@ -56,7 +56,7 @@ export default function PersistentMindVisibilityPanel({ visibility, error, loadi
       <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
         <div>
           <h3 className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wide text-port-accent">Environment visibility</h3>
-          <p className="mt-1 text-xs text-port-text-muted">Workspace diagnostics. Agent Ops agents can prepare dependencies and repair setup; only checks explicitly required by a task prevent it from queueing.</p>
+          <p className="mt-1 text-xs text-port-text-muted">Workspace diagnostics. Agents can prepare dependencies and repair setup; only checks explicitly required by a task prevent it from queueing.</p>
         </div>
         <button type="button" onClick={onRefresh} disabled={loading} className="inline-flex items-center justify-center gap-1.5 rounded border border-port-border px-2.5 py-1.5 text-xs font-medium text-port-text hover:bg-port-border/20 disabled:cursor-not-allowed disabled:opacity-60">
           <RefreshCw size={13} className={loading ? 'animate-spin motion-reduce:animate-none' : ''} aria-hidden="true" />

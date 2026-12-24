@@ -6,18 +6,19 @@ import { describe, expect, it } from 'vitest';
 import { checkUiCopySource, isAllowlisted, runUiCopyCheck } from './check-ui-copy.js';
 
 describe('UI copy guardrail (check-ui-copy.js)', () => {
-  it('flags banned internal acronyms in standard JSX text and user-facing attributes', () => {
+  it('flags banned acronyms and page names that do not exist in standard JSX text and user-facing attributes', () => {
     const source = `
       export default function Example() {
         return (
           <div title="A CoS task for this failure">
             <p>Choose a TUI session or PM2 process on the cron below.</p>
+            <Link to="/cos/tasks">Track it in Agent Ops</Link>
           </div>
         );
       }
     `;
     const violations = checkUiCopySource('client/src/components/example/Example.jsx', source);
-    expect(violations.map((v) => v.term)).toEqual(['CoS', 'TUI', 'PM2', 'cron']);
+    expect(violations.map((v) => v.term)).toEqual(['CoS', 'TUI', 'PM2', 'cron', 'Agent Ops']);
   });
 
   it('ignores comments, imports, routes, non-copy attributes, and protocol comparisons', () => {
@@ -31,7 +32,7 @@ describe('UI copy guardrail (check-ui-copy.js)', () => {
         return (
           <div className="cron-box" data-mode="cron">
             {/* JSX comment about CoS, TUI, PM2, and cron */}
-            <Link to="/cos/tasks">View Agent Ops tasks</Link>
+            <Link to="/cos/tasks">View Chief of Staff tasks</Link>
             <option value="cron">Scheduled</option>
           </div>
         );

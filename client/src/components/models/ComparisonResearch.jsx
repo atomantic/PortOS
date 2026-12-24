@@ -58,11 +58,11 @@ export default function ComparisonResearch({
       silent: true,
     }).then(result => {
       if (result.error) throw new Error(result.error);
-      setMessage(`Research queued in Agent Ops (${scope === 'selected' ? `selected models: ${selectedModels.length}` : 'all gaps'}). Follow the run there, then reload comparison data after it completes.`);
+      setMessage(`Research queued in Chief of Staff (${scope === 'selected' ? `selected models: ${selectedModels.length}` : 'all gaps'}). Follow the run there, then reload comparison data after it completes.`);
     }).catch(err => setError(err.message)).finally(() => setBusy(false));
   };
   return <section className="bg-port-card border border-port-border rounded-2xl p-5 space-y-4" aria-label="Refresh model research">
-    <h3 className="font-semibold text-lg">Refresh model research with Agent Ops</h3>
+    <h3 className="font-semibold text-lg">Refresh model research with an agent</h3>
     <p className="text-sm text-port-text-muted leading-relaxed">Choose a browsing-capable provider, model, thinking effort, and speed. The investigating agent will find the data, update this instance, and make a PR to PortOS to include the data in the shipped app. Running research uses that provider’s quota or API budget.</p>
 
     <div className="flex flex-wrap items-center gap-2 pt-1 pb-1" aria-label="Research scope">
@@ -116,7 +116,7 @@ export default function ComparisonResearch({
         <button className="port-btn port-btn-primary px-4 py-2.5 text-sm rounded-lg disabled:opacity-50" onClick={run} disabled={busy || dirty || !valid || !saved?.enabled || (scope === 'selected' && selectedModels.length === 0)}>Run research now</button>
       </div>
     </div>
-    <p className="text-sm">Cadence: {saved?.type === 'cron' ? saved.cronExpression : 'On demand'}. <Link className="text-port-accent-text underline" to="/cos/schedule">Edit cadence, effort, prompt and view status in Agent Ops Schedule</Link>.</p>
+    <p className="text-sm">Cadence: {saved?.type === 'cron' ? saved.cronExpression : 'On demand'}. <Link className="text-port-accent-text underline" to="/cos/schedule">Edit cadence, effort, prompt and view status in Chief of Staff → Schedule</Link>.</p>
     {message && <p role="status">{message}</p>}{error && <p role="alert" className="text-port-error">{error}</p>}
   </section>;
 }

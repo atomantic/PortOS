@@ -58,9 +58,9 @@ describe('task access editor', () => {
   it('keeps the optimistic edit while its save is in flight', async () => {
     const settle = pendingSave();
     const { rerender } = render(ui({ createTasks: false }));
-    fireEvent.click(screen.getByLabelText(/queue Agent Ops agent tasks/));
+    fireEvent.click(screen.getByLabelText(/queue agent tasks/));
     rerender(ui({ createTasks: false, fileIssues: true }));
-    expect(screen.getByLabelText(/queue Agent Ops agent tasks/)).toBeChecked();
+    expect(screen.getByLabelText(/queue agent tasks/)).toBeChecked();
     expect(screen.getByLabelText(/read and file GitHub\/GitLab issues/)).not.toBeChecked();
     await settle({ persistentMindCapabilities: { createTasks: true, fileIssues: true } });
   });

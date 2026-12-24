@@ -361,7 +361,7 @@ export default function MemoryTab({ apps = [] }) {
           >
             {src === 'brain' && <Brain size={12} />}
             {src === 'cos' && <Bot size={12} />}
-            {src === 'all' ? 'All Sources' : src === 'cos' ? 'Agent Ops' : 'Brain'}
+            {src === 'all' ? 'All Sources' : src === 'cos' ? 'Chief of Staff' : 'Brain'}
           </button>
         ))}
         {view !== 'graph' && <span className="w-px h-5 bg-port-border" />}
@@ -526,7 +526,7 @@ export default function MemoryTab({ apps = [] }) {
                   )}
                   {embeddingStatus?.available && (
                     <p className="text-sm">
-                      Memories are automatically extracted when Agent Ops agents complete tasks successfully.
+                      Memories are automatically extracted when agents complete tasks successfully.
                     </p>
                   )}
                 </div>
@@ -554,7 +554,7 @@ export default function MemoryTab({ apps = [] }) {
                         </span>
                       ) : (
                         <span className="flex items-center gap-1 px-2 py-1 text-xs rounded-full bg-port-accent/10 text-port-accent border border-port-accent/30">
-                          <Bot size={10} /> Agent Ops
+                          <Bot size={10} /> Chief of Staff
                         </span>
                       )}
                     </div>

@@ -110,12 +110,12 @@ export default function ProviderConnectionTab({
             />
             {/* Informational only — an off-allowlist command saves fine and runs
                 fine in direct-spawn mode; it just can't be launched by the CoS
-                Agent Runner. Rejecting the save would break that valid config. */}
+                Runner. Rejecting the save would break that valid config. */}
             {repairPlan.status === 'rejected' && repairPlan.reason === 'path-prefixed-allowlisted' && (
               <Banner tone="warning" icon={AlertTriangle} className="mt-2">
                 <p>
-                  <code className="font-mono break-all">{formData.command}</code> uses an explicit path, which the Agent Ops
-                  Agent Runner rejects by default for <code className="font-mono">/spawn</code> and{' '}
+                  <code className="font-mono break-all">{formData.command}</code> uses an explicit path, which the Chief of Staff
+                  Runner rejects by default for <code className="font-mono">/spawn</code> and{' '}
                   <code className="font-mono">/spawn-tui</code>.
                   {repairPlan.bareRuntimeInstalled && (
                     <> PortOS already detected bare <code className="font-mono">{repairPlan.bareCommand}</code> on its{' '}
@@ -153,7 +153,7 @@ export default function ProviderConnectionTab({
             {repairPlan.status === 'rejected' && repairPlan.reason === 'not-allowlisted' && (
               <Banner tone="warning" icon={AlertTriangle} className="mt-2">
                 <p>
-                  <code className="font-mono break-all">{formData.command}</code> is not on the Agent Ops Runner’s
+                  <code className="font-mono break-all">{formData.command}</code> is not on the Chief of Staff Runner’s
                   command allowlist, so <code className="font-mono">/spawn</code> and{' '}
                   <code className="font-mono">/spawn-tui</code> will refuse it. Saving is fine — the provider still
                   runs in direct-spawn mode and everywhere else.
@@ -166,7 +166,7 @@ export default function ProviderConnectionTab({
             {repairPlan.status !== 'rejected' && blockedEnvKeys.length > 0 && (
               <Banner tone="warning" icon={AlertTriangle} className="mt-2">
                 <p>
-                  The Agent Ops Runner strips <code className="font-mono">{blockedEnvKeys.join(', ')}</code> from
+                  The Chief of Staff Runner strips <code className="font-mono">{blockedEnvKeys.join(', ')}</code> from
                   provider environment variables before resolving commands and always uses its own trusted{' '}
                   <code className="font-mono">PATH</code>.
                 </p>
@@ -314,7 +314,7 @@ export default function ProviderConnectionTab({
             (<code>{formData.credentialBootstrapCommand || '<bootstrap>'} {formData.credentialBootstrapArgs}{' '}
             {formData.credentialBootstrapHarnessId || formData.command || '<harness>'}{' '}
             {formData.credentialBootstrapArgsSeparator} …</code>) instead of the harness directly, and never
-            routes this provider through the Agent Ops Runner (its fixed list of known harness binaries has
+            routes this provider through the Chief of Staff Runner (its fixed list of known harness binaries has
             no way to recognize a custom bootstrap binary). <strong>Harness ID</strong> overrides what PortOS calls the harness
             when the bootstrap CLI uses its own name for it instead of the binary above (e.g.{' '}
             <code>claude-code</code> rather than <code>claude</code>).{' '}

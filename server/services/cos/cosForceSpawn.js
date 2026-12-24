@@ -74,16 +74,16 @@ export async function forceSpawnTask(taskId, { resetSpawnBudget = false } = {}) 
   if (task.status !== 'pending' && !resetStopped && !retryWaiting) return { error: `Task is ${task.status}, not pending`, code: 'TASK_NOT_PENDING' };
   if (task.approvalRequired) return { error: 'Task requires approval before it can be spawned', code: 'APPROVAL_REQUIRED' };
 
-  if (!isDaemonRunning()) return { error: 'CoS daemon is stopped — start it before force-spawning tasks', code: 'COS_NOT_RUNNING' };
+  if (!isDaemonRunning()) return { error: 'Chief of Staff is stopped — start it before force-spawning tasks', code: 'COS_NOT_RUNNING' };
 
   const state = await loadState();
-  if (state.paused) return { error: 'CoS daemon is paused — resume before force-spawning tasks', code: 'COS_PAUSED' };
+  if (state.paused) return { error: 'Chief of Staff is paused — resume it before force-spawning tasks', code: 'COS_PAUSED' };
   // Dispatch HOLDS a task while the runner is down rather than failing it —
   // right for the autonomous queue, wrong for an explicit "Run now", which would
   // get `{ success: true }` and a "Spawning" toast for a task that quietly stays
   // pending. Say what is actually wrong instead.
   if (await isRunnerHolding()) {
-    return { error: 'CoS Runner is not reachable — start the cos-runner app before force-spawning tasks', code: 'RUNNER_UNREACHABLE' };
+    return { error: 'Chief of Staff Runner is not reachable — start the portos-cos app before force-spawning tasks', code: 'RUNNER_UNREACHABLE' };
   }
   let running = Object.values(state.agents).filter(a => a.status === 'running');
   // An agent is registered as running BEFORE spawnAgentForTask flips its task off

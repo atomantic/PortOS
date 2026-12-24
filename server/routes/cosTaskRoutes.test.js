@@ -661,9 +661,9 @@ describe('CoS task routes write operator-action rows (#5594)', () => {
   // The status follows the code, never the words: a refusal the route does not
   // special-case still answers 409 with its own code, whatever its message says.
   it.each([
-    ['the daemon is stopped', { error: 'CoS daemon is stopped — start it before force-spawning tasks', code: 'COS_NOT_RUNNING' }, 409, 'COS_NOT_RUNNING'],
-    ['the daemon is paused', { error: 'CoS daemon is paused — resume before force-spawning tasks', code: 'COS_PAUSED' }, 409, 'COS_PAUSED'],
-    ['the runner is unreachable', { error: 'CoS Runner is not reachable — start the cos-runner app before force-spawning tasks', code: 'RUNNER_UNREACHABLE' }, 409, 'RUNNER_UNREACHABLE'],
+    ['the daemon is stopped', { error: 'Chief of Staff is stopped — start it before force-spawning tasks', code: 'COS_NOT_RUNNING' }, 409, 'COS_NOT_RUNNING'],
+    ['the daemon is paused', { error: 'Chief of Staff is paused — resume it before force-spawning tasks', code: 'COS_PAUSED' }, 409, 'COS_PAUSED'],
+    ['the runner is unreachable', { error: 'Chief of Staff Runner is not reachable — start the portos-cos app before force-spawning tasks', code: 'RUNNER_UNREACHABLE' }, 409, 'RUNNER_UNREACHABLE'],
     ['the task is not pending', { error: 'Task is in_progress, not pending', code: 'TASK_NOT_PENDING' }, 409, 'TASK_NOT_PENDING'],
     ['the task is missing', { error: 'Task not found', code: 'NOT_FOUND' }, 404, 'NOT_FOUND'],
     ['no agent slot is free', { error: 'No available agent slots (3/3)', code: 'NO_CAPACITY' }, 429, 'NO_CAPACITY'],

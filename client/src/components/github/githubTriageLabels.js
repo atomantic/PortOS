@@ -81,7 +81,7 @@ export const LANE_VIEW = {
   'security-fix': { label: 'a security fix agent', tab: null },
   'do-review': { label: 'a Do:Review agent', tab: 'pull-requests' },
   // A one-off CoS task in a scratch clone for any other vouched thread (#13191).
-  'notification-resolve': { label: 'a CoS agent', tab: null },
+  'notification-resolve': { label: 'an agent', tab: null },
 };
 
 // Where a hand-off went. A lane names it; a pull-request action (evidence written by
@@ -115,7 +115,7 @@ export const REASON_RULE_KIND_VALUES = AGENT_RULE_KINDS.filter(({ value }) => va
 
 // What an automation rule does (GITHUB_AGENT_RULE_ACTIONS on the server).
 export const RULE_ACTIONS = [
-  { value: 'agent', label: 'Start a CoS agent' },
+  { value: 'agent', label: 'Start an agent' },
   ...Object.entries(PULL_REQUEST_ACTION_LABELS).map(([value, label]) => ({ value, label: value === 'merge' ? 'Merge when checks pass' : label })),
   { value: 'done', label: 'Mark done' },
   { value: 'mute', label: 'Mute the thread' },

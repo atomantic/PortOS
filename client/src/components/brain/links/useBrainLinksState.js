@@ -351,7 +351,7 @@ export default function useBrainLinksState({ onRefresh } = {}) {
     setScanningId(null);
 
     if (result) {
-      toast.success('Malware scan queued — track progress in CoS Tasks');
+      toast.success('Malware scan queued — track progress in Chief of Staff → Tasks');
     }
   }, []);
 

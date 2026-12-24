@@ -213,9 +213,9 @@ export default function SeriesAutopilotSchedule({ series, providers = [], active
                 {effectiveEffort ? (
                   <> at <span className="text-gray-200 font-medium">{effectiveEffort}</span> reasoning effort</>
                 ) : null}
-                , and is gated by the Agent Ops autonomy mode{' '}
+                , and is gated by the Chief of Staff auto-run mode{' '}
                 <span className={`font-medium ${cosMode === 'off' ? 'text-port-error' : 'text-gray-200'}`}>{cosMode || 'execute'}</span>
-                {' '}and the Agent Ops daily action budget{' '}
+                {' '}and the Chief of Staff daily action budget{' '}
                 <span className="text-gray-200 font-medium">{cosBudget ? `(${cosBudget} actions/day)` : '(no cap set)'}</span>.
                 {' '}Runs pause and notify you instead of retrying forever.
               </p>
@@ -251,7 +251,7 @@ export default function SeriesAutopilotSchedule({ series, providers = [], active
               {cosMode === 'off' ? (
                 <p className="text-[11px] text-port-warning flex items-start gap-1">
                   <AlertTriangle size={12} className="mt-0.5 shrink-0" />
-                  Agent Ops autonomy is off — scheduled runs will be skipped until you set it to dry-run or execute in Agent Ops settings.
+                  Chief of Staff auto-run is off — scheduled runs will be skipped until you set it to dry-run or execute in Chief of Staff → Config.
                 </p>
               ) : null}
 

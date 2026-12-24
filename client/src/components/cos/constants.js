@@ -565,11 +565,11 @@ export const DOMAIN_AUTONOMY_MODES = [
 export const CREATIVE_DOMAIN = {
   id: 'creative',
   label: 'Creative orchestrator',
-  description: 'Automatically run creative-suite tools (universe, story, pipeline, media) from an orchestrating agent. Defaults to mirror CoS auto-run.',
+  description: 'Automatically run creative-suite tools (universe, story, pipeline, media) from an orchestrating agent. Defaults to mirror Chief of Staff auto-run.',
 };
 
 export const CREATIVE_DOMAIN_MODES = [
-  { id: null, label: 'Inherit CoS auto-run', description: 'Mirror the CoS auto-run mode above (default).' },
+  { id: null, label: 'Inherit Chief of Staff', description: 'Mirror the Chief of Staff auto-run mode above (default).' },
   ...DOMAIN_AUTONOMY_MODES,
 ];
 

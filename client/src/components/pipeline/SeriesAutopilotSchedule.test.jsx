@@ -113,7 +113,7 @@ it('warns when CoS autonomy is off', async () => {
   getSettings.mockResolvedValue(settingsWith([{ seriesId: 's1', enabled: false, cron: '0 3 * * *' }]));
   getCosConfig.mockResolvedValue({ domainAutonomy: { cos: 'off' }, domainBudgets: {} });
   render(<SeriesAutopilotSchedule series={SERIES} {...providerProps()} />);
-  expect(await screen.findByText(/Agent Ops autonomy is off/)).toBeInTheDocument();
+  expect(await screen.findByText(/Chief of Staff auto-run is off/)).toBeInTheDocument();
 });
 
 it('persists a per-schedule reasoning effort and names it in the consent copy (#3641)', async () => {

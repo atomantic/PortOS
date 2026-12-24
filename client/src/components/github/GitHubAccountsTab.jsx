@@ -135,7 +135,7 @@ function AccountForm({ form, setForm, onSubmit, onCancel, saving, submitLabel })
             <input id="github-allow-agents" type="checkbox" checked={form.allowAgents} onChange={(event) => setForm((prev) => ({ ...prev, allowAgents: event.target.checked }))} />
             <label htmlFor="github-allow-agents" className="text-sm text-gray-300">Allow agents to work on this account's threads</label>
           </div>
-          <p className="text-xs text-gray-500">Lets Autopilot and Resolve with agent hand threads to Agent Ops agents. They run on the providers set in PortOS, not the list above, so this code and discussion may reach those providers.</p>
+          <p className="text-xs text-gray-500">Lets Autopilot and Resolve with agent hand threads to agents. They run on the providers set in PortOS, not the list above, so this code and discussion may reach those providers.</p>
         </div>
       )}
       {isEnterpriseHost(form.host) && (

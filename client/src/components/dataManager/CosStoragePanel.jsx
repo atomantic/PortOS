@@ -54,7 +54,7 @@ export default function CosStoragePanel({ onMaintenanceComplete }) {
   });
 
   return (
-    <section className="border-t border-port-border p-3 space-y-4" aria-label="Agent Ops recording cleanup">
+    <section className="border-t border-port-border p-3 space-y-4" aria-label="Agent recording cleanup">
       <div>
         <h3 className="font-semibold">Recording cleanup</h3>
         <p className="text-sm text-gray-400">Compress raw terminal recordings without losing their contents. Metadata, summaries, prompts, parsed output, feedback and history remain. Active, recent, pinned and resumable runs are protected.</p>

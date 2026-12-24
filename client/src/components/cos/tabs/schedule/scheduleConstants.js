@@ -43,7 +43,7 @@ const BADGE_COLORS = {
 
 export const badge = (variant) => `text-xs font-medium px-2.5 py-1 rounded-full border ${BADGE_COLORS[variant] || BADGE_COLORS.gray}`;
 
-export const IMPROVEMENT_DISABLED_TITLE = 'Improvement is disabled — enable it in CoS → Config';
+export const IMPROVEMENT_DISABLED_TITLE = 'Improvement is disabled — enable it in Chief of Staff → Config';
 
 export const SAVING_TITLE = 'Saving provider/model settings — the run will use them once saved';
 
