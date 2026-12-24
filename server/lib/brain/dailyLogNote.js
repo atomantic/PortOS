@@ -3,8 +3,7 @@
  *
  * The note can be one the user writes in too (Obsidian's own Daily notes plugin uses the same name), so PortOS owns
  * only the marked region and keeps every other byte. `markedSection.js` supplies the markers; its splice is not used
- * here because it trims the surrounding document and pairs the first start marker with the next end marker, which
- * would swallow the user's text after a lone, damaged marker.
+ * here because it trims the surrounding document.
  */
 import { buildMarkers } from '../markedSection.js';
 import { escapeRegExp } from '../textUtils.js';
