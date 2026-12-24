@@ -6,16 +6,16 @@ import { join } from 'path';
 import { instanceFeatureSettingsSchema } from '../../server/lib/instanceSettingsValidation.js';
 import { featurePrioritySettingsSchema } from '../../server/lib/featurePriorityValidation.js';
 import { appUpdateSchema } from '../../server/lib/appValidation.js';
-import migration from './521-remove-gsd-feature.js';
+import migration from './525-remove-gsd-feature.js';
 
-describe('migration 521: strip the retired gsd feature', () => {
+describe('migration 525: strip the retired gsd feature', () => {
   let rootDir;
   const file = (name) => join(rootDir, 'data', name);
   const write = (name, value) => writeFileSync(file(name), JSON.stringify(value));
   const read = (name) => JSON.parse(readFileSync(file(name), 'utf8'));
 
   beforeEach(() => {
-    rootDir = mkdtempSync(join(tmpdir(), 'migration-521-'));
+    rootDir = mkdtempSync(join(tmpdir(), 'migration-525-'));
     mkdirSync(join(rootDir, 'data'), { recursive: true });
     vi.spyOn(console, 'log').mockImplementation(() => {});
   });
