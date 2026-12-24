@@ -91,6 +91,17 @@ describe('pollRemoteJob', () => {
     expect(onAbandon).toHaveBeenCalledExactlyOnceWith(entry);
   });
 
+  it('sends the cancel of a render that could be checked again when the user cancels it during an outage', async () => {
+    const { entry, onAbandon, poll } = startPoll(vi.fn(offline));
+    entry.canCheckAgain = true;
+    await vi.advanceTimersByTimeAsync(12_000);
+    entry.aborted = true;
+    entry.controller.abort();
+    await vi.advanceTimersByTimeAsync(0);
+    await expect(poll).resolves.toEqual({ outcome: 'canceled' });
+    expect(onAbandon).toHaveBeenCalledExactlyOnceWith(entry);
+  });
+
   it('reads a render that finished while the computer slept past the deadline', async () => {
     const fetchStatus = vi.fn().mockResolvedValueOnce('running').mockImplementationOnce(offline).mockResolvedValue('done');
     const { onAbandon, poll } = startPoll(fetchStatus);

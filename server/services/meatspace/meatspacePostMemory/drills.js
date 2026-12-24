@@ -15,10 +15,11 @@ const MAINTENANCE_SHARE = 0.2;
 
 /**
  * Select up to `count` candidates prioritizing unmastered, lowest-accuracy
- * entries while mixing a 20% maintenance share of mastered entries when both
- * pools are non-empty. Ties within each pool are randomized via initial shuffle.
+ * entries while mixing a 20% maintenance share (at least 1 when `targetCount >= 2`)
+ * of mastered entries when both pools are non-empty. Ties within each pool are
+ * randomized via initial shuffle.
  */
-function selectMasteryWeighted(candidates, count, getStat) {
+export function selectMasteryWeighted(candidates, count, getStat) {
   const targetCount = Math.min(count, candidates.length);
   if (targetCount <= 0) return [];
 
@@ -30,8 +31,8 @@ function selectMasteryWeighted(candidates, count, getStat) {
     else unmastered.push({ candidate, stat });
   }
 
-  const desiredMaintenance = mastered.length > 0 && unmastered.length > 0
-    ? Math.min(mastered.length, Math.floor(targetCount * MAINTENANCE_SHARE))
+  const desiredMaintenance = mastered.length > 0 && unmastered.length > 0 && targetCount >= 2
+    ? Math.min(mastered.length, targetCount - 1, Math.max(1, Math.floor(targetCount * MAINTENANCE_SHARE)))
     : 0;
   const unmasteredTake = Math.min(unmastered.length, targetCount - desiredMaintenance);
   const masteredTake = Math.min(mastered.length, targetCount - unmasteredTake);

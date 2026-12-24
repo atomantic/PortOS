@@ -94,6 +94,33 @@ const bound = (connectionId, harnessId = 'opencode') => ({
 });
 const twoRows = (a, b) => ({ connections: [row('nim-a', a), row('nim-b', b)], bindings: [bound('nim-a'), bound('nim-b')], routes: [] });
 
+describe('planServiceInstanceMerges survivor', () => {
+  const anthropic = { baseUrl: 'https://integrate.api.nvidia.com/anthropic' };
+  const threeRows = (thirdCredentials) => ({
+    connections: [
+      row('nim-a', { catalog: { state: 'known', models: ['example/a'] } }),
+      row('nim-b', { credentials: { apiKey: 'key-one' }, catalog: { state: 'known', models: ['example/b'] } }),
+      row('nim-c', { transports: { openai: { baseUrl: NIM_URL }, anthropic }, credentials: thirdCredentials, catalog: { state: 'known', models: ['example/c'] } }),
+    ],
+    bindings: ['nim-a', 'nim-b', 'nim-c'].map((id) => bound(id)),
+    routes: [],
+  });
+
+  it('keeps the key, addresses and models of every row folded into it', () => {
+    const merges = plan(threeRows({}), []);
+    expect(merges).toMatchObject([{ absorbedIds: ['nim-b', 'nim-c'], keeper: {
+      id: 'nim-a',
+      credentials: { apiKey: 'key-one' },
+      transports: { openai: { baseUrl: NIM_URL }, anthropic },
+      catalog: { state: 'known', models: ['example/a', 'example/b', 'example/c'] },
+    } }]);
+  });
+
+  it('keeps a row apart whose key differs from one folded in before it', () => {
+    expect(plan(threeRows({ apiKey: 'key-two' }), [])).toMatchObject([{ absorbedIds: ['nim-b'], keeper: { credentials: { apiKey: 'key-one' } } }]);
+  });
+});
+
 describe('planServiceInstanceMerges refusals', () => {
   it('folds two rows that are one backend under the same terms, onto a variant key free on the survivor', () => {
     const [merge] = plan(twoRows(), []);
@@ -113,6 +140,12 @@ describe('planServiceInstanceMerges refusals', () => {
   it('keeps two keys apart when they are stored under different names, and folds them when they agree', () => {
     expect(plan(twoRows({ credentials: { apiKey: 'key-one' } }, { credentials: { OPENAI_API_KEY: 'key-one' } }), [])).toHaveLength(1);
     expect(plan(twoRows({ credentials: { apiKey: 'key-one' } }, { credentials: { OPENAI_API_KEY: 'key-two' } }), [])).toEqual([]);
+  });
+
+  it('keeps two rows apart when a second saved key differs, so neither key is dropped', () => {
+    const held = (token) => ({ credentials: { apiKey: 'key-one', ANTHROPIC_AUTH_TOKEN: token } });
+    expect(plan(twoRows(held('token-one'), held('token-one')), [])).toHaveLength(1);
+    expect(plan(twoRows(held('token-one'), held('token-two')), [])).toEqual([]);
   });
 
   it('sits out a row whose route is still pending, where the same route with nothing pending folds', () => {

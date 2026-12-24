@@ -255,6 +255,15 @@ export function memoryPracticeDeepLink(itemId) {
 }
 
 /**
+ * Default runnable POST drill type for a memory item: Elements Song uses
+ * element-flash recall, while all other memory items use sequence recall.
+ * Pure — exported for shared recommendation builders and unit tests.
+ */
+export function memoryDrillType(itemId) {
+  return itemId === ELEMENTS_SONG_ID ? 'memory-element-flash' : 'memory-sequence';
+}
+
+/**
  * The memory item a `kind: 'memory'` review entry belongs to. Prefers the
  * explicit `memoryItemId` field; falls back to parsing the `memory:<itemId>:<chunkId>`
  * skillId, splitting on the LAST colon so an item id containing one still
@@ -285,11 +294,12 @@ export function memoryItemIdFromReview(review) {
  * @param {Array} trainingEntries - all training-log entries
  * @param {string|null} todayStr - the user's local `YYYY-MM-DD`
  * @param {string} [timezone] - user timezone for re-keying legacy ISO dates
- * @returns {{ drillTypes: Set<string>, memoryItemIds: Set<string>, completedSession: boolean }}
+ * @returns {{ drillTypes: Set<string>, memoryItemIds: Set<string>, reviewedSkillIds: Set<string>, completedSession: boolean }}
  */
 function activityOnDays(sessions, trainingEntries, dayKeys, timezone) {
   const drillTypes = new Set();
   const memoryItemIds = new Set();
+  const reviewedSkillIds = new Set();
   let completedSession = false;
 
   // Both feeds go through recordDayKey, which re-derives the day from each
@@ -302,6 +312,7 @@ function activityOnDays(sessions, trainingEntries, dayKeys, timezone) {
     for (const task of session.tasks || []) {
       if (task?.type) drillTypes.add(task.type);
       if (task?.memoryItemId) memoryItemIds.add(task.memoryItemId);
+      if (task?.config?.reviewSkillId) reviewedSkillIds.add(task.config.reviewSkillId);
     }
   }
   for (const entry of trainingEntries || []) {
@@ -311,14 +322,14 @@ function activityOnDays(sessions, trainingEntries, dayKeys, timezone) {
     if (entry.drillType) drillTypes.add(entry.drillType);
     if (entry.memoryItemId) memoryItemIds.add(entry.memoryItemId);
   }
-  return { drillTypes, memoryItemIds, completedSession };
+  return { drillTypes, memoryItemIds, reviewedSkillIds, completedSession };
 }
 
 export function practicedTodayFromActivity(sessions = [], trainingEntries = [], todayStr = null, timezone) {
   // No resolvable local day ⇒ report nothing practiced rather than guessing, so
   // the routine degrades to its pre-#3563 ordering instead of silently demoting.
   const today = normalizeYmd(todayStr, timezone);
-  if (!today) return { drillTypes: new Set(), memoryItemIds: new Set(), completedSession: false };
+  if (!today) return { drillTypes: new Set(), memoryItemIds: new Set(), reviewedSkillIds: new Set(), completedSession: false };
   return activityOnDays(sessions, trainingEntries, new Set([today]), timezone);
 }
 
@@ -378,6 +389,7 @@ export function composePostRecommendations({
   // a test literal) works the same as the live Set-bearing one.
   const doneTypes = new Set(practicedToday?.drillTypes || []);
   const doneItems = new Set(practicedToday?.memoryItemIds || []);
+  const reviewedSkills = new Set(practicedToday?.reviewedSkillIds || []);
   const recs = [];
 
   for (const item of dueMemoryItems) {
@@ -387,7 +399,7 @@ export function composePostRecommendations({
       title: `Review "${item.title}"`,
       detail: 'Due for spaced-repetition practice',
       deepLink: memoryPracticeDeepLink(item.id),
-      drillType: 'memory-sequence',
+      drillType: memoryDrillType(item.id),
       memoryItemId: item.id,
     });
   }
@@ -466,10 +478,12 @@ export function composePostRecommendations({
   // One rule, applied after the list is built, so a rec kind added later inherits
   // it instead of shipping an undefined flag. A rec's identity is whatever it
   // actually sends the user to practice: a memory ITEM for the two memory-shaped
-  // recs, a drill TYPE for the ladder/weak-skill ones, and — for the "run a full
+  // recs, an exact scheduled SKILL for a review, a drill TYPE for ladder/weak-skill
+  // nudges, and — for the "run a full
   // self-test" fallback, which names neither — any scored session at all.
   const isPracticedToday = (rec) => {
     if (rec.memoryItemId) return doneItems.has(rec.memoryItemId);
+    if (rec.kind === 'skill-review') return reviewedSkills.has(rec.id.slice('skill-review:'.length));
     if (rec.drillType) return doneTypes.has(rec.drillType);
     return Boolean(practicedToday?.completedSession);
   };

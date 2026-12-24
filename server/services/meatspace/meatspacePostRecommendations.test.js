@@ -43,12 +43,14 @@ import {
   isRecDrillRunnable,
   isRecDrillProgressive,
   memoryPracticeDeepLink,
+  memoryDrillType,
   memoryItemIdFromReview,
   practicedTodayFromActivity,
   recentPracticeFromActivity,
   weakestSkillsFromStats,
 } from './meatspacePost.js';
 import { getPostRecommendations } from './meatspacePostRecommendations.js';
+import { applyReviewResult } from './meatspacePostReview.js';
 import { atomicWrite } from '../../lib/fileUtils.js';
 
 beforeEach(() => {
@@ -695,7 +697,7 @@ describe('composePostRecommendations already-practiced demotion (issue #3563)', 
     expect(recs.map(r => r.practicedToday)).toEqual([false, true]);
   });
 
-  it('marks a memory-chunk re-verification by its item id and a ladder one by its drill', () => {
+  it('marks memory-chunk re-verification by item id', () => {
     const recs = composePostRecommendations({
       dueReviews: [
         { skillId: 'memory:song:c1', label: 'Elements — Chorus', kind: 'memory', status: 'due' },
@@ -705,6 +707,20 @@ describe('composePostRecommendations already-practiced demotion (issue #3563)', 
     });
     expect(recs.map(r => r.practicedToday)).toEqual([false, true]);
     expect(recs[0].drillType).toBe('multiplication');
+  });
+
+  it('demotes only the exact reviewed skill in primary recommendations', () => {
+    const recs = composePostRecommendations({
+      dueReviews: [1, 2].map(level => ({
+        skillId: `multiplication:L${level}`, label: `Multiplication L${level}`,
+        drillType: 'multiplication', kind: 'multiplication', status: 'due',
+      })),
+      practicedToday: { drillTypes: ['multiplication'], reviewedSkillIds: ['multiplication:L1'] },
+    });
+    expect(recs.map(r => [r.id, r.practicedToday])).toEqual([
+      ['skill-review:multiplication:L2', false],
+      ['skill-review:multiplication:L1', true],
+    ]);
   });
 
   it('treats the fallback "run a full POST" as done once a scored session lands today', () => {
@@ -827,6 +843,35 @@ describe('memoryPracticeDeepLink', () => {
     expect(memoryPracticeDeepLink(null)).toBe('/post/memory');
     expect(memoryPracticeDeepLink(undefined)).toBe('/post/memory');
     expect(memoryPracticeDeepLink('')).toBe('/post/memory');
+  });
+});
+
+describe('memoryDrillType', () => {
+  it('maps elements-song to memory-element-flash and other memory items to memory-sequence', () => {
+    expect(memoryDrillType('elements-song')).toBe('memory-element-flash');
+    expect(memoryDrillType('raven')).toBe('memory-sequence');
+    expect(memoryDrillType(null)).toBe('memory-sequence');
+  });
+
+  it('applies memoryDrillType in composePostRecommendations', () => {
+    const recs = composePostRecommendations({
+      dueMemoryItems: [
+        { id: 'elements-song', title: 'The Elements' },
+        { id: 'raven', title: 'The Raven' },
+      ],
+    });
+    expect(recs[0]).toMatchObject({
+      id: 'memory-due:elements-song',
+      kind: 'memory-due',
+      drillType: 'memory-element-flash',
+      deepLink: '/post/memory/elements/element-flash',
+    });
+    expect(recs[1]).toMatchObject({
+      id: 'memory-due:raven',
+      kind: 'memory-due',
+      drillType: 'memory-sequence',
+      deepLink: '/post/memory/raven/spaced',
+    });
   });
 });
 
@@ -1109,6 +1154,381 @@ describe('daily challenge mix', () => {
     const { dailyRecommendations } = await getPostRecommendations();
     expect(dailyRecommendations.some(r => r.kind === 'learn-setup')).toBe(false);
     expect(dailyRecommendations.some(r => r.id === 'daily:learn-cards')).toBe(false);
+  });
+
+  it('reserves leading slots for due memory items and due skill reviews with runnable kind and drillType', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-03-11T12:00:00Z'));
+    state.config = {
+      cognitive: { drillTypes: { 'task-switching': { enabled: true } } },
+      topics: { learn: { enabled: false }, morse: { enabled: false }, wordplay: { enabled: false }, verbal: { enabled: false }, imagination: { enabled: false } },
+    };
+    state.memoryItems = [{
+      id: 'elements-song',
+      title: 'The Elements',
+      type: 'song',
+      content: { chunks: [] },
+      schedule: { ease: 2.5, intervalDays: 1, nextReview: '2026-03-10T00:00:00Z' },
+      mastery: { overallPct: 10, chunks: {} },
+    }];
+    state.reviewSchedule = {
+      skills: {
+        'multiplication:L1': {
+          skillId: 'multiplication:L1',
+          kind: 'multiplication',
+          drillType: 'multiplication',
+          label: 'Multiplication 1x2',
+          nextReviewAt: '2026-03-10T00:00:00Z',
+          status: 'needs-refresh',
+        },
+      },
+    };
+
+    const { dailyRecommendations, recommendations } = await getPostRecommendations();
+    expect(dailyRecommendations).toHaveLength(5);
+    expect(dailyRecommendations[0]).toMatchObject({
+      id: 'memory-due:elements-song',
+      kind: 'memory-due',
+      memoryItemId: 'elements-song',
+      drillType: 'memory-element-flash',
+      deepLink: '/post/memory/elements/element-flash',
+      practicedToday: false,
+      priority: 0,
+    });
+    expect(dailyRecommendations[1]).toMatchObject({
+      id: 'skill-review:multiplication:L1',
+      kind: 'skill-review',
+      drillType: 'multiplication',
+      deepLink: '/post/launcher',
+      practicedToday: false,
+      priority: 1,
+    });
+    expect(dailyRecommendations.slice(2).every(r => r.kind === 'daily-mix')).toBe(true);
+    // Variety drills do not duplicate the reserved skill-review drillType.
+    expect(dailyRecommendations.slice(2).some(r => r.drillType === 'multiplication')).toBe(false);
+    // composePostRecommendations agrees on elements-song drillType and deepLink.
+    expect(recommendations.find(r => r.id === 'memory-due:elements-song')).toMatchObject({
+      drillType: 'memory-element-flash',
+      deepLink: '/post/memory/elements/element-flash',
+    });
+  });
+
+  it('orders reserved daily items as memory-due, learn-due, then skill-review with needs-refresh first', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-03-11T12:00:00Z'));
+    state.config = {
+      sessionModules: ['mental-math', 'cognitive', 'learn'],
+      cognitive: { drillTypes: { 'task-switching': { enabled: true } } },
+      memory: { items: { 'elements-song': { enabled: false } } },
+      topics: { morse: { enabled: false }, wordplay: { enabled: false }, verbal: { enabled: false }, imagination: { enabled: false } },
+    };
+    state.memoryItems = [{
+      id: 'raven',
+      title: 'The Raven',
+      type: 'poem',
+      content: { chunks: [] },
+      schedule: { ease: 2.5, intervalDays: 1, nextReview: '2026-03-10T00:00:00Z' },
+      mastery: { overallPct: 20, chunks: {} },
+    }];
+    state.learnDecks = [{
+      id: 'deck-1',
+      title: 'Example Deck',
+      createdAt: '2026-03-01T00:00:00Z',
+      cards: [{
+        id: 'card-1',
+        prompt: 'Example prompt',
+        answer: 'Example answer',
+        addedAt: '2026-03-01T00:00:00Z',
+        firstPracticedAt: '2026-03-01T00:00:00Z',
+        weekCheck: null,
+        review: { reviewStage: 0, status: 'scheduled', nextReviewAt: '2026-03-10T00:00:00Z', verificationPasses: 0, reviewHistory: [] },
+      }],
+    }];
+    state.reviewSchedule = {
+      skills: {
+        'digit-span:L1': {
+          skillId: 'digit-span:L1',
+          kind: 'cognitive',
+          drillType: 'digit-span',
+          label: 'Digit Span L1',
+          nextReviewAt: '2026-03-09T00:00:00Z',
+          status: 'fresh',
+        },
+        'n-back:L1': {
+          skillId: 'n-back:L1',
+          kind: 'cognitive',
+          drillType: 'n-back',
+          label: 'N-Back L1',
+          nextReviewAt: '2026-03-10T00:00:00Z',
+          status: 'needs-refresh',
+        },
+      },
+    };
+
+    const { dailyRecommendations } = await getPostRecommendations();
+    expect(dailyRecommendations).toHaveLength(5);
+    expect(dailyRecommendations.slice(0, 4).map(r => r.id)).toEqual([
+      'memory-due:raven',
+      'learn-due',
+      'skill-review:n-back:L1',
+      'skill-review:digit-span:L1',
+    ]);
+    expect(dailyRecommendations.slice(0, 4).map(r => r.kind)).toEqual([
+      'memory-due',
+      'learn-due',
+      'skill-review',
+      'skill-review',
+    ]);
+    expect(dailyRecommendations[0].drillType).toBe('memory-sequence');
+    expect(dailyRecommendations[4].kind).toBe('daily-mix');
+  });
+
+  it('keeps completed scheduled items in the fixed daily set and demotes them instead of swapping new drills in', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-03-11T12:00:00Z'));
+    state.config = {
+      cognitive: { drillTypes: { 'task-switching': { enabled: true } } },
+      topics: { learn: { enabled: false }, morse: { enabled: false }, wordplay: { enabled: false }, verbal: { enabled: false }, imagination: { enabled: false } },
+    };
+    state.memoryItems = [{
+      id: 'elements-song',
+      title: 'The Elements',
+      type: 'song',
+      content: { chunks: [] },
+      schedule: { ease: 2.5, intervalDays: 1, nextReview: '2026-03-10T00:00:00Z' },
+      mastery: { overallPct: 10, chunks: {} },
+    }];
+    state.reviewSchedule = {
+      skills: {
+        'multiplication:L1': {
+          skillId: 'multiplication:L1',
+          kind: 'multiplication',
+          drillType: 'multiplication',
+          label: 'Multiplication 1x2',
+          nextReviewAt: '2026-03-10T00:00:00Z',
+          status: 'needs-refresh',
+        },
+      },
+    };
+
+    const before = (await getPostRecommendations()).dailyRecommendations;
+    expect(before.map(r => r.id).slice(0, 2)).toEqual(['memory-due:elements-song', 'skill-review:multiplication:L1']);
+
+    // Complete both scheduled items so their nextReview/nextReviewAt advance into the future.
+    state.memoryItems[0].schedule.nextReview = '2026-03-15T00:00:00Z';
+    state.training.push({ date: '2026-03-11', memoryItemId: 'elements-song', mode: 'element-flash' });
+    state.reviewSchedule.skills['multiplication:L1'].nextReviewAt = '2026-04-10T00:00:00Z';
+    state.reviewSchedule.skills['multiplication:L1'].lastReviewedAt = '2026-03-11T12:00:00Z';
+    state.reviewSchedule.skills['multiplication:L1'].status = 'fresh';
+
+    const after = (await getPostRecommendations()).dailyRecommendations;
+    expect(after.map(r => r.id).sort()).toEqual(before.map(r => r.id).sort());
+    expect(after.slice(0, 3).every(r => r.practicedToday === false && r.kind === 'daily-mix')).toBe(true);
+    expect(after.slice(3).map(r => r.id)).toEqual(['memory-due:elements-song', 'skill-review:multiplication:L1']);
+    expect(after.slice(3).every(r => r.practicedToday === true)).toBe(true);
+  });
+
+  it('caps reserved routine reviews to keep at least 1 variety drill when limit >= 3, unless urgent items fill all slots', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-03-11T12:00:00Z'));
+    state.config = {
+      cognitive: { drillTypes: { 'task-switching': { enabled: true } } },
+      topics: { memory: { enabled: false }, learn: { enabled: false }, morse: { enabled: false }, wordplay: { enabled: false }, verbal: { enabled: false }, imagination: { enabled: false } },
+    };
+    state.reviewSchedule = {
+      skills: {
+        'multiplication:L1': { skillId: 'multiplication:L1', kind: 'multiplication', drillType: 'multiplication', label: 'Mul L1', nextReviewAt: '2026-03-10T00:00:00Z', status: 'fresh' },
+        'powers:L1': { skillId: 'powers:L1', kind: 'powers', drillType: 'powers', label: 'Powers L1', nextReviewAt: '2026-03-10T00:00:00Z', status: 'fresh' },
+        'n-back:L1': { skillId: 'n-back:L1', kind: 'cognitive', drillType: 'n-back', label: 'N-Back L1', nextReviewAt: '2026-03-10T00:00:00Z', status: 'fresh' },
+        'digit-span:L1': { skillId: 'digit-span:L1', kind: 'cognitive', drillType: 'digit-span', label: 'Digit Span L1', nextReviewAt: '2026-03-10T00:00:00Z', status: 'fresh' },
+        'stroop:L1': { skillId: 'stroop:L1', kind: 'cognitive', drillType: 'stroop', label: 'Stroop L1', nextReviewAt: '2026-03-10T00:00:00Z', status: 'fresh' },
+      },
+    };
+
+    const five = (await getPostRecommendations()).dailyRecommendations;
+    expect(five).toHaveLength(5);
+    expect(five.filter(r => r.kind === 'skill-review')).toHaveLength(4);
+    expect(five.filter(r => r.kind === 'daily-mix')).toHaveLength(1);
+
+    const three = (await getPostRecommendations({ limit: 3 })).dailyRecommendations;
+    expect(three).toHaveLength(3);
+    expect(three.filter(r => r.kind === 'skill-review')).toHaveLength(2);
+    expect(three.filter(r => r.kind === 'daily-mix')).toHaveLength(1);
+
+    // When all 5 slots are needed by overdue needs-refresh / due memory items, no variety slot is forced.
+    for (const skill of Object.values(state.reviewSchedule.skills)) {
+      skill.status = 'needs-refresh';
+    }
+    const allUrgent = (await getPostRecommendations()).dailyRecommendations;
+    expect(allUrgent).toHaveLength(5);
+    expect(allUrgent.every(r => r.kind === 'skill-review')).toBe(true);
+  });
+
+  it('tracks exact skill identity so reviewing one level of a drill does not demote another due level of the same drill', async () => {
+    vi.useFakeTimers();
+    const now = new Date('2026-03-11T12:00:00Z');
+    vi.setSystemTime(now);
+    state.config = {
+      cognitive: { drillTypes: { 'task-switching': { enabled: true } } },
+      topics: { memory: { enabled: false }, learn: { enabled: false }, morse: { enabled: false }, wordplay: { enabled: false }, verbal: { enabled: false }, imagination: { enabled: false } },
+    };
+    state.reviewSchedule = {
+      skills: {
+        'multiplication:L1': {
+          skillId: 'multiplication:L1',
+          kind: 'multiplication',
+          drillType: 'multiplication',
+          label: 'Multiplication L1',
+          nextReviewAt: '2026-03-10T00:00:00Z',
+          status: 'fresh',
+          reviewStage: 0,
+          reviewHistory: [],
+        },
+        'multiplication:L2': {
+          skillId: 'multiplication:L2',
+          kind: 'multiplication',
+          drillType: 'multiplication',
+          label: 'Multiplication L2',
+          nextReviewAt: '2026-03-10T00:00:00Z',
+          status: 'fresh',
+          reviewStage: 0,
+          reviewHistory: [],
+        },
+      },
+    };
+
+    // A normal (non-review) multiplication practice today must not mark either due skill review as practiced.
+    state.sessions.push({
+      id: 's-normal',
+      date: '2026-03-11',
+      tasks: [{ module: 'mental-math', type: 'multiplication', config: { level: 3 } }],
+    });
+    const afterNormal = await getPostRecommendations();
+    const afterNormalPractice = afterNormal.dailyRecommendations;
+    expect(afterNormal.recommendations.filter(r => r.kind === 'skill-review').map(r => [r.id, r.practicedToday])).toEqual([
+      ['skill-review:multiplication:L1', false],
+      ['skill-review:multiplication:L2', false],
+    ]);
+    expect(afterNormalPractice.slice(0, 2).map(r => r.id)).toEqual([
+      'skill-review:multiplication:L1',
+      'skill-review:multiplication:L2',
+    ]);
+    expect(afterNormalPractice.slice(0, 2).every(r => r.practicedToday === false)).toBe(true);
+
+    // Completing only multiplication:L1 via review rep demotes L1 alone, leaving L2 unpracticed at the top.
+    state.reviewSchedule.skills['multiplication:L1'] = applyReviewResult(
+      state.reviewSchedule.skills['multiplication:L1'],
+      true,
+      now,
+    );
+    state.sessions.push({
+      id: 's-review-l1',
+      date: '2026-03-11',
+      tasks: [{ module: 'mental-math', type: 'multiplication', config: { level: 1, review: true, reviewSkillId: 'multiplication:L1' } }],
+    });
+
+    const afterReview = await getPostRecommendations();
+    expect(afterReview.recommendations[0]).toMatchObject({ id: 'skill-review:multiplication:L2', practicedToday: false });
+    const afterL1Review = afterReview.dailyRecommendations;
+    expect(afterL1Review[0]).toMatchObject({
+      id: 'skill-review:multiplication:L2',
+      practicedToday: false,
+    });
+    const l1 = afterL1Review.find(r => r.id === 'skill-review:multiplication:L1');
+    expect(l1).toMatchObject({
+      id: 'skill-review:multiplication:L1',
+      practicedToday: true,
+    });
+    expect(afterL1Review[afterL1Review.length - 1].id).toBe('skill-review:multiplication:L1');
+  });
+
+  it('preserves fixed daily slot membership when a needs-refresh review passes in a full or overfull urgent pool', async () => {
+    vi.useFakeTimers();
+    const now = new Date('2026-03-11T12:00:00Z');
+    vi.setSystemTime(now);
+    state.config = {
+      cognitive: { drillTypes: { 'task-switching': { enabled: true } } },
+      topics: { memory: { enabled: false }, learn: { enabled: false }, morse: { enabled: false }, wordplay: { enabled: false }, verbal: { enabled: false }, imagination: { enabled: false } },
+    };
+    // 5 due needs-refresh reviews (exact full pool) + runnable variety drills available.
+    state.reviewSchedule = {
+      skills: {
+        'digit-span:L1': { skillId: 'digit-span:L1', kind: 'cognitive', drillType: 'digit-span', label: 'Digit Span L1', nextReviewAt: '2026-03-10T00:00:00Z', status: 'needs-refresh', reviewStage: 0, reviewHistory: [] },
+        'multiplication:L1': { skillId: 'multiplication:L1', kind: 'multiplication', drillType: 'multiplication', label: 'Mul L1', nextReviewAt: '2026-03-10T00:00:00Z', status: 'needs-refresh', reviewStage: 0, reviewHistory: [] },
+        'n-back:L1': { skillId: 'n-back:L1', kind: 'cognitive', drillType: 'n-back', label: 'N-Back L1', nextReviewAt: '2026-03-10T00:00:00Z', status: 'needs-refresh', reviewStage: 0, reviewHistory: [] },
+        'powers:L1': { skillId: 'powers:L1', kind: 'powers', drillType: 'powers', label: 'Powers L1', nextReviewAt: '2026-03-10T00:00:00Z', status: 'needs-refresh', reviewStage: 0, reviewHistory: [] },
+        'stroop:L1': { skillId: 'stroop:L1', kind: 'cognitive', drillType: 'stroop', label: 'Stroop L1', nextReviewAt: '2026-03-10T00:00:00Z', status: 'needs-refresh', reviewStage: 0, reviewHistory: [] },
+      },
+    };
+
+    const beforeFive = (await getPostRecommendations()).dailyRecommendations;
+    expect(beforeFive.map(r => r.id)).toEqual([
+      'skill-review:digit-span:L1',
+      'skill-review:multiplication:L1',
+      'skill-review:n-back:L1',
+      'skill-review:powers:L1',
+      'skill-review:stroop:L1',
+    ]);
+
+    // Pass one needs-refresh review: its status flips to `fresh` and nextReviewAt moves out.
+    state.reviewSchedule.skills['digit-span:L1'] = applyReviewResult(
+      state.reviewSchedule.skills['digit-span:L1'],
+      true,
+      now,
+    );
+    expect(state.reviewSchedule.skills['digit-span:L1'].status).toBe('fresh');
+
+    const afterFive = (await getPostRecommendations()).dailyRecommendations;
+    // Exact same 5 reserved identities remain — no variety drill swaps in; only digit-span:L1 is demoted.
+    expect(afterFive.map(r => r.id)).toEqual([
+      'skill-review:multiplication:L1',
+      'skill-review:n-back:L1',
+      'skill-review:powers:L1',
+      'skill-review:stroop:L1',
+      'skill-review:digit-span:L1',
+    ]);
+    expect(afterFive.slice(0, 4).every(r => r.practicedToday === false)).toBe(true);
+    expect(afterFive[4].practicedToday).toBe(true);
+
+    // Overfull urgent pool (6 due needs-refresh reviews + an alphabetically earlier due fresh review).
+    state.reviewSchedule = {
+      skills: {
+        'applied-numeracy:D1': { skillId: 'applied-numeracy:D1', kind: 'applied-numeracy', drillType: 'applied-numeracy', label: 'Applied Numeracy D1', nextReviewAt: '2026-03-10T00:00:00Z', status: 'fresh', reviewStage: 0, reviewHistory: [] },
+        'digit-span:L1': { skillId: 'digit-span:L1', kind: 'cognitive', drillType: 'digit-span', label: 'Digit Span L1', nextReviewAt: '2026-03-10T00:00:00Z', status: 'needs-refresh', reviewStage: 0, reviewHistory: [] },
+        'multiplication:L1': { skillId: 'multiplication:L1', kind: 'multiplication', drillType: 'multiplication', label: 'Mul L1', nextReviewAt: '2026-03-10T00:00:00Z', status: 'needs-refresh', reviewStage: 0, reviewHistory: [] },
+        'n-back:L1': { skillId: 'n-back:L1', kind: 'cognitive', drillType: 'n-back', label: 'N-Back L1', nextReviewAt: '2026-03-10T00:00:00Z', status: 'needs-refresh', reviewStage: 0, reviewHistory: [] },
+        'powers:L1': { skillId: 'powers:L1', kind: 'powers', drillType: 'powers', label: 'Powers L1', nextReviewAt: '2026-03-10T00:00:00Z', status: 'needs-refresh', reviewStage: 0, reviewHistory: [] },
+        'stroop:L1': { skillId: 'stroop:L1', kind: 'cognitive', drillType: 'stroop', label: 'Stroop L1', nextReviewAt: '2026-03-10T00:00:00Z', status: 'needs-refresh', reviewStage: 0, reviewHistory: [] },
+        'trail-making:L1': { skillId: 'trail-making:L1', kind: 'cognitive', drillType: 'trail-making', label: 'Trail Making L1', nextReviewAt: '2026-03-10T00:00:00Z', status: 'needs-refresh', reviewStage: 0, reviewHistory: [] },
+      },
+    };
+
+    const beforeOverfull = (await getPostRecommendations()).dailyRecommendations;
+    expect(beforeOverfull.map(r => r.id)).toEqual([
+      'skill-review:digit-span:L1',
+      'skill-review:multiplication:L1',
+      'skill-review:n-back:L1',
+      'skill-review:powers:L1',
+      'skill-review:stroop:L1',
+    ]);
+
+    state.reviewSchedule.skills['multiplication:L1'] = applyReviewResult(
+      state.reviewSchedule.skills['multiplication:L1'],
+      true,
+      now,
+    );
+
+    const afterOverfull = (await getPostRecommendations()).dailyRecommendations;
+    // Neither trail-making:L1 (6th urgent) nor applied-numeracy:D1 (earlier fresh) displaces multiplication:L1.
+    expect(afterOverfull.map(r => r.id)).toEqual([
+      'skill-review:digit-span:L1',
+      'skill-review:n-back:L1',
+      'skill-review:powers:L1',
+      'skill-review:stroop:L1',
+      'skill-review:multiplication:L1',
+    ]);
+    expect(afterOverfull.slice(0, 4).every(r => r.practicedToday === false)).toBe(true);
+    expect(afterOverfull[4].practicedToday).toBe(true);
   });
 
   it('appends a low-priority executive-control setup item when Cognitive is enabled and all three pack drills are disabled', async () => {

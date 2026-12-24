@@ -360,6 +360,24 @@ describe('PATCH /api/providers/services/:slug key changes', () => {
     }
   });
 
+  it('leaves a key that a provider holds for itself when the service key changes or is cleared', async () => {
+    const record = { ...claude, envVars: { ANTHROPIC_AUTH_TOKEN: 'example-own-key' } };
+    for (const next of [NEW, null]) {
+      const { provider } = await patchKey(record, { apiKey: OLD }, next);
+      expect(provider.envVars.ANTHROPIC_AUTH_TOKEN).toBe('example-own-key');
+    }
+  });
+
+  it('sends a new address to ordinary providers, each by its own protocol', async () => {
+    const transports = { anthropic: { baseUrl: 'https://new-anthropic.example.com' }, openai: { baseUrl: 'https://new-openai.example.com/v1' } };
+    const api = await patchKey(ordinary, { apiKey: OLD }, undefined, { transports });
+    expect(api.provider.endpoint).toBe('https://new-openai.example.com/v1');
+
+    const record = { ...claude, envVars: { ...claude.envVars, ANTHROPIC_BASE_URL: 'https://old-anthropic.example.com' } };
+    const cli = await patchKey(record, { ANTHROPIC_AUTH_TOKEN: OLD }, undefined, { transports });
+    expect(cli.provider.envVars.ANTHROPIC_BASE_URL).toBe('https://new-anthropic.example.com');
+  });
+
   it('changes no stored key on an edit that does not touch it', async () => {
     const held = { ANTHROPIC_AUTH_TOKEN: OLD };
     const kept = await patchKey({ ...ordinary, envVars: { ...held } }, held, undefined, { label: 'Renamed' });
@@ -430,6 +448,19 @@ describe('POST /api/providers/services/:slug/refresh-catalog', () => {
     expect(paid.body.service.catalog.models).toEqual(listing);
     expect(free.body.service.plan).toBe('free');
     expect(paid.body.service.plan).toBe('paid');
+  });
+
+  it('reads the key of an environment service from its variable, not from the row', async () => {
+    const fixture = graphFixture();
+    Object.assign(fixture.connections.find((row) => row.id === NIM_FREE), { credentialVia: 'env', credentials: { apiKey: 'example-stored-key' } });
+    store.readGraph.mockResolvedValue(fixture);
+    vi.stubEnv('NVIDIA_API_KEY', 'example-environment-key');
+    probe.mockResolvedValue({ reachable: true, models: listing, contextWindows: {}, error: null });
+    try {
+      const res = await request(app()).post('/api/providers/services/nvidia-nim/refresh-catalog');
+      expect(res.body.service.catalog).toMatchObject({ state: 'known', models: listing });
+      expect(probe).toHaveBeenCalledWith('https://integrate.api.nvidia.com/v1', expect.objectContaining({ apiKey: 'example-environment-key' }));
+    } finally { vi.unstubAllEnvs(); }
   });
 
   it('keeps the previous catalog on a failure, with the secret stripped from the reason', async () => {

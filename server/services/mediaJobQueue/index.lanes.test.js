@@ -1026,6 +1026,13 @@ describe('importArchivedJobs (#12782)', () => {
     expect(mediaJobQueue.getJob(imported.id)).toMatchObject({ imported: true, status: 'completed' });
   });
 
+  it('saves an imported record at once, with no other queue change after it', async () => {
+    await mediaJobQueue.initMediaJobQueue();
+    const imported = record('12');
+    expect(await mediaJobQueue.importArchivedJobs([imported])).toBe(1);
+    expect(readJobs().map((job) => job.id)).toEqual([imported.id]);
+  });
+
   it('keeps local rows on an id collision and refuses peer-supplied runtime state', async () => {
     writeFileSync(file(), JSON.stringify({ jobs: [record('21', { params: { prompt: 'local' }, completedAt: new Date().toISOString() })] }));
     await importFresh();
