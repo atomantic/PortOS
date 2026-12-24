@@ -14,7 +14,6 @@ describe('InterviewAnalysisCard', () => {
   it('names each skipped document with the reason, also when none was saved', () => {
     render(<InterviewAnalysisCard analysisResult={{
       documentsCreated: [],
-      documentsUpdated: [],
       documentsSkipped: [
         { filename: '../outside.md', reason: 'invalid_filename' },
         { filename: null, reason: 'invalid_filename' },

@@ -31,11 +31,10 @@ function AnalysisSection({ title, icon, children, defaultOpen = false }) {
 export default function InterviewAnalysisCard({ analysisResult }) {
   if (!analysisResult) return null;
 
-  const { traitsUpdated, documentsCreated, documentsUpdated, documentsSkipped, newDimensions, confidenceDelta } = analysisResult;
+  const { traitsUpdated, documentsCreated, documentsSkipped, newDimensions, confidenceDelta } = analysisResult;
 
   const traitCount = Object.keys(traitsUpdated || {}).length;
   const docsCreatedCount = (documentsCreated || []).length;
-  const docsUpdatedCount = (documentsUpdated || []).length;
   const docsSkippedCount = (documentsSkipped || []).length;
   const dimensionCount = (newDimensions || []).length;
 
@@ -51,11 +50,6 @@ export default function InterviewAnalysisCard({ analysisResult }) {
         {docsCreatedCount > 0 && (
           <span className="px-2 py-1 text-xs rounded-full bg-port-success/20 text-port-success border border-port-success/30">
             {plural(docsCreatedCount, 'doc')} created
-          </span>
-        )}
-        {docsUpdatedCount > 0 && (
-          <span className="px-2 py-1 text-xs rounded-full bg-port-warning/20 text-port-warning border border-port-warning/30">
-            {plural(docsUpdatedCount, 'doc')} updated
           </span>
         )}
         {docsSkippedCount > 0 && (
@@ -135,14 +129,11 @@ export default function InterviewAnalysisCard({ analysisResult }) {
           </AnalysisSection>
         )}
 
-        {(docsCreatedCount > 0 || docsUpdatedCount > 0 || docsSkippedCount > 0) && (
+        {(docsCreatedCount > 0 || docsSkippedCount > 0) && (
           <AnalysisSection title="Document Changes" icon={FileText} defaultOpen={docsSkippedCount > 0}>
             <div className="space-y-1">
               {(documentsCreated || []).map((f, i) => (
                 <div key={`c-${i}`} className="text-xs text-port-success">+ {f}</div>
-              ))}
-              {(documentsUpdated || []).map((f, i) => (
-                <div key={`u-${i}`} className="text-xs text-port-warning">~ {f}</div>
               ))}
               {(documentsSkipped || []).map(({ filename, reason }, i) => (
                 <div key={`s-${i}`} className="text-xs text-port-error break-words">

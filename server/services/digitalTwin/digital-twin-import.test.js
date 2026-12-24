@@ -3,7 +3,7 @@ import { getProviderById } from '../provider/providers.js';
 import { buildPrompt } from '../promptService.js';
 import { callProviderAI } from './digital-twin-helpers.js';
 import { digitalTwinEvents, loadMeta } from './digital-twin-meta.js';
-import { createDocument, updateDocument } from './digital-twin-documents.js';
+import { createDocument, updateDocument, findExistingDocument } from './digital-twin-documents.js';
 import { calculateConfidence, getTwinContext, getGapRecommendations, updateTraits } from './digital-twin-analysis.js';
 import { MAX_TWIN_CONTENT_CHARS, MAX_ANALYSIS_INPUT_CHARS } from './digital-twin-constants.js';
 import { analyzeAssessment, analyzeImportedData, saveImportAsDocument } from './digital-twin-import.js';
@@ -18,7 +18,7 @@ vi.mock('./digital-twin-meta.js', () => ({
   digitalTwinEvents: { emit: vi.fn() },
   loadMeta: vi.fn()
 }));
-vi.mock('./digital-twin-documents.js', () => ({ createDocument: vi.fn(), updateDocument: vi.fn() }));
+vi.mock('./digital-twin-documents.js', () => ({ createDocument: vi.fn(), updateDocument: vi.fn(), findExistingDocument: vi.fn() }));
 vi.mock('./digital-twin-analysis.js', async original => ({
   ...await original(),
   calculateConfidence: vi.fn(),
@@ -254,21 +254,24 @@ describe('analyzeAssessment', () => {
     }) });
     createDocument.mockImplementation(async data => {
       if (data.filename === 'failed.md') throw new Error('Synthetic write error');
+      if (data.filename === 'existing.md') throw Object.assign(new Error('exists'), { code: 'CONFLICT' });
       return data;
     });
-    updateDocument.mockResolvedValue(document('existing.md'));
+    findExistingDocument.mockResolvedValue({ filename: 'existing.md', title: 'Kept title' });
     calculateConfidence.mockResolvedValue({ confidence: { overall: 0.6 } });
     getGapRecommendations.mockResolvedValue(gaps);
 
     const { analysisResult, gaps: returnedGaps } = await analyzeAssessment('Synthetic assessment', { providerId, model });
 
     expect(updateTraits).toHaveBeenCalledWith(traitsUpdated);
-    expect(createDocument.mock.calls.map(([data]) => data.filename)).toEqual(['first.md', 'failed.md', 'last.md']);
-    expect(updateDocument).toHaveBeenCalledWith('existing-id', { title: 'existing', content: '# Synthetic assessment' });
+    expect(createDocument.mock.calls.map(([data]) => data.filename)).toEqual(['first.md', 'failed.md', 'existing.md', 'last.md']);
+    expect(updateDocument).not.toHaveBeenCalled();
+    expect(analysisResult.suggestedDocuments).toEqual([
+      { filename: 'existing.md', title: 'Kept title', category: 'enrichment', content: '# Synthetic assessment', replaces: true }
+    ]);
     expect(analysisResult).toMatchObject({
       traitsUpdated,
       documentsCreated: ['first.md', 'last.md'],
-      documentsUpdated: ['existing.md'],
       documentsSkipped: [
         { filename: '../outside.md', reason: 'invalid_filename' },
         { filename: null, reason: 'invalid_filename' },

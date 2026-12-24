@@ -1,0 +1,66 @@
+import { useState } from 'react';
+import { FileText, Save, RefreshCw } from '../icons';
+import { saveDigitalTwinImport } from '../../services/apiDigitalTwin.js';
+import toast from '../ui/Toast';
+
+// The documents left after `saved` was written: a second suggestion under the
+// same filename now replaces it.
+export const withoutSaved = (documents, saved) => documents
+  .filter((doc) => doc !== saved)
+  .map((doc) => (doc.filename === saved.filename ? { ...doc, replaces: true } : doc));
+
+export default function SuggestedDocuments({ source, documents, onSaved }) {
+  const [saving, setSaving] = useState(false);
+
+  const handleSave = async (doc) => {
+    setSaving(true);
+    const result = await saveDigitalTwinImport(source, doc, { silent: true })
+      .catch((e) => ({ error: e.message }));
+    if (result.error) {
+      toast.error(result.error);
+    } else {
+      toast.success(`Document "${doc.title || doc.filename}" ${doc.replaces ? 'replaced' : 'saved'}`);
+      onSaved(doc);
+    }
+    setSaving(false);
+  };
+
+  return (
+    <div className="space-y-3">
+      {documents.map((doc, i) => {
+        const Icon = doc.replaces ? RefreshCw : Save;
+        return (
+          <div key={`${doc.filename}-${i}`} className="p-4 bg-port-bg rounded-lg border border-port-border">
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+              <div className="flex flex-wrap items-center gap-2 min-w-0">
+                <FileText className="w-4 h-4 shrink-0 text-port-text-muted" />
+                <span className="font-medium text-port-text break-words">{doc.title}</span>
+                <span className="text-xs text-port-text-muted bg-port-card px-2 py-0.5 rounded">
+                  {doc.category}
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => handleSave(doc)}
+                disabled={saving}
+                className="port-btn port-btn-tint flex gap-1"
+              >
+                <Icon className="w-4 h-4" />
+                {doc.replaces ? 'Replace' : 'Save'}
+              </button>
+            </div>
+            <p className="text-xs text-port-text-muted break-words">
+              {doc.filename}{doc.replaces && ' already exists. Replace overwrites its whole text.'}
+            </p>
+            <details className="mt-2">
+              <summary className="text-sm text-port-accent cursor-pointer">Preview content</summary>
+              <pre className="mt-2 p-3 bg-port-card rounded text-xs text-port-text overflow-x-auto whitespace-pre-wrap break-words max-h-48 overflow-y-auto">
+                {doc.content}
+              </pre>
+            </details>
+          </div>
+        );
+      })}
+    </div>
+  );
+}

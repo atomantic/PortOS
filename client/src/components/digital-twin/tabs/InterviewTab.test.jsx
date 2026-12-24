@@ -6,6 +6,7 @@ vi.mock('../../../services/apiDigitalTwin.js', () => ({
   getDigitalTwinGaps: vi.fn(),
   getDigitalTwinEnrichProgress: vi.fn(),
   analyzeAssessment: vi.fn(),
+  saveDigitalTwinImport: vi.fn(),
 }));
 const { getSettings, getActiveProvider } = vi.hoisted(() => ({
   getSettings: vi.fn(),
@@ -21,7 +22,7 @@ vi.mock('../../../services/apiDefaultModel.js', async (importOriginal) => ({
 }));
 vi.mock('../../ui/Toast');
 
-import { analyzeAssessment, getDigitalTwinEnrichProgress, getDigitalTwinGaps } from '../../../services/apiDigitalTwin.js';
+import { analyzeAssessment, getDigitalTwinEnrichProgress, getDigitalTwinGaps, saveDigitalTwinImport } from '../../../services/apiDigitalTwin.js';
 import InterviewTab from './InterviewTab';
 
 const renderTab = () => render(<MemoryRouter><InterviewTab /></MemoryRouter>);
@@ -136,5 +137,30 @@ describe('InterviewTab default model routing', () => {
     fireEvent.change(box, { target: { value: 'x'.repeat(32_001) } });
     expect(screen.getByText(/32,001 \/ 32,000 characters.*over the limit/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Analyze' })).toBeDisabled();
+  });
+});
+
+describe('InterviewTab suggested replacements', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    getActiveProvider.mockResolvedValue({ id: 'llm', name: 'Example LLM' });
+    getDigitalTwinGaps.mockResolvedValue({ gaps: [] });
+    getDigitalTwinEnrichProgress.mockResolvedValue({ categories: {} });
+    saveDigitalTwinImport.mockResolvedValue({ document: {} });
+  });
+
+  it('previews an existing document and replaces it only after a click on Replace', async () => {
+    const doc = { filename: 'VALUES.md', title: 'Values', category: 'core', content: '# Revised values', replaces: true };
+    analyzeAssessment.mockResolvedValue({ analysisResult: { summary: 'Done', suggestedDocuments: [doc] }, gaps: [] });
+    renderTab();
+    fireEvent.change(screen.getByLabelText('Personality assessment'), { target: { value: 'Example assessment. '.repeat(5) } });
+    fireEvent.click(screen.getByRole('button', { name: 'Analyze' }));
+
+    expect(await screen.findByText('# Revised values')).toBeInTheDocument();
+    expect(saveDigitalTwinImport).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Replace' }));
+    await waitFor(() => expect(screen.queryByText('# Revised values')).toBeNull());
+    expect(saveDigitalTwinImport).toHaveBeenCalledWith('interview', doc, { silent: true });
   });
 });
