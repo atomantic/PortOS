@@ -20,11 +20,10 @@
  * If the two ever disagreed, the widget would read "idle" while the updater
  * refused (or, far worse, the updater would restart PortOS out from under work
  * the widget was still drawing). So the widget renders `blockers` verbatim and
- * the updater refuses on the same list.
+ * the updater refuses on the same list, less the queues that survive a restart
+ * (`updateHoldingActivity`).
  *
- * QUEUED WORK IS ACTIVE. A render sitting at position 3 has a user waiting on
- * it; restarting into a new source revision mid-queue is the same disruption as
- * killing the running one.
+ * QUEUED WORK IS ACTIVE. A render sitting at position 3 has a user waiting on it.
  *
  * Every label here is GENERIC prose — a count and a noun. Nothing in this
  * module may echo a prompt, a record name, an app name, or any other content
@@ -153,6 +152,16 @@ export function summarizeSystemActivity(snapshot) {
     + queuedAgents + (Number(mind?.queued) || 0) + queuedRenders;
 
   return { idle: blockers.length === 0, activeCount, queuedCount, blockers };
+}
+
+/**
+ * The part of a `summarizeSystemActivity` verdict that holds back an automatic update. Queued media renders, CoS tasks
+ * and Persistent Mind messages stay queued across the restart; a Film batch between two shots does not. Null when unreadable.
+ */
+export function updateHoldingActivity(activity) {
+  if (!Array.isArray(activity?.blockers)) return null;
+  const blockers = activity.blockers.filter(({ kind }) => !['agents-queued', 'mind-queued'].includes(kind) && !String(kind ?? '').startsWith('media-queued:'));
+  return { ...activity, idle: blockers.length === 0, blockers };
 }
 
 /** One-line human summary of a blocker list, for a log line or a status row. */

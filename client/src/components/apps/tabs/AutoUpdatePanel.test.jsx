@@ -63,12 +63,12 @@ describe('AutoUpdatePanel', () => {
   // broken one, so whatever gate it is sitting behind has to be on screen.
   it('says what the scheduler is waiting for', async () => {
     showing({
-      activity: { idle: false, blockers: [{ kind: 'media-queued:video', label: '2 video renders queued', count: 2 }] },
-      runtime: { lastRunAt: null, lastSkip: { reason: 'busy', detail: '2 video renders queued', at: new Date().toISOString() } },
+      activity: { idle: false, blockers: [{ kind: 'media-running:video', label: '2 video renders running', count: 2 }] },
+      runtime: { lastRunAt: null, lastSkip: { reason: 'busy', detail: '2 video renders running', at: new Date().toISOString() } },
     });
     render(<AutoUpdatePanel />);
-    expect(await screen.findByText(/Busy: 2 video renders queued/)).toBeInTheDocument();
-    expect(screen.getByText(/Waiting for the system to go idle/)).toBeInTheDocument();
+    expect(await screen.findByText(/Busy: 2 video renders running/)).toBeInTheDocument();
+    expect(screen.getByText(/Waiting for running work to finish/)).toBeInTheDocument();
   });
 
   it('tells the user a major release is waiting for them to update by hand', async () => {
