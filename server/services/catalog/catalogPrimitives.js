@@ -96,7 +96,8 @@ const REHEARSED = new Error('Rehearsal rolled back');
 /**
  * Move every catalog link of a universe that is merged away, ownership included, to the universe
  * that is kept. Refuses when something that cannot move still uses the old one, so its deletion
- * would be refused. `rehearse` runs the same move and check and rolls them back.
+ * would be refused. `rehearse` runs the same move and rolls it back; its check leaves out the FableLoom
+ * stories and voice profiles, which the merge moves between the two calls.
  */
 export async function moveUniversePrimitives(fromId, toId, { rehearse = false } = {}) {
   if (isFileBackend()) return;
@@ -108,7 +109,7 @@ export async function moveUniversePrimitives(fromId, toId, { rehearse = false } 
     await client.query(`UPDATE catalog_ingredient_refs SET deleted = true, deleted_at = NOW()
       WHERE ref_kind = 'universe' AND ref_id = $1 AND deleted = false`, [fromId]);
     announceRefsChanged('universe', fromId, client);
-    await assertUniversePrimitivesRemovable(fromId, { client });
+    await assertUniversePrimitivesRemovable(fromId, { client, ownedOnly: rehearse });
     if (rehearse) throw REHEARSED;
   }).catch((error) => { if (error !== REHEARSED) throw error; });
 }

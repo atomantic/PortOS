@@ -34,13 +34,14 @@ export async function assertCanonRemovable(universeId, kind, entryId, options) {
     { status: 409, code: 'UNIVERSE_CANON_IN_USE' });
 }
 
-export async function assertUniversePrimitivesRemovable(universeId, { client } = {}) {
+/** `ownedOnly` leaves out the stories and voices, for a merge that moves them itself. */
+export async function assertUniversePrimitivesRemovable(universeId, { client, ownedOnly = false } = {}) {
   const exec = client ? client.query.bind(client) : query;
   const { rows } = await exec(`SELECT
     EXISTS(SELECT 1 FROM catalog_identity_read_refs r JOIN catalog_ingredients i ON i.id = catalog_canonical_ingredient_id(r.ingredient_id)
       WHERE r.ref_kind = 'universe' AND r.ref_id = $1 AND r.role = 'owner' AND r.deleted = false AND i.deleted = false)
-    OR EXISTS(SELECT 1 FROM fableloom_stories WHERE universe_id = $1 AND deleted = false)
-    OR EXISTS(SELECT 1 FROM voice_profiles WHERE universe_id = $1 AND approval_status <> 'retired') AS blocked`, [universeId]);
+    ${ownedOnly ? '' : `OR EXISTS(SELECT 1 FROM fableloom_stories WHERE universe_id = $1 AND deleted = false)
+    OR EXISTS(SELECT 1 FROM voice_profiles WHERE universe_id = $1 AND approval_status <> 'retired')`} AS blocked`, [universeId]);
   if (rows[0]?.blocked) throw new ServerError('Before deleting this universe, remove its primitives from their containers and delete them from Catalog. Reassign or delete its FableLoom stories and Voice Studio profiles first.',
     { status: 409, code: 'UNIVERSE_PRIMITIVES_IN_USE' });
 }
