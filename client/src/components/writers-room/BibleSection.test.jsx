@@ -67,7 +67,6 @@ const SCENARIOS = [
     updateFieldLabel: 'Description',
     updateFieldKey: 'description',
     updateFieldValue: 'A weathered gray fedora.',
-    updatePayload: { name: 'The Locket', aliases: [], description: 'A weathered gray fedora.', significance: '', notes: '' },
   },
   {
     label: 'PlacesBible',
@@ -99,10 +98,6 @@ const SCENARIOS = [
     updateFieldLabel: 'Description',
     updateFieldKey: 'description',
     updateFieldValue: 'A garden filled with roses.',
-    updatePayload: {
-      slugline: 'INT. KITCHEN — NIGHT', name: 'The Kitchen', description: 'A garden filled with roses.',
-      palette: '', era: '', weather: '', recurringDetails: '', notes: '',
-    },
   },
   {
     label: 'CharactersBible',
@@ -136,14 +131,6 @@ const SCENARIOS = [
     updateFieldLabel: 'Physical description',
     updateFieldKey: 'physicalDescription',
     updateFieldValue: 'Short, silver hair, sharp eyes.',
-    updatePayload: {
-      name: 'Ada', aliases: [], role: 'protagonist', physicalDescription: 'Short, silver hair, sharp eyes.',
-      personality: '', background: '', notes: '',
-      motivations: '', ghost: '', wound: '', lie: '', need: '', want: '', arcType: null, secrets: [],
-      // Structured framework fields ride along as their empty value too — the
-      // server tells a deliberate clear from an untouched key by presence.
-      sliders: {}, psychology: null, relationshipLinks: [], evolution: null,
-    },
   },
 ];
 
@@ -205,7 +192,7 @@ describe.each(SCENARIOS)('$label (BibleSection)', (s) => {
     await screen.findByText(displayText(s.createdRecord));
   });
 
-  it('update: editing a field on an existing item persists via the update API and reflects in the UI', async () => {
+  it('update: sends only the edited field, so what a prose refresh filled in stays', async () => {
     s.api.list.mockResolvedValue([s.existingItem]);
     const updated = { ...s.existingItem, [s.updateFieldKey]: s.updateFieldValue };
     s.api.update.mockResolvedValue(updated);
@@ -219,7 +206,7 @@ describe.each(SCENARIOS)('$label (BibleSection)', (s) => {
     await userEvent.type(field, s.updateFieldValue);
     await userEvent.click(screen.getByRole('button', { name: 'Save' }));
 
-    await waitFor(() => expect(s.api.update).toHaveBeenCalledWith('work-1', s.existingItem.id, s.updatePayload, { silent: true }));
+    await waitFor(() => expect(s.api.update).toHaveBeenCalledWith('work-1', s.existingItem.id, { [s.updateFieldKey]: s.updateFieldValue }, { silent: true }));
     await screen.findByText(s.updateFieldValue);
   });
 
