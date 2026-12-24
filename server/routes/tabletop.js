@@ -33,8 +33,8 @@ const gameId = (req) => validateRequest(tabletopParams, req.params).id;
 
 router.get('/', asyncHandler(async (req, res) => {
   const query = validateRequest(paginationQuerySchema, req.query);
-  const { listTabletopGames } = await records();
-  const games = await listTabletopGames();
+  const { listTabletopGameSummaries } = await records();
+  const games = await listTabletopGameSummaries();
   res.json(isPaginationRequested(query) ? paginateArray(games, query, { defaultLimit: 50, maxLimit: 500 }) : games);
 }));
 
