@@ -222,10 +222,10 @@ describe('CommissionConfigForm music length', () => {
     expect(await screen.findByText(/No music engine is ready on this machine/)).toBeInTheDocument();
   });
 
-  it('says when the music of a music video ends before the picture, and still saves', async () => {
+  it('says when the music of a music video is shorter than the picture, and still saves', async () => {
     withEngines(musicgen);
     render(<Harness musicTaste={null} targetAbility="music-video" generation={{ durationMode: 'manual', targetDurationSeconds: 60 }} onSave={onSave} />);
-    expect(await screen.findByText('The music stops after 30 seconds. MusicGen makes no longer track.')).toBeInTheDocument();
+    expect(await screen.findByText('The music repeats after 30 seconds. MusicGen makes no longer track.')).toBeInTheDocument();
     save();
     expect(onSave).toHaveBeenCalledOnce();
   });

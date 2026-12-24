@@ -227,6 +227,11 @@ vi.mock('../mediaJobQueue/index.js', () => ({
 }));
 const mockHistoryItem = vi.fn(async () => null);
 vi.mock('../videoGen/history.js', () => ({ getHistoryItem: (...a) => mockHistoryItem(...a) }));
+const mockMuxMusicBed = vi.fn(async () => ({ ok: true }));
+vi.mock('../pipeline/audioMux.js', () => ({
+  muxMusicBed: (...a) => mockMuxMusicBed(...a),
+  resolveMusicTrackPath: async (filename) => filename && `/music/${filename}`,
+}));
 vi.mock('../pipeline/seriesAutopilot/state.js', () => ({
   autopilotEvents: ap.autopilotEvents,
   AUTOPILOT_TERMINAL_TYPES: ap.AUTOPILOT_TERMINAL_TYPES,
@@ -371,6 +376,34 @@ describe('advanceAfterPlanStepSettled — executor', () => {
     const p = read();
     expect(p.status).toBe('complete');
     expect(p.finalVideoId).toBe('vid-42'); // overview now has an artifact to show
+  });
+
+  describe('the music of a music-video commission', () => {
+    const musicVideo = () => makeStore(planProject([
+      step('clip', { toolName: 'media_enqueueVideoJob', status: 'done', result: { jobId: 'vid-1' } }),
+      step('track', { toolName: 'media_enqueueAudioJob' }),
+    ], { directive: { goal: 'do it', deliverables: [], constraints: { targetAbility: 'music-video' } } }));
+    beforeEach(() => {
+      mockHistoryItem.mockResolvedValue({ id: 'vid-1', filename: 'vid-1.mp4' });
+      mockDispatch.mockResolvedValue({ ok: true, mode: 'execute', longRunning: true, result: { jobId: 'aud-1' } });
+      mockListJobs.mockReturnValue([{ id: 'aud-1', kind: 'audio', status: 'completed', result: { filename: 'track.wav' } }]);
+    });
+
+    it('is on the final video, also when the track finished last', async () => {
+      const read = musicVideo();
+      await advanceAfterPlanStepSettled('cd-1');
+      await vi.waitFor(() => expect(read()).toMatchObject({ status: 'complete', finalVideoId: 'vid-1' }));
+      expect(mockMuxMusicBed).toHaveBeenCalledExactlyOnceWith(expect.stringMatching(/vid-1\.mp4$/), { musicPath: '/music/track.wav', musicGain: 1 });
+      expect(read().failureReason).toBeUndefined();
+    });
+
+    it('keeps the video and says why when the music cannot be added', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      mockMuxMusicBed.mockResolvedValueOnce({ ok: false, reason: 'music track missing' });
+      const read = musicVideo();
+      await advanceAfterPlanStepSettled('cd-1');
+      await vi.waitFor(() => expect(read()).toMatchObject({ status: 'complete', finalVideoId: 'vid-1', failureReason: expect.stringContaining('music track missing') }));
+    });
   });
 
   it('does not overwrite an existing finalVideoId on re-entry', async () => {
