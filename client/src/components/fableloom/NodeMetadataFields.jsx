@@ -107,8 +107,8 @@ export default function NodeMetadataFields({
           </select>
           <p className="text-xs text-port-text-muted mt-1">
             {form.audienceConnection === 'connected'
-              ? 'Hosted play and the exported player accept answers in the viewer\'s own words here.'
-              : 'Hosted play and the exported player accept only the choice buttons here.'}
+              ? 'Viewers can answer in their own words here.'
+              : 'Viewers can only use the choice buttons here.'}
           </p>
         </FormField>
       )}

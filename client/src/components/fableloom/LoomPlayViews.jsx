@@ -312,13 +312,15 @@ function PlayTranscript({ loom, series, playback, turn }) {
 
 function PlayInput({ loom, series, playback, turn }) {
   const { nextEpisode, nextEpisodeIndex, setPlayEpisodeId } = series;
-  const { scene, ended, audienceConnected, automaticCut, currentVideoId, currentVideoFailed, activePreviewMode } = playback;
+  const {
+    scene, ended, audienceConnected, automaticCut, answersRefused, currentVideoId, currentVideoFailed, activePreviewMode,
+  } = playback;
   const { message, setMessage, restart, sending, takePath, advanceCut, send } = turn;
   return (
     <div className="shrink-0 border-t border-port-border bg-port-card p-3 space-y-2">
       {!ended && audienceConnected && !automaticCut && scene?.choices?.length > 0 && (
         <div className="flex flex-wrap gap-1.5">
-          {scene.choices.filter((c) => c.intent).map((c) => (
+          {scene.choices.map((c, i) => ({ ...c, intent: c.intent || `Path ${i + 1}` })).map((c) => (
             <button
               key={c.id}
               type="button"
@@ -330,6 +332,13 @@ function PlayInput({ loom, series, playback, turn }) {
             </button>
           ))}
         </div>
+      )}
+      {audienceConnected && !automaticCut && answersRefused && (
+        <p className="text-xs text-port-text-muted" role="status">
+          {answersRefused === 'PROTAGONIST_ONSCREEN'
+            ? 'The protagonist is on screen here, so only the choices above work.'
+            : 'Typed answers are off in this scene. Use the choices above, or turn them on in its settings.'}
+        </p>
       )}
       {automaticCut && (
         <div className="flex gap-2">
@@ -359,7 +368,7 @@ function PlayInput({ loom, series, playback, turn }) {
           Connection unavailable — the story follows its canon path until {loom.audienceCommunicationMedium || 'the audience channel'} is restored.
         </p>
       )}
-      {!automaticCut && (ended || audienceConnected) && <div className="flex gap-2">
+      {!automaticCut && (ended || (audienceConnected && !answersRefused)) && <div className="flex gap-2">
         <input
           className="flex-1 bg-port-bg border border-port-border rounded px-3 py-2 text-sm"
           placeholder={ended

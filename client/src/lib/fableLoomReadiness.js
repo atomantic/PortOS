@@ -12,7 +12,7 @@
 
 import { isNonBlankStr } from './textUtils';
 import { asArray } from '../../../server/lib/arrayUtils.js';
-import { sceneClipSlots } from '../../../server/lib/fableLoom/fableLoomClips.js';
+import { resolveSceneClips } from '../../../server/lib/fableLoom/fableLoomClips.js';
 import { computeGraphLayers } from '../../../server/lib/fableLoom/fableLoomGraph.js';
 import {
   fableLoomPlotPointKind, isStoryOutlineTeleplaySyncIssue, listMissingFableLoomHandoffs,
@@ -24,7 +24,8 @@ const reachableNodes = (episode) => {
   return computeGraphLayers(episode).layers.flat().map((id) => byId.get(id));
 };
 
-const nodeHasMotionDelivery = (node) => sceneClipSlots(node).every((slot) => slot.videoHistoryId);
+// Play and export need only the main clip: without a hold loop it repeats, and without an exit clip the story cuts.
+const nodeHasMotionDelivery = (node) => Boolean(resolveSceneClips(node).entry);
 
 export function fableLoomEpisodeOrderReadiness(loom, episode) {
   const { ready, reason } = inspectEpisodeProductionOrder(loom, episode);
@@ -178,7 +179,7 @@ export function fableLoomProductionWorkflow(loom, episode, {
     {
       id: 'motion', label: 'Motion & live voice assets', action: 'render',
       complete: motionReady,
-      detail: `${reachable.filter(nodeHasMotionDelivery).length}/${reachable.length} reachable scenes have their required entry, hold, and exit motion assets.`,
+      detail: `${reachable.filter(nodeHasMotionDelivery).length}/${reachable.length} reachable scenes have a main clip. Hold and exit clips are optional.`,
     },
     {
       id: 'delivery', label: 'Final playthrough & host', action: 'play',

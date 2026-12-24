@@ -1041,6 +1041,26 @@ describe('playTurn', () => {
     expect(runStagedLLM).not.toHaveBeenCalled();
   });
 
+  // The same scenes refuse typed answers in hosted play and in the exported player.
+  it.each([
+    ['its answers are off', { audienceConnection: 'disconnected' }, 'AUDIENCE_DISCONNECTED'],
+    ['its live conversation shows the protagonist', {
+      audienceConnection: 'connected', interactionWindow: { enabled: true, protagonistPresence: 'onscreen' },
+    }, 'PROTAGONIST_ONSCREEN'],
+  ])('takes a path but no typed answer in a scene of a protagonist story when %s', async (_when, settings, code) => {
+    const { loomId, episodeId, gate, insideId } = await playSetup();
+    await mutateLoom(loomId, (loom) => {
+      Object.assign(loom.episodes[0].nodes.find((node) => node.id === gate.id), settings);
+      return loom;
+    });
+
+    await expect(playTurn(loomId, episodeId, { nodeId: gate.id, message: 'go inside' }))
+      .rejects.toMatchObject({ status: 409, code });
+    expect(runStagedLLM).not.toHaveBeenCalled();
+    const moved = await playTurn(loomId, episodeId, { nodeId: gate.id, transitionId: gate.transitions[0].id });
+    expect(moved.node.id).toBe(insideId);
+  });
+
   it('rejects a transition id that is not on the current scene', async () => {
     const { loomId, episodeId, gate } = await playSetup();
     await expect(playTurn(loomId, episodeId, { nodeId: gate.id, transitionId: 'tr-bogus' }))
@@ -2127,6 +2147,13 @@ describe('live answers in a protagonist story written by the AI', () => {
     expect(answers(loom, choice)).toEqual(accepted);
     const onscreenWindow = { ...choice, interactionWindow: { enabled: true, protagonistPresence: 'onscreen' } };
     expect(answers(loom, onscreenWindow)).toEqual(refused);
+  });
+
+  it('are accepted on decisions written without an outline', async () => {
+    const { loomId, episodeId } = await setup();
+    runStagedLLM.mockResolvedValueOnce({ content: generatedGraph() });
+    const { loom } = await weaveEpisode(loomId, episodeId, {});
+    expect(answers(loom, loom.episodes[0].nodes[0])).toEqual(accepted);
   });
 
   it('stay off on a beat that the author disconnected', async () => {

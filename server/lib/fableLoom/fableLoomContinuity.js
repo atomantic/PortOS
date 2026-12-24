@@ -455,7 +455,7 @@ function evaluateLiveInteractionSafety({ node, loom, interaction, push }) {
       category: 'playback',
       severity: 'warning',
       code: CONTINUITY_CODES.ONSCREEN_PROTAGONIST_REFUSES_ANSWERS,
-      message: `Scene "${node.title || node.id}" shows the protagonist, so hosted play and the exported player accept only the choice buttons there.`,
+      message: `Scene "${node.title || node.id}" shows the protagonist, so viewers can only use the choice buttons there.`,
       remediation: 'Set the visual protagonist presence (protagonistPresence) to off-screen to accept typed and spoken answers.',
       nodeId: node.id,
     });
