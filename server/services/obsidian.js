@@ -440,7 +440,7 @@ export async function updateNote(vaultId, notePath, content, { force = false, if
   }
 
   // The note can hold the user's only copy of their text: never truncate it in place.
-  await atomicWrite(fullPath, content);
+  await atomicWrite(fullPath, content, { keepCreationDate: true });
   vaultSearchIndex.delete(vault.id);
   console.log(`📓 Updated note in vault ${vault.id}`);
   return await getNote(vaultId, notePath, { includeBacklinks: false });
@@ -515,7 +515,7 @@ export async function editNote(vaultId, notePath, edit) {
   if (next === current) return true;
   if (next === null) return (await deleteNote(vaultId, notePath)) === true;
   // The note can hold the user's only copy of their text: never truncate it in place.
-  await atomicWrite(fullPath, next);
+  await atomicWrite(fullPath, next, { keepCreationDate: true });
   vaultSearchIndex.delete(vault.id);
   console.log(`📓 Updated note in vault ${vault.id}`);
   return true;
