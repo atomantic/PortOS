@@ -412,15 +412,23 @@ export function useTimelineProjectData(projectId) {
     updateLanes((prev) => ({ ...prev, segments: arrayMove(prev.segments, from, to) }), `move of ${entryName('segment', segments[from])}`, options);
   }, [updateLanes, entryName]);
 
+  // A clip or still goes after the selected clip, so a run of adds keeps its order. Anything else goes to the end of its lane.
   // An over-limit addition would block every subsequent debounced save.
   const addToLane = useCallback((lane, entry, name = entryName(lane, entry)) => {
+    const entries = laneEntries(lanesRef.current, lane);
     const limit = lane === 'audio' ? audioLimit : LANE_CAPS[lane].max;
-    if (limit != null && laneEntries(lanesRef.current, lane).length >= limit) {
+    if (limit != null && entries.length >= limit) {
       toast.error(lane === 'audio' ? audioTrackLimitMessage(limit) : `${LANE_CAPS[lane].label} limit reached (${limit}) — remove one first`);
       return false;
     }
-    updateLanes((prev) => withLaneEntries(prev, lane, [...laneEntries(prev, lane), entry]), `adding ${name}`);
-    setSelection({ lane, key: entry._key });
+    const selected = selectionRef.current;
+    const after = lane === 'segment' && selected.lane === 'segment' ? entries[selected.index] : null;
+    const next = entries.toSpliced(after ? selected.index + 1 : entries.length, 0, entry);
+    updateLanes((prev) => withLaneEntries(prev, lane, next), `adding ${name}`, {
+      // Undo goes back to the clip it was added after, so the next add lands there too.
+      select: after ? { lane, key: after._key, show: true, inPlace: true } : undefined,
+    });
+    setSelection({ lane, key: entry._key, show: true });
     return true;
   }, [audioLimit, updateLanes, entryName]);
 
