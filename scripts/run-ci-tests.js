@@ -22,6 +22,7 @@ import { clientTestSelectors, listWorkspaceTests, serverTestSelectors, TEST_SCOP
 import { CI_GUARD_BUDGET_MS, describeGuardDurations, guardDurations, overBudgetGuards, readGuardLoads } from './lib/guardBudget.js';
 import { getAlwaysRunTests, PROMPT_STAGE_GUARD } from './lib/ciPlanRules.js';
 import { isClientBrowserSuite } from './lib/importReach.js';
+import { statusOfOwnFailures } from './lib/inheritedFailures.js';
 import { browserProfileArgs, spawnNpm, toRunnerPath } from './lib/ciNpmRunner.js';
 
 export { runNpm, toRunnerPath } from './lib/ciNpmRunner.js';
@@ -289,9 +290,12 @@ async function executeTestPasses(passes, {
   let served = new Map();
   let reads;
   const passed = [];
+  const failed = [];
   const timings = new Map();
   let interrupted = false;
   let status = 0;
+  // Whether `failed` accounts for the status: a crash, a cancelled run or an error outside every test does not.
+  let conclusive = true;
   try {
     for (const [include, passLabel, budgetWatched] of passes) {
       if (interrupted) break;
@@ -310,6 +314,10 @@ async function executeTestPasses(passes, {
       const onResult = (result) => {
         if (result.interrupted) interrupted = true;
         const fileResults = result.fileResults ?? [];
+        if (result.status !== 0) {
+          failed.push(...fileResults.filter(({ status }) => status === 'failed'));
+          conclusive &&= result.runReport?.reason === 'failed' && result.runReport.errorCount === 0;
+        }
         if (loadLog) {
           for (const { file, durationMs, checks } of fileResults) {
             results.push({ file: relative(repoRoot, file).split(sep).join('/'), durationMs, checks });
@@ -342,7 +350,7 @@ async function executeTestPasses(passes, {
       rmSync(servedDir, { recursive: true, force: true });
     }
   }
-  return { status, passed, served, reads, timings };
+  return { status, passed, failed, conclusive, served, reads, timings };
 }
 
 export function shouldPublishTestMemo({ memoDir, readOnlyMemo, status, written = 0, pruned = null, factsStats = null }) {
@@ -476,7 +484,9 @@ async function main() {
     caseFilter,
     runFiles: plan.run,
   });
-  process.exitCode = execution.status;
+  // The DB and browser jobs share state or tools with the run that failed, so their failures always count.
+  process.exitCode = scope === 'db' || input.browserJob || process.platform === 'win32' ? execution.status
+    : await statusOfOwnFailures(execution, { scope, repoRoot, signal: deadline?.signal });
   if (timingsFile && execution.status === 0 && execution.timings.size > 0) {
     mkdirSync(dirname(timingsFile), { recursive: true });
     const files = [...execution.timings.entries()]

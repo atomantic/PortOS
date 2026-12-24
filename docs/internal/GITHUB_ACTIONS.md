@@ -9,7 +9,7 @@ the impact job summary for selection and reasons.
 
 | Event | Coverage |
 | --- | --- |
-| PR into `main` (`pr` tier) | Light PR gate: combined `Lint & build`, server smoke boot with a sign-in check, guards, contracts and the tests the PR edits (happy-dom only, up to 2 client shards, no stylistic client guards), every test that reaches a source whose damage a later fix cannot undo, and `DB tests` only on direct DB-risk paths. Browser, native, containment and Node-minimum jobs are deferred to `schedule` and `release` (see [testing strategy](../TESTING_STRATEGY.md)). |
+| PR into `main` (`pr` tier) | Light PR gate: combined `Lint & build`, server smoke boot with a sign-in check, guards, contracts, the tests the PR edits and those nearest to its sources, on one runner per suite, and `DB tests` only on direct DB-risk paths. Browser, native, containment and Node-minimum jobs are deferred to `schedule` and `release` (see [testing strategy](../TESTING_STRATEGY.md)). |
 | Push to `main` (`push` tier) | Full primary server (4 shards), happy-dom client (2 shards), combined `Lint & build`, direct-path `DB tests`, and merged server/client test-memo seeding. Browser and native/container jobs run on `schedule` and `release`. |
 | PR into `main` with a root version bump (`full` tier) | Full primary, native, DB and browser coverage |
 | Push to `main` with a root version bump | Release workflow reuses a full gate for the same tree or runs full CI before publishing |
@@ -51,6 +51,13 @@ or inside `server/` but not `server/lib/`. DB adapter, schema, migration and res
 paths also select the live restore probe against `portos_test`.
 
 The push to `main` runs every test in both primary suites.
+
+When server or client tests fail on a PR, the job runs those files again on the
+PR's base commit, in a temporary worktree (`scripts/lib/inheritedFailures.js`). A
+test that fails there with the same message does not count. The job ends by naming
+the failures the PR caused, or passes with a warning when there are none. Every
+failure counts when a run crashed, when the PR changes the failing test file or a
+dependency manifest (every release does), and in the DB, browser and Windows jobs.
 
 The impact job emits a JSON plan, shard matrices and the DB image. Jobs read
 selection from that plan. `scripts/run-ci-tests.js` resolves exact workspace paths
