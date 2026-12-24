@@ -78,6 +78,7 @@ import useListResource from '../hooks/useListResource';
 import { generateVideo, listLorasFull, previewVideoPrompt } from '../services/apiImageVideo.js';
 import { musicVideoFilingFields, musicVideoShotOf } from '../lib/musicVideoFiling';
 import { filesOntoShot, filmFilingFields, filmShotOf } from '../lib/filmFiling';
+import { buildHostedVideoDisclosure } from '../lib/hostedVideoDisclosure';
 import { buildMediaOptionsSummary } from '../lib/mediaOptionsSummary';
 import { defaultResolutionForModel } from '../lib/videoGenResolutions';
 
@@ -304,13 +305,30 @@ export default function VideoGen() {
 
   const runwayPerformance = runway.runwayPerformance;
   const defaultRes = defaultResolutionForModel(currentModel);
+  const hostedDisclosure = buildHostedVideoDisclosure({
+    lane,
+    mode,
+    width: sampler.width,
+    height: sampler.height,
+    grok,
+    fal,
+    runway,
+    higgsfield,
+    google,
+    vivix,
+    reactor,
+  });
   const videoSummaryItems = buildMediaOptionsSummary({
-    model: !rendersOffMachine && !remoteTarget.isRemote && model.modelId && modelContext?.defaultModel && model.modelId !== modelContext.defaultModel
-      ? (currentModel?.name || model.modelId)
-      : null,
-    resolution: !rendersOffMachine && (sampler.width !== defaultRes.w || sampler.height !== defaultRes.h)
-      ? `${sampler.width}×${sampler.height}`
-      : null,
+    model: hostedDisclosure
+      ? hostedDisclosure.modelOverride
+      : (!remoteTarget.isRemote && model.modelId && modelContext?.defaultModel && model.modelId !== modelContext.defaultModel
+        ? (currentModel?.name || model.modelId)
+        : null),
+    resolution: hostedDisclosure
+      ? hostedDisclosure.clipOverride
+      : ((sampler.width !== defaultRes.w || sampler.height !== defaultRes.h)
+        ? `${sampler.width}×${sampler.height}`
+        : null),
     stylePreset: promptFields.stylePreset?.label || promptFields.stylePreset?.name || null,
     universeStyle: promptFields.selectedUniverse?.name || promptFields.selectedUniverse?.label || null,
     loraCount: !rendersOffMachine && !remoteTarget.isRemote ? (model.selectedLoras?.length || 0) : 0,
@@ -320,8 +338,8 @@ export default function VideoGen() {
     filmShot: filmShotOf(searchParams),
     musicVideoShot: musicVideoShotOf(searchParams),
   });
-  const videoDefaultSummary = rendersOffMachine
-    ? `Default style · ${hostedLane}`
+  const videoDefaultSummary = hostedDisclosure
+    ? hostedDisclosure.defaultSummary
     : `${sampler.width}×${sampler.height} · Default style · Local`;
 
   return (
@@ -360,6 +378,7 @@ export default function VideoGen() {
             onEnqueue={handleEnqueue}
             unavailableReferenceImageNames={references.unavailableReferenceImageNames}
             rendersSleepDisplay={rendersSleepDisplay}
+            hostedDisclosure={hostedDisclosure}
           />
 
           <MediaOptionsDisclosure
