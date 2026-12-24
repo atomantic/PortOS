@@ -57,7 +57,7 @@ function sampleData() {
     genome: { uploaded: true, snpCount: 600000, markerCount: 42 },
     taste: { sections: [{ id: 'music', label: 'Music', status: 'completed', summary: 'Loves jazz.' }, { id: 'film', label: 'Film', status: 'in_progress', summary: null }] },
     chronotype: { type: 'Lion', confidence: 0.8 },
-    longevity: { lifeExpectancy: { baseline: 78, adjusted: 90 } },
+    longevity: { confidence: 0.5, lifeExpectancy: { baseline: 78, adjusted: 90 } },
     traits: { bigFive: { O: 0.8, C: 0.6 }, valuesHierarchy: [{ value: 'Curiosity', priority: 1 }], communicationProfile: { formality: 4, verbosity: 6, emojiUsage: 'rare' } },
     brain: {
       people: [{ id: 'p1', name: 'Ada', context: 'A friend.', followUps: [], tags: [] }],
@@ -169,6 +169,15 @@ describe('buildBundleFiles', () => {
       brain: { people: [], projects: [], ideas: [], journals: [], links: [] },
       memories: [], goals: [], health: {} };
     expect(buildBundleFiles(empty).sections.health.label).toBe('Health Summary');
+  });
+
+  it('leaves the Longevity section out of the profile for a default record (#26659)', () => {
+    const profileOf = (longevity) => buildBundleFiles({ ...sampleData(), longevity }).files
+      .find((f) => f.name === 'identity/profile.md').data.toString();
+    const defaultRecord = { derivedAt: '2026-01-01T00:00:00.000Z', confidence: 0, timeHorizons: null, lifeExpectancy: { baseline: 78.5, adjusted: 78.5 } };
+    expect(profileOf(defaultRecord)).not.toContain('## Longevity');
+    expect(profileOf({ ...defaultRecord, confidence: 0.4 })).toContain('## Longevity');
+    expect(profileOf({ ...defaultRecord, timeHorizons: { yearsRemaining: 40 } })).toContain('## Longevity');
   });
 
   it('marks absent sections present:false and emits no files for them', () => {
@@ -294,7 +303,7 @@ describe('identity.json genome minimization', () => {
     data.genome = { uploaded: true, uploadedAt: 'x', filename: 'Jane-Doe-23andme.txt', snpCount: 5, build: '37', markerCount: 1,
       statusCounts: { concern: 1 }, lastScanAt: 'y', savedMarkers: { rs123: { genotype: 'AG', notes: 'SECRETNOTE' } } };
     data.chronotype = { type: 'Lion', geneticMarkers: { rs1: 'AA' }, caffeineMarkers: { rs2: 'CC' } };
-    data.longevity = { lifeExpectancy: { baseline: 78, adjusted: 90 }, longevityMarkers: { rs3: 'GG' }, cardiovascularMarkers: { rs4: 'TT' } };
+    data.longevity = { confidence: 0.5, lifeExpectancy: { baseline: 78, adjusted: 90 }, longevityMarkers: { rs3: 'GG' }, cardiovascularMarkers: { rs4: 'TT' } };
     const { files } = buildBundleFiles(data);
     const json = files.find((f) => f.name === 'data/identity.json').data.toString();
     for (const leak of ['Jane-Doe', 'rs123', 'SECRETNOTE', 'rs1', 'rs2', 'rs3', 'rs4', 'savedMarkers']) expect(json).not.toContain(leak);
