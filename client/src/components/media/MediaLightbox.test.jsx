@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from '../../lib/router/index.js';
 import { normalizeImage, normalizeVideo } from './normalize';
 import MediaLightbox from './MediaLightbox';
@@ -480,6 +481,68 @@ describe('MediaLightbox Escape cascade', () => {
     fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
 
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('MediaLightbox shortcuts after ordinary use', () => {
+  // Keys go to the element that has the focus, as they do in the browser.
+  const press = (key) => fireEvent.keyDown(document.activeElement, { key });
+  const renderViewer = (props = {}) => {
+    const calls = { onPrevious: vi.fn(), onNext: vi.fn(), onAnnotationChange: vi.fn() };
+    const element = (extra) => <MediaLightbox item={imageItem} onClose={() => {}} hasPrevious hasNext onPromptChange={vi.fn()} {...calls} {...props} {...extra} />;
+    const { rerender } = render(element());
+    return { ...calls, update: (extra) => rerender(element(extra)) };
+  };
+
+  it('enters and leaves full screen again and again, and keeps the arrows and the star working', () => {
+    const { onNext, onAnnotationChange } = renderViewer();
+    screen.getByRole('button', { name: 'Good' }).focus();
+    for (const name of ['Exit full screen', 'Full screen', 'Exit full screen', 'Full screen']) {
+      press('f');
+      expect(screen.getByRole('button', { name })).toBeInTheDocument();
+      press('ArrowRight');
+      press('s');
+    }
+    expect(onNext).toHaveBeenCalledTimes(4);
+    expect(onAnnotationChange).toHaveBeenCalledTimes(4);
+    press('f');
+    press('Escape');
+    press('ArrowRight');
+    expect(onNext).toHaveBeenCalledTimes(5);
+  });
+
+  it('steps on after a rating, a click on the picture, and after Previous goes away at the first item', async () => {
+    const user = userEvent.setup();
+    const { onNext, onAnnotationChange, update } = renderViewer();
+    await user.click(screen.getByRole('button', { name: 'Good' }));
+    expect(onAnnotationChange).toHaveBeenLastCalledWith({ rating: 'good' });
+    press('ArrowRight');
+    await user.click(screen.getByRole('img', { name: imageItem.prompt }));
+    press('ArrowRight');
+    await user.click(screen.getByText('Image settings'));
+    press('ArrowRight');
+    screen.getAllByRole('button', { name: 'Previous media' }).forEach((button) => button.focus());
+    update({ hasPrevious: false });
+    press('ArrowRight');
+    expect(onNext).toHaveBeenCalledTimes(4);
+  });
+
+  it('leaves the keys to a text field, and Tab leads from the card to its controls in both directions', async () => {
+    const user = userEvent.setup();
+    const { onNext, onAnnotationChange } = renderViewer({ hasPrevious: false, hasNext: false });
+    for (const name of ['Note', 'Prompt']) {
+      screen.getByRole('textbox', { name }).focus();
+      ['s', 'f', 'ArrowRight'].forEach(press);
+    }
+    expect(onNext).not.toHaveBeenCalled();
+    expect(onAnnotationChange).not.toHaveBeenCalled();
+    expect(screen.queryByRole('button', { name: 'Exit full screen' })).toBeNull();
+    await user.click(screen.getByRole('img', { name: imageItem.prompt }));
+    await user.tab({ shift: true });
+    const dialog = screen.getByRole('dialog');
+    expect(dialog).toContainElement(document.activeElement);
+    await user.tab();
+    expect(screen.getAllByRole('button', { name: 'Close' })[0]).toHaveFocus();
   });
 });
 
