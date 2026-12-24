@@ -103,7 +103,7 @@ Runway generation is needed for validation.
 
 ## Runway Creative workspace credits
 
-**Media Gen → Runway** uses [Runway Creative MCP](https://help.runwayml.com/hc/en-us/articles/51931843164691-Connecting-to-Runway-MCP),
+**Media Gen → Video**, with the **Runway** backend selected (`/media/video?backend=runway`), uses [Runway Creative MCP](https://help.runwayml.com/hc/en-us/articles/51931843164691-Connecting-to-Runway-MCP),
 not the developer API above. Connect on the PortOS host over loopback or from an
 authenticated PortOS session over HTTPS. Your browser returns to this instance
 after consent. No public callback, API key or developer credit purchase is needed.
@@ -117,7 +117,7 @@ that quote on this machine. A generation Runway refuses or fails counts as
 **Refunded** (0 credits). One Runway did not quote counts as unpriced, not free.
 A submit whose answer was lost counts as **Unconfirmed**, outside the total.
 
-- **Media Gen → Runway** shows the total and recent generations. **Retrieve** on
+- **Media Gen → Video** with the **Runway** backend selected shows the total and recent generations. **Retrieve** on
   a row puts a paid task this browser does not list back on the page, to check
   and save. Use it when the page closed or the connection dropped before
   Runway's answer arrived. It never submits again.

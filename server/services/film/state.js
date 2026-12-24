@@ -18,7 +18,7 @@ import { readBlenderRenders } from './renderIndex.js';
 import { listBlenderJobs } from './jobs.js';
 import { readBlenderMotionReferences } from './motionReferences.js';
 
-export const BLENDER_NEEDS_TRUSTED_LOCAL = 'A Blender film renders on the GPU and writes into the project workspace, so it needs Blender in Trusted local mode. Switch the execution mode under Blender execution (Code Animation > Production, or this panel\'s Settings) and run the execution check.';
+export const BLENDER_NEEDS_TRUSTED_LOCAL = 'A Blender film renders on the GPU and writes into the project workspace, so it needs Blender in Trusted local mode. Switch the execution mode under Blender setup (Code Animation > Production, or this panel\'s Settings) and run the execution check.';
 
 export const blenderCutsFile = (owner) => join(blenderRendersDir(owner), 'cuts', 'cuts.json');
 
@@ -74,7 +74,7 @@ async function cutsState(owner, renders) {
 /** The state of `project`'s Blender film. */
 async function buildBlenderState(owner) {
   const record = normalizeBlenderRecord(await owner.readRecord());
-  // A state read of imported source must not rearm the automatic Blender execution check.
+  // A state read of imported source must not rearm the automatic Blender setup check.
   const inertTool = { ready: false, reason: 'Imported film source is inert on this installation.', executionMode: null, engine: null, version: null };
   const [sources, tool, manifest] = await Promise.all([hashBlenderSources(owner), record.importedCodeInert ? inertTool : blenderToolState(), readBlenderManifest(owner)]);
   const exists = (await lstat(blenderWorkspaceDir(owner)).catch(() => null))?.isDirectory() === true;

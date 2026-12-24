@@ -1,6 +1,6 @@
 # Blender Models
 
-Open **Create → 3D**, then **New Blender model**. A model is a local Python workspace that Blender builds into a reusable GLB. Builds need the operator-checked Blender in **Trusted local** mode under **Code Animation → Production → Blender execution**. The script runs with host privileges. Use source you trust. PortOS requires operator authority for writes and keeps model records and assets local.
+Open **Create → 3D**, then **New Blender model**. A model is a local Python workspace that Blender builds into a reusable GLB. Builds need the operator-checked Blender in **Trusted local** mode under **Code Animation → Production → Blender setup**. The script runs with host privileges. Use source you trust. PortOS requires operator authority for writes and keeps model records and assets local.
 
 ## Prepare a model
 

@@ -1,7 +1,7 @@
 /**
  * Environments › Photoreal: build a place's greybox in Blender and render its saved
  * cameras. Runs only on the user's tap, through the operator-checked Blender tool
- * (Code Animation › Blender execution) with PortOS's own script; the greybox is data.
+ * (Code Animation › Blender setup) with PortOS's own script; the greybox is data.
  *
  * Each render attaches to the place as a reference image tagged
  * `photoreal:<shotId>`, replacing that shot's previous render unless the shot uses it

@@ -489,7 +489,7 @@ describe('Media3D — Blender models', () => {
     renderAt('/3d', <PathProbe />);
     fireEvent.click(screen.getByRole('button', { name: 'New Blender model' }));
     expect(await screen.findByText(/Blender: Not configured/)).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Open Blender execution' })).toHaveAttribute('href', '/code-animation/production#blender-execution');
+    expect(screen.getByRole('link', { name: 'Open Blender setup' })).toHaveAttribute('href', '/code-animation/production#blender-execution');
     fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Example lamp' } });
     fireEvent.click(screen.getByRole('button', { name: 'Create model' }));
     await waitFor(() => expect(screen.getByLabelText('Current path')).toHaveTextContent('/3d/blender/bmodel-2'));

@@ -61,7 +61,7 @@ const newest = (suite, list) => async (limit, visits) => {
 };
 
 const fetchMusicVideo = newest('music-video', (limit) => listMusicVideoProjectSummaries({ limit, statusFilter: 'in-progress', sort: 'updated' }, { silent: true }));
-const fetchFilm = async () => itemsOf(await listWritersRoomWorks({ kind: 'screenplay', status: 'active', sort: 'recent', limit: 50 }, { silent: true }));
+const fetchFilm = async () => itemsOf(await listWritersRoomWorks({ kind: 'screenplay', status: 'active', sort: 'recent', limit: FULL_LIMIT }, { silent: true }));
 const fetchCreativeDirector = async () => itemsOf(await listCreativeDirectorProjects({ silent: true }));
 const fetchPipelineIssues = newest('pipeline-issue', (limit) => listRecentPipelineIssues({ limit, status: 'draft,running,needs-review' }, { silent: true }));
 const fetchCodeAnimation = newest('code-animation', (limit) => listCodeAnimationProjects({ limit, kind: 'film', sort: 'updated' }));

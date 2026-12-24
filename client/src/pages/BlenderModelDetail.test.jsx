@@ -141,11 +141,11 @@ describe('BlenderModelDetail', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: 'Build draft' })).toBeEnabled());
   });
 
-  it('names why Blender is not ready, links to Blender execution and holds builds back', async () => {
+  it('names why Blender is not ready, links to Blender setup and holds builds back', async () => {
     serve(modelState({ tool: { ready: false, reason: 'Set Blender to Trusted local.', executionMode: 'contained', version: null } }));
     renderAt();
     expect(await screen.findByText(/Set Blender to Trusted local/)).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Open Blender execution' })).toHaveAttribute('href', '/code-animation/production#blender-execution');
+    expect(screen.getByRole('link', { name: 'Open Blender setup' })).toHaveAttribute('href', '/code-animation/production#blender-execution');
     expect(screen.getByRole('button', { name: 'Build draft' })).toBeDisabled();
   });
 

@@ -64,7 +64,7 @@ export async function describeNeedsBlender(owner) {
 export async function requirePythonDescribe() {
   const { getCodeAnimationExecution } = await import('../codeAnimation/execution.js');
   if ((await getCodeAnimationExecution()).executionMode !== 'trusted-local') {
-    throw blenderRefusal("Listing a code film runs its Python on this host, so it needs Trusted local mode. Switch the execution mode under Blender execution (Code Animation > Production, or this panel's Settings).", 'MUSIC_VIDEO_BLENDER_NEEDS_TRUSTED_LOCAL', 409);
+    throw blenderRefusal("Listing a code film runs its Python on this host, so it needs Trusted local mode. Switch the execution mode under Blender setup (Code Animation > Production, or this panel's Settings).", 'MUSIC_VIDEO_BLENDER_NEEDS_TRUSTED_LOCAL', 409);
   }
   const python = (await whichFirst('python3')) || (await whichFirst('python'));
   if (!python) {
