@@ -93,7 +93,11 @@ export default function LocalLlmRuntimesView({ view } = {}) {
   const [runtimeConfirm, setRuntimeConfirm] = useState(null);
   const confirmationCopy = runtimeConfirm?.action === 'uninstall'
     ? runtimeConfirm.descriptor.copy.uninstallDetail
-    : runtimeConfirm?.action === 'repair' && runtimeConfirm.descriptor.copy.repair;
+    : runtimeConfirm?.action === 'repair'
+      ? runtimeConfirm.descriptor.copy.repair
+      : runtimeConfirm?.action === 'upgrade' && runtimeConfirm.descriptor.id === 'splash' && statuses.splash?.managed
+        ? 'Stops the running Splash server, installs the updated Splash runtime, and restarts Splash automatically when ready.'
+        : null;
   // The dedicated Qwen host is a docker container rather than a PM2 process, so
   // it is not part of the shared local-LLM status payload — but it IS a local
   // model server, and this is the page an operator comes to when they want to

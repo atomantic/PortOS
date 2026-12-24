@@ -16,6 +16,7 @@ const SKIP_LABELS = {
   'no-categories-enabled': 'No maintenance categories enabled',
   'up-to-date': 'Everything enabled is current',
   'harness-busy': 'Skipped a harness with an active agent',
+  'splash-busy': 'Skipped Splash while it was busy',
   'activity-unknown': 'Could not read the activity snapshot',
   'launch-failed': 'The last automatic run failed',
   'runtime-persistence-unavailable': 'Could not save maintenance state',
@@ -46,6 +47,12 @@ const CATEGORIES = [
     label: 'Update coding-agent harnesses',
     hint: 'Updates installed, enabled CLI harnesses when no active agent is running on that harness.',
   },
+  {
+    key: 'updateSplash',
+    splash: true,
+    label: 'Update Splash runtime',
+    hint: 'Updates the PortOS-managed Splash runtime when not in use, stopping and restarting it automatically if it was running.',
+  },
 ];
 
 /**
@@ -62,6 +69,7 @@ export default function SoftwareAutoMaintenancePanel() {
   const runtime = status?.runtime;
   const activity = status?.activity;
   const homebrewSupported = status?.platform?.homebrewSupported === true;
+  const splashSupported = status?.platform?.splashSupported === true;
   const bounds = status?.bounds?.minIntervalHours || { min: 6, max: 168 };
   const [expanded, setExpanded] = useState(false);
   // The hours as typed; null outside an edit, so an update from the server never replaces a half-typed value.
@@ -81,7 +89,9 @@ export default function SoftwareAutoMaintenancePanel() {
 
   if (!draft) return null;
 
-  const visibleCategories = CATEGORIES.filter((category) => !category.homebrew || homebrewSupported);
+  const visibleCategories = CATEGORIES.filter(
+    (category) => (!category.homebrew || homebrewSupported) && (!category.splash || splashSupported),
+  );
   const enabledCategoryCount = visibleCategories.filter((category) => draft[category.key]).length;
   const blockers = activity?.blockers || [];
   const skip = runtime?.lastSkip;

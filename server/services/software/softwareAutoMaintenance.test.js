@@ -83,8 +83,27 @@ function makeDeps(overrides = {}) {
         upgradeSafeHomebrewFormulae: false,
         updateYtDlp: false,
         updateHarnesses: false,
+        updateSplash: false,
       },
     })),
+    supportsManagedSplash: () => true,
+    getSplashRuntimeStatus: vi.fn(async () => ({
+      supported: true,
+      installed: true,
+      managed: true,
+      state: 'running',
+      version: '1.9.0',
+      targetVersion: '1.9.0',
+      updateAvailable: false,
+      operation: null,
+      installing: false,
+    })),
+    isLocalEndpointBusy: vi.fn(() => false),
+    upgradeSplashRuntime: vi.fn(async () => ({ success: true, version: '1.9.0', restarted: true })),
+    recordSoftwareMaintenance: vi.fn(async () => {}),
+    resetProviderReadinessCache: vi.fn(),
+    syncRuntimeProviderModels: vi.fn(async () => {}),
+    runtimeUpdateEvents: { emit: vi.fn() },
     readRuntime: vi.fn(async () => ({ ...runtimeState })),
     writeRuntime,
     getSystemActivity: vi.fn(async () => ({ activity: { idle: true, blockers: [] } })),
@@ -124,6 +143,7 @@ describe('softwareAutoMaintenance config schema defaults & bounds', () => {
       upgradeSafeHomebrewFormulae: false,
       updateYtDlp: false,
       updateHarnesses: false,
+      updateSplash: false,
     });
     expect(storableSoftwareAutoMaintenanceConfig(undefined)).toEqual({
       enabled: false,
@@ -132,6 +152,7 @@ describe('softwareAutoMaintenance config schema defaults & bounds', () => {
       upgradeSafeHomebrewFormulae: false,
       updateYtDlp: false,
       updateHarnesses: false,
+      updateSplash: false,
     });
   });
 
@@ -533,7 +554,7 @@ describe('scheduler registration and status snapshot', () => {
     });
     const onStatus = await getSoftwareAutoMaintenanceStatus({ deps });
     expect(onStatus.config.enabled).toBe(true);
-    expect(onStatus.platform).toEqual({ isMacOs: true, homebrewSupported: true });
+    expect(onStatus.platform).toEqual({ isMacOs: true, homebrewSupported: true, splashSupported: true });
     expect(onStatus.activity).toEqual({ idle: true, blockers: [] });
     expect(onStatus.nextRunAt).toBe(iso(NOW + 22 * HOUR));
     expect(onStatus.nextRepairAt).toBe(iso(NOW + 45 * MINUTE));
@@ -549,5 +570,116 @@ describe('scheduler registration and status snapshot', () => {
     });
     expect(status.platform.isMacOs).toBe(true);
     expect(typeof status.platform.homebrewSupported).toBe('boolean');
+    expect(typeof status.platform.splashSupported).toBe('boolean');
+  });
+});
+
+describe('Splash runtime auto-maintenance category', () => {
+  it('stops, updates, and restarts a running managed Splash runtime when idle and not in use', async () => {
+    const io = recordingOperatorIo();
+    const { deps, runtimeState } = makeDeps({
+      getSettings: vi.fn(async () => ({
+        softwareAutoMaintenance: { enabled: true, minIntervalHours: 24, updateSplash: true },
+      })),
+      getSplashRuntimeStatus: vi.fn(async () => ({
+        supported: true,
+        installed: true,
+        managed: true,
+        state: 'running',
+        version: '1.7.8',
+        targetVersion: '1.9.0',
+        updateAvailable: true,
+        operation: null,
+        installing: false,
+      })),
+      upgradeSplashRuntime: vi.fn(async ({ onProgress }) => {
+        onProgress('Stopping Splash before updating.');
+        return { success: true, version: '1.9.0', previousVersion: '1.7.8', restarted: true };
+      }),
+    });
+
+    const result = await runSoftwareAutoMaintenanceTick({ io, deps });
+    expect(result).toMatchObject({ ran: true, actions: ['splash'], errors: [] });
+    expect(deps.upgradeSplashRuntime).toHaveBeenCalledOnce();
+    expect(deps.resetProviderReadinessCache).toHaveBeenCalledOnce();
+    expect(deps.runtimeUpdateEvents.emit).toHaveBeenCalledWith('changed');
+    expect(deps.syncRuntimeProviderModels).toHaveBeenCalledWith({ kind: 'splash', io, waitForReady: null });
+    expect(deps.recordSoftwareMaintenance).toHaveBeenCalledWith(expect.objectContaining({
+      area: 'software',
+      component: 'Splash',
+      kind: 'splash-upgrade',
+      before: '1.7.8',
+      after: '1.9.0',
+    }));
+    expect(io.emit).toHaveBeenCalledWith('software:changed', { reason: 'splash' });
+    expect(io.emit).toHaveBeenCalledWith('localLlm:progress', expect.objectContaining({
+      event: 'complete',
+      runtime: 'splash',
+      message: 'Splash: update complete and restarted.',
+    }));
+    expect(runtimeState.lastRunAt).toBe(iso(NOW));
+  });
+
+  it('skips Splash when its local endpoint is actively serving a request', async () => {
+    const { deps } = makeDeps({
+      getSettings: vi.fn(async () => ({
+        softwareAutoMaintenance: { enabled: true, minIntervalHours: 24, updateSplash: true },
+      })),
+      getSplashRuntimeStatus: vi.fn(async () => ({
+        supported: true, installed: true, managed: true, state: 'running',
+        version: '1.7.8', targetVersion: '1.9.0', updateAvailable: true,
+      })),
+      isLocalEndpointBusy: vi.fn(() => true),
+    });
+
+    const result = await runSoftwareAutoMaintenanceTick({ deps });
+    expect(result).toMatchObject({ ran: false, reason: 'splash-busy', detail: 'Splash is currently serving a request' });
+    expect(deps.upgradeSplashRuntime).not.toHaveBeenCalled();
+  });
+
+  it('skips Splash when an external server is occupying the port or host becomes busy mid-tick', async () => {
+    const { deps: externalDeps } = makeDeps({
+      getSettings: vi.fn(async () => ({
+        softwareAutoMaintenance: { enabled: true, minIntervalHours: 24, updateSplash: true },
+      })),
+      getSplashRuntimeStatus: vi.fn(async () => ({
+        supported: true, installed: true, managed: false, state: 'external',
+        version: '1.7.8', targetVersion: '1.9.0', updateAvailable: true,
+      })),
+    });
+    const externalResult = await runSoftwareAutoMaintenanceTick({ deps: externalDeps });
+    expect(externalResult).toMatchObject({ ran: false, reason: 'splash-busy', detail: 'an external Splash server is using the port' });
+    expect(externalDeps.upgradeSplashRuntime).not.toHaveBeenCalled();
+
+    const getSystemActivity = vi.fn()
+      .mockResolvedValueOnce({ activity: { idle: true, blockers: [] } })
+      .mockResolvedValueOnce({ activity: { idle: false, blockers: [{ kind: 'llm-running', label: '1 LLM run running', count: 1 }] } });
+    const { deps: busyDeps } = makeDeps({
+      getSettings: vi.fn(async () => ({
+        softwareAutoMaintenance: { enabled: true, minIntervalHours: 24, updateSplash: true },
+      })),
+      getSystemActivity,
+      getSplashRuntimeStatus: vi.fn(async () => ({
+        supported: true, installed: true, managed: true, state: 'running',
+        version: '1.7.8', targetVersion: '1.9.0', updateAvailable: true,
+      })),
+    });
+    const busyResult = await runSoftwareAutoMaintenanceTick({ deps: busyDeps });
+    expect(busyResult).toMatchObject({ ran: false, reason: 'splash-busy', detail: '1 LLM run running' });
+    expect(busyDeps.upgradeSplashRuntime).not.toHaveBeenCalled();
+  });
+
+  it('stands down with no-categories-enabled when only updateSplash is enabled on an unsupported host', async () => {
+    const { deps } = makeDeps({
+      platform: 'linux',
+      findBrew: () => null,
+      supportsManagedSplash: () => false,
+      getSettings: vi.fn(async () => ({
+        softwareAutoMaintenance: { enabled: true, minIntervalHours: 24, updateSplash: true },
+      })),
+    });
+    const result = await runSoftwareAutoMaintenanceTick({ deps });
+    expect(result).toMatchObject({ ran: false, reason: 'no-categories-enabled' });
+    expect(deps.upgradeSplashRuntime).not.toHaveBeenCalled();
   });
 });

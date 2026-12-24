@@ -266,10 +266,11 @@ export function selectUpdatableHarnesses(harnesses, { enablement = [], runningAg
   return { eligible, skippedActive };
 }
 
-function anyRegularCategoryEnabled(config, homebrewSupported) {
+function anyRegularCategoryEnabled(config, { homebrewSupported, splashSupported }) {
   return (config.upgradeSafeHomebrewFormulae && homebrewSupported)
     || config.updateYtDlp
-    || config.updateHarnesses;
+    || config.updateHarnesses
+    || (config.updateSplash && splashSupported);
 }
 
 async function runYtDlpUpdateThroughRunner({ io, deps }) {
@@ -323,6 +324,19 @@ async function resolveHomebrewSupport({ deps, platform }) {
     ? deps.findBrew({ platform })
     : (platform === 'darwin' ? (await import('../homebrewUpgrades.js')).findBrew({ platform }) : null);
   return platform === 'darwin' && Boolean(brewPath);
+}
+
+/** Managed Splash requires macOS 26.4+, Apple M3+, and install sidecars. */
+async function resolveSplashSupport({ deps, platform }) {
+  if (deps.supportsManagedSplash !== undefined) {
+    return Boolean(await Promise.resolve(deps.supportsManagedSplash({ platform })).catch(() => false));
+  }
+  if (platform !== 'darwin') return false;
+  const [{ usesInstallSidecars }, { supportsManagedSplash }] = await Promise.all([
+    import('../../lib/runtimeEnv.js'),
+    import('../splashManagedRuntime.js'),
+  ]);
+  return usesInstallSidecars() && await supportsManagedSplash().catch(() => false);
 }
 
 /**
@@ -417,6 +431,119 @@ async function runHarnessesCategory({ io, deps, result }) {
   }
 }
 
+const EXTERNAL_OCCUPIED_SPLASH_STATES = new Set(['external', 'unrecognized', 'not-ready', 'starting', 'running']);
+
+/**
+ * Category 3b: PortOS-managed Splash runtime update.
+ * Re-verifies that Splash is idle (no local-endpoint inference in flight, no
+ * concurrent operation, and host still idle) immediately before stopping,
+ * updating, and restarting it. External servers on Splash's port are never touched.
+ */
+async function runSplashCategory({ io, deps, result }) {
+  const readSplashStatus = deps.getSplashRuntimeStatus
+    || (async () => (await import('../splashRuntimeStatus.js')).getSplashRuntimeStatus({ includeLogs: false }));
+  const status = await readSplashStatus().catch(() => null);
+  if (!status) {
+    result.errors.push('splash: could not read status');
+    return;
+  }
+  if (!status.supported || !status.installed || !status.updateAvailable) return;
+  if (status.operation || status.installing) {
+    result.skippedSplash = 'another Splash operation is in progress';
+    console.log('⏭️ Software auto-maintenance: skipped Splash (operation in progress)');
+    return;
+  }
+  if (status.state === 'external' || (!status.managed && EXTERNAL_OCCUPIED_SPLASH_STATES.has(status.state))) {
+    result.skippedSplash = 'an external Splash server is using the port';
+    console.log('⏭️ Software auto-maintenance: skipped Splash (external server on port)');
+    return;
+  }
+  const isEndpointBusy = deps.isLocalEndpointBusy || (await import('../../lib/localLlmConcurrency.js')).isLocalEndpointBusy;
+  const { SPLASH_ORIGIN, SPLASH_COMPANION_ORIGIN } = await import('../../lib/splashRuntime.js');
+  if (isEndpointBusy(SPLASH_ORIGIN) || isEndpointBusy(SPLASH_COMPANION_ORIGIN)) {
+    result.skippedSplash = 'Splash is currently serving a request';
+    console.log('⏭️ Software auto-maintenance: skipped Splash (endpoint busy)');
+    return;
+  }
+  const getActivity = deps.getSystemActivity || (await import('../activeProcessing.js')).getSystemActivity;
+  const freshProcessing = await getActivity().catch(() => null);
+  if (!freshProcessing?.activity) {
+    result.skippedSplash = 'could not verify system activity';
+    return;
+  }
+  if (!freshProcessing.activity.idle) {
+    result.skippedSplash = describeActivityBlockers(freshProcessing.activity.blockers);
+    console.log(`⏭️ Software auto-maintenance: skipped Splash (${result.skippedSplash})`);
+    return;
+  }
+
+  const upgradeSplash = deps.upgradeSplashRuntime || (await import('../splashServerManager.js')).upgradeSplashRuntime;
+  const recordHistory = deps.recordSoftwareMaintenance || (await import('../softwareHistory.js')).recordSoftwareMaintenance;
+  const resetReadiness = deps.resetProviderReadinessCache || (await import('../provider/providerReadiness.js')).resetProviderReadinessCache;
+  const syncProviderModels = deps.syncRuntimeProviderModels || (await import('../localRuntimeProviderSync.js')).syncRuntimeProviderModels;
+  const runtimeUpdateEvents = deps.runtimeUpdateEvents || (await import('../runtimeUpdateEvents.js')).runtimeUpdateEvents;
+
+  console.log(`⬆️ Software auto-maintenance: updating Splash (${status.version || 'unknown'} → ${status.targetVersion || 'latest'})`);
+  emitToOperatorsOn(io, 'software:changed', { reason: 'splash' });
+  const onProgress = (message) => {
+    if (!message) return;
+    const text = `Splash: ${message}`;
+    emitToOperatorsOn(io, 'localLlm:progress', {
+      event: 'progress',
+      runtime: 'splash',
+      message: text,
+      operation: { id: null, action: 'upgrade', message: text },
+    });
+  };
+  try {
+    const outcome = await upgradeSplash({ onProgress });
+    emitToOperatorsOn(io, 'software:changed', { reason: 'splash' });
+    resetReadiness();
+    runtimeUpdateEvents.emit('changed');
+    const doneMessage = outcome?.restarted ? 'Splash: update complete and restarted.' : 'Splash: update complete.';
+    emitToOperatorsOn(io, 'localLlm:progress', {
+      event: 'complete',
+      runtime: 'splash',
+      message: doneMessage,
+      operation: null,
+      lastError: null,
+    });
+    if (outcome?.restarted) {
+      void Promise.resolve(syncProviderModels({ kind: 'splash', io, waitForReady: null })).catch(() => {});
+    }
+    await recordHistory({
+      area: 'software',
+      component: 'Splash',
+      kind: 'splash-upgrade',
+      before: status.version || null,
+      after: outcome?.version || status.targetVersion || null,
+      note: outcome?.restarted ? 'Stopped and restarted Splash automatically' : null,
+    });
+    result.actions.push('splash');
+  } catch (err) {
+    const message = err?.message || 'update failed';
+    emitToOperatorsOn(io, 'software:changed', { reason: 'splash' });
+    resetReadiness();
+    runtimeUpdateEvents.emit('changed');
+    emitToOperatorsOn(io, 'localLlm:progress', {
+      event: 'error',
+      runtime: 'splash',
+      message: `Splash: ${message}`,
+      operation: null,
+      lastError: message,
+    });
+    await recordHistory({
+      area: 'software',
+      component: 'Splash',
+      kind: 'splash-upgrade',
+      before: status.version || null,
+      after: status.version || null,
+      error: message,
+    });
+    result.errors.push(`splash: ${message}`);
+  }
+}
+
 /**
  * Category 4: Homebrew fallout repair takes priority over safe formula upgrades on the
  * shared Homebrew lane so we never upgrade more formulae onto broken DB/Python.
@@ -497,14 +624,19 @@ function cooldownDetail({ config, runtime, now, elapsedMs, regularEnabled, repai
  * `{ exit }` (the tick result to return) when any gate stands down, else the due flags.
  */
 async function evaluateTickGates({ config, deps, platform, nowFn, readRuntime, saveRuntime, standDown }) {
-  const homebrewSupported = await resolveHomebrewSupport({ deps, platform });
+  const [homebrewSupported, splashSupported] = await Promise.all([
+    resolveHomebrewSupport({ deps, platform }),
+    resolveSplashSupport({ deps, platform }),
+  ]);
   const repairEnabled = config.autoRepairHomebrewFallout && homebrewSupported;
-  const regularEnabled = anyRegularCategoryEnabled(config, homebrewSupported);
+  const regularEnabled = anyRegularCategoryEnabled(config, { homebrewSupported, splashSupported });
 
   if (!repairEnabled && !regularEnabled) {
     const detail = (config.autoRepairHomebrewFallout || config.upgradeSafeHomebrewFormulae) && !homebrewSupported
       ? 'Homebrew maintenance runs on macOS with Homebrew installed'
-      : 'enable at least one maintenance category';
+      : config.updateSplash && !splashSupported
+        ? 'Splash maintenance requires macOS 26.4 or later and an Apple M3 or newer'
+        : 'enable at least one maintenance category';
     return { exit: await standDown('no-categories-enabled', detail) };
   }
 
@@ -535,7 +667,7 @@ async function evaluateTickGates({ config, deps, platform, nowFn, readRuntime, s
   if (!processing.activity.idle) {
     return { exit: await standDown('busy', describeActivityBlockers(processing.activity.blockers)) };
   }
-  return { homebrewSupported, regularEnabled, repairDue, regularDue, elapsedMs };
+  return { homebrewSupported, splashSupported, regularEnabled, repairDue, regularDue, elapsedMs };
 }
 
 /** Repair-only tick (regular updates not due): launch the Homebrew repair job and record it. */
@@ -561,7 +693,7 @@ async function runRepairOnly({ io, deps, jobLock, releaseLock, nowFn, saveRuntim
 
 /** Turn the category results of a regular tick into the persisted record and the tick result. */
 async function finishRegularTick({ result, nowFn, saveRuntime, standDown }) {
-  const { actions, errors, skippedHarnesses } = result;
+  const { actions, errors, skippedHarnesses, skippedSplash } = result;
   const doneIso = new Date(nowFn()).toISOString();
   if (actions.length > 0) {
     await recordRunOutcome({ result, doneIso, saveRuntime });
@@ -577,6 +709,10 @@ async function finishRegularTick({ result, nowFn, saveRuntime, standDown }) {
 
   if (skippedHarnesses.length > 0) {
     return await standDown('harness-busy', `active CoS agent using ${skippedHarnesses.join(', ')}`);
+  }
+
+  if (skippedSplash) {
+    return await standDown('splash-busy', skippedSplash);
   }
 
   await writeRuntime({ lastCheckedAt: doneIso }, 'checked', saveRuntime);
@@ -620,7 +756,7 @@ export async function runSoftwareAutoMaintenanceTick({ io = ioRef, deps = {} } =
   try {
     const gates = await evaluateTickGates({ config, deps, platform, nowFn, readRuntime, saveRuntime, standDown });
     if (gates.exit) return gates.exit;
-    const { homebrewSupported, regularEnabled, repairDue, regularDue, elapsedMs } = gates;
+    const { homebrewSupported, splashSupported, regularEnabled, repairDue, regularDue, elapsedMs } = gates;
 
     const jobLock = deps.softwareJobLock || await import('../softwareJobLock.js');
     try {
@@ -640,7 +776,7 @@ export async function runSoftwareAutoMaintenanceTick({ io = ioRef, deps = {} } =
 
     // Check Homebrew fallout first (60m retry cooldown). When regular updates are
     // also due on this tick, run the awaited non-Homebrew categories (yt-dlp,
-    // harnesses) before launching the async Homebrew repair job so persistent
+    // harnesses, Splash) before launching the async Homebrew repair job so persistent
     // fallout can never starve them and no two jobs race the shared Homebrew lock.
     let needsRepair = false;
     if (repairDue) {
@@ -656,9 +792,10 @@ export async function runSoftwareAutoMaintenanceTick({ io = ioRef, deps = {} } =
       return await standDown('up-to-date', 'no Homebrew fallout detected');
     }
 
-    const result = { actions: [], errors: [], skippedHarnesses: [], repairStarted: false };
+    const result = { actions: [], errors: [], skippedHarnesses: [], skippedSplash: null, repairStarted: false };
     if (config.updateYtDlp) await runYtDlpCategory({ io, deps, result });
     if (config.updateHarnesses) await runHarnessesCategory({ io, deps, result });
+    if (config.updateSplash && splashSupported) await runSplashCategory({ io, deps, result });
     const busy = await runHomebrewCategory({ config, homebrewSupported, needsRepair, io, deps, jobLock, releaseLock, result });
     if (busy) return await standDown('busy', busy.message);
 
@@ -682,8 +819,11 @@ export async function getSoftwareAutoMaintenanceStatus({ deps = {} } = {}) {
   ]);
   const config = storableSoftwareAutoMaintenanceConfig(settings?.softwareAutoMaintenance);
   const resolved = resolveSoftwareAutoMaintenanceConfig(settings?.softwareAutoMaintenance);
-  const homebrewSupported = await resolveHomebrewSupport({ deps, platform });
-  const regularEnabled = anyRegularCategoryEnabled(resolved, homebrewSupported);
+  const [homebrewSupported, splashSupported] = await Promise.all([
+    resolveHomebrewSupport({ deps, platform }),
+    resolveSplashSupport({ deps, platform }),
+  ]);
+  const regularEnabled = anyRegularCategoryEnabled(resolved, { homebrewSupported, splashSupported });
 
   const processing = config.enabled
     ? await (deps.getSystemActivity || (await import('../activeProcessing.js')).getSystemActivity)().catch(() => null)
@@ -710,6 +850,7 @@ export async function getSoftwareAutoMaintenanceStatus({ deps = {} } = {}) {
     platform: {
       isMacOs: platform === 'darwin',
       homebrewSupported,
+      splashSupported,
     },
     runtime,
     nextRunAt,

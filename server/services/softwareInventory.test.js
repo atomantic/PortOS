@@ -688,9 +688,17 @@ describe('managed runtime Software rows', () => {
     expect(row(fixture)).toMatchObject({
       state: 'update', action: { kind: 'managed-local-runtime', runtime: id, verb: 'upgrade' },
     });
-    expect(row({ ...fixture, managed: true, state: 'running' })).toMatchObject({
-      state: 'update', action: null, summary: expect.stringContaining('in Model runtimes'),
-    });
+    if (id === 'splash') {
+      expect(row({ ...fixture, managed: true, state: 'running' })).toMatchObject({
+        state: 'update',
+        action: { kind: 'managed-local-runtime', runtime: 'splash', verb: 'upgrade' },
+        summary: expect.stringContaining('stops Splash and restarts it'),
+      });
+    } else {
+      expect(row({ ...fixture, managed: true, state: 'running' })).toMatchObject({
+        state: 'update', action: null, summary: expect.stringContaining('in Model runtimes'),
+      });
+    }
     expect(row({ ...fixture, updateAvailable: false })).toMatchObject({ action: null, summary: 'Managed server stopped.' });
     expect(row({ ...fixture, updateAvailable: false, managed: true })).toMatchObject({ action: null, summary: 'Managed server running.' });
     expect(__testing.COLLECTORS.find((collector) => collector.id === id).home.path).toBe(`/models/llms-runtimes/${id}`);

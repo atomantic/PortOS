@@ -85,6 +85,15 @@ async function assertCompanionStoppedForBundleChange(version) {
   if (companion.owned) await companionDaemon.remove(companion);
 }
 
+async function waitForPortFree(targetDaemon, { timeoutMs = 10_000, pollMs = 250 } = {}) {
+  const deadline = performance.now() + timeoutMs;
+  while (await targetDaemon.hasListener()) {
+    if (performance.now() >= deadline) return false;
+    await sleep(pollMs);
+  }
+  return true;
+}
+
 
 export const getSplashOperation = () => daemon.operation();
 
@@ -151,6 +160,134 @@ export function installSplashRuntime({ onProgress = () => {}, signal, expectedMo
     }
     await installPinnedSplash({ previousVersion: version, modelId: model.id, emit: guardedProgress(onProgress), signal });
     return { success: true, message: `Splash ${SPLASH_VERSION} and ${model.label} are installed. Start Splash when ready.` };
+  });
+}
+
+async function restorePreviousSplashAfterFailedUpgrade({ version, model, primaryWasRunning, companionWasRunning, emit }) {
+  if (!version || await readInstalledSplashVersion().catch(() => null) !== version) return;
+  if (primaryWasRunning) {
+    emit('Update failed; restarting previous Splash release.');
+    await launchPrimarySplashUnlocked(version, model, emit).catch((err) => {
+      console.error(`❌ Splash: could not restart previous release after failed update: ${err.message}`);
+    });
+  }
+  if (companionWasRunning) {
+    emit('Restarting previous Splash Glimmer companion.');
+    await launchCompanionSplashUnlocked(version).catch((err) => {
+      console.error(`❌ Splash companion: could not restart previous release after failed update: ${err.message}`);
+    });
+  }
+}
+
+/**
+ * Upgrade the PortOS-managed Splash runtime in place. If PortOS owns a running
+ * Splash server (or Glimmer companion), it is stopped before installing the
+ * pinned release and restarted automatically once ready. External servers on
+ * the port are never stopped or replaced.
+ */
+export function upgradeSplashRuntime({ onProgress = () => {}, signal, expectedModel } = {}) {
+  return withSplashOperation('upgrade', async () => {
+    const emit = guardedProgress(onProgress);
+    const model = await selectedSplashModelForSetup(expectedModel);
+    const version = await readInstalledSplashVersion();
+    signal?.throwIfAborted();
+    let primaryWasRunning = false;
+    let companionWasRunning = false;
+    if (version) {
+      const status = await daemon.requireStatus(version);
+      signal?.throwIfAborted();
+      daemon.assertNameAvailable(status);
+      primaryWasRunning = status.owned && status.active;
+      let companion = null;
+      if (version !== SPLASH_VERSION) {
+        companion = await companionDaemon.requireStatus(version);
+        signal?.throwIfAborted();
+        companionDaemon.assertNameAvailable(companion);
+        if (!companion.owned && (companion.active || await companionDaemon.hasListener())) {
+          throw fail('Stop the Splash Glimmer companion before changing the shared Splash installation.');
+        }
+        companionWasRunning = companion.owned && companion.active;
+      }
+      if (companionWasRunning) {
+        emit('Stopping the Splash Glimmer companion before updating.');
+        await companionDaemon.remove(companion);
+        await waitForPortFree(companionDaemon);
+      } else if (companion?.owned) {
+        await companionDaemon.remove(companion);
+      }
+      if (primaryWasRunning) {
+        emit('Stopping Splash before updating.');
+        await daemon.remove(status);
+        await waitForPortFree(daemon);
+      } else if (status.owned) {
+        await daemon.remove(status);
+      }
+    }
+    try {
+      await installPinnedSplash({ previousVersion: version, modelId: model.id, emit, signal });
+    } catch (err) {
+      if ((primaryWasRunning || companionWasRunning) && !signal?.aborted) {
+        await restorePreviousSplashAfterFailedUpgrade({ version, model, primaryWasRunning, companionWasRunning, emit });
+      }
+      throw err;
+    }
+
+    let companionPrepareError = null;
+    if (companionWasRunning) {
+      try {
+        const prepared = await readPreparedSplashModels(SPLASH_VERSION);
+        if (!prepared.includes(SPLASH_COMPANION_MODEL)) {
+          emit('Preparing Muse Glimmer for the updated Splash release.');
+          await installPinnedSplash({ previousVersion: SPLASH_VERSION, modelId: SPLASH_COMPANION_MODEL, emit, signal });
+        }
+      } catch (err) {
+        companionPrepareError = err;
+      }
+    }
+
+    if (primaryWasRunning) {
+      emit(`Restarting Splash ${SPLASH_VERSION} with ${model.label}.`);
+      try {
+        await launchPrimarySplashUnlocked(SPLASH_VERSION, model, emit);
+      } catch (err) {
+        throw fail(
+          `Splash ${SPLASH_VERSION} was installed, but Splash could not be restarted: ${err.message}`,
+          err instanceof ServerError ? err.status : 502,
+          err instanceof ServerError ? err.code : 'SPLASH_RESTART_FAILED',
+        );
+      }
+    }
+
+    if (companionWasRunning) {
+      if (companionPrepareError) {
+        throw fail(
+          `Splash ${SPLASH_VERSION} was installed${primaryWasRunning ? ' and restarted' : ''}, but the Splash Glimmer companion could not be prepared: ${companionPrepareError.message}`,
+          companionPrepareError instanceof ServerError ? companionPrepareError.status : 502,
+          companionPrepareError instanceof ServerError ? companionPrepareError.code : 'SPLASH_COMPANION_RESTART_FAILED',
+        );
+      }
+      emit('Restarting the Splash Glimmer companion.');
+      try {
+        await launchCompanionSplashUnlocked(SPLASH_VERSION);
+      } catch (err) {
+        throw fail(
+          `Splash ${SPLASH_VERSION} was installed${primaryWasRunning ? ' and restarted' : ''}, but the Splash Glimmer companion could not be restarted: ${err.message}`,
+          err instanceof ServerError ? err.status : 502,
+          err instanceof ServerError ? err.code : 'SPLASH_COMPANION_RESTART_FAILED',
+        );
+      }
+    }
+
+    return {
+      success: true,
+      version: SPLASH_VERSION,
+      previousVersion: version,
+      restarted: primaryWasRunning,
+      companionRestarted: companionWasRunning,
+      message: primaryWasRunning
+        ? `Splash updated to ${SPLASH_VERSION} and restarted with ${model.label}.`
+        : `Splash ${SPLASH_VERSION} and ${model.label} are installed. Start Splash when ready.`,
+    };
   });
 }
 
@@ -239,48 +376,51 @@ async function offerSplashApiAfterStart(emit) {
   emit('Splash Direct API is available in Providers. Persistent Mind remains unchanged.');
 }
 
+async function launchPrimarySplashUnlocked(version, model, emit) {
+  if (model.id === SPLASH_COMPANION_MODEL && (await companionDaemon.requireStatus(version)).active) {
+    throw fail('The companion already serves Glimmer. Stop it before starting Glimmer in primary Splash.');
+  }
+  if (!(await readPreparedSplashModels(version)).includes(model.id)) {
+    throw fail(`Prepare ${model.label} before starting Splash with it.`, 400, 'SPLASH_MODEL_NOT_PREPARED');
+  }
+  const status = await daemon.requireStatus(version);
+  if (status.owned && status.active) throw fail('PortOS-managed Splash is already running or starting.');
+  daemon.assertNameAvailable(status);
+  await daemon.assertPortFree();
+  const [contextWindow, cacheDiskGib] = await Promise.all([configuredContextWindow({ forStart: true }), configuredCacheDiskGib({ forStart: true })]);
+  if (status.owned) await daemon.remove(status);
+  emit(`Starting Splash with cached ${model.label} weights.`);
+  startTimedOut = false;
+  await daemon.launch(splashLaunchArgs(version, model.id, contextWindow, PORT, cacheDiskGib), { killTimeoutMs: 10_000, force: true });
+  await daemon.waitUntilReady({
+    identity: version,
+    probe: async () => {
+      const endpoint = await probeSplashEndpoint(model.id);
+      return endpoint.state === 'external' && endpoint.model === model.id;
+    },
+    exited: () => {
+      const hint = contextWindow > SPLASH_CONTEXT
+        ? ' Try a smaller context window, or check the portos-splash logs for memory or SSD limits.'
+        : ' Use Repair to check the local cache, or check the portos-splash logs.';
+      return fail(`Splash exited during startup.${hint}`, 502, 'SPLASH_START_FAILED');
+    },
+    timedOut: () => {
+      // Keep ownership after a slow startup so the UI still offers Stop.
+      startTimedOut = true;
+      return fail('Splash has not become ready yet. Check its status or stop the managed server to retry.', 504, 'SPLASH_START_TIMEOUT');
+    },
+  });
+  await offerSplashApiAfterStart(emit).catch(() => {
+    emit('Splash is running, but the API preset could not be enabled automatically. Review it in Providers.');
+  });
+}
+
 export function startSplashServer({ onProgress = () => {}, expectedModel } = {}) {
   return withSplashOperation('start', async () => {
     const version = await readInstalledSplashVersion();
     if (!version) throw fail('Install Splash and a model before starting.', 400, 'SPLASH_NOT_INSTALLED');
     const model = await selectedSplashModelForSetup(expectedModel);
-    if (model.id === SPLASH_COMPANION_MODEL && (await companionDaemon.requireStatus(version)).active) {
-      throw fail('The companion already serves Glimmer. Stop it before starting Glimmer in primary Splash.');
-    }
-    if (!(await readPreparedSplashModels(version)).includes(model.id)) {
-      throw fail(`Prepare ${model.label} before starting Splash with it.`, 400, 'SPLASH_MODEL_NOT_PREPARED');
-    }
-    const status = await daemon.requireStatus(version);
-    if (status.owned && status.active) throw fail('PortOS-managed Splash is already running or starting.');
-    daemon.assertNameAvailable(status);
-    await daemon.assertPortFree();
-    const [contextWindow, cacheDiskGib] = await Promise.all([configuredContextWindow({ forStart: true }), configuredCacheDiskGib({ forStart: true })]);
-    if (status.owned) await daemon.remove(status);
-    guardedProgress(onProgress)(`Starting Splash with cached ${model.label} weights.`);
-    startTimedOut = false;
-    await daemon.launch(splashLaunchArgs(version, model.id, contextWindow, PORT, cacheDiskGib), { killTimeoutMs: 10_000, force: true });
-    await daemon.waitUntilReady({
-      identity: version,
-      probe: async () => {
-        const endpoint = await probeSplashEndpoint(model.id);
-        return endpoint.state === 'external' && endpoint.model === model.id;
-      },
-      exited: () => {
-        const hint = contextWindow > SPLASH_CONTEXT
-          ? ' Try a smaller context window, or check the portos-splash logs for memory or SSD limits.'
-          : ' Use Repair to check the local cache, or check the portos-splash logs.';
-        return fail(`Splash exited during startup.${hint}`, 502, 'SPLASH_START_FAILED');
-      },
-      timedOut: () => {
-        // Keep ownership after a slow startup so the UI still offers Stop.
-        startTimedOut = true;
-        return fail('Splash has not become ready yet. Check its status or stop the managed server to retry.', 504, 'SPLASH_START_TIMEOUT');
-      },
-    });
-    const emit = guardedProgress(onProgress);
-    await offerSplashApiAfterStart(emit).catch(() => {
-      emit('Splash is running, but the API preset could not be enabled automatically. Review it in Providers.');
-    });
+    await launchPrimarySplashUnlocked(version, model, guardedProgress(onProgress));
     return { success: true, message: `Splash is ready with ${model.label}.` };
   });
 }
@@ -356,31 +496,35 @@ export function prepareSplashCompanion({ onProgress = () => {}, signal } = {}) {
   });
 }
 
+async function launchCompanionSplashUnlocked(version) {
+  if (!(await readPreparedSplashModels(version)).includes(SPLASH_COMPANION_MODEL)) throw fail('Prepare Muse Glimmer before starting the companion.');
+  const status = await companionDaemon.requireStatus(version);
+  companionDaemon.assertNameAvailable(status);
+  if (status.active) throw fail('The Splash companion already runs.');
+  await companionDaemon.assertPortFree();
+  const primary = await probeSplashEndpoint(SPLASH_COMPANION_MODEL);
+  if (primary.model === SPLASH_COMPANION_MODEL) throw fail('Primary Splash already serves Glimmer. Select another model there before using both slots.');
+  if (status.owned) await companionDaemon.remove(status);
+  await companionDaemon.launch([
+    ...splashLaunchArgs(version, SPLASH_COMPANION_MODEL, SPLASH_COMPANION_CONTEXT, COMPANION_PORT),
+    // Keep the companion on Metal; it must not contend for the primary's ANE split on startup.
+    '--max-memory', `${SPLASH_COMPANION_MEMORY_GIB}G`, '--disable-ane',
+  ], { killTimeoutMs: 10_000, force: true });
+  await companionDaemon.waitUntilReady({
+    identity: version,
+    probe: async () => {
+      const result = await probeSplashEndpoint(SPLASH_COMPANION_MODEL, { companion: true });
+      return result.state === 'external' && result.model === SPLASH_COMPANION_MODEL;
+    },
+    exited: () => fail('The Splash Glimmer companion exited. Check its logs.', 502, 'SPLASH_COMPANION_START_FAILED'),
+    timedOut: () => fail('The Splash companion did not become ready. Check its logs or stop it.', 504, 'SPLASH_COMPANION_TIMEOUT'),
+  });
+}
+
 export function startSplashCompanion() {
   return withSplashOperation('companion-start', async () => {
     const version = await requireCompanionVersion();
-    if (!(await readPreparedSplashModels(version)).includes(SPLASH_COMPANION_MODEL)) throw fail('Prepare Muse Glimmer before starting the companion.');
-    const status = await companionDaemon.requireStatus(version);
-    companionDaemon.assertNameAvailable(status);
-    if (status.active) throw fail('The Splash companion already runs.');
-    await companionDaemon.assertPortFree();
-    const primary = await probeSplashEndpoint(SPLASH_COMPANION_MODEL);
-    if (primary.model === SPLASH_COMPANION_MODEL) throw fail('Primary Splash already serves Glimmer. Select another model there before using both slots.');
-    if (status.owned) await companionDaemon.remove(status);
-    await companionDaemon.launch([
-      ...splashLaunchArgs(version, SPLASH_COMPANION_MODEL, SPLASH_COMPANION_CONTEXT, COMPANION_PORT),
-      // Keep the companion on Metal; it must not contend for the primary's ANE split on startup.
-      '--max-memory', `${SPLASH_COMPANION_MEMORY_GIB}G`, '--disable-ane',
-    ], { killTimeoutMs: 10_000, force: true });
-    await companionDaemon.waitUntilReady({
-      identity: version,
-      probe: async () => {
-        const result = await probeSplashEndpoint(SPLASH_COMPANION_MODEL, { companion: true });
-        return result.state === 'external' && result.model === SPLASH_COMPANION_MODEL;
-      },
-      exited: () => fail('The Splash Glimmer companion exited. Check its logs.', 502, 'SPLASH_COMPANION_START_FAILED'),
-      timedOut: () => fail('The Splash companion did not become ready. Check its logs or stop it.', 504, 'SPLASH_COMPANION_TIMEOUT'),
-    });
+    await launchCompanionSplashUnlocked(version);
   });
 }
 

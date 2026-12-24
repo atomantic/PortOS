@@ -295,6 +295,50 @@ describe('runtime selection workflow', () => {
     expect(switchLocalLlmBackend).not.toHaveBeenCalled();
   });
 
+  it('offers one-click Update while managed Splash is running and explains automatic stop and restart', async () => {
+    getManagedInklingRuntimeStatus.mockImplementation(async (id) => id === 'splash'
+      ? {
+        supported: true,
+        installed: true,
+        managed: true,
+        state: 'running',
+        version: '1.7.8',
+        targetVersion: '1.9.0',
+        updateAvailable: true,
+        model: 'inkling2-mini',
+        selectedModel: 'inkling2-mini',
+        preparedModels: ['inkling2-mini'],
+        selectedModelPrepared: true,
+      }
+      : { supported: false, state: 'unsupported' });
+    controlManagedInklingRuntime.mockResolvedValue({ operation: { action: 'upgrade', message: 'Splash: Stopping Splash before updating.' } });
+    await renderRuntimes('splash');
+    const detail = within(screen.getByRole('button', { name: 'Check Splash status' }).closest('[role="group"]'));
+    expect(detail.getByText('Updating stops Splash and restarts it when ready.')).toBeVisible();
+    fireEvent.click(detail.getByRole('button', { name: 'Update to v1.9.0' }));
+    const dialog = screen.getByRole('dialog', { name: 'Update Splash' });
+    expect(within(dialog).getByText(/Stops the running Splash server.*restarts Splash automatically when ready/i)).toBeVisible();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Update' }));
+    await waitFor(() => expect(controlManagedInklingRuntime).toHaveBeenCalledWith('splash', 'upgrade'));
+  });
+
+  it('does not offer Update when an external Splash server occupies the port', async () => {
+    getManagedInklingRuntimeStatus.mockImplementation(async (id) => id === 'splash'
+      ? {
+        supported: true,
+        installed: true,
+        managed: false,
+        state: 'external',
+        version: '1.7.8',
+        targetVersion: '1.9.0',
+        updateAvailable: true,
+      }
+      : { supported: false, state: 'unsupported' });
+    await renderRuntimes('splash');
+    const detail = within(screen.getByRole('button', { name: 'Check Splash status' }).closest('[role="group"]'));
+    expect(detail.queryByRole('button', { name: /Update/i })).not.toBeInTheDocument();
+  });
+
   it('offers to repair a stopped Splash cache after startup fails', async () => {
     getManagedInklingRuntimeStatus.mockResolvedValue({
       supported: true, state: 'stopped', installed: true, repairRecommended: true,
