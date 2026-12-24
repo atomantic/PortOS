@@ -83,6 +83,10 @@ const HASH_FIELDS = Object.freeze({
     4: Object.freeze(['concept']),
     7: Object.freeze(['waveSketch', 'waveSketchPrompt']),
   }),
+  // v2: a sketch set's synced shape.
+  creativeCommission: Object.freeze({
+    2: Object.freeze(['sketchSet']),
+  }),
   // v2: press & submission profile (matches PORTOS_SCHEMA_VERSIONS.artists).
   artist: Object.freeze({
     2: ARTIST_SUBMISSION_FIELDS,

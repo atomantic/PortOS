@@ -38,7 +38,9 @@
  * part of the brief config, so it carries across machines); `schedule`, `runs`,
  * `assignment`, and `enabled` stay MACHINE-LOCAL (stripped from the wire, kept by
  * the receiver on merge, dormant on a fresh insert) so only the machine you
- * scheduled it on ever fires the cron. The federated LWW key is a brief-scoped
+ * scheduled it on ever fires the cron. A sketch set's counts, sources and
+ * explore percent travel too; its notes and render backends do not, and a
+ * machine that has its own sketch set keeps it. The federated LWW key is a brief-scoped
  * clock (`briefUpdatedAt`) that advances only on a federated-field edit (or a
  * delete/restore), NOT the general `updatedAt` that machine-local edits and run
  * appends bump — so a schedule change or a recordCommissionRun can never push a
@@ -51,7 +53,7 @@
  * scheduler graph.
  */
 
-import { canRemoveCommissionRun, normalizeSketchSet } from '../../lib/creative/creativeCommissionSpec.js';
+import { canRemoveCommissionRun, normalizeSketchSet, sketchSetWireShape } from '../../lib/creative/creativeCommissionSpec.js';
 import { EFFORT_LEVELS } from '../../lib/provider/providerModels.js';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
@@ -345,7 +347,7 @@ export function sanitizeCommissionForSync(raw) {
 // inserted commission must NOT arm a cron on the receiver, so each machine decides
 // whether/when it runs. `feedback` is preserved so a remote brief-win can't wipe a
 // commission's un-migrated legacy inline reactions before the boot backfill runs.
-const LOCAL_COMMISSION_FIELDS = ['schedule', 'runs', 'assignment', 'enabled', 'feedback', 'sketchSet'];
+const LOCAL_COMMISSION_FIELDS = ['schedule', 'runs', 'assignment', 'enabled', 'feedback'];
 // The federated brief fields — a patch touching any of these advances the brief
 // LWW clock (`briefUpdatedAt`); a machine-local-only patch does not.
 const FEDERATED_COMMISSION_FIELDS = ['name', 'targetAbility', 'brief', 'generation', 'feedbackWindow'];
@@ -355,6 +357,8 @@ function preserveLocalCommissionFields(remote, local) {
   if (!local) return remote;
   const out = { ...remote };
   for (const f of LOCAL_COMMISSION_FIELDS) out[f] = local[f];
+  // This machine's own sketch set wins; without one, the arriving shape stays.
+  if (local.sketchSet) out.sketchSet = local.sketchSet;
   // The wire form set `updatedAt = briefUpdatedAt`; restore a real UI "last-changed"
   // clock (max of the two) while keeping the federated brief clock as the LWW key.
   out.updatedAt = new Date().toISOString();
@@ -390,6 +394,8 @@ function preserveLegacyCommissionFields(remote, local, senderVersion) {
  * (they never travel), so a peer's brief edit can't arm or reset this machine.
  * `senderSchemaVersions` lets a behind sender's win keep the additive brief
  * fields its version cannot represent (see preserveLegacyCommissionFields).
+ * A local copy with no `sketchSet` takes the arriving one even when the clocks
+ * tie, which repairs the empty copies that peers received before v12.
  */
 export function mergeCommissionRecord(local, remoteRaw, { senderSchemaVersions = null } = {}) {
   const remote = sanitizeCommissionForSync(remoteRaw);
@@ -407,7 +413,7 @@ export function mergeCommissionRecord(local, remoteRaw, { senderSchemaVersions =
       preserveLegacyCommissionFields(remote, sanitizedLocal, senderSchemaVersions?.creativeCommissions),
       sanitizedLocal,
     )
-    : local;
+    : remote.sketchSet && !sanitizedLocal.sketchSet ? { ...local, sketchSet: remote.sketchSet } : local;
   const changed = JSON.stringify(next) !== JSON.stringify(local);
   return { next, inserted: false, remoteWins, changed };
 }
@@ -688,6 +694,9 @@ export async function updateCommission(id, patch) {
       // leaves it at the prior value (< updatedAt).
       briefUpdatedAt: FEDERATED_COMMISSION_FIELDS.some((k) => k in patch) ? nowIso : current.briefUpdatedAt,
     });
+    // The editor posts the whole sketch set on every save, so compare the part that syncs.
+    const wireShape = (set) => JSON.stringify(set ? sketchSetWireShape(set) : null);
+    if (wireShape(next.sketchSet) !== wireShape(current.sketchSet)) next.briefUpdatedAt = nowIso;
     await store.writeRaw(id, next);
     // The keys whose VALUE actually changed — not the keys the patch mentioned.
     // The commission editor posts the whole form on every save (its `assignment`
@@ -1001,7 +1010,7 @@ export async function mergeCommissionsFromSync(remoteRecords, { source = { via: 
       const local = await store.readRaw(id, { includeDeleted: true });
       const { next, inserted, remoteWins, changed: didChange } = mergeCommissionRecord(local, remote, { senderSchemaVersions });
       if (!next) return false;
-      if (!inserted && (!remoteWins || !didChange)) return false;
+      if (!inserted && !didChange) return false;
       if (!inserted) {
         await maybeJournalBeforeOverwrite({ kind: CREATIVE_COMMISSION_KIND, id: next.id, local, remote: next, source });
       }

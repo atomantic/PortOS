@@ -5,6 +5,7 @@
 
 import { festivalPacketSchema } from './musicVideo/musicVideoFestivalPacket.js';
 import { makingOfStorySchema } from './musicVideo/musicVideoMakingOfStory.js';
+import { sketchSetWireShape } from './creative/creativeCommissionSpec.js';
 import { isPlainObject } from './objects.js';
 import {
   BIBLE_LIMITS,
@@ -505,16 +506,21 @@ export function sanitizeRecordForWire(kind, record, { includeIssueRunHistory = f
       // exist on the peer. Strip them; the receiver keeps its OWN values on merge
       // (preserveLocalCommissionFields) and a fresh insert lands dormant. `feedback`
       // never rides here either — it federates as its own `commissionFeedback`
-      // record kind. The LWW key on the wire is the BRIEF clock (`briefUpdatedAt`),
+      // record kind. Of a `sketchSet` only `sketchSetWireShape` travels. The LWW key on the wire is the BRIEF clock (`briefUpdatedAt`),
       // NOT the general `updatedAt` (which local-only edits bump) — so a
       // schedule-only edit can't push a stale brief and a delayed brief edit still
       // wins. Whole-record LWW over what remains (id/name/targetAbility/brief/
       // generation/feedbackWindow), hashed in full by contentHashForRecord.
       const { deleted: _d, deletedAt: _da, schedule: _s, runs: _r, assignment: _a,
-        feedback: _f, enabled: _e, sketchSet: _ss, briefUpdatedAt: _bu, updatedAt: _ua, ...rest } = record;
+        feedback: _f, enabled: _e, sketchSet, briefUpdatedAt: _bu, updatedAt: _ua, ...rest } = record;
       const briefClock = typeof record.briefUpdatedAt === 'string' ? record.briefUpdatedAt
         : (typeof record.updatedAt === 'string' ? record.updatedAt : undefined);
-      return { ...rest, ...(briefClock ? { updatedAt: briefClock } : {}), ...sanitizeSoftDeleteFields(record) };
+      return {
+        ...rest,
+        ...(sketchSet ? { sketchSet: sketchSetWireShape(sketchSet) } : {}),
+        ...(briefClock ? { updatedAt: briefClock } : {}),
+        ...sanitizeSoftDeleteFields(record),
+      };
     }
     default:
       return null;
