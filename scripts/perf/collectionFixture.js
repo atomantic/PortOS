@@ -96,6 +96,11 @@ export async function startCollectionFixture({
       await cp(join(codeRoot, 'scripts/perf', file), join(root, 'scripts/perf', file));
     }
     await cp(join(codeRoot, 'scripts/perf/assets'), join(root, 'scripts/perf/assets'), { recursive: true });
+    // server/lib/ffmpeg/discovery.js imports the installer's winget search from scripts/.
+    await mkdir(join(root, 'scripts/lib'), { recursive: true });
+    for (const file of ['ensure-ffmpeg.js', 'lib/directInvocation.js']) {
+      await cp(join(codeRoot, 'scripts', file), join(root, 'scripts', file));
+    }
     await writeFile(join(root, 'package.json'), '{"type":"module"}\n');
     await symlink(join(codeRoot, 'server/node_modules'), join(root, 'server/node_modules'), 'junction');
     startup.record({ phase: 'parent-database' });
