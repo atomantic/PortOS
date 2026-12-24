@@ -18,6 +18,7 @@ vi.mock('../ui/Toast');
 
 import toastMock from '../ui/Toast';
 import { toastRunOutcome } from './runOutcomeToast.jsx';
+import { commissionSkipReason } from '../../../../server/lib/creative/commissionSkipReasons.js';
 
 // The warning toast is a render prop — render what it handed the toast stack.
 const renderWarningToast = () => {
@@ -59,14 +60,14 @@ describe('toastRunOutcome', () => {
   it('warns without a link when no project was ever minted (a lost skip row)', () => {
     toastRunOutcome({
       status: 'skipped',
-      reason: 'autonomy-off',
+      reason: 'Add a listening note.',
       historyWarning: { code: 'run-history-unavailable', outcome: 'skipped', projectId: null },
     }, 'ignored');
     renderWarningToast();
     expect(screen.queryByRole('link')).toBeNull();
     expect(screen.getByText(/this run was skipped, but the outcome could not be written/i)).toBeInTheDocument();
     // The skip REASON is independent of the lost ledger — it must survive.
-    expect(toastMock.error).toHaveBeenCalledWith('Run skipped: autonomy-off');
+    expect(toastMock.error).toHaveBeenCalledWith('Run skipped: Add a listening note.');
   });
 
   it('keeps the normal success copy when history persisted', () => {
@@ -88,9 +89,19 @@ describe('toastRunOutcome', () => {
   });
 
   it('reports a skip reason and a failure error unchanged', () => {
-    toastRunOutcome({ status: 'skipped', reason: 'budget' }, 'unused');
-    expect(toastMock.error).toHaveBeenCalledWith('Run skipped: budget');
+    toastRunOutcome({ status: 'skipped', reason: 'Nothing to make.' }, 'unused');
+    expect(toastMock.error).toHaveBeenCalledWith('Run skipped: Nothing to make.');
     toastRunOutcome({ status: 'failed', error: 'planner exploded' }, 'unused');
     expect(toastMock.error).toHaveBeenCalledWith('Run failed: planner exploded');
+  });
+
+  it('links the page that a skip reason names', () => {
+    const reason = commissionSkipReason('autonomy-dry-run');
+    toastRunOutcome({ status: 'skipped', reason }, 'unused');
+    const [content, opts] = toastMock.error.mock.calls[0];
+    const { container } = render(<MemoryRouter>{content({ id: 'toast-1' })}</MemoryRouter>);
+    expect(container).toHaveTextContent(`Run skipped: ${reason}`);
+    expect(opts.copyText).toBe(`Run skipped: ${reason}`);
+    expect(screen.getByRole('link', { name: 'Chief of Staff → Config' })).toHaveAttribute('href', '/cos/config');
   });
 });
