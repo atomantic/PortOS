@@ -32,13 +32,16 @@ export async function runPrivatePrompt({ provider, model, effort, prompt, source
   const status = startAIOp({
     op: op || `ai-call:${provider.id}`, label, providerId: provider.id, providerName, model, silent: !op,
   });
+  const fail = (message) => {
+    status.error(message);
+    return failed(message);
+  };
   return runPromptThroughProvider({
     provider, model, effort, prompt, source, persistContent: false, allowFallback: false, allowModelCorrection: true,
   }).then(({ text }) => {
+    // A command-line run that exits cleanly without output counts as a success. The API path rejects it itself.
+    if (!text?.trim()) return fail('Provider returned an empty completion');
     status.complete(`${label.replace(/…$/, '')} done`);
     return { text };
-  }, (err) => {
-    status.error(err.message);
-    return failed(err.message);
-  });
+  }, (err) => fail(err.message));
 }
