@@ -19,7 +19,7 @@ import { extractJson } from '../../lib/jsonExtract.js';
 import { getProviderById } from '../provider/providers.js';
 import { describeImageDataUrl } from '../visionTest.js';
 import { loadMeta } from './digital-twin-meta.js';
-import { createDocument, updateDocument } from './digital-twin-documents.js';
+import { createDocument, updateDocument, findExistingDocument } from './digital-twin-documents.js';
 
 // The identity document this slice creates/updates on save.
 const IDENTITY_DOC = {
@@ -79,7 +79,10 @@ export async function analyzeIdentityImage({ imageDataUrl, providerId, model }) 
     return { error: 'Vision model returned an empty response' };
   }
 
-  return parseIdentityImage(vision.text, prompt);
+  const analysis = parseIdentityImage(vision.text, prompt);
+  const existing = analysis.suggestedDocument && await findExistingDocument(IDENTITY_DOC.filename);
+  // Saving would overwrite that document, so the tab asks with "Replace".
+  return existing ? { ...analysis, suggestedDocument: { ...analysis.suggestedDocument, replaces: true } } : analysis;
 }
 
 /**
