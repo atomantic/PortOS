@@ -125,7 +125,12 @@ vi.mock('../lib/telegramDeliverables.js', () => ({
 }));
 
 vi.mock('./agent/agentManagement.js', () => ({ getActiveAgents: vi.fn(() => []) }));
-vi.mock('./identity.js', () => ({ getGoals: vi.fn(async () => ({ goals: [] })) }));
+vi.mock('./identity.js', () => ({
+  getGoals: vi.fn(async () => ({ goals: [] })),
+  addProgressEntry: vi.fn(async () => ({ id: 'prog-1' })),
+  computeGoalVelocity: vi.fn((goal) => (goal.progressHistory ? { percentPerMonth: 12.5 } : null)),
+}));
+vi.mock('./userTimezone.js', () => ({ userLocalToday: async () => '2026-05-04' }));
 vi.mock('../lib/uuid.js', () => ({ v4: vi.fn(() => 'test-uuid') }));
 
 async function loadTelegram() {
@@ -484,6 +489,40 @@ describe('telegram service', () => {
 
       expect(fu.writes).toHaveLength(1);
       expect(fu.writes[0].data.checkins[0]).toMatchObject({ goalId: 'g1', response: 'Made good progress' });
+    });
+
+    it('logs the answer on the goal with the day of the user, cut to what the field holds', async () => {
+      const telegram = await loadTelegramActive();
+      await armPendingCheckin(telegram);
+      const { addProgressEntry } = await import('./identity.js');
+      addProgressEntry.mockClear();
+      await h.eventHandlers.message[0]({ chat: { id: 42 }, text: 'x'.repeat(1200) });
+      expect(addProgressEntry).toHaveBeenCalledExactlyOnceWith('g1', { date: '2026-05-04', note: 'x'.repeat(1000) });
+      expect(h.sendMessage).toHaveBeenCalledWith('42', expect.stringContaining('Check-in recorded'), expect.anything());
+    });
+
+    it('says that the goal was deleted meanwhile instead of "recorded"', async () => {
+      const telegram = await loadTelegramActive();
+      await armPendingCheckin(telegram);
+      const { addProgressEntry } = await import('./identity.js');
+      addProgressEntry.mockResolvedValueOnce(null);
+      await h.eventHandlers.message[0]({ chat: { id: 42 }, text: 'Made good progress' });
+      expect(h.sendMessage).toHaveBeenCalledExactlyOnceWith('42', expect.stringContaining('deleted'), expect.anything());
+      expect(h.sendMessage.mock.calls[0][1]).not.toContain('recorded');
+    });
+
+    it('shows the pace of a goal with enough dated progress in /goals', async () => {
+      const telegram = await loadTelegramActive();
+      const { getGoals } = await import('./identity.js');
+      getGoals.mockResolvedValue({ goals: [
+        { id: 'g1', title: 'Paced', status: 'active', progress: 40, progressHistory: [{}] },
+        { id: 'g2', title: 'New', status: 'active', progress: 0 },
+      ] });
+      await telegram.init(false);
+      await h.textHandlers.find(({ regex }) => regex.test('/goals')).fn({ chat: { id: 42 }, text: '/goals' });
+      const [, text] = h.sendMessage.mock.calls.at(-1);
+      expect(text).toContain('<b>Paced</b> (12.5%/mo)');
+      expect(text).toMatch(/<b>New<\/b>$/);
     });
 
     it('reports the unreadable log rather than asking about an arbitrary goal', async () => {
