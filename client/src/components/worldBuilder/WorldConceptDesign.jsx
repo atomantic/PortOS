@@ -6,10 +6,9 @@ import FormField from '../ui/FormField';
 import LimitedTextarea, { isTextOverLimit } from '../ui/LimitedTextarea.jsx';
 import RoleProblem from './RoleProblem';
 import WorldAgentPicker from './WorldAgentPicker';
-import useProviderCatalog from '../../hooks/useProviderCatalog';
 import useAsyncAction from '../../hooks/useAsyncAction';
 import { detailTabPath, libraryForType } from '../../lib/creativeLibraries';
-import { runRoleProblem } from '../../lib/worldBuilder.js';
+import { agentBody, blankAgentLabel, runRoleProblem } from '../../lib/worldBuilder.js';
 import { cancelWorldRun, composeWorldRun, saveWorldProposal, startWorldRun } from '../../services/apiWorldBuilder.js';
 
 const BRIEF_LIMIT = 2000;
@@ -42,9 +41,9 @@ export default function WorldConceptDesign({ project, brief, setBrief, onSaved }
   const [conceptType, setConceptType] = useState('');
   const [override, setOverride] = useState(null);
   const [preview, setPreview] = useState(null);
-  const agent = override?.providerId ? { providerId: override.providerId, model: override.model || null, effort: override.effort || null } : null;
+  const agent = agentBody(override);
   const body = () => ({ kind: 'concept', brief: brief.trim(), ...(conceptType ? { conceptType } : {}), ...(agent ? { agent } : {}) });
-  const roleBlocker = runRoleProblem(project, 'concept', useProviderCatalog(true), agent?.providerId);
+  const roleBlocker = runRoleProblem(project, 'concept', agent);
   const ready = brief.trim() && !isTextOverLimit(brief, BRIEF_LIMIT) && !roleBlocker;
   // The latest runs, plus any older one with a proposal still to save.
   const conceptRuns = (project.runs || []).filter((run) => run.kind === 'concept');
@@ -62,11 +61,11 @@ export default function WorldConceptDesign({ project, brief, setBrief, onSaved }
   const edit = (apply) => (value) => { apply(value); setPreview(null); };
 
   return (
-    <CollapsibleSection icon={Sparkles} label="Design new concepts" size="lg" id="world-design" open={open} onOpenChange={setOpen}
+    <CollapsibleSection icon={Sparkles} label="Design new cast, objects and environments" size="lg" id="world-design" open={open} onOpenChange={setOpen}
       summary={designing ? 'Designing' : unsavedCount ? `${unsavedCount} to save` : ''}
       className="rounded border border-port-border" buttonClassName="min-h-11 px-3 font-semibold" bodyClassName="space-y-2 px-3 pb-3">
       <p className="text-xs text-port-text-muted">
-        {project.style?.styleSnapshot ? 'The concept agent follows the brief and the style saved on the Overview tab.' : 'No style saved yet; save one on the Overview tab to have the concept agent follow it.'}
+        {project.style?.styleSnapshot ? 'The AI follows the brief and the style saved on the Overview tab.' : 'No style saved yet; save one on the Overview tab to have the AI follow it.'}
       </p>
       <FormField label="Brief" labelClassName="block text-xs text-port-text-muted mb-1">
         <LimitedTextarea value={brief} limit={BRIEF_LIMIT} rows={2} onChange={(event) => edit(setBrief)(event.target.value)}
@@ -81,7 +80,7 @@ export default function WorldConceptDesign({ project, brief, setBrief, onSaved }
           </select>
         </FormField>
         <div className="min-w-[min(100%,16rem)]">
-          <WorldAgentPicker label="Agent for this run" value={override} emptyLabel="Concept role's agent" capability="authoringOneShot" disabled={busy}
+          <WorldAgentPicker label="AI to use" value={override} emptyLabel={blankAgentLabel(project.agents.concept)} capability="authoringOneShot" disabled={busy}
             onChange={edit(setOverride)} />
         </div>
       </div>
@@ -107,7 +106,7 @@ export default function WorldConceptDesign({ project, brief, setBrief, onSaved }
           {run.status === 'failed' && <p role="status" className="text-xs text-port-error">{run.error}</p>}
           {run.status === 'canceled' && <p className="text-xs text-port-text-muted">Stopped.</p>}
           {Array.isArray(run.proposals) && (
-            <ul className="space-y-1" aria-label="Proposed concepts">
+            <ul className="space-y-1" aria-label="Proposed items">
               {run.proposals.map((proposal, index) => (
                 <Proposal key={`${run.id}-${index}`} project={project} run={run} proposal={proposal} index={index} busy={busy} onSave={save} />
               ))}

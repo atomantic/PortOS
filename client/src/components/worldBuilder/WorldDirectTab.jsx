@@ -6,7 +6,6 @@ import FormField from '../ui/FormField';
 import LimitedTextarea, { isTextOverLimit } from '../ui/LimitedTextarea.jsx';
 import ListLoadError from '../ui/ListLoadError';
 import useAsyncAction from '../../hooks/useAsyncAction';
-import useProviderCatalog from '../../hooks/useProviderCatalog';
 import { isSceneBusy, runRoleProblem, sceneRunBlocker } from '../../lib/worldBuilder.js';
 import { inputCls, labelCls } from '../musicVideo/blender/blenderStyles.js';
 import { getWorldScene, saveWorldDirection, startWorldRun } from '../../services/apiWorldBuilder.js';
@@ -76,7 +75,7 @@ export default function WorldDirectTab({ project, draft, setDraft, brief, setBri
   const directing = lastDirect?.status === 'running' || lastDirect?.status === 'queued';
   const sceneBusy = isSceneBusy(project);
   const runBlocker = sceneRunBlocker(project, scene);
-  const roleBlocker = runRoleProblem(project, 'direct', useProviderCatalog(true));
+  const roleBlocker = runRoleProblem(project, 'direct');
   const stored = scene?.direction ?? null;
   const { lighting, shots } = draft ?? { lighting: stored?.lighting ?? null, shots: stored?.shots ?? [] };
   const dirty = draft !== null;

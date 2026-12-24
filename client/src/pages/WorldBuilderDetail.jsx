@@ -13,7 +13,7 @@ import WorldOverviewTab from '../components/worldBuilder/WorldOverviewTab.jsx';
 import WorldRunsTab from '../components/worldBuilder/WorldRunsTab.jsx';
 import WorldSceneTab from '../components/worldBuilder/WorldSceneTab.jsx';
 import WorldDirectTab from '../components/worldBuilder/WorldDirectTab.jsx';
-import WorldRoleNotice from '../components/worldBuilder/WorldRoleNotice.jsx';
+import WorldAgentNotice from '../components/worldBuilder/WorldAgentNotice.jsx';
 import { useModelLifecycle } from '../hooks/useModelLifecycle';
 import useRecordTitle from '../hooks/useRecordTitle.js';
 import useUnsavedChangesGuard from '../hooks/useUnsavedChangesGuard.js';
@@ -72,7 +72,7 @@ function WorldProjectPage({ id }) {
       isolateBody={false}
     >
       {error && <ListLoadError className="mb-3" what="the latest state. What is shown may be out of date" error={error} onRetry={refetch} />}
-      {tab !== 'runs' && <WorldRoleNotice project={project} />}
+      <WorldAgentNotice project={project} onSaved={updateData} />
       <TabPanel prefix="world-project-panel" tabId={tab} className="min-w-0">
         {tab === 'concepts'
           ? <WorldConceptsTab project={project} {...briefProps('concept')} onSaved={updateData} />

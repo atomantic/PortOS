@@ -1,7 +1,7 @@
 /**
  * Image-gen backend metadata for the UI.
  *
- * Icon metadata, `deriveAvailableBackends`, `isLocalImageConfigured`, and
+ * Icon metadata, `deriveAvailableBackends`, and
  * `imageGenReadiness(status)` — a compatibility-safe `ready` / `unavailable` / `unknown`
  * read of image-gen status responses; re-exports everything from `imageGenModes.js` so consumers keep
  * one import site.
@@ -13,9 +13,7 @@
  */
 
 import { Cpu, Terminal, Cloud, Sparkles, Zap } from '../components/icons';
-import {
-  IMAGE_GEN_MODE, IMAGE_RUNTIME_READINESS, LOCAL_IMAGEGEN_DEFAULT_MODEL, MODE_LABELS, isModeUsable, isSelfManagedLocalImageModelId,
-} from './imageGenModes.js';
+import { IMAGE_GEN_MODE, IMAGE_RUNTIME_READINESS, MODE_LABELS, isLocalImageConfigured, isModeUsable } from './imageGenModes.js';
 
 export * from './imageGenModes.js';
 
@@ -41,13 +39,6 @@ export const imageGenReadiness = (status) => {
   if (Object.values(IMAGE_RUNTIME_READINESS).includes(status?.readiness)) return status.readiness;
   return status?.connected ? 'ready' : 'unavailable';
 };
-
-// Selecting Local without a pin opts into the shipped default. The per-model
-// status probe still decides whether the runtime can render.
-export function isLocalImageConfigured(local, mode) {
-  const modelId = local?.modelId || (mode === IMAGE_GEN_MODE.LOCAL ? LOCAL_IMAGEGEN_DEFAULT_MODEL : null);
-  return Boolean((local?.pythonPath || '').trim() || isSelfManagedLocalImageModelId(modelId));
-}
 
 export function deriveAvailableBackends(settings, { excludeExternal = false } = {}) {
   const ig = settings?.imageGen || {};

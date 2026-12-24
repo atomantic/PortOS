@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import * as connection from '../../lib/db.js';
 import { requireDbOrSkip } from '../../lib/dbTestGate.js';
 import { modelLifecycleEvents } from '../modelLifecycleEvents.js';
-import { createWorldProject, deleteWorldProject, getWorldProject, listWorldProjects, mutateWorldProject } from './store.js';
+import { deleteWorldProject, getWorldProject, insertWorldProject, listWorldProjects, mutateWorldProject } from './store.js';
 
 const health = await connection.checkHealth();
 const runDb = requireDbOrSkip('World Project store', health.connected, health.error);
@@ -22,7 +22,7 @@ describe.skipIf(!runDb)('World Project store', () => {
     const announced = [];
     const listener = (payload) => announced.push(payload);
     modelLifecycleEvents.on('world-project:changed', listener);
-    const { id } = await createWorldProject({ name: 'Reading room', description: 'A quiet room' });
+    const { id } = await insertWorldProject({ name: 'Reading room', description: 'A quiet room', depthProvider: 'gemini' });
     expect(await getWorldProject(id)).toMatchObject({ name: 'Reading room', depthProvider: 'gemini', concepts: [] });
 
     await mutateWorldProject(id, (current) => ({ ...current, name: 'Library' }));
@@ -42,7 +42,7 @@ describe.skipIf(!runDb)('World Project store', () => {
   });
 
   it('keeps both of two overlapping changes', async () => {
-    const { id } = await createWorldProject({ name: 'Studio' });
+    const { id } = await insertWorldProject({ name: 'Studio', depthProvider: 'gemini' });
     await Promise.all([
       mutateWorldProject(id, (current) => ({ ...current, name: 'Workshop' })),
       mutateWorldProject(id, (current) => ({ ...current, description: 'North light' })),
@@ -51,7 +51,7 @@ describe.skipIf(!runDb)('World Project store', () => {
   });
 
   it('reads a v1 record in the current shape and saves it so on the next change', async () => {
-    const { id } = await createWorldProject({ name: 'Attic' });
+    const { id } = await insertWorldProject({ name: 'Attic', depthProvider: 'gemini' });
     await connection.query(`UPDATE world_projects SET data = data || '{"schemaVersion":1,"depthProvider":"local"}'::jsonb WHERE id = $1`, [id]);
     expect(await getWorldProject(id)).toMatchObject({ schemaVersion: 2, depthProvider: 'local-depth', concepts: [] });
     await mutateWorldProject(id, (current) => ({ ...current, name: 'Loft' }));

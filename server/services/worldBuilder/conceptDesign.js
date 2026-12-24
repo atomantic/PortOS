@@ -105,7 +105,7 @@ export async function saveConceptProposal(projectId, runId, index) {
     const linked = current.concepts.some((c) => ids.includes(c.catalogId));
     return {
       ...current,
-      concepts: linked ? current.concepts : [...current.concepts, { catalogId: item.id, type: item.type, approved: false, modelBuildId: null }],
+      concepts: linked ? current.concepts : [...current.concepts, { catalogId: item.id, type: item.type, approved: true, modelBuildId: null }],
       runs: current.runs.map((r) => (r.id === runId ? { ...r, proposals: r.proposals.map((p, i) => (i === index ? { ...p, catalogId: item.id } : p)) } : r)),
     };
   });

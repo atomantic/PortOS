@@ -1,23 +1,30 @@
 /**
- * World Projects: the record plus this machine's Blender readiness, and the style copied from a linked universe and mood board.
+ * World Projects: make, read and change one; a read adds what this machine can do for it (Blender, who does each job, what makes its maps).
  *
- * The style is a copy taken when the links are saved, so a later edit to the
- * universe or board never silently restyles a world. No provider calls.
+ * The style is a copy taken when the links to a universe and mood board are
+ * saved, so a later edit to either never silently restyles a world. No provider calls.
  */
 import { ServerError } from '../../lib/errorHandler.js';
 import { moodBoardSection, universeStyleLines } from '../../lib/styleSourcePrompt.js';
+import { defaultMapSource, describeMapSource } from '../../lib/worldBuilder/mapSource.js';
 import { readBlenderTool } from '../blenderWorkspace/toolState.js';
 import { resolveMoodBoardStyleSource, resolveUniverseStyleSource } from '../creativeStyleSources.js';
-import { getWorldProject, mutateWorldProject } from './store.js';
+import { getWorldProject, insertWorldProject, mutateWorldProject } from './store.js';
 
 const NEEDS_TRUSTED_LOCAL = 'World Builder runs Blender Python on this host, so it needs Blender in Trusted local mode. Switch the execution mode under Blender setup (Code Animation > Production) and run the execution check.';
 
-// A read carries this machine's Blender readiness and what each linked catalog item holds (`conceptItems`).
+// A read carries this machine's Blender readiness, who does each job now (`agents`) with an AI to offer
+// when one has nobody (`suggestedAgent`), whether the source of the world's views and maps can run (`mapSource`) and what
+// each linked catalog item holds (`conceptItems`).
 // A run still marked running that this process is not running shows as stopped by the restart.
 export const withTool = async (project) => {
-  const [{ describeConcepts }, { settleOrphanedRuns }] = await Promise.all([import('./concepts.js'), import('./orchestrator.js')]);
-  const [tool, conceptItems] = await Promise.all([readBlenderTool(NEEDS_TRUSTED_LOCAL), describeConcepts(project)]);
-  return { ...project, runs: settleOrphanedRuns(project.runs), tool, conceptItems };
+  const [{ describeConcepts }, { settleOrphanedRuns }, { describeAgents }, { getSettings }] = await Promise.all([
+    import('./concepts.js'), import('./orchestrator.js'), import('./roles.js'), import('../settings.js'),
+  ]);
+  const [tool, conceptItems, jobs, settings] = await Promise.all([
+    readBlenderTool(NEEDS_TRUSTED_LOCAL), describeConcepts(project), describeAgents(project), getSettings(),
+  ]);
+  return { ...project, runs: settleOrphanedRuns(project.runs), tool, conceptItems, ...jobs, mapSource: describeMapSource(project.depthProvider, settings) };
 };
 
 async function requireWorldProject(id) {
@@ -27,6 +34,17 @@ async function requireWorldProject(id) {
 }
 
 export const getWorldProjectState = async (id) => withTool(await requireWorldProject(id));
+
+const storedAgent = async (input) => (input ? (await import('./roles.js')).resolveWorldAgent(input) : null);
+
+/** Make a project. It starts with the AI chosen last for a world, and its views and maps on the image backend this install renders with. */
+export async function createWorldProject({ agent, depthProvider, ...fields }) {
+  return insertWorldProject({
+    ...fields,
+    agent: agent === undefined ? await (await import('./roles.js')).lastWorldAgent() : await storedAgent(agent),
+    depthProvider: depthProvider ?? defaultMapSource(await (await import('../settings.js')).getSettings()),
+  });
+}
 
 // 400, not the resolver's 404: on these routes a 404 means the project itself is gone.
 const refuseMissing = (label) => (error) => {
@@ -63,10 +81,13 @@ async function deriveWorldStyle({ universeId, moodBoardId }) {
   return { universeId, moodBoardId, styleSnapshot };
 }
 
-/** Apply a validated patch; an absent key stays as it is. */
-export async function updateWorldProject(id, { style, ...fields }) {
+/** Apply a validated patch; an absent key stays as it is, and a null agent clears the world's. */
+export async function updateWorldProject(id, { style, agent, ...fields }) {
   await requireWorldProject(id);
   // Read outside the row lock; links and copy are then written together.
-  const derived = style ? { style: await deriveWorldStyle(style) } : {};
+  const derived = {
+    ...(style ? { style: await deriveWorldStyle(style) } : {}),
+    ...(agent === undefined ? {} : { agent: await storedAgent(agent) }),
+  };
   return withTool(await mutateWorldProject(id, (current) => ({ ...current, ...fields, ...derived })));
 }

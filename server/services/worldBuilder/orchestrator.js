@@ -1,11 +1,11 @@
 /**
  * World Builder run manager (#25618): start, track, cancel and follow up runs.
  *
- * A run takes its agent from the role assigned to its kind, or from a one-off
- * override. Every provider call passes its effort explicitly. A run's work is
- * applied only after its agent's answer parses, so a failed or canceled run
- * leaves the last good state as it was. Active runs show in Live Activity and
- * hold off updates (`admittedRenderMap`); Stop aborts the provider run.
+ * A run's agent is the one that does its kind of job in this world, or a one-off
+ * override (`resolveRoleAgent`). Every provider call passes its effort explicitly.
+ * A run's work is applied only after its agent's answer parses, so a failed or
+ * canceled run leaves the last good state as it was. Active runs show in Live Activity
+ * and hold off updates (`admittedRenderMap`); Stop aborts the provider run.
  */
 import { randomUUID } from 'node:crypto';
 import { ServerError } from '../../lib/errorHandler.js';
@@ -13,9 +13,10 @@ import { PATHS } from '../../lib/fileUtils.js';
 import { createFileWriteQueue } from '../../lib/fileWriteQueue.js';
 import { extractJson } from '../../lib/jsonExtract.js';
 import {
-  ROLE_FOR_RUN_KIND, animatorResponseSchema, assemblerResponseSchema, directorResponseSchema, isAnimatorResponse, isDirectorResponse, conceptResponseSchema, isAssemblerResponse, editorResponseSchema, isConceptResponse, isEditorResponse, isReviewResponse,
+  animatorResponseSchema, assemblerResponseSchema, directorResponseSchema, isAnimatorResponse, isDirectorResponse, conceptResponseSchema, isAssemblerResponse, editorResponseSchema, isConceptResponse, isEditorResponse, isReviewResponse,
   reviewResponseSchema, trimWorldRuns,
 } from '../../lib/worldBuilder/worldBuilderRuns.js';
+import { ROLE_FOR_RUN_KIND, WORLD_ROLES } from '../../lib/worldBuilder/worldRoles.js';
 import { runCancellablePrompt } from '../cancellablePrompt.js';
 import { runPromptThroughProvider } from '../promptRunner.js';
 import { admittedRenderMap } from '../renderActivity.js';
@@ -28,7 +29,8 @@ import { buildRiggerPrompt, rigBuildFindings, rigContext, rigMotion } from './ri
 import { assemblerContext, buildAssemblerPrompt, requireSceneForAssembly, runSceneAssembly } from './sceneAssembler.js';
 import { animatorContext, buildAnimatorPrompt, runSceneAnimation } from './sceneAnimator.js';
 import { buildDirectorPrompt, directorContext, runSceneDirection } from './sceneDirector.js';
-import { assertRoleCapable, resolveWorldAgent } from './roles.js';
+import { waitForProvider } from './providerPause.js';
+import { resolveRoleAgent } from './roles.js';
 import { getWorldProject, mutateWorldProject } from './store.js';
 
 const active = admittedRenderMap('world-builder', {
@@ -89,68 +91,47 @@ function requireReview(project, parentRunId) {
   return parent;
 }
 
-function requireApprovedConcept(project, target) {
-  const concept = project.concepts.find((c) => c.catalogId === target.catalogId);
-  if (!concept.approved) {
-    throw new ServerError('Approve this concept on the Concepts tab before building its model.', { status: 400, code: 'WORLD_CONCEPT_NOT_APPROVED' });
-  }
-  return concept;
-}
-
-/** Everything a run needs before it starts: its agent, prompt and images. Throws on any refusal. */
-async function prepareRun(project, { kind, target, agent: override, parentRunId, brief, conceptType }) {
-  const role = ROLE_FOR_RUN_KIND[kind];
-  if (kind === 'concept') {
-    const { provider, agent } = await resolveWorldAgent(override || project.roles[role] || null);
-    assertRoleCapable(role, provider);
-    return { provider, agent, context: null, prompt: await buildConceptDesignPrompt(project, { brief, conceptType }), screenshots: [] };
-  }
+/** What a run works from (`context`) and the exact text it sends. `parent` is the review an improve run acts on. */
+async function prepareWork(project, { kind, target, brief, conceptType }, parent) {
+  if (kind === 'concept') return { context: null, prompt: await buildConceptDesignPrompt(project, { brief, conceptType }) };
   if (kind === 'assemble') {
-    requireSceneForAssembly(project);
-    const { provider, agent } = await resolveWorldAgent(override || project.roles[role] || null);
-    assertRoleCapable(role, provider);
-    // The reviewer role checks renders of each saved layout against the environment.
-    const reviewer = await resolveWorldAgent(project.roles.reviewer || null);
-    assertRoleCapable('reviewer', reviewer.provider);
     const context = await assemblerContext(project.id);
-    return { provider, agent, reviewer, context, prompt: buildAssemblerPrompt(context), screenshots: context.images.map((image) => image.path) };
+    return { context, prompt: buildAssemblerPrompt(context) };
   }
-  if (kind === 'animate' || kind === 'direct') {
-    requireSceneForAssembly(project);
-    const { provider, agent } = await resolveWorldAgent(override || project.roles[role] || null);
-    assertRoleCapable(role, provider);
-    // The reviewer checks contact sheets of the saved beats or shots against the brief.
-    const reviewer = await resolveWorldAgent(project.roles.reviewer || null);
-    assertRoleCapable('reviewer', reviewer.provider);
-    const context = kind === 'animate' ? await animatorContext(project.id, brief) : await directorContext(project.id, brief);
-    return { provider, agent, reviewer, context, prompt: kind === 'animate' ? buildAnimatorPrompt(context) : buildDirectorPrompt(context), screenshots: [] };
+  if (kind === 'animate') {
+    const context = await animatorContext(project.id, brief);
+    return { context, prompt: buildAnimatorPrompt(context) };
   }
-  requireLinkedConcept(project, target);
+  if (kind === 'direct') {
+    const context = await directorContext(project.id, brief);
+    return { context, prompt: buildDirectorPrompt(context) };
+  }
   if (kind === 'build') {
-    requireApprovedConcept(project, target);
-    const { provider, agent } = await resolveWorldAgent(override || project.roles[role] || null);
-    assertRoleCapable(role, provider);
-    // The reviewer role checks renders of each clean build against the views.
-    const reviewer = await resolveWorldAgent(project.roles.reviewer || null);
-    assertRoleCapable('reviewer', reviewer.provider);
     const context = await modelerContext(target.catalogId);
-    return { provider, agent, reviewer, context, prompt: await buildModelerPrompt(context), screenshots: context.images.map((image) => image.path) };
+    return { context, prompt: await buildModelerPrompt(context) };
   }
   if (kind === 'rig') {
     const context = await rigContext(project, target.catalogId);
-    const { provider, agent } = await resolveWorldAgent(override || project.roles[role] || null);
-    assertRoleCapable(role, provider);
-    // The reviewer checks the rigged model still matches the views.
-    const reviewer = await resolveWorldAgent(project.roles.reviewer || null);
-    assertRoleCapable('reviewer', reviewer.provider);
-    return { provider, agent, reviewer, context, prompt: buildRiggerPrompt(context), screenshots: context.images.map((image) => image.path) };
+    return { context, prompt: buildRiggerPrompt(context) };
   }
-  const parent = kind === 'improve' ? requireReview(project, parentRunId) : null;
-  const { provider, agent } = await resolveWorldAgent(override || project.roles[role] || null);
-  assertRoleCapable(role, provider);
   const context = await conceptContext(target.catalogId);
-  const prompt = kind === 'review' ? buildConceptReviewPrompt(context) : buildConceptImprovePrompt(context, parent.findings || []);
-  return { provider, agent, context, prompt, screenshots: kind === 'review' ? context.images.map((image) => image.path) : [] };
+  return { context, prompt: kind === 'review' ? buildConceptReviewPrompt(context) : buildConceptImprovePrompt(context, parent.findings || []) };
+}
+
+/** Everything a run needs before it starts: its agent, prompt and images. Throws on any refusal. */
+async function prepareRun(project, input) {
+  const { kind, target, agent: override, parentRunId } = input;
+  if (SCENE_RUN_KINDS.has(kind)) requireSceneForAssembly(project);
+  else if (kind !== 'concept') requireLinkedConcept(project, target);
+  const parent = kind === 'improve' ? requireReview(project, parentRunId) : null;
+  const role = ROLE_FOR_RUN_KIND[kind];
+  const { provider, agent } = await resolveRoleAgent(project, role, override);
+  // Runs that make a model or change the scene have renders of it checked by the reviewer.
+  const reviewer = BLENDER_RUN_KINDS.has(kind) || SCENE_RUN_KINDS.has(kind) ? await resolveRoleAgent(project, 'reviewer') : null;
+  const { context, prompt } = await prepareWork(project, input, parent);
+  // A role that must be able to look at images is shown them.
+  const screenshots = WORLD_ROLES[role].capability === 'imageReview' ? context.images.map((image) => image.path) : [];
+  return { provider, agent, reviewer, context, prompt, screenshots };
 }
 
 /** The exact prompt, images and agent a run would use, without starting it. */
@@ -271,9 +252,10 @@ async function drainBuildQueue() {
 const GLOBAL_BUILD_REFUSALS = new Set(['PROVIDER_ROLE_UNSUPPORTED', 'PROVIDER_UNAVAILABLE']);
 
 /**
- * Build every approved concept that has no up-to-date model on its catalog
- * item and is not building already. Each one is refused or started on its own;
- * those over the concurrency cap wait queued. Returns the project and what was skipped.
+ * Build every concept that has no up-to-date model on its catalog item, is not
+ * building already and is not left out (`approved: false`). Each one is refused or
+ * started on its own; those over the concurrency cap wait queued. Returns the
+ * project and what was skipped, each with its reason.
  */
 export async function buildAllWorldConcepts(projectId, { agent } = {}) {
   const project = await requireProject(projectId);
@@ -284,18 +266,19 @@ export async function buildAllWorldConcepts(projectId, { agent } = {}) {
     .filter((run) => BLENDER_RUN_KINDS.has(run.kind) && (run.status === 'running' || run.status === 'queued')).map((run) => run.target?.catalogId));
   const skipped = [];
   let started = 0;
-  for (const concept of await describeConcepts(project)) {
-    if (!concept.approved || !concept.item) continue;
-    const name = concept.item.name;
-    if (busy.has(concept.catalogId)) { skipped.push({ catalogId: concept.catalogId, name, reason: 'already building' }); continue; }
-    if (concept.item.models > concept.item.staleModels) { skipped.push({ catalogId: concept.catalogId, name, reason: 'has an up-to-date model' }); continue; }
+  for (const { catalogId, approved, item } of await describeConcepts(project)) {
+    if (!item) continue;
+    const skip = (reason) => skipped.push({ catalogId, name: item.name, reason });
+    if (busy.has(catalogId)) { skip('already building'); continue; }
+    if (item.models > item.staleModels) { skip('has an up-to-date model'); continue; }
+    if (!approved) { skip('left out of Build all'); continue; }
     try {
-      await startWorldRun(projectId, { kind: 'build', target: { type: 'concept', catalogId: concept.catalogId }, ...(agent ? { agent } : {}) });
+      await startWorldRun(projectId, { kind: 'build', target: { type: 'concept', catalogId }, ...(agent ? { agent } : {}) });
       started += 1;
     } catch (error) {
       // A refusal that holds for every concept (its agents) is the answer itself.
       if (GLOBAL_BUILD_REFUSALS.has(error?.code)) throw error;
-      skipped.push({ catalogId: concept.catalogId, name, reason: cleanError(error) });
+      skip(cleanError(error));
     }
   }
   return { project: await requireProject(projectId), started, skipped };
@@ -341,6 +324,11 @@ async function refuseSceneRun(project) {
 
 /** The run's agent answer as text. */
 async function promptAgent({ provider, agent, screenshots }, prompt, { source, predicate, timeoutMs = RUN_TIMEOUT_MS }, signal) {
+  await waitForProvider(provider, signal);
+  const limitMs = Math.max(provider.timeout || 0, timeoutMs);
+  // This clock stops a slow answer the way Stop does, just before the runner would: the runner's
+  // timeout pauses the provider for as long again, and every run waiting for it would fail.
+  const late = AbortSignal.timeout(limitMs - 5_000);
   const result = await runCancellablePrompt(runPromptThroughProvider, {
     provider,
     model: agent.model || undefined,
@@ -354,8 +342,11 @@ async function promptAgent({ provider, agent, screenshots }, prompt, { source, p
     toolFree: true,
     allowFallback: false,
     ...(predicate ? { responseSchema: predicate } : {}),
-    timeout: Math.max(provider.timeout || 0, timeoutMs),
-  }, signal);
+    timeout: limitMs,
+  }, AbortSignal.any([signal, late])).catch((error) => {
+    if (!late.aborted || signal.aborted) throw error;
+    throw new Error(`${provider.name || provider.id} took longer than ${Math.round(limitMs / 60_000)} minutes for one answer. A lower effort is faster.`);
+  });
   return result.text;
 }
 

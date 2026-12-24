@@ -60,10 +60,20 @@ direct the shots and lighting. The scene is a Code Animation film. Share it as a
 model can be reused in another world, and Create › 3D lists the worlds that use
 it.
 
-Each job has a role on the Runs tab: a provider, model and effort, or blank for
-the active provider. A role whose provider cannot do its job says so, and its
-start buttons stay off until you pick another one. **Use one agent for all
-roles** saves one choice to every role that provider can do.
+PortOS asks once who does the work, offers an AI that can do every job, and a
+later project starts with the AI you chose last. **Who does the work** on the
+Overview tab shows who does each job now (ideas, modeling, joints and movement,
+scene layout, action, camera and light, checking, fixing pictures) and takes a
+different AI for single jobs. Without a choice, a job goes to the active
+provider. PortOS never moves a job to an AI you did not choose: a job whose AI
+is switched off or cannot do it says so, and its start buttons stay off. New
+views and maps come from the image service this install uses, or from the depth
+model on this machine when none is on.
+
+**Build model** makes the 3D model of one item from its pictures. **Build all**
+makes every model that is missing or out of date. Check **Leave out of Build
+all** on an item to skip it. While PortOS has paused an AI for a few minutes
+after an error, its runs wait for it.
 
 [`scripts/world-builder-room-acceptance.js`](../../scripts/world-builder-room-acceptance.js)
 checks the Blender side against a real Blender in Trusted local mode. Pass

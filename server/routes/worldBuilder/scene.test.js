@@ -74,11 +74,23 @@ vi.mock('../../services/blenderModels/review.js', () => ({
   })),
 }));
 
-vi.mock('../../services/provider/providers.js', () => ({
-  getProviderById: vi.fn(async (id) => (id === 'api' ? { id: 'api', name: 'Example API', type: 'api', enabled: true, defaultModel: 'example-vision' } : null)),
-  getActiveProvider: vi.fn(async () => ({ id: 'api', name: 'Example API', type: 'api', enabled: true, defaultModel: 'example-vision' })),
+// The active provider can do none of the jobs, so every scene run here finds the API by itself.
+vi.mock('../../services/provider/providers.js', () => {
+  const providers = [
+    { id: 'tui', name: 'Claude Code TUI', type: 'tui', command: 'claude', enabled: true, defaultModel: 'example-model' },
+    { id: 'off', name: 'Off', type: 'api', enabled: false },
+    { id: 'api', name: 'Example API', type: 'api', enabled: true, defaultModel: 'example-vision' },
+  ];
+  return {
+    getAllProviders: vi.fn(async () => ({ activeProvider: 'tui', providers })),
+    getProviderById: vi.fn(async (id) => providers.find((provider) => provider.id === id) ?? null),
+  };
+});
+vi.mock('../../services/provider/providerStatus.js', () => ({ getProviderStatus: () => ({ available: true }) }));
+vi.mock('../../services/settings.js', () => ({ getSettings: vi.fn(async () => ({})) }));
+vi.mock('../../services/promptRunner.js', () => ({
+  runPromptThroughProvider: vi.fn(async (args) => world.prompt(args)), resolveEffectiveModel: (provider, model) => model || provider.defaultModel || null,
 }));
-vi.mock('../../services/promptRunner.js', () => ({ runPromptThroughProvider: vi.fn(async (args) => world.prompt(args)) }));
 vi.mock('../../lib/pathSafety.js', async (original) => ({ ...await original(), resolveImageInputPath: (key) => (key ? `/example/images/${key}` : null) }));
 vi.mock('../../services/film/driver.js', async (original) => ({
   ...await original(),

@@ -1,6 +1,6 @@
 /**
- * World Builder asset build (#25620): one modeler agent turns an approved
- * concept into a PortOS Blender model.
+ * World Builder asset build (#25620): one modeler agent turns a concept into
+ * a PortOS Blender model.
  *
  * The modeler sees the concept's view images and every candidate depth map,
  * normal map and mask that passed its format check, picks the ones it trusts

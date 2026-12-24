@@ -182,6 +182,15 @@ export const cloudPromptRequired = (mode, hasInputImage) => {
 /** The saved Python for local image renders, or null. The queue reads it again at dispatch. */
 export const localImagePythonPath = (settings) => settings?.imageGen?.local?.pythonPath || null;
 
+/**
+ * Whether local image renders are set up, by the saved settings alone. Selecting Local without a
+ * model opts into the shipped default. The per-model status probe still decides whether the runtime can render.
+ */
+export function isLocalImageConfigured(local, mode) {
+  const modelId = local?.modelId || (mode === IMAGE_GEN_MODE.LOCAL ? LOCAL_IMAGEGEN_DEFAULT_MODEL : null);
+  return Boolean((local?.pythonPath || '').trim() || isSelfManagedLocalImageModelId(modelId));
+}
+
 // Cloud CLI backends in the order an unset install prefers them (#21639).
 const UNSET_MODE_CLI_PREFERENCE = Object.freeze([IMAGE_GEN_MODE.CODEX, IMAGE_GEN_MODE.GROK, IMAGE_GEN_MODE.AGY]);
 

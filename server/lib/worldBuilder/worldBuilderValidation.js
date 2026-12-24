@@ -9,7 +9,8 @@
 import { z } from '../schema/index.js';
 import { IMAGE_GEN_MODE, IMAGE_GEN_MODES } from '../generationModes.js';
 import { LOCAL_SURFACE_MAP_MODE } from '../catalog/catalogSurfaceMaps.js';
-import { ROLE_FOR_RUN_KIND, STARTABLE_RUN_KINDS, WORLD_CONCEPT_TYPES, WORLD_ROLES } from './worldBuilderRuns.js';
+import { STARTABLE_RUN_KINDS, WORLD_CONCEPT_TYPES } from './worldBuilderRuns.js';
+import { ROLE_FOR_RUN_KIND, WORLD_ROLES } from './worldRoles.js';
 import { directionSchema } from './sceneDirection.js';
 
 export { WORLD_CONCEPT_TYPES };
@@ -27,14 +28,22 @@ export const WORLD_PROJECT_SCHEMA_VERSION = 2;
  */
 export const WORLD_MAP_SOURCES = Object.freeze([...IMAGE_GEN_MODES, LOCAL_SURFACE_MAP_MODE]);
 const depthProvider = z.enum(WORLD_MAP_SOURCES);
-export const DEFAULT_WORLD_DEPTH_PROVIDER = IMAGE_GEN_MODE.GEMINI;
+
+// An agent as a person picks it: blank model or effort means the provider's default.
+const agentInput = z.object({
+  providerId: id,
+  model: z.string().trim().max(200).nullable().optional(),
+  effort: z.string().trim().max(40).nullable().optional(),
+}).strict();
+// The one agent for every job that has none of its own; null leaves it to PortOS.
+const worldAgent = agentInput.nullable().optional();
 
 // `moodBoardId`: null follows the universe's linked board, '' means no board, any other string names one
 // (the contract Creative Commissions store).
 const styleLinks = { universeId: id.nullable(), moodBoardId: z.string().trim().max(128).nullable() };
 
 export const createWorldProjectSchema = z.object({
-  name, description: description.optional(), depthProvider: depthProvider.optional(),
+  name, description: description.optional(), depthProvider: depthProvider.optional(), agent: worldAgent,
 }).strict();
 
 // `style` is sent whole: the server copies the linked sources' style each time, so sending the same links again refreshes the copy.
@@ -42,6 +51,7 @@ export const patchWorldProjectSchema = z.object({
   name: name.optional(),
   description: description.optional(),
   depthProvider: depthProvider.optional(),
+  agent: worldAgent,
   style: z.object(styleLinks).strict().optional(),
 }).strict().refine((patch) => Object.keys(patch).length > 0, 'nothing to change');
 
@@ -56,6 +66,7 @@ const styleSnapshot = z.looseObject({
 const conceptRef = z.looseObject({
   catalogId: id,
   type: z.enum(WORLD_CONCEPT_TYPES),
+  // False leaves the item out of Build all; its own Build still works.
   approved: z.boolean(),
   // The build run that made the model saved on the catalog item, once one has.
   modelBuildId: id.nullable(),
@@ -84,7 +95,8 @@ const scene = z.looseObject({
 });
 
 const agent = z.looseObject({ providerId: id, model: z.string().nullable(), effort: z.string().nullable() });
-const roles = z.partialRecord(z.enum(WORLD_ROLES), agent);
+const role = z.enum(Object.keys(WORLD_ROLES));
+const roles = z.partialRecord(role, agent);
 
 // What a run works on: one linked concept for now; later stages add assets and scenes.
 const runTarget = z.looseObject({ type: z.literal('concept'), catalogId: id });
@@ -116,6 +128,8 @@ export const worldProjectSchema = z.looseObject({
   scenes: z.array(scene),
   // The world's scene film (#25621): a Code Animation film whose src/world.json holds the layout.
   scene: z.looseObject({ filmId: id, createdAt: z.string() }).nullable().optional(),
+  // The world's agent for every job; `roles` holds the jobs that have their own.
+  agent: agent.nullable().optional(),
   roles,
   runs: z.array(run),
   shots: z.array(shot),
@@ -141,15 +155,8 @@ export function upgradeWorldProject(record) {
   };
 }
 
-// A role's agent as a person picks it: blank model or effort means the provider's default.
-const agentInput = z.object({
-  providerId: id,
-  model: z.string().trim().max(200).nullable().optional(),
-  effort: z.string().trim().max(40).nullable().optional(),
-}).strict();
-
 /** Roles to change: an agent assigns the role, null clears it; a role not named stays as it is. */
-export const putWorldRolesSchema = z.partialRecord(z.enum(WORLD_ROLES), agentInput.nullable())
+export const putWorldRolesSchema = z.partialRecord(role, agentInput.nullable())
   .refine((patch) => Object.keys(patch).length > 0, 'nothing to change');
 
 /** Start a run. `agent` overrides the role's assigned agent for this run only. */
@@ -181,7 +188,7 @@ const targetRunInput = z.object({
 }).strict().refine((input) => input.kind !== 'improve' || input.parentRunId, 'an improve run names the review it acts on');
 export const startWorldRunSchema = z.union([conceptRunInput, assembleRunInput, animateRunInput, targetRunInput]);
 
-/** Build every approved concept without an up-to-date model; `agent` overrides the modeler for these runs. */
+/** Build every concept that has no up-to-date model and is not left out; `agent` overrides the modeler for these runs. */
 export const buildAllWorldConceptsSchema = z.object({ agent: agentInput.optional() }).strict();
 
 /**
