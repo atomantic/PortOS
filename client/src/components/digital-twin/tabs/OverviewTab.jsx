@@ -180,7 +180,7 @@ export default function OverviewTab({ status, settings, onRefresh, onSettingsCha
     }
 
     return (
-      <div className="flex flex-col items-center justify-center h-full max-w-2xl mx-auto text-center p-8">
+      <div className="flex flex-col items-center justify-center min-h-full max-w-2xl mx-auto text-center p-8">
         <Heart className="w-16 h-16 text-pink-500 mb-6" />
         <h2 className="text-2xl font-bold text-white mb-4">Create Your Digital Twin</h2>
         <p className="text-gray-400 mb-8">
