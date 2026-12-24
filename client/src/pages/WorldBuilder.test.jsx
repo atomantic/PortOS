@@ -43,6 +43,7 @@ vi.mock('../services/apiUniverseBuilder.js', () => ({
   listUniverseNames: vi.fn(async () => [{ id: 'u1', name: 'Paper City' }]), listUniverseStyles: vi.fn(async () => []),
 }));
 vi.mock('../services/apiMoodBoard.js', () => ({ listMoodBoardNames: vi.fn(async () => [{ id: 'b1', name: 'Dusk' }]) }));
+import { listCatalogIngredients } from '../services/apiCatalog';
 import * as api from '../services/apiWorldBuilder.js';
 import { promoteFilm } from '../services/apiCodeAnimation.js';
 import { getProviderCatalog } from '../services/apiProviders.js';
@@ -905,6 +906,16 @@ describe('Assets', () => {
     expect(api.addWorldConcept).toHaveBeenCalledWith(ID, { catalogId: 'lamp' }, { silent: true });
     expect(await screen.findByRole('article', { name: 'Lamp' })).toHaveTextContent('Needs a picture or a description');
     expect(location()).toBe(`/world-builder/${ID}/assets`);
+  });
+
+  it('offers items to add when the first ones in the catalog are all in the world', async () => {
+    const catalog = Array.from({ length: 14 }, (_, i) => ({ id: `o${i}`, name: `Object ${i}` }));
+    listCatalogIngredients.mockImplementation(async ({ limit }) => ({ items: catalog.slice(0, limit) }));
+    api.getWorldProject.mockResolvedValue(project({ conceptItems: catalog.slice(0, 12).map((o) => ({ catalogId: o.id, type: 'object', approved: true, item: worldItem({ ...o, type: 'object' }) })) }));
+    renderAt(`/world-builder/${ID}/assets`);
+    await userEvent.click(await screen.findByRole('button', { name: 'Add object' }));
+    await userEvent.click(screen.getByText('Use something you already have'));
+    expect(await screen.findByRole('button', { name: 'Object 13' })).toBeInTheDocument();
   });
 
   it('only includes eligible items and keeps reuse and removal under More', async () => {
