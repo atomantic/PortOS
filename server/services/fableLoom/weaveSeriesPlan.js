@@ -193,11 +193,15 @@ export async function generateSeriesPlan(loomId, { providerId, model, effort, op
   const storyArc = isStr(content?.storyArc) ? content.storyArc : '';
   const isUsablePlanItem = (item) => item && typeof item === 'object'
     && ((isStr(item.title) && item.title.trim()) || (isStr(item.description) && item.description.trim()));
-  const plotPoints = (Array.isArray(content?.plotPoints) ? content.plotPoints : [])
-    .filter(isUsablePlanItem)
-    .map((item) => ({ ...item, kind: fableLoomPlotPointKind(item) }));
-  const sideQuests = (Array.isArray(content?.sideQuests) ? content.sideQuests : [])
-    .filter(isUsablePlanItem);
+  // An item that continues a saved one keeps its id, so the beats and scenes mapped to it stay mapped.
+  const draftedItems = (key) => {
+    const saved = new Map((loom.seriesPlan?.[key] || []).map((item) => [item.id, item]));
+    return (Array.isArray(content?.[key]) ? content[key] : [])
+      .filter(isUsablePlanItem)
+      .map(({ id, ...item }) => ({ ...saved.get(id), ...item }));
+  };
+  const plotPoints = draftedItems('plotPoints').map((item) => ({ ...item, kind: fableLoomPlotPointKind(item) }));
+  const sideQuests = draftedItems('sideQuests');
   if (!storyArc.trim() || !plotPoints.length || !sideQuests.length) {
     throw aiShapeError('The model did not return a complete series-plan scaffold');
   }

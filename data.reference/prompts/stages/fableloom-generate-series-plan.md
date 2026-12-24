@@ -24,7 +24,8 @@ You are the series architect for an interactive branching story. Draft the compl
 - Draft 2–5 `sideQuests`. Each supporting thread needs a purpose, escalation, and payoff that strengthens the main arc rather than distracting from it.
 - Episode references must use an exact episode id from the supplied outline. Use `null` when no fitting episode exists yet; never invent an episode id.
 - Side-quest status is one of `idea`, `planned`, `active`, or `resolved`. A new scaffold normally uses `planned`.
-- Replace the planning scaffold only. Do not return scene prose, graph nodes, transitions, new episodes, or ids for plan items; the server mints plan-item ids.
+- Replace the planning scaffold only. Do not return scene prose, graph nodes, transitions, or new episodes.
+- When an item continues one from the current plan, return that item's exact `id`. Beats and scenes are mapped to it by id, so above all keep the `id` of each challenge that stays. Omit `id` for a new item; the server mints it.
 
 Return ONLY valid JSON matching this shape:
 
@@ -32,10 +33,10 @@ Return ONLY valid JSON matching this shape:
 {
   "storyArc": "complete dramatic arc",
   "plotPoints": [
-    { "kind": "beat or challenge", "title": "tentpole beat", "description": "what happens, why it matters, and what changes", "episodeId": "episode id or null" }
+    { "id": "existing id, or omit for new", "kind": "beat or challenge", "title": "tentpole beat", "description": "what happens, why it matters, and what changes", "episodeId": "episode id or null" }
   ],
   "sideQuests": [
-    { "title": "supporting thread", "description": "purpose, escalation, and payoff", "status": "planned", "startEpisodeId": "episode id or null", "endEpisodeId": "episode id or null" }
+    { "id": "existing id, or omit for new", "title": "supporting thread", "description": "purpose, escalation, and payoff", "status": "planned", "startEpisodeId": "episode id or null", "endEpisodeId": "episode id or null" }
   ]
 }
 ```
