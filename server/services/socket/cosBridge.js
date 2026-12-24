@@ -4,7 +4,7 @@
  */
 import { currentWriteOrigin } from '../../lib/writeOrigin.js';
 import { isFederatableCosAgent } from '../../lib/cos/cosFederationPolicy.js';
-import { toAgentListItem } from '../../lib/cos/cosAgentListProjection.js';
+import { toAgentListItem, withoutHostDetails } from '../../lib/cos/cosAgentListProjection.js';
 import { runEventLogEvents } from '../agent/agentRunEventLog.js';
 import { getAgentRecord } from '../cos/cosAgentRecord.js';
 import { cosEvents } from '../cos/cosEvents.js';
@@ -62,7 +62,9 @@ export function setupCosBridge(subscribers) {
 
   const broadcastToCos = (event, data) => {
     if (event === 'cos:agent:output') relayAgentOutputToPeers(event, data);
-    else if (PEER_COS_EVENTS.has(event) && isFederatableCosAgent(data)) subscribers.broadcast('peerCos', event, data);
+    else if (PEER_COS_EVENTS.has(event) && isFederatableCosAgent(data)) {
+      subscribers.broadcast('peerCos', event, withoutHostDetails(data));
+    }
     if (event !== 'cos:tasks:changed') {
       subscribers.broadcast('cos', event, data);
       return;
