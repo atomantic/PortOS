@@ -1109,20 +1109,20 @@ describe('mediaJobQueue', () => {
     const jobsOnDisk = () => JSON.parse(readFileSync(join(tempDataDir, 'media-jobs.json'), 'utf8')).jobs;
 
     it('keeps errorCode on a refused restricted render so retry still refuses after restart', async () => {
-      stubs.generateVideo.mockImplementation(() => new Promise(() => {}));
-      const { jobId } = await mediaJobQueue.enqueueJob({ kind: 'video', params: { mode: 'local', prompt: 'draft', mindResearch: true } });
-      await waitFor(() => mediaJobQueue.getJob(jobId)?.status === 'running');
-      videoGenEvents.emit('failed', { generationId: jobId, error: 'This Grok build cannot save clips', code: GROK_OUTPUT_UNAVAILABLE_CODE });
+      // The Grok adapter throws this while it prepares the run, before it reports any event.
+      stubs.generateVideoGrok.mockRejectedValueOnce(Object.assign(new Error('This Grok build cannot save clips'), { code: GROK_OUTPUT_UNAVAILABLE_CODE }));
+      const { jobId } = await mediaJobQueue.enqueueJob({ kind: 'video', params: { mode: 'grok', prompt: 'draft' } });
       await waitFor(() => jobsOnDisk().some((job) => job.id === jobId && job.status === 'failed'));
+      expect(mediaJobQueue.getJob(jobId)).toMatchObject({ status: 'failed', errorCode: GROK_OUTPUT_UNAVAILABLE_CODE });
 
       await importFresh();
       await mediaJobQueue.initMediaJobQueue();
       const restored = mediaJobQueue.getJob(jobId);
       expect(restored).toMatchObject({ status: 'failed', errorCode: GROK_OUTPUT_UNAVAILABLE_CODE });
-      expect(restored.params.mindResearch).toBe(true);
 
       const { retryMediaJob } = await import('../mediaJobRetry/retryMediaJob.js');
-      await expect(retryMediaJob(restored, {}))
+      // Dispatch checks a Mind research draft against its project, which this suite has not got, so only the retry sees the flag.
+      await expect(retryMediaJob({ ...restored, params: { ...restored.params, mindResearch: true } }, {}))
         .rejects.toMatchObject({ status: 409, code: GROK_OUTPUT_UNAVAILABLE_CODE });
       await flush();
       expect(jobsOnDisk().map((job) => job.id)).toEqual([jobId]);
@@ -1131,7 +1131,8 @@ describe('mediaJobQueue', () => {
     it('writes no errorCode key for a job that failed without a code', async () => {
       stubs.generateVideo.mockImplementation(() => new Promise(() => {}));
       const { jobId } = await mediaJobQueue.enqueueJob({ kind: 'video', params: { mode: 'local', prompt: 'plain' } });
-      await waitFor(() => mediaJobQueue.getJob(jobId)?.status === 'running');
+      // `running` comes before the queue listens for the renderer's events, so wait for the renderer to start.
+      await waitFor(() => stubs.generateVideo.mock.calls.length === 1);
       videoGenEvents.emit('failed', { generationId: jobId, error: 'Render failed without a provider code' });
       await waitFor(() => jobsOnDisk().some((job) => job.id === jobId && job.status === 'failed'));
 
