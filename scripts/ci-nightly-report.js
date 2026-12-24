@@ -225,6 +225,8 @@ export function buildMainRedIssueBody({ failedJobs, failedTests = null, base, he
     '',
     'Find the merge in that range that broke `main`, and correct its code, or the test if the change is intended. If the cause is not clear after a few minutes, revert that merge and reopen its issue.',
     '',
+    'Merge the smallest change that turns `main` green first, and put other faults you find on the way in a second pull request. Until `main` is green, automatic updates wait and new failures hide behind these.',
+    '',
     'This issue is updated by each further red run and closed by the next green one. The run summary lists the merged pull requests in the range.',
   );
   return lines.join('\n');
