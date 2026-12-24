@@ -276,6 +276,19 @@ describe('DocumentsTab change events and leave guard', () => {
     await waitFor(() => expect(screen.getByLabelText('Soul document')).toHaveValue('from another device'));
   });
 
+  it('shows the title and switch that a sync changed in the open document, also beside an unsaved edit', async () => {
+    const user = userEvent.setup();
+    renderTab(vi.fn(), '/digital-twin/documents?doc=doc-1');
+    await user.type(await screen.findByLabelText('Soul document'), ' edited');
+    expect(screen.getByRole('button', { name: 'Disable in Twin prompts' })).toBeInTheDocument();
+    getDigitalTwinDocument.mockResolvedValue({ ...DOC, enabled: false, title: 'Renamed Doc' });
+    await act(async () => { socket.emit('digital-twin:changed', {}); });
+    expect(await screen.findByRole('button', { name: 'Enable in Twin prompts' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /Renamed Doc/ })).toBeInTheDocument();
+    expect(screen.getByLabelText('Soul document')).toHaveValue('original edited');
+    expect(screen.queryByText(/changed on another device/)).toBeNull();
+  });
+
   it('keeps a dirty edit when the event arrives and flags that the document changed elsewhere', async () => {
     const user = userEvent.setup();
     renderTab(vi.fn(), '/digital-twin/documents?doc=doc-1');
