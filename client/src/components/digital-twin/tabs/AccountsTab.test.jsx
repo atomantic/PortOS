@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { act, render as renderView, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 vi.mock('../../../services/apiDigitalTwin.js', () => ({
@@ -34,6 +34,9 @@ import {
 import { createPrivacyOrg, getSocialAccountOrgLinks } from '../../../services/apiPrivacy.js';
 import useBusyControlFocus from '../../../hooks/useBusyControlFocus.js';
 import { pressControl } from '../../../test/pressControl.js';
+import { Link, MemoryRouter, Route, Routes } from '../../../lib/router/index.js';
+
+const render = (ui) => renderView(ui, { wrapper: MemoryRouter });
 
 const MOCK_PLATFORMS = {
   platforms: [
@@ -353,4 +356,38 @@ describe('AccountsTab keyboard focus', () => {
     await user.click(button('Add Account'));
     expect(button('Add Account')).toHaveFocus();
   });
+});
+
+it('asks before another account or another page drops the typed form, also after a failed re-read', async () => {
+  getSocialAccounts.mockResolvedValue({ accounts: [] });
+  const user = userEvent.setup();
+  renderView(
+    <MemoryRouter initialEntries={['/digital-twin/accounts']}>
+      <Link to="/other">Leave</Link>
+      <Routes>
+        <Route path="/digital-twin/accounts" element={<AccountsTab />} />
+        <Route path="/other" element={<p>Other page</p>} />
+      </Routes>
+    </MemoryRouter>,
+  );
+  const add = () => screen.getAllByRole('button', { name: 'Add Account' })[0];
+  await screen.findByText('No social accounts yet');
+  await user.click(add());
+  await user.type(screen.getByLabelText('Notes'), 'A long note');
+
+  getSocialAccounts.mockRejectedValueOnce(new Error('offline'));
+  await act(async () => { socket.emit('digital-twin:changed', {}); });
+  expect(await screen.findByRole('alert')).toHaveTextContent('offline');
+
+  for (const control of [add, () => screen.getByRole('link', { name: 'Leave' })]) {
+    await user.click(control());
+    await user.click(await screen.findByRole('button', { name: 'Keep editing' }));
+    expect(screen.getByLabelText('Notes')).toHaveValue('A long note');
+  }
+  await user.click(add());
+  await user.click(await screen.findByRole('button', { name: 'Discard' }));
+  expect(screen.getByLabelText('Notes')).toHaveValue('');
+  // Nothing typed, so nothing is asked.
+  await user.click(screen.getByRole('link', { name: 'Leave' }));
+  expect(await screen.findByText('Other page')).toBeInTheDocument();
 });

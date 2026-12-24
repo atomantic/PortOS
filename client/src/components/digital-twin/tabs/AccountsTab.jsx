@@ -37,11 +37,13 @@ import {
 import { getSocialAccountOrgLinks, createPrivacyOrg } from '../../../services/apiPrivacy.js';
 import toast from '../../ui/Toast';
 import ListLoadError from '../../ui/ListLoadError';
+import UnsavedChangesConfirm from '../../ui/UnsavedChangesConfirm';
 import { focusGroup } from '../../../lib/a11yKeyboard.js';
 import { isSafeHref } from '../../../lib/isSafeHref.js';
 import { useConfirmDelete } from '../../../hooks/useConfirmDelete';
 import useListResource from '../../../hooks/useListResource';
 import useSwapFocus from '../../../hooks/useSwapFocus.js';
+import useDraftExit from '../../../hooks/useDraftExit.js';
 import { useSocketEvent } from '../../../hooks/useSocketEvent';
 
 // Platform icon mapping
@@ -129,6 +131,9 @@ export default function AccountsTab() {
   const [editingId, setEditingId] = useState(null);
   const [form, setForm] = useState(EMPTY_FORM);
   const [saving, setSaving] = useState(false);
+  // The form as it was opened.
+  const [formOriginal, setFormOriginal] = useState(EMPTY_FORM);
+  const draft = useDraftExit(showForm && !saving && JSON.stringify(form) !== JSON.stringify(formOriginal));
   const [deleting, setDeleting] = useState(null);
   // Map socialAccountId → { orgId, orgName } for the "in org registry" badge (#2147).
   const orgLinks = useMemo(() => Object.fromEntries(orgLinkRows.map(l => [l.socialAccountId, l])), [orgLinkRows]);
@@ -149,6 +154,7 @@ export default function AccountsTab() {
   const linkedRef = useSwapFocus(lastLinkedId);
   const platformRef = useRef(null);
   const openedByKey = useRef(false);
+  const loaded = useRef(false);
 
   // The form opens above the pressed button, maybe off screen.
   useEffect(() => {
@@ -235,20 +241,22 @@ export default function AccountsTab() {
     loadStats();
   };
 
-  const openForm = (event, account = null) => {
+  const openForm = (event, account = null) => draft.leave(() => {
     openedByKey.current = event.detail === 0;
-    setForm(account ? {
+    const opened = account ? {
       platform: account.platform,
       username: account.username,
       displayName: account.displayName || '',
       url: account.url || '',
       bio: account.bio || '',
       notes: account.notes || ''
-    } : EMPTY_FORM);
+    } : EMPTY_FORM;
+    setForm(opened);
+    setFormOriginal(opened);
     setEditingId(account?.id ?? null);
     setOpenerId(account?.id ?? null);
     setShowForm(true);
-  };
+  });
 
   const handleDelete = async (id) => {
     setDeleting(id);
@@ -278,8 +286,9 @@ export default function AccountsTab() {
     groupedAccounts[category].push(account);
   }
 
-  // A reload that fails or is in flight keeps the rows already held on screen (retainOnRetry).
-  const loadError = [accountsResource, platformsResource].find((resource) => resource.state === 'error' && resource.items.length === 0);
+  // Only the first read takes the page: a later one keeps the rows, or the empty list, and an open form.
+  if (accountsResource.state === 'ready' && platformsResource.state === 'ready') loaded.current = true;
+  const loadError = !loaded.current && [accountsResource, platformsResource].find((resource) => resource.state === 'error' && resource.items.length === 0);
   if (loadError) {
     return (
       <div className="p-4">
@@ -288,7 +297,7 @@ export default function AccountsTab() {
     );
   }
 
-  if ((accountsResource.state === 'loading' && accounts.length === 0) || (platformsResource.state === 'loading' && platforms.length === 0)) {
+  if (!loaded.current && ((accountsResource.state === 'loading' && accounts.length === 0) || (platformsResource.state === 'loading' && platforms.length === 0))) {
     return (
       <div className="flex items-center justify-center py-12">
         <BrailleSpinner text="Loading" />
@@ -488,6 +497,7 @@ export default function AccountsTab() {
               Cancel
             </button>
           </div>
+          <UnsavedChangesConfirm guard={draft.exit} question="Discard what you typed about this account?" label="Discard the account form" onDiscard={draft.discard} variant="box" />
         </div>
       )}
 
