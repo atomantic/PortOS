@@ -107,11 +107,11 @@ describe('<SuperColliderStage>', () => {
 
   it('bounces the current mixer controls as a take and exports independent stems', async () => {
     const onRendered = vi.fn();
-    const ui = () => <SuperColliderStage code={CODE} durationSec={8} trackId="track-1" seed={7} allowParts onRendered={onRendered} />;
+    const ui = () => <SuperColliderStage code={CODE} durationSec={8} trackId="track-1" allowParts onRendered={onRendered} />;
     const { rerender } = render(ui());
     fireEvent.click(await screen.findByRole('button', { name: 'Open part mixer' }));
     await waitFor(() => expect(renderSuperCollider).toHaveBeenCalledWith(
-      { code: CODE, durationSec: 8, seed: 7, mixParts: true, tempoBpm: 120 }, { silent: true },
+      { code: CODE, durationSec: 8, mixParts: true, tempoBpm: 120 }, { silent: true },
     ));
     useSseProgress.mockReturnValue({ latest: { type: 'complete', result: { ...PREVIEW, partCount: 2, partNames: ['Pad', 'Bass'] } } });
     rerender(ui());
@@ -144,9 +144,9 @@ describe('<SuperColliderStage>', () => {
   });
 
   it('renders at the entered BPM and disables rendering outside the tempo range', async () => {
-    mount({ initialTempoBpm: 92 });
+    mount();
     const input = await screen.findByLabelText('Tempo (BPM)');
-    expect(input).toHaveValue(92);
+    expect(input).toHaveValue(120);
     fireEvent.change(input, { target: { value: '241' } });
     expect(screen.getByRole('button', { name: 'Render preview' })).toBeDisabled();
     fireEvent.change(input, { target: { value: '138.5' } });

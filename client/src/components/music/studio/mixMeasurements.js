@@ -1,4 +1,4 @@
-/** Stereo 48 kHz measurements for comparing takes and identifying potential masking. */
+/** Stereo 48 kHz measurements for comparing takes. */
 import { interpolatedPeak } from '../../../../../server/lib/songSynth/songSynthEngine.js';
 
 const db = (power) => 10 * Math.log10(Math.max(1e-12, power));
@@ -78,7 +78,7 @@ export function describeDifference(a, b) {
   return 'A minus B at matched loudness · bass/mid/high ' + delta.join('/') + ' dB' + range;
 }
 
-export function measureMix(left, right, spectrumOnly = false) {
+export function measureMix(left, right) {
   const l = weighting();
   const r = weighting();
   const low = bands();
@@ -91,7 +91,6 @@ export function measureMix(left, right, spectrumOnly = false) {
     const b = right[i];
     low.push(a);
     high.push(b);
-    if (spectrumOnly) continue;
     ll += a * a; rr += b * b; lr += a * b;
     sum += l(a) ** 2 + r(b) ** 2;
     if ((i + 1) % 4800 === 0) {
@@ -102,7 +101,6 @@ export function measureMix(left, right, spectrumOnly = false) {
   }
   const bandsDb = low.energy.map((v, i) => db((v + high.energy[i]) / (2 * left.length)));
   const spectrum = bandsDb.map(round);
-  if (spectrumOnly) return spectrum;
   if (!blocks.length) blocks.push((sum + mean(windows) * 4800 * windows.length) / Math.max(1, left.length));
   const loudness = (v) => db(v) - 0.691;
   const audible = blocks.filter((v) => loudness(v) >= -70);
@@ -122,13 +120,6 @@ export function measureMix(left, right, spectrumOnly = false) {
     correlation: ll && rr ? Math.round(lr / Math.sqrt(ll * rr) * 100) / 100 : null,
     spectrum, contour, seconds: round(left.length / 48000),
   };
-}
-
-export function maskingHints(stems) {
-  return ['bass', 'mid', 'high'].flatMap((band, i) => {
-    const [a, b] = stems.filter((stem) => stem.spectrum[i] > -55).sort((a, b) => b.spectrum[i] - a.spectrum[i]);
-    return b && a.spectrum[i] - b.spectrum[i] < 4 ? [band + ' overlap in lanes ' + a.number + ' and ' + b.number] : [];
-  });
 }
 
 export function describeMix(m) {

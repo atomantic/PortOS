@@ -16,7 +16,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { resolveSamples } from './studio/sampleBank';
 import { readMix } from './studio/studioMix';
-import { checkRevision } from './studio/composer';
 import useMounted from '../../hooks/useMounted';
 import { SYNTH_FRAME_SOURCE, SYNTH_VERSION, buildSynthFrameDoc } from './synthFrame';
 
@@ -34,7 +33,7 @@ const loadSynthPlayer = async () => {
   };
 };
 
-export default function ScoreStage({ code, revision = null, disabled = false, onErrorLine, onPlayback, refreshKey = 0 }) {
+export default function ScoreStage({ code, disabled = false, onErrorLine, onPlayback, refreshKey = 0 }) {
   const mountedRef = useMounted();
   const frameRef = useRef(null);
   const sessionRef = useRef(null);
@@ -101,7 +100,6 @@ export default function ScoreStage({ code, revision = null, disabled = false, on
       intensity: () => sessionRef.current?.intensity() ?? 0.7,
       setLoop: (range) => sessionRef.current?.setLoop(range),
       mix: () => sessionRef.current?.mix(),
-      stem: (name) => sessionRef.current?.stem(name),
       setSilent: (names) => sessionRef.current?.setSilent(names),
       setRemix: (name, layer, values) => sessionRef.current?.setRemix(name, layer, values),
       setGroupRemix: (group, values) => sessionRef.current?.setGroupRemix(group, values),
@@ -145,7 +143,6 @@ export default function ScoreStage({ code, revision = null, disabled = false, on
   useEffect(() => {
     onPlaybackRef.current?.({
       score: accepted?.score ?? null,
-      original: accepted?.original,
       engineScore: accepted?.engineScore ?? null,
       source: accepted?.source ?? '',
       peaks,
@@ -212,14 +209,6 @@ export default function ScoreStage({ code, revision = null, disabled = false, on
           return;
         }
 
-        if (pending.revision) {
-          const issue = checkRevision(pending.revision.original, validated.engineScore, pending.revision);
-          if (issue) {
-            setPlayError(issue);
-            setLoadingPlay(false);
-            return;
-          }
-        }
         if (validated.engineScore?.tracks?.some((track) => track.layers?.some((layer) => layer.sample))) {
           await resolveSamples(validated.engineScore);
           if (!mountedRef.current || requestIdRef.current !== pending.requestId || pending.code !== latestCode.current) return;
@@ -244,7 +233,7 @@ export default function ScoreStage({ code, revision = null, disabled = false, on
         }
         // A newer compile started while this one was loading: keep that one.
         if (requestIdRef.current !== pending.requestId || !mountedRef.current) return;
-        setAccepted({ score: validated.score, engineScore: validated.engineScore, original: validated.original, warning: validated.warning, source: pending.code });
+        setAccepted({ score: validated.score, engineScore: validated.engineScore, warning: validated.warning, source: pending.code });
         if (mod.renderPeaks) {
           const token = ++peaksTokenRef.current;
           mod.renderPeaks(validated)
@@ -278,7 +267,7 @@ export default function ScoreStage({ code, revision = null, disabled = false, on
 
   const requestCompile = (sourceCode, mode) => {
     const requestId = ++requestIdRef.current;
-    pendingRef.current = { requestId, mode, code: sourceCode, revision };
+    pendingRef.current = { requestId, mode, code: sourceCode };
     lastCompiledCodeRef.current = sourceCode;
     frameRef.current?.contentWindow?.postMessage({ type: 'compile', code: sourceCode, requestId }, '*');
   };

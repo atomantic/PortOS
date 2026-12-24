@@ -15,7 +15,7 @@ import MicTakeControls from '../MicTakeControls';
 import useMicTake from '../useMicTake.js';
 import toast from '../../ui/Toast';
 
-export function ImportSample({ onReady }) {
+function ImportSample({ onReady }) {
   const mounted = useMounted();
   return <label className="block">Import or relink local audio
     <input className={FIELD_CLASS} type="file" accept="audio/*" onChange={async (e) => {
@@ -154,8 +154,8 @@ function SamplerRecorder({ onSaved, onClose }) {
   const [refused, setRefused] = useState(0);
   useEffect(() => { mic.start(); }, []);
   const close = () => (mic.unsaved ? setRefused((times) => times + 1) : onClose());
-  return <Modal open onClose={close} size="sm" ariaLabel="Record a sample" panelClassName="space-y-2 rounded-lg border border-port-border bg-port-card p-4 text-sm text-gray-300">
-    <h2 className="text-base font-semibold text-white">Record a sample</h2>
+  return <Modal open onClose={close} size="sm" ariaLabel="Record a sample" panelClassName="space-y-2 rounded-lg border border-port-border bg-port-card p-4 text-sm text-port-text">
+    <h2 className="text-base font-semibold text-port-text">Record a sample</h2>
     <MicTakeControls mic={mic} onDiscard={() => { mic.discard(); onClose(); }} />
     {/* The key makes each try announce it again. */}
     {refused > 0 && mic.hold && <p key={refused} role="alert" className="text-xs text-port-warning">{mic.hold}</p>}

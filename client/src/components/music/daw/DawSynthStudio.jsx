@@ -13,9 +13,10 @@ import { useMemo, useState } from 'react';
 import toast from '../../ui/Toast';
 import { formatCount } from '../../../lib/formatters';
 import SynthEditors from '../studio/SynthEditors';
+import { loopBars } from '../studio/scoreLanes';
 import DawSynthStatus from './DawSynthStatus';
 
-export default function DawSynthStudio({ lane, live, engine, playing, maxLength, focusTrack = null, onSeek, onChange }) {
+export default function DawSynthStudio({ lane, live, engine, playing, loopRange, maxLength, focusTrack = null, onSeek, onChange }) {
   const [open, setOpen] = useState(Boolean(focusTrack));
   const [focus, setFocus] = useState(focusTrack ? { name: focusTrack, part: 0 } : null); // { name, part }
   const source = lane.synthSource ?? '';
@@ -43,7 +44,7 @@ export default function DawSynthStudio({ lane, live, engine, playing, maxLength,
           <div className="text-xs"><DawSynthStatus lane={lane} live={live} /></div>
           {score
             ? <SynthEditors base={{ source: live.source, score, original }} source={source} failed={live.status === 'error'} controls={controls} playing={playing}
-                focusLane={focus?.name} focusPart={focus?.part} onFocusLane={(name, part) => setFocus({ name, part })} onChange={apply} />
+                loop={loopBars(score, loopRange)} focusLane={focus?.name} focusPart={focus?.part} onFocusLane={(name, part) => setFocus({ name, part })} onChange={apply} />
             : <p className="text-xs text-port-text-muted">The editors open once the lane’s current source compiles in the browser.</p>}
         </div>
       )}

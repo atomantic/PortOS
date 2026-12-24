@@ -996,6 +996,26 @@ describe('<DawStudio>', () => {
     await waitFor(() => expect(patchDawSession.mock.calls.at(-1)[1].lanes[1].synthSource).toBe(original), { timeout: 2000 });
   });
 
+  it('appends the bars of the timeline loop from the Synth studio', async () => {
+    getDawSession.mockResolvedValue({
+      ...session(),
+      // Bars 2 and 3 at 120 BPM in 4/4.
+      loopRange: { startSec: 2, endSec: 6 },
+      lanes: [{ id: 'lane-synth', name: 'Pulse', kind: 'synth', gainDb: 0, duckAmount: 0, ...blankStrip, clips: [], synthSource: MULTI_TRACK_SYNTH_SONG }],
+    });
+    compiler.compile = vi.fn(async (source) => validateSynthScore({ score: compileSongSynth(source) }, source));
+    renderAt(`/music/daw/${SESSION_ID}`);
+    fireEvent.click(await screen.findByTitle('Inspect bass'));
+    fireEvent.click(screen.getByRole('tab', { name: /Inspector/ }));
+    const studio = await screen.findByRole('region', { name: 'Synth studio' });
+    fireEvent.click(within(studio).getByText(/Sections · 4 bars/));
+    fireEvent.click(within(studio).getByRole('button', { name: 'Append selected loop' }));
+
+    const appended = within(studio).getByRole('group', { name: 'Section 2: Reprise' });
+    expect(within(appended).getByRole('spinbutton', { name: 'First bar' })).toHaveValue(2);
+    expect(within(appended).getByRole('spinbutton', { name: 'Last bar' })).toHaveValue(3);
+  });
+
   it('keeps the Synth studio open and the keyboard on the pressed control while an edit compiles, and when it fails', async () => {
     const user = userEvent.setup();
     getDawSession.mockResolvedValue({

@@ -361,18 +361,6 @@ export function createSynthSession({
     analyser: () => analyserNode,
     trackPeaks: () => trackPeaks,
     mix: () => ({ intensity, levels: Object.fromEntries(levels) }),
-    stem: (selection) => {
-      const names = Array.isArray(selection) ? selection : [selection];
-      const score = loaded?.engineScore;
-      if (!score || !names.length || !names.every((name) => score.tracks.some((track) => track.name === name))) {
-        throw new Error('Select a lane to export.');
-      }
-      // Keep silent tracks running for sidechain triggers and cut groups.
-      return renderSynthWav(score, {
-        seconds: score.seconds, intensity: 1,
-        levels: Object.fromEntries(score.tracks.map((track) => [track.name, names.includes(track.name) ? 1 : 0])),
-      });
-    },
     record,
   };
 }

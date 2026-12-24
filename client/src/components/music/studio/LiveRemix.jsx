@@ -112,7 +112,7 @@ function buildPass(source, parts, groups, macros, pass, end, punch) {
   return { preview, start, code, replaced, error: code.length > MUSIC_CODE_MAX ? 'Pass exceeds the song source limit. Reduce points or shorten the pass.' : '' };
 }
 
-export default function LiveRemix({ score, controls, source, playing, disabled, blocked = false, onChange, loop }) {
+export default function LiveRemix({ score, controls, source, playing, blocked = false, onChange, loop }) {
   const parts = score.tracks.flatMap((t) => t.layers.map((part, i) => ({
     name: t.name, layer: i, part, label: t.name + (t.layers.length > 1 ? ' · ' + (i + 1) : ''),
   })));
@@ -225,26 +225,26 @@ export default function LiveRemix({ score, controls, source, playing, disabled, 
   };
   const reset = () => { clear(); drop(); };
   const write = () => { setWritten(result.code); onChange(result.code); };
-  const locked = !playing || disabled || count > 0 && !writing;
+  const locked = !playing || count > 0 && !writing;
   const { min, max } = bus[effect];
   const log = min > 0 && max / min >= 100;
   const value = current(effect);
   return <details className="@container rounded-lg border border-port-border bg-port-bg p-3 text-xs">
     <summary className="cursor-pointer font-medium">Live remix · {writing ? 'Recording' : audition ? 'Preview' : 'Monitor'} · {count} recorded controls</summary>
     <div className="my-3 flex flex-wrap items-center gap-2">
-      <select aria-label="Remix layer" className={FIELD_CLASS + ' max-w-full'} value={index} disabled={disabled}
+      <select aria-label="Remix layer" className={FIELD_CLASS + ' max-w-full'} value={index}
         onChange={(e) => choose(Number(e.target.value))}>
         {parts.map((p, i) => <option value={i} key={i}>{p.label}</option>)}
       </select>
-      <StudioButton primary={writing} off={disabled || !writing && (!playing || count > 0 || !!invalid)}
+      <StudioButton primary={writing} off={!writing && (!playing || count > 0 || !!invalid)}
         onClick={() => {
           if (writing) {
             stopAt(loop?.[1] ?? Number(playheadBar(score, controls).toFixed(5)));
             setMode('live');
           } else if (add(held)) setMode('write');
         }}>{writing ? 'Finish pass' : 'Record moves'}</StudioButton>
-      <StudioButton off={!playing || writing || !count || disabled || !!result.error} onClick={preview}>Replay pass</StudioButton>
-      <StudioButton primary off={blocked || disabled || writing || !count || !!result.error} onClick={write}>Apply pass to song</StudioButton>
+      <StudioButton off={!playing || writing || !count || !!result.error} onClick={preview}>Replay pass</StudioButton>
+      <StudioButton primary off={blocked || writing || !count || !!result.error} onClick={write}>Apply pass to song</StudioButton>
       <StudioButton off={!dirty && !writing} onClick={reset}>Discard / reset</StudioButton>
       <label><input type="checkbox" checked={punch} disabled={audition} onChange={(e) => setPunch(e.target.checked)} /> Punch in</label>
       <span>{punch ? 'Restore earlier automation after ' + (loop ? 'the loop ends' : 'Finish pass') : 'Replace touched lanes'}</span>
@@ -274,9 +274,9 @@ export default function LiveRemix({ score, controls, source, playing, disabled, 
         min={log ? Math.log(min) : min} max={log ? Math.log(max) : max} step="any" value={log ? Math.log(value) : value}
         onChange={(e) => change(effect, log ? Math.exp(Number(e.target.value)) : Number(e.target.value))} />
     </div>
-    <p className="mb-2 text-gray-400">Filter cutoff uses Hz. Delay feedback needs Echo. Enable the relevant effect before adjusting its rate or tone.</p>
-    <LinkedControls key={resetId} {...{ parts, groups, index, macros, move }} change={edit} disabled={locked || !!invalid} editing={!disabled && !dirty && !writing} />
-    <StudioButton primary off={blocked || !edited || disabled || dirty || writing || !!invalid || !!result.error} onClick={write}>Save mappings to song</StudioButton>
+    <p className="mb-2 text-port-text-muted">Filter cutoff uses Hz. Delay feedback needs Echo. Enable the relevant effect before adjusting its rate or tone.</p>
+    <LinkedControls key={resetId} {...{ parts, groups, index, macros, move }} change={edit} disabled={locked || !!invalid} editing={!dirty && !writing} />
+    <StudioButton primary off={blocked || !edited || dirty || writing || !!invalid || !!result.error} onClick={write}>Save mappings to song</StudioButton>
     <p className="mt-2">{!playing && 'Start playback to perform. '}Drag dials vertically. Switch layers during a pass. Apply, then Save as take to keep the remix.</p>
     <p className="my-1 tabular-nums">{MUSIC_CODE_MAX - (result.code?.length ?? source.length)} characters left · {Object.keys(pass).length} layers recorded</p>
     {count > 0 && !writing && <div className="flex flex-wrap items-center gap-2">Point density

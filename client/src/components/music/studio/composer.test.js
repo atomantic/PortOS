@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { expect, it } from 'vitest';
-import { checkRevision, composerGuidance, isolateLane } from './composer';
+import { checkRevision, composerGuidance } from './composer';
 
 const original = {
   barSeconds: 2, bpm: 120, bars: 4, tracks: ['lead', 'bass'].map((name) => ({
@@ -13,9 +13,9 @@ it('checks compiled locks, targeted changes and notes crossing selection edges',
   const scope = { locked: [], target: 'lead', range: [1, 2] };
   candidate.tracks[0].layers[0].notes[1].n = 66;
   expect(checkRevision(original, candidate, scope)).toBe('');
-  expect(checkRevision(original, candidate, { locked: ['lead'] })).toMatch(/locked lane: lead/);
+  expect(checkRevision(original, candidate, { locked: ['lead'] })).toMatch(/kept track: lead/);
   candidate.tracks[1].layers[0].bus.room = 0.4;
-  expect(checkRevision(original, candidate, scope)).toMatch(/locked lane: bass/);
+  expect(checkRevision(original, candidate, scope)).toMatch(/kept track: bass/);
   candidate.tracks[0].layers[0].notes[1].d = 3;
   expect(checkRevision(original, candidate, scope)).toMatch(/outside/);
 });
@@ -26,14 +26,6 @@ it('exposes direction, zero values and the zero-based range in the preview input
   expect(text).toContain('Density: 0/100');
   expect(text).toContain('during("2-5")');
   expect(text).toContain('"bass"');
-});
-
-it('keeps an independent declaration only, with its neighbors and original song settings intact', () => {
-  const source = 'const lead = note("a4");\n// Bass\nconst bass = note("a1");\nexport default song({bpm:120,bars:2}, {lead,bass});';
-  const changed = source.replace('a4', 'g4').replace('a1', 'g1').replace('120', '130');
-  expect(isolateLane(source, changed, 'lead')).toBe(source.replace('a4', 'g4'));
-  expect(isolateLane(source, changed, 'unknown')).toBeNull();
-  expect(isolateLane(source, changed.replace('g4");', 'g4"); previous();'), 'lead')).toBeNull();
 });
 
 it('protects the group, modulation and sample identity without comparing decoded PCM', () => {
@@ -47,6 +39,6 @@ it('protects the group, modulation and sample identity without comparing decoded
   expect(checkRevision(before, after, scope)).toMatch(/groups/);
   delete after.groups;
   after.tracks[0].layers[0].sample.id = 'b'.repeat(64);
-  expect(checkRevision(before, after, scope)).toMatch(/locked/);
+  expect(checkRevision(before, after, scope)).toMatch(/kept track/);
   expect(checkRevision(before, after, { locked: [], range: [1, 2] })).toMatch(/outside/);
 });

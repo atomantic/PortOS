@@ -116,7 +116,7 @@ function SynthCodeEditor({ session, lane, live, engine, playing, focusTrack, onC
               aria-pressed={focusTrack === name}
               onClick={() => locateTrack(name)}
               className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 font-mono text-[11px] transition-colors ${
-                focusTrack === name ? 'border-port-accent bg-port-accent/15 text-port-text' : 'border-port-border bg-port-bg text-gray-300 hover:border-port-accent'
+                focusTrack === name ? 'border-port-accent bg-port-accent/15 text-port-text' : 'border-port-border bg-port-bg text-port-text hover:border-port-accent'
               }`}
               title={`Jump to ${name} in code`}
             >
@@ -192,6 +192,7 @@ function SynthCodeEditor({ session, lane, live, engine, playing, focusTrack, onC
           source={source}
           bpm={session.bpm}
           meter={session.timeSignature}
+          loopRange={session.loopRange}
           maxLength={DAW_SYNTH_SOURCE_MAX}
           onApply={onApplySource}
         />
@@ -355,7 +356,7 @@ function FrameCodeEditor({ session, lane, onChange, onApplySource, onPlaceTake, 
             const value = layer.gain ?? DEFAULT_LAYER_GAIN;
             return (
               <div key={layer.index} className="flex items-center gap-2">
-                <span className="w-24 shrink-0 truncate font-mono text-[11px] text-gray-300" title={layer.label}>{layer.label}</span>
+                <span className="w-24 shrink-0 truncate font-mono text-[11px] text-port-text" title={layer.label}>{layer.label}</span>
                 <input
                   type="range"
                   aria-label={`${layer.label} gain`}
@@ -372,7 +373,7 @@ function FrameCodeEditor({ session, lane, onChange, onApplySource, onPlaceTake, 
                   }}
                   className="min-w-0 flex-1 accent-port-accent"
                 />
-                <span className="w-9 shrink-0 text-right font-mono text-[11px] tabular-nums text-gray-400">{formatLayerGain(value)}</span>
+                <span className="w-9 shrink-0 text-right font-mono text-[11px] tabular-nums text-port-text-muted">{formatLayerGain(value)}</span>
               </div>
             );
           })}
@@ -526,7 +527,7 @@ export default function DawCodePanel({
                 className={`rounded border px-2 py-0.5 text-xs ${
                   lane.id === activeLane.id
                     ? 'border-port-accent bg-port-accent/15 text-port-text'
-                    : 'border-port-border bg-port-bg text-gray-300 hover:border-port-accent'
+                    : 'border-port-border bg-port-bg text-port-text hover:border-port-accent'
                 }`}
               >
                 {lane.name} · {LANE_KIND_LABELS[lane.kind] ?? lane.kind}
@@ -534,8 +535,8 @@ export default function DawCodePanel({
             ))}
           </div>
         ) : (
-          <span className="text-xs font-semibold text-white">
-            {activeLane.name} <span className="ml-1 rounded bg-port-border px-1.5 py-0.5 text-[10px] font-normal uppercase text-gray-300">{LANE_KIND_LABELS[activeLane.kind] ?? activeLane.kind}</span>
+          <span className="text-xs font-semibold text-port-text">
+            {activeLane.name} <span className="ml-1 rounded bg-port-border px-1.5 py-0.5 text-[10px] font-normal uppercase text-port-text">{LANE_KIND_LABELS[activeLane.kind] ?? activeLane.kind}</span>
           </span>
         )}
       </div>

@@ -87,6 +87,17 @@ export function barIndex(times, seconds, time) {
   return lo;
 }
 
+/**
+ * A DAW timeline loop as the score's own bars, `[from, to)` counted from zero, or null.
+ * A Synth lane plays from bar 1, so the loop's seconds are the song's.
+ */
+export function loopBars(score, loopRange) {
+  if (!score || !loopRange || loopRange.startSec >= score.seconds) return null;
+  // The loop's edges are computed bar lines, so look just inside them.
+  const at = (seconds) => barIndex(score.barTimes, score.barSeconds, seconds);
+  return [at(loopRange.startSec + 0.001), Math.min(score.bars, at(loopRange.endSec - 0.001) + 1)];
+}
+
 /** Bar index at `position` seconds, clamped inside the loop. */
 export function scoreBarAt(preview, position) {
   if (!preview?.readable || !preview.barSeconds) return 0;

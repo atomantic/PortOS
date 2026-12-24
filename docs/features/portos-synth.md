@@ -6,19 +6,16 @@ Three more built-in songs demonstrate the sound controls. Search for **Relay Cho
 
 ## Build from a YouTube reference
 
-The DAW does not show the **Reference audio** panel at present, so you cannot reach these steps from **Create › Music**.
+In an open project, select a PortOS Synth lane, open the **Code** panel and choose **AI code editor**. Open **Reference audio**, paste a single YouTube video link for audio you have permission to use, then choose **Import & analyze**, or pick a saved track with **Choose library track**. PortOS saves a YouTube source in Tracks and measures up to ten minutes locally. Play the original and expand **What the model receives** to check the estimated tempo, energy changes, rhythm and pitch clues. Describe the lane if you want the new score to keep certain parts of the arrangement or change others. Before writing, check the exact text under the buttons. A lane with code labels it **New song input** for a new score and **Revision input** for a revision.
 
-Open **Reference audio**, paste a single YouTube video link for audio you have permission to use, then choose **Import & analyze**. PortOS saves the source in Tracks and measures up to ten minutes locally. Play the original and expand **What the model receives** to check the estimated tempo, energy changes, rhythm and pitch clues. Add a brief if you want the new score to keep certain parts of the arrangement or change others.
-
-Choose **Write from reference** to send those measurements, not the recording, to the selected composer. The result is an editable Synth score, not an audio copy or exact transcription. Audition it and save a take when it sounds right. Removing a reference does not delete the imported track.
+Choose **Write from reference** to send those measurements, not the recording, to the selected model. The result is a proposed Synth score, not an audio copy or exact transcription. Choose **Apply to lane** to replace the lane's code, then audition it and **Save take**. Removing a reference does not delete the imported track.
 
 ## Work by ear
 
 - Drag across the ruler in either direction to loop whole bars. **L** starts a four-bar loop at the playhead or clears the current loop. The first and last bar selectors also allow a one-bar loop. Space toggles playback, the arrow keys move by bar, and Home returns to the start. These shortcuts yield to text inputs.
 - **M** mutes and **S** solos. Multiple solos can play together. Mute takes precedence. Select a lane name to find its declaration in the code. Collapse the spectrum to make more room.
 - **Capture mix** stores the current faders and intensity for this session. Adjust them, then use **Swap mix** to compare. Saving a take includes the faders, intensity and source effects. Mute, solo and loop selection affect listening only.
-- **Export stems** renders one full-length 48 kHz stereo WAV per click for the full arrangement. Synth takes default to the exact song length. Type a shorter length for an excerpt or a longer length to repeat. Each WAV needs about 11 MiB per minute and must fit in browser memory and a single RIFF file. A stem plays at unity fader level with all intensity layers enabled. Silent parts can still trigger sidechains. Master processing runs independently for each stem, so the sum can differ from the full mix.
-- **Arrangement** lists passages worth hearing again. It compares note attacks, pitches and activity. A shared bass register can be an intentional doubling. Listen before deciding to change it.
+- Synth takes default to the exact song length. Type a shorter length for an excerpt or a longer length to repeat.
 
 ## Perform a remix
 
@@ -32,7 +29,7 @@ Each destination holds up to 1,024 points. The source budget includes mappings a
 
 ## Group and arrange layers
 
-Under **Mix groups · spaces · master**, name a bus, route lanes into it and draw group automation. Try a bass group with a steady sub, a short midrange attack and a quieter upper texture. In the player, solo the group with the drums and check the spaces around the kick. Lane and group solos combine. Mutes take precedence. Export a group as a single processed stem or use **Lock all except** in Composer to focus a revision on its lanes.
+Under **Mix groups · spaces · master**, name a bus, route lanes into it and draw group automation. Try a bass group with a steady sub, a short midrange attack and a quieter upper texture. In the player, solo the group with the drums and check the spaces around the kick. Lane and group solos combine. Mutes take precedence. Use **Lock all except** in Composer to focus a revision on one group.
 
 In **Piano roll**, choose **Select phrase** or fit a section. Source bars are one-based and inclusive. Compare the melody against a ghost lane. Snap starts to subdivisions of the selected meter or transpose pitched notes by semitone. Changes affect every repeat of the source. MIDI capture maps performed time and pitch back to source bars and clips held notes at section boundaries. **Fit pattern** zooms timed automation to one cycle.
 
@@ -62,13 +59,11 @@ Use **Master automation** to draw a fade or record it during playback. Apply the
 // @synth-studio {"master":{"hightrim":1.5,"automation":{"volume":{"points":[[0,1],[7,1],[8,0]]}}}}
 ```
 
-## Develop a phrase
+## Revise with Composer
 
-Open a saved take, including a tune from a daily sketch set, and loop a passage. Choose **Favorite loop** under **Favorite passages**. The browser holds up to twelve favorites. **Develop** opens the selected bars as a new arrangement, leaving the original take alone. The source patterns remain available. Append or duplicate sections to build a longer piece.
+The **AI code editor** of a PortOS Synth lane in the DAW has a **Composer** section. Pick a foundation, motif, arrangement or mix pass, or move the direction sliders, which stay automatic until moved. Each **Revise code** click requests one proposal from the chosen model. Try “Answer the two-bar hook an octave lower, then leave a beat of silence.” Expand **Revision input** to inspect what the model will receive.
 
-In **Composer**, pick a foundation, motif, arrangement or mix pass. Each click on **Revise code** requests one pass from the chosen model. Try “Answer the two-bar hook an octave lower, then leave a beat of silence.” Lock the bass and drums, select a lane, or restrict changes to the active loop. The direction sliders stay automatic until moved. Expand **Revision input** to inspect what the model will receive.
-
-**A** returns to the original. **B** auditions the proposal. A rejected or uncompilable edit leaves the last accepted score available. Try another variation, compare the proposals, or audition one changed standalone declaration. If the declaration relies on another new definition, the isolated version may fail to compile. The studio checks protected parts using compiled notes and effects. A shared setting or a sustained note crossing a loop boundary can prevent a scoped revision. **Keep variation** adopts the selected code. **Discard** returns to the original. Undo retains twelve accepted revisions and visual edits in the current session.
+To limit a revision, choose one track under **Revision target**, lock the tracks to keep, or set a loop on the timeline and check **Revise only bars**. PortOS compiles the lane and the proposal and compares their notes, effects and song settings. **Apply to lane** stays off when the proposal changed something you kept, or does not compile. A shared setting or a sustained note crossing a loop boundary can prevent a limited revision. **Discard proposal** leaves the lane as it was. An applied proposal is one undoable edit.
 
 ## Edit without flattening the pattern
 
@@ -78,7 +73,7 @@ In **Composer**, pick a foundation, motif, arrangement or mix pass. Each click o
 
 ## Work with the visual studio
 
-Choose **Collapse code editor** to give the lanes the whole width. Click a lane name to open its piano roll. **Show code editor** brings the same source back. **Start a blank score** sets the title, tempo, meter, bars, seed and first lane. Add a note, stack another for a chord, or capture a performance from a connected Web MIDI input during playback. Capture writes to the source arrangement and records pitch, velocity, start time and duration. Apply the draft before switching layers or requesting a revision. The source limit includes studio edits.
+Select a Synth lane and open **Synth studio** in the Inspector. Add a note, stack another for a chord, or capture a performance from a connected Web MIDI input during playback. Capture writes to the source arrangement and records pitch, velocity, start time and duration. Apply the draft before switching layers or requesting a revision. The source limit includes studio edits.
 
 - **Note expression** uses fractions of the note duration. Bend moves in semitones, pressure scales amplitude and brightness moves the filter in octaves. Use note overrides to vary a single attack or timbre. For connected lines, choose legato articulation and raise glide.
 - **Instrument** loads a preset or saves one locally. Blend in the second oscillator, tune its interval and fine detune (`detune2`), try sync or ring modulation, draw a band-limited custom cycle, enable filter `keytrack`, or route the independent modulation envelope, LFO (with `lfodelay`) or note pressure to filter, pitch, pulse width (`pw`), resonance or drive. Use a sine carrier for FM. Turn up velocity sensitivity to vary attack, filter and wavetable brightness. Set `vibdelay` to delay vibrato onset on sustained leads.
@@ -118,15 +113,13 @@ cargo build --locked --release -p chimera-cli
 
 ## Compare and refine
 
-Under **Listen & compare**, measure the current mix as A. Load a saved take, another mix or a local reference as B. Listen A and Listen B switch between synchronized, loudness-matched signals starting at the playhead. The shorter clip sets the common end. Snapshots stay fixed as you edit. **Edit take** loads a prior Synth source without changing saved audio.
+In the DAW **Mixer** panel, open **Listen & compare** under **Output track**. Load a saved take as A, then another take or a local reference as B. Listen A and Listen B switch between synchronized, loudness-matched signals starting at the playhead. The shorter clip sets the common end.
 
-Measurements use gated K-weighted loudness, a 4× interpolated peak estimate, stereo correlation and approximate band levels. The loudness contour divides the recording into eight intervals. With two audible snapshots, the difference readout compares band levels after matching integrated loudness and estimates the difference in dynamic range from three-second windows. Local MP4 references work when the browser can decode their audio track. **Check masking** compares average band levels of unity-gain stems. Overlap is a listening cue and can occur even when instruments play at different times.
-
-**Add measurements to AI guidance** copies the displayed findings. Enter a musical brief, inspect **Revision input** and click **Revise code**. The model receives text and score settings, including any sample IDs. Audio stays out of the prompt. Listen to the proposal and measure again after keeping it. Measurements alone cannot judge the performance.
+Measurements use gated K-weighted loudness, a 4× interpolated peak estimate, stereo correlation and approximate band levels. The loudness contour divides the recording into eight intervals. With two audible takes, the difference readout compares band levels after matching integrated loudness and estimates the difference in dynamic range from three-second windows. Local MP4 references work when the browser can decode their audio track. Measurements alone cannot judge the performance.
 
 ## Score another workspace
 
-Choose **Compose** on a Music Video shot list or a saved Code Animation production with timed events. Open the offered sketch in the studio. Hits follow song-relative shot starts or frame-rounded animation events. Synth can follow the full film length. The originating project stays unchanged. Use the saved audio as a separate soundtrack or layer.
+Choose **Compose** on a Music Video shot list or a saved Code Animation production with timed events. Open the offered sketch in the DAW. Hits follow song-relative shot starts or frame-rounded animation events. Synth can follow the full film length. The originating project stays unchanged. Use the saved audio as a separate soundtrack or layer.
 
 Character and place actions derive a local seed for a repeatable musical theme. The starter uses that number without copying descriptions into the song. Ambient sketches use a fresh seed and slowly vary filtering and gain over repeated loops.
 
