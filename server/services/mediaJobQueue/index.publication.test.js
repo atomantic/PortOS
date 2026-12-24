@@ -840,6 +840,56 @@ describe('provider quota cooldowns', () => {
     expect(stubs.generateImageCodex).not.toHaveBeenCalled();
   });
 
+  it('keeps the later reset when a second refusal in the same outage reports a shorter wait', async () => {
+    vi.useFakeTimers({ now: new Date('2026-12-01T20:00:00Z') });
+    try {
+      const { updateSettings } = await import('../settings.js');
+      await updateSettings({ timezone: 'America/Los_Angeles' });
+      mediaJobQueue.syncParallelLimits({ imageGen: { codex: { parallelLimit: 2 } } });
+      stubs.generateImageCodex.mockImplementation(() => new Promise(() => {}));
+      const first = await mediaJobQueue.enqueueJob({ kind: 'image', params: { mode: 'codex', prompt: 'page 1' } });
+      const second = await mediaJobQueue.enqueueJob({ kind: 'image', params: { mode: 'codex', prompt: 'page 2' } });
+      await flush();
+      expect(stubs.generateImageCodex).toHaveBeenCalledTimes(2);
+
+      const SHORTER_WAIT_ERROR = QUOTA_ERROR.replace('2h26m1s', '10m0s');
+      imageGenEvents.emit('failed', { generationId: first.jobId, error: QUOTA_ERROR });
+      await flush();
+      imageGenEvents.emit('failed', { generationId: second.jobId, error: SHORTER_WAIT_ERROR });
+      await flush();
+
+      const third = await mediaJobQueue.enqueueJob({ kind: 'image', params: { mode: 'codex', prompt: 'page 3' } });
+      await flush();
+      // The 10-minute refusal must not pull the 2:26 PM reset forward.
+      expect(mediaJobQueue.getJob(third.jobId).statusMsg).toBe('Waiting for codex quota — resumes at 2:26 PM PST');
+    } finally {
+      vi.clearAllTimers();
+      vi.useRealTimers();
+    }
+  });
+
+  it.each([
+    ['an entry with an extra field', ['local', Date.now() + 60 * 60_000, 'extra']],
+    ['an entry with a non-numeric reset', ['local', 'soon']],
+  ])('latches persistence and keeps the snapshot when %s', async (_label, damaged) => {
+    mediaJobQueue.quiesceMediaJobQueue();
+    await mediaJobQueue.enqueueJob({ kind: 'image', params: { mode: 'codex', prompt: 'seed' } });
+    const path = join(tempDataDir, 'media-jobs.json');
+    const store = JSON.parse(readFileSync(path, 'utf8'));
+    store.quotaCooldowns = [['codex', Date.now() + 60 * 60_000], damaged];
+    writeFileSync(path, JSON.stringify(store));
+    const damagedSnapshot = readFileSync(path, 'utf8');
+
+    await importFresh();
+    await mediaJobQueue.initMediaJobQueue();
+    stubs.generateImageCodex.mockImplementation(() => new Promise(() => {}));
+    // The latch refuses admission instead of overwriting the damaged file.
+    await expect(mediaJobQueue.enqueueJob({ kind: 'image', params: { mode: 'codex', prompt: 'after restart' } }))
+      .rejects.toMatchObject({ code: mediaJobQueue.MEDIA_QUEUE_PERSIST_FAILED });
+    expect(stubs.generateImageCodex).not.toHaveBeenCalled();
+    expect(readFileSync(path, 'utf8')).toBe(damagedSnapshot);
+  });
+
   describe('per-provider parallel limits and 429 rate limit cooldowns (#15593)', () => {
     it('keeps an unset image-provider limit at its default when the same video provider is configured wider', async () => {
       mediaJobQueue.syncParallelLimits({ videoGen: { grok: { parallelLimit: 3 } } });
