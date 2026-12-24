@@ -29,6 +29,7 @@ import { listUniverseSummaries, deleteUniverse } from '../services/apiUniverseBu
 import { listPipelineSeriesSummaries } from '../services/apiPipeline.js';
 import { listUniverseDuplicates } from '../services/apiSyncReview.js';
 import { useSyncIntegrity, syncBadgeStatus } from '../hooks/useSyncIntegrity';
+import useKeptDuplicates from '../hooks/useKeptDuplicates.js';
 import { useRecordMerge } from '../hooks/useRecordMerge';
 import { useConfirmDelete } from '../hooks/useConfirmDelete';
 import { useSocketResource } from '../hooks/useSocketResource';
@@ -99,9 +100,9 @@ export default function Universes() {
   // Same-named-but-different-id universes (e.g. cross-install sync produced two
   // "Clandestiny"s). Surfaced as a banner so the user can merge them here even
   // when it wasn't caught at sync time. Mirrors Sharing → Duplicates, scoped to
-  // universes. `dismissedDupes` hides a group for the session ("Keep both").
+  // universes.
   const [duplicateGroups, setDuplicateGroups] = useState([]);
-  const [dismissedDupes, setDismissedDupes] = useState(() => new Set());
+  const { isKept, keepBoth } = useKeptDuplicates();
 
   const sync = useSyncIntegrity('universe');
 
@@ -130,10 +131,7 @@ export default function Universes() {
 
   const { merge, setMerge, openMerge, runPreview, executeMerge, runAIMerge, updateOverride } = useRecordMerge({ onMerged: refresh });
 
-  // "Keep both" hides a group for the session; the records are legitimately
-  // distinct. Filtered against the live group list so a newly-merged group that
-  // re-fetches away is simply gone (no stale dismissal lingering).
-  const visibleDupes = duplicateGroups.filter((g) => !dismissedDupes.has(g.normalizedName));
+  const visibleDupes = duplicateGroups.filter((g) => !isKept(g));
   const [query, setQuery] = useSearchQuery();
   const matchingUniverses = useMemo(() => filterBySearchQuery(universes || [], query, (u) => [u.name, u.logline]), [universes, query]);
 
@@ -203,7 +201,7 @@ export default function Universes() {
             <DuplicateGroup
               key={g.normalizedName} kind="universe" label="Universe" group={g}
               onMerge={openMerge} onRenamed={refresh}
-              onKeepBoth={() => setDismissedDupes((s) => new Set(s).add(g.normalizedName))}
+              onKeepBoth={() => keepBoth(g)}
             />
           ))}
         </div>

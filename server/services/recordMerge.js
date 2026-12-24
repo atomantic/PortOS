@@ -323,7 +323,7 @@ const resolveScalars = (fields, survivor, loser, fieldChoices = {}, fieldOverrid
   return { values, conflicts, autoResolved };
 };
 
-const UNIVERSE_SCALARS = ['name', 'starterPrompt', 'logline', 'premise', 'styleNotes', 'visualProfile'];
+const UNIVERSE_SCALARS = ['name', 'starterPrompt', 'logline', 'premise', 'styleNotes', 'visualProfile', 'factual'];
 const SERIES_SCALARS = [
   'name', 'logline', 'premise', 'styleNotes', 'styleGuide', 'titleLogo', 'author',
   'stylePromptOverride', 'stylePromptOverrideMode', 'targetFormat', 'issueCountTarget', 'arc',
@@ -385,7 +385,9 @@ export const summarizeSeriesUnion = (survivor, record) => [
  * every folded canon entry to the kept one, for the records that name it.
  */
 export const buildUniverseUnion = (survivor, loser, fieldChoices = {}, fieldOverrides = {}) => {
-  const { values, conflicts, autoResolved } = resolveScalars(UNIVERSE_SCALARS, survivor, loser, fieldChoices, fieldOverrides);
+  // Stored only when true, so its absence is an answer (fictional) and not a blank to fill.
+  const [kept, folded] = [survivor, loser].map((side) => ({ ...side, factual: side.factual === true }));
+  const { values, conflicts, autoResolved } = resolveScalars(UNIVERSE_SCALARS, kept, folded, fieldChoices, fieldOverrides);
   const canonIds = new Map();
   const canon = {
     characters: unionCanon(survivor.characters, loser.characters, BIBLE_KIND.CHARACTER, canonIds),

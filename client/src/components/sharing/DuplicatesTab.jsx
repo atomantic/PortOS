@@ -1,8 +1,8 @@
 /**
  * Sharing → Duplicates. Lists same-named-but-different-id Universes / Series
  * that cross-install sync produced, and lets the user MERGE (smart field-union
- * + cascade) or RENAME one to disambiguate. "Keep both" hides the group for the
- * session (the records are legitimately distinct).
+ * + cascade) or RENAME one to disambiguate. "Keep both" hides the group
+ * (the records are legitimately distinct) until another copy appears.
  *
  * The merge flow itself lives in shared pieces so the Universes page can offer
  * the same resolution inline: `useRecordMerge` (orchestration), `MergeModal`
@@ -13,6 +13,7 @@ import { useEffect, useState, useCallback } from 'react';
 
 import { Link } from '../../lib/router/index.js';
 import { listUniverseDuplicates, listSeriesDuplicates } from '../../services/apiSyncReview.js';
+import useKeptDuplicates from '../../hooks/useKeptDuplicates.js';
 import { useRecordMerge } from '../../hooks/useRecordMerge';
 import LoadFailedState from '../ui/LoadFailedState';
 import DuplicateGroup from './DuplicateGroup';
@@ -24,7 +25,7 @@ export default function DuplicatesTab() {
   const [universeGroups, setUniverseGroups] = useState(null);
   const [seriesGroups, setSeriesGroups] = useState(null);
   const [orphanCount, setOrphanCount] = useState(0);
-  const [dismissed, setDismissed] = useState(() => new Set());
+  const { isKept, keepBoth } = useKeptDuplicates();
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -52,8 +53,8 @@ export default function DuplicatesTab() {
     return <InlineStatus as="div" iconSize={16} className="flex items-center gap-2 text-gray-400 text-sm py-8">Scanning for duplicates…</InlineStatus>;
   }
 
-  const visibleUniverse = (universeGroups || []).filter((g) => !dismissed.has(groupKey('universe', g.normalizedName)));
-  const visibleSeries = (seriesGroups || []).filter((g) => !dismissed.has(groupKey('series', g.normalizedName, g.universeId)));
+  const visibleUniverse = (universeGroups || []).filter((g) => !isKept(g));
+  const visibleSeries = (seriesGroups || []).filter((g) => !isKept(g));
   const nothing = visibleUniverse.length === 0 && visibleSeries.length === 0;
   const failed = universeGroups === null || seriesGroups === null;
 
@@ -82,7 +83,7 @@ export default function DuplicatesTab() {
         <DuplicateGroup
           key={groupKey('universe', g.normalizedName)} kind="universe" label="Universe" group={g}
           onMerge={openMerge} onRenamed={load}
-          onKeepBoth={() => setDismissed((s) => new Set(s).add(groupKey('universe', g.normalizedName)))}
+          onKeepBoth={() => keepBoth(g)}
         />
       ))}
       {visibleSeries.map((g) => (
@@ -90,7 +91,7 @@ export default function DuplicatesTab() {
           key={groupKey('series', g.normalizedName, g.universeId)} kind="series"
           label={`Series in “${g.universeName || g.universeId}”`} group={g}
           onMerge={openMerge} onRenamed={load}
-          onKeepBoth={() => setDismissed((s) => new Set(s).add(groupKey('series', g.normalizedName, g.universeId)))}
+          onKeepBoth={() => keepBoth(g)}
         />
       ))}
 
