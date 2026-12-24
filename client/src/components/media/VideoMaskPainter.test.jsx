@@ -63,4 +63,19 @@ describe('VideoMaskPainter', () => {
     expect(onMask).toHaveBeenLastCalledWith(false);
     expect(onKeypoints.mock.lastCall[0]).toEqual([]);
   });
+
+  it('undoes the last mark with Cmd+Z and keeps the key from the page behind the drawer', () => {
+    const onMask = vi.fn();
+    const pageUndo = vi.fn();
+    window.addEventListener('keydown', pageUndo);
+    const { container } = render(<VideoMaskPainter videoSrc="/a.mp4" onMaskChange={onMask} />);
+    loadVideo(container);
+    paintRect(container.querySelector('canvas'));
+    expect(onMask).toHaveBeenLastCalledWith(true);
+    fireEvent.keyDown(container.querySelector('button'), { key: 'z', metaKey: true });
+    expect(onMask).toHaveBeenLastCalledWith(false);
+    fireEvent.keyDown(document.body, { key: 'z', ctrlKey: true });
+    window.removeEventListener('keydown', pageUndo);
+    expect(pageUndo).not.toHaveBeenCalled();
+  });
 });
