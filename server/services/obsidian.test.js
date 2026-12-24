@@ -1,11 +1,6 @@
 /**
- * `upsertNote` — the "write a note whether or not it already exists" adapter
- * primitive both vault mirrors (Daily Log, YouTube ingest) go through.
- *
- * Exercised against a REAL temp vault rather than mocked `createNote`/
- * `updateNote`: the whole point of the helper is the ordering rule between
- * those two (createNote refuses an existing file, updateNote refuses a missing
- * one), and a test that stubs both would only re-assert the order it was handed.
+ * The Obsidian adapter against a REAL temp vault, including `editNote`, the
+ * write both vault mirrors (Daily Log, YouTube ingest) go through.
  */
 
 import { describe, it, expect, vi, beforeEach, afterAll } from 'vitest';
@@ -31,7 +26,7 @@ const {
   searchVaultMetadata,
   getVaultTags,
   getVaultGraph,
-  upsertNote,
+  editNote,
   getNote,
   createNote,
   updateNote,
@@ -70,42 +65,34 @@ describe('obsidian.addVault', () => {
   });
 });
 
-describe('obsidian.upsertNote', () => {
+describe('obsidian.editNote', () => {
+  const put = (path, content) => editNote(vaultId, path, () => content);
+
   it('creates the note when it does not exist yet, including missing folders', async () => {
     const path = 'Consumed/YouTube/note.md';
-    expect(await upsertNote(vaultId, path, '# hello')).toBe(path);
+    expect(await put(path, '# hello')).toBe(true);
     expect(readFileSync(join(VAULT_DIR, path), 'utf-8')).toBe('# hello');
   });
 
-  it('overwrites the note when it already exists', async () => {
+  it('hands an existing note to the edit and writes the result', async () => {
     const path = 'Daily Log/2026-04-17.md';
-    await upsertNote(vaultId, path, 'first');
-    expect(await upsertNote(vaultId, path, 'second')).toBe(path);
-    expect(readFileSync(join(VAULT_DIR, path), 'utf-8')).toBe('second');
-    // One note, not two — the create fallback must not have forked a duplicate.
-    expect(await getNote(vaultId, path)).toMatchObject({ content: 'second' });
+    await put(path, 'first');
+    expect(await editNote(vaultId, path, (note) => `${note} second`)).toBe(true);
+    expect(await getNote(vaultId, path)).toMatchObject({ content: 'first second' });
   });
 
   it('no-ops (rather than erroring) when the vault folder is gone', async () => {
     rmSync(VAULT_DIR, { recursive: true, force: true });
-    expect(await upsertNote(vaultId, 'note.md', 'x')).toBeNull();
+    expect(await put('note.md', 'x')).toBe(false);
   });
 
   it('no-ops for an unknown vault id', async () => {
-    expect(await upsertNote('does-not-exist', 'note.md', 'x')).toBeNull();
+    expect(await editNote('does-not-exist', 'note.md', () => 'x')).toBe(false);
   });
 
   it('refuses a path that escapes the vault', async () => {
-    expect(await upsertNote(vaultId, '../escaped.md', 'x')).toBeNull();
+    expect(await put('../escaped.md', 'x')).toBe(false);
     expect(existsSync(join(tempRoot, 'escaped.md'))).toBe(false);
-  });
-
-  it('leaves an existing note untouched when the write is refused', async () => {
-    // A path that resolves inside the vault stays writable; the guard above must
-    // not be so broad that ordinary nested paths start failing.
-    writeFileSync(join(VAULT_DIR, 'keep.md'), 'original');
-    await upsertNote(vaultId, '../escaped.md', 'x');
-    expect(readFileSync(join(VAULT_DIR, 'keep.md'), 'utf-8')).toBe('original');
   });
 });
 

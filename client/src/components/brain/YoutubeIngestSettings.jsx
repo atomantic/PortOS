@@ -20,6 +20,7 @@ import useListResource from '../../hooks/useListResource';
 
 const PRIORITIES = ['CRITICAL', 'HIGH', 'MEDIUM', 'LOW'];
 const INGESTS_PAGE_SIZE = 50;
+const FORGET_HINT = 'Removes the stored transcript, audio and what PortOS wrote in the Obsidian note; text you added to the note is kept. The link, downloaded video and timeline entry are kept.';
 
 // Module-level so useListResource sees a stable fetcher; the picker owns its error UI.
 const fetchVaults = () => getNotesVaults({ silent: true });
@@ -267,7 +268,7 @@ export default function YoutubeIngestSettings() {
                       confirmText="Forget"
                       busyText="Forgetting"
                       busy={deletingId === ingest.videoId}
-                      confirmTitle="Removes the stored transcript, audio and Obsidian note. The link, downloaded video and timeline entry are kept."
+                      confirmTitle={FORGET_HINT}
                       ariaLabel={`Confirm forget ingest: ${ingest.title || ingest.videoId}`}
                       onConfirm={() => confirmDelete(() => handleForget(ingest.videoId))}
                       onCancel={cancelDelete}
@@ -278,7 +279,7 @@ export default function YoutubeIngestSettings() {
                       onClick={() => requestDelete(ingest.videoId)}
                       disabled={Boolean(deletingId)}
                       aria-label={`Forget ingest: ${ingest.title || ingest.videoId}`}
-                      title="Removes the stored transcript, audio and Obsidian note. The link, downloaded video and timeline entry are kept."
+                      title={FORGET_HINT}
                       className="flex items-center justify-center min-w-[44px] min-h-[44px] rounded-lg text-gray-500 hover:text-port-error transition-colors disabled:opacity-50"
                     >
                       <Trash2 size={14} />
