@@ -5,6 +5,7 @@ import { useSaveQueue } from '../../../../hooks/useSaveQueue';
 import { AGENT_OPTIONS, BRANCHES_PER_AGENT_TASK_TYPES, DEPFREE_MODE_TASK_TYPES, LOG_TRIAGE_CAPS, LOG_TRIAGE_TASK_TYPES, RELEASE_OPTIONS, RELEASE_OPTIONS_TASK_TYPES, ISSUE_AUTHOR_FILTER_TASK_TYPES, SWARM_TASK_TYPES } from '../../constants';
 import { ACTIVE_AUDIT_DOMAIN_IDS, QUALITY_HEALTHY_THRESHOLD } from '../../../../../../server/lib/auditDomains.js';
 import { AUDIT_DEFINITIONS } from '../../../../../../server/lib/auditCatalog.js';
+import { choosesOwnModel } from '../../../../../../server/lib/taskTargetScope.js';
 import { PORTOS_APP_ID } from '../../../../../../server/lib/appIdentity.js';
 import { enabledProcessProviderFilter } from '../../../../lib/providers/providerTypes';
 import { FormField } from '../../../ui/FormField';
@@ -27,7 +28,7 @@ import TaskOverrides from './TaskOverrides';
 import TaskSettingSelect from './TaskSettingSelect';
 import BibleTaskSettings from './BibleTaskSettings';
 import BenchmarkTaskSettings from './BenchmarkTaskSettings';
-import { pipelineStages, IMPROVEMENT_DISABLED_TITLE, SAVING_TITLE, MODEL_CHOICE_TITLE, MODEL_CHOICE_SCHEDULE_HINT, managedAgentOptionsFor } from './scheduleConstants';
+import { pipelineStages, IMPROVEMENT_DISABLED_TITLE, SAVING_TITLE, MODEL_CHOICE_TITLE, MODEL_CHOICE_SCHEDULE_HINT, OWN_MODEL_NOTES, managedAgentOptionsFor } from './scheduleConstants';
 
 export default function GlobalConfigControls({ taskType, config: savedConfig, onUpdate, onTrigger, category: _category, providers, providersLoaded = true, activeProviderId, apps, appsStatus, setUpdating, allTaskTypes, improvementDisabled, dataInputCatalog, onDirtyChange }) {
   // One queue for the whole form: the tap that leaves a text field also reaches the next control, and
@@ -125,11 +126,8 @@ export default function GlobalConfigControls({ taskType, config: savedConfig, on
         <p className="text-xs text-port-warning">{MODEL_CHOICE_SCHEDULE_HINT}</p>
       )}
 
-      {pipelineStages(config).length === 0 && (
-        <>
-          <TaskModelQuickControls pins={pins} providers={taskProviders} loading={!providersLoaded} />
-        </>
-      )}
+      {choosesOwnModel(taskType) ? <p className="text-xs text-port-text-muted">{OWN_MODEL_NOTES[taskType]}</p>
+        : pipelineStages(config).length === 0 && <TaskModelQuickControls pins={pins} providers={taskProviders} loading={!providersLoaded} />}
 
       {qualityBatch && <QualityBatchSettings
         settings={config.taskMetadata?.qualityAuditBatch} apps={activeApps}

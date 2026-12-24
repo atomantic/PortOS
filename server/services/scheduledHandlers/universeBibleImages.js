@@ -136,7 +136,7 @@ function dedupeByLabel(rows) {
  * Enqueue the next batch. The render backend is `params.mode`, else whatever the
  * universe-bible render-target ladder decides.
  */
-export async function run({ params, job } = {}) {
+export async function run({ params } = {}) {
   const mode = typeof params?.mode === 'string' && params.mode ? params.mode : undefined;
 
   const { picked, keys, total, recent, max } = await claimBatch(params);
@@ -156,7 +156,6 @@ export async function run({ params, job } = {}) {
     sheetSelection,
     batchPerVariation: 1,
     mode,
-    cloudModel: job?.model || undefined,
   }, (err) => err).catch(async (err) => {
     // `admitted` means part of the batch was queued. The error does not say which
     // part, so keep the whole claim rather than pay for a render twice.

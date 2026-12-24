@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { requiresInstallWideTarget } from '../../../../../../server/lib/taskTargetScope.js';
+import { choosesOwnModel, requiresInstallWideTarget } from '../../../../../../server/lib/taskTargetScope.js';
 import Drawer from '../../../Drawer';
 import InlineConfirmRow from '../../../ui/InlineConfirmRow';
 import UnsavedChangesConfirm from '../../../ui/UnsavedChangesConfirm';
@@ -9,7 +9,7 @@ import { formatDateTime } from '../../../../lib/formatters.js';
 import useDrawerTab from '../../../../hooks/useDrawerTab';
 import TaskHeader from './TaskHeader';
 import useLiveNextRun from '../../../../hooks/useLiveNextRun.js';
-import { describeNextRun, getTaskStatusGroup, pipelineStages } from './scheduleConstants';
+import { OWN_MODEL_NOTES, describeNextRun, getTaskStatusGroup, pipelineStages } from './scheduleConstants';
 import PipelineStageConfig from './PipelineStageConfig';
 import GlobalConfigControls from './GlobalConfigControls';
 import PerAppOverrideList from './PerAppOverrideList';
@@ -221,6 +221,7 @@ function ScheduleSetupGuide({ taskType, config, hasOverrides, hasStages, hasVide
   const runState = improvementDisabled ? 'App improvement is off for this instance.' : next.text;
   const overridesNote = instanceOnly ? '' : ' Check per-app overrides for exceptions.';
   const model = hasStages ? 'Provider and model are set per stage.'
+    : choosesOwnModel(taskType) ? OWN_MODEL_NOTES[taskType]
     : config.model ? `Global model: ${config.model}.${overridesNote}`
     : `No global model pin. Check inherited settings.${overridesNote}`;
   const steps = [
