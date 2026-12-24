@@ -244,7 +244,7 @@ export default function AgendaTab({ accounts }) {
         <div className="space-y-6">
           {grouped.map((group) => (
             <div key={group.date}>
-              <h3 className="text-sm font-semibold text-gray-400 mb-2 sticky top-0 bg-port-bg py-1">
+              <h3 data-sticky-top="sm" className="text-sm font-semibold text-gray-400 mb-2 sticky top-0 bg-port-bg py-1">
                 {formatDayHeader(group.date)}
               </h3>
               <div className="space-y-1">

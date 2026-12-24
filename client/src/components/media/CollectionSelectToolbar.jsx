@@ -23,7 +23,7 @@ export default function CollectionSelectToolbar({
   };
 
   return (
-    <div className="bg-port-card border border-port-border rounded-lg px-3 py-2 flex flex-wrap items-center gap-2 sticky top-0 z-30">
+    <div data-sticky-top="md" className="bg-port-card border border-port-border rounded-lg px-3 py-2 flex flex-wrap items-center gap-2 sticky top-0 z-30">
       <span className="text-xs text-gray-300">
         <span className="text-white font-medium">{selected.size}</span> {hasSource && `of ${items.length} `}selected
       </span>

@@ -51,6 +51,62 @@ html, body, #root {
   overflow-x: hidden;
 }
 
+/* Scroll-padding binding (WCAG 2.2 SC 2.4.11, Technique C43): standard scroll
+   owners read the shared offset tokens so browser focus-scrolling keeps focused
+   controls clear of sticky headers and fixed bottom docks. Kept in @layer base
+   so per-container Tailwind `scroll-pt-*` / `scroll-pb-*` utilities win cleanly. */
+@layer base {
+  html,
+  [data-shell="padded"],
+  [data-page-layout-body],
+  :where(.overflow-auto, .overflow-y-auto) {
+    scroll-padding-top: var(--port-sticky-top-offset);
+    scroll-padding-bottom: var(--port-sticky-bottom-offset);
+  }
+
+  /* Child sticky bars and fixed docks rendered inside an ancestor scroll
+     container declare their clearance via `data-sticky-top` or
+     `data-sticky-bottom` so the owning scroll container receives the matching
+     offset token without JS or prop-drilling. */
+  :where(html, [data-shell="padded"], [data-page-layout-body], .overflow-auto, .overflow-y-auto):has([data-sticky-top="sm"]) {
+    --port-sticky-top-offset: 3rem;
+  }
+  :where(html, [data-shell="padded"], [data-page-layout-body], .overflow-auto, .overflow-y-auto):has([data-sticky-top="md"]) {
+    --port-sticky-top-offset: 5rem;
+  }
+  :where(html, [data-shell="padded"], [data-page-layout-body], .overflow-auto, .overflow-y-auto):has([data-sticky-top="lg"]) {
+    --port-sticky-top-offset: 7rem;
+  }
+  :where(html, [data-shell="padded"], [data-page-layout-body], .overflow-auto, .overflow-y-auto):has([data-sticky-top="preview"]) {
+    --port-sticky-top-offset: calc(32dvh + 3rem);
+  }
+  @media (width < 40rem) {
+    :where(html, [data-shell="padded"], [data-page-layout-body], .overflow-auto, .overflow-y-auto):has([data-sticky-top="md"]) {
+      --port-sticky-top-offset: 7.5rem;
+    }
+    :where(html, [data-shell="padded"], [data-page-layout-body], .overflow-auto, .overflow-y-auto):has([data-sticky-top="lg"]) {
+      --port-sticky-top-offset: 9.5rem;
+    }
+  }
+  @media (width < 64rem) {
+    :where(html, [data-shell="padded"], [data-page-layout-body], .overflow-auto, .overflow-y-auto):has([data-sticky-top="max-lg-md"]) {
+      --port-sticky-top-offset: 5.5rem;
+    }
+  }
+  @media (width < 40rem) {
+    :where(html, [data-shell="padded"], [data-page-layout-body], .overflow-auto, .overflow-y-auto):has([data-sticky-top="max-lg-md"]) {
+      --port-sticky-top-offset: 7.5rem;
+    }
+  }
+}
+
+/* Unlayered so it beats unlayered `:root { --port-sticky-bottom-offset: 0px }`
+   in tokens.css on `html`; `scroll-padding-bottom` itself stays in `@layer base`
+   so per-container `scroll-pb-*` utilities still win. */
+html:has([data-sticky-bottom="dock"]) {
+  --port-sticky-bottom-offset: calc(4.5rem + env(safe-area-inset-bottom));
+}
+
 body {
   background-color: rgb(var(--port-bg));
   color: rgb(var(--port-text));

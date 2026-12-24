@@ -487,7 +487,7 @@ export default function ShotSheetPanel({ board }) {
             return saved;
           }} />
       )}
-      <div className="max-h-[85vh] overflow-auto rounded border border-port-border">
+      <div className="max-h-[85vh] overflow-auto rounded border border-port-border [--port-sticky-top-offset:2.5rem]">
         <table className="w-full min-w-[78rem] border-collapse text-left">
           <thead className="sticky top-0 z-10 bg-port-card text-xs text-port-text-muted">
             <tr>

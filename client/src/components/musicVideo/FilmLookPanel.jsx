@@ -16,7 +16,7 @@ function ShotSample({ shots, sample, src, onPick, look, previewLabel = null }) {
   const selectId = useId();
   if (!src) return null;
   return (
-    <div className="sticky top-0 z-10 space-y-1 bg-port-card pb-1">
+    <div data-sticky-top="preview" className="sticky top-0 z-10 space-y-1 bg-port-card pb-1">
       {shots.length > 0 && sample && (
         <div className="flex items-center gap-2 text-xs">
           <label htmlFor={selectId} className="text-port-text-muted">Sample</label>

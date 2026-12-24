@@ -214,11 +214,11 @@ export default function DawTimeline({
       aria-label="Timeline"
       className={flush ? 'min-w-0 min-h-full overflow-x-auto bg-transparent' : 'min-w-0 overflow-x-auto rounded-lg border border-port-border bg-port-card'}
       data-daw-timeline
-      // The lane headers cover the left edge: without this, focus on a clip or lyric line below them scrolls nothing.
-      style={{ scrollPaddingLeft: `${HEADER_WIDTH_REM}rem` }}
+      // The lane headers cover the left edge and the ruler covers the top: without this, focus on a clip or lyric line under them scrolls nothing.
+      style={{ scrollPaddingLeft: `${HEADER_WIDTH_REM}rem`, scrollPaddingTop: '3rem' }}
     >
       <div className="relative" style={{ width: `calc(${HEADER_WIDTH_REM}rem + ${width}px)` }}>
-        <div className="sticky top-0 z-30 flex">
+        <div className="sticky top-0 z-30 flex" data-sticky-top="sm">
           <div className="sticky left-0 z-30 flex shrink-0 items-center justify-between gap-1 border-b border-r border-port-border bg-port-card port-opaque-surface px-2"
             style={{ width: `${HEADER_WIDTH_REM}rem` }}>
             <span className="text-[10px] uppercase tracking-wider text-gray-500">Bars</span>

@@ -126,7 +126,7 @@ export default function LifestyleTab() {
 
   return (
     <div className="space-y-6">
-      <div className={`flex items-center justify-end gap-3 ${isDirty ? 'sticky top-0 z-10 bg-port-bg py-2' : ''}`}>
+      <div data-sticky-top={isDirty ? 'md' : undefined} className={`flex items-center justify-end gap-3 ${isDirty ? 'sticky top-0 z-10 bg-port-bg py-2' : ''}`}>
         <span role="status" className="text-sm text-port-warning">{isDirty ? 'Unsaved changes' : ''}</span>
         <button
           type="button"

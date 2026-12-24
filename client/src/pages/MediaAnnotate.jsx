@@ -382,7 +382,7 @@ export default function MediaAnnotate() {
   }
 
   return (
-    <div className="flex flex-col h-full overflow-y-auto">
+    <div className="flex flex-col h-full overflow-y-auto [--port-sticky-top-offset:7rem] md:[--port-sticky-top-offset:5rem]">
       <UnsavedChangesConfirm
         guard={routeGuard}
         when={!saving && !rerendering}

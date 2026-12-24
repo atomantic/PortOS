@@ -38,7 +38,7 @@ export default function FilmLookStudio({
   return (
     <>
       {previewSrc && (
-        <div className="sticky top-0 z-10 space-y-1 bg-port-card pb-1">
+        <div data-sticky-top="preview" className="sticky top-0 z-10 space-y-1 bg-port-card pb-1">
           <div className="flex items-center gap-2 text-xs">
             <label htmlFor={selectId} className="shrink-0 text-port-text-muted">{selectLabel}</label>
             <select

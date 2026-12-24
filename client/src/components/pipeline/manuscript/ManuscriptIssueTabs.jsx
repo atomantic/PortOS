@@ -15,6 +15,7 @@ export default function ManuscriptIssueTabs({ seriesId, sections, activeNumber, 
   return (
     <nav
       aria-label="Issues"
+      data-sticky-top="sm"
       className="sticky top-0 z-20 -mx-1 flex gap-1 overflow-x-auto bg-port-bg/95 backdrop-blur py-1 px-1"
     >
       {sections.map((s) => {

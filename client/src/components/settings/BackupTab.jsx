@@ -650,7 +650,7 @@ export function BackupTab({ initialHistoryOpen = false }) {
 
       {/* Keep saved-state actions before the detail disclosures. The bar remains
           sticky while the longer exclusion and snapshot regions are open. */}
-      <div className="sticky top-0 z-20 flex flex-wrap items-center gap-2 -mx-4 sm:-mx-6 px-4 sm:px-6 py-3 bg-port-card/95 sm:backdrop-blur border-y border-port-border">
+      <div data-sticky-top="md" className="sticky top-0 z-20 flex flex-wrap items-center gap-2 -mx-4 sm:-mx-6 px-4 sm:px-6 py-3 bg-port-card/95 sm:backdrop-blur border-y border-port-border">
         <button
           type="button"
           onClick={handleSave}

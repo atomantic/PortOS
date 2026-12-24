@@ -43,7 +43,7 @@ export default function UnusedMediaBar({ use, project, onChange, cleanup }) {
         {projects.map((row) => <option key={row.id} value={row.id}>{`${row.label}: ${row.title || 'Untitled'} (${formatCount(row.count)})`}</option>)}
       </select>
     </section>
-    <div role="group" aria-label="Delete unused media" className="sticky top-0 z-30 flex flex-wrap items-center gap-2 rounded-lg border border-port-border bg-port-card p-2 text-xs">
+    <div role="group" aria-label="Delete unused media" data-sticky-top="md" className="sticky top-0 z-30 flex flex-wrap items-center gap-2 rounded-lg border border-port-border bg-port-card p-2 text-xs">
       {progress ? (
         <JobProgress label="Deleting…" percent={(progress.done / progress.total) * 100} detail={`${formatCount(progress.done)} of ${formatCount(progress.total)}`}
           barLabel="Delete progress" onCancel={cleanup.stopDeleting} cancelLabel="Stop" />

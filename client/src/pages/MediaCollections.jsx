@@ -377,6 +377,7 @@ export default function MediaCollections() {
           aria-label="Join collections"
           aria-describedby="join-collections-help"
           onSubmit={handleJoin}
+          data-sticky-top="md"
           className="sticky top-0 z-30 flex flex-wrap items-center gap-2 rounded-lg border border-port-border bg-port-card p-3"
         >
           <span role="status" className="text-sm text-port-text-muted">{formatCount(selected.length)} selected</span>

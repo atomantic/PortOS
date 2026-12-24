@@ -14,7 +14,7 @@ export default function MemoryTimeline({ memories }) {
     <div className="space-y-6">
       {dates.map(date => (
         <div key={date}>
-          <h3 className="text-sm font-medium text-gray-400 mb-2 sticky top-0 bg-port-bg py-1">
+          <h3 data-sticky-top="sm" className="text-sm font-medium text-gray-400 mb-2 sticky top-0 bg-port-bg py-1">
             {formatWeekdayDate(date)}
           </h3>
           <ul role="list" className="border-l border-port-border pl-4 space-y-3">

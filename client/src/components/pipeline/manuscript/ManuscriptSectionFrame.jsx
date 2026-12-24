@@ -59,7 +59,7 @@ export default function ManuscriptSectionFrame({ section, saveState, onRevert, o
 
   return (
     <article ref={registerRef} className="space-y-1.5">
-      <div className="flex items-center justify-between gap-2 sticky top-0 bg-port-bg/95 backdrop-blur py-1 z-10">
+      <div data-sticky-top="sm" className="flex items-center justify-between gap-2 sticky top-0 bg-port-bg/95 backdrop-blur py-1 z-10">
         <h2 className="text-sm font-semibold text-gray-200">
           Issue {section.number}{section.title ? ` — ${section.title}` : ''}
           <span className="ml-2 text-[10px] uppercase tracking-wider text-gray-500">{STAGE_LABEL[section.stageId] || section.stageId}</span>

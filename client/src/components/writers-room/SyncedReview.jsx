@@ -425,7 +425,7 @@ export default function SyncedReview({ work }) {
 // its own item list (or empty state) as children.
 function ScrollPane({ containerRef, className = '', paneKey, icon: Icon, label, count, children }) {
   return (
-    <div ref={containerRef} data-pane={paneKey} className={`bg-port-bg overflow-y-auto min-h-0 ${className}`}>
+    <div ref={containerRef} data-pane={paneKey} className={`bg-port-bg overflow-y-auto min-h-0 [--port-sticky-top-offset:2.5rem] ${className}`}>
       <div className="flex items-center gap-1.5 px-3 py-1.5 text-[11px] uppercase tracking-wider text-gray-400 border-b border-port-border bg-port-card/60 sticky top-0 z-10">
         <Icon size={12} /> {label}
         <span className="text-gray-600">· {count}</span>

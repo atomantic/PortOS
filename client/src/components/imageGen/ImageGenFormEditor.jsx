@@ -227,6 +227,7 @@ function ImageGenActionBar({ form, generation, styleComparison }) {
     : `seeds ${batchCopySeed(derived.batchSeed, 0)} to ${lastBatchSeed}`;
   return (
     <div
+      data-sticky-top="max-lg-md"
       className="sticky top-0 z-10 -mx-3 flex flex-wrap items-center gap-2 border-y border-port-border bg-port-card/95 px-3 py-2 backdrop-blur sm:-mx-4 sm:px-4 lg:static lg:mx-0 lg:border-0 lg:bg-transparent lg:p-0 lg:backdrop-blur-none"
       data-testid="image-primary-actions"
     >

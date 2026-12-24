@@ -502,7 +502,7 @@ function BulkActionBar({ seriesId, selected, onCommentChange, onClear }) {
   };
 
   return (
-    <div className="sticky top-0 z-10 flex flex-wrap items-center gap-2 rounded-lg border border-port-accent/40 bg-port-card p-2 shadow-lg">
+    <div data-sticky-top="md" className="sticky top-0 z-10 flex flex-wrap items-center gap-2 rounded-lg border border-port-accent/40 bg-port-card p-2 shadow-lg">
       <span className="text-[11px] font-medium text-gray-200">{selected.length} selected</span>
       <div className="ml-auto flex items-center gap-1.5">
         <button
