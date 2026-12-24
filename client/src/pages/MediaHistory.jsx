@@ -472,7 +472,7 @@ export default function MediaHistory() {
         <div id={filtersAndToolsId} className={`${showFiltersAndTools ? 'flex' : 'hidden'} flex-wrap items-center gap-1 text-xs sm:flex`}>
           <FavoritesFilterChip active={favoritesOnly} onToggle={() => setFilters({ fav: favoritesOnly ? null : '1' })} size="md" />
           {!use && (hiddenOnly || page.hiddenTotal > 0) && (
-            <HiddenFilterChip active={hiddenOnly} total={page.hiddenTotal} onToggle={() => setFilters({ hidden: hiddenOnly ? null : '1' })} />
+            <HiddenFilterChip active={hiddenOnly} total={hiddenOnly ? page.total : page.hiddenTotal} onToggle={() => setFilters({ hidden: hiddenOnly ? null : '1' })} />
           )}
           <button
             type="button"
