@@ -133,7 +133,7 @@ const KINDS = {
   commissionFeedback: { accepts: keys(commissionFeedbackSchema), except: because('identifies the run reacted to', 'runId') },
   creativeCommission: {
     accepts: keys(creativeCommissionUpdateSchema),
-    except: because('arms or runs work on this machine only; never synced', 'enabled', 'schedule', 'assignment', 'sketchSet'),
+    except: because('arms or runs work on this machine only; never synced', 'enabled', 'schedule', 'assignment'),
   },
   deck: {
     accepts: [...keys(deckUpdateSchema), ...Object.keys(deckWire())],
