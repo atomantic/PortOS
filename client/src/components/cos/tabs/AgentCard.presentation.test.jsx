@@ -602,3 +602,16 @@ it('renders a historical release from its recorded execution outcome', () => {
   expect(screen.getByText('Execution completed')).toBeInTheDocument();
   expect(screen.queryByRole('link', { name: 'v1.2.3' })).toBeNull();
 });
+
+// The record GET /api/cos/agents gives a device without host control: no task text, summary or failure text.
+it.each([
+  ['running', null],
+  ['completed', { success: false, duration: 5000 }],
+])('renders a %s agent from the short record another device gets', (status, result) => {
+  const short = {
+    id: 'agent-short', taskId: 'task-short', status, startedAt: agent.startedAt,
+    ...(result && { completedAt: agent.completedAt }), metadata: { taskType: 'user' }, result,
+  };
+  render(<MemoryRouter><AgentCard agent={short} completed={Boolean(result)} /></MemoryRouter>);
+  expect(screen.getByText('task-short')).toBeInTheDocument();
+});
