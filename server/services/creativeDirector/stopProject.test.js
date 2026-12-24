@@ -363,10 +363,10 @@ describe('stopProject', () => {
     expect(emitter.listenerCount(event)).toBe(baseline + 1);
   });
 
-  // One autopilot plan step over a stateful project, so Stop and Resume see each other's writes.
-  const autopilotProject = () => {
+  // One plan step over a stateful project, so Stop and Resume see each other's writes.
+  const planStepProject = (toolName = 'pipeline_startSeriesAutopilot') => {
     const saved = project({ directive: { goal: 'Create a series' }, plan: { steps: [{
-      stepId: 'step-1', status: 'pending', args: { seriesId: 'series-1' }, dependsOn: [], toolName: 'pipeline_startSeriesAutopilot',
+      stepId: 'step-1', status: 'pending', args: { seriesId: 'series-1' }, dependsOn: [], toolName,
     }] } });
     const step = saved.plan.steps[0];
     getProjectMock.mockImplementation(async () => structuredClone(saved));
@@ -381,9 +381,120 @@ describe('stopProject', () => {
     return { saved, step };
   };
   const autopilotStarted = (result) => ({ ok: true, longRunning: true, result });
+  const resume = async (saved) => {
+    await updateProjectMock(saved.id, resolveCreativeDirectorProjectCommand(saved, 'resume').patch);
+    await startCreativeDirectorProject(saved.id);
+  };
+  // Starts the step and holds its dispatch open until the returned `finish` is called.
+  const startHeldDispatch = async (saved) => {
+    const call = Promise.withResolvers();
+    dispatchMock.mockReturnValueOnce(call.promise);
+    const starting = startCreativeDirectorProject(saved.id);
+    await vi.waitFor(() => expect(dispatchMock).toHaveBeenCalled());
+    return async (dispatch) => { call.resolve(dispatch); await starting; };
+  };
+  const renderQueued = (jobId) => ({ ok: true, longRunning: true, result: { jobId } });
+
+  it.each([['stays stopped', false], ['is resumed before the dispatch returns', true]])(
+    'cancels the render a stopped dispatch queued when the project %s', async (_name, resumed) => {
+      const { saved, step } = planStepProject('media_enqueueVideoJob');
+      const baseline = mediaJobEvents.listenerCount('completed');
+      const finish = await startHeldDispatch(saved);
+      dispatchMock.mockResolvedValueOnce(renderQueued('job-2'));
+
+      await stopProject(saved.id);
+      if (resumed) await resume(saved);
+      expect(dispatchMock).toHaveBeenCalledTimes(1);
+      expect(cancelJobMock).not.toHaveBeenCalled();
+      await finish(renderQueued('job-1'));
+
+      expect(cancelJobMock).toHaveBeenCalledExactlyOnceWith('job-1');
+      expect(saved.runs[0].status).toBe('failed');
+      expect(mediaJobEvents.listenerCount('completed')).toBe(baseline + (resumed ? 1 : 0));
+      if (!resumed) {
+        expect(step.status).toBe('pending');
+        await resume(saved);
+      }
+      expect(dispatchMock).toHaveBeenCalledTimes(2);
+      expect(step.status).toBe('running');
+      expect(saved.runs.map((run) => run.status)).toEqual(['failed', 'running']);
+    });
+
+  it('does not call the tool when the stop lands before the dispatch', async () => {
+    const { saved, step } = planStepProject('media_enqueueVideoJob');
+    const recording = Promise.withResolvers();
+    const record = recordRunMock.getMockImplementation();
+    recordRunMock.mockImplementationOnce(async (...args) => { await recording.promise; return record(...args); });
+    const starting = startCreativeDirectorProject(saved.id);
+    await vi.waitFor(() => expect(recordRunMock).toHaveBeenCalled());
+
+    await stopProject(saved.id);
+    recording.resolve();
+    await starting;
+
+    expect(dispatchMock).not.toHaveBeenCalled();
+    expect(step.status).toBe('pending');
+    expect(saved.runs[0].status).toBe('failed');
+  });
+
+  it('re-fires a resumed step when the stop made its own write fail', async () => {
+    const { saved, step } = planStepProject('media_enqueueVideoJob');
+    const writing = Promise.withResolvers();
+    updatePlanStepMock.mockImplementationOnce(() => writing.promise);
+    dispatchMock.mockResolvedValue(renderQueued('job-2'));
+    const starting = startCreativeDirectorProject(saved.id);
+    await vi.waitFor(() => expect(updatePlanStepMock).toHaveBeenCalled());
+
+    await stopProject(saved.id);
+    await resume(saved);
+    writing.reject(Object.assign(new Error('superseded revision'), { code: 'VIDEO_WORK_STALE' }));
+    await starting;
+
+    expect(dispatchMock).toHaveBeenCalledTimes(1);
+    expect(step.status).toBe('running');
+  });
+
+  it('keeps the result of a step that finished before the dispatch returned', async () => {
+    const { saved, step } = planStepProject('writers_room_example');
+    const finish = await startHeldDispatch(saved);
+    await stopProject(saved.id);
+    await finish({ ok: true, longRunning: false, result: { id: 'work-1' } });
+
+    expect(step).toMatchObject({ status: 'done', result: { id: 'work-1' } });
+    expect(saved.runs[0].status).toBe('completed');
+    expect(cancelJobMock).not.toHaveBeenCalled();
+    expect(saved.status).toBe('paused');
+  });
+
+  it.each([
+    ['gate rejection', { ok: false, rejected: true, reason: 'budget' }],
+    ['tool error', { ok: false, threw: true, error: 'broke' }],
+  ])('leaves a stopped step pending, without re-planning, after a %s', async (_name, dispatch) => {
+    const { saved, step } = planStepProject('media_enqueueVideoJob');
+    const finish = await startHeldDispatch(saved);
+    await stopProject(saved.id, { reason: 'Stopped by user' });
+    await finish(dispatch);
+
+    expect(step.status).toBe('pending');
+    expect(saved).toMatchObject({ status: 'paused', failureReason: 'Stopped by user' });
+  });
+
+  it.each([
+    ['throws', async () => { throw new Error('queue busy'); }, 'pending'],
+    ['is refused for a finished render', async () => ({ ok: false, status: 'completed', error: 'Job is already completed' }), 'done'],
+  ])('completes the discard when the cancel %s', async (_name, cancel, status) => {
+    const { saved, step } = planStepProject('media_enqueueImageJob');
+    cancelJobMock.mockImplementation(cancel);
+    const finish = await startHeldDispatch(saved);
+    await stopProject(saved.id);
+    await finish(renderQueued('job-1'));
+
+    expect(cancelJobMock).toHaveBeenCalledExactlyOnceWith('job-1');
+    expect(step.status).toBe(status);
+  });
 
   it('completes the stop when canceling the autopilot throws', async () => {
-    const { saved, step } = autopilotProject();
+    const { saved, step } = planStepProject();
     dispatchMock.mockResolvedValue(autopilotStarted({ runId: 'autopilot-1' }));
     cancelAutopilotMock.mockImplementation(() => { throw new Error('cancel broke'); });
     listJobsMock.mockReturnValue([{ id: 'j2', owner: 'creative-director:cd-1', status: 'queued' }]);
@@ -399,7 +510,7 @@ describe('stopProject', () => {
     ['joined', true, false],
     ['started then resumed', false, true],
   ])('handles a stop while the autopilot start is in flight (%s run)', async (_name, joined, resumed) => {
-    const { saved, step } = autopilotProject();
+    const { saved, step } = planStepProject();
     const startCall = Promise.withResolvers();
     dispatchMock
       .mockReturnValueOnce(startCall.promise)
