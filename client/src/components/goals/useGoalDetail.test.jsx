@@ -637,7 +637,8 @@ describe('useGoalDetail guarded mutations', () => {
   const PHASES = [{ title: 'P1', description: '', targetDate: '2030-01-01', order: 0 }];
   // Each row: [name, call, api mock]
   const CASES = [
-    ['handleToggleComplete', r => r.handleToggleComplete(), () => updateGoal],
+    ['handleSetStatus', r => r.handleSetStatus('completed'), () => updateGoal],
+    ['handleUpdateTodo', r => r.handleUpdateTodo('todo-1', { title: 'Example' }), () => updateGoalTodo],
     ['handleDelete', r => r.handleDelete(), () => deleteGoal],
     ['handleDeleteProgress', r => r.handleDeleteProgress('p1'), () => deleteGoalProgress],
     ['handleUnlinkActivity', r => r.handleUnlinkActivity('Run'), () => unlinkGoalActivity],

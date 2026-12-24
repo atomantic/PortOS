@@ -1,12 +1,17 @@
 import { Link2, Unlink } from '../icons';
 import ListLoadError from '../ui/ListLoadError';
 import useSwapFocus from '../../hooks/useSwapFocus.js';
+import { CADENCE_LABELS } from '../meatspace/tabs/calendar/lifeGridMath';
 
 export default function GoalLinkedActivities({
   goal, pendingActions, activities, activitiesState, activitiesError, retryActivities, selectedActivity, setSelectedActivity,
+  activityFrequency, setActivityFrequency, activityNote, setActivityNote,
   handleLinkActivity, handleUnlinkActivity
 }) {
   const groupRef = useSwapFocus(goal.linkedActivities?.length ?? 0);
+  const cadenceLabel = (name) => CADENCE_LABELS[activities.find(a => a.name === name)?.cadence] ?? '';
+  const selected = activities.find(a => a.name === selectedActivity);
+  const invalidFrequency = activityFrequency !== '' && !(Number(activityFrequency) > 0);
   return (
     <div ref={groupRef} role="group" aria-label="Linked activities">
       <div className="flex items-center gap-1 mb-2">
@@ -19,8 +24,13 @@ export default function GoalLinkedActivities({
         <div className="space-y-1 mb-2">
           {goal.linkedActivities.map(link => (
             <div key={link.activityName} className="flex items-center gap-2 text-xs">
-              <span className="text-gray-300 flex-1 min-w-0 wrap-anywhere">{link.activityName}</span>
-              {link.note && <span className="text-gray-600 truncate max-w-[100px]" title={link.note}>{link.note}</span>}
+              <div className="flex-1 min-w-0 wrap-anywhere">
+                <span className="text-port-text">{link.activityName}</span>
+                {link.requiredFrequency > 0 && (
+                  <span className="text-port-text-muted">{` · ${link.requiredFrequency}${cadenceLabel(link.activityName) || '×'}`}</span>
+                )}
+                {link.note && <p className="text-port-text-muted">{link.note}</p>}
+              </div>
               <button
                 onClick={() => handleUnlinkActivity(link.activityName)}
                 disabled={pendingActions.has(`unlink-activity:${link.activityName}`)}
@@ -41,11 +51,12 @@ export default function GoalLinkedActivities({
         <p className="text-xs text-gray-500">No activities available to link.</p>
       )}
       {activities.length > 0 && (
+        <div className="space-y-1">
         <div className="flex gap-1">
           <select
             aria-label="Activity"
             value={selectedActivity}
-            onChange={e => setSelectedActivity(e.target.value)}
+            onChange={e => { setSelectedActivity(e.target.value); setActivityFrequency(''); }}
             className="flex-1 min-w-0 w-full truncate bg-port-bg border border-port-border rounded px-2 py-1 text-xs text-white"
           >
             <option value="">Link activity...</option>
@@ -55,11 +66,37 @@ export default function GoalLinkedActivities({
           </select>
           <button
             onClick={handleLinkActivity}
-            disabled={!selectedActivity || pendingActions.has('link-activity')}
+            disabled={!selectedActivity || invalidFrequency || pendingActions.has('link-activity')}
             className="port-studio-btn port-btn-tint shrink-0 px-2 py-1 text-xs rounded disabled:opacity-50"
           >
             Link
           </button>
+        </div>
+        {selected && (
+          <div className="flex flex-wrap items-center gap-1 text-xs text-port-text-muted">
+            <input
+              type="number"
+              min="0.01"
+              step="any"
+              value={activityFrequency}
+              onChange={e => setActivityFrequency(e.target.value)}
+              placeholder={String(selected.frequency)}
+              aria-label={`Times per ${selected.cadence} for this goal (optional)`}
+              title="Leave empty to use the activity's own frequency"
+              className="w-16 bg-port-bg border border-port-border rounded px-2 py-1 text-xs text-port-text"
+            />
+            <span>{CADENCE_LABELS[selected.cadence]}</span>
+            <input
+              type="text"
+              maxLength={500}
+              value={activityNote}
+              onChange={e => setActivityNote(e.target.value)}
+              placeholder="Note (optional)"
+              aria-label="Activity note (optional)"
+              className="flex-1 min-w-24 bg-port-bg border border-port-border rounded px-2 py-1 text-xs text-port-text"
+            />
+          </div>
+        )}
         </div>
       )}
     </div>

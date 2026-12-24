@@ -365,9 +365,7 @@ describe('getCharacterMetrics — goalCompletionRate', () => {
   });
 
   it('MOVES as goals are filed and completed — the reason the denominator is all goals', async () => {
-    // Load-bearing: a resolved-only denominator (completed + abandoned) would be pinned at
-    // 100% forever, because the Goals UI only ever writes `completed` (its other terminal
-    // action deletes the record) and nothing in the client writes `abandoned`.
+    // A resolved-only denominator (completed + abandoned) would stay at 100% until a goal is given up.
     stats.goals = { goals: [goal('completed')] };
     expect(byId(await getCharacterMetrics(), 'goalCompletionRate').value).toBe(100);
 
@@ -375,9 +373,7 @@ describe('getCharacterMetrics — goalCompletionRate', () => {
     expect(byId(await getCharacterMetrics(), 'goalCompletionRate').value).toBe(25);
   });
 
-  it('counts an abandoned goal in the denominator if one ever appears', async () => {
-    // `abandoned` is in goalStatusEnum and the API honors it; no UI writes it today. When one
-    // does, it should read as an un-completed goal, not vanish from the rate.
+  it('counts an abandoned goal as one that is not done', async () => {
     stats.goals = { goals: [goal('completed'), goal('abandoned')] };
     expect(byId(await getCharacterMetrics(), 'goalCompletionRate').value).toBe(50);
   });

@@ -4,19 +4,28 @@ import { X, Target } from '../icons';
 import Pill from '../ui/Pill';
 import { FormField } from '../ui/FormField';
 import DraftNumber from '../ui/DraftNumber';
+import ListLoadError from '../ui/ListLoadError';
 import { CATEGORY_CONFIG, HORIZON_OPTIONS, GOAL_TYPE_OPTIONS, MAX_TAGS, GOAL_AREA_ICONS } from './goalConstants';
 import { GOAL_FEATURE_AREAS, FEATURE_AREA_IDS, getGoalFeatureAreas } from '../../lib/goalFeatureMap';
 import { useInstanceFeatures } from '../../hooks/useInstanceFeatures.js';
 
 const WEEKDAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+// The hours that `TIME_SLOT_HOURS` in server/services/goalCalendarScheduler.js gives the three names.
+const TIME_SLOTS = [['morning', 'Morning (9:00)'], ['afternoon', 'Afternoon (13:00)'], ['evening', 'Evening (18:00)']];
+const DEFAULT_TIME_BLOCKS = { preferredDays: ['mon', 'wed', 'fri'], timeSlot: 'morning', sessionDurationMinutes: 60 };
 
 export default function GoalEditForm({
   form, setForm, tagInput, setTagInput, addTag, removeTag,
-  toggleFeatureArea, parentOptions, saveEdit, saving, onCancel, isDirty = false, titleRef
+  toggleFeatureArea, parentOptions, saveEdit, saving, onCancel, isDirty = false, titleRef,
+  subcalendars, subcalendarsState, subcalendarsError, retrySubcalendars
 }) {
   const [confirmingCancel, setConfirmingCancel] = useState(false);
   const preferredDaysId = useId();
   const selectedAreas = form.featureAreas || [];
+  const timeBlocks = form.timeBlockConfig || DEFAULT_TIME_BLOCKS;
+  const changeTimeBlocks = (patch) => setForm({ ...form, timeBlockConfig: { ...timeBlocks, ...patch } });
+  const atSetTime = !TIME_SLOTS.some(([slot]) => slot === timeBlocks.timeSlot);
+  const blockCalendar = timeBlocks.subcalendarId || '';
   const { features, error } = useInstanceFeatures();
   // This picker writes a persistent related-pages override, so it must fail
   // closed while the shared feature list is loading or unreadable. Navigation
@@ -125,8 +134,7 @@ export default function GoalEditForm({
                     aria-label={day}
                     aria-pressed={active}
                     onClick={() => {
-                      const next = active ? days.filter(x => x !== d) : [...days, d];
-                      setForm({ ...form, timeBlockConfig: { ...(form.timeBlockConfig || { timeSlot: 'morning', sessionDurationMinutes: 60 }), preferredDays: next } });
+                      changeTimeBlocks({ preferredDays: active ? days.filter(x => x !== d) : [...days, d] });
                     }}
                     className={`px-1.5 py-0.5 text-[10px] pointer-coarse:min-h-11 rounded ${active ? 'bg-port-accent text-port-on-accent' : 'bg-port-bg border border-port-border text-gray-400'}`}
                   >
@@ -136,28 +144,39 @@ export default function GoalEditForm({
               })}
             </div>
           </div>
-          <div className="flex gap-2">
-            <div className="flex-1">
+          <div className="flex flex-wrap gap-2">
+            <div className="flex-1 min-w-32">
               <label htmlFor="goal-time-slot" className="text-[10px] text-gray-600">Time slot</label>
               <select
                 id="goal-time-slot"
-                value={form.timeBlockConfig?.timeSlot || 'morning'}
-                onChange={e => setForm({ ...form, timeBlockConfig: { ...(form.timeBlockConfig || { preferredDays: ['mon','wed','fri'], sessionDurationMinutes: 60 }), timeSlot: e.target.value } })}
+                value={atSetTime ? 'set-time' : timeBlocks.timeSlot}
+                onChange={e => changeTimeBlocks({ timeSlot: e.target.value === 'set-time' ? '09:00' : e.target.value })}
                 className="w-full bg-port-bg border border-port-border rounded px-2 py-1 text-xs text-white mt-0.5"
               >
-                <option value="morning">Morning</option>
-                <option value="afternoon">Afternoon</option>
-                <option value="evening">Evening</option>
+                {TIME_SLOTS.map(([slot, label]) => <option key={slot} value={slot}>{label}</option>)}
+                <option value="set-time">At a set time</option>
               </select>
             </div>
+            {atSetTime && (
+              <div>
+                <label htmlFor="goal-set-time" className="block text-[10px] text-port-text-muted">Start time</label>
+                <input
+                  id="goal-set-time"
+                  type="time"
+                  value={timeBlocks.timeSlot}
+                  onChange={e => { if (e.target.value) changeTimeBlocks({ timeSlot: e.target.value }); }}
+                  className="bg-port-bg border border-port-border rounded px-2 py-1 text-xs text-port-text mt-0.5"
+                />
+              </div>
+            )}
             <div className="w-20">
               <label htmlFor="goal-session-duration" className="text-[10px] text-gray-600">Duration</label>
               <DraftNumber
-                value={form.timeBlockConfig?.sessionDurationMinutes || 60}
+                value={timeBlocks.sessionDurationMinutes || 60}
                 min={15}
                 max={480}
                 integer
-                onCommit={minutes => setForm({ ...form, timeBlockConfig: { ...(form.timeBlockConfig || { preferredDays: ['mon','wed','fri'], timeSlot: 'morning' }), sessionDurationMinutes: minutes } })}
+                onCommit={minutes => changeTimeBlocks({ sessionDurationMinutes: minutes })}
               >
                 {(field) => (
                   <input
@@ -170,6 +189,24 @@ export default function GoalEditForm({
               </DraftNumber>
               <span className="text-[10px] text-gray-600">min</span>
             </div>
+          </div>
+          <div>
+            <label htmlFor="goal-block-calendar" className="text-[10px] text-port-text-muted">Google calendar</label>
+            <select
+              id="goal-block-calendar"
+              value={blockCalendar}
+              onChange={e => changeTimeBlocks({ subcalendarId: e.target.value || undefined })}
+              className="w-full bg-port-bg border border-port-border rounded px-2 py-1 text-xs text-port-text mt-0.5"
+            >
+              <option value="">Main calendar</option>
+              {subcalendars.map(sc => <option key={sc.calendarId} value={sc.calendarId}>{sc.name}</option>)}
+              {blockCalendar && !subcalendars.some(sc => sc.calendarId === blockCalendar) && (
+                <option value={blockCalendar}>{subcalendarsState === 'ready' ? 'Saved calendar (not enabled in PortOS)' : 'Saved calendar'}</option>
+              )}
+            </select>
+            {subcalendarsState === 'error' && (
+              <ListLoadError what="calendars" error={subcalendarsError} onRetry={retrySubcalendars} />
+            )}
           </div>
           {form.timeBlockConfig && (
             <button
