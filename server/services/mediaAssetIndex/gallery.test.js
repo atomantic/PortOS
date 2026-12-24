@@ -2,6 +2,7 @@ import { describe, it, expect, vi, afterEach } from 'vitest';
 import { listGalleryPage, listGalleryFacets, listGalleryCollectionSummaries, listImageVariants, listUnsortedGalleryFiles } from './gallery.js';
 import { imageToRow } from './logic.js';
 import { query } from '../../lib/db.js';
+import { reconcileMediaAssets } from './db.js';
 
 const { listAnnotations, loadHistory, loadCompactHistory, searchText, listCollections, getCollection } = vi.hoisted(() => ({
   listAnnotations: vi.fn(), loadHistory: vi.fn(), loadCompactHistory: vi.fn(), searchText: vi.fn(), listCollections: vi.fn(), getCollection: vi.fn() }));
@@ -280,6 +281,38 @@ describe('scoped browsing compatibility', () => {
     const summaries = await listGalleryCollectionSummaries(disk);
     expect(summaries.find(s => s.id === 'col')).toMatchObject({ total: 2, cover: '/data/image-thumbnails/a.webp' });
     expect(summaries.find(s => s.id === 'unsorted')).toMatchObject({ total: 1, counts: { image: 1, video: 0, all: 1 } });
+  });
+});
+
+describe('media made before an instant', () => {
+  const before = '2026-01-04T00:00:00.000Z';
+
+  it('lists and counts nothing newer, newest first, with search, kind, collection and favorites', async () => {
+    const image = (name, createdAt, extra) => ({ filename: `${name}.png`, prompt: 'fox', createdAt, ...extra });
+    const images = [image('new', before), image('late', '2026-01-03T23:59:59.999Z'), image('hidden', '2026-01-02', { hidden: true }),
+      image('old', '2026-01-01', { prompt: 'heron' }), image('undated')];
+    setHistory([{ id: 'new-clip', prompt: 'fox', createdAt: '2026-01-05' }, { id: 'clip', prompt: 'fox', createdAt: '2026-01-02' }]);
+    const items = ['old', 'late', 'new'].map((name, index) => ({ kind: 'image', ref: `${name}.png`, addedAt: `2026-02-0${3 - index}` }));
+    getCollection.mockResolvedValue({ items });
+    listAnnotations.mockResolvedValue({ 'image:new.png': { own: { starred: true } }, 'video:clip': { own: { starred: true } } });
+    const list = async options => {
+      const page = await listGalleryPage({ media: true, kind: 'all', summary: true, hidden: false, before, ...options }, async () => images);
+      return { ...page, names: page.items.map(({ data }) => data.filename ?? data.id) };
+    };
+    expect(await list()).toMatchObject({ names: ['late.png', 'clip', 'old.png', 'undated.png'], total: 4, hiddenTotal: 1, counts: { all: 4, image: 3, video: 1 } });
+    expect(await list({ q: 'heron' })).toMatchObject({ names: ['old.png'], total: 1 });
+    expect(await list({ kind: 'video' })).toMatchObject({ names: ['clip'], total: 1, counts: { all: 4 } });
+    expect(await list({ starred: true })).toMatchObject({ names: ['clip'], total: 1 });
+    // Without a date the collection keeps its own order: the item added last comes first.
+    expect((await list({ collectionId: 'c', before: undefined })).names).toEqual(['old.png', 'late.png', 'new.png']);
+    expect(await list({ collectionId: 'c' })).toMatchObject({ names: ['late.png', 'old.png'], total: 2 });
+  });
+
+  it('indexes a record without a date as the oldest, as the file backend sorts it', async () => {
+    query.mockResolvedValue({ rows: [], rowCount: 0 });
+    await reconcileMediaAssets({ listGallery: async () => [{ filename: 'undated.png' }], loadHistory: async () => [{ id: 'undated' }] });
+    const [, params] = query.mock.calls.find(([sql]) => sql.startsWith('INSERT'));
+    expect([params[5], params[11]]).toEqual(['1970-01-01T00:00:00.000Z', '1970-01-01T00:00:00.000Z']);
   });
 });
 

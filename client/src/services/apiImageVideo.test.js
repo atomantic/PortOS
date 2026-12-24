@@ -28,6 +28,13 @@ beforeEach(async () => {
   request.mockReset();
 });
 
+it('sends every filter of a media page to the server', async () => {
+  const { listMediaGalleryPage } = await import('./apiImageVideo.js');
+  listMediaGalleryPage({ before: '2026-01-04T00:00:00.000Z', use: 'unused' });
+  const { searchParams } = new URL(request.mock.calls[0][0], 'https://example.test');
+  expect(Object.fromEntries(searchParams)).toEqual({ limit: '60', offset: '0', q: '', media: 'true', kind: 'all', use: 'unused', before: '2026-01-04T00:00:00.000Z' });
+});
+
 describe('getVideoHistoryByIds', () => {
   it('deduplicates references before chunking, and skips empty requests', async () => {
     const options = { silent: true };

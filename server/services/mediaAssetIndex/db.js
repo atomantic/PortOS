@@ -139,8 +139,12 @@ const searchTokens = q => String(q ?? '').trim().toLowerCase().split(/\s+/).filt
 // run them once per row at the source. Tokens are literal substrings (percent
 // and underscore in a prompt are not SQL wildcards) of `search_text`, which
 // already holds the lower-cased record text and its derived words.
-function sharedClauses({ q = '', universeId, entryCategory, entryKind } = {}, params) {
+function sharedClauses({ q = '', universeId, entryCategory, entryKind, before } = {}, params) {
   const clauses = [];
+  if (before !== undefined) {
+    params.push(before);
+    clauses.push(`created_at < $${params.length}`);
+  }
   for (const [column, value] of [['universe_id', universeId], ['entry_category', entryCategory], ['entry_kind', entryKind]]) {
     if (value !== undefined) {
       params.push(value);
@@ -606,10 +610,11 @@ export function reconcileMediaAssets(deps = {}) {
 }
 
 async function reconcileNow(deps) {
-  const now = new Date().toISOString();
   // Rows indexed after this instant (a generation/upload/peer sync landing
   // mid-reconcile) are absent from the disk snapshot but must not be pruned.
-  const startedAt = now;
+  const startedAt = new Date().toISOString();
+  // A record without a date counts as the oldest, as in the file backend, not as made today.
+  const now = new Date(0).toISOString();
 
   const imageRead = await readListStrict(
     deps.listGallery || (deps.rebuild || deps.requireComplete

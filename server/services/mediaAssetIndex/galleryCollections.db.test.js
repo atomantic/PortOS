@@ -204,6 +204,40 @@ it('uses original files on this machine for local gallery pages and counts on bo
   }
 });
 
+it('lists and counts only what was made before an instant, newest first, on both backends', async context => {
+  if (!available) return context.skip();
+  const before = '2026-01-04T00:00:00.000Z';
+  await seed([
+    { filename: 'new.png', createdAt: before, prompt: 'fox' },
+    { filename: 'late.png', createdAt: '2026-01-03T23:59:59.999Z', prompt: 'fox' },
+    { filename: 'hidden.png', createdAt: '2026-01-02T00:00:00.000Z', hidden: true },
+    { filename: 'old.png', createdAt: '2026-01-01T00:00:00.000Z', prompt: 'heron' },
+    { filename: 'undated.png' },
+  ]);
+  state.videos = [{ id: 'new-clip', createdAt: '2026-01-05T00:00:00.000Z' }, { id: 'clip', createdAt: '2026-01-02T00:00:00.000Z', prompt: 'fox' }];
+  state.collections = [{ id: 'dated', items: [member('image', 'old.png', '2026-02-03'), member('image', 'late.png', '2026-02-02'), member('image', 'new.png')] }];
+  const options = { media: true, kind: 'all', summary: true, hidden: false, compact: true, before };
+  const names = page => page.items.map(({ data }) => data.filename ?? data.id);
+  for (const file of [false, true]) {
+    state.file = file;
+    try {
+      const all = await listGalleryPage(options, disk);
+      expect(names(all)).toEqual(['late.png', 'clip', 'old.png', 'undated.png']);
+      expect(all).toMatchObject({ total: 4, hiddenTotal: 1, counts: { all: 4, image: 3, video: 1 } });
+      expect(names(await listGalleryPage({ ...options, q: 'fox' }, disk))).toEqual(['late.png', 'clip']);
+      const collection = await listGalleryPage({ ...options, collectionId: 'dated' }, disk);
+      expect(names(collection)).toEqual(['late.png', 'old.png']);
+      expect(collection.total).toBe(2);
+      // Without a summary the page and its total are two queries.
+      const plain = await listGalleryPage({ ...options, summary: undefined }, disk);
+      expect(names(plain)).toEqual(names(all));
+      expect(plain.total).toBe(4);
+    } finally {
+      state.file = false;
+    }
+  }
+});
+
 it('combines actual video size and full prompt search before indexed paging and counts', async context => {
   if (!available) return context.skip();
   await mkdir(PATHS.videos, { recursive: true });

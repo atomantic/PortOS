@@ -9,6 +9,8 @@ export const galleryQuerySchema = z.object({
   q: z.string().max(500).default(''),
   hidden: z.enum(['true', 'false']).optional().transform(v => v === undefined ? undefined : v === 'true'),
   starred: z.enum(['true', 'false']).optional().transform(v => v === 'true'),
+  // Only media made before this instant.
+  before: z.string().datetime({ offset: true }).optional(),
   localOnly: z.enum(['true', 'false']).optional().transform(v => v === 'true'),
   rating: z.enum(['good', 'bad']).optional(),
   excludeTimelineRenders: z.enum(['true', 'false']).optional().transform(v => v === 'true'),

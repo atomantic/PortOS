@@ -263,6 +263,7 @@ function MediaCardOverlays({ item, selectionLabel, selectionOrderId, onToggleSta
 
 function MediaCardMetadata({ item, isVideo, hosts, usages, hideActions }) {
   const { modelId } = item;
+  const madeAt = formatDateTime(item.createdAt, null);
   return (
     <>
       <div className="flex flex-wrap gap-1 text-[9px]">
@@ -272,13 +273,14 @@ function MediaCardMetadata({ item, isVideo, hosts, usages, hideActions }) {
           <span title="Under 720p: upscale it before a 1080p render" className="px-1.5 py-0.5 bg-port-warning/20 text-port-warning rounded">low-res</span>
         )}
         {item.steps && <span className="px-1.5 py-0.5 bg-port-border text-gray-400 rounded">{item.steps}st</span>}
-        {/* Renders of one film share their name, model and size: the length and the date tell them apart. */}
+        {/* Renders of one film share their name, model and size: the length and the date below tell them apart. */}
         {(isAssembledVideo(item)
-          ? [historySourceDuration(item) && formatDurationSec(historySourceDuration(item)), formatDateTime(item.createdAt, null)]
+          ? [historySourceDuration(item) && formatDurationSec(historySourceDuration(item))]
           : [item.numFrames && `${item.numFrames}f`, item.fps && `${item.fps}fps`]
         ).filter(Boolean).map((text) => (
           <span key={text} className="px-1.5 py-0.5 bg-port-border text-gray-400 rounded">{text}</span>
         ))}
+        {madeAt && <span title="Made" className="px-1.5 py-0.5 bg-port-border text-port-text-muted rounded">{madeAt}</span>}
         {item.fileSizeBytes != null && (
           <span title="Original file size" className="px-1.5 py-0.5 bg-port-border text-gray-400 rounded">{formatBytes(item.fileSizeBytes)}</span>
         )}
