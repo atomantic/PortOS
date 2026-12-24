@@ -869,6 +869,36 @@ describe('fableLoom production service', () => {
     expect(snapshots.at(-1)).toMatchObject({ id: run.id, status: 'completed', summary: run.summary });
   });
 
+  it('starts each clip of a draft or unbound scene from the image the same batch made', async () => {
+    const loom = structuredClone(sampleLoom);
+    loom.episodes[0].nodes[0].visualCanon = { mode: 'draft', characterAppearances: [], placeId: null, objectIds: [] };
+    records.getLoom.mockResolvedValue(loom);
+    const actual = await vi.importActual('./visualConditioning.js');
+    visualConditioningMocks.compileFableLoomVisualRequest.mockImplementation(actual.compileFableLoomVisualRequest);
+    visualConditioningMocks.fableLoomImageCapabilities.mockImplementation(actual.fableLoomImageCapabilities);
+    visualConditioningMocks.fableLoomVideoCapabilities.mockImplementation(actual.fableLoomVideoCapabilities);
+    await Promise.all(['node-1.png', 'node-2.png'].map((name) => writeFile(join(imagesDir, name), name)));
+
+    const run = await startEpisodeProductionBatch('loom-1', 'ep-1');
+    for (let stage = 0; stage < 6 && run.status === 'in_progress'; stage += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      for (const asset of run.assets.filter(({ status }) => status === 'queued')) {
+        queueMocks.mediaJobEvents.emit('completed', {
+          id: asset.jobId, result: { filename: asset.type === 'image' ? `${asset.nodeId}.png` : `${asset.jobId}.mp4` },
+        });
+      }
+    }
+    await vi.waitFor(() => expect(run.status).toBe('completed'));
+
+    const clips = queueMocks.enqueueJob.mock.calls.map(([job]) => job).filter(({ kind }) => kind === 'video');
+    expect(clips.map(({ params }) => [params.fableLoom.nodeId, params.sourceImagePath]).sort()).toEqual([
+      ['node-1', join(imagesDir, 'node-1.png')], ['node-2', join(imagesDir, 'node-2.png')],
+    ]);
+    for (const { params } of clips) {
+      expect(params.visualConditioning).toMatchObject({ status: 'degraded', warnings: expect.arrayContaining(['Storyboard image is not approved']) });
+    }
+  });
+
   it('performs episodic continuity review returning structured findings', async () => {
     const review = await reviewEpisodeContinuity('loom-1', 'ep-1');
     expect(review.passed).toBe(true);

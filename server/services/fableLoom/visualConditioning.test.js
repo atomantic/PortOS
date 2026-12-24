@@ -239,7 +239,10 @@ describe('FableLoom visual conditioning compiler', () => {
     expect(result.visualConditioning.compiledNegativePrompt).toBe('');
     await expect(compile('  fog  ')).rejects.toMatchObject({ status: 400, code: 'VIDEO_BACKEND_INPUT_UNSUPPORTED' });
     current.visualCanon = { ...lockedBinding, mode: 'draft', storyboardImageApproved: false };
+    expect((await compile()).sourceImagePath).toBe('/approved/storyboard.png');
+    current.image = null;
     await expect(compile()).rejects.toMatchObject({ code: 'FABLELOOM_REACTOR_REFERENCE_REQUIRED' });
+    current.image = 'storyboard.png';
     current.visualCanon = lockedBinding;
     current.prose = 'x'.repeat(801);
     await expect(compile()).rejects.toMatchObject({ code: 'FABLELOOM_REACTOR_PROMPT_TOO_LONG' });
@@ -466,13 +469,24 @@ describe('FableLoom visual conditioning compiler', () => {
       kind: 'video', capability, sourceImagePath: '/approved/storyboard.png', ...deps(loom),
     })).rejects.toBeInstanceOf(ServerError);
 
-    loom.episodes[0].nodes.at(-1).visualCanon.mode = 'draft';
-    const draft = await compileFableLoomVisualRequest({
-      tag: { loomId: loom.id, episodeId: 'episode-1', nodeId: 'shot' },
-      kind: 'video', capability, sourceImagePath: '/approved/storyboard.png', ...deps(loom),
-    });
-    expect(draft.visualConditioning.status).toBe('degraded');
-    expect(draft.referenceImagePaths).toEqual([]);
+    // A draft scene, and a scene without canon settings, start from their image and record that it is not approved.
+    const node = loom.episodes[0].nodes.at(-1);
+    for (const visualCanon of [{ ...node.visualCanon, mode: 'draft' }, null]) {
+      node.visualCanon = visualCanon;
+      const draft = await compileFableLoomVisualRequest({
+        tag: { loomId: loom.id, episodeId: 'episode-1', nodeId: 'shot' },
+        kind: 'video', capability, sourceImagePath: '/approved/storyboard.png', ...deps(loom),
+      });
+      expect(draft.sourceImagePath).toBe('/approved/storyboard.png');
+      expect(draft.visualConditioning.status).toBe('degraded');
+      expect(draft.visualConditioning.warnings).toContain('Storyboard image is not approved');
+
+      const stale = await compileFableLoomVisualRequest({
+        tag: { loomId: loom.id, episodeId: 'episode-1', nodeId: 'shot' },
+        kind: 'video', capability, sourceImagePath: '/approved/replaced.png', ...deps(loom),
+      });
+      expect(stale.sourceImagePath).toBeNull();
+    }
   });
 
   it('puts the canon exclusions in a Gemini clip prompt, because Gemini takes no negative prompt', async () => {
