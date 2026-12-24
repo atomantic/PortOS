@@ -4,7 +4,7 @@ import { MemoryRouter } from '../../lib/router/index.js';
 import IdeaWorkbench, { DevelopIdeaButton } from './IdeaWorkbench';
 import { developIdea, listThreads } from '../../services/apiBrainThreads.js';
 
-const api = vi.hoisted(() => ({ getIdeaWorkbenchProviders: vi.fn(), queueIdeaWorkbenchDraft: vi.fn() }));
+const api = vi.hoisted(() => ({ getIdeaWorkbenchProviders: vi.fn(), queueIdeaWorkbenchDraft: vi.fn(), getIdeaWorkbenchWaiting: vi.fn() }));
 const sketches = vi.hoisted(() => ({ listSketches: vi.fn(), getSketch: vi.fn(), rateSketch: vi.fn(), decideSketch: vi.fn() }));
 vi.mock('../../services/apiBrain.js', () => api);
 vi.mock('../../services/apiCreativeSketches.js', () => sketches);
@@ -24,6 +24,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   api.getIdeaWorkbenchProviders.mockResolvedValue([{ id: 'local', name: 'Local', models: ['good-model'] }]);
   api.queueIdeaWorkbenchDraft.mockResolvedValue({ id });
+  api.getIdeaWorkbenchWaiting.mockResolvedValue({ waitingFor: null });
   sketches.listSketches.mockResolvedValue([{ ...draft, output: undefined, excerpt: draft.output }]);
   sketches.getSketch.mockImplementation(async draftId => draftId === next ? { ...draft, id: next, version: 2, status: 'queued', parent_id: id, output: null } : draft);
   sketches.decideSketch.mockResolvedValue({ id: next });
@@ -47,6 +48,29 @@ describe('Idea Workbench', () => {
     expect(api.queueIdeaWorkbenchDraft).toHaveBeenCalledExactlyOnceWith('idea-1', {
       providerId: 'local', model: 'good-model', direction: 'Make it hopeful.', kind: 'story',
     }, { silent: true });
+  });
+
+  it.each([
+    ['off', /Brain automation is off/], ['dry-run', /on Dry-run/], ['budget', /wait for the next day/],
+  ])('says in the drawer and the open idea that drafts wait (%s), with the setting linked', async (waitingFor, text) => {
+    api.getIdeaWorkbenchWaiting.mockResolvedValue({ waitingFor });
+    const drawer = render(<MemoryRouter><DevelopIdeaButton idea={idea} onQueued={vi.fn()} /></MemoryRouter>);
+    fireEvent.click(screen.getByRole('button', { name: 'Draft in Workbench' }));
+    expect(await screen.findByText(text)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Chief of Staff → Config' })).toHaveAttribute('href', '/cos/config');
+    drawer.unmount();
+    sketches.getSketch.mockResolvedValue({ ...draft, status: 'queued', output: null });
+    render(<MemoryRouter initialEntries={[`/brain/ideas?view=workbench&sketch=${id}`]}><IdeaWorkbench /></MemoryRouter>);
+    const dialog = await screen.findByRole('dialog');
+    expect(await within(dialog).findByText(text)).toBeInTheDocument();
+    expect(within(dialog).getByRole('link', { name: 'Chief of Staff → Config' })).toHaveAttribute('href', '/cos/config');
+  });
+
+  it('says it could not check when the reason cannot be read', async () => {
+    api.getIdeaWorkbenchWaiting.mockRejectedValue(new Error('unavailable'));
+    render(<MemoryRouter><DevelopIdeaButton idea={idea} onQueued={vi.fn()} /></MemoryRouter>);
+    fireEvent.click(screen.getByRole('button', { name: 'Draft in Workbench' }));
+    expect(await screen.findByText(/Could not check whether anything is holding drafts/)).toBeInTheDocument();
   });
 
   it('shows why a failed draft did not finish', async () => {
