@@ -24,6 +24,7 @@ import {
 } from '../lib/brainValidation.js';
 import * as repoCloner from '../services/repoCloner.js';
 import { deriveRepoLinkFields } from '../lib/repoLinkFields.js';
+import { patchIfUrl, REPO_BOUND_LINK_RESET } from '../lib/brainLinkLocalFields.js';
 import { queueMalwareScan, restudyRepoLink } from '../services/repoIntake.js';
 import { getScanReport } from '../services/malwareScanReports.js';
 
@@ -166,11 +167,9 @@ router.put('/links/:id', asyncHandler(async (req, res) => {
 
     Object.assign(data, deriveRepoLinkFields(data.url));
 
-    // The previous clone (if any) belongs to the old URL — reset clone state so
-    // it doesn't point at the wrong repo. The user can re-clone the new target.
-    data.localPath = null;
-    data.cloneStatus = 'none';
-    data.cloneError = null;
+    // The clone, scan and study belong to the old URL; nulling `cloneAttempt`
+    // also stops a clone still running for it from settling this link.
+    Object.assign(data, REPO_BOUND_LINK_RESET);
   }
 
   const link = await brainStorage.updateLink(req.params.id, data);
@@ -291,7 +290,7 @@ router.post('/links/:id/scan', asyncHandler(async (req, res) => {
   // Record the pending scan the same way the capture-time path does, so a
   // reload shows the "Scan queued" chip instead of re-arming the button (whose
   // second click would 409 as a duplicate).
-  await brainStorage.updateLink(link.id, result.linkPatch);
+  await brainStorage.updateLinkWith(link.id, patchIfUrl(link.url, result.linkPatch));
 
   res.json({ message: 'Scan queued', taskId: result.taskId, linkId: link.id, scanPath: link.localPath });
 }));
@@ -311,7 +310,8 @@ router.post('/links/:id/study', asyncHandler(async (req, res) => {
   if (!result.queued) throw queueFailure(result.reason, 'study');
   // Record the pending study the same way the capture-time path does, so a
   // reload shows the queued chip and the brief the run was given.
-  const updated = await brainStorage.updateLink(link.id, result.linkPatch);
+  const updated = await brainStorage.updateLinkWith(link.id, patchIfUrl(link.url, result.linkPatch))
+    ?? await brainStorage.getLinkById(link.id);
 
   res.json({
     message: 'Study queued',

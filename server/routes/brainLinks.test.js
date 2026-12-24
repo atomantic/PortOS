@@ -25,6 +25,7 @@ vi.mock('../services/brain/brainStorage.js', async (importOriginal) => ({
   getLinkById: vi.fn(),
   getLinkByUrl: vi.fn(),
   updateLink: vi.fn(),
+  updateLinkWith: vi.fn(),
   reorderLinks: vi.fn(),
   deleteLink: vi.fn(),
   getBuckets: vi.fn(),
@@ -66,9 +67,10 @@ vi.mock('../lib/openFolder.js', () => ({ openFolderInSystemExplorer: vi.fn() }))
 
 import * as brainStorage from '../services/brain/brainStorage.js';
 import * as brainLinks from '../services/brain/brainLinks.js';
-import { restudyRepoLink } from '../services/repoIntake.js';
+import { queueMalwareScan, restudyRepoLink } from '../services/repoIntake.js';
 import { isDerivedClonePath } from '../services/repoCloner.js';
 import { bufferedSpawn } from '../lib/bufferedSpawn.js';
+import { startRepoScanForApp } from '../services/managedUntrusted.js';
 import linkRoutes from './brainLinks.js';
 
 const buildApp = () => {
@@ -282,7 +284,11 @@ describe('POST /api/brain/links/:id/study', () => {
 
   beforeEach(() => {
     brainStorage.getLinkById.mockResolvedValue(cloned());
-    brainStorage.updateLink.mockImplementation(async (id, patch) => ({ ...cloned(), ...patch }));
+    brainStorage.updateLinkWith.mockImplementation(async (id, fn) => {
+      const fresh = await brainStorage.getLinkById(id);
+      const patch = fn(fresh);
+      return patch ? { ...fresh, ...patch } : null;
+    });
   });
 
   it('queues the study with the brief and persists the pending run on the link', async () => {
@@ -303,8 +309,20 @@ describe('POST /api/brain/links/:id/study', () => {
       // `pull` defaults on, so the button refreshes the checkout unless told not to.
       expect.objectContaining({ pull: true, studyContext: 'look at its offline sync', targetAppId: 'portos-default' }),
     );
-    expect(brainStorage.updateLink).toHaveBeenCalledWith('repo-link', { repoStudy: { taskId: 'task-1' } });
-    expect(res.body).toMatchObject({ taskId: 'task-1', pulled: { ok: true } });
+    expect(res.body).toMatchObject({ taskId: 'task-1', pulled: { ok: true }, link: { repoStudy: { taskId: 'task-1' } } });
+  });
+
+  it('does not record the study on a link whose URL changed while it pulled', async () => {
+    const moved = { ...cloned(), url: 'https://gitlab.com/example-group/other-repo', localPath: null, cloneStatus: 'none' };
+    restudyRepoLink.mockImplementation(async () => {
+      brainStorage.getLinkById.mockResolvedValue(moved);
+      return { queued: true, taskId: 'task-1', pulled: { ok: true }, linkPatch: { repoStudy: { taskId: 'task-1' } } };
+    });
+
+    const res = await request(app).post('/api/brain/links/repo-link/study').send({});
+
+    expect(res.status).toBe(200);
+    expect(res.body.link).toEqual(moved);
   });
 
   it('refuses a recorded localPath that is not the derived clone path for the link URL', async () => {
@@ -322,7 +340,7 @@ describe('POST /api/brain/links/:id/study', () => {
     const res = await request(app).post('/api/brain/links/repo-link/study').send({});
 
     expect(res.status).toBe(409);
-    expect(brainStorage.updateLink).not.toHaveBeenCalled();
+    expect(brainStorage.updateLinkWith).not.toHaveBeenCalled();
   });
 
   it('maps a missing target app and an unknown reason to distinct errors', async () => {
@@ -337,7 +355,7 @@ describe('POST /api/brain/links/:id/study', () => {
     const gone = await request(app).post('/api/brain/links/repo-link/study').send({});
     expect(gone.status).toBe(400);
     expect(gone.body.code).toBe('PATH_NOT_FOUND');
-    expect(brainStorage.updateLink).not.toHaveBeenCalled();
+    expect(brainStorage.updateLinkWith).not.toHaveBeenCalled();
   });
 
   it('rejects a link that has no clone to study', async () => {
@@ -347,5 +365,57 @@ describe('POST /api/brain/links/:id/study', () => {
 
     expect(res.status).toBe(400);
     expect(restudyRepoLink).not.toHaveBeenCalled();
+  });
+});
+
+describe('PUT /api/brain/links/:id', () => {
+  const OLD_URL = 'https://github.com/example/old-repo';
+  const NEW_URL = 'https://github.com/example/new-repo';
+  let stored;
+  beforeEach(() => {
+    stored = {
+      id: 'repo-link', url: OLD_URL, isRepo: true, tags: [],
+      localPath: '/example/old-repo', cloneStatus: 'cloned', cloneError: null,
+      cloneAttempt: 'attempt-old', cloneInstanceId: 'example-instance', cloneInterrupted: true,
+      malwareScan: { reportId: 'report-old', status: 'completed', verdict: 'CLEAN' },
+      repoStudy: { taskId: 'study-old' },
+      repoIntake: { malwareScan: true },
+    };
+    brainStorage.getLinkById.mockImplementation(async () => stored);
+    brainStorage.getLinkByUrl.mockImplementation(async url => (stored.url === url ? stored : null));
+    brainStorage.updateLink.mockImplementation(async (id, patch) => (stored = { ...stored, ...patch }));
+  });
+
+  it('drops what belongs to the old repository and keeps the requested intake', async () => {
+    const res = await request(app).put('/api/brain/links/repo-link').send({ url: NEW_URL });
+
+    expect(res.status).toBe(200);
+    expect(stored).toMatchObject({
+      url: NEW_URL, localPath: null, cloneStatus: 'none', cloneError: null,
+      cloneAttempt: null, cloneInstanceId: null, cloneInterrupted: false,
+      malwareScan: null, repoStudy: null, repoIntake: { malwareScan: true },
+    });
+  });
+
+  it('leaves the repository state alone when the same URL is sent back', async () => {
+    const before = stored;
+
+    const res = await request(app).put('/api/brain/links/repo-link').send({ url: OLD_URL, title: 'Renamed' });
+
+    expect(res.status).toBe(200);
+    expect(stored).toEqual({ ...before, title: 'Renamed' });
+  });
+
+  it('makes a managed app scan the new repository instead of reporting it clean', async () => {
+    await request(app).put('/api/brain/links/repo-link').send({ url: NEW_URL });
+    // The new repository has been cloned since.
+    stored = { ...stored, cloneStatus: 'cloned', localPath: '/example/new-repo' };
+    queueMalwareScan.mockResolvedValue({ queued: false, reason: 'duplicate' });
+
+    const status = await startRepoScanForApp({ appId: 'example-app', repoScan: true }, { url: NEW_URL });
+
+    expect(queueMalwareScan).toHaveBeenCalledWith(expect.objectContaining({ url: NEW_URL }));
+    expect(status).toMatchObject({ url: NEW_URL, verdict: null });
+    expect(status.status).not.toBe('clean');
   });
 });

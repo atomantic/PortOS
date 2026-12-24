@@ -107,6 +107,9 @@ vi.mock('../repoCloner.js', () => ({
 // Its own suite covers the files of deleted conversations on real stores.
 vi.mock('./conversationErasure.js', () => ({ eraseDeletedConversations: vi.fn() }));
 
+// The post-clone intake is tested in its own suite; here only what the clone writes back matters.
+vi.mock('../repoIntake.js', () => ({ runRepoIntake: vi.fn(async () => ({})) }));
+
 // Mock providers
 vi.mock('../provider/providers.js', () => ({
   getActiveProvider: vi.fn(),
@@ -194,6 +197,7 @@ vi.mock('../settings.js', async (importOriginal) => ({
 import { runPromptThroughProvider } from '../promptRunner.js';
 import { recordDomainUsage } from '../domainUsage.js';
 import * as repoCloner from '../repoCloner.js';
+import { runRepoIntake } from '../repoIntake.js';
 import * as storage from './brainStorage.js';
 import { getProviderById } from '../provider/providers.js';
 import { BRAIN_CLASSIFIER_ECHO_FIXTURE } from '../../test/fixtures/brainClassifierEcho.js';
@@ -1582,6 +1586,25 @@ describe('brain service', () => {
 
       expect(storedRecord('links', 'link-001')).toMatchObject({ cloneStatus: 'cloning', cloneAttempt: expect.any(String) });
       expect(storedRecord('links', 'link-001').localPath).toBeUndefined();
+    });
+
+    it.each([
+      ['records the intake result', URL_, { reportId: 'report-1' }],
+      ['drops the intake result when the URL changed meanwhile', 'https://github.com/acme/gadgets', null],
+    ])('%s', async (_case, urlAfterIntake, expected) => {
+      seedRecord('links', { id: 'link-001', url: URL_, isRepo: true, cloneStatus: 'pending', repoIntake: { malwareScan: true }, malwareScan: null });
+      repoCloner.cloneRepo.mockResolvedValue({ localPath: '/repos/acme/widgets' });
+      runRepoIntake.mockImplementationOnce(async () => {
+        seedRecord('links', { ...storedRecord('links', 'link-001'), url: urlAfterIntake });
+        return { malwareScan: { reportId: 'report-1' } };
+      });
+
+      await cloneRepoInBackground('link-001', URL_);
+      // Claim, clone result, then the intake result.
+      await vi.waitFor(() => expect(storage.updateLinkWith).toHaveBeenCalledTimes(3));
+      await storage.updateLinkWith.mock.results.at(-1).value;
+
+      expect(storedRecord('links', 'link-001').malwareScan).toEqual(expected);
     });
 
     it('resolves to null without running git when the link is gone', async () => {

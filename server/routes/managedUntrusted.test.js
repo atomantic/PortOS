@@ -55,6 +55,13 @@ vi.mock('../services/brain/brainStorage.js', () => ({
   getLinkByUrl: async url => [...shared.links.values()].find(link => link.url === url) ?? null,
   getLinkById: async id => shared.links.get(id) ?? null,
   updateLink: async (id, patch) => { const next = { ...shared.links.get(id), ...patch }; shared.links.set(id, next); return next; },
+  updateLinkWith: async (id, fn) => {
+    const patch = fn(shared.links.get(id));
+    if (!patch) return null;
+    const next = { ...shared.links.get(id), ...patch };
+    shared.links.set(id, next);
+    return next;
+  },
 }));
 vi.mock('../services/brain/brainLinks.js', () => ({
   createLinkFromUrl: (...args) => shared.createLink(...args),
