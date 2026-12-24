@@ -69,6 +69,8 @@ export default function DocumentsTab({ onRefresh }) {
   // The weight being dragged or saved, tagged with its document: { id, weight }.
   const [weightEdit, setWeightEdit] = useState(null);
   const dirty = !!selectedDoc && editContent !== selectedDoc.content;
+  const titleDirty = !!selectedDoc && titleDraft !== null && titleDraft.trim() !== selectedDoc.title;
+  const unsaved = dirty || titleDirty;
   // The open document's server copy moved (another device, a sync) while edits are unsaved.
   const [changedElsewhere, setChangedElsewhere] = useState(false);
   const textRef = useSwapFocus(dirty);
@@ -82,13 +84,14 @@ export default function DocumentsTab({ onRefresh }) {
   // Side by side, the list stays on screen and keeps this ref, so the editor must not take it over.
   const viewRef = useSwapFocus(view);
   const newDocDirty = showCreate && !saving && [newDoc.filename, newDoc.title, newDoc.content].some((text) => text.trim() !== '');
-  const leaveGuard = useUnsavedChangesGuard(dirty || newDocDirty);
+  const leaveGuard = useUnsavedChangesGuard(unsaved || newDocDirty);
   const closeCreate = () => {
     setShowCreate(false);
     setNewDoc(EMPTY_DOC);
   };
   const discardAndLeave = () => {
     if (dirty) setEditContent(selectedDoc.content);
+    setTitleDraft(null);
     closeCreate();
     leaveGuard.proceed();
   };
@@ -121,7 +124,7 @@ export default function DocumentsTab({ onRefresh }) {
 
   // Unsaved edits are never dropped silently: park the navigation behind an inline confirm.
   const requestSelect = (id) => {
-    if (dirty && id !== docId) setPendingSelect({ id });
+    if (unsaved && id !== docId) setPendingSelect({ id });
     else selectDoc(id);
   };
   const confirmDiscard = () => {
@@ -131,7 +134,8 @@ export default function DocumentsTab({ onRefresh }) {
   };
 
   // Saving or reverting the edits settles the parked navigation: nothing is left to discard.
-  useEffect(() => { if (!dirty) { setPendingSelect(null); setChangedElsewhere(false); } }, [dirty]);
+  useEffect(() => { if (!unsaved) setPendingSelect(null); }, [unsaved]);
+  useEffect(() => { if (!dirty) setChangedElsewhere(false); }, [dirty]);
 
   // Behavioral tests never reach a prompt, so the switch and weight have nothing to change.
   const inPrompts = selectedDoc?.category !== 'behavioral';
@@ -557,7 +561,7 @@ export default function DocumentsTab({ onRefresh }) {
               )}
             </div>
 
-            {dirty && pendingSelect && (
+            {unsaved && pendingSelect && (
               <InlineConfirmRow
                 variant="separator"
                 tone="warning"
