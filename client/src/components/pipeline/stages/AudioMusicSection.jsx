@@ -1,6 +1,7 @@
 import LimitedTextarea, { isTextOverLimit } from '../../ui/LimitedTextarea.jsx';
 import { useState } from 'react';
 import { Link } from '../../../lib/router/index.js';
+import { libraryAudioName } from '../../../lib/formatters';
 import { Loader2, Music, Sparkles, Trash2, Upload, Wand2 } from '../../icons';
 import { musicEngineReadinessMessage } from '../../../../../server/lib/generationModes.js';
 import {
@@ -122,7 +123,8 @@ export default function AudioMusicSection({ issueId, music, generatorStatus, job
 
   const handleAttach = async (track) => {
     setMusicAttaching(track.filename);
-    const result = await attachPipelineMusicTrack(issueId, { trackFilename: track.filename, label: track.label }, { silent: true }).catch((err) => {
+    const name = libraryAudioName(track).slice(0, 200);
+    const result = await attachPipelineMusicTrack(issueId, { trackFilename: track.filename, label: name }, { silent: true }).catch((err) => {
       toast.error(err.message || 'Attach failed');
       return null;
     });
@@ -130,7 +132,7 @@ export default function AudioMusicSection({ issueId, music, generatorStatus, job
     if (!result) return;
     onStageUpdate?.('audio', result.stage, result.issue);
     setMusicPickerOpen(false);
-    toast.success(`Attached ${track.label || track.filename}`);
+    toast.success(`Attached ${name}`);
   };
 
   const handleDetach = async () => {
@@ -358,7 +360,7 @@ export default function AudioMusicSection({ issueId, music, generatorStatus, job
                 return (
                   <li key={track.filename} className="flex flex-wrap items-center gap-2 p-2 bg-port-card border border-port-border rounded">
                     <div className="min-w-0 flex-1 basis-40">
-                      <div className="text-sm text-white truncate">{track.label || track.filename}</div>
+                      <div className="text-sm text-white truncate">{libraryAudioName(track)}</div>
                       <div className="text-[10px] text-gray-500 font-mono [overflow-wrap:anywhere]">{track.filename}</div>
                     </div>
                     {confirming ? (
