@@ -259,6 +259,16 @@ describe('planPresetBackfill over the shipped samples', () => {
     for (const id of Object.keys(reasons)) expect(patches).not.toHaveProperty(id);
   });
 
+  it.each([
+    ['apiKey', 'sk-test-other-key'],
+    ['endpoint', 'http://elsewhere.test/v1'],
+  ])('leaves a record legacy when converting it would change its %s', (key, value) => {
+    const edited = { ...SAMPLES['nvidia-nim'], [key]: value };
+    const result = planPresetBackfill({ graph, providers: [edited], bootstraps: {}, env: {} });
+    expect(result.skipped).toMatchObject([{ id: 'nvidia-nim', reason: `drift:${key}` }]);
+    expect(result.patches).toEqual({});
+  });
+
   it('is additive — a stamped file differs from the shipped one by added keys alone — and a second pass stamps nothing', () => {
     const stamped = providers.map((record) => ({ ...record, ...(patches[record.id] || {}) }));
     for (const record of stamped) {
