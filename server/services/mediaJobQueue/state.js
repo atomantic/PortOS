@@ -7,20 +7,17 @@
  */
 
 import { EventEmitter } from 'node:events';
-import { isRemoteMediaJob } from './remoteMediaJob.js';
+import { continuesRemoteRequest, isRemoteMediaJob } from './remoteMediaJob.js';
 import { createVideoHolds } from './videoHolds.js';
 import { jobSwimlane } from './limits.js';
 import { jobMatchesOrigin } from './jobOrigin.js';
+
+export { continuesRemoteRequest };
 
 // A restored remote submission reconnecting to peer work it already admitted.
 export const isRemoteReconcile = (job) => isRemoteMediaJob(job) && job.params?.remoteMedia?.reconcile === true;
 
 export const isTopazUpscale = (job) => job.kind === 'video-upscale' && job.params?.mode === 'topaz';
-
-// A hosted video render that its provider accepted: `remoteRequest` (videoGen/hostedJobRunner.js) is saved with the
-// job, so a restart or a Retry collects that render instead of paying for a second one.
-export const continuesRemoteRequest = (job) => job.kind === 'video' && !isRemoteMediaJob(job)
-  && Boolean(job.remoteRequest?.request && job.remoteRequest.meta);
 
 // A cancel on these jobs must still reach the provider adapter: a remote peer
 // or an accepted Topaz or hosted request owns a render that only the adapter can stop.
