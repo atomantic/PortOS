@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import {
   Camera,
   RefreshCw,
@@ -12,6 +12,7 @@ import { analyzeIdentityImage, saveIdentityImageDocument } from '../../../servic
 import toast from '../../ui/Toast';
 import VisionProviderPicker from '../../universe/VisionProviderPicker';
 import FilePickerButton from '../../ui/FilePickerButton';
+import useSwapFocus from '../../../hooks/useSwapFocus.js';
 import { UPLOAD_IMAGE_ACCEPT, validateImageFile } from '../../../lib/fileUpload';
 
 // Cap the uploaded image so the base64 data URL stays well under the server's
@@ -33,6 +34,8 @@ const DETAIL_FIELDS = [
 export default function AppearanceTab({ onRefresh }) {
   const [vision, setVision] = useState(null);
   const [imageDataUrl, setImageDataUrl] = useState('');
+  const photoRef = useSwapFocus(Boolean(imageDataUrl));
+  const photoLabelId = useId();
   const [analyzing, setAnalyzing] = useState(false);
   const [result, setResult] = useState(null);
   const [docDraft, setDocDraft] = useState('');
@@ -140,26 +143,30 @@ export default function AppearanceTab({ onRefresh }) {
             {/* A <span>, not a <label>: the file input only exists in the
                 no-photo branch below, so a second `htmlFor` would dangle once a
                 photo is chosen. */}
-            <span className="block text-sm font-medium text-gray-300 mb-1">
+            <span id={photoLabelId} className="block text-sm font-medium text-gray-300 mb-1">
               Photo
             </span>
             {!imageDataUrl ? (
-              <FilePickerButton
-                accept={ACCEPT_ATTR}
-                onChange={(e) => handleFile(e.target.files?.[0])}
-                disabled={analyzing}
-                className="flex items-center gap-2 px-4 py-3 min-h-[48px] w-full justify-center border border-dashed border-port-border rounded-lg text-gray-400 hover:border-port-accent hover:text-white transition-colors"
-              >
-                <Upload size={18} /> Choose a photo (max 10MB)
-              </FilePickerButton>
+              <div ref={photoRef} role="group" aria-labelledby={photoLabelId}>
+                <FilePickerButton
+                  accept={ACCEPT_ATTR}
+                  onChange={(e) => handleFile(e.target.files?.[0])}
+                  disabled={analyzing}
+                  className="flex items-center gap-2 px-4 py-3 min-h-[48px] w-full justify-center border border-dashed border-port-border rounded-lg text-gray-400 hover:border-port-accent hover:text-white transition-colors"
+                >
+                  <Upload size={18} /> Choose a photo (max 10MB)
+                </FilePickerButton>
+              </div>
             ) : (
-              <div className="relative inline-block">
+              // Keyed, or React turns the group above into this box.
+              <div key="chosen" className="relative inline-block">
                 <img
                   src={imageDataUrl}
                   alt="Selected"
                   className="max-h-64 rounded-lg border border-port-border"
                 />
                 <button
+                  ref={photoRef}
                   type="button"
                   onClick={clearImage}
                   disabled={analyzing}

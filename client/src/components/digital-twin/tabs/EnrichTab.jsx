@@ -131,6 +131,8 @@ export default function EnrichTab({ onRefresh }) {
   const mkSample = (value = '') => ({ value, _key: writingSampleKey.current++ });
   const [showWritingAnalysis, setShowWritingAnalysis] = useState(false);
   const [writingSamples, setWritingSamples] = useState(() => [mkSample()]);
+  const [removedSample, setRemovedSample] = useState(0);
+  const sampleRef = useSwapFocus(writingSamples.length);
   const [analyzingWriting, setAnalyzingWriting] = useState(false);
   const [writingAnalysis, setWritingAnalysis] = useState(null);
   const [writingError, setWritingError] = useState(null);
@@ -168,6 +170,7 @@ export default function EnrichTab({ onRefresh }) {
 
   const removeWritingSample = (index) => {
     if (writingSamples.length > 1) {
+      setRemovedSample(index);
       setWritingSamples(writingSamples.filter((_, i) => i !== index));
     }
   };
@@ -725,6 +728,7 @@ export default function EnrichTab({ onRefresh }) {
               {writingSamples.map((sample, index) => (
                 <div key={sample._key} className="relative">
                   <textarea
+                    ref={index === Math.min(removedSample, writingSamples.length - 1) ? sampleRef : undefined}
                     aria-label={`Writing sample ${index + 1}`}
                     value={sample.value}
                     onChange={(e) => updateWritingSample(index, e.target.value)}

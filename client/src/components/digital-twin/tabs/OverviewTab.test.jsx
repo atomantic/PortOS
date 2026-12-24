@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { act, render, screen, fireEvent, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -20,7 +21,7 @@ vi.mock('../../../services/socket', async () => {
   return { default: new EventEmitter() };
 });
 import socket from '../../../services/socket';
-vi.mock('../SoulWizard', () => ({ default: () => null }));
+vi.mock('../SoulWizard', () => ({ default: ({ onComplete, onCancel }) => <><button type="button" onClick={onCancel}>Skip for now</button><button type="button" onClick={onComplete}>Create Soul</button></> }));
 vi.mock('../PersonalityMap', () => ({ default: ({ traits }) => <div data-testid="map">{traits ? 'traits' : 'no-traits'}</div> }));
 vi.mock('../ConfidenceGauge', () => ({ default: () => <div data-testid="gauge" /> }));
 vi.mock('../GapRecommendations', () => ({ default: ({ gaps }) => <div data-testid="gaps">{gaps.length}</div> }));
@@ -378,4 +379,20 @@ it('returns keyboard focus to the Settings button after Save', async () => {
   await pressControl(user, screen.getByRole('button', { name: 'Save Settings' }));
   await waitFor(() => expect(screen.queryByRole('button', { name: 'Save Settings' })).toBeNull());
   expect(screen.getByRole('button', { name: 'Settings' })).toHaveFocus();
+});
+
+it('moves keyboard focus to the wizard, back to Start Wizard, and to the overview of the new twin', async () => {
+  const Page = () => {
+    const [status, setStatus] = useState({ documentCount: 0 });
+    return <MemoryRouter><OverviewTab status={status} settings={{}} onRefresh={() => setTimeout(() => setStatus(STATUS))} onSettingsChange={() => {}} /></MemoryRouter>;
+  };
+  const user = userEvent.setup();
+  render(<Page />);
+  await pressControl(user, screen.getByRole('button', { name: 'Start Wizard' }));
+  expect(screen.getByRole('group', { name: 'Soul wizard' })).toHaveFocus();
+  await pressControl(user, screen.getByRole('button', { name: 'Skip for now' }));
+  expect(screen.getByRole('button', { name: 'Start Wizard' })).toHaveFocus();
+  await user.keyboard('{Enter}');
+  await pressControl(user, screen.getByRole('button', { name: 'Create Soul' }));
+  await waitFor(() => expect(screen.getByRole('group', { name: 'Overview' })).toHaveFocus());
 });

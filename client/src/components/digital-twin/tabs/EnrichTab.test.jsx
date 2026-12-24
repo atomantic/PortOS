@@ -26,6 +26,7 @@ import {
 import toast from '../../ui/Toast';
 import { getProviders } from '../../../services/apiProviders.js';
 import EnrichTab from './EnrichTab';
+import { pressControl } from '../../../test/pressControl.js';
 
 describe('EnrichTab provider list', () => {
   beforeEach(() => {
@@ -481,4 +482,22 @@ describe('EnrichTab writing analysis results', () => {
     expect(screen.getByText('plain, some jargon')).toBeInTheDocument();
     expect(screen.getByText('Short version:')).toBeInTheDocument();
   });
+});
+
+it('moves keyboard focus from Remove to the writing sample that takes its place', async () => {
+  getProviders.mockResolvedValue({ providers: [] });
+  getDigitalTwinEnrichProgress.mockResolvedValue({ categories: {} });
+  const user = userEvent.setup();
+  render(<MemoryRouter><EnrichTab /></MemoryRouter>);
+  await user.click(await screen.findByRole('button', { name: /Analyze Your Writing/ }));
+  const add = screen.getByRole('button', { name: /Add Another Sample/ });
+  await user.click(add);
+  await user.click(add);
+  await user.type(screen.getByLabelText('Writing sample 3'), 'third');
+
+  await pressControl(user, screen.getByRole('button', { name: 'Remove writing sample 2' }));
+  expect(screen.getByLabelText('Writing sample 2')).toHaveFocus();
+  expect(screen.getByLabelText('Writing sample 2')).toHaveValue('third');
+  await pressControl(user, screen.getByRole('button', { name: 'Remove writing sample 2' }));
+  expect(screen.getByLabelText('Writing sample 1')).toHaveFocus();
 });
