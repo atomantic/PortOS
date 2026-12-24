@@ -224,7 +224,8 @@ export default function CodingTrialsPanel({ disabled }) {
             <button className={buttonClass} disabled={pending || active.status === 'cancelling'}
               onClick={() => changeRun(() => cancelCodingTrials(active.id, { silent: true }))}>Cancel run</button>
           )}
-          {running(active) && <p role="status" className="text-sm text-gray-300">{active.status === 'cancelling' ? 'Cancelling…' : current && fixture ? `${current.model} · ${fixture.label}${(active.passes ?? 1) > 1 ? ` · pass ${active.current.pass}/${active.passes}` : ''} · ${active.current.phase === 'verifying' ? 'Verifying patch' : 'Running harness'}` : 'Preparing fixtures…'}</p>}
+          {running(active) && <p role="status" className="text-sm text-gray-300">{active.status === 'cancelling' ? 'Cancelling…' : current && fixture ? `${current.model} · ${fixture.label} · ${active.current.phase === 'verifying' ? 'Verifying patch' : 'Running harness'}` : 'Preparing fixtures…'}</p>}
+          {running(active) && current && (active.passes ?? 1) > 1 && <p className="text-sm text-gray-400">Pass {active.current.pass}/{active.passes}</p>}
         </div>
         {actionError && <p role="alert" className="text-sm text-amber-300">{actionError.message} {actionError.code === 'CONTAINMENT_UNAVAILABLE' && <Link className="underline" to="/settings/features">Docker containment settings</Link>}</p>}
         {loadError && <ListLoadError what="coding trials" error={loadError} onRetry={load} />}

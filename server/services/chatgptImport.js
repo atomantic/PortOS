@@ -21,7 +21,7 @@
  */
 
 import { join } from 'path';
-import { OWN_WRITING_MIN_WORDS, stripChatgptCitations } from '../lib/chatgptText.js';
+import { CHATGPT_ROLE_LABELS, OWN_WRITING_MIN_WORDS, stripChatgptCitations } from '../lib/chatgptText.js';
 import { readdir, readFile, stat, unlink } from 'fs/promises';
 import { withBackupAssetPublication } from '../lib/backupSnapshotBoundary.js';
 import { atomicWrite, ensureDir, PATHS, tryReadFile, safeJSONParse, safeDate } from '../lib/fileUtils.js';
@@ -29,17 +29,13 @@ import { mapWithConcurrency } from '../lib/mapWithConcurrency.js';
 import { countWords } from '../lib/textUtils.js';
 import { BRAIN_ENTITY_TYPES } from './brain/brainEvents.js';
 import { createMemoryEntry, updateWith, query as queryBrain } from './brain/brainStorage.js';
+import { updateConversationText } from './brain/conversationText.js';
+import { chatgptArchiveRoot, isArchiveName } from './chatgptArchive.js';
 
 const MAX_MEMORY_CONTENT = 9800;
 const CUT_NOTE = '…(transcript truncated — open the full conversation to see everything)';
 const MAX_TITLE_LEN = 200;
 const MAX_TAG_LEN = 50;
-const ROLE_LABEL = { user: 'You', assistant: 'ChatGPT', system: 'System', tool: 'Tool' };
-// Resolve lazily — computing it at module load reads PATHS.brain, which is
-// undefined in suites that mock fileUtils with a partial PATHS (e.g.
-// brain.test.js) and would crash the import. Each call is a cheap path join.
-const importRoot = () => join(PATHS.brain, 'imports', 'chatgpt');
-
 const sanitizeTag = (s) => String(s || '')
   .toLowerCase()
   .replace(/[^a-z0-9-_]+/g, '-')
@@ -194,7 +190,7 @@ export function extractMessages(conversation, { assetResolver = null } = {}) {
  */
 export function formatTranscript(messages) {
   return messages
-    .map((m) => `**${ROLE_LABEL[m.role] || m.role}**:\n${m.text}`)
+    .map((m) => `**${CHATGPT_ROLE_LABELS[m.role] || m.role}**:\n${m.text}`)
     .join('\n\n---\n\n');
 }
 
@@ -315,9 +311,8 @@ const safeFilename = (s) => String(s || 'conversation')
  */
 export async function readArchivedConversation(archiveName) {
   const name = String(archiveName || '');
-  // Reject path traversal — archive names are flat `<safe-id>.json`.
-  if (!/^[a-zA-Z0-9-_]+\.json$/.test(name)) return null;
-  const raw = await tryReadFile(join(importRoot(), name));
+  if (!isArchiveName(name)) return null;
+  const raw = await tryReadFile(join(chatgptArchiveRoot(), name));
   if (!raw) return null;
   return safeJSONParse(raw, null, { allowArray: false });
 }
@@ -353,8 +348,7 @@ const listRecordPaths = async (type) => (await listPaths(join(PATHS.brain, type)
  */
 export async function deleteMemoryAssets({ id, sourceRef, content }, { keepAssets = false } = {}) {
   const ref = String(sourceRef || '');
-  // Reject path traversal — archive names are flat `<safe-id>.json`.
-  const archivePath = /^[a-zA-Z0-9-_]+\.json$/.test(ref) ? join(importRoot(), ref) : null;
+  const archivePath = isArchiveName(ref) ? join(chatgptArchiveRoot(), ref) : null;
   const archive = archivePath && await readFile(archivePath, 'utf8').catch(ignoreMissing(null));
   const stored = new Set(keepAssets ? [] : await readdir(PATHS.brainImportAssets).catch(ignoreMissing([])));
   const linked = new Set(linkedAssetNames(`${content ?? ''}\n${archive ?? ''}`).filter((name) => stored.has(name)));
@@ -377,7 +371,7 @@ export async function deleteMemoryAssets({ id, sourceRef, content }, { keepAsset
     const works = await listPaths(join(PATHS.data, 'writers-room', 'works'));
     const users = await Promise.all([
       ...BRAIN_ENTITY_TYPES.filter((type) => type !== 'memories').map(listRecordPaths),
-      listPaths(importRoot()),
+      listPaths(chatgptArchiveRoot()),
       ...works.map((work) => listPaths(join(work, 'drafts'))),
     ]);
     await readEach(users.flat().filter((path) => archiveInUse || path !== archivePath), keepLinked);
@@ -387,7 +381,11 @@ export async function deleteMemoryAssets({ id, sourceRef, content }, { keepAsset
   const failure = removed.find(({ status }) => status === 'rejected');
   if (failure) throw failure.reason;
   if (linked.size) console.log(`🧠 Removed ${linked.size} orphaned import asset(s) for memory ${id}`);
-  if (archive !== null && !archiveInUse) await unlink(archivePath).catch(ignoreMissing());
+  if (archive !== null && !archiveInUse) {
+    await unlink(archivePath).catch(ignoreMissing());
+    // Never rejects. Rows left by a failure or a stop here go with the next fill.
+    await updateConversationText([ref]);
+  }
 }
 
 /**
@@ -406,8 +404,8 @@ const conversationArchiveName = (summary) => `${safeFilename(summary.id || `conv
  * import archive directory.
  */
 async function archiveConversation(summary, fname = conversationArchiveName(summary)) {
-  await ensureDir(importRoot());
-  const filePath = join(importRoot(), fname);
+  await ensureDir(chatgptArchiveRoot());
+  const filePath = join(chatgptArchiveRoot(), fname);
   const payload = {
     id: summary.id || `conv-${Date.now()}`,
     title: summary.title,
@@ -507,12 +505,12 @@ const longestOwnMessage = new Map();
  * without the archives could not fill the field, and the Brain checksums would never match.
  */
 export async function listOwnWriting() {
-  const names = await readdir(importRoot()).catch((err) => {
+  const names = await readdir(chatgptArchiveRoot()).catch((err) => {
     if (err.code === 'ENOENT') return [];
     throw err;
   });
   const counts = await mapWithConcurrency(names, 16, async (name) => {
-    const info = await stat(join(importRoot(), name)).catch(() => null);
+    const info = await stat(join(chatgptArchiveRoot(), name)).catch(() => null);
     if (!info) return [name, 0];
     const stamp = `${info.mtimeMs}:${info.size}`;
     if (longestOwnMessage.get(name)?.stamp !== stamp) {
@@ -542,7 +540,7 @@ export async function importConversations(parsed, options = {}) {
     .filter(Boolean);
   const skipEmpty = options.skipEmpty !== false;
 
-  await ensureDir(importRoot());
+  await ensureDir(chatgptArchiveRoot());
 
   // Upsert by conversation id (sourceRef == archive filename), keyed BEFORE the
   // loop so a re-import of the same export — or a newer export overlapping
@@ -554,6 +552,7 @@ export async function importConversations(parsed, options = {}) {
   }
 
   const results = [];
+  const written = new Set();
   let imported = 0;
   let updated = 0;
   let unchanged = 0;
@@ -590,6 +589,7 @@ export async function importConversations(parsed, options = {}) {
             ));
           }
         });
+        written.add(archiveName);
         archived += 1;
       }
       results.push({
@@ -607,6 +607,7 @@ export async function importConversations(parsed, options = {}) {
     }
 
     archived += 1;
+    written.add(archiveName);
 
     const tags = [
       ...baseTags,
@@ -671,6 +672,8 @@ export async function importConversations(parsed, options = {}) {
     imported += 1;
   }
 
+  await updateConversationText(written);
+
   return {
     ok: true,
     imported,
@@ -678,7 +681,7 @@ export async function importConversations(parsed, options = {}) {
     unchanged,
     skipped,
     archived,
-    archiveDir: importRoot(),
+    archiveDir: chatgptArchiveRoot(),
     results
   };
 }

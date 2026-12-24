@@ -1227,6 +1227,110 @@ describe('usePostSession — Learn cards', () => {
   });
 });
 
+describe('usePostSession — stale composed dueOnly memory drills', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    sessionStorage.clear();
+  });
+
+  it('skips a stale composed memory drill during nextDrill and advances to the following drill', async () => {
+    const staleErr = Object.assign(new Error('No due memory items remain for this drill'), {
+      status: 409,
+      code: 'MEMORY_NO_DUE_ITEMS',
+    });
+    generatePostDrill
+      .mockResolvedValueOnce({
+        type: 'doubling-chain',
+        config: { startValue: 2, steps: 1 },
+        questions: [{ prompt: '2 x 2', expected: 4 }],
+      })
+      .mockRejectedValueOnce(staleErr)
+      .mockResolvedValueOnce({
+        type: 'multiplication',
+        config: { count: 1 },
+        questions: [{ prompt: '3 x 4', expected: 12 }],
+      });
+
+    const { result } = renderHook(() => usePostSession());
+    await act(async () => {
+      await result.current.startSession({
+        drills: [
+          { type: 'doubling-chain', config: { steps: 1 }, timeLimitSec: 60 },
+          { type: 'memory-sequence', config: { count: 3, memoryItemId: 'stale-item', dueOnly: true }, timeLimitSec: 90 },
+          { type: 'multiplication', config: { count: 1 }, timeLimitSec: 60 },
+        ],
+      });
+    });
+
+    act(() => { result.current.submitAnswer('4'); });
+    expect(result.current.state).toBe('between-drills');
+
+    await act(async () => { await result.current.nextDrill(); });
+    expect(result.current.state).toBe('drilling');
+    expect(result.current.currentDrill?.type).toBe('multiplication');
+    expect(result.current.drills).toHaveLength(2);
+    expect(result.current.drillError).toBeNull();
+  });
+
+  it('completes cleanly when the last remaining drill is a stale composed memory drill', async () => {
+    const staleErr = Object.assign(new Error('No due memory items remain for this drill'), {
+      status: 409,
+      code: 'MEMORY_NO_DUE_ITEMS',
+    });
+    generatePostDrill
+      .mockResolvedValueOnce({
+        type: 'doubling-chain',
+        config: { startValue: 2, steps: 1 },
+        questions: [{ prompt: '2 x 2', expected: 4 }],
+      })
+      .mockRejectedValueOnce(staleErr);
+
+    const { result } = renderHook(() => usePostSession());
+    await act(async () => {
+      await result.current.startSession({
+        drills: [
+          { type: 'doubling-chain', config: { steps: 1 }, timeLimitSec: 60 },
+          { type: 'memory-sequence', config: { count: 3, memoryItemId: 'stale-item', dueOnly: true }, timeLimitSec: 90 },
+        ],
+      });
+    });
+
+    act(() => { result.current.submitAnswer('4'); });
+    await act(async () => { await result.current.nextDrill(); });
+    expect(result.current.state).toBe('complete');
+    expect(result.current.drillResults).toHaveLength(1);
+    expect(result.current.sessionScore).toBeGreaterThan(0);
+  });
+
+  it('skips a stale leading composed memory drill in startSession and starts the next drill', async () => {
+    const staleErr = Object.assign(new Error('No due memory items remain for this drill'), {
+      status: 409,
+      code: 'MEMORY_NO_DUE_ITEMS',
+    });
+    generatePostDrill
+      .mockRejectedValueOnce(staleErr)
+      .mockResolvedValueOnce({
+        type: 'doubling-chain',
+        config: { startValue: 2, steps: 1 },
+        questions: [{ prompt: '2 x 2', expected: 4 }],
+      });
+
+    const { result } = renderHook(() => usePostSession());
+    await act(async () => {
+      await result.current.startSession({
+        drills: [
+          { type: 'memory-sequence', config: { count: 3, memoryItemId: 'stale-item', dueOnly: true }, timeLimitSec: 90 },
+          { type: 'doubling-chain', config: { steps: 1 }, timeLimitSec: 60 },
+        ],
+      });
+    });
+
+    expect(result.current.state).toBe('drilling');
+    expect(result.current.currentDrill?.type).toBe('doubling-chain');
+    expect(result.current.drills).toHaveLength(1);
+  });
+});
+
 describe('usePostSession — run-generation guard for deferred saves', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -1381,4 +1485,3 @@ describe('usePostSession — run-generation guard for deferred saves', () => {
     });
   });
 });
-

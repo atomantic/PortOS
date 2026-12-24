@@ -320,6 +320,18 @@ describe('Film', () => {
     expect(fullScreenplay().value).toBe(original.replace('4s | Long lens.', '8.5s | Handheld').replace('drifts', 'docks'));
   });
 
+  it('opens the shot editor for a click made the moment the page shows', async () => {
+    const observer = new MutationObserver(() => {
+      const button = screen.queryByRole('button', { name: 'Edit shot', exact: true });
+      if (!button) return;
+      observer.disconnect();
+      button.click();
+    });
+    observer.observe(document.body, { childList: true, subtree: true });
+    open('/film/example/shot/pier');
+    expect(await waitFor(durationField)).toBeInTheDocument();
+  });
+
   it('turns a provisional shot into a uniquely named stable shot when retiming it from the rail', async () => {
     const original = 'EXT. SEA\nA boat drifts.\n\nINT. CABIN\n[[SHOT shot-1 5s]]\nA door opens.';
     open('/film/example/shot/auto-1', { ...draft, activeDraftBody: original });

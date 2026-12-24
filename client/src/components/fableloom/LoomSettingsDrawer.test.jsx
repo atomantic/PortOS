@@ -112,7 +112,8 @@ describe('LoomSettingsDrawer rewrite', () => {
 
     expect(await screen.findByText('Rewriting episode 1 of 1 — Pilot…')).toBeInTheDocument();
     release[0]({ loom, rewritten: 20, episodeRemaining: 5, remaining: 5, capped: true });
-    expect(await screen.findByText('Rewriting episode 1 of 1 — Pilot… 5 scenes left in it.')).toBeInTheDocument();
+    expect(await screen.findByText('5 scenes left in it.', { exact: false })).toHaveTextContent('Rewriting episode 1 of 1 — Pilot… 5 scenes left in it.');
+    expect(screen.getByText('Rewriting episode 1 of 1 — Pilot…')).toHaveAttribute('role', 'status');
     release[1]({ loom, rewritten: 5, episodeRemaining: 0, remaining: 0, capped: false });
     await waitFor(() => expect(toast.success).toHaveBeenCalled());
   });

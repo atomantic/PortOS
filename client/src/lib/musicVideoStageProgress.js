@@ -3,15 +3,13 @@ import {
   AUTONOMOUS_CHECKPOINT_LABELS, AUTONOMOUS_LYRICS_STEP_LABELS, AUTONOMOUS_SONG_STEP_LABELS,
 } from './musicVideoAutonomous.js';
 import { formatCount } from './formatters.js';
-import { isNonBlankStr } from './textUtils';
 import { modeLabel } from './imageGenModes.js';
 import { latestMusicVideoReviewDraft } from '../../../server/lib/musicVideo/musicVideoReviewDraft.js';
 import { supersededStillsCheckpoint } from '../../../server/lib/musicVideo/musicVideoAutonomous.js';
-import { finishedOutside, finishedOutsideCovers } from '../../../server/lib/musicVideo/musicVideoFinishedOutside.js';
 import { shotSheetDoneProgress } from '../../../server/lib/musicVideo/musicVideoShotSheet.js';
-import { previzCoversShots } from '../../../server/lib/musicVideo/musicVideoPreviz.js';
 import {
-  RESUMABLE_RUN_STATUSES, FOOTAGE_OPTIONAL_MODES, currentRun, footageReady, codeComposed, blenderShotsDone, selectCurrentStage, shotsFacts,
+  RESUMABLE_RUN_STATUSES, FOOTAGE_OPTIONAL_MODES, currentRun, footageReady, codeComposed, blenderShotsDone, selectCurrentStage,
+  stageDoneState, artDirectionGaps, lyricSetupState, filmFinished, approvalWaiting, pilotProofParked, unattendedRunSetUp, hasDocumentShots,
 } from '../../../server/lib/musicVideo/musicVideoStageSelection.js';
 import { RUN_STATUS_LABELS } from './musicVideoRunStatus.js';
 
@@ -29,10 +27,10 @@ export const MUSIC_VIDEO_STAGES = [
   { id: 'story', label: 'Story', title: 'Story', optional: true, doneWhen: 'Done when the story direction is ready; this step is optional.' },
   { id: 'setup', label: 'Song', title: 'Song', doneWhen: 'Done when the track is analyzed and every lyric word is timed to the vocal.' },
   { id: 'board', label: 'Storyboard', title: 'Storyboard', doneWhen: 'Done when timed shots cover the whole song, each with its action, staging, camera and lyric.' },
-  { id: 'cast-sets', label: 'Look', title: 'Look', doneWhen: 'Done when the art direction is written, a visual guide is chosen, and you approve it.' },
+  { id: 'cast-sets', label: 'Look', title: 'Look', doneWhen: 'Done when the art direction is written and a visual guide is chosen, or every shot has its picture.' },
   { id: 'previz', label: 'Previz', title: 'Previz', optional: true, doneWhen: 'Done when every shot has a greybox previz cut, or when you skip previz; this step is optional.' },
   { id: 'produce', label: 'Shots', title: 'Shots', doneWhen: 'Done when the shots and composition are ready.' },
-  { id: 'review', label: 'Final render', title: 'Final render', doneWhen: 'Done when the full video is rendered from the approved plan and is up to date.' },
+  { id: 'review', label: 'Final render', title: 'Final render', doneWhen: 'Done when the full video is rendered and up to date.' },
   { id: 'publish', label: 'Publish', title: 'Publish', doneWhen: 'Done when every platform you turned on has a post.' },
 ];
 
@@ -127,18 +125,7 @@ export function castSetsPhase(cast) {
   return CAST_WORKING.has(cast.status) ? 'building' : 'settled';
 }
 
-export { footageReady };
-
-/**
- * Whether the header sends the director to an approval panel: the project has a
- * track and analysis, something is left to approve (or a pilot proof is parked),
- * and nothing else owns the header (a render, kickoff, running production, the
- * Cast & Sets build, or a stage action of its own).
- */
-function shouldJumpToReview(project, { run, art, board, pilotParked, busy, ownAction }) {
-  return !busy && !ownAction && !finishedOutside(project) && projectHasAudio(project) && !!project.audioAnalysis
-    && !CAST_WORKING.has(project.castAndSets?.status) && (art || board || pilotParked) && run?.status !== 'running';
-}
+export { footageReady, artDirectionGaps, lyricSetupState };
 
 const autonomousChipLabel = (auto, { phase, step }) => {
   if (phase === 'running') return step ? `Autonomous run: ${step.toLowerCase()}` : 'Autonomous run running';
@@ -231,72 +218,29 @@ export const resolveStageParam = (value) => (isStageId(value) || MUSIC_VIDEO_PAG
 export { FOOTAGE_OPTIONAL_MODES, codeComposed, blenderShotsDone };
 
 /**
- * Lyric half of Setup: storyboard approval needs lyrics imported and their word
- * timings verified (or an explicit instrumental exception). `readiness.alignment`
- * is the server's verdict; the draft is the fallback before readiness loads.
- * `ok` also holds once the storyboard is approved, which implies both.
- */
-export function lyricSetupState(project, readiness = project?.productionReadiness) {
-  const draft = project?.productionReview?.draft || {};
-  const instrumental = draft.lyricsMode === 'instrumental';
-  const lines = (project?.lyricCues || []).filter((cue) => isNonBlankStr(cue.text)).length;
-  const alignment = readiness?.alignment?.status || (instrumental ? 'instrumental' : draft.timingStatus === 'verified' ? 'verified' : 'provisional');
-  const imported = instrumental || lines > 0;
-  const verified = alignment === 'verified' || alignment === 'instrumental';
-  return { instrumental, lines, alignment, imported, verified, ok: !!readiness?.storyboard?.approved || (imported && verified) };
-}
-
-/**
  * Each stage's state derived from the project record — `done`, `blocked`
  * (stopped and needs the director), `active` (the stage the project is in), or
  * `todo`, with `stale` when an approval it owns was given on inputs that have
- * changed since — plus `current`, the first stage that is not done. A live production
- * run owns the project, so it pins `current` to Produce.
- *
- * Plan (`board`) is done once timed shots cover the song. Shots (`produce`)
- * is done once the storyboard is approved, the footage is in and the
- * composition is ready, and, once the shot sheet is in use, every shot is
- * marked Done on it. Its animated proof is an optional check: neither Shots
- * nor the final render waits on a proof approval.
+ * changed since and an unattended run is set up — plus `current`, the first
+ * stage that is not done. A live production run owns the project, so it pins
+ * `current` to Produce. `stageDoneState` holds what finishes each step; the
+ * approvals do not (#25767).
  */
 export function deriveStages(project, readiness = project?.productionReadiness, publish = {}) {
-  const cast = project?.castAndSets || null;
   const run = currentProductionRun(project);
-  const planned = !!readiness?.storyboard.approved;
-  const shotsPlanned = (project?.scenes || []).length > 0 && !!readiness && !problemItemsOf(readiness.storyboard).some((p) => p.code !== ART_APPROVAL_CODE);
-  const castStopped = castSetsPhase(cast) === 'stopped';
-  const castDone = !!readiness?.art.approved;
-  const { produceDone, liveRun } = shotsFacts(project, { planned, run });
-  const done = {
-    setup: projectHasAudio(project) && !!project?.audioAnalysis && lyricSetupState(project, readiness).ok,
-    story: !!(project?.concept?.prompt?.trim() || project?.storySummary?.trim() || project?.treatment?.brief?.premise?.trim()),
-    'cast-sets': castDone,
-    // Reopened for rework, the storyboard waits for Rework done whatever else is done.
-    board: (planned || shotsPlanned) && !project?.storyboardReopenedAt,
-    // Optional: every timed shot has a cut in the greybox previz, or the director skipped previz.
-    previz: previzCoversShots(project) || !!project?.previzSkippedAt,
-    // Once the shot sheet is in use, Shots also waits on every shot being marked Done there.
-    produce: produceDone,
-    // A render made before later scene edits no longer counts as the final video.
-    review: !!project?.renderHistoryId && !isFinalRenderStale(project),
-    // #9281/#9282: published once every enabled platform has a recorded post.
-    publish: publishPlatformProgress(project, publish).done,
-  };
-  // Finished outside PortOS: the steps it made elsewhere count as done, with no approval to go stale.
-  const external = !!finishedOutside(project);
-  if (external) for (const id of Object.keys(done)) if (finishedOutsideCovers(project, id)) done[id] = true;
-  if (external) { done.story = true; done.previz = true; }
+  // #9281/#9282: published once every enabled platform has a recorded post.
+  const { done, liveRun } = stageDoneState(project, readiness, { published: publishPlatformProgress(project, publish).done });
   const blocked = {
-    'cast-sets': castStopped,
+    'cast-sets': castSetsPhase(project?.castAndSets || null) === 'stopped',
     produce: !!run && RUN_BLOCKED_STATUSES.has(run.status),
   };
   // Approved earlier, inputs changed since (#10141): the tab says so rather than
   // reading as never done. The check-in sheet stays approved while stale.
-  const stale = external ? {} : {
+  const stale = !unattendedRunSetUp(project) ? {} : {
     'cast-sets': !!readiness?.art?.stale || !!readiness?.castAndSets?.stale,
     produce: !!readiness?.storyboard?.stale,
   };
-  const current = selectCurrentStage(project, done, { liveRun });
+  const current = selectCurrentStage(done, { liveRun });
   const stages = MUSIC_VIDEO_STAGES.map((stage) => {
     let state = 'todo';
     if (done[stage.id] && !(stage.id === current && liveRun)) state = 'done';
@@ -371,10 +315,9 @@ function workingAction({ kickoffStep, planning }) {
  * keeps the header off the panel. With no art direction written yet there is
  * nothing to review either (`artUnwritten`): a project whose sheet was never
  * built (planned from a treatment, say) builds it first. `pilotParked` sends the
- * director to the optional animated proof only while a production run is parked
- * on its pilot before paid bulk generation. `planUnfinished`: shots planned with
- * gaps (timing, staging, lyric anchors) are finished on Plan before the board
- * is approved.
+ * director to the animated proof only while a production run is parked on its
+ * pilot before paid bulk generation. `planUnfinished`: shots planned with gaps
+ * (timing, staging, lyric anchors) are finished on Plan before anything later.
  */
 function approvalNeeds(project, readiness, run) {
   const scenes = project.scenes || [];
@@ -383,15 +326,13 @@ function approvalNeeds(project, readiness, run) {
   const artUnwritten = art && !artDirectionGaps(project).ready;
   const castPhase = castSetsPhase(project.castAndSets || null);
   const castNeedsOwnAction = art && (castPhase === 'review' || castPhase === 'stopped'
-    || (castPhase === 'absent' && (scenes.length === 0 || (artUnwritten && !project.automation))));
-  // A document storyboard brings its shots from the authored source, so it has nothing to plan on the board.
-  const draftReview = project.productionReview?.draft || {};
-  const documentShots = draftReview.storyboardSource === 'document' && (draftReview.storyboard || []).length > 0;
+    || (castPhase === 'absent' && scenes.length === 0));
+  const documentShots = hasDocumentShots(project);
   // Plan comes before Look, so an unplanned board is the director's own action whatever the art's state.
   const boardNeedsOwnAction = board && scenes.length === 0 && !documentShots;
-  const pilotParked = !!run && RESUMABLE_RUN_STATUSES.has(run.status) && !!run.pilot?.scenes?.length && !readiness?.proof?.approved;
-  const planUnfinished = board && scenes.length > 0 && !documentShots && problemItemsOf(readiness?.storyboard).some(planProblem);
-  return { art, board, artUnwritten, castPhase, ownAction: castNeedsOwnAction || boardNeedsOwnAction, pilotParked, planUnfinished };
+  const planUnfinished = board && !filmFinished(project) && scenes.length > 0 && !documentShots
+    && problemItemsOf(readiness?.storyboard).some(planProblem);
+  return { art, board, artUnwritten, castPhase, ownAction: castNeedsOwnAction || boardNeedsOwnAction, pilotParked: pilotProofParked(run, readiness), planUnfinished };
 }
 
 const kickoffAction = (kickoffBlockedReason) => ({ id: 'kickoff', kind: 'run', label: 'Run autopilot', shortLabel: 'Autopilot', disabled: !!kickoffBlockedReason, reason: kickoffBlockedReason || undefined });
@@ -417,13 +358,23 @@ function castSetsNextAction({ project, castPhase, kickoffBlockedReason }) {
   if (castPhase === 'stopped') return { id: 'resume-cast-sets', kind: 'run', label: 'Resume cast & sets', shortLabel: 'Resume' };
   if (castPhase === 'building') return { id: 'busy', kind: 'run', label: 'Building cast & sets…', shortLabel: 'Building…', disabled: true };
   if (castPhase === 'absent' && !project.automation) return { id: 'start-cast-sets', kind: 'run', label: 'Link cast & sets', shortLabel: 'Build', ...analyzeFirst(project) };
-  return kickoffAction(kickoffBlockedReason);
+  if (castPhase === 'absent' && !(project.scenes || []).length) return kickoffAction(kickoffBlockedReason);
+  // The sheet is settled (or skipped): what keeps the Look open is its direction or guide.
+  return artDirectionGaps(project).missing.length
+    ? { id: 'write-art-direction', kind: 'goto', stage: 'cast-sets', anchor: ART_DIRECTION_ANCHOR, label: 'Write art direction', shortLabel: 'Write art' }
+    : { id: 'choose-visual-guide', kind: 'goto', stage: 'cast-sets', anchor: LOOK_GUIDES_ANCHOR, label: 'Choose a visual guide', shortLabel: 'Guide' };
 }
 
 // An autopilot project with nothing planned yet is the run's to start (or its Cast & Sets check-in to settle).
-const boardNextAction = (args) => (args.project.automation && !(args.project.scenes || []).length && args.castPhase !== 'settled'
-  ? castSetsNextAction(args)
-  : { id: 'plan', kind: 'run', label: 'Plan the shots', shortLabel: 'Plan', ...analyzeFirst(args.project) });
+// Shots that exist but leave the step open (rework, a stale manifest) are finished on the step itself.
+function boardNextAction(args) {
+  const { project, castPhase } = args;
+  const scenes = (project.scenes || []).length;
+  if (project.automation && !scenes && castPhase !== 'settled') return castSetsNextAction(args);
+  return scenes || hasDocumentShots(project)
+    ? { id: 'finish-plan', kind: 'goto', stage: 'board', label: 'Finish the storyboard', shortLabel: 'Storyboard' }
+    : { id: 'plan', kind: 'run', label: 'Plan the shots', shortLabel: 'Plan', ...analyzeFirst(project) };
+}
 
 // The composition step's name by render mode; concat and the other footage-only modes add typography.
 const COMPOSE_LABELS = {
@@ -484,7 +435,8 @@ export function deriveNextAction(project, {
   const resumable = !!run && RESUMABLE_RUN_STATUSES.has(run.status);
   const busy = renderActive || kickoffRunning;
   if (needs.planUnfinished && !busy && !resumable) return { id: 'finish-plan', kind: 'goto', stage: 'board', label: 'Finish the storyboard', shortLabel: 'Storyboard' };
-  if (shouldJumpToReview(project, { run, art: needs.art, board: needs.board, pilotParked: needs.pilotParked, busy, ownAction: needs.ownAction })) {
+  // Approvals are asked for only while a run or autopilot is stopped on one.
+  if (!busy && !needs.ownAction && (needs.art || needs.board || needs.pilotParked) && approvalWaiting(project, run, readiness)) {
     return reviewProductionAction(needs);
   }
   if (resumable) return productionRunAction(run);
@@ -497,25 +449,12 @@ export function deriveNextAction(project, {
   return (STAGE_NEXT_ACTIONS[current] || finalRenderAction)({ project, readiness, publish, run, castPhase: needs.castPhase, kickoffBlockedReason, renderBlockedByOther });
 }
 
-// The editable art-direction fields the art approval needs before art can be approved.
-export const ART_DIRECTION_FIELDS = [['cast', 'cast'], ['environments', 'sets'], ['visualLanguage', 'visual language'], ['motionLanguage', 'motion']];
+export { ART_DIRECTION_FIELDS } from '../../../server/lib/musicVideo/musicVideoStageSelection.js';
 /** Where the Look step's art-direction fields and its visual-guide files are on the page. */
 export const ART_DIRECTION_ANCHOR = 'mv-art-direction-editor';
 export const LOOK_GUIDES_ANCHOR = 'mv-look-guides';
 export const CAST_CHECKIN_ANCHOR = 'mv-cast-checkin';
 export const SHOT_SHEET_ANCHOR = 'mv-shot-sheet';
-/**
- * What the art approval is still waiting on before there is anything to
- * approve: the unwritten art-direction fields (`missing`, by label) and the
- * chosen visual guide (null when none is chosen or it was deleted). `ready`
- * is true once both exist; until then the approval has nothing to show.
- */
-export function artDirectionGaps(project) {
-  const draft = project?.productionReview?.draft || {};
-  const missing = ART_DIRECTION_FIELDS.filter(([key]) => !isNonBlankStr(draft[key])).map(([, label]) => label);
-  const guide = (project?.devArtifacts || []).find((a) => a.id === draft.guideArtifactId && !a.deleted) || null;
-  return { missing, guide, ready: missing.length === 0 && !!guide };
-}
 /** "Approved earlier — changed since: concept, scene 3 prompt" for an approval whose inputs moved; null otherwise. */
 export function staleApprovalText(stale) {
   if (!stale) return null;

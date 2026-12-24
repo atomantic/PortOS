@@ -139,7 +139,7 @@ export default function VoiceCompactBar({
             <div role="log" aria-live="polite" aria-label="Conversation" className="space-y-2">
               {history.map((turn, i) => (
                 <div key={i} className={turn.role === 'user' ? 'text-port-text-muted' : 'text-port-text'}>
-                  <span className="text-[10px] uppercase tracking-wide opacity-60 mr-2">
+                  <span className="text-[10px] uppercase tracking-wide mr-2">
                     {turn.role === 'user' ? 'you' : 'assistant'}
                   </span>
                   <VoiceTurnContent turn={turn} />
@@ -148,7 +148,7 @@ export default function VoiceCompactBar({
             </div>
             {interimTranscript && (
               <div aria-hidden="true" className="text-port-text-muted italic">
-                <span className="text-[10px] uppercase tracking-wide opacity-60 mr-2">you</span>
+                <span className="text-[10px] uppercase tracking-wide mr-2">you</span>
                 {interimTranscript}
               </div>
             )}

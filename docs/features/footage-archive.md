@@ -26,7 +26,7 @@ read this instance only; there is no background sync or live embed.
    the regular media picker. The gallery copy preserves provenance and follows
    ordinary gallery sharing rules. **Export MP4** saves a browser copy.
 4. A complete rights-reviewed manifest, when available, can be loaded under
-   **Import a catalog file or export JSON**. Import replaces catalog metadata
+   **Import catalog file / export JSON**. Import replaces catalog metadata
    but does not add or delete local files. Keep the original source and credit;
    use **Download catalog JSON** on the archive instance and import it on other
    installs to keep those instances metadata-only.

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { getHarnessUpdateReference } from '../../services/apiHarnesses.js';
 import { timeAgo } from '../../lib/formatters';
+import useSwapFocus from '../../hooks/useSwapFocus.js';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -22,6 +23,7 @@ export default function HarnessUpdateControl({ harness, warningDays, onWarningDa
   const managedGrok = harness.managedGrok === true;
   const [reference, setReference] = useState(null);
   const [confirming, setConfirming] = useState(false);
+  const updateRef = useSwapFocus(confirming);
   const [attempt, setAttempt] = useState(0);
   const wasDisabled = useRef(disabled);
   useEffect(() => {
@@ -68,7 +70,7 @@ export default function HarnessUpdateControl({ harness, warningDays, onWarningDa
         <option value={0}>Off</option><option value={1}>Under 1 day</option><option value={3}>Under 3 days</option><option value={7}>Under 7 days</option>
       </select>
     </label>}
-    {!confirming ? <button type="button" onClick={() => setConfirming(true)} disabled={disabled || !reference?.ticket || changed}
+    {!confirming ? <button ref={updateRef} type="button" onClick={() => setConfirming(true)} disabled={disabled || !reference?.ticket || changed}
       className="rounded border border-port-accent/30 px-3 py-2 text-port-accent disabled:opacity-40">Update {harness.label}</button> : <div className="space-y-2 rounded border border-port-warning/30 p-2">
       {young && <p className="text-port-warning">The npm reference was published less than {warningDays} {warningDays === 1 ? 'day' : 'days'} ago.</p>}
       {ageUnknown && <p className="text-port-warning">The npm release age is unknown, so the warning window cannot be checked.</p>}
@@ -78,7 +80,7 @@ export default function HarnessUpdateControl({ harness, warningDays, onWarningDa
       {showAgeWarning && <p>If you believe a security issue is urgent, you can choose to update now.</p>}
       <p>Updating does not wait for running agents. Most keep working on the version they started with, but one that loads files from the harness mid-run, or starts during the update, can fail and need a retry.</p>
       <div className="flex flex-wrap gap-2">
-        <button type="button" onClick={() => setConfirming(false)} className="rounded border border-port-border px-3 py-2">Wait</button>
+        <button ref={updateRef} type="button" onClick={() => setConfirming(false)} className="rounded border border-port-border px-3 py-2">Wait</button>
         {showAgeWarning && <button type="button" onClick={() => onUpdate({ ...harness, ticket: reference.ticket })} disabled={disabled || changed}
           className="rounded border border-port-border px-3 py-2 text-gray-300 disabled:opacity-40">Update now anyway</button>}
         <button type="button" onClick={() => onUpdate({ ...harness, ticket: reference.ticket })} disabled={disabled || changed}

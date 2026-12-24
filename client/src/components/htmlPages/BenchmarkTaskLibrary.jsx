@@ -3,6 +3,7 @@ import { Library, Pencil, Plus, Trash2 } from '../icons';
 import InlineConfirmRow from '../ui/InlineConfirmRow';
 import toast from '../ui/Toast';
 import { createHtmlStoryTask, deleteHtmlStoryTask, updateHtmlStoryTask } from '../../services/apiHtmlPages.js';
+import useSwapFocus from '../../hooks/useSwapFocus.js';
 
 // Mirrors htmlStoryTaskSchema: 5 s to 5 min, a title of at most 80 characters, and a seed within the page-brief cap.
 const MIN_SEC = 5;
@@ -20,7 +21,7 @@ const KINDS = [
 const kindLabel = (mode) => KINDS.find((kind) => kind.id === mode)?.label || KINDS[0].label;
 
 /** The fields for a new task or an edit. `task` is the saved task being edited, or null for a new one. */
-function TaskForm({ task, seedMax, onSaved, onCancel }) {
+function TaskForm({ task, seedMax, onSaved, onCancel, ref }) {
   const formId = useId();
   const [title, setTitle] = useState(task?.runLabel || '');
   const [mode, setMode] = useState(task?.mode || 'fixed');
@@ -56,7 +57,7 @@ function TaskForm({ task, seedMax, onSaved, onCancel }) {
       <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_8rem]">
         <label htmlFor={`${formId}-title`} className="space-y-1 text-xs text-gray-400">
           <span>Title</span>
-          <input id={`${formId}-title`} value={title} maxLength={TITLE_MAX} onChange={(e) => setTitle(e.target.value)} className={fieldClass} />
+          <input ref={ref} id={`${formId}-title`} value={title} maxLength={TITLE_MAX} onChange={(e) => setTitle(e.target.value)} className={fieldClass} />
         </label>
         <label htmlFor={`${formId}-length`} className="space-y-1 text-xs text-gray-400">
           <span>Length (s)</span>
@@ -143,6 +144,7 @@ function TaskRow({ task, selected, onUse, onEdit, onRemoved }) {
  */
 export default function BenchmarkTaskLibrary({ challenges, selectedId, onUse, onSaved, onRemoved, seedMax }) {
   const [editing, setEditing] = useState(null);
+  const newTaskRef = useSwapFocus(!!editing);
   const [open, setOpen] = useState(false);
   const builtIn = challenges.filter((task) => !task.custom);
   const own = challenges.filter((task) => task.custom);
@@ -156,9 +158,9 @@ export default function BenchmarkTaskLibrary({ challenges, selectedId, onUse, on
       {open && (
       <div className="mt-2 space-y-3">
         {editing ? (
-          <TaskForm key={editing === 'new' ? 'new' : editing.id} task={editing === 'new' ? null : editing} seedMax={seedMax} onSaved={saved} onCancel={() => setEditing(null)} />
+          <TaskForm ref={newTaskRef} key={editing === 'new' ? 'new' : editing.id} task={editing === 'new' ? null : editing} seedMax={seedMax} onSaved={saved} onCancel={() => setEditing(null)} />
         ) : (
-          <button type="button" onClick={() => setEditing('new')} className={`${smallButton} border-dashed`}><Plus size={12} aria-hidden="true" /> New task</button>
+          <button ref={newTaskRef} type="button" onClick={() => setEditing('new')} className={`${smallButton} border-dashed`}><Plus size={12} aria-hidden="true" /> New task</button>
         )}
         <section aria-label="Your tasks" className="space-y-2">
           <h3 className="text-xs font-semibold uppercase tracking-wide text-gray-500">Yours</h3>

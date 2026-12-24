@@ -10,7 +10,7 @@ import {
   projectHasAudio, publishPlatformProgress, publishRowAnchor, staleApprovalText,
 } from './musicVideoStageProgress.js';
 import { supersededStillsCheckpoint } from '../../../server/lib/musicVideo/musicVideoAutonomous.js';
-import { FINISHED_OUTSIDE_RERENDER_NOTE, finishedOutside, finishedOutsideCovers } from '../../../server/lib/musicVideo/musicVideoFinishedOutside.js';
+import { stageDoneState, unattendedRunSetUp } from '../../../server/lib/musicVideo/musicVideoStageSelection.js';
 import { coldOpenScenes, normalizePreMusic, shotNumbers, songScenes } from '../../../server/lib/musicVideo/musicVideoColdOpen.js';
 import { shotCameraLabel } from '../../../server/lib/cameraMovements.js';
 import { shotSheetDoneProgress } from '../../../server/lib/musicVideo/musicVideoShotSheet.js';
@@ -317,11 +317,12 @@ const castDirectionRow = (phase, context) => CAST_DIRECTION_ROWS[phase](context)
  */
 function approvalItem(project, readiness, key, label, waitingText) {
   const approved = !!readiness?.[key]?.approved;
-  const stale = staleApprovalText(readiness?.[key]?.stale);
+  const stale = unattendedRunSetUp(project) ? staleApprovalText(readiness?.[key]?.stale) : null;
   const blocker = problemItemsOf(readiness?.[key]).find(notFeedback)?.message || changeRequestBlocker(openChangeRequests(project, key));
   const keepable = !!stale && !approved && !blocker && key !== 'proof';
   return {
-    id: `approve-${key}`, label: `${label} approved`, done: approved, stale: !!stale,
+    // Approvals gate unattended runs, never the step (#25767).
+    id: `approve-${key}`, label: `${label} approved (needed before an unattended run)`, done: approved, stale: !!stale, optional: true,
     detail: approved || !readiness ? null : (stale ? (keepable ? stale : `${stale} Re-approve in the editor below.`) : blocker || waitingText),
     ...(keepable
       ? { action: { label: 'Keep approved', run: 'keep-approval', stage: key, hint: 'Approve it again as it is now.' },
@@ -385,7 +386,7 @@ function castSetsChecklist({ project, readiness }) {
   return [
     { id: 'direction', label: 'Art direction written', done: missing.length === 0, ...direction },
     { id: 'guide', label: guide ? `Visual guide chosen: ${guide.title || guide.filename || 'sheet'}${guide.version ? ` v${guide.version}` : ''}` : 'Visual guide chosen', done: !!guide, ...guideRow },
-    feedbackItem(project, 'art', readiness),
+    feedbackItem(project, 'art', readiness, { optional: true }),
     waiting ? { ...approve, detail: 'Opens once the art direction is written and a guide is chosen.', action: null } : approve,
   ].filter(Boolean);
 }
@@ -463,15 +464,15 @@ function produceChecklist({ project, readiness, scenes, mode }) {
   // Optional: never counted toward the step being done.
   if (proofReviewInUse(project, readiness)) {
     const proofApproval = approvalItem(project, readiness, 'proof', 'Animated proof', null);
-    items.push({ ...proofApproval, label: proofApproval.done ? proofApproval.label : 'Animated proof (optional)', optional: true, detail: null });
+    items.push({ ...proofApproval, label: proofApproval.done ? proofApproval.label : 'Animated proof (optional)', detail: null });
   }
   return items;
 }
 
-function reviewChecklist({ project, readiness }) {
+function reviewChecklist({ project }) {
   return [{
     id: 'final', label: 'Final video rendered', done: !!project.renderHistoryId && !isFinalRenderStale(project),
-    detail: isFinalRenderStale(project) ? `${STALE_RENDER_MESSAGE}.${finishedOutside(project) && !(readiness?.renderable ?? readiness?.readyForProduction) ? ` ${FINISHED_OUTSIDE_RERENDER_NOTE}` : ''}` : null,
+    detail: isFinalRenderStale(project) ? `${STALE_RENDER_MESSAGE}.` : null,
     action: project.renderHistoryId && !isFinalRenderStale(project) ? null : { label: project.renderHistoryId ? 'Re-render' : 'Render', anchor: 'mv-final-video' },
   }];
 }
@@ -523,14 +524,12 @@ export function stageHasChecklist(stageId) {
  */
 export function stageChecklist(stageId, project, readiness = project?.productionReadiness, publish = {}) {
   if (!project) return [];
-  const external = finishedOutsideCovers(project, stageId) ? finishedOutside(project) : null;
-  if (external) {
-    return [{ id: 'finished-outside', label: 'Finished outside PortOS', done: true,
-      detail: external.note || 'Marked finished in Project settings; no approval is recorded here.' }];
-  }
   const build = STAGE_CHECKLISTS[stageId];
   if (!build) return [];
-  return build({ project, readiness, publish, draft: project.productionReview?.draft || {}, scenes: project.scenes || [], mode: project.composition?.mode || 'concat' });
+  const items = build({ project, readiness, publish, draft: project.productionReview?.draft || {}, scenes: project.scenes || [], mode: project.composition?.mode || 'concat' });
+  // A finished step requires nothing more: what is still open on it is optional.
+  const { done } = stageDoneState(project, readiness, { published: publishPlatformProgress(project, publish).done });
+  return done[stageId] ? items.map((item) => (item.done ? item : { ...item, optional: true })) : items;
 }
 
 /**

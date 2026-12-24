@@ -70,12 +70,7 @@ const fetchVideoModels = () => listVideoModels({ silent: true });
  * string so the walk reads as one sentence rather than as fragments a screen
  * reader announces separately.
  */
-const rewriteProgressLabel = ({ index, total, title, scenesLeft }) => [
-  `Rewriting episode ${index} of ${total}`,
-  title ? ` — ${title}` : '',
-  '…',
-  scenesLeft ? ` ${scenesLeft} scene${scenesLeft === 1 ? '' : 's'} left in it.` : '',
-].join('');
+const rewriteProgressLabel = ({ index, total, title }) => `Rewriting episode ${index} of ${total}${title ? ` — ${title}` : ''}…`;
 
 export default function LoomSettingsDrawer({ open, onClose, loom, universe, onLoomUpdate, onRewritten, episodeId }) {
   const { providers } = useProviderModels({ allowDefault: true, silent: true, withEffort: true });
@@ -493,8 +488,9 @@ export default function LoomSettingsDrawer({ open, onClose, loom, universe, onLo
             </button>
           )}
           {rewritingEpisode && (
-            <p className="text-xs text-port-text-muted" aria-live="polite">
-              {rewriteProgressLabel(rewritingEpisode)}
+            <p className="text-xs text-port-text-muted">
+              <span role="status">{rewriteProgressLabel(rewritingEpisode)}</span>
+              {rewritingEpisode.scenesLeft ? ` ${rewritingEpisode.scenesLeft} scene${rewritingEpisode.scenesLeft === 1 ? '' : 's'} left in it.` : ''}
             </p>
           )}
         </section>
