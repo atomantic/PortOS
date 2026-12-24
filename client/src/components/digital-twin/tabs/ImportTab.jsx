@@ -40,12 +40,39 @@ const SOURCE_ICONS = {
   ical: Calendar
 };
 
+const SPOTIFY_FILES_RULE = `Each needs listening history, and together they can have at most ${formatBytes(MAX_IMPORT_DATA_CHARS)}.`;
+
 const SOURCE_COLORS = {
   goodreads: 'text-amber-400 bg-amber-500/20',
   spotify: 'text-green-400 bg-green-500/20',
   letterboxd: 'text-orange-400 bg-orange-500/20',
   ical: 'text-blue-400 bg-blue-500/20'
 };
+
+/** The plays of several Spotify history files as one; null for a file without any. */
+const readPlays = (text) => {
+  try {
+    const parsed = JSON.parse(text);
+    return [parsed, parsed?.streams].find(Array.isArray) ?? null;
+  } catch {
+    return null;
+  }
+};
+
+/** Join as many of the files as fit in the size limit, the newest first: their names end in the years they cover. */
+async function joinSpotifyFiles(files) {
+  const plays = [];
+  const read = [];
+  let size = 0;
+  for (const file of files.toSorted((a, b) => b.name.localeCompare(a.name, undefined, { numeric: true }))) {
+    const filePlays = size + file.size <= MAX_IMPORT_DATA_CHARS ? readPlays(await file.text()) : null;
+    if (!filePlays) continue;
+    size += file.size;
+    read.push(file.name);
+    plays.push(filePlays);
+  }
+  return { content: JSON.stringify(plays.flat()), read, skipped: files.map(({ name }) => name).filter(name => !read.includes(name)) };
+}
 
 const fetchSources = () => getDigitalTwinImportSources({ silent: true }).then((data) => data?.sources ?? []);
 
@@ -57,6 +84,7 @@ export default function ImportTab() {
   const [selectedProvider, setSelectedProvider] = useState(null);
   const [fileContent, setFileContent] = useState('');
   const [fileName, setFileName] = useState('');
+  const [skippedFiles, setSkippedFiles] = useState([]);
   const [analyzing, setAnalyzing] = useState(false);
   // { message, fromBrowser }: the failed action that "Run again" repeats.
   const [importError, setImportError] = useState(null);
@@ -76,9 +104,24 @@ export default function ImportTab() {
     setSelectedProvider((prev) => prev ?? startingSelection(providers));
   }, [providers]);
 
-  const handleFileUpload = (e) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
+  const loadContent = (content, name, skipped = []) => {
+    setFileContent(content);
+    setFileName(name);
+    setSkippedFiles(skipped);
+    setAnalysisResult(null);
+    setImportError(null);
+  };
+
+  const handleFileUpload = async (e) => {
+    const files = [...(e.target.files ?? [])];
+    if (files.length === 0) return;
+    if (files.length > 1) {
+      const { content, read, skipped } = await joinSpotifyFiles(files);
+      if (read.length === 0) toast.error(`None of the files could be read. ${SPOTIFY_FILES_RULE}`);
+      else loadContent(content, `${read.length} of ${files.length} files`, skipped);
+      return;
+    }
+    const [file] = files;
     // A text never has more characters than its file has bytes.
     if (file.size > MAX_IMPORT_DATA_CHARS) {
       toast.error(`${file.name} has ${formatBytes(file.size)}. A file can have at most ${formatBytes(MAX_IMPORT_DATA_CHARS)}.`);
@@ -87,10 +130,7 @@ export default function ImportTab() {
 
     const reader = new FileReader();
     reader.onload = (event) => {
-      setFileContent(event.target.result);
-      setFileName(file.name);
-      setAnalysisResult(null);
-      setImportError(null);
+      loadContent(event.target.result, file.name);
     };
     reader.readAsText(file);
   };
@@ -176,6 +216,7 @@ export default function ImportTab() {
     setSelectedSource(null);
     setFileContent('');
     setFileName('');
+    setSkippedFiles([]);
     setAnalysisResult(null);
     setSpotifyBrowserState(null);
     setImportError(null);
@@ -258,7 +299,7 @@ export default function ImportTab() {
               <div>
                 <h3 id={headingId} className="font-semibold text-white">{selectedSource.name}</h3>
                 <span className="text-xs text-gray-500">
-                  {selectedSource.id === 'spotify' ? 'Managed browser or JSON file' : `${selectedSource.format} file`}
+                  {selectedSource.id === 'spotify' ? 'Managed browser or JSON files' : `${selectedSource.format} file`}
                 </span>
               </div>
             </div>
@@ -331,18 +372,19 @@ export default function ImportTab() {
           {/* File Upload */}
           <div className={`mb-6 ${selectedSource.id === 'spotify' ? 'p-4 bg-port-bg rounded-lg border border-port-border' : ''}`}>
             <span className="block text-sm font-medium text-gray-400 mb-2">
-              {selectedSource.id === 'spotify' ? 'Manual fallback — upload a Spotify JSON file' : `Upload ${selectedSource.format} File`}
+              {selectedSource.id === 'spotify' ? 'Manual fallback — upload the Spotify JSON files' : `Upload ${selectedSource.format} File`}
             </span>
             <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
               <FilePickerButton
                 accept={selectedSource.format === 'CSV' ? '.csv,text/csv' : selectedSource.format === 'JSON' ? '.json,application/json' : '.ics,.ical,text/calendar'}
+                multiple={selectedSource.id === 'spotify'}
                 onChange={handleFileUpload}
                 className="flex-1 min-w-0 flex items-center justify-center px-4 py-8 border-2 border-dashed border-port-border rounded-lg hover:border-port-accent transition-colors"
               >
                 <div className="text-center min-w-0">
                   <Upload className="w-8 h-8 text-gray-500 mx-auto mb-2" />
                   <span className="text-sm text-gray-400 wrap-anywhere">
-                    {fileContent ? `${fileName} loaded - click to change` : `Click to upload ${selectedSource.format} file`}
+                    {fileContent ? `${fileName} loaded - click to change` : `Click to upload ${selectedSource.format} ${selectedSource.id === 'spotify' ? 'files' : 'file'}`}
                   </span>
                 </div>
               </FilePickerButton>
@@ -356,6 +398,11 @@ export default function ImportTab() {
                 </>
               )}
             </p>
+            {skippedFiles.length > 0 && (
+              <p className="mt-1 text-sm text-port-warning wrap-anywhere">
+                Not read: {skippedFiles.join(', ')}. {SPOTIFY_FILES_RULE}
+              </p>
+            )}
           </div>
 
           {/* Provider Selection */}

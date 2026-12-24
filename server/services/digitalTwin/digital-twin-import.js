@@ -186,14 +186,15 @@ function parseLetterboxdCSV(csvData) {
  */
 function parseICalData(icsData) {
   const events = [];
-  const eventBlocks = icsData.split('BEGIN:VEVENT');
+  // A line longer than 75 characters continues on the next one, behind a space.
+  const eventBlocks = icsData.replace(/\r?\n[ \t]/g, '').split('BEGIN:VEVENT');
 
   for (let i = 1; i < eventBlocks.length; i++) {
     const block = eventBlocks[i].split('END:VEVENT')[0];
     const event = {};
 
     const summaryMatch = block.match(/SUMMARY[^:]*:(.+?)(?:\r?\n(?![^\r\n])|\r?\n[A-Z])/s);
-    if (summaryMatch) event.summary = summaryMatch[1].replace(/\r?\n\s/g, '').trim();
+    if (summaryMatch) event.summary = summaryMatch[1].trim();
 
     const startMatch = block.match(/DTSTART[^:]*:(\d{8}T?\d{0,6})/);
     if (startMatch) event.start = startMatch[1];
@@ -201,8 +202,9 @@ function parseICalData(icsData) {
     const endMatch = block.match(/DTEND[^:]*:(\d{8}T?\d{0,6})/);
     if (endMatch) event.end = endMatch[1];
 
-    const rruleMatch = block.match(/RRULE:/);
-    event.recurring = !!rruleMatch;
+    const rule = block.match(/^RRULE:(.+)/m)?.[1];
+    event.recurring = Boolean(rule);
+    if (rule) event.repeats = describeRepeat(rule, event.start);
 
     const categoriesMatch = block.match(/CATEGORIES[^:]*:(.+?)(?:\r?\n[A-Z])/s);
     if (categoriesMatch) {
@@ -216,6 +218,35 @@ function parseICalData(icsData) {
 
   return events;
 }
+
+const ICAL_DAYS = { SU: 'Sunday', MO: 'Monday', TU: 'Tuesday', WE: 'Wednesday', TH: 'Thursday', FR: 'Friday', SA: 'Saturday' };
+const ICAL_PERIODS = { DAILY: ['daily', 'days'], WEEKLY: ['weekly', 'weeks'], MONTHLY: ['monthly', 'months'], YEARLY: ['yearly', 'years'] };
+const DAY_POSITIONS = { 1: 'first ', 2: 'second ', 3: 'third ', 4: 'fourth ', 5: 'fifth ', '-1': 'last ' };
+
+/** The time of an iCal date as it reads on the clock, or NaN for an all-day or missing one. */
+function icalTime(value) {
+  const [, y, mo, d, h, mi] = value?.match(/^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})/)?.map(Number) ?? [];
+  return Date.UTC(y, mo - 1, d, h, mi);
+}
+
+/** A repeat rule in words, such as "weekly, Monday" or "every 2 weeks, Monday and Friday". */
+function describeRepeat(rule, start) {
+  const fields = Object.fromEntries(rule.trim().split(';').map(part => part.split('=')));
+  const [name, unit] = ICAL_PERIODS[fields.FREQ] ?? ['repeating'];
+  const days = (fields.BYDAY ?? '').split(',').map(day => {
+    const [, position, code] = day.match(/^([+-]?\d+)?([A-Z]{2})$/) ?? [];
+    return code && `${DAY_POSITIONS[Number(position)] ?? ''}${ICAL_DAYS[code]}`;
+  }).filter(Boolean);
+  const startsAt = icalTime(start);
+  if (days.length === 0 && fields.FREQ === 'WEEKLY' && Number.isFinite(startsAt)) {
+    days.push(Object.values(ICAL_DAYS)[new Date(startsAt).getUTCDay()]);
+  }
+  return [fields.INTERVAL > 1 && unit ? `every ${fields.INTERVAL} ${unit}` : name, days.join(' and ')].filter(Boolean).join(', ');
+}
+
+/** How long an event with a start and an end time takes, in hours; 0 for an all-day one. */
+const eventHours = ({ start, end }) => Math.max(0, (icalTime(end) - icalTime(start)) / 3_600_000) || 0;
+const hoursText = (hours) => `${Math.round(hours * 100) / 100} h`;
 
 /**
  * Categorize calendar event by its summary
@@ -309,7 +340,8 @@ async function analyzeWithPrompt(prompt, providerId, model, source, parsedData) 
 async function markReplacement({ replaces: _modelClaim, ...doc }) {
   const { data: filename } = documentFilenameSchema.safeParse(doc.filename);
   const existing = filename ? await findExistingDocument(filename) : null;
-  return existing ? { ...doc, filename: existing.filename, replaces: true } : doc;
+  // The document keeps its title, which the user can have changed.
+  return existing ? { ...doc, filename: existing.filename, title: existing.title ?? doc.title, replaces: true } : doc;
 }
 
 // Empty lists and blank strings, at any depth, are nothing to show.
@@ -398,10 +430,13 @@ export async function analyzeImportedData(source, rawData, providerId, model) {
         return { error: 'No books found in Goodreads export. Make sure you exported your library.' };
       }
       const topRated = parsedData.filter(b => b.rating >= 4).slice(0, 20);
+      // Without 20 such books, others fill the list: many libraries hold no ratings.
+      const others = parsedData.filter(b => !(b.rating >= 4)).slice(0, 20 - topRated.length);
       const authors = [...new Set(parsedData.map(b => b.author).filter(Boolean))].slice(0, 20);
       const shelves = [...new Set(parsedData.flatMap(b => b.shelves || []))].slice(0, 15);
       dataDescription = `Reading History (${parsedData.length} books):\n` +
         `Top-rated books: ${topRated.map(b => `"${b.title}" by ${b.author} (${b.rating}/5)`).join(', ')}\n` +
+        (others.length ? `Other books: ${others.map(b => `"${b.title}" by ${b.author} (${b.rating ? `${b.rating}/5` : 'not rated'})`).join(', ')}\n` : '') +
         `Favorite authors: ${authors.join(', ')}\n` +
         `Shelves/genres: ${shelves.join(', ')}\n` +
         `Sample reviews: ${parsedData.filter(b => b.review).slice(0, 3).map(b => `"${b.title}": ${b.review?.substring(0, 200)}...`).join('\n')}`;
@@ -447,14 +482,18 @@ export async function analyzeImportedData(source, rawData, providerId, model) {
       const recurring = parsedData.filter(e => e.recurring);
       const categories = [...new Set(parsedData.flatMap(e => e.categories || []))];
       const eventTypes = {};
+      const typeHours = {};
       parsedData.forEach(e => {
         const type = categorizeEvent(e.summary);
         eventTypes[type] = (eventTypes[type] || 0) + 1;
+        const hours = eventHours(e);
+        if (hours > 0) typeHours[type] = (typeHours[type] || 0) + hours;
       });
       dataDescription = `Calendar Analysis (${parsedData.length} events, ${recurring.length} recurring):\n` +
         `Event types: ${Object.entries(eventTypes).map(([k, v]) => `${k}: ${v}`).join(', ')}\n` +
+        `Hours per type, without all-day events and with a recurring event counted once: ${Object.entries(typeHours).map(([k, v]) => `${k}: ${hoursText(v)}`).join(', ') || 'none'}\n` +
         `Categories: ${categories.join(', ')}\n` +
-        `Recurring commitments: ${recurring.slice(0, 10).map(e => e.summary).join(', ')}`;
+        `Recurring commitments: ${recurring.slice(0, 10).map(e => `${e.summary} (${[e.repeats, eventHours(e) > 0 && hoursText(eventHours(e))].filter(Boolean).join(', ')})`).join('; ')}`;
       break;
     }
 
@@ -482,7 +521,7 @@ export async function analyzeImportedData(source, rawData, providerId, model) {
 const savedCategory = (category) => documentCategoryEnum.exclude(['behavioral']).safeParse(category).data ?? 'enrichment';
 
 /**
- * Save imported analysis as a document. Replaces a same-named document unless
+ * Save imported analysis as a document. Replaces the text of a same-named document unless
  * `createOnly`, which throws a 409 instead: pass it for any save no one confirmed.
  */
 export async function saveImportAsDocument(source, suggestedDoc, { createOnly = false } = {}) {
@@ -501,8 +540,7 @@ export async function saveImportAsDocument(source, suggestedDoc, { createOnly = 
   }
 
   if (existingDoc) {
-    // Update existing document
-    return updateDocument(existingDoc.id, { content, title: title || undefined });
+    return updateDocument(existingDoc.id, { content });
   }
 
   // Create new document
@@ -527,7 +565,7 @@ export function getImportSources() {
       name: 'Goodreads',
       description: 'Import your reading history to analyze literary preferences and themes',
       format: 'CSV',
-      sends: 'the titles, authors and your ratings of up to 20 books you rated 4 or 5, up to 20 authors, up to 15 shelf names, and the start of up to three reviews',
+      sends: 'how many books you read, the titles, authors and your ratings of up to 20 of them, those you rated 4 or 5 first, up to 20 authors, up to 15 shelf names, and the start of up to three reviews',
       instructions: 'Go to My Books > Import/Export > Export Library. Download the CSV file.'
     },
     {
@@ -536,7 +574,7 @@ export function getImportSources() {
       description: 'Import listening history to analyze music preferences and emotional patterns',
       format: 'JSON',
       interactive: true,
-      sends: 'your 15 most played artists with their listening time, and your 15 most played tracks',
+      sends: 'your number of plays and hours, your 15 most played artists with their listening time, and your 15 most played tracks',
       instructions: 'Use the PortOS managed browser to sign in and request Extended Streaming History, or upload the JSON export manually.'
     },
     {
@@ -552,7 +590,7 @@ export function getImportSources() {
       name: 'Calendar (iCal)',
       description: 'Import calendar to analyze routine patterns and time allocation',
       format: 'ICS',
-      sends: 'how many events you have of each kind, your category names, and the titles of up to ten recurring events',
+      sends: 'how many events and hours you have of each kind, your category names, and the titles of up to ten recurring events with how often they repeat and how long they take',
       instructions: 'Export your calendar as .ics file from Google Calendar, Apple Calendar, or Outlook.'
     }
   ];
@@ -647,11 +685,11 @@ export async function analyzeAssessment(content, { providerId, model, effort } =
       documentsSkipped.push({ filename, reason: 'save_failed' });
       continue;
     }
-    // A reply without a title must not rename the document it replaces.
+    // The document keeps its title, which the user can have changed.
     replacements.push({
       ...suggestion,
       filename: existing.filename,
-      title: (typeof doc.title === 'string' && doc.title) || existing.title || suggestion.title,
+      title: existing.title || suggestion.title,
       replaces: true
     });
   }
