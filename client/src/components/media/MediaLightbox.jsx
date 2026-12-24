@@ -9,7 +9,7 @@ import FilmLookPreview from './FilmLookPreview.jsx';
 import MediaImage from '../MediaImage';
 import { useScrollLock } from '../../hooks/useScrollLock';
 import { useSwipeNav } from './useSwipeNav';
-import { isEditableTarget, onActivateKeyDown } from '../../lib/a11yKeyboard';
+import { onActivateKeyDown, shouldIgnoreGlobalKey } from '../../lib/a11yKeyboard';
 import useFocusTrap, { FocusTrapParent } from '../../hooks/useFocusTrap.js';
 import { useEscLayer } from '../../hooks/useEscLayer.js';
 import { copyToClipboard } from '../../lib/clipboard';
@@ -139,6 +139,7 @@ export default function MediaLightbox({
   useEffect(() => { refs.current = { onPrevious, onNext, onAnnotationChange, starred }; });
   const videoRef = useRef(null);
   const overlayRef = useRef(null);
+  const cardRef = useRef(null);
   useFocusTrap(!!item, overlayRef, { isolateBackground: true });
   useEscLayer(!!item, () => {
     if (refineOpen) { setRefineOpen(false); return; }
@@ -172,7 +173,7 @@ export default function MediaLightbox({
     const onKey = (e) => {
       if (e.defaultPrevented || refineOpen || promptFromOpen
         || !(e.target instanceof Node) || !overlayRef.current?.contains(e.target)
-        || isEditableTarget(e.target)) return;
+        || shouldIgnoreGlobalKey(e, { enabledInDialog: true, ignoreRepeat: false })) return;
       const cb = refs.current;
       if (e.key === 'f' || e.key === 'F') {
         setFullScreen((v) => !v);
@@ -195,6 +196,16 @@ export default function MediaLightbox({
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [item, hasPrevious, hasNext, refineOpen, promptFromOpen]);
+
+  // A render can take the focused control away: the Previous or Next button at an end of the list, or anything in a
+  // pane that full screen or Film look hides. The page body would then hold the focus, where no shortcut works.
+  useEffect(() => {
+    if (!item || refineOpen || promptFromOpen) return;
+    const focused = document.activeElement;
+    if (focused === document.body || (overlayRef.current?.contains(focused) && focused.closest('[hidden]'))) {
+      cardRef.current?.focus({ preventScroll: true });
+    }
+  }, [item, fullScreen, filmLookShown, hasPrevious, hasNext, refineOpen, promptFromOpen]);
 
   // Reset refine modal when the previewed item changes.
   useEffect(() => { setRefineOpen(false); setPromptFromOpen(false); }, [item?.key]);
@@ -265,13 +276,17 @@ export default function MediaLightbox({
         {hasNext && renderNavigationButton('next', 'fullscreen')}
       </>}
       <div
+        ref={cardRef}
+        // A click on the picture or on text in the pane keeps the focus in the viewer.
+        tabIndex={-1}
         className={cardClasses}
         onClick={(e) => e.stopPropagation()}
         role="presentation"
         // Pin card/border alpha to 1 inside this focused modal so glass-style themes
         // (Lumen Glass Day, Pastel Dawn, etc.) render an opaque panel against the
         // bg-black/90 overlay — the translucent default makes button text illegible.
-        style={{ '--port-card-alpha': 1, '--port-border-alpha': 1 }}
+        // The card holds the focus only so that the shortcuts work; a ring around it would say nothing.
+        style={{ '--port-card-alpha': 1, '--port-border-alpha': 1, outline: 'none' }}
       >
         <div
           // Stacked under md, a column lets the picture shrink to the height the
@@ -359,8 +374,7 @@ export default function MediaLightbox({
         </div>
 
         {!fullScreen && filmLookShown && (
-          <aside className={`${ASIDE_CLASSES} ${FILM_LOOK_ASIDE_SIZE}`} onClick={(e) => e.stopPropagation()}
-            onKeyDown={(e) => { if (e.key !== 'Escape' && e.key !== 'Tab') e.stopPropagation(); }}>
+          <aside className={`${ASIDE_CLASSES} ${FILM_LOOK_ASIDE_SIZE}`} onClick={(e) => e.stopPropagation()}>
             <FilmLookPane item={item} draft={filmLook} onBack={() => setFilmLookOpen(false)} onComplete={onFilmLookComplete} projectLook={filmLookProject} />
           </aside>
         )}
@@ -441,9 +455,6 @@ function SettingsPane({
       hidden={hidden}
       className={`${ASIDE_CLASSES} ${DETAILS_ASIDE_SIZE}`}
       onClick={(e) => e.stopPropagation()}
-      // Let Escape reach the window's close listener and Tab reach the
-      // document's focus trap.
-      onKeyDown={(e) => { if (e.key !== 'Escape' && e.key !== 'Tab') e.stopPropagation(); }}
     >
       {item.raw?.appId && <a className="block p-3 text-port-accent" href={`/apps/${encodeURIComponent(item.raw.appId)}/overview`}>Open source app</a>}
       <LightboxPaneHeader item={item} title={paneTitle ?? `${isVideo ? 'Video' : 'Image'} settings`} rating={rating} starred={!!annotation?.starred}
