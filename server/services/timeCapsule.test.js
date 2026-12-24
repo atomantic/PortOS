@@ -302,6 +302,43 @@ describe('genome capture', () => {
     ]);
   });
 
+  it('names the goals and stories that were added, removed or changed (#26610)', async () => {
+    mkdirSync(join(twinDir(), 'autobiography'), { recursive: true });
+    const save = (goals, stories) => {
+      writeTwinJson('goals.json', { goals, updatedAt: new Date().toISOString() });
+      writeTwinJson(join('autobiography', 'stories.json'), { version: '1.0.0', stories });
+    };
+    const goal = { id: 'g1', title: 'Learn the cello', status: 'active', horizon: '5-year', category: 'mastery', urgency: 0.4 };
+    const story = { id: 's1', promptText: 'What did the street look like?', content: 'Gravel.' };
+    const custom = { id: 's2', promptText: '', content: 'Cut grass and long evenings. '.repeat(4) };
+    const compare = async (a, b) => (await compareSnapshots(a.id, b.id)).changes;
+
+    const noFiles = await createSnapshot('no goals or stories');
+    save([goal, { id: 'g2', title: 'Plant a tree', status: 'active' }], [story]);
+    const first = await createSnapshot('first');
+    // What PortOS itself writes: a new urgency, a defaulted date, a time stamp.
+    save([{ ...goal, urgency: 0.6, targetDate: null, updatedAt: '2026-02-01' }, { id: 'g2', title: 'Plant a tree', status: 'active' }],
+      [{ ...story, updatedAt: '2026-02-01' }]);
+    const same = await createSnapshot('same');
+    save([{ ...goal, status: 'completed' }, { id: 'g3', title: 'Write a book', status: 'active' }],
+      [{ ...story, content: 'Gravel and long shadows.' }, custom]);
+    const later = await createSnapshot('later');
+
+    expect(await compare(first, same)).toEqual([]);
+    expect(await compare(first, later)).toEqual([
+      { field: 'Autobiography stories', before: 1, after: 2 },
+      { field: 'Goals added', value: ['Write a book'] },
+      { field: 'Goals removed', value: ['Plant a tree'] },
+      { field: 'Goals changed', value: ['Learn the cello'] },
+      { field: 'Stories added', value: ['Cut grass and long evenings. Cut grass and long evenings. Cu…'] },
+      { field: 'Stories changed', value: ['What did the street look like?'] },
+    ]);
+    expect(await compare(noFiles, first)).toEqual([
+      { field: 'Goals', before: 0, after: 2 },
+      { field: 'Autobiography stories', before: 0, after: 1 },
+    ]);
+  });
+
   it('reports a genome marker change between snapshots taken before and after upload', async () => {
     const before = await createSnapshot('before upload');
     writeMeatspaceGenome({ savedMarkers: { rs1: { id: 'rs1' } } });
