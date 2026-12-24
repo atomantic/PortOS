@@ -137,11 +137,12 @@ class SilentEventSource {
   addEventListener() {}
 }
 
+beforeEach(() => vi.stubGlobal('EventSource', SilentEventSource));
+afterEach(() => vi.unstubAllGlobals());
+
 describe('GitHub account setup', () => {
-  afterEach(() => vi.unstubAllGlobals());
   beforeEach(() => {
     vi.clearAllMocks();
-    vi.stubGlobal('EventSource', SilentEventSource);
     mock.getGitHubRepos.mockResolvedValue({});
     mock.getGitHubSecrets.mockResolvedValue({});
     mock.getGitHubStatus.mockResolvedValue({
