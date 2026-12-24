@@ -9,7 +9,6 @@ import {
   getTasteSectionResponses,
   resetTasteSection,
   generateTasteSummary,
-  submitBehavioralFeedback,
 } from '../../../services/apiDigitalTwin.js';
 import socket from '../../../services/socket';
 import toast from '../../ui/Toast';
@@ -92,9 +91,6 @@ export default function TasteTab({ onRefresh }) {
 
   // Personalized question state
   const [loadingPersonalized, setLoadingPersonalized] = useState(false);
-
-  // Behavioral feedback
-  const [summaryFeedback, setSummaryFeedback] = useState({}); // key: sectionId → validation
 
   // Expanded summaries
   const [expandedSummary, setExpandedSummary] = useState(null);
@@ -301,22 +297,6 @@ export default function TasteTab({ onRefresh }) {
     setGeneratingSummary(false);
   };
 
-  const submitSummaryFeedback = async (sectionId, summary, validation) => {
-    setSummaryFeedback(prev => ({ ...prev, [sectionId]: validation }));
-    await submitBehavioralFeedback({
-      contentType: 'taste_summary',
-      validation,
-      contentSnippet: summary?.slice(0, 2000),
-      context: `Taste section: ${sectionId}`,
-      providerId: selectedProvider?.providerId,
-      model: selectedProvider?.model,
-      documentsUsed: ['TASTE_PROFILE.md']
-    }, { silent: true }).catch(() => {
-      toast.error('Failed to save feedback');
-      setSummaryFeedback(prev => { const next = { ...prev }; delete next[sectionId]; return next; });
-    });
-  };
-
   if (loading) {
     return (
       <div className="flex items-center justify-center h-64">
@@ -335,8 +315,6 @@ export default function TasteTab({ onRefresh }) {
         reviewError={reviewError}
         onBack={exitReview}
         onRetry={() => handleReviewSection(reviewSection)}
-        summaryFeedback={summaryFeedback[reviewSection]}
-        onSummaryFeedback={(validation) => submitSummaryFeedback(reviewSection, section?.summary, validation)}
         providersResource={providersResource}
         selectedProvider={selectedProvider}
         generatingSummary={generatingSummary}

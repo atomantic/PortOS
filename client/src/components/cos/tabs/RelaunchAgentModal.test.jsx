@@ -81,9 +81,8 @@ describe('RelaunchAgentModal', () => {
     await waitFor(() => expect(relaunchCosAgent).toHaveBeenCalled());
     const [, overrides] = relaunchCosAgent.mock.calls[0];
     expect(overrides.provider).toBe('codex');
-    // A model from the provider the user just left would be unrunnable; blank is
-    // "server default", which is what clearing it means.
-    expect(overrides.model).toBeUndefined();
+    // A model from the provider the user just left would be unrunnable.
+    expect(overrides.model).toBeNull();
     expect(overrides.executionOptions).toEqual({});
     expect(onDone).toHaveBeenCalled();
     expect(onClose).toHaveBeenCalled();
@@ -106,6 +105,20 @@ describe('RelaunchAgentModal', () => {
     await waitFor(() => expect(relaunchCosAgent).toHaveBeenCalled());
     const [, overrides] = relaunchCosAgent.mock.calls[0];
     expect(overrides.model).toBe('claude-sonnet-4-6');
+    expect(overrides.effort).toBeNull();
+  });
+
+  it('asks for the default when the user picks "Auto (default)", and only for pins the run had (#26025)', async () => {
+    const user = userEvent.setup();
+    renderModal();
+
+    await user.selectOptions(screen.getByRole('combobox', { name: /provider/i }), '');
+    await user.click(screen.getByRole('button', { name: 'Relaunch Agent' }));
+
+    await waitFor(() => expect(relaunchCosAgent).toHaveBeenCalled());
+    const [, overrides] = relaunchCosAgent.mock.calls[0];
+    expect(overrides).toMatchObject({ provider: null, model: null });
+    // The run showed no effort, so there is no choice to report.
     expect(overrides.effort).toBeUndefined();
   });
 

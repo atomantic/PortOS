@@ -43,12 +43,12 @@ export const isLintSurface = (path) => CLIENT_LINT_RE.test(path) || SERVER_LINT_
 const EXECUTABLE_RE = /\.(?:cjs|css|html|js|jsx|json|mjs|sql|ts|tsx|ya?ml)$/i;
 export const MAX_CHANGED_CODE_FILES = 100;
 
-// Python sidecar scripts (`scripts/ml/generate_ltx2.py`, …). Vitest's import graph
-// cannot reach into them, but their contracts are pinned by suites that read
-// the .py source as text, so collectPlanInputs() finds the suites naming each changed script
-// with `git grep` and the plan runs exactly those — failing closed to the full
-// suite for a script nothing names.
-const PYTHON_SCRIPT_RE = /^scripts\/(?:ml\/(?:[^/]+\/)*)?[^/]+\.py$/;
+// Files known only by name: Python sidecars, shell scripts, git hooks and `.env.example`.
+// Vitest's import graph cannot reach into them, but their contracts are pinned by suites
+// that read them as text, so collectPlanInputs() finds the suites naming each changed one
+// with `git grep` and the plan runs those — failing closed to the full suite for a file
+// nothing names. `docker/` and the `scripts/ci-*.sh` that CI jobs run stay unclassified.
+const KNOWN_BY_NAME_RE = /^(?:(?:scripts|server)\/.+\.py|(?!docker\/|scripts\/ci-[^/]*\.sh$).+\.(?:sh|ps1|cmd)|\.githooks\/.+|\.env\.example)$/;
 
 // Contract tests read a subject file with `readFileSync` (a cross-tree mirror
 // parity test, `server/lib/navManifest.js` reading 20+ client files by path)
@@ -259,8 +259,8 @@ export const pathMatchesFeature = (path, feature) => {
 };
 
 export const isTestFile = (path) => TEST_FILE_RE.test(path);
-export const isPythonScript = (path) => PYTHON_SCRIPT_RE.test(path);
-export const isExecutable = (path) => EXECUTABLE_RE.test(path) || isPythonScript(path);
+export const isKnownByName = (path) => KNOWN_BY_NAME_RE.test(path);
+export const isExecutable = (path) => EXECUTABLE_RE.test(path) || isKnownByName(path);
 // A documentation directory can also contain runnable contracts and helpers.
 export const isDocumentationOnly = (path) => !isExecutable(path) && DOCUMENTATION_RULES.some((rule) => rule.test(path));
 export const isGeneratedData = (path) => GENERATED_DATA_RULES.some((rule) => rule.test(path));
@@ -467,9 +467,8 @@ export const windowsContractTests = (trackedSet) => {
 /**
  * Does this diff touch a surface only a real Windows runner can prove?
  *
- * Deliberately NOT restricted to isExecutable() paths: .ps1/.cmd/.bat are not
- * in EXECUTABLE_RE, so a PowerShell change used to reach the Windows job only
- * as a side effect of being an "unclassified changed file". This answers the
+ * Deliberately NOT restricted to isExecutable() paths: .bat, and the .ps1/.cmd
+ * under `docker/`, are not executable to the planner. This answers the
  * question directly, and is what selects the native job alongside a primary-only trigger.
  */
 export const hasWindowsRiskFile = (paths) => paths.some((path) => (

@@ -197,9 +197,6 @@ export const JUSTIFIED_SILENT_ERROR_RENDERS = new Map([
   ['src/components/cos/AutomationOptimizerChanges.jsx', new Set(['change.rejection'])],
   ['src/components/cos/tabs/TaskItemDetails.jsx', new Set(["task.metadata.blockedCategory === 'task-approval'"])],
   ['src/components/dashboard/widgets/CosDashboardWidget.jsx', new Set(['learningSummary?.skipped > 0'])],
-  ['src/components/digital-twin/tabs/TestTab.jsx', new Set([
-    "feedbackStats.recentTrend && feedbackStats.recentTrend.direction !== 'insufficient_data'",
-  ])],
   ['src/components/meatspace/post/PostAnalyticsSection.jsx', new Set(['trendDelta != null'])],
   // Inline delete confirmation bar with action buttons (user-initiated disclosure).
   ['src/components/digital-twin/tabs/PersonasTab.jsx', new Set(['confirmDeleteId === persona.id'])],
