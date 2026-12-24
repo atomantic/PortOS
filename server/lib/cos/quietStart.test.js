@@ -25,14 +25,18 @@ describe('settleStartChoice', () => {
   });
 
   it('drops the quiet time when a save chooses another start, also from a client that does not know it', () => {
-    expect(save(QUIET, { type: 'cron', cronExpression: '0 7 * * *' })).not.toHaveProperty('quietStartMinutes');
-    expect(save(QUIET, { type: 'on-demand', autoStart: false })).toEqual({ type: 'on-demand', autoStart: false });
-    expect(save(QUIET, { autoStart: true })).toEqual({ type: 'on-demand', autoStart: true });
-    expect(save(QUIET, { quietStartMinutes: null })).toEqual({ type: 'on-demand', autoStart: false });
+    const cleared = { ...QUIET, quietStartMinutes: null };
+    expect(save(QUIET, { type: 'cron', cronExpression: '0 7 * * *' })).toEqual({ ...cleared, type: 'cron', cronExpression: '0 7 * * *' });
+    expect(save(QUIET, { type: 'on-demand', autoStart: false })).toEqual(cleared);
+    expect(save(QUIET, { autoStart: true })).toEqual({ ...cleared, autoStart: true });
+    expect(save(QUIET, { quietStartMinutes: null })).toEqual(cleared);
   });
 
   it('keeps the quiet time through a save of other settings', () => {
     expect(save(QUIET, { model: 'example-model' })).toEqual({ ...QUIET, model: 'example-model' });
+    // The Perpetual switch of an on-demand task states its automatic starts too.
+    expect(save(QUIET, { perpetual: true, autoStart: false })).toEqual({ ...QUIET, perpetual: true });
+    expect(save({ type: 'on-demand' }, { type: 'on-demand', autoStart: true })).toEqual({ type: 'on-demand', autoStart: true });
   });
 });
 

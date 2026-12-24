@@ -26,7 +26,6 @@ export function quietStartMinutes(config) {
 /** `config` after a save of `settings`, with one start choice: the one the save stated last. */
 export function settleStartChoice(config, settings) {
   if (settings.quietStartMinutes) return { ...config, type: INTERVAL_TYPES.ON_DEMAND, cronExpression: null, autoStart: false };
-  if (config.quietStartMinutes && !('type' in settings) && !('autoStart' in settings)) return config;
-  const { quietStartMinutes: _cleared, ...rest } = config;
-  return rest;
+  const choosesAnother = 'type' in settings || settings.autoStart;
+  return config.quietStartMinutes && choosesAnother ? { ...config, quietStartMinutes: null } : config;
 }

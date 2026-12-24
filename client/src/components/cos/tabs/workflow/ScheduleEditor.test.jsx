@@ -100,9 +100,9 @@ describe('ScheduleEditor task schedule', () => {
     }, { silent: true });
   });
 
-  it('goes from a start when agents are done back to on demand, though the response leaves the cleared field out', async () => {
+  it('goes from a start when agents are done back to on demand', async () => {
     const node = { ...taskNode({ type: 'on-demand', cronExpression: null, perpetual: true, autoStart: false, quietStartMinutes: 15 }), id: 'task:branch-reconcile' };
-    api.updateCosTaskInterval.mockResolvedValue({ success: true, interval: { enabled: true, type: 'on-demand', perpetual: true, autoStart: false } });
+    api.updateCosTaskInterval.mockResolvedValue({ success: true, interval: { enabled: true, type: 'on-demand', perpetual: true, autoStart: false, quietStartMinutes: null } });
     renderEditor(node);
     expect(screen.getByLabelText('Interval Type')).toHaveValue('when-agents-done');
 
