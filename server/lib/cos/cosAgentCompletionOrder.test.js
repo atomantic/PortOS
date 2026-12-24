@@ -14,13 +14,13 @@ import {
 } from './cosAgentCompletionOrder.js';
 
 const projection = (overrides = {}) => ({
-  completedAt: '2026-05-06T08:00:00.000Z', completed: true, feedbackEligible: true,
+  completedAt: '2026-05-06T08:00:00.000Z', completed: true,
   startedAt: '2026-05-06T07:00:00.000Z', taskId: 'task-a', app: 'app-a', taskApp: null,
   success: true, handoff: false, resultDuration: 3600000, ...overrides,
 });
 
 describe('completion-order projection', () => {
-  it('records completion order and whether the run is still an answerable feedback ask', () => {
+  it('records completion order and run outcome', () => {
     const base = {
       id: 'agent-example', status: 'completed', completedAt: '2026-05-06T08:00:00.000Z',
       startedAt: '2026-05-06T07:00:00.000Z', taskId: 'task-a', result: { success: true, duration: 3600000 },
@@ -31,9 +31,7 @@ describe('completion-order projection', () => {
       .toMatchObject({ success: false, handoff: true, resultDuration: null });
     expect(projectArchivedAgent({ ...base, taskId: undefined, metadata: { taskId: 'task-m', taskApp: 'app-b' } }))
       .toMatchObject({ taskId: 'task-m', app: null, taskApp: 'app-b' });
-    expect(projectArchivedAgent({ ...base, feedback: { rating: 'neutral' } }).feedbackEligible).toBe(false);
-    expect(projectArchivedAgent({ ...base, metadata: { taskType: 'internal' } }).feedbackEligible).toBe(false);
-    expect(projectArchivedAgent({ ...base, status: 'running' })).toMatchObject({ completed: false, feedbackEligible: false });
+    expect(projectArchivedAgent({ ...base, status: 'running' }).completed).toBe(false);
     // Archives written before `status` was persisted read as completed, matching
     // the archive reader — otherwise they would silently drop out of history.
     expect(projectArchivedAgent({ ...base, status: undefined }).completed).toBe(true);
@@ -46,8 +44,8 @@ describe('completion-order document', () => {
   it('round-trips every projection through the compact encoding', () => {
     const source = new Map([
       ['agent-a', projection()],
-      ['agent-b', projection({ feedbackEligible: false })],
-      ['agent-c', projection({ completedAt: null, completed: false, feedbackEligible: false })],
+      ['agent-b', projection({ success: false, handoff: true })],
+      ['agent-c', projection({ completedAt: null, completed: false })],
     ]);
     expect(decodeCompletionOrder(encodeCompletionOrder(source))).toEqual(source);
   });
@@ -81,7 +79,7 @@ describe('completion-order document', () => {
   it('treats an unknown id as different from every projection, so a first write is never skipped', () => {
     expect(sameCompletionProjection(undefined, projection())).toBe(false);
     expect(sameCompletionProjection(projection(), projection())).toBe(true);
-    expect(sameCompletionProjection(projection(), projection({ feedbackEligible: false }))).toBe(false);
+    expect(sameCompletionProjection(projection(), projection({ success: false }))).toBe(false);
     expect(sameCompletionProjection(projection(), projection({ taskId: 'task-b' }))).toBe(false);
   });
 });

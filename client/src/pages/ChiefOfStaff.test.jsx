@@ -30,7 +30,7 @@ const renderSettledEmptyAgentsTab = async () => {
   let result;
   await act(async () => { result = renderPageAt('agents'); });
   await waitForPageShell();
-  const mountReads = [api.getCosLearningDurations, api.getCosCompletedAgents, api.getCosPendingAgentFeedback];
+  const mountReads = [api.getCosLearningDurations, api.getCosCompletedAgents];
   await waitFor(() => {
     for (const read of mountReads) expect(read).toHaveBeenCalled();
   });
