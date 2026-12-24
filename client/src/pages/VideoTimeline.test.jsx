@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { act, fireEvent, render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { createMemoryRouter, MemoryRouter, RouterProvider } from '../lib/router/index.js';
 
 vi.mock('../services/apiImageVideo.js', () => ({
@@ -160,5 +161,19 @@ describe('VideoTimeline page', () => {
     expect(screen.getByRole('dialog', { name: 'Media Generation Settings' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Close drawer' }));
     expect(screen.queryByRole('dialog', { name: 'Media Generation Settings' })).toBeNull();
+  });
+
+  it('keeps the keyboard at the projects after one was deleted', async () => {
+    listTimelineProjects.mockResolvedValue(['a', 'b'].map((id) => ({ id, name: `Cut ${id}`, segments: [] })));
+    deleteTimelineProject.mockResolvedValue({});
+    const user = userEvent.setup();
+    render(<MemoryRouter><VideoTimeline /></MemoryRouter>);
+    const [trash] = await screen.findAllByRole('button', { name: 'Delete project' });
+    act(() => trash.focus());
+    await user.keyboard('{Enter}');
+    act(() => screen.getByRole('button', { name: 'Delete' }).focus());
+    await user.keyboard('{Enter}');
+    expect(screen.queryByText('Cut a')).toBeNull();
+    expect(screen.getByRole('group', { name: 'Timeline projects' })).toHaveFocus();
   });
 });

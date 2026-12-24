@@ -1,7 +1,7 @@
 import MediaImage from '../components/MediaImage';
 import ConfirmButtonPair from '../components/ui/ConfirmButtonPair';
 import useConfirmDelete from '../hooks/useConfirmDelete';
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from '../lib/router/index.js';
 import { Plus, Film, Trash2, Clock, Settings as SettingsIcon } from '../components/icons';
 import MediaSettingsDrawer from '../components/settings/MediaSettingsDrawer';
@@ -15,6 +15,7 @@ import {
   createTimelineProject,
   deleteTimelineProject,
 } from '../services/apiImageVideo.js';
+import { focusGroup } from '../lib/a11yKeyboard';
 import { formatDateTime, formatDurationSec, plural, timeAgo } from '../lib/formatters';
 import { firstProjectClipId, projectSummary } from '../lib/videoTimelineModel';
 
@@ -57,7 +58,9 @@ export default function VideoTimeline() {
     }
   };
 
+  const listRef = useRef(null);
   const handleDelete = async (project) => {
+    focusGroup(listRef.current);
     setProjects((prev) => prev.filter((p) => p.id !== project.id));
     await deleteTimelineProject(project.id, { silent: true }).catch((err) => {
       toast.error(`Failed to delete: ${err.message}`);
@@ -75,7 +78,7 @@ export default function VideoTimeline() {
   }, [projects, thumbnailClips]);
 
   return (
-    <div className="space-y-4">
+    <div ref={listRef} role="group" aria-label="Timeline projects" className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <form onSubmit={handleCreate} className="flex flex-1 basis-full sm:basis-auto min-w-0 gap-2 items-center">
           <input
