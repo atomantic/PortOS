@@ -54,6 +54,8 @@ const FULL_CI_GATE_JOB = 'Full CI Gate';
 // The primary server suite runs on every non-scoped main push plan and is skipped by the generated-snapshot plan (#18457).
 const PUSH_EVIDENCE_JOB = /^Server tests \(/;
 const RECOVERY_TIER_LINE = /^Required recovery tier:\s*(full|push)$/;
+const LATEST_PUSH_FAILURE_HEADING = '### Latest push CI failure';
+const LATEST_PUSH_SECTION_RE = /\r?\n\r?\n### Latest push CI failure\r?\n[\s\S]*$/;
 const TIER_RANK = { scoped: 0, push: 1, full: 2 };
 
 export const runEventTier = (run) => (run?.event === 'schedule' ? 'full' : run?.event === 'push' ? 'push' : 'scoped');
@@ -205,11 +207,11 @@ async function readNewerVerdict(run, target, fetchImpl, logger) {
   let attempt = run;
   while (true) {
     if (attempt.status === 'completed') {
-      if (attempt.conclusion === 'success') return 'green';
+      if (attempt.conclusion === 'success') return { verdict: 'green', runAttempt: attempt.run_attempt };
       if (RED_CONCLUSIONS.has(attempt.conclusion)) {
         const outcomes = await readRedJobs(attempt, target, fetchImpl);
         if (!outcomes) return null;
-        if (!isCapacityOnly(outcomes) || attempt.run_attempt >= CAPACITY_ATTEMPT_LIMIT) return 'red';
+        if (!isCapacityOnly(outcomes) || attempt.run_attempt >= CAPACITY_ATTEMPT_LIMIT) return { verdict: 'red', runAttempt: attempt.run_attempt };
       }
     }
     const previous = attempt.run_attempt - 1;
@@ -244,24 +246,50 @@ export async function readRunCoverageTier(run, target, fetchImpl, { stopAtPush =
 }
 
 /**
- * Find the bisect base for a red run by matching its required tier:
+ * Find the bisect base for a red run by matching its required tier against
+ * verified job coverage (failing closed on unreadable jobs and skipping scoped runs):
  * - `schedule` (`full`): latest earlier green `schedule` run with passing `Full CI Gate`.
- * - `push`: latest earlier green `push` or `schedule` run.
+ * - `push`: latest earlier green `push` or `schedule` run with passing `Server tests` or `Full CI Gate`.
  */
 async function findLastGreenRun(runs, current, target, fetchImpl) {
   const requiredTier = runEventTier(current);
   for (const run of runs) {
     if (run.run_number >= current.run_number || run.status !== 'completed' || run.conclusion !== 'success') continue;
-    if (requiredTier === 'full') {
-      if (run.event !== 'schedule') continue;
-      const tier = await readRunCoverageTier(run, target, fetchImpl);
-      // Fail closed on unreadable jobs so we never skip over an unverified green schedule run.
-      if (tier === null) return null;
-      if (tier !== 'full') continue;
-    }
+    if (requiredTier === 'full' && run.event !== 'schedule') continue;
+    const tier = await readRunCoverageTier(run, target, fetchImpl, { stopAtPush: requiredTier === 'push' });
+    // Fail closed on unreadable jobs so we never skip over an unverified green run.
+    if (tier === null) return null;
+    if (!tierCovers(tier, requiredTier)) continue;
     return { sha: run.head_sha, runId: run.id };
   }
   return null;
+}
+
+const hasTierMarker = (body) => String(body ?? '').split('\n').some((line) => RECOVERY_TIER_LINE.test(line.trim()));
+
+function stripLatestPushSection(body) {
+  const text = String(body ?? '');
+  if (text.startsWith(`${LATEST_PUSH_FAILURE_HEADING}\n`) || text.startsWith(`${LATEST_PUSH_FAILURE_HEADING}\r\n`)) return '';
+  return text.replace(LATEST_PUSH_SECTION_RE, '').trimEnd();
+}
+
+function buildPushFailureDetails({ failedJobs, failedTests = null, base, head, runUrl, compareBase }) {
+  const short = (sha) => String(sha || '').slice(0, 9);
+  const lines = [`Run: ${runUrl}`, `Tested commit: \`${short(head)}\``, ''];
+  if (failedJobs === null) lines.push('Failed jobs: could not be read; open the run.');
+  else if (!failedJobs.length) lines.push('Failed jobs: none could be identified; open the run.');
+  else lines.push('Failed jobs:', ...failedJobs.map((job) => `- ${formatFailedJob(job)}`));
+  lines.push('', ...failedTestLines(failedTests));
+  if (!base) lines.push('Commit range: unknown, no earlier green push/full run on `main` was found.');
+  else lines.push(`Commit range since the last green push/full run: ${compareBase}/${base.sha}...${head} (\`${short(base.sha)}...${short(head)}\`)`);
+  return lines.join('\n');
+}
+
+function mergePushFailureIntoFullBody(existingBody, pushDetail, fallbackBody) {
+  const preserved = stripLatestPushSection(existingBody);
+  if (!preserved) return fallbackBody;
+  const baseBody = hasTierMarker(preserved) ? preserved : `${preserved}\n\nRequired recovery tier: full`;
+  return `${baseBody}\n\n${LATEST_PUSH_FAILURE_HEADING}\n\n${pushDetail}`;
 }
 
 /**
@@ -509,12 +537,22 @@ async function updateAlert({ env, logger, writeSummary, fetchImpl, target, red, 
     const coversCurrent = tierCovers(runEventTier(run), currentEventTier);
     // A newer push run never supersedes a red schedule run.
     if (red && !coversCurrent) continue;
-    const verdict = await readNewerVerdict(run, target, fetchImpl, logger);
-    if (verdict === null) return syncFailure(`the verdict for newer CI run #${run.id} could not be read.`);
-    if (!verdict) continue;
-    // A newer green push run does not suppress a delayed green schedule run,
-    // because only the schedule run can satisfy a full-tier incident.
-    if (!red && verdict === 'green' && !coversCurrent) continue;
+    const newer = await readNewerVerdict(run, target, fetchImpl, logger);
+    if (newer === null) return syncFailure(`the verdict for newer CI run #${run.id} could not be read.`);
+    if (!newer) continue;
+    if (newer.verdict === 'green') {
+      // A newer green push run does not suppress a delayed green schedule run,
+      // because only the schedule run can satisfy a full-tier incident.
+      if (!coversCurrent) continue;
+      const coverageTier = await readRunCoverageTier(
+        { ...run, run_attempt: newer.runAttempt },
+        target,
+        fetchImpl,
+        { stopAtPush: currentEventTier === 'push' },
+      );
+      if (coverageTier === null) return syncFailure(`the coverage for newer CI run #${run.id} could not be read.`);
+      if (!tierCovers(coverageTier, currentEventTier)) continue;
+    }
     logger.log(`⏭️ Main health skipped: newer CI run #${run.id} supersedes run #${runId}.`);
     return { ...noChange, report };
   }
@@ -531,15 +569,26 @@ async function updateAlert({ env, logger, writeSummary, fetchImpl, target, red, 
     // Preserve `full` as sticky when updating an existing `full`-tier or unmarked issue.
     const existingTier = existing === null ? null : (parseRequiredRecoveryTier(existing.body) ?? 'full');
     const requiredTier = existingTier === 'full' || currentEventTier === 'full' ? 'full' : 'push';
+    const preserveFullBody = existing !== null && existingTier === 'full' && currentEventTier === 'push';
     if (capacityOnly) {
       report = `CI on main reached its ${CAPACITY_ATTEMPT_LIMIT}-attempt limit. No runner was acquired for: ${outcomes.neverStarted.join(', ')}.`;
-      issueBody = `${report}\n\nRun: ${runUrl}\nTested commit: \`${head.slice(0, 9)}\`\nRequired recovery tier: ${requiredTier}\n\nThe next green ${requiredTier === 'push' ? 'push or full' : 'full'} CI run closes this issue.`;
+      const capacityDetail = `${report}\n\nRun: ${runUrl}\nTested commit: \`${head.slice(0, 9)}\``;
+      const fallbackBody = `${capacityDetail}\nRequired recovery tier: ${requiredTier}\n\nThe next green ${requiredTier === 'push' ? 'push or full' : 'full'} CI run closes this issue.`;
+      issueBody = preserveFullBody ? mergePushFailureIntoFullBody(existing.body, capacityDetail, fallbackBody) : fallbackBody;
       logger.log(report);
       writeSummary(report);
     } else {
-      issueBody = buildMainRedIssueBody({
+      const fullBody = buildMainRedIssueBody({
         failedJobs, failedTests, base: lastGreen, head, runUrl, compareBase: `${repoUrl}/compare`, requiredTier,
       });
+      if (preserveFullBody) {
+        const pushDetail = buildPushFailureDetails({
+          failedJobs, failedTests, base: lastGreen, head, runUrl, compareBase: `${repoUrl}/compare`,
+        });
+        issueBody = mergePushFailureIntoFullBody(existing.body, pushDetail, fullBody);
+      } else {
+        issueBody = fullBody;
+      }
     }
     if (existing === null && !capacityOnly) {
       if (runs[0].run_number > current.run_number && await wasFixedSince(current, target, fetchImpl, logger)) {

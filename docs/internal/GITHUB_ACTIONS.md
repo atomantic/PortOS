@@ -258,13 +258,17 @@ smallest change that turns `main` green, and for other faults in a second pull r
   generated-snapshot pushes). A red `schedule` run marks `main is red` with
   `Required recovery tier: full`; a red `push` run marks it `push`, unless an open
   issue already requires `full` (or has no tier marker), in which case `full` stays
-  sticky.
-- **Tier-matched bisect base and superseding**: A red `schedule` run computes its
-  suspect merge range from the latest earlier green `schedule` run with a passing
-  `Full CI Gate` job, skipping intervening green `push` runs. A red `push` run
-  compares against the latest earlier green `push` or `schedule` run. A newer `push`
-  run never supersedes an older red `schedule` run, while a newer `schedule` run can
-  supersede both `schedule` and `push` runs.
+  sticky and the original full-tier failure and bisect range are preserved with the
+  latest push failure recorded underneath.
+- **Tier-matched bisect base and superseding**: Both bisect base selection and
+  newer-green superseding verify actual job coverage (`readRunCoverageTier`),
+  skipping `scoped` pushes and failing closed if a candidate run's jobs cannot be
+  read. A red `schedule` run compares against the latest earlier green `schedule` run
+  with a passing `Full CI Gate` job (skipping intervening green `push` runs), while a
+  red `push` run compares against the latest earlier green `push` or `schedule` run
+  with passing `Server tests (...)` or `Full CI Gate`. A newer `push` run never
+  supersedes an older red `schedule` run, and a newer green `scoped` push never
+  supersedes a red `push` run.
 - **Tier-matched closure proof**: Closing a `full`-tier (or legacy unmarked) alert
   requires a passing `Full CI Gate` job across the closing run's attempts; closing a
   `push`-tier alert requires a passing `Server tests (...)` (or `Full CI Gate`) job.
