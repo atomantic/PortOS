@@ -79,6 +79,7 @@ function bundleRow(status, action) {
   const occupied = OCCUPIED_STATES.includes(state);
   const canChangeInstall = idle && !occupied && status.canInstall !== false;
   const updateAvailable = Boolean(status?.installed && status.updateAvailable);
+  const canUpgradeManaged = id === 'splash' && idle && status.managed === true && occupied && status.canInstall !== false;
   const versionLabel = (version) => /^[0-9a-f]{40}$/.test(version || '') ? version.slice(0, 12) : version;
   return {
     id,
@@ -98,13 +99,14 @@ function bundleRow(status, action) {
           ? 'PortOS doesn’t control this process, and it is serving without vision. Restart it with vision enabled or free the preset port before starting the managed runtime.'
           : 'PortOS doesn’t control this process. Free the preset port before starting the managed runtime.')
         : state === 'missing' ? download
-          : updateAvailable && occupied ? 'Stop the managed runtime before updating it.'
+          : updateAvailable && occupied
+            ? (canUpgradeManaged ? 'Updating stops Splash and restarts it when ready.' : 'Stop the managed runtime before updating it.')
             : id === 'splash' && occupied && status?.vision === false
               ? 'Running without vision. Stop Splash, choose Prepare, then Start again to enable image analysis.'
               : null),
     onInstall: canChangeInstall && !status.installed ? action('install') : null,
     onRepair: canChangeInstall && status.repairRecommended && !updateAvailable ? action('repair') : null,
-    onUpgrade: canChangeInstall && updateAvailable ? action('upgrade') : null,
+    onUpgrade: (canChangeInstall || canUpgradeManaged) && updateAvailable ? action('upgrade') : null,
     onStart: idle && status.installed && !occupied && status.canStart !== false && status.selectedModelPrepared !== false ? action('start') : null,
     onUninstall: idle && status.canUninstall && (!occupied || (id === 'omlx' && status.managed)) ? action('uninstall') : null,
     onStop: idle && status.managed === true && occupied ? action('stop') : null,

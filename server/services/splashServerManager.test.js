@@ -51,7 +51,7 @@ vi.mock('./splashManagedRuntime.js', async (original) => ({
   probeSplashEndpoint: mocks.probe,
 }));
 
-import { getSplashCompanionStatus, prepareSplashCompanion, startSplashCompanion, stopSplashCompanion, getSplashManagedState, installSplashRuntime, saveSplashContextWindow, saveSplashCacheDisk, saveSplashModel, SPLASH_APP, startSplashServer, stopSplashServer, uninstallSplashRuntime } from './splashServerManager.js';
+import { getSplashCompanionStatus, prepareSplashCompanion, startSplashCompanion, stopSplashCompanion, getSplashManagedState, installSplashRuntime, upgradeSplashRuntime, saveSplashContextWindow, saveSplashCacheDisk, saveSplashModel, SPLASH_APP, startSplashServer, stopSplashServer, uninstallSplashRuntime } from './splashServerManager.js';
 import { SPLASH_COMPANION_APP } from '../lib/managedRuntimeApps.js';
 import { SPLASH_VERSION, splashRoot } from './splashManagedRuntime.js';
 import { getSplashRuntimeStatus } from './splashRuntimeStatus.js';
@@ -480,4 +480,117 @@ it('rejects a busy companion port and refuses to stop an external process', asyn
   await expect(startSplashCompanion()).rejects.toMatchObject({ code: 'SPLASH_PORT_IN_USE' });
   await expect(stopSplashCompanion()).rejects.toThrow('will not stop an external process');
   expect(mocks.pm2Command.mock.calls).toHaveLength(calls);
+});
+
+it('upgrades a running PortOS-managed Splash by stopping, installing, and restarting it automatically', async () => {
+  const old = '1.7.8';
+  await stageFakeRelease(join(splashRoot(), `runtime-${old}`));
+  await writeFile(join(splashRoot(), 'active-version'), old);
+  await writeFile(join(splashRoot(), `runtime-${old}`, 'portos-prepared-models.json'), '{"models":["inkling2-mini"],"vision":true}\n');
+  await startSplashServer();
+  expect(await getSplashManagedState()).toMatchObject({ version: old, updateAvailable: true, managed: true });
+
+  const progress = vi.fn();
+  const result = await upgradeSplashRuntime({ onProgress: progress });
+  expect(result).toMatchObject({
+    success: true,
+    version: SPLASH_VERSION,
+    previousVersion: old,
+    restarted: true,
+    companionRestarted: false,
+  });
+  expect(progress.mock.calls.flat()).toContain('Stopping Splash before updating.');
+  expect(progress.mock.calls.flat()).toContain(`Restarting Splash ${SPLASH_VERSION} with Inkling 2 Mini.`);
+  expect(mocks.pm2Command).toHaveBeenCalledWith(['delete', '42']);
+  expect(await getSplashManagedState()).toMatchObject({ version: SPLASH_VERSION, updateAvailable: false, managed: true });
+});
+
+it('upgrades a stopped Splash release without starting it afterwards', async () => {
+  const old = '1.7.8';
+  await stageFakeRelease(join(splashRoot(), `runtime-${old}`));
+  await writeFile(join(splashRoot(), 'active-version'), old);
+
+  const result = await upgradeSplashRuntime();
+  expect(result).toMatchObject({
+    success: true,
+    version: SPLASH_VERSION,
+    previousVersion: old,
+    restarted: false,
+    companionRestarted: false,
+  });
+  expect(mocks.pm2Command).not.toHaveBeenCalled();
+  expect(await getSplashManagedState()).toMatchObject({ version: SPLASH_VERSION, updateAvailable: false, managed: false });
+});
+
+it('stops and restarts both primary Splash and the managed Glimmer companion across a release upgrade', async () => {
+  vi.spyOn(os, 'totalmem').mockReturnValue(128 * 2 ** 30);
+  const old = '1.7.8';
+  await stageFakeRelease(join(splashRoot(), `runtime-${old}`));
+  await writeFile(join(splashRoot(), 'active-version'), old);
+  await writeFile(join(splashRoot(), `runtime-${old}`, 'portos-prepared-models.json'), '{"models":["inkling2-mini","muse-glimmer-1.5-30b"],"vision":true}\n');
+  await startSplashServer();
+  mocks.companion = mockedApp({
+    name: SPLASH_COMPANION_APP,
+    status: 'online',
+    pm_id: 43,
+    args: [
+      '-i', `HOME=${join(splashRoot(), 'home')}`, 'PATH=/usr/bin:/bin:/usr/sbin:/sbin',
+      `HF_HOME=${join(splashRoot(), 'home', '.cache', 'huggingface')}`, 'HF_HUB_DISABLE_IMPLICIT_TOKEN=1',
+      join(splashRoot(), `runtime-${old}`, 'python', 'bin', 'python3'),
+      join(splashRoot(), `runtime-${old}`, 'install', 'launcher.py'),
+      'serve', '--port', '8004',
+    ],
+  });
+  mocks.probe.mockImplementation(async (_model, options) => ({
+    state: 'external',
+    model: options?.companion ? 'muse-glimmer-1.5-30b' : 'inkling2-mini',
+  }));
+
+  const result = await upgradeSplashRuntime();
+  expect(result).toMatchObject({
+    success: true,
+    version: SPLASH_VERSION,
+    previousVersion: old,
+    restarted: true,
+    companionRestarted: true,
+  });
+  expect(mocks.pm2Command).toHaveBeenCalledWith(['delete', '43']);
+  expect(mocks.pm2Command).toHaveBeenCalledWith(['delete', '42']);
+  expect(await getSplashManagedState()).toMatchObject({ version: SPLASH_VERSION, managed: true });
+  expect(await getSplashCompanionStatus()).toMatchObject({ version: SPLASH_VERSION, managed: true, state: 'running', prepared: true });
+});
+
+it('restores the previous running Splash release when an upgrade fails, but not when cancelled', async () => {
+  const old = '1.7.8';
+  await stageFakeRelease(join(splashRoot(), `runtime-${old}`));
+  await writeFile(join(splashRoot(), 'active-version'), old);
+  await writeFile(join(splashRoot(), `runtime-${old}`, 'portos-prepared-models.json'), '{"models":["inkling2-mini"],"vision":true}\n');
+  await startSplashServer();
+
+  const originalCommand = mocks.command.getMockImplementation();
+  mocks.command.mockImplementation(async (...args) => args[1].includes('prepare') ? { success: false } : originalCommand(...args));
+  await expect(upgradeSplashRuntime()).rejects.toMatchObject({ code: 'SPLASH_INSTALL_FAILED' });
+  expect(await getSplashManagedState()).toMatchObject({ version: old, updateAvailable: true, managed: true });
+
+  const controller = new AbortController();
+  mocks.download.mockImplementationOnce(async () => {
+    controller.abort(new DOMException('Cancelled', 'AbortError'));
+    throw controller.signal.reason;
+  });
+  await expect(upgradeSplashRuntime({ signal: controller.signal })).rejects.toMatchObject({ name: 'AbortError' });
+  expect(await getSplashManagedState()).toMatchObject({ version: old, updateAvailable: true, managed: false });
+});
+
+it('refuses to stop an unowned PM2 app or external companion during Splash upgrade', async () => {
+  const old = '1.7.8';
+  await stageFakeRelease(join(splashRoot(), `runtime-${old}`));
+  await writeFile(join(splashRoot(), 'active-version'), old);
+  mocks.pm2 = mockedApp({ status: 'online', pm_id: 7, args: ['/other/splash', 'serve'] });
+  await expect(upgradeSplashRuntime()).rejects.toThrow('not owned by this PortOS installation');
+  expect(mocks.pm2Command).not.toHaveBeenCalled();
+
+  mocks.pm2 = mockedApp();
+  mocks.portUsed.mockImplementation(async (port) => port === 8004);
+  await expect(upgradeSplashRuntime()).rejects.toThrow('Stop the Splash Glimmer companion');
+  expect(mocks.pm2Command).not.toHaveBeenCalled();
 });

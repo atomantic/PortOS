@@ -316,6 +316,7 @@ describe('Settings routes — declarative slice validation', () => {
       upgradeSafeHomebrewFormulae: false,
       updateYtDlp: true,
       updateHarnesses: false,
+      updateSplash: false,
     });
     expect(syncSoftwareAutoMaintenanceSchedule).toHaveBeenCalledTimes(1);
     expect(syncSoftwareAutoMaintenanceSchedule).toHaveBeenCalledWith(expect.objectContaining({

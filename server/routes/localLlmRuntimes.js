@@ -21,7 +21,7 @@ import { setLlamaServerAutoStart } from '../services/llamaServerAutoStart.js'
 import { onDemandRuntimeAppNames } from '../lib/managedRuntimeApps.js'
 import { getMtplxServerStatus, startMtplxServer, stopMtplxServer, installMtplx, uninstallMtplx, waitForMtplxReady } from '../services/mtplxServerManager.js'
 import { getSplashRuntimeStatus } from '../services/splashRuntimeStatus.js'
-import { getSplashCompanionStatus, prepareSplashCompanion, startSplashCompanion, stopSplashCompanion, installSplashRuntime, saveSplashContextWindow, saveSplashCacheDisk, saveSplashModel, startSplashServer, stopSplashServer, uninstallSplashRuntime } from '../services/splashServerManager.js'
+import { getSplashCompanionStatus, prepareSplashCompanion, startSplashCompanion, stopSplashCompanion, installSplashRuntime, upgradeSplashRuntime, saveSplashContextWindow, saveSplashCacheDisk, saveSplashModel, startSplashServer, stopSplashServer, uninstallSplashRuntime } from '../services/splashServerManager.js'
 import { getMkserveRuntimeStatus, installMkserve, startMkserveServer, stopMkserveServer, uninstallMkserve } from '../services/mkserveRuntimeManager.js'
 import { getSlotstreamServerStatus, startSlotstreamServer, stopSlotstreamServer, installSlotstream, uninstallSlotstream, waitForSlotstreamReady } from '../services/slotstreamServerManager.js'
 import { cancelSlotstreamModelDownload, downloadSlotstreamModel, removeSlotstreamModel } from '../services/slotstreamModelManager.js'
@@ -32,6 +32,7 @@ import { SPEC_TYPE_SUGGESTIONS } from '../lib/specDecodePresets.js'
 import { resetProviderReadinessCache } from '../services/provider/providerReadiness.js'
 import { syncRuntimeProviderModels } from '../services/localRuntimeProviderSync.js'
 import { emitToOperatorsOn } from '../services/socketIo.js'
+import { runtimeUpdateEvents } from '../services/runtimeUpdateEvents.js'
 import { requestHasHostControl } from '../services/authGate.js'
 import { localLlmProgress as emitter } from './localLlmProgress.js'
 
@@ -83,7 +84,7 @@ const runtimeAdapters = {
     start: startSplashServer,
     stop: stopSplashServer,
     install: installSplashRuntime,
-    upgrade: installSplashRuntime,
+    upgrade: upgradeSplashRuntime,
     uninstall: uninstallSplashRuntime,
   },
   'splash-companion': {
@@ -227,18 +228,31 @@ const bundleActionRoute = (runtime, action) => asyncHandler(async (req, res) => 
   report({ install: 'Preparing installation', repair: 'Preparing repair', upgrade: 'Preparing update', start: 'Starting', stop: 'Stopping', uninstall: 'Removing runtime files' }[operation.action])
   res.status(202).json({ operation })
   void Promise.resolve().then(() => run({ ...options, onProgress: report, signal: controller?.signal })).then(
-    () => {
+    (result) => {
       bundleOperations.delete(runtime)
-      if (['splash', 'omlx'].includes(runtime)) emitToOperatorsOn(req.app.get('io'), 'software:changed', { reason: runtime })
+      if (['splash', 'omlx'].includes(runtime)) {
+        emitToOperatorsOn(req.app.get('io'), 'software:changed', { reason: runtime })
+        if (['install', 'upgrade', 'uninstall'].includes(action)) runtimeUpdateEvents.emit('changed')
+      }
       resetProviderReadinessCache()
-      const done = { install: 'installation complete', repair: 'repair complete', upgrade: 'update complete', start: 'start completed', stop: 'stopped', uninstall: 'uninstalled' }[operation.action]
+      const done = {
+        install: 'installation complete',
+        repair: 'repair complete',
+        upgrade: result?.restarted ? 'update complete and restarted' : 'update complete',
+        start: 'start completed',
+        stop: 'stopped',
+        uninstall: 'uninstalled',
+      }[operation.action]
       emit('complete', `${label}: ${done}.`, { ...scope, operation: null, lastError: null })
       // Their start only resolves once the model answers, so no readiness wait.
-      if (action === 'start') refreshRuntimeModels(req, runtime === 'splash-companion' ? 'splash' : runtime)
+      if (action === 'start' || result?.restarted) refreshRuntimeModels(req, runtime === 'splash-companion' ? 'splash' : runtime)
     },
     (err) => {
       bundleOperations.delete(runtime)
-      if (['splash', 'omlx'].includes(runtime)) emitToOperatorsOn(req.app.get('io'), 'software:changed', { reason: runtime })
+      if (['splash', 'omlx'].includes(runtime)) {
+        emitToOperatorsOn(req.app.get('io'), 'software:changed', { reason: runtime })
+        if (['install', 'upgrade', 'uninstall'].includes(action)) runtimeUpdateEvents.emit('changed')
+      }
       resetProviderReadinessCache()
       if (controller?.signal.aborted && (err === controller.signal.reason || err?.name === 'AbortError')) {
         emit('cancelled', `${label}: ${operation.action === 'repair' ? 'Repair' : 'Installation'} cancelled.`, { ...scope, operation: null, lastError: null })

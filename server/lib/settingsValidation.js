@@ -76,6 +76,7 @@ export const softwareAutoMaintenanceSettingsSchema = z.object({
   upgradeSafeHomebrewFormulae: z.boolean().optional(),
   updateYtDlp: z.boolean().optional(),
   updateHarnesses: z.boolean().optional(),
+  updateSplash: z.boolean().optional(),
 }).strict();
 
 // Scheduled Series Autopilot (#2174). Machine-local per-series cron schedules

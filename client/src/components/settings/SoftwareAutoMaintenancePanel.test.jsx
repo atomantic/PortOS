@@ -29,10 +29,11 @@ const baseStatus = (overrides = {}) => ({
     upgradeSafeHomebrewFormulae: false,
     updateYtDlp: false,
     updateHarnesses: false,
+    updateSplash: false,
     ...(overrides.config || {}),
   },
   bounds: { minIntervalHours: { min: 6, max: 168 }, repairCooldownMinutes: 60 },
-  platform: { isMacOs: true, homebrewSupported: true, ...(overrides.platform || {}) },
+  platform: { isMacOs: true, homebrewSupported: true, splashSupported: true, ...(overrides.platform || {}) },
   runtime: {
     armedAt: null,
     lastRunAt: null,
@@ -60,6 +61,7 @@ beforeEach(() => {
       upgradeSafeHomebrewFormulae: false,
       updateYtDlp: false,
       updateHarnesses: false,
+      updateSplash: false,
     },
   });
 });
@@ -80,17 +82,19 @@ describe('SoftwareAutoMaintenancePanel', () => {
     expect(screen.getByLabelText(/Upgrade safe Homebrew formulae/i)).toBeInTheDocument();
     expect(screen.getByLabelText(/Update yt-dlp/i)).toBeInTheDocument();
     expect(screen.getByLabelText(/Update coding-agent harnesses/i)).toBeInTheDocument();
+    expect(screen.getByLabelText(/Update Splash runtime/i)).toBeInTheDocument();
   });
 
-  it('hides Homebrew category toggles when Homebrew is unsupported (non-macOS)', async () => {
+  it('hides Homebrew and Splash category toggles when unsupported on this host', async () => {
     getSoftwareAutoMaintenanceStatus.mockResolvedValue(
-      baseStatus({ platform: { isMacOs: false, homebrewSupported: false } }),
+      baseStatus({ platform: { isMacOs: false, homebrewSupported: false, splashSupported: false } }),
     );
     render(<SoftwareAutoMaintenancePanel />);
     fireEvent.click(await screen.findByRole('button', { name: /Automatic maintenance/i }));
 
     expect(screen.queryByLabelText(/Auto-repair Homebrew fallout/i)).not.toBeInTheDocument();
     expect(screen.queryByLabelText(/Upgrade safe Homebrew formulae/i)).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/Update Splash runtime/i)).not.toBeInTheDocument();
     expect(screen.getByLabelText(/Update yt-dlp/i)).toBeInTheDocument();
     expect(screen.getByLabelText(/Update coding-agent harnesses/i)).toBeInTheDocument();
   });

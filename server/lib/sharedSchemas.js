@@ -211,7 +211,7 @@ export const SOFTWARE_AUTO_MAINTENANCE_MIN_INTERVAL_HOURS_MAX = 168;
 
 /**
  * @param {object} [raw] - the stored `settings.softwareAutoMaintenance` slice.
- * @returns {{enabled: boolean, minIntervalHours: number, minIntervalMs: number, autoRepairHomebrewFallout: boolean, upgradeSafeHomebrewFormulae: boolean, updateYtDlp: boolean, updateHarnesses: boolean}}
+ * @returns {{enabled: boolean, minIntervalHours: number, minIntervalMs: number, autoRepairHomebrewFallout: boolean, upgradeSafeHomebrewFormulae: boolean, updateYtDlp: boolean, updateHarnesses: boolean, updateSplash: boolean}}
  */
 export function resolveSoftwareAutoMaintenanceConfig(raw) {
   const source = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
@@ -227,6 +227,7 @@ export function resolveSoftwareAutoMaintenanceConfig(raw) {
     upgradeSafeHomebrewFormulae: source.upgradeSafeHomebrewFormulae === true,
     updateYtDlp: source.updateYtDlp === true,
     updateHarnesses: source.updateHarnesses === true,
+    updateSplash: source.updateSplash === true,
   };
 }
 

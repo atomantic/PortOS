@@ -523,10 +523,15 @@ function managedRuntimeRow({ id, name, home }, runtime) {
   const unknown = ['unavailable', 'unknown'].includes(runtime.state);
   const state = unknown ? 'unknown' : !supported ? 'unsupported' : updateAvailable ? 'update'
     : external ? 'attention' : installed ? 'current' : 'missing';
-  const verb = !managed && (updateAvailable ? 'upgrade' : !installed ? 'install' : null);
+  const canAutoRestartUpgrade = id === 'splash' && updateAvailable;
+  const verb = (!managed || canAutoRestartUpgrade) && (updateAvailable ? 'upgrade' : !installed ? 'install' : null);
   const label = verb === 'upgrade' ? `Update to ${targetVersion}` : `Install ${name}`;
   const summary = runtime.reason || (external ? 'An external server is using this port. PortOS will not replace it.'
-    : busy ? null : updateAvailable && managed ? 'Stop this runtime in Model runtimes before applying the update.'
+    : busy ? null
+    : updateAvailable && managed
+      ? (canAutoRestartUpgrade
+        ? 'Managed server running. Updating stops Splash and restarts it when ready.'
+        : 'Stop this runtime in Model runtimes before applying the update.')
     : id === 'omlx' && !installed ? 'Installs the pinned vendor bundle. Models are added separately.'
     : managed ? 'Managed server running.' : installed ? 'Managed server stopped.' : null);
   return entry({

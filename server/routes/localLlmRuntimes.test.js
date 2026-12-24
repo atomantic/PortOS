@@ -72,6 +72,7 @@ vi.mock('../services/splashServerManager.js', () => ({
   startSplashCompanion: vi.fn(),
   stopSplashCompanion: vi.fn(),
   installSplashRuntime: vi.fn(),
+  upgradeSplashRuntime: vi.fn(),
   saveSplashContextWindow: vi.fn(),
   saveSplashCacheDisk: vi.fn(),
   saveSplashModel: vi.fn(),
@@ -614,21 +615,21 @@ it.each([peer, null])('refuses oMLX uninstall without host control (%j)', async 
 
 describe.each([
   {
-    kind: 'splash', label: 'Splash', getStatus: getSplashRuntimeStatus, install: splash.installSplashRuntime,
+    kind: 'splash', label: 'Splash', getStatus: getSplashRuntimeStatus, install: splash.installSplashRuntime, upgrade: splash.upgradeSplashRuntime,
     start: splash.startSplashServer, stop: splash.stopSplashServer, uninstall: splash.uninstallSplashRuntime,
   },
   {
-    kind: 'mkserve', label: 'mkserve', getStatus: mkserve.getMkserveRuntimeStatus, install: mkserve.installMkserve,
+    kind: 'mkserve', label: 'mkserve', getStatus: mkserve.getMkserveRuntimeStatus, install: mkserve.installMkserve, upgrade: mkserve.installMkserve,
     start: mkserve.startMkserveServer, stop: mkserve.stopMkserveServer, uninstall: mkserve.uninstallMkserve,
   },
   {
-    kind: 'omlx', label: 'oMLX', getStatus: omlx.getOmlxRuntimeStatus, install: omlx.installOmlxRuntime,
+    kind: 'omlx', label: 'oMLX', getStatus: omlx.getOmlxRuntimeStatus, install: omlx.installOmlxRuntime, upgrade: omlx.installOmlxRuntime,
     start: omlx.startOmlxServer, stop: omlx.stopOmlxServer, uninstall: omlx.uninstallOmlxRuntime,
   },
-])('$kind background lifecycle', ({ kind, label, getStatus, install, start, stop, uninstall }) => {
+])('$kind background lifecycle', ({ kind, label, getStatus, install, upgrade, start, stop, uninstall }) => {
   it.each([
     ['install', install],
-    ['upgrade', install],
+    ['upgrade', upgrade],
     ['start', start],
     ['stop', stop],
     ['uninstall', uninstall],
@@ -679,18 +680,18 @@ describe.each([
   });
 
   it.each([
-    ['install', false],
-    ['upgrade', true],
-  ])('cancels %s and holds the slot through teardown (explicit ID: %s)', async (action, useId) => {
+    ['install', false, install],
+    ['upgrade', true, upgrade],
+  ])('cancels %s and holds the slot through teardown (explicit ID: %s)', async (action, useId, run) => {
     const { get, io, post } = makeApp();
     const work = Promise.withResolvers();
-    install.mockReturnValue(work.promise);
+    run.mockReturnValue(work.promise);
 
     try {
       const accepted = await post(`${kind}/${action}`);
       expect(accepted.status).toBe(202);
       const { operation } = accepted.body;
-      const { onProgress, signal } = install.mock.calls[0][0];
+      const { onProgress, signal } = run.mock.calls[0][0];
 
       const mismatch = await post(`${kind}/cancel`, { operationId: '61d3819b-c7ab-476c-be68-81355beebdae' });
       expect(mismatch.status).toBe(200);
@@ -708,7 +709,7 @@ describe.each([
       expect((await post(`${kind}/uninstall`)).status).toBe(409);
       expect(uninstall).not.toHaveBeenCalled();
     } finally {
-      const signal = install.mock.calls[0]?.[0].signal;
+      const signal = run.mock.calls[0]?.[0].signal;
       if (signal?.aborted) work.reject(signal.reason);
       else work.resolve();
     }
@@ -914,6 +915,30 @@ it('saves only a reviewed Splash model choice', async () => {
   expect(response.status).toBe(200);
   expect(response.body).toEqual(result);
   expect(splash.saveSplashModel).toHaveBeenCalledExactlyOnceWith('qwen4-35b-a3b');
+});
+
+it('syncs provider models and clears update notifications when a Splash upgrade restarts Splash', async () => {
+  const { runtimeUpdateEvents } = await import('../services/runtimeUpdateEvents.js');
+  const changed = vi.fn();
+  runtimeUpdateEvents.on('changed', changed);
+  try {
+    const work = Promise.withResolvers();
+    splash.upgradeSplashRuntime.mockReturnValue(work.promise);
+    const { io, post } = makeApp();
+    expect((await post('splash/upgrade')).status).toBe(202);
+    work.resolve({ success: true, restarted: true });
+    await vi.waitFor(() => {
+      expect(io.emit).toHaveBeenCalledWith('localLlm:progress', expect.objectContaining({
+        event: 'complete',
+        runtime: 'splash',
+        message: 'Splash: update complete and restarted.',
+      }));
+    });
+    expect(changed).toHaveBeenCalledOnce();
+    expect(syncRuntimeProviderModels).toHaveBeenCalledExactlyOnceWith({ kind: 'splash', io, waitForReady: null });
+  } finally {
+    runtimeUpdateEvents.off('changed', changed);
+  }
 });
 
 it('save-startup excludes every on-demand runtime from the boot dump', async () => {
