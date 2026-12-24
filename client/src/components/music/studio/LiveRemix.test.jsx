@@ -25,7 +25,9 @@ it('monitors without writing, then records a dial, lever and switch and reopens 
   const { controls, onChange } = setup();
   turn('Room', '0.4');
   expect(controls.setRemix).toHaveBeenLastCalledWith('bass', 0, { room: 0.4 });
+  expect(screen.getByLabelText('Live buslpf')).toHaveAttribute('aria-valuetext', '20000');
   click('Record moves');
+  expect(screen.getByRole('status')).toHaveTextContent('Recording moves.');
   controls.position.mockReturnValue(3);
   turn('Room', '0.76');
   turn('Level', '0.31');
@@ -33,7 +35,9 @@ it('monitors without writing, then records a dial, lever and switch and reopens 
   controls.position.mockReturnValue(2);
   turn('Level', '1.2');
   click('Finish pass');
+  expect(screen.getByRole('status')).toHaveTextContent('Pass recorded.');
   click('Replay pass');
+  expect(screen.getByRole('status')).toHaveTextContent('Replaying the pass.');
   expect(controls.seek).toHaveBeenCalledWith(0);
   expect(onChange).not.toHaveBeenCalled();
   click('Apply pass to song');
