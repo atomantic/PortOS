@@ -13,6 +13,7 @@ import {
   withKeys,
   timelinePatch,
   clampTrim,
+  trimRefusal,
   fitFadePatch,
   segmentVolumeAt,
   projectSummary,
@@ -190,6 +191,36 @@ describe('clampTrim', () => {
     const faded = { inSec: 0, outSec: 4, fadeInSec: 1, fadeOutSec: 1 };
     const patched = clampTrim(faded, { outSec: 1 }, 4, 24);
     expect(patched.fadeInSec + patched.fadeOutSec).toBeCloseTo(1);
+  });
+});
+
+describe('trimRefusal', () => {
+  const segment = { inSec: 6, outSec: 8, fadeInSec: 0, fadeOutSec: 0 };
+
+  it('refuses an Out at or before In, naming In at two decimals', () => {
+    expect(trimRefusal(segment, { outSec: 2 }, 24)).toBe('Out must be after In, 6.00');
+    expect(trimRefusal(segment, { outSec: 6 }, 24)).toBe('Out must be after In, 6.00');
+  });
+
+  it('refuses an In at or after Out, naming Out', () => {
+    expect(trimRefusal(segment, { inSec: 9 }, 24)).toBe('In must be before Out, 8.00');
+    expect(trimRefusal(segment, { inSec: 8 }, 24)).toBe('In must be before Out, 8.00');
+  });
+
+  it('refuses a value closer than one frame to the other end', () => {
+    expect(trimRefusal(segment, { outSec: 6 + 1 / 48 }, 24)).not.toBeNull();
+    expect(trimRefusal(segment, { inSec: 8 - 1 / 48 }, 24)).not.toBeNull();
+  });
+
+  it('accepts exactly one frame from the other end', () => {
+    expect(trimRefusal(segment, { outSec: 6 + 1 / 24 }, 24)).toBeNull();
+    expect(trimRefusal(segment, { inSec: 8 - 1 / 24 }, 24)).toBeNull();
+  });
+
+  it('accepts ordinary trims and leaves past-source values to clampTrim', () => {
+    expect(trimRefusal(segment, { outSec: 7 }, 24)).toBeNull();
+    expect(trimRefusal(segment, { inSec: 1 }, 24)).toBeNull();
+    expect(trimRefusal(segment, { outSec: 99 }, 24)).toBeNull();
   });
 });
 
