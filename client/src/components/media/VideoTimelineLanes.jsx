@@ -314,13 +314,14 @@ export const AudioRow = memo(function AudioRow({ track, isPlaying, onToggleAudit
       >
         <AuditionIcon className="size-3.5" aria-hidden="true" />
       </button>
-      <span className="min-w-0 flex-1 text-[10px] text-gray-300" title={track.filename}>
-        <span className="block truncate">{name}</span>
-        {track.artist && <span className="block truncate text-gray-400">{track.artist}</span>}
+      {/* Versions of one soundtrack differ only at the end of the name, so it wraps instead of being cut. */}
+      <span className="min-w-0 flex-1 text-[10px] text-port-text" title={`${name}\n${track.filename}`}>
+        <span className="line-clamp-2 break-words">{name}</span>
+        {track.artist && <span className="block truncate text-port-text-muted">{track.artist}</span>}
+        {Number.isFinite(track.durationSec) && track.durationSec >= 0 && (
+          <span className="block tabular-nums text-port-text-muted">{formatDurationSec(track.durationSec)}</span>
+        )}
       </span>
-      {Number.isFinite(track.durationSec) && track.durationSec >= 0 && (
-        <span className="shrink-0 text-[10px] tabular-nums text-gray-400">{formatDurationSec(track.durationSec)}</span>
-      )}
       <button
         type="button"
         onClick={() => onAdd(track)}

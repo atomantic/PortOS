@@ -528,6 +528,8 @@ describe('where an added entry starts (playhead at the end of the cut)', () => {
     await renderEditor();
     seekTo(3);
     await addOverlay();
+    // The playhead moves to the new block, so the lanes and the preview show it.
+    expect(screen.getByRole('slider', { name: 'Playhead position' })).toHaveValue('0');
     const { overlays } = await savedEntries();
     expect(overlays).toHaveLength(1);
     expect(overlays[0]).toMatchObject({ startSec: 0, durationSec: 3 });
@@ -542,6 +544,7 @@ describe('where an added entry starts (playhead at the end of the cut)', () => {
     expect(screen.getByRole('spinbutton', { name: 'Duration (s)' })).toHaveValue(28.63);
 
     await addOverlay();
+    expect(screen.getByRole('slider', { name: 'Playhead position' })).toHaveValue('120');
     const { overlays } = await savedEntries();
     expect(overlays[0]).toMatchObject({ startSec: 120, durationSec: 3 });
   });
