@@ -12,7 +12,7 @@ import { VideoTimelineInspector } from '../components/media/VideoTimelineInspect
 import VideoTimelineLibrary from '../components/media/VideoTimelineLibrary';
 import { formatPercent, formatTimecode, plural, timeAgo } from '../lib/formatters';
 import { modKey } from '../lib/platform';
-import { commitOnEnterToGroup, passPointerFocusProps } from '../lib/a11yKeyboard';
+import { commitOnEnterToGroup, focusGroup, passPointerFocusProps } from '../lib/a11yKeyboard';
 import { canvasAspectRatio, bedAssetId, historySourceDuration, resolvePlaybackLanes, timelineDuration } from '../lib/videoTimelineModel';
 import { getWritersRoomWork } from '../services/apiWritersRoom.js';
 import VideoTimelineWorkspace from './VideoTimelineWorkspace';
@@ -38,7 +38,7 @@ function TimelineProjectEditor({ projectId }) {
   const closeSettings = () => setSearchParams(prev => { const next = new URLSearchParams(prev); next.delete('settings'); return next; }, { replace: true, stepBack: true });
   const {
     project, loading, error, refresh, lanes, selection, selected, metaFor, imageFor, library,
-    setSelection, updateLanes, patchLane, moveSegment, cutSegment, removeFromLane, undoList, nameDraft, setNameDraft, renameProject, removeFinishing,
+    setSelection, updateLanes, patchLane, moveSegment, cutSegment, removeFromLane: removeEntry, undoList, nameDraft, setNameDraft, renameProject, removeFinishing,
     clipsStatus, retryClips, isSegmentMissing, isOverlayMissing, isBedMissing, bedName, save,
   } = useTimelineProjectData(projectId);
   useRecordTitle(project && project.id === projectId ? project.name : undefined);
@@ -66,6 +66,12 @@ function TimelineProjectEditor({ projectId }) {
     if (library.getBoundingClientRect().top > library.parentElement.getBoundingClientRect().top) library.scrollIntoView({ block: 'nearest' });
   };
   const inspectorRef = useRef(null);
+  // The pressed button goes away with the entry, or with its fields in the inspector. The keyboard stays at the lanes.
+  const removeFromLane = useCallback((lane, key) => {
+    const focused = document.activeElement;
+    if (inspectorRef.current?.contains(focused) || focused.closest('[data-entry-key]')) focusGroup(document.getElementById('timeline-lanes'));
+    removeEntry(lane, key);
+  }, [removeEntry]);
   const renderButtonRef = useSwapFocus(unchanged || !!renderJobId);
 
   // Placement callbacks in the library read the live playhead without
