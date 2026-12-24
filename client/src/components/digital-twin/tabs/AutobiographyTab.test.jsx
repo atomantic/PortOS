@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { pressControl } from '../../../test/pressControl.js';
-import { Link, MemoryRouter, Route, Routes } from '../../../lib/router/index.js';
+import { MemoryRouter } from '../../../lib/router/index.js';
 
 vi.mock('../../../services/apiDigitalTwin.js', () => ({
   getAutobiographyStats: vi.fn(),

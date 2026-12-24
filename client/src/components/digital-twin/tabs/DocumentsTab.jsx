@@ -22,7 +22,6 @@ import {
 import toast from '../../ui/Toast';
 import Modal from '../../ui/Modal';
 import ConfirmButtonPair from '../../ui/ConfirmButtonPair';
-import InlineConfirmRow from '../../ui/InlineConfirmRow';
 import CollapsibleListItem from '../../ui/CollapsibleListItem';
 import { FormField } from '../../ui/FormField';
 import ListLoadError from '../../ui/ListLoadError';
