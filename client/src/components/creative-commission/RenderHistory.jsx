@@ -50,6 +50,9 @@ export const PROJECT_STATE = {
   failed: ['Failed', 'text-port-error'],
 };
 
+// A project that ended or waits says why: it stopped, or its finished video lacks something.
+const SAYS_WHY = ['paused', 'failed', 'complete'];
+
 // How long the finished clip or track of a commission plays, and why it is that long. Null for other work.
 function lengthNote(project) {
   const isTrack = project?.directive?.constraints?.targetAbility === 'music';
@@ -188,6 +191,7 @@ function RunCard({ run: r, project, focused, projectsLoading, current, onRate, o
   const preview = selectProjectPreview(project);
   const launchProblem = LAUNCH_PROBLEM_CLASS[r.status];
   const length = lengthNote(project);
+  const reason = (launchProblem && (r.reason || r.error)) || (SAYS_WHY.includes(project?.status) && project.failureReason);
   return (
     <div
       id={`commission-run-${r.id}`}
@@ -243,9 +247,7 @@ function RunCard({ run: r, project, focused, projectsLoading, current, onRate, o
           </span>
         </div>
 
-        {launchProblem && (r.reason || r.error) && (
-          <p className="text-xs text-port-text break-words"><RunReason reason={r.reason || r.error} /></p>
-        )}
+        {reason && <p className="text-xs text-port-text break-words"><RunReason reason={reason} /></p>}
 
         {sketches}
 
