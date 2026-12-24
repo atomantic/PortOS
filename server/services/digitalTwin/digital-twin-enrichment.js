@@ -505,7 +505,9 @@ Respond in JSON format:
     personalityInsights,
     suggestedDocument,
     targetDoc: config.targetDoc,
-    targetCategory: config.targetCategory
+    targetCategory: config.targetCategory,
+    // Saving overwrites the whole file, so the page says so before it does.
+    replaces: (await readEnrichmentTarget(config)).previousContent !== null
   };
 }
 

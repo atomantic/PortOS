@@ -6,9 +6,7 @@ vi.mock('../../../services/apiDigitalTwin.js', () => ({
   getDigitalTwinEnrichProgress: vi.fn(),
   getDigitalTwinEnrichQuestion: vi.fn(),
   analyzeWritingSamples: vi.fn(),
-  createDigitalTwinDocument: vi.fn(),
-  getDigitalTwinDocuments: vi.fn(),
-  updateDigitalTwinDocument: vi.fn(),
+  saveDigitalTwinImport: vi.fn(),
   submitDigitalTwinEnrichAnswer: vi.fn(),
 }));
 vi.mock('../../../services/apiProviders.js', () => ({
@@ -22,7 +20,7 @@ vi.mock('../ListEnrichment', () => ({ default: () => null }));
 
 import {
   getDigitalTwinEnrichProgress, getDigitalTwinEnrichQuestion, analyzeWritingSamples,
-  createDigitalTwinDocument, getDigitalTwinDocuments, updateDigitalTwinDocument, submitDigitalTwinEnrichAnswer
+  saveDigitalTwinImport, submitDigitalTwinEnrichAnswer
 } from '../../../services/apiDigitalTwin.js';
 import toast from '../../ui/Toast';
 import { getProviders } from '../../../services/apiProviders.js';
@@ -231,7 +229,7 @@ describe('EnrichTab writing style save', () => {
   };
   const openAndSave = async (onRefresh) => {
     await openAndAnalyze(onRefresh);
-    fireEvent.click(await screen.findByRole('button', { name: /Save to Soul/ }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Save' }));
   };
 
   it('shows no success for a reply that could not be read, and runs again', async () => {
@@ -246,23 +244,13 @@ describe('EnrichTab writing style save', () => {
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
-  it('reports the create error when it fails and no document exists', async () => {
-    createDigitalTwinDocument.mockRejectedValue(new Error('disk full'));
-    getDigitalTwinDocuments.mockResolvedValue([]);
-    const onRefresh = vi.fn();
-    await openAndSave(onRefresh);
-    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Failed to save writing style: disk full'));
-    expect(onRefresh).not.toHaveBeenCalled();
-    expect(toast.success).not.toHaveBeenCalledWith('Writing style saved');
-  });
-
-  it('updates the existing document when the create fails', async () => {
-    createDigitalTwinDocument.mockRejectedValue(new Error('exists'));
-    getDigitalTwinDocuments.mockResolvedValue([{ id: 'd1', filename: 'WRITING_STYLE.md' }]);
-    updateDigitalTwinDocument.mockResolvedValue({});
+  it('asks before it replaces a writing style document that exists', async () => {
+    saveDigitalTwinImport.mockRejectedValueOnce(Object.assign(new Error('exists'), { code: 'CONFLICT' })).mockResolvedValueOnce({});
     await openAndSave();
-    await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Writing style saved'));
-    expect(updateDigitalTwinDocument).toHaveBeenCalledWith('d1', { content: '# Style' }, { silent: true });
+    fireEvent.click(await screen.findByRole('button', { name: 'Replace' }));
+    await waitFor(() => expect(saveDigitalTwinImport).toHaveBeenCalledTimes(2));
+    const doc = { filename: 'WRITING_STYLE.md', title: 'Writing Style', category: 'core', content: '# Style' };
+    expect(saveDigitalTwinImport.mock.calls.map(([, sent]) => sent)).toEqual([doc, { ...doc, replaces: true }]);
   });
 });
 

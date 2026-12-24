@@ -9,15 +9,12 @@ import {Sparkles,
   ArrowLeft,
   FileText,
   PenTool,
-  Eye,
-  Save} from '../../icons';
+  Eye} from '../../icons';
 import BrailleSpinner from '../../BrailleSpinner';
+import SuggestedDocuments from '../SuggestedDocuments';
 import {
   getDigitalTwinEnrichProgress,
   analyzeWritingSamples,
-  createDigitalTwinDocument,
-  getDigitalTwinDocuments,
-  updateDigitalTwinDocument,
   getDigitalTwinEnrichQuestion,
   submitDigitalTwinEnrichAnswer,
 } from '../../../services/apiDigitalTwin.js';
@@ -77,7 +74,6 @@ export default function EnrichTab({ onRefresh }) {
   // Until the user picks one, default to the first enabled provider.
   const [pickedProvider, setSelectedProvider] = useState(null);
   const selectedProvider = pickedProvider ?? startingSelection(providers);
-  const [savingWritingStyle, setSavingWritingStyle] = useState(false);
 
   // `background` refreshes progress in place, keeping the current view mounted.
   const loadData = useCallback(async ({ background = false } = {}) => {
@@ -134,40 +130,20 @@ export default function EnrichTab({ onRefresh }) {
     if (result.error) {
       setWritingError(result.error);
     } else {
-      setWritingAnalysis(result);
+      setWritingAnalysis({
+        analysis: result.analysis,
+        documents: result.suggestedContent
+          ? [{ filename: 'WRITING_STYLE.md', title: 'Writing Style', category: 'core', content: result.suggestedContent }]
+          : [],
+      });
       toast.success('Writing analysis complete');
     }
     setAnalyzingWriting(false);
   };
 
-  const saveWritingStyle = async () => {
-    if (!writingAnalysis?.suggestedContent) {
-      toast.error('No writing style content to save');
-      return;
-    }
-
-    setSavingWritingStyle(true);
-    try {
-      await createDigitalTwinDocument({
-        filename: 'WRITING_STYLE.md',
-        title: 'Writing Style',
-        category: 'core',
-        content: writingAnalysis.suggestedContent
-      }, { silent: true }).catch(async (createError) => {
-        const docs = await getDigitalTwinDocuments({ silent: true });
-        const existing = docs.find(d => d.filename === 'WRITING_STYLE.md');
-        // No existing document means the create failure was real, not "already exists".
-        if (!existing) throw createError;
-        return updateDigitalTwinDocument(existing.id, {
-          content: writingAnalysis.suggestedContent
-        }, { silent: true });
-      });
-      toast.success('Writing style saved');
-      onRefresh?.();
-    } catch (err) {
-      toast.error(`Failed to save writing style: ${err.message}`);
-    }
-    setSavingWritingStyle(false);
+  const updateWritingDocuments = (update) => {
+    setWritingAnalysis((current) => ({ ...current, documents: update(current.documents) }));
+    onRefresh?.();
   };
 
   const loadQuestion = useCallback(async (categoryId, skipList = []) => {
@@ -765,28 +741,11 @@ export default function EnrichTab({ onRefresh }) {
                   </div>
                 )}
 
-                {writingAnalysis.suggestedContent && (
-                  <div className="space-y-2">
-                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                      <div className="text-sm text-gray-400">Suggested WRITING_STYLE.md content:</div>
-                      <button
-                        onClick={saveWritingStyle}
-                        disabled={savingWritingStyle}
-                        className="px-3 py-2 min-h-[40px] bg-port-success text-white rounded text-sm hover:bg-port-success/80 disabled:opacity-50 flex items-center justify-center gap-1"
-                      >
-                        {savingWritingStyle ? (
-                          <BrailleSpinner />
-                        ) : (
-                          <Save className="w-3 h-3" />
-                        )}
-                        Save to Soul
-                      </button>
-                    </div>
-                    <pre className="p-3 bg-port-bg rounded-lg text-sm text-gray-300 whitespace-pre-wrap break-words overflow-auto max-h-64">
-                      {writingAnalysis.suggestedContent}
-                    </pre>
-                  </div>
-                )}
+                <SuggestedDocuments
+                  source="writing"
+                  documents={writingAnalysis.documents}
+                  onChange={updateWritingDocuments}
+                />
               </div>
             )}
           </div>
