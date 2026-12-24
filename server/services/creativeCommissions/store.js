@@ -847,7 +847,7 @@ export async function getCommissionMusicContextForProject(projectId) {
   const raw = await commissionStore().listRaw();
   for (const value of raw) {
     const commission = sanitizeCommission(value);
-    if (!commission || commission.targetAbility !== 'music') continue;
+    if (!commission) continue;
     const run = [...commission.runs].reverse().find((entry) => entry?.projectId === projectId);
     if (!run?.tasteRecipe || !run?.musicGeneration) continue;
     return {

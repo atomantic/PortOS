@@ -49,6 +49,12 @@ it('puts each finished image of an image commission in the feed, and nothing for
   expect(f.insertFinishedSketches).toHaveBeenCalledTimes(1);
 });
 
+it('shows what the run was asked for, also when the commission makes something else now', async () => {
+  f.getCommission.mockResolvedValue(commission('video'));
+  await fileFinishedCommissionProject({ id: 'cd-1', commissionId: 'commission-1', directive: { constraints: { targetAbility: 'image' } }, plan: { steps: [imageStep('i-1', 'Salt on glass')] } });
+  expect(made().map(({ mediaKey }) => mediaKey)).toEqual(['image:i-1.png']);
+});
+
 describe('a music commission', () => {
   const song = { id: 'cd-1', commissionId: 'commission-1', musicBed: { filename: 'music-gen-1.wav', engine: 'musicgen', modelId: 'small', durationSec: 24.4 },
     plan: { steps: [{ toolName: 'media_enqueueAudioJob', status: 'done', args: { params: { prompt: 'Slow bells over tape hiss' } }, result: { jobId: 'job-1' } }] } };

@@ -35,8 +35,10 @@ async function tune(project, commission, run) {
 
 const madeBy = (project, commission, run) => {
   if (project.finalVideoId) return finalVideo(project);
-  if (commission.targetAbility === 'image') return images(project);
-  return commission.targetAbility === 'music' ? tune(project, commission, run) : [];
+  // What this run was asked for. The commission can make something else by now.
+  const ability = project.directive?.constraints?.targetAbility ?? commission.targetAbility;
+  if (ability === 'image') return images(project);
+  return ability === 'music' ? tune(project, commission, run) : [];
 };
 
 /** @param {object} project a completed Creative Director project carrying `commissionId` */
