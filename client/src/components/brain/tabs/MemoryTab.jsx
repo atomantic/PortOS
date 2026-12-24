@@ -73,8 +73,8 @@ function BrainMemoryTab({ onRefresh, fixedType = null }) {
   const location = useLocation();
   const [params, setParams] = useSearchParams();
   const basePath = fixedType ? '/brain/ideas' : '/brain/memory';
-  // A search match's message belongs to the entry it opened, not to the list or the next entry.
-  const listSearch = readerSearch(location.search, null);
+  // A search match's place belongs to the entry it opened, not to the list or the next entry.
+  const listSearch = readerSearch(location.search);
   const closeReader = () => navigate(basePath + listSearch);
   const [activeType, setActiveType] = useState(fixedType || recordType || 'memories');
   const [removingIds, setRemovingIds] = useState(new Set());

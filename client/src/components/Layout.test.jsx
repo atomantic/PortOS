@@ -78,7 +78,7 @@ vi.mock('../services/socket', () => ({
 
 // --- API: every sidebar fetch resolves empty so the dynamic sections stay bare
 //     and the single rows are the only top-level leaves under test. ---
-// Instance features gate sidebar rows (MeatSpace / POST / DataDog / JIRA / GSD). Default every
+// Instance features gate sidebar rows (MeatSpace / POST / DataDog / JIRA). Default every
 // feature ON so these tests see the full sidebar; the gating itself is covered
 // by 'Layout — instance feature gating' below.
 const allFeaturesOn = () => [
@@ -86,7 +86,6 @@ const allFeaturesOn = () => [
   { id: 'datadog', label: 'DataDog', enabled: true },
   { id: 'jira', label: 'JIRA', enabled: true },
   { id: 'eidoverse', label: 'Eidoverse Worlds', enabled: true },
-  { id: 'gsd', label: 'GSD', enabled: true },
   { id: 'health', label: 'Health tracking', enabled: true },
 ];
 const featureMock = vi.hoisted(() => ({ features: null }));
@@ -281,15 +280,6 @@ describe('Layout — manifest-derived sidebar structure', () => {
     expect(nav.getByRole('link', { name: 'Run Events' })).toHaveAttribute('aria-current', 'page');
     expect(nav.getByRole('link', { name: 'Runs', exact: true })).not.toHaveAttribute('aria-current');
     expect(nav.getByRole('link', { name: 'Feature Agents' })).toHaveAttribute('href', '/feature-agents');
-  });
-
-  it('keeps the GSD sidebar shortcut gated without hiding the other CoS links', async () => {
-    featureMock.features = allFeaturesOn()
-      .map((feature) => feature.id === 'gsd' ? { ...feature, enabled: false } : feature);
-    await renderLayout('/cos/tasks');
-    const nav = within(screen.getByRole('navigation', { name: 'Primary navigation' }));
-    expect(nav.queryByRole('link', { name: 'Projects' })).not.toBeInTheDocument();
-    expect(nav.getByRole('link', { name: 'System Tasks' })).toBeInTheDocument();
   });
 
   it('covers all sub-tabs for Settings, Digital Twin, and Messages in the destination icon registry', () => {

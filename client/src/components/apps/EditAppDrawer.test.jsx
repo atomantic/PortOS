@@ -71,7 +71,6 @@ beforeEach(() => {
     features: [
       { id: 'datadog', label: 'DataDog', enabled: true },
       { id: 'jira', label: 'JIRA', enabled: true },
-      { id: 'gsd', label: 'GSD', enabled: true },
     ],
   });
   getAppWorkTracker.mockResolvedValue({
@@ -191,17 +190,15 @@ describe('EditAppDrawer tabbed layout', () => {
 
     expect(screen.getByLabelText('DataDog availability')).toHaveValue('inherit');
     expect(screen.getByLabelText('JIRA availability')).toHaveValue('inherit');
-    expect(screen.getByLabelText('GSD availability')).toHaveValue('inherit');
 
     fireEvent.change(screen.getByLabelText('JIRA availability'), { target: { value: 'enabled' } });
-    fireEvent.change(screen.getByLabelText('GSD availability'), { target: { value: 'disabled' } });
+    fireEvent.change(screen.getByLabelText('DataDog availability'), { target: { value: 'disabled' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save Changes' }));
 
     await waitFor(() => expect(updateApp).toHaveBeenCalled());
     expect(updateApp.mock.calls[0][1].featureOverrides).toEqual({
-      datadog: null,
+      datadog: false,
       jira: true,
-      gsd: false,
     });
   });
 });
@@ -562,24 +559,9 @@ describe('EditAppDrawer work tracker selector', () => {
     it('is not offered for PortOS itself, which scopes audits from its feature catalog', async () => {
       renderDrawer({ app: { ...APP, id: PORTOS_APP_ID } });
       await openTab('Workflow');
-      await screen.findByLabelText(/Discover repo skills for agents/);
+      await screen.findByLabelText(/Publish quality snapshot to repo/);
       expect(screen.queryByRole('button', { name: 'Add audit priority' })).not.toBeInTheDocument();
     });
-  });
-
-  // Repo skills are third-party prompt text (#17387): unchecked until opted in,
-  // and the opt-in reaches the server as an explicit boolean.
-  it('opts an app into repo skill discovery', async () => {
-    renderDrawer();
-    await openTab('Workflow');
-
-    const toggle = await screen.findByLabelText(/Discover repo skills for agents/);
-    expect(toggle).not.toBeChecked();
-    fireEvent.click(toggle);
-    fireEvent.click(screen.getByRole('button', { name: 'Save Changes' }));
-
-    await waitFor(() => expect(updateApp).toHaveBeenCalled());
-    expect(updateApp.mock.calls[0][1].skillDiscovery).toBe(true);
   });
 
   it('leaves repo snapshot publishing off for an app that never opted in', async () => {

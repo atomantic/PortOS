@@ -9,9 +9,9 @@ afterAll(cleanupTempDataRoots);
 
 // refreshDigestsAfterErase against an in-memory Daily Log and Timeline. The
 // store-backed paths are covered by activityDigestErase.db.test.js.
-const state = vi.hoisted(() => ({ journals: {}, events: {}, settings: {} }));
+const state = vi.hoisted(() => ({ journals: {}, events: {}, settings: {}, updateSettings: null }));
 vi.mock('../lib/settingsStore.js', () => ({
-  createSettingsStore: () => ({ get: async () => state.settings, update: async (patch) => patch }),
+  createSettingsStore: () => ({ get: async () => state.settings, update: (patch, ...rest) => (state.updateSettings ? state.updateSettings(patch, ...rest) : patch) }),
 }));
 vi.mock('./humanActivity.js', () => ({
   getDaySummary: vi.fn(async ({ date }) => ({ events: state.events[date] || [] })),
@@ -157,5 +157,68 @@ describe('refreshDigestsAfterErase (#26075)', () => {
 
     await expect(refreshDigestsAfterErase([DAY])).rejects.toThrow('Folder is locked');
     expect(state.journals[DAY]).toBe('');
+  });
+});
+
+// A draft on a machine with no Timeline events for the day must not clear the
+// section another machine wrote: journal entries sync, the Timeline does not.
+describe('runDigestForDate with no local events (#26179)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    state.journals = {};
+    state.events = {};
+    state.settings = {};
+    state.updateSettings = vi.fn(async (patch) => patch);
+    runPromptThroughProvider.mockResolvedValue({ text: 'I met about the standup.' });
+  });
+
+  it('leaves an existing digest section and the entry alone', async () => {
+    state.journals[DAY] = 'My own note';
+    state.events[DAY] = [meeting('Standup')];
+    await runDigestForDate(DAY);
+    const before = state.journals[DAY];
+    upsertAutoSection.mockClear();
+
+    state.events[DAY] = [];
+    expect(await runDigestForDate(DAY)).toMatchObject({ drafted: false, reason: 'no-activity' });
+
+    expect(upsertAutoSection).not.toHaveBeenCalled();
+    expect(state.journals[DAY]).toBe(before);
+    expect(state.journals[DAY]).toContain('- Standup');
+  });
+
+  it('writes nothing when there is no section and no events', async () => {
+    state.journals[DAY] = 'My own note';
+    upsertAutoSection.mockClear();
+
+    expect(await runDigestForDate(DAY)).toMatchObject({ reason: 'no-activity' });
+
+    expect(upsertAutoSection).not.toHaveBeenCalled();
+    expect(state.journals[DAY]).toBe('My own note');
+  });
+
+  it('still stamps the scheduler run', async () => {
+    await runDigestForDate(DAY, { recordRun: true });
+    expect(state.updateSettings).toHaveBeenCalledWith(expect.objectContaining({ lastRunDate: DAY }));
+  });
+
+  it('removes the section when the last event of the day is erased while its draft runs', async () => {
+    state.settings = { provider: 'example-provider' };
+    state.journals[DAY] = 'My own note';
+    state.events[DAY] = [meeting('Secret plan')];
+    await runDigestForDate(DAY);
+    expect(state.journals[DAY]).toContain('- Secret plan');
+    state.events[DAY] = [meeting('Standup')];
+    let answer;
+    runPromptThroughProvider.mockReturnValue(new Promise((resolve) => { answer = resolve; }));
+    const draft = runDigestForDate(DAY);
+    await vi.waitFor(() => expect(runPromptThroughProvider).toHaveBeenCalled());
+
+    state.events[DAY] = [];
+    await refreshDigestsAfterErase([DAY]);
+    answer({ text: 'unused' });
+
+    expect(await draft).toMatchObject({ drafted: false, reason: 'no-activity' });
+    expect(state.journals[DAY]).toBe('My own note');
   });
 });

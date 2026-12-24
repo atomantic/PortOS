@@ -61,7 +61,7 @@ export default function MemoryRecordCard({
   onMarkDone, onSendToCatalog, onEdit, onRequestDelete, onCancelDelete, onDelete, developedThreads, ideaMatch,
 }) {
   const navigate = useNavigate();
-  const readMemory = () => navigate(`${basePath}/memories/${encodeURIComponent(record.id)}${readerSearch(search, record.textMatch?.messageId)}`);
+  const readMemory = () => navigate(`${basePath}/memories/${encodeURIComponent(record.id)}${readerSearch(search, record.textMatch)}`);
   return (
     <div
       className={`p-4 bg-port-card rounded-lg transition-colors ${
@@ -168,7 +168,7 @@ export default function MemoryRecordCard({
                 aria-label={`Read ${record.title || 'memory'}`}
               >
                 <span className="text-sm text-gray-400 line-clamp-3 break-words">{transcriptTeaser(record.content)}</span>
-                {record.textMatch && (
+                {record.textMatch?.snippet && (
                   <span className="mt-1 block text-sm text-port-text line-clamp-2 break-words">Match in the conversation: {record.textMatch.snippet}</span>
                 )}
                 <MemoryImagePreview record={record} />

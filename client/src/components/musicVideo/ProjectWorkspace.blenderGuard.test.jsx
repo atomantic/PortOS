@@ -1,6 +1,6 @@
 /** A Blender film's unsaved settings, shot notes and scripts survive step changes but not leaving the project (#23753). */
 import { beforeAll, expect, it, vi } from 'vitest';
-import { installMusicVideoPageHooks, MV_ROUTES, PROJECT_WITH_CLIP, pushSocket } from '../../test/musicVideoPageMocks.jsx';
+import { installMusicVideoPageHooks, MV_ROUTES, pushSocket, PROJECT_WITH_CLIP } from '../../test/musicVideoPageMocks.jsx';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { createMemoryRouter, RouterProvider } from '../../lib/router/index.js';
 import { getMusicVideoProject, musicVideoFilmApi } from '../../services/apiMusicVideo.js';

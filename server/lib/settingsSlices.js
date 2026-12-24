@@ -37,7 +37,6 @@ import { layeredIntelligenceSettingsSchema } from './appValidation.js';
 import { subscriptionCostsMapSchema, subscriptionPlanTiersMapSchema, usageApiBilledInstanceIdsSchema } from './usageValidation.js';
 import { untrustedContentSettingsSchema } from './untrustedContent.js';
 import { decisionClassifierSettingsSchema } from './decisionEngineSettings.js';
-import { skillsSettingsSchema } from './skillsValidation.js';
 import { agentContextSettingsSchema } from './agent/agentContextValidation.js';
 import { federationSettingsSchema } from './federatedMediaValidation.js';
 import { tasteMemorySettingsSchema } from './digitalTwin/tasteMemorySettings.js';
@@ -52,7 +51,6 @@ export const SETTINGS_SLICE_VALIDATORS = [
   ['filmLookPresets', filmLookSavedPresetsSchema],
   ['untrustedContent', untrustedContentSettingsSchema],
   ['decisionClassifiers', decisionClassifierSettingsSchema],
-  ['skills', skillsSettingsSchema],
   ['harnesses', harnessSettingsSchema],
   ['credentialBootstraps', credentialBootstrapsSettingsSchema],
   ['backup', partialWithoutDefaults(backupConfigSchema)],

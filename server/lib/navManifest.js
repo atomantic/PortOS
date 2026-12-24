@@ -165,7 +165,6 @@ const RAW_NAV_COMMANDS = [
   // route, and a pre-route `/prompts?tab=` link redirects onto it in the page.
   { id: 'nav.settings.prompts', path: '/prompts', label: 'Prompts', section: 'Settings', tabId: 'prompts', navGroup: 'Agents' },
   { id: 'nav.settings.prompts.variables', path: '/prompts/variables', label: 'Prompt Variables', section: 'Settings' },
-  { id: 'nav.settings.prompts.agent-skills', path: '/prompts/agent-skills', label: 'Agent Skills', section: 'Settings' },
   { id: 'nav.settings.prompts.job-skills', path: '/prompts/job-skills', label: 'Job Skills', section: 'Settings' },
   // The AI Providers page is three views over the composed model (#7567, epic
   // #7561): Presets (the stored records, the page's index), Harnesses (the
@@ -214,18 +213,17 @@ const RAW_NAV_COMMANDS = [
   { id: 'nav.calendar.sync', path: '/calendar/sync', label: 'Sync', section: 'Calendar', tabGroup: 'calendar', tabId: 'sync' },
   { id: 'nav.calendar.config', path: '/calendar/config', label: 'Config', section: 'Calendar', tabGroup: 'calendar', tabId: 'config' },
 
-  { id: 'nav.cos.dashboard', path: '/cos/dashboard', label: 'Dashboard', section: 'Chief of Staff', tabGroup: 'cos', tabId: 'dashboard', navGroup: 'Operations' },
+  { id: 'nav.cos.dashboard', path: '/cos/dashboard', label: 'Dashboard', section: 'Chief of Staff', tabGroup: 'cos', tabId: 'dashboard', navGroup: 'Operations', previousPaths: ['/cos/gsd'], preservePreviousPathSuffix: false },
   { id: 'nav.cos.briefing', path: '/cos/briefing', label: 'Briefing', section: 'Chief of Staff', tabGroup: 'cos', tabId: 'briefing', navGroup: 'Operations' },
   { id: 'nav.cos.tasks', path: '/cos/tasks', label: 'Tasks', section: 'Chief of Staff', tabGroup: 'cos', tabId: 'tasks', navGroup: 'Operations' },
   { id: 'nav.cos.agents', path: '/cos/agents', label: 'Agents', section: 'Chief of Staff', tabGroup: 'cos', tabId: 'agents', navGroup: 'Operations' },
   { id: 'nav.cos.jobs', path: '/cos/jobs', label: 'System Tasks', section: 'Chief of Staff', tabGroup: 'cos', tabId: 'jobs', navGroup: 'Operations' },
   { id: 'nav.cos.runs', path: '/cos/runs', label: 'Runs', section: 'Chief of Staff', tabGroup: 'cos', tabId: 'runs', navGroup: 'Diagnostics', previousPaths: ['/devtools/runs'] },
   { id: 'nav.cos.run-events', path: '/cos/runs/events', label: 'Run Events', section: 'Chief of Staff', tabGroup: 'cos', tabId: 'run-events', navGroup: 'Diagnostics', previousPaths: ['/cos/run-events'] },
-  { id: 'nav.cos.schedule', path: '/cos/schedule', label: 'Schedule', section: 'Chief of Staff', tabGroup: 'cos', tabId: 'schedule', navGroup: 'Planning' },
+  { id: 'nav.cos.schedule', path: '/cos/schedule', label: 'Schedule', section: 'Chief of Staff', tabGroup: 'cos', tabId: 'schedule', navGroup: 'Planning', previousPaths: ['/devtools/quota-burn', '/devtools/quota-burn/*'], preservePreviousPathSuffix: false },
   // Keep the workflow aliases for the Schedule Timeline. Bare timeline belongs to Media Gen.
   { id: 'nav.cos.workflow', path: '/cos/schedule/timeline', label: 'Timeline', section: 'Chief of Staff', tabGroup: 'cos', tabId: 'workflow', navGroup: 'Planning', previousPaths: ['/cos/workflow'] },
   { id: 'nav.cos.digest', path: '/cos/briefing/digest', label: 'Digest', section: 'Chief of Staff', tabGroup: 'cos', tabId: 'digest', navGroup: 'Planning', previousPaths: ['/cos/digest'] },
-  { id: 'nav.cos.gsd', path: '/cos/gsd', label: TABS.cosGsd, section: 'Chief of Staff', tabGroup: 'cos', tabId: 'gsd', navGroup: 'Planning', feature: 'gsd' },
   { id: 'nav.cos.learning', path: '/cos/learning', label: 'Learning', section: 'Chief of Staff', tabGroup: 'cos', tabId: 'learning', navGroup: 'Intelligence' },
   { id: 'nav.cos.memory', path: '/cos/memory', label: 'Memory', section: 'Chief of Staff', tabGroup: 'cos', tabId: 'memory', navGroup: 'Intelligence' },
   { id: 'nav.cos.mind', path: '/cos/mind', label: 'Mind', section: 'Chief of Staff', tabGroup: 'cos', tabId: 'mind', navGroup: 'Intelligence' },
@@ -277,7 +275,6 @@ const RAW_NAV_COMMANDS = [
   { id: 'nav.devtools.image-clean', path: '/devtools/image-clean', label: 'Image Cleaner', section: 'Dev Tools' },
   { id: 'nav.devtools.jira', path: '/devtools/jira', label: 'JIRA', section: 'Dev Tools', feature: 'jira', previousPaths: ['/jira'] },
   { id: 'nav.devtools.jira-reports', path: '/devtools/jira/reports', label: 'JIRA Reports', section: 'Dev Tools', feature: 'jira' },
-  { id: 'nav.devtools.quota-burn', path: '/devtools/quota-burn', label: 'Quota Burn', section: 'Models', tabId: 'quota-burn', navGroup: 'Operate' },
   { id: 'nav.shell', path: '/shell', label: 'Shell', section: 'Dev Tools' },
   // ⌘K / voice only — no sidebar row: the view is reached from the Shell page's
   // PortOS | iTerm2 switch (#8114).

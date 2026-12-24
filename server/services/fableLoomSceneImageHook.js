@@ -54,7 +54,7 @@ const hook = createMediaJobImageHook({
   initLog: '🧶 FableLoom scene-image hook initialized',
   tagKey: 'fableLoom',
   identify: (tag) => (tag?.loomId && tag.episodeId && tag.nodeId
-    ? { loomId: tag.loomId, episodeId: tag.episodeId, nodeId: tag.nodeId }
+    ? { loomId: tag.loomId, episodeId: tag.episodeId, nodeId: tag.nodeId, replaces: tag.replaces }
     : null),
   // Writes already serialize per loom via the record write queue; keying the
   // hook per loom keeps its retry/ordering bookkeeping aligned with that.
@@ -63,11 +63,14 @@ const hook = createMediaJobImageHook({
   // regenerate can't overwrite the newer scene image.
   sceneKey: ({ loomId, episodeId, nodeId }) => `${loomId}:${episodeId}:${nodeId}`,
   describe: ({ loomId, nodeId }) => `${loomId.slice(0, 13)}/${nodeId.slice(0, 13)}`,
-  attach: async ({ loomId, episodeId, nodeId, filename, job }) => {
+  attach: async ({ loomId, episodeId, nodeId, replaces, filename, job }) => {
+    // An automatic reroll replaces the image that failed verification, which is newer than its batch plan.
+    const isReroll = job.params.verificationRerollCount > 0;
     const visualConditioning = await conditioningForCompletedImage(job, filename);
     return attachNodeImage(loomId, episodeId, nodeId, {
       filename,
       jobId: deriveRenderJobId(job, filename),
+      replaces: isReroll ? undefined : replaces,
       ...(visualConditioning ? { visualConditioning } : {}),
     });
   },
@@ -80,6 +83,9 @@ const hook = createMediaJobImageHook({
 export function initFableLoomSceneImageHook() {
   hook.init();
 }
+
+/** Resolves once every finished still is on its scene. */
+export const fableLoomSceneImagesAttached = hook.settled;
 
 // Test-only reset so suites that re-init can do so cleanly.
 export const __testing = hook.__testing;

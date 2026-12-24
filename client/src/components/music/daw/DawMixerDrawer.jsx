@@ -17,7 +17,7 @@ import { CommitSlider, CommitText } from './DawFields';
 import TakeComparison from '../studio/TakeComparison';
 
 const MAX_GROUPS = 8;
-const TOGGLE = 'min-h-7 min-w-7 rounded border border-port-border px-1.5 text-xs hover:border-port-accent aria-pressed:bg-port-accent aria-pressed:text-white pointer-coarse:min-h-11 pointer-coarse:min-w-11';
+const TOGGLE = 'min-h-7 min-w-7 rounded border border-port-border px-1.5 text-xs hover:border-port-accent aria-pressed:bg-port-accent aria-pressed:text-port-on-accent pointer-coarse:min-h-11 pointer-coarse:min-w-11';
 const LUFS_TARGETS = [['', 'Off'], ['-14', '−14 LUFS (streaming)'], ['-16', '−16 LUFS'], ['-23', '−23 LUFS (broadcast)']];
 const signedDb = (db) => `${db > 0 ? '+' : ''}${db}`;
 

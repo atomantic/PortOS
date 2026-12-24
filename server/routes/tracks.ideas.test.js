@@ -123,7 +123,11 @@ describe('take rating and note', () => {
     const url = `/api/tracks/${track.id}/renders/render-a`;
 
     expect((await request(app).patch(url).send({ rating: 'up', note: 'best chorus' })).status).toBe(200);
+    const { ratedAt } = (await request(app).get(`/api/tracks/${track.id}`)).body.renders[0];
+    expect(Date.parse(ratedAt)).not.toBeNaN();
     await request(app).patch(url).send({ title: 'Keeper' });
+    // A new name is not a new judgement.
+    expect((await request(app).get(`/api/tracks/${track.id}`)).body.renders[0].ratedAt).toBe(ratedAt);
     const rated = await request(app).get('/api/tracks?view=takes&rating=up&q=rated');
     expect(rated.body).toEqual([expect.objectContaining({
       trackId: track.id, renderId: 'render-a', rating: 'up', note: 'best chorus', title: 'Keeper', style: 'slow folk', lyrics: 'la',

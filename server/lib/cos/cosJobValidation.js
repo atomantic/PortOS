@@ -61,7 +61,7 @@ export const cosJobTaskMetadataSchema = z.object({
   // instruction is stripped from the prompt. `discardWorktree` = it wants a
   // scratch checkout but nothing in it may land — without which
   // `useWorktree` + `openPR: false` is the AUTO-MERGE posture. Both are
-  // carried by a job converted from a legacy quota-burn step (#6381), and Zod
+  // carried by a job migration 359 converted from a quota-burn step (#6381), and Zod
   // strips unknown keys, so without these rows the posture would silently
   // vanish the first time the user saved that job.
   noCodeOutput: z.boolean().optional(),

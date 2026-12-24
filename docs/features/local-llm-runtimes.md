@@ -51,6 +51,16 @@ benchmarked Apple Silicon trial path.
 
 **Idle release** stops PortOS's process after the configured idle window. The next PortOS request loads the saved checkpoint again. Direct clients neither reset that timer nor start the process, so set the window to `0` if they need continuous access. MTPLX starts on demand and **Save PM2 list for reboot** excludes it. An external server appears as **Running (external)** and remains under its operator's control.
 
+**Server key.** A web page open in a browser on this machine can reach a loopback
+port, so each managed start gives MTPLX a new key with `--api-key-file`. PortOS
+sends it from its own calls and the coding tools it launches, only to the port it
+started. A program of your own, including MTPLX's browser chat, needs the key in
+`data/cache/local-server-keys/mtplx`. MTPLX prints a sign-in link holding the
+key, so PortOS removes it from the output before it reaches the server log. The
+plain launch, with no key, is used for an `mtplx` without `--api-key-file`, or
+when `MTPLX_API_KEY` is already set for PortOS. A running server changes only
+after a Stop and Start.
+
 **Start with PortOS** (llama.cpp, in the Voice Brain picker) replays the last launch line PortOS started when PortOS boots, independent of the PM2 dump. Each explicit start or alias relaunch saves that line to `settings.localLlm.llama.launch`; tuning sweeps do not. Switching it on while the server is stopped starts it immediately, and switching it off leaves a running server alone. One-click Conversational Gemma setup turns it on.
 
 ## llama.cpp on demand on Windows
@@ -193,9 +203,12 @@ still depends on the model, engine and settings.
 
 oMLX trusts every caller on this machine, and a web page open in a browser here
 is one. On **Start**, PortOS therefore removes the `*` default from
-`server.cors_origins` in `state/settings.json` and, if no key is set, adds a
-generated `auth.api_key`. The dashboard asks for that key. Inference needs none.
-An origin list or a key that you set yourself is kept.
+`server.cors_origins` in `state/settings.json`, adds a generated `auth.api_key`
+if none is set, and makes inference require it. PortOS sends the key from its own
+calls and from the coding tools it launches, only to this managed server. The
+dashboard asks for the same key, and a program of your own needs it too. An
+origin list or a key that you set yourself is kept. A server started by an older
+PortOS keeps its earlier settings until you stop and start it.
 
 
 ## Rapid-MLX on Apple Silicon
@@ -279,6 +292,13 @@ API (`/v1/messages`). Its fixed model ID is `thinkingmachines/Inkling-2-Mini`.
 It is opt-in: installing it does not change another provider or runtime's
 settings or launch a model automatically. PortOS will not stop or replace a
 listener it did not start.
+
+Each **Start** generates a new `--api-key`, because a web page open in a browser
+on this machine can reach a loopback port. PortOS sends the key from its own
+calls and from the coding tools it launches, only to this managed server. A
+program of your own can read it from `data/cache/local-server-keys/mkserve`
+(owner-only) while the server runs. A server started by an older PortOS keeps
+running without a key until you stop and start it.
 
 **Update** installs the newer pinned bundle when PortOS ships one. Stop a running
 managed mkserve before updating. The update reuses the verified checkpoint if the

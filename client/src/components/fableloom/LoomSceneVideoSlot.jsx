@@ -1,9 +1,9 @@
 
 
-export default function LoomSceneVideoSlot({ node, compact, title, previewItemClass, onInteract }) {
+export default function LoomSceneVideoSlot({ videoHistoryId, compact, title, previewItemClass, onInteract }) {
   return (
     <video
-      src={`/data/videos/${encodeURIComponent(node.videoHistoryId)}.mp4`}
+      src={`/data/videos/${encodeURIComponent(videoHistoryId)}.mp4`}
       aria-label={`${title} video preview`}
       className={`${previewItemClass} block h-full w-full object-cover`}
       controls={!compact}
