@@ -103,6 +103,14 @@ describe('MediaCompareDialog', () => {
     expect(b.parentElement.style.transform).toBe('');
   });
 
+  it('lets a finger scroll the dialog over a picture until it is zoomed', async () => {
+    render(<MediaCompareDialog items={[image('a.png'), image('b.png')]} {...handlers()} />);
+    const stage = (await screen.findByAltText('A image')).parentElement;
+    expect(stage).not.toHaveClass('touch-none');
+    fireEvent.click(screen.getByRole('button', { name: 'Zoom in' }));
+    expect(stage).toHaveClass('touch-none');
+  });
+
   it('applies one zoom to both images and offers the swipe divider', async () => {
     render(<MediaCompareDialog items={[image('a.png'), image('b.png')]} {...handlers()} />);
     const [a, b] = await screen.findAllByRole('img');
