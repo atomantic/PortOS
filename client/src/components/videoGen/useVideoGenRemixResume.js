@@ -8,6 +8,28 @@ import {
 } from '../../lib/videoGenParams.js';
 import { videoStreamingModeFromRecord } from '../../lib/videoStreamingMode.js';
 import { withoutAddedHouseRules } from '../../../../server/lib/productionRules/houseRules.js';
+import { HIGGSFIELD_VIDEO_MODELS } from '../../lib/higgsfieldVideoModels.js';
+import { HOSTED_VIDEO_BACKENDS } from './useVideoGenBackendCaps.js';
+
+// A hosted clip's history row names its provider in the model id (`fal:<id>`, or a bare
+// `grok`). Returns the row as the job params `applyResumedLane` reads, or null for a local clip.
+function hostedClipParams(record) {
+  const [provider, ...rest] = String(record.modelId ?? '').split(':');
+  if (!HOSTED_VIDEO_BACKENDS.has(provider)) return null;
+  const id = rest.join(':');
+  // An edit or extension model takes the clip it changed, which the form does not hold.
+  const derived = record.refinedFrom || record.extendedFrom;
+  // Higgsfield records the endpoint that rendered; the form picks its family.
+  const modelId = provider === 'higgsfield'
+    ? HIGGSFIELD_VIDEO_MODELS.find((model) => Object.values(model.endpoints).includes(id))?.id : id;
+  // The length of a clip made to audio or from another clip follows that input.
+  const pickedLength = !record.lipSync && !record.audioDriven && ['text', 'image'].includes(record.mode);
+  return {
+    mode: provider, videoMode: record.mode, modelId: derived ? undefined : modelId,
+    duration: pickedLength ? record.duration : undefined, resolution: record.resolution,
+    generateAudio: record.generateAudio, seed: record.seed, seconds: record.seconds, aspect: record.aspect,
+  };
+}
 
 // A Remix is an editing starting point. A fixed sampler profile (for example,
 // MiniMax H3) cannot honor a negative prompt, steps, or CFG override, so
@@ -121,11 +143,15 @@ export function useVideoGenRemixResume({ fields, models, modelContext, available
     // original settings" expectation.
     const neg = item.negativePrompt || item.negative_prompt || '';
     setNegativePrompt(neg);
+    // The clip's own engine renders the remix, so a local clip never lands on a
+    // paid provider, nor a hosted one on a local model that never made it.
+    const hosted = hostedClipParams(item);
     // Set modelId unconditionally when present. If models hasn't loaded yet
     // (race on initial mount), this avoids dropping the value silently — the
     // post-load validation effect (`Validate modelId once models are loaded`)
     // will fall back to defaultModel if the id doesn't end up in the catalog.
-    if (item.modelId) {
+    if (item.modelId && !hosted) {
+      setBackend('local');
       setModelId(item.modelId);
       setRemixSourceModel(preferEditableModel
         ? {
@@ -138,9 +164,12 @@ export function useVideoGenRemixResume({ fields, models, modelContext, available
     }
     if (item.width) { setWidth(item.width); sizeManuallySetRef.current = true; }
     if (item.height) { setHeight(item.height); sizeManuallySetRef.current = true; }
-    if (item.numFrames) setNumFrames(item.numFrames);
-    if (item.fps) setFps(item.fps);
-    if (item.seed != null) setSeed(String(item.seed));
+    // A hosted clip's measured frames and its provider's seed are not local picks.
+    if (!hosted) {
+      if (item.numFrames) setNumFrames(item.numFrames);
+      if (item.fps) setFps(item.fps);
+      if (item.seed != null) setSeed(String(item.seed));
+    }
     // steps/guidanceScale: always set explicitly. Legacy entries (created
     // before these were persisted) lack these fields — clear the form to the
     // empty-string sentinel rather than leaving the prior render's value
@@ -201,7 +230,8 @@ export function useVideoGenRemixResume({ fields, models, modelContext, available
     // the next submit even though Remix is meant to faithfully reproduce the
     // prior (text-to-video) render. Cross-page Remix already lands the user in
     // text mode because /media/video without `sourceImageFile` defaults that way.
-    setMode('text');
+    // A hosted clip keeps its mode, because its model may render only from a frame.
+    setMode(hosted ? applyResumedLane(hosted) : 'text');
     setSourceImageFile(null);
     setSourceImageUpload(null);
     setUnavailableSourceImageName('');

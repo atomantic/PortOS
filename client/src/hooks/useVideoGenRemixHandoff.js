@@ -13,6 +13,13 @@ import { withRecordFiling } from '../lib/filmFiling';
 import { parseRunwayCreativeRemix } from '../lib/runwayCreativeRemix.js';
 import useMediaPreviewActions from './useMediaPreviewActions';
 
+// The remixed clip picks the engine, so a `?backend=` the page was opened with no longer applies.
+const remixParams = (prev, record, options) => {
+  const next = withRecordFiling(prev, record, options);
+  next.delete('backend');
+  return next;
+};
+
 /**
  * `historyState` is `useVideoGenHistory()`'s load sentinel and refresh; the
  * handoff waits on it before it calls a record missing.
@@ -35,7 +42,7 @@ export function useVideoGenRemixHandoff({
     applyRemix(raw);
     // The remix files where the clip was made: a music video's collection or candidate take (#24722),
     // a Film shot's take. A clip with no shot clears the previous one so it is not filed there (#25007).
-    setSearchParams((prev) => withRecordFiling(prev, raw, { replace: true }), { replace: true });
+    setSearchParams((prev) => remixParams(prev, raw, { replace: true }), { replace: true });
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }, [applyRemix, setSearchParams]);
 
@@ -77,7 +84,7 @@ export function useVideoGenRemixHandoff({
   // `record` is the one just applied: its shot files the render unless the URL already names one (#25007).
   const consumeRemixHandoff = useCallback((record) => {
     setSearchParams((prev) => {
-      const next = record ? withRecordFiling(prev, record) : new URLSearchParams(prev);
+      const next = record ? remixParams(prev, record) : new URLSearchParams(prev);
       next.delete('remix');
       return next;
     }, { replace: true });
