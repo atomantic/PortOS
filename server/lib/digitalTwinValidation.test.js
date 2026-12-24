@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { MAX_ANALYSIS_INPUT_CHARS, MAX_IMPORT_DATA_CHARS, joinWritingSamples, joinWrittenSamples } from './digitalTwin/inputLimits.js';
+import { traitsMd } from './digitalTwin/identityPortraitMarkdown.js';
 import {
   runTestsInputSchema,
   runMultiTestsInputSchema,
@@ -19,6 +20,13 @@ import {
 } from './digitalTwinValidation.js';
 
 describe('digitalTwinMetaSchema', () => {
+  it('adds no emoji value to a saved profile that has none', () => {
+    const { traits } = digitalTwinMetaSchema.parse({ traits: { communicationProfile: { formality: 7 } } });
+    expect(traits.communicationProfile).toEqual({ formality: 7 });
+    expect(traitsMd(traits)).toEqual(['**Communication style**\n\n- Formality: 7/10']);
+    expect(digitalTwinMetaSchema.parse({ traits: { communicationProfile: { emojiUsage: 'rare' } } }).traits.communicationProfile).toEqual({ emojiUsage: 'rare' });
+  });
+
   it('accepts partial persisted metadata and preserves additive fields', () => {
     const meta = {
       documents: [{ id: 'example', filename: 'EXAMPLE.md', title: 'Example', category: 'core', version: null }],
