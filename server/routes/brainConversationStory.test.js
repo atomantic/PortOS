@@ -238,3 +238,19 @@ describe('GET /api/brain/memories?yourWriting=true', () => {
     expect((await request(app).get('/api/brain/memories?yourWriting=true&search=kettle')).body.total).toBe(0);
   });
 });
+
+describe('a shortened entry saved with LF line endings', () => {
+  it('returns the whole conversation once, not the preview followed by it', async () => {
+    await importConversations(parseExport([
+      conversation('crlf', 'Story: CRLF lines', [['user', 'Tell it.'], ['assistant', PART_ONE.replaceAll('\n', '\r\n')], ['user', 'Noted.']]),
+    ]));
+    const memory = (await brainStorage.getMemoryEntries()).find((entry) => entry.sourceRef === 'crlf.json');
+    expect(memory.content).toContain('\r\n');
+    const saved = { ...memory, content: memory.content.replace(/\r\n/g, '\n') };
+
+    const { text, cut } = await importedConversationText(saved);
+    expect(cut).toBe(false);
+    expect(text.split('Part one 1:')).toHaveLength(2);
+    expect(text.endsWith('Noted.')).toBe(true);
+  });
+});
