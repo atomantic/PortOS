@@ -1073,7 +1073,7 @@ describe('FableLoom editorial cast integrity (#6415)', () => {
           if (nodeIndex === 2) {
             return {
               ...node,
-              interactionWindow: { enabled: true, protagonistCharacterId: explained.id },
+              visualCanon: { mode: 'locked', characterAppearances: [{ characterId: explained.id }] },
             };
           }
           return node;
@@ -1089,6 +1089,9 @@ describe('FableLoom editorial cast integrity (#6415)', () => {
     // scenes that do not exist.
     expect([...__testing.loomCastCharacterIds(stagedLoom())].sort())
       .toEqual([explained.id, spearCarrier.id, lead.id].sort());
+    const speaking = { interactionWindow: { enabled: true, protagonistCharacterId: explained.id } };
+    expect([...__testing.loomCastCharacterIds({ protagonistCharacterId: null, episodes: [{ nodes: [speaking] }] })])
+      .toEqual([explained.id]);
 
     const report = __testing.loomCastIntegrityReport(stagedLoom(), universe);
     expect(report.coverage.map((row) => row.characterId).sort())

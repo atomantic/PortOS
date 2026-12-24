@@ -8,8 +8,6 @@
 import { characterIdentityPackReadiness } from '../story/storyBibleIdentityPack.js';
 import { liveCharacterId, resolveFableLoomProtagonistPresence } from './fableLoomPlayback.js';
 
-const text = (value) => (typeof value === 'string' ? value.trim() : '');
-
 /**
  * `appearances` are the characters in the picture and `offscreenAppearances` the ones left out of it, both
  * as `{ characterId, wardrobeId, … }`. `named` holds what the scene itself lists. An on-screen protagonist
@@ -17,9 +15,7 @@ const text = (value) => (typeof value === 'string' ? value.trim() : '');
  */
 export function resolveSceneCast(named, { node, loom, characterById }) {
   const storyProtagonistId = loom?.protagonistCharacterId;
-  const protagonistIds = [...new Set([
-    storyProtagonistId, liveCharacterId(node, loom),
-  ].map(text).filter(Boolean))];
+  const protagonistId = liveCharacterId(node, loom);
   const protagonistPresence = resolveFableLoomProtagonistPresence(node, loom);
   const addsProtagonist = storyProtagonistId
     && protagonistPresence !== 'offscreen'
@@ -35,9 +31,9 @@ export function resolveSceneCast(named, { node, loom, characterById }) {
       : appearance;
   });
   const isOffscreen = (appearance) => protagonistPresence === 'offscreen'
-    && protagonistIds.includes(appearance?.characterId);
+    && Boolean(protagonistId) && appearance?.characterId === protagonistId;
   return {
-    protagonistId: protagonistIds[0] || null,
+    protagonistId,
     protagonistPresence,
     appearances: cast.filter((appearance) => !isOffscreen(appearance)),
     offscreenAppearances: cast.filter(isOffscreen),

@@ -607,9 +607,9 @@ describe('portable FableLoom export boundary', () => {
       startNodeId: 'a',
       nodes: [
         { id: 'a', visualCanon: { characterAppearances: [{ characterId: 'hero' }, { characterId: 'on-stage' }] },
-          interactionWindow: { enabled: true, protagonistCharacterId: 'speaker' },
+          interactionWindow: { enabled: true, protagonistCharacterId: 'former-hero' },
           transitions: [{ targetNodeId: 'b' }] },
-        { id: 'b', transitions: [] },
+        { id: 'b', visualCanon: { characterAppearances: [{ characterId: 'speaker' }] }, transitions: [] },
         { id: 'orphan', visualCanon: { characterAppearances: [{ characterId: 'secret-extra' }] }, transitions: [] },
       ],
     }];

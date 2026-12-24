@@ -311,7 +311,7 @@ function resolveEpisodeProtagonistContext(loom, universe) {
     && !canonicalProtagonist.wardrobes?.some((wardrobe) => wardrobe.id === loom.protagonistWardrobeId)) {
     canonicalProtagonistBlockers.push(`Canonical wardrobe "${loom.protagonistWardrobeId}" is not present on protagonist "${canonicalProtagonistId}".`);
   }
-  return { characterById, canonicalProtagonistId, canonicalProtagonistBlockers };
+  return { characterById, canonicalProtagonistBlockers };
 }
 
 function collectBoundVisualCanonBlockers({ loom, node, universe, characterById }) {
@@ -386,9 +386,7 @@ function evaluateNodeVisualAndConvergence({ loom, node, continuity, universe, pr
   };
 }
 
-function collectLiveInteractionBlockers({
-  loom, node, universe, characterById, canonicalProtagonistId, localVoiceProfiles,
-}) {
+function collectLiveInteractionBlockers({ loom, node, universe, characterById, localVoiceProfiles }) {
   const blockers = [];
   const interactionCharacterId = liveCharacterId(node, loom);
   const interactionCharacter = characterById.get(interactionCharacterId);
@@ -396,9 +394,6 @@ function collectLiveInteractionBlockers({
     blockers.push('Live interaction is enabled without a protagonist character binding.');
   } else if (!universe || !interactionCharacter) {
     blockers.push(`Live interaction protagonist "${interactionCharacterId}" is not present in the linked Universe.`);
-  }
-  if (canonicalProtagonistId && interactionCharacterId && interactionCharacterId !== canonicalProtagonistId) {
-    blockers.push(`Live interaction protagonist "${interactionCharacterId}" differs from the loom's canonical protagonist "${canonicalProtagonistId}".`);
   }
 
   const voice = selectLiveVoice(localVoiceProfiles, {
@@ -591,7 +586,7 @@ export function buildEpisodeProductionPlan({
   }
 
   const protagonist = resolveEpisodeProtagonistContext(loom, universe);
-  const { characterById, canonicalProtagonistId } = protagonist;
+  const { characterById } = protagonist;
   for (const node of orderedNodes) {
     const {
       nodeBlockers, temporalSourceNodeId, convergenceDetail,
@@ -605,9 +600,7 @@ export function buildEpisodeProductionPlan({
     if (convergenceDetail) convergenceDetails.push(convergenceDetail);
 
     if (node.interactionWindow?.enabled) {
-      nodeBlockers.push(...collectLiveInteractionBlockers({
-        loom, node, universe, characterById, canonicalProtagonistId, localVoiceProfiles,
-      }));
+      nodeBlockers.push(...collectLiveInteractionBlockers({ loom, node, universe, characterById, localVoiceProfiles }));
     }
 
     plannedAssets.push(...buildNodePlannedAssets({
