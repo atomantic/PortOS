@@ -7,7 +7,7 @@
 
 import { isRunning } from './cos/cos.js';
 import { getBootCommit, getInstallState } from './installState.js';
-import { fileInvestigationTask, __resetInvestigationCircuit } from './investigationTaskProducer.js';
+import { fileInvestigationTask, readAllTasksFlat, __resetInvestigationCircuit } from './investigationTaskProducer.js';
 import { investigationFingerprint } from '../lib/investigationTasks.js';
 import { errorEvents } from '../lib/errorHandler.js';
 import { ERROR_CATEGORIES } from '../lib/aiToolkit/errorDetection.js';
@@ -86,6 +86,8 @@ const oneLine = (s, max = 300) => {
   const t = String(s ?? '').replace(/\s+/g, ' ').trim();
   return t.length > max ? `${t.slice(0, max - 1)}…` : t;
 };
+
+const NO_ERROR_TEXT = 'no error text captured';
 
 // ── Tiered fallback cascade (issue #2328) ─────────────────────────────────
 // A failure is routed to the CHEAPEST tier that can plausibly recover it,
@@ -207,7 +209,7 @@ export function buildFixDiagnostics({ triggerEvent, target, category, failureRea
     category: cat,
     tier,
     fixStrategy: strategy,
-    failureReason: oneLine(failureReason) || 'no error text captured',
+    failureReason: oneLine(failureReason) || NO_ERROR_TEXT,
     // ISO timestamp of when the failure was observed (issue #2328). Rides on the
     // persisted diagnostics so the telemetry aggregator can compute
     // time-to-recovery (task completion time − this) without a second timestamp
@@ -321,7 +323,8 @@ export function noteFallbackFailed({ provider, model }) {
  * `error` is a synthetic `AI_PROVIDER_EXECUTION_FAILED`-shaped object built by
  * the caller from the failure it holds (it lacks the server hook's full run
  * metadata, so `runId`/`exitCode` may be absent — the investigation task
- * tolerates that). Returns the created task, or null when the circuit is open.
+ * tolerates that). Returns the created task, or null when the circuit is open or
+ * a merged fix only waits for a restart.
  */
 export async function escalateProviderFailure(error) {
   const ctx = error?.context || {};
@@ -494,7 +497,7 @@ async function handleAIProviderError(error) {
   // WHY a run failed without spelunking into data/runs/<id>/metadata.json. The
   // reason is collapsed to a single line and capped (logging convention: no
   // multi-line blobs) — the full text stays in the run record's `error` field.
-  const reason = oneLine(ctx.errorDetails || ctx.errorAnalysis?.message) || 'no error text captured';
+  const reason = oneLine(ctx.errorDetails || ctx.errorAnalysis?.message) || NO_ERROR_TEXT;
   const category = ctx.errorAnalysis?.category || 'unknown';
   // Structured per-attempt diagnostics (issue #2328): classify the failure into
   // a fallback tier and surface it inline so pm2 logs (and the task record
@@ -526,11 +529,47 @@ async function handleAIProviderError(error) {
   deferredTasks.set(errorKey, { timer });
 }
 
+/**
+ * The PR that already fixed this exact failure but merged after this process
+ * started, so the running code cannot include it; null when that is not proven.
+ * The fingerprint covers every caller of a provider, so the model and the failure
+ * text must match too. An unreadable record returns null and the failure is filed.
+ */
+async function findFixAwaitingRestart(fingerprint, diagnostics) {
+  if (diagnostics.failureReason === NO_ERROR_TEXT) return null;
+  const prior = (await readAllTasksFlat()).filter(({ status, metadata }) => status === 'completed'
+    && metadata?.investigationFingerprint === fingerprint
+    && metadata.diagnostics?.target === diagnostics.target
+    && metadata.diagnostics?.failureReason === diagnostics.failureReason);
+  if (!prior.length) return null;
+  const [{ readAgentsStateForSafetyCheck }, { investigationDeliveredFix }] = await Promise.all([
+    import('./cos/cosState.js'), import('./taskScheduleParkInvestigation.js'),
+  ]);
+  const { trusted, agents } = await readAgentsStateForSafetyCheck();
+  if (!trusted) return null;
+  const processStartedAt = Date.now() - process.uptime() * 1000;
+  return prior
+    .flatMap(task => investigationDeliveredFix(task, agents)?.metadata?.mergedPullRequests || [])
+    .find(pr => Date.parse(pr.mergedAt) > processStartedAt) || null;
+}
+
 async function createAIProviderInvestigationTask(error) {
   const ctx = error.context || {};
   // Structured diagnostics ride on the task record so downstream telemetry can
   // break auto-fix outcomes out by tier / category / failure reason (#2328).
   const diagnostics = providerFixDiagnostics(error);
+  const fingerprint = investigationFingerprint({
+    category: diagnostics.category,
+    kind: 'provider-failure',
+    scope: ctx.provider
+  });
+  // Another investigation could only rediscover the merged fix. After the
+  // restart, a failure that comes back is filed as usual.
+  const awaitingRestart = await findFixAwaitingRestart(fingerprint, diagnostics).catch(() => null);
+  if (awaitingRestart) {
+    console.log(`⏭️ No new investigation for ${diagnostics.target}: ${awaitingRestart.url} fixed this failure and runs after PortOS updates and restarts`);
+    return null;
+  }
   // A server that booted BEFORE the current checkout can keep reproducing a
   // failure that is already fixed on disk — exactly what happened when a
   // local-LLM playground timeout was filed a second time hours after its fix
@@ -573,11 +612,7 @@ async function createAIProviderInvestigationTask(error) {
   // `tripCircuit` suppresses the task entirely past CIRCUIT_MAX_FAILURES.
   const { task } = await fileInvestigationTask({
     ...taskData,
-    fingerprint: investigationFingerprint({
-      category: diagnostics.category,
-      kind: 'provider-failure',
-      scope: ctx.provider
-    })
+    fingerprint
   });
   console.log(`✅ AI provider investigation task ${task.duplicate ? 'reused' : 'filed'}: ${task.id} [tier ${diagnostics.tier}: ${diagnostics.fixStrategy}]`);
   return task;
