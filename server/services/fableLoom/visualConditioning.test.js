@@ -648,12 +648,12 @@ it('resolves a manual photography override once, preserves its finishing snapsho
 
 // The plan and the review each had their own copy of who is in the picture and in which outfit.
 describe('the production plan and the continuity review judge the cast that a locked scene renders', () => {
-  const judge = async (story, scene, characters = universe.characters) => {
+  const linked = { ...universe, characters: [...universe.characters, { id: 'char-new', name: 'Cleo' }] };
+  const judge = async (story, scene) => {
     const loom = { ...loomWith({ mode: 'locked', objectIds: [], ...scene.visualCanon }), ...story };
     const [episode] = loom.episodes;
     const shot = episode.nodes.at(-1);
     Object.assign(shot, { image: null, protagonistPresence: scene.protagonistPresence });
-    const linked = { ...universe, characters };
     const plan = buildEpisodeProductionPlan({ loom, episode, universe: linked });
     const review = analyzeEpisodeContinuity({ loom, episode, universe: linked });
     return {
@@ -668,6 +668,8 @@ describe('the production plan and the continuity review judge the cast that a lo
   };
   const deletedOutfit = { characterAppearances: [{ characterId: 'char-a', wardrobeId: 'deleted' }] };
   it.each([
+    ['a character without identity images', {}, { visualCanon: { characterAppearances: [{ characterId: 'char-new' }] } }, false],
+    ['a protagonist without identity images whom the scene does not list', { protagonistCharacterId: 'char-new' }, {}, false],
     ['a deleted outfit', {}, { visualCanon: deletedOutfit }, false],
     ['a deleted outfit that the locked outfit of the story replaces', {
       protagonistCharacterId: 'char-a', protagonistWardrobeId: 'wardrobe-red', protagonistWardrobeLocked: true,

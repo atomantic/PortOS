@@ -17,7 +17,7 @@
 
 import { asArray } from '../arrayUtils.js';
 import { computeTopologicalNodeOrder, isLockedCanon } from './fableLoomProduction.js';
-import { resolveSceneCast } from './fableLoomCast.js';
+import { castWithoutIdentity, resolveSceneCast } from './fableLoomCast.js';
 import { resolveContinuitySources } from './fableLoomGraph.js';
 import {
   liveCharacterId,
@@ -34,6 +34,7 @@ export const CONTINUITY_CODES = Object.freeze({
   MISSING_UNIVERSE_PLACE: 'MISSING_UNIVERSE_PLACE',
   MISSING_UNIVERSE_OBJECT: 'MISSING_UNIVERSE_OBJECT',
   MISSING_WARDROBE_REFERENCE: 'MISSING_WARDROBE_REFERENCE',
+  CAST_IDENTITY_PACK_NOT_READY: 'CAST_IDENTITY_PACK_NOT_READY',
   WARDROBE_DRIFT: 'WARDROBE_DRIFT',
   CANONICAL_PROTAGONIST_UNRESOLVED: 'CANONICAL_PROTAGONIST_UNRESOLVED',
   CANONICAL_WARDROBE_UNRESOLVED: 'CANONICAL_WARDROBE_UNRESOLVED',
@@ -60,6 +61,7 @@ export const CONTINUITY_CODES = Object.freeze({
 /** Errors that only the author can repair. The AI editor gets none of them and does not have to clear them. */
 export const AUTHOR_ONLY_CONTINUITY_CODES = Object.freeze([
   CONTINUITY_CODES.MISSING_WARDROBE_REFERENCE,
+  CONTINUITY_CODES.CAST_IDENTITY_PACK_NOT_READY,
   CONTINUITY_CODES.NO_APPROVED_VOICE_PROFILE,
   CONTINUITY_CODES.LIVE_VOICE_USE_OFF,
   CONTINUITY_CODES.LIVE_CHARACTER_NOT_CHOSEN,
@@ -273,6 +275,19 @@ function evaluateUniverseEntityBindings({ node, loom, universe, visualCanon, pus
         });
       }
     }
+  }
+
+  // Only a new image needs them. One that exists stays usable.
+  for (const character of isLockedCanon(node) && !node.image ? castWithoutIdentity(appearances, characterById) : []) {
+    push({
+      category: 'visual',
+      severity: 'error',
+      code: CONTINUITY_CODES.CAST_IDENTITY_PACK_NOT_READY,
+      message: `Scene "${node.title || node.id}" is locked to canon, but the identity images of "${character.name || character.id}" are not ready.`,
+      remediation: 'Open the Universe character sheet and approve one neutral, profile, and full-body reference image.',
+      nodeId: node.id,
+      characterId: character.id,
+    });
   }
 
   if (visualCanon.placeId && !universe.places?.find((p) => p.id === visualCanon.placeId)) {
