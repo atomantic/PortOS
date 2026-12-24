@@ -247,14 +247,17 @@ const resolveCharacterAdapters = async ({ bindings, capability, locked, resolveL
 };
 
 const videoReferenceCandidates = ({ node, sourceImagePath, locked, resolveAsset }) => {
-  const approvedStoryboardPath = resolveAsset(node.image);
-  const requestedCurrentStoryboard = approvedStoryboardPath && sourceImagePath
-    && basename(approvedStoryboardPath) === basename(sourceImagePath);
-  if (requestedCurrentStoryboard && node.visualCanon?.storyboardImageApproved) {
+  const storyboardPath = resolveAsset(node.image);
+  const requestedCurrentStoryboard = storyboardPath && sourceImagePath
+    && basename(storyboardPath) === basename(sourceImagePath);
+  const approved = node.visualCanon?.storyboardImageApproved === true;
+  // Only locked canon needs the approval. Any other scene starts from its image and says it is not approved.
+  if (requestedCurrentStoryboard && (approved || !locked)) {
     return {
-      candidates: [publicAsset(approvedStoryboardPath, 'storyboard-first-frame', node.id, locked)],
+      candidates: [publicAsset(storyboardPath, 'storyboard-first-frame', node.id, locked)],
       omitted: [],
       failures: [],
+      warnings: approved ? [] : ['Storyboard image is not approved'],
     };
   }
   return {
@@ -378,7 +381,6 @@ export async function compileFableLoomVisualRequest({
 
   const bindings = bindScene({ node, episode, universe, loom });
   const locked = bindings.declared && node.visualCanon.mode !== 'draft';
-  const warnings = bindings.declared ? [] : ['Bindings inferred from scene text; render is draft-only'];
   const bindingStep = bindingConditioning({ bindings, locked, capability });
   const adapterStep = await resolveCharacterAdapters({ bindings, capability, locked, resolveLoras, hashFile });
   const { adapters, adapterTriggerWords } = adapterStep;
@@ -388,6 +390,10 @@ export async function compileFableLoomVisualRequest({
     ? videoReferenceCandidates({ node, sourceImagePath, locked, resolveAsset })
     : imageReferenceCandidates({ bindings, temporal, locked, resolveAsset });
   const { candidates } = referenceStep;
+  const warnings = [
+    ...(bindings.declared ? [] : ['Bindings inferred from scene text; render is draft-only']),
+    ...(referenceStep.warnings || []),
+  ];
   const omitted = [...bindingStep.omitted, ...adapterStep.omitted, ...referenceStep.omitted];
   const failures = [...bindingStep.failures, ...adapterStep.failures, ...referenceStep.failures];
 
