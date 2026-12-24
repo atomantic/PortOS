@@ -12,6 +12,8 @@
  * panels do on a storyboard. Read-only; browser-safe.
  */
 
+import { pathsOut } from './fableLoomGraph.js';
+
 const sceneSeconds = (node) => (Number.isFinite(node?.shot?.durationSeconds) ? node.shot.durationSeconds : null);
 
 /**
@@ -34,7 +36,7 @@ export function fableLoomBoardPath(episode, via = []) {
   while (node) {
     seen.add(node.id);
     number += 1;
-    const choices = (node.transitions || []).filter((t) => byId.has(t.targetNodeId));
+    const choices = pathsOut(node).filter((t) => byId.has(t.targetNodeId));
     const next = choices.find((t) => chosen.has(t.id)) || choices[0] || null;
     const loopsTo = next && seen.has(next.targetNodeId) ? next.targetNodeId : null;
     const seconds = sceneSeconds(node);
