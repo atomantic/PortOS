@@ -109,8 +109,13 @@ export default function DocumentsTab({ onRefresh }) {
     if (!openId) return;
     getDigitalTwinDocument(openId, { silent: true }).then((doc) => {
       const { docId: currentId, selectedDoc: current, dirty: isDirty } = latest.current;
-      if (currentId !== openId || !current || doc.content === current.content) return;
+      if (currentId !== openId || !current) return;
+      if (doc.content === current.content) {
+        setSelectedDoc(doc);
+        return;
+      }
       if (isDirty) {
+        setSelectedDoc({ ...doc, content: current.content });
         setChangedElsewhere(true);
       } else {
         setSelectedDoc(doc);
