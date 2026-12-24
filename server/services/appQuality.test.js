@@ -491,6 +491,7 @@ describe('scheduled audit measurement workflow', () => {
     expect(auditQualityInstructions('security')).toContain('host-local or conditional defense-in-depth gaps without a direct exploit path are severity 3–5');
     expect(auditQualityInstructions('privacy')).toContain('Privacy calibration:');
     expect(auditQualityInstructions('test-quality-coverage')).toContain('Coverage verification:');
+    expect(auditQualityInstructions('test-quality-coverage')).toContain('a missing test is a risk, not a fault the user meets');
     expect(auditQualityInstructions('test-quality-coverage')).toContain('Testing strategy check:');
     expect(auditQualityInstructions('test-quality-coverage')).toContain('docs/TESTING_STRATEGY.md');
     expect(auditQualityInstructions('infrastructure-environment')).toContain('Testing strategy check:');
