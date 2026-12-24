@@ -11,7 +11,7 @@
  */
 
 import { useEffect, useMemo, useState } from 'react';
-import { AudioWaveform, Code2, Download, FolderOpen, Loader2, Music, Plus, Search, Trash2, Upload } from '../../icons';
+import { AudioWaveform, Code2, Download, FolderOpen, Loader2, Music, Package, Plus, Search, Sparkles, Trash2, Upload } from '../../icons';
 import Modal from '../../ui/Modal';
 import ConfirmButtonPair from '../../ui/ConfirmButtonPair';
 import FilePickerButton from '../../ui/FilePickerButton';
@@ -56,10 +56,10 @@ const STARTER_KINDS = [
 ];
 
 const BROWSER_TABS = [
-  { id: 'projects', label: 'Projects & Tracks' },
-  { id: 'demos', label: 'Demos' },
-  { id: 'files', label: 'Audio Files' },
-  { id: 'bundles', label: 'Bundles' },
+  { id: 'projects', label: 'Projects & Tracks', icon: FolderOpen },
+  { id: 'demos', label: 'Demos', icon: Sparkles },
+  { id: 'files', label: 'Audio Files', icon: Music },
+  { id: 'bundles', label: 'Bundles', icon: Package },
 ];
 
 const BROWSER_RATING_KINDS = [RATED.dawProject, RATED.track];

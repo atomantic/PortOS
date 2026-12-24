@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from '../lib/router/index.js';
-import { Newspaper, Plus, RefreshCw, ShieldCheck, ShieldAlert } from '../components/icons';
+import { Activity, Gauge, Newspaper, Plus, RefreshCw, Shield, ShieldCheck, ShieldAlert, User } from '../components/icons';
 import {
   getStackerNewsAccounts,
   getStackerNewsTerritories,
@@ -50,10 +50,10 @@ const TABS = [
 // The account form is a broad config surface, so it lives in the shared
 // tabbed Drawer rather than a page-length flat scroll (client/src/AGENTS.md).
 const ACCOUNT_TABS = [
-  { id: 'identity', label: 'Identity' },
-  { id: 'monitoring', label: 'Monitoring & models' },
-  { id: 'stewardship', label: 'Stewardship' },
-  { id: 'budgets', label: 'Budgets' },
+  { id: 'identity', label: 'Identity', icon: User },
+  { id: 'monitoring', label: 'Monitoring & models', icon: Activity },
+  { id: 'stewardship', label: 'Stewardship', icon: Shield },
+  { id: 'budgets', label: 'Budgets', icon: Gauge },
 ];
 const ACCOUNT_TAB_IDS = ACCOUNT_TABS.map((accountTab) => accountTab.id);
 // Every numeric account field, with the tab it lives on, so a Save fired from a

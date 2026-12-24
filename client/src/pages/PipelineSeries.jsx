@@ -22,7 +22,7 @@ import { Link, useParams, useNavigate } from '../lib/router/index.js';
 import {
   ArrowLeft, Save, Loader2, Workflow as WorkflowIcon, Globe, NotebookPen,
   PanelLeftOpen, BookOpen, FileInput, Compass, BookMarked,
-  Fingerprint, Download,
+  Fingerprint, Download, ClipboardCheck, Bot, GitBranch,
 } from '../components/icons';
 import toast from '../components/ui/Toast';
 import PageLayout from '../components/PageLayout';
@@ -53,10 +53,10 @@ const SeriesReviewPanel = lazyWithReload(() => import('../components/pipeline/Se
 const SeriesLoomsPanel = lazyWithReload(() => import('../components/pipeline/SeriesLoomsPanel'));
 
 const EDITOR_TABS = [
-  { id: 'issues', label: 'Issues & arc' },
-  { id: 'editorial', label: 'Editorial' },
-  { id: 'autopilot', label: 'Autopilot' },
-  { id: 'branching', label: 'Branching' },
+  { id: 'issues', label: 'Issues & arc', icon: BookOpen },
+  { id: 'editorial', label: 'Editorial', icon: ClipboardCheck },
+  { id: 'autopilot', label: 'Autopilot', icon: Bot },
+  { id: 'branching', label: 'Branching', icon: GitBranch },
 ];
 
 const PIPELINE_SIDEBAR_KEY = 'portos-pipeline-series-sidebar-collapsed';

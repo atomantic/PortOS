@@ -113,15 +113,26 @@ describe.skipIf(!chrome)('routed page chrome and content geometry', () => {
               import Brain from '/src/pages/Brain.jsx';
               import Models from '/src/pages/Models.jsx';
               import TabPills from '/src/components/ui/TabPills.jsx';
+              import { Users, MapPin, Package } from '/src/components/icons/index.js';
               import '/src/index.css';
               const path = new URLSearchParams(location.search).get('route') || '/cos/agents';
               const rail = innerWidth >= 768 ? 256 : 0;
               const h = React.createElement;
               const tabs = Array.from({length: 12}, (_, i) => ({id: String(i), label: 'Example section ' + i}));
+              const compactThreeIconTabs = [
+                { id: 'overview', label: 'Overview', icon: Users },
+                { id: 'destinations', label: 'Comprehensive Regional Destinations', icon: MapPin },
+                { id: 'inventory', label: 'Extended Supply Chain Inventory', icon: Package },
+              ];
               function OverflowingTabs() {
                 const [activeTab, onChange] = useState(new URLSearchParams(location.search).get('selected'));
                 return h('div', { style: {height: '200dvh', width: 440, paddingTop: 120} },
                   h(TabPills, {tabs, activeTab, onChange}));
+              }
+              function CompactThreeIconTabs() {
+                const [activeTab, onChange] = useState('overview');
+                return h('div', { style: { width: '100%', padding: 12 } },
+                  h(TabPills, { tabs: compactThreeIconTabs, activeTab, onChange, ariaLabel: 'Three icon tabs' }));
               }
               createRoot(document.getElementById('root')).render(
                 h(MemoryRouter, { initialEntries: [path] },
@@ -136,7 +147,8 @@ describe.skipIf(!chrome)('routed page chrome and content geometry', () => {
                       h(Route, { path: '/html-pages/runs', element: h(HtmlPages) }),
                       h(Route, { path: '/brain/:tab', element: h(Brain) }),
                       h(Route, { path: '/models/llms-runtimes', element: h(Models, {fixedTab: 'llms-runtimes'}) }),
-                      h(Route, { path: '/overflowing-tabs', element: h(OverflowingTabs) })))));
+                      h(Route, { path: '/overflowing-tabs', element: h(OverflowingTabs) }),
+                      h(Route, { path: '/compact-three-icon-tabs', element: h(CompactThreeIconTabs) })))));
 
             `;
           },
@@ -192,6 +204,138 @@ describe.skipIf(!chrome)('routed page chrome and content geometry', () => {
       });
       expect(geometry.inside).toBe(true);
       expect(geometry.scrollWidth).toBeLessThanOrEqual(geometry.clientWidth + 1);
+    } finally { await page.close(); }
+  });
+
+  it.each([
+    ['/cos/dashboard', 'Chief of Staff sections'],
+    ['/brain/inbox', 'Brain sections'],
+  ])('renders %s GroupedRouteTabsHeader in a single desktop row at 1280px with accessible sibling menus', async (routePath, navName) => {
+    const page = await fixture.browser.newPage({ viewport: { width: 1280, height: 800 }, reducedMotion: 'reduce' });
+    try {
+      await page.route('**/api/**', route => {
+        const key = new URL(route.request().url()).pathname.slice(4);
+        return route.fulfill({ json: Object.hasOwn(responses, key) ? responses[key] : {} });
+      });
+      await page.goto(`${fixture.origin}layout-test?route=${encodeURIComponent(routePath)}`, { waitUntil: 'domcontentloaded' });
+      const nav = page.getByRole('navigation', { name: navName, exact: true });
+      await nav.locator('a[aria-current="page"]').waitFor();
+      const rowMetrics = await nav.evaluate((navEl) => {
+        const items = [...navEl.querySelectorAll('a, button')].filter((el) => el.getBoundingClientRect().width > 0);
+        const tops = items.map((el) => Math.round(el.getBoundingClientRect().top));
+        return {
+          count: items.length,
+          maxTopSpread: Math.max(...tops) - Math.min(...tops),
+          navHeight: Math.round(navEl.getBoundingClientRect().height),
+        };
+      });
+      expect(rowMetrics.count).toBeGreaterThan(1);
+      expect(rowMetrics.maxTopSpread).toBeLessThanOrEqual(2);
+      expect(rowMetrics.navHeight).toBeLessThanOrEqual(56);
+
+      const trigger = nav.getByRole('button').first();
+      await trigger.click();
+      const menu = page.getByRole('menu');
+      await menu.waitFor();
+      expect(await menu.getByRole('menuitem').count()).toBeGreaterThan(0);
+      await page.keyboard.press('Escape');
+      expect(await page.getByRole('menu').count()).toBe(0);
+    } finally { await page.close(); }
+  });
+
+  it('auto-compacts multi-tab strips at 375px phone width without clipping', async () => {
+    const page = await fixture.browser.newPage({ viewport: { width: 375, height: 812 }, reducedMotion: 'reduce' });
+    try {
+      await page.route('**/api/**', route => route.fulfill({ json: {} }));
+      await page.goto(`${fixture.origin}layout-test?route=/overflowing-tabs&selected=6`, { waitUntil: 'domcontentloaded' });
+      const select = page.getByRole('combobox');
+      await select.waitFor();
+      expect(await select.inputValue()).toBe('6');
+      expect(await select.evaluate((el) => el.getBoundingClientRect().height)).toBeGreaterThanOrEqual(44);
+    } finally { await page.close(); }
+  });
+
+  it('stably compacts 3 long icon tabs with a short active label at 375px without oscillating across layout frames', async () => {
+    const page = await fixture.browser.newPage({ viewport: { width: 375, height: 812 }, reducedMotion: 'reduce' });
+    const errors = [];
+    page.on('pageerror', (err) => errors.push(err.message));
+    page.on('console', (msg) => {
+      if (msg.type() === 'error') errors.push(msg.text());
+    });
+    try {
+      await page.goto(`${fixture.origin}layout-test?route=/compact-three-icon-tabs`, { waitUntil: 'domcontentloaded' });
+      const strip = page.getByRole('tablist', { name: 'Three icon tabs', exact: true });
+      await strip.waitFor();
+
+      // Sample across multiple animation frames to verify the compacted icon row never oscillates
+      const frames = await strip.evaluate(async (stripEl) => {
+        const samples = [];
+        for (let i = 0; i < 6; i++) {
+          await new Promise((resolve) => requestAnimationFrame(resolve));
+          const buttons = [...stripEl.querySelectorAll('[role="tab"]')];
+          const spans = buttons.map((btn) => btn.querySelector('span'));
+          samples.push({
+            widths: buttons.map((btn) => Math.round(btn.getBoundingClientRect().width)),
+            tops: buttons.map((btn) => Math.round(btn.getBoundingClientRect().top)),
+            hiddenInactive: spans.slice(1).map((span) => Math.round(span.getBoundingClientRect().width) <= 1),
+            activeVisible: spans[0].getBoundingClientRect().width > 20,
+            overflows: stripEl.scrollWidth > stripEl.clientWidth + 1,
+            chevrons: stripEl.parentElement.querySelectorAll('button[aria-label^="Scroll tabs"]').length,
+          });
+        }
+        return samples;
+      });
+
+      expect(errors).toEqual([]);
+      for (const frame of frames) {
+        expect(frame.activeVisible).toBe(true);
+        expect(frame.hiddenInactive).toEqual([true, true]);
+        expect(frame.overflows).toBe(false);
+        expect(frame.chevrons).toBe(0);
+        expect(Math.max(...frame.tops) - Math.min(...frame.tops)).toBeLessThanOrEqual(2);
+      }
+      // Every frame must match the first frame (zero layout oscillation)
+      for (const frame of frames.slice(1)) {
+        expect(frame.widths).toEqual(frames[0].widths);
+      }
+    } finally { await page.close(); }
+  });
+
+  it('closes an open desktop GroupedRouteTabsHeader menu when resizing below sm so only the mobile select is visible', async () => {
+    const page = await fixture.browser.newPage({ viewport: { width: 1280, height: 800 }, reducedMotion: 'reduce' });
+    try {
+      await page.route('**/api/**', route => {
+        const key = new URL(route.request().url()).pathname.slice(4);
+        return route.fulfill({ json: Object.hasOwn(responses, key) ? responses[key] : {} });
+      });
+      await page.goto(`${fixture.origin}layout-test?route=/cos/dashboard`, { waitUntil: 'domcontentloaded' });
+      const nav = page.getByRole('navigation', { name: 'Chief of Staff sections', exact: true });
+      await nav.locator('a[aria-current="page"]').waitFor();
+
+      const trigger = nav.getByRole('button').first();
+      await trigger.click();
+      await page.getByRole('menu').waitFor();
+      expect(await page.getByRole('menu').count()).toBe(1);
+
+      // Resize below `sm` (640px): portaled menu must close and only the grouped select may remain visible
+      await page.setViewportSize({ width: 375, height: 812 });
+      await expect.poll(() => page.getByRole('menu').count()).toBe(0);
+
+      const mobileState = await nav.evaluate((navEl) => {
+        const select = navEl.querySelector('select');
+        const desktopControls = [...navEl.querySelectorAll('a, button')].filter((el) => el.getBoundingClientRect().width > 0);
+        return {
+          selectVisible: Boolean(select) && select.getBoundingClientRect().width > 0 && select.getBoundingClientRect().height >= 44,
+          visibleDesktopControls: desktopControls.length,
+        };
+      });
+      expect(mobileState.selectVisible).toBe(true);
+      expect(mobileState.visibleDesktopControls).toBe(0);
+
+      // Resizing back to desktop keeps the previously closed menu closed
+      await page.setViewportSize({ width: 1280, height: 800 });
+      expect(await page.getByRole('menu').count()).toBe(0);
+      expect(await trigger.getAttribute('aria-expanded')).toBe('false');
     } finally { await page.close(); }
   });
 

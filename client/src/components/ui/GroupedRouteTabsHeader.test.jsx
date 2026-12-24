@@ -1,5 +1,6 @@
-import { describe, expect, it } from 'vitest';
-import { render, screen, within } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { act, render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from '../../lib/router/index.js';
 import { buildPageNavGroups } from '../../lib/pageNavTabs.js';
 import GroupedRouteTabsHeader from './GroupedRouteTabsHeader.jsx';
@@ -7,6 +8,7 @@ import GroupedRouteTabsHeader from './GroupedRouteTabsHeader.jsx';
 describe('buildPageNavGroups & GroupedRouteTabsHeader', () => {
   const sampleTabs = [
     { id: 'overview', label: 'Overview', to: '/hub/overview', navGroup: 'Core' },
+    { id: 'status', label: 'Status', to: '/hub/status', navGroup: 'Core' },
     { id: 'secret', label: 'Secret', to: '/hub/secret', navGroup: 'Hidden', feature: 'secret-feature' },
     { id: 'logs', label: 'Logs', to: '/hub/logs', navGroup: 'Ops', feature: 'ops-logs' },
     { id: 'metrics', label: 'Metrics', to: '/hub/metrics', navGroup: 'Ops' },
@@ -18,12 +20,13 @@ describe('buildPageNavGroups & GroupedRouteTabsHeader', () => {
       label: group.label,
       ids: group.tabs.map((tab) => tab.id),
     }))).toEqual([
-      { label: 'Core', ids: ['overview'] },
+      { label: 'Core', ids: ['overview', 'status'] },
       { label: 'Ops', ids: ['logs', 'metrics'] },
     ]);
   });
 
-  it('renders only non-empty groups and omits the nav when all groups are filtered out', () => {
+  it('renders active group inline, exposes sibling groups as compact menus, and omits nav when empty', async () => {
+    const user = userEvent.setup();
     const groups = buildPageNavGroups(sampleTabs, (feature) => feature !== 'secret-feature');
     const { rerender } = render(
       <MemoryRouter initialEntries={['/hub/overview']}>
@@ -38,19 +41,42 @@ describe('buildPageNavGroups & GroupedRouteTabsHeader', () => {
 
     const nav = screen.getByRole('navigation', { name: 'Hub sections' });
     expect(nav).toHaveClass('print:hidden');
+
+    // Active group renders inline inside a single-row container
     const groupEls = [...nav.querySelectorAll('[role="group"]')];
-    expect(groupEls).toHaveLength(2);
+    expect(groupEls).toHaveLength(1);
     expect(groupEls[0]).toHaveAccessibleName('Core');
-    expect(groupEls[1]).toHaveAccessibleName('Ops');
     expect(groupEls[0]).toHaveAttribute('title', 'Core');
-    expect(groupEls[1]).toHaveAttribute('title', 'Ops');
-    expect(within(groupEls[1]).getByText('Ops')).toHaveClass('sr-only');
     expect(within(nav).getByRole('link', { name: 'Overview' })).toHaveAttribute('aria-current', 'page');
-    expect(within(nav).getByRole('link', { name: 'Logs' })).not.toHaveAttribute('aria-current');
+    expect(within(nav).getByRole('link', { name: 'Status' })).not.toHaveAttribute('aria-current');
     expect(within(nav).queryByRole('link', { name: 'Secret' })).toBeNull();
+
+    // Sibling group renders as a compact trigger button
+    const opsTrigger = within(nav).getByRole('button', { name: 'Ops' });
+    expect(opsTrigger).toHaveAttribute('aria-haspopup', 'menu');
+    expect(opsTrigger).toHaveAttribute('aria-expanded', 'false');
+
+    // Phone select keeps all groups as optgroups
     const select = screen.getByRole('combobox', { name: 'Hub sections' });
     expect(select).toHaveClass('min-h-[44px]');
     expect([...select.querySelectorAll('optgroup')].map((el) => el.label)).toEqual(['Core', 'Ops']);
+
+    // Opening sibling group menu exposes its links with capped width
+    await user.click(opsTrigger);
+    expect(opsTrigger).toHaveAttribute('aria-expanded', 'true');
+    const menu = screen.getByRole('menu', { name: 'Ops' });
+    expect(menu).toHaveClass('max-w-[calc(100vw-1rem)]');
+    const logsItem = within(menu).getByRole('menuitem', { name: 'Logs' });
+    const metricsItem = within(menu).getByRole('menuitem', { name: 'Metrics' });
+    expect(logsItem).toHaveAttribute('href', '/hub/logs');
+    expect(logsItem).not.toHaveAttribute('aria-current');
+    expect(metricsItem).toHaveAttribute('href', '/hub/metrics');
+
+    // Escape closes the menu and restores focus to the trigger
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('menu', { name: 'Ops' })).toBeNull();
+    expect(opsTrigger).toHaveAttribute('aria-expanded', 'false');
+    expect(document.activeElement).toBe(opsTrigger);
 
     rerender(
       <MemoryRouter initialEntries={['/hub/overview']}>
@@ -58,5 +84,71 @@ describe('buildPageNavGroups & GroupedRouteTabsHeader', () => {
       </MemoryRouter>,
     );
     expect(screen.queryByRole('navigation', { name: 'Hub sections' })).toBeNull();
+  });
+
+  it('supports keyboard navigation (ArrowDown, ArrowUp, Home, End, Escape) in sibling group menus', async () => {
+    const user = userEvent.setup();
+    const groups = buildPageNavGroups(sampleTabs, (feature) => feature !== 'secret-feature');
+    render(
+      <MemoryRouter initialEntries={['/hub/overview']}>
+        <GroupedRouteTabsHeader ariaLabel="Hub sections" groups={groups} activeTab="overview" />
+      </MemoryRouter>,
+    );
+
+    const opsTrigger = screen.getByRole('button', { name: 'Ops' });
+    opsTrigger.focus();
+    await user.keyboard('{ArrowDown}');
+
+    const menu = screen.getByRole('menu', { name: 'Ops' });
+    const logsItem = within(menu).getByRole('menuitem', { name: 'Logs' });
+    const metricsItem = within(menu).getByRole('menuitem', { name: 'Metrics' });
+    expect(document.activeElement).toBe(logsItem);
+
+    await user.keyboard('{ArrowDown}');
+    expect(document.activeElement).toBe(metricsItem);
+
+    await user.keyboard('{Home}');
+    expect(document.activeElement).toBe(logsItem);
+
+    await user.keyboard('{End}');
+    expect(document.activeElement).toBe(metricsItem);
+
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('menu', { name: 'Ops' })).toBeNull();
+    expect(document.activeElement).toBe(opsTrigger);
+  });
+
+  afterEach(() => vi.restoreAllMocks());
+
+  it('closes an open desktop group menu when resizing below the sm breakpoint', async () => {
+    const media = new EventTarget();
+    media.matches = true;
+    vi.spyOn(window, 'matchMedia').mockReturnValue(media);
+
+    const user = userEvent.setup();
+    const groups = buildPageNavGroups(sampleTabs, (feature) => feature !== 'secret-feature');
+    render(
+      <MemoryRouter initialEntries={['/hub/overview']}>
+        <GroupedRouteTabsHeader ariaLabel="Hub sections" groups={groups} activeTab="overview" />
+      </MemoryRouter>,
+    );
+
+    const opsTrigger = screen.getByRole('button', { name: 'Ops' });
+    await user.click(opsTrigger);
+    const menu = screen.getByRole('menu', { name: 'Ops' });
+    expect(menu).toHaveClass('hidden', 'sm:block');
+    expect(opsTrigger).toHaveAttribute('aria-expanded', 'true');
+
+    // Crossing below `sm` closes the portal and resets the trigger state
+    act(() => {
+      media.matches = false;
+      const changeEvent = new Event('change');
+      Object.defineProperty(changeEvent, 'matches', { value: false });
+      media.dispatchEvent(changeEvent);
+    });
+
+    expect(screen.queryByRole('menu', { name: 'Ops' })).toBeNull();
+    expect(opsTrigger).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.getByRole('combobox', { name: 'Hub sections' })).toBeInTheDocument();
   });
 });
