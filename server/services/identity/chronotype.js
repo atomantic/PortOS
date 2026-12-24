@@ -145,7 +145,8 @@ function withSavedTimes(schedule, behavioralData) {
 const CONCERNS = ['concern', 'major_concern'];
 
 /** What the caffeine markers say: 'sensitive' is ADA without slow CYP1A2 processing, which counts first. */
-export function caffeineResponse({ cyp1a2, ada } = {}) {
+export function caffeineResponse(caffeineMarkers) {
+  const { cyp1a2, ada } = caffeineMarkers ?? {};
   if (CONCERNS.includes(cyp1a2?.status)) return 'slow';
   if (CONCERNS.includes(ada?.status)) return 'sensitive';
   return cyp1a2?.status === 'beneficial' ? 'fast' : 'typical';
@@ -161,7 +162,7 @@ const CAFFEINE_ADVICE = {
 export function computeRecommendations(type, caffeineMarkers, mtnr1bStatus, behavioralData) {
   const schedule = {
     ...withSavedTimes(SCHEDULE_TEMPLATES[type], behavioralData),
-    ...CAFFEINE_ADVICE[caffeineResponse(caffeineMarkers ?? undefined)]
+    ...CAFFEINE_ADVICE[caffeineResponse(caffeineMarkers)]
   };
 
   // Late-eating cutoff based on MTNR1B
@@ -185,7 +186,8 @@ const needsCorrection = (record) => holdsMissingMarkers(record.geneticMarkers, r
 
 /**
  * The stored record. One that counted markers the genome file does not contain, or that holds a signal
- * or a caffeine cutoff its markers no longer give, is derived again from the stored markers. It keeps its `derivedAt`: a newer derivation on a peer must still win the sync.
+ * or a caffeine cutoff its markers no longer give, is derived again from the stored markers.
+ * It keeps its `derivedAt`: a newer derivation on a peer must still win the sync.
  */
 export async function readChronotype() {
   const existing = await loadJSON(CHRONOTYPE_FILE, DEFAULT_CHRONOTYPE);
