@@ -276,7 +276,7 @@ export const LibraryTile = memo(function LibraryTile({ clip, isPlaying, onPlay, 
             type="button"
             onClick={() => onPlay(clip)}
             aria-label={`Play ${label || 'clip'}, ${made}`}
-            className="group absolute inset-0 flex items-center justify-center focus-visible:-outline-offset-2!"
+            className="group absolute inset-0 flex min-h-[44px] min-w-[44px] items-center justify-center focus-visible:-outline-offset-2!"
           >
             <span className="flex size-9 items-center justify-center rounded-full border border-port-border port-media-overlay-strong group-hover:border-port-accent">
               <Play className="size-4" aria-hidden="true" />
