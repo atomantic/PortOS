@@ -19,6 +19,7 @@ vi.mock('../../lib/fileUtils.js', () => ({
   readJSONFileStrict: vi.fn(async () => ({ ok: store.ok, value: store.value })),
 }));
 vi.mock('../genome.js', () => ({ getSnpIndex: vi.fn(async () => null) }));
+vi.mock('../identity/longevity.js', () => ({ readStoredLongevity: async () => null }));
 vi.mock('../mortalLoomStore.js', () => ({
   mlGetProfileIfEnabled: vi.fn(async () => null),
   mlPatchProfileIfEnabled: vi.fn(async () => {}),

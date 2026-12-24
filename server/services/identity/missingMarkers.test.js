@@ -19,8 +19,10 @@ const {
 } = await import('./markers.js');
 const { getChronotype } = await import('./chronotype.js');
 const { getLongevity } = await import('./longevity.js');
+const { getDeathClock } = await import('../meatspace/meatspace.js');
 const { getCrossInsights } = await import('./insights.js');
 const { mergeChronotype, mergeLongevity } = await import('../../lib/digitalTwin/syncMerge.js');
+const { PATHS } = await import('../../lib/fileUtils.js');
 const { CHRONOTYPE_FILE, LONGEVITY_FILE, SSA_BASELINE_LIFE_EXPECTANCY } = await import('./store.js');
 
 afterAll(() => rmSync(TEST_DATA_ROOT, { recursive: true, force: true }));
@@ -31,6 +33,15 @@ beforeEach(() => {
 
 const DERIVED_AT = '2026-01-01T00:00:00.000Z';
 const missing = (extra) => ({ genotype: null, status: 'not_found', signal: 0, ...extra });
+const OLD_LONGEVITY = {
+  longevityMarkers: {
+    foxo3a: { rsid: 'rs2802292', status: 'beneficial', weight: 0.25, signal: 1 },
+    cetp: missing({ rsid: 'rs5882', weight: 0.2 }),
+  },
+  cardiovascularMarkers: { lpa: missing({ rsid: 'rs10455872', weight: 0.15 }) },
+  lifeExpectancy: { baseline: 78.5, adjusted: 81.3, longevityAdjustment: 2.78, cardiovascularAdjustment: 0 },
+  confidence: 0.27, derivedAt: DERIVED_AT,
+};
 const readStored = (file) => JSON.parse(readFileSync(file, 'utf8'));
 
 describe('genome markers the uploaded file does not contain (#26707)', () => {
@@ -77,15 +88,7 @@ describe('genome markers the uploaded file does not contain (#26707)', () => {
   });
 
   it('corrects a stored life expectancy on the next read', async () => {
-    writeFileSync(LONGEVITY_FILE, JSON.stringify({
-      longevityMarkers: {
-        foxo3a: { rsid: 'rs2802292', status: 'beneficial', weight: 0.25, signal: 1 },
-        cetp: missing({ rsid: 'rs5882', weight: 0.2 }),
-      },
-      cardiovascularMarkers: { lpa: missing({ rsid: 'rs10455872', weight: 0.15 }) },
-      lifeExpectancy: { baseline: 78.5, adjusted: 81.3, longevityAdjustment: 2.78, cardiovascularAdjustment: 0 },
-      confidence: 0.27, derivedAt: DERIVED_AT,
-    }));
+    writeFileSync(LONGEVITY_FILE, JSON.stringify(OLD_LONGEVITY));
 
     const corrected = await getLongevity();
     expect(corrected).toMatchObject({
@@ -94,6 +97,14 @@ describe('genome markers the uploaded file does not contain (#26707)', () => {
     });
     expect(Object.keys(corrected.longevityMarkers)).toEqual(['foxo3a']);
     expect(readStored(LONGEVITY_FILE)).toEqual(corrected);
+  });
+
+  it('shows the corrected life expectancy on the Death Clock', async () => {
+    writeFileSync(LONGEVITY_FILE, JSON.stringify(OLD_LONGEVITY));
+    mkdirSync(PATHS.meatspace, { recursive: true });
+    writeFileSync(join(PATHS.meatspace, 'config.json'), JSON.stringify({ birthDate: '1970-03-01' }));
+
+    expect((await getDeathClock()).lifeExpectancy.genomeAdjusted).toBe(83.5);
   });
 
   it('does not take them for evidence in a sync', () => {
