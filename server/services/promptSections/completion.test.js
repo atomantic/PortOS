@@ -282,6 +282,8 @@ describe('claim flow Use auto-merge', () => {
       const [section] = buildClaimFlowCompletionSection({ agentId: 'example-claim', autoMerge: true, rawPrCompletion }).split('## Use auto-merge\n')[1].split('\n\n');
       expect(section).toContain('Right after opening the PR, enable auto-merge without waiting for CI: `gh pr merge <PR_URL> --auto');
       expect(section).not.toMatch(/review/i);
+      // A conflicting PR never gets a check (#26538 waited 35 minutes for one).
+      expect(section).toContain('gh pr view <PR_URL> --json mergeable');
     }
     expect(buildClaimFlowCompletionSection({ agentId: 'example-claim' })).not.toContain('## Use auto-merge');
     expect(buildClaimFlowCompletionSection({ agentId: 'example-claim', autoMerge: true, prStaysOpen: true })).not.toContain('## Use auto-merge');
