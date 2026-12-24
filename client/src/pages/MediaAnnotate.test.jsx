@@ -110,6 +110,17 @@ describe('MediaAnnotate re-render with annotations', () => {
     expect(navigate).toHaveBeenCalledWith('/media/history');
   });
 
+  it('keeps the typed prompt when the dialog is closed and opened again', async () => {
+    await renderPage();
+    const open = await awaitEnabled(() => screen.getByTitle('Re-render this image guided by your annotations'));
+    fireEvent.click(open);
+    fireEvent.change(await screen.findByLabelText(/Prompt/), { target: { value: 'a longer pier' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    fireEvent.click(open);
+    expect(screen.getByLabelText(/Prompt/)).toHaveValue('a longer pier');
+    await act(async () => {});
+  });
+
   it('names no missing model while the check runs or after it failed, and can check again', async () => {
     let fail;
     getRegenAvailability.mockReturnValueOnce(new Promise((_resolve, reject) => { fail = reject; }));

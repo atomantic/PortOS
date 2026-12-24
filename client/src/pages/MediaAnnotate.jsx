@@ -163,8 +163,15 @@ export default function MediaAnnotate() {
   const regenInfo = regen.info;
   const [regenNonce, setRegenNonce] = useState(0);
   const [rerenderOpen, setRerenderOpen] = useState(false);
-  const [rerenderPrompt, setRerenderPrompt] = useState('');
+  // null until typed. Closing the dialog keeps the text for the next opening.
+  const [typedPrompt, setTypedPrompt] = useState(null);
+  const rerenderPrompt = typedPrompt ?? (typeof continuityNote === 'string' ? continuityNote : '');
   const [rerenderStrength, setRerenderStrength] = useState(DEFAULT_ANNOTATED_STRENGTH);
+
+  useEffect(() => {
+    setTypedPrompt(null);
+    setRerenderStrength(DEFAULT_ANNOTATED_STRENGTH);
+  }, [mediaKey]);
 
   useEffect(() => {
     if (!isImage) return;
@@ -294,12 +301,6 @@ export default function MediaAnnotate() {
   // The dialog can open before the check names the model's bounds.
   const strength = clamp(rerenderStrength, strengthMin, strengthMax);
   const regenModelLabel = regenInfo?.modelId || 'local FLUX img2img';
-
-  const openRerender = useCallback(() => {
-    setRerenderStrength(DEFAULT_ANNOTATED_STRENGTH);
-    setRerenderPrompt(typeof continuityNote === 'string' ? continuityNote : '');
-    setRerenderOpen(true);
-  }, [continuityNote]);
 
   // Persist the annotation (writes the flattened PNG sidecar the server uses as
   // the img2img init image), then enqueue the re-render. Both API calls are
@@ -520,7 +521,7 @@ export default function MediaAnnotate() {
           {isImage ? (
             <button
               type="button"
-              onClick={openRerender}
+              onClick={() => setRerenderOpen(true)}
               disabled={!dims || !loaded || strokes.length === 0}
               className="port-studio-btn port-studio-btn-primary gap-1 pointer-coarse:min-h-11 pointer-coarse:min-w-11"
               title={strokes.length === 0 ? 'Draw over the image first' : 'Re-render this image guided by your annotations'}
@@ -617,7 +618,7 @@ export default function MediaAnnotate() {
               <textarea
                 id="rerender-prompt"
                 value={rerenderPrompt}
-                onChange={(e) => setRerenderPrompt(e.target.value)}
+                onChange={(e) => setTypedPrompt(e.target.value)}
                 rows={2}
                 placeholder="Leave blank to let the annotations alone guide the redraw"
                 className="w-full rounded-lg bg-port-bg border border-port-border px-3 py-2 text-sm text-gray-200 resize-none focus:outline-none focus:border-port-accent"
