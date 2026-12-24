@@ -32,14 +32,15 @@ function parseGoodreadsCSV(csvData) {
   if (titleIdx < 0 || authorIdx < 0) return [];
   const ratingIdx = header.findIndex(h => h.toLowerCase() === 'my rating');
   const dateReadIdx = header.findIndex(h => h.toLowerCase() === 'date read');
+  const readShelfIdx = header.findIndex(h => h.toLowerCase() === 'exclusive shelf');
   const shelvesIdx = header.findIndex(h => h.toLowerCase() === 'bookshelves');
   const reviewIdx = header.findIndex(h => h.toLowerCase() === 'my review');
 
   const books = [];
   for (const cols of records) {
     const rating = ratingIdx >= 0 ? parseInt(cols[ratingIdx], 10) : 0;
-    // Only include books that were actually read (have a rating > 0 or date read)
-    if (rating > 0 || (dateReadIdx >= 0 && cols[dateReadIdx])) {
+    // Only books that were actually read: on the "read" shelf, rated, or with a read date.
+    if (cols[readShelfIdx] === 'read' || rating > 0 || (dateReadIdx >= 0 && cols[dateReadIdx])) {
       books.push({
         title: cols[titleIdx] || '',
         author: cols[authorIdx] || '',
