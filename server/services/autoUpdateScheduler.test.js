@@ -1212,4 +1212,57 @@ describe('activity-driven recheck after busy stand-down', () => {
     expect(deps.processing).not.toHaveBeenCalled();
     expect(deps.selfUpdate).not.toHaveBeenCalled();
   });
+
+  it('does not miss a completion delivered while the initial busy activity read is still pending', async () => {
+    let resolveInitialRead;
+    deps.processing.mockImplementationOnce(() => new Promise((resolve) => { resolveInitialRead = resolve; }));
+
+    const tickPromise = runAutoUpdateTick({ io: {} });
+    await vi.waitFor(() => expect(resolveInitialRead).toBeTypeOf('function'));
+
+    // The last agent finishes and announces completion before the initial read resolves.
+    deps.processing.mockResolvedValue(idleSnapshot);
+    noteSystemActivity('agents', 'completion');
+    resolveInitialRead({
+      activity: { idle: false, blockers: [{ kind: 'agents-running', label: '1 CoS agent running', count: 1 }] },
+    });
+
+    await expect(tickPromise).resolves.toMatchObject({ ran: false, reason: 'busy' });
+    expect(deps.selfUpdate).not.toHaveBeenCalled();
+
+    // The missed completion still triggers a recheck without waiting for the 5-minute poll.
+    await vi.advanceTimersByTimeAsync(100);
+    expect(deps.selfUpdate).toHaveBeenCalledTimes(1);
+  });
+
+  it('discards a stale idle activity read after automatic updates are disabled and re-armed', async () => {
+    await syncAutoUpdateSchedule({ autoUpdate: { enabled: true } });
+    const busySnapshot = {
+      activity: { idle: false, blockers: [{ kind: 'agents-running', label: '1 CoS agent running', count: 1 }] },
+    };
+    deps.processing.mockResolvedValue(busySnapshot);
+    await expect(runAutoUpdateTick({ io: {} })).resolves.toMatchObject({ ran: false, reason: 'busy' });
+
+    // Start an activity read that stays pending while auto-update is turned off and re-armed.
+    let resolveStaleRead;
+    deps.processing.mockImplementationOnce(() => new Promise((resolve) => { resolveStaleRead = resolve; }));
+    noteSystemActivity('agents', 'completion');
+    await vi.advanceTimersByTimeAsync(100);
+    expect(resolveStaleRead).toBeTypeOf('function');
+
+    await syncAutoUpdateSchedule({ autoUpdate: { enabled: false } });
+    await syncAutoUpdateSchedule({ autoUpdate: { enabled: true } });
+    deps.processing.mockResolvedValue(busySnapshot);
+    await expect(runAutoUpdateTick({ io: {} })).resolves.toMatchObject({ ran: false, reason: 'busy' });
+
+    deps.readRepo.mockClear();
+    deps.selfUpdate.mockClear();
+    // Resolving the stale pre-disable read as idle must not trigger a full tick under the new watch.
+    resolveStaleRead(idleSnapshot);
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(deps.readRepo).not.toHaveBeenCalled();
+    expect(deps.selfUpdate).not.toHaveBeenCalled();
+  });
 });
