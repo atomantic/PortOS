@@ -96,9 +96,9 @@ describe('CreativeCommissions project updates', () => {
 
   it('updates the outcome in place when the project of the newest run settles', async () => {
     const at = '2026-12-12T00:00:00.000Z';
-    const row = (state) => [{
+    const row = (state, reason = null) => [{
       id: 'commission-1', name: 'Example Commission', enabled: true, schedule: {},
-      runs: [{ ranAt: at, status: 'started', projectId: 'cd-1' }], lastOutcome: { state, reason: null, at },
+      runs: [{ ranAt: at, status: 'started', projectId: 'cd-1' }], lastOutcome: { state, reason, at },
     }];
     let finish;
     listCommissions.mockResolvedValueOnce(row('rendering')).mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));
@@ -108,8 +108,9 @@ describe('CreativeCommissions project updates', () => {
     expect(listCommissions).toHaveBeenCalledTimes(1);
     await act(async () => { socketHandlers['creative-director:project:changed']({ id: 'cd-1' }); });
     expect(screen.getByText('Rendering')).toBeInTheDocument();
-    await act(async () => { finish(row('complete')); });
+    await act(async () => { finish(row('complete', 'Its music could not be added.')); });
     expect(screen.getByText('Complete')).toBeInTheDocument();
+    expect(screen.getByText(/Its music could not be added/)).toBeInTheDocument();
   });
 });
 

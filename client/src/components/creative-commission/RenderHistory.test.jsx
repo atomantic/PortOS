@@ -137,6 +137,16 @@ describe('RenderHistory render state', () => {
     expect(screen.getByText(text)).toBeInTheDocument();
   });
 
+  it('says why a run stopped or lacks its music, and nothing about a run that goes on', () => {
+    const states = [['paused', 'The provider has no quota left.'], ['failed', 'The render queue is down.'], ['complete', 'The video was made, but its music could not be added: no track'], ['rendering', 'An old reason']];
+    mount({
+      runs: states.map(([status]) => ({ id: `run-${status}`, ranAt: now, status: 'started', projectId: `cd-${status}` })),
+      projectsById: new Map(states.map(([status, failureReason]) => [`cd-${status}`, { id: `cd-${status}`, status, failureReason }])),
+    });
+    for (const [, reason] of states.slice(0, 3)) expect(screen.getByText(reason)).toBeInTheDocument();
+    expect(screen.queryByText('An old reason')).toBeNull();
+  });
+
   it('names the engine of a finished track and says when it is shorter than the length that was set', () => {
     mount({ projectsById: new Map([['cd-done', {
       id: 'cd-done', status: 'complete', targetDurationSeconds: 180, directive: { constraints: { targetAbility: 'music', generation: {} } },
