@@ -7,6 +7,7 @@ const lane = { id: 'lane-1', kind: 'audio', clips: [{
   id: 'clip-1', label: 'Take', audioFilename: 'take.wav', startSec: 0, durationSec: 180, inSec: 0, outSec: 180,
   playbackRate: 1, loop: false, fadeInSec: 0, fadeOutSec: 0, gainDb: 0,
 }] };
+const session = { bpm: 95, timeSignature: [4, 4] };
 // 2000 min/max buckets over a 180 s source: the whole clip spans every bucket.
 const sources = { 'take.wav': { seconds: 180, peaks: new Float32Array(4000).map((_, i) => (i % 2 ? 0.5 : -0.5)) } };
 
@@ -25,7 +26,7 @@ describe('DawClipTrack waveform canvas', () => {
 
   it('caps the backing width to the peak buckets a clip spans so a long clip at high zoom stays drawable', () => {
     // 180 s at 100 px/s on a 2x screen asks for 36,000 px, past Chromium's 32,767 canvas limit.
-    const { container } = render(<DawClipTrack lane={lane} color="#fff" session={{}} sources={sources} width={18000}
+    const { container } = render(<DawClipTrack lane={lane} color="#fff" session={session} sources={sources} width={18000}
       pxPerSec={100} snap="off" selectedClipId={null} onSelect={() => {}} onEdit={() => {}} onSeek={() => {}} />);
     const canvas = container.querySelector('canvas');
     expect(canvas).not.toBeNull();
@@ -40,10 +41,18 @@ describe('DawClipTrack clip activation', () => {
   const mount = () => {
     const onSelect = vi.fn();
     const onEdit = vi.fn();
-    render(<DawClipTrack lane={lane} color="#fff" session={{}} sources={{}} width={1800}
+    render(<DawClipTrack lane={lane} color="#fff" session={session} sources={{}} width={1800}
       pxPerSec={10} snap="off" selectedClipId={null} onSelect={onSelect} onEdit={onEdit} onSeek={() => {}} />);
-    return { clip: screen.getByRole('button', { name: 'Clip Take' }), onSelect, onEdit };
+    return { clip: screen.getByRole('button', { name: /^Clip Take, bar / }), onSelect, onEdit };
   };
+
+  it('tells clips with the same label apart by the bar they start in', () => {
+    // Bar 5 at 95 BPM starts at 10.105263…, which is stored rounded down to a sample.
+    const starts = [0, 10.10525, 13];
+    render(<DawClipTrack lane={{ ...lane, clips: starts.map((startSec, index) => ({ ...lane.clips[0], id: `clip-${index}`, startSec, durationSec: 1 })) }}
+      color="#fff" session={session} sources={{}} width={1800} pxPerSec={10} snap="off" selectedClipId={null} onSelect={() => {}} onEdit={() => {}} onSeek={() => {}} />);
+    expect(screen.getAllByRole('button').map((clip) => clip.getAttribute('aria-label'))).toEqual(['Clip Take, bar 1', 'Clip Take, bar 5', 'Clip Take, bar 6']);
+  });
 
   it.each([
     ['Space', async (clip) => { clip.focus(); await userEvent.keyboard(' '); }],

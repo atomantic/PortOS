@@ -7,10 +7,10 @@ the polling window. A verified runner-capacity failure also qualifies. Keep the 
 not delivered or awaiting approval. A successful manually dispatched run does
 not replace a required PR check that GitHub does not recognize.
 
-For a swarm, continue the unaffected PRs first. Only the parent reports one
-wait containing all affected PRs. Keep merges serialized and retain every
-unfinished checkout. An ordinary test, build or review failure still follows
-the usual diagnostic and fix procedure.
+For a swarm, let the unaffected PRs merge. Only the parent reports one wait
+containing all affected PRs. Retain every unfinished checkout. An ordinary
+test, build or review failure still follows the usual diagnostic and fix
+procedure.
 
 Add this to the structured completion JSON alongside your summary and any
 existing payload. Use the actual PR URL, branch and full published head:

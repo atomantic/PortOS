@@ -689,4 +689,37 @@ describe('X page', () => {
     await waitFor(() => expect(screen.queryByRole('link', { name: '#1750000000000000777' })).not.toBeInTheDocument());
   });
 
+  it('isolates exceptions thrown inside tab render helpers and resets on same-tab account switch', async () => {
+    const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const user = userEvent.setup();
+    const secondAccount = {
+      ...account,
+      id: '00000000-0000-4000-8000-000000000002',
+      label: 'Studio X',
+      username: 'studio_user',
+    };
+    api.getXAccounts.mockResolvedValue({ accounts: [account, secondAccount] });
+    api.getXPosts.mockImplementation((id) => (
+      id === account.id
+        ? Promise.resolve({ posts: [null] })
+        : Promise.resolve({ posts: [{ id: 'p2', remoteId: '200', kind: 'post', body: 'Healthy studio post', impressions: 42 }] })
+    ));
+
+    try {
+      renderPage(`/x/${account.id}/posts`);
+
+      const alert = await screen.findByRole('alert');
+      expect(alert).toHaveAttribute('data-error-variant', 'panel');
+      expect(alert).toHaveTextContent('Posts hit an error');
+      expect(screen.getByRole('heading', { name: 'X' })).toBeInTheDocument();
+
+      await user.selectOptions(screen.getByLabelText('X account in scope'), secondAccount.id);
+
+      expect(await screen.findByText('Healthy studio post')).toBeInTheDocument();
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    } finally {
+      consoleErrorSpy.mockRestore();
+    }
+  });
+
 });

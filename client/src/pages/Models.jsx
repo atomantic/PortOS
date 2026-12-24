@@ -1,9 +1,9 @@
-import { Suspense } from 'react';
 import { useLocation, useParams, Navigate } from '../lib/router/index.js';
 import { Cpu } from '../components/icons';
 import { getSectionNavTabForPath } from '../../../server/lib/navManifest.js';
 import PageHeader from '../components/PageHeader';
 import PageSkeleton from '../components/ui/PageSkeleton';
+import TabbedSectionOutlet from '../components/TabbedSectionOutlet';
 import ModelsTabsHeader, { ModelsSectionLayout, TABS } from '../components/models/ModelsTabsHeader';
 import { NAV_PRESENTATION } from '../lib/navPresentation.js';
 import { lazyWithReload } from '../lib/lazyWithReload';
@@ -95,10 +95,14 @@ export default function Models({ fixedTab, fixedRecordId } = {}) {
 
       <div className="flex-1 min-w-0 overflow-auto p-4">
         {/* Local boundary rather than the App-level one: a lazy tab must not blank
-            the section header and tab bar while its chunk loads. */}
-        <Suspense fallback={<PageSkeleton header="none" label="Loading models section" cards={3} sidebar={false} />}>
+            the section header and tab bar while its chunk loads or throws. */}
+        <TabbedSectionOutlet
+          label={destination?.label || activeTab}
+          resetKey={`${activeTab}:${recordId ?? ''}:${taskView ?? ''}:${params.assessmentKey ?? ''}`}
+          fallback={<PageSkeleton header="none" label="Loading models section" cards={3} sidebar={false} />}
+        >
           <TabContent view={recordId} taskView={taskView} assessmentKey={params.assessmentKey} />
-        </Suspense>
+        </TabbedSectionOutlet>
       </div>
     </ModelsSectionLayout>
   );

@@ -1,20 +1,23 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from '../lib/router/index.js';
-import { ArrowLeft, Loader2, Save, Settings as SettingsIcon } from '../components/icons';
+import { ArrowLeft, Loader2, Save, Settings as SettingsIcon, Undo2 } from '../components/icons';
 import MediaSettingsDrawer from '../components/settings/MediaSettingsDrawer';
 import PageSkeleton from '../components/ui/PageSkeleton';
 import InlineConfirmRow from '../components/ui/InlineConfirmRow';
 import UnsavedChangesConfirm from '../components/ui/UnsavedChangesConfirm';
 import { VideoTimelineInspector } from '../components/media/VideoTimelineInspector';
 import VideoTimelineLibrary from '../components/media/VideoTimelineLibrary';
-import { arrayMove } from '../lib/dnd/index.js';
 import { formatPercent, formatTimecode, plural, timeAgo } from '../lib/formatters';
+import { modKey } from '../lib/platform';
+import { passPointerFocusProps } from '../lib/a11yKeyboard';
 import { canvasAspectRatio, bedAssetId, historySourceDuration, resolvePlaybackLanes, timelineDuration } from '../lib/videoTimelineModel';
 import { getWritersRoomWork } from '../services/apiWritersRoom.js';
 import VideoTimelineWorkspace from './VideoTimelineWorkspace';
 import { useTimelineProjectData } from './useTimelineProjectData';
 import { useTimelineRenderJob } from './useTimelineRenderJob';
 import useRecordTitle from '../hooks/useRecordTitle.js';
+import useSwapFocus from '../hooks/useSwapFocus.js';
+import useBoardUndoShortcut from '../hooks/useBoardUndoShortcut.js';
 
 const desktopTimelineLayout = () => (
   typeof window === 'undefined' || window.matchMedia('(min-width: 64rem)').matches
@@ -33,7 +36,7 @@ function TimelineProjectEditor({ projectId }) {
   const closeSettings = () => setSearchParams(prev => { const next = new URLSearchParams(prev); next.delete('settings'); return next; });
   const {
     project, loading, error, lanes, selection, selected, metaFor, library,
-    setSelection, updateLanes, patchLane, removeFromLane, nameDraft, setNameDraft, renameProject, removeFinishing,
+    setSelection, updateLanes, patchLane, moveSegment, removeFromLane, undoList, nameDraft, setNameDraft, renameProject, removeFinishing,
     isSegmentMissing, isOverlayMissing, isBedMissing, bedName, save,
   } = useTimelineProjectData(projectId);
   useRecordTitle(project && project.id === projectId ? project.name : undefined);
@@ -53,7 +56,7 @@ function TimelineProjectEditor({ projectId }) {
   });
   const [showLibrary, setShowLibrary] = useState(desktopTimelineLayout);
   const inspectorRef = useRef(null);
-  const renderButtonRef = useRef(null);
+  const renderButtonRef = useSwapFocus(unchanged || !!renderJobId);
 
   // Placement callbacks in the library read the live playhead without
   // subscribing the whole editor to the preview's animation-frame state.
@@ -103,13 +106,15 @@ function TimelineProjectEditor({ projectId }) {
   const clipIndex = selection?.lane === 'segment' ? segments.findIndex((segment) => segment._key === selection.key) : -1;
   // `inPlace`: pressed in the inspector, so its buttons stay under the finger.
   const stepClip = (delta) => setSelection({ lane: 'segment', key: segments[clipIndex + delta]._key, show: true, inPlace: true });
-  const moveClip = (delta) => {
-    updateLanes((prev) => ({ ...prev, segments: arrayMove(prev.segments, clipIndex, clipIndex + delta) }));
-    // The preview and the lanes follow the clip to its new place.
-    setSelection({ ...selection, show: true, inPlace: true });
+  const moveClip = (delta, held) => {
+    // The preview and the lanes follow the clip to its new place, and back.
+    const select = { ...selection, show: true, inPlace: true };
+    moveSegment(clipIndex, clipIndex + delta, { select, held });
+    setSelection(select);
   };
 
   const ready = !loading && !error && !!project;
+  useBoardUndoShortcut({ locked: !ready || settingsOpen, boardUndo: undoList, undoing: false, onUndo: undoList.undo });
   useEffect(() => {
     const inspector = inspectorRef.current;
     if (!ready || !selection || selection.inPlace || !inspector) return;
@@ -146,7 +151,7 @@ function TimelineProjectEditor({ projectId }) {
           </button>
         </div>
       )}
-      <div className={ready ? '@container/timeline space-y-3' : 'hidden'}>
+      <div className={ready ? '@container/timeline space-y-3' : 'hidden'} {...passPointerFocusProps}>
         {ready && (
           <>
             {(saveError || routeGuard.blocked) && (
@@ -223,7 +228,7 @@ function TimelineProjectEditor({ projectId }) {
                   </div>
                 )}
               </div>
-              <div className="flex flex-wrap items-center gap-2">
+              <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
                 <button
                   type="button"
                   onClick={openSettings}
@@ -242,7 +247,17 @@ function TimelineProjectEditor({ projectId }) {
                   {showLibrary ? 'Hide library' : 'Show library'}
                 </button>
                 <button
-                  ref={renderButtonRef}
+                  type="button"
+                  onClick={() => undoList.undo()}
+                  aria-disabled={undoList.count === 0 || undefined}
+                  title={undoList.label ? `Undo ${undoList.label} (${modKey}+Z)` : 'Nothing to undo'}
+                  aria-label={undoList.label ? `Undo ${undoList.label}` : 'Undo'}
+                  className="flex items-center justify-center gap-1.5 px-2 py-1.5 text-xs text-gray-300 hover:text-white border border-port-border rounded-md hover:bg-port-border/50 aria-disabled:opacity-40 aria-disabled:cursor-not-allowed pointer-coarse:min-h-11 pointer-coarse:min-w-11"
+                >
+                  <Undo2 className="w-3.5 h-3.5" aria-hidden="true" /> <span className="hidden sm:inline">Undo</span>
+                </button>
+                <button
+                  ref={renderJobId ? undefined : renderButtonRef}
                   type="button"
                   onClick={() => handleRender()}
                   disabled={segments.length === 0 || !!renderJobId || starting}
@@ -253,6 +268,7 @@ function TimelineProjectEditor({ projectId }) {
                 </button>
                 {renderJobId && (
                   <button
+                    ref={renderButtonRef}
                     type="button"
                     onClick={handleCancel}
                     disabled={canceling}
@@ -275,7 +291,6 @@ function TimelineProjectEditor({ projectId }) {
               <InlineConfirmRow
                 autoFocus
                 dismissOnEscape
-                returnFocusRef={renderButtonRef}
                 question="This cut has not changed since its last render."
                 confirmText="Render again"
                 tone="warning"
@@ -304,7 +319,7 @@ function TimelineProjectEditor({ projectId }) {
             selection={selection}
             setSelection={setSelection}
             removeFromLane={removeFromLane}
-            updateLanes={updateLanes}
+            moveSegment={moveSegment}
             isSegmentMissing={isSegmentMissing}
             isOverlayMissing={isOverlayMissing}
             isBedMissing={isBedMissing}

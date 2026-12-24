@@ -37,6 +37,7 @@ vi.mock('./writersRoom/filmTakeUsage.js', () => ({ listFilmTakeUsageRows: (...ar
 vi.mock('./videoTimeline/local.js', () => ({ listProjects: (...args) => timeline.listProjects(...args) }));
 
 const { getMediaUsageIndex, assertMediaDeletable, assertMediaKeysDeletable, invalidateMediaUsageCache } = await import('./mediaUsage.js');
+const { writersRoomEvents } = await import('./writersRoomEvents.js');
 
 const tables = {
   music_video_projects: [{
@@ -232,6 +233,35 @@ describe('Film takes', () => {
     expect((await getMediaUsageIndex())['image:filed-later.png']).toBeUndefined();
     db.stamp = `${db.stamp}-filed`;
     expect((await getMediaUsageIndex())['image:filed-later.png']).toHaveLength(1);
+  });
+});
+
+describe('a synced script whose text is still on its way', () => {
+  let original;
+  beforeEach(() => { original = film.rows; invalidateMediaUsageCache(); });
+  afterEach(() => { film.rows = original; film.listFilmTakeUsageRows.mockImplementation(async () => film.rows); });
+
+  it('refuses a file with no known use, unless forced or the caller vets Film itself', async () => {
+    film.rows = [{ id: 'wr-work-2', title: 'Late Film', textPending: true, data: { shots: [] } }];
+    await expect(assertMediaDeletable('image:unused.png')).rejects.toMatchObject({
+      status: 409, code: 'MEDIA_IN_USE', context: { usages: [] }, message: expect.stringContaining('"Late Film" is not on this machine yet'),
+    });
+    await expect(assertMediaDeletable('image:unused.png', { force: true })).resolves.toBeUndefined();
+    await expect(assertMediaKeysDeletable(['image:unused.png'], { ignoreSources: ['film'] })).resolves.toBeUndefined();
+  });
+
+  it('does not cache a Film read that the text arrival overtook', async () => {
+    let release;
+    const gate = new Promise((resolve) => { release = resolve; });
+    film.listFilmTakeUsageRows.mockClear();
+    film.listFilmTakeUsageRows.mockImplementationOnce(async () => { const stale = film.rows; await gate; return stale; });
+    const inFlight = getMediaUsageIndex();
+    await vi.waitFor(() => expect(film.listFilmTakeUsageRows).toHaveBeenCalled());
+    film.rows = [{ ...original[0], data: { shots: [{ shotId: 's1', file: 'arrived.png', earlier: false }] } }];
+    writersRoomEvents.emit('work-changed', { workId: 'wr-work-1', draftId: 'd', part: 'body' });
+    release();
+    expect((await inFlight)['image:arrived.png']).toBeUndefined();
+    expect((await getMediaUsageIndex())['image:arrived.png']).toHaveLength(1);
   });
 });
 

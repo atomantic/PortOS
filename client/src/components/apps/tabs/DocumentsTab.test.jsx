@@ -232,7 +232,9 @@ describe('DocumentsTab', () => {
 
   it('marks the open document and names docs/ entries by their full path', async () => {
     renderTab();
-    expect(await screen.findByRole('button', { name: /ARCHITECTURE\.md/ })).toHaveAttribute('aria-current', 'page');
+    const open = await screen.findByRole('button', { name: /ARCHITECTURE\.md/ });
+    // The list renders before the auto-selection reaches the URL.
+    await waitFor(() => expect(open).toHaveAttribute('aria-current', 'page'));
     expect(screen.getByRole('button', { name: /README\.md/ })).not.toHaveAttribute('aria-current');
     expect(screen.getByRole('button', { name: 'docs/API.md' })).toBeInTheDocument();
   });
