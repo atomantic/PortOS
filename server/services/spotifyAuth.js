@@ -166,7 +166,12 @@ async function eraseSpotifyAccountData({ allowResync = false } = {}) {
     if (error?.code !== 'ENOENT' && error?.code !== 'ENOTEMPTY') throw error;
   });
   const { eraseEvents } = await import('./humanActivity.js');
-  return eraseEvents({ source: 'spotify', allowResync });
+  const { deleted, days } = await eraseEvents({ source: 'spotify', allowResync });
+  if (days?.length) {
+    const { refreshDigestsAfterErase } = await import('./activityDigest.js');
+    await refreshDigestsAfterErase(days);
+  }
+  return { deleted };
 }
 
 export async function clearAuth() {
