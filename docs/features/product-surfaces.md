@@ -80,10 +80,12 @@ actions of its own, such as talk. Create › 3D lists the worlds using a model.
 **Scene** brings the models together in a Code Animation film. Say where things
 should be and choose **Arrange the scene**, then say what should happen and
 choose **Animate**. **Camera and light** takes a description too, or set the
-shots and lamps yourself. After each step PortOS renders the scene, checks the
-pictures and corrects what it can. **Use the suggestions** puts what is left
-into the field for the next try. **Watch and render** opens the film. Share an
-asset pack ZIP (`world-manifest.json` and GLBs), a film bundle or a Music Video.
+shots and lamps yourself. A shot of someone or something finds a side with a
+clear view, stays on it while they move, and fills the frame whatever their
+size. After each step PortOS renders the scene, checks the pictures and corrects
+what it can. **Use the suggestions** puts what is left into the field for the
+next try. **Watch and render** opens the film. Share an asset pack ZIP
+(`world-manifest.json` and GLBs), a film bundle or a Music Video.
 
 A scene is a room, or it is **Outdoors**: open sky, and land that carries on the
 edge of the place model out to the horizon. The first arrangement decides from

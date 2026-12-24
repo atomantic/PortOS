@@ -27,6 +27,8 @@ DEFAULT_READ_ACTION = "open"
 # How long a read takes to open the prop at its start and close it at its end.
 READ_OPEN_SECONDS = 0.5
 HAND = "hand_right"
+# Someone who changes direction turns over this long, not at once; on arriving, mostly in their last steps.
+TURN_SECONDS = 0.4
 
 
 def _clamp(value, low=0.0, high=1.0):
@@ -84,6 +86,23 @@ def _progress(beat, t):
     return 1.0 if span <= 0 else _clamp((t - beat["start"]) / span)
 
 
+def _turn_to(actor, heading, when):
+    """Have the actor turn to `heading` from the time `when`, from the way they face by then."""
+    if heading != actor["heading"]:
+        actor["turn"] = (when, _facing(actor, when))
+        actor["heading"] = heading
+
+
+def _facing(actor, t):
+    """The way an actor faces at `t`: the heading they have, or partway to it while they turn."""
+    if actor["turn"] is None:
+        return actor["heading"]
+    since, before = actor["turn"]
+    p = _clamp((t - since) / TURN_SECONDS)
+    left = (actor["heading"] - before + 180.0) % 360.0 - 180.0
+    return actor["heading"] - left * (1.0 - p * p * (3.0 - 2.0 * p))
+
+
 def _midpoint(beat):
     return beat["start"] + (beat["end"] - beat["start"]) / 2.0
 
@@ -106,7 +125,7 @@ def state_at(data, timeline, t):
         if slug not in actors:
             placement = placed[slug]
             actors[slug] = {"position": [float(placement["position"][0]), float(placement["position"][1])],
-                            "heading": float(placement.get("rotationDeg") or 0.0), "seated": 0.0, "reach": None,
+                            "heading": float(placement.get("rotationDeg") or 0.0), "turn": None, "seated": 0.0, "reach": None,
                             "walk": None, "holding": None, "reading": False, "acts": {}}
         return actors[slug]
 
@@ -139,18 +158,16 @@ def state_at(data, timeline, t):
         running = t < beat["end"]
         if kind == "walk_to":
             start, to = beat["from"], beat["to"]
-            if running:
-                actor["position"] = [start[0] + (to[0] - start[0]) * p, start[1] + (to[1] - start[1]) * p]
-                actor["heading"] = _heading_toward(to[0] - start[0], to[1] - start[1], actor["heading"])
-                actor["walk"] = ((t - beat["start"]) / WALK_CYCLE_SECONDS) % 1.0
-            else:
-                actor["position"] = list(to)
-                actor["heading"] = float(anchor.get("facingDeg") or 0.0) if anchor else actor["heading"]
-                actor["walk"] = None
+            _turn_to(actor, _heading_toward(to[0] - start[0], to[1] - start[1], actor["heading"]), beat["start"])
+            arriving = max(beat["start"], beat["end"] - 0.75 * TURN_SECONDS)
+            if t >= arriving:
+                _turn_to(actor, float(anchor.get("facingDeg") or 0.0), arriving)
+            actor["position"] = [start[0] + (to[0] - start[0]) * p, start[1] + (to[1] - start[1]) * p] if running else list(to)
+            actor["walk"] = ((t - beat["start"]) / WALK_CYCLE_SECONDS) % 1.0 if running else None
         elif kind == "sit":
             if anchor is not None:
                 actor["position"] = [float(anchor["position"][0]), float(anchor["position"][1])]
-                actor["heading"] = float(anchor.get("facingDeg") or 0.0)
+                _turn_to(actor, float(anchor.get("facingDeg") or 0.0), beat["start"])
             actor["seated"] = p
         elif kind == "stand":
             actor["seated"] = 1.0 - p
@@ -184,7 +201,7 @@ def state_at(data, timeline, t):
         elif actor["holding"]:
             layers.append(("carry", 0.0))
         layers += [(action, value) for action, value, playing in acts if playing]
-        out[slug] = {"position": actor["position"], "heading": actor["heading"], "layers": layers}
+        out[slug] = {"position": actor["position"], "heading": _facing(actor, t), "layers": layers}
     return {"actors": out, "props": props}
 
 
