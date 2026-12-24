@@ -53,7 +53,7 @@ export function useTwinEvaluationSuite({
   const [items, setItems] = useState([]);
   const [history, setHistory] = useState([]);
   const [loading, setLoading] = useState(true);
-  // Sentinel: `null` = the suite loaded (empty or not); a string = the load
+  // Sentinel: `null` = the suite loaded (empty or not); an error = the load
   // failed. This keeps a server/network failure distinct from a genuinely
   // empty install so the two never collapse to the same "No suite" state.
   const [loadError, setLoadError] = useState(null);
@@ -74,21 +74,17 @@ export function useTwinEvaluationSuite({
     setLoading(true);
     setLoadError(null);
     // The suite load owns its error UI (inline load-error state + Retry below)
-    // so silence the helper's default toast — the sentinel `null` on failure is
-    // distinct from `[]`, which is a real, successfully-loaded empty suite.
+    // so silence the helper's default toast. An error is distinct from `[]`,
+    // which is a real, successfully-loaded empty suite.
     // History is secondary: a failed history load degrades to no history rather
     // than blocking the whole panel.
-    const [itemData, historyData] = await Promise.all([
-      getTests({ silent: true }).catch(() => null),
+    const [{ tests, error }, historyData] = await Promise.all([
+      getTests({ silent: true }).then((tests) => ({ tests, error: null }), (error) => ({ tests: [], error })),
       getHistory(5, { silent: true }).catch(() => [])
     ]);
     if (!mountedRef.current) return;
-    if (itemData === null) {
-      setLoadError('Could not load the suite — check provider/server availability and retry.');
-      setItems([]);
-    } else {
-      setItems(itemData);
-    }
+    setLoadError(error);
+    setItems(tests);
     setHistory(historyData);
     setLoading(false);
   };

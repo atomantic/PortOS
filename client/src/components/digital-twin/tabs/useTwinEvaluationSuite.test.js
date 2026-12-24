@@ -48,7 +48,7 @@ describe('useTwinEvaluationSuite', () => {
     await waitFor(() => expect(result.current.loading).toBe(false));
     // A failed load surfaces a distinct error sentinel — NOT the same []/empty
     // state a genuinely-empty install produces. Feedback stays inline (no toast).
-    expect(result.current.loadError).toBeTruthy();
+    expect(result.current.loadError).toEqual(new Error('boom'));
     expect(result.current.items).toEqual([]);
     expect(result.current.history).toEqual([]);
     expect(toast.error).not.toHaveBeenCalled();

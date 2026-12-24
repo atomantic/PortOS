@@ -137,7 +137,9 @@ export default function TasteMemory({ onChanged }) {
             </p>
           )}
           <div className="mt-4 border-t border-port-border pt-3">
-            {run && <p role={run.failed ? 'alert' : undefined} className={`text-sm ${run.failed ? 'text-port-error' : 'text-port-text-muted'}`}>{run.text}</p>}
+            {run?.failed && <p role="alert" className="text-sm text-port-error">{run.text}</p>}
+            {/* Stays on the page: a live region is read out only when its text changes. */}
+            <p role="status" className="text-sm text-port-text-muted">{run && !run.failed ? run.text : ''}</p>
             <TasteMemoryLearning data={data} selection={selection} onSaved={(settings) => updateData((current) => ({ ...current, settings }))} />
           </div>
         </>

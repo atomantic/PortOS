@@ -7,10 +7,10 @@ import {
   Clock,
   ChevronDown,
   ChevronRight,
-  History,
-  RefreshCw
+  History
 } from '../../icons';
 import BrailleSpinner from '../../BrailleSpinner';
+import ListLoadError from '../../ui/ListLoadError';
 import PersonaBadge from '../PersonaBadge';
 import { scoreToColor } from '../constants';
 import RunScore from '../RunScore';
@@ -170,17 +170,7 @@ export default function TwinEvaluationSuitePanel({
       </div>
 
       {loadError ? (
-        <div className="p-6 flex flex-col items-center gap-3 text-center">
-          <AlertCircle className="w-6 h-6 text-port-error" aria-hidden="true" />
-          <p role="alert" className="text-sm text-port-error">{loadError}</p>
-          <button
-            onClick={reload}
-            className="flex items-center justify-center gap-2 px-4 py-2 min-h-[44px] bg-port-card border border-port-border text-white rounded-lg font-medium hover:bg-port-border/40"
-          >
-            <RefreshCw className="w-4 h-4" />
-            Retry
-          </button>
-        </div>
+        <ListLoadError className="m-4" what={title} error={loadError} onRetry={reload} />
       ) : items.length === 0 ? (
         <div className="p-6 text-center text-sm text-gray-400">{emptyState}</div>
       ) : (

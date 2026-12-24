@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from '../../../lib/router/index.js';
 
@@ -17,6 +17,7 @@ import { addTasteEntry, deleteTasteEntry, getTasteMemory, learnTasteMemory, upda
 import { patchSettingsSlice } from '../../../services/apiSystem.js';
 import useDefaultModel from '../../../hooks/useDefaultModel';
 import toast from '../../ui/Toast';
+import socket from '../../../services/socket';
 import TasteMemory from './TasteMemory';
 import { pressControl } from '../../../test/pressControl.js';
 
@@ -132,6 +133,30 @@ describe('TasteMemory', () => {
   it('says that a failed run changed nothing', async () => {
     await show({ lastRun: { at: '2026-01-02T00:00:00.000Z', status: 'failed', newReactions: 9, error: 'The provider timed out.' } });
     expect(screen.getByRole('alert')).toHaveTextContent('The last run changed nothing. The provider timed out.');
+    expect(screen.getByRole('status')).toBeEmptyDOMElement();
+  });
+
+  it('writes the end of a run into a live region that was already there, also when two runs end the same', async () => {
+    learnTasteMemory.mockResolvedValue({ learning: true });
+    await show();
+    const region = screen.getByRole('status');
+    expect(region).toBeEmptyDOMElement();
+    const finish = async (lastRun) => {
+      getTasteMemory.mockResolvedValue(memory({ lastRun: { at: '2026-01-02T00:00:00.000Z', ...lastRun } }));
+      await act(async () => socket.on.mock.calls.filter(([event]) => event === 'digital-twin:changed').forEach(([, listener]) => listener({})));
+    };
+    for (const [lastRun, text] of [
+      [{ status: 'too-few', newReactions: 2 }, '2 new choices since the last run. Learning needs at least 5.'],
+      [{ status: 'too-few', newReactions: 2 }, '2 new choices since the last run. Learning needs at least 5.'],
+      [{ status: 'learned', newReactions: 9, counts: { added: 1 } }, 'from 9 new choices: 1 added.'],
+    ]) {
+      await userEvent.click(screen.getByRole('button', { name: 'Learn now' }));
+      expect(region).toBeEmptyDOMElement();
+      await finish(lastRun);
+      expect(region).toBeInTheDocument();
+      expect(region).toHaveTextContent(text);
+      expect(screen.queryByRole('alert')).toBeNull();
+    }
   });
 
   it('saves the schedule only when the user turns it on', async () => {
