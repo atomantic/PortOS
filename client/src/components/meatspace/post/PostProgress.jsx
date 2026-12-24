@@ -1,6 +1,6 @@
 import ProgressBar from '../../ui/ProgressBar.jsx';
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
-import { ArrowLeft, Flame, Trophy, Clock, Gauge, TrendingUp, History } from '../../icons';
+import { ArrowLeft, Flame, Trophy, Clock, Gauge, TrendingUp, History, Target } from '../../icons';
 import {
   LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid
 } from '../../ui/charts';
@@ -323,14 +323,24 @@ export default function PostProgress({ subtab, onBack }) {
                     would misreport a real result as none. */}
                 {benchmarkScoreData.length === 1 ? (
                   <div className="bg-port-card border border-port-border rounded-lg p-4">
-                    <h3 className="text-sm font-medium text-gray-400 mb-3">
+                    <h3 className="text-sm font-medium text-port-text-muted mb-3">
                       {`Benchmark Trend — ${benchmark.protocolId} v${benchmark.protocolVersion}`}
                     </h3>
-                    <div className="text-sm text-gray-300">
-                      {benchmarkScoreData[0].sessions > 1
-                        ? <>Day average ({benchmarkScoreData[0].sessions} runs): <span className="font-mono font-bold text-white">{benchmarkScoreData[0].score}</span> on {benchmarkScoreData[0].date}.</>
-                        : <>Latest compatible run: <span className="font-mono font-bold text-white">{benchmarkScoreData[0].score}</span> on {benchmarkScoreData[0].date}.</>}
-                      {' '}Complete another benchmark to chart a trend.
+                    <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                      <div className="text-sm text-port-text">
+                        {benchmarkScoreData[0].sessions > 1
+                          ? <>Day average ({benchmarkScoreData[0].sessions} runs): <span className="font-mono font-bold text-port-text">{benchmarkScoreData[0].score}</span> on {benchmarkScoreData[0].date}.</>
+                          : <>Latest compatible run: <span className="font-mono font-bold text-port-text">{benchmarkScoreData[0].score}</span> on {benchmarkScoreData[0].date}.</>}
+                        {' '}Complete another benchmark to chart a trend.
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => navigate('/post/launcher?start=benchmark')}
+                        className="port-btn port-btn-secondary shrink-0 inline-flex items-center gap-2 text-xs"
+                      >
+                        <Target size={14} aria-hidden="true" />
+                        Start Fixed Benchmark
+                      </button>
                     </div>
                   </div>
                 ) : (
@@ -341,7 +351,17 @@ export default function PostProgress({ subtab, onBack }) {
                     domainRange={[0, 100]}
                     stroke={chartColors.accent}
                     chartColors={chartColors}
-                    emptyText="No compatible benchmark runs yet — start one from the launcher."
+                    emptyText="No compatible benchmark runs yet — run a baseline to start tracking comparable progress."
+                    emptyAction={(
+                      <button
+                        type="button"
+                        onClick={() => navigate('/post/launcher?start=benchmark')}
+                        className="port-btn port-btn-secondary inline-flex items-center gap-2 text-xs"
+                      >
+                        <Target size={14} aria-hidden="true" />
+                        Start Fixed Benchmark
+                      </button>
+                    )}
                   />
                 )}
                 {benchmark.excludedCount > 0 && (
@@ -538,7 +558,7 @@ function ProgressTabs({ subtab, onChange }) {
   );
 }
 
-function TrendChart({ title, data, dataKey, domainRange, unit, stroke, chartColors, emptyText }) {
+function TrendChart({ title, data, dataKey, domainRange, unit, stroke, chartColors, emptyText, emptyAction = null }) {
   return (
     <div className="bg-port-card border border-port-border rounded-lg p-4">
       <h3 className="text-sm font-medium text-gray-400 mb-3">{title}</h3>
@@ -561,7 +581,10 @@ function TrendChart({ title, data, dataKey, domainRange, unit, stroke, chartColo
           </LineChart>
         </ResponsiveContainer>
       ) : (
-        <div className="text-center text-gray-500 py-12 text-sm">{emptyText}</div>
+        <div className="text-center text-port-text-muted py-12 text-sm space-y-3">
+          <div>{emptyText}</div>
+          {emptyAction}
+        </div>
       )}
     </div>
   );

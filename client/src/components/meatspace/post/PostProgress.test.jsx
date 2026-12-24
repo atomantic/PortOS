@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, waitFor, fireEvent } from '@testing-library/react';
-import { MemoryRouter } from '../../../lib/router/index.js';
+import { MemoryRouter, useLocation } from '../../../lib/router/index.js';
 
 vi.mock('../../../services/apiMeatspace.js', () => ({
   getPostProgress: vi.fn(),
@@ -89,10 +89,16 @@ const PROGRESS = {
   },
 };
 
+function LocationProbe() {
+  const loc = useLocation();
+  return <div data-testid="location">{loc.pathname}{loc.search}</div>;
+}
+
 function renderProgress(subtab) {
   return render(
-    <MemoryRouter>
+    <MemoryRouter initialEntries={['/post/progress']}>
       <PostProgress subtab={subtab} onBack={() => {}} />
+      <LocationProbe />
     </MemoryRouter>
   );
 }
@@ -275,6 +281,46 @@ describe('PostProgress — benchmark trend', () => {
     renderProgress();
     await waitFor(() => expect(screen.getByRole('heading', { name: 'Score Trend' })).toBeInTheDocument());
     expect(screen.queryByText(/Benchmark Trend/)).not.toBeInTheDocument();
+  });
+
+  it('offers a Start Fixed Benchmark button in the zero-run empty state routing to /post/launcher?start=benchmark', async () => {
+    getPostProgress.mockResolvedValue({
+      ...PROGRESS,
+      series: {
+        ...PROGRESS.series,
+        benchmark: {
+          protocolId: 'post-foundation-battery',
+          protocolVersion: 1,
+          scorerVersion: 'post-deterministic-v2',
+          byDay: [],
+          excludedCount: 0,
+        },
+      },
+    });
+    renderProgress();
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Start Fixed Benchmark' })).toBeInTheDocument());
+    fireEvent.click(screen.getByRole('button', { name: 'Start Fixed Benchmark' }));
+    expect(screen.getByTestId('location')).toHaveTextContent('/post/launcher?start=benchmark');
+  });
+
+  it('offers a Start Fixed Benchmark button in the single-run card routing to /post/launcher?start=benchmark', async () => {
+    getPostProgress.mockResolvedValue({
+      ...PROGRESS,
+      series: {
+        ...PROGRESS.series,
+        benchmark: {
+          protocolId: 'post-foundation-battery',
+          protocolVersion: 1,
+          scorerVersion: 'post-deterministic-v2',
+          byDay: [{ date: '2026-06-03', score: 88, sessions: 1 }],
+          excludedCount: 0,
+        },
+      },
+    });
+    renderProgress();
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Start Fixed Benchmark' })).toBeInTheDocument());
+    fireEvent.click(screen.getByRole('button', { name: 'Start Fixed Benchmark' }));
+    expect(screen.getByTestId('location')).toHaveTextContent('/post/launcher?start=benchmark');
   });
 });
 

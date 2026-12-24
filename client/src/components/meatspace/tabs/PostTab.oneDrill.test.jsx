@@ -8,7 +8,7 @@ import { MemoryRouter, Route, Routes, useLocation, useNavigate, useParams } from
 const api = vi.hoisted(() => ({
   config: null, sessions: [], reps: [], recommendations: [], recentPractice: null,
   generatePostDrill: vi.fn(), submitPostSession: vi.fn(), reportPostFunnelStep: vi.fn(),
-  getPostRecommendations: vi.fn(),
+  getPostRecommendations: vi.fn(), getPostBenchmarkProtocol: vi.fn(),
 }));
 vi.mock('../../../services/apiPostFunnel.js', () => ({ reportPostFunnelStep: api.reportPostFunnelStep }));
 vi.mock('../../../services/apiProviders.js', () => ({ getProviders: async () => ({ activeProvider: null, providers: [] }) }));
@@ -23,6 +23,7 @@ vi.mock('../../../services/apiMeatspace.js', () => ({
   getLearnDecks: async () => [],
   getPostCognitiveProgress: async () => ({}),
   getPostSession: async (id) => ({ id, date: '2026-05-06', score: 100, tasks: [] }),
+  getPostBenchmarkProtocol: api.getPostBenchmarkProtocol,
   generatePostDrill: api.generatePostDrill,
   submitPostSession: api.submitPostSession,
 }));
@@ -34,9 +35,12 @@ await Promise.all([
 
 const settle = () => act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
 
+let routeNavigate;
+
 function PostRoute() {
   const { tab, subtab } = useParams();
   const navigate = useNavigate();
+  routeNavigate = navigate;
   const { pathname, search } = useLocation();
   return (
     <>
@@ -91,6 +95,21 @@ beforeEach(() => {
     recommendations: api.recommendations,
     recentPractice: api.recentPractice,
   }));
+  api.getPostBenchmarkProtocol.mockResolvedValue({
+    protocolId: 'post-foundation-battery',
+    protocolVersion: 1,
+    scorerVersion: 'post-deterministic-v2',
+    nextFormId: 'b',
+    forms: [
+      {
+        formId: 'b',
+        tasks: [
+          { type: 'doubling-chain', domain: 'mental-math', config: { startValue: 7, steps: 8 }, timeLimitSec: 60 },
+          { type: 'task-switching', domain: 'cognitive', config: { seed: 'post-foundation-b', count: 12 } },
+        ],
+      },
+    ],
+  });
 });
 
 describe('PostTab one-tap drill', () => {
@@ -179,7 +198,7 @@ describe('PostTab one-tap drill', () => {
     }));
 
     fireEvent.click(screen.getByRole('button', { name: "Continue Today's Routine" }));
-    await waitFor(() => expect(api.getPostRecommendations).toHaveBeenCalledWith(1));
+    await waitFor(() => expect(api.getPostRecommendations).toHaveBeenCalledWith(2));
 
     fireEvent.click(screen.getByRole('link', { name: 'Back to Dashboard' }));
     await settle();
@@ -257,5 +276,159 @@ describe('PostTab one-tap drill', () => {
     arrange();
     await open();
     expect(api.generatePostDrill.mock.calls.map(([picked]) => picked)).toEqual([type]);
+  });
+
+  it('starts the fixed benchmark once for ?start=benchmark and clears the query param so Back does not restart it', async () => {
+    await open('/post/launcher?start=benchmark');
+    await waitFor(() => expect(loc()).toBe('/post/session/run'));
+    expect(api.getPostBenchmarkProtocol).toHaveBeenCalledTimes(1);
+    expect(api.generatePostDrill).toHaveBeenCalledTimes(1);
+    expect(api.generatePostDrill.mock.calls[0][0]).toBe('doubling-chain');
+
+    // Navigating back lands on /post/launcher (query param replaced), not ?start=benchmark.
+    fireEvent.click(screen.getByRole('button', { name: 'browser back' }));
+    await settle();
+    expect(loc()).toBe('/post/launcher');
+    expect(api.getPostBenchmarkProtocol).toHaveBeenCalledTimes(1);
+  });
+
+  it('excludes a top benchmark-due rec from one-drill selection and Continue Today\'s Routine after a daily drill', async () => {
+    api.sessions = [daysAgo(3, 'multiplication')];
+    api.recommendations = [
+      {
+        id: 'benchmark:foundation',
+        kind: 'benchmark-due',
+        title: 'Run baseline benchmark',
+        deepLink: '/post/launcher?start=benchmark',
+        drillType: null,
+        practicedToday: false,
+      },
+      {
+        id: 'weak-skill:powers',
+        kind: 'weak-skill',
+        title: 'Shore up Powers',
+        deepLink: '/post/launcher',
+        drillType: 'powers',
+        practicedToday: false,
+      },
+    ];
+    await open('/post/launcher?start=one&from=dashboard&returnTo=%2F');
+    // One-drill selects the regular daily drill, never launching the benchmark battery.
+    expect(api.getPostBenchmarkProtocol).not.toHaveBeenCalled();
+    expect(api.generatePostDrill.mock.calls[0][0]).toBe('powers');
+
+    await answer('56');
+    expect(loc()).toBe('/post/session/saved-run?completed=1&returnTo=%2F');
+
+    // Pressing Continue Today's Routine skips benchmark:foundation and continues to the regular drill.
+    fireEvent.click(screen.getByRole('button', { name: "Continue Today's Routine" }));
+    await waitFor(() => expect(loc()).toBe('/post/session/run'));
+    expect(api.getPostBenchmarkProtocol).not.toHaveBeenCalled();
+    expect(api.generatePostDrill.mock.calls.at(-1)[0]).toBe('powers');
+  });
+
+  it('guards ?start=benchmark with inline overwrite confirmation when an active run is already in progress', async () => {
+    // Seed an active in-progress run in sessionStorage before opening ?start=benchmark.
+    sessionStorage.setItem('post.activeRun', JSON.stringify({
+      state: 'between-drills',
+      drills: [
+        { type: 'multiplication', domain: 'mental-math', config: { count: 1 }, timeLimitSec: 60 },
+        { type: 'powers', domain: 'mental-math', config: { count: 1 }, timeLimitSec: 60 },
+      ],
+      currentDrillIndex: 0,
+      drillResults: [{ type: 'multiplication', domain: 'mental-math', score: 90, accuracy: 1 }],
+      isTraining: false,
+      benchmark: null,
+      runStartedAt: new Date().toISOString(),
+    }));
+
+    await open('/post/launcher?start=benchmark');
+    const banner = await screen.findByRole('region', { name: 'In-progress session' });
+    expect(banner.textContent).toMatch(/1 of 2 drills completed/);
+    expect(screen.getByRole('alert').textContent).toMatch(/replace your saved Scored run/i);
+    expect(api.getPostBenchmarkProtocol).not.toHaveBeenCalled();
+
+    // Confirming overwrite consumes ?start=benchmark and starts the benchmark battery.
+    fireEvent.click(screen.getByRole('button', { name: 'Replace & start' }));
+    await waitFor(() => expect(loc()).toBe('/post/session/run'));
+    expect(api.getPostBenchmarkProtocol).toHaveBeenCalledTimes(1);
+    expect(api.generatePostDrill.mock.calls[0][0]).toBe('doubling-chain');
+  });
+
+  it('ignores a deferred benchmark protocol response when same-page ?start=one navigation supersedes it before drill generation finishes', async () => {
+    api.sessions = [daysAgo(3, 'multiplication')];
+    api.recommendations = [
+      {
+        id: 'benchmark:foundation',
+        kind: 'benchmark-due',
+        title: 'Run baseline benchmark',
+        deepLink: '/post/launcher?start=benchmark',
+        drillType: null,
+        practicedToday: false,
+      },
+      {
+        id: 'weak-skill:powers',
+        kind: 'weak-skill',
+        title: 'Shore up Powers',
+        deepLink: '/post/launcher',
+        drillType: 'powers',
+        practicedToday: false,
+      },
+    ];
+
+    let resolveProtocol;
+    api.getPostBenchmarkProtocol.mockImplementationOnce(() => new Promise((resolve) => {
+      resolveProtocol = resolve;
+    }));
+    let resolveDrill;
+    api.generatePostDrill.mockImplementationOnce((type, config) => new Promise((resolve) => {
+      resolveDrill = () => resolve({ type, config, questions: [{ prompt: '2^5', expected: 32 }], trials: [] });
+    }));
+
+    await open('/post/launcher');
+    await waitFor(() => expect(screen.getByText('Start: Run baseline benchmark')).toBeInTheDocument());
+
+    // Start a slow benchmark launch, then navigate same-page to ?start=one while the launcher stays mounted.
+    fireEvent.click(screen.getByText('Start: Run baseline benchmark'));
+    expect(api.getPostBenchmarkProtocol).toHaveBeenCalledTimes(1);
+    expect(api.generatePostDrill).not.toHaveBeenCalled();
+
+    await act(async () => {
+      routeNavigate('/post/launcher?start=one');
+    });
+    await waitFor(() => expect(api.generatePostDrill).toHaveBeenCalledTimes(1));
+    expect(api.generatePostDrill.mock.calls[0][0]).toBe('powers');
+
+    // Resolve the stale benchmark protocol BEFORE one-drill generation finishes.
+    await act(async () => {
+      resolveProtocol({
+        protocolId: 'post-foundation-battery',
+        protocolVersion: 1,
+        scorerVersion: 'post-deterministic-v2',
+        nextFormId: 'b',
+        forms: [
+          {
+            formId: 'b',
+            tasks: [
+              { type: 'doubling-chain', domain: 'mental-math', config: { startValue: 7, steps: 8 }, timeLimitSec: 60 },
+              { type: 'task-switching', domain: 'cognitive', config: { seed: 'post-foundation-b', count: 12 } },
+            ],
+          },
+        ],
+      });
+    });
+    await settle();
+
+    // The stale benchmark must be ignored and must not kick off its own drill generation.
+    expect(api.generatePostDrill).toHaveBeenCalledTimes(1);
+
+    // Finish generating the requested one-drill and verify only that run opens.
+    await act(async () => {
+      resolveDrill();
+    });
+    await waitFor(() => expect(loc()).toBe('/post/session/run?start=one'));
+    expect(screen.getByText('2^5')).toBeInTheDocument();
+    expect(api.generatePostDrill).toHaveBeenCalledTimes(1);
+    expect(api.generatePostDrill.mock.calls[0][0]).toBe('powers');
   });
 });

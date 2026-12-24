@@ -1597,3 +1597,281 @@ describe('PostSessionLauncher — resume banner and overwrite guard', () => {
     expect(onStartOne).not.toHaveBeenCalled();
   });
 });
+
+describe('PostSessionLauncher — benchmark recommendation dispatch & ?start=benchmark', () => {
+  const baseConfig = {
+    mentalMath: { enabled: true, drillTypes: { multiplication: { enabled: true, count: 10, timeLimitSec: 120 } } },
+    llmDrills: { enabled: false, drillTypes: {} },
+    cognitive: { enabled: true, drillTypes: { 'task-switching': { enabled: false } } },
+    goals: {},
+  };
+  const benchmarkRec = {
+    id: 'benchmark:foundation',
+    kind: 'benchmark-due',
+    title: 'Run baseline benchmark',
+    detail: 'Optional two-drill fixed battery to set your baseline score',
+    deepLink: '/post/launcher?start=benchmark',
+    drillType: null,
+    priority: 0,
+    practicedToday: false,
+  };
+  const protocolFormB = {
+    protocolId: 'post-foundation-battery',
+    protocolVersion: 1,
+    scorerVersion: 'post-deterministic-v2',
+    nextFormId: 'b',
+    forms: [
+      { formId: 'a', tasks: [{ type: 'doubling-chain', domain: 'mental-math', config: { startValue: 5, steps: 8 }, timeLimitSec: 60 }] },
+      {
+        formId: 'b',
+        tasks: [
+          { type: 'doubling-chain', domain: 'mental-math', config: { startValue: 7, steps: 8 }, timeLimitSec: 60 },
+          { type: 'task-switching', domain: 'cognitive', config: { seed: 'post-foundation-b', count: 12 } },
+        ],
+      },
+    ],
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    getPostRecommendations.mockResolvedValue({ recommendations: [benchmarkRec] });
+    getPostReviewReps.mockResolvedValue({ reps: [] });
+    getMorseProgress.mockResolvedValue({ settings: { wpm: 18, farnsworthWpm: 12 } });
+    getPostProgress.mockResolvedValue({ series: { byDay: [] } });
+    getPostCognitiveProgress.mockResolvedValue({});
+    getLearnDecks.mockResolvedValue([]);
+    getPostBenchmarkProtocol.mockResolvedValue(protocolFormB);
+  });
+
+  const renderLauncher = (props = {}) => render(
+    <MemoryRouter>
+      <PostSessionLauncher
+        config={baseConfig}
+        recentSessions={[]}
+        stats={{ sessionCount: 2, overall: 75, currentStreak: 2, longestStreak: 5, byDrill: {} }}
+        statsWeek={{ sessionCount: 2 }}
+        onStart={vi.fn()}
+        {...props}
+      />
+    </MemoryRouter>,
+  );
+
+  it('starts the next alternating benchmark form when clicking benchmark:foundation in PostStartCard without changing saved config', async () => {
+    const onStart = vi.fn();
+    renderLauncher({ onStart });
+    await waitFor(() => expect(screen.getByText('Start: Run baseline benchmark')).toBeTruthy());
+
+    fireEvent.click(screen.getByText('Start: Run baseline benchmark'));
+
+    await waitFor(() => expect(onStart).toHaveBeenCalledTimes(1));
+    expect(getPostBenchmarkProtocol).toHaveBeenCalledWith({ silent: true });
+    expect(updatePostConfig).not.toHaveBeenCalled();
+    expect(onStart.mock.calls[0][0].benchmark).toEqual({
+      protocolId: 'post-foundation-battery',
+      protocolVersion: 1,
+      scorerVersion: 'post-deterministic-v2',
+      formId: 'b',
+    });
+    expect(onStart.mock.calls[0][0].drills.map(d => d.type)).toEqual(['doubling-chain', 'task-switching']);
+  });
+
+  it('starts the benchmark when clicking benchmark:foundation in Up next', async () => {
+    const onStart = vi.fn();
+    renderLauncher({ onStart });
+    await waitFor(() => expect(screen.getByText('Up next')).toBeTruthy());
+
+    fireEvent.click(screen.getByRole('button', { name: /^Run baseline benchmark/ }));
+
+    await waitFor(() => expect(onStart).toHaveBeenCalledTimes(1));
+    expect(onStart.mock.calls[0][0].benchmark.formId).toBe('b');
+  });
+
+  it('does not auto-start benchmark:foundation via autoStartRecommendationId (Continue Today\'s Routine)', async () => {
+    const onStart = vi.fn();
+    const onAutoStartConsumed = vi.fn();
+    renderLauncher({
+      onStart,
+      autoStartRecommendationId: 'benchmark:foundation',
+      onAutoStartConsumed,
+      onNavigate: vi.fn(),
+    });
+
+    await waitFor(() => expect(onAutoStartConsumed).toHaveBeenCalledTimes(1));
+    expect(getPostBenchmarkProtocol).not.toHaveBeenCalled();
+    expect(onStart).not.toHaveBeenCalled();
+  });
+
+  it('consumes ?start=benchmark before launching the benchmark session once', async () => {
+    const callOrder = [];
+    const onBenchmarkStartConsumed = vi.fn(() => callOrder.push('consumed'));
+    getPostBenchmarkProtocol.mockImplementation(async () => {
+      callOrder.push('protocol');
+      return protocolFormB;
+    });
+    const onStart = vi.fn();
+
+    renderLauncher({
+      onStart,
+      startBenchmark: true,
+      onBenchmarkStartConsumed,
+    });
+
+    await waitFor(() => expect(onStart).toHaveBeenCalledTimes(1));
+    expect(onBenchmarkStartConsumed).toHaveBeenCalledTimes(1);
+    expect(getPostBenchmarkProtocol).toHaveBeenCalledTimes(1);
+    expect(callOrder).toEqual(['consumed', 'protocol']);
+    expect(onStart.mock.calls[0][0].benchmark.formId).toBe('b');
+  });
+
+  it('ignores a deferred benchmark protocol response if the operator starts Full POST while it loads', async () => {
+    let resolveProtocol;
+    getPostBenchmarkProtocol.mockImplementationOnce(() => new Promise((resolve) => {
+      resolveProtocol = resolve;
+    }));
+    const onStart = vi.fn();
+
+    renderLauncher({ onStart });
+    await waitFor(() => expect(screen.getByText('Start: Run baseline benchmark')).toBeTruthy());
+
+    // Start loading the benchmark protocol, then immediately start Full POST before it resolves.
+    fireEvent.click(screen.getByText('Start: Run baseline benchmark'));
+    expect(getPostBenchmarkProtocol).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Full POST' }));
+    expect(onStart).toHaveBeenCalledTimes(1);
+    expect(onStart.mock.calls[0][0].benchmark).toBeUndefined();
+
+    // Late benchmark protocol resolution must be ignored and must not replace the Full POST run.
+    await act(async () => {
+      resolveProtocol(protocolFormB);
+    });
+    expect(onStart).toHaveBeenCalledTimes(1);
+  });
+
+  it('ignores a deferred benchmark protocol response if the launcher unmounts while it loads', async () => {
+    let resolveProtocol;
+    getPostBenchmarkProtocol.mockImplementationOnce(() => new Promise((resolve) => {
+      resolveProtocol = resolve;
+    }));
+    const onStart = vi.fn();
+
+    const { unmount } = renderLauncher({ onStart });
+    await waitFor(() => expect(screen.getByText('Start: Run baseline benchmark')).toBeTruthy());
+
+    fireEvent.click(screen.getByText('Start: Run baseline benchmark'));
+    expect(getPostBenchmarkProtocol).toHaveBeenCalledTimes(1);
+
+    unmount();
+    await act(async () => {
+      resolveProtocol(protocolFormB);
+    });
+    expect(onStart).not.toHaveBeenCalled();
+  });
+
+  it('guards ?start=benchmark with inline overwrite confirmation when an active run exists', async () => {
+    const onStart = vi.fn();
+    const onBenchmarkStartConsumed = vi.fn();
+    renderLauncher({
+      onStart,
+      startBenchmark: true,
+      onBenchmarkStartConsumed,
+      activeRun: { state: 'between-drills', completedCount: 1, totalCount: 3, runType: 'Scored' },
+    });
+
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toMatch(/replace your saved Scored run/i);
+    expect(getPostBenchmarkProtocol).not.toHaveBeenCalled();
+    expect(onStart).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Replace & start' }));
+    await waitFor(() => expect(onStart).toHaveBeenCalledTimes(1));
+    expect(onBenchmarkStartConsumed).toHaveBeenCalledTimes(1);
+    expect(onStart.mock.calls[0][0].benchmark.formId).toBe('b');
+    expect(onStart.mock.calls[0][1]).toEqual({ confirmedOverwrite: true });
+  });
+
+  it('ignores a deferred benchmark protocol response when startOne takes over on the same mounted launcher', async () => {
+    let resolveProtocol;
+    getPostBenchmarkProtocol.mockImplementationOnce(() => new Promise((resolve) => {
+      resolveProtocol = resolve;
+    }));
+    const onStart = vi.fn();
+    const onStartOne = vi.fn();
+
+    const { rerender } = renderLauncher({ onStart, onStartOne });
+    await waitFor(() => expect(screen.getByText('Start: Run baseline benchmark')).toBeTruthy());
+
+    fireEvent.click(screen.getByText('Start: Run baseline benchmark'));
+    expect(getPostBenchmarkProtocol).toHaveBeenCalledTimes(1);
+
+    rerender(
+      <MemoryRouter>
+        <PostSessionLauncher
+          config={baseConfig}
+          recentSessions={[]}
+          stats={{ sessionCount: 2, overall: 75, currentStreak: 2, longestStreak: 5, byDrill: {} }}
+          statsWeek={{ sessionCount: 2 }}
+          onStart={onStart}
+          startOne
+          onStartOne={onStartOne}
+        />
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => expect(onStartOne).toHaveBeenCalledTimes(1));
+    await act(async () => {
+      resolveProtocol(protocolFormB);
+    });
+    expect(onStart).not.toHaveBeenCalled();
+  });
+
+  it('ignores a deferred benchmark protocol response when autoStartRecommendationId takes over on the same mounted launcher', async () => {
+    const routedRec = {
+      id: 'memory-due:raven',
+      kind: 'memory-due',
+      title: 'Review "The Raven"',
+      detail: 'Due today',
+      deepLink: '/post/memory/raven/spaced',
+      drillType: null,
+      priority: 0,
+      practicedToday: false,
+    };
+    getPostRecommendations.mockResolvedValue({ recommendations: [benchmarkRec, routedRec] });
+
+    let resolveProtocol;
+    getPostBenchmarkProtocol.mockImplementationOnce(() => new Promise((resolve) => {
+      resolveProtocol = resolve;
+    }));
+    const onStart = vi.fn();
+    const onNavigate = vi.fn();
+    const onAutoStartConsumed = vi.fn();
+
+    const { rerender } = renderLauncher({ onStart, onNavigate, onAutoStartConsumed });
+    await waitFor(() => expect(screen.getByText('Start: Run baseline benchmark')).toBeTruthy());
+
+    fireEvent.click(screen.getByText('Start: Run baseline benchmark'));
+    expect(getPostBenchmarkProtocol).toHaveBeenCalledTimes(1);
+
+    rerender(
+      <MemoryRouter>
+        <PostSessionLauncher
+          config={baseConfig}
+          recentSessions={[]}
+          stats={{ sessionCount: 2, overall: 75, currentStreak: 2, longestStreak: 5, byDrill: {} }}
+          statsWeek={{ sessionCount: 2 }}
+          onStart={onStart}
+          autoStartRecommendationId="memory-due:raven"
+          onAutoStartConsumed={onAutoStartConsumed}
+          onNavigate={onNavigate}
+        />
+      </MemoryRouter>,
+    );
+
+    await waitFor(() => expect(onNavigate).toHaveBeenCalledWith('/post/memory/raven/spaced'));
+    expect(onAutoStartConsumed).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      resolveProtocol(protocolFormB);
+    });
+    expect(onStart).not.toHaveBeenCalled();
+  });
+});
