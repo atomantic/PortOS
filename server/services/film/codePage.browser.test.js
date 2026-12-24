@@ -33,8 +33,8 @@ const plane = (material) => `scene.add(new THREE.Mesh(new THREE.PlaneGeometry(20
 const RED = "new THREE.MeshBasicMaterial({ color: '#ff0000' })";
 const shader = (main) => `new THREE.ShaderMaterial({ fragmentShader: \`void main() {\n  ${main}\n}\` })`;
 
-/** Render the preview of a one-shot film whose Three.js `render` body is `body`. Resolves the finished job and its frames. */
-async function renderShot(body) {
+/** Render the preview of a one-shot film whose shot is the module `source`. Resolves the finished job and its frames. */
+async function renderModule(source, space) {
   let record = normalizeBlenderRecord({ settings: { width: 160, height: 90, fps: 12, previewScale: 1, concurrency: 1 } });
   const owner = {
     kind: 'standalone-test', id: 'example-film', workspaceDir: join(ROOT(), 'standalone', 'example-film'),
@@ -50,11 +50,11 @@ async function renderShot(body) {
     return job;
   }, { timeout: 80_000, interval: 50 });
   runtime.blender.control.manifest = { title: 'Example Film', shots: [
-    { id: 's010', start: 0, end: FRAMES / 12, renderer: 'code', space: 'three', entry: 'code/s010.js', deps: ['film.py'] },
+    { id: 's010', start: 0, end: FRAMES / 12, renderer: 'code', ...(space ? { space } : {}), entry: 'code/s010.js', deps: ['film.py'] },
   ] };
   await scaffoldBlenderWorkspace(owner);
   mkdirSync(join(owner.workspaceDir, 'src', 'code'), { recursive: true });
-  writeFileSync(join(owner.workspaceDir, 'src', 'code', 's010.js'), `export function render({ THREE, scene, renderer }, env) {\n${body}\n}\n`);
+  writeFileSync(join(owner.workspaceDir, 'src', 'code', 's010.js'), source);
   expect(await finished((await startBlenderSync(owner)).job.id)).toMatchObject({ status: 'done' });
   const job = await finished((await enqueueBlenderRenders(owner, { quality: 'preview' })).jobs[0].id);
   const directory = blenderFramesDir(owner, 's010', 'preview');
@@ -65,6 +65,22 @@ async function renderShot(body) {
   }
   return { job, colors };
 }
+
+/** A Three.js shot whose `render` body is `body`. */
+const renderShot = (body) => renderModule(`export function render({ THREE, scene, renderer }, env) {\n${body}\n}\n`, 'three');
+/** A Canvas shot that copies the picture of its own Three.js renderer. */
+const renderCanvasShot = (material, extra = '') => renderModule(`import * as THREE from 'three';
+const renderer = new THREE.WebGLRenderer({ preserveDrawingBuffer: true });
+const scene = new THREE.Scene();
+const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+${plane(material)}
+export function render(ctx, env) {
+  renderer.setSize(env.width, env.height, false);
+  ${extra}
+  renderer.render(scene, camera);
+  ctx.drawImage(renderer.domElement, 0, 0);
+}
+`);
 
 const redFrames = (count) => Object.fromEntries(Array.from({ length: count }, (_, frame) => [`frame_00000${frame}.jpg`, [254, 0, 0]]));
 
@@ -96,5 +112,15 @@ describe.skipIf(!browserSuiteCanRun('film code page', { Chrome: chrome }, { onUn
     expect(job.status).toBe('error');
     expect(job.error).toMatch(/graphics context was lost while drawing frame 3/);
     expect(colors).toEqual(redFrames(3));
+  }, 90_000);
+
+  it('fails a Canvas shot for the same reasons when it draws with its own renderer', async () => {
+    const broken = await renderCanvasShot(shader('gl_FragColor = vec4(uTime, 0.0, 0.0, 1.0);'));
+    expect(broken.job).toMatchObject({ status: 'error', error: expect.stringContaining("'uTime' : undeclared identifier") });
+    expect(broken.colors).toEqual({});
+    cleanupTempDataRoots();
+    const lost = await renderCanvasShot(RED, "if (env.frame === 3) renderer.getContext().getExtension('WEBGL_lose_context').loseContext();");
+    expect(lost.job).toMatchObject({ status: 'error', error: expect.stringMatching(/graphics context was lost while drawing frame 3/) });
+    expect(lost.colors).toEqual(redFrames(3));
   }, 90_000);
 });

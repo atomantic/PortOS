@@ -279,13 +279,15 @@ export default function CodeAnimationPreview({ html, audioUrl, messages, audioGl
         )}
       </div>
 
+      {request && preview.pageError && <p role="alert" className="text-sm text-port-error break-words">{preview.pageError}</p>}
+
       {request && (
         <CodeAnimationTransport preview={preview} duration={duration} fps={fps} audioUrl={audioUrl}
           disabled={recording} label={title || ''} />
       )}
 
       <div className="flex flex-wrap items-center gap-2">
-        {request && preview.status === 'idle' && <button type="button" className={BUTTON_SECONDARY} onClick={preview.resume}>Resume preview</button>}
+        {request && (preview.status === 'idle' || preview.pageError) && <button type="button" className={BUTTON_SECONDARY} onClick={preview.resume}>{preview.pageError ? 'Reload preview' : 'Resume preview'}</button>}
         <button
           type="button"
           onClick={handleRecord}

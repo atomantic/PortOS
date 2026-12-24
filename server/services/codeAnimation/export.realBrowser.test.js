@@ -264,6 +264,79 @@ describe.skipIf(!canRun)('Code Animation frame-exact export with real Chrome and
     expect(shots[0]).toBe(shots[2]);
     expect(shots[0]).not.toBe(shots[1]);
   }, 120000);
+  // Three.js throws nothing for either fault, so an export used to finish with black frames (#26309).
+  describe('a three.js film that cannot be drawn', () => {
+    const RED = "new THREE.MeshBasicMaterial({ color: '#ff0000' })";
+    const BROKEN = "new THREE.ShaderMaterial({ fragmentShader: 'void main() { gl_FragColor = vec4(uTime, 0.0, 0.0, 1.0); }' })";
+    // One second of a plane that covers the picture. `setup` ends before the first frame, `draw` runs in each one.
+    const stageFilm = async ({ material = RED, setup = '', draw = '' }) => {
+      state.html = `<!doctype html><html><head><style>body { margin: 0; background: #000; }</style></head><body>
+<canvas id="film" width="${WIDTH}" height="${HEIGHT}"></canvas>
+<script type="module">
+import * as THREE from 'three';
+window.ANIMATION_META = { title: 'Fault', duration: 1, fps: ${FPS}, width: ${WIDTH}, height: ${HEIGHT} };
+const renderer = new THREE.WebGLRenderer({ canvas: document.getElementById('film'), preserveDrawingBuffer: true });
+const context = renderer.getContext().getExtension('WEBGL_lose_context');
+const scene = new THREE.Scene();
+const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+scene.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), ${material}));
+const ready = (async () => { ${setup} })();
+window.renderFrame = async (t) => { await ready; const frame = Math.round(t * ${FPS}); ${draw}; renderer.render(scene, camera); };
+</script></body></html>`;
+      return (await startCodeAnimationExport('11111111-2222-4333-8444-555555555557', {
+        enqueueJob: async ({ params }) => ({ jobId: 'fault', directory: params.directory }),
+      })).directory;
+    };
+    const exportFilm = async (film) => renderComposition({ directory: await stageFilm(film), jobId: 'fault-render' });
+
+    it('fails the export of a shader that does not compile, and names its line', async () => {
+      await expect(exportFilm({ material: BROKEN })).rejects.toThrow(
+        /at frame 0: A Three\.js shader did not compile.* 'uTime' : undeclared identifier in "void main\(\) \{ gl_FragColor = vec4\(uTime/,
+      );
+    }, 60000);
+
+    it('fails the export at the frame that lost the graphics context', async () => {
+      await expect(exportFilm({ draw: 'if (frame === 3) context.loseContext()' })).rejects.toThrow(/at frame 3 .*lost its graphics context.*Render it again/);
+    }, 60000);
+
+    it('finishes a film that logs other errors and restored or dropped a context before the first frame', async () => {
+      const result = await exportFilm({ setup: `
+console.error('THREE.WebGLRenderer: an unrelated message');
+const probe = document.body.appendChild(document.createElement('canvas'));
+probe.getContext('webgl2').getExtension('WEBGL_lose_context').loseContext();
+probe.remove();
+context.loseContext();
+await new Promise((resolve) => setTimeout(resolve, 50));
+context.restoreContext();
+await new Promise((resolve) => renderer.domElement.addEventListener('webglcontextrestored', resolve, { once: true }));` });
+      const colors = [...decodeRaw(join(PATHS.videos, result.filename), ['-vf', 'scale=1:1'])];
+      expect(colors).toHaveLength(FRAMES * 3);
+      for (let frame = 0; frame < FRAMES; frame++) {
+        expect(colors[frame * 3]).toBeGreaterThan(240);
+        expect(colors[frame * 3 + 1]).toBeLessThan(10);
+      }
+    }, 60000);
+
+    it('keeps a preview of either film running and reports the reason once', async () => {
+      const preview = async (film) => {
+        const messages = [];
+        const page = await openComposition(await stageFilm(film), {
+          previewBridge: true, refuseUnknown: 'empty', onEvent: ({ method, params }) => { if (method === 'Portos.pageError') messages.push(params.message); },
+        });
+        try {
+          for (let frame = 0; frame < FRAMES; frame++) {
+            await page.evaluate(`globalThis.portosComposition.seek(${frame / FPS})`);
+            expect((await page.send('Page.captureScreenshot', { format: 'jpeg' })).data).toBeTruthy();
+          }
+          await page.close({ verify: true });
+        } finally { await page.close(); }
+        return messages;
+      };
+      expect(await preview({ material: BROKEN })).toEqual([expect.stringMatching(/'uTime' : undeclared identifier in "void main/)]);
+      expect(await preview({ draw: 'if (frame === 3) context.loseContext()' })).toEqual([expect.stringMatching(/lost its graphics context/)]);
+    }, 60000);
+  });
+
   asciiWork.it('uploads and renders an offline ASCII image loop with directional glyph motion, source colors and a seamless MP4', async ({ signal }) => {
     const api = asciiRequest();
     const input = await stripeTexture();

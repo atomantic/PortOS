@@ -15,23 +15,16 @@ const canvas = document.getElementById('portos-film');
 const context2d = space === 'canvas' ? canvas.getContext('2d', { alpha: true, willReadFrequently: true }) : null;
 let THREE = null;
 let webgl = null;
-let shaderProblem = null;
-// Three.js only logs a shader that does not compile, then draws without it.
-function keepShaderError(gl, program, ...shaders) {
-  const logs = shaders.map((shader) => {
-    // Three.js adds lines above the shot's own, so the compiler's line number needs the line itself.
-    const lines = gl.getShaderSource(shader).split('\\n');
-    return (gl.getShaderInfoLog(shader) || '')
-      .replace(/^ERROR: \\d+:(\\d+):.*/gm, (text, line) => text + ' in "' + lines[line - 1]?.trim() + '"');
-  });
-  const reason = [...logs, gl.getProgramInfoLog(program) || ''].map((log) => log.trim()).filter(Boolean).join(' ');
-  shaderProblem ??= "A shader in this shot did not compile. Fix it in the shot's code and render again. " + reason;
-}
 function toBase64(bytes) {
   let binary = '';
   const chunk = 0x8000;
   for (let i = 0; i < bytes.length; i += chunk) binary += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
   return btoa(binary);
+}
+// The page host (htmlComposition/browser.js) knows whether a canvas lost its graphics context.
+function finish(spec, pixels) {
+  if (globalThis.__portosBlankPicture()) return { problem: 'The graphics context was lost while drawing frame ' + spec.frame + ', for example because graphics memory ran out. Render the shot again.' };
+  return toBase64(pixels);
 }
 try {
   const mod = await import(entry);
@@ -53,7 +46,6 @@ try {
       if (!webgl) {
         webgl = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: false, preserveDrawingBuffer: true });
         webgl.setPixelRatio(1);
-        webgl.debug.onShaderError = keepShaderError;
       }
       webgl.setSize(spec.width, spec.height, false);
       webgl.setClearColor(0x000000, spec.alpha ? 0 : 1);
@@ -65,18 +57,15 @@ try {
       const gl = webgl.getContext();
       const pixels = new Uint8Array(spec.width * spec.height * 4);
       gl.readPixels(0, 0, spec.width, spec.height, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
-      // Neither of these throws, so the blank pixels would pass for a frame.
-      if (gl.isContextLost()) return { problem: 'The graphics context was lost while drawing frame ' + spec.frame + ', for example because graphics memory ran out. Render the shot again.' };
-      if (shaderProblem) return { problem: shaderProblem };
       const row = spec.width * 4;
       const flipped = new Uint8Array(pixels.length);
       for (let y = 0; y < spec.height; y += 1) flipped.set(pixels.subarray((spec.height - 1 - y) * row, (spec.height - y) * row), y * row);
-      return toBase64(flipped);
+      return finish(spec, flipped);
     }
     context2d.setTransform(1, 0, 0, 1, 0, 0);
     context2d.clearRect(0, 0, spec.width, spec.height);
     await render(context2d, env);
-    return toBase64(context2d.getImageData(0, 0, spec.width, spec.height).data);
+    return finish(spec, context2d.getImageData(0, 0, spec.width, spec.height).data);
   };
   globalThis.portosFilm.ready = true;
 } catch (error) {

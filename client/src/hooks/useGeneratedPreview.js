@@ -5,7 +5,8 @@
  * and recording save status. Reconnect opens a fresh session with the current controls and playhead;
  * idle/capacity closure returns `status: 'idle'` until the viewer calls `resume()`. Film-look and
  * title-card `controls` ride the open and later commands. A revision change reopens; a control change
- * does not. Unsupported hosts surface `status: 'unavailable'` and never fall back to an iframe. Use
+ * does not. Unsupported hosts surface `status: 'unavailable'` and never fall back to an iframe.
+ * `pageError` is what the running page last reported as broken; the preview keeps going. Use
  * when: Music-video composition, code-video, and code-animation previews.
  */
 
@@ -29,6 +30,7 @@ const EMPTY = {
   frameTime: null,
   ready: false,
   audioStatus: 'none',
+  pageError: '',
   lastEvent: null,
   recording: null,
   playback: false,
@@ -408,7 +410,7 @@ export default function useGeneratedPreview({ active, request, controls = null, 
       requestId = newRequestId();
       const openControls = { look: controlsRef.current?.look ?? null, card: controlsRef.current?.card ?? null };
       pending.current = { requestId, sessionId: null, generation: 0, generationFloor: 0, completedGeneration: -1, controls: openControls, epoch: 0, sequence: 0, probeId: 0, receivedSequence: -1, presentedSequence: -1, mode: 'exact', offset: null, playback: false, responses: new Map(), seekTimes: new Map() };
-      if (mounted.current) setState((prev) => ({ ...prev, status: 'opening', sessionId: null, ready: false, reason: '', lastEvent: null, playback: false, playbackReason: '' }));
+      if (mounted.current) setState((prev) => ({ ...prev, status: 'opening', sessionId: null, ready: false, reason: '', pageError: '', lastEvent: null, playback: false, playbackReason: '' }));
       socket.emit('generated-preview:open', {
         requestId,
         ...request,
@@ -545,6 +547,10 @@ export default function useGeneratedPreview({ active, request, controls = null, 
       if (!mine(payload) || !mounted.current) return;
       if (payload.type === 'portos-mv:canvas-lens') {
         if (payload.sessionId === pending.current.sessionId && payload.canvasLens) onCanvasLens?.(payload.canvasLens);
+        return;
+      }
+      if (payload.type === 'error') {
+        if (payload.message) setState((prev) => (prev.pageError === payload.message ? prev : { ...prev, pageError: payload.message }));
         return;
       }
       setState((prev) => ({ ...prev, lastEvent: payload }));

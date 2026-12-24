@@ -122,6 +122,12 @@ frames atomically, and retires stale operations before they can paint. The
 and [synthetic example](../../server/test/authoredPreviewFixture.js) define the
 protocol and eligibility. Use the exact path for fallback and final rendering.
 
+[The page host](../../server/services/htmlComposition/browser.js) fails a render,
+with the reason, when a Three.js shader does not compile or the page loses the
+graphics context that draws its picture. This covers Music Video documents, code
+animations and film shots. A Music Video render first draws the frame again in a
+fresh browser after a lost context. A preview shows the reason and keeps running.
+
 [Paused footage](../../client/src/components/musicVideo/PreviewVideo.jsx)
 presents a decoded sRGB surface for preview and frame capture. The capture uses
 the actual preview composition, including active transitions, film look and text.
@@ -158,8 +164,7 @@ checked by the shared execution configuration.
 A shot can use `renderer: 'code'` with a local module exporting
 `render(ctx, env)`. Canvas is the default and `space: 'three'` selects a
 Three.js shot. A Blender shot can add Canvas `layers` over or under its plate.
-A Three.js shot fails, with the reason, when a shader does not compile or the
-graphics context is lost. These modules draw deterministically from song time in the composition browser
+These modules draw deterministically from song time in the composition browser
 sandbox. A code-only film whose `describe(ctx)` needs no Blender imports can
 sync with system Python and render without launching Blender. See the
 [code shot and layer examples](../../server/services/film/codeShot.test.js).
