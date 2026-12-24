@@ -3,17 +3,21 @@
 import { BIBLE_ENTRY_BOUNDS } from '../../lib/cos/bibleTaskOptions.js';
 import { pluralize } from '../../lib/textUtils.js';
 import { getUniverse, listUniverses } from '../universeBuilder.js';
+import { ERR_NOT_FOUND } from '../universeBuilder/sanitize.js';
 import { claimUniverseEntries, IN_FLIGHT_TTL_HOURS } from './universeInFlight.js';
 
 /** `params.maxEntries` clamped into the range a saved schedule may hold. */
 const clampMaxEntries = (params) =>
   Math.min(BIBLE_ENTRY_BOUNDS.max, Math.max(BIBLE_ENTRY_BOUNDS.min, Number(params?.maxEntries) || BIBLE_ENTRY_BOUNDS.default));
 
-/** The universes a job targets: the one it names, or all. A deleted universe reports zero pending rather than wedging the family. */
+/** The universes a job targets: the one it names, or all. Null when the one it names was deleted. */
 async function loadUniverses(params) {
   const id = typeof params?.universeId === 'string' ? params.universeId.trim() : '';
   if (!id || id === 'all') return listUniverses();
-  return getUniverse(id).then((universe) => [universe]).catch(() => []);
+  return getUniverse(id).then((universe) => [universe], (err) => {
+    if (err.code === ERR_NOT_FOUND) return null;
+    throw err;
+  });
 }
 
 /**
@@ -23,13 +27,15 @@ async function loadUniverses(params) {
  *
  * `rowsFor(universe)` returns outstanding rows and `keyFor(universeId, row)` their in-flight key;
  * rows started within the TTL are counted in `recent` and left out of everything else. `sortRows`
- * orders only the chosen universe's rows. Returns `{ picked, keys, total, recent, max }`; `picked`
- * carries id and name, not the multi-megabyte record. `keys` are already stamped: a caller that
- * starts nothing must hand them to `releaseUniverseEntries`.
+ * orders only the chosen universe's rows. Returns `{ picked, keys, total, recent, max }`, plus
+ * `declined` with the reason when the chosen universe is gone; `picked` carries id and name, not
+ * the multi-megabyte record. `keys` are already stamped: a caller that starts nothing must hand
+ * them to `releaseUniverseEntries`.
  */
 export async function claimUniverseBatch(params, { rowsFor, keyFor, sortRows }) {
   const max = clampMaxEntries(params);
   const universes = await loadUniverses(params);
+  if (!universes) return { picked: null, keys: [], total: 0, recent: 0, max, declined: 'the chosen universe no longer exists. Choose another one on this task' };
   return claimUniverseEntries((inFlight) => {
     let picked = null;
     let total = 0;

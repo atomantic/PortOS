@@ -11,12 +11,13 @@ import { makePathsProxy } from '../../lib/mockPathsDataRoot.js';
 
 const TEST_DATA_ROOT = mkdtempSync(join(tmpdir(), 'universe-bible-runs-'));
 const listUniverses = vi.hoisted(() => vi.fn());
+const getUniverse = vi.hoisted(() => vi.fn());
 const renderUniverseJobs = vi.hoisted(() => vi.fn());
 const expandUniverseCharacter = vi.hoisted(() => vi.fn());
 
 vi.mock('../../lib/fileUtils.js', async (importOriginal) =>
   makePathsProxy(await importOriginal(), { dataRoot: TEST_DATA_ROOT }));
-vi.mock('../universeBuilder.js', () => ({ listUniverses, getUniverse: vi.fn() }));
+vi.mock('../universeBuilder.js', () => ({ listUniverses, getUniverse }));
 vi.mock('../universeBuilderRender.js', () => ({ renderUniverseJobs }));
 vi.mock('../universeCharacterExpand.js', () => ({ expandUniverseCharacter }));
 vi.mock('../universeCanonEntryExpand.js', () => ({ expandUniverseCanonEntry: vi.fn() }));
@@ -55,6 +56,20 @@ beforeEach(async () => {
 });
 
 afterAll(() => rmSync(TEST_DATA_ROOT, { recursive: true, force: true }));
+
+describe.each(['universe-bible-describe', 'universe-bible-images'])('%s on one chosen universe', (taskType) => {
+  const run = () => clickRun(taskType, { universeId: 'gone', maxEntries: 2 });
+
+  it('says that the universe was deleted, not that nothing is left to do', async () => {
+    getUniverse.mockRejectedValue(Object.assign(new Error('Universe not found: gone'), { code: 'NOT_FOUND' }));
+    expect(await run()).toMatchObject({ dispatched: false, reason: 'the chosen universe no longer exists. Choose another one on this task' });
+  });
+
+  it('reports a universe that could not be read', async () => {
+    getUniverse.mockRejectedValue(new Error('connection refused'));
+    expect(await run()).toMatchObject({ dispatched: false, reason: 'handler failed: connection refused' });
+  });
+});
 
 describe('universe-bible-images', () => {
   const run = () => clickRun('universe-bible-images', { maxEntries: 2 });
