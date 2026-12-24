@@ -10,6 +10,10 @@ export default function NodeVisualCanonSection({
   scenePresence,
 }) {
   const sourceId = form.visualCanon?.continuitySourceNodeId || '';
+  // What the scene still names after it was deleted from the Universe. The plan refuses it, so it has to be removable.
+  const notIn = (list, id) => universe && id && !(list || []).some((item) => item.id === id);
+  const missingCharacters = (form.visualCanon?.characterAppearances || []).filter(({ characterId }) => notIn(universe?.characters, characterId));
+  const missingObjects = (form.visualCanon?.objectIds || []).filter((id) => notIn(universe?.objects, id));
   return (
     <div className="rounded border border-port-border p-3 space-y-3">
       <label className="flex items-center gap-2 text-sm" htmlFor="loom-node-visual-canon">
@@ -177,6 +181,19 @@ export default function NodeVisualCanonSection({
                 </div>
               );
             })}
+            {missingCharacters.map(({ characterId }) => (
+              <label key={characterId} className="flex items-center gap-2 text-xs text-port-warning" htmlFor={`loom-canon-character-${characterId}`}>
+                <input
+                  id={`loom-canon-character-${characterId}`}
+                  type="checkbox"
+                  checked
+                  onChange={() => updateVisualCanon({
+                    characterAppearances: form.visualCanon.characterAppearances.filter((item) => item.characterId !== characterId),
+                  })}
+                />
+                Missing Universe character ({characterId})
+              </label>
+            ))}
           </fieldset>
           <GalleryImagePicker open={Boolean(referenceCharacterId)} onClose={() => setReferenceCharacterId(null)} onSelect={(image) => {
             const visualCanon = { ...form.visualCanon, characterAppearances: form.visualCanon.characterAppearances.map((appearance) => appearance.characterId === referenceCharacterId ? { ...appearance, referenceImage: image.filename } : appearance) };
@@ -191,16 +208,18 @@ export default function NodeVisualCanonSection({
               onChange={(event) => updateVisualCanon({ placeId: event.target.value || null })}
             >
               <option value="">No bound location</option>
+              {notIn(universe?.places, form.visualCanon.placeId)
+                && <option value={form.visualCanon.placeId}>Missing location ({form.visualCanon.placeId})</option>}
               {(universe?.places || []).map((place) => (
                 <option key={place.id} value={place.id}>{place.name || place.slugline}</option>
               ))}
             </select>
           </FormField>
 
-          {(universe?.objects || []).length > 0 && (
+          {((universe?.objects || []).length > 0 || missingObjects.length > 0) && (
             <fieldset className="space-y-1">
               <legend className={labelClass}>Props and objects</legend>
-              {universe.objects.map((object) => (
+              {(universe.objects || []).map((object) => (
                 <label key={object.id} className="flex items-center gap-2 text-xs" htmlFor={`loom-canon-object-${object.id}`}>
                   <input
                     id={`loom-canon-object-${object.id}`}
@@ -214,6 +233,17 @@ export default function NodeVisualCanonSection({
                     })}
                   />
                   {object.name}
+                </label>
+              ))}
+              {missingObjects.map((id) => (
+                <label key={id} className="flex items-center gap-2 text-xs text-port-warning" htmlFor={`loom-canon-object-${id}`}>
+                  <input
+                    id={`loom-canon-object-${id}`}
+                    type="checkbox"
+                    checked
+                    onChange={() => updateVisualCanon({ objectIds: form.visualCanon.objectIds.filter((item) => item !== id) })}
+                  />
+                  Missing object ({id})
                 </label>
               ))}
             </fieldset>
