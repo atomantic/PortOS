@@ -35,7 +35,7 @@ beforeEach(() => {
   getTasteProfile.mockResolvedValue(PROFILE);
   getTasteNextQuestion.mockResolvedValue(null);
   getProviders.mockResolvedValue({ providers: [] });
-  getTasteSectionResponses.mockResolvedValue([{ questionText: 'Favorite film?', answer: 'Example Film' }]);
+  getTasteSectionResponses.mockResolvedValue([{ questionId: 'movies-core-1', questionText: 'Favorite film?', answer: 'Example Film' }]);
 });
 
 describe('TasteTab Reset Section confirmation', () => {

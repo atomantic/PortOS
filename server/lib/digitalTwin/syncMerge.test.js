@@ -211,3 +211,14 @@ describe('mergeTaste section reset', () => {
     }
   });
 });
+
+describe('mergeTaste summary time', () => {
+  const profile = (section) => ({ updatedAt: '2026-01-01', sections: { s: { status: 'completed', responses: [], ...section } } });
+
+  it('takes the time with a summary filled from the peer, and none from another summary', () => {
+    const theirs = profile({ summary: 'theirs', summaryAt: '2026-01-02' });
+    expect(mergeTaste(profile({ summary: null }), theirs).merged.sections.s).toMatchObject({ summary: 'theirs', summaryAt: '2026-01-02' });
+    expect(mergeTaste(profile({ summary: 'ours' }), theirs).changed).toBe(false);
+    expect(mergeTaste(profile({ summary: 'theirs' }), theirs).merged.sections.s.summaryAt).toBe('2026-01-02');
+  });
+});
