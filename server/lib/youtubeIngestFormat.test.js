@@ -220,7 +220,7 @@ describe('buildAgentTaskContext', () => {
  * explicit `obsidian: null` erases the prior pointer and strands the note where
  * deleteIngest can never unlink it. #3706 made that reachable on a healthy vault
  * by giving updateNote a transient failure (an iCloud-evicted note is refused,
- * which upsertNote reports as the same null a hard failure gives).
+ * which the ingest reports as the same null a hard failure gives).
  */
 describe('resolveObsidianPointer', () => {
   const prior = { obsidian: { path: 'Consumed/YouTube/2026-01-15 talk.md', vaultId: 'v1' } };

@@ -55,7 +55,7 @@ export function parseVideoMetadata(json) {
  *
  * So a mirror that was ATTEMPTED and FAILED keeps the old pointer. This became
  * reachable when `updateNote` gained a TRANSIENT failure (NOTE_EVICTED, #3706):
- * a note iCloud has offloaded is refused, and `upsertNote` reports that as the
+ * a note iCloud has offloaded is refused, and the ingest reports that as the
  * same `null` a hard failure gives — so without this, one evicted note would
  * silently orphan itself on the next ingest.
  *

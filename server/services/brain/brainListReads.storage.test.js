@@ -11,7 +11,7 @@ vi.mock('../../lib/fileUtils.js', async (importOriginal) => makePathsProxy(await
   dataRoot: () => lazyTempDataRoot('brain-list-reads-'),
 }));
 vi.mock('../instanceIdentity.js', () => ({ getInstanceId: async () => 'local-instance' }));
-vi.mock('../obsidian.js', () => ({ upsertNote: vi.fn(), deleteNote: vi.fn() }));
+vi.mock('../obsidian.js', () => ({ editNote: vi.fn() }));
 
 import * as journal from './brainJournal.js';
 import * as storage from './brainStorage.js';
