@@ -453,7 +453,8 @@ export async function getGoalsTree(options) {
       enrichedGoal.urgency = computeGoalUrgency(goal, longevity.timeHorizons, today);
       enrichedGoal.feasibility = computeGoalFeasibility(goal, longevity.timeHorizons, activities, today);
     }
-    enrichedGoal.velocity = computeGoalVelocity(goal);
+    // A finished or resting goal has no pace to judge and no end to project.
+    enrichedGoal.velocity = isActiveGoal(goal) ? computeGoalVelocity(goal) : null;
     enrichedGoal.timeTracking = computeTimeTracking(goal);
     return enrichedGoal;
   });
