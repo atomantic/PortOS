@@ -31,7 +31,7 @@ vi.mock('../askConversations.js', () => ({ eraseSourceIds: async () => 0 }));
 vi.mock('../userTimezone.js', () => ({ userLocalToday: async () => '2026-01-01' }));
 vi.mock('../meatspace/meatspaceCalendar.js', () => ({ getActivities: async () => [] }));
 vi.mock('../genome.js', () => ({ getGenomeSummary: async () => null }));
-vi.mock('../provider/providers.js', () => ({ getActiveProvider: async () => ({ defaultModel: 'example' }), getProviderById: async () => null }));
+vi.mock('../provider/providers.js', () => ({ getActiveProvider: async () => ({ id: 'example', type: 'api', defaultModel: 'example' }), getProviderById: async () => null }));
 vi.mock('../aiProvider.js', () => ({
   parseLLMJSON: JSON.parse,
   callProviderAISimple: async () => {
