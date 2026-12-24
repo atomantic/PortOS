@@ -8,7 +8,8 @@ import {ArrowLeft,
   Eye,
   ChevronDown,
   ChevronRight,
-  Check} from '../icons';
+  Check,
+  RefreshCw} from '../icons';
 import { getEnrichmentListItems, analyzeEnrichmentList, saveEnrichmentList } from '../../services/apiDigitalTwin.js';
 import toast from '../ui/Toast';
 import ListLoadError from '../ui/ListLoadError';
@@ -152,6 +153,7 @@ export default function ListEnrichment({
       toast.error(result.error);
     } else {
       toast.success(`Saved to ${result.targetDoc}`);
+      setAnalysis((current) => ({ ...current, replaces: true }));
       onRefresh?.();
     }
     setSaving(false);
@@ -441,6 +443,7 @@ export default function ListEnrichment({
             <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 mt-4 pt-4 border-t border-port-border">
               <p className="text-xs text-gray-500">
                 Review and edit the generated content before saving.
+                {analysis.replaces && ` ${analysis.targetDoc} already exists. Replace overwrites its whole text.`}
               </p>
               <button
                 onClick={saveDocument}
@@ -453,8 +456,8 @@ export default function ListEnrichment({
                   </>
                 ) : (
                   <>
-                    <Save size={18} />
-                    Save to Digital Twin
+                    {analysis.replaces ? <RefreshCw size={18} /> : <Save size={18} />}
+                    {analysis.replaces ? `Replace ${analysis.targetDoc}` : 'Save to Digital Twin'}
                   </>
                 )}
               </button>

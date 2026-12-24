@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { atomicWrite } from '../../lib/fileUtils.js';
 import { ENRICHMENT_CATEGORIES, SCALE_QUESTIONS } from './digital-twin-constants.js';
+import { readFile } from 'node:fs/promises';
 import { analyzeEnrichmentList, generateEnrichmentQuestion, processEnrichmentAnswer } from './digital-twin-enrichment.js';
 import { callProviderAI } from './digital-twin-helpers.js';
 import { loadMeta, saveMeta } from './digital-twin-meta.js';
@@ -104,5 +105,12 @@ describe('reading the list analysis reply', () => {
   it('reads a reply that holds only patterns, and drops fields of the wrong type', async () => {
     expect(await run({ text: '{"patterns":["Curious"],"itemAnalysis":{},"suggestedDocument":7}' }))
       .toMatchObject({ patterns: ['Curious'], itemAnalysis: [], suggestedDocument: '' });
+  });
+
+  it('says when saving replaces a document that exists', async () => {
+    const reply = { text: '{"suggestedDocument":"# Books"}' };
+    expect(await run(reply)).toMatchObject({ replaces: true });
+    readFile.mockRejectedValueOnce(Object.assign(new Error('no file'), { code: 'ENOENT' }));
+    expect(await run(reply)).toMatchObject({ replaces: false });
   });
 });

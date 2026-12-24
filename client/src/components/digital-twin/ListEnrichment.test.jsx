@@ -20,9 +20,9 @@ const ANALYSIS = {
   suggestedDocument: 'Example document body',
 };
 
-const renderAnalyzed = async () => {
+const renderAnalyzed = async (analysis = ANALYSIS) => {
   getEnrichmentListItems.mockResolvedValue([{ title: 'Example Book', note: '' }]);
-  analyzeEnrichmentList.mockResolvedValue(ANALYSIS);
+  analyzeEnrichmentList.mockResolvedValue(analysis);
   render(
     <ListEnrichment
       categoryId="favorite_books"
@@ -152,6 +152,24 @@ describe('ListEnrichment stored-list load', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent(/Could not load AI providers/i);
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
     expect(onRetryProviders).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('ListEnrichment save', () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it('names the document a save replaces, also after the first save made it', async () => {
+    saveEnrichmentList.mockResolvedValue({ targetDoc: 'example-doc' });
+    await renderAnalyzed();
+    expect(screen.queryByText(/already exists/)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Save to Digital Twin' }));
+    expect(await screen.findByRole('button', { name: 'Replace example-doc' })).toBeInTheDocument();
+    expect(screen.getByText(/example-doc already exists. Replace overwrites its whole text./)).toBeInTheDocument();
+  });
+
+  it('asks with Replace when the analysis found the document', async () => {
+    await renderAnalyzed({ ...ANALYSIS, replaces: true });
+    expect(screen.getByRole('button', { name: 'Replace example-doc' })).toBeInTheDocument();
   });
 });
 
