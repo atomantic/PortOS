@@ -22,6 +22,8 @@ export default function DawSynthStudio({ lane, live, engine, playing, loopRange,
   const [focus, setFocus] = useState(focusTrack ? { name: focusTrack, part: 0 } : null); // { name, part }
   const source = lane.synthSource ?? '';
   const { engineScore: score, original } = live?.validated ?? {};
+  // Export only when the compiled score matches the lane's current source and succeeded.
+  const exportScore = live?.status === 'live' && live.source === source ? score : null;
   // The lane's synth plays from bar 1, so the DAW playhead is its position. Remix moves go to the lane's own worklet.
   const controls = useMemo(() => engine && ({
     position: () => engine.position(),
@@ -32,10 +34,11 @@ export default function DawSynthStudio({ lane, live, engine, playing, loopRange,
   const apply = (next) => {
     if (next.length > maxLength) {
       toast.error(`Studio edits exceed the ${formatCount(maxLength)}-character lane source limit.`);
-      return false;
+      return 'rejected';
     }
-    if (next !== source) onChange(next);
-    return true;
+    if (next === source) return 'unchanged';
+    onChange(next);
+    return 'applied';
   };
 
   return (
@@ -47,7 +50,7 @@ export default function DawSynthStudio({ lane, live, engine, playing, loopRange,
       {open && (
         <div className="space-y-2 border-t border-port-border p-2">
           <div className="text-xs"><DawSynthStatus lane={lane} live={live} /></div>
-          <DawMidiTransfer score={score} title={lane.name} onImport={apply} />
+          <DawMidiTransfer score={exportScore} title={lane.name} onImport={apply} />
           {score
             ? <SynthEditors base={{ source: live.source, score, original }} source={source} failed={live.status === 'error'} controls={controls} playing={playing}
                 loop={loopBars(score, loopRange)} focusLane={focus?.name} focusPart={focus?.part} onFocusLane={(name, part) => setFocus({ name, part })} onChange={apply} />

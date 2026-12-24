@@ -51,7 +51,10 @@ export default function DawMidiTransfer({ score, title = '', disabled = false, o
         quantizeSubdivision: grid,
       });
       if (!mounted.current) return;
-      if (onImport(converted.source) !== false) {
+      const outcome = onImport(converted.source);
+      if (outcome === 'unchanged') {
+        toast.success(`${converted.message} Lane source is already up to date.`);
+      } else if (outcome !== 'rejected' && outcome !== false) {
         toast.success(`${converted.message} Undo restores the previous source.`);
       }
     } catch (error) {
