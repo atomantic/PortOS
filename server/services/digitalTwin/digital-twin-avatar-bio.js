@@ -274,7 +274,7 @@ async function buildAvatarBioDraft({ length = DEFAULT_AVATAR_BIO_LENGTH, include
   const mode = pullLabeledLine(soul, 'Primary Mode')?.toLowerCase() ?? pullLabeledLine(soul, 'Role');
   const answerCount = ANSWERS_BY_LENGTH[useLength];
   const wizardValues = [...(extractSection(soul, 'Core Values') ?? '').matchAll(/^\d+\. \*\*(.+)\*\*$/gm)].map(m => m[1]).join(', ');
-  const topValues = pullEnrichmentAnswer(values, 'top three values') || pullEnrichmentAnswer(values, 'values that guide') || wizardValues;
+  const topValues = pullEnrichmentAnswer(values, 'top three values') || pullEnrichmentAnswer(values, 'values that guide');
 
   const comm = traits?.communicationProfile || null;
   const hasVoiceTraits = Boolean(comm && (comm.formality != null || comm.verbosity != null ||
@@ -299,8 +299,8 @@ async function buildAvatarBioDraft({ length = DEFAULT_AVATAR_BIO_LENGTH, include
   if (purposeLead) whoLines.push(purposeLead);
   const oneLiner = pullLabeledLine(soul, 'One-liner');
   if (oneLiner) whoLines.push(`${stripTrailingPunct(oneLiner)}.`);
-  if (topValues) whoLines.push(`Core values: ${stripTrailingPunct(topValues)}.`);
-  else whoLines.push(...enrichmentAnswers(values, answerCount));
+  if (topValues || wizardValues) whoLines.push(`Core values: ${stripTrailingPunct(topValues || wizardValues)}.`);
+  if (!topValues) whoLines.push(...enrichmentAnswers(values, answerCount));
   const refuseTopic = pullEnrichmentAnswer(nonNegotiables, 'absolutely refuse');
   if (refuseTopic && useLength !== 'blurb') whoLines.push(`Will not engage with: ${stripTrailingPunct(refuseTopic)}.`);
   else if (useLength !== 'blurb') whoLines.push(...enrichmentAnswers(nonNegotiables, answerCount));

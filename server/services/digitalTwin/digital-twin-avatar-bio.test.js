@@ -166,9 +166,10 @@ describe('buildAvatarBio', () => {
       '## Non-Negotiables', '- **Boundary**: Flattery',
     ].join('\n');
     DOCS['COMMUNICATION.md'] = '# Communication\n\n### Disagreement\n\nI say it at once.\n\n### How direct are you?\n\nResponse: Very (5/5)\n';
+    DOCS['VALUES.md'] = '# Values\n\n### Where I draw the line\n\nI keep my word.\n';
     DOCS['CAREER.md'] = '# Career & Skills\n\n### What I am known for\n\nI design footbridges.\n';
     const { sections } = await buildAvatarBio();
-    expect(sections.whoIAm).toContain('Example Person — Bridge engineer.\n\nI make heavy things light.\n\nCore values: Honesty, Patience.\n\nBoundaries: Flattery.');
+    expect(sections.whoIAm).toContain('Example Person — Bridge engineer.\n\nI make heavy things light.\n\nCore values: Honesty, Patience.\n\nI keep my word.\n\nBoundaries: Flattery.');
     expect(sections.howISpeak).toBe('Tone: Dry.\n\nI say it at once.\n\nVerbosity: Concise.');
     expect(sections.whatIKnow).toBe('I design footbridges.');
   });
