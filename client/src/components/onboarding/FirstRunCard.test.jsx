@@ -99,6 +99,11 @@ describe('FirstRunCard show/hide', () => {
     expect(screen.queryByRole('heading', { name: heading })).not.toBeInTheDocument();
   });
 
+  it('says before the click that a mission limits the sidebar and ⌘K, and where to change it', async () => {
+    renderCard();
+    expect(await screen.findByText(/show only its sections in the sidebar and ⌘K\..*Settings → Features/)).toBeTruthy();
+  });
+
   it('persists Explore on my own for future sessions', async () => {
     await renderCard('/');
     expect(await screen.findByRole('heading', { name: heading })).toBeInTheDocument();
@@ -185,6 +190,7 @@ describe('FirstRunCard mission domain writes', () => {
       'brain-training': false,
     }, { hideFirstRunCard: true, silent: true });
     expect(mock.updateInstanceFeature).not.toHaveBeenCalled();
+    expect(toast.success).toHaveBeenCalledWith('Showing the Personal knowledge sections. Change this in Settings → Features.');
     expect(mock.updateSettings).not.toHaveBeenCalled();
   });
 

@@ -218,6 +218,7 @@ export function MissionCard() {
         }
         setHideSetting(true);
         hideForSession();
+        toast.success(`Showing the ${mission.label} sections. Change this in Settings → Features.`);
         navigate(mission.to);
       })
       .catch((err) => {
@@ -266,7 +267,8 @@ export function MissionCard() {
             Where do you want to start?
           </h2>
           <p className="mt-0.5 text-xs text-gray-400">
-            Pick a mission to tailor PortOS, or finish essential setup below.
+            Pick a mission to open its first page and show only its sections in the sidebar and ⌘K. Nothing is turned off,
+            and you can bring sections back in Settings → Features. You can also finish essential setup below.
           </p>
         </div>
         <button
