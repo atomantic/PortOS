@@ -11,12 +11,18 @@ import { copyToClipboard } from '../../lib/clipboard.js';
 import { formatCount, formatDateTime, formatDurationMs } from '../../lib/formatters';
 import { htmlPagesToolLabel } from '../../../../server/lib/htmlPagesToolAccess.js';
 import { htmlStoryChallenge, htmlStoryMusicChoice } from '../../../../server/lib/htmlStoryBench.js';
+import { useAnnotationMap } from '../../hooks/useMediaAnnotations';
+import { CREATIVE_ANNOTATION_KINDS, htmlPageAnnotationKey } from '../../lib/creativeAnnotationKeys.js';
+import CreativeRating from '../media/CreativeRating';
+
+const PAGE_RATING_KINDS = [CREATIVE_ANNOTATION_KINDS.htmlPage];
 
 function PlayerBody({ run, page, index, link }) {
   // A custom task's length and title travel on the run, so a later edit or delete of the task never changes the player.
   const challenge = htmlStoryChallenge(run.storyChallenge) || run.storyTask || null;
   const duration = challenge?.durationSec ?? null;
   const player = usePagePlayer(duration);
+  const ratings = useAnnotationMap({ kinds: PAGE_RATING_KINDS });
   const srcDoc = useMemo(() => previewDocument(page.html, { player: true, legacyAnimation: Boolean(challenge) }), [page.html, challenge]);
   const hasTransport = player.mode === 'film' || player.mode === 'page';
   const title = pageTitle(page.html) || challenge?.runLabel || `Page ${index + 1}`;
@@ -78,23 +84,25 @@ function PlayerBody({ run, page, index, link }) {
                 <ExternalLink size={16} aria-hidden="true" /> Open full page
               </a>
             )}
-            <h3 className="break-words text-sm font-medium text-white">{run.modelId} · {provider}</h3>
+            <h3 className="break-words text-sm font-medium text-port-text">{run.modelId} · {provider}</h3>
             <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1 text-xs">
               {details.map(({ label: name, value }) => (
                 <div key={name} className="contents">
-                  <dt className="text-gray-400">{name}</dt>
-                  <dd className="break-words text-gray-200">{value}</dd>
+                  <dt className="text-port-text-muted">{name}</dt>
+                  <dd className="break-words text-port-text">{value}</dd>
                 </div>
               ))}
             </dl>
           </section>
         )}
         <div className="flex flex-wrap items-center gap-2">
+          <CreativeRating annotationKey={htmlPageAnnotationKey(run.id, index, page)} annotations={ratings.annotations}
+            onUpdate={ratings.updateAnnotation} label={label} />
           <PageFileActions runId={run.id} index={index} label={label} />
           <button
             type="button"
             onClick={() => copyToClipboard(`${window.location.origin}${link}`, 'Link copied')}
-            className="inline-flex min-h-[44px] items-center gap-1.5 rounded border border-port-border px-3 text-xs text-gray-300 hover:border-port-accent hover:text-white"
+            className="inline-flex min-h-[44px] items-center gap-1.5 rounded border border-port-border px-3 text-xs text-port-text hover:border-port-accent hover:text-port-text"
           >
             <Link2 size={14} aria-hidden="true" /> Copy link
           </button>
@@ -114,15 +122,15 @@ export default function HtmlPagePlayer({ runId, index, link, onClose }) {
   return (
     <Modal open onClose={onClose} size="3xl" usePortal ariaLabel={heading} panelClassName="flex flex-col rounded-xl border border-port-border bg-port-card">
       <div className="flex items-center justify-between gap-2 border-b border-port-border px-3 py-2">
-        <h2 className="min-w-0 truncate text-sm font-semibold text-white">{heading}</h2>
-        <button type="button" onClick={onClose} aria-label="Close player" className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded border border-port-border text-gray-300 hover:border-port-accent hover:text-white">
+        <h2 className="min-w-0 truncate text-sm font-semibold text-port-text">{heading}</h2>
+        <button type="button" onClick={onClose} aria-label="Close player" className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded border border-port-border text-port-text hover:border-port-accent hover:text-port-text">
           <X size={16} aria-hidden="true" />
         </button>
       </div>
       {page?.html
         ? <PlayerBody key={`${runId}:${index}`} run={run} page={page} index={index} link={link} />
         : (
-          <p role="status" className="p-6 text-center text-sm text-gray-400">
+          <p role="status" className="p-6 text-center text-sm text-port-text-muted">
             {status}
           </p>
         )}

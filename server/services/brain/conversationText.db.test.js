@@ -8,7 +8,7 @@ import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import { readFile, stat, utimes, writeFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import express from '../../lib/http/index.js';
-import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy, mockNoPeerSync, mockTestIdentity } from '../../lib/mockPathsDataRoot.js';
+import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy, mockTestIdentity } from '../../lib/mockPathsDataRoot.js';
 import { request } from '../../lib/testHelper.js';
 import { requireDbOrSkip } from '../../lib/dbTestGate.js';
 import { checkHealth, close, ensureSchema, query } from '../../lib/db.js';
@@ -19,7 +19,6 @@ vi.mock('../../lib/fileUtils.js', async (importOriginal) =>
   makePathsProxy(await importOriginal(), { dataRoot: () => lazyTempDataRoot('portos-conversation-text-') }));
 vi.mock('../../lib/pgFileFacade.js', async (importOriginal) => ({ ...await importOriginal(), isFileBackend: () => false }));
 vi.mock('../instanceIdentity.js', () => mockTestIdentity());
-vi.mock('../sharing/peerSync.js', async (importOriginal) => mockNoPeerSync(await importOriginal()));
 vi.mock('./conversationTextDb.js', async (importOriginal) => {
   const actual = await importOriginal();
   return {
@@ -151,6 +150,34 @@ describe.skipIf(!runDb)('full-text search of imported conversations', () => {
       textMatch: expect.objectContaining({ messageId: `long-m${LATE}` }),
     })]);
     expect(page.items[0].content).not.toContain(word('vellichor'));
+  });
+
+  it('does not read a large conversation: the result keeps its preview and carries the words', async () => {
+    // About 1.3 MB of archive; the word sits far beyond the preview.
+    const [{ memoryId: id }] = (await importAll(conversation('big', 'A big talk', [
+      'How it opened. ', 'plain filler sentence. '.repeat(30_000), `At last the ${word('gneiss')} café.`,
+    ]))).results;
+    const typed = `${word('gneiss')} & café`;
+
+    const [hit] = await brainHits(typed);
+    const page = await listSearch(typed);
+
+    expect(hit.url).toBe(`/brain/memory/memories/${id}?find=${encodeURIComponent(typed)}`);
+    expect(hit.snippet).toContain('Source: ChatGPT export');
+    expect(page.items).toEqual([expect.objectContaining({ id, textMatch: { find: typed } })]);
+
+    await deleteMemoryEntry(id);
+    await filesRemoved();
+  });
+
+  it('does not take an archive of unknown size for a small one', async () => {
+    await query("UPDATE conversation_text SET file_stamp = 'unknown' WHERE archive_name = $1", [archiveName('early')]);
+
+    const [hit] = await brainHits(word('heron'));
+
+    expect(hit.url).toBe(`/brain/memory/memories/${memoryId('early')}?find=${word('heron')}`);
+    await query('DELETE FROM conversation_text WHERE archive_name = $1', [archiveName('early')]);
+    await fillConversationText({ pauseMs: 0 });
   });
 
   it('answers any typed text without an error, and nothing under three characters', async () => {

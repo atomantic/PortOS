@@ -320,6 +320,16 @@ export function summarizeBlenderShots(shots, renders) {
 }
 
 /**
+ * The video a cut or player can show for a shot render: the render when it is
+ * complete, else its last finished video (`lastFinished`) as an out-of-date
+ * one, else null. The render's own `complete` stays false.
+ */
+export function blenderPlayableRender(render) {
+  if (render?.complete) return render;
+  return render?.lastFinished ? { ...render, ...render.lastFinished, stale: true } : null;
+}
+
+/**
  * Whether a render request takes a shot whose render at that quality is
  * `render` (undefined when it was never rendered). A render that is complete
  * and current is left alone unless `force`; `onlyStale` takes only a render

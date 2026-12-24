@@ -14,11 +14,12 @@ import { createKeyedFileWriteQueue } from '../../lib/fileWriteQueue.js';
 import { isHostShuttingDown } from '../../lib/hostShutdown.js';
 import { registerDbRestoreCacheReset } from '../backup/dbRestoreCacheResets.js';
 import { chatgptArchiveRoot, isArchiveName } from '../chatgptArchive.js';
-import { brainEvents } from './brainEvents.js';
 import { getEntityPage } from './brainStorage.js';
-import { queryTerms } from './conversationTextIndex.js';
+import { queryTerms } from '../../lib/brain/conversationTextIndex.js';
 
 const MIN_QUERY_CHARS = 3;
+// Parsing a larger archive takes longer than a search may wait, so the reader finds its message when it opens.
+const MAX_LOCATE_BYTES = 1024 * 1024;
 const FILL_PAUSE_MS = 100;
 // More than this many in a row means the database or the disk is out, not one bad archive.
 const MAX_FAILURES_IN_A_ROW = 3;
@@ -62,6 +63,11 @@ function archiveReader() {
 }
 
 const stampOf = (info) => `${info.mtimeMs}:${info.size}`;
+// A stamp without a readable size does not count as small.
+const isSmallStamp = (stamp) => {
+  const size = /:(\d+)$/.exec(stamp)?.[1];
+  return size !== undefined && Number(size) <= MAX_LOCATE_BYTES;
+};
 const statArchive = (name) => stat(join(chatgptArchiveRoot(), name)).catch((err) => {
   if (err.code === 'ENOENT') return null;
   throw err;
@@ -147,33 +153,35 @@ export function fillConversationText({ pauseMs = FILL_PAUSE_MS } = {}) {
   return filling;
 }
 
-// A live restore replaces the archives, the table or both.
+// A live database restore empties the table: the dump holds none of its rows. Restored archives are filled at the next start.
 function refillLater() {
   setTimeout(() => {
     fillConversationText().catch((err) => console.warn(`⚠️ Full-text index refill failed: ${err.code ?? err.message}`));
   }, REFILL_DELAY_MS).unref();
 }
 registerDbRestoreCacheReset(refillLater);
-brainEvents.on('caches:invalidated', refillLater);
 
 /**
- * The archives whose whole text holds the query's words, and `locate(name)` for the first message
- * that does. Null when the search is not offered: under three characters, no word, or no database.
+ * The archives whose whole text holds the query's words, and `locate(name)` for where a result opens:
+ * `{ messageId, snippet }` of the first message that does, or `{ find }` with the query for a large archive,
+ * which is not read here. Null when the search is not offered: under three characters, no word, or no database.
  */
 export async function findConversationMatches(query) {
   const text = String(query ?? '').trim();
   const terms = text.length >= MIN_QUERY_CHARS ? queryTerms(text) : null;
   const db = terms && await loadDb();
   if (!db) return null;
-  const names = await db.matchArchiveNames(terms);
+  const stamps = await db.matchArchiveNames(terms);
   // An archive that is gone or unreadable by now leaves its result without a message to open at.
-  const locate = (name) => archiveReader().read('locate', name, terms).then((reply) => reply.result ?? null, () => null);
-  return { names, locate };
+  const locate = async (name) => (isSmallStamp(stamps.get(name))
+    ? archiveReader().read('locate', name, terms).then((reply) => reply.result ?? null, () => null)
+    : { find: text });
+  return { names: new Set(stamps.keys()), locate };
 }
 
 /**
  * One page of the Brain memory list for a search: entries that match by their preview or by the whole
- * archived conversation, each conversation once. Only the archives of the returned page are read.
+ * archived conversation, each conversation once. Only the small archives of the returned page are read.
  */
 export async function searchMemoryPage(options) {
   let fullTextUnavailable = false;

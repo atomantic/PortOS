@@ -14,7 +14,10 @@
 import { expect, vi, beforeAll, beforeEach, afterEach } from 'vitest';
 import { render, screen, waitFor, fireEvent, within, act } from '@testing-library/react';
 import { MemoryRouter, Routes, Route, useNavigate, useLocation } from '../lib/router/index.js';
+import { mockApi } from './mockApi.js';
 import MusicVideo from '../pages/MusicVideo.jsx';
+import { locator } from './locator.js';
+import { modalDialog } from './musicVideoControls.js';
 import { listMusicVideoProjects, listMusicVideoProjectSummaries, listMusicVideoProjectVersions, getMusicVideoProject, getMusicVideoCatalogCompletion } from '../services/apiMusicVideo.js';
 import { getTrack, listTrackSummaries } from '../services/apiTracks.js';
 vi.mock('../hooks/useMediaUsages', () => ({ useMediaUsages: () => ({}), refreshMediaUsages: () => Promise.resolve() }));
@@ -25,7 +28,7 @@ vi.mock('../hooks/usePrevizJobs.js', () => ({ default: () => ({ running: [], fin
 vi.mock('../services/apiRunwayCatalog.js', async (importOriginal) => ({ ...await importOriginal(), loadRunwayCatalog: vi.fn().mockResolvedValue(undefined) }));
 // The project index reads open Brain threads for each card's next step.
 vi.mock('../services/apiBrainThreads.js', async (importOriginal) => ({ ...await importOriginal(), listThreads: async () => ({ threads: [] }), developIdea: vi.fn(async () => ({})) }));
-vi.mock('../services/apiBrainIdeas.js', () => ({ getIdeaSuggestions: vi.fn(async () => ({ ideas: [] })) }));
+vi.mock('../services/apiBrainIdeas.js', (importOriginal) => mockApi(importOriginal, { getIdeaSuggestions: vi.fn(async () => ({ ideas: [] })) }));
 vi.mock('../services/apiMediaJobs.js', async (importOriginal) => ({ ...await importOriginal(), listQueueMediaJobs: vi.fn(async () => []), listMediaHolds: vi.fn(async () => []) }));
 vi.mock('../services/apiExportReview.js', async (importOriginal) => ({ ...await importOriginal(), listExportReviews: vi.fn(async () => []) }));
 vi.mock('../services/apiMusicVideoStories.js', async (importOriginal) => ({ ...await importOriginal(), getMusicVideoResearchRuns: vi.fn(async () => ({ runs: [] })) }));
@@ -70,34 +73,27 @@ vi.mock('../components/musicVideo/hooks/useMusicVideoProductionReview.js', () =>
   busy: false, error: null, proof: { active: false }, save: vi.fn(), prepare: vi.fn(), approve: vi.fn(), renderProof: vi.fn(),
 }) }));
 
-vi.mock('../services/apiMusicVideo.js', async (importOriginal) => {
-  // Every real export is a vi.fn() by default, so a new export needs no line here. The entries below are
-  // the ones that return something (or are values and URL builders); each key must be a real export.
-  const real = await importOriginal();
-  return {
-    ...Object.fromEntries(Object.keys(real).map((key) => [key, typeof real[key] === 'function' ? vi.fn() : real[key]])),
+vi.mock('../services/apiMusicVideo.js', async (importOriginal) => ({
+  // The in-test project store the suites seed; the real module exports no such function (see the mock guard).
+  listMusicVideoProjects: vi.fn(async () => []),
+  ...await mockApi(importOriginal, {
     // The dock asks before it plays a document; these projects stay in the isolated worker.
-  getMusicVideoCompositionPlayback: vi.fn(async () => ({ native: false })),
+    getMusicVideoCompositionPlayback: vi.fn(async () => ({ native: false })),
     mixMusicVideoColdOpenAudio: vi.fn(async () => ({})),
     // Sheet cards ask once whether this host can print them to PDF.
-  getMusicVideoPdfExportAvailability: vi.fn(async () => ({ available: true, reason: null })),
+    getMusicVideoPdfExportAvailability: vi.fn(async () => ({ available: true, reason: null })),
     // Never settles: the create drawer's character-style list is covered in TrackSelectors.test.jsx.
-  listMusicVideoCharacterStyles: vi.fn(() => new Promise(() => {})),
+    listMusicVideoCharacterStyles: vi.fn(() => new Promise(() => {})),
     getMusicVideoMakingOfCatalog: vi.fn(async id => ({ project: { id, name: 'Example making-of project', version: 1 }, snapshot: 'a'.repeat(64), assets: [] })),
-    listMusicVideoProjects: vi.fn(async () => []),
     listMusicVideoProjectPicker: vi.fn(async () => ({ items: [], total: 0, nextCursor: null })),
     labelMusicVideoReferencesFromCatalog: vi.fn(async () => ({ labels: {} })),
-    listMusicVideoProjectSummaries: vi.fn(async (params, options) => {
-    const res = await listMusicVideoProjects(params, options);
-    return Array.isArray(res) ? { items: res, total: res.length, nextCursor: null } : res;
-  }),
     listMusicVideoProjectVersions: vi.fn(async () => []),
     getMusicVideoCatalogCompletion: vi.fn(async () => []),
     updateMusicVideoProject: vi.fn(async (id, patch) => ({
-    id,
-    ...patch,
-    ...(patch.videoSettings ? { videoSettings: { backend: 'local', ...patch.videoSettings } } : {}),
-  })),
+      id,
+      ...patch,
+      ...(patch.videoSettings ? { videoSettings: { backend: 'local', ...patch.videoSettings } } : {}),
+    })),
     prepareMusicVideoSong: vi.fn((id) => Promise.resolve({ project: { id }, analyzed: false, alignJobId: null })),
     getMusicVideoLyricOverlayPreview: vi.fn(() => new Promise(() => {})),
     verifyMusicVideoLyrics: vi.fn(async () => ({ jobId: 'verify' })),
@@ -112,7 +108,7 @@ vi.mock('../services/apiMusicVideo.js', async (importOriginal) => {
     getMusicVideoActiveRender: vi.fn(async () => ({ jobId: null })),
     getMusicVideoPreviousFinal: vi.fn(async () => ({ previous: null })),
     // Composed views read these after a debounce; slower runs must still have a valid transport.
-  getMusicVideoFilmLooks: vi.fn(async () => ({ available: false, total: 0, looks: [] })),
+    getMusicVideoFilmLooks: vi.fn(async () => ({ available: false, total: 0, looks: [] })),
     getMusicVideoShotRenders: vi.fn(async () => ({ available: false, shots: [], outro: null, ready: 0, total: 0 })),
     getMusicVideoSharingCopy: vi.fn(async () => ({ copy: null, jobId: null })),
     prepareMusicVideoSharingCopy: vi.fn(async () => ({ jobId: 'sharing-example' })),
@@ -136,10 +132,10 @@ vi.mock('../services/apiMusicVideo.js', async (importOriginal) => {
     musicVideoPublishKitEventsUrl: (jobId) => `/api/music-video/publish-kit/${jobId}/events`,
     cancelMusicVideoPublishKit: vi.fn(async () => ({ ok: true })),
     getMusicVideoFestivalPacket: vi.fn(async () => ({
-    packet: { version: 1, fields: {}, rights: 'unknown', musicRights: 'unknown', consent: 'unknown', festivals: [], include: [] },
-    fields: [{ id: 'title', label: 'Title', group: 'Film' }], festivalFields: [], rightsLabels: {}, suggestions: [],
-    measurements: { status: 'unavailable' }, assets: { render: false, poster: false, still: false, captions: false },
-  })),
+      packet: { version: 1, fields: {}, rights: 'unknown', musicRights: 'unknown', consent: 'unknown', festivals: [], include: [] },
+      fields: [{ id: 'title', label: 'Title', group: 'Film' }], festivalFields: [], rightsLabels: {}, suggestions: [],
+      measurements: { status: 'unavailable' }, assets: { render: false, poster: false, still: false, captions: false },
+    })),
     saveMusicVideoFestivalPacket: vi.fn(async (_id, packet) => ({ packet })),
     previewMusicVideoFestivalPacket: vi.fn(async () => ({ text: 'Festival submission packet', measurements: { status: 'unavailable' } })),
     getMusicVideoFestivalVariants: vi.fn(async () => ({ variants: [], blocker: null, destinations: [{ id: 'youtube-unlisted', label: 'YouTube (Unlisted)' }] })),
@@ -157,34 +153,16 @@ vi.mock('../services/apiMusicVideo.js', async (importOriginal) => {
     getMusicVideoCastAndSets: vi.fn(async () => ({ catalogCheckin: { items: [], problems: [] } })),
     musicVideoDevArtifactFileUrl: (id, artifactId, version) => `/api/music-video/${id}/dev-artifacts/${artifactId}/file${version ? `?version=${version}` : ''}`,
     // Blender film: read only for a project in that render style; a test that opens one supplies the state.
-  musicVideoFilmApi: {
-    getMusicVideoBlender: vi.fn(() => new Promise(() => {})),
-    saveMusicVideoBlenderSettings: vi.fn(),
-    saveMusicVideoBlenderMotionReferences: vi.fn(),
-    makeMusicVideoBlenderMotionStrip: vi.fn(),
-    createMusicVideoBlenderWorkspace: vi.fn(),
-    listMusicVideoBlenderModels: vi.fn(async () => ({ models: [] })),
-    addMusicVideoBlenderModel: vi.fn(),
-    updateMusicVideoBlenderModel: vi.fn(),
-    listMusicVideoBlenderFiles: vi.fn(async () => ({ files: [] })),
-    getMusicVideoBlenderFile: vi.fn(),
-    saveMusicVideoBlenderFile: vi.fn(),
-    deleteMusicVideoBlenderFile: vi.fn(),
-    syncMusicVideoBlender: vi.fn(),
-    renderMusicVideoBlender: vi.fn(),
-    cancelMusicVideoBlenderJob: vi.fn(),
-    cancelMusicVideoBlenderJobs: vi.fn(),
-    assembleMusicVideoBlenderCut: vi.fn(),
-    saveMusicVideoBlenderShotNote: vi.fn(),
-    openMusicVideoBlenderShot: vi.fn(),
-    getMusicVideoBlenderLog: vi.fn(),
-    getMusicVideoBlenderUsage: vi.fn(() => new Promise(() => {})),
-    clearMusicVideoBlenderFrames: vi.fn(),
+    musicVideoFilmApi: await mockApi(async () => (await importOriginal()).musicVideoFilmApi, {
+      getMusicVideoBlender: vi.fn(() => new Promise(() => {})),
+      listMusicVideoBlenderModels: vi.fn(async () => ({ models: [] })),
+      listMusicVideoBlenderFiles: vi.fn(async () => ({ files: [] })),
+      getMusicVideoBlenderUsage: vi.fn(() => new Promise(() => {})),
+      musicVideoBlenderMediaUrl: (id, path) => `/api/music-video/${id}/blender/media?path=${encodeURIComponent(path)}`,
+    }),
     musicVideoBlenderMediaUrl: (id, path) => `/api/music-video/${id}/blender/media?path=${encodeURIComponent(path)}`,
-  },
-    musicVideoBlenderMediaUrl: (id, path) => `/api/music-video/${id}/blender/media?path=${encodeURIComponent(path)}`,
-  };
-});
+  }),
+}));
 // Server pushes (production runs, the Cast & Sets check-in) arrive over the
 // socket; tests deliver them through this registry.
 const socketHandlers = vi.hoisted(() => new Map());
@@ -216,20 +194,13 @@ vi.mock('../services/apiCodeAnimation.js', async (importOriginal) => ({
   listFilmStyles: vi.fn(async () => []),
   getFilmStyle: vi.fn(async () => null),
 }));
-vi.mock('../services/apiUniverseBuilder.js', () => ({ getUniverse: vi.fn(), listUniverseNames: vi.fn(() => Promise.resolve([])) }));
+vi.mock('../services/apiUniverseBuilder.js', (importOriginal) => mockApi(importOriginal, { listUniverseNames: vi.fn(async () => []) }));
 vi.mock('../lib/downloadBlob.js', () => ({ downloadBlob: vi.fn() }));
-vi.mock('../services/apiSystem.js', () => ({
-  getSettings: vi.fn(async () => ({})),
-}));
-vi.mock('../services/apiInstances.js', () => ({
-  getInstances: vi.fn(async () => ({ peers: [] })),
-}));
-vi.mock('../services/apiMoodBoard.js', () => ({
+vi.mock('../services/apiSystem.js', (importOriginal) => mockApi(importOriginal, { getSettings: vi.fn(async () => ({})) }));
+vi.mock('../services/apiInstances.js', (importOriginal) => mockApi(importOriginal, { getInstances: vi.fn(async () => ({ peers: [] })) }));
+vi.mock('../services/apiMoodBoard.js', (importOriginal) => mockApi(importOriginal, {
   listMoodBoardNames: vi.fn(async () => []),
   listMoodBoards: vi.fn(async () => []),
-  createMoodBoard: vi.fn(),
-  addMoodBoardItem: vi.fn(),
-  removeMoodBoardItem: vi.fn(),
 }));
 const providerModelsState = vi.hoisted(() => ({ selectedProviderId: '', providers: [] }));
 vi.mock('../hooks/useProviderModels', () => ({
@@ -246,20 +217,14 @@ vi.mock('../hooks/useDefaultModel', () => ({
 vi.mock('../components/songs/useMidiNotes.js', () => ({
   default: () => ({ status: 'idle', data: null, error: null, reload: vi.fn() }),
 }));
-vi.mock('../services/apiImageVideo.js', () => ({
+vi.mock('../services/apiImageVideo.js', (importOriginal) => mockApi(importOriginal, {
   generateImage: vi.fn(async () => ({ status: 'queued', jobId: 'example-frame-job' })),
-  uploadGalleryImage: vi.fn(),
   listMediaCollectionSummaries: vi.fn(async () => []),
-  createMediaCollection: vi.fn(),
   listImageModels: vi.fn(async () => []),
   generateVideo: sharedMedia.generateVideo,
   listOvernightRenders: vi.fn(async () => ({ batches: [] })),
-  queueOvernightRenders: vi.fn(),
-  cancelOvernightRenders: vi.fn(),
   previewVideoPrompt: vi.fn(async () => ({ backend: 'local', shotPreviewUnavailable: true })),
   previewImagePrompt: vi.fn(async (body) => ({ sentPrompt: body.prompt, promptAdditions: [] })),
-  uploadGalleryVideo: vi.fn(),
-  trimVideo: vi.fn(),
   getClipTravel: vi.fn(async () => ({ travel: {} })),
   listLorasFull: vi.fn(async () => [{
     filename: 'audio-reactive.safetensors',
@@ -300,10 +265,7 @@ vi.mock('../services/apiImageVideo.js', () => ({
     ? { items: [{ kind: 'video', data: { id: 'rh-9', filename: 'final.mp4', compact: true } }], total: 1 }
     : { items: [], total: 0 }),
 }));
-vi.mock('../services/apiTracks.js', () => ({
-  // The page reads the library as summary rows; `listTracks` (full records) stays mocked so a test can
-  // assert the page never asks for it. Fields a summary omits come from `getTrack`.
-  listTracks: vi.fn(async () => []),
+vi.mock('../services/apiTracks.js', (importOriginal) => mockApi(importOriginal, {
   listTrackSummaries: vi.fn(async () => []),
   getTrack: vi.fn(async (id) => ({ id })),
   trackAudioUrl: (filename) => `/data/music/${encodeURIComponent(filename)}`,
@@ -360,8 +322,8 @@ const MV_ROUTES = (
     <Route path="/music-video/:projectId/:stage/dev/:artifactId" element={<MusicVideo />} />
   </Routes>
 );
-const renderMV = (path = '/music-video') => render(
-  <MemoryRouter initialEntries={[path]}>{MV_ROUTES}</MemoryRouter>,
+const renderMV = (path = '/music-video', probes = null) => render(
+  <MemoryRouter initialEntries={[path]}>{probes}{MV_ROUTES}</MemoryRouter>,
 );
 
 // Flush pending pre-resolved mock promises inside act so their .then setState
@@ -402,15 +364,14 @@ const selectProject = async (projectId, projectName) => {
 const STAGE_TABS = {
   setup: /^Song/, story: /^Story(?!board)/, 'cast-sets': /^Look/, board: /^Storyboard/, previz: /^Previz/, produce: /^Shots/, compose: /^Shots/, review: /^Final render/, publish: /^Publish/,
 };
-// Project settings (render style, audio tools, autopilot, files) is a drawer over the step.
 // The header's overflow menu holds Rename, Project settings, review, export and an idle autopilot.
 const openProjectMenu = () => {
-  fireEvent.click(screen.getByRole('button', { name: 'Project actions' }));
-  return within(screen.getByRole('menu', { name: 'Project actions' }));
+  projectActionsButton.click();
+  return within(projectActionsMenu.get());
 };
 const chooseProjectAction = (name) => fireEvent.click(openProjectMenu().getByRole('menuitem', { name }));
 const openSettings = async (tab = 'Project') => {
-  chooseProjectAction('Project settings');
+  projectSettingsItem.click(openProjectMenu());
   const drawerTab = await screen.findByRole('tab', { name: new RegExp(`^${tab}`) });
   // Opening a drawer tab mounts panels whose mount effects read resolved mocks (TrackPanel's
   // `useTrackRecord`); settle them inside act so the update cannot land after the test body (#24767).
@@ -477,16 +438,79 @@ function NavTo({ to }) {
   const navigate = useNavigate();
   return <button onClick={() => navigate(to)}>{`go-${to}`}</button>;
 }
-const renderMVWithNav = (to) => render(
-  <MemoryRouter initialEntries={['/music-video']}>
-    <LocationProbe />
-    <NavTo to={to} />
-    {MV_ROUTES}
-  </MemoryRouter>,
-);
+const renderMVWithNav = (to) => renderMV('/music-video', <><LocationProbe /><NavTo to={to} /></>);
+
+// Open one project straight at a stage (and shot), as a deep link does. Stage interaction tests enter here
+// to avoid mounting the default step and scanning its DOM for the picker and stage tabs on every run.
+const renderProjectStage = async (project, stage, sceneId) => {
+  listMusicVideoProjects.mockResolvedValue([project]);
+  const path = `/music-video/${project.id}/${stage}${sceneId ? `/scene/${sceneId}` : ''}`;
+  await act(async () => { renderMV(path); });
+};
 
 // The shot editor shows the frames or the clip, one at a time.
 const showFrames = async () => fireEvent.click(within(await screen.findByRole('tablist', { name: 'Show' })).getByRole('tab', { name: /^(Still|Frames)$/ }));
+
+export * from './musicVideoControls.js';
+// Controls more than one page suite reaches, each named once (see locator.js).
+export const addSceneButton = locator('Role', 'button', { name: /Add scene/ });
+export const aiPlanButton = locator('Role', 'button', { name: /AI Plan/i });
+export const autonomousRunRegion = locator('Role', 'region', { name: 'Autonomous run' });
+export const collapsePreviewButton = locator('Role', 'button', { name: 'Collapse preview' });
+export const createDialog = locator('Role', 'dialog', { name: 'New music video' });
+export const deleteRegion = locator('Role', 'region', { name: 'Versions and delete' });
+export const designAndCompositionMediaField = locator('LabelText', 'Design and composition media');
+export const dontSendPierButton = locator('Role', 'button', { name: "Don't send Pier" });
+export const downloadBundleLink = locator('Role', 'link', { name: 'Download bundle' });
+export const draftExcerptPreview = locator('LabelText', 'Draft excerpt preview');
+export const draftsRegion = locator('Role', 'region', { name: 'Drafts and proofs' });
+export const exportProjectBundleItem = locator('Role', 'menuitem', { name: 'Export project bundle (preview)' });
+export const finalRenderPreview = locator('LabelText', 'Final render preview');
+export const finalRenderRegion = locator('Role', 'region', { name: 'Final render' });
+export const framesGroup = locator('Role', 'group', { name: 'Start and end frames' });
+export const locationReadout = locator('TestId', 'loc');
+export const needsAttentionRegion = locator('Role', 'region', { name: 'Needs attention' });
+export const newProjectButton = locator('Role', 'button', { name: /New project/i });
+export const noProjectsInProgressText = locator('Text', /No projects in progress/);
+export const noTracksInTheMusicLibraryText = locator('Text', /No tracks in the music library yet/);
+export const previewPanel = locator('Role', 'complementary', { name: 'Preview' });
+export const previewSourceField = locator('LabelText', 'Preview source');
+export const productionReviewRegion = locator('Role', 'region', { name: 'Production review' });
+export const projectGrid = locator('TestId', 'mv-project-grid');
+export const projectNotFoundText = locator('Text', /Project not found/);
+export const projectSelect = locator('Role', 'combobox', { name: 'Project' });
+export const projectActionsButton = locator('Role', 'button', { name: 'Project actions' });
+export const projectActionsMenu = locator('Role', 'menu', { name: 'Project actions' });
+export const projectSettingsItem = locator('Role', 'menuitem', { name: 'Project settings' });
+export const projectSwitcher = locator('LabelText', 'Project');
+export const projectTitleField = locator('LabelText', 'Project title');
+export const renderOnField = locator('LabelText', 'Render on');
+export const restoreButton = locator('Role', 'button', { name: /Restore/ });
+export const saveButton = locator('Role', 'button', { name: 'Save' });
+export const settingsDialog = locator('Role', 'dialog', { name: 'Project settings' });
+export const noStoryboardText = locator('Text', 'No storyboard for this video');
+export const stepNeedsRegion = locator('Role', 'region', { name: 'What this step needs' });
+export const stillRegion = locator('Role', 'region', { name: 'Still' });
+export const trackStepRegion = locator('Role', 'region', { name: 'Step 1: Track' });
+export const useButton = locator('Role', 'button', { name: /Use/ });
+export const castGuideField = locator('LabelText', 'Cast guide', undefined, productionReviewRegion);
+export const changeTrackField = locator('LabelText', 'Change track', undefined, trackStepRegion);
+export const deleteProjectControl = locator('Title', 'Delete project', undefined, deleteRegion);
+export const doneCheckbox = locator('Role', 'checkbox', { name: 'Done' }, modalDialog);
+export const draftClipBackendField = locator('LabelText', 'Draft clip backend', undefined, settingsDialog);
+export const finalRenderIsOutOfDateText = locator('Text', /Final render is out of date/i, undefined, stepNeedsRegion);
+export const frameTakesList = locator('Role', 'list', { name: /Frame takes/ }, framesGroup);
+export const midiButton = locator('Role', 'button', { name: /^MIDI$/ }, settingsDialog);
+export const projectNameField = locator('PlaceholderText', 'Project name', undefined, createDialog);
+export const referencesSelectedForTheFramesGroup = locator('Role', 'group', { name: 'References selected for the frames' }, stillRegion);
+export const renderExcerptButton = locator('Role', 'button', { name: /Render excerpt/i }, draftsRegion);
+export const renderFinalButton = locator('Role', 'button', { name: /^Render final$/ }, finalRenderRegion);
+export const startFrameField = locator('LabelText', 'Start frame', undefined, modalDialog);
+export const startOneFrameLaterButton = locator('Role', 'button', { name: 'Start one frame later' }, modalDialog);
+export const viewScene1ReferenceFrameFullButton = locator('Role', 'button', { name: 'View scene 1 reference frame full size' }, framesGroup);
+
+// The hidden or locked wrapper around `el`, when there is one.
+export const inertAround = (el) => el.closest('[inert]');
 
 /** The suite-wide per-test reset every Music Video page suite shares. */
 export function installMusicVideoPageHooks() {
@@ -576,5 +600,6 @@ export {
   LocationProbe,
   NavTo,
   renderMVWithNav,
+  renderProjectStage,
   showFrames,
 };

@@ -3,8 +3,9 @@
  * named but not described.
  *
  * PROGRAMMATIC: one headless expand prompt per entry through the stage runner. From CoS →
- * Schedule it uses the task's provider pin (or the active provider); as a Quota Burn step
- * it is pinned to the burning family's own CLI/TUI provider. See `scheduledHandlers/index.js`.
+ * Schedule it uses the task's provider pin (or the active provider); a scheduled step
+ * that names a provider family is pinned to that family's own CLI/TUI provider. See
+ * `scheduledHandlers/index.js`.
  *
  * Order it BEFORE `universe-bible-images` in a plan: an image rendered from a name-only
  * row is a generic figure that wastes image quota.
@@ -21,7 +22,7 @@ import { getUniverseEntriesInFlight, recordUniverseEntriesInFlight } from './uni
 import { BIBLE_FIELD, BIBLE_KIND, BIBLE_KINDS } from '../../lib/story/storyBible.js';
 import { bibleEntryCompleteness, normalizeDescribeDepth } from '../../lib/universe/universeBibleCompleteness.js';
 import { collectUniverseBacklog } from './universeBacklog.js';
-import { resolveBurnStepProvider } from './providerPick.js';
+import { resolveFamilyProvider } from './providerPick.js';
 
 /**
  * Scope value → canon kinds, derived from `BIBLE_FIELD` (`BIBLE_DESCRIBE_SCOPES`
@@ -78,8 +79,8 @@ async function collect(params, inFlight = new Set()) {
 }
 
 /**
- * Which provider this handler prompts through, as `{ providerId, reason }`. A QUOTA BURN
- * passes `family`: a family with no usable provider must NOT fall through to the active
+ * Which provider this handler prompts through, as `{ providerId, reason }`. A scheduled step may
+ * pass `family`: a family with no usable provider must NOT fall through to the active
  * provider (it would spend a different subscription), so no match gives `providerId: null`
  * plus the `reason`. An ordinary scheduled run uses the task's own pin or leaves null for
  * the stage runner; "no pin" is valid, never a refusal.
@@ -87,7 +88,7 @@ async function collect(params, inFlight = new Set()) {
 export async function resolveDescribeProvider({ job, family } = {}) {
   if (!family?.id) return { providerId: job?.providerId || null };
   // Headless one-shot prompts, not a watchable agent session — see `providerForFamily`.
-  const { provider, error } = await resolveBurnStepProvider({ job, family, prefer: 'cli' });
+  const { provider, error } = await resolveFamilyProvider({ job, family, prefer: 'cli' });
   return provider ? { providerId: provider.id } : { providerId: null, reason: error };
 }
 

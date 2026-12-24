@@ -7,7 +7,7 @@
  * result into the top-level keys the non-raw `cos.addTask` path reads. The scheduled fire
  * emits metadata straight onto `task:ready`; every other caller goes through `addTask`.
  *
- * One allowlist shared by the manual "Run now" endpoint and the quota-burn lane: a key
+ * One allowlist shared by the manual "Run now" endpoint and the scheduled-step lane: a key
  * missed by one lane silently vanishes while the task still queues. Callers layer their OWN
  * posture (`approvalRequired`, `context`, provider pins) on top of the spread. Pure, and in
  * lib because it needs none of the generator's I/O that callers' suites mock.

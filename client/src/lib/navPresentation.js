@@ -45,7 +45,6 @@ const FileInput = lazyNavIcon('FileInput');
 const FilePen = lazyNavIcon('FilePen');
 const FileText = lazyNavIcon('FileText');
 const Film = lazyNavIcon('Film');
-const Flame = lazyNavIcon('Flame');
 const FlaskConical = lazyNavIcon('FlaskConical');
 const GalleryVertical = lazyNavIcon('GalleryVertical');
 const Gamepad2 = lazyNavIcon('Gamepad2');
@@ -266,7 +265,6 @@ export const NAV_PRESENTATION = {
   '/loops': { icon: RefreshCw },
   '/devtools/processes': { icon: Activity },
   '/devtools/processes/agents': { icon: Bot },
-  '/devtools/quota-burn': { icon: Flame },
   '/security': { icon: Camera },
   '/shell': { icon: SquareTerminal },
   // Stays lit on every System Resources tab, not only the Overview it links to.

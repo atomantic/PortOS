@@ -25,13 +25,13 @@ export async function removeArchive(name) {
   await query('DELETE FROM conversation_text WHERE archive_name = $1', [name]);
 }
 
-/** Names of the archives that hold every whole word and a word that starts with the prefix. */
+/** Name → file stamp of the archives that hold every whole word and a word that starts with the prefix. */
 export async function matchArchiveNames({ words, prefix }) {
   // Words hold only letters, marks and digits (queryTerms), so quoting them cannot produce an operator.
   const terms = [...words.map((word) => `'${word}'`), `'${prefix}':*`];
   // A long conversation has several rows, so each word is looked up on its own.
   const sql = terms
-    .map((_, index) => `SELECT archive_name FROM conversation_text WHERE tsv @@ to_tsquery('simple', $${index + 1})`)
+    .map((_, index) => `SELECT archive_name, file_stamp FROM conversation_text WHERE tsv @@ to_tsquery('simple', $${index + 1})`)
     .join(' INTERSECT ');
   const { rows } = await withTransaction(async (client) => {
     // A long tsvector is stored out of line, which the planner does not cost: it reads every row rather
@@ -39,5 +39,5 @@ export async function matchArchiveNames({ words, prefix }) {
     await client.query('SET LOCAL enable_seqscan = off');
     return client.query(sql, terms);
   });
-  return new Set(rows.map((row) => row.archive_name));
+  return new Map(rows.map((row) => [row.archive_name, row.file_stamp]));
 }

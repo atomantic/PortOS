@@ -27,7 +27,9 @@
  *                     earlier one. Each entry is `{ id, audioFilename, prompt,
  *                     authoredPrompt, lyrics, instrumentalOnly, engine,
  *                     modelId, executionProfile, source, sunoSongId?, durationSec,
- *                     createdAt, codeProvenance? }`. `sunoSongId` is the Suno
+ *                     createdAt, codeProvenance?, rating?, note?, title?, ratedAt? }`.
+ *                     `rating` ('up' | 'down' | null), `note` and `title` are the
+ *                     owner's, present once set; `ratedAt` is when the rating or note last changed. `sunoSongId` is the Suno
  *                     song a take came from (a lower-cased UUID); the page link
  *                     is derived from it and never stored. `codeProvenance` (#9414) is
  *                     present only on a server-rendered code take: `{ language,
@@ -63,10 +65,10 @@ import { normalizeSunoSongId } from '../../lib/sunoSong.js';
 import { isNonBlankStr, isStr, trimTo } from '../../lib/textUtils.js';
 import { partMixSchema } from '../../lib/superColliderValidation.js';
 import { promptAdditionsSchema } from '../../lib/modelInput.js';
-import { TITLE_MAX, ALBUM_ID_MAX, ARTIST_ID_MAX, ARTIST_NAME_MAX, CONCEPT_MAX, LYRICS_MAX, PROMPT_MAX, ENGINE_MAX, MODEL_ID_MAX, EXECUTION_PROFILE_MAX, AUDIO_FILENAME_MAX, RENDER_ID_MAX, RENDER_SOURCE_MAX, RENDERS_MAX } from '../../lib/trackLimits.js';
+import { TITLE_MAX, ALBUM_ID_MAX, ARTIST_ID_MAX, ARTIST_NAME_MAX, CONCEPT_MAX, LYRICS_MAX, PROMPT_MAX, ENGINE_MAX, MODEL_ID_MAX, EXECUTION_PROFILE_MAX, AUDIO_FILENAME_MAX, RENDER_ID_MAX, RENDER_SOURCE_MAX, RENDERS_MAX, RENDER_NOTE_MAX, RENDER_RATINGS } from '../../lib/trackLimits.js';
 import { DURATION_MIN_SEC, DURATION_MAX_SEC } from '../../lib/trackLimits.js';
 export { RENDER_SOURCES, DURATION_MIN_SEC, DURATION_MAX_SEC } from '../../lib/trackLimits.js';
-export { TITLE_MAX, ALBUM_ID_MAX, ARTIST_ID_MAX, ARTIST_NAME_MAX, CONCEPT_MAX, LYRICS_MAX, PROMPT_MAX, ENGINE_MAX, MODEL_ID_MAX, EXECUTION_PROFILE_MAX, AUDIO_FILENAME_MAX, RENDER_ID_MAX, RENDER_SOURCE_MAX, RENDERS_MAX };
+export { TITLE_MAX, ALBUM_ID_MAX, ARTIST_ID_MAX, ARTIST_NAME_MAX, CONCEPT_MAX, LYRICS_MAX, PROMPT_MAX, ENGINE_MAX, MODEL_ID_MAX, EXECUTION_PROFILE_MAX, AUDIO_FILENAME_MAX, RENDER_ID_MAX, RENDER_SOURCE_MAX, RENDERS_MAX, RENDER_NOTE_MAX, RENDER_RATINGS };
 
 export { TRACK_ID_RE } from '../../lib/trackLimits.js';
 
@@ -129,6 +131,19 @@ function sanitizeCodeProvenance(raw) {
   };
 }
 
+/** The owner's per-take judgement. A key is present only once it was set, so a clear survives sync. */
+export const TAKE_ANNOTATIONS = Object.freeze(['rating', 'note', 'title']);
+
+function sanitizeAnnotations(raw) {
+  return {
+    // null = the thumb was cleared; an unknown value counts as never set.
+    ...(raw.rating === null || RENDER_RATINGS.includes(raw.rating) ? { rating: raw.rating } : {}),
+    ...(isStr(raw.note) ? { note: raw.note.slice(0, RENDER_NOTE_MAX) } : {}),
+    ...(isStr(raw.title) ? { title: trimTo(raw.title, TITLE_MAX) } : {}),
+    ...(isStr(raw.ratedAt) && Number.isFinite(Date.parse(raw.ratedAt)) ? { ratedAt: raw.ratedAt } : {}),
+  };
+}
+
 /**
  * Normalize one render-history entry. Returns null for a non-object or an entry
  * without usable audio bytes (a render with no audioFilename is meaningless and
@@ -171,6 +186,7 @@ export function sanitizeRender(raw) {
     ...(codeProvenance ? { codeProvenance } : {}),
     ...sent,
     ...sentLyrics,
+    ...sanitizeAnnotations(raw),
   };
 }
 
@@ -266,7 +282,7 @@ export function sanitizeTrack(raw) {
 
 /**
  * The picker-sized projection of a track: only what a track chooser labels and
- * plays (`GET /api/tracks?view=summary`). Fed either a full record (file backend)
+ * plays (`GET /api/tracks`). Fed either a full record (file backend)
  * or the handful of JSONB fields the PostgreSQL backend selects, and applies the
  * same normalization as `sanitizeTrack` so both views agree on every shared field.
  * Returns null for a row `sanitizeTrack` would drop (no id or title).
@@ -357,6 +373,20 @@ export function selectRenderPatch(current, renderId) {
 }
 
 /**
+ * Compute the patch that changes one take's rating, note or name. Only keys
+ * present in `changes` overwrite; `rating: null` and `''` clear. Returns null if
+ * the render isn't in the history. A change to the rating or note stamps
+ * `ratedAt`, so taste learning sees a new judgement of an old take as new.
+ */
+export function annotateRenderPatch(current, renderId, changes, at = new Date().toISOString()) {
+  const renders = current?.renders || [];
+  if (!renders.some((x) => x.id === renderId)) return null;
+  const set = Object.fromEntries(TAKE_ANNOTATIONS.filter((key) => changes[key] !== undefined).map((key) => [key, changes[key]]));
+  if (changes.rating !== undefined || changes.note !== undefined) set.ratedAt = at;
+  return { renders: renders.map((x) => (x.id === renderId ? { ...x, ...set } : x)) };
+}
+
+/**
  * Compute the patch that removes `renderId` from the history. When the removed
  * render was the active one, re-point the active fields at the newest remaining
  * render (or clear them when none remain). Returns null if the render isn't in
@@ -436,7 +466,19 @@ export function mergeTrackRecord(local, remoteRaw, { bundledByPeerId } = {}) {
           ? { sentLyrics: previous.sentLyrics, ...(previous.lyricAdditions ? { lyricAdditions: previous.lyricAdditions } : {}) } : {}),
         // An older peer's render has no Suno song id. Keep the local one on a take it still has.
         ...(!('sunoSongId' in take) && previous?.sunoSongId ? { sunoSongId: previous.sunoSongId } : {}),
+        // Same for the rating, note and name (a current peer sends a clear as null or '').
+        ...Object.fromEntries(TAKE_ANNOTATIONS
+          .filter((key) => !(key in take) && previous && key in previous)
+          .map((key) => [key, previous[key]])),
       };
+    }).map((take) => {
+      if ('ratedAt' in take) return take;
+      // A ≤v14 peer sends no `ratedAt`. A judgement it changed is dated by its winning
+      // record's edit; an unchanged one keeps the local stamp.
+      const previous = localTakes.get(take.id);
+      const judged = (previous?.rating ?? null) !== (take.rating ?? null) || (previous?.note ?? '') !== (take.note ?? '');
+      if (judged) return { ...take, ratedAt: remote.updatedAt };
+      return previous?.ratedAt ? { ...take, ratedAt: previous.ratedAt } : take;
     });
     next = stampRestoredRecord('track', { ...remote, ...carry }, remote);
   }

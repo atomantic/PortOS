@@ -12,8 +12,7 @@ import { normalizePlanName } from './tuiQuotaScraper.js';
 // USED). Its binary strings expose both `Weekly limit` and `Monthly limit`, so
 // different plans surface different windows — parse whichever appear.
 // `periodHours` is stated rather than left to `quotaWindows.js` to infer from
-// the scope word: this table already knows the answer exactly, and quota-burn
-// ranks the target/limiting windows off it (see lib/quotaWindows.js).
+// the scope word: this table already knows the answer exactly.
 const GROK_WINDOWS = {
   weekly: { label: 'Weekly', scope: 'week', periodHours: 7 * 24 },
   monthly: { label: 'Monthly', scope: 'month', periodHours: 30 * 24 },

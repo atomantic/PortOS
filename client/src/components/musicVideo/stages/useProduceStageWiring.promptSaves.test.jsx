@@ -6,11 +6,7 @@
 import { describe, it, expect, beforeAll } from 'vitest';
 // The scaffold registers the mocks, so it loads before any mocked module.
 import {
-  PROJECT_NO_CLIP,
-  renderMV,
-  showFrames,
-  installMusicVideoPageHooks,
-  savedSceneReplies,
+  renderMV, showFrames, installMusicVideoPageHooks, savedSceneReplies, PROJECT_NO_CLIP,
 } from '../../../test/musicVideoPageMocks.jsx';
 import { screen, waitFor, fireEvent, act } from '@testing-library/react';
 import { listMusicVideoProjects, renderMusicVideoSceneFrame, updateMusicVideoScene } from '../../../services/apiMusicVideo.js';

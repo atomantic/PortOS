@@ -1,6 +1,6 @@
 # Voice Mode
 
-Open **Voice Call → Set up voice**, or **Settings → Voice → Open guided setup**. Choose your Voice brain, speech engine, voice and microphone setup. Use **Install Piper** if the runtime or selected voice is missing, then test the voice before you call. Realtime speech-to-speech and the animated avatar are optional. Local Whisper uses `portos-whisper` on loopback. Browser speech recognition may use the browser vendor's cloud service. Select local Whisper, local speech synthesis and a local language model when you need an offline conversation.
+Open **Voice Call → Set up voice**, or **Settings → Voice → Open guided setup**. Choose your Voice brain, speech engine, voice and microphone setup. Use **Install Piper** if the runtime or selected voice is missing, then test the voice before you call. Realtime speech-to-speech and the animated avatar are optional. Local Whisper uses `portos-whisper` on loopback. PortOS starts it with a private `--request-path` prefix it generates, so a web page on the same machine gets 404. A build without that flag starts as before, and a server you run yourself needs no key. Browser speech recognition may use the browser vendor's cloud service. Select local Whisper, local speech synthesis and a local language model when you need an offline conversation.
 
 ## Talk and listen
 

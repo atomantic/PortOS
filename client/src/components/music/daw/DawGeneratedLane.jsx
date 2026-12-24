@@ -12,6 +12,7 @@ import ProgressBar from '../../ui/ProgressBar';
 import { JobStage } from '../../ui/JobProgress.jsx';
 import { formatDateTime } from '../../../lib/formatters';
 import useFieldDraft from '../../../hooks/useFieldDraft';
+import useSwapFocus from '../../../hooks/useSwapFocus.js';
 import { isTerminalSseFrame, useSseProgress } from '../../../hooks/useSseProgress';
 import {
   cancelSuperColliderRender, getSuperColliderStatus, renderSuperCollider, setupSuperCollider, superColliderRenderEventsUrl,
@@ -58,6 +59,8 @@ export function TakeHistory({ trackId, currentRenderId, refreshKey, onUse, onOpe
   const [takes, setTakes] = useState(null);
   const [error, setError] = useState('');
   const [using, setUsing] = useState('');
+  // "On the lane" takes the place of the pressed "Use", so its row takes the keyboard.
+  const currentRef = useSwapFocus(currentRenderId);
   useEffect(() => {
     if (!trackId) return undefined;
     let live = true;
@@ -98,7 +101,7 @@ export function TakeHistory({ trackId, currentRenderId, refreshKey, onUse, onOpe
         {(takes ?? []).map((take) => {
           const name = `${take.engine || 'Take'} · ${take.createdAt ? formatDateTime(take.createdAt) : take.audioFilename}`;
           return (
-          <li key={take.id} className="flex items-center justify-between gap-2 rounded border border-port-border px-2 py-1 text-xs text-gray-300">
+          <li key={take.id} ref={take.id === currentRenderId ? currentRef : undefined} className="flex items-center justify-between gap-2 rounded border border-port-border px-2 py-1 text-xs text-gray-300">
             <span className="min-w-0 truncate">{name}</span>
             {take.id === currentRenderId ? <span className="text-port-success">On the lane</span> : (
               <button type="button" className={GHOST_BTN} aria-label={`Use ${name}`} disabled={!!using} onClick={() => use(take.id)}>

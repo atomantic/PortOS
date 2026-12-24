@@ -4,6 +4,8 @@ import { MemoryRouter, Route, Routes } from '../lib/router/index.js';
 
 const mock = vi.hoisted(() => ({
   startGitHubSignIn: vi.fn(async () => ({ jobId: 'job-1', host: 'github.com', adopted: false })),
+  getGitHubLogins: vi.fn(async () => ({ host: 'github.com', logins: [{ login: 'example-user', active: true }, { login: 'example-other', active: false }] })),
+  switchGitHubAccount: vi.fn(async () => ({ host: 'github.com', login: 'example-other', logins: [] })),
   getGitHubRepos: vi.fn(),
   getGitHubSecrets: vi.fn(),
   getGitHubStatus: vi.fn(),
@@ -45,6 +47,8 @@ const mock = vi.hoisted(() => ({
 
 vi.mock('../services/apiGithub.js', () => ({
   getGitHubRepos: mock.getGitHubRepos,
+  getGitHubLogins: mock.getGitHubLogins,
+  switchGitHubAccount: mock.switchGitHubAccount,
   getGitHubSecrets: mock.getGitHubSecrets,
   getGitHubStatus: mock.getGitHubStatus,
   syncGitHubRepos: mock.syncGitHubRepos,
@@ -214,7 +218,11 @@ describe('GitHub account setup', () => {
     expect(screen.getByRole('button', { name: 'Sync Repos' })).not.toBeDisabled();
     fireEvent.click(screen.getByLabelText('GitHub account @example-user'));
     expect(screen.getByRole('button', { name: 'Add GitHub account' })).toBeTruthy();
-    expect(screen.getByRole('link', { name: 'Switch GitHub account' })).toBeTruthy();
+    expect(mock.getGitHubLogins).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Switch GitHub account' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Use @example-other' }));
+    await waitFor(() => expect(mock.switchGitHubAccount).toHaveBeenCalledWith('github.com', 'example-other'));
+    expect(screen.queryByRole('button', { name: 'Use @example-user' })).toBeNull();
   });
 
   it('explains that an environment token overrides stored CLI accounts', async () => {

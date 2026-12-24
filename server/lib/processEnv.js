@@ -16,6 +16,7 @@ import { accessSync, constants, existsSync, statSync } from 'fs';
 import { delimiter, isAbsolute, join, resolve, win32 } from 'path';
 import { withGrokUnifiedPath } from './grokUnifiedRuntime.js';
 import { PATHS } from './paths.js';
+import { CREDENTIALS } from './credentialRegistry.js';
 import { LOCAL_RUNTIME_MARKER_KEYS, hasLocalRuntimeMarker } from './aiToolkit/internal/localRuntimeMarkers.js';
 import { extractBakedModel } from './aiToolkit/internal/bakedModel.js';
 import { commandBasename } from './aiToolkit/internal/commandBasename.js';
@@ -187,13 +188,12 @@ export const cliProbeEnv = (provider, model = null, env = process.env) => ({
 
 // Server-held secrets a non-agent child (managed app, deploy.sh, third-party
 // install script) must not inherit: the vault key, database credentials, PortOS
-// session tokens and AI provider credentials. Managed apps receive their own
-// configured variables through explicit env overlays, not through ambient
-// server state.
+// session tokens, the credentials PortOS keeps in its private store and AI
+// provider credentials. Managed apps receive their own configured variables
+// through explicit env overlays, not through ambient server state.
 const SERVER_SECRET_ENV_KEYS = new Set([
-  'PRIVACY_VAULT_KEY',
-  'FAL_KEY', 'RUNWAYML_API_SECRET', 'HIGGSFIELD_API_KEY', 'VIVIX_API_KEY', 'GOOGLE_CLOUD_API_KEY', 'REACTOR_API_KEY', 'ELEVENLABS_API_KEY', 'ARTIFICIAL_ANALYSIS_API_KEY',
-  'HUGGINGFACE_TOKEN', 'HUGGINGFACE_HUB_TOKEN', 'HUGGINGFACEHUB_API_TOKEN', 'HUGGING_FACE_HUB_TOKEN',
+  'PRIVACY_VAULT_KEY', 'ARTIFICIAL_ANALYSIS_API_KEY', 'HUGGING_FACE_HUB_TOKEN',
+  ...CREDENTIALS.filter((credential) => credential.privateStore).flatMap((credential) => credential.envVars),
   ...Object.values(CLI_PROVIDER_AUTH_RULES).flatMap((rule) => rule.keys),
 ]);
 const SERVER_SECRET_ENV_PATTERNS = [

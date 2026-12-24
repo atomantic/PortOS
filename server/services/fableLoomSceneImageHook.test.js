@@ -49,6 +49,14 @@ describe('fableLoomSceneImageHook', () => {
     expect(attachNodeImage.mock.calls[0][3].jobId).toBe('noid');
   });
 
+  it('puts an automatic reroll over the batch image that failed verification', async () => {
+    const params = { fableLoom: tag({ replaces: null }) };
+    mediaJobEvents.emit('completed', completedImageJob({ params }));
+    mediaJobEvents.emit('completed', completedImageJob({ params: { ...params, verificationRerollCount: 1 }, id: 'reroll' }));
+    await waitFor(() => attachNodeImage.mock.calls.length > 1);
+    expect(attachNodeImage.mock.calls.map(([, , , image]) => image.replaces)).toEqual([null, undefined]);
+  });
+
   it('ignores jobs without the fableLoom tag and tags missing their ids', async () => {
     mediaJobEvents.emit('completed', completedImageJob({ params: {} }));
     mediaJobEvents.emit('completed', completedImageJob({ params: { fableLoom: { loomId: 'loom-1' } } }));

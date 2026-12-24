@@ -1,7 +1,7 @@
 /**
  * Migration 225 — stamp `quotaBurnFamily` onto burn tasks queued before it existed.
  *
- * A quota-burn dispatch queues an ordinary CoS task (`quotaBurnJobs/agentPrompt.js`) that the spawn scheduler used to subject to the per-app REVIEW COOLDOWN (30 minutes, re-stamped by every completing task on that app),
+ * A quota-burn dispatch queues an ordinary CoS task (`agent-prompt` steps) that the spawn scheduler used to subject to the per-app REVIEW COOLDOWN (30 minutes, re-stamped by every completing task on that app),
  * which never lapses on an app with other recurring work, so the burn sat in Pending until its window reset unspent. Burn tasks are now exempt (`isCooldownExemptTask` in `server/services/cos/cosTaskGenerator.js`) and
  * `quotaBurnRunner.js` advances the family's plan on completion; both recognise a burn by `metadata.quotaBurnFamily`, stamped at queue time, but nothing rewrites tasks already on disk. An unstamped stranded burn also
  * REJECTS its own re-dispatch (`addTask` dedupes on first-line description + app), making that plan job permanently unreachable.
@@ -14,7 +14,15 @@
 
 import { readFile, writeFile, rename } from 'fs/promises';
 import { join } from 'path';
-import { quotaBurnFamilyOfDescription } from '../../server/lib/quota/quotaBurnConfig.js';
+
+/** How the retired executor opened a burn task: `[Quota burn: <family>] …`. Requires the exact minted shape. */
+const BURN_TASK_PREFIX = '[Quota burn: ';
+const BURN_FAMILIES = ['claude', 'codex', 'agy', 'grok'];
+function burnFamilyOfDescription(description) {
+  if (!description.startsWith(BURN_TASK_PREFIX)) return null;
+  const family = description.slice(BURN_TASK_PREFIX.length).split(']')[0].trim();
+  return BURN_FAMILIES.includes(family) ? family : null;
+}
 
 // The task header line, per `server/lib/legacyTaskMarkdown.js`. Both spellings — with
 // and without the AUTO/APPROVAL flag — since internal tasks carry it and the
@@ -37,7 +45,7 @@ export function stampBurnTaskProvenance(markdown) {
     out.push(lines[i]);
     const header = lines[i].match(TASK_LINE);
     if (!header) continue;
-    const family = quotaBurnFamilyOfDescription(header[3].trim());
+    const family = burnFamilyOfDescription(header[3].trim());
     if (!family) continue;
 
     // Look ahead over this task's own metadata block only — it ends at the next

@@ -11,6 +11,7 @@ import GameCompilePanel from '../components/games/GameCompilePanel.jsx';
 import GameFeedback from '../components/games/GameFeedback.jsx';
 import InlineConfirmRow from '../components/ui/InlineConfirmRow.jsx';
 import TabPills, { tabButtonId } from '../components/ui/TabPills.jsx';
+import TabbedSectionOutlet from '../components/TabbedSectionOutlet';
 import useDrawerTab from '../hooks/useDrawerTab.js';
 import useFieldDraft from '../hooks/useFieldDraft.js';
 import useListResource from '../hooks/useListResource.js';
@@ -641,6 +642,10 @@ export default function Game() {
       />
 
       <div className="min-h-0 flex-1 overflow-y-auto p-4">
+        <TabbedSectionOutlet
+          label={DETAIL_TABS.find((tab) => tab.id === activeTab)?.label || activeTab}
+          resetKey={`${id ?? ''}:${activeTab}`}
+        >
           {activeTab === 'bundle' && (
             <div id="game-panel-bundle" role="tabpanel" aria-labelledby={tabButtonId('game-panel', 'bundle')}>
               <GameCompilePanel
@@ -705,6 +710,7 @@ export default function Game() {
               <GameFeedback history={game.feedbackHistory} submitting={busy === 'feedback'} onSubmit={feedback} />
             </div>
           )}
+        </TabbedSectionOutlet>
       </div>
     </div>
   );

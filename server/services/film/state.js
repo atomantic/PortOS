@@ -9,7 +9,7 @@
  */
 import { lstat } from 'node:fs/promises';
 import { join } from 'node:path';
-import { blenderShotFrameRange, normalizeBlenderRecord } from '../../lib/musicVideo/musicVideoBlender.js';
+import { blenderPlayableRender, blenderShotFrameRange, normalizeBlenderRecord } from '../../lib/musicVideo/musicVideoBlender.js';
 import { readBlenderTool } from '../blenderWorkspace/toolState.js';
 import { blenderMediaPath, blenderRendersDir, blenderSrcDir, blenderWorkspaceDir, blenderWorkspaceLabel, readBlenderJson } from './workspace.js';
 import { hashBlenderSources } from './hashing.js';
@@ -64,7 +64,7 @@ async function cutsState(owner, renders) {
       durationSec: cut.durationSec, missing: cut.missing || [], stale: cut.stale || [], filmLook: cut.filmLook === true,
       // `missing` and `stale` are what the cut was made from. A shot rendered since is not in
       // this cut at all: the cut shows its older picture (or black), however current it was then.
-      rerendered: Object.entries(renders).filter(([, render]) => render[cut.quality]?.complete && String(render[cut.quality].finishedAt) > String(cut.createdAt))
+      rerendered: Object.entries(renders).filter(([, render]) => String(blenderPlayableRender(render[cut.quality])?.finishedAt || '') > String(cut.createdAt))
         .map(([shotId]) => shotId),
     });
   }

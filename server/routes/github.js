@@ -3,8 +3,9 @@ import { asyncHandler, ServerError } from '../lib/errorHandler.js';
 import { validateRequest } from '../lib/validateRequest.js';
 import { githubRepoUpdateSchema, githubSecretSchema, githubAccountCreateSchema, githubAccountUpdateSchema,
   githubNotificationsQuerySchema, githubNotificationsSyncSchema, githubNotificationsClearSchema, githubNotificationMuteSchema, githubNotificationActionSchema, githubDeploymentReviewSchema, GITHUB_NOTIFICATION_THREAD_ID_RE,
-  githubNotificationCadenceSchema, githubAuditApplySchema, githubNotificationAgentRunSchema, githubNotificationPullRequestActionSchema, githubSignInJobParamsSchema, githubSignInStartSchema } from '../lib/githubValidation.js';
+  githubNotificationCadenceSchema, githubAuditApplySchema, githubNotificationAgentRunSchema, githubNotificationPullRequestActionSchema, githubSignInJobParamsSchema, githubSignInStartSchema, githubLoginsQuerySchema, githubSwitchSchema } from '../lib/githubValidation.js';
 import { assertCancelResult } from '../lib/cancelResponse.js';
+import { listGitHubLogins, switchGitHubAccount } from '../services/github/githubAccountSwitch.js';
 import { attachGitHubSignInClient, cancelGitHubSignIn, startGitHubSignIn } from '../services/github/githubSignIn.js';
 import * as githubService from '../services/github/github.js';
 import * as githubAccounts from '../services/github/githubAccounts.js';
@@ -180,6 +181,20 @@ router.get('/sign-in/:jobId/events', asyncHandler(async (req, res) => {
 router.post('/sign-in/:jobId/cancel', asyncHandler(async (req, res) => {
   const { jobId } = validateRequest(githubSignInJobParamsSchema, req.params);
   res.json(assertCancelResult(cancelGitHubSignIn(jobId), { notFoundMessage: 'No such sign-in in progress' }));
+}));
+
+/**
+ * GET /api/github/logins?host= — the keyring logins gh holds for a host (default github.com), active one marked.
+ * POST /api/github/switch {host, login} — make one of them gh's active account.
+ */
+router.get('/logins', asyncHandler(async (req, res) => {
+  const { host = 'github.com' } = validateRequest(githubLoginsQuerySchema, req.query);
+  res.json(await listGitHubLogins(host.toLowerCase()));
+}));
+
+router.post('/switch', asyncHandler(async (req, res) => {
+  const { host, login } = validateRequest(githubSwitchSchema, req.body ?? {});
+  res.json(await switchGitHubAccount(host.toLowerCase(), login));
 }));
 
 /**
