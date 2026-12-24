@@ -141,6 +141,15 @@ describe('mergeMeta answered enrichment questions (#26299)', () => {
   });
 });
 
+describe('mergeMeta redirected answer counts', () => {
+  it('keeps the higher count per dimension', () => {
+    const twin = (redirected) => ({ enrichment: { redirectedAnswers: { personality_assessments: redirected } } });
+    const { merged } = mergeMeta(twin({ extraversion: 2, neuroticism: 1 }), twin({ extraversion: 1, agreeableness: 3 }));
+    expect(merged.enrichment.redirectedAnswers.personality_assessments)
+      .toEqual({ extraversion: 2, neuroticism: 1, agreeableness: 3 });
+  });
+});
+
 describe('mergeMeta test histories (sortRunsNewestFirst)', () => {
   it('orders runs newest-first by instant across offsets', () => {
     const local = { testHistory: [{ runId: 'a', timestamp: LOCAL_Z }] };
@@ -209,5 +218,16 @@ describe('mergeTaste section reset', () => {
       expect(merged.sections.s.responses.map((r) => r.questionId)).toEqual(['new']);
       expect(merged.sections.s).toMatchObject({ status: 'in_progress', summary: null, resetAt: RESET });
     }
+  });
+});
+
+describe('mergeTaste summary time', () => {
+  const profile = (section) => ({ updatedAt: '2026-01-01', sections: { s: { status: 'completed', responses: [], ...section } } });
+
+  it('takes the time with a summary filled from the peer, and none from another summary', () => {
+    const theirs = profile({ summary: 'theirs', summaryAt: '2026-01-02' });
+    expect(mergeTaste(profile({ summary: null }), theirs).merged.sections.s).toMatchObject({ summary: 'theirs', summaryAt: '2026-01-02' });
+    expect(mergeTaste(profile({ summary: 'ours' }), theirs).changed).toBe(false);
+    expect(mergeTaste(profile({ summary: 'theirs' }), theirs).merged.sections.s.summaryAt).toBe('2026-01-02');
   });
 });

@@ -266,6 +266,8 @@ export default function VideoTimelineWorkspace({
         activeStartSec={activeStart}
         activeDurationSec={segmentDuration(activeSegment)}
         laneRef={laneRef}
+        fps={cutSource.fps}
+        seek={seek}
       />
     </div>
   );

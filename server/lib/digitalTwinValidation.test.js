@@ -27,7 +27,10 @@ describe('digitalTwinMetaSchema', () => {
         listItems: { favorite_books: [{ title: 'Example book', note: 'Worth revisiting' }] },
         futureProgress: { skipped: [] }
       },
-      confidence: { overall: 0.5, dimensions: { openness: 0.5 }, gaps: [] },
+      confidence: {
+        overall: 0.5, dimensions: { openness: 0.5 },
+        gaps: [{ dimension: 'openness', confidence: 0.5, evidenceCount: 3, requiredEvidence: 5, suggestedQuestions: [] }]
+      },
       traits: {
         bigFive: { O: 0.7 },
         communicationProfile: { formality: 4 },

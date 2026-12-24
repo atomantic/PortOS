@@ -213,14 +213,14 @@ function sinceReset(section, resetAt) {
   if (!compareNewerWins(resetAt, section.resetAt)) return section;
   const responses = (Array.isArray(section.responses) ? section.responses : [])
     .filter((response) => isPlainObject(response) && answeredAfter(response, resetAt));
-  return { ...section, resetAt, responses, status: responses.length ? 'in_progress' : 'pending', summary: null, skippedFollowUpIds: [] };
+  return { ...section, resetAt, responses, status: responses.length ? 'in_progress' : 'pending', summary: null, summaryAt: undefined, skippedFollowUpIds: [] };
 }
 
 /**
  * Merge taste profiles. Within each section, responses union by questionId
  * (LWW on updatedAt||answeredAt) so answers given on either machine survive.
  * Skipped follow-up IDs also union. Section status takes the more-complete
- * value; a missing local summary is filled from remote. A section's `resetAt`
+ * value; a missing local summary is filled from remote, with its `summaryAt`. A section's `resetAt`
  * takes the newer of the two, and the side that had not seen it gives up its
  * older answers, status, summary and skips (`sinceReset`). The aesthetic memory
  * joins entry by entry (`mergeTasteMemory`). Top-level
@@ -263,6 +263,9 @@ export function mergeTaste(local, remote) {
 
     const status = pickStatus(localSec.status, remoteSec.status);
     const summary = localSec.summary ?? remoteSec.summary ?? null;
+    // The time goes with its summary. Of two times for one text, the earlier one converges and still flags.
+    const times = [localSec, remoteSec].filter((side) => side.summary === summary && side.summaryAt).map((side) => side.summaryAt);
+    const summaryAt = times.sort()[0];
     const localSkips = Array.isArray(localSec.skippedFollowUpIds) ? localSec.skippedFollowUpIds : [];
     const storedSkips = Array.isArray(ours.skippedFollowUpIds) ? ours.skippedFollowUpIds : [];
     const remoteSkips = Array.isArray(remoteSec.skippedFollowUpIds) ? remoteSec.skippedFollowUpIds : [];
@@ -270,12 +273,13 @@ export function mergeTaste(local, remote) {
     const skipsChanged = skippedFollowUpIds.length !== storedSkips.length ||
       skippedFollowUpIds.some((id, index) => id !== storedSkips[index]);
     // `localSec !== ours` when the peer's reset is news here.
-    if (secChanged || localSec !== ours || skipsChanged || status !== ours.status || summary !== ours.summary) {
+    if (secChanged || localSec !== ours || skipsChanged || status !== ours.status || summary !== ours.summary || summaryAt !== ours.summaryAt) {
       sections[secId] = {
         ...localSec,
         responses: mergedResponses,
         status,
         summary,
+        ...(summaryAt ? { summaryAt } : {}),
         ...(skippedFollowUpIds.length || storedSkips.length ? { skippedFollowUpIds } : {}),
       };
       changed = true;
@@ -311,6 +315,18 @@ function mergeAnsweredQuestions(l, r) {
   ]));
 }
 
+// Counts, so the higher side wins per dimension, as with questionsAnswered.
+function mergeRedirectedAnswers(local, remote) {
+  const merged = { ...local };
+  for (const [category, counts] of Object.entries(remote ?? {})) {
+    merged[category] = { ...merged[category] };
+    for (const [dimension, n] of Object.entries(counts ?? {})) {
+      merged[category][dimension] = Math.max(merged[category][dimension] || 0, n || 0);
+    }
+  }
+  return merged;
+}
+
 function mergeEnrichment(local, remote) {
   const l = isPlainObject(local) ? local : {};
   const r = isPlainObject(remote) ? remote : {};
@@ -331,6 +347,9 @@ function mergeEnrichment(local, remote) {
     merged.questionsAnswered = Object.fromEntries(questionsAnswered);
   }
   if (l.answeredQuestions || r.answeredQuestions) merged.answeredQuestions = mergeAnsweredQuestions(l, r);
+  if (l.redirectedAnswers || r.redirectedAnswers) {
+    merged.redirectedAnswers = mergeRedirectedAnswers(l.redirectedAnswers, r.redirectedAnswers);
+  }
 
   if (isPlainObject(r.listItems)) {
     const localLists = isPlainObject(l.listItems) ? l.listItems : {};

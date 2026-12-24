@@ -263,3 +263,45 @@ it('cuts the clip in the preview at the picture on screen, and says why a button
   expect(props.cutSegment).toHaveBeenLastCalledWith('clip', [expect.objectContaining({ inSec: 4, outSec: 5 })], 'start change');
   expect(slider).toHaveValue('2');
 });
+
+it('moves the playhead from the time ruler by press, drag and keys, leaving the lanes still under a drag', () => {
+  vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(600);
+  const long = { ...still, durationSec: 600 };
+  const props = { ...fixture(), playSegments: [long], total: 600 };
+  render(<VideoTimelineWorkspace {...props} />);
+  const ruler = screen.getByRole('slider', { name: 'Timeline ruler' });
+  // The lanes are scrolled 300 px sideways, past their 8 px padding.
+  vi.spyOn(ruler, 'getBoundingClientRect').mockReturnValue({ left: -292 });
+  // jsdom has no PointerEvent, which drops the position from `fireEvent.pointerDown`.
+  const pointer = (type, clientX) => fireEvent(ruler, Object.assign(new MouseEvent(type, { bubbles: true, clientX }), { pointerId: 1 }));
+
+  pointer('pointermove', 100);
+  expect(props.playheadRef.current).toBe(0);
+  pointer('pointerdown', 8);
+  expect(props.playheadRef.current).toBe(5);
+  // Far past the right edge: the playhead follows, the lanes do not.
+  pointer('pointermove', 2108);
+  expect(props.playheadRef.current).toBe(40);
+  expect(lanesOf().scrollLeft).toBe(0);
+  // A release and a cancel both end in a lost capture.
+  pointer('lostpointercapture', 2108);
+  pointer('pointermove', 8);
+  expect(props.playheadRef.current).toBe(40);
+
+  const press = (key, shiftKey = false) => fireEvent.keyDown(ruler, { key, shiftKey });
+  press('ArrowRight');
+  expect(props.playheadRef.current).toBeCloseTo(40 + 1 / 24);
+  expect(ruler).toHaveAttribute('aria-valuetext', '0:40.04');
+  expect(lanesOf().scrollLeft).toBeGreaterThan(0);
+  press('ArrowLeft', true);
+  expect(props.playheadRef.current).toBeCloseTo(39 + 1 / 24);
+  press('End');
+  expect(props.playheadRef.current).toBe(600);
+  press('Home');
+  expect(props.playheadRef.current).toBe(0);
+
+  // Ten minutes at the lowest zoom (1 px a second): labels two minutes apart.
+  const zoom = screen.getByLabelText('zoom');
+  fireEvent.change(zoom, { target: { value: zoom.min } });
+  expect([...ruler.children].map((label) => label.textContent)).toEqual(['0:00', '2:00', '4:00', '6:00', '8:00', '10:00']);
+});

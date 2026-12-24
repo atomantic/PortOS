@@ -9,6 +9,7 @@ import TasteMemory from './TasteMemory';
 import TwinProviderPicker from '../TwinProviderPicker.jsx';
 import { iconBadgeClasses } from '../constants';
 import { tasteSectionAppearance } from './tasteSectionAppearance';
+import TasteSummaryOutdated from './TasteSummaryOutdated';
 
 export default function TasteOverview({
   profile, profileError, providersResource, providers, selectedProvider,
@@ -147,6 +148,7 @@ export default function TasteOverview({
                   </button>
                   {expandedSummary === section.id && (
                     <div className="mt-2 p-3 bg-port-bg rounded-lg max-h-72 overflow-auto">
+                      {section.summaryOutdated && <TasteSummaryOutdated />}
                       <MarkdownOutput content={section.summary} />
                     </div>
                   )}

@@ -8,6 +8,7 @@ import { iconBadgeClasses } from '../constants';
 import TasteProviderNotice, { NO_API_PROVIDER_TITLE } from './TasteProviderNotice';
 import TasteContextSources from './TasteContextSources';
 import { tasteSectionAppearance } from './tasteSectionAppearance';
+import TasteSummaryOutdated from './TasteSummaryOutdated';
 
 export default function TasteQuestionSession({
   section, currentQuestion, answer, submitting, loadingQuestion, questionError,
@@ -53,6 +54,7 @@ export default function TasteQuestionSession({
               <Sparkles size={14} />
               AI Summary
             </h3>
+            {section.summaryOutdated && <TasteSummaryOutdated />}
             <div className="text-sm"><MarkdownOutput content={section.summary} /></div>
           </div>
         )}

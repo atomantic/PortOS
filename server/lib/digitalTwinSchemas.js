@@ -177,6 +177,8 @@ export const enrichmentProgressSchema = z.object({
   questionsAnswered: z.partialRecord(enrichmentCategoryEnum, z.number().int().min(0)).optional(),
   // Indexes of the answered text questions, so a skipped one is offered again.
   answeredQuestions: z.partialRecord(enrichmentCategoryEnum, z.array(z.number().int().min(0))).optional(),
+  // Text answers that raised a dimension other than their category's own.
+  redirectedAnswers: z.partialRecord(enrichmentCategoryEnum, z.partialRecord(z.string(), z.number().int().min(0))).optional(),
   scaleQuestionsAnswered: z.record(z.string(), z.number().int().min(1).max(5)).optional(),
   listItems: z.partialRecord(enrichmentCategoryEnum, z.array(listItemSchema)).optional()
 }).passthrough();

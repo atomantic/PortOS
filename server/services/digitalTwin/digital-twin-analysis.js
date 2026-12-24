@@ -21,6 +21,8 @@ import {
   ENRICHMENT_CATEGORIES,
   MAX_TWIN_CONTENT_CHARS,
   MAX_ANALYSIS_INPUT_CHARS,
+  CONFIDENCE_BOOST,
+  answerCountsByDimension,
 } from './digital-twin-constants.js';
 
 const TWIN_CONTENT_SEPARATOR = '\n\n---\n\n';
@@ -647,7 +649,13 @@ async function calculateLocalConfidence(twinContent, traits, metaDocuments) {
   };
 
   let confidence = null;
-  await mutateMeta((latest) => { confidence = applyConfidenceDimensions(latest, dimensions); });
+  await mutateMeta((latest) => {
+    // Answers add to the estimate as they did when given, so a gap they closed stays closed.
+    const answers = answerCountsByDimension(latest.enrichment);
+    const supported = Object.fromEntries(Object.entries(dimensions).map(([name, estimate]) =>
+      [name, Math.min(1, estimate + (answers[name] ?? 0) * CONFIDENCE_BOOST)]));
+    confidence = applyConfidenceDimensions(latest, supported);
+  });
   if (!confidence) return { error: 'Local confidence calculation produced no valid dimensions', method: 'local' };
   digitalTwinEvents.emit('confidence:calculated', confidence);
 
@@ -679,7 +687,7 @@ export function applyConfidenceDimensions(meta, dimensions) {
   const candidate = {
     overall: confidenceOverall(merged),
     dimensions: merged,
-    gaps: generateGapRecommendations(merged),
+    gaps: generateGapRecommendations(merged, answerCountsByDimension(meta.enrichment)),
     lastCalculated: new Date().toISOString()
   };
   const check = confidenceSchema.safeParse(candidate);
@@ -707,7 +715,7 @@ function calculateDimensionConfidence(content, keywords, existingScore, hasDocum
   return Math.min(1, Math.round(score * 100) / 100);
 }
 
-export function generateGapRecommendations(dimensions) {
+export function generateGapRecommendations(dimensions, answerCounts = {}) {
   const gaps = [];
   const threshold = 0.6;
 
@@ -800,8 +808,8 @@ export function generateGapRecommendations(dimensions) {
       gaps.push({
         dimension,
         confidence: score,
-        evidenceCount: Math.round(score * 5),
-        requiredEvidence: 5,
+        evidenceCount: answerCounts[dimension] ?? 0,
+        requiredEvidence: 5, // Not shown: stored gaps and older peers need the field to pass the schema.
         suggestedQuestions: config?.questions || [],
         suggestedCategory: config?.suggestedCategory || 'core_memories'
       });
@@ -828,5 +836,7 @@ export async function getGapRecommendations() {
 
   // Derived from the stored scores, so a saved list never keeps an outdated category.
   const { dimensions, gaps } = meta.confidence;
-  return Object.keys(dimensions ?? {}).length ? generateGapRecommendations(dimensions) : gaps || [];
+  return Object.keys(dimensions ?? {}).length
+    ? generateGapRecommendations(dimensions, answerCountsByDimension(meta.enrichment))
+    : gaps || [];
 }

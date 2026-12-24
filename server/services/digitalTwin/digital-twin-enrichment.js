@@ -9,7 +9,7 @@ import { buildPrompt } from '../promptService.js';
 import { extractJson } from '../../lib/jsonExtract.js';
 import { isPlainObject } from '../../lib/objects.js';
 import { answeredQuestionIndexes } from '../../lib/digitalTwin/enrichmentQuestions.js';
-import { ENRICHMENT_CATEGORIES, SCALE_QUESTIONS, SCALE_WEIGHT, CONFIDENCE_BOOST } from './digital-twin-constants.js';
+import { ENRICHMENT_CATEGORIES, SCALE_QUESTIONS, CATEGORY_DIMENSIONS, SCALE_WEIGHT, CONFIDENCE_BOOST } from './digital-twin-constants.js';
 import { DIGITAL_TWIN_DIR, generateId, now, ensureSoulDir, callProviderAI, ensureDocumentInMeta, UNREADABLE_REPLY } from './digital-twin-helpers.js';
 import { loadMeta, saveMeta, withMetaLock, digitalTwinEvents } from './digital-twin-meta.js';
 import { getDigitalTwinContextWithDocs } from './digital-twin-context.js';
@@ -249,12 +249,12 @@ async function processScaleAnswerLeased(data) {
     meta.traits.lastAnalyzed = now();
   }
 
-  // Boost confidence for the dimension
-  boostConfidenceDimension(meta, scaleDef.dimension);
-
   // Before the rating is stored: a count without a list is split by the ratings it holds.
   recordAnswer(meta.enrichment, category);
   meta.enrichment.scaleQuestionsAnswered = { ...meta.enrichment.scaleQuestionsAnswered, [scaleQuestionId]: scaleValue };
+
+  // After the answer is recorded: the derived gaps count it.
+  boostConfidenceDimension(meta, scaleDef.dimension);
 
   ensureDocumentInMeta(meta, config.targetDoc, config.label, config.targetCategory || 'enrichment');
 
@@ -322,28 +322,22 @@ async function persistEnrichmentAnswer(category, config, question, formattedCont
 
   const meta = structuredClone(await loadMeta());
   recordAnswer(meta.enrichment, category, config.questions.indexOf(question));
-
-  ensureDocumentInMeta(meta, config.targetDoc, config.label, config.targetCategory || 'enrichment');
-
-  // Boost confidence for the dimension this category maps to
-  const categoryToDimension = {
-    personality_assessments: 'openness',
-    daily_routines: 'conscientiousness',
-    communication: 'communication',
-    values: 'values',
-    non_negotiables: 'boundaries',
-    decision_making: 'decision_making',
-    decision_heuristics: 'decision_making',
-    error_intolerance: 'boundaries',
-    core_memories: 'identity',
-    career_skills: 'conscientiousness',
-    taste: 'openness'
-  };
   // The caller may name another dimension the category rates (e.g. one of the Big Five).
   const dimension = SCALE_QUESTIONS.some(q => q.category === category && q.dimension === requestedDimension)
     ? requestedDimension
-    : categoryToDimension[category];
+    : CATEGORY_DIMENSIONS[category];
+
+  ensureDocumentInMeta(meta, config.targetDoc, config.label, config.targetCategory || 'enrichment');
+
   if (dimension) {
+    // A recalculation reads the answers back, and the category alone does not say which dimension.
+    if (dimension !== CATEGORY_DIMENSIONS[category]) {
+      const moved = meta.enrichment.redirectedAnswers?.[category] ?? {};
+      meta.enrichment.redirectedAnswers = {
+        ...meta.enrichment.redirectedAnswers,
+        [category]: { ...moved, [dimension]: (moved[dimension] ?? 0) + 1 }
+      };
+    }
     boostConfidenceDimension(meta, dimension);
   }
 

@@ -75,7 +75,9 @@ export function createEvaluationSuiteRunner({
     const results = await mapWithConcurrency(
       toRun,
       concurrency,
+      // One failed test must not discard the rest of a run that was already paid for.
       (item) => runItem(item, { twinContext, provider, model, prepared })
+        .catch((err) => ({ ...item, ...unscored(`The answer call failed: ${err.message}`) }))
     );
 
     const counts = { [verdicts.positive]: 0, partial: 0, [verdicts.negative]: 0 };
