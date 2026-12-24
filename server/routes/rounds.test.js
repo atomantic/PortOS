@@ -8,14 +8,17 @@ import { errorMiddleware } from '../lib/errorHandler.js';
 // JSON-file persistence (covered by services/rounds.test.js).
 const mocks = vi.hoisted(() => ({
   listRounds: vi.fn(),
+  listRoundSummaries: vi.fn(),
   getRound: vi.fn(),
   createRound: vi.fn(),
   updateRound: vi.fn(),
   deleteRound: vi.fn(),
   refreshRoundFromTemplate: vi.fn(),
 }));
+const actualRounds = vi.hoisted(() => ({ ref: null }));
 vi.mock('../services/rounds.js', async () => {
   const actual = await vi.importActual('../services/rounds.js');
+  actualRounds.ref = actual;
   return { ...actual, ...mocks };
 });
 
@@ -67,16 +70,70 @@ describe('rounds route', () => {
     for (const fn of Object.values(midiMocks)) fn.mockReset();
   });
 
-  it('returns the legacy list or a page when requested', async () => {
-    const records = [{ id: 'first' }, { id: 'second' }, { id: 'third' }];
-    mocks.listRounds.mockResolvedValueOnce(records).mockResolvedValueOnce(records);
+  it('returns summaries by default or a page when requested, and full records with ?view=full', async () => {
+    const summaryRecords = [{ id: 'first', title: 'First', layerCount: 2 }, { id: 'second', title: 'Second', layerCount: 1 }, { id: 'third', title: 'Third', layerCount: 0 }];
+    const fullRecords = [{ id: 'first', title: 'First', sections: [{ id: 's1', label: 'V', lyrics: 'hi' }] }];
+    mocks.listRoundSummaries.mockResolvedValueOnce(summaryRecords).mockResolvedValueOnce(summaryRecords);
+    mocks.listRounds.mockResolvedValueOnce(fullRecords);
+
     const list = await request(makeApp()).get('/api/rounds');
     expect(list.status).toBe(200);
-    expect(list.body).toEqual({ rounds: records });
+    expect(list.body).toEqual({ rounds: summaryRecords });
+    expect(mocks.listRoundSummaries).toHaveBeenCalledTimes(1);
+    expect(mocks.listRounds).not.toHaveBeenCalled();
+
     const page = await request(makeApp()).get('/api/rounds?limit=1&offset=1');
     expect(page.status).toBe(200);
-    expect(page.body).toEqual({ items: [records[1]], total: 3, limit: 1, offset: 1 });
+    expect(page.body).toEqual({ items: [summaryRecords[1]], total: 3, limit: 1, offset: 1 });
+
+    const full = await request(makeApp()).get('/api/rounds?view=full');
+    expect(full.status).toBe(200);
+    expect(full.body).toEqual({ rounds: fullRecords });
+    expect(mocks.listRounds).toHaveBeenCalledTimes(1);
+
+    expect((await request(makeApp()).get('/api/rounds?view=invalid')).status).toBe(400);
     expect((await request(makeApp()).get('/api/rounds?limit=1&limit=2')).status).toBe(400);
+  });
+
+  it('omits heavy fields (recordings, sections, progress, scoreParts) from default GET /api/rounds projection', async () => {
+    const rawRound = {
+      id: 'round-heavy',
+      title: 'Heavy Round',
+      artist: 'Choir',
+      key: 'D minor',
+      tempo: 84,
+      rhythmShapeId: 'slow-4-4',
+      learned: false,
+      layers: [{ id: 'l1', label: 'Lead', part: 'Soprano', notes: '' }],
+      sections: [{ id: 's1', label: 'Verse', lyrics: 'Long lyrics' }],
+      score: '| D4q E4q |',
+      scoreParts: [{ id: 'p1', label: 'Bass', role: 'bass', score: '| D2w |' }],
+      recordings: [{ id: 'rec1', filename: 'take.wav', pitchTrack: [{ tMs: 0, hz: 220 }] }],
+      references: [{ id: 'ref1', url: 'https://example.com/ref' }],
+      notes: 'Some notes',
+      notation: 'Dm C Dm',
+      progress: { history: { __whole__: [{ percentInTune: 88, graded: 12, at: '2026-01-01T00:00:00.000Z' }] } },
+      createdAt: '2026-01-01T00:00:00.000Z',
+      updatedAt: '2026-01-02T00:00:00.000Z',
+    };
+    mocks.listRoundSummaries.mockResolvedValueOnce([actualRounds.ref.summarizeRound(rawRound)]);
+    mocks.listRounds.mockResolvedValueOnce([actualRounds.ref.sanitizeRound(rawRound)]);
+
+    const summaryRes = await request(makeApp()).get('/api/rounds');
+    expect(summaryRes.status).toBe(200);
+    const [summary] = summaryRes.body.rounds;
+    expect(summary).toMatchObject({ id: 'round-heavy', title: 'Heavy Round', layerCount: 1 });
+    for (const heavyField of ['recordings', 'sections', 'progress', 'scoreParts', 'score', 'references', 'notes', 'notation']) {
+      expect(summary).not.toHaveProperty(heavyField);
+    }
+
+    const fullRes = await request(makeApp()).get('/api/rounds?view=full');
+    expect(fullRes.status).toBe(200);
+    const [full] = fullRes.body.rounds;
+    expect(full.recordings).toHaveLength(1);
+    expect(full.sections).toHaveLength(1);
+    expect(full.scoreParts).toHaveLength(1);
+    expect(full.progress?.history?.__whole__).toHaveLength(1);
   });
 
   it('GET /:id 404s with a NOT_FOUND code when the song is missing', async () => {
