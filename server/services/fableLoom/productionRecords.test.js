@@ -1,0 +1,179 @@
+/** Production batches against real stories, save hooks and visual conditioning. Only the media queue is a stand-in. */
+
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { basename, join } from 'node:path';
+import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
+
+const queue = vi.hoisted(() => {
+  const listeners = new Map();
+  return {
+    jobs: [],
+    listJobs: () => queue.jobs,
+    enqueueJob: vi.fn(),
+    cancelJob: vi.fn(),
+    mediaJobEvents: {
+      on: (event, handler) => listeners.set(event, [...(listeners.get(event) || []), handler]),
+      off: (event, handler) => listeners.set(event, (listeners.get(event) || []).filter((other) => other !== handler)),
+      emit: (event, job) => (listeners.get(event) || []).forEach((handler) => { handler(job); }),
+    },
+  };
+});
+const media = vi.hoisted(() => ({ videos: [] }));
+
+vi.mock('../mediaJobQueue/index.js', () => queue);
+vi.mock('../universeBuilder.js', () => ({
+  getUniverse: async () => ({ id: 'universe-1', name: 'Example World', characters: [], places: [], objects: [] }),
+}));
+vi.mock('../voice/profiles.js', () => ({ listVoiceProfiles: async () => [] }));
+vi.mock('../loras.js', async (original) => ({ ...await original(), listLoras: async () => [] }));
+vi.mock('../settings.js', async (original) => ({
+  ...await original(),
+  getSettings: async () => ({ imageGen: { local: {}, grok: { enabled: true } }, videoGen: { mode: 'grok' } }),
+}));
+vi.mock('../videoGen/history.js', async (original) => ({ ...await original(), loadHistory: async () => media.videos }));
+
+const { PATHS } = await import('../../lib/fileUtils.js');
+const suitePaths = { data: PATHS.data, images: PATHS.images };
+const dir = mkdtempSync(join(tmpdir(), 'fableloom-production-records-'));
+Object.assign(PATHS, { data: dir, images: dir });
+const records = await import('./records.js');
+const { _resetFableLoomBackend } = await import('./store.js');
+const production = await import('./production.js');
+const { initFableLoomSceneImageHook } = await import('../fableLoomSceneImageHook.js');
+const { initFableLoomSceneVideoHook } = await import('../fableLoomSceneVideoHook.js');
+initFableLoomSceneImageHook();
+initFableLoomSceneVideoHook();
+
+afterAll(() => {
+  Object.assign(PATHS, suitePaths);
+  rmSync(dir, { recursive: true, force: true });
+});
+
+beforeEach(() => {
+  rmSync(join(dir, 'fableloom'), { recursive: true, force: true });
+  _resetFableLoomBackend();
+  production._resetProductionBatchRuns();
+  queue.jobs = [];
+  media.videos = [];
+  queue.enqueueJob.mockReset().mockImplementation(async (job) => {
+    const id = `job-${queue.jobs.length + 1}`;
+    queue.jobs.push({ id, status: 'queued', queuedAt: new Date().toISOString(), ...job });
+    return { jobId: id, status: 'queued' };
+  });
+  queue.cancelJob.mockReset().mockResolvedValue({ ok: true, status: 'canceled' });
+});
+
+const frame = (name) => { writeFileSync(join(dir, name), name); return name; };
+const slot = ({ params: { fableLoom: tag } }) => [tag.nodeId, tag.role, tag.transitionId].filter(Boolean).join(' ');
+const open = () => queue.jobs.filter(({ status }) => status === 'queued');
+const settle = (job, status, extra) => {
+  job.status = status;
+  queue.mediaJobEvents.emit(status, { ...job, ...extra });
+};
+const finish = (job) => {
+  if (job.kind === 'image') return settle(job, 'completed', { result: { filename: frame(`${job.id}.png`) } });
+  media.videos.push({ id: `clip-${job.id}`, width: job.params.width, height: job.params.height });
+  return settle(job, 'completed', { result: { generationId: `clip-${job.id}` } });
+};
+/** Renders whatever is queued until the batch is over. */
+const finishBatch = (run) => vi.waitFor(() => {
+  open().forEach(finish);
+  expect(run.status).not.toBe('in_progress');
+}, { timeout: 5000 });
+const queued = (name) => vi.waitFor(() => {
+  const job = open().find((candidate) => slot(candidate) === name);
+  expect(job, `${name} in the queue`).toBeTruthy();
+  return job;
+}, { timeout: 5000 });
+
+const go = (id, targetNodeId) => ({ id, targetNodeId, intent: `Go ${id}` });
+const ending = (id, extra = {}) => ({ id, isEnding: true, endingLabel: 'The end', ...extra });
+
+async function createStory(scenes) {
+  const nodes = scenes.map((scene) => ({
+    title: scene.id, prose: `${scene.id} opens.`, imagePrompt: 'A still.', videoPrompt: 'A clip.', playbackMode: 'cut',
+    audienceConnection: 'disconnected', protagonistPresence: 'onscreen', transitions: [], ...scene,
+  }));
+  const loom = await records.createLoom({ name: 'Example Story', universeId: 'universe-1' });
+  await records.mutateLoom(loom.id, (current) => {
+    current.episodes = [{
+      id: 'ep-1', number: 1, title: 'Pilot', startNodeId: nodes[0].id, nodes,
+      storyOutline: {
+        version: 1,
+        startKey: nodes[0].id,
+        scenes: nodes.map((node) => ({
+          key: node.id, title: node.title, summary: 'Something changes.', playbackMode: node.playbackMode,
+          audienceConnection: 'disconnected', protagonistPresence: 'onscreen', isEnding: Boolean(node.isEnding),
+          endingLabel: node.endingLabel || '',
+          transitions: node.transitions.map(({ targetNodeId, intent }) => ({ targetKey: targetNodeId, intent })),
+        })),
+        validation: { status: 'valid', issues: [] },
+      },
+    }];
+    return current;
+  });
+  return loom.id;
+}
+const twoScenes = (first = {}, last = {}) => createStory([
+  { id: 'gate', transitions: [go('enter', 'road')], ...first }, ending('road', last),
+]);
+const sceneOf = async (loomId, nodeId) => (await records.getLoom(loomId)).episodes[0].nodes.find(({ id }) => id === nodeId);
+const start = (loomId, options) => production.startEpisodeProductionBatch(loomId, 'ep-1', options);
+
+describe('fableLoom production batches on real stories', () => {
+  it('renders every scene and puts each image and clip on it', async () => {
+    const loomId = await twoScenes();
+    const run = await start(loomId);
+    await finishBatch(run);
+
+    expect(run).toMatchObject({ status: 'completed', error: null });
+    expect(queue.jobs.map(slot).sort()).toEqual(['gate entry', 'gate image', 'road entry', 'road image']);
+    expect(await sceneOf(loomId, 'road')).toMatchObject({ image: 'job-3.png', videoHistoryId: 'clip-job-4' });
+  });
+
+  describe('when the user changes the story while a batch runs', () => {
+    it('keeps an image and a clip the user chose for a scene whose own render is under way', async () => {
+      const loomId = await twoScenes({ videoHistoryId: 'first-clip', image: frame('first.png') });
+      await records.updateLoom(loomId, { renderSettings: { formatId: 'portrait-9-16' } });
+      media.videos = [{ id: 'first-clip', width: 1024, height: 576 }];
+      const run = await start(loomId);
+      await queued('gate entry');
+      await records.updateNode(loomId, 'ep-1', 'gate', { videoHistoryId: 'own-clip' });
+      await queued('road image');
+      await records.attachNodeImage(loomId, 'ep-1', 'road', { filename: frame('own.png'), jobId: null });
+      await finishBatch(run);
+
+      expect(run.status).toBe('completed');
+      expect((await sceneOf(loomId, 'gate')).videoHistoryId).toBe('own-clip');
+      expect((await sceneOf(loomId, 'road')).image).toBe('own.png');
+    });
+
+    it('starts a clip from the image the scene has by then', async () => {
+      const loomId = await twoScenes({}, { image: frame('old.png') });
+      const run = await start(loomId);
+      await queued('gate image');
+      await records.attachNodeImage(loomId, 'ep-1', 'road', { filename: frame('new.png'), jobId: null });
+      await finishBatch(run);
+
+      const clip = queue.jobs.find((job) => slot(job) === 'road entry');
+      expect(basename(clip.params.sourceImagePath)).toBe('new.png');
+    });
+
+    it('renders nothing for a scene or path that was deleted, and finishes the rest', async () => {
+      const loomId = await createStory([
+        { id: 'gate', playbackMode: 'decision', transitions: [go('enter', 'road'), go('leave', 'home'), go('hide', 'cave')] },
+        ending('road'), ending('home'), ending('cave'),
+      ]);
+      const run = await start(loomId);
+      await queued('gate image');
+      await records.deleteNodeTransition(loomId, 'ep-1', 'gate', 'hide');
+      await records.deleteNode(loomId, 'ep-1', 'home');
+      await finishBatch(run);
+
+      expect(run).toMatchObject({ status: 'completed', error: null });
+      expect(queue.jobs.map(slot).filter((name) => /exit|home|entry/.test(name)).sort())
+        .toEqual(['cave entry', 'gate entry', 'gate exit enter', 'road entry']);
+    });
+  });
+});

@@ -75,11 +75,12 @@ export function productionTag(run, asset) {
   if (asset.type === 'image') tag.role = 'image';
   if (asset.type !== 'image' && asset.role) tag.role = asset.role;
   if (asset.transitionId) tag.transitionId = asset.transitionId;
-  // A scene can have several hold loops, so the save has to know which one this render is for.
-  if (asset.role === 'hold' && asset.existingAssetId) tag.replaces = asset.existingAssetId;
+  // What the scene had when this was planned. The save keeps anything the user put there since.
+  tag.replaces = asset.existingAssetId || null;
   return tag;
 }
 
+/** The story as it is now. An image this run made stands in only where the scene still has none. */
 export async function loadRunLoom(run) {
   const loom = await getLoom(run.loomId);
   if (!loom) throw new ServerError('Loom not found', { status: 404, code: 'NOT_FOUND' });
@@ -92,7 +93,7 @@ export async function loadRunLoom(run) {
     episodes: loom.episodes.map((episode) => (episode.id !== run.episodeId ? episode : {
       ...episode,
       nodes: episode.nodes.map((node) => (outputByNode.has(node.id)
-        ? { ...node, image: outputByNode.get(node.id) }
+        ? { ...node, image: node.image || outputByNode.get(node.id) }
         : node)),
     })),
   };

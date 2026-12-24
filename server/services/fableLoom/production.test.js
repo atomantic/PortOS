@@ -504,7 +504,7 @@ describe('fableLoom production service', () => {
       visualConditioning: { compiledPrompt: prompt },
     });
     const options = { assetTypes: ['video_entry'], nodeIds: ['node-1'] };
-    const fableLoom = { loomId: 'loom-1', episodeId: 'ep-1', nodeId: 'node-1', role: 'entry' };
+    const fableLoom = { loomId: 'loom-1', episodeId: 'ep-1', nodeId: 'node-1', role: 'entry', replaces: null };
 
     settingsMocks.getSettings.mockResolvedValue({ videoGen: { fal: { apiKey: 'example-key' } } });
     const falRun = await startEpisodeProductionBatch('loom-1', 'ep-1', { ...options, videoMode: 'fal' });
