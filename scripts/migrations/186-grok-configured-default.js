@@ -13,9 +13,9 @@
  * server/lib/aiToolkit/defaults/providers.sample.json.
  */
 
-import { readFile } from 'fs/promises';
+import { readFile } from 'node:fs/promises';
 import { writeJsonAtomic } from './_lib.js';
-import { join } from 'path';
+import { join } from 'node:path';
 
 const PROVIDERS_REL_PATH = 'data/providers.json';
 const TARGET_IDS = ['grok-cli', 'grok-tui'];

@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 // Lint the GitHub workflow files with the pinned actionlint.
 
-import { spawnSync } from 'child_process';
-import { existsSync, readdirSync } from 'fs';
-import { join, relative, resolve } from 'path';
+import { spawnSync } from 'node:child_process';
+import { existsSync, readdirSync } from 'node:fs';
+import { join, relative, resolve } from 'node:path';
 import { isDirectlyInvoked } from './lib/directInvocation.js';
 import { ACTIONLINT_VERSION, probeActionlint, selectWorkflowFiles, WORKFLOW_FILE_RE } from './lib/actionlint.js';
 

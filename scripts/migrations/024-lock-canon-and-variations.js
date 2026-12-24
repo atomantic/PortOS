@@ -41,9 +41,9 @@
  * field AND already include the candidate filename in `imageRefs[]`.
  */
 
-import { readFile, writeFile } from 'fs/promises';
-import { join } from 'path';
-import { randomUUID } from 'crypto';
+import { readFile, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { randomUUID } from 'node:crypto';
 
 // Mirrors sanitizeImageRefs cap in server/services/universeBuilder.js
 const IMAGE_REFS_PER_ENTRY_MAX = 12;

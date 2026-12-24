@@ -37,8 +37,8 @@
  *   - Universes with no rendered collection just have step 5 no-op for them.
  */
 
-import { readFile, writeFile, rename, stat } from 'fs/promises';
-import { join } from 'path';
+import { readFile, writeFile, rename, stat } from 'node:fs/promises';
+import { join } from 'node:path';
 
 const COLLECTION_NAME_MAX = 80;
 const LEGACY_PREFIX = 'World: ';

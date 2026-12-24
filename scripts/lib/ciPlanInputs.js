@@ -6,10 +6,10 @@
  * `moduleGraph.js`. Builtins only: the planner runs before `npm ci`.
  */
 
-import { execFileSync } from 'child_process';
+import { execFileSync } from 'node:child_process';
 import { runWorktreeGit } from '../../lib/gitWorktree.js';
-import { existsSync, readFileSync } from 'fs';
-import { join, posix } from 'path';
+import { existsSync, readFileSync } from 'node:fs';
+import { join, posix } from 'node:path';
 import { escapeRegExp } from '../../server/lib/textUtils.js';
 import { MODULE_SOURCE_RE, createModuleGraph } from './moduleGraph.js';
 import {

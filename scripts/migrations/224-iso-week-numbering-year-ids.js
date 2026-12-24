@@ -47,8 +47,8 @@
  * target is frequently another digest's current filename.
  */
 
-import { readdir, readFile, rename, unlink } from 'fs/promises';
-import { join } from 'path';
+import { readdir, readFile, rename, unlink } from 'node:fs/promises';
+import { join } from 'node:path';
 import { atomicWrite } from '../../server/lib/fileUtils.js';
 import { getIsoWeekNumber, getWeekId, parseWeekId } from '../../server/lib/isoWeek.js';
 

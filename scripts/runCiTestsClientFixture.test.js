@@ -4,9 +4,9 @@
 // a changed source is a tooling owner or reaches its closure (scripts/lib/testMemoRunner.js), so a
 // client edit alone no longer selects it; run-ci-tests.test.js keeps the fixture-only cases.
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'fs';
-import { tmpdir } from 'os';
-import { delimiter, join } from 'path';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { delimiter, join } from 'node:path';
 import { expect, it } from 'vitest';
 
 import { buildCiTestPlan } from './ci-test-plan.js';

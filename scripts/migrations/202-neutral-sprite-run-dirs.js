@@ -53,9 +53,9 @@
  * migration 200's per-record aggregate-throw.
  */
 
-import { readdir, readFile, writeFile, rename, rm, mkdir, stat } from 'fs/promises';
-import { join } from 'path';
-import { createHash } from 'crypto';
+import { readdir, readFile, writeFile, rename, rm, mkdir, stat } from 'node:fs/promises';
+import { join } from 'node:path';
+import { createHash } from 'node:crypto';
 
 const LEGACY_DIR = 'grok';
 const NEUTRAL_DIR = 'runs';

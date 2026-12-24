@@ -4,8 +4,8 @@
  * consume each other's count budget.
  */
 
-import { readFile } from 'fs/promises';
-import { join } from 'path';
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { atomicWrite } from '../../server/lib/fileUtils.js';
 import { isPersistentMindEventKind } from '../../server/lib/persistent/persistentMindTrajectory.js';
 

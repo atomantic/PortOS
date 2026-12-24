@@ -21,9 +21,9 @@
  * (`purge: true`): run-migrations.js records a purge migration as applied WITHOUT executing it whenever the applied-list started empty/rebuilt (#2770), shared with migration 198.
  */
 
-import { readFile } from 'fs/promises';
+import { readFile } from 'node:fs/promises';
 import { atomicWrite } from '../../server/lib/fileUtils.js';
-import { join } from 'path';
+import { join } from 'node:path';
 
 import { removeTaskTypeFromLearningData } from '../../server/services/taskLearning/metrics.js';
 

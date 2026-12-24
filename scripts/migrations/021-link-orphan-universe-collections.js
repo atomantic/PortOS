@@ -47,8 +47,8 @@
  * so this is safe to leave in place forever.
  */
 
-import { readFile, writeFile } from 'fs/promises';
-import { join } from 'path';
+import { readFile, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 
 const COLLECTION_NAME_MAX = 80;
 

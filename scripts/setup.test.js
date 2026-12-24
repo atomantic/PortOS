@@ -9,11 +9,11 @@
  * npm, git and step scripts are stubs that append to a call log.
  */
 import { afterAll, describe, expect, it } from 'vitest';
-import { execFileSync } from 'child_process';
-import { createHash } from 'crypto';
-import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'fs';
-import { tmpdir } from 'os';
-import { basename, join } from 'path';
+import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { basename, join } from 'node:path';
 import { buildSetupSteps, runSetup } from './setup.js';
 
 const REPO_ROOT = join(import.meta.dirname, '..');

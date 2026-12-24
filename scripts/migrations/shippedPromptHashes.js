@@ -23,8 +23,8 @@
  * `prompts/skills/jobs/` is excluded: the autonomous-job store keeps its own
  * `.shipped` snapshot for those templates (`syncSkillTemplatesFromSample`).
  */
-import { mkdir, readdir, readFile, stat } from 'fs/promises';
-import { dirname, join } from 'path';
+import { mkdir, readdir, readFile, stat } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
 
 import { md5, readJsonOrNull, writeJsonAtomic, writeTextAtomic } from './_lib.js';
 

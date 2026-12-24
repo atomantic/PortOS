@@ -9,7 +9,7 @@
  */
 'use strict';
 
-const { readFileSync } = require('fs');
+const { readFileSync } = require('node:fs');
 
 /**
  * Parse `.env` text into a key/value map.

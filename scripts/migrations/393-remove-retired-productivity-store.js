@@ -13,8 +13,8 @@
  * counts the live stores already hold.
  */
 
-import { unlink } from 'fs/promises';
-import { join } from 'path';
+import { unlink } from 'node:fs/promises';
+import { join } from 'node:path';
 
 export default {
   async up({ rootDir }) {

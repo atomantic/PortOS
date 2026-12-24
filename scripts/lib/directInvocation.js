@@ -6,8 +6,8 @@
  * Lives in scripts/lib/, not server/lib/, because the CI impact job runs scripts/ci-base-sha.js and scripts/ci-test-plan.js before any `npm ci` and both import this: builtins only (enforced by scripts/pre-install-entrypoints.test.js).
  */
 
-import { realpathSync } from 'fs';
-import { fileURLToPath } from 'url';
+import { realpathSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 
 const resolve = (path) => {
   try {

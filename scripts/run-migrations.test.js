@@ -1,10 +1,10 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { createHash } from 'crypto';
-import { mkdtempSync, rmSync, writeFileSync, readFileSync, mkdirSync, readdirSync, existsSync, utimesSync } from 'fs';
-import * as fsPromises from 'fs/promises';
-import { tmpdir } from 'os';
-import { join } from 'path';
-import { pathToFileURL } from 'url';
+import { createHash } from 'node:crypto';
+import { mkdtempSync, rmSync, writeFileSync, readFileSync, mkdirSync, readdirSync, existsSync, utimesSync } from 'node:fs';
+import * as fsPromises from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 
 import { scanMigrationFiles } from './lib/migrationFiles.js';
 import { runMigrations, listPendingMigrations, sourceDeclaresPurge } from './run-migrations.js';
@@ -12,7 +12,7 @@ import { createProviderService } from '../server/lib/aiToolkit/providers.js';
 
 const fsMocks = vi.hoisted(() => ({ readFailures: new Map(), realRename: null }));
 
-vi.mock('fs/promises', async (importOriginal) => {
+vi.mock('node:fs/promises', async (importOriginal) => {
   const actual = await importOriginal();
   fsMocks.realRename = actual.rename;
   return {

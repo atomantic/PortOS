@@ -21,9 +21,9 @@
  * Install paths print as `<repo-root>`, so a long checkout path does not inflate them.
  * Set REPO=<path> to point the api path's instruction-file walk at a real checkout.
  */
-import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'fs';
-import { tmpdir } from 'os';
-import { join } from 'path';
+import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { DATA_ROOT_ENV, DISPOSABLE_ROOT_MARKER } from '../server/lib/dataRoot.js';
 
 // Set before any server import: path constants resolve at module load.

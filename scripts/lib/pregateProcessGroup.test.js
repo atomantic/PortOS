@@ -1,8 +1,8 @@
 import { cosWorkerBudget } from './cosWorkerBudget.js';
 import { describe, it, expect } from 'vitest';
-import { spawn, spawnSync } from 'child_process';
-import { readFileSync, writeFileSync, existsSync } from 'fs';
-import { join } from 'path';
+import { spawn, spawnSync } from 'node:child_process';
+import { readFileSync, writeFileSync, existsSync } from 'node:fs';
+import { join } from 'node:path';
 import { pregateWorkerEnv, stageSpawnEnv, sweepStageGroup } from './pregateProcessGroup.js';
 
 import { usePregateFixture } from './pregateTestFixtures.js';

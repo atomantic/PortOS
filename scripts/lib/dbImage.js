@@ -4,8 +4,8 @@
  * Dependabot refreshes the digest in compose. CI calls this module as a CLI, and
  * dbImageDigestPin.test.js prevents a second tracked copy of the digest.
  */
-import { readFileSync } from 'fs';
-import { join } from 'path';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { isDirectlyInvoked } from './directInvocation.js';
 
 const COMPOSE_PATH = join(import.meta.dirname, '..', '..', 'docker-compose.yml');

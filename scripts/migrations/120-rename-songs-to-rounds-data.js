@@ -28,8 +28,8 @@
  *     keys to rewrite — unlike the World→Universe rename (migration 031).
  */
 
-import { readFile, writeFile, rename, stat } from 'fs/promises';
-import { join } from 'path';
+import { readFile, writeFile, rename, stat } from 'node:fs/promises';
+import { join } from 'node:path';
 
 const fileExists = (path) => stat(path).then(() => true, (err) => {
   if (err.code === 'ENOENT') return false;

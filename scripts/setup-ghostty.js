@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // Copy the PortOS Ghostty themes into the user's config and add shell integration to ~/.zshrc.
-import { existsSync, mkdirSync, cpSync, readFileSync, appendFileSync, readdirSync } from 'fs';
-import { join } from 'path';
-import { homedir } from 'os';
+import { existsSync, mkdirSync, cpSync, readFileSync, appendFileSync, readdirSync } from 'node:fs';
+import { join } from 'node:path';
+import { homedir } from 'node:os';
 import { commandExists } from './ensure-ffmpeg.js';
 import { isDirectlyInvoked } from './lib/directInvocation.js';
 

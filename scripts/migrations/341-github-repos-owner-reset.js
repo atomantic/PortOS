@@ -5,7 +5,7 @@
  * This resets `githubUser` to `null` wherever it is still exactly the shipped default, forcing the "sign in and sync" path a fresh install takes. The `repos` map is untouched: per-repo `flags` / `managedSecrets` are keyed by `fullName`, not owner, so a real sync reattaches them (on the maintainer's own machine, resolving back to `'atomantic'` with nothing lost).
  */
 
-import { join } from 'path';
+import { join } from 'node:path';
 import { atomicWrite, readJSONFileStrict } from '../../server/lib/fileUtils.js';
 
 const REPOS_PATH = join('data', 'github-repos.json');

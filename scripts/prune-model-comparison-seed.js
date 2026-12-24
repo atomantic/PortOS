@@ -16,8 +16,8 @@
  *   --check  exit non-zero if the seed is not already pruned (CI/test use)
  */
 
-import { readFile, writeFile } from 'fs/promises';
-import { join } from 'path';
+import { readFile, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { localCatalogBenchmarkModels, providerCatalogSlugs } from '../server/lib/comparisonModelScope.js';
 import { filterSelectableModels } from '../server/lib/provider/providerModels.js';
 import { isDirectlyInvoked } from './lib/directInvocation.js';

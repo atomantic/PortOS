@@ -14,9 +14,9 @@
  * cannot drift out of sync with the presets, and it keeps the migration short.
  */
 
-import { readFile } from 'fs/promises';
+import { readFile } from 'node:fs/promises';
 import { writeJsonAtomic } from './_lib.js';
-import { join } from 'path';
+import { join } from 'node:path';
 import { QUOTA_BURN_PROMPT_PRESETS } from './_quotaBurnPresets.js';
 
 const QUOTA_BURN_PATH = join('data', 'cos', 'quota-burn.json');

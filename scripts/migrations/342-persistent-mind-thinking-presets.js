@@ -17,8 +17,8 @@
  * the field, and the message answers on the unchanged default route.
  */
 
-import { readFile } from 'fs/promises';
-import { join } from 'path';
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { PERSISTENT_MIND_SCHEMA_VERSION } from '../../server/lib/persistent/persistentMind.js';
 import { createDefaultPersistentMindThinkingPresets } from '../../server/lib/persistent/persistentMindThinkingPresets.js';
 import { atomicWrite, safeJSONParse } from '../../server/lib/fileUtils.js';

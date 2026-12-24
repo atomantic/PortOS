@@ -23,8 +23,8 @@
  * rather than being silently deleted from the user's file here.
  */
 
-import { readFile } from 'fs/promises';
-import { join } from 'path';
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { atomicWrite } from '../../server/lib/fileUtils.js';
 import { applyVideoSpeedProfiles } from '../../server/lib/video/videoSpeedProfiles.js';
 import { LEGACY_VIDEO_BUCKET_KEYS, VIDEO_BUCKETS } from '../../server/lib/mediaModelBuckets.js';

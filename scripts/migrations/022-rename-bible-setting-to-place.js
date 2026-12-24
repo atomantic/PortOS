@@ -44,9 +44,9 @@
  *   - Stage-config key `writers-room-places` (handled by migration 018).
  */
 
-import { readFile, writeFile, unlink, rename, readdir, stat } from 'fs/promises';
-import { join } from 'path';
-import { createHash } from 'crypto';
+import { readFile, writeFile, unlink, rename, readdir, stat } from 'node:fs/promises';
+import { join } from 'node:path';
+import { createHash } from 'node:crypto';
 import { writeJsonAtomic } from './_lib.js';
 
 const md5 = (str) => {

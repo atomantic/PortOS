@@ -22,8 +22,8 @@
  *   score is already present (no longer matches OLD) and skip.
  */
 
-import { readFile, writeFile, stat } from 'fs/promises';
-import { join } from 'path';
+import { readFile, writeFile, stat } from 'node:fs/promises';
+import { join } from 'node:path';
 import { SCORE_500_MILES as NEW_SCORE } from './073-seed-500-miles-score.js';
 
 const SONG_ID = 'seed-500-miles';

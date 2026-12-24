@@ -1,7 +1,7 @@
 /** Add the editable persistent-mind identity and operating prompt. */
 
-import { readFile } from 'fs/promises';
-import { join } from 'path';
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { atomicWrite, safeJSONParse } from '../../server/lib/fileUtils.js';
 import { createDefaultPersistentMindPrompt } from '../../server/lib/persistent/persistentMindPrompt.js';
 

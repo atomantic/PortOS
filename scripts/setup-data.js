@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Seed and repair the data directory from `data.reference/` (`npm run setup:data`).
-import { existsSync, readdirSync, rmdirSync } from 'fs';
-import { join } from 'path';
+import { existsSync, readdirSync, rmdirSync } from 'node:fs';
+import { join } from 'node:path';
 
 import { inspectInstalledPrompts } from './migrations/shippedPromptHashes.js';
 import { seedDataDir } from './lib/seedDataDir.js';

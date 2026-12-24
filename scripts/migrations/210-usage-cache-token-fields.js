@@ -15,8 +15,8 @@
  * exists after activity is recorded, so a missing file is a normal no-op.
  */
 
-import { readFile, rename, writeFile } from 'fs/promises';
-import { join } from 'path';
+import { readFile, rename, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 
 /** Add the additive fields to one provider or model bucket. Returns true if it changed. */
 function seedBucket(bucket) {

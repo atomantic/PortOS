@@ -1,10 +1,10 @@
 // test-memo: git-fixture — Git only runs in temporary repositories created for this suite.
 import { describe, it, expect, vi } from 'vitest';
-import { execFileSync } from 'child_process';
-import { readFileSync, readdirSync, existsSync, mkdtempSync, rmSync, writeFileSync } from 'fs';
-import { tmpdir } from 'os';
-import { join, dirname } from 'path';
-import { pathToFileURL } from 'url';
+import { execFileSync } from 'node:child_process';
+import { readFileSync, readdirSync, existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, dirname } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { createMaintenanceAdmission } from '../server/lib/maintenanceAdmission.js';
 import { createMaintenanceJournal } from '../server/lib/maintenanceJournal.js';
 import * as gitProcess from '../server/lib/execGit.js';

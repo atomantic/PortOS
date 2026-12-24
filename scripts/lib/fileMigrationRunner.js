@@ -1,9 +1,9 @@
 /** Run install file migrations and persist the applied ledger for completed migrations. */
 
-import { readFile, readdir, mkdir, rm, stat, writeFile, rename } from 'fs/promises';
-import { basename, join, dirname } from 'path';
-import { pathToFileURL } from 'url';
-import { randomUUID } from 'crypto';
+import { readFile, readdir, mkdir, rm, stat, writeFile, rename } from 'node:fs/promises';
+import { basename, join, dirname } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { randomUUID } from 'node:crypto';
 import { isDisposableRoot, isWorktreeRoot } from '../../server/lib/dataRoot.js';
 import { scanMigrationFiles } from './migrationFiles.js';
 import {

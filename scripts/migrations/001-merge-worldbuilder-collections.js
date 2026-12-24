@@ -11,8 +11,8 @@
  * Idempotent — a re-run finds no date-suffixed names and exits cleanly.
  */
 
-import { readFile, writeFile } from 'fs/promises';
-import { join } from 'path';
+import { readFile, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 
 const ITEMS_MAX = 5000;
 const NAME_MAX_LENGTH = 80;

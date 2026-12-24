@@ -7,8 +7,8 @@
  * Idempotent and non-destructive: an existing store file is NEVER touched (a user who deleted `scanner` must keep it deleted; a merge would resurrect it), and an unreadable one is left alone (possibly-recoverable user data beats a clean reseed).
  */
 
-import { readFile } from 'fs/promises';
-import { join } from 'path';
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
 // `atomicWrite` (ensureDir + temp + rename), as `_seedStageHelpers.js` and sibling migrations use: a truncated store would make this migration's existence check report `already-present` forever while the store throws "not valid JSON" at module load. It passes a string through unchanged, so the seed lands byte-for-byte.
 import { atomicWrite, pathExists } from '../../server/lib/fileUtils.js';
 

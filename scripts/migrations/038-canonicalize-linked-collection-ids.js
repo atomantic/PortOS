@@ -32,8 +32,8 @@
  * Idempotent: a second run finds every linked id already canonical → no-op.
  */
 
-import { mkdir, readFile, writeFile, rename, stat } from 'fs/promises';
-import { join } from 'path';
+import { mkdir, readFile, writeFile, rename, stat } from 'node:fs/promises';
+import { join } from 'node:path';
 
 // Inlined copies of services/mediaCollections.js — migrations stay
 // dependency-light (importing the service would pull its whole module graph +

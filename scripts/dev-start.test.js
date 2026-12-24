@@ -1,11 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { execFileSync, spawn } from 'child_process';
-import { EventEmitter } from 'events';
-import { basename, join } from 'path';
+import { execFileSync, spawn } from 'node:child_process';
+import { EventEmitter } from 'node:events';
+import { basename, join } from 'node:path';
 import { DEV_PM2_APPS, runDev } from './dev-start.js';
 import { listPm2Processes } from './pm2-start.js';
 
-vi.mock('child_process', () => ({ execFileSync: vi.fn(), spawn: vi.fn() }));
+vi.mock('node:child_process', () => ({ execFileSync: vi.fn(), spawn: vi.fn() }));
 vi.mock('./pm2-start.js', async (importOriginal) => ({
   ...await importOriginal(),
   listPm2Processes: vi.fn()

@@ -1,6 +1,6 @@
-import { mkdtempSync, readFileSync, rmSync } from 'fs';
-import { tmpdir } from 'os';
-import { join } from 'path';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { recordVitestDuration } from './lib/ciTestDiagnosticsFormat.js';
 import { extractCrashedTestFile, hasOtherTestFailures, planCrashRetry, repoRelativeFromCrashPath, spawnNpm } from './lib/ciNpmRunner.js';

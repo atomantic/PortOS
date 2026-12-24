@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 
 const { execFileSync } = vi.hoisted(() => ({ execFileSync: vi.fn() }));
-vi.mock('child_process', () => ({ execFileSync }));
+vi.mock('node:child_process', () => ({ execFileSync }));
 
 let root;
 let subsPath;

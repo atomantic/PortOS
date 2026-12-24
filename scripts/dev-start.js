@@ -1,7 +1,7 @@
 // `npm run dev`: start the PortOS PM2 apps in development mode and tail their logs.
-import { execFileSync, spawn } from 'child_process';
-import { constants } from 'os';
-import { join } from 'path';
+import { execFileSync, spawn } from 'node:child_process';
+import { constants } from 'node:os';
+import { join } from 'node:path';
 import { isDirectlyInvoked } from './lib/directInvocation.js';
 import { PM2_BIN } from './lib/pm2Resolve.js';
 import { redactPaths } from './pm2-daemon-refresh.js';

@@ -4,8 +4,8 @@
  * PortOS versions the same two-repository update behavior after upgrading.
  */
 
-import { readFile } from 'fs/promises';
-import { join } from 'path';
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { atomicWrite, safeJSONParse } from '../../server/lib/fileUtils.js';
 
 const EIDOVERSE_PROCESS_NAME = 'eidoverse-worlds';

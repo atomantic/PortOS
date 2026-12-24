@@ -1,7 +1,7 @@
 /** Backfill the consecutive-pass counter used to end skill review schedules. */
 
-import { readFile, writeFile } from 'fs/promises';
-import { join } from 'path';
+import { readFile, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 
 const REL_PATH = 'data/meatspace/post-review-schedule.json';
 

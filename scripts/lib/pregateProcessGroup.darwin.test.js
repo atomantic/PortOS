@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { spawn } from 'child_process';
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'fs';
-import { tmpdir } from 'os';
-import { dirname, join } from 'path';
-import { pathToFileURL } from 'url';
-import { setTimeout as delay } from 'timers/promises';
+import { spawn } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { setTimeout as delay } from 'node:timers/promises';
 import { usePregateFixture } from './pregateTestFixtures.js';
 
 describe('stage process ownership', () => {

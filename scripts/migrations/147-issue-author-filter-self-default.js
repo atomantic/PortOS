@@ -23,9 +23,9 @@
  * Idempotent: a re-run finds `'self'` (or no stored filter) and makes no change.
  */
 
-import { readFile } from 'fs/promises';
+import { readFile } from 'node:fs/promises';
 import { writeJsonAtomic } from './_lib.js';
-import { join } from 'path';
+import { join } from 'node:path';
 
 const SCHEDULE_REL_PATH = 'data/task-schedule.json';
 const TARGET_TASK_TYPES = ['claim-issue', 'claim-work'];

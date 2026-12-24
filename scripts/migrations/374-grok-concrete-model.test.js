@@ -1,7 +1,7 @@
 import { it, expect } from 'vitest';
-import { mkdtemp, mkdir, writeFile, readFile, rm } from 'fs/promises';
-import { tmpdir } from 'os';
-import { join } from 'path';
+import { mkdtemp, mkdir, writeFile, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import migration from './374-grok-concrete-model.js';
 import { buildCliArgs } from '../../server/lib/cliProviderArgs.js';
 import { buildTuiInvocation } from '../../server/lib/tuiHandshake.js';

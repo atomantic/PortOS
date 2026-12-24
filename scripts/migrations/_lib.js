@@ -40,9 +40,9 @@
  * files so this module is never imported as a migration.
  */
 
-import { readFile, writeFile, unlink, readdir, rename, mkdir, stat } from 'fs/promises';
-import { dirname, join } from 'path';
-import { createHash } from 'crypto';
+import { readFile, writeFile, unlink, readdir, rename, mkdir, stat } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
+import { createHash } from 'node:crypto';
 import { chmodWithPolicy, syncDirectory } from '../../server/lib/fileCore.js';
 import { atomicWrite, readJSONFileStrict } from '../../server/lib/fileUtils.js';
 import { VIDEO_BUCKET_MLX, resolveVideoBucketKey } from '../../server/lib/mediaModelBuckets.js';

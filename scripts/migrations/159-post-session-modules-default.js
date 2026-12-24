@@ -19,8 +19,8 @@
  *   (fresh installs seed the new default on first write).
  */
 
-import { readFile, writeFile } from 'fs/promises';
-import { join } from 'path';
+import { readFile, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 
 const REL_PATH = 'data/meatspace/post-config.json';
 

@@ -19,11 +19,11 @@
  * migration pending for a retry after repair (#9784).
  */
 
-import { createReadStream, createWriteStream } from 'fs';
-import { mkdir, rename, rm, stat } from 'fs/promises';
-import { finished } from 'stream/promises';
-import { createInterface } from 'readline';
-import { join, relative } from 'path';
+import { createReadStream, createWriteStream } from 'node:fs';
+import { mkdir, rename, rm, stat } from 'node:fs/promises';
+import { finished } from 'node:stream/promises';
+import { createInterface } from 'node:readline';
+import { join, relative } from 'node:path';
 import { writeJSONLines } from '../../server/lib/fileUtils.js';
 
 const LEGACY_FILENAME = 'history.json';

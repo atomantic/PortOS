@@ -11,9 +11,9 @@
  * Consumed by scripts/ensure-deps.js (whose installWorkspace scripts/setup.js reuses), update.sh/ps1 and CI
  * (`node scripts/trusted-rebuilds.js server`); a second copy of the list drifts.
  */
-import { execFileSync } from 'child_process';
-import { existsSync, readdirSync } from 'fs';
-import { join } from 'path';
+import { execFileSync } from 'node:child_process';
+import { existsSync, readdirSync } from 'node:fs';
+import { join } from 'node:path';
 import { prepareCliSpawn } from '../server/lib/bufferedSpawn.js';
 import { isDirectlyInvoked } from './lib/directInvocation.js';
 

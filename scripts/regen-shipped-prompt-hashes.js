@@ -9,8 +9,8 @@
  * is upgraded by the migration runner's prompt reconciler. Nothing is ever
  * removed, and nothing is written when the table is already current.
  */
-import { writeFile } from 'fs/promises';
-import { join } from 'path';
+import { writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 
 import {
   advanceShippedHashes,

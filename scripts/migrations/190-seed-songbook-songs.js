@@ -18,8 +18,8 @@
  * the brain reconcile checksum converges across peers.
  */
 
-import { readFile, writeFile, mkdir } from 'fs/promises';
-import { join, dirname } from 'path';
+import { readFile, writeFile, mkdir } from 'node:fs/promises';
+import { join, dirname } from 'node:path';
 
 // Tagged read: 'missing' (ENOENT — safe to treat as an empty store) is NOT the
 // same as 'invalid' (file exists but won't parse — possibly recoverable user

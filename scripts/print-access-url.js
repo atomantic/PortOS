@@ -11,7 +11,7 @@
 import { hasTailscaleCert } from '../lib/tailscale-https.js';
 import { certPaths } from '../lib/certPaths.js';
 import { getTailscaleHttpsUrl, readCertMeta } from '../lib/certMeta.js';
-import { join } from 'path';
+import { join } from 'node:path';
 import { resolveHttpMirrorPortForRoot } from './lib/envFile.js';
 import { PORTS } from '../server/lib/ports.js';
 import { isDirectlyInvoked } from './lib/directInvocation.js';

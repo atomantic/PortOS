@@ -29,8 +29,8 @@
  * writes nothing.
  */
 
-import { readFile, readdir, stat } from 'fs/promises';
-import { join } from 'path';
+import { readFile, readdir, stat } from 'node:fs/promises';
+import { join } from 'node:path';
 import { atomicWrite } from '../../server/lib/fileUtils.js';
 import { ensureStoryboardIds } from '../../server/lib/storyboard/storyboardScenes.js';
 

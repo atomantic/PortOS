@@ -17,8 +17,8 @@
  * data.reference/ seed — an empty runtime store ships nothing.
  */
 
-import { mkdir, readFile, writeFile, stat } from 'fs/promises';
-import { join } from 'path';
+import { mkdir, readFile, writeFile, stat } from 'node:fs/promises';
+import { join } from 'node:path';
 
 const TYPE_SCHEMA_VERSION = 1;
 

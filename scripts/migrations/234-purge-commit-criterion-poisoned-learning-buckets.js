@@ -16,8 +16,8 @@
  * No-op without a learning store or purgeable bucket. Destructive-rerun guard (#2770): opts into the runner's PURGE class (`purge: true`) so a rerun against a lost/rebuilt applied-list is recorded without executing.
  */
 
-import { readFile } from 'fs/promises';
-import { join } from 'path';
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
 
 import { atomicWrite } from '../../server/lib/fileUtils.js';
 import { removeTaskTypeFromLearningData } from '../../server/services/taskLearning/metrics.js';

@@ -9,11 +9,11 @@
  */
 
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { mkdtempSync, rmSync } from 'fs';
-import { mkdir, writeFile, readFile } from 'fs/promises';
-import { tmpdir } from 'os';
-import { join } from 'path';
-import { createHash } from 'crypto';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdir, writeFile, readFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createHash } from 'node:crypto';
 import sharp from 'sharp';
 import migration from './204-heal-swapped-key-reference-fringe.js';
 

@@ -13,10 +13,10 @@
  * Called by: npm run setup (and `npm run setup:llm` directly).
  */
 
-import { execFileSync } from 'child_process';
-import { createInterface } from 'readline';
-import { join } from 'path';
-import { existsSync } from 'fs';
+import { execFileSync } from 'node:child_process';
+import { createInterface } from 'node:readline';
+import { join } from 'node:path';
+import { existsSync } from 'node:fs';
 import { parseEnvFile, upsertEnvKey } from './lib/envFile.js';
 
 const __dirname = import.meta.dirname;

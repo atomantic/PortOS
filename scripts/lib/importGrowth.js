@@ -42,8 +42,8 @@
  * guard reading source; they are not compared to a threshold.
  */
 
-import { existsSync, readFileSync } from 'fs';
-import { join, posix } from 'path';
+import { existsSync, readFileSync } from 'node:fs';
+import { join, posix } from 'node:path';
 import { staticImportSpecifiersFromSource } from '../../server/lib/staticImportGraph.js';
 import { createGuardCorpus } from '../../lib/guardCorpus.js';
 import { runWorktreeGit } from '../../lib/gitWorktree.js';

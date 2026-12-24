@@ -16,8 +16,8 @@
  *   a missing file is a clean no-op. Re-runs detect the score is present and skip.
  */
 
-import { readFile, writeFile, stat } from 'fs/promises';
-import { join } from 'path';
+import { readFile, writeFile, stat } from 'node:fs/promises';
+import { join } from 'node:path';
 
 const SONG_ID = 'seed-500-miles';
 

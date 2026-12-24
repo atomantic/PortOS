@@ -1,9 +1,9 @@
 import { spawn, spawnSync } from 'node:child_process';
 import { EventEmitter } from 'node:events';
 import { PassThrough } from 'node:stream';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, utimesSync, writeFileSync } from 'fs';
-import { tmpdir } from 'os';
-import { delimiter, join } from 'path';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { delimiter, join } from 'node:path';
 import { stripVTControlCharacters } from 'node:util';
 import { describe, expect, it, vi } from 'vitest';
 import { structuredFailureDiagnostics } from './lib/ciTestDiagnosticsFormat.js';
@@ -303,7 +303,7 @@ describe('report launcher subprocess lifecycle (#9804)', () => {
     });
     const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
     vi.useFakeTimers();
-    vi.doMock('child_process', async importOriginal => ({ ...await importOriginal(), spawn: () => child }));
+    vi.doMock('node:child_process', async importOriginal => ({ ...await importOriginal(), spawn: () => child }));
     vi.doMock('node:os', async importOriginal => ({ ...await importOriginal(), tmpdir: () => host }));
     vi.doMock('../server/lib/bufferedSpawn.js', async importOriginal => ({
       ...await importOriginal(), killProcessTree: vi.fn(),

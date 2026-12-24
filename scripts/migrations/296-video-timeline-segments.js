@@ -20,9 +20,9 @@
  * with a lane array is left untouched.
  */
 
-import { existsSync } from 'fs';
-import { readFile } from 'fs/promises';
-import { join } from 'path';
+import { existsSync } from 'node:fs';
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { writeJsonAtomic } from './_lib.js';
 import { normalizeProject, TIMELINE_SCHEMA_VERSION } from '../../server/services/videoTimeline/segments.js';
 

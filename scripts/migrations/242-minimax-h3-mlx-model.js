@@ -9,8 +9,8 @@
  * explicit H3 append is the one new-model exception for this release.
  */
 
-import { readFile } from 'fs/promises';
-import { join } from 'path';
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { atomicWrite } from '../../server/lib/fileUtils.js';
 import { getShippedMediaRegistry } from '../../server/lib/mediaModels.js';
 import {

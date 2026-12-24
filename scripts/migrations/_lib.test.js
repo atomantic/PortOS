@@ -14,9 +14,9 @@
  * migrations 149/152/185/195/201/231 used to re-assert one file at a time).
  */
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { mkdtempSync, rmSync, writeFileSync, readFileSync, readdirSync, mkdirSync, existsSync, statSync, chmodSync } from 'fs';
-import { tmpdir } from 'os';
-import { join } from 'path';
+import { mkdtempSync, rmSync, writeFileSync, readFileSync, readdirSync, mkdirSync, existsSync, statSync, chmodSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 import { applyPromptReplaceMigration, md5, readLayoutsDoc, writeLayoutsDoc, makeSplitMigration, makeProviderSeedMigration, readJsonOrNull, pickGridEntry, makeWidgetSeedMigration, writeTextAtomic, writeJsonAtomic } from './_lib.js';
 import { reconcileShippedProviderModels } from './shippedProviderModels.js';

@@ -20,7 +20,7 @@
  * node_modules at the repo root. DB connection uses standard PG env
  * (PGHOST/PGPORT/PGUSER/PGPASSWORD/PGDATABASE) or pass --port=5432.
  */
-import { execFileSync } from 'child_process';
+import { execFileSync } from 'node:child_process';
 
 const args = process.argv.slice(2);
 const val = (name, def) => {

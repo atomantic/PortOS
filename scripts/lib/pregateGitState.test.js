@@ -1,8 +1,8 @@
 import { describe, it, expect } from 'vitest';
-import { spawnSync } from 'child_process';
-import { pathToFileURL } from 'url';
-import { mkdirSync, readFileSync, rmSync, writeFileSync, symlinkSync, existsSync, lstatSync } from 'fs';
-import { dirname, join } from 'path';
+import { spawnSync } from 'node:child_process';
+import { pathToFileURL } from 'node:url';
+import { mkdirSync, readFileSync, rmSync, writeFileSync, symlinkSync, existsSync, lstatSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { collectPregateInputs } from './pregateGitState.js';
 
 import { REPO_ROOT, usePregateFixture } from './pregateTestFixtures.js';

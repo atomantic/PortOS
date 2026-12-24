@@ -3,8 +3,8 @@
  * said "did not pass" for a cancel and for a red suite alike, so these tests
  * are about the distinction, not about the exit code: both still block.
  */
-import { readFileSync } from 'fs';
-import { join } from 'path';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 
 import { describe, expect, it, vi } from 'vitest';
 

@@ -22,8 +22,8 @@
  * does at load, so disk and memory agree.
  */
 
-import { readFile } from 'fs/promises';
-import { join } from 'path';
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { atomicWrite } from '../../server/lib/fileUtils.js';
 import { applyVideoFinishProfiles, sanitizeFinishProfiles } from '../../server/lib/video/videoFinishProfiles.js';
 import { LEGACY_VIDEO_BUCKET_KEYS, VIDEO_BUCKETS } from '../../server/lib/mediaModelBuckets.js';

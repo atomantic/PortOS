@@ -1,7 +1,7 @@
 /** Remove retired global CoS preset fields while preserving per-job autonomy. */
 
-import { readFile } from 'fs/promises';
-import { join } from 'path';
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { atomicWrite } from '../../server/lib/fileUtils.js';
 
 export const RETIRED_COS_CONFIG_KEYS = [

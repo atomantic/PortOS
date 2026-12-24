@@ -16,11 +16,11 @@
  * workspace lockfile is tracked) and the absence of the delete are asserted too.
  */
 import { describe, expect, it } from 'vitest';
-import { execFileSync } from 'child_process';
-import { createHash } from 'crypto';
-import { mkdtempSync, mkdirSync, writeFileSync, existsSync, rmSync, readFileSync, copyFileSync, utimesSync, renameSync, symlinkSync, lstatSync } from 'fs';
-import { tmpdir } from 'os';
-import { join, relative } from 'path';
+import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { mkdtempSync, mkdirSync, writeFileSync, existsSync, rmSync, readFileSync, copyFileSync, utimesSync, renameSync, symlinkSync, lstatSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, relative } from 'node:path';
 import { cleanWorkspaceDeps, CRITICAL_PACKAGES, installWorkspace, WORKSPACES } from './ensure-deps.js';
 import { writeDependencyHashes } from './lib/dependencyReceipts.js';
 

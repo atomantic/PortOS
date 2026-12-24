@@ -29,7 +29,8 @@
         "ecosystem.config.cjs",
         "lib/**",
         "browser/**",
-        "autofixer/**"
+        "autofixer/**",
+        "scripts/**"
       ],
       "linter": {
         "rules": {

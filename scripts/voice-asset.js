@@ -14,7 +14,7 @@
 //   voice-asset.js verify-archive <archive-name> <file>   exit 0 only when the file matches the pinned Piper archive sha256
 //   voice-asset.js verify-model <asset-name> <file>       exit 0 when a curated catalog asset matches its pinned sha256 (or is custom)
 
-import { readFileSync } from 'fs';
+import { readFileSync } from 'node:fs';
 import {
   piperConfigProblem,
   piperVoiceBaseUrl,

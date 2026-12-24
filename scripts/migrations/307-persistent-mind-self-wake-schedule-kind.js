@@ -1,7 +1,7 @@
 /** Classify durable Persistent Mind self-wakes without inferring from display text. */
 
-import { readFile } from 'fs/promises';
-import { join } from 'path';
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import {
   PERSISTENT_MIND_SCHEMA_VERSION,
   PERSISTENT_MIND_SELF_WAKE_SCHEDULE_KINDS,

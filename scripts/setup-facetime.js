@@ -1,10 +1,10 @@
 // Set up the macOS FaceTime call helpers and, if the user agrees, BlackHole audio devices.
-import { existsSync, mkdirSync, renameSync, rmSync } from 'fs';
+import { existsSync, mkdirSync, renameSync, rmSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { createInterface } from 'node:readline/promises';
-import { dirname, join } from 'path';
-import { homedir } from 'os';
+import { dirname, join } from 'node:path';
+import { homedir } from 'node:os';
 import { commandExists } from '../server/lib/commandExists.js';
 import { isDirectlyInvoked } from './lib/directInvocation.js';
 

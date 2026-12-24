@@ -13,9 +13,9 @@
  * Existing entries in the worktree are left untouched.
  */
 
-import { existsSync, realpathSync } from 'fs';
-import { join, resolve } from 'path';
-import { fileURLToPath } from 'url';
+import { existsSync, realpathSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { formatClaimDependencyStatus } from '../server/services/claimDependencyLock.js';
 import { linkWorktreeDependencies } from '../server/services/worktreeManager.js';
 import { dependencyWorkspaces, inspectWorkspaceDependencies } from './lib/workspaceDependencies.js';

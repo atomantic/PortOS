@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'fs/promises';
-import { tmpdir } from 'os';
-import { join } from 'path';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import migration, { splitPromptMetadata } from './270-cos-task-prompt-split.js';
 import { parseTasksMarkdown, generateTasksMarkdown } from '../../server/lib/legacyTaskMarkdown.js';
 

@@ -2,7 +2,7 @@
  * Add machine-local send audit fields without changing content or deciding
  * delivery. Boot recovery marks orphaned sending attempts delivery_unknown.
  */
-import { join } from 'path';
+import { join } from 'node:path';
 import { writeJsonAtomic } from './_lib.js';
 import { readJSONFileStrict } from '../../server/lib/fileUtils.js';
 

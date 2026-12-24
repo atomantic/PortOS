@@ -27,8 +27,8 @@
  * point-in-time record and must not drift when that module changes.
  */
 
-import { readdir } from 'fs/promises';
-import { join } from 'path';
+import { readdir } from 'node:fs/promises';
+import { join } from 'node:path';
 import { readJSONFile } from '../../server/lib/fileUtils.js';
 import { writeJsonAtomic } from './_lib.js';
 

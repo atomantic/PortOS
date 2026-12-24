@@ -3,7 +3,7 @@
  * upgrade: bounded maintenance converts raw.txt to verified raw.txt.gz lazily.
  * Config is migration-owned and must not have a data.reference seed.
  */
-import { join } from 'path';
+import { join } from 'node:path';
 import { readJSONFileStrict } from '../../server/lib/fileUtils.js';
 import { writeJsonAtomic } from './_lib.js';
 

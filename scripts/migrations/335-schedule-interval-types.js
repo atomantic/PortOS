@@ -17,9 +17,9 @@
  * `weekdaysOnly`, and every other field are preserved.
  */
 
-import { readFile } from 'fs/promises';
+import { readFile } from 'node:fs/promises';
 import { writeJsonAtomic } from './_lib.js';
-import { join } from 'path';
+import { join } from 'node:path';
 import {
   INTERVAL_TYPES,
   decodeIntervalType,

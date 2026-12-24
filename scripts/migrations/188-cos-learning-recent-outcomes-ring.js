@@ -21,8 +21,8 @@
  * array and the version already at 2, so it writes nothing.
  */
 
-import { readFile, writeFile } from 'fs/promises';
-import { join } from 'path';
+import { readFile, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 
 const readJson = async (path, fallback) => {
   const raw = await readFile(path, 'utf-8').catch((err) => {

@@ -29,8 +29,8 @@
  * both directions: older code never touches the field.
  */
 
-import { join } from 'path';
-import { readdir } from 'fs/promises';
+import { join } from 'node:path';
+import { readdir } from 'node:fs/promises';
 import { atomicWrite, readJSONFileStrict } from '../../server/lib/fileUtils.js';
 
 const CACHE_REL = join('data', 'calendar', 'cache');

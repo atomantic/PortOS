@@ -29,11 +29,11 @@
  *   --force          regenerate even if meta says nothing changed
  *   --self-signed    skip Tailscale attempt and go straight to self-signed
  */
-import { execFileSync } from 'child_process';
-import { createSecureContext } from 'tls';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'fs';
-import { networkInterfaces } from 'os';
-import { join } from 'path';
+import { execFileSync } from 'node:child_process';
+import { createSecureContext } from 'node:tls';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { networkInterfaces } from 'node:os';
+import { join } from 'node:path';
 import { findTailscale, hasOnlySandboxedTailscale } from '../server/lib/tailscale.js';
 import { hasTailscaleCert } from '../lib/tailscale-https.js';
 import { certPaths } from '../lib/certPaths.js';

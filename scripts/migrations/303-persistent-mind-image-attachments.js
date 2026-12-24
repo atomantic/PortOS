@@ -1,7 +1,7 @@
 /** Add the bounded pending-attachment index to Persistent Mind state. */
 
-import { readFile } from 'fs/promises';
-import { join } from 'path';
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { PERSISTENT_MIND_SCHEMA_VERSION } from '../../server/lib/persistent/persistentMind.js';
 import { atomicWrite, safeJSONParse } from '../../server/lib/fileUtils.js';
 

@@ -1,7 +1,7 @@
 /** Give every existing persistent-mind runtime slice its stable trajectory id. */
 
-import { readFile } from 'fs/promises';
-import { join } from 'path';
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { PERSISTENT_MIND_SCHEMA_VERSION } from '../../server/lib/persistent/persistentMind.js';
 import { PERSISTENT_MIND_ID } from '../../server/lib/persistent/persistentMindTrajectory.js';
 import { atomicWrite } from '../../server/lib/fileUtils.js';

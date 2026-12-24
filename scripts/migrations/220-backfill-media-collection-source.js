@@ -18,8 +18,8 @@
  * Idempotent: a record that already carries a `source` is skipped.
  */
 
-import { readdir, readFile, writeFile, rename } from 'fs/promises';
-import { join } from 'path';
+import { readdir, readFile, writeFile, rename } from 'node:fs/promises';
+import { join } from 'node:path';
 
 // Frozen snapshot of the markers as of #3311, kept INLINE (not imported from `client/src/lib/mediaCollectionList.js` / `services/mediaCollections.js`):
 // a migration is a point-in-time transform and must not shift if those lists evolve.

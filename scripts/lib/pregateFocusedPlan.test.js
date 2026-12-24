@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
-import { spawnSync } from 'child_process';
-import { mkdirSync, readFileSync, rmSync } from 'fs';
-import { dirname, join } from 'path';
+import { spawnSync } from 'node:child_process';
+import { mkdirSync, readFileSync, rmSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { getAlwaysRunTests } from './ciPlanRules.js';
 import { resolvePlanStages, uncoveredSuites, workflowLintSelected } from './pregateStages.js';
 import { OVERFLOW_RUN_LIMIT, PAGE_OWNER_CAP, RELATED_SUITE_CAP, SECOND_HOP_RUN_CAP } from './nearestTests.js';

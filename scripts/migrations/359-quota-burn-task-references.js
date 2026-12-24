@@ -31,8 +31,8 @@
  * here dispatches anything, so no run is ever added.
  */
 
-import { readFile } from 'fs/promises';
-import { join } from 'path';
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { atomicWrite } from '../../server/lib/fileCore.js';
 import { planLegacyStepConversion, readLegacyStep } from './_quotaBurnLegacySteps.js';
 

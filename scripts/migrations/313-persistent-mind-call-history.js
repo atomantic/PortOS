@@ -7,8 +7,8 @@
  * wakes its mind still reads as migrated instead of pending forever.
  */
 
-import { readFile } from 'fs/promises';
-import { join } from 'path';
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { PERSISTENT_MIND_SCHEMA_VERSION } from '../../server/lib/persistent/persistentMind.js';
 import { atomicWrite, safeJSONParse } from '../../server/lib/fileUtils.js';
 

@@ -5,7 +5,7 @@
  * and packages.
  */
 
-import { appendFileSync } from 'fs';
+import { appendFileSync } from 'node:fs';
 
 /**
  * Append a `name=value` line to one of Actions' command files. Newlines and

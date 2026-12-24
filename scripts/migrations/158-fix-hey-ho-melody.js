@@ -28,8 +28,8 @@
  *   `data/rounds.json` / `rounds` key.
  */
 
-import { readFile, writeFile, stat } from 'fs/promises';
-import { join } from 'path';
+import { readFile, writeFile, stat } from 'node:fs/promises';
+import { join } from 'node:path';
 import { SEED_ROUNDS } from '../../server/services/rounds.js';
 
 const ROUND_ID = 'seed-hey-ho-nobody-home';

@@ -33,8 +33,8 @@
  * copies nothing.
  */
 
-import { readdir, readFile, copyFile, mkdir, stat } from 'fs/promises';
-import { dirname, join } from 'path';
+import { readdir, readFile, copyFile, mkdir, stat } from 'node:fs/promises';
+import { dirname, join } from 'node:path';
 
 const RUN_DIRS = ['runs', 'grok'];
 const CLIP_NAME = 'source-video.mp4';

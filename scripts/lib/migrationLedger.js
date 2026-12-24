@@ -1,7 +1,7 @@
 /** Read the applied file-migration ledger and identify pending migrations without loading the migration runner. */
 
-import { readFile, rename, stat } from 'fs/promises';
-import { join } from 'path';
+import { readFile, rename, stat } from 'node:fs/promises';
+import { join } from 'node:path';
 import { resolveInstallRoot } from '../../server/lib/dataRoot.js';
 
 // The read side of the migration ledger, split out of scripts/run-migrations.js

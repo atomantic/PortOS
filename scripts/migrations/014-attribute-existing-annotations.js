@@ -19,11 +19,11 @@
  * it, so the user's pre-multi-author notes would become unrecoverable.
  */
 
-import { readFile, writeFile } from 'fs/promises';
-import { existsSync } from 'fs';
-import { join } from 'path';
-import os from 'os';
-import crypto from 'crypto';
+import { readFile, writeFile } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
+import os from 'node:os';
+import crypto from 'node:crypto';
 
 // Mirrors `safeJSONParse` in server/lib/fileUtils.js — a syntactically corrupt
 // instances.json must NOT crash the migration runner, otherwise this fix would

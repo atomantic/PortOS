@@ -45,9 +45,9 @@
  * JSON files directly.
  */
 
-import { readFile, writeFile, rename } from 'fs/promises';
-import { existsSync } from 'fs';
-import { join } from 'path';
+import { readFile, writeFile, rename } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
 
 const UNKNOWN_INSTANCE = 'unknown';
 

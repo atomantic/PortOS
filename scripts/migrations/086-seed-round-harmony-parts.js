@@ -21,8 +21,8 @@
  *   skip. Mirrors migration 076 (the same backfill for 500 Miles).
  */
 
-import { readFile, writeFile, stat } from 'fs/promises';
-import { join } from 'path';
+import { readFile, writeFile, stat } from 'node:fs/promises';
+import { join } from 'node:path';
 import { SEED_ROUND_SCORE_PARTS } from '../../server/services/rounds.js';
 
 const fileExists = (path) => stat(path).then(() => true, (err) => {

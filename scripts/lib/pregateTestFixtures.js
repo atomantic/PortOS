@@ -1,11 +1,11 @@
 /** Shared plans and isolated Git repositories for pregate tests. */
 
 import { afterAll, afterEach, beforeAll, beforeEach } from 'vitest';
-import { execFileSync, spawnSync } from 'child_process';
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'fs';
-import { tmpdir } from 'os';
-import { cp } from 'fs/promises';
-import { delimiter, dirname, join, relative } from 'path';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { cp } from 'node:fs/promises';
+import { delimiter, dirname, join, relative } from 'node:path';
 import { destroyGitSandbox, makeGitSandbox } from '../../server/lib/gitTestRepo.js';
 import { staticImportClosure, toModuleKey } from '../../server/lib/staticImportGraph.js';
 import { WINDOWS_CONTRACT_TESTS } from './ciPlanRules.js';

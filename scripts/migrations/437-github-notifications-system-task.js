@@ -22,8 +22,8 @@
  * schedule entry is then kept so the move can be retried.
  */
 
-import { existsSync } from 'fs';
-import { join } from 'path';
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
 import { readJsonOrNull, writeJsonAtomic } from './_lib.js';
 
 const SCHEDULE_REL = 'data/cos/task-schedule.json';

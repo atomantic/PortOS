@@ -20,8 +20,8 @@
  * Idempotent — re-runs are a no-op once the block is present.
  */
 
-import { readFile, writeFile } from 'fs/promises';
-import { join } from 'path';
+import { readFile, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 
 const TEMPLATE_REL_PATH = 'data/prompts/stages/cd-evaluate.md';
 

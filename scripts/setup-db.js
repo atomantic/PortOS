@@ -9,10 +9,10 @@
  * Called by: npm run setup, npm run update, npm start, npm run dev
  */
 
-import { execFileSync } from 'child_process';
-import { existsSync, realpathSync } from 'fs';
-import { createRequire } from 'module';
-import { dirname, join } from 'path';
+import { execFileSync } from 'node:child_process';
+import { existsSync, realpathSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { dirname, join } from 'node:path';
 import { parseEnvFile } from './lib/envFile.js';
 import databaseSettings from './lib/databaseSettings.cjs';
 import { resolveBashBinary } from '../server/lib/bashResolver.js';

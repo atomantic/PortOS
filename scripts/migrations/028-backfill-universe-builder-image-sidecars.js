@@ -29,8 +29,8 @@
  * are silently skipped, not treated as errors.
  */
 
-import { readFile, writeFile, stat } from 'fs/promises';
-import { join } from 'path';
+import { readFile, writeFile, stat } from 'node:fs/promises';
+import { join } from 'node:path';
 
 const readJson = async (path) => {
   const raw = await readFile(path, 'utf-8').catch((err) => {

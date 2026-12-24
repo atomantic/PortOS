@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 // `npm run lint`: run Biome over the lintable workspaces, as pregate and CI do.
 
-import { spawn } from 'child_process';
-import { existsSync } from 'fs';
-import { join } from 'path';
+import { spawn } from 'node:child_process';
+import { existsSync } from 'node:fs';
+import { join } from 'node:path';
 import { isDirectlyInvoked } from './lib/directInvocation.js';
 import {
   CLIENT_LINT_RE,

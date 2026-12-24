@@ -21,8 +21,8 @@
  * restore settings from it that the live file has since moved past.
  */
 
-import { readFile, rm } from 'fs/promises';
-import { join } from 'path';
+import { readFile, rm } from 'node:fs/promises';
+import { join } from 'node:path';
 import { atomicWrite } from '../../server/lib/fileUtils.js';
 
 const STATE_PATH = join('data', 'cos', 'state.json');
