@@ -33,6 +33,7 @@ export default function PersonalityMap({ traits, confidence, providers, onAnalyz
   const selectedProvider = pickedProvider ?? startingSelection(providers);
   const [showDetails, setShowDetails] = useState(false);
   const [analysisContext, setAnalysisContext] = useState(null);
+  const [analysisNotes, setAnalysisNotes] = useState('');
 
   const handleAnalyze = async () => {
     if (!selectedProvider) {
@@ -51,6 +52,8 @@ export default function PersonalityMap({ traits, confidence, providers, onAnalyz
       toast.error(result.error);
     } else {
       setAnalysisContext(result.context ?? null);
+      // Raw model output: React throws on an object child.
+      setAnalysisNotes(typeof result.analysisNotes === 'string' ? result.analysisNotes : '');
       toast.success('Traits analyzed successfully');
       onAnalyze?.();
     }
@@ -119,6 +122,9 @@ export default function PersonalityMap({ traits, confidence, providers, onAnalyz
           </button>
         )}
       </div>
+
+      {/* Always mounted: a screen reader announces a change in a status region, not a new region. */}
+      <p role="status" className="mb-4 empty:mb-0 text-sm text-port-text-muted wrap-anywhere">{analysisNotes}</p>
 
       {!hasTraits ? (
         <div className="text-center py-8">

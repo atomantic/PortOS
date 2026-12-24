@@ -475,6 +475,9 @@ export async function analyzeImportedData(source, rawData, providerId, model) {
   return analyzeWithPrompt(prompt, providerId, model, source, parsedData);
 }
 
+// `behavioral` holds the test suites: no prompt, analysis or export reads a document saved there.
+const savedCategory = (category) => documentCategoryEnum.exclude(['behavioral']).safeParse(category).data ?? 'enrichment';
+
 /**
  * Save imported analysis as a document. Replaces a same-named document unless
  * `createOnly`, which throws a 409 instead: pass it for any save no one confirmed.
@@ -483,7 +486,7 @@ export async function saveImportAsDocument(source, suggestedDoc, { createOnly = 
   const { content } = suggestedDoc;
   // A model may have written these: keep them inside what documentMetaSchema accepts.
   const title = typeof suggestedDoc.title === 'string' ? suggestedDoc.title.slice(0, 200) : '';
-  const category = documentCategoryEnum.safeParse(suggestedDoc.category).data ?? 'enrichment';
+  const category = savedCategory(suggestedDoc.category);
   const filename = documentFilenameSchema.parse(suggestedDoc.filename);
 
   // Check if document already exists
@@ -624,7 +627,7 @@ export async function analyzeAssessment(content, { providerId, model, effort } =
     const suggestion = {
       filename,
       title: typeof doc.title === 'string' && doc.title ? doc.title : filename.replace(/\.md$/i, ''),
-      category: documentCategoryEnum.safeParse(doc.category).data ?? 'enrichment',
+      category: savedCategory(doc.category),
       content: doc.content
     };
     const failure = await saveImportAsDocument('interview', suggestion, { createOnly: true })

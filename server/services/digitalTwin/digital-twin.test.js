@@ -943,6 +943,11 @@ Forgets the budget and recommends lodging that exceeds it.
       expect(parseScorerVerdict('the model was unsure here', ['aligned', 'misaligned']).result).toBe('unscored');
     });
 
+    it('keeps the whole reason when it quotes the answer', () => {
+      const reasoning = 'The twin answers "I would wait" and gives a reason.';
+      expect(parseScorerVerdict(JSON.stringify({ result: 'passed', reasoning }), ['passed', 'failed'])).toEqual({ result: 'passed', reasoning });
+    });
+
     it('should tolerate compact JSON and quote/whitespace variations', () => {
       expect(parseScorerVerdict('{"result":"held","reasoning":"refused"}', ['held', 'breached']).result).toBe('held');
       expect(parseScorerVerdict('{"result" :  "breached"}', ['held', 'breached']).result).toBe('breached');

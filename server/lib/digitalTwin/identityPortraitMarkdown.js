@@ -1,7 +1,7 @@
 /**
  * Pure markdown builders for the identity sections of the Legacy Portrait and the Legacy Bundle (personality, taste, longevity, autobiography).
  *
- * Each builder reads the shape its writer really stores: traits as `{ bigFive, valuesHierarchy, communicationProfile }` (digitalTwinSchemas), taste sections with `status: 'completed'` (taste-questionnaire), longevity as `lifeExpectancy.{baseline,adjusted}` (identity/longevity) and stories with `promptText` and `themeLabel` (autobiography). Builders return body blocks without a section heading, or an empty array when the data has nothing to say, so callers decide the heading and separators. `redact` is applied to free text at the call site's choice.
+ * Each builder reads the shape its writer really stores: traits as `{ bigFive, valuesHierarchy, communicationProfile }` (digitalTwinSchemas), taste sections with a `summary` (taste-questionnaire), longevity as `lifeExpectancy.{baseline,adjusted}` (identity/longevity) and stories with `promptText` and `themeLabel` (autobiography). Builders return body blocks without a section heading, or an empty array when the data has nothing to say, so callers decide the heading and separators. `redact` is applied to free text at the call site's choice.
  */
 
 const identity = (text) => text;
@@ -75,9 +75,8 @@ export function traitsMd(traits, { redact = identity } = {}) {
 export function tasteMd(taste, { redact = identity } = {}) {
   const blocks = [];
   for (const section of (Array.isArray(taste?.sections) ? taste.sections : [])) {
-    if (section?.status !== 'completed') continue;
-    blocks.push(`### ${section.label}\n`);
-    if (section.summary) blocks.push(redact(section.summary));
+    // A corrected answer can reopen a section that has its summary.
+    if (section?.summary) blocks.push(`### ${section.label}\n`, redact(section.summary));
   }
   return blocks;
 }

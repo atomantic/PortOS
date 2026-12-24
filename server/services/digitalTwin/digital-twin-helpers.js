@@ -58,8 +58,10 @@ export function parseScorerVerdict(response, verdicts) {
     ? allowed.find((v) => v === parsed.result.trim().toLowerCase())
     : allowed.find((v) => new RegExp(`(?:^|[\\n{,])[\\s*_-]*"?result"?\\s*:\\s*"?${v}(?![\\w-])`, 'i').test(response));
   if (!result) return unscored("The scorer's reply had no readable verdict.");
-  const reasoningMatch = response.match(/"reasoning":\s*"([^"]+)"/);
-  return { result, reasoning: reasoningMatch ? reasoningMatch[1] : response.substring(0, 200) };
+  const reasoning = typeof parsed?.reasoning === 'string' && parsed.reasoning.trim()
+    ? parsed.reasoning
+    : response.match(/"reasoning":\s*"([^"]+)"/)?.[1];
+  return { result, reasoning: reasoning ?? response.substring(0, 200) };
 }
 
 /**

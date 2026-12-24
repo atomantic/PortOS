@@ -88,6 +88,19 @@ describe('PersonalityMap ranked values', () => {
   });
 });
 
+describe('PersonalityMap analysis note', () => {
+  it.each([
+    ['The documents say little about Neuroticism.', 'The documents say little about Neuroticism.'],
+    [{ weak: ['N'] }, ''],
+  ])('shows %s after a run as "%s"', async (analysisNotes, shown) => {
+    analyzeDigitalTwinTraits.mockResolvedValueOnce({ traits: TRAITS, analysisNotes });
+    render(<PersonalityMap traits={null} confidence={null} providers={PROVIDERS} />);
+    fireEvent.click(screen.getByText('Analyze Traits'));
+    await waitFor(() => expect(toast.success).toHaveBeenCalled());
+    expect(screen.getByRole('status').textContent).toBe(shown);
+  });
+});
+
 describe('PersonalityMap context chip', () => {
   it.each([
     [true, 1],

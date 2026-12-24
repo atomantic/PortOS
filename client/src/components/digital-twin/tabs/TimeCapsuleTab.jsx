@@ -466,7 +466,7 @@ export default function TimeCapsuleTab({ onRefresh: _onRefresh }) {
         <div className="flex items-start gap-3">
           <Calendar size={16} className="mt-0.5 shrink-0 text-gray-600" />
           <div>
-            <p className="text-gray-400 mb-1">Time capsules preserve a complete snapshot of your digital twin — documents, traits, goals, genome markers, autobiography stories, and test history.</p>
+            <p className="text-gray-400 mb-1">Time capsules preserve a snapshot of your digital twin — documents, traits, goals, a count of your genome markers, autobiography stories, and test history.</p>
             <p>Create snapshots at meaningful moments to track how your identity evolves over time.</p>
           </div>
         </div>
