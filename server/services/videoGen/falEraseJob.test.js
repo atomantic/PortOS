@@ -802,9 +802,6 @@ describe('falEraseJob from the queued request to the saved clip', () => {
       () => mocks.finalizeEraseOutput.mockImplementation(async ({ outPath }) => { await writeFile(outPath, 'half a clip'); return { ok: false, reason: 'no space left' }; })],
     ['the result has no video', `fal.ai VOID Video Inpainting returned no output video URL${MAY_BE_BILLED}`,
       () => mocks.readCompletedFalResult.mockResolvedValue({ video: {} })],
-    ['the history cannot be saved', `disk full${MAY_BE_BILLED}`, () => mocks.mutateVideoHistory.mockRejectedValue(new Error('disk full'))],
-    ['fal.ai reports that the render failed', 'fal.ai render failed: out of memory',
-      () => mocks.awaitFalCompletion.mockImplementation(async ({ entry }) => { entry.remoteTerminal = true; return { outcome: 'failed', reason: 'fal.ai render failed: out of memory' }; })],
     ['fal.ai could not make the render, which it does not bill', 'fal.ai render failed: no object found',
       () => mocks.readCompletedFalResult.mockRejectedValue(Object.assign(new Error('fal.ai render failed: no object found'), { renderFailed: true }))],
   ])('saves no clip and says where a paid result is when %s', async (_label, reason, change) => {

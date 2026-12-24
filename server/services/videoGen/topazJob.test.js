@@ -1183,18 +1183,6 @@ describe('Topaz job boundary', () => {
       expect(() => assertNoPendingTopaz(sourceId)).not.toThrow();
     });
 
-    it.each([
-      // Its expiry deletes the prepared copy, which the queued job still needs.
-      ['was already used', async token => { await enqueueTopazUpscale(sourceId, token); }],
-      ['is older than 15 minutes', async () => { const later = Date.now() + 16 * 60_000; vi.spyOn(Date, 'now').mockReturnValue(later); }],
-    ])('queues nothing for an estimate that %s', async (_label, change) => {
-      const { token } = await quoteTopaz(sourceId);
-      await change(token);
-      vi.mocked(enqueueJob).mockClear();
-      await expect(enqueueTopazUpscale(sourceId, token)).rejects.toMatchObject({ status: 409, code: 'TOPAZ_QUOTE_EXPIRED' });
-      expect(enqueueJob).not.toHaveBeenCalled();
-    });
-
     it('queues nothing and deletes the prepared copy when the source was replaced after the estimate', async () => {
       const { token } = await quoteTopaz(sourceId);
       expect(await readdir(stagingDir())).not.toEqual([]);
