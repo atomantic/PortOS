@@ -212,27 +212,24 @@ export async function applyReconciliation(plan) {
 
 /**
  * Stage a projection: bump the named rows' revisions and record the snapshot
- * each route is ABOUT to receive, in one transaction. The file write happens
- * after this returns; {@link acknowledgeProjection} closes the loop.
+ * each route is ABOUT to receive. The file write happens after the caller's
+ * transaction commits; {@link acknowledgeProjection} closes the loop.
  */
-export async function commitPendingProjection(projections) {
-  if (projections.length === 0) return;
-  await withTransaction(async (client) => {
-    for (const { providerId, owned } of projections) {
-      const { rows } = await client.query(
-        `UPDATE ai_route_bindings SET pending = $1, updated_at = NOW() WHERE provider_id = $2
-           RETURNING binding_id`,
-        [toPgJson(owned), providerId],
-      );
-      if (rows.length === 0) continue;
-      const { rows: bumped } = await client.query(
-        'UPDATE ai_harness_bindings SET revision = revision + 1, updated_at = NOW() WHERE id = $1 RETURNING revision',
-        [rows[0].binding_id],
-      );
-      await client.query('UPDATE ai_route_bindings SET pending_revision = $1 WHERE provider_id = $2',
-        [bumped[0]?.revision ?? null, providerId]);
-    }
-  });
+async function stageProjections(client, projections) {
+  for (const { providerId, owned } of projections) {
+    const { rows } = await client.query(
+      `UPDATE ai_route_bindings SET pending = $1, updated_at = NOW() WHERE provider_id = $2
+         RETURNING binding_id`,
+      [toPgJson(owned), providerId],
+    );
+    if (rows.length === 0) continue;
+    const { rows: bumped } = await client.query(
+      'UPDATE ai_harness_bindings SET revision = revision + 1, updated_at = NOW() WHERE id = $1 RETURNING revision',
+      [rows[0].binding_id],
+    );
+    await client.query('UPDATE ai_route_bindings SET pending_revision = $1 WHERE provider_id = $2',
+      [bumped[0]?.revision ?? null, providerId]);
+  }
 }
 
 /** Promote every named route's pending snapshot to `projected`. */
@@ -246,8 +243,6 @@ export async function acknowledgeProjection(providerIds) {
   );
 }
 
-/** Repoint one binding at another connection. Revision-checked by the caller. */
-/** Attach a binding to a freshly cloned connection (the unlink half). */
 /**
  * Fold duplicate service instances into one (`planServiceInstanceMerges`):
  * write the survivor, move every binding off the folded rows onto it (each on
@@ -288,27 +283,39 @@ export async function deleteConnection(connectionId) {
 // would only add a second place for the merge rules to live.
 
 /**
- * Write a connection's user-editable settings and bump its revision.
+ * Write a connection's user-editable settings, bump its revision, and stage
+ * the snapshot each of its routes is about to receive — all or nothing. A row
+ * saved without its pending snapshots could not be recovered after a crash: it
+ * no longer holds the value the provider file still has (#26449).
  *
  * `catalog` is written here too because a refresh is a connection-level edit,
  * not a per-route one — see `refreshServiceCatalog`.
  *
+ * @param {object} connection
+ * @param {{providerId: string, owned: object}[]} [projections] - omitted by an
+ *   edit that changes no connection-owned value
  * @returns {Promise<number|null>} the new revision, or `null` if the row is gone
  */
-export async function saveConnectionSettings({ id, label, transports, credentials, catalog, plan, enabled, credentialVia }) {
-  const { rows } = await query(
-    `UPDATE ai_connections
-        SET label = $2, transports = $3, credentials = $4, catalog = $5,
-            plan = COALESCE($6, plan), enabled = COALESCE($7, enabled),
-            credential_via = COALESCE($8, credential_via),
-            revision = revision + 1, updated_at = NOW()
-      WHERE id = $1
-      RETURNING revision`,
-    [id, label ?? '', toPgJson(transports || {}), toPgJson(credentials || {}),
-      toPgJson(catalog || { state: 'unknown', models: [] }),
-      plan ?? null, typeof enabled === 'boolean' ? enabled : null, credentialVia ?? null],
-  );
-  return rows[0]?.revision ?? null;
+export async function saveConnectionSettings(
+  { id, label, transports, credentials, catalog, plan, enabled, credentialVia }, projections = [],
+) {
+  return withTransaction(async (client) => {
+    const { rows } = await client.query(
+      `UPDATE ai_connections
+          SET label = $2, transports = $3, credentials = $4, catalog = $5,
+              plan = COALESCE($6, plan), enabled = COALESCE($7, enabled),
+              credential_via = COALESCE($8, credential_via),
+              revision = revision + 1, updated_at = NOW()
+        WHERE id = $1
+        RETURNING revision`,
+      [id, label ?? '', toPgJson(transports || {}), toPgJson(credentials || {}),
+        toPgJson(catalog || { state: 'unknown', models: [] }),
+        plan ?? null, typeof enabled === 'boolean' ? enabled : null, credentialVia ?? null],
+    );
+    if (rows.length === 0) return null;
+    await stageProjections(client, projections);
+    return rows[0].revision;
+  });
 }
 
 /**
@@ -329,5 +336,3 @@ export async function applyServiceColumnBackfill(entries) {
     }
   });
 }
-
-/** Record the canonical→executable model aliases a refresh observed on a route. */

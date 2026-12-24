@@ -42,7 +42,6 @@ const store = {
   writeGraph: vi.fn().mockResolvedValue({ connections: 1, bindings: 0, routes: 0 }),
   applyReconciliation: vi.fn().mockResolvedValue(undefined),
   applyServiceColumnBackfill: vi.fn().mockResolvedValue(undefined),
-  commitPendingProjection: vi.fn().mockResolvedValue(undefined),
   acknowledgeProjection: vi.fn().mockResolvedValue(undefined),
   deleteConnection: vi.fn(),
   mergeServiceInstances: vi.fn().mockResolvedValue(undefined),
@@ -270,7 +269,7 @@ describe('PATCH /api/providers/services/:slug', () => {
     expect(res.status).toBe(200);
     expect(store.saveConnectionSettings).toHaveBeenCalledWith(expect.objectContaining({
       id: NIM_FREE, plan: 'paid', enabled: false, credentials: { apiKey: 'example-nim-key' },
-    }));
+    }), []);
   });
 
   it('refuses a stale revision, an unsupported plan and an echoed redaction placeholder', async () => {
@@ -285,7 +284,7 @@ describe('PATCH /api/providers/services/:slug', () => {
 
   it('drops the stored secret when an instance switches to bootstrap', async () => {
     await request(app()).patch('/api/providers/services/opencode-zen').send({ expectedRevision: 1, credentialVia: 'bootstrap' });
-    expect(store.saveConnectionSettings).toHaveBeenCalledWith(expect.objectContaining({ id: ZEN_FREE, credentials: {}, credentialVia: 'bootstrap' }));
+    expect(store.saveConnectionSettings).toHaveBeenCalledWith(expect.objectContaining({ id: ZEN_FREE, credentials: {}, credentialVia: 'bootstrap' }), []);
   });
 });
 
