@@ -1,8 +1,10 @@
 /** FableLoom workflow record lookup, stage options, and request-scoped AI status. */
 
+import { CHARS_PER_TOKEN, usableInputTokens } from '../../lib/contextBudget.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { startAIOp } from '../aiStatusEvents.js';
-import { runStagedLLM } from '../stageRunner.js';
+import { buildPrompt } from '../promptService.js';
+import { resolveStageContext, runStagedLLM } from '../stageRunner.js';
 import { getLoom } from './records.js';
 
 export const aiShapeError = (message) =>
@@ -22,6 +24,57 @@ export const llmOptions = ({ providerId, model, effort } = {}, source) => ({
   ...(effort ? { effortOverride: effort } : {}),
 });
 
+export const editorialLlmOptions = (route, source) => ({
+  ...llmOptions(route, source),
+  // The prompt is budgeted against this exact resolved route. A smaller
+  // proactive/runtime fallback could silently exceed its context.
+  allowFallback: false,
+});
+
+// --- Prompt budget for the steps that must read the whole story --------------
+
+const EDITORIAL_PROMPT_HARD_MAX_CHARS = 1_000_000;
+const EDITORIAL_OUTPUT_RESERVE_TOKENS = 8_000;
+
+export const editorialPromptBudgetChars = (contextWindow) => Math.min(
+  EDITORIAL_PROMPT_HARD_MAX_CHARS,
+  usableInputTokens({
+    contextWindow,
+    outputReserveTokens: EDITORIAL_OUTPUT_RESERVE_TOKENS,
+  }) * CHARS_PER_TOKEN,
+);
+
+export const editorialPromptCharacterCount = (variables) => Object.values(variables).reduce((total, value) => (
+    total + (typeof value === 'string' ? value.length : 0)
+  ), 0);
+
+export const assertEditorialPromptBudget = (variables, maxChars = EDITORIAL_PROMPT_HARD_MAX_CHARS) => {
+  const characterCount = editorialPromptCharacterCount(variables);
+  if (characterCount > maxChars) {
+    throw new ServerError(
+      `This story needs ${characterCount.toLocaleString()} prompt characters, above the selected model's ${maxChars.toLocaleString()}-character single-editor limit. Shorten the series, choose a larger-context model, or review it in smaller sections.`,
+      { status: 413, code: 'FABLELOOM_EDITORIAL_CONTEXT_TOO_LARGE' },
+    );
+  }
+  return variables;
+};
+
+export const renderEditorialPrompt = async (
+  stage,
+  variables,
+  maxPromptChars,
+  { buildPromptFn = buildPrompt } = {},
+) => {
+  const prompt = await buildPromptFn(stage, variables);
+  assertEditorialPromptBudget({ renderedPrompt: prompt }, maxPromptChars);
+  return prompt;
+};
+
+export const resolveEditorialPromptBudgetChars = async (stage, route, source) => {
+  const { contextWindow } = await resolveStageContext(stage, editorialLlmOptions(route, source));
+  return editorialPromptBudgetChars(contextWindow);
+};
+
 // FableLoom edits are one HTTP request but can spend minutes inside a TUI. The
 // operation id is minted by the requesting view, so status frames cannot be
 // mistaken for a different loom or a stale run in another tab. The normal
@@ -38,10 +91,12 @@ export const createLoomAiStatus = (route, { action, label }) => route.operationI
   : null;
 
 export const runLoomAi = (stage, variables, route, {
-  action, label, source, status: existingStatus = null, complete = true,
+  action, label, source, status: existingStatus = null, complete = true, wholeStory = false,
 }) => {
   const status = existingStatus || createLoomAiStatus(route, { action, label });
-  const options = llmOptions(route, source);
+  // `wholeStory` steps judge or replace the full text, so a story that does not
+  // fit the selected model is refused here instead of being cut.
+  const options = wholeStory ? editorialLlmOptions(route, source) : llmOptions(route, source);
   if (status) {
     options.onRunCreated = (runId, meta = {}) => status.update(
       'running',
@@ -59,7 +114,12 @@ export const runLoomAi = (stage, variables, route, {
       { runId },
     );
   }
-  return runStagedLLM(stage, variables, options).then((result) => {
+  const run = wholeStory
+    ? resolveEditorialPromptBudgetChars(stage, route, source)
+      .then((maxChars) => renderEditorialPrompt(stage, variables, maxChars))
+      .then(() => runStagedLLM(stage, variables, options))
+    : runStagedLLM(stage, variables, options);
+  return run.then((result) => {
     if (complete) status?.complete('AI response ready', { runId: result.runId, shellReady: false });
     return result;
   }, (error) => {

@@ -8,37 +8,20 @@ import { ServerError } from '../../lib/errorHandler.js';
 import { describeGraphForPrompt } from '../../lib/fableLoom/fableLoomGraph.js';
 import { describeStoryOutlineForPrompt } from '../../lib/fableLoom/fableLoomOutline.js';
 import { buildLoomPlaythroughPromptDigest } from '../../lib/fableLoom/fableLoomPlaytest.js';
-import { CHARS_PER_TOKEN, usableInputTokens } from '../../lib/contextBudget.js';
 import { buildCastIntegrityReport } from '../../lib/characterIntegrity.js';
 import { renderCastIntegrity } from '../../lib/castIntegrityPrompt.js';
 import { renderStoryCanonDigest } from '../../lib/universe/universePromptRenderers.js';
 import { renderSeriesDesign } from '../../lib/story/storyArc.js';
-import { buildPrompt } from '../promptService.js';
-import { resolveStageContext } from '../stageRunner.js';
 import { findLoomUniverse } from './linkedRecords.js';
 import { listVoiceProfiles } from '../voice/profiles.js';
 import { isNonBlankStr } from '../../lib/textUtils.js';
 
-const EDITORIAL_PROMPT_HARD_MAX_CHARS = 1_000_000;
-const EDITORIAL_OUTPUT_RESERVE_TOKENS = 8_000;
 // The cast-integrity block is CARVED OUT of the editorial prompt budget, never
 // added beside it (#6415): whatever it uses is subtracted from what the
 // playthrough digest is offered, so the total rendered prompt is bounded
 // exactly as it was before. One short line per cast member is all it needs.
 const EDITORIAL_CAST_INTEGRITY_BUDGET_SHARE = 0.02;
 const EDITORIAL_CAST_INTEGRITY_MIN_CHARS = 400;
-
-export const llmOptions = ({ providerId, model, effort } = {}, source) => ({
-  source,
-  returnsJson: true,
-  // The complete path trace is budgeted against this exact resolved route.
-  // A smaller proactive/runtime fallback could silently exceed its context.
-  allowFallback: false,
-  ...(providerId ? { providerOverride: providerId } : {}),
-  ...(model ? { modelOverride: model } : {}),
-  ...(effort ? { effortOverride: effort } : {}),
-});
-
 
 export const storyContext = (loom) => [
   `Story: ${loom.name}`,
@@ -167,29 +150,6 @@ export const assertEditorialSnapshotUnchanged = (current, fingerprint, { code, m
   }
 };
 
-export const editorialPromptBudgetChars = (contextWindow) => Math.min(
-  EDITORIAL_PROMPT_HARD_MAX_CHARS,
-  usableInputTokens({
-    contextWindow,
-    outputReserveTokens: EDITORIAL_OUTPUT_RESERVE_TOKENS,
-  }) * CHARS_PER_TOKEN,
-);
-
-export const editorialPromptCharacterCount = (variables) => Object.values(variables).reduce((total, value) => (
-    total + (typeof value === 'string' ? value.length : 0)
-  ), 0);
-
-export const assertEditorialPromptBudget = (variables, maxChars = EDITORIAL_PROMPT_HARD_MAX_CHARS) => {
-  const characterCount = editorialPromptCharacterCount(variables);
-  if (characterCount > maxChars) {
-    throw new ServerError(
-      `This story needs ${characterCount.toLocaleString()} prompt characters, above the selected model's ${maxChars.toLocaleString()}-character single-editor limit. Shorten the series, choose a larger-context model, or review it in smaller sections.`,
-      { status: 413, code: 'FABLELOOM_EDITORIAL_CONTEXT_TOO_LARGE' },
-    );
-  }
-  return variables;
-};
-
 export const withCompletePlaythroughDigest = ({ loom, report, variables, maxPromptChars }) => {
   const digest = buildLoomPlaythroughPromptDigest(loom, report, { maxChars: maxPromptChars });
   if (!digest.complete) {
@@ -199,22 +159,6 @@ export const withCompletePlaythroughDigest = ({ loom, report, variables, maxProm
     );
   }
   return { ...variables, playthroughDigest: digest.text };
-};
-
-export const renderEditorialPrompt = async (
-  stage,
-  variables,
-  maxPromptChars,
-  { buildPromptFn = buildPrompt } = {},
-) => {
-  const prompt = await buildPromptFn(stage, variables);
-  assertEditorialPromptBudget({ renderedPrompt: prompt }, maxPromptChars);
-  return prompt;
-};
-
-export const resolveEditorialPromptBudgetChars = async (stage, route, source) => {
-  const { contextWindow } = await resolveStageContext(stage, llmOptions(route, source));
-  return editorialPromptBudgetChars(contextWindow);
 };
 
 // ---------- cast integrity (#6415) ----------

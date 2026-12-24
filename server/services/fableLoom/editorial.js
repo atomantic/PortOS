@@ -15,20 +15,14 @@ import { mutateLoom } from './records.js';
 import { trimTo } from '../../lib/textUtils.js';
 import {
   assertEditorialDependenciesUnchanged,
-  assertEditorialPromptBudget,
   assertEditorialSnapshotUnchanged,
   castIntegrityBudgetChars,
   editorialDependencyFingerprint,
   editorialFingerprint,
-  editorialPromptBudgetChars,
-  editorialPromptCharacterCount,
-  llmOptions,
   loadEditorialDependencies,
   loomCastCharacterIds,
   loomCastIntegrityReport,
-  renderEditorialPrompt,
   renderLoomCastIntegrity,
-  resolveEditorialPromptBudgetChars,
   seriesPlanDigest,
   storyContext,
   teleplayDigest,
@@ -45,7 +39,17 @@ import {
   sanitizeEvaluation,
   sanitizePlaythroughReview,
 } from './editorialPatch.js';
-import { aiShapeError, createLoomAiStatus, requireLoom } from './weaveShared.js';
+import {
+  aiShapeError,
+  assertEditorialPromptBudget,
+  createLoomAiStatus,
+  editorialLlmOptions as llmOptions,
+  editorialPromptBudgetChars,
+  editorialPromptCharacterCount,
+  renderEditorialPrompt,
+  requireLoom,
+  resolveEditorialPromptBudgetChars,
+} from './weaveShared.js';
 
 export { collectFableLoomEditorialDiagnostics, applyFableLoomEditorialPatch };
 

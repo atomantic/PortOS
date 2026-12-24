@@ -14,7 +14,13 @@ vi.mock('../../lib/fileUtils.js', async (importOriginal) => {
 });
 
 const runStagedLLM = vi.hoisted(() => vi.fn());
-vi.mock('../stageRunner.js', () => ({ runStagedLLM }));
+const resolveStageContext = vi.hoisted(() => vi.fn());
+vi.mock('../stageRunner.js', () => ({ runStagedLLM, resolveStageContext }));
+// The whole-story budget check renders the stage; the variables are the story it carries.
+vi.mock('../promptService.js', async (importOriginal) => ({
+  ...(await importOriginal()),
+  buildPrompt: async (_stage, variables) => Object.values(variables).join('\n'),
+}));
 
 const getUniverseMock = vi.hoisted(() => vi.fn(async () => null));
 vi.mock('../universeBuilder.js', () => ({ getUniverse: getUniverseMock }));
@@ -39,6 +45,7 @@ beforeEach(() => {
   rmSync(join(TEST_DATA_ROOT, 'fableloom'), { recursive: true, force: true });
   _resetFableLoomBackend();
   runStagedLLM.mockReset();
+  resolveStageContext.mockReset().mockResolvedValue({ contextWindow: 200_000 });
   getUniverseMock.mockReset().mockResolvedValue(null);
 });
 
@@ -2031,5 +2038,35 @@ describe('feedbackEpisode path edits', () => {
 
     expect(result.droppedPathEdits).toBe(1);
     expect(result.loom.episodes[0].nodes[0].transitions[0].intent).toBe('risk the dark');
+  });
+});
+
+describe('the AI steps that read whole scenes', () => {
+  const longScene = async () => {
+    const { loomId, episodeId } = await setup();
+    await addNode(loomId, episodeId, { title: 'Gate', prose: `${'The wind rises. '.repeat(320)}The lantern dies.`, isEnding: true });
+    return { loomId, episodeId };
+  };
+  const steps = [
+    ['episode review', ({ loomId, episodeId }) => reviewEpisode(loomId, episodeId), { summary: 'Fine.' }],
+    ['series teleplay review', ({ loomId }) => reviewSeriesTeleplay(loomId), { summary: 'Fine.' }],
+    ['episode feedback', ({ loomId, episodeId }) => feedbackEpisode(loomId, episodeId, { feedback: 'Tighten it.' }), { title: 'Revised' }],
+  ];
+
+  it.each(steps)('sends the %s the end of a long scene', async (_label, step, content) => {
+    const story = await longScene();
+    runStagedLLM.mockResolvedValueOnce({ content, runId: 'run-example' });
+
+    await step(story);
+
+    expect(Object.values(runStagedLLM.mock.calls[0][1]).join('\n')).toContain('The lantern dies.');
+  });
+
+  it.each(steps)('refuses the %s when the story does not fit the model', async (_label, step) => {
+    const story = await longScene();
+    resolveStageContext.mockResolvedValue({ contextWindow: 8_500 });
+
+    await expect(step(story)).rejects.toMatchObject({ status: 413, code: 'FABLELOOM_EDITORIAL_CONTEXT_TOO_LARGE' });
+    expect(runStagedLLM).not.toHaveBeenCalled();
   });
 });
