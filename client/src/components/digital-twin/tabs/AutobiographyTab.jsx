@@ -106,10 +106,13 @@ export default function AutobiographyTab({ onRefresh }) {
   // Edit state
   const [editingStory, setEditingStory] = useState(null);
   const [editContent, setEditContent] = useState('');
+  // The text the editor opened with, and the story whose Edit waits for an answer about the typed text of another one.
+  const [editOriginal, setEditOriginal] = useState('');
+  const [pendingEditId, setPendingEditId] = useState(null);
   const [updatingStoryId, setUpdatingStoryId] = useState(null);
   const [confirmingEditCancel, setConfirmingEditCancel] = useState(false);
   const writingDirty = writing && storyContent.trim().length > 0;
-  const editDirty = editingStory !== null && editContent !== (stories.find(s => s.id === editingStory)?.content ?? editContent);
+  const editDirty = editingStory !== null && editContent !== editOriginal;
   const leaveGuard = useUnsavedChangesGuard(writingDirty || editDirty);
 
   // Expanded story
@@ -344,6 +347,15 @@ export default function AutobiographyTab({ onRefresh }) {
       );
       setFollowUps(null);
     });
+  };
+
+  const startEdit = (story) => {
+    setPendingEditId(null);
+    setEditingStory(story.id);
+    setLastEditedId(story.id);
+    setEditContent(story.content);
+    setEditOriginal(story.content);
+    setConfirmingEditCancel(false);
   };
 
   const handleUpdateStory = async (storyId) => {
@@ -851,7 +863,7 @@ export default function AutobiographyTab({ onRefresh }) {
                       <button
                         type="button"
                         onClick={() => {
-                          if (editContent !== story.content) setConfirmingEditCancel(true);
+                          if (editDirty) setConfirmingEditCancel(true);
                           else { setEditingStory(null); setEditContent(''); }
                         }}
                         className="min-h-9 pointer-coarse:min-h-11 px-3 py-1.5 text-sm text-gray-400 hover:text-white"
@@ -997,7 +1009,7 @@ export default function AutobiographyTab({ onRefresh }) {
                       <button
                         ref={story.id === lastEditedId ? editRef : undefined}
                         type="button"
-                        onClick={() => { setEditingStory(story.id); setLastEditedId(story.id); setEditContent(story.content); setConfirmingEditCancel(false); }}
+                        onClick={() => (editDirty ? setPendingEditId(story.id) : startEdit(story))}
                         className="flex items-center gap-1 min-h-9 pointer-coarse:min-h-11 px-2 py-1 text-xs text-gray-400 hover:text-white transition-colors"
                       >
                         <PenLine size={12} />
@@ -1012,6 +1024,18 @@ export default function AutobiographyTab({ onRefresh }) {
                         Delete
                       </button>
                     </div>
+                    {pendingEditId === story.id && editDirty && (
+                      <InlineConfirmRow
+                        question="You have unsaved edits to another story. Discard them?"
+                        confirmText="Discard"
+                        confirmTitle="Discard edits"
+                        cancelText="Keep them"
+                        cancelTitle="Keep edits"
+                        dismissOnEscape
+                        onConfirm={() => startEdit(story)}
+                        onCancel={() => setPendingEditId(null)}
+                      />
+                    )}
                     {isConfirming(story.id) && (
                       <InlineConfirmRow
                         question="Delete this story? This cannot be undone."
