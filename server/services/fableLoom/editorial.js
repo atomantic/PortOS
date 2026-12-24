@@ -8,6 +8,7 @@
  * edits land; the autopilot composes the two bounded operations.
  */
 
+import { LOOM_LIMITS } from '../../lib/fableLoom/fableLoomLimits.js';
 import { analyzeLoomPlaythroughs } from '../../lib/fableLoom/fableLoomPlaytest.js';
 import { runStageScopedInlineLLM } from '../stageRunner.js';
 import { mutateLoom } from './records.js';
@@ -123,7 +124,7 @@ export async function evaluateAndRemediateFableLoom(loomId, {
       seriesPlanJson: seriesPlanDigest(loom),
       teleplayDigest: teleplayDigest(loom),
       deterministicDigest: diagnosticLines(diagnostics),
-      guidance: trimTo(guidance, 4000) || '(none)',
+      guidance: trimTo(guidance, LOOM_LIMITS.FEEDBACK_MAX) || '(none)',
     },
   });
   const prompt = await renderEditorialPrompt(stage, variables, maxPromptChars);

@@ -17,14 +17,8 @@ import LoomAiRunStatus from './LoomAiRunStatus';
 import OutlineBeat from './OutlineBeat';
 import OutlineValidationResult from './OutlineValidationResult';
 import { asArray } from '../../../../server/lib/arrayUtils.js';
-import { outlineFromScenes } from '../../../../server/lib/fableLoom/fableLoomOutline.js';
+import { isStoryOutlineTeleplaySyncIssue, outlineFromScenes } from '../../../../server/lib/fableLoom/fableLoomOutline.js';
 import useSwapFocus from '../../hooks/useSwapFocus.js';
-const TELEPLAY_SYNC_ISSUE_CODES = new Set([
-  'TELEPLAY_SCENE_MEMBERSHIP_MISMATCH',
-  'TELEPLAY_START_MISMATCH',
-  'TELEPLAY_SCENE_CONTRACT_MISMATCH',
-]);
-const isTeleplaySyncIssue = (issue) => TELEPLAY_SYNC_ISSUE_CODES.has(issue?.code);
 
 const cloneOutline = (outline) => (outline ? {
   ...outline,
@@ -109,9 +103,9 @@ export default function LoomEpisodeOutlinePlanner({
   const teleplayReplacementReady = hasScenes
     && outlineStatus === 'invalid'
     && replacementBlockingIssues.length > 0
-    && replacementBlockingIssues.every(isTeleplaySyncIssue);
+    && replacementBlockingIssues.every(isStoryOutlineTeleplaySyncIssue);
   const canExpand = outlineStatus === 'valid' || teleplayReplacementReady;
-  const differsFromScenes = hasScenes && activeValidationIssues.some(isTeleplaySyncIssue);
+  const differsFromScenes = hasScenes && activeValidationIssues.some(isStoryOutlineTeleplaySyncIssue);
 
   const updateOutline = (updater) => {
     setOutline((current) => {

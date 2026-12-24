@@ -11,9 +11,9 @@
  */
 
 import { isNonBlankStr } from './textUtils';
+import { asArray } from '../../../server/lib/arrayUtils.js';
 import { sceneClipSlots } from '../../../server/lib/fableLoom/fableLoomClips.js';
 import { isStoryOutlineTeleplaySyncIssue } from '../../../server/lib/fableLoom/fableLoomOutline.js';
-const asArray = (value) => (Array.isArray(value) ? value : []);
 
 const reachableNodes = (episode) => {
   const nodes = asArray(episode?.nodes);
