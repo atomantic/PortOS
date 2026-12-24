@@ -2070,3 +2070,28 @@ describe('the AI steps that read whole scenes', () => {
     expect(runStagedLLM).not.toHaveBeenCalled();
   });
 });
+
+describe('an AI synopsis change on an episode without scenes', () => {
+  const steps = [
+    ['episode feedback', (loomId, episodeId) => feedbackEpisode(loomId, episodeId, { feedback: 'Move the signal.' }),
+      (_episodeId, synopsis) => ({ synopsis })],
+    ['series-plan feedback', (loomId) => feedbackSeriesPlan(loomId, { feedback: 'Move the signal.' }),
+      (id, synopsis) => ({ episodeSynopsisEdits: [{ id, synopsis }] })],
+  ];
+
+  it.each(steps)('returns the outline to draft after %s only when the text changes', async (_label, step, answer) => {
+    const { loomId, episodeId } = await setup();
+    runStagedLLM.mockResolvedValueOnce({ content: generatedOutline(), runId: 'run-outline' });
+    await generateEpisodeOutline(loomId, episodeId);
+    await validateEpisodeOutline(loomId, episodeId);
+    const status = async () => (await getLoom(loomId)).episodes[0].storyOutline.validation.status;
+
+    runStagedLLM.mockResolvedValueOnce({ content: answer(episodeId, 'A crown wakes.'), runId: 'run-same' });
+    await step(loomId, episodeId);
+    expect(await status()).toBe('valid');
+
+    runStagedLLM.mockResolvedValueOnce({ content: answer(episodeId, 'The crown sleeps.'), runId: 'run-new' });
+    await step(loomId, episodeId);
+    expect(await status()).toBe('draft');
+  });
+});
