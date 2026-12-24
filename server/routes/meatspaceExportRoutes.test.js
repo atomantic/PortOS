@@ -78,14 +78,17 @@ describe('GET /api/meatspace/export/mortalloom', () => {
     expect(response.body.alcoholPresets[0]).toMatchObject({ name: 'Beer', oz: 12, abv: 5 });
     expect(response.body.nicotinePresets[0]).toMatchObject({ name: 'Patch', mgPerUnit: 7 });
     expect(response.body.goals[0]).toMatchObject({ title: 'Run', status: 'active', priority: 'high', checkInIntervalDays: 7 });
-    expect(response.body.goals[0].checkIns).toEqual([{ id: expect.any(String), date: '2026-01-05', progressPct: 25, note: '' }]);
+    expect(response.body.goals[0].checkIns).toEqual([
+      { id: expect.any(String), date: '2026-01-01', progressPct: 99, note: '' },
+      { id: expect.any(String), date: '2026-01-05', progressPct: 25, note: '' },
+    ]);
     expect(response.body.goals[0].milestones).toEqual([{ id: expect.any(String), title: 'Start', completed: false, completedDate: null }]);
     const ids = [response.body.alcoholDrinks[0].id, response.body.alcoholPresets[0].id, response.body.nicotineEntries[0].id, response.body.nicotinePresets[0].id, response.body.bloodTests[0].id, response.body.epigeneticTests[0].id, response.body.eyeExams[0].id, response.body.bodyEntries[0].id, response.body.goals[0].id, response.body.goals[0].checkIns[0].id, response.body.goals[0].milestones[0].id];
     expect(new Set(ids).size).toBe(ids.length);
     for (const id of ids) expect(id).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i);
   });
 
-  it('handles sparse sources and falls back to progress history when check-ins are empty', async () => {
+  it('handles sparse sources and exports the progress history of a goal without check-ins', async () => {
     getConfig.mockResolvedValue({});
     getBloodTests.mockResolvedValue({});
     getEpigeneticTests.mockResolvedValue({ tests: [] });
@@ -107,6 +110,20 @@ describe('GET /api/meatspace/export/mortalloom', () => {
     expect(response.body.goals[0]).toMatchObject({ status: 'completed', priority: 'low', completedDate: null });
     expect(response.body.goals[0].checkIns[0]).toMatchObject({ date: '2026-02-01', progressPct: 80, note: '' });
     expect(response.body.goals[0].milestones[0]).toEqual({ id: expect.any(String), title: 'Done', completed: true, completedDate: '2026-02-02' });
+  });
+
+  it('exports the progress history beside a PortOS check-in, which has no progress of its own', async () => {
+    getGoals.mockResolvedValue({ goals: [{
+      title: 'Run', status: 'active', createdAt: '2026-01-01T12:00:00Z',
+      checkIns: [{ id: 'ci-1', date: '2026-02-03', status: 'behind', actualProgress: 30, assessment: 'Example' }],
+      progressHistory: [{ date: '2026-02-01', value: 30 }, { date: '2026-01-10', value: 10 }],
+    }] });
+
+    const response = await request(makeApp()).get('/api/meatspace/export/mortalloom');
+
+    expect(response.body.goals[0].checkIns.map(({ date, progressPct }) => [date, progressPct])).toEqual([
+      ['2026-01-10', 10], ['2026-02-01', 30],
+    ]);
   });
 
   it('exports a companion-app goal with its own start date and reminder choices', async () => {
