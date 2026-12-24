@@ -23,7 +23,7 @@ vi.mock('../SoulWizard', () => ({ default: () => null }));
 vi.mock('../PersonalityMap', () => ({ default: ({ traits }) => <div data-testid="map">{traits ? 'traits' : 'no-traits'}</div> }));
 vi.mock('../ConfidenceGauge', () => ({ default: () => null }));
 vi.mock('../GapRecommendations', () => ({ default: ({ gaps }) => <div data-testid="gaps">{gaps.length}</div> }));
-vi.mock('../NextActionBanner', () => ({ default: () => null }));
+vi.mock('../NextActionBanner', () => ({ default: () => <div data-testid="banner" /> }));
 vi.mock('../TwinProviderPicker.jsx', () => ({
   default: ({ providers }) => <div data-testid="picker">{providers.map((p) => p.id).join(',')}</div>,
 }));
@@ -96,9 +96,12 @@ describe('OverviewTab failed reads', () => {
 
     expect(await screen.findByRole('alert')).toHaveTextContent(/Could not load personality traits, confidence and gaps.*gaps offline/i);
     expect(screen.queryByTestId('gaps')).toBeNull();
+    // The banner reads "no gaps" as "Your twin is well-defined".
+    expect(screen.queryByTestId('banner')).toBeNull();
 
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
     expect(await screen.findByTestId('gaps')).toHaveTextContent('1');
+    expect(screen.getByTestId('banner')).toBeInTheDocument();
     expect(screen.queryByRole('alert')).toBeNull();
   });
 

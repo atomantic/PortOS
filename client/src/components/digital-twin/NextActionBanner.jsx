@@ -74,7 +74,7 @@ export default function NextActionBanner({ gaps, status, traits, onRefresh }) {
   const [currentGapIdx, setCurrentGapIdx] = useState(0);
 
   const hasTraits = traits && Object.keys(traits).length > 0;
-  const hasEnrichment = (status?.enrichmentProgress?.completedCategories?.length || 0) > 0;
+  const hasEnrichment = status?.enrichmentProgress?.completedCategories > 0;
   const hasGaps = gaps && gaps.length > 0;
 
   // Use currentGapIdx to allow advancing past exhausted categories
