@@ -340,6 +340,16 @@ function collectBoundVisualCanonBlockers({ loom, node, universe, characterById }
   return blockers;
 }
 
+/** Why no picture of a scene can be made from the canon it names, for the plan, a batch and the scene buttons. */
+export function sceneCanonBlockers({ loom, node, universe, protagonist = resolveEpisodeProtagonistContext(loom, universe) }) {
+  const { characterById, canonicalProtagonistBlockers } = protagonist;
+  return [
+    ...(node.visualCanon && !universe ? ['The scene is bound to Universe canon, but its Universe is unavailable.'] : []),
+    ...canonicalProtagonistBlockers,
+    ...(node.visualCanon && universe ? collectBoundVisualCanonBlockers({ loom, node, universe, characterById }) : []),
+  ];
+}
+
 // Convergent scenes never inherit an arbitrary predecessor. Drafts may still
 // render from their own prompt, while locked canon must choose an explicit
 // incoming source before continuity can be approved.
@@ -358,18 +368,12 @@ const CONTINUITY_PROBLEMS = Object.freeze({
   },
 });
 
-function evaluateNodeVisualAndConvergence({
-  loom, node, continuity, universe, characterById, canonicalProtagonistBlockers,
-}) {
-  const nodeBlockers = analyzeEpisodeShots({ nodes: [node] }).issues.map((issue) => issue.message);
+function evaluateNodeVisualAndConvergence({ loom, node, continuity, universe, protagonist }) {
+  const nodeBlockers = [
+    ...analyzeEpisodeShots({ nodes: [node] }).issues.map((issue) => issue.message),
+    ...sceneCanonBlockers({ loom, node, universe, protagonist }),
+  ];
   const lockedCanon = isLockedCanon(node);
-  if (node.visualCanon && !universe) {
-    nodeBlockers.push('The scene is bound to Universe canon, but its Universe is unavailable.');
-  }
-  nodeBlockers.push(...canonicalProtagonistBlockers);
-  if (node.visualCanon && universe) {
-    nodeBlockers.push(...collectBoundVisualCanonBlockers({ loom, node, universe, characterById }));
-  }
   const { source, reason, incomingCount } = continuity;
   const problem = CONTINUITY_PROBLEMS[reason];
   if (problem && lockedCanon) nodeBlockers.push(problem.lockedBlocker);
@@ -586,7 +590,8 @@ export function buildEpisodeProductionPlan({
     planningIssues.push('Episode has no reachable scenes from a valid start node.');
   }
 
-  const { characterById, canonicalProtagonistId, canonicalProtagonistBlockers } = resolveEpisodeProtagonistContext(loom, universe);
+  const protagonist = resolveEpisodeProtagonistContext(loom, universe);
+  const { characterById, canonicalProtagonistId } = protagonist;
   for (const node of orderedNodes) {
     const {
       nodeBlockers, temporalSourceNodeId, convergenceDetail,
@@ -595,8 +600,7 @@ export function buildEpisodeProductionPlan({
       node,
       continuity: continuityByNodeId.get(node.id),
       universe,
-      characterById,
-      canonicalProtagonistBlockers,
+      protagonist,
     });
     if (convergenceDetail) convergenceDetails.push(convergenceDetail);
 
