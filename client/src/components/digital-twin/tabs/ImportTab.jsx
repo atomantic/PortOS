@@ -56,6 +56,7 @@ export default function ImportTab() {
   const [selectedSource, setSelectedSource] = useState(null);
   const [selectedProvider, setSelectedProvider] = useState(null);
   const [fileContent, setFileContent] = useState('');
+  const [fileName, setFileName] = useState('');
   const [analyzing, setAnalyzing] = useState(false);
   // { message, fromBrowser }: the failed action that "Run again" repeats.
   const [importError, setImportError] = useState(null);
@@ -86,6 +87,7 @@ export default function ImportTab() {
     const reader = new FileReader();
     reader.onload = (event) => {
       setFileContent(event.target.result);
+      setFileName(file.name);
       setAnalysisResult(null);
       setImportError(null);
     };
@@ -169,6 +171,7 @@ export default function ImportTab() {
   const handleReset = () => {
     setSelectedSource(null);
     setFileContent('');
+    setFileName('');
     setAnalysisResult(null);
     setSpotifyBrowserState(null);
     setImportError(null);
@@ -327,23 +330,25 @@ export default function ImportTab() {
               <FilePickerButton
                 accept={selectedSource.format === 'CSV' ? '.csv,text/csv' : selectedSource.format === 'JSON' ? '.json,application/json' : '.ics,.ical,text/calendar'}
                 onChange={handleFileUpload}
-                ariaLabel={`Upload ${selectedSource.format} file`}
-                className="flex-1 flex items-center justify-center px-4 py-8 border-2 border-dashed border-port-border rounded-lg hover:border-port-accent transition-colors"
+                className="flex-1 min-w-0 flex items-center justify-center px-4 py-8 border-2 border-dashed border-port-border rounded-lg hover:border-port-accent transition-colors"
               >
-                <div className="text-center">
+                <div className="text-center min-w-0">
                   <Upload className="w-8 h-8 text-gray-500 mx-auto mb-2" />
-                  <span className="text-sm text-gray-400">
-                    {fileContent ? 'File loaded - click to change' : `Click to upload ${selectedSource.format} file`}
+                  <span className="text-sm text-gray-400 wrap-anywhere">
+                    {fileContent ? `${fileName} loaded - click to change` : `Click to upload ${selectedSource.format} file`}
                   </span>
                 </div>
               </FilePickerButton>
             </div>
-            {fileContent && (
-              <div className="mt-2 flex items-center gap-2 text-sm text-port-success">
-                <Check className="w-4 h-4" />
-                File loaded ({formatBytes(fileContent.length, 0)})
-              </div>
-            )}
+            {/* Always mounted: a screen reader announces a change in a status region, not a new region. */}
+            <p role="status" className="mt-2 empty:mt-0 flex items-center gap-2 text-sm text-port-success wrap-anywhere">
+              {fileContent && (
+                <>
+                  <Check className="w-4 h-4 shrink-0" aria-hidden="true" />
+                  {`File loaded: ${fileName} (${formatBytes(fileContent.length, 0)})`}
+                </>
+              )}
+            </p>
           </div>
 
           {/* Provider Selection */}

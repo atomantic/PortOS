@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 vi.mock('../../../services/apiDigitalTwin.js', () => ({
@@ -93,12 +93,12 @@ describe('ImportTab failed analysis', () => {
     const { container } = render(<ImportTab />);
     await user.click(await screen.findByText('Spotify'));
     fireEvent.change(container.querySelector('input[type="file"]'), { target: { files: [new File(['[]'], 'history.json')] } });
-    await screen.findByText(/File loaded \(/);
+    await screen.findByText(/^File loaded: /);
     await user.click(screen.getByRole('button', { name: 'Analyze Data' }));
 
     expect(await screen.findByRole('alert')).toHaveTextContent('The reply could not be read');
     expect(screen.queryByText('Analysis Complete')).toBeNull();
-    expect(screen.getByText(/File loaded \(/)).toBeInTheDocument();
+    expect(screen.getByText(/^File loaded: /)).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'Run again' }));
     expect(await screen.findByText('Analysis Complete')).toBeInTheDocument();
@@ -117,12 +117,12 @@ describe('ImportTab failed analysis', () => {
 
     choose(MAX_IMPORT_DATA_CHARS + 10_000_000);
     expect(toast.error).toHaveBeenCalledWith('history.json has 47.7 MB. A file can have at most 38.1 MB.');
-    expect(screen.queryByText(/File loaded \(/)).toBeNull();
+    expect(screen.queryByText(/^File loaded: /)).toBeNull();
     expect(screen.getByRole('button', { name: 'Analyze Data' })).toBeDisabled();
     expect(analyzeDigitalTwinImport).not.toHaveBeenCalled();
 
     choose(10_600_000);
-    expect(await screen.findByText(/File loaded \(/)).toBeInTheDocument();
+    expect(await screen.findByText(/^File loaded: /)).toBeInTheDocument();
   });
 
   it('offers Replace, not Save, for a document that already exists', async () => {
@@ -170,9 +170,30 @@ it('moves keyboard focus to the upload panel, back to the source, to the result 
   await user.keyboard('{Enter}');
 
   await user.upload(document.querySelector('input[type="file"]'), new File(['Title'], 'books.csv', { type: 'text/csv' }));
-  await screen.findByText(/File loaded \(/);
+  await screen.findByText(/^File loaded: /);
   await pressControl(user, screen.getByRole('button', { name: 'Analyze Data' }));
   expect(await screen.findByRole('group', { name: 'Analysis Complete' })).toHaveFocus();
   await pressControl(user, screen.getByRole('button', { name: 'Start Over' }));
   expect(screen.getByRole('group', { name: 'Import sources' })).toHaveFocus();
+});
+
+it('says which file is loaded, and names the control by its visible text (#26682)', async () => {
+  getDigitalTwinImportSources.mockResolvedValue({ sources: [{ ...SOURCE, id: 'goodreads', name: 'Goodreads', format: 'CSV' }] });
+  getProviders.mockResolvedValue({ providers: [PROVIDER] });
+  const user = userEvent.setup();
+  render(<ImportTab />);
+  await user.click(await screen.findByRole('button', { name: 'Goodreads' }));
+  const status = screen.getByRole('status');
+  expect(status).toBeEmptyDOMElement();
+
+  await user.upload(screen.getByLabelText('Click to upload CSV file'), new File(['Title'], 'books.csv', { type: 'text/csv' }));
+  await waitFor(() => expect(status).toHaveTextContent('File loaded: books.csv (5 B)'));
+
+  await user.upload(screen.getByLabelText('books.csv loaded - click to change'), new File(['Title,Author'], 'more.csv', { type: 'text/csv' }));
+  await waitFor(() => expect(status).toHaveTextContent('File loaded: more.csv (12 B)'));
+
+  await user.click(screen.getByRole('button', { name: 'Change Source' }));
+  await user.click(screen.getByRole('button', { name: 'Goodreads' }));
+  expect(screen.getByRole('status')).toBeEmptyDOMElement();
+  expect(screen.getByLabelText('Click to upload CSV file')).toBeInTheDocument();
 });
