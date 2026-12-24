@@ -259,10 +259,10 @@ describe('resolveSwarmBlock', () => {
     expect(block).not.toContain('gh pr view <pr-num>');
   });
 
-  it('caps the rewrite-and-re-verify loop so one stuck agent cannot stall Phase C', () => {
-    // Phase C waits on every agent, so an unbounded "rewrite from scratch file
-    // and re-verify" blocks the whole batch's merges when the scratch file is
-    // itself the wrong one and republishing can never satisfy the check.
+  it('caps the rewrite-and-re-verify loop so one stuck agent cannot keep the run open', () => {
+    // The run ends when every agent has returned, so an unbounded "rewrite from
+    // scratch file and re-verify" never ends it when the scratch file is itself
+    // the wrong one and republishing can never satisfy the check.
     const block = resolveSwarmBlock('claim-issue', 3);
     expect(block).toMatch(/Cap this at 2 rewrites/i);
     expect(block).toMatch(/Never loop on it/i);
@@ -271,17 +271,25 @@ describe('resolveSwarmBlock', () => {
   it.each([
     ['claim-issue', 'gh pr merge <PR_URL> --match-head-commit <ci-verified-sha>'],
     ['claim-issue-gitlab', 'glab mr merge <MR_IID> --sha <ci-verified-sha>'],
-  ])('checks readiness in parallel and serializes confirmed head-pinned merges for %s', (type, mergeCommand) => {
+  ])('lets each %s child merge its own pinned change as soon as it is ready', (type, mergeCommand) => {
+    // A merge step that waits for every sibling keeps finished changes open for
+    // hours, so the fan-out phase itself has to reach the merge.
     const block = resolveSwarmBlock(type, 3);
-    const phaseC = block.slice(block.indexOf('## Phase C'));
-    expect(phaseC).toContain('required** CI CONCURRENTLY for each exact published head');
-    expect(phaseC).toContain('Re-sync only for an actual conflict or an enforced up-to-date requirement');
-    const order = ['Only the parent merges, ONE AT A TIME', 'its head still equals the CI-verified SHA', mergeCommand,
-      'Confirm the provider reports MERGED before advancing the merge queue'];
-    const positions = order.map((marker) => phaseC.indexOf(marker));
+    const phaseB = block.slice(block.indexOf('## Phase B'), block.indexOf('## Phase C'));
+    expect(phaseB).toContain('Phases 2–7 below');
+    const order = ['configured review and required CI pass on the exact published head', 'never waits for a sibling', mergeCommand,
+      'confirms the provider reports MERGED', 'Re-sync only for an actual conflict or an enforced up-to-date requirement'];
+    const positions = order.map((marker) => phaseB.indexOf(marker));
     expect(positions.every((at) => at >= 0)).toBe(true);
     expect(positions).toEqual([...positions].sort((a, b) => a - b));
-    expect(phaseC).not.toMatch(/merge admission|lease/);
+    expect(block).not.toMatch(/after all agents finish|merge queue|NO merge|merge admission|lease/);
+  });
+
+  it('keeps every merge with a human when the policy leaves the changes open', () => {
+    const block = resolveSwarmBlock('claim-issue', 3, { leaveOpen: true });
+    expect(block).toContain('Phases 2–6 below');
+    expect(block).toContain('NO merge and NO Phase 7 cleanup');
+    expect(block).not.toContain('gh pr merge');
   });
 
   describe('one PR per swarm', () => {
@@ -300,7 +308,7 @@ describe('resolveSwarmBlock', () => {
       const positions = order.map((marker) => block.indexOf(marker));
       expect(positions.every((at) => at >= 0)).toBe(true);
       expect(positions).toEqual([...positions].sort((a, b) => a - b));
-      expect(block).not.toContain('Only the parent merges, ONE AT A TIME');
+      expect(block).not.toContain('Each child merges its own');
       expect(block).toContain('completion sentinel');
     });
 

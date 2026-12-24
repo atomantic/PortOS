@@ -694,7 +694,7 @@ export default function StudioDeck({
                         {[[muted, setMuted, 'Mute'], [solo, setSolo, 'Solo']].map(([names, set, label]) => (
                           <button key={label} type="button" aria-label={`${label} ${lane.name}`} aria-pressed={names.includes(lane.name)}
                             onClick={() => toggle(set, lane.name)}
-                            className="rounded border border-port-border px-1.5 py-1 text-xs hover:border-port-accent aria-pressed:bg-port-accent aria-pressed:text-white pointer-coarse:min-h-11 pointer-coarse:min-w-11">
+                            className="rounded border border-port-border px-1.5 py-1 text-xs hover:border-port-accent aria-pressed:bg-port-accent aria-pressed:text-port-on-accent pointer-coarse:min-h-11 pointer-coarse:min-w-11">
                             {label[0]}
                           </button>
                         ))}

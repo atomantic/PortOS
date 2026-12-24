@@ -342,17 +342,17 @@ describe('assembled claim merge authority', () => {
     ['github', 'cli', 'gh pr merge <PR_URL> --match-head-commit <ci-verified-sha>'],
     ['github', 'api', 'gh pr merge <PR_URL> --match-head-commit <ci-verified-sha>'],
     ['gitlab', 'cli', 'glab mr merge <MR_IID> --sha <ci-verified-sha>'],
-  ])('keeps phase C as the only multi-issue merge path for %s with %s', async (tracker, providerType, mergeCommand) => {
+  ])('lets every child of a multi-issue claim merge its own change for %s with %s', async (tracker, providerType, mergeCommand) => {
     state.tracker = tracker;
     const prompt = await render(providerType);
     expect(prompt).toContain('--swarm=6');
     expect(prompt).toContain('Hosting-provider merge authority');
-    expect(prompt).toContain('CI CONCURRENTLY for each exact published head');
-    expect(prompt).toContain('Only the parent merges, ONE AT A TIME');
-    expect(prompt).toContain('Do not enable native auto-merge or hand pending merges to PortOS');
+    expect(prompt).toContain('a child merges its own without waiting for a sibling');
     expect(prompt).toContain(mergeCommand);
-    expect(prompt).not.toMatch(/acquires the repository merge admission|releases its own lease|\/api\/cos\/merge-admission/);
-    expect(prompt).not.toMatch(/## Use auto-merge|Native (?:GitHub|provider) auto-merge is allowed|\/api\/cos\/merge-handoff/);
+    // The app setting reaches a swarm like any other claim; the one-PR receipt does not.
+    expect(prompt).toContain('## Use auto-merge');
+    expect(prompt).toContain('Do not hand pending merges to PortOS');
+    expect(prompt).not.toMatch(/acquires the repository merge admission|releases its own lease|\/api\/cos\/merge-admission|\/api\/cos\/merge-handoff/);
   });
 
   it('keeps native auto-merge for a pinned GitHub claim with the same app setting', async () => {

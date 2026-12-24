@@ -269,7 +269,7 @@ nvidia/llama-3.1-nemotron-70b-instruct     # an exact pin
   when the policy would exclude it — a picker whose stored value is missing from
   its options renders blank and re-points the provider on the next save. The
   policy governs what can be chosen *next*, not what the record already says.
-- **Execution, accounting and refresh are never scoped.** Quota burn, usage
+- **Execution, accounting and refresh are never scoped.** Usage
   reconciliation, the runner and every harness catalog refresh read the
   unscoped list. The policy is about what a human may pick next, not about what
   already ran or what the upstream advertises.

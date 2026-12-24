@@ -638,6 +638,7 @@ it('keeps validateRequest scoped to the error handler and its leaves', () => {
     'lib/commandSecurity.js',
     'lib/errorHandler.js',
     'lib/http/serverError.js',
+    'lib/localServerKeyToken.js',
     'lib/secretText.js',
     'lib/socketAudience.js',
     'lib/validateRequest.js',

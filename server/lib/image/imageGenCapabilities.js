@@ -179,6 +179,9 @@ export const cloudPromptRequired = (mode, hasInputImage) => {
   return !hasInputImage || caps.promptRequiredWithInputImage === true;
 };
 
+/** The saved Python for local image renders, or null. The queue reads it again at dispatch. */
+export const localImagePythonPath = (settings) => settings?.imageGen?.local?.pythonPath || null;
+
 // Cloud CLI backends in the order an unset install prefers them (#21639).
 const UNSET_MODE_CLI_PREFERENCE = Object.freeze([IMAGE_GEN_MODE.CODEX, IMAGE_GEN_MODE.GROK, IMAGE_GEN_MODE.AGY]);
 
@@ -193,6 +196,6 @@ export function resolveDefaultImageMode(settings) {
   if (configuredSdUrl(settings)) return IMAGE_GEN_MODE.EXTERNAL;
   // A stored self-managed local model (the torch venv / Swift runners need no pythonPath) is a
   // configured local runtime too, as #21639 specified and `isLocalImageConfigured` reads it.
-  if (ig.local?.pythonPath || isSelfManagedLocalImageModelId(ig.local?.modelId)) return IMAGE_GEN_MODE.LOCAL;
+  if (localImagePythonPath(settings) || isSelfManagedLocalImageModelId(ig.local?.modelId)) return IMAGE_GEN_MODE.LOCAL;
   return UNSET_MODE_CLI_PREFERENCE.find((m) => ig[m]?.enabled === true) || IMAGE_GEN_MODE.EXTERNAL;
 }

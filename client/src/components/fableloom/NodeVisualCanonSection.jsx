@@ -5,10 +5,11 @@ import MediaImage from '../MediaImage';
 import characterReferenceInfo from './characterReferenceInfo';
 
 export default function NodeVisualCanonSection({
-  loom, node, universe, form, setForm, patchNode, saveVisualCanon, updateVisualCanon,
-  referenceCharacterId, setReferenceCharacterId, otherNodes, canonicalProtagonistId,
+  loom, universe, form, setForm, patchNode, saveVisualCanon, updateVisualCanon,
+  referenceCharacterId, setReferenceCharacterId, incomingScenes, canonicalProtagonistId,
   scenePresence,
 }) {
+  const sourceId = form.visualCanon?.continuitySourceNodeId || '';
   return (
     <div className="rounded border border-port-border p-3 space-y-3">
       <label className="flex items-center gap-2 text-sm" htmlFor="loom-node-visual-canon">
@@ -219,12 +220,15 @@ export default function NodeVisualCanonSection({
           <FormField label="Continuity source" labelClassName={labelClass}>
             <select
               className={fieldClass}
-              value={form.visualCanon.continuitySourceNodeId || ''}
+              value={sourceId}
               onChange={(event) => updateVisualCanon({ continuitySourceNodeId: event.target.value || null })}
             >
               <option value="">Automatic (only for one incoming scene)</option>
-              {otherNodes.filter((candidate) => candidate.transitions?.some((transition) => transition.targetNodeId === node.id))
-                .map((candidate) => <option key={candidate.id} value={candidate.id}>{candidate.title || 'Untitled scene'}</option>)}
+              {sourceId && !incomingScenes.some(({ id }) => id === sourceId)
+                && <option value={sourceId}>A scene that no longer leads here</option>}
+              {incomingScenes.map((candidate) => (
+                <option key={candidate.id} value={candidate.id}>{candidate.title || 'Untitled scene'}</option>
+              ))}
             </select>
           </FormField>
 

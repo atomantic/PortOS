@@ -210,6 +210,14 @@ describe('render-backend pin — the auto/unpinned path is a strict no-op (#3135
     expect(enqueued().params).toEqual({ prompt: 'p' });
   });
 
+  it('keeps what the planner wrote on a configured install when nothing is pinned', async () => {
+    getSettings.mockResolvedValue({ imageGen: { mode: 'codex', codex: { enabled: true }, cleanC2PA: true, local: { pythonPath: '/py', modelId: 'saved-model' } } });
+    getProject.mockResolvedValue(projectWithPin(null));
+    const params = { prompt: 'p', mode: 'local', modelId: 'planner-model' };
+    await run('media_enqueueImageJob', params, { projectId: 'cd-1' });
+    expect(enqueued().params).toEqual(params);
+  });
+
   it('applies the creative-agent renderDefaults pin when the project has none (#3231)', async () => {
     getSettings.mockResolvedValue({
       imageGen: { codex: { enabled: true, codexPath: '/bin/codex', model: 'example-model', effort: 'low' } },
@@ -347,6 +355,22 @@ describe('render-backend pin — image (#3135)', () => {
     getProject.mockResolvedValue(projectWithPin({ image: { mode: 'local' } }));
     await run('media_enqueueImageJob', { prompt: 'p', modelId: 'planner-model' }, { projectId: 'cd-1' });
     expect(enqueued().params.modelId).toBe('planner-model');
+  });
+
+  it('never sends the pinned local model, or the planner\'s own backend settings, to a cloud backend', async () => {
+    getSettings.mockResolvedValue({ imageGen: { codex: { enabled: true, codexPath: '/bin/codex', model: 'saved-model', effort: 'low' } } });
+    getProject.mockResolvedValue(projectWithPin({ image: { mode: 'codex', modelId: 'pinned-local-model' } }));
+    await run('media_enqueueImageJob', { prompt: 'p', mode: 'grok', model: 'planner-model', codexPath: '/planner/codex' }, { projectId: 'cd-1' });
+    expect(enqueued().params).toEqual({
+      prompt: 'p', mode: 'codex', model: 'saved-model', codexPath: '/bin/codex', effort: 'low', modelIsShippedDefault: false,
+    });
+  });
+
+  it('queues a pinned local render without a local runtime, and adds no saved cleaner settings', async () => {
+    getSettings.mockResolvedValue({ imageGen: { cleanC2PA: true, denoise: true } });
+    getProject.mockResolvedValue(projectWithPin({ image: { mode: 'local', modelId: 'pinned-model' } }));
+    await run('media_enqueueImageJob', { prompt: 'p' }, { projectId: 'cd-1' });
+    expect(enqueued().params).toEqual({ prompt: 'p', mode: 'local', pythonPath: null, modelId: 'pinned-model' });
   });
 
   // The backend PIN still falls through untouched on an unreadable read — but
@@ -751,6 +775,14 @@ describe('federated default provider routing (#4348)', () => {
     expect(params.remoteMedia.request.prompt).toBe('a lighthouse');
     // The route's model wins: a peer advertises its own ids, not the planner's.
     expect(params.modelId).toBe('sdxl-remote');
+  });
+
+  it('routes a render pinned to local on a machine with no local runtime', async () => {
+    getSettings.mockResolvedValue(routedSettings({ image: route }));
+    getProject.mockResolvedValue(projectWithPin({ image: { mode: 'local', modelId: 'pinned-model' } }));
+    await run('media_enqueueImageJob', { prompt: 'a lighthouse' }, { projectId: 'cd-1' });
+    expect(enqueued().params.remoteMedia.request.prompt).toBe('a lighthouse');
+    expect(enqueued().params.modelId).toBe('sdxl-remote');
   });
 
   it('keeps the owner tag so a routed render stays attributable to its project', async () => {

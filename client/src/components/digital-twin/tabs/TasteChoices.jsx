@@ -10,6 +10,7 @@ import { getTasteReactions } from '../../../services/apiDigitalTwin.js';
 const SOURCE_LABELS = {
   commission: 'Commission reactions',
   annotation: 'Stars, ratings and notes',
+  take: 'Music take thumbs and notes',
   board: 'Mood board looks and pins',
   mark: 'Music video marks and take notes',
   film: 'Film takes rejected for their look',

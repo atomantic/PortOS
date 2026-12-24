@@ -73,7 +73,6 @@ const RENDERED = [
   ['PipelineSeriesRoadmap', () => import('./PipelineSeriesRoadmap'), '/pipeline/series/:seriesId/roadmap', '/pipeline/series/s1/roadmap', 'Loading reader map'],
   ['PipelineVoiceFingerprint', () => import('./PipelineVoiceFingerprint'), '/pipeline/series/:seriesId/voice', '/pipeline/series/s1/voice', 'Loading voice fingerprint'],
   ['PromptManager', () => import('./PromptManager'), '/prompts/:tab', '/prompts/stages', 'Loading prompts'],
-  ['QuotaBurn', () => import('./QuotaBurn'), '/devtools/quota-burn', '/devtools/quota-burn', 'Loading burn plan'],
   ['RoundEditor', () => import('./RoundEditor'), '/rounds/:id', '/rounds/r1', 'Loading round'],
   ['ScheduleTab', () => import('../components/cos/tabs/ScheduleTab'), '/cos/schedule', '/cos/schedule', 'Loading task schedule'],
   ['Settings (GeneralTab)', () => import('./Settings'), '/settings/:tab?', '/settings/general', 'Loading general settings'],

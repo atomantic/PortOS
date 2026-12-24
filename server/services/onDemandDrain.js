@@ -2,8 +2,7 @@
  * On-demand request drain — the Priority 0 loop body of `dequeueNextTask`
  * (`cosDequeue.js#spawnDequeuePriority0OnDemand`).
  *
- * Concurrent dequeue cycles race for the SAME queue — `quotaBurnAcceptance.js`
- * states that contract plainly — so each request is acquired atomically before
+ * Concurrent dequeue cycles race for the SAME queue, so each request is acquired atomically before
  * preparation. The caller supplies an `adapter` for capacity and dispatch:
  *
  *   - `capacityExhausted()` / `projectCapacityExhausted(appId)` /
@@ -52,14 +51,12 @@ async function prepareAppRequestTask({ request, targetApp, state, cardId, lane, 
     // runs — this is the whole reason the card exists early.
     preflightCardId: cardId,
     providerOverride: request.providerOverride ?? null,
-    // A quota-burn step's per-invocation run parameters. They must reach
+    // A scheduled step's per-invocation run parameters. They must reach
     // the PROMPT, so unlike the provider/model/effort pins they cannot
     // ride the post-generation `onDemandRequestMetadata` stamp in the drain loop —
     // the generator overlays them before it picks the mode banner.
     // `normalizeStepProvenance` (lib/scheduledStepOrigin.js) has to keep
-    // `overrides.params` for a step to reach this; it drops them today,
-    // so a burn currently runs the task's SAVED mode, which is correct
-    // for every step until the migration starts pinning one.
+    // `overrides.params` for a step to reach this.
     runOverrides: request.burn?.overrides?.params ?? null
   });
   if (prepared.task) {

@@ -334,14 +334,14 @@ export async function triggerOnDemandTask(taskType, appId = null, {
   // and validated here so a bad value can't reach the generator's forge filter.
   const requested = Number(targetPullRequest);
   const scopedPullRequest = Number.isInteger(requested) && requested > 0 ? requested : null;
-  // Burn provenance rides ON the request because acceptance is asynchronous —
+  // Step provenance rides ON the request because acceptance is asynchronous —
   // an on-demand engine generates the task minutes later and stamps these keys
   // onto it (lib/scheduledStepOrigin.js). Refused BEFORE the schedule write rather
-  // than dropped: an unattributable burn would leave a task that reads as
-  // cooldown-exempt with no family to credit its refusal to.
+  // than dropped: an unattributable step would leave a task that reads as
+  // cooldown-exempt and belongs to no run.
   const burnProvenance = origin === ON_DEMAND_ORIGINS.SCHEDULED_STEP ? normalizeStepProvenance(burn) : null;
   if (origin === ON_DEMAND_ORIGINS.SCHEDULED_STEP && !burnProvenance) {
-    return { error: 'A quota-burn request must name the burning family and its burn step' };
+    return { error: 'A scheduled-step request must name its step and its maintenance run or provider family' };
   }
   // Optional per-request provider/model/effort pin (the PR/MR row's "Run with"
   // picker) — layered onto the task's metadata by
@@ -349,7 +349,7 @@ export async function triggerOnDemandTask(taskType, appId = null, {
   // the schedule interval and the app's own per-app override.
   const providerOverride = (provider || model || effort || executionOptions) ? { provider, model, effort, ...(executionOptions !== undefined ? { executionOptions } : {}) } : null;
   const manual = isManualOnDemandRequest({ origin, burn: burnProvenance });
-  // Unattended launches (burn, refill) of an input-gated audit are declined while
+  // Unattended launches (a step outside a manual run, refill) of an input-gated audit are declined while
   // nothing it reads changed since its last clean run; a human Run always goes.
   if (!manual && await inputsUnchangedForTask(taskType, appId, await loadSchedule())) {
     return { error: `Task type '${taskType}' inputs are unchanged since its last clean run`, reason: TASK_READINESS_REASON.INPUTS_UNCHANGED };
@@ -361,14 +361,13 @@ export async function triggerOnDemandTask(taskType, appId = null, {
       enabled: manual || config.enabled === true,
       featureEnabled: await createFeatureGate()(config),
       feature: config.feature || null,
-      // A quota burn faces this gate alongside a human Run: a type owned by
-      // another automation is not something an unattended burn may commandeer
-      // either. Only the drain's own REFILL is exempt — it is that automation
-      // re-issuing itself.
+      // A scheduled step faces this gate alongside a human Run: a type owned by
+      // another automation is not something a step may commandeer either. Only the
+      // drain's own REFILL is exempt — it is that automation re-issuing itself.
       eligible: origin === ON_DEMAND_ORIGINS.REFILL || getTaskTypeInvocation(taskType).userInvokable !== false,
       // Per-app enablement is a rung for an UNATTENDED origin only. A human
       // pressing Run is deliberately overriding the app's cadence switch — the
-      // drain's applyOnDemandRunResets exists for exactly that — while a burn
+      // drain's applyOnDemandRunResets exists for exactly that — while a step
       // or a notification hand-off picks its own target and must respect the
       // switch the user set. Omitted,
       // the ladder skips the rung.

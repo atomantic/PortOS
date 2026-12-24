@@ -6,6 +6,7 @@ import useListResource from '../../hooks/useListResource';
 import ListLoadError from '../ui/ListLoadError';
 import {
   cancelLoomEpisodeProductionBatch,
+  getLoom,
   getLoomEpisodeProductionBatchStatus,
   planLoomEpisodeProduction,
   resumeLoomEpisodeProductionBatch,
@@ -18,6 +19,7 @@ import { asFableLoomRenderPreferences, asFableLoomRenderSettings } from '../../.
 import LoomRenderFormatControls from './LoomRenderFormatControls';
 import { LoomAssetProgressList, LoomAssetProvenanceList } from './LoomAssetProgressList';
 import InlineStatus from '../ui/InlineStatus';
+import toast from '../ui/Toast';
 import useSwapFocus from '../../hooks/useSwapFocus.js';
 
 /**
@@ -131,7 +133,12 @@ export default function LoomProductionPanel({ loom, episode, onSelectNode, onLoo
     episodeId: episode.id,
     event: 'fableloom:production:run',
     loadRun: () => getLoomEpisodeProductionBatchStatus(loom.id, episode.id, { silent: true }).then(response => response.run),
-    onTerminal: () => fetchPlan(),
+    onTerminal: (_run, isCurrent) => {
+      fetchPlan();
+      getLoom(loom.id, { silent: true })
+        .then((current) => { if (isCurrent()) onLoomUpdate?.(current); })
+        .catch(() => toast.error('The batch is over, but the story could not be refreshed. Reload to see the new images and clips.'));
+    },
   });
 
   const [startBatch, startingBatch] = useAsyncAction(async () => {
@@ -178,7 +185,7 @@ export default function LoomProductionPanel({ loom, episode, onSelectNode, onLoo
     ...[...(plan?.planningIssues || []), ...(assetScope === 'images' ? [] : plan?.videoIssues || [])]
       .map((message) => ({ message, nodeId: null })),
     ...scopedAssets
-      .filter((asset) => !assetIsReady(asset))
+      .filter((asset) => !assetIsReady(asset) && !asset.awaitsApproval)
       .flatMap((asset) => (asset.readiness?.reasons || []).map((message) => ({
         message,
         nodeId: asset.nodeId,
@@ -260,6 +267,7 @@ export default function LoomProductionPanel({ loom, episode, onSelectNode, onLoo
               plan={plan}
               renderFormat={renderFormat}
               readinessBlockers={readinessBlockers}
+              waitingClips={scopedAssets.filter((asset) => asset.awaitsApproval)}
               onSelectNode={onSelectNode}
             />
             <LoomAssetProgressList
@@ -352,7 +360,7 @@ function ProductionPlanSummary({ assetScope, plan, plannedCount, readyCount, ren
   );
 }
 
-function ProductionPlanIssues({ plan, renderFormat, readinessBlockers, onSelectNode }) {
+function ProductionPlanIssues({ plan, renderFormat, readinessBlockers, waitingClips, onSelectNode }) {
   return (
     <>
       {plan.formatMismatches?.length > 0 && (
@@ -398,6 +406,28 @@ function ProductionPlanIssues({ plan, renderFormat, readinessBlockers, onSelectN
         </div>
       )}
 
+      {waitingClips.length > 0 && (
+        <div className="p-2.5 rounded bg-port-card border border-port-border text-xs space-y-1">
+          <div className="font-semibold flex items-center gap-1">
+            <Info size={12} />
+            Left for your next batch
+          </div>
+          <p className="text-[11px] text-port-text-muted pl-4">
+            This batch makes a new image for these locked scenes. Approve it, then start another batch for the clips.
+          </p>
+          {waitingClips.map((asset) => (
+            <button
+              key={asset.id}
+              type="button"
+              onClick={() => onSelectNode?.(asset.nodeId)}
+              className="block w-full text-left text-[11px] text-port-text-muted pl-4 hover:text-port-text"
+            >
+              {asset.nodeTitle || asset.nodeId} · {asset.type.replaceAll('_', ' ')}
+            </button>
+          ))}
+        </div>
+      )}
+
       {/* Convergence details */}
       {plan.convergenceIssues?.length > 0 && (
         <div className="p-2 rounded bg-port-card border border-port-border text-xs space-y-1">
@@ -407,9 +437,7 @@ function ProductionPlanIssues({ plan, renderFormat, readinessBlockers, onSelectN
           </div>
           {plan.convergenceIssues.map((c, i) => (
             <div key={i} className="text-[11px] text-port-text-muted">
-              "{c.nodeTitle}" ({c.predecessorCount} inputs) → {c.selectedPredecessorId
-                ? `using predecessor [${c.selectedPredecessorId}]`
-                : 'no predecessor inherited; set an explicit continuity source'}
+              "{c.nodeTitle}" ({c.predecessorCount} inputs) → no image carried over. {c.remediation}
             </div>
           ))}
         </div>

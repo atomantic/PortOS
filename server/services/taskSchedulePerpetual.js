@@ -470,10 +470,9 @@ export async function resetPerpetualForManualRun(taskType, appId = null) {
  */
 export async function applyOnDemandRunResets(request, appId = null) {
   // Every AUTOMATED origin inherits the brakes — the drain's own refill and a
-  // quota burn alike. Written as "is this a human?" rather than "is this a
+  // scheduled step alike. Written as "is this a human?" rather than "is this a
   // refill?" so an origin added later fails CLOSED instead of silently
-  // acquiring a human's park/convergence resets (a burn that cleared them would
-  // re-run a converged drain every time its window opened).
+  // acquiring a human's park/convergence resets.
   if (!isUserOriginRequest(request)) return false;
   // A user-initiated "Run" must re-check live state, never honor a stale park or
   // convergence verdict.

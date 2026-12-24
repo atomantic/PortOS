@@ -77,6 +77,21 @@ async function annotationRows() {
   });
 }
 
+const TAKE_VERDICT = { up: 'like', down: 'dislike' };
+
+/** The owner's thumb or note on one music take, judged on the track it belongs to. */
+async function takeRows() {
+  const { listTracks } = await import('../tracks/index.js');
+  return (await listTracks()).flatMap((track) => (track.renders || [])
+    .filter((take) => TAKE_VERDICT[take.rating] || text(take.note))
+    .map((take) => ({
+      key: `take:${track.id}:${take.id}`, group: `track:${track.id}`, context: track.title || null, domain: 'music',
+      verdict: TAKE_VERDICT[take.rating] || 'picked', strength: 3, at: take.ratedAt || take.createdAt, note: take.note,
+      subject: joined([track.title, take.authoredPrompt || take.prompt, (take.codeProvenance?.language || take.engine || take.source) && `Engine: ${take.codeProvenance?.language || take.engine || take.source}`]),
+      link: `/music/tracks/${encodeURIComponent(track.id)}`,
+    })));
+}
+
 async function boardRows() {
   const { listBoards } = await import('../moodBoard/index.js');
   return (await listBoards()).flatMap((board) => {
@@ -245,6 +260,7 @@ export async function readTasteReactions({ since = null, limit = 60 } = {}) {
   const readers = {
     commission: commissionRows(),
     annotation: annotationRows(),
+    take: takeRows(),
     board: boardRows(),
     mark: projects.then(markRows),
     film: filmRows(),

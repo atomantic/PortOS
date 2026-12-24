@@ -1265,11 +1265,9 @@ describe('perpetualRefillPlan — manual vs scheduled drain lane', () => {
     )).toEqual({ lane: 'skip' });
   });
 
-  it('does not refill a QUOTA BURN run — a burn invokes exactly one unit', () => {
-    // The burn has its own continuation (quotaBurnRunner#onBurnAgentCompleted)
-    // behind the window/reserve/cap ladder. Letting the perpetual drain refill
-    // too would walk the whole backlog outside every one of those gates, on the
-    // very subscription the plan was rationing.
+  it('does not refill a SCHEDULED STEP run — a step invokes exactly one unit', () => {
+    // The maintenance run has its own continuation (maintenanceRun.js); refilling
+    // here too would drain the backlog twice.
     expect(perpetualRefillPlan(
       agent({ taskAnalysisType: 'claim-issue', taskApp: 'app-42', taskOnDemand: true, taskOnDemandOrigin: 'quota-burn' }),
       schedule,
