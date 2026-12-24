@@ -19,6 +19,7 @@ import { videoBackendJobParams } from '../videoGen/backendPin.js';
 import { REACTOR_MODEL_ID, validateReactorRequest } from '../videoGen/reactor.js';
 import { VIDEO_GEN_MODE } from '../videoGen/modes.js';
 import { fableLoomImageCapabilities, fableLoomVideoCapabilities } from './visualConditioning.js';
+import { sceneClipSlots } from '../../lib/fableLoom/fableLoomClips.js';
 import { findEpisode } from './records.js';
 import {
   RENDER_NEEDS_INPUT_IMAGES,
@@ -197,12 +198,18 @@ function localVideoModel(settings, render) {
   return model;
 }
 
-async function shotSeconds(run, asset) {
-  const loom = await loadRunLoom(run);
-  return findEpisode(loom, run.episodeId)?.nodes.find((node) => node.id === asset.nodeId)?.shot?.durationSeconds;
+const sceneNow = async (run, asset) => (
+  findEpisode(await loadRunLoom(run), run.episodeId)?.nodes.find((node) => node.id === asset.nodeId)
+);
+
+/** What the scene has in this asset's place now, if it got there after the plan was made. */
+function addedSincePlan(node, asset) {
+  const current = asset.type === 'image' ? node?.image : sceneClipSlots(node)
+    .find(({ role, transition }) => role === asset.role && (transition?.id || null) === asset.transitionId)?.videoHistoryId;
+  return current && current !== asset.existingAssetId ? current : null;
 }
 
-async function prepareVideoJob(run, asset) {
+async function prepareVideoJob(run, asset, node) {
   const settings = await getSettings();
   const backend = resolveVideoBackend(settings, run.render);
   const model = backend === VIDEO_GEN_MODE.LOCAL
@@ -210,7 +217,7 @@ async function prepareVideoJob(run, asset) {
     : hostedVideoConditioningModel(backend);
   const capability = fableLoomVideoCapabilities({ backend, model });
   const requestedSourceImagePath = imageInputForNode(run, asset);
-  const clip = shotClipLength(backend, await shotSeconds(run, asset), { model });
+  const clip = shotClipLength(backend, node?.shot?.durationSeconds, { model });
   const conditioned = await conditionRequest(run, asset, 'video', capability, {
     sourceImagePath: requestedSourceImagePath, clipSeconds: clip?.seconds,
   });
@@ -226,8 +233,15 @@ async function prepareVideoJob(run, asset) {
   return hostedVideoJob({ ...job, backend });
 }
 
+/** The queue job for one asset, or null when there is nothing to render for it. */
 export async function prepareJob(run, asset) {
-  if (asset.type === 'image') return prepareImageJob(run, asset);
   if (asset.type === 'dialogue') return null;
-  return prepareVideoJob(run, asset);
+  const node = await sceneNow(run, asset);
+  const added = addedSincePlan(node, asset);
+  if (added) {
+    asset.result = { filename: added, existing: true };
+    asset.skipReason = 'The scene got this while the batch was running.';
+    return null;
+  }
+  return asset.type === 'image' ? prepareImageJob(run, asset) : prepareVideoJob(run, asset, node);
 }

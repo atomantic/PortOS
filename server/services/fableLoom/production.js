@@ -264,7 +264,8 @@ async function advanceRun(runId) {
     if (run.cancelRequested) break;
   }
   touchRun(run);
-  return run;
+  // No queue event will come for a stage that queued nothing.
+  return stageAssets.some((asset) => ACTIVE_ASSET_STATUSES.has(asset.status)) ? run : advanceRun(runId);
 }
 
 async function handleJobTerminal(event, job) {

@@ -924,6 +924,24 @@ describe('fableLoom production service', () => {
       .map(({ nodeId }) => nodeId)).toEqual(['node-1', 'node-2', 'node-3']);
   });
 
+  it('leaves alone what the user adds to a scene while the batch runs', async () => {
+    const loom = structuredClone(sampleLoom);
+    records.getLoom.mockResolvedValue(loom);
+    const run = await startEpisodeProductionBatch('loom-1', 'ep-1');
+    await vi.waitFor(() => expect(run.assets.some(({ status }) => status === 'queued')).toBe(true));
+    const [first, second] = loom.episodes[0].nodes;
+    first.videoHistoryId = 'own-clip';
+    second.image = 'example-frame.png';
+    await finishBatch(run);
+
+    const rendered = queueMocks.enqueueJob.mock.calls.map(([{ params }]) => `${params.fableLoom.nodeId} ${params.fableLoom.role}`);
+    expect(rendered.sort()).toEqual(['node-1 image', 'node-2 entry']);
+    expect(run.assets.filter(({ status }) => status === 'skipped').map(({ id }) => id).sort())
+      .toEqual(['asset-node-1-video-entry', 'asset-node-2-still']);
+    // The clip of the second scene starts from the image the user chose.
+    expect(queueMocks.enqueueJob.mock.calls.map(([job]) => job).find(({ kind }) => kind === 'video').params.sourceImagePath).toBe(libraryFrame);
+  });
+
   it('renders a hold loop in the old shape once and keeps the other loops', async () => {
     const loom = decisionLoom();
     const [node] = loom.episodes[0].nodes;
