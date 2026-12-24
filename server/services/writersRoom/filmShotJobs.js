@@ -24,12 +24,15 @@ export async function inFlightFilmShots(workId, kind) {
   return new Set((await workFilmJobs(workId, kind)).filter(isInFlight).map(job => job.params.filmShot.shotId));
 }
 
-/** The newest job of each shot: a failure that a later job superseded is no longer the shot's state. */
+/**
+ * The newest job of each shot: a failure that a later job superseded is no longer the shot's state. A queued or
+ * running job outranks a finished one, since a failure can end after its replacement was queued.
+ */
 function newestPerShot(jobs) {
   const newest = new Map();
   for (const job of jobs) {
     const held = newest.get(job.params.filmShot.shotId);
-    if (!held || finishedAt(job) > finishedAt(held)) newest.set(job.params.filmShot.shotId, job);
+    if (!held || (isInFlight(job) === isInFlight(held) ? finishedAt(job) > finishedAt(held) : isInFlight(job))) newest.set(job.params.filmShot.shotId, job);
   }
   return [...newest.values()];
 }
