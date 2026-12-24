@@ -391,7 +391,7 @@ export const RESTORABLE_FIELDS = Object.freeze({
     'audioAnalysis', 'lyricOverlayEnabled', 'lyricCues', 'lyricMarkers', 'phrases', 'pacing', 'voiceOverLines', 'soundBed', 'audioLayers',
     'filmLook', 'templateEffects', 'overscan', 'productionMedium', 'titleCard', 'statsOutro', 'creditsOutro', 'plateReviewer',
     'storyboardId', 'storyboardReopenedAt', 'previzSkippedAt', 'storyboardSync',
-    'completion', 'finishedOutside', 'libraryArchived', 'publishKit', 'festivalPacket', 'makingOfStory'],
+    'completion', 'libraryArchived', 'publishKit', 'festivalPacket', 'makingOfStory'],
 });
 
 // Fields written back whenever the one they belong to is: bookkeeping that is

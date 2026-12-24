@@ -3,4 +3,5 @@ export { chooseFilmTake, filmDefaultTake, filmScript, hasUsableFilmClip, hasUsab
 export { filmSrt, filmVoiceLinesStatus, filmVoiceSource, lengthenFilmShot } from '../../../server/lib/film/filmVoiceLines.js';
 export { FILM_SHOT_STATUSES, filmShotStatus, filmShotStatusLabel } from '../../../server/lib/film/filmShotStatus.js';
 export { resolveSoundtrackCues, soundtrackTrackKey } from '../../../server/lib/film/soundtrack/cues.js';
+export { canFollowShots, followShotsLayout, followShotsTrack, splitFollowPiece } from '../../../server/lib/film/soundtrack/followShots.js';
 export { keepTrackTake, removeTrackTake, selectTrackTake, takeLengthNote, takeLimitReason, trackTakesRole } from '../../../server/lib/film/soundtrack/takes.js';

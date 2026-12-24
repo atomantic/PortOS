@@ -26,14 +26,14 @@ describe('Film shot prompt in finishing', () => {
 describe('Film clip sound and start in finishing', () => {
   it('keeps positive values, clamps volume and drops zero or absent ones', () => {
     expect(cleanShotFinishing({ clipVolume: 0.5, clipStartSec: 1.5 })).toEqual({ clipVolume: 0.5, clipStartSec: 1.5 });
-    expect(cleanShotFinishing({ clipVolume: 7 })).toEqual({ clipVolume: 1 });
+    expect(cleanShotFinishing({ clipVolume: 7 })).toEqual({ clipVolume: 4 });
     expect(cleanShotFinishing({ clipVolume: 0, clipStartSec: 0 })).toBeNull();
     expect(cleanShotFinishing({ clipVolume: null, clipStartSec: null })).toBeNull();
   });
 
   it('accepts them through the save schema and refuses out-of-range values', () => {
-    expect(shotFinishingSchema.safeParse({ clipVolume: 1, clipStartSec: 2 }).success).toBe(true);
-    expect(shotFinishingSchema.safeParse({ clipVolume: 1.5 }).success).toBe(false);
+    expect(shotFinishingSchema.safeParse({ clipVolume: 4, clipStartSec: 2 }).success).toBe(true);
+    expect(shotFinishingSchema.safeParse({ clipVolume: 4.5 }).success).toBe(false);
     expect(shotFinishingSchema.safeParse({ clipStartSec: -1 }).success).toBe(false);
   });
 });

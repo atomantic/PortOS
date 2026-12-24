@@ -81,6 +81,25 @@ describe('renderCharacterReferenceSheet local model selection', () => {
   });
 });
 
+describe('renderCharacterReferenceSheet refusals', () => {
+  it('refuses External, which cannot render the multi-zone layout, and queues nothing', async () => {
+    mocks.getSettings.mockResolvedValue({ imageGen: { mode: 'external', external: { sdapiUrl: 'http://192.0.2.10:7860' } } });
+    await expect(renderCharacterReferenceSheet('universe-1', 'character-1')).rejects.toMatchObject({
+      status: 400, code: 'UNIVERSE_CHARACTER_SHEET_UNSUPPORTED_MODE',
+      message: expect.stringMatching(/needs codex or local image-gen mode \(currently: external\)/),
+    });
+    expect(mocks.enqueueJob).not.toHaveBeenCalled();
+  });
+
+  it('points at the models page when no local model is registered', async () => {
+    mocks.getImageModels.mockReturnValue([]);
+    await expect(renderCharacterReferenceSheet('universe-1', 'character-1')).rejects.toMatchObject({
+      status: 400, code: 'UNIVERSE_CHARACTER_SHEET_NO_MODEL', message: expect.stringMatching(/^No local image model is available\. Enable one in /),
+    });
+    expect(mocks.enqueueJob).not.toHaveBeenCalled();
+  });
+});
+
 // Catches a guide reported as included on a model whose runner then refuses the sheet's size or negative prompt.
 describe('renderCharacterReferenceSheet on reference-capable local runners', () => {
   it.each([
