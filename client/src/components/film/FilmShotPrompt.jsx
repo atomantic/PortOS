@@ -17,6 +17,7 @@ import ClipTravelBadge from '../media/ClipTravelBadge.jsx';
 import ScreenTravelSelect from '../media/ScreenTravelSelect.jsx';
 import ShotTakeBin from '../shotStudio/ShotTakeBin.jsx';
 import ShotClipTimingBar from '../shotStudio/ShotClipTimingBar.jsx';
+import ShotLengthControl from '../shotStudio/ShotLengthControl.jsx';
 
 // The chips PortOS adds to one view's prompt; clicking one leaves it out of that view's sent text.
 function PromptChips({ chips, note, onToggle }) {
@@ -234,7 +235,7 @@ export function ShotNotes({ shot, onAddNote, onDoneNote }) {
  * unified clip offset/timing scrubber, add-take sources, prompt composer, and notes.
  */
 export function FilmTakesPromptPanel({
-  onShortenShot = null,
+  shotLength = null,
   workId, shot, take, choices, shortfalls, travel = null, savedFinishing, clipSec = null, frameAspect = null,
   onPatchFinishing, onPreviewFinishing, onSettleFinishing, changeTakes, onTryFiles, onGenerate, generateBlocked,
   onReview, onRemove, onDelete = null, promptContext, posterFile = '', onSetPoster = null, onUseDefault, onKeep, onStoryboardTake,
@@ -381,6 +382,10 @@ export function FilmTakesPromptPanel({
         {startFromPrevious?.blocked && <p className="text-[11px] text-port-text-muted">{startFromPrevious.blocked}</p>}
       </div>
 
+      {shotLength && !(take?.video && onPatchFinishing && onPreviewFinishing) && (
+        <ShotLengthControl key={`length-${shot.sceneId}`} idPrefix="film-clip" shotSec={shot.endSec - shot.startSec} shotLength={shotLength} />
+      )}
+
       {take?.video && onPatchFinishing && onPreviewFinishing ? (
         <ShotClipTimingBar
           key={`clip-${shot.sceneId}`}
@@ -403,7 +408,7 @@ export function FilmTakesPromptPanel({
           onPreviewVolume={(clipVolume) => onPreviewFinishing(shot.sceneId, { clipVolume })}
           onSettleVolume={onSettleFinishing}
           onScreenTravelChange={(screenTravel) => onPatchFinishing(shot.sceneId, { screenTravel })}
-          onShortenShot={onShortenShot ? (seconds) => onShortenShot(shot.sceneId, seconds) : null}
+          shotLength={shotLength}
         />
       ) : onPatchFinishing ? (
         <ScreenTravelSelect

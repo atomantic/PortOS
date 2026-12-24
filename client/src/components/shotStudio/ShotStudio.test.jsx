@@ -216,3 +216,83 @@ describe('ShotPreviewPlayer', () => {
     expect(onBackToActive).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('Shot length in the clip timing bar', () => {
+  const lengthOf = (props = {}) => ({
+    scope: 'film', onScope: vi.fn(), filmSec: 60, nextId: '19', minSec: 0.1, maxSec: 3600, blocked: null, keepBlocked: null, onChange: vi.fn(), ...props,
+  });
+  const bar = (shotLength, props = {}) => render(
+    <ShotClipTimingBar clipSec={8} shotSec={4} startSec={1} onChangeStartSec={vi.fn()} shotLength={shotLength} {...props} />,
+  );
+  // An 8 s track drawn 800 px wide: 100 px is one second.
+  const dragEnd = (fromX, toX) => {
+    screen.getByTestId('clip-window-scrubber').getBoundingClientRect = () => ({ left: 0, width: 800 });
+    const handle = screen.getByTestId('clip-window-end');
+    for (const [type, clientX] of [['pointerdown', fromX], ['pointermove', toX], ['pointerup', toX]]) {
+      fireEvent(handle, Object.assign(new MouseEvent(type, { bubbles: true, clientX }), { pointerId: 1 }));
+    }
+  };
+
+  it('takes a typed length, steps by a frame, and ignores a blank field', () => {
+    const shotLength = lengthOf();
+    bar(shotLength);
+    const input = screen.getByLabelText('Shot length', { selector: 'input' });
+    fireEvent.change(input, { target: { value: '5.5' } });
+    fireEvent.blur(input);
+    expect(shotLength.onChange).toHaveBeenLastCalledWith(5.5);
+    fireEvent.click(screen.getByRole('button', { name: 'Shorten shot 1 frame' }));
+    expect(shotLength.onChange).toHaveBeenLastCalledWith(95 / 24);
+    fireEvent.change(input, { target: { value: '' } });
+    fireEvent.blur(input);
+    expect(shotLength.onChange).toHaveBeenCalledTimes(2);
+  });
+
+  it('stops a typed length where the next shot has nothing left to give', () => {
+    const shotLength = lengthOf({ scope: 'next', maxSec: 6.9 });
+    bar(shotLength);
+    const input = screen.getByLabelText('Shot length', { selector: 'input' });
+    fireEvent.change(input, { target: { value: '30' } });
+    fireEvent.blur(input);
+    expect(shotLength.onChange).toHaveBeenCalledWith(6.9);
+  });
+
+  it('drags the end of the cut, no further than the footage reaches', () => {
+    const shotLength = lengthOf();
+    bar(shotLength);
+    dragEnd(500, 400);
+    expect(shotLength.onChange).toHaveBeenLastCalledWith(3);
+    dragEnd(500, 900);
+    expect(shotLength.onChange).toHaveBeenLastCalledWith(7);
+    dragEnd(500, 500);
+    expect(shotLength.onChange).toHaveBeenCalledTimes(2);
+  });
+
+  it('ends the shot on the previewed frame at the clip speed', () => {
+    const shotLength = lengthOf();
+    // Frame 71 of the file is on screen; from 1 s that is 48 source frames, 1 s of shot at 2x.
+    bar(shotLength, { playheadSec: 71 / 24, speedFps: 24 });
+    fireEvent.click(screen.getByRole('button', { name: 'Set Out here' }));
+    expect(shotLength.onChange.mock.lastCall[0]).toBeCloseTo(1, 6);
+  });
+
+  it('offers the choice of what gives way and says why it cannot', () => {
+    const shotLength = lengthOf();
+    const { unmount } = bar(shotLength);
+    fireEvent.click(screen.getByRole('button', { name: 'Keep film length' }));
+    expect(shotLength.onScope).toHaveBeenCalledWith('next');
+    unmount();
+    const last = bar(lengthOf({ nextId: null, keepBlocked: 'This is the last shot.' }));
+    expect(screen.getByRole('button', { name: 'Keep film length' })).toBeDisabled();
+    last.unmount();
+    bar(lengthOf({ blocked: 'Needs a note.' }));
+    expect(screen.getByLabelText('Shot length', { selector: 'input' })).toBeDisabled();
+    expect(screen.getByText('Needs a note.')).toBeVisible();
+    expect(screen.queryByTestId('clip-window-end')).toBeNull();
+  });
+
+  it('leaves the length alone on a page that does not own it', () => {
+    bar(null);
+    expect(screen.queryByLabelText('Shot length')).toBeNull();
+    expect(screen.queryByTestId('clip-window-end')).toBeNull();
+  });
+});
