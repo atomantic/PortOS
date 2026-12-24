@@ -3,6 +3,8 @@ import { readStudio, writeStudio } from '../../../../../server/lib/songSynth/son
 import { SONG_SYNTH_LIMITS } from '../../../../../server/lib/songSynth/songSynthLanguage.js';
 import { arrangeScore } from '../../../../../server/lib/songSynth/songSynthArrangement.js';
 import { FIELD_CLASS, GHOST_BTN, PRIMARY_BTN } from '../designerStyles';
+import StudioButton from './StudioButton';
+import useStudioSource from './useStudioSource';
 
 const fields = [
   ['from', 'First bar', 1], ['to', 'Last bar', 1],
@@ -10,10 +12,12 @@ const fields = [
   ['transpose', 'Transpose', -36, 36], ['dynamics', 'Dynamics', 0, 2],
 ];
 
-export default function SectionEditor({ source, original, score, loop, onChange, disabled }) {
+export default function SectionEditor({ source, original, score, loop, onChange, disabled, blocked = false }) {
   const data = readStudio(source);
   const create = (from, to, name) => ({ name, from, to, bpm: original.bpm, endBpm: original.bpm, beats: original.beats });
-  const [sections, setSections] = useState(() => data.sections ?? [create(0, original.bars, 'Theme')]);
+  const stored = () => data.sections ?? [create(0, original.bars, 'Theme')];
+  const [sections, setSections] = useState(stored);
+  const setWritten = useStudioSource(source, (own) => { if (!own) setSections(stored()); });
   const [error, setError] = useState('');
   const set = (index, changes) => setSections(sections.map((item, i) => i === index ? { ...item, ...changes } : item));
   const insert = (index, ...items) => setSections([...sections.slice(0, index), ...items, ...sections.slice(index)]);
@@ -30,7 +34,9 @@ export default function SectionEditor({ source, original, score, loop, onChange,
         data.sections = next;
       } else delete data.sections;
       setError('');
-      onChange(writeStudio(source, data));
+      const written = writeStudio(source, data);
+      if (next) setWritten(written);
+      onChange(written);
     } catch (err) {
       setError(err.message);
     }
@@ -63,8 +69,8 @@ export default function SectionEditor({ source, original, score, loop, onChange,
         ))}
         <div className="flex flex-wrap gap-2">
           {!score.sections && loop && <button className={GHOST_BTN} type="button" onClick={() => insert(sections.length, create(...loop, 'Reprise'))}>Append selected loop</button>}
-          <button className={PRIMARY_BTN} type="button" onClick={() => apply(sections)}>Apply arrangement</button>
-          {data.sections && <button type="button" className={GHOST_BTN} onClick={() => apply(null)}>Restore source order</button>}
+          <StudioButton primary off={blocked} onClick={() => apply(sections)}>Apply arrangement</StudioButton>
+          <StudioButton off={blocked || !data.sections} onClick={() => apply(null)}>Restore source order</StudioButton>
         </div>
         {error && <p role="alert">{error}</p>}
       </fieldset>

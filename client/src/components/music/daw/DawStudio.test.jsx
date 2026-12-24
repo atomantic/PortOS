@@ -966,6 +966,66 @@ describe('<DawStudio>', () => {
     await waitFor(() => expect(patchDawSession.mock.calls.at(-1)[1].lanes[1].synthSource).toBe(original), { timeout: 2000 });
   });
 
+  it('keeps the Synth studio open and the keyboard on the pressed control while an edit compiles, and when it fails', async () => {
+    const user = userEvent.setup();
+    getDawSession.mockResolvedValue({
+      ...session(),
+      lanes: [{ id: 'lane-synth', name: 'Pulse', kind: 'synth', gainDb: 0, duckAmount: 0, ...blankStrip, clips: [], synthSource: MULTI_TRACK_SYNTH_SONG }],
+    });
+    const compile = async (source) => validateSynthScore({ score: compileSongSynth(source) }, source);
+    compiler.compile = vi.fn(compile);
+    renderAt(`/music/daw/${SESSION_ID}`);
+    await user.click(await screen.findByTitle('Inspect bass'));
+    await user.click(screen.getByRole('tab', { name: /Inspector/ }));
+    const studio = await screen.findByRole('region', { name: 'Synth studio' });
+    await user.click(within(studio).getByText(/Sections · 4 bars/));
+    const sections = within(studio).getByText(/Sections · 4 bars/).closest('details');
+    const save = within(studio).getByRole('button', { name: 'Apply arrangement' });
+    const bars = within(studio).getByLabelText('Last bar');
+
+    // The next compile waits for `finish`.
+    let finish;
+    compiler.compile.mockImplementationOnce(async (source) => { await new Promise((resolve) => { finish = resolve; }); return compile(source); });
+    fireEvent.change(bars, { target: { value: '2' } });
+    act(() => save.focus());
+    const calls = compiler.compile.mock.calls.length;
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(compiler.compile).toHaveBeenCalledTimes(calls + 1));
+    expect(within(studio).getByText('Compiling…')).toBeInTheDocument();
+    expect(save).toHaveFocus();
+    expect(save).toHaveAttribute('aria-disabled', 'true');
+    await user.keyboard('{Enter}');
+    await act(async () => finish());
+    expect(await within(studio).findByText(/Sections · 2 bars/)).toBeInTheDocument();
+    expect(compiler.compile).toHaveBeenCalledTimes(calls + 1);
+    expect(sections).toBeInTheDocument();
+    expect(sections.open).toBe(true);
+    expect(save).toHaveFocus();
+    expect(save).not.toHaveAttribute('aria-disabled');
+
+    // A version that does not compile leaves the last one in the editors, to correct and apply again.
+    compiler.compile.mockRejectedValueOnce(new Error('The arrangement is too long.'));
+    fireEvent.change(bars, { target: { value: '3' } });
+    await user.keyboard('{Enter}');
+    expect(await within(studio).findByRole('alert')).toHaveTextContent('The arrangement is too long. The last version keeps playing.');
+    expect(save).toHaveFocus();
+    fireEvent.change(bars, { target: { value: '4' } });
+    await user.keyboard('{Enter}');
+    expect(await within(studio).findByText(/Sections · 4 bars/)).toBeInTheDocument();
+    expect(save).toHaveFocus();
+
+    // An added layer opens in the same piano roll, and undo takes it away again.
+    const addLayer = within(studio).getByRole('button', { name: 'Add layer' });
+    act(() => addLayer.focus());
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(within(studio).getByLabelText('Edit layer')).toHaveDisplayValue('Layer 2'));
+    expect(within(studio).getByLabelText('Edit lane')).toHaveValue('bass');
+    expect(addLayer).toHaveFocus();
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    await waitFor(() => expect(within(studio).getByLabelText('Edit layer')).toHaveDisplayValue('Layer 1'));
+    expect(addLayer).toBeInTheDocument();
+  });
+
   it('warns in the code panel and the Synth studio when a live lane ducks from a missing kick, and refuses a named unknown source', async () => {
     const song = (duck) => `export default song({ bpm: 120, bars: 1 }, { drums: sound("kick*4 snare"), pad: note("a3").duck(${duck}) });`;
     getDawSession.mockResolvedValue({
