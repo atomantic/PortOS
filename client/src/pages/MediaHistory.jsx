@@ -122,7 +122,7 @@ export default function MediaHistory() {
   const [stitchMode, setStitchMode] = useState(false);
   const [showHosting, setShowHosting] = useState(false);
   // `?view=gallery` (including redirects from /media/gallery) opens Grid mode;
-  // `?view=timeline` opens Timeline mode; otherwise restore the stored preference.
+  // `?view=timeline` opens Cards; otherwise restore the stored preference.
   const [galleryView, setGalleryView] = useState(() => (
     viewParam === 'gallery' ? true
       : viewParam === 'timeline' ? false
@@ -141,7 +141,7 @@ export default function MediaHistory() {
   }, []);
   const collectionList = useMediaCollectionList();
   const { collections } = collectionList;
-  // History-only tools are shown in Timeline mode and hidden in full-bleed Grid mode.
+  // History-only tools are shown with Cards and hidden in full-bleed Grid mode.
   const showTools = !galleryView;
   const [showFiltersAndTools, setShowFiltersAndTools] = useState(false);
   const filtersAndToolsId = useId();
@@ -606,14 +606,14 @@ export default function MediaHistory() {
               type="button"
               aria-pressed={!galleryView}
               onClick={() => setLibraryView(false)}
-              title="Timeline view with History tools and card metadata"
+              title="Cards with details and tools"
               className={`flex min-h-[44px] pointer-fine:sm:min-h-0 items-center gap-1 px-2 py-1 text-xs font-medium transition-colors ${
                 !galleryView
                   ? 'bg-port-accent/25 text-port-accent'
                   : 'bg-port-card text-gray-400 hover:text-white hover:bg-port-border/50'
               }`}
             >
-              <HistoryIcon className="w-3.5 h-3.5" /> Timeline
+              <HistoryIcon className="w-3.5 h-3.5" /> Cards
             </button>
             <button
               type="button"

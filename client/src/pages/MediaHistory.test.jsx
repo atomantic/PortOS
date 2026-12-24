@@ -771,10 +771,10 @@ describe('remote image delete', () => {
   });
 });
 
-describe('Library Grid and Timeline views', () => {
+describe('Library Grid and Cards views', () => {
   const GALLERY_VIEW_URL = '/media/history?view=gallery';
 
-  it('opens in a full-bleed tile grid on /media/history?view=gallery without Timeline-only tools, and tiles open the preview', async () => {
+  it('opens in a full-bleed tile grid on /media/history?view=gallery without Cards-only tools, and tiles open the preview', async () => {
     rows = rows.slice(0, 2);
     open(GALLERY_VIEW_URL);
     const tile = await screen.findByRole('button', { name: 'Preview image: Picture 0' });
@@ -782,24 +782,30 @@ describe('Library Grid and Timeline views', () => {
     for (const name of ['Stitch', 'Verify Images', 'Hosting']) expect(screen.queryByRole('button', { name })).toBeNull();
     expect(screen.queryByText(/import/i)).toBeNull();
     expect(screen.getByRole('button', { name: 'Grid', pressed: true })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Timeline', pressed: false })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Cards', pressed: false })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'On this machine' })).toBeInTheDocument();
     fireEvent.click(tile);
     expect(await screen.findByRole('dialog')).toHaveTextContent('Picture 0');
   });
 
-  it('defaults to Timeline view on /media/history with Timeline tools', async () => {
+  it('defaults to Cards view on /media/history with Cards tools', async () => {
     rows = rows.slice(0, 2);
     open();
     await screen.findByRole('button', { name: 'Picture 0' });
-    expect(screen.getByRole('button', { name: 'Timeline', pressed: true })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Cards', pressed: true })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Grid', pressed: false })).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: /^(Image|Video)$/ })).toBeNull();
     expect(screen.getByRole('button', { name: 'Stitch' })).toBeInTheDocument();
     expect(screen.queryByRole('group', { name: 'Grid density' })).toBeNull();
   });
 
-  it('restores the stored Grid view preference on /media/history and hides Timeline-only tools', async () => {
+  it('opens Cards from an old ?view=timeline link, over the stored Grid', async () => {
+    localStorage.setItem('portos:mediaHistoryGalleryView', '1');
+    open('/media/history?view=timeline');
+    expect(await screen.findByRole('button', { name: 'Cards', pressed: true })).toBeInTheDocument();
+  });
+
+  it('restores the stored Grid view preference on /media/history and hides Cards-only tools', async () => {
     rows = rows.slice(0, 2);
     localStorage.setItem('portos:mediaHistoryGalleryView', '1');
     open();
@@ -809,14 +815,14 @@ describe('Library Grid and Timeline views', () => {
     expect(screen.queryByRole('button', { name: 'Stitch' })).toBeNull();
   });
 
-  it('persists toggling between Timeline and Grid in localStorage', async () => {
+  it('persists toggling between Cards and Grid in localStorage', async () => {
     rows = rows.slice(0, 2);
     open();
     await screen.findByRole('button', { name: 'Picture 0' });
     fireEvent.click(screen.getByRole('button', { name: 'Grid', pressed: false }));
     await screen.findByRole('button', { name: 'Preview image: Picture 0' });
     expect(localStorage.getItem('portos:mediaHistoryGalleryView')).toBe('1');
-    fireEvent.click(screen.getByRole('button', { name: 'Timeline', pressed: false }));
+    fireEvent.click(screen.getByRole('button', { name: 'Cards', pressed: false }));
     await screen.findByRole('button', { name: 'Picture 0' });
     expect(localStorage.getItem('portos:mediaHistoryGalleryView')).toBe('0');
   });
@@ -1092,7 +1098,7 @@ describe('select many (#26670)', () => {
     expect(screen.getByRole('button', { name: 'Cancel Select (1)' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Select image: Picture 1' }));
     expect(screen.getByRole('button', { name: 'Select image: Picture 1' })).toHaveAttribute('aria-pressed', 'true');
-    fireEvent.click(screen.getByRole('button', { name: 'Timeline' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Cards' }));
     for (const [enter, leave] of [['Stitch', /^Cancel \(0/], ['Select to compare', /^Cancel Compare/], ['Verify Images', /^Cancel Verify/]]) {
       fireEvent.click(screen.getByRole('button', { name: enter }));
       expect(screen.queryByRole('button', { name: 'Exit select mode' })).toBeNull();
