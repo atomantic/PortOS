@@ -61,7 +61,11 @@ export function inspectFableLoomExport(loom, episodes, universe) {
     }
     const ready = inspectEpisodeProductionReadiness(episode, { loom, universe });
     for (const [nodeId, result] of Object.entries(ready.nodeResults)) {
-      findings.push(...result.findings.map(issue => ({ ...issue, gate: 'production', episodeId: episode.id, nodeId })));
+      const title = episode.nodes.find(node => node.id === nodeId)?.title || nodeId;
+      findings.push(...result.findings.map(issue => ({
+        ...issue, gate: 'production', episodeId: episode.id, nodeId,
+        message: `Scene "${title}": ${issue.message} ${issue.remediation}`,
+      })));
     }
   }
   return findings;

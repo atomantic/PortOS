@@ -546,12 +546,12 @@ describe('portable FableLoom export boundary', () => {
     const [node] = loom.episodes[0].nodes;
     node.playbackAssets.audioOccupancy['hold-record'].effects[0].blocking = true;
     const finding = expect.objectContaining({
-      gate: 'media', severity: 'error', code: 'EXPORT_OCCUPANCY_UNSAFE', episodeId: 'episode-one', nodeId: node.id,
-      message: expect.stringContaining('"At the gate"'),
+      gate: 'production', severity: 'error', code: 'HOLD_ASSET_HAS_BLOCKING_EFFECTS', episodeId: 'episode-one', nodeId: node.id,
+      message: expect.stringMatching(/^Scene "At the gate": .* Adjust effect intervals/),
     });
     const checked = await preflightFableLoomExport(loom.id, { allowDraft: true });
     expect(checked.canBuild).toBe(false);
-    expect(checked.findings).toContainEqual(finding);
+    expect(checked.findings.filter(({ severity }) => severity === 'error')).toEqual([finding]);
     const refused = await terminal(await begin({ allowDraft: true }));
     expect(refused).toMatchObject({ status: 'failed', error: { code: 'EXPORT_VALIDATION_FAILED' } });
     expect(refused.findings).toContainEqual(finding);
