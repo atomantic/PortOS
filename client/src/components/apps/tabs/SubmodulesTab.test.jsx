@@ -67,6 +67,72 @@ describe('SubmodulesTab', () => {
     await waitFor(() => expect(mockToast.success).toHaveBeenCalledWith(expect.stringContaining('not committed — repo is on feature/wip')));
   });
 
+  describe('an update that was not committed (#26053)', () => {
+    const UPDATED = { ...BEHIND, currentCommit: 'bbbbbbb', behind: 0, fetched: true, outOfSync: true };
+
+    it('says so before and after a refresh, and Commit commits the pointer', async () => {
+      mockUpdateSubmodule.mockResolvedValueOnce({ success: true, newCommit: 'bbbbbbb', committed: false });
+      render(<SubmodulesTab repoPath={REPO} />);
+      fireEvent.click(await screen.findByRole('button', { name: 'Update' }));
+      expect(await screen.findByText('update not committed')).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /Update/ })).not.toBeInTheDocument();
+
+      mockGetSubmodules.mockResolvedValue({ submodules: [UPDATED], defaultBranch: 'trunk' });
+      fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Refresh' })).toBeEnabled());
+      expect(screen.getByText('update not committed')).toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole('button', { name: 'Commit' }));
+      expect(await screen.findByText('up to date')).toBeInTheDocument();
+      expect(mockUpdateSubmodule).toHaveBeenLastCalledWith('lib/dep', { repoPath: REPO, commit: true });
+      expect(mockToast.success).toHaveBeenLastCalledWith('lib/dep: committed on trunk');
+    });
+
+    it('keeps the row and says why when the server skips the commit', async () => {
+      mockGetSubmodules.mockResolvedValue({ submodules: [UPDATED], defaultBranch: 'trunk' });
+      mockUpdateSubmodule.mockResolvedValue({
+        success: true, newCommit: 'bbbbbbb', committed: false,
+        commitSkipped: 'not-on-default-branch', commitNote: 'not committed — repo is on feature/wip, not trunk',
+      });
+      render(<SubmodulesTab repoPath={REPO} />);
+      fireEvent.click(await screen.findByRole('button', { name: 'Commit' }));
+      await waitFor(() => expect(mockToast.error).toHaveBeenCalledWith('lib/dep: not committed — repo is on feature/wip, not trunk'));
+      expect(screen.getByRole('button', { name: 'Commit' })).toBeEnabled();
+      expect(screen.getByText('update not committed')).toBeInTheDocument();
+    });
+
+    it('is part of Update All only while the commit switch is on', async () => {
+      const other = { ...BEHIND, name: 'other', path: 'lib/other' };
+      mockGetSubmodules.mockResolvedValue({ submodules: [UPDATED, other], defaultBranch: 'trunk' });
+      mockUpdateSubmodule.mockResolvedValue({ success: true, newCommit: 'bbbbbbb', committed: false });
+      render(<SubmodulesTab repoPath={REPO} />);
+      fireEvent.click(await screen.findByRole('button', { name: /Update All/ }));
+      await waitFor(() => expect(screen.getAllByRole('button', { name: 'Commit' })).toHaveLength(2));
+      expect(mockUpdateSubmodule).toHaveBeenCalledExactlyOnceWith('lib/other', { repoPath: REPO, commit: false });
+      expect(screen.queryByRole('button', { name: /Update All/ })).not.toBeInTheDocument();
+
+      mockUpdateSubmodule.mockResolvedValue({ success: true, newCommit: 'bbbbbbb', committed: true, commitNote: 'committed on trunk' });
+      fireEvent.click(screen.getByRole('switch'));
+      fireEvent.click(screen.getByRole('button', { name: /Update All/ }));
+      await waitFor(() => expect(screen.getAllByText('up to date')).toHaveLength(2));
+    });
+
+    it('still offers Update when the remote could not be checked', async () => {
+      mockGetSubmodules.mockResolvedValue({ submodules: [{ ...UPDATED, behind: null, fetched: false }], defaultBranch: 'trunk' });
+      render(<SubmodulesTab repoPath={REPO} />);
+      expect(await screen.findByText('out of sync')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Update' })).toBeEnabled();
+    });
+
+    it('does not ask for a commit when a new checkout landed on the committed pointer', async () => {
+      mockGetSubmodules.mockResolvedValue({ submodules: [{ ...BEHIND, currentCommit: 'bbbbbbb', behind: 0, initialized: false }], defaultBranch: 'trunk' });
+      mockUpdateSubmodule.mockResolvedValue({ success: true, newCommit: 'bbbbbbb', committed: false });
+      render(<SubmodulesTab repoPath={REPO} />);
+      fireEvent.click(await screen.findByRole('button', { name: 'Update' }));
+      expect(await screen.findByText('up to date')).toBeInTheDocument();
+    });
+  });
+
   it('disables Update for a submodule that is already current', async () => {
     mockGetSubmodules.mockResolvedValue({ submodules: [{ ...BEHIND, behind: 0 }], defaultBranch: 'trunk' });
 
