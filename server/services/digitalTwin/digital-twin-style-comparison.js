@@ -17,6 +17,8 @@
 import { getActiveProvider, getProviderById } from '../provider/providers.js';
 import { buildPrompt } from '../promptService.js';
 import { extractJson } from '../../lib/jsonExtract.js';
+import { isPlainObject } from '../../lib/objects.js';
+import { EMOJI_USAGE_VALUES } from '../../lib/personaTraitBlend.js';
 import { trimContextToBudget, assertContentFitsWindow } from '../../lib/contextBudget.js';
 import { joinWrittenSamples } from '../../lib/digitalTwin/inputLimits.js';
 import { callProviderAI } from './digital-twin-helpers.js';
@@ -95,11 +97,56 @@ export async function compareSpokenWrittenStyle({ spokenTranscript, writtenSampl
   return { ...parseStyleComparison(result.text, prompt), writtenSource, context };
 }
 
+// The page renders these values as React children, and Apply sends the suggested
+// ones to updateTraitsInputSchema, which refuses the request for one wrong value.
+const isTextOrNumber = (value) => typeof value === 'string' || typeof value === 'number';
+const textOrNumber = (value) => (isTextOrNumber(value) ? value : undefined);
+const textList = (value) => (Array.isArray(value) ? value.filter(isTextOrNumber) : undefined);
+
+// 1 to 10, from a number or a text with one in it ("7", "7/10").
+function scale(value) {
+  const number = typeof value === 'string' ? parseFloat(value.match(/\d+(\.\d+)?/)?.[0]) : value;
+  return typeof number === 'number' && !Number.isNaN(number)
+    ? Math.min(10, Math.max(1, Math.round(number)))
+    : undefined;
+}
+
+function emojiUsage(value) {
+  const word = typeof value === 'string' ? value.trim().toLowerCase() : '';
+  const usage = word === 'occasionally' ? 'occasional' : word;
+  return EMOJI_USAGE_VALUES.includes(usage) ? usage : undefined;
+}
+
+function preferredTone(value) {
+  const tone = typeof value === 'string' ? value.trim() : '';
+  return tone && tone.length <= 100 ? tone : undefined;
+}
+
+/** The usable values of `raw`, read field by field; null when there is none. */
+function readFields(raw, readers) {
+  if (!isPlainObject(raw)) return null;
+  const entries = Object.entries(readers)
+    .map(([key, read]) => [key, read(raw[key])])
+    .filter(([, value]) => value !== undefined);
+  return entries.length > 0 ? Object.fromEntries(entries) : null;
+}
+
+const PROFILE_FIELDS = {
+  formality: scale,
+  verbosity: scale,
+  avgSentenceLength: textOrNumber,
+  directness: scale,
+  fillerWords: (value) => textOrNumber(textList(value)?.join(', ') ?? value),
+  distinctiveMarkers: textList,
+};
+const DIFFERENCE_FIELDS = { dimension: textOrNumber, spoken: textOrNumber, written: textOrNumber, note: textOrNumber };
+const SUGGESTED_FIELDS = { formality: scale, verbosity: scale, emojiUsage, preferredTone };
+
 /**
  * Parse the LLM comparison response into a normalized shape. Tolerates a raw
  * JSON object or a ```json fenced block (same convention as the other twin
- * analyzers). Arrays default to [] and objects to null so the client can
- * distinguish "absent" from "present-but-empty".
+ * analyzers). A value in the wrong form is corrected or left out. Arrays
+ * default to [] and objects without a usable value to null.
  */
 export function parseStyleComparison(response, promptToStrip = '') {
   const source = promptToStrip && typeof response === 'string' && response.includes(promptToStrip)
@@ -123,12 +170,12 @@ export function parseStyleComparison(response, promptToStrip = '') {
   }
 
   return {
-    spokenProfile: parsed.spokenProfile && typeof parsed.spokenProfile === 'object' ? parsed.spokenProfile : null,
-    writtenProfile: parsed.writtenProfile && typeof parsed.writtenProfile === 'object' ? parsed.writtenProfile : null,
-    differences: Array.isArray(parsed.differences) ? parsed.differences : [],
+    spokenProfile: readFields(parsed.spokenProfile, PROFILE_FIELDS),
+    writtenProfile: readFields(parsed.writtenProfile, PROFILE_FIELDS),
+    differences: (Array.isArray(parsed.differences) ? parsed.differences : [])
+      .map((difference) => readFields(difference, DIFFERENCE_FIELDS))
+      .filter(Boolean),
     summary: typeof parsed.summary === 'string' ? parsed.summary : '',
-    suggestedCommunicationProfile: parsed.suggestedCommunicationProfile && typeof parsed.suggestedCommunicationProfile === 'object'
-      ? parsed.suggestedCommunicationProfile
-      : null
+    suggestedCommunicationProfile: readFields(parsed.suggestedCommunicationProfile, SUGGESTED_FIELDS)
   };
 }
