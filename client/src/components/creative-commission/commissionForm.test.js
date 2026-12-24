@@ -180,6 +180,13 @@ describe('commissionForm helpers', () => {
       expect(describeSchedule({ kind: 'CUSTOM', cron: '0 2 * * *' })).toBe('Custom · 0 2 * * *');
       expect(describeSchedule(null)).toBe('No schedule');
     });
+
+    it('says no time is set on this machine instead of a dash when DAILY or WEEKLY has no time', () => {
+      expect(describeSchedule({ kind: 'DAILY', atLocalTime: null })).toBe('No time set on this machine');
+      expect(describeSchedule({ kind: 'DAILY', atLocalTime: null, weekdaysOnly: true })).toBe('No time set on this machine');
+      expect(describeSchedule({ kind: 'WEEKLY', weekday: 1, atLocalTime: null })).toBe('No time set on this machine');
+      expect(describeSchedule({ kind: 'CUSTOM', cron: '0 2 * * *' })).toBe('Custom · 0 2 * * *');
+    });
   });
 
   describe('describeAssignment', () => {

@@ -258,14 +258,18 @@ export function generationToPayload(ability, generation) {
 // names one.
 export { BOARD_FOLLOW_UNIVERSE, BOARD_NONE };
 
+const NO_TIME_LABEL = 'No time set on this machine';
+
 // Human-readable cadence summary for the list card + detail header.
 export function describeSchedule(schedule) {
   if (!schedule) return 'No schedule';
   const { kind, atLocalTime, weekday, weekdaysOnly, cron } = schedule;
   if (kind === 'CUSTOM') return `Custom · ${cron || '—'}`;
   if (kind === 'RECURRENCE') return describeRecurrence(schedule.recurrence) || 'Custom recurrence';
-  if (kind === 'WEEKLY') return `Weekly · ${WEEKDAYS[weekday] ?? '—'} at ${atLocalTime || '—'}`;
-  if (kind === 'DAILY') return `Daily${weekdaysOnly ? ' (weekdays)' : ''} at ${atLocalTime || '—'}`;
+  // A synced commission arrives without a time (the schedule belongs to each machine).
+  if ((kind === 'WEEKLY' || kind === 'DAILY') && !atLocalTime) return NO_TIME_LABEL;
+  if (kind === 'WEEKLY') return `Weekly · ${WEEKDAYS[weekday] ?? '—'} at ${atLocalTime}`;
+  if (kind === 'DAILY') return `Daily${weekdaysOnly ? ' (weekdays)' : ''} at ${atLocalTime}`;
   return kind || 'No schedule';
 }
 
