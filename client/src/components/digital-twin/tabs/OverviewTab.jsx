@@ -489,12 +489,15 @@ export default function OverviewTab({ status, settings, onRefresh, onSettingsCha
                     key={section.id}
                     className="p-3 bg-port-bg rounded-lg border border-port-border"
                   >
-                    <div className="flex items-center justify-between">
-                      <div>
-                        <div className="font-medium text-white">{section.label}</div>
-                        <div className="text-sm text-gray-400">{section.description}</div>
+                    <div className="flex items-center justify-between gap-3">
+                      <div className="min-w-0">
+                        <div className="font-medium text-port-text">{section.label}</div>
+                        <div className="text-sm text-port-text-muted">{section.description}</div>
+                        {!section.enrichmentCategory && <div className="text-sm text-port-text-muted">{section.suggestion}.</div>}
                       </div>
-                      {section.enrichmentCategory && (
+                      {!section.enrichmentCategory ? (
+                        <Link to="/digital-twin/documents" className="shrink-0 text-sm text-port-accent hover:underline">Open Documents</Link>
+                      ) : (
                         <button
                           aria-label={`Add via Enrich: ${section.label}`}
                           onClick={() => navigate(`/digital-twin/enrich?category=${section.enrichmentCategory}`)}

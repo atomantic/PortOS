@@ -85,6 +85,9 @@ const sectionFilenames = ({ id, suggestedDoc }) => [
   suggestedDoc, ...(id === 'decision_making' ? [ENRICHMENT_CATEGORIES.decision_making.targetDoc] : [])
 ].map((name) => name.toLowerCase());
 
+// What the setup wizard wrote for a skipped field before it left such fields out.
+const SKIPPED_FIELD = /^- \*\*[^*]+\*\*: not specified$/i;
+
 /** The Markdown headings with text below them, also under a smaller heading. A `---` line ends what a heading covers. */
 function headingsWithText(content) {
   const headings = [];
@@ -97,7 +100,7 @@ function headingsWithText(content) {
       open = [...open.filter((above) => above.level < level), heading];
     } else if (/^\s*-{3,}\s*$/.test(line)) {
       open = [];
-    } else if (line.trim()) {
+    } else if (line.trim() && !SKIPPED_FIELD.test(line.trim())) {
       for (const heading of open) heading.filled = true;
     }
   }

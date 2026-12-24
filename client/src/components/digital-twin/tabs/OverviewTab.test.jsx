@@ -166,6 +166,16 @@ describe('OverviewTab completeness failure', () => {
     expect(await screen.findByText('100%')).toBeInTheDocument();
     expect(screen.queryByRole('alert')).toBeNull();
   });
+
+  it('gives a missing section without an Enrich category its next step (#26794)', async () => {
+    getDigitalTwinCompleteness.mockResolvedValue({ score: 50, found: 1, total: 2, missing: [
+      { id: 'identity', label: 'Identity Basics', description: 'Name', suggestion: 'Create a SOUL.md document', enrichmentCategory: null },
+    ] });
+    renderTab();
+    fireEvent.click(await screen.findByRole('button', { name: /details|missing/i }));
+    expect(screen.getByText('Create a SOUL.md document.')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Open Documents' })).toHaveAttribute('href', '/digital-twin/documents');
+  });
 });
 
 describe('OverviewTab announcements (#22890)', () => {
