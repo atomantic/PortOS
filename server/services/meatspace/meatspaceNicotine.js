@@ -5,8 +5,7 @@
  * Stores data in the shared daily-log.json under the `nicotine` key per entry.
  */
 
-import { ymdShift } from '../../lib/post/postStreak.js';
-import { createSubstanceLog } from './meatspaceSubstanceLog.js';
+import { createSubstanceLog, substanceAverages } from './meatspaceSubstanceLog.js';
 
 const DEFAULT_PRODUCTS = [
   { name: 'Stokes Pick (5mg)', mgPerUnit: 5 },
@@ -17,53 +16,14 @@ const DEFAULT_PRODUCTS = [
 /**
  * Compute rolling averages from daily entries for nicotine consumption.
  */
-export function computeRollingAverages(entries, today, now) {
-  const allEntries = [...entries].sort((a, b) => a.date.localeCompare(b.date));
-
-  // Today's total
-  const todayEntry = allEntries.find(e => e.date === today);
-  const todayMg = todayEntry?.nicotine?.totalMg ?? 0;
-  // Units consumed, not rows: each log is a separate event row (#8143).
-  const todayCount = (todayEntry?.nicotine?.items ?? []).reduce((sum, i) => sum + (i?.count ?? 1), 0);
-
-  // Helper: average over last N days
-  const rollingAverage = (days) => {
-    // Window is exactly `days` calendar days including today: [today - (days - 1), today].
-    const cutoffStr = ymdShift(today, -(days - 1));
-
-    let totalMg = 0;
-    for (const entry of allEntries) {
-      if (entry.date >= cutoffStr && entry.date <= today) {
-        totalMg += entry.nicotine?.totalMg ?? 0;
-      }
-    }
-    return Math.round((totalMg / days) * 100) / 100;
-  };
-
-  // All-time average
-  let allTimeAvg = 0;
-  if (allEntries.length > 0) {
-    const firstDate = new Date(allEntries[0].date);
-    const totalDays = Math.max(1, Math.ceil((now - firstDate) / (24 * 60 * 60 * 1000)));
-    const totalMg = allEntries.reduce((sum, e) => sum + (e.nicotine?.totalMg || 0), 0);
-    allTimeAvg = Math.round((totalMg / totalDays) * 100) / 100;
-  }
-
-  const avg7day = rollingAverage(7);
-  const avg30day = rollingAverage(30);
-  const weeklyTotal = Math.round(avg7day * 7 * 100) / 100;
-
-  const nicotineDays = entries.filter(e => e.nicotine?.totalMg > 0).length;
-
+export function computeRollingAverages(entries, today) {
+  const items = entries.find(e => e.date === today)?.nicotine?.items ?? [];
   return {
-    today: todayMg,
-    todayCount,
-    avg7day,
-    avg30day,
-    allTimeAvg,
-    weeklyTotal,
-    nicotineDays,
-    totalEntries: allEntries.length
+    ...substanceAverages(entries, today, entry => entry.nicotine?.totalMg),
+    // Units consumed, not rows: each log is a separate event row (#8143).
+    todayCount: items.reduce((sum, i) => sum + (i?.count ?? 1), 0),
+    nicotineDays: entries.filter(e => e.nicotine?.totalMg > 0).length,
+    totalEntries: entries.length
   };
 }
 
