@@ -3,7 +3,9 @@
 import { useRef, useCallback } from 'react';
 import { Keyboard, X } from './icons';
 import { useKeyboardHelp } from '../hooks/useKeyboardHelp';
+import { useLocalStorageBool } from '../hooks/useLocalStorageBool.js';
 import { useScrollLock } from '../hooks/useScrollLock';
+import { SINGLE_CHAR_SHORTCUTS_KEY } from '../lib/a11yKeyboard.js';
 import { modKey } from '../lib/platform';
 import Modal from './ui/Modal';
 import Kbd from './ui/Kbd';
@@ -51,6 +53,7 @@ export default function KeyboardHelp({ open: controlledOpen, setOpen: controlled
   const fallback = useKeyboardHelp(isControlled);
   const open = isControlled ? controlledOpen : fallback.open;
   const setOpen = isControlled ? controlledSetOpen : fallback.setOpen;
+  const [singleCharEnabled, , toggleSingleChar] = useLocalStorageBool(SINGLE_CHAR_SHORTCUTS_KEY, true);
   const closeButtonRef = useRef(null);
 
   const close = useCallback(() => setOpen(false), [setOpen]);
@@ -97,6 +100,31 @@ export default function KeyboardHelp({ open: controlledOpen, setOpen: controlled
 
         {/* Sections */}
         <div className="min-h-0 overflow-y-auto p-5 space-y-5">
+          <div className="flex items-start justify-between gap-4 rounded-lg border border-port-border bg-port-bg/60 p-3.5">
+            <div className="min-w-0">
+              <div id="keyboard-help-single-char-label" className="text-sm font-medium text-port-text">
+                Single-character shortcuts
+              </div>
+              <p id="keyboard-help-single-char-desc" className="mt-0.5 text-xs text-port-text-muted">
+                Allow single-letter, number, symbol, and Space shortcuts. Turn off for speech input or to prevent accidental keystrokes.
+              </p>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={singleCharEnabled}
+              aria-labelledby="keyboard-help-single-char-label"
+              aria-describedby="keyboard-help-single-char-desc"
+              onClick={toggleSingleChar}
+              className={`shrink-0 inline-flex items-center min-h-[44px] pointer-fine:sm:min-h-[32px] px-3 py-1 rounded-lg text-xs font-medium transition-colors ${
+                singleCharEnabled
+                  ? 'bg-port-accent text-port-on-accent'
+                  : 'bg-port-border text-port-text-muted'
+              }`}
+            >
+              {singleCharEnabled ? 'On' : 'Off'}
+            </button>
+          </div>
           {SHORTCUT_SECTIONS.map(section => (
             <div key={section.title}>
               <h3 className="text-xs font-medium text-gray-400 uppercase tracking-wide mb-2.5">
@@ -120,8 +148,12 @@ export default function KeyboardHelp({ open: controlledOpen, setOpen: controlled
 
         {/* Footer */}
         <div className="px-5 py-3 border-t border-port-border">
-          <p className="text-xs text-gray-500 text-center">
-            Press <Kbd>?</Kbd> to toggle this dialog
+          <p className="text-xs text-port-text-muted text-center">
+            {singleCharEnabled ? (
+              <>Press <Kbd>?</Kbd> to toggle this dialog, or open it from <Kbd>{`${modKey}+K`}</Kbd></>
+            ) : (
+              <>Single-character shortcuts are off. Open this dialog from <Kbd>{`${modKey}+K`}</Kbd> or Settings</>
+            )}
           </p>
         </div>
       </div>

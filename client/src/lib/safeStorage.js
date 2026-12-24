@@ -59,8 +59,50 @@ export const safeWriteJsonStorage = (key, value) => {
   }
 };
 
+// In-memory fallback for boolean preferences whose `localStorage.setItem` failed
+// (blocked storage, Safari private mode, quota exceeded). Cleared as soon as a
+// write persists or a cross-tab `storage` event updates the key.
+const boolStorageFallback = new Map();
+
+// Read a boolean preference from `localStorage`, falling back to the in-memory
+// value recorded when a prior write failed, or `defaultValue` when unset.
+// Accepts both `'1'`/`'0'` and `'true'`/`'false'` encodings.
+export const safeReadBoolStorage = (key, defaultValue = false) => {
+  if (boolStorageFallback.has(key)) return boolStorageFallback.get(key);
+  const raw = safeReadStorage(key);
+  if (raw === null) return defaultValue;
+  return raw === '1' || raw === 'true';
+};
+
+// Persist a boolean preference to `localStorage` and keep an in-memory fallback
+// when storage is unavailable or rejects the write, so all readers (hooks and
+// non-React guards) agree on the effective value.
+export const safeWriteBoolStorage = (key, bool, { format = '1' } = {}) => {
+  const normalized = !!bool;
+  const encoded = format === 'true' ? String(normalized) : (normalized ? '1' : '0');
+  try {
+    if (!globalThis.localStorage) {
+      boolStorageFallback.set(key, normalized);
+      return false;
+    }
+    globalThis.localStorage.setItem(key, encoded);
+    boolStorageFallback.delete(key);
+    return true;
+  } catch {
+    boolStorageFallback.set(key, normalized);
+    return false;
+  }
+};
+
+// Clear an in-memory boolean fallback entry (or all entries when `key` is null/omitted).
+export const clearBoolStorageFallback = (key = null) => {
+  if (key === null) boolStorageFallback.clear();
+  else boolStorageFallback.delete(key);
+};
+
 // Best-effort remove; silently no-ops when storage is unavailable.
 export const safeRemoveStorage = (key) => {
+  boolStorageFallback.delete(key);
   try {
     globalThis.localStorage?.removeItem(key);
   } catch {

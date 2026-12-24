@@ -40,6 +40,19 @@ describe('FrameStepper', () => {
     expect(screen.getByText('0:04:04')).toBeTruthy();
   });
 
+  it('ignores comma and period when single-character shortcuts are disabled', () => {
+    window.localStorage.setItem('portos:singleCharShortcuts', '0');
+    try {
+      const onSeek = vi.fn();
+      render(<FrameStepper time={frameTime(100)} onSeek={onSeek} maxSec={10} keys />);
+      fireEvent.keyDown(window, { key: ',' });
+      fireEvent.keyDown(window, { key: '.' });
+      expect(onSeek).not.toHaveBeenCalled();
+    } finally {
+      window.localStorage.removeItem('portos:singleCharShortcuts');
+    }
+  });
+
   it('saves the frame on screen to the gallery', async () => {
     const blob = new Blob(['png'], { type: 'image/png' });
     render(<FrameStepper time={frameTime(48)} onSeek={vi.fn()} capture={async () => blob} label="Example Song · Shot 2" />);

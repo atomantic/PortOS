@@ -1,12 +1,15 @@
 import MaintenancePanel from './MaintenancePanel.jsx';
 import { useContext, useMemo } from 'react';
-import { Clock3, MapPin, Palette, Save } from '../icons';
+import { Clock3, Keyboard, MapPin, Palette, Save } from '../icons';
 import FormField from '../ui/FormField';
 import UnsavedChangesConfirm from '../ui/UnsavedChangesConfirm';
 import PageSkeleton from '../ui/PageSkeleton';
 import ListLoadError from '../ui/ListLoadError';
 import ThemePickerPanel from '../ThemePickerPanel';
 import useSettingsSlice from '../../hooks/useSettingsSlice';
+import { useLocalStorageBool } from '../../hooks/useLocalStorageBool.js';
+import { openKeyboardHelp } from '../../hooks/useKeyboardHelp.js';
+import { SINGLE_CHAR_SHORTCUTS_KEY } from '../../lib/a11yKeyboard.js';
 import { resolveInstanceAppIcon } from '../../../../server/lib/http/instanceAppIcons.js';
 import InstanceAppIconContext from '../InstanceAppIconContext.js';
 import { InstanceAppIconCard, refreshAppIconLinks } from './InstanceAppIconCard.jsx';
@@ -58,6 +61,7 @@ function validateTimezone(timezone, allTimezones) {
 
 export function GeneralTab() {
   const { setIcon } = useContext(InstanceAppIconContext);
+  const [singleCharShortcuts, , toggleSingleCharShortcuts] = useLocalStorageBool(SINGLE_CHAR_SHORTCUTS_KEY, true);
   // Each section saves independently (`fields` moves one section's values to the saved
   // snapshot), so an unsaved edit in the other section stays dirty. A failed read keeps the form
   // unsaveable rather than showing an empty baseline.
@@ -301,6 +305,47 @@ export function GeneralTab() {
         </h3>
         <p className="text-sm text-gray-400 mb-4">Applies immediately and does not require a save.</p>
         <ThemePickerPanel />
+      </div>
+
+      <div data-testid="general-keyboard-card" className="bg-port-card border border-port-border rounded-xl p-4 sm:p-5">
+        <h3 className="flex items-center gap-2 text-base font-semibold text-port-text mb-2">
+          <Keyboard size={17} className="text-port-accent shrink-0" aria-hidden="true" />
+          Keyboard Shortcuts
+        </h3>
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="min-w-0">
+            <div id="general-single-char-shortcuts-label" className="text-sm font-medium text-port-text">
+              Single-character shortcuts
+            </div>
+            <p id="general-single-char-shortcuts-desc" className="text-sm text-port-text-muted mt-0.5">
+              Allow single-letter, number, symbol, and Space shortcuts across views. Turn off if you use speech input or want to avoid accidental keystrokes. Applies immediately.
+            </p>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              role="switch"
+              aria-checked={singleCharShortcuts}
+              aria-labelledby="general-single-char-shortcuts-label"
+              aria-describedby="general-single-char-shortcuts-desc"
+              onClick={toggleSingleCharShortcuts}
+              className={`inline-flex items-center justify-center min-h-[44px] pointer-fine:sm:min-h-[36px] px-3.5 py-1.5 rounded-lg text-sm font-medium transition-colors ${
+                singleCharShortcuts
+                  ? 'bg-port-accent text-port-on-accent'
+                  : 'bg-port-border text-port-text-muted'
+              }`}
+            >
+              {singleCharShortcuts ? 'On' : 'Off'}
+            </button>
+            <button
+              type="button"
+              onClick={openKeyboardHelp}
+              className="port-btn port-btn-secondary min-h-[44px] pointer-fine:sm:min-h-[36px] px-3.5 py-1.5 rounded-lg text-sm whitespace-nowrap"
+            >
+              View keyboard shortcuts
+            </button>
+          </div>
+        </div>
       </div>
     </section>
   );
