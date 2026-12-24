@@ -229,9 +229,9 @@ export const FloatingLane = memo(function FloatingLane({
   );
 });
 
+const ADD_CLIP_HINT = 'Adds after the selected clip, or at the end';
+
 // Library tile — renders a clip from history with an "Add to timeline" button.
-// Click-to-add-at-end is simpler than DnD here and equally functional;
-// reordering on the timeline itself uses sortable.
 export const LibraryTile = memo(function LibraryTile({ clip, onAdd }) {
   const dur = historySourceDuration(clip);
   const label = clip.prompt || clip.title || '';
@@ -256,6 +256,7 @@ export const LibraryTile = memo(function LibraryTile({ clip, onAdd }) {
         <button
           type="button"
           onClick={() => onAdd(clip)}
+          title={ADD_CLIP_HINT}
           className="port-studio-btn port-btn-tint w-full flex items-center justify-center gap-1 px-1.5 py-1 text-[10px] pointer-coarse:min-h-11 rounded"
         >
           <Plus className="w-3 h-3" /> Add to timeline
@@ -281,6 +282,7 @@ export const StillTile = memo(function StillTile({ image, onAddStill, onAddOverl
           <button
             type="button"
             onClick={() => onAddStill(image)}
+            title={ADD_CLIP_HINT}
             className="port-studio-btn port-btn-tint flex-1 px-1 py-1 text-[10px] pointer-coarse:min-h-11 rounded"
           >
             Still

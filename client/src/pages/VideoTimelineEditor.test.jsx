@@ -282,16 +282,16 @@ describe('undo of timeline edits (#26090)', () => {
   it('keeps the selected clip selected, and clears the selection when the undo takes its clip away', async () => {
     api.project = project({ segments: [clipSegment, stillSegment] });
     await renderEditor();
+    select('Add to timeline');
+    expect(screen.getByText('Clip 3 of 3')).toBeInTheDocument();
+    pressUndo();
+    expect(screen.getByText(/^Select a clip, overlay or audio track/)).toBeInTheDocument();
+
     select(CLIP);
     setField('Out (s)', 3);
     select(/^plate\.png/);
     pressUndo();
     expect(screen.getByText('Clip 2 of 2')).toBeInTheDocument();
-
-    select('Add to timeline');
-    expect(screen.getByText('Clip 3 of 3')).toBeInTheDocument();
-    pressUndo();
-    expect(screen.getByText(/^Select a clip, overlay or audio track/)).toBeInTheDocument();
   });
 
   it('empties the list for a save from outside the page and keeps it for the page’s own', async () => {
@@ -349,6 +349,52 @@ describe('undo of timeline edits (#26090)', () => {
     clipRender.mockClear();
     select(CLIP);
     expect(clipRender).toHaveBeenCalledOnce();
+  });
+});
+
+describe('where an added clip goes (#26296)', () => {
+  const position = () => screen.getByText(/^Clip \d of \d$/).textContent;
+  const press = (name) => fireEvent.click(screen.getByRole('button', { name }));
+  const add = (index) => fireEvent.click(screen.getAllByRole('button', { name: 'Add to timeline' })[index]);
+  const savedOrder = async () => {
+    await waitFor(() => expect(api.updateTimelineProject).toHaveBeenCalled());
+    return api.updateTimelineProject.mock.lastCall[1].segments.map((segment) => segment.clipId ?? segment.assetFile);
+  };
+  const logo = { ...stillSegment, assetFile: 'logo.png' };
+
+  beforeEach(() => {
+    api.catalog = ['b', 'c'].map((id) => ({ ...api.history[0], id, prompt: `Shot ${id}`, filename: `${id}.mp4` }));
+  });
+
+  it('goes after the selected clip and is shown, several keep their order, and undo takes them out one by one', async () => {
+    api.project = project({ segments: [clipSegment, stillSegment, logo] });
+    await renderEditor();
+    press(/^A dramatic sunrise/);
+    add(0);
+    expect(position()).toBe('Clip 2 of 4');
+    // The preview stands at the start of the new clip, behind the first one of 4 s.
+    expect(screen.getByRole('slider', { name: 'Playhead position' })).toHaveValue('4');
+    add(1);
+    expect(position()).toBe('Clip 3 of 5');
+    expect(await savedOrder()).toEqual([CLIP_A, 'b', 'c', 'plate.png', 'logo.png']);
+
+    press(/^Undo/);
+    expect(position()).toBe('Clip 2 of 4');
+    press(/^Undo/);
+    expect(position()).toBe('Clip 1 of 3');
+    await waitFor(async () => expect(await savedOrder()).toEqual([CLIP_A, 'plate.png', 'logo.png']));
+  });
+
+  it('goes to the end when no clip is selected, also with an overlay selected', async () => {
+    api.project = project({ segments: [clipSegment, stillSegment], overlays: [overlayEntry] });
+    await renderEditor();
+    press('logo.png');
+    add(0);
+    expect(position()).toBe('Clip 3 of 3');
+    press('Remove Shot b from timeline');
+    add(1);
+    expect(position()).toBe('Clip 3 of 3');
+    expect(await savedOrder()).toEqual([CLIP_A, 'plate.png', 'c']);
   });
 });
 
