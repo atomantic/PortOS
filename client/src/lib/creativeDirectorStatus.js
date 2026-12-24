@@ -19,6 +19,7 @@
  * tab already on screen is dropped — the work is already in front of the user.
  */
 
+import { isHeldScene, resumeBlockedByHeldScenes } from '../../../server/lib/creative/creativeDirectorHeldScenes.js';
 import { pluralize } from './textUtils.js';
 import { isCloudVideoMode, modeLabel, normalizeRenderPinValue } from './imageGenModes.js';
 
@@ -32,7 +33,7 @@ export function creativeDirectorVideoConfiguration(project) {
     return { label: 'Requested video backend', value, summary: `${value} (requested)` };
   }
   const value = (mode === 'local' ? normalizeRenderPinValue(pin?.modelId) : null) || project.modelId;
-  return { label: 'Local video model', value, summary: value ? `Local model: ${value}` : null };
+  return { label: 'Local video model', value };
 }
 
 const sceneProgress = (project) => {
@@ -57,7 +58,9 @@ const videoNext = (project, { cut, activeTab }) => {
 const standardNext = (project) => {
   switch (project.status) {
     case 'draft': return { id: 'start', label: 'Start', reason: 'Start the director on this project' };
-    case 'paused': return { id: 'resume', label: 'Resume', reason: 'Continue where the director paused' };
+    case 'paused':
+      if (resumeBlockedByHeldScenes(project)) return { id: 'goto', tab: 'segments', label: 'Open Segments', reason: 'Render again, or skip, each scene that waits for you' };
+      return { id: 'resume', label: 'Resume', reason: 'Continue where the director paused' };
     case 'failed': return { id: 'start', label: 'Retry', reason: 'Start the director again from the saved state' };
     case 'complete': return project.finalVideoId ? { id: 'open-final', label: 'Open final video', reason: 'View the delivered video in Media History' } : null;
     default: return null;
@@ -82,7 +85,12 @@ export function describeCreativeDirectorStatus(project, { activeAgents = 0, acti
         ? (project.videoComposition?.running ? 'Composition · preparing preview' : 'Composition · ready for finishing')
         : 'Stitching · assembling the final video';
       break;
-    case 'paused': headline = 'Paused · waiting for you to resume'; tone = 'warn'; break;
+    case 'paused': {
+      const held = isVideo ? 0 : (project.treatment?.scenes || []).filter(isHeldScene).length;
+      headline = held ? `Paused · ${pluralize(held, 'scene')} ${held === 1 ? 'needs' : 'need'} your decision` : 'Paused · waiting for you to resume';
+      tone = 'warn';
+      break;
+    }
     case 'failed': headline = `Failed${project.failureReason ? ` · ${project.failureReason}` : ''}`; tone = 'error'; break;
     case 'complete': headline = 'Complete · final video ready'; tone = 'ok'; break;
     default: headline = `Status: ${project.status}`;

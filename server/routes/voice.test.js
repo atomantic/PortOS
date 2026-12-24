@@ -91,6 +91,17 @@ vi.mock('../services/voice/facetimeBridge.js', () => ({
   hangup: vi.fn(),
 }));
 
+const facetimeSoftware = vi.hoisted(() => ({ featureOn: true }));
+vi.mock('../services/instanceFeatures.js', async (importActual) => ({
+  ...(await importActual()),
+  isInstanceFeatureEnabled: vi.fn(async (id) => id !== 'facetime' || facetimeSoftware.featureOn),
+}));
+vi.mock('../services/voice/facetimeInstall.js', () => ({
+  getFaceTimeSoftwareStatus: vi.fn(() => ({ job: null, lastJob: null })),
+  startFaceTimeHelperInstall: vi.fn(() => ({ started: true, jobId: 'example-helper-job' })),
+  startCallAudioInstall: vi.fn(() => ({ started: true, jobId: 'example-audio-job' })),
+}));
+
 vi.mock('../services/voice/callSession.js', () => ({
   startCall: vi.fn(),
   endCall: vi.fn(),
@@ -112,6 +123,7 @@ const fineTuning = await import('../services/voice/fineTuning.js');
 const { ServerError } = await import('../lib/errorHandler.js');
 const piperVoices = await import('../services/voice/piper-voices.js');
 const facetimeBridge = await import('../services/voice/facetimeBridge.js');
+const facetimeInstall = await import('../services/voice/facetimeInstall.js');
 const { default: voiceRoutes } = await import('./voice.js');
 const { hostControlRouteGate } = await import('../services/authGate.js');
 const { errorEvents } = await import('../lib/errorHandler.js');
@@ -785,6 +797,27 @@ describe('Voice Routes', () => {
       expect(res.status).toBe(200);
       expect(res.body).toEqual({ ready: true });
       expect(facetimeBridge.probe).not.toHaveBeenCalled();
+    });
+
+    it('installs FaceTime software only while the feature is on', async () => {
+      facetimeSoftware.featureOn = false;
+      try {
+        for (const path of ['helper', 'call-audio']) {
+          const refused = await request(buildApp()).post(`/api/voice/facetime/software/${path}`).send({});
+          expect(refused.status).toBe(409);
+          expect(refused.body.code).toBe('FACETIME_FEATURE_OFF');
+        }
+        expect(facetimeInstall.startFaceTimeHelperInstall).not.toHaveBeenCalled();
+        expect(facetimeInstall.startCallAudioInstall).not.toHaveBeenCalled();
+      } finally {
+        facetimeSoftware.featureOn = true;
+      }
+      const helper = await request(buildApp()).post('/api/voice/facetime/software/helper').send({});
+      expect(helper.status).toBe(202);
+      expect(helper.body).toEqual({ started: true, jobId: 'example-helper-job' });
+      const audio = await request(buildApp()).post('/api/voice/facetime/software/call-audio').send({});
+      expect(audio.status).toBe(202);
+      expect((await request(buildApp()).get('/api/voice/facetime/software')).body).toEqual({ job: null, lastJob: null });
     });
 
     it('POST /api/voice/facetime/probe dispatches to the bridge', async () => {

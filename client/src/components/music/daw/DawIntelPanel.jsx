@@ -12,11 +12,13 @@ import { Film, Loader2, X } from '../../icons';
 import MidiGatedModal from '../../install/MidiGatedModal.jsx';
 import MidiInstallModal from '../../install/MidiInstallModal.jsx';
 import toast from '../../ui/Toast';
+import JobProgress from '../../ui/JobProgress';
 import ListLoadError from '../../ui/ListLoadError';
 import { MUSCRIPTOR_MODELS } from '../../../lib/muscriptorModels.js';
 import { createMusicVideoFromTrack } from '../../../services/apiMusicVideoProjects.js';
 import { GHOST_BTN } from '../designerStyles';
 import { useDawIntel } from './DawIntelProvider';
+import useSwapFocus from '../../../hooks/useSwapFocus.js';
 
 const STEM_MODES = [
   ['vocals-2', '2 stems · vocals + instrumental'],
@@ -32,14 +34,15 @@ const SELECT = 'min-h-9 rounded border border-port-border bg-port-bg px-1.5 py-1
 
 const Cached = ({ children }) => <span className="rounded bg-port-success/20 px-1.5 py-0.5 text-[10px] text-port-success">{children}</span>;
 
-function Progress({ job, label }) {
+// The button that starts a job, and the job's progress with Cancel in its place.
+function Job({ job, label, onStart, disabled, title, children }) {
+  const swapRef = useSwapFocus(job.active);
+  if (!job.active) return <button ref={swapRef} type="button" className={BTN} disabled={disabled} onClick={onStart} title={title}>{children}</button>;
   return (
-    <span role="status" className="inline-flex flex-wrap items-center gap-2 text-xs text-gray-300">
-      <Loader2 className="h-3 w-3 animate-spin" />
-      {job.stageLabel ?? `${STAGE_LABELS[job.stage] || label}${job.percent ? ` ${job.percent}%` : ''}`}
-      {job.stageLabel === undefined && job.percent > 0 && <progress aria-label={`${label} progress`} value={job.percent} max="100" className="h-1.5 w-24" />}
-      <button type="button" className={BTN} onClick={job.cancel} aria-label={`Cancel ${label.toLowerCase()}`}><X className="h-3 w-3" /> Cancel</button>
-    </span>
+    <JobProgress className="text-xs text-gray-300" label={job.stageLabel ?? (STAGE_LABELS[job.stage] || label)}
+      percent={job.stageLabel === undefined && job.percent > 0 ? job.percent : null} barLabel={`${label} progress`}
+      onCancel={job.cancel} cancelRef={swapRef} cancelClassName={BTN} cancelAriaLabel={`Cancel ${label.toLowerCase()}`}
+      cancelLabel={<><X className="h-3 w-3" aria-hidden="true" /> Cancel</>} />
   );
 }
 
@@ -178,10 +181,8 @@ export default function DawIntelPanel({ flush = false } = {}) {
             <select id="daw-stem-mode" className={SELECT} value={mode} disabled={split.active} onChange={(event) => setMode(event.target.value)}>
               {STEM_MODES.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
             </select>
-            {split.active ? <Progress job={split} label="Stem separation" /> : (
-              <button type="button" className={BTN} disabled={busyJob} onClick={() => intel.splitStems(mode)}
-                title="Separate with Demucs and add each stem as an aligned lane; the full mix is muted">Split into Stems</button>
-            )}
+            <Job job={split} label="Stem separation" disabled={busyJob} onStart={() => intel.splitStems(mode)}
+              title="Separate with Demucs and add each stem as an aligned lane; the full mix is muted">Split into Stems</Job>
             {cachedModes.map((cached) => (
               <span key={cached} className="inline-flex items-center gap-1">
                 <Cached>{STEM_MODES.find(([value]) => value === cached)?.[1].split(' · ')[0] ?? cached} cached</Cached>
@@ -199,16 +200,16 @@ export default function DawIntelPanel({ flush = false } = {}) {
           </Row>
 
           <Row title="MIDI">
-            {transcribe.active ? <Progress job={transcribe} label="MIDI transcription" /> : (
+            {!transcribe.active && (
               <>
                 <label className="sr-only" htmlFor="daw-midi-model">MuScriptor model size</label>
                 <select id="daw-midi-model" className={`${SELECT} capitalize`} value={intel.model} onChange={(event) => intel.setModel(event.target.value)}>
                   {MUSCRIPTOR_MODELS.map((value) => <option key={value} value={value}>{value}</option>)}
                 </select>
-                <button type="button" className={BTN} disabled={busyJob} onClick={() => transcribe.start(target.trackId)}
-                  title="Transcribe this take with MuScriptor (local; installs on first use)">{data.midi ? 'Transcribe again' : 'Transcribe to MIDI'}</button>
               </>
             )}
+            <Job job={transcribe} label="MIDI transcription" disabled={busyJob} onStart={() => transcribe.start(target.trackId)}
+              title="Transcribe this take with MuScriptor (local; installs on first use)">{data.midi ? 'Transcribe again' : 'Transcribe to MIDI'}</Job>
             {data.midi && (
               <>
                 <Cached>Cached · {data.midi.model}</Cached>
@@ -219,12 +220,10 @@ export default function DawIntelPanel({ flush = false } = {}) {
           </Row>
 
           <Row title="Lyrics">
-            {align.active ? <Progress job={align} label="Lyric alignment" /> : (
-              <button type="button" className={BTN} disabled={!hasLyrics || busyJob} onClick={() => align.start()}
-                title={hasLyrics ? 'Time each lyric line against this take (uses a separated vocal stem when one exists)' : 'Add lyrics to the track first'}>
-                {alignedLines ? 'Re-align Lyrics' : 'Align Lyrics'}
-              </button>
-            )}
+            <Job job={align} label="Lyric alignment" disabled={!hasLyrics || busyJob} onStart={() => align.start()}
+              title={hasLyrics ? 'Time each lyric line against this take (uses a separated vocal stem when one exists)' : 'Add lyrics to the track first'}>
+              {alignedLines ? 'Re-align Lyrics' : 'Align Lyrics'}
+            </Job>
             {alignedLines > 0 && <Cached>{alignedLines} lines aligned</Cached>}
             {!hasLyrics && <span className="text-xs text-gray-500">This track has no lyrics to align.</span>}
           </Row>

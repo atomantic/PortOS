@@ -400,12 +400,16 @@ describe('startSunoImport through the PortOS Browser', () => {
   });
   afterEach(() => { vi.useRealTimers(); });
 
-  // Run the clock until the import ends, letting its file work finish between steps. Resolves the seconds it took.
+  // Run the clock until the import ends. Resolves the seconds it took. Time passes only while no file request is
+  // in flight: a real disk is not on the fake clock, and a busy one would count against the import.
+  const fileWorkPending = () => process.getActiveResourcesInfo().some((name) => name.startsWith('FSReq'));
   async function runToEnd() {
     const started = Date.now();
     const ended = () => broadcastSse.mock.calls.some(([, { type }]) => type !== 'progress');
     while (!ended() && Date.now() - started < 60_000) {
-      for (let turn = 0; turn < 5; turn += 1) await new Promise((resolve) => { setImmediate(resolve); });
+      do {
+        for (let turn = 0; turn < 5; turn += 1) await new Promise((resolve) => { setImmediate(resolve); });
+      } while (fileWorkPending());
       await vi.advanceTimersByTimeAsync(100);
     }
     return (Date.now() - started) / 1000;

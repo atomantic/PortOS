@@ -10,6 +10,8 @@ const fixtures = vi.hoisted(() => ({
     { id: 'deck-b', name: 'Match', cards: [{ primaryImageRef: 'different.png' }] },
     { id: 'deck-removed', name: 'Removed', deleted: true, cards: [{ primaryImageRef: 'deleted-deck.png' }] },
   ],
+  timelines: [],
+  renders: [],
   board: { id: 'board-a', name: 'Palette', posterImageRef: 'poster.png', items: [
     { type: 'image', mediaKey: 'image:rendered.png', renderedAt: '2026-01-01' },
     { type: 'image', mediaKey: 'image:reference.png' },
@@ -28,8 +30,9 @@ vi.mock('../services/musicVideo/projects/projects.js', () => ({ listProjects: as
 vi.mock('../services/storyboards/index.js', () => ({ listStoryboards: async () => [] }));
 vi.mock('../services/fableLoom/records.js', () => ({ listLooms: async () => [] }));
 vi.mock('../services/creativeDirector/local.js', () => ({ listProjects: async () => [] }));
-vi.mock('../services/videoTimeline/local.js', () => ({ listProjects: async () => [] }));
+vi.mock('../services/videoTimeline/local.js', () => ({ listProjects: async () => fixtures.timelines }));
 vi.mock('../services/writersRoom/local.js', () => ({ listWorks: async () => [] }));
+vi.mock('../services/writersRoom/workManifest.js', () => ({ getWork: async id => ({ id, title: 'Example Film' }) }));
 vi.mock('../services/sprites/records.js', () => ({ listRecords: async () => [{ id: 'hero', name: 'Hero' }] }));
 vi.mock('../services/universeBuilder/crud.js', () => ({ listUniverses: async () => [
   { id: 'uni-a', name: 'Example World', places: [{ greybox: { shots: [{ plate: 'plate.png' }] } }] },
@@ -46,7 +49,7 @@ vi.mock('../services/catalog/catalogUniverseFiling.js', () => ({
 }));
 vi.mock('../services/externalMediaCollection.js', () => ({ collectExistingExternalMedia: async () => [] }));
 vi.mock('../services/videoGen/history.js', () => ({ loadHistory: async () => [
-  { id: 'clip-id', filename: 'actual-name.mp4', musicVideoProjectId: 'mv-a' },
+  { id: 'clip-id', filename: 'actual-name.mp4', musicVideoProjectId: 'mv-a' }, ...fixtures.renders,
 ] }));
 vi.mock('../services/peer/peerHostedMedia.js', () => ({
   resolveMediaLocations: vi.fn(async items => items.map(item => ({
@@ -117,4 +120,22 @@ it('repairs deck, mood board, project, universe and series collections idempoten
   const second = await organize();
   expect(second.body).toEqual({ added: 0, updatedCollections: 0, missingAssets: 1, failedCollections: 0, mergedCollections: 0 });
   expect((await collections.getCollection('deck-deck-a')).updatedAt).toBe(deck.updatedAt);
+});
+
+it('files the renders of all cuts of a film in one collection and leaves the collections those cuts had alone', async () => {
+  const cut = id => ({ id, name: `Example Film · ${id}`, source: { kind: 'film', workId: 'wr-work-a' } });
+  fixtures.timelines = [cut('cut-a'), cut('cut-b'), { id: 'own', name: 'Holiday' }];
+  fixtures.renders = fixtures.timelines.map(({ id }) => ({ id: `render-${id}`, filename: `${id}.mp4`, timelineProjectId: id }));
+  // What installs hold from before: one collection per cut.
+  const earlier = await Promise.all(fixtures.timelines.map(async ({ id, name }) => {
+    const { id: collectionId } = await collections.findOrCreateTimelineCollection({ id, name });
+    return collections.addItem(collectionId, { kind: 'video', ref: `render-${id}` });
+  }));
+
+  expect((await organize()).body).toMatchObject({ added: 2, failedCollections: 0, mergedCollections: 0 });
+  const film = await collections.getCollection('film-wr-work-a');
+  expect(film.name).toBe('Film: Example Film');
+  expect(refs(film)).toEqual(['render-cut-a', 'render-cut-b']);
+  for (const { id, updatedAt } of earlier) expect((await collections.getCollection(id)).updatedAt).toBe(updatedAt);
+  expect((await organize()).body).toMatchObject({ added: 0, failedCollections: 0 });
 });

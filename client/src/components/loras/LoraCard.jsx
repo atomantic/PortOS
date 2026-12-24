@@ -9,6 +9,7 @@ import { isVideoLoraFamily } from '../../lib/runnerFamilies';
 import { LORA_EFFECT_STATUSES, loraEffectDetail, loraEffectBadge } from '../../lib/loraEffect';
 import { probeLoraEffect, updateLora } from '../../services/apiImageVideo.js';
 import { RUNNER_BADGE_CLASS, RUNNER_LABEL } from './loraDisplay';
+import useSwapFocus from '../../hooks/useSwapFocus.js';
 
 // Responsive grid of installed LoRA cards. Extracted so the Installed section
 // can render either one flat grid (filtered view) or several grouped grids
@@ -80,7 +81,7 @@ function LoraPreview({ url, trained }) {
 
 // Inline edit of the sidecar fields the card shows. A failed save keeps the
 // typed values and names the server's reason.
-function LoraEditForm({ lora, displayName, onSaved, onCancel }) {
+function LoraEditForm({ lora, displayName, onSaved, onCancel, ref }) {
   const [name, setName] = useState(displayName);
   const [scale, setScale] = useState(String(lora.recommendedScale ?? 1));
   const [saving, setSaving] = useState(false);
@@ -109,6 +110,7 @@ function LoraEditForm({ lora, displayName, onSaved, onCancel }) {
       <div>
         <label htmlFor={`${idBase}-name`} className="block text-[11px] text-gray-400 mb-1">Name</label>
         <input
+          ref={ref}
           id={`${idBase}-name`}
           type="text"
           value={name}
@@ -153,6 +155,7 @@ function LoraEditForm({ lora, displayName, onSaved, onCancel }) {
 
 function LoraCard({ lora, onDelete, onUpdated, deleting, deleteConfirm }) {
   const [editing, setEditing] = useState(false);
+  const editRef = useSwapFocus(editing);
   const family = lora.runnerFamily;
   const familyLabel = family ? (RUNNER_LABEL[family] || family) : 'Unsupported base';
   const badgeClass = family ? (RUNNER_BADGE_CLASS[family] || 'bg-gray-600/20 text-gray-300 border-gray-500/30') : 'bg-port-warning/20 text-port-warning border-port-warning/30';
@@ -255,6 +258,7 @@ function LoraCard({ lora, onDelete, onUpdated, deleting, deleteConfirm }) {
             one column) has no room for both, and the row would wrap. */}
         {editing ? (
           <LoraEditForm
+            ref={editRef}
             lora={lora}
             displayName={displayName}
             onCancel={() => setEditing(false)}
@@ -318,6 +322,7 @@ function LoraCard({ lora, onDelete, onUpdated, deleting, deleteConfirm }) {
               {checkingEffect ? <BrailleSpinner /> : <Activity size={14} />}
             </button>
             <button
+              ref={editRef}
               type="button"
               onClick={() => setEditing(true)}
               className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center text-gray-400 hover:text-gray-200 p-1.5 rounded hover:bg-port-bg"

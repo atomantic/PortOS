@@ -12,7 +12,7 @@ import { getAppById } from '../../services/apps.js';
 import { addTask } from '../../services/cos/cosTaskStore.js';
 import { isRunning } from '../../services/cos/cos.js';
 import { loadHistory } from '../../services/videoGen/history.js';
-import { detectMotionSkills } from '../../lib/motionSkills.js';
+import { detectMotionSkills, installMissingMotionSkills } from '../../lib/motionSkills.js';
 import { resolveMusicTrackPath } from '../../services/pipeline/audioMux.js';
 import { getBeatGrid } from '../../lib/beatGrid.js';
 import { encodeReferenceContactSheet } from '../../services/htmlComposition/encode.js';
@@ -29,7 +29,11 @@ vi.mock('../../services/instanceIdentity.js', () => ({ getInstanceId: async () =
 vi.mock('../../services/pipeline/audioMux.js', () => ({ resolveMusicTrackPath: vi.fn(async () => null) }));
 vi.mock('../../lib/beatGrid.js', () => ({ getBeatGrid: vi.fn(async () => null) }));
 vi.mock('../../services/videoGen/history.js', () => ({ loadHistory: vi.fn() }));
-vi.mock('../../lib/motionSkills.js', () => ({ detectMotionSkills: vi.fn(() => []) }));
+vi.mock('../../lib/motionSkills.js', () => ({
+  detectMotionSkills: vi.fn(() => []),
+  installMissingMotionSkills: vi.fn(async () => ({ failed: [{ label: 'HyperFrames', error: 'network down' }] })),
+  motionSkillFailureMessage: (failed) => `Could not install ${failed.map(({ label, error }) => `${label} (${error})`).join(', ')}.`,
+}));
 // Pass-through so one test can make the real ffmpeg contact-sheet step fail.
 vi.mock('../../services/htmlComposition/encode.js', async original => {
   const actual = await original();
@@ -163,10 +167,12 @@ describe('user-triggered launch videos', () => {
     expect(addTask).toHaveBeenCalledTimes(1);
   });
 
-  it('names only installed motion skills and refuses the option when none are installed', async () => {
+  it('installs missing motion skills when asked for them, names why an install failed, and names only installed skills', async () => {
     const refused = await submit({ motionSkills: true });
-    expect(refused.status).toBe(400);
+    expect(installMissingMotionSkills).toHaveBeenCalledTimes(1);
+    expect(refused.status).toBe(502);
     expect(refused.body.code).toBe('MOTION_SKILLS_MISSING');
+    expect(refused.body.error || refused.body.message).toContain('HyperFrames (network down)');
     detectMotionSkills.mockReturnValue([{ id: 'hyperframes', found: ['motion-graphics'] }, { id: 'remotion', found: [] }]);
     expect((await submit({ motionSkills: true, motionStyle: 'ui-morph' })).status).toBe(202);
     const [task] = addTask.mock.calls[0];

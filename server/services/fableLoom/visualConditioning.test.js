@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { ServerError } from '../../lib/errorHandler.js';
+import { hostedVideoConditioningModel } from '../../lib/generationModes.js';
 import {
   compileFableLoomVisualRequest,
   fableLoomImageCapabilities,
@@ -185,6 +186,31 @@ describe('FableLoom visual conditioning compiler', () => {
     const changed = await compile();
     expect(changed.prompt).not.toContain('Same dramatic scene:');
     expect(changed.prompt).toContain('intentional scene change');
+  });
+
+  it('tells the video model the length of the clip it makes, not of the planned shot', async () => {
+    const loom = loomWith(lockedBinding);
+    loom.episodes[0].nodes[1].shot = { dramaticSceneId: 'opening', durationSeconds: 10 };
+    const compile = (clipSeconds) => compileFableLoomVisualRequest({
+      tag: { loomId: loom.id, episodeId: 'episode-1', nodeId: 'shot' }, kind: 'video', clipSeconds,
+      sourceImagePath: '/approved/storyboard.png',
+      capability: fableLoomVideoCapabilities({ backend: 'google', model: { supportedModes: ['image'] } }), ...deps(loom),
+    });
+    expect((await compile(8)).prompt).toContain('Shot duration: 8 seconds.');
+    expect((await compile(121 / 24)).prompt).toContain('Shot duration: 5 seconds.');
+    expect((await compile(null)).prompt).toContain('Shot duration: 10 seconds.');
+  });
+
+  it('keeps canon exclusions in the prompt for a local video model that refuses a negative prompt', async () => {
+    const loom = loomWith(lockedBinding);
+    const compile = (supportsNegativePrompt) => compileFableLoomVisualRequest({
+      tag: { loomId: loom.id, episodeId: 'episode-1', nodeId: 'shot' }, kind: 'video', sourceImagePath: '/approved/storyboard.png',
+      capability: fableLoomVideoCapabilities({ backend: 'local', model: { supportedModes: ['image'], supportsNegativePrompt } }), ...deps(loom),
+    });
+    const refusing = await compile(false);
+    expect(refusing.negativePrompt).toBe('');
+    expect(refusing.prompt).toContain('Avoid: subtitles');
+    expect((await compile(undefined)).negativePrompt).toContain('subtitles');
   });
 
   it('preserves complete Reactor dialogue and rejects oversize shots before rendering', async () => {
@@ -447,6 +473,20 @@ describe('FableLoom visual conditioning compiler', () => {
     });
     expect(draft.visualConditioning.status).toBe('degraded');
     expect(draft.referenceImagePaths).toEqual([]);
+  });
+
+  it('puts the canon exclusions in a Gemini clip prompt, because Gemini takes no negative prompt', async () => {
+    const loom = loomWith({ ...lockedBinding, mode: 'draft' });
+    const clip = await compileFableLoomVisualRequest({
+      tag: { loomId: loom.id, episodeId: 'episode-1', nodeId: 'shot' }, kind: 'video', authoredPrompt: 'Aria turns.',
+      capability: fableLoomVideoCapabilities({ backend: 'gemini', model: hostedVideoConditioningModel('gemini') }),
+      sourceImagePath: '/approved/storyboard.png', ...deps(loom),
+    });
+    expect(clip.negativePrompt).toBe('');
+    const exclusions = clip.promptAdditions.find(({ id }) => id === 'canon-avoid');
+    expect(exclusions.label).toBe('Visual exclusions');
+    expect(exclusions.text).toContain('wrong aria face');
+    expect(clip.prompt).toContain(exclusions.text);
   });
 
   it('uses an explicit incoming source at convergence and rejects a non-incoming override', async () => {

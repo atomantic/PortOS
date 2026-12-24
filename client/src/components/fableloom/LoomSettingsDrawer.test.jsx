@@ -4,6 +4,7 @@ import { MemoryRouter } from '../../lib/router/index.js';
 import userEvent from '@testing-library/user-event';
 
 vi.mock('../../services/apiImageVideo.js', () => ({
+  getVideoGenModelContext: vi.fn(async () => ({ models: [], usableBackends: ['local', 'gemini', 'vivix'], defaultBackend: 'vivix' })),
   listImageModels: vi.fn(() => Promise.resolve([])),
   listVideoModels: vi.fn(() => Promise.resolve([])),
 }));
@@ -112,7 +113,8 @@ describe('LoomSettingsDrawer rewrite', () => {
 
     expect(await screen.findByText('Rewriting episode 1 of 1 — Pilot…')).toBeInTheDocument();
     release[0]({ loom, rewritten: 20, episodeRemaining: 5, remaining: 5, capped: true });
-    expect(await screen.findByText('Rewriting episode 1 of 1 — Pilot… 5 scenes left in it.')).toBeInTheDocument();
+    expect(await screen.findByText('5 scenes left in it.', { exact: false })).toHaveTextContent('Rewriting episode 1 of 1 — Pilot… 5 scenes left in it.');
+    expect(screen.getByText('Rewriting episode 1 of 1 — Pilot…')).toHaveAttribute('role', 'status');
     release[1]({ loom, rewritten: 5, episodeRemaining: 0, remaining: 0, capped: false });
     await waitFor(() => expect(toast.success).toHaveBeenCalled());
   });
@@ -284,6 +286,13 @@ describe('LoomSettingsDrawer rendering defaults', () => {
       .getByRole('button', { name: 'Local' })).toHaveClass('bg-port-accent');
     expect(within(screen.getByRole('group', { name: 'Story video renderer' }))
       .getByRole('button', { name: 'Grok' })).toHaveClass('bg-port-accent');
+  });
+
+  it('offers every usable video provider and names the one Auto stands for', async () => {
+    await renderDrawer(makeLoom([]));
+    const picker = screen.getByRole('group', { name: 'Story video renderer' });
+    expect(within(picker).getAllByRole('button').map((chip) => chip.textContent)).toEqual(['Auto', 'Local', 'Gemini', 'Vivix']);
+    expect(screen.getByText('Auto renders on Vivix, the default in Media Gen Settings.')).toBeInTheDocument();
   });
 
   it('saves rendering defaults as one story-level pin', async () => {

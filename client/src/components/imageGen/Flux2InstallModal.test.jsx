@@ -20,7 +20,7 @@ const streamState = (overrides = {}) => ({
   done: false,
   error: null,
   streamStarted: true,
-  logsEndRef: { current: null },
+  logsRef: { current: null },
   close: vi.fn(),
   ...overrides,
 });

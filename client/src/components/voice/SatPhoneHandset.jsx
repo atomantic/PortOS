@@ -24,7 +24,6 @@ export default function SatPhoneHandset({
   variant = 'floating',
   stage,
   history,
-  scrollRef,
   interimTranscript,
   capturing,
   handsFree,
@@ -216,7 +215,6 @@ export default function SatPhoneHandset({
         {isFloating && (
           <SatPhoneConversation
             history={history}
-            scrollRef={scrollRef}
             interimTranscript={interimTranscript}
             draft={draft}
             onDraft={onDraft}

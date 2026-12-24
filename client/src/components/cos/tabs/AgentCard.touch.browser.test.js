@@ -51,7 +51,7 @@ describe.skipIf(!chrome)('AgentCard touch targets in Chromium', () => {
               import AgentCard from '/src/components/cos/tabs/AgentCard.jsx';
               import '/src/index.css';
               const now = new Date().toISOString();
-              const base = {id:'touch-agent',taskId:'touch-task',status:'running',startedAt:now,completedAt:null,metadata:{taskDescription:'Synthetic task'},result:null,output:['Working']};
+              const base = {id:'touch-agent',taskId:'touch-task',status:'running',startedAt:now,completedAt:null,metadata:{taskDescription:'Synthetic task',executionMode:'tui',tuiKind:'claude'},result:null,output:['Working']};
               window.actions = [];
               const action = name => value => window.actions.push({name,id:typeof value === 'string' ? value : value.id});
               createRoot(document.getElementById('root')).render(React.createElement(MemoryRouter,null,
@@ -74,7 +74,7 @@ describe.skipIf(!chrome)('AgentCard touch targets in Chromium', () => {
 
   afterAll(() => fixture?.close());
 
-  it.each([360, 768, 1024])('keeps separate action targets at %i px', async width => {
+  it.each([320, 360, 768, 1024])('keeps separate action targets at %i px', async width => {
     const context = await fixture.browser.newContext({ viewport: { width, height: 900 }, isMobile: true, hasTouch: true });
     const page = await context.newPage();
     page.setDefaultTimeout(5000);
@@ -82,7 +82,7 @@ describe.skipIf(!chrome)('AgentCard touch targets in Chromium', () => {
       await loadAgentCards(page, fixture.origin);
       const session = await context.newCDPSession(page);
       await session.send('Emulation.setEmulatedMedia', { features: [{ name: 'hover', value: 'none' }, { name: 'pointer', value: 'coarse' }] });
-      const expected = ['Show', "Relaunch this agent's task on a different provider or model", 'Pause agent and preserve worktree', 'Force kill agent (SIGKILL)', "Resume this agent's task on its preserved worktree", "Create new task from this agent's context"];
+      const expected = ['Show', "Relaunch this agent's task on a different provider or model", 'Pause agent and preserve worktree', 'Force kill agent (SIGKILL)', 'Finish work and write sentinel', "Resume this agent's task on its preserved worktree", "Create new task from this agent's context"];
       for (const label of expected) {
         const button = page.getByRole('button', { name: label }).first();
         const box = await button.boundingBox();

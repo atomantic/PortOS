@@ -6,6 +6,7 @@ import ResolutionField from '../media/ResolutionField';
 import MediaJobThumb from '../pipeline/MediaJobThumb';
 import SentPromptPanel from '../media/SentPromptPanel';
 import FormField from '../ui/FormField';
+import JobProgress from '../ui/JobProgress.jsx';
 import useDefaultModel, { defaultModelSelection } from '../../hooks/useDefaultModel';
 import useImageRenderSettings from '../../hooks/useImageRenderSettings';
 import useMounted from '../../hooks/useMounted';
@@ -153,11 +154,14 @@ export default function MoodBoardGeneratePanel({ board, disabled = false, embedd
       </div>}
       {(error || job?.error) && <p role="alert" className="text-sm text-port-error break-words">{error || job.error}</p>}
       {job && <div className="space-y-2">
-        <p role="status" className="text-xs text-gray-400">
-          {job.status === 'running' && job.phase === 'writing' ? 'Writing image prompts…' : `${formatCount(queued)} of ${formatCount(job.total)} images queued.`}
+        {job.status === 'running' ? <p className="text-xs text-gray-400">
+          <JobProgress icon={null} label={job.phase === 'writing' ? 'Writing image prompts…' : 'Queueing images…'}
+            detail={job.phase === 'writing' ? '' : `${formatCount(queued)} of ${formatCount(job.total)} images queued.`} />
+        </p> : <p role="status" className="text-xs text-gray-400">
+          {`${formatCount(queued)} of ${formatCount(job.total)} images queued.`}
           {job.status === 'queued' ? ' Images will appear on the board when ready. If a render fails, use Render on its saved prompt to retry.' : ''}
           {job.status === 'failed' ? ' Retry unfinished batch keeps the original choices and skips images already queued.' : ''}
-        </p>
+        </p>}
         {queued > 0 && <div className="flex flex-wrap gap-3">
           {job.items.filter((it) => it.jobId).map((it) => <MediaJobThumb key={it.jobId} jobId={it.jobId} label="Generated image" size="md" />)}
         </div>}

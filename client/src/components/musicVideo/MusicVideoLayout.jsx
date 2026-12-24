@@ -5,8 +5,10 @@ import { useLocalStorageBool } from '../../hooks/useLocalStorageBool.js';
 import CancelRenderButton from './CancelRenderButton.jsx';
 import TabPills from '../ui/TabPills.jsx';
 import Pill from '../ui/Pill.jsx';
+import OverflowMenu from '../ui/OverflowMenu.jsx';
 import { formatUsd } from '../../lib/formatters.js';
 import { MUSIC_VIDEO_PAGES, failedBilledLabel } from '../../lib/musicVideoStages.js';
+import useSwapFocus from '../../hooks/useSwapFocus.js';
 
 // One icon per step: the phone's bottom bar collapses to icons, and a repeated
 // glyph would be a repeated destination.
@@ -55,6 +57,7 @@ export const STEP_RAIL_COLLAPSED_KEY = 'portos.musicVideo.stepRailCollapsed';
 
 /**
  * The steps as a vertical list (md and up): number or check, name, state word and one fact.
+ * A finished step is one line: its word and fact stay for screen readers only.
  * Folded, it keeps only the marks (number, check or page icon), naming each step
  * and its state to screen readers and in a tooltip, so the step gets the width.
  */
@@ -78,6 +81,7 @@ function StepRail({ stages, stage, onStageChange, needsYouStage, notes, collapse
         {stages.map((entry, index) => {
           const state = stepState(entry, { needsYouStage });
           const selected = entry.id === stage;
+          const finished = state.word === 'Done';
           return (
             <li key={entry.id}>
               <button
@@ -85,7 +89,7 @@ function StepRail({ stages, stage, onStageChange, needsYouStage, notes, collapse
                 onClick={() => onStageChange(entry.id)}
                 aria-current={selected ? 'step' : undefined}
                 title={collapsed ? `${entry.label}: ${state.word}` : undefined}
-                className={`flex w-full min-h-[44px] items-start gap-2 rounded-lg border py-2 text-left ${rowClasses} ${selected ? 'border-port-accent bg-port-accent/10' : 'border-transparent hover:bg-port-card'}`}
+                className={`flex w-full min-h-[44px] gap-2 rounded-lg border text-left ${finished ? 'items-center py-1.5 pointer-fine:min-h-[40px]' : 'items-start py-2'} ${rowClasses} ${selected ? 'border-port-accent bg-port-accent/10' : 'border-transparent hover:bg-port-card'}`}
               >
                 <span aria-hidden="true" className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs font-semibold ${MARK_CLASSES[state.tone]}`}>
                   {state.word === 'Done' ? <Check size={13} /> : state.word === 'Changed since approval' ? <History size={13} /> : index + 1}
@@ -93,8 +97,8 @@ function StepRail({ stages, stage, onStageChange, needsYouStage, notes, collapse
                 {collapsed ? <span className="sr-only">{entry.label}, {state.word}</span> : (
                   <span className="min-w-0">
                     <span className="block text-sm font-medium text-port-text">{entry.label}</span>
-                    <span className={`block text-xs ${WORD_CLASSES[state.tone]}`}>{state.word}</span>
-                    {notes?.[entry.id] && <span className="block truncate text-xs text-port-text-muted">{notes[entry.id]}</span>}
+                    <span className={finished ? 'sr-only' : `block text-xs ${WORD_CLASSES[state.tone]}`}>{state.word}</span>
+                    {notes?.[entry.id] && <span className={finished ? 'sr-only' : 'block truncate text-xs text-port-text-muted'}>{notes[entry.id]}</span>}
                   </span>
                 )}
               </button>
@@ -135,9 +139,11 @@ function StepRail({ stages, stage, onStageChange, needsYouStage, notes, collapse
 const DOCK_CLASSES = 'min-w-0 max-xl:order-first max-xl:col-span-full xl:sticky xl:top-[calc(var(--mv-header-h,9rem)-0.75rem)] xl:max-h-[calc(var(--mv-scroll-h,100dvh)-var(--mv-header-h,9rem)-2rem)] xl:overflow-y-auto';
 
 /**
- * The Music Video project frame. A sticky header says where the project stands
- * in one line (`status.headline`) beside the one next action, with the spend,
- * the autopilot control and Project settings. The steps run down the left
+ * The Music Video project frame. Its sticky header is the page's only one: the
+ * project picker (`headerControls`), version, spend and the one next action, with
+ * where the project stands (`status.headline`) when there is no action. Rename,
+ * Project settings, `headerMenuItems` and an idle autopilot sit in the overflow
+ * menu; a running autopilot keeps its button. The steps run down the left
  * from `md` (a bottom icon bar on a phone), each with its state word and one
  * fact; the open step shows its title and what "done" means, then its content;
  * the preview is docked on the right from `xl` (a mini-player below that).
@@ -147,7 +153,7 @@ const DOCK_CLASSES = 'min-w-0 max-xl:order-first max-xl:col-span-full xl:sticky 
  * `attention` is the `NeedsAttentionBanner` element (or null): work the server
  * holds that needs a Resume or Cancel, visible on every step. `autopilot` is
  * `autopilotStatus(…)` (`{ label, short, tone }`) for the header's Autopilot
- * button (or null to hide it);
+ * control (or null to hide it);
  * `onOpenSettings(tab)` opens Project settings. `dock` is the `PreviewDock`.
  * `onRename` opens the title editor, which the page hands back as `renameForm`
  * to show in place of the title. `cancelRender` (`{ onCancel, cancelling }`, or
@@ -160,11 +166,12 @@ const DOCK_CLASSES = 'min-w-0 max-xl:order-first max-xl:col-span-full xl:sticky 
  */
 export default function MusicVideoLayout({
   project, trackLabel, stage, onStageChange, progress, nextAction, onNextAction, spend, status = null,
-  editorControls = null, editorMenuRef = null, attention = null, dock = null, notes = null, autopilot = null, onOpenSettings = null,
+  headerControls = null, headerMenuItems = [], editorMenuRef = null, attention = null, dock = null, notes = null, autopilot = null, onOpenSettings = null,
   playerFirst = false, previewExpanded = false, lead = null, review = null, onRename = null, renameForm = null, versionPicker = null, cancelRender = null, children,
 }) {
   const [railCollapsed, , toggleRail] = useLocalStorageBool(STEP_RAIL_COLLAPSED_KEY, false);
   const headerRef = useRef(null);
+  const renameRef = useSwapFocus(!!renameForm);
   const rootRef = useRef(null);
   const dockRef = useRef(null);
   // On a step reviewed by watching with an approval (Final render) the player is the main
@@ -249,44 +256,29 @@ export default function MusicVideoLayout({
   const editing = stage === 'editor';
   // Play runs something; an arrow goes somewhere (a step, or a Project settings tab).
   const ActionIcon = nextAction?.kind === 'run' ? Play : ArrowRight;
+  const autopilotIdle = autopilot?.label === 'Autopilot';
+  const version = project.version || 1;
+  const menuItems = [
+    onRename && { id: 'rename', label: `Rename v${version}`, title: 'Rename this version', icon: Pencil, onSelect: onRename },
+    onOpenSettings && { id: 'settings', label: 'Project settings', icon: Settings, onSelect: () => onOpenSettings('project') },
+    ...headerMenuItems,
+    onOpenSettings && autopilotIdle && { id: 'autopilot', label: autopilot.label, icon: Bot, onSelect: () => onOpenSettings('autopilot') },
+  ].filter(Boolean);
 
   return (
     <div ref={rootRef} className={`max-md:pb-[calc(5rem+env(safe-area-inset-bottom))] ${editing ? 'space-y-1.5' : 'space-y-3'}`}>
       <header
         ref={headerRef}
-        className={`z-30 -mx-4 -mt-4 space-y-2 border-b border-port-border bg-port-bg px-4 md:sticky md:top-[calc(env(safe-area-inset-top)-1.5rem)] md:-mx-6 md:-mt-6 md:px-6 ${editing ? 'py-1' : 'py-2'}`}
+        className="z-30 -mx-4 -mt-4 border-b border-port-border bg-port-bg px-4 py-1 md:sticky md:top-[calc(env(safe-area-inset-top)-1.5rem)] md:-mx-6 md:-mt-6 md:px-6"
       >
         <div className="flex min-w-0 flex-wrap items-center gap-2">
-          <div className={`min-w-0 flex-1 basis-full sm:basis-auto ${editing ? 'flex flex-wrap items-center gap-1' : ''}`}>
-            {editorControls && <div className="flex min-w-0 items-center gap-2">{editorControls}</div>}
+          <div className="flex min-w-0 flex-1 basis-full flex-wrap items-center gap-1 sm:basis-auto">
+            {headerControls && <div className="flex min-w-0 items-center gap-2">{headerControls}</div>}
             {renameForm || (
               <div className="flex min-w-0 items-center gap-1">
-                <h2 className={editorControls ? 'sr-only' : 'truncate text-lg font-semibold max-sm:whitespace-normal max-sm:break-words'} title={project.name}>{project.name}</h2>
-                {/* The editor project picker already shows the name and version. */}
-                {versionPicker || (!editorControls && <span className="ml-1 shrink-0 rounded border border-port-border px-1.5 text-xs leading-5 text-port-text-muted">v{project.version || 1}</span>)}
-                {onRename && (
-                  <button
-                    type="button"
-                    onClick={onRename}
-                    aria-label={`Rename v${project.version || 1}`}
-                    title="Rename this version"
-                    className="flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded text-port-text-muted hover:text-port-text pointer-fine:sm:min-h-[32px] pointer-fine:sm:min-w-[32px]"
-                  >
-                    <Pencil size={14} aria-hidden="true" />
-                  </button>
-                )}
-                {/* Settings sits with the title's own controls, not on a row of its own. */}
-                {onOpenSettings && (
-                  <button
-                    type="button"
-                    onClick={() => onOpenSettings('project')}
-                    aria-label="Project settings"
-                    title="Project settings"
-                    className="flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded text-port-text-muted hover:text-port-text pointer-fine:sm:min-h-[32px] pointer-fine:sm:min-w-[32px]"
-                  >
-                    <Settings size={15} aria-hidden="true" />
-                  </button>
-                )}
+                {/* The project picker shows the name. */}
+                <h2 className="sr-only">{project.name}</h2>
+                {versionPicker || <span className="ml-1 shrink-0 rounded border border-port-border px-1.5 text-xs leading-5 text-port-text-muted">v{version}</span>}
               </div>
             )}
             {/* The song usually shares the project's name; name it only when it differs,
@@ -297,8 +289,9 @@ export default function MusicVideoLayout({
                 <span className="truncate">{trackLabel}</span>
               </p>
             )}
-            <RecordThreadsStrip kind="music-video" id={project.id} label={project.name || project.id} className={editing ? 'min-w-0' : 'mt-1'} developedFrom />
+            <RecordThreadsStrip kind="music-video" id={project.id} label={project.name || project.id} className="min-w-0" developedFrom />
           </div>
+          {showSpend && spendBadge}
           {status && (
             // With a next action showing, the status is said by that button (and the
             // step list's "needs you"), so it stays for screen readers only.
@@ -328,13 +321,12 @@ export default function MusicVideoLayout({
           {cancelRender && nextAction?.id === 'render-progress' && (
             <CancelRenderButton onCancel={cancelRender.onCancel} cancelling={cancelRender.cancelling} />
           )}
-          {autopilot && onOpenSettings && (
+          {autopilot && !autopilotIdle && onOpenSettings && (
             <button
               type="button"
               onClick={() => onOpenSettings('autopilot')}
               aria-label={autopilot.label}
-              // An idle autopilot is one tap away in Project settings; a phone shows the button only for a run.
-              className={`${editing ? 'port-studio-btn' : 'flex min-h-[44px] shrink-0 items-center gap-1 rounded-lg border px-2.5 text-sm'} ${autopilot.tone === 'warn' ? 'border-port-warning/50 text-port-warning' : 'border-port-border text-port-text'} ${autopilot.label === 'Autopilot' ? 'max-sm:hidden' : ''}`}
+              className={`${editing ? 'port-studio-btn' : 'flex min-h-[44px] shrink-0 items-center gap-1 rounded-lg border px-2.5 text-sm'} ${autopilot.tone === 'warn' ? 'border-port-warning/50 text-port-warning' : 'border-port-border text-port-text'}`}
             >
               <Bot size={15} aria-hidden="true" />
               <span className="sm:hidden">{autopilot.short || autopilot.label}</span>
@@ -342,10 +334,11 @@ export default function MusicVideoLayout({
             </button>
           )}
           {editing && <div ref={editorMenuRef} className="flex shrink-0" />}
-          {showSpend && spendBadge}
+          <OverflowMenu label="Project actions" items={menuItems} width={256} triggerRef={renameRef} className="shrink-0"
+            triggerClassName={editing ? 'port-studio-btn pointer-coarse:min-w-11' : 'port-btn port-btn-secondary min-h-[44px] min-w-[44px]'} />
           {attention}
         </div>
-        {nextAction?.disabled && nextAction.reason && <p role="status" className="text-xs text-port-text-muted">{nextAction.reason}</p>}
+        {nextAction?.disabled && nextAction.reason && <p role="status" className="mt-1 text-xs text-port-text-muted">{nextAction.reason}</p>}
         <nav
           aria-label="Steps"
           className="md:hidden max-md:fixed max-md:inset-x-0 max-md:bottom-0 max-md:z-40 max-md:border-t max-md:border-port-border max-md:bg-port-bg max-md:pb-[env(safe-area-inset-bottom)]"

@@ -91,13 +91,16 @@ function feedbackStore() {
  * run, sync-safe. Run-less reactions get a random id. Returns the sanitized
  * stored record, or null when the rating is unusable (the caller validates
  * commission/run existence before calling this). Serialized per-id so a
- * concurrent sync-receive merge of the same record can't clobber it.
+ * concurrent sync-receive merge of the same record can't clobber it. Without
+ * `tags`, a rating keeps the ones stored before, also after it was taken back.
+ * The first rating of a sketch starts from the ones its run got while it was made.
  */
-export async function recordFeedback({ commissionId, runId = null, sketchId = null, rating, note = '', tags = [] }) {
+export async function recordFeedback({ commissionId, runId = null, sketchId = null, rating, note = '', tags }) {
   const store = feedbackStore();
   const id = deterministicFeedbackId(sketchId ?? runId) || `cfeedback-${randomUUID()}`;
   const result = await store.queueRecordWrite(id, async () => {
     const existing = await store.readRaw(id, { includeDeleted: true });
+    const earlier = existing ?? (sketchId && runId ? await store.readRaw(deterministicFeedbackId(runId)) : null);
     const now = new Date().toISOString();
     const record = sanitizeCommissionFeedbackForSync({
       id,
@@ -105,7 +108,7 @@ export async function recordFeedback({ commissionId, runId = null, sketchId = nu
       runId,
       rating,
       note,
-      tags,
+      tags: tags ?? earlier?.tags,
       at: now,
       createdAt: existing?.createdAt || now,
       updatedAt: now,

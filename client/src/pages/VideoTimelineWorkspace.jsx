@@ -1,25 +1,32 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Pause, Play, Volume2, VolumeX } from '../components/icons';
 import { BedAudio } from '../components/media/VideoTimelineLanes';
 import VideoTimelineTracks from '../components/media/VideoTimelineTracks';
 import { formatTimecode } from '../lib/formatters';
-import { assetUrl, bedAssetId, fadeMultiplier, overlayOpacityAt, segmentDuration } from '../lib/videoTimelineModel';
+import { assetUrl, bedAssetId, fadeMultiplier, overlayOpacityAt, segmentDuration, segmentStarts } from '../lib/videoTimelineModel';
 import { useTimelinePlayback } from './useTimelinePlayback';
 
 export default function VideoTimelineWorkspace({
   visible, lanes, playSegments, playTracks, total, canvasAspect, playheadRef, reportBedDuration,
   metaFor, selection, setSelection, removeFromLane, updateLanes,
-  isSegmentMissing, isOverlayMissing, isBedMissing,
+  isSegmentMissing, isOverlayMissing, isBedMissing, bedName,
 }) {
   const { segments, overlays, audio } = lanes;
   const [pxPerSec, setPxPerSec] = useState(60);
 
   const {
     t, playing, muted, seek, togglePlaying, toggleMuted,
-    videoRef, bedRegistry, activeSegment, activeWithin,
+    videoRef, bedRegistry, activeSegment, activeWithin, activeStart,
   } = useTimelinePlayback({
     playSegments, playTracks, clipVolume: audio.clipVolume, total, metaFor, playheadRef, visible,
   });
+
+  // A clip the user picks is shown in the preview, unless the film is playing or already stands in that clip.
+  useEffect(() => {
+    if (!selection?.show || playing || activeSegment?._key === selection.key) return;
+    const index = playSegments.findIndex((segment) => segment._key === selection.key);
+    if (index >= 0) seek(segmentStarts(playSegments)[index]);
+  }, [selection]);
 
   // Everything about an overlay except its opacity is frame-invariant; only the
   // opacity is recomputed as the playhead moves.
@@ -156,7 +163,7 @@ export default function VideoTimelineWorkspace({
             id="timeline-zoom"
             type="range"
             min={20}
-            max={200}
+            max={400}
             value={pxPerSec}
             onChange={(e) => setPxPerSec(Number(e.target.value))}
             className="w-20"
@@ -176,9 +183,13 @@ export default function VideoTimelineWorkspace({
         isSegmentMissing={isSegmentMissing}
         isOverlayMissing={isOverlayMissing}
         isBedMissing={isBedMissing}
+        bedName={bedName}
         total={total}
         pxPerSec={pxPerSec}
         playheadSec={playheadSec}
+        playing={playing}
+        activeStartSec={activeStart}
+        activeDurationSec={segmentDuration(activeSegment)}
       />
     </div>
   );

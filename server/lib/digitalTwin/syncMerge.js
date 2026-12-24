@@ -11,18 +11,6 @@ import { normalizeTombstones, mergeTombstones, isTombstoned, pruneTombstones, to
 import { compareNewerWins, parseTsMs } from '../lwwTimestamp.js';
 import { mergeTasteMemory } from './tasteMemory.js';
 
-// Ascending by instant (not by string, which misorders offsets and fractional
-// seconds). Unparseable stamps sort first so the 500-entry cap evicts them before
-// any valid entry.
-function compareTsAscUnparseableFirst(a, b) {
-  const aMs = parseTsMs(a);
-  const bMs = parseTsMs(b);
-  if (aMs === bMs) return 0;
-  if (aMs === null) return -1;
-  if (bMs === null) return 1;
-  return aMs - bMs;
-}
-
 /** LWW for single objects — remote wins when its timestamp is strictly newer. */
 export function mergeObjectLWW(local, remote, timestampField = 'updatedAt') {
   if (!isPlainObject(remote)) return { merged: local, changed: false };
@@ -216,53 +204,6 @@ export function mergeChronotypeObserved(local, remote) {
 const TASTE_STATUS_RANK = { pending: 0, in_progress: 1, completed: 2 };
 function pickStatus(a, b) {
   return (TASTE_STATUS_RANK[b] ?? -1) > (TASTE_STATUS_RANK[a] ?? -1) ? b : a;
-}
-
-/**
- * Merge behavioral feedback. Entries are immutable records, so union by id
- * (newest createdAt wins a duplicate id; local wins ties) and keep the latest
- * 500 like the local cap. Feedback recorded on both machines between syncs
- * survives on both. Counters never drop below what either side recorded; the
- * weight adjustments follow whichever side recalculated last.
- */
-export function mergeFeedback(local, remote) {
-  if (!isPlainObject(remote) || !Array.isArray(remote.entries)) return { merged: local, changed: false };
-  if (!isPlainObject(local)) return { merged: remote, changed: true };
-
-  const localEntries = Array.isArray(local.entries) ? local.entries : [];
-  const byId = new Map();
-  for (const e of localEntries) if (isPlainObject(e) && e.id) byId.set(e.id, e);
-  let changed = false;
-  for (const e of remote.entries) {
-    if (!isPlainObject(e) || !e.id) continue;
-    const cur = byId.get(e.id);
-    if (!cur || compareNewerWins(e.createdAt, cur.createdAt)) {
-      byId.set(e.id, e);
-      changed = true;
-    }
-  }
-  if (!changed) return { merged: local, changed: false };
-
-  const entries = [...byId.values()]
-    .sort((a, b) => compareTsAscUnparseableFirst(a.createdAt, b.createdAt))
-    .slice(-500);
-  const count = (v) => entries.filter((e) => e.validation === v).length;
-  const stat = (k, n) => Math.max(local.stats?.[k] || 0, remote.stats?.[k] || 0, n);
-  const remoteRecalcNewer = compareNewerWins(remote.lastCalculatedAt, local.lastCalculatedAt);
-  const weightSource = remoteRecalcNewer ? remote : local;
-  const merged = {
-    ...local,
-    entries,
-    stats: {
-      totalFeedback: stat('totalFeedback', entries.length),
-      soundsLikeMe: stat('soundsLikeMe', count('sounds_like_me')),
-      doesntSoundLikeMe: stat('doesntSoundLikeMe', count('doesnt_sound_like_me')),
-    },
-    documentWeightAdjustments: weightSource.documentWeightAdjustments ?? {},
-    lastCalculatedAt: weightSource.lastCalculatedAt ?? null,
-    updatedAt: newerStamp(remote.updatedAt, local.updatedAt) || null,
-  };
-  return { merged, changed: true };
 }
 
 /**

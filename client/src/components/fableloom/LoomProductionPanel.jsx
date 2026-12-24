@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { AlertTriangle, CheckCircle2, CircleAlert, Info, Layers, Loader2, Play, RotateCcw, StopCircle } from '../icons';
+import { AlertTriangle, CheckCircle2, Info, Layers, Loader2, Play, RotateCcw, StopCircle } from '../icons';
 import { useAsyncAction } from '../../hooks/useAsyncAction';
 import { useFableLoomRun } from '../../hooks/useFableLoomRun';
 import useListResource from '../../hooks/useListResource';
@@ -18,13 +18,14 @@ import { asFableLoomRenderPreferences, asFableLoomRenderSettings } from '../../.
 import LoomRenderFormatControls from './LoomRenderFormatControls';
 import { LoomAssetProgressList, LoomAssetProvenanceList } from './LoomAssetProgressList';
 import InlineStatus from '../ui/InlineStatus';
+import useSwapFocus from '../../hooks/useSwapFocus.js';
 
 /**
  * FableLoom render orchestration panel.
  *
- * Provides user-triggered batch production planning, DAG asset enumeration,
- * exact-input verification, and batch execution tracking. Continuity review
- * lives in its own workflow tab so a producer never has to hunt below render settings.
+ * Provides user-triggered batch production planning, DAG asset enumeration
+ * and batch execution tracking. Continuity review lives in its own workflow tab
+ * so a producer never has to hunt below render settings.
  */
 
 const fetchImageModels = () => listImageModels({ silent: true });
@@ -57,7 +58,6 @@ function summarizeProductionAssets(plan, scopedAssets, assetScope) {
 }
 
 export default function LoomProductionPanel({ loom, episode, onSelectNode, onLoomUpdate }) {
-  const [mode, setMode] = useState('current_canon');
   const [assetScope, setAssetScope] = useState('images');
   const [plan, setPlan] = useState(null);
   const [planKey, setPlanKey] = useState(null);
@@ -77,7 +77,6 @@ export default function LoomProductionPanel({ loom, episode, onSelectNode, onLoo
     loomId: loom.id,
     episodeId: episode.id,
     formatId: renderFormat.formatId,
-    mode,
     imageMode,
     imageModel,
     videoMode,
@@ -88,8 +87,7 @@ export default function LoomProductionPanel({ loom, episode, onSelectNode, onLoo
   planInputKeyRef.current = planInputKey;
   const planRequestRef = useRef(0);
 
-  const renderOptions = (targetMode = mode) => ({
-    mode: targetMode,
+  const renderOptions = () => ({
     ...(imageMode ? { imageMode } : {}),
     ...(imageModel ? { imageModel } : {}),
     ...(videoMode ? { videoMode } : {}),
@@ -97,29 +95,13 @@ export default function LoomProductionPanel({ loom, episode, onSelectNode, onLoo
     ...(effort ? { effort } : {}),
   });
 
-  const [fetchPlan, planning] = useAsyncAction(async (targetMode = mode) => {
+  const [fetchPlan, planning] = useAsyncAction(async () => {
     const requestId = planRequestRef.current + 1;
     planRequestRef.current = requestId;
-    const requestKey = JSON.stringify({
-      loomId: loom.id,
-      episodeId: episode.id,
-      formatId: renderFormat.formatId,
-      mode: targetMode,
-      imageMode,
-      imageModel,
-      videoMode,
-      videoModel,
-      effort,
-    });
-    const res = await planLoomEpisodeProduction(
-      loom.id,
-      episode.id,
-      renderOptions(targetMode),
-      { silent: true },
-    );
-    if (planRequestRef.current !== requestId || planInputKeyRef.current !== requestKey) return;
+    const res = await planLoomEpisodeProduction(loom.id, episode.id, renderOptions(), { silent: true });
+    if (planRequestRef.current !== requestId || planInputKeyRef.current !== planInputKey) return;
     setPlan(res);
-    setPlanKey(requestKey);
+    setPlanKey(planInputKey);
   }, { errorMessage: 'Production planning failed' });
 
   const [saveRenderFormat, savingRenderFormat] = useAsyncAction(async (formatId) => {
@@ -141,7 +123,7 @@ export default function LoomProductionPanel({ loom, episode, onSelectNode, onLoo
   useEffect(() => {
     setPlan(null);
     setPlanKey(null);
-    fetchPlan(mode);
+    fetchPlan();
   }, [planInputKey]);
 
   const { run: activeBatchRun, applyRun: setActiveBatchRun, readState, readError, retry } = useFableLoomRun({
@@ -149,14 +131,15 @@ export default function LoomProductionPanel({ loom, episode, onSelectNode, onLoo
     episodeId: episode.id,
     event: 'fableloom:production:run',
     loadRun: () => getLoomEpisodeProductionBatchStatus(loom.id, episode.id, { silent: true }).then(response => response.run),
-    onTerminal: () => fetchPlan(mode),
+    onTerminal: () => fetchPlan(),
   });
 
   const [startBatch, startingBatch] = useAsyncAction(async () => {
     const requestedIdentity = productionIdentity;
     const res = await startLoomEpisodeProductionBatch(loom.id, episode.id, {
       ...renderOptions(),
-      ...(selectedAssetTypes ? { assetTypes: selectedAssetTypes } : {}),
+      // The provider on screen: a default changed since this plan must not send paid clips elsewhere.
+      ...(selectedAssetTypes ? { assetTypes: selectedAssetTypes } : { videoMode: plan.renderOptions?.videoMode }),
     }, { silent: true });
     if (productionIdentityRef.current === requestedIdentity) setActiveBatchRun(res);
   }, { errorMessage: 'Starting production batch failed' });
@@ -192,7 +175,8 @@ export default function LoomProductionPanel({ loom, episode, onSelectNode, onLoo
     ...(episode?.nodes?.length && !storyReadiness.ready
       ? [{ message: storyReadiness.reason, nodeId: null }]
       : []),
-    ...(plan?.planningIssues || []).map((message) => ({ message, nodeId: null })),
+    ...[...(plan?.planningIssues || []), ...(assetScope === 'images' ? [] : plan?.videoIssues || [])]
+      .map((message) => ({ message, nodeId: null })),
     ...scopedAssets
       .filter((asset) => !assetIsReady(asset))
       .flatMap((asset) => (asset.readiness?.reasons || []).map((message) => ({
@@ -204,7 +188,6 @@ export default function LoomProductionPanel({ loom, episode, onSelectNode, onLoo
   )) === index);
   const canStart = readState === 'ready'
     && readinessBlockers.length === 0
-    && (mode !== 'exact_inputs' || !plan?.exactInputIssues?.length)
     && planKey === planInputKey
     && !planning
     && !savingRenderFormat;
@@ -215,7 +198,6 @@ export default function LoomProductionPanel({ loom, episode, onSelectNode, onLoo
       {readState === 'loading' && !readError && !activeBatchRun && (
         <p role="status" className="text-xs text-port-text-muted">Checking production batch status…</p>
       )}
-      {/* 1. Production Mode & Plan Summary */}
       <div>
         <div className="flex items-center justify-between mb-2">
           <h3 className="text-sm font-semibold flex items-center gap-1.5">
@@ -224,7 +206,7 @@ export default function LoomProductionPanel({ loom, episode, onSelectNode, onLoo
           </h3>
           <button
             type="button"
-            onClick={() => fetchPlan(mode)}
+            onClick={() => fetchPlan()}
             disabled={planning}
             className="text-xs text-port-text-muted hover:text-port-text flex items-center gap-1"
             title="Refresh plan"
@@ -232,20 +214,6 @@ export default function LoomProductionPanel({ loom, episode, onSelectNode, onLoo
             <RotateCcw size={11} className={planning ? 'animate-spin' : ''} />
             Refresh
           </button>
-        </div>
-
-        {/* Mode selector */}
-        <div className="flex items-center gap-2 mb-3">
-          <label htmlFor="fableloom-production-mode" className="text-xs text-port-text-muted">Mode:</label>
-          <select
-            id="fableloom-production-mode"
-            value={mode}
-            onChange={(e) => setMode(e.target.value)}
-            className="text-xs bg-port-card border border-port-border rounded px-2 py-1 text-port-text focus:outline-none focus:border-port-accent"
-          >
-            <option value="current_canon">Regenerate with current canon</option>
-            <option value="exact_inputs">Repeat exact inputs</option>
-          </select>
         </div>
 
         <div className="flex flex-wrap items-center gap-2 mb-3">
@@ -279,10 +247,9 @@ export default function LoomProductionPanel({ loom, episode, onSelectNode, onLoo
               blockedCount={blockedCount}
             />
             <LoomRenderFormatControls
-              mode={mode}
               assetScope={assetScope}
               image={{ mode: imageMode, setMode: setImageMode, model: imageModel, setModel: setImageModel, modelList: imageModelList }}
-              video={{ mode: videoMode, setMode: setVideoMode, model: videoModel, setModel: setVideoModel, modelList: videoModelList }}
+              video={{ mode: videoMode, setMode: setVideoMode, model: videoModel, setModel: setVideoModel, modelList: videoModelList, plannedMode: plan.renderOptions?.videoMode }}
               effort={effort}
               setEffort={setEffort}
               renderFormat={renderFormat}
@@ -431,21 +398,6 @@ function ProductionPlanIssues({ plan, renderFormat, readinessBlockers, onSelectN
         </div>
       )}
 
-      {/* Exact Input Issues */}
-      {plan.exactInputIssues?.length > 0 && (
-        <div role="alert" className="p-2.5 rounded bg-port-error/10 border border-port-error/30 text-xs text-port-error space-y-1">
-          <div className="font-semibold flex items-center gap-1">
-            <CircleAlert size={12} aria-hidden="true" />
-            Exact-input reproduction refused ({plan.exactInputIssues.length} issue(s))
-          </div>
-          {plan.exactInputIssues.map((issue, idx) => (
-            <div key={idx} className="text-[11px] text-port-text-muted pl-4">
-              Scene [{issue.nodeId}]: {issue.errors.join('; ')}
-            </div>
-          ))}
-        </div>
-      )}
-
       {/* Convergence details */}
       {plan.convergenceIssues?.length > 0 && (
         <div className="p-2 rounded bg-port-card border border-port-border text-xs space-y-1">
@@ -470,10 +422,12 @@ function ProductionBatchControls({
   assetScope, savingRenderFormat, activeBatchRun, cancelBatch, cancelingBatch, startBatch,
   startingBatch, resumeBatch, resumingBatch, canStart,
 }) {
+  const swapRef = useSwapFocus(activeBatchRun?.status === 'in_progress');
   return (
     <div className="pt-1 flex items-center gap-2">
       {activeBatchRun?.status === 'in_progress' ? (
         <button
+          ref={swapRef}
           type="button"
           onClick={cancelBatch}
           disabled={cancelingBatch}
@@ -485,6 +439,7 @@ function ProductionBatchControls({
       ) : (
         <>
           <button
+            ref={swapRef}
             type="button"
             onClick={startBatch}
             disabled={startingBatch || resumingBatch || savingRenderFormat || !canStart}

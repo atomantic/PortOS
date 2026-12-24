@@ -178,7 +178,7 @@ export async function startExploreRound(input, { preview = false } = {}) {
   const settings = await getSettings();
   const mode = input.imageMode || null;
   const model = mode ? input.imageModelId || null : null;
-  const target = refinement.resolveImageTargetLimits(settings, null, { mode, model, usableInstallFallback: true },
+  const target = await refinement.resolveImageTargetLimits(settings, null, { mode, model, usableInstallFallback: true },
     'Choose a queueable image backend before exploring', mode === IMAGE_GEN_MODE.LOCAL ? model || undefined : undefined);
   if (mode && target.mode !== mode) throw new ServerError(`The ${mode} image backend is not available`, { status: 409, code: 'EXPLORE_BACKEND_UNAVAILABLE' });
   const branch = !!input.parent;
@@ -208,33 +208,28 @@ export async function startExploreRound(input, { preview = false } = {}) {
     return { lines: input.lines, ...(await previewImagePrompt(optionBody(input, 0, context))) };
   }
   const { assertMediaQueueRoom } = await import('../mediaJobQueue/index.js');
-  const { partialBatchAdmissionError } = await import('../mediaJobQueue/admission.js');
-  // A round that cannot fit is refused whole, before any option is queued.
+  const { enqueueMediaBatch } = await import('../mediaJobQueue/admission.js');
+  // A round that cannot fit is refused before the picked image is marked as a starting point.
   assertMediaQueueRoom(input.lines.length);
   // The picked image becomes a starting point, so the board lists its tree.
   if (branch && !lineage) await markExploreStart(input.parent, input.kind);
   const round = randomBytes(4).toString('hex');
-  const jobs = [];
   const baseTag = { kind: input.kind, parent: input.parent || null, round, idea, note: input.note || null,
     ...(input.variationLevel && { variationLevel: input.variationLevel }),
     ...castFeatureSubject(input.kind, input.castFeatures), ...(input.castSheet && { castSheet: input.castSheet }) };
-  for (const index of input.lines.keys()) {
-    const line = variationLine(input, index);
-    try {
-      const job = await refinement.enqueueTaggedImage(optionBody(input, index, context), {
+  const jobs = await enqueueMediaBatch(input.lines, {
+    noun: 'options',
+    // Options already queued keep running; tell the caller which ones landed.
+    partialContext: (queued) => ({ round, jobs: queued }),
+    enqueue: async (_line, index) => {
+      const variation = variationLine(input, index);
+      const { jobId } = await refinement.enqueueTaggedImage(optionBody(input, index, context), {
         settings, local: target.local, cloud: target.cloud, owner: 'concept-explorer',
-        tags: { [EXPLORE_TAG]: { ...baseTag, index, variation: line || null } },
+        tags: { [EXPLORE_TAG]: { ...baseTag, index, variation: variation || null } },
       });
-      jobs.push({ jobId: job.jobId, variation: line });
-    } catch (err) {
-      if (!jobs.length) throw err;
-      // Options already queued keep running; tell the caller which ones landed.
-      const partial = partialBatchAdmissionError(err, { admitted: jobs.length, total: input.lines.length, noun: 'options' });
-      throw new ServerError(partial === err ? `Queued ${jobs.length} of ${input.lines.length} options — ${err.message}` : partial.message, {
-        status: err.status || 503, code: err.code, context: { ...(err.context || {}), round, jobs },
-      });
-    }
-  }
+      return { jobId, variation };
+    },
+  });
   console.log(`🧭 Concept explorer round ${round}: ${jobs.length} ${input.kind} option(s) queued mode=${target.mode}${branch ? ' (branch)' : ''}`);
   return { round, mode: target.mode, jobs };
 }

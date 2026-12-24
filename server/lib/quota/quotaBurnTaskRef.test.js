@@ -1,12 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
   QUOTA_BURN_TASK_REF_KIND,
-  QUOTA_BURN_UNAVAILABLE,
   applyQuotaBurnAvailability,
   normalizeQuotaBurnTaskRef,
   quotaBurnStepIsDispatchable,
-  resolveQuotaBurnStepAvailability,
 } from './quotaBurnTaskRef.js';
+import { STEP_UNAVAILABLE } from '../onDemandEligibility.js';
 import { normalizeQuotaBurnConfig } from './quotaBurnConfig.js';
 
 const builtin = (taskType, appId = null) => ({ kind: 'builtin', taskType, appId });
@@ -32,73 +31,15 @@ describe('normalizeQuotaBurnTaskRef', () => {
   });
 });
 
-describe('resolveQuotaBurnStepAvailability', () => {
-  const catalog = {
-    builtin: {
-      ux: { enabled: true },
-      security: { enabled: false },
-      'stash-cleanup': { enabled: true, eligible: false },
-      'pr-reviewer': { enabled: true, appIds: ['app-1'] },
-      'model-comparison-refresh': { enabled: true },
-    },
-    custom: {
-      'job-1': { enabled: true, appId: 'app-1' },
-      'job-2': { enabled: false, appId: 'app-1' },
-    },
-  };
-  const step = (taskRef) => ({ id: 's1', enabled: true, taskRef, unavailable: null });
-
-  it('clears a healthy reference of either kind', () => {
-    expect(resolveQuotaBurnStepAvailability(step(builtin('ux')), catalog)).toBeNull();
-    expect(resolveQuotaBurnStepAvailability(step({ kind: 'custom', jobId: 'job-1' }), catalog)).toBeNull();
-  });
-
-  it('names why a step cannot run, one code per distinct cause', () => {
-    const code = (ref) => resolveQuotaBurnStepAvailability(step(ref), catalog)?.code;
-    expect(code(builtin('does-not-exist'))).toBe(QUOTA_BURN_UNAVAILABLE.UNKNOWN_TASK);
-    expect(code(builtin('security'))).toBe(QUOTA_BURN_UNAVAILABLE.DISABLED);
-    expect(code(builtin('stash-cleanup'))).toBe(QUOTA_BURN_UNAVAILABLE.INCOMPATIBLE);
-    expect(code(builtin('pr-reviewer'))).toBe(QUOTA_BURN_UNAVAILABLE.MISSING_APP);
-    expect(code(builtin('pr-reviewer', 'app-9'))).toBe(QUOTA_BURN_UNAVAILABLE.WRONG_SCOPE);
-    expect(code(builtin('model-comparison-refresh', 'app-1'))).toBe(QUOTA_BURN_UNAVAILABLE.WRONG_SCOPE);
-    expect(code({ kind: 'custom', jobId: 'job-gone' })).toBe(QUOTA_BURN_UNAVAILABLE.DANGLING_JOB);
-    expect(code({ kind: 'custom', jobId: 'job-2' })).toBe(QUOTA_BURN_UNAVAILABLE.DISABLED);
-  });
-
-  it('names a custom job by its name, and by id only once it is gone', () => {
-    const reason = (jobId) => resolveQuotaBurnStepAvailability(
-      step({ kind: 'custom', jobId }),
-      { custom: { 'job-2': { name: 'Nightly changelog', enabled: false } } },
-    ).reason;
-    expect(reason('job-2')).toBe('custom scheduled job "Nightly changelog" is disabled');
-    expect(reason('job-gone')).toContain('"job-gone" no longer exists');
-  });
-
-  it('withholds every catalog-dependent verdict when the catalog is missing', () => {
-    // A caller reading the plan before the schedule store is up must not
-    // declare every step dangling and wipe the page's plan.
-    expect(resolveQuotaBurnStepAvailability(step(builtin('ux')), {})).toBeNull();
-    expect(resolveQuotaBurnStepAvailability(step({ kind: 'custom', jobId: 'job-1' }), {})).toBeNull();
-    // Scope is the exception: it is a property of the reference itself, so a
-    // hand-edited step that dropped its required app is broken with or without
-    // a catalog and still says so.
-    expect(resolveQuotaBurnStepAvailability(step(builtin('pr-reviewer')), {})?.code)
-      .toBe(QUOTA_BURN_UNAVAILABLE.MISSING_APP);
-  });
-
-  it('leaves an un-migrated legacy step on its migration reason', () => {
-    const legacy = { id: 's1', enabled: true, taskRef: null, unavailable: { code: QUOTA_BURN_UNAVAILABLE.LEGACY_UNMIGRATED, reason: 'waiting' } };
-    expect(resolveQuotaBurnStepAvailability(legacy, catalog)).toEqual(legacy.unavailable);
-  });
-
+describe('applyQuotaBurnAvailability', () => {
   it('stamps a whole config without mutating it or reaching disk', () => {
     const config = normalizeQuotaBurnConfig({
       families: { claude: { enabled: true, jobs: [{ id: 'gone', taskRef: builtin('does-not-exist'), label: 'Nightly sweep', runOnce: true }] } },
     });
-    const stamped = applyQuotaBurnAvailability(config, catalog);
+    const stamped = applyQuotaBurnAvailability(config, { builtin: { ux: { enabled: true } } });
     expect(stamped.families.claude.jobs[0]).toMatchObject({
       id: 'gone', label: 'Nightly sweep', runOnce: true,
-      unavailable: { code: QUOTA_BURN_UNAVAILABLE.UNKNOWN_TASK },
+      unavailable: { code: STEP_UNAVAILABLE.UNKNOWN_TASK },
     });
     expect(config.families.claude.jobs[0].unavailable).toBeNull();
     expect(quotaBurnStepIsDispatchable(stamped.families.claude.jobs[0])).toBe(false);

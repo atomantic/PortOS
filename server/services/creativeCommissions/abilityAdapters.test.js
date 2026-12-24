@@ -304,7 +304,7 @@ describe('buildProjectParams — every type yields well-formed render settings',
     const commission = { targetAbility: 'video', generation: { durationMode: 'auto' }, brief: { intent: 'a drifting city' } };
     const p = getAbilityAdapter('video').buildProjectParams(commission, ctx);
     expect(p.targetDurationSeconds).toBe(10);
-    expect(buildCommissionDirective(commission).goal).toMatch(/choose an appropriate duration between 5 and 600 seconds/i);
+    expect(buildCommissionDirective(commission).goal).toMatch(/choose the length/i);
   });
 
   it('the pinned local video model becomes the project model', () => {

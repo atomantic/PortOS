@@ -37,7 +37,7 @@ export const taskRefKey = (ref) => (ref?.kind === QUOTA_BURN_TASK_REF_KIND.CUSTO
 /**
  * Which managed apps a built-in type may be pointed at.
  *
- * The server's own catalog builder (`getQuotaBurnTaskCatalog`) reads exactly this
+ * The server's own catalog builder (`getScheduledStepCatalog`) reads exactly this
  * — an app whose `taskTypeOverrides[type].enabled === true` — and its availability
  * resolver reports `wrong-scope` for any other app, so offering the full app list
  * here would offer targets the step can never run against.
@@ -64,7 +64,7 @@ export const taskEntryNeedsApp = (entry) => entry?.kind === QUOTA_BURN_TASK_REF_
 
 /**
  * Whether a burn may invoke a custom job at all — the client mirror of
- * `isBurnEligibleCustomJob`. A `shell` job runs an allowlisted command and a
+ * `isInvokableCustomJob` in `scheduledStepInvoke.js`. A `shell` job runs an allowlisted command and a
  * `script` job runs a built-in handler; neither spends provider quota, which is
  * the only thing a burn is for. A job written before `type` existed is an agent.
  */
@@ -171,7 +171,7 @@ export function searchTaskCatalog(groups, query) {
 
 /**
  * The settings an invocation will actually run with — the client mirror of
- * `effectiveSettings` in `server/services/quotaBurnInvoke.js`.
+ * `effectiveSettings` in `server/services/scheduledStepInvoke.js`.
  *
  * Presence, not truthiness: an override the user cleared normalizes to `null`
  * and INHERITS, while a pinned value wins. `params` merge key-by-key rather than

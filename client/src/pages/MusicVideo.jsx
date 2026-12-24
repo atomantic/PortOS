@@ -3,16 +3,16 @@ import useSingleFlight from '../hooks/useSingleFlight.js';
 import { subscribeSocketEvent } from '../hooks/useSocketEvent';
 import { Suspense, useEffect, useState, useCallback, useMemo, useRef } from 'react';
 import { useParams, useNavigate, useSearchParams } from '../lib/router/index.js';
-import { Plus, Film, Wand2 } from '../components/icons';
+import { ClipboardCheck, Download, Plus, Film, Wand2 } from '../components/icons';
 import toast from '../components/ui/Toast';
 import { useConfirmDelete } from '../hooks/useConfirmDelete';
 import PageHeader from '../components/PageHeader';
-import ProjectReviewButton from '../components/projectReview/ProjectReviewButton';
+import { useProjectReviewDrawer } from '../components/projectReview/ProjectReviewButton';
 import PageSkeleton from '../components/ui/PageSkeleton';
 import { lazyWithReload } from '../lib/lazyWithReload.js';
 import Banner from '../components/ui/Banner.jsx';
 import ImportedSourceTrust from '../components/musicVideo/bundle/ImportedSourceTrust.jsx';
-import { BundleExportButton, BundleExportNotice, ImportedOmissions, useBundleExport } from '../components/musicVideo/bundle/BundleExport.jsx';
+import { BundleExportNotice, ImportedOmissions, useBundleExport } from '../components/musicVideo/bundle/BundleExport.jsx';
 import { usePagedCollection } from '../hooks/usePagedCollection';
 import {
   listMusicVideoProjectSummaries,
@@ -37,6 +37,8 @@ import { listUniverseNames } from '../services/apiUniverseBuilder.js';
 import { MUSIC_VIDEO_PAGE_ID, MUSIC_VIDEO_SCROLL_ID } from '../components/musicVideo/MusicVideoLayout.jsx';
 import { distinctMusicVideoLabels, groupMusicVideoProjects, musicVideoVersionLabels } from '../lib/musicVideoProjectList.js';
 import ProjectIndex from '../components/musicVideo/ProjectIndex.jsx';
+import LibraryToolbar from '../components/ui/LibraryToolbar.jsx';
+import useSortParam from '../hooks/useSortParam.js';
 import useMusicVideoJobSlots from '../components/musicVideo/hooks/useMusicVideoJobSlots.js';
 import useOpenMusicVideoProject from './useOpenMusicVideoProject.js';
 import useProjectSummarySync from '../components/musicVideo/useProjectSummarySync.js';
@@ -155,13 +157,7 @@ export default function MusicVideo() {
     return next;
   }, { replace: true });
   // The sort lives in the URL (?sort=) too; absent means last updated, the library's default.
-  const requestedSort = searchParams.get('sort');
-  const sort = MUSIC_VIDEO_SORTS.some(([value]) => value === requestedSort) ? requestedSort : 'updated';
-  const setSort = (value) => setSearchParams((prev) => {
-    const next = new URLSearchParams(prev);
-    if (value === 'updated') next.delete('sort'); else next.set('sort', value);
-    return next;
-  }, { replace: true });
+  const [sort, setSort] = useSortParam(MUSIC_VIDEO_SORTS);
   // The name query is searched server-side before paging; typing debounces so each keystroke is not a request.
   const nameQuery = searchParams.get('q') || '';
   const trimmedQuery = nameQuery.trim();
@@ -530,9 +526,14 @@ export default function MusicVideo() {
       .finally(() => setCloningId(null));
   });
 
-  const editing = selected && resolveStageParam(routeStage) === 'editor';
-  const bundleExport = selectedId && <BundleExportButton bundle={bundle} compact={editing} />;
-  const reviewButton = selectedId && <ProjectReviewButton kind="music-video" targetId={selectedId} title={selected?.name} compact={editing} />;
+  const review = useProjectReviewDrawer({ kind: 'music-video', targetId: selectedId, title: selected?.name });
+  // The open project's header puts these in its overflow menu, after its own.
+  const headerMenuItems = selected ? [
+    { id: 'review', label: 'Request review', icon: ClipboardCheck, onSelect: review.show },
+    { id: 'export', label: 'Export project bundle (preview)', icon: Download, onSelect: bundle.start, disabled: bundle.checking },
+  ] : [];
+  // Opening another project moves the picker between headers; keyboard focus follows it.
+  const refocusPickerFor = useRef(null);
   const projectPicker = (
     <>
       <label htmlFor="mv-project-picker" className="sr-only">Project</label>
@@ -540,7 +541,15 @@ export default function MusicVideo() {
         id="mv-project-picker"
         title={selected?.name}
         value={selectedId || ''}
-        onChange={(e) => selectProject(e.target.value || null)}
+        ref={(el) => {
+          if (!el || !selected || refocusPickerFor.current !== selected.id) return;
+          refocusPickerFor.current = null;
+          el.focus();
+        }}
+        onChange={(e) => {
+          refocusPickerFor.current = document.activeElement === e.target ? e.target.value : null;
+          selectProject(e.target.value || null);
+        }}
         onFocus={() => setSummariesWanted(true)}
         disabled={loading || youtube.editJob.active}
         className="w-40 min-w-0 max-w-[45vw] sm:w-56 sm:max-w-none bg-port-bg border border-port-border rounded px-2 py-1.5 text-sm disabled:opacity-50"
@@ -558,14 +567,14 @@ export default function MusicVideo() {
     <div id={MUSIC_VIDEO_PAGE_ID} className="flex h-full flex-col max-md:overflow-auto">
       <MidiInstallModal {...midi.installGate} />
       <MidiGatedModal {...midi.gatedGate} />
-      {!editing && <PageHeader
+      {review.drawer}
+      {!selected && <PageHeader
         icon={Film}
         title="Music Video"
-        subtitle={selected ? null : 'Beat-aware music videos — autopilot or hands-on'}
+        subtitle="Beat-aware music videos — autopilot or hands-on"
         actions={(
           <>
-            {reviewButton}
-            {selectedId ? bundleExport
+            {selectedId ? null
               : <label className="port-studio-btn" title={BUNDLE_SUPPORT_NOTE}>{bundleImporting ? 'Importing…' : 'Import project bundle'}
                 <input className="sr-only" type="file" accept=".zip,application/zip" disabled={bundleImporting} onChange={async event => {
                   const file = event.target.files?.[0]; event.target.value = '';
@@ -577,8 +586,6 @@ export default function MusicVideo() {
                   finally { setBundleImporting(false); }
                 }} /></label>}
             {projectPicker}
-            {!selected && (
-              <>
             <button
               type="button"
               onClick={() => setAutonomousOpen(true)}
@@ -594,8 +601,6 @@ export default function MusicVideo() {
             >
               <Plus size={15} /> New project
             </button>
-              </>
-            )}
           </>
         )}
       />}
@@ -624,7 +629,7 @@ export default function MusicVideo() {
         }}
       />
 
-      <div id={MUSIC_VIDEO_SCROLL_ID} className="min-h-0 flex-1 p-4 max-md:flex-none md:overflow-auto md:p-6">
+      <div id={MUSIC_VIDEO_SCROLL_ID} className={`min-h-0 flex-1 max-md:flex-none md:overflow-auto md:p-6 ${selected ? 'p-4' : 'px-3 py-2'}`}>
         {!selected && bundleImportError && <Banner tone="error" size="md" title="Bundle not imported" className="mb-4">
           <p>{bundleImportError}</p>
           <p>{BUNDLE_SUPPORT_NOTE}</p>
@@ -657,24 +662,17 @@ export default function MusicVideo() {
           </p>
         )}
         {!selected && (loading || !routeProjectId || !!stageOnlyParam) && (
-          <div className="space-y-6">
-            <div className="flex flex-wrap items-center gap-2">
+          <div className="space-y-2 sm:space-y-3">
+            <LibraryToolbar searchLabel="Filter projects by name" placeholder="Filter by name…" query={nameQuery} onQueryChange={setNameQuery} sorts={MUSIC_VIDEO_SORTS} sort={sort} onSortChange={setSort}>
               <div role="group" aria-label="Filter projects by status" className="flex flex-wrap gap-2">
                 {MUSIC_VIDEO_STATUS_FILTERS.map(([value, label]) => (
                   <button key={value} type="button" aria-pressed={statusFilter === value} onClick={() => setStatusFilter(value)}
-                    className={`min-h-[44px] rounded border px-3 py-1.5 text-sm ${statusFilter === value ? 'border-port-accent bg-port-accent text-port-on-accent' : 'border-port-border hover:bg-port-card'}`}>
+                    className={`min-h-[44px] rounded border px-3 py-1.5 text-sm ${statusFilter === value ? 'border-port-accent bg-port-accent/15 text-port-accent' : 'border-port-border hover:bg-port-card'}`}>
                     {label}
                   </button>
                 ))}
               </div>
-              <label className="ml-auto flex items-center gap-2 text-sm text-port-text-muted" htmlFor="mv-project-sort">
-                Sort
-                <select id="mv-project-sort" value={sort} onChange={(e) => setSort(e.target.value)}
-                  className="min-h-[44px] rounded border border-port-border bg-port-bg px-2 py-1.5 text-sm text-port-text">
-                  {MUSIC_VIDEO_SORTS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-                </select>
-              </label>
-            </div>
+            </LibraryToolbar>
 
             {loading && (stageOnlyParam || !indexShown.current) ? (
               <div className="text-center py-8 text-sm text-port-text-muted">
@@ -685,7 +683,6 @@ export default function MusicVideo() {
                 projects={indexSummaries.items.filter((project) => matchesMusicVideoLibraryFilter(project, statusFilter))}
                 statusFilter={statusFilter}
                 nameQuery={nameQuery}
-                onNameQueryChange={setNameQuery}
                 summaries={indexSummaries}
                 catalogSync={catalogSync}
                 pickedVersion={pickedVersion}
@@ -736,14 +733,13 @@ export default function MusicVideo() {
               onAnalyze={handleAnalyze}
               onClone={handleClone}
               onTrackImported={onTrackImported}
-              editorControls={editing && (
+              headerControls={(
                 <>
                   <h1 className="shrink-0 text-port-accent"><Film size={18} aria-hidden="true" /><span className="sr-only">Music Video</span></h1>
                   {projectPicker}
-                  {reviewButton}
-                  {bundleExport}
                 </>
               )}
+              headerMenuItems={headerMenuItems}
               onRename={handleRename}
               renameForm={renameForm}
               versionPicker={selectedVersions.length > 1 ? (

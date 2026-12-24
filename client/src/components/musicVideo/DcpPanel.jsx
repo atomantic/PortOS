@@ -3,6 +3,7 @@ import { Film } from '../icons';
 import { inspectMusicVideoDcp, getMusicVideoDcpLocation, musicVideoDcpReportUrl } from '../../services/apiMusicVideo.js';
 import PublishCard from './publish/PublishCard.jsx';
 import { formatCount, formatDateTime } from '../../lib/formatters.js';
+import JobProgress from '../ui/JobProgress.jsx';
 
 const button = 'rounded border border-port-border px-3 py-2 min-h-[44px] disabled:opacity-50';
 
@@ -47,7 +48,7 @@ export default function DcpPanel({ project, dcp, defaultOpen = true }) {
       <p>Choose the space the source was graded for; metadata alone does not determine display gamma. This version requires progressive 24 fps, square-pixel BT.709 video-range metadata and one labeled stereo audio stream.</p>
       <button type="button" className={button} disabled={!grade || !source || !!current.sourceError || !!current.problems?.length || !Object.values(current.tools).every(Boolean) || dcp?.active} onClick={() => dcp.build({ grade, renderHistoryId: current.renderHistoryId, sourceSha256: current.sourceSha256 })}>Create cinema package</button>
     </div>}
-    {dcp?.active && <p role="status">{dcp.stage || 'Preparing export'} <button type="button" className={button} onClick={dcp.cancel}>Cancel</button></p>}
+    {dcp?.active && <p><JobProgress icon={null} label={dcp.stage || 'Preparing export'} onCancel={dcp.cancel} cancelClassName={button} /></p>}
     {(project?.dcpExports || []).map(item => <div key={item.id} className="border border-port-border rounded p-2 space-y-1">
       <p>{item.status === 'verified' ? 'Verified by DCP-o-matic' : 'Verification failed'} · {item.sourceRenderId === renderId ? 'Current render' : 'Older render'} · {formatDateTime(item.createdAt)}</p>
       {item.hasWarnings && <p>Verifier warnings were reported; inspect the verification report.</p>}

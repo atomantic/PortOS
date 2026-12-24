@@ -5,7 +5,7 @@
 
 import { z } from '../schema/index.js';
 import { MORSE_DRILL_TYPES, MORSE_MODE_IDS } from '../morseModes.js';
-import { CACHEABLE_TYPES, COGNITIVE_DRILL_TYPES, LEARN_DRILL_TYPES, LLM_DRILL_TYPES, MEMORY_DRILL_TYPES, POST_SUPPORTED_MEMORY_TYPES } from './postDrillTypes.js';
+import { CACHEABLE_TYPES, COGNITIVE_DRILL_TYPES, LEARN_DRILL_TYPES, LLM_DRILL_TYPES, MATH_DRILL_TYPES, MEMORY_DRILL_TYPES, POST_SUPPORTED_MEMORY_TYPES } from './postDrillTypes.js';
 import { validateCognitivePair } from './postCognitiveConfig.js';
 import { TOPIC_IDS } from './postTopics.js';
 import { LEARN_COLOR, LEARN_LIMITS } from './postLearnCards.js';
@@ -118,9 +118,8 @@ const llmResponseSchema = z.object({
   llmFeedback: z.string().max(2000).optional()
 });
 
-// Drill type configuration
-const MATH_DRILL_TYPES = ['doubling-chain', 'serial-subtraction', 'multiplication', 'powers', 'estimation', 'applied-numeracy'];
-// LLM_DRILL_TYPES, COGNITIVE_DRILL_TYPES and POST_SUPPORTED_MEMORY_TYPES live in
+// Drill type configuration — MATH_DRILL_TYPES, LLM_DRILL_TYPES,
+// COGNITIVE_DRILL_TYPES, LEARN_DRILL_TYPES and MEMORY_DRILL_TYPES live in
 // ./postDrillTypes.js (a zod-free leaf, re-exported by the client's
 // meatspace/post/constants.js) — imported above, so each list has one owner.
 // Canonical set of coarse "module" tags a scored POST task/session can carry
@@ -149,9 +148,11 @@ const DRILL_TYPES = [...MATH_DRILL_TYPES, ...LLM_DRILL_TYPES, ...MEMORY_DRILL_TY
 const drillTypeConfigSchema = z.object({
   enabled: z.boolean().optional(),
   // Memory drills: the target memory item to drill (falls back to lowest-mastery
-  // item when absent). The /post/drill route threads config.memoryItemId into
-  // generateMemoryDrill, so it must survive validation rather than being stripped.
+  // item when absent). The /post/drill route threads config.memoryItemId and
+  // composed-only `dueOnly` into generateMemoryDrill, so both must survive
+  // validation rather than being stripped.
   memoryItemId: z.string().optional(),
+  dueOnly: z.boolean().optional(),
   // Learn drills: practice one deck instead of every due card.
   deckId: z.string().max(200).optional(),
   steps: z.number().int().min(1).max(50).optional(),

@@ -5,10 +5,15 @@ import { dirname, join, resolve as resolvePath } from 'path';
 import { promisify } from 'util';
 import { execFile } from '../childProcess.js';
 import { safeChildProcessOptions, whichFirst } from '../processEnv.js';
+import { wingetFfmpegCandidates } from '../../../scripts/ensure-ffmpeg.js';
 import { ffmpegMissingError } from './missing.js';
 
 const execFileAsync = promisify(execFile);
 const isWindows = () => process.platform === 'win32';
+// Fixed install locations, then where an in-app winget install lands (its PATH entry arrives only after a restart).
+const platformFfmpegCandidates = () => (isWindows()
+  ? ['C:\\ffmpeg\\bin\\ffmpeg.exe', 'C:\\Program Files\\ffmpeg\\bin\\ffmpeg.exe', ...wingetFfmpegCandidates()]
+  : ['/opt/homebrew/bin/ffmpeg', '/usr/local/bin/ffmpeg', '/usr/bin/ffmpeg']);
 
 // Replace the whole cache so work already in flight cannot repopulate it after an upgrade.
 const createDiscoveryCache = () => ({
@@ -114,9 +119,7 @@ async function probeEncoderCapability(bin, requiredEncoder, { timeoutMs = 5000 }
 async function enumerateFfmpegCandidates() {
   if (testPlatformCandidates) return [...testPlatformCandidates];
   const win = isWindows();
-  const platformCandidates = win
-    ? ['C:\\ffmpeg\\bin\\ffmpeg.exe', 'C:\\Program Files\\ffmpeg\\bin\\ffmpeg.exe']
-    : ['/opt/homebrew/bin/ffmpeg', '/usr/local/bin/ffmpeg', '/usr/bin/ffmpeg'];
+  const platformCandidates = platformFfmpegCandidates();
 
   const candidates = [];
   const seen = new Set();
@@ -182,9 +185,7 @@ export const findFfmpeg = async ({ requiredEncoder, timeoutMs = 5000, candidates
   const cache = discoveryCache;
   const candidatesList = customCandidates || (testPlatformCandidates ? [...testPlatformCandidates] : null);
   const win = isWindows();
-  const platformCandidates = testPlatformCandidates || (win
-    ? ['C:\\ffmpeg\\bin\\ffmpeg.exe', 'C:\\Program Files\\ffmpeg\\bin\\ffmpeg.exe']
-    : ['/opt/homebrew/bin/ffmpeg', '/usr/local/bin/ffmpeg', '/usr/bin/ffmpeg']);
+  const platformCandidates = testPlatformCandidates || platformFfmpegCandidates();
 
   if (!requiredEncoder) {
     if (candidatesList) {

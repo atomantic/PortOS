@@ -17,7 +17,7 @@ import {
   normalizeMusicVideoProductionPolicy,
 } from '../../../lib/musicVideo/musicVideoMediumPlan.js';
 import { randomUUID } from 'crypto';
-import { isMaintenanceHold } from '../../../lib/maintenanceAdmission.js';
+import { isMaintenanceHold, maintenance, refusedByHold } from '../../../lib/maintenanceAdmission.js';
 import { trimTo } from '../../../lib/textUtils.js';
 import { canonicalSnapshotChecksum } from '../../../lib/snapshotChecksum.js';
 import { PRODUCTION_TRANSIENT_RETRIES, transientProductionRetry } from '../production/productionPlan.js';
@@ -46,6 +46,7 @@ import {
   park,
   llmOf,
   ownsProduction,
+  waitForMaintenance,
 } from './autonomousRunStore.js';
 
 export const autoApproves = (run, stage) => normalizeAutoApprove(run.brief.autoApprove).includes(stage);
@@ -469,7 +470,8 @@ async function applyProductionRevision(projectId, run, stage, review) {
   const failure = await fileReviseAndClose(projectId, {
     requests: changes.map((change) => ({ stage, basis, target: change.sceneId, text: change.text, decision: 'request-changes' })),
     revise: () => deps.reviseFromFeedback(projectId, { stage, ...plan }),
-    resolutionFor: (error) => error ? `The re-plan failed (${trimTo(error.message, 200)}); the orchestrator will ask again on Retry.` : 'Revised by the orchestrator.',
+    resolutionFor: (error) => error && refusedByHold(maintenance, error) ? 'Maintenance held the re-plan; it is asked again when the hold ends.'
+      : error ? `The re-plan failed (${trimTo(error.message, 200)}); the orchestrator will ask again on Retry.` : 'Revised by the orchestrator.',
     reviewer: orchestratorIdentity(run, review.route),
   });
   if (failure) {
@@ -592,7 +594,8 @@ export const settleProductionStage = async (project, run, stage) => {
  * a `revise` verdict with timecoded issues starts one revision (startFinalRevision)
  * while revisions remain; anything else is logged and the film is kept. Returns
  * 'rerender' (re-authored: render the film again), 'wait' (a footage revision
- * is under way) or null (keep this film).
+ * is under way), 'held' (maintenance refused the review or revision; nothing is
+ * recorded and the review is repeated after it) or null (keep this film).
  */
 export async function orchestrateFinal(projectId, run) {
   const project = await getProject(projectId);
@@ -602,6 +605,7 @@ export async function orchestrateFinal(projectId, run) {
     const { buildFinalReviewPrompt } = await reviewModule();
     review = await askReview(run, 'final', buildFinalReviewPrompt({ ...ideaOf(run), concept: project?.concept, facts: frames.facts, frameTimes: frames.frameTimes }), frames.images);
   } catch (err) {
+    if (refusedByHold(maintenance, err)) return 'held';
     await recordReview(projectId, { checkpoint: 'final', verdict: 'noted', score: null, notes: `The final review could not run: ${trimTo(err.message, 300)}`, route: null, visual: false });
     return null;
   } finally {
@@ -617,6 +621,7 @@ export async function orchestrateFinal(projectId, run) {
   try {
     next = await startFinalRevision(projectId, run, issues);
   } catch (err) {
+    if (refusedByHold(maintenance, err)) return 'held';
     await keep(`The revision did not go through (${trimTo(err.message, 200)}); kept this film. `);
     return null;
   }
@@ -674,7 +679,8 @@ async function reauthorFinal(projectId, run, issues, { target = 'final' } = {}) 
       const candidate = await deps.generateDocument(projectId, input);
       return deps.acceptDocument(projectId, candidate.document.directory);
     },
-    resolutionFor: (error) => error ? `The re-authoring failed (${trimTo(error.message, 200)}); kept the film.`
+    resolutionFor: (error) => error && refusedByHold(maintenance, error) ? 'Maintenance held the re-authoring; it is asked again when the hold ends.'
+      : error ? `The re-authoring failed (${trimTo(error.message, 200)}); kept the film.`
       : `Re-authored by the ${isOrchestratedRun(run) ? 'orchestrator' : 'autopilot'}.`,
     reviewer: runReviewer(run),
   });
@@ -692,7 +698,8 @@ const textEntry = (verdict, notes, issues = []) => ({ checkpoint: TEXT_CHECKPOIN
  * send the findings back to its author and check again, bounded by the run's
  * review attempts. A hand-made document is never rewritten (its findings are
  * logged for the director), and a check that cannot run never holds the
- * render. Returns false when the run stopped meanwhile.
+ * render. Returns false when the run stopped meanwhile, 'held' when
+ * maintenance refused the re-authoring.
  */
 export async function settleOverlayText(projectId, run) {
   for (;;) {
@@ -719,6 +726,7 @@ export async function settleOverlayText(projectId, run) {
     try {
       await reauthorFinal(projectId, run, issues, { target: 'text' });
     } catch (err) {
+      if (refusedByHold(maintenance, err)) return 'held';
       await recordReview(projectId, textEntry('noted', `The re-authoring did not go through (${trimTo(err.message, 200)}); rendering the current document.`, issues));
       return true;
     }
@@ -815,14 +823,20 @@ async function reviewStills(projectId, run, productionRunId) {
  */
 const settlingStills = new Set();
 
-export async function settleStills(projectId, run, productionRunId) {
+// A settle refused by a hold runs again (`again`) once it ends, if the run still waits on this production run.
+const waitToSettle = (projectId, productionRunId, again) => waitForMaintenance(projectId,
+  (r) => r.status === 'running' && r.processId === PROCESS_ID && r.stage === 'produce' && r.output?.productionRunId === productionRunId,
+  again);
+
+export async function settleStills(projectId, run, productionRunId, again) {
   // Production announces the stop more than once; one review round answers it.
   if (settlingStills.has(productionRunId)) return;
   settlingStills.add(productionRunId);
   try {
     await reviewOrPark(projectId, run, productionRunId);
   } catch (err) {
-    if (await ownsProduction(projectId, productionRunId)) await park(projectId, 'needs-human', { error: trimTo(`The stills review failed: ${err.message}`, 500), errorCode: err.code || 'STILLS_REVIEW_FAILED' });
+    if (refusedByHold(maintenance, err)) await waitToSettle(projectId, productionRunId, again);
+    else if (await ownsProduction(projectId, productionRunId)) await park(projectId, 'needs-human', { error: trimTo(`The stills review failed: ${err.message}`, 500), errorCode: err.code || 'STILLS_REVIEW_FAILED' });
   } finally {
     settlingStills.delete(productionRunId);
   }
@@ -953,7 +967,7 @@ async function approvePilotProof(projectId, run, production) {
  * the run can settle itself. Returns true when it settled it and production
  * resumed; false parks the run for the director as before.
  */
-export async function settleBlockedProduction(projectId, run, productionRunId) {
+export async function settleBlockedProduction(projectId, run, productionRunId, again) {
   if (settlingProduction.has(productionRunId)) return true;
   settlingProduction.add(productionRunId);
   try {
@@ -984,6 +998,10 @@ export async function settleBlockedProduction(projectId, run, productionRunId) {
     await deps.resumeProduction(projectId, productionRunId, { acceptBasis: true });
     return true;
   } catch (err) {
+    if (refusedByHold(maintenance, err)) {
+      await waitToSettle(projectId, productionRunId, again);
+      return true;
+    }
     console.warn(`⚠️ Autonomous music video ${short(run.id)} could not settle blocked production: ${err.message}`);
     return false;
   } finally {

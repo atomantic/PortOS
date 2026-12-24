@@ -21,6 +21,7 @@ import toast from '../components/ui/Toast';
 import ConfirmButtonPair from '../components/ui/ConfirmButtonPair';
 import { useConfirmDelete } from '../hooks/useConfirmDelete';
 import useMounted from '../hooks/useMounted';
+import useStickToBottom from '../hooks/useStickToBottom';
 import useDefaultModel, { defaultModelSelection } from '../hooks/useDefaultModel';
 import { DefaultModelRunsOn, describeDefaultModel } from '../components/models/DefaultModelWidget';
 import { modKey } from '../lib/platform';
@@ -32,6 +33,7 @@ import { openExternalUrl } from '../lib/openExternalUrl.js';
 
 import { ID_RE as CONV_ID_RE, formatAskId } from '../../../server/lib/askConversationIds.js';
 import { uuidv4 } from '../lib/uuid.js';
+import useSwapFocus from '../hooks/useSwapFocus.js';
 
 export const ASK_MODES = [
   { id: 'ask', label: 'Ask', help: 'Answer as yourself, grounded in your own notes and goals.' },
@@ -280,9 +282,11 @@ function PromoteButton({ label, savedLabel, icon: Icon, savedRef, pending, disab
 }
 
 function GoalPicker({ goals, goalsState, goalsError, retryGoals, pending, disabled, open, onToggle, onPick }) {
+  const toggleRef = useSwapFocus(open);
   if (!open) {
     return (
       <button
+        ref={toggleRef}
         type="button"
         onClick={onToggle}
         disabled={disabled}
@@ -298,6 +302,7 @@ function GoalPicker({ goals, goalsState, goalsError, retryGoals, pending, disabl
       <div className="inline-flex min-w-0 max-w-full flex-wrap items-center gap-1.5">
         <ListLoadError what="goals" error={goalsError} onRetry={retryGoals} />
         <button
+          ref={toggleRef}
           type="button"
           onClick={onToggle}
           className="min-h-[44px] min-w-[44px] text-xs text-gray-500 hover:text-white"
@@ -313,6 +318,7 @@ function GoalPicker({ goals, goalsState, goalsError, retryGoals, pending, disabl
       <div className="inline-flex min-w-0 max-w-full flex-wrap items-center gap-1.5">
         <span className="text-xs text-gray-400"><BrailleSpinner text="Loading goals…" /></span>
         <button
+          ref={toggleRef}
           type="button"
           onClick={onToggle}
           className="min-h-[44px] min-w-[44px] text-xs text-gray-500 hover:text-white"
@@ -341,6 +347,7 @@ function GoalPicker({ goals, goalsState, goalsError, retryGoals, pending, disabl
         ))}
       </select>
       <button
+        ref={toggleRef}
         type="button"
         onClick={onToggle}
         className="min-h-[44px] min-w-[44px] text-xs text-gray-500 hover:text-white"
@@ -518,12 +525,10 @@ export default function Ask() {
     return () => { cancelled = true; };
   }, [conversationId, convLoadAttempt]);
 
-  // Auto-scroll the transcript to the bottom on new turns / streaming deltas.
-  useEffect(() => {
-    if (scrollRef.current) {
-      scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
-    }
-  }, [activeConv?.turns?.length, streamingTurn?.content]);
+  // Follow new turns and the answer being written, until the reader scrolls up.
+  const followTranscript = useStickToBottom(scrollRef, {
+    revision: `${activeConv?.turns?.length}:${streamingTurn?.content.length}`,
+  });
 
   // Abort the in-flight stream only when the user navigates *away* from the
   // conversation it belongs to. Brand-new conversations transition through
@@ -607,6 +612,7 @@ export default function Ask() {
     if (!trimmed || abortRef.current || !scopeValid || convLoadError || (conversationId && (!routeConv || loadingConv))) return;
     setQuestion('');
     setUnavailableSelection(null);
+    followTranscript();
     setStreamingTurn({ content: '', sources: [], context: null });
     const controller = new AbortController();
     abortRef.current = controller;
@@ -822,7 +828,7 @@ export default function Ask() {
       });
     }
     refreshList();
-  }, [activeConv, convLoadError, conversationId, loadingConv, mode, model, navigate, providerId, question, refreshList, scope, scopeValid]);
+  }, [activeConv, convLoadError, conversationId, followTranscript, loadingConv, mode, model, navigate, providerId, question, refreshList, scope, scopeValid]);
 
   // Effects run after render, so a route switch can otherwise render the old
   // conversation once under the new URL before the fetch effect clears it.

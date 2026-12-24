@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useId, Fragment } from 'react';
+import { useState, useRef, useId, Fragment } from 'react';
 import Modal from '../../ui/Modal';
 import { Maximize2, X } from '../../icons';
 import { applyProcessAction } from '../../../services/apiCommands.js';
@@ -11,8 +11,10 @@ import { PORTOS_APP_ID } from '../../../lib/appIdentity.js';
 import { PORTOS_STOP_WARNING } from '../constants';
 import { useProcessSnapshot } from '../../../hooks/useProcessSnapshot';
 import { useProcessLogs } from '../../../hooks/useProcessLogs';
+import useStickToBottom from '../../../hooks/useStickToBottom';
 import { copyToClipboard } from '../../../lib/clipboard';
 import { formatBytes, formatCount, formatDurationMs, formatTimeOfDaySeconds } from '../../../lib/formatters';
+import useSwapFocus from '../../../hooks/useSwapFocus.js';
 
 const getStatusClasses = (status) => {
   switch (status) {
@@ -22,6 +24,47 @@ const getStatusClasses = (status) => {
     default: return { badge: 'bg-port-warning/15 text-port-warning', dot: 'bg-port-warning' };
   }
 };
+
+// Stop and Start take each other's place when the process changes state.
+function ProcessActions({ proc, busy, onAction, onStop }) {
+  const online = proc.status === 'online';
+  const swapRef = useSwapFocus(online);
+  return (
+    <div className="flex justify-end gap-1 pointer-coarse:gap-2">
+      {online ? (
+        <>
+          <button
+            onClick={() => onAction('restart', proc.name)}
+            aria-label={`Restart ${proc.name}`}
+            disabled={busy}
+            className="px-2 py-1 text-xs pointer-coarse:min-h-11 bg-port-warning/20 text-port-warning hover:bg-port-warning/30 rounded disabled:opacity-50"
+          >
+            {busy ? '...' : 'Restart'}
+          </button>
+          <button
+            ref={swapRef}
+            onClick={event => onStop(event, proc.name)}
+            aria-label={`Stop ${proc.name}`}
+            disabled={busy}
+            className="px-2 py-1 text-xs pointer-coarse:min-h-11 bg-port-error/20 text-port-error hover:bg-port-error/30 rounded disabled:opacity-50"
+          >
+            Stop
+          </button>
+        </>
+      ) : (
+        <button
+          ref={swapRef}
+          onClick={() => onAction('start', proc.name)}
+          aria-label={`Start ${proc.name}`}
+          disabled={busy}
+          className="px-2 py-1 text-xs pointer-coarse:min-h-11 bg-port-success/20 text-port-success hover:bg-port-success/30 rounded disabled:opacity-50"
+        >
+          {busy ? '...' : 'Start'}
+        </button>
+      )}
+    </div>
+  );
+}
 
 export default function ProcessesTab({ appId, pm2ProcessNames, filterFn }) {
   const [expandedProcess, setExpandedProcess] = useState(null);
@@ -43,13 +86,15 @@ export default function ProcessesTab({ appId, pm2ProcessNames, filterFn }) {
   const { data, loading, error, refetch, applySnapshot } = useProcessSnapshot(appId);
   const processes = data ?? [];
 
-  // Pin both log panes to the bottom as lines arrive. Driven off `logs` rather
-  // than the socket frame so it also fires on the initial tail replay.
-  useEffect(() => {
-    for (const ref of [logsRef, fullscreenLogsRef]) {
-      if (ref.current) ref.current.scrollTop = ref.current.scrollHeight;
-    }
-  }, [logs]);
+  const filteredProcesses = filterFn
+    ? processes.filter(proc => filterFn(proc.name))
+    : pm2ProcessNames
+      ? processes.filter(proc => pm2ProcessNames.includes(proc.name))
+      : processes;
+
+  const logsShown = filteredProcesses.some(proc => proc.name === expandedProcess);
+  useStickToBottom(logsRef, { enabled: logsShown && expandedProcess, revision: logs });
+  useStickToBottom(fullscreenLogsRef, { enabled: fullscreen && expandedProcess, revision: logs });
 
   const pm2Action = async (action, name) => {
     setRestarting(prev => ({ ...prev, [name]: true }));
@@ -81,12 +126,6 @@ export default function ProcessesTab({ appId, pm2ProcessNames, filterFn }) {
       .join('\n');
     copyToClipboard(text, 'Logs copied');
   };
-
-  const filteredProcesses = filterFn
-    ? processes.filter(proc => filterFn(proc.name))
-    : pm2ProcessNames
-      ? processes.filter(proc => pm2ProcessNames.includes(proc.name))
-      : processes;
 
   if (loading) {
     return <div className="text-center py-8"><BrailleSpinner text="Loading processes" /></div>;
@@ -157,37 +196,7 @@ export default function ProcessesTab({ appId, pm2ProcessNames, filterFn }) {
                     <td className="px-4 py-3 text-gray-400">{proc.uptime ? formatDurationMs(proc.uptime) : '-'}</td>
                     <td className="px-4 py-3 text-gray-400">{proc.restarts}</td>
                     <td className="px-4 py-3 text-right">
-                      <div className="flex justify-end gap-1 pointer-coarse:gap-2">
-                        {proc.status === 'online' ? (
-                          <>
-                            <button
-                              onClick={() => pm2Action('restart', proc.name)}
-                              aria-label={`Restart ${proc.name}`}
-                              disabled={restarting[proc.name]}
-                              className="px-2 py-1 text-xs pointer-coarse:min-h-11 bg-port-warning/20 text-port-warning hover:bg-port-warning/30 rounded disabled:opacity-50"
-                            >
-                              {restarting[proc.name] ? '...' : 'Restart'}
-                            </button>
-                            <button
-                              onClick={event => requestStop(event, proc.name)}
-                              aria-label={`Stop ${proc.name}`}
-                              disabled={restarting[proc.name]}
-                              className="px-2 py-1 text-xs pointer-coarse:min-h-11 bg-port-error/20 text-port-error hover:bg-port-error/30 rounded disabled:opacity-50"
-                            >
-                              Stop
-                            </button>
-                          </>
-                        ) : (
-                          <button
-                            onClick={() => pm2Action('start', proc.name)}
-                            aria-label={`Start ${proc.name}`}
-                            disabled={restarting[proc.name]}
-                            className="px-2 py-1 text-xs pointer-coarse:min-h-11 bg-port-success/20 text-port-success hover:bg-port-success/30 rounded disabled:opacity-50"
-                          >
-                            {restarting[proc.name] ? '...' : 'Start'}
-                          </button>
-                        )}
-                      </div>
+                      <ProcessActions proc={proc} busy={restarting[proc.name]} onAction={pm2Action} onStop={requestStop} />
                     </td>
                   </tr>
                   {proc.status === 'online' && confirmingStop?.appId === appId && confirmingStop?.processName === proc.name && (
@@ -223,7 +232,7 @@ export default function ProcessesTab({ appId, pm2ProcessNames, filterFn }) {
             </tbody>
           </table>
         </div>
-        {filteredProcesses.some(proc => proc.name === expandedProcess) && (
+        {logsShown && (
           <section id={logsPanelId} aria-labelledby={logsHeadingId} className="min-w-0 rounded-xl border border-port-border bg-port-bg">
             <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2 border-b border-port-border">
               <div className="flex flex-wrap items-center gap-2">

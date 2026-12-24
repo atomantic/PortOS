@@ -27,3 +27,11 @@ describe('LoomSceneMedia fal.ai cancel', () => {
     expect(screen.queryByRole('button', { name: /Cancel fal\.ai/ })).toBeNull();
   });
 });
+
+describe('LoomSceneMedia video provider', () => {
+  it('shows the provider on the small canvas button, which has no room for the whole label', () => {
+    render(<LoomSceneMedia node={node} onGenerateVideo={vi.fn()} clipLabel="8 s clip on fal.ai" videoProvider="fal.ai" compact />);
+    expect(screen.getByRole('button', { name: /Generate video/ })).toHaveTextContent('fal.ai');
+    expect(screen.getByText('fal.ai')).not.toHaveClass('sr-only');
+  });
+});
