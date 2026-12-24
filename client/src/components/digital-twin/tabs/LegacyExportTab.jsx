@@ -83,6 +83,7 @@ export default function LegacyExportTab() {
 
   const sections = preview?.sections ? Object.entries(preview.sections) : [];
   const presentSections = sections.filter(([, m]) => m.present);
+  const unreadLabels = sections.filter(([, m]) => m.unread).map(([key, m]) => m.label || key);
   const selectedPresent = selected.filter(k => preview?.sections?.[k]?.present);
   const canGenerate = !generating && selectedPresent.length > 0;
   const phaseLabel = progress?.phase === 'gathered'
@@ -152,8 +153,14 @@ export default function LegacyExportTab() {
         {previewError && (
           <ListLoadError what="legacy bundle sections" error={previewError} onRetry={loadPreview} className="mb-4" />
         )}
+        {unreadLabels.length > 0 && (
+          <p role="alert" className="mb-4 flex items-start gap-2 rounded border border-port-warning/40 bg-port-warning/10 p-2.5 text-xs text-port-warning">
+            <AlertTriangle size={14} className="shrink-0 mt-0.5" aria-hidden="true" />
+            <span>Not everything could be read: {unreadLabels.join(', ')}. A bundle made now misses that data. Refresh to try again.</span>
+          </p>
+        )}
         {/* A failed read is not "no identity data". */}
-        {preview && (presentSections.length === 0 ? (
+        {preview && (presentSections.length === 0 ? unreadLabels.length === 0 && (
           <p className="text-sm text-gray-500 py-4 text-center">
             No identity data available yet — build out your Digital Twin to populate the bundle.
           </p>

@@ -360,6 +360,17 @@ describe('personas and social accounts (#26827)', () => {
   });
 });
 
+it('names in the README the sections that could not be read, and the preview marks them', async () => {
+  memoryMock.getMemories.mockRejectedValue(new Error('database is down'));
+  const readme = (await unzip((await buildLegacyZip({})).buffer))['README.md'].toString();
+  const { sections } = await previewLegacyExport();
+  memoryMock.getMemories.mockImplementation(async () => ({ total: 0, memories: [] }));
+  expect(readme).toMatch(/- \*\*Brain & Memories\*\*: could not be read\n/);
+  expect(readme).toMatch(/- \*\*Life Stories\*\*: no data found\n/);
+  expect(sections.brain).toMatchObject({ present: false, unread: true });
+  expect(sections.autobiography).not.toHaveProperty('unread');
+});
+
 it('lists each goal that it counts, also an abandoned one', () => {
   const goals = [{ id: 'g1', title: 'Write a book', status: 'active', progress: 30 }, { id: 'g2', title: 'Learn the harp', status: 'abandoned', progress: 10 }];
   const text = buildBundleFiles({ ...sampleData(), goals }).files.find((f) => f.name === 'goals/goals.md').data.toString();

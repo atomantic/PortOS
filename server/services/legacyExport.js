@@ -149,29 +149,39 @@ const isMindPrivateMemory = (mem) => mem?.sourceAgentId === PERSISTENT_MIND_ID
   || (Array.isArray(mem?.tags) && mem.tags.some((t) => MIND_PRIVATE_TAGS.has(t)));
 
 export async function gatherLegacyData({ wholeMemories = true } = {}) {
+  // A section whose data could not be read is named in the bundle, not passed off as empty.
+  const unread = new Set();
+  const read = (section, promise, fallback) => promise.catch((err) => {
+    console.error(`❌ Legacy export could not read ${section}: ${err.message}`);
+    unread.add(section);
+    return fallback;
+  });
+
   const brainEntries = {};
   await Promise.all(BRAIN_LEGACY_TYPES.map(async (type) => {
-    brainEntries[type] = await getBrainAll(type).catch(() => []);
+    brainEntries[type] = await read('brain', getBrainAll(type), []);
   }));
 
   const [
     twinPrompt, claudeMd, stories, genome, taste, chronotype, longevity, traits,
     memories, goalsTree, healthValues, personas, accounts,
   ] = await Promise.all([
-    exportDigitalTwin('system_prompt').then(r => r?.content || '').catch(() => ''),
-    exportDigitalTwin('claude_md').then(r => r?.content || '').catch(() => ''),
-    getStories().catch(() => []),
-    getGenomeSummary().catch(() => ({ uploaded: false })),
-    getTasteProfile().catch(() => ({ sections: [] })),
-    getChronotype().catch(() => null),
-    getLongevity().catch(() => null),
-    getTraits().catch(() => null),
-    (wholeMemories ? getWholeMemories() : listMemories()).catch(() => []),
-    getGoalsTree().catch(() => ({ roots: [], flat: [] })),
-    getLatestMetricValues(HEALTH_METRICS.map(m => m[0])).catch(() => ({})),
-    getPersonas().catch(() => []),
-    getAllAccounts().catch(() => []),
+    read('identity', exportDigitalTwin('system_prompt').then(r => r?.content || ''), ''),
+    read('identity', exportDigitalTwin('claude_md').then(r => r?.content || ''), ''),
+    read('autobiography', getStories(), []),
+    read('identity', getGenomeSummary(), { uploaded: false }),
+    read('identity', getTasteProfile(), { sections: [] }),
+    read('identity', getChronotype(), null),
+    read('identity', getLongevity(), null),
+    read('identity', getTraits(), null),
+    read('brain', wholeMemories ? getWholeMemories() : listMemories(), []),
+    read('goals', getGoalsTree({ strict: true }), { roots: [], flat: [] }),
+    read('health', getLatestMetricValues(HEALTH_METRICS.map(m => m[0])), {}),
+    read('personas', getPersonas(), []),
+    read('accounts', getAllAccounts(), []),
   ]);
+  // Decisions are taken from these two.
+  if (unread.has('brain') || unread.has('goals')) unread.add('decisions');
 
   return {
     twinPrompt,
@@ -188,6 +198,7 @@ export async function gatherLegacyData({ wholeMemories = true } = {}) {
     health: healthValues || {},
     personas,
     accounts,
+    unread: [...unread],
   };
 }
 
@@ -576,11 +587,11 @@ const README_PRIVACY_BANNER =
 // What the bundle holds and what it leaves out, section by section.
 function contentsMd(sections) {
   const all = Object.values(sections);
-  const line = ({ label, present, included, source: _source, ...counts }) => {
-    if (!present) return `- **${label}**: no data found`;
-    if (!included) return `- **${label}**: not selected`;
+  const line = ({ label, present, included, unread, source: _source, ...counts }) => {
+    if (present && !included) return `- **${label}**: not selected`;
+    if (!present) return `- **${label}**: ${unread ? 'could not be read' : 'no data found'}`;
     const parts = Object.entries(counts).filter(([, count]) => count > 0 && typeof count === 'number').map(([name, count]) => `${count} ${name}`);
-    return `- **${label}**${parts.length ? `: ${parts.join(', ')}` : ''}`;
+    return `- **${label}**${parts.length ? `: ${parts.join(', ')}` : ''}${unread ? ' (a part could not be read)' : ''}`;
   };
   const left = all.filter(({ included }) => !included);
   return `\n## What this bundle holds\n\n${all.filter(({ included }) => included).map(line).join('\n')}\n`
@@ -603,6 +614,7 @@ function describeSections(data, wanted) {
       present,
       included: present && wanted.includes(section),
       ...(present ? section.counts(data) : {}),
+      ...(data.unread?.includes(section.key) ? { unread: true } : {}),
       ...(section.source ? { source: section.source } : {}),
     }];
   }));
