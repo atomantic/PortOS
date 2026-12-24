@@ -235,7 +235,9 @@ describe('vitestRunnerSelection', () => {
 
   it('runs the guard runners and scripts suites beside other tests on hosted Linux', () => {
     const exclusiveTests = exclusiveTestsFor({ CI: 'true' }, 'linux');
-    const shared = [...GUARD_AGGREGATE_RUNNERS, ...EXCLUSIVE_TESTS.filter(file => file.startsWith('../scripts/'))];
+    const exempt = '../scripts/run-ci-tests.ctcAndTimings.test.js';
+    const shared = [...GUARD_AGGREGATE_RUNNERS, ...EXCLUSIVE_TESTS.filter(file => file.startsWith('../scripts/') && file !== exempt)];
+    expect(exclusiveTests).toContain(exempt);
     expect(shared.length).toBeGreaterThan(GUARD_AGGREGATE_RUNNERS.length);
     // Only those move: captures, ffmpeg and process-deadline suites stay.
     expect(exclusiveTests).toEqual(EXCLUSIVE_TESTS.filter(file => !shared.includes(file)));
