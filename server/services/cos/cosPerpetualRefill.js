@@ -22,7 +22,7 @@ export function agentScheduledType(agent) {
 /**
  * The on-demand origins whose completed perpetual run may re-issue itself: a
  * human Run, and the drain re-issuing itself through the same lane. Everything
- * else — a quota burn today, whatever is added tomorrow — stops after one unit.
+ * else — a scheduled step today, whatever is added tomorrow — stops after one unit.
  */
 const DRAINABLE_ON_DEMAND_ORIGINS = new Set([ON_DEMAND_ORIGINS.USER, ON_DEMAND_ORIGINS.REFILL]);
 
@@ -73,11 +73,9 @@ export function perpetualRefillPlan(agent, schedule) {
   if (agent?.metadata?.taskOnDemand) {
     // Which ORIGINS may keep draining in this lane, as an allowlist rather than
     // a growing list of exclusions — so an automated origin added later fails
-    // CLOSED. A QUOTA BURN invokes exactly ONE unit of its referenced task: the
-    // burn has its own continuation (quotaBurnRunner#onBurnAgentCompleted) behind
-    // the window/reserve/cap ladder, and refilling here as well would walk the
-    // whole backlog outside every one of those gates, on the very subscription
-    // the plan was rationing. An unrecorded origin is a human Run — that is what
+    // CLOSED. A SCHEDULED STEP invokes exactly ONE unit of its referenced task:
+    // the maintenance run has its own continuation (`maintenanceRun.js`), and
+    // refilling here as well would drain the backlog twice. An unrecorded origin is a human Run — that is what
     // a task queued before the field existed is.
     const origin = agent?.metadata?.taskOnDemandOrigin || ON_DEMAND_ORIGINS.USER;
     if (!DRAINABLE_ON_DEMAND_ORIGINS.has(origin)) return { lane: 'skip' };

@@ -117,9 +117,11 @@ Dispatch that job with
 
 ## Concurrent pregates on macOS
 
-With `--tests`, linked worktrees sharing a Git repository queue
-the filesystem-heavy repository and runtime aggregate guards for one shared
-test slot, and the repository hygiene scan takes the same slot. One stage runs whichever of the two guards the plan selected, each once;
+The default `npm run pregate`, which the push hook runs, never takes the shared
+slot and never waits for it. With `--tests`, `--full` or `--guards-only`, linked
+worktrees sharing a Git repository queue the filesystem-heavy repository and
+runtime aggregate guards for one shared test slot. With `--tests` and `--full`,
+the repository hygiene scan takes the same slot. One stage runs whichever of the two guards the plan selected, each once;
 a plan that selects neither adds no stage. Each gate runs the rest of its
 selected tests after that stage, using the existing per-workspace worker cap,
 so ordinary suites from different gates can still overlap. The digest search
@@ -129,6 +131,16 @@ can still run alongside the gate. Pregate prints time spent waiting for the
 slot. Queued gates can be interrupted independently of the running gate. The
 empty lock file in Git's common directory remains in place so all waiters use
 the same inode. The operating system releases the lock when its owners exit.
+
+Waiting gates get the slot in the order they arrived. A gate that cannot take it
+at once creates a ticket beside the lock file and holds a lock on it; only the
+oldest live ticket tries the slot, and a gate that arrives while others are
+queued joins behind them even if the slot is momentarily free. A waiting gate
+prints its place in the queue at the start, and again when it changes, at most
+once a minute. A ticket left by a killed gate is unlocked and the next waiter
+removes it. A suspended gate (for example Ctrl-Z) keeps its place, so resume or
+kill it. No time limit skips the queue. A checkout from before the queue has no
+tickets and can still take the slot ahead of it.
 
 ## Shared local test slots
 

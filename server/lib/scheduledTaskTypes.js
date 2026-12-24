@@ -43,9 +43,6 @@ export const SELF_IMPROVEMENT_TASK_TYPES = [
   'error-log-triage',
   // Programmatic handlers (services/scheduledHandlers/) PortOS executes itself: no agent, CoS task or
   // spawn slot. Install-wide (see `requiresInstallWideTarget`) and ON_DEMAND with no interval, so a
-  // fresh install spends nothing until the user runs one. Quota Burn reaches the same handlers via
-  // `scheduledStepInvoke.js`.
+  // fresh install spends nothing until the user runs one.
   ...PROGRAMMATIC_SCHEDULED_TASK_TYPES,
-  // Do not re-add `quota-burn` as a scheduled type: it is one install-level loop
-  // (services/quotaBurnRunner.js) configured on the Quota Burn page.
 ];

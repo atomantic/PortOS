@@ -266,8 +266,8 @@ export async function inapplicableAuditReasons(app) {
 }
 
 /**
- * The same verdict keyed by app id, for the sequencing lanes (maintenance runs,
- * quota-burn steps) that hold an id rather than a record. Returns WHY the audit
+ * The same verdict keyed by app id, for a scheduled step (a maintenance run) that
+ * holds an id rather than a record. Returns WHY the audit
  * does not apply, or null when it does — or when that cannot be determined, so
  * an unreadable app or a failed detection never blocks work.
  *

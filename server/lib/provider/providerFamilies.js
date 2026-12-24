@@ -64,8 +64,7 @@ export function familyForProvider(provider) {
 }
 
 /**
- * The family a provider ID alone identifies, or `null`. Strictly weaker than `familyForProvider`: the BINARY really identifies a family, but a Zod schema validating a stored config has only the id (the provider list is service state it can't reach), so this answers what an id settles and `null` otherwise, letting the caller fall through to the live check.
- * Used by `quotaBurnValidation.js` to reject a burn step pinned to another family's subscription before it reaches disk; an id naming no family is accepted there and resolved at dispatch.
+ * The family a provider ID alone identifies, or `null`. Strictly weaker than `familyForProvider`: the BINARY really identifies a family, but a stored usage row may have only the id, so this answers what an id settles and `null` otherwise.
  */
 export function familyForProviderId(id) {
   const value = typeof id === 'string' ? withoutService(id.trim()) : '';
