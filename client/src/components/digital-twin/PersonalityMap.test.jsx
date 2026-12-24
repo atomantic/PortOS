@@ -78,6 +78,15 @@ describe('PersonalityMap scores', () => {
   });
 });
 
+describe('PersonalityMap ranked values', () => {
+  it('lists the values in order of priority, also when no Big Five score was found', () => {
+    const valuesHierarchy = [{ value: 'Curiosity', priority: 2 }, { value: 'Honesty', priority: 1, description: 'Say what is true' }];
+    render(<PersonalityMap traits={{ valuesHierarchy }} confidence={null} providers={PROVIDERS} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Show Details' }));
+    expect(screen.getAllByRole('listitem').map((li) => li.textContent)).toEqual(['Honesty: Say what is true', 'Curiosity']);
+  });
+});
+
 describe('PersonalityMap context chip', () => {
   it.each([
     [true, 1],

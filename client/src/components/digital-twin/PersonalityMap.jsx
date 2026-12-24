@@ -6,6 +6,7 @@ import toast from '../ui/Toast';
 import TwinProviderPicker from './TwinProviderPicker';
 import TwinContextChip from './TwinContextChip';
 import { formatDateNumeric } from '../../lib/formatters';
+import { rankedValues } from '../../../../server/lib/digitalTwin/identityPortraitMarkdown.js';
 
 const BIG_FIVE_LABELS = {
   O: { name: 'Openness', low: 'Practical', high: 'Curious' },
@@ -69,6 +70,8 @@ export default function PersonalityMap({ traits, confidence, providers, onAnalyz
   };
   const percentOf = (trait) => `${Math.round(scoreOf(trait) * 100)}%`;
   const hasTraits = TRAIT_ORDER.some((trait) => scoreOf(trait) !== null);
+  // An assessment can find values without any Big Five score.
+  const values = rankedValues(traits);
 
   const getDimensionConfidence = (trait) => {
     const dimensionMap = {
@@ -112,19 +115,21 @@ export default function PersonalityMap({ traits, confidence, providers, onAnalyz
           Personality Traits
           <TwinContextChip context={analysisContext} />
         </h2>
-        <button
-          onClick={() => setShowDetails(!showDetails)}
-          className="text-sm text-port-accent hover:text-white transition-colors"
-        >
-          {showDetails ? 'Hide Details' : 'Show Details'}
-        </button>
+        {(hasTraits || values.length > 0) && (
+          <button
+            onClick={() => setShowDetails(!showDetails)}
+            className="text-sm text-port-accent hover:text-white transition-colors"
+          >
+            {showDetails ? 'Hide Details' : 'Show Details'}
+          </button>
+        )}
       </div>
 
       {!hasTraits ? (
         <div className="text-center py-8">
           <AlertCircle className="w-12 h-12 text-gray-500 mx-auto mb-4" />
           <p className="text-gray-400 mb-4">
-            No personality traits analyzed yet. Run an analysis to extract Big Five traits from your documents.
+            No Big Five scores yet. Run an analysis to extract them from your documents.
           </p>
           <div className="flex flex-col sm:flex-row items-center justify-center gap-3">
             <TwinProviderPicker
@@ -325,6 +330,20 @@ export default function PersonalityMap({ traits, confidence, providers, onAnalyz
               </div>
             )}
           </div>
+        </div>
+      )}
+
+      {showDetails && values.length > 0 && (
+        <div className="mt-4 pt-4 border-t border-port-border text-sm">
+          <h3 className="text-port-text-muted mb-2">Your values, most important first</h3>
+          <ol className="list-decimal pl-7 space-y-1 text-port-text">
+            {values.map(({ value, description }, i) => (
+              <li key={i}>
+                {value}
+                {description && <span className="text-port-text-muted">: {description}</span>}
+              </li>
+            ))}
+          </ol>
         </div>
       )}
     </div>

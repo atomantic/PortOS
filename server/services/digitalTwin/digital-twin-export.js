@@ -12,6 +12,7 @@ import { getTraits } from './digital-twin-analysis.js';
 import { readTwinDoc } from './digital-twin-context.js';
 import { estimateTokens } from '../../lib/contextBudget.js';
 import { getUserTimezone } from '../userTimezone.js';
+import { isExportableDocument } from '../../lib/digitalTwin/exportableDocuments.js';
 import { autobiographyMd, longevityMd, tasteMd, traitsMd } from '../../lib/digitalTwin/identityPortraitMarkdown.js';
 
 export function getExportFormats() {
@@ -38,8 +39,7 @@ export async function exportDigitalTwin(format, documentIds = null, includeDisab
     docs = docs.filter(d => d.enabled);
   }
 
-  // Exclude behavioral test suite from exports
-  docs = docs.filter(d => d.category !== 'behavioral');
+  docs = docs.filter(isExportableDocument);
 
   // Sort by priority
   docs.sort((a, b) => a.priority - b.priority);

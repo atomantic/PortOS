@@ -35,7 +35,8 @@ const bigFiveRows = (traits) => Object.entries(BIG_FIVE_NAMES)
   .filter(([key]) => isScore(traits?.bigFive?.[key]))
   .map(([key, name]) => [name, `${Math.round(traits.bigFive[key] * 100)}/100`]);
 
-const rankedValues = (traits) => (Array.isArray(traits?.valuesHierarchy) ? traits.valuesHierarchy : [])
+/** Stored values, the most important first. */
+export const rankedValues = (traits) => (Array.isArray(traits?.valuesHierarchy) ? traits.valuesHierarchy : [])
   .filter(v => v?.value)
   .sort((a, b) => (a.priority ?? Infinity) - (b.priority ?? Infinity));
 
