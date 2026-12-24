@@ -2,7 +2,7 @@ import ProgressBar from '../../ui/ProgressBar.jsx';
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { Link } from '../../../lib/router/index.js';
 import { Target, Plus, Check, Clock, AlertTriangle, Activity, ChevronRight } from '../../icons';
-import BrailleSpinner from '../../BrailleSpinner';
+import { StackedCardsSkeleton } from '../../ui/TabSkeleton';
 import { useSocketEvent } from '../../../hooks/useSocketEvent';
 import {
   getGoals,
@@ -100,11 +100,7 @@ export default function GoalsTab({ onRefresh }) {
   };
 
   if (loading) {
-    return (
-      <div className="flex items-center justify-center py-20">
-        <BrailleSpinner text="Loading" />
-      </div>
-    );
+    return <StackedCardsSkeleton label="Loading goals" cards={2} />;
   }
 
   if (loadFailed) {
