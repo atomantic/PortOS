@@ -43,8 +43,10 @@ vi.mock('../services/apiCreativeDirector.js', async (importOriginal) => ({
 // It exposes one edit button and a save button so the dirty/saving gating on
 // Run now can be driven without the real form's catalog fetches.
 vi.mock('../components/creative-commission/CommissionConfigForm.jsx', () => ({
-  default: ({ patchForm, onSave }) => (
+  default: ({ form, patchForm, onSave, showEnabled }) => (
     <div>
+      <output aria-label="form-intent">{form.brief.intent}</output>
+      {showEnabled && <span>Enabled box</span>}
       <button type="button" onClick={() => patchForm(['name'], 'Edited name')}>edit-name</button>
       <button type="button" onClick={() => patchForm(['sketchSet', 'notes'], 'First note\nSecond note\nA new note')}>add-note</button>
       <button type="button" onClick={onSave}>save-config</button>
@@ -491,6 +493,41 @@ describe('CreativeCommissionDetail Run now gating', () => {
     fireEvent.click(screen.getByRole('button', { name: 'save-config' }));
     await waitFor(() => expect(updateCommission).toHaveBeenCalled());
     expect(updateCommission.mock.calls[0][1].sketchSet.notes).toEqual(notes);
+  });
+
+  it('leaves a commission paused elsewhere paused when another field is saved', async () => {
+    updateCommission.mockResolvedValue({ ...COMMISSION, enabled: false, name: 'Edited name' });
+    await renderPage();
+    getCommission.mockResolvedValue({ ...COMMISSION, brief: { intent: 'An example brief' }, enabled: false });
+    await fireSocket('commission:changed', {});
+    await screen.findByText('Paused');
+    fireEvent.click(screen.getByText('edit-name'));
+    fireEvent.click(screen.getByText('save-config'));
+    await waitFor(() => expect(updateCommission).toHaveBeenCalled());
+    expect(updateCommission.mock.calls[0][1]).toMatchObject({ name: 'Edited name' });
+    expect(updateCommission.mock.calls[0][1]).not.toHaveProperty('enabled');
+    expect(screen.queryByText('Enabled box')).toBeNull();
+  });
+
+  it('shows a brief changed elsewhere, but keeps unsaved edits', async () => {
+    updateCommission.mockResolvedValue({});
+    const changeBrief = async (intent) => {
+      getCommission.mockResolvedValue({ ...COMMISSION, brief: { intent } });
+      await fireSocket('commission:changed', {});
+    };
+    await renderPage();
+    await changeBrief('A second brief');
+    await waitFor(() => expect(screen.getByLabelText('form-intent')).toHaveTextContent('A second brief'));
+    expect(runButton().disabled).toBe(false);
+
+    fireEvent.click(screen.getByText('edit-name'));
+    await changeBrief('A third brief');
+    await waitFor(() => expect(getCommission).toHaveBeenCalledTimes(3));
+    await act(async () => {});
+    expect(screen.getByLabelText('form-intent')).toHaveTextContent('A second brief');
+    fireEvent.click(screen.getByText('save-config'));
+    await waitFor(() => expect(updateCommission).toHaveBeenCalled());
+    expect(updateCommission.mock.calls[0][1].name).toBe('Edited name');
   });
 
   it('asks before an unsaved edit is left behind, but not after a delete', async () => {

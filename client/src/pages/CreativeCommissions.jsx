@@ -146,6 +146,7 @@ function CreateCommissionForm({ makeForm, onCreated, onCancel }) {
         onSave={handleCreate}
         onCancel={onCancel}
         saveLabel="Create"
+        showEnabled
       />
     </>
   );
