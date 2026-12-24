@@ -10,8 +10,7 @@ import {
 } from '../../icons';
 import { analyzeIdentityImage, saveIdentityImageDocument } from '../../../services/apiDigitalTwin.js';
 import toast from '../../ui/Toast';
-import useProviderModels from '../../../hooks/useProviderModels';
-import ProviderModelSelector from '../../ProviderModelSelector';
+import VisionProviderPicker from '../../universe/VisionProviderPicker';
 import FilePickerButton from '../../ui/FilePickerButton';
 import { UPLOAD_IMAGE_ACCEPT, validateImageFile } from '../../../lib/fileUpload';
 
@@ -32,11 +31,7 @@ const DETAIL_FIELDS = [
 ];
 
 export default function AppearanceTab({ onRefresh }) {
-  const {
-    providers, selectedProviderId, selectedModel, availableModels,
-    setSelectedProviderId, setSelectedModel, loading: providersLoading
-  } = useProviderModels();
-
+  const [vision, setVision] = useState(null);
   const [imageDataUrl, setImageDataUrl] = useState('');
   const [analyzing, setAnalyzing] = useState(false);
   const [result, setResult] = useState(null);
@@ -74,10 +69,6 @@ export default function AppearanceTab({ onRefresh }) {
       toast.error('Choose a photo first');
       return;
     }
-    if (!selectedProviderId || !selectedModel) {
-      toast.error('Select a provider and model');
-      return;
-    }
 
     setAnalyzing(true);
     setResult(null);
@@ -85,7 +76,7 @@ export default function AppearanceTab({ onRefresh }) {
     setSaved(false);
 
     const res = await analyzeIdentityImage(
-      { imageDataUrl, providerId: selectedProviderId, model: selectedModel },
+      { imageDataUrl, providerId: vision.providerId, model: vision.model },
       { silent: true }
     ).catch((err) => ({ error: err.message }));
 
@@ -139,17 +130,9 @@ export default function AppearanceTab({ onRefresh }) {
         </div>
 
         <div className="space-y-4">
-          {!providersLoading && providers.length > 0 && (
-            <ProviderModelSelector
-              providers={providers}
-              selectedProviderId={selectedProviderId}
-              selectedModel={selectedModel}
-              availableModels={availableModels}
-              onProviderChange={setSelectedProviderId}
-              onModelChange={setSelectedModel}
-              disabled={analyzing}
-            />
-          )}
+          <div className="space-y-2">
+            <VisionProviderPicker onChange={setVision} />
+          </div>
 
           <div>
             {/* A <span>, not a <label>: the file input only exists in the
@@ -190,7 +173,7 @@ export default function AppearanceTab({ onRefresh }) {
           <div className="flex justify-end">
             <button
               onClick={handleAnalyze}
-              disabled={analyzing || !imageDataUrl || !selectedProviderId || !selectedModel}
+              disabled={analyzing || !imageDataUrl || !vision?.providerId || !vision.model || vision.loading}
               className="port-btn port-btn-primary flex gap-2 min-h-[48px] px-6 py-3"
             >
               {analyzing ? (
