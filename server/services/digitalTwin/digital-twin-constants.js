@@ -1,4 +1,4 @@
-export { ENRICHMENT_CATEGORIES, SCALE_QUESTIONS } from '../../lib/digitalTwin/enrichmentQuestions.js';
+export { ENRICHMENT_CATEGORIES, SCALE_QUESTIONS, CATEGORY_DIMENSIONS, answerCountsByDimension } from '../../lib/digitalTwin/enrichmentQuestions.js';
 
 export const SCALE_WEIGHT = 0.3;
 export const CONFIDENCE_BOOST = 0.15;

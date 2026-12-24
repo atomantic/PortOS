@@ -141,6 +141,15 @@ describe('mergeMeta answered enrichment questions (#26299)', () => {
   });
 });
 
+describe('mergeMeta redirected answer counts', () => {
+  it('keeps the higher count per dimension', () => {
+    const twin = (redirected) => ({ enrichment: { redirectedAnswers: { personality_assessments: redirected } } });
+    const { merged } = mergeMeta(twin({ extraversion: 2, neuroticism: 1 }), twin({ extraversion: 1, agreeableness: 3 }));
+    expect(merged.enrichment.redirectedAnswers.personality_assessments)
+      .toEqual({ extraversion: 2, neuroticism: 1, agreeableness: 3 });
+  });
+});
+
 describe('mergeMeta test histories (sortRunsNewestFirst)', () => {
   it('orders runs newest-first by instant across offsets', () => {
     const local = { testHistory: [{ runId: 'a', timestamp: LOCAL_Z }] };

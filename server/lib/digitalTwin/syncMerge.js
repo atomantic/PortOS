@@ -311,6 +311,18 @@ function mergeAnsweredQuestions(l, r) {
   ]));
 }
 
+// Counts, so the higher side wins per dimension, as with questionsAnswered.
+function mergeRedirectedAnswers(local, remote) {
+  const merged = { ...local };
+  for (const [category, counts] of Object.entries(remote ?? {})) {
+    merged[category] = { ...merged[category] };
+    for (const [dimension, n] of Object.entries(counts ?? {})) {
+      merged[category][dimension] = Math.max(merged[category][dimension] || 0, n || 0);
+    }
+  }
+  return merged;
+}
+
 function mergeEnrichment(local, remote) {
   const l = isPlainObject(local) ? local : {};
   const r = isPlainObject(remote) ? remote : {};
@@ -331,6 +343,9 @@ function mergeEnrichment(local, remote) {
     merged.questionsAnswered = Object.fromEntries(questionsAnswered);
   }
   if (l.answeredQuestions || r.answeredQuestions) merged.answeredQuestions = mergeAnsweredQuestions(l, r);
+  if (l.redirectedAnswers || r.redirectedAnswers) {
+    merged.redirectedAnswers = mergeRedirectedAnswers(l.redirectedAnswers, r.redirectedAnswers);
+  }
 
   if (isPlainObject(r.listItems)) {
     const localLists = isPlainObject(l.listItems) ? l.listItems : {};
