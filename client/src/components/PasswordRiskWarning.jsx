@@ -112,6 +112,9 @@ export default function PasswordRiskWarning({ children }) {
         generation.current += 1;
         applyStatus({ enabled });
       } else if (enabled === false) {
+        // Invalidate a previously confirmed protected posture before rechecking so an
+        // unreachable refresh cannot leave HostSecurityStatus stuck on 'protected'.
+        setStatus((prev) => (prev?.enabled === true ? null : prev));
         load();
       }
     };
