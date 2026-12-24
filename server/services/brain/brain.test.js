@@ -47,7 +47,6 @@ vi.mock('./brainStorage.js', () => {
     getInboxLogCounts: vi.fn(),
     getEntityPage: vi.fn(),
     toMemoryListItem: vi.fn((m) => m),
-    updateInboxLog: vi.fn(),
     updateMany: vi.fn(),
     deleteInboxLog: vi.fn(),
     createPerson: vi.fn(),
@@ -1200,27 +1199,25 @@ describe('brain service', () => {
 
   describe('updateInboxEntry', () => {
     it('should update inbox entry and return updated', async () => {
-      storage.updateInboxLog.mockResolvedValue({ id: 'inbox-001', capturedText: 'updated text' });
+      storage.getInboxLogById.mockResolvedValue({ id: 'inbox-001', capturedText: 'old text' });
 
       const result = await updateInboxEntry('inbox-001', { capturedText: 'updated text' });
 
-      expect(storage.updateInboxLog).toHaveBeenCalledWith('inbox-001', { capturedText: 'updated text' });
+      expect(storedRecord('inbox', 'inbox-001').capturedText).toBe('updated text');
       expect(result.capturedText).toBe('updated text');
     });
 
     it('erases the decision example of the old text, only when the text changes', async () => {
       storage.getInboxLogById.mockResolvedValue({ id: 'inbox-001', capturedText: 'old text' });
-      storage.updateInboxLog.mockResolvedValueOnce({ id: 'inbox-001', capturedText: 'old text' });
       await updateInboxEntry('inbox-001', { capturedText: 'old text' });
       expect(exampleStore.removeDecisionExample).not.toHaveBeenCalled();
 
-      storage.updateInboxLog.mockResolvedValueOnce({ id: 'inbox-001', capturedText: 'new text' });
       await updateInboxEntry('inbox-001', { capturedText: 'new text' });
       expect(exampleStore.removeDecisionExample).toHaveBeenCalledWith({ decisionId: 'brain-destination', premise: 'old text' });
     });
 
     it('should return null if entry not found', async () => {
-      storage.updateInboxLog.mockResolvedValue(null);
+      storage.getInboxLogById.mockResolvedValue(null);
 
       const result = await updateInboxEntry('missing', { capturedText: 'test' });
 

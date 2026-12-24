@@ -9,7 +9,7 @@ vi.mock('../../lib/fileUtils.js', async (importOriginal) => makePathsProxy(await
 }));
 vi.mock('../instanceIdentity.js', () => ({ getInstanceId: async () => 'local-instance' }));
 
-import { captureThought, fixClassification } from './brain.js';
+import { captureThought, fixClassification, resolveReview, updateInboxEntry } from './brain.js';
 import * as storage from './brainStorage.js';
 
 afterAll(cleanupTempDataRoots);
@@ -174,6 +174,43 @@ describe('moving a filed capture (#26258)', () => {
 
     expect(await storage.getProjects()).toHaveLength(before);
     expect((await storage.getInboxLogById(entry.id)).filed.destinationId).toBe(record.id);
+  });
+});
+
+describe('filing a capture by hand', () => {
+  const inReview = (capturedText, fields = {}) => storage.createInboxLog({ capturedText, status: 'needs_review', ...fields });
+
+  it.each(DESTINATIONS)('files the whole text of a failed classification to %s', async (destination) => {
+    const entry = await inReview('Call Ana about the boat', {
+      error: { message: 'provider down' },
+      classification: { destination: 'unknown', confidence: 0, title: 'Classification failed', extracted: {}, reasons: ['provider down'] },
+    });
+
+    const { filedRecord } = await resolveReview(entry.id, destination);
+
+    expect(filedRecord[TITLE_KEY[destination]]).toBe('Call Ana about the boat');
+  });
+
+  it('keeps the text that a title has no room for', async () => {
+    const capturedText = `${'A long thought. '.repeat(20)}The end.`;
+    const { filedRecord } = await resolveReview((await inReview(capturedText)).id, 'memories');
+    expect(filedRecord.content).toBe(capturedText);
+  });
+
+  it('files the text itself when the classifier extracted for another destination', async () => {
+    const classification = { destination: 'ideas', confidence: 0.4, title: 'Shed', extracted: { title: 'Shed', oneLiner: 'Paint it', notes: 'leftover paint' } };
+    const entry = await inReview('Paint the shed with the leftover', { classification });
+    const { filedRecord } = await resolveReview(entry.id, 'memories');
+    expect(filedRecord).toMatchObject({ title: 'Shed', content: 'Paint the shed with the leftover' });
+  });
+
+  it('files the text as the user corrected it, not as the classifier read it', async () => {
+    const classification = { destination: 'ideas', confidence: 0.4, title: 'Shed', extracted: { title: 'Shed', oneLiner: 'Paint it blue', notes: '' } };
+    const entry = await inReview('Paint the shed blue', { classification });
+    await updateInboxEntry(entry.id, { capturedText: 'Paint the shed green' });
+    const { filedRecord } = await resolveReview(entry.id, 'ideas');
+    expect(filedRecord.title).toBe('Paint the shed green');
+    expect(JSON.stringify(filedRecord)).not.toContain('blue');
   });
 });
 
