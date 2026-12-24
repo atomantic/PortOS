@@ -493,6 +493,29 @@ describe('CreativeCommissionDetail Run now gating', () => {
     expect(updateCommission.mock.calls[0][1].sketchSet.notes).toEqual(notes);
   });
 
+  it('asks before an unsaved edit is left behind, but not after a delete', async () => {
+    deleteCommission.mockResolvedValue({});
+    const open = async () => {
+      const view = render(<MemoryRouter initialEntries={['/creative-commission/cc-1']}><Routes>
+        <Route path="/creative-commission/:id" element={<CreativeCommissionDetail />} />
+        <Route path="/creative-commission" element={<p>All commissions</p>} />
+      </Routes></MemoryRouter>);
+      await screen.findByRole('heading', { name: COMMISSION.name });
+      fireEvent.click(screen.getByText('edit-name'));
+      return view;
+    };
+    const { unmount } = await open();
+    fireEvent.click(screen.getByRole('link', { name: 'Commissions' }));
+    expect(await screen.findByText('Discard your unsaved changes to this commission?')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Keep editing' }));
+    expect(screen.getByRole('heading', { name: COMMISSION.name })).toBeInTheDocument();
+    unmount();
+    await open();
+    fireEvent.click(screen.getByRole('button', { name: `Delete commission ${COMMISSION.name}` }));
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+    expect(await screen.findByText('All commissions')).toBeInTheDocument();
+  });
+
   it('does not treat Pause/Resume as an unsaved edit', async () => {
     updateCommission.mockResolvedValue({ ...COMMISSION, enabled: false });
     await renderPage();

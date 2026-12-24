@@ -44,6 +44,8 @@ import {
 import { getCreativeDirectorProjectsByIds } from '../services/apiCreativeDirector.js';
 import { listSketches, rateSketch } from '../services/apiCreativeSketches.js';
 import useRecordTitle from '../hooks/useRecordTitle.js';
+import useUnsavedChangesGuard from '../hooks/useUnsavedChangesGuard';
+import UnsavedChangesConfirm from '../components/ui/UnsavedChangesConfirm';
 
 const PROJECT_EVENTS = ['creative-director:project:changed'];
 const COMMISSION_EVENTS = ['commission:changed'];
@@ -182,11 +184,13 @@ function CommissionDetail({ id }) {
   };
 
   const isDirty = savedSnapshot !== null && snapshotForm(form) !== savedSnapshot;
+  const leaveGuard = useUnsavedChangesGuard(isDirty);
   const runBlockedReason = saving ? 'Saving changes…' : isDirty ? 'Save configuration changes before running' : null;
 
   const handleDelete = async () => {
     try {
       await deleteCommission(id, { silent: true });
+      setSavedSnapshot(null); // Nothing is left to save.
       toast.success(commissionStopCopy(commission).deletedToast);
       navigate('/creative-commission');
     } catch (e) {
@@ -362,6 +366,7 @@ function CommissionDetail({ id }) {
         {runBlockedReason && (
           <p role="status" className="mt-2 text-xs text-port-warning text-right">{runBlockedReason}</p>
         )}
+        <UnsavedChangesConfirm guard={leaveGuard} when={!saving} question="Discard your unsaved changes to this commission?" onDiscard={leaveGuard.proceed} />
       </div>
 
       {/* Renders + Config — side-by-side on desktop, stacked on mobile. */}
