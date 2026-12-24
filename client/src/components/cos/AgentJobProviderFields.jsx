@@ -69,14 +69,14 @@ export default function AgentJobProviderFields({
         effort={data.effort || ''}
         onEffortChange={effort => onChange(patchWithActiveProvider({ effort }))}
         compact
-        emptyProviderOption={canInheritActiveProvider ? 'Default (active provider)' : 'Select a CLI/TUI provider'}
+        emptyProviderOption={canInheritActiveProvider ? 'Default (active provider)' : 'Select a coding agent provider'}
         emptyModelOption="Default model"
         alwaysShowModel
         highlightToolUse
       />
       {!data.providerId && !canInheritActiveProvider && (
         <p role="alert" className="mt-1 text-xs text-port-warning">
-          Select a CLI/TUI provider before saving this agent job.
+          Select a coding agent provider before saving this agent job.
         </p>
       )}
     </div>

@@ -417,7 +417,7 @@ describe('domain guardrails and embeddings', () => {
     const group = screen.getByRole('group', { name: 'Creative orchestrator mode' });
     const inheritButton = within(group).getByRole('button', { name: 'Inherit CoS auto-run' });
     expect(inheritButton).toHaveAttribute('aria-pressed', 'true');
-    expect(screen.getByText(/Inheriting CoS \(Dry-run\)/)).toBeInTheDocument();
+    expect(screen.getByText(/Inheriting Agent Ops \(Dry-run\)/)).toBeInTheDocument();
 
     fireEvent.click(within(group).getByRole('button', { name: 'Execute' }));
     await waitFor(() => expect(api.updateCosConfig).toHaveBeenCalledWith(

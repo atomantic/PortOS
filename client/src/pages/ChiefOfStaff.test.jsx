@@ -37,7 +37,7 @@ const renderSettledEmptyAgentsTab = async () => {
   await act(async () => {
     await Promise.all(mountReads.flatMap(read => read.mock.results.map(result => result.value)));
   });
-  expect(screen.getByText('No active agents. Start CoS and add tasks to see agents working.')).toBeInTheDocument();
+  expect(screen.getByText('No active agents. Start Agent Ops and add tasks to see agents working.')).toBeInTheDocument();
   expect(screen.queryByRole('heading', { name: /Completed Agents/ })).toBeNull();
   return result;
 };

@@ -85,7 +85,7 @@ describe('AutoUpdatePanel', () => {
     });
     render(<AutoUpdatePanel />);
     expect(await screen.findByText(/the working tree has uncommitted changes/)).toBeInTheDocument();
-    expect(screen.getByText(/A CoS agent will be queued to resolve it/)).toBeInTheDocument();
+    expect(screen.getByText(/An Agent Ops agent will be queued to resolve it/)).toBeInTheDocument();
   });
 
   it('hides the configuration while the feature is off', async () => {

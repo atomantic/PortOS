@@ -46,7 +46,7 @@ export default function ComparisonValueGuide({ rows, onConfigureResearch }) {
     const result = await triggerCosOnDemandTask('model-comparison-refresh', null, { targetModels: [model], silent: true })
       .catch(error => ({ error: error.message }));
     pendingResearch.current.delete(model);
-    const error = result?.error || (!result?.success || !result.request?.id ? 'CoS did not confirm the research request. Please try again.' : '');
+    const error = result?.error || (!result?.success || !result.request?.id ? 'Agent Ops did not confirm the research request. Please try again.' : '');
     setResearch(previous => ({ ...previous, [model]: error
       ? { status: 'error', error }
       : { status: 'queued' } }));
@@ -58,7 +58,7 @@ export default function ComparisonValueGuide({ rows, onConfigureResearch }) {
       <summary className="cursor-pointer pointer-coarse:min-h-11 pointer-coarse:content-center">How picks are chosen</summary>
       <p className="mt-2 max-w-4xl">Picks use published task costs of the selected models and efforts, whatever the chart shows. They compare within one index version and leave out estimates. A near match is a score tradeoff, not proof of equal ability; latency, coding, tools, context and reliability can still favor another choice. These API reference costs may differ from your endpoint or subscription.</p>
     </details>
-    {guide.some(item => !item.pick) && <p className="text-xs text-port-text-muted">Research uses the saved research provider or the CoS default and may use its quota. The agent investigates all efforts, updates this instance, and proposes public evidence as shipped data in a PortOS PR. <button type="button" className="inline-flex items-center rounded-lg border border-port-border bg-port-bg/50 px-2.5 py-1 pointer-coarse:min-h-11 text-xs text-port-text transition-colors hover:bg-port-border/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-port-accent" onClick={onConfigureResearch}>Research settings</button></p>}
+    {guide.some(item => !item.pick) && <p className="text-xs text-port-text-muted">Research uses the saved research provider or the Agent Ops default and may use its quota. The agent investigates all efforts, updates this instance, and proposes public evidence as shipped data in a PortOS PR. <button type="button" className="inline-flex items-center rounded-lg border border-port-border bg-port-bg/50 px-2.5 py-1 pointer-coarse:min-h-11 text-xs text-port-text transition-colors hover:bg-port-border/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-port-accent" onClick={onConfigureResearch}>Research settings</button></p>}
     <div className="grid grid-cols-1 gap-3 @3xl:grid-cols-2">{guide.slice(0, limit).map(({ model, points, best, pick, pricing, peer }) => <article key={model} className="min-w-0 rounded-lg border border-port-border p-3">
       <h4 className="font-medium break-all">{model}</h4>
       {!pick ? <>
@@ -74,7 +74,7 @@ export default function ComparisonValueGuide({ rows, onConfigureResearch }) {
           </div>)}
         </div>}
         <button type="button" className="mt-2 rounded-lg border border-port-border bg-port-bg/50 px-3 py-2 pointer-coarse:min-h-11 text-sm transition-colors hover:bg-port-border/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-port-accent disabled:opacity-50" aria-label={`Research ${model}`} disabled={['queuing', 'queued'].includes(research[model]?.status)} onClick={() => researchModel(model)}>{research[model]?.status === 'queuing' ? 'Queuing…' : research[model]?.status === 'queued' ? 'Research requested' : 'Research this model'}</button>
-        {research[model]?.status === 'queued' && <p role="status" className="mt-2 text-xs text-port-text-muted">Research request queued in CoS. Follow its progress in CoS Schedule, then reload this page.</p>}
+        {research[model]?.status === 'queued' && <p role="status" className="mt-2 text-xs text-port-text-muted">Research request queued in Agent Ops. Follow its progress in Agent Ops Schedule, then reload this page.</p>}
         {research[model]?.status === 'error' && <p role="alert" className="mt-2 text-sm text-port-error">{research[model].error}</p>}
       </> : <>
         <p className="mt-2 text-sm"><strong>{pick.effort}</strong> · {number(pick.quality.value)} points · {cost(pick.costPerTask.value)}/task</p>

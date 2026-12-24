@@ -73,7 +73,7 @@ export default function PersistentMindTaskModelAllowlistControls({
   const addEntry = () => {
     const provider = providers.find((candidate) => modelsFor(candidate).length > 0);
     if (!provider) {
-      setError('No selectable coding models are available. Configure a CLI/TUI provider first.');
+      setError('No selectable coding models are available. Configure a coding agent provider first.');
       return;
     }
     save([...entries, { providerId: provider.id, model: modelsFor(provider)[0] }]);

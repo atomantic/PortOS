@@ -176,7 +176,7 @@ export default function ThreejsModels() {
           <ReferenceImagesEditor value={referenceImages} onChange={setReferenceImages} disabled={creating} primaryFilename={selectedImage?.filename || ''} />
           <DefaultModelRunsOn />
           <p className="text-xs text-gray-500">
-            API providers should use a vision-capable model. CLI/TUI agents inspect the gallery file with their native image tools.
+            API providers should use a vision-capable model. Coding agents inspect the gallery file with their native image tools.
           </p>
           <div className="flex items-center justify-between gap-3">
             <span className="truncate text-xs text-gray-500">

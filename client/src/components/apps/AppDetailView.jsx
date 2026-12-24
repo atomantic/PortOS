@@ -228,7 +228,7 @@ function AppDetail() {
     setViteFixing(null);
     if (!result) return;
     if (mode === 'ai') {
-      toast.success(`AI remediation task queued for ${app.name} — review it in the CoS plan`);
+      toast.success(`AI remediation task queued for ${app.name} — review it in the Agent Ops plan`);
       return;
     }
     toast.success(`${app.name}: ${result.filename} now allows this host — restart the dev server`);

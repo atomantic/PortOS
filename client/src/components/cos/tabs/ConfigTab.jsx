@@ -196,8 +196,8 @@ function DomainAutomationControl({ config, usage, onDomainChange, onBudgetChange
           </div>
           <span className="shrink-0 rounded-full bg-port-bg px-2 py-1 text-[11px] text-port-text-muted">
             {creativeOverride
-              ? `Override: ${effectiveCreativeLabel} · Uses CoS budget`
-              : `Inheriting CoS (${effectiveCreativeLabel}) · Uses CoS budget`}
+              ? `Override: ${effectiveCreativeLabel} · Uses Agent Ops budget`
+              : `Inheriting Agent Ops (${effectiveCreativeLabel}) · Uses Agent Ops budget`}
           </span>
         </div>
 
@@ -499,15 +499,15 @@ export default function ConfigTab({ config, onUpdate, onEvaluate, avatarStyle, r
       </section>
 
       <section className="space-y-3" aria-labelledby="capacity-heading">
-        <SectionHeading id="capacity-heading" icon={Gauge} title="Capacity and health" description="Concurrency and health thresholds for the local CoS runtime." />
+        <SectionHeading id="capacity-heading" icon={Gauge} title="Capacity and health" description="Concurrency and health thresholds for the local Agent Ops runtime." />
         <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
           <ConfigRow label="Concurrent agents" description="Maximum active agents across all projects." type="number" inputValue={formData.maxConcurrentAgents} min={1} onChange={(value) => updateSetting('maxConcurrentAgents', value)} />
           <ConfigRow label="Agents per project" description="Prevents one project from consuming every agent slot." type="number" inputValue={formData.maxConcurrentAgentsPerProject} min={1} onChange={(value) => updateSetting('maxConcurrentAgentsPerProject', value)} />
-          <ConfigRow label="Process count alert" description="Flags an unexpectedly large PM2 process fleet." type="number" inputValue={formData.maxTotalProcesses} min={1} onChange={(value) => updateSetting('maxTotalProcesses', value)} />
-          <ConfigRow label="Health check interval" description="How often CoS checks processes and memory." type="number" inputValue={formData.healthCheckIntervalMs / 60_000} min={1} step="any" suffix="minutes" onChange={(value) => updateSetting('healthCheckIntervalMs', Math.round(value * 60_000))} />
-          <ConfigRow label="Nudge a silent agent after (minutes)" description="Long test suites and CI waits are silent; wait this long before nudging a silent TUI agent." type="number" inputValue={formData.stallNudgeIdleMinutes} min={5} max={240} step={1} suffix="minutes" onChange={(value) => updateSetting('stallNudgeIdleMinutes', value)} />
-          <ConfigRow label="Archive completed Codex chats" description="Archive verified chats created by CoS after delivery. Claims wait for merge and releases for publication. Codex can include the run’s child chats. Personal chats stay open; archives are recoverable." type="checkbox" inputValue={formData.archiveCompletedCodexChats} onChange={(value) => updateSetting('archiveCompletedCodexChats', value)} />
-          <ConfigRow label="Start on server boot" description="Start the CoS daemon when PortOS starts." type="checkbox" inputValue={formData.startOnBoot} onChange={(value) => updateSetting('startOnBoot', value)} />
+          <ConfigRow label="Process count alert" description="Flags an unexpectedly large background process fleet." type="number" inputValue={formData.maxTotalProcesses} min={1} onChange={(value) => updateSetting('maxTotalProcesses', value)} />
+          <ConfigRow label="Health check interval" description="How often Agent Ops checks processes and memory." type="number" inputValue={formData.healthCheckIntervalMs / 60_000} min={1} step="any" suffix="minutes" onChange={(value) => updateSetting('healthCheckIntervalMs', Math.round(value * 60_000))} />
+          <ConfigRow label="Nudge a silent agent after (minutes)" description="Long test suites and CI waits are silent; wait this long before nudging a silent interactive agent." type="number" inputValue={formData.stallNudgeIdleMinutes} min={5} max={240} step={1} suffix="minutes" onChange={(value) => updateSetting('stallNudgeIdleMinutes', value)} />
+          <ConfigRow label="Archive completed Codex chats" description="Archive verified chats created by Agent Ops after delivery. Claims wait for merge and releases for publication. Codex can include the run’s child chats. Personal chats stay open; archives are recoverable." type="checkbox" inputValue={formData.archiveCompletedCodexChats} onChange={(value) => updateSetting('archiveCompletedCodexChats', value)} />
+          <ConfigRow label="Start on server boot" description="Start the Agent Ops daemon when PortOS starts." type="checkbox" inputValue={formData.startOnBoot} onChange={(value) => updateSetting('startOnBoot', value)} />
         </div>
       </section>
 
@@ -517,7 +517,7 @@ export default function ConfigTab({ config, onUpdate, onEvaluate, avatarStyle, r
           <ConfigRow label="Watch this machine" description="Check free space and performance with every health check." type="checkbox" inputValue={formData.guardEnabled} onChange={(value) => patchGuard('guardEnabled', 'enabled', value)} />
           <ConfigRow label="Low-space limit" description="Alert when free space drops below this." type="number" inputValue={formData.guardMinFreeGb} min={1} max={1000} step={1} suffix="GB" onChange={(value) => patchGuard('guardMinFreeGb', 'minFreeGb', value)} />
           <ConfigRow label="Slowdown alerts" description="Report critical memory pressure or a CPU overload that lasts 15 minutes." type="checkbox" inputValue={formData.guardPerformanceAlerts} onChange={(value) => patchGuard('guardPerformanceAlerts', 'performanceAlerts', value)} />
-          <ConfigRow label="Clear caches automatically" description="When space is low, let CoS delete rebuildable caches: uv, npm, pip, Homebrew, Go, grype and Xcode DerivedData. Skips tools in use and runs at most every 6 hours, only while Chief of Staff is set to Execute." type="checkbox" inputValue={formData.guardAutoClearCaches} onChange={(value) => patchGuard('guardAutoClearCaches', 'autoClearCaches', value)} />
+          <ConfigRow label="Clear caches automatically" description="When space is low, let Agent Ops delete rebuildable caches: uv, npm, pip, Homebrew, Go, grype and Xcode DerivedData. Skips tools in use and runs at most every 6 hours, only while Chief of Staff is set to Execute." type="checkbox" inputValue={formData.guardAutoClearCaches} onChange={(value) => patchGuard('guardAutoClearCaches', 'autoClearCaches', value)} />
         </div>
         <Link to="/system-resources/storage" className="inline-flex items-center gap-1 text-xs font-medium text-port-accent hover:underline">
           Review recoverable storage <ExternalLink size={13} aria-hidden="true" />
@@ -531,7 +531,7 @@ export default function ConfigTab({ config, onUpdate, onEvaluate, avatarStyle, r
           <ConfigRow label="Idle app review" description="Look for app improvements when user work is idle." type="checkbox" inputValue={formData.idleReviewEnabled} onChange={(value) => updateSetting('idleReviewEnabled', value)} />
           <ConfigRow label="Idle review priority" description="Priority assigned to newly generated idle-review tasks." type="select" inputValue={formData.idleReviewPriority} options={PRIORITY_OPTIONS} onChange={(value) => updateSetting('idleReviewPriority', value)} />
           <ConfigRow label="Scheduled agent jobs" description="Enable the global scheduler in addition to each job's own switch." type="checkbox" inputValue={formData.autonomousJobsEnabled} onChange={(value) => updateSetting('autonomousJobsEnabled', value)} />
-          <ConfigRow label="App review cooldown" description="Minimum time before CoS reviews the same app again." type="number" inputValue={formData.appReviewCooldownMs / 60_000} min={0} step="any" suffix="minutes" onChange={(value) => updateSetting('appReviewCooldownMs', Math.round(value * 60_000))} />
+          <ConfigRow label="App review cooldown" description="Minimum time before Agent Ops reviews the same app again." type="number" inputValue={formData.appReviewCooldownMs / 60_000} min={0} step="any" suffix="minutes" onChange={(value) => updateSetting('appReviewCooldownMs', Math.round(value * 60_000))} />
           <ConfigRow label="Auto-approve investigations" description="Admit failure-loop and failure-storm investigations unattended." type="checkbox" inputValue={formData.autoApproveInvestigations} onChange={(value) => updateSetting('autoApproveInvestigations', value)} />
         </div>
       </section>
@@ -539,7 +539,7 @@ export default function ConfigTab({ config, onUpdate, onEvaluate, avatarStyle, r
       <section className="space-y-3" aria-labelledby="appearance-heading">
         <SectionHeading id="appearance-heading" icon={Palette} title="Appearance" description="Set the default avatar and whether active work may choose a matching style." />
         <div className="grid gap-3 sm:grid-cols-2">
-          <ConfigRow label="Default avatar" description="Visual style used by the CoS panel." type="select" inputValue={formData.avatarStyle} options={avatarOptions} onChange={(value) => updateSetting('avatarStyle', value)} />
+          <ConfigRow label="Default avatar" description="Visual style used by the Agent Ops panel." type="select" inputValue={formData.avatarStyle} options={avatarOptions} onChange={(value) => updateSetting('avatarStyle', value)} />
           <ConfigRow label="Dynamic avatar" description="Switch style based on task type, provider, or priority." type="checkbox" inputValue={formData.dynamicAvatar} onChange={(value) => updateSetting('dynamicAvatar', value)} />
         </div>
         {selectedRiggedNote && (
@@ -548,7 +548,7 @@ export default function ConfigTab({ config, onUpdate, onEvaluate, avatarStyle, r
       </section>
 
       <section className="space-y-3" aria-labelledby="embeddings-heading">
-        <SectionHeading id="embeddings-heading" icon={Database} title="Memory embeddings" description="The shared embedding provider and model that index CoS memory and the creative catalog for semantic retrieval." />
+        <SectionHeading id="embeddings-heading" icon={Database} title="Memory embeddings" description="The shared embedding provider and model that index Agent Ops memory and the creative catalog for semantic retrieval." />
         <div className="rounded-lg border border-port-border bg-port-card p-4">
           <EmbeddingSourceNoticeView config={embeddingSource} />
           <MemoryEmbeddingRecommendation

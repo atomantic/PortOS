@@ -130,7 +130,7 @@ function frameLabel(f) {
     }
     case 'render:queued': return `Queued draft render: ${f.target}`;
     case 'canon:repair': return `Canon repair: ${f.filled || 0} described from prose${f.unsupported ? ` · ${f.unsupported} unsupported` : ''}`;
-    case 'gap:filed': return `Filed CoS task (${f.gapKind})`;
+    case 'gap:filed': return `Filed Agent Ops task (${f.gapKind})`;
     // Pipeline self-improvement post-mortem. Only the START frame is live — the
     // verdict rides the terminal frame (a client tears its stream down there).
     case 'selfimprove:start': return `Diagnosing the pipeline (${f.signals} signal${f.signals === 1 ? '' : 's'})…`;

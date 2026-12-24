@@ -145,14 +145,14 @@ function TimeInput({ value, onChange, label = 'Time of day' }) {
   );
 }
 
-function CronExpressionPicker({ value, onChange, className, showAdvanced, showSummary, cronAriaLabel, onCronKeyDown }) {
+function CronExpressionPicker({ value, onChange, className, showAdvanced, defaultAdvanced = showAdvanced, showSummary, cronAriaLabel, onCronKeyDown }) {
   const advancedContainerId = useId();
   const expr = typeof value === 'string' ? value : '';
   const parsed = parseCronToRecurrence(expr);
   const simple = parsed?.frequency === 'daily' || parsed?.frequency === 'weekly';
   const days = simple && parsed.frequency === 'weekly' ? parsed.weekdays : [];
   const time = simple ? parsed.time : '';
-  const [advanced, setAdvanced] = useState(showAdvanced);
+  const [advanced, setAdvanced] = useState(defaultAdvanced);
 
   const apply = (nextDays, nextTime) => {
     const built = buildCronFromRecurrence({
@@ -180,7 +180,7 @@ function CronExpressionPicker({ value, onChange, className, showAdvanced, showSu
             aria-controls={advancedContainerId}
             className="inline-flex items-center pointer-coarse:min-h-11 text-xs text-gray-500 underline decoration-dotted hover:text-gray-300"
           >
-            {advanced ? 'Hide advanced' : 'Advanced cron'}
+            {advanced ? 'Hide advanced' : 'Advanced schedule'}
           </button>
           <div id={advancedContainerId} hidden={!advanced}>
             <div className="flex flex-wrap items-center gap-2">
@@ -206,6 +206,7 @@ function CronExpressionPicker({ value, onChange, className, showAdvanced, showSu
                 {CRON_PRESETS.map(preset => <option key={preset.value} value={preset.value}>{preset.label}</option>)}
               </select>
             </div>
+            <p className="mt-1 text-[11px] text-port-text-muted">Fields: minute, hour, day of month, month, day of week (<code>min hour dom month dow</code>)</p>
           </div>
         </>
       )}
@@ -391,8 +392,8 @@ function CommissionSchedulePicker({ value, onChange, className, timezone }) {
  * adapts that same editor to the commission's backwards-compatible schedule
  * descriptor, including DAILY/WEEKLY/CUSTOM records.
  */
-export default function CronSchedulePicker({ value, onChange, className = '', valueShape = 'cron', showAdvanced = true, showSummary = true, cronAriaLabel = 'Cron expression', onCronKeyDown, timezone }) {
+export default function CronSchedulePicker({ value, onChange, className = '', valueShape = 'cron', showAdvanced = true, defaultAdvanced = showAdvanced, showSummary = true, cronAriaLabel = 'Cron expression', onCronKeyDown, timezone }) {
   if (valueShape === 'commission') return <CommissionSchedulePicker value={value} onChange={onChange} className={className} timezone={timezone} />;
   if (valueShape === 'recurrence') return <RecurrenceRulePicker value={value} onChange={onChange} className={className} showAdvanced={showAdvanced} timezone={timezone} />;
-  return <CronExpressionPicker value={value} onChange={onChange} className={className} showAdvanced={showAdvanced} showSummary={showSummary} cronAriaLabel={cronAriaLabel} onCronKeyDown={onCronKeyDown} />;
+  return <CronExpressionPicker value={value} onChange={onChange} className={className} showAdvanced={showAdvanced} defaultAdvanced={defaultAdvanced} showSummary={showSummary} cronAriaLabel={cronAriaLabel} onCronKeyDown={onCronKeyDown} />;
 }

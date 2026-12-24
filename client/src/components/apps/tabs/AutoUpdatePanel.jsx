@@ -84,7 +84,7 @@ export default function AutoUpdatePanel() {
           </div>
           <div className="text-xs text-gray-400 mt-1">
             Runs the update for you — but only once the install is completely idle: no render running or queued,
-            no LLM or pipeline run, no CoS agent, no Persistent Mind turn, no app operation, no backup in progress.
+            no LLM or pipeline run, no Agent Ops agent, no Persistent Mind turn, no app operation, no backup in progress.
           </div>
         </div>
         <label className="flex items-center gap-2 text-xs text-gray-300 shrink-0" htmlFor="auto-update-enabled">
@@ -159,7 +159,7 @@ export default function AutoUpdatePanel() {
               className="mt-0.5 h-4 w-4 accent-port-accent"
             />
             <span>
-              <span className="text-gray-200">Queue a CoS agent when the checkout needs judgement.</span>
+              <span className="text-gray-200">Queue an Agent Ops agent when the checkout needs judgement.</span>
               <span className="block text-gray-500">
                 Switching to the default branch and restoring auto-generated lockfiles happens without one.
                 Uncommitted work, an unpushed commit, or an interrupted rebase does not — that queues an agent to resolve it.
@@ -174,7 +174,7 @@ export default function AutoUpdatePanel() {
                 <AlertTriangle size={13} className="mt-0.5 shrink-0" />
                 <span>
                   Checkout not ready — {repo.summary || `on ${repo.branch || 'an unknown branch'}, expected a clean ${repo.defaultBranch || 'default branch'}`}.
-                  {repo.needsAgent && draft.resolveBlockersWithAgent ? ' A CoS agent will be queued to resolve it.' : ''}
+                  {repo.needsAgent && draft.resolveBlockersWithAgent ? ' An Agent Ops agent will be queued to resolve it.' : ''}
                 </span>
               </div>
             ) : null}

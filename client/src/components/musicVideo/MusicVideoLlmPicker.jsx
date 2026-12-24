@@ -20,8 +20,8 @@ import { EMPTY_LLM_DRAFT } from '../../lib/musicVideoAutomation.js';
  * (MusicVideoLlmStagesPicker) name its blank choice "Default" and drop the
  * direction picker's help text.
  */
-const AUTO_OPTION = 'Auto — a TUI provider when one is eligible';
-const AUTO_HINT = 'Auto prefers an enabled TUI provider so the work shows up as an attachable Shell session; pick an API provider to run without one. Applies to shot planning, the Cast & Sets direction and code authoring.';
+const AUTO_OPTION = 'Auto — an interactive provider when one is eligible';
+const AUTO_HINT = 'Auto prefers an enabled interactive provider so the work shows up as an attachable Shell session; pick an API provider to run without one. Applies to shot planning, the Cast & Sets direction and code authoring.';
 
 export default function MusicVideoLlmPicker({
   idPrefix, value, onChange, disabled = false, label = 'Direction & planning LLM',

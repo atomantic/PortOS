@@ -416,7 +416,7 @@ export default function BrainGraph() {
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 bg-port-warning/10 border border-port-warning/30 rounded-lg px-3 sm:px-4 py-2.5">
           <div className="flex items-start gap-2 text-sm text-port-warning">
             <AlertTriangle size={16} className="shrink-0 mt-0.5" />
-            <span>No embeddings found. Sync brain data to CoS memory to enable semantic similarity edges.</span>
+            <span>No embeddings found. Sync brain data to Agent Ops memory to enable semantic similarity edges.</span>
           </div>
           <button
             onClick={() => handleSync({ onlyMissing: true })}
