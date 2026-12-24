@@ -14,6 +14,7 @@ const mock = vi.hoisted(() => ({
   getDueMemoryItems: vi.fn(),
   getRetentionReport: vi.fn(),
   getLearnMetrics: vi.fn(),
+  getPostConfig: vi.fn(),
 }));
 
 vi.mock('../meatspace/postSessionHistory.js', () => ({
@@ -53,6 +54,9 @@ vi.mock('../meatspace/meatspacePostReview.js', async (importOriginal) => ({
 vi.mock('../meatspace/meatspacePostLearn.js', () => ({
   getLearnMetrics: mock.getLearnMetrics,
 }));
+vi.mock('../meatspace/postConfig.js', () => ({
+  getPostConfig: mock.getPostConfig,
+}));
 
 import { getPortosMetricsReport } from './report.js';
 
@@ -77,6 +81,32 @@ const SAMPLE_LEARN = {
   cardsRetainedAt7Days: 2,
 };
 
+const DEFAULT_POST_CONFIG = {
+  mentalMath: {
+    enabled: true,
+    drillTypes: {
+      multiplication: { enabled: true },
+      powers: { enabled: true },
+      'applied-numeracy': { enabled: true },
+    },
+  },
+  cognitive: {
+    enabled: true,
+    drillTypes: {
+      'n-back': { enabled: true },
+      'digit-span': { enabled: true },
+      stroop: { enabled: true },
+      'schulte-table': { enabled: true },
+      'mental-rotation': { enabled: true },
+      'task-switching': { enabled: false },
+      'go-no-go': { enabled: false },
+      flanker: { enabled: false },
+    },
+  },
+  memory: { enabled: true },
+  learn: { enabled: true },
+};
+
 describe('getPortosMetricsReport — sub-store isolation and strict history sharing', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -95,6 +125,7 @@ describe('getPortosMetricsReport — sub-store isolation and strict history shar
     mock.getDueMemoryItems.mockResolvedValue([{ id: 'mem-1' }]);
     mock.getRetentionReport.mockResolvedValue({ retentionPct: 88, trackedCount: 2, dueCount: 0, skills: [] });
     mock.getLearnMetrics.mockResolvedValue(SAMPLE_LEARN);
+    mock.getPostConfig.mockResolvedValue(DEFAULT_POST_CONFIG);
   });
 
   afterEach(() => {
@@ -171,5 +202,92 @@ describe('getPortosMetricsReport — sub-store isolation and strict history shar
     expect(report.post.learning.newMaterial).toEqual({ status: 'ok', ...SAMPLE_LEARN });
     expect(report.daily).toHaveLength(30);
     expect(report.daily.at(-1).postActive).toBe(true);
+  });
+
+  it('marks default-disabled cognitive drills as disabled while enabled level-0 drills stay ok', async () => {
+    const report = await getPortosMetricsReport({ now: NOW });
+
+    expect(report.dailyStatus).toEqual({ status: 'ok' });
+    expect(report.post.learning.difficulty.cognitive['task-switching']).toMatchObject({ status: 'disabled', level: 0 });
+    expect(report.post.learning.difficulty.cognitive['go-no-go']).toMatchObject({ status: 'disabled', level: 0 });
+    expect(report.post.learning.difficulty.cognitive.flanker).toMatchObject({ status: 'disabled', level: 0 });
+    expect(report.post.learning.difficulty.cognitive['n-back']).toMatchObject({ status: 'ok', level: 0 });
+  });
+
+  it('respects Practice Plan topic switches and per-drill progressive switches even with retained history', async () => {
+    mock.getPostConfig.mockResolvedValue({
+      ...DEFAULT_POST_CONFIG,
+      topics: {
+        cognitive: { enabled: false },
+        memory: { enabled: false },
+        learn: { enabled: false },
+      },
+      mentalMath: {
+        enabled: true,
+        drillTypes: {
+          ...DEFAULT_POST_CONFIG.mentalMath.drillTypes,
+          multiplication: { enabled: true, progressive: false },
+        },
+      },
+    });
+
+    const report = await getPortosMetricsReport({ now: NOW });
+
+    expect(report.post.learning.difficulty.multiplication).toMatchObject({ status: 'disabled', level: 0 });
+    expect(report.post.learning.difficulty.powers).toMatchObject({ status: 'ok', level: 0 });
+    expect(report.post.learning.difficulty.cognitive['n-back']).toMatchObject({ status: 'disabled', level: 0 });
+    expect(report.post.learning.memory).toEqual({ status: 'disabled' });
+    expect(report.post.learning.newMaterial).toEqual({ status: 'disabled' });
+    expect(report.post.learning.recallHorizons.memory).toEqual({ status: 'disabled' });
+    expect(report.post.learning.recallHorizons.learn).toEqual({ status: 'disabled' });
+  });
+
+  it('treats an unreadable post-config.json as an explicit degraded read without fabricating enabled states', async () => {
+    mock.getPostConfig.mockRejectedValue(new Error('corrupt post-config.json'));
+
+    const report = await getPortosMetricsReport({ now: NOW });
+
+    expect(report.post.learning.status).toBe('ok');
+    expect(report.post.learning.configStatus).toEqual({ status: 'unavailable', reason: 'post-config-read-failed' });
+    expect(report.post.learning.difficulty.cognitive.flanker).toMatchObject({
+      status: 'unavailable',
+      reason: 'post-config-read-failed',
+    });
+    expect(report.dailyStatus).toEqual({ status: 'ok' });
+    expect(report.daily).toHaveLength(30);
+  });
+
+  it('aligns daily active count with activeDaysLast30 for sub-30s training days and respects now across midnight', async () => {
+    mock.getUserTimezone.mockResolvedValue('America/Los_Angeles');
+    // System clock is already past UTC midnight (next day in UTC, still Aug 30 in LA),
+    // while explicit `now` is Aug 29 23:55 local time in LA (2026-08-30T06:55:00Z).
+    vi.setSystemTime(new Date('2026-08-31T08:00:00.000Z'));
+    const midnightNow = new Date('2026-08-30T06:55:00.000Z'); // 2026-08-29 23:55 PDT
+    mock.getPostSessions.mockResolvedValue([]);
+    mock.getAllTrainingEntries.mockResolvedValue([
+      {
+        id: 't1',
+        date: '2026-08-29',
+        timestamp: '2026-08-30T06:50:00.000Z',
+        module: 'memory',
+        drillType: 'memory-spaced',
+        questionCount: 2,
+        correctCount: 2,
+        score: 100,
+        totalMs: 10000,
+      },
+    ]);
+
+    const report = await getPortosMetricsReport({ now: midnightNow });
+
+    expect(report.today).toBe('2026-08-29');
+    expect(report.post.today).toBe('2026-08-29');
+    expect(report.daily.at(-1).date).toBe('2026-08-29');
+    expect(report.daily.at(-1).postActive).toBe(true);
+    expect(report.daily.filter((day) => day.postActive)).toHaveLength(report.post.activeDaysLast30);
+    expect(report.post.activeDaysLast30).toBe(1);
+    expect(report.post.learning.drills).toEqual([
+      { drill: 'memory-spaced', recentScore: 100, priorScore: null, change: null, recentDays: 1 },
+    ]);
   });
 });

@@ -617,6 +617,17 @@ export function usePostSession() {
     }
   }, [drillResults, currentDrillIndex, drills]);
 
+  const finishEarly = useCallback(() => {
+    if (state !== STATES.BETWEEN_DRILLS || benchmark || drillResults.length === 0) {
+      return false;
+    }
+    setDrillError(null);
+    runCompletedAtRef.current = new Date().toISOString();
+    setSessionScore(computeSessionScoreFromResults(drillResults));
+    setState(STATES.COMPLETE);
+    return true;
+  }, [state, benchmark, drillResults]);
+
   const saveSession = useCallback(async (overrideConditions = {}) => {
     const saveGeneration = runGenerationRef.current;
     const isCurrent = () => runGenerationRef.current === saveGeneration;
@@ -821,6 +832,7 @@ export function usePostSession() {
     skipQuestion,
     acknowledgeAnswer,
     nextDrill,
+    finishEarly,
     timeExpired,
     completeLlmDrill,
     completeCognitiveDrill,
