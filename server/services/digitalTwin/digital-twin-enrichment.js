@@ -116,18 +116,14 @@ export async function generateEnrichmentQuestion(category, providerOverride, mod
 
   const model = modelOverride || provider.defaultModel;
 
-  const fallbackText = `What else should your digital twin know about your ${config.label.toLowerCase()}?`;
-  let question = null;
-
   const result = await callProviderAI(provider, model, prompt);
-  if (!result.error && result.text) {
-    question = result.text.trim() || null;
-  }
+  if (result.error) throw new ServerError(result.error, { status: 502, code: 'AI_ERROR' });
 
   // If AI didn't produce a question, use generic fallback (but only once)
+  let question = result.text?.trim();
   if (!question) {
     if (fallbackAlreadyAnswered) return null;
-    question = fallbackText;
+    question = `What else should your digital twin know about your ${config.label.toLowerCase()}?`;
   }
 
   return {
