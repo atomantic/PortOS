@@ -9,8 +9,10 @@ import ModelInputPreview from '../components/media/ModelInputPreview';
 import { useModelInputPreview } from '../hooks/useModelInputPreview';
 import { useAsyncAction } from '../hooks/useAsyncAction';
 import { usePagedCollection } from '../hooks/usePagedCollection';
+import useBoardUndoShortcut from '../hooks/useBoardUndoShortcut.js';
 import useUnsavedChangesGuard from '../hooks/useUnsavedChangesGuard';
 import UnsavedChangesConfirm from '../components/ui/UnsavedChangesConfirm';
+import { modKey } from '../lib/platform';
 import { uuidv4 } from '../lib/uuid';
 import { undoStrokes, clampSize, DEFAULT_COLOR, DEFAULT_SIZE, MIN_SIZE, MAX_SIZE } from '../lib/sketchCanvas';
 import {
@@ -220,6 +222,7 @@ export default function MediaAnnotate() {
     }
     setStrokes((prev) => undoStrokes(prev));
   }, [canRestoreClear, clearedStrokes]);
+  useBoardUndoShortcut({ locked: !loaded || rerenderOpen, boardUndo: { count: strokes.length || (canRestoreClear ? 1 : 0) }, onUndo: handleUndo });
   const handleClear = useCallback(() => {
     setClearedStrokes(strokes);
     setStrokes([]);
@@ -469,7 +472,7 @@ export default function MediaAnnotate() {
             onClick={handleUndo}
             disabled={!loaded || (strokes.length === 0 && clearedStrokes === null)}
             className="px-2 py-1.5 text-xs bg-port-card border border-port-border rounded hover:bg-port-border disabled:opacity-40 inline-flex items-center justify-center gap-1 pointer-coarse:min-h-11 pointer-coarse:min-w-11"
-            title={canRestoreClear ? 'Undo clear' : 'Undo last stroke'}
+            title={`${canRestoreClear ? 'Undo clear' : 'Undo last stroke'} (${modKey}+Z)`}
           >
             <Undo2 className="w-3.5 h-3.5" /> <span className="max-sm:sr-only">Undo</span>
           </button>

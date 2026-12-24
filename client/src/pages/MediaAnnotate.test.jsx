@@ -317,7 +317,7 @@ describe('MediaAnnotate saved-state safety', () => {
 
     expect(screen.getByTitle('Save sketch')).toBeDisabled();
     fireEvent.click(screen.getByText('stub-draw'));
-    expect(screen.getByTitle('Undo last stroke')).toBeDisabled();
+    expect(screen.getByTitle(/^Undo last stroke/)).toBeDisabled();
 
     await act(async () => { resolveRead({ sketch: { strokes: SAVED } }); });
     const save = await awaitEnabled(() => screen.getByTitle('Save sketch'));
@@ -335,14 +335,14 @@ describe('MediaAnnotate saved-state safety', () => {
     const retry = await screen.findByRole('button', { name: /Retry/ });
     expect(screen.getByTitle('Save sketch')).toBeDisabled();
     fireEvent.click(screen.getByText('stub-draw'));
-    expect(screen.getByTitle('Undo last stroke')).toBeDisabled();
+    expect(screen.getByTitle(/^Undo last stroke/)).toBeDisabled();
     expect(saveMediaSketch).not.toHaveBeenCalled();
 
     getMediaSketch.mockResolvedValueOnce({ sketch: { strokes: SAVED } });
     fireEvent.click(retry);
     await awaitEnabled(() => screen.getByTitle('Save sketch'));
     expect(screen.queryByRole('button', { name: /Retry/ })).toBeNull();
-    expect(screen.getByTitle('Undo last stroke')).toBeEnabled();
+    expect(screen.getByTitle(/^Undo last stroke/)).toBeEnabled();
   });
 
   it('allows a new sketch after an empty read and saves a deliberate clear of a loaded sketch', async () => {
@@ -371,20 +371,32 @@ describe('MediaAnnotate saved-state safety', () => {
     const clear = await awaitEnabled(() => screen.getByTitle('Clear all strokes'));
     fireEvent.click(clear);
     expect(screen.getByTitle('Clear all strokes')).toBeDisabled();
-    const undo = screen.getByTitle('Undo clear');
+    const undo = screen.getByTitle(/^Undo clear/);
     expect(undo).toBeEnabled();
 
     fireEvent.click(undo);
-    expect(screen.getByTitle('Undo last stroke')).toBeEnabled();
+    expect(screen.getByTitle(/^Undo last stroke/)).toBeEnabled();
     expect(screen.getByTitle('Clear all strokes')).toBeEnabled();
 
     // A new stroke after Clear forgets the kept strokes: Undo removes only that stroke.
     fireEvent.click(screen.getByTitle('Clear all strokes'));
     fireEvent.click(screen.getByText('stub-draw'));
-    expect(screen.getByTitle('Undo last stroke')).toBeEnabled();
-    fireEvent.click(screen.getByTitle('Undo last stroke'));
-    expect(screen.getByTitle('Undo last stroke')).toBeDisabled();
+    expect(screen.getByTitle(/^Undo last stroke/)).toBeEnabled();
+    fireEvent.click(screen.getByTitle(/^Undo last stroke/));
+    expect(screen.getByTitle(/^Undo last stroke/)).toBeDisabled();
     expect(screen.getByTitle('Clear all strokes')).toBeDisabled();
+  });
+
+  it.each(['metaKey', 'ctrlKey'])('undoes a stroke and a Clear with %s+Z, also after a custom color was picked', async (modifier) => {
+    getMediaSketch.mockResolvedValueOnce({ sketch: { strokes: SAVED } });
+    renderSketch();
+    fireEvent.click(await awaitEnabled(() => screen.getByTitle('Clear all strokes')));
+    fireEvent.keyDown(document.body, { key: 'z', [modifier]: true });
+    expect(screen.getByTitle('Clear all strokes')).toBeEnabled();
+    const color = screen.getByLabelText('Custom color');
+    color.focus();
+    fireEvent.keyDown(color, { key: 'z', [modifier]: true });
+    expect(screen.getByTitle(/^Undo last stroke/)).toBeDisabled();
   });
 
   it('brings every cleared stroke back, and the next Undo removes the last one', async () => {
@@ -393,11 +405,11 @@ describe('MediaAnnotate saved-state safety', () => {
     saveMediaSketch.mockResolvedValue({ sketch: {} });
     renderSketch();
     fireEvent.click(await awaitEnabled(() => screen.getByTitle('Clear all strokes')));
-    fireEvent.click(screen.getByTitle('Undo clear'));
+    fireEvent.click(screen.getByTitle(/^Undo clear/));
     fireEvent.click(screen.getByTitle('Save sketch'));
     await waitFor(() => expect(saveMediaSketch.mock.calls.at(-1)?.[1].strokes).toEqual(three));
 
-    fireEvent.click(await awaitEnabled(() => screen.getByTitle('Undo last stroke')));
+    fireEvent.click(await awaitEnabled(() => screen.getByTitle(/^Undo last stroke/)));
     fireEvent.click(await awaitEnabled(() => screen.getByTitle('Save sketch')));
     await waitFor(() => expect(saveMediaSketch.mock.calls.at(-1)[1].strokes).toEqual(three.slice(0, 2)));
   });
@@ -417,12 +429,12 @@ describe('MediaAnnotate saved-state safety', () => {
     );
     const clear = await awaitEnabled(() => screen.getByTitle('Clear all strokes'));
     fireEvent.click(clear);
-    expect(screen.getByTitle('Undo clear')).toBeEnabled();
+    expect(screen.getByTitle(/^Undo clear/)).toBeEnabled();
 
     fireEvent.click(screen.getByText('go-b'));
     fireEvent.click(await screen.findByRole('button', { name: 'Discard' }));
     await awaitEnabled(() => screen.getByTitle('Save sketch'));
-    expect(screen.getByTitle('Undo last stroke')).toBeDisabled();
+    expect(screen.getByTitle(/^Undo last stroke/)).toBeDisabled();
   });
 
   it('does not reuse an earlier loaded result when navigating A to B and back to A mid-read', async () => {

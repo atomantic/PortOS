@@ -1,8 +1,8 @@
 // Cmd/Ctrl+Z undoes the last board or timeline edit unless focus is in a text field; shared by Music Video, Film and the Video Timeline.
 import { useEffect } from 'react';
 
-// A slider keeps the focus after a drag and takes no typing.
-export const isTypingTarget = (el) => !!el && (el.isContentEditable || (['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName) && el.type !== 'range'));
+// A slider keeps the focus after a drag, and a color field after its picker closes. Neither takes typing.
+export const isTypingTarget = (el) => !!el && (el.isContentEditable || (['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName) && !['range', 'color'].includes(el.type)));
 
 /**
  * Cmd/Ctrl+Z undoes the last board/timeline edit, unless focus is in a text field
