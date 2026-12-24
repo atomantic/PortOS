@@ -89,6 +89,7 @@ export default function PersonasTab({ onRefresh }) {
   // Only the first read blanks the tab; a later one, also a failed one, keeps the list and any open editor in place.
   const loaded = useRef(false);
   if (personasResource.state === 'ready' && activeResource.state === 'ready') loaded.current = true;
+  const loading = !loaded.current;
 
   // A sync or another device changed the personas or the active pointer.
   const handleChanged = () => {
@@ -205,9 +206,9 @@ export default function PersonasTab({ onRefresh }) {
   const loadErrors = failed.map(({ what, resource }) => (
     <ListLoadError key={what} what={what} error={resource.error} onRetry={resource.retry} />
   ));
-  if (!loaded.current && failed.length > 0) return <div className="space-y-3">{loadErrors}</div>;
+  if (loading && failed.length > 0) return <div className="space-y-3">{loadErrors}</div>;
 
-  if (!loaded.current) {
+  if (loading) {
     return (
       <div className="flex items-center justify-center h-64">
         <BrailleSpinner text="Loading personas" />

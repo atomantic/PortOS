@@ -311,7 +311,7 @@ describe('NextActionBanner keyboard focus', () => {
 
 it('asks before Skip, Full enrichment or a link drops a typed answer, and not after a submit', async () => {
   vi.clearAllMocks();
-  getDigitalTwinEnrichQuestion.mockImplementation(async (category, _provider, _model, skipped = []) => ({
+  getDigitalTwinEnrichQuestion.mockImplementation(async (_category, _provider, _model, skipped = []) => ({
     questionId: `q${skipped.length}`, question: `Question ${skipped.length}?`, questionIndex: skipped.length,
   }));
   submitDigitalTwinEnrichAnswer.mockResolvedValue({ ok: true });
