@@ -6,10 +6,12 @@ import {
   getCosTasks,
   getTaskById,
   addTask,
+  approveTask,
   updateTask,
   challengeTask,
   resolveTaskChallenge,
   resolveTaskChallengeWithRecheck,
+  queueChallengeInvestigation,
 } from './cosTaskStore.testFixtures.js';
 import { MAX_TOTAL_SPAWNS } from '../../lib/cos/cosTaskMetadata.js';
 
@@ -81,6 +83,62 @@ describe('cosTaskStore.challengeTask / resolveTaskChallenge (#2441)', () => {
     expect(arbitration.metadata.app).toBe('app-example');
   });
 
+  it('reuses the held arbitration task and applies operator guidance before releasing it', async () => {
+    const id = await seedTask('disputed code', { app: 'app-example' });
+    const challenged = await challengeTask(id, { reason: 'scope creep', evidence: 'verified prior behavior', reviewer: 'codex' });
+    await resolveTaskChallenge(id, { outcome: 'escalated', note: 'still disputed' });
+    const held = (await getCosTasks()).tasks.find(t => t.description.includes(`Arbitrate disputed rejection on ${id}`));
+    const input = { challengedAt: challenged.metadata.challenge.challengedAt, feedback: 'Keep the check focused on transparency' };
+    const result = await queueChallengeInvestigation(id, input);
+    expect(result).toMatchObject({ taskId: held.id, alreadyQueued: false, status: 'pending' });
+    const queued = await getTaskById(held.id);
+    expect(queued.approvalRequired).toBe(false);
+    expect(queued.metadata).toMatchObject({ isInvestigation: true, useWorktree: true, openPR: true, noChangeSuccess: true, prCompletion: 'review-then-merge' });
+    expect(queued.metadata.prompt).toContain('verified prior behavior');
+    expect(queued.metadata.prompt).toContain(input.feedback);
+    expect(queued.metadata.prompt).toContain('may be stale');
+    expect((await getTaskById(id)).status).toBe('blocked');
+    const duplicate = await queueChallengeInvestigation(id, { ...input, feedback: 'Different guidance' });
+    expect(duplicate).toMatchObject({ taskId: held.id, alreadyQueued: true });
+    expect((await getTaskById(held.id)).metadata.prompt).not.toContain('Different guidance');
+  });
+
+  it('upgrades a legacy held task on approval and refuses to send it while the original worker owns the run', async () => {
+    const id = await seedTask('legacy arbitration', { app: 'app-example' });
+    await challengeTask(id, { reason: 'dispute', evidence: 'worker evidence' });
+    await resolveTaskChallenge(id, { outcome: 'escalated' });
+    const held = (await getCosTasks()).awaitingApproval[0];
+    await updateTask(held.id, { prompt: 'Decide: approve to overturn the rejection, or delete to let the rejection stand.', metadata: { useWorktree: false, openPR: false } }, 'internal');
+    mock.state.agents = { 'active-worker': { taskId: id, status: 'running' } };
+    expect((await approveTask(held.id)).code).toBe('TASK_OWNER_ACTIVE');
+    expect((await getTaskById(held.id)).approvalRequired).toBe(true);
+    mock.state.agents = {};
+    const released = await approveTask(held.id);
+    expect(released.metadata).toMatchObject({ useWorktree: true, openPR: true, prCompletion: 'review-then-merge' });
+    expect(released.metadata.prompt).toContain('worker evidence');
+    expect(released.metadata.prompt).not.toContain('approve to overturn');
+  });
+
+  it('refuses generic approval of an obsolete legacy arbitration row', async () => {
+    const id = await seedTask('finished dispute');
+    await challengeTask(id, { reason: 'dispute' });
+    await resolveTaskChallenge(id, { outcome: 'escalated' });
+    const held = (await getCosTasks()).awaitingApproval[0];
+    await updateTask(id, { status: 'completed' }, 'user');
+    expect((await approveTask(held.id)).code).toBe('NOT_CHALLENGED');
+    expect((await getTaskById(held.id)).approvalRequired).toBe(true);
+  });
+
+  it('refuses stale arbitration requests and does not release another task', async () => {
+    const id = await seedTask('stale challenge');
+    await challengeTask(id, { reason: 'old result' });
+    await resolveTaskChallenge(id, { outcome: 'escalated' });
+    const result = await queueChallengeInvestigation(id, { challengedAt: '2020-01-01T00:00:00Z' });
+    expect(result.code).toBe('NOT_CHALLENGED');
+    expect((await getCosTasks()).awaitingApproval).toHaveLength(1);
+    expect((await getTaskById(id)).status).toBe('blocked');
+  });
+
   it('refuses to resolve a task that is not under challenge', async () => {
     const id = await seedTask();
     const result = await resolveTaskChallenge(id, { outcome: 'upheld' });
@@ -135,6 +193,7 @@ describe('cosTaskStore.resolveTaskChallengeWithRecheck (#2471)', () => {
     expect(resolved.status).toBe('blocked');
     expect(resolved.metadata.challengeResolution.outcome).toBe('escalated');
     expect(resolved.metadata.challengeResolution.note).toContain('a finding still requires resolution');
+    expect(resolved.metadata.challengeResolution.findings).toContain('A failed save loses the edit.');
   });
 
   it('keeps the task challenged when a successful request returns unusable findings', async () => {
