@@ -49,10 +49,10 @@ describe('useAppOverrideActions', () => {
     const { result } = setup();
 
     await act(async () => {
-      await result.current.handleUpdateOverride('app-1', 'layered-intelligence', { providerId: null, model: null });
+      await result.current.handleUpdateOverride('app-1', 'feature-ideas', { providerId: null, model: null });
     });
 
-    expect(updateAppTaskTypeOverride).toHaveBeenCalledWith('app-1', 'layered-intelligence', { providerId: null, model: null }, { silent: true });
+    expect(updateAppTaskTypeOverride).toHaveBeenCalledWith('app-1', 'feature-ideas', { providerId: null, model: null }, { silent: true });
   });
 
   it('falls back to the app id when the app is unknown', async () => {

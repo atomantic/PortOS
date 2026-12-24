@@ -16,6 +16,7 @@ import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js'
 import { filmScript, filmSpokenLines } from '../../lib/film/filmScript.js';
 import { removeTrackTake, selectTrackTake, takeLimitReason } from '../../lib/film/soundtrack/takes.js';
 import { FILM_DIALOGUE_LINES_MAX, filmVoiceSource } from '../../lib/film/filmVoiceLines.js';
+import { ffmpegMissingError } from '../../lib/ffmpeg/missing.js';
 
 // A short breath between lines stacked in one shot.
 const LINE_GAP_SEC = 0.25;
@@ -41,7 +42,7 @@ async function mixStem(lines, out, samples, dir) {
   }
   const { appendVoiceMix, audioPad, findVoiceMixFfmpeg } = await import('../pipeline/audioMux.js');
   const { bin, reason } = await findVoiceMixFfmpeg(lines, false);
-  if (!bin) throw refuse(reason ?? 'Install FFmpeg to mix voice lines.', 'FILM_VOICE_LINES_FFMPEG', 503);
+  if (!bin) throw reason ? refuse(reason, 'FILM_VOICE_LINES_FFMPEG', 503) : ffmpegMissingError();
   const chains = [];
   appendVoiceMix(chains, lines, 0, [], { pad: audioPad(samples) });
   const result = await runFfmpegProcess({ bin, args: [

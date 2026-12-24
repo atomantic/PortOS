@@ -7,6 +7,7 @@ import {
   assertByovRuntimeInstalled,
 } from '../runtimes.js';
 import { assertRenderModeContract } from '../modeContract.js';
+import { requireFfmpeg } from '../../../lib/ffmpeg/missing.js';
 
 // Build args for the pinned MLX-Gen Wan CLI. The helper itself never downloads:
 // all base + profile weights must already be present through the UI flow.
@@ -49,11 +50,7 @@ export const buildWan22CudaArgs = async ({ model, wanModelPath, prompt, negative
       { status: 500, code: 'VIDEO_MODEL_MISCONFIGURED' },
     );
   }
-  if (!ffmpegPath) {
-    throw new ServerError('Wan 2.2 CUDA requires FFmpeg with the libx264 encoder.', {
-      status: 503, code: 'FFMPEG_MISSING',
-    });
-  }
+  requireFfmpeg(ffmpegPath);
   const args = [
     WAN22_CUDA_HELPER_SCRIPT,
     '--model-repo', model.repo,

@@ -133,6 +133,10 @@ const { musicVideoEvents } = await import('../services/musicVideo/events.js');
 const { runPromptThroughProvider, resolveProviderAndModel } = await import('../services/promptRunner.js');
 const { mediaJobEvents } = await import('../services/mediaJobQueue/index.js');
 const { __testing: autoReviewBackground } = await import('../services/musicVideo/production/autoReviewService.js');
+// The real journal: the data root is this suite's temporary one.
+const { maintenance } = await import('../lib/maintenanceAdmission.js');
+const { onAutoReviewEvent } = await import('../services/musicVideo/autonomous/autonomousReconcile.js');
+const { __autonomousProcessId } = await import('../services/musicVideo/processPins.js');
 
 registerAutoReviewCompletionListeners();
 const app = express();
@@ -692,5 +696,115 @@ describe('temporal performance evidence (#9347)', () => {
     expect(reloaded.scenes[0].performanceSpeaker).toBe('Another Singer');
     expect(run(reloaded).attempts[0].review).toEqual(run(saved).attempts[0].review);
     expect(run(reloaded).attempts[0].review.checks).toMatchObject({ lipSync: 'pass', audioSync: 'pass' });
+  });
+});
+
+describe('a maintenance hold that starts while the draft renders (#26150)', () => {
+  const endHold = () => {
+    const { hold } = maintenance.status();
+    if (hold) maintenance.resume({ id: hold.id, revision: hold.revision });
+  };
+  const beginHold = () => maintenance.begin({ reason: 'Fixture update', owner: 'Fixture' });
+  const listeners = () => maintenance.events.listenerCount('changed');
+  const verdict = async () => ({ text: JSON.stringify(h.verdicts.shift()) });
+  let idle;
+
+  beforeEach(() => {
+    idle = listeners();
+    // Ask admission, as the real provider call does.
+    runPromptThroughProvider.mockImplementation(() => maintenance.run('provider', 'music-video-auto-review', verdict, { continuation: true }));
+  });
+  afterEach(async () => {
+    endHold();
+    // The journal reports the release after an async read: let a wait a test left behind run here, not in the next test.
+    await vi.waitFor(() => expect(listeners()).toBe(idle), { timeout: 5000 });
+    await settleAutoReviewBackground();
+    runPromptThroughProvider.mockImplementation(verdict);
+  });
+
+  const heldDraft = async (setup = async () => {}) => {
+    const p = await project();
+    h.verdicts.push(PASS);
+    const runId = (await start(p.id, { maxAttempts: 1, maxGenerations: 0 })).body.run.id;
+    await setup(p.id, runId);
+    // The hold starts while the draft renders; the render itself may finish.
+    await vi.waitFor(() => expect(h.procs).toHaveLength(1), { timeout: 5000 });
+    beginHold();
+    await finishDraft(p.id, 1);
+    await vi.waitFor(() => expect(runPromptThroughProvider).toHaveBeenCalledOnce(), { timeout: 5000 });
+    await settleAutoReviewBackground();
+    return { projectId: p.id, runId };
+  };
+  const read = async (projectId) => run(await projects.getProject(projectId));
+  const shown = async (projectId) => run((await request(app).get(base(projectId))).body);
+
+  it('records no review, waits, and reviews the same draft exactly once after the hold', async () => {
+    const events = [];
+    const onReview = (event) => events.push(event);
+    musicVideoEvents.on('auto-review', onReview);
+    const { projectId, runId } = await heldDraft();
+
+    expect(await read(projectId)).toMatchObject({ status: 'running', stopReason: null, usage: { reviews: 0 },
+      attempts: [{ review: null, reviewStartedAt: null }] });
+    expect(await shown(projectId)).toMatchObject({ waitingForMaintenance: true });
+    expect(events.at(-1)).toMatchObject({ action: { type: 'wait', on: 'maintenance' }, run: { waitingForMaintenance: true } });
+    // Continue during the hold neither asks again nor adds a second wait.
+    await request(app).post(`${base(projectId)}/auto-reviews/${runId}/resume`).send({});
+    await settleAutoReviewBackground();
+    expect(runPromptThroughProvider).toHaveBeenCalledOnce();
+    expect(listeners()).toBe(idle + 1);
+
+    // A second hold starting as the first ends is waited out too.
+    const admitted = runPromptThroughProvider.getMockImplementation();
+    runPromptThroughProvider.mockImplementationOnce(() => { beginHold(); return admitted(); });
+    endHold();
+    await vi.waitFor(() => expect(runPromptThroughProvider).toHaveBeenCalledTimes(2), { timeout: 5000 });
+    await settleAutoReviewBackground();
+    expect(await read(projectId)).toMatchObject({ status: 'running', usage: { reviews: 0 } });
+
+    endHold();
+    await settled(projectId, (x) => expect(run(x).status).toBe('passed'));
+    expect(runPromptThroughProvider).toHaveBeenCalledTimes(3); // two refused, one run
+    expect(await read(projectId)).toMatchObject({ usage: { reviews: 1 } });
+    expect(await shown(projectId)).not.toHaveProperty('waitingForMaintenance');
+    expect(listeners()).toBe(idle);
+    musicVideoEvents.off('auto-review', onReview);
+  });
+
+  it('leaves an autonomous run revising its footage running', async () => {
+    const events = [];
+    const onReview = (event) => events.push(event);
+    musicVideoEvents.on('auto-review', onReview);
+    const { projectId } = await heldDraft((id, reviewId) => projects.mutateProjectRecord(id, (current) => ({ project: { ...current,
+      autonomousRun: { id: 'mvauto-example', status: 'running', processId: __autonomousProcessId(), stage: 'produce',
+        stages: { produce: { status: 'running', step: 'final-revision' } }, output: { finalAutoReviewId: reviewId, renderJobId: 'render-example', finalReviewedJobId: 'render-example' } } } })));
+    musicVideoEvents.off('auto-review', onReview);
+    // What the run's listener does with each report, awaited so a parking write has landed.
+    for (const event of events) await onAutoReviewEvent(event);
+    const { autonomousRun } = await projects.getProject(projectId);
+    expect(autonomousRun.status).toBe('running');
+    expect(autonomousRun.errorCode).toBeUndefined();
+  });
+
+  it.each([['stop', 'stopped'], ['cancel', 'canceled']])('%s ends the wait, and the run stays %s after the hold', async (action, status) => {
+    const { projectId, runId } = await heldDraft();
+    await request(app).post(`${base(projectId)}/auto-reviews/${runId}/${action}`);
+    expect(listeners()).toBe(idle);
+    endHold();
+    await settleAutoReviewBackground();
+    expect(await read(projectId)).toMatchObject({ status, usage: { reviews: 0 } });
+    expect(runPromptThroughProvider).toHaveBeenCalledOnce();
+  });
+
+  it('a refusal with the same code but no hold (low disk) still asks for a person', async () => {
+    runPromptThroughProvider.mockImplementation(async () => {
+      throw Object.assign(new Error('Example disk is nearly full'), { code: 'MAINTENANCE_HELD' });
+    });
+    const p = await project();
+    await start(p.id, { maxAttempts: 1, maxGenerations: 0 });
+    await finishDraft(p.id, 1);
+    await settled(p.id, (x) => expect(run(x)).toMatchObject({ status: 'needs-human', usage: { reviews: 1 },
+      stopReason: 'Example disk is nearly full — watch this draft yourself' }));
+    expect(listeners()).toBe(idle);
   });
 });

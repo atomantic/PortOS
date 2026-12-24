@@ -1360,7 +1360,7 @@ describe('analyzeAgentFailure — runner completion reason (COMPLETION_REASON_AN
     expect(analysis.snippet).toContain('idled out');
   });
 
-  // A programmatic-I/O run (layered-intelligence) is told NOT to touch the repo,
+  // A programmatic-I/O run (issue-watcher) is told NOT to touch the repo,
   // so "no file changes" was the wrong diagnosis and the wrong advice. Same
   // `no-changes` category so the downstream taxonomies keep classifying it, but
   // the prose has to name the payload that never landed.
@@ -1438,8 +1438,8 @@ describe('analyzeAgentFailure — runner completion reason (COMPLETION_REASON_AN
     });
     expect(analysis.message).toMatch(/interactive prompt/i);
     expect(analysis.suggestedFix).toMatch(/non-interactive/i);
-    // Category is deliberately unchanged so the auto-fix tier and the
-    // layered-intelligence failure bucket keep classifying it identically.
+    // Category is deliberately unchanged so the auto-fix tier keeps classifying
+    // it identically.
     expect(analysis.category).toBe(COMPLETION_REASON_ANALYSES['idle-no-changes'].category);
     expect(analysis.completionReason).toBe('idle-no-changes');
     expect(analysis.origin).toBe('runner');

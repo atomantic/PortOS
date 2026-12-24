@@ -311,7 +311,7 @@ describe('AppOverrideRow — per-app provider pin', () => {
 
   it('names the task pin on the Inherit option when the app pins nothing', () => {
     renderRow({
-      taskType: 'layered-intelligence',
+      taskType: 'feature-ideas',
       inheritedProviderText: INHERITED,
       providers: PROVIDERS,
       override: { enabled: true },
@@ -322,13 +322,13 @@ describe('AppOverrideRow — per-app provider pin', () => {
 
   it('clearing the provider sends explicit nulls so the app falls back to the task pin', async () => {
     const onUpdate = renderRow({
-      taskType: 'layered-intelligence',
+      taskType: 'feature-ideas',
       inheritedProviderText: INHERITED,
       providers: PROVIDERS,
       override: { enabled: true, providerId: 'claude-ollama-tui', model: 'qwen-b' },
     });
     await act(async () => { fireEvent.change(pinSelect(), { target: { value: '' } }); });
-    expect(onUpdate).toHaveBeenCalledWith('app-1', 'layered-intelligence', { providerId: null, model: null });
+    expect(onUpdate).toHaveBeenCalledWith('app-1', 'feature-ideas', { providerId: null, model: null });
   });
 
   it('switching providers drops the model pinned for the previous one', async () => {

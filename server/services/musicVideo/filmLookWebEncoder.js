@@ -1,6 +1,7 @@
 // Encodes the finishing page's browser-captured film-look frames into video with ffmpeg.
 import { mkdir, open, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { requireFfmpeg } from '../../lib/ffmpeg/missing.js';
 
 // This is specific to the finishing page, not a replacement for the shared
 // composition encoder. The browser submits only the already-admitted GPU
@@ -13,8 +14,7 @@ export async function encodeFilmLookWeb(page, { width, height, fps, durationSec 
   const frames = Math.round(durationSec * fps);
   const rawPath = `${outputPath}.web.h264`;
   const timing = { frames: 0, seekMs: 0, drawMs: 0, captureMs: 0, encodeMs: 0, gpuFrames: 0, svgFrames: 0 };
-  const ffmpeg = await findFfmpeg();
-  if (!ffmpeg) throw new Error('ffmpeg unavailable');
+  const ffmpeg = requireFfmpeg(await findFfmpeg());
   let file;
   try {
     await page.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });

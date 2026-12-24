@@ -40,7 +40,6 @@ export const SETTINGS_READ_ACCESS = Object.freeze({
   instanceAppIcon: 'open',
   instanceFeatureGroups: 'open',
   instanceFeatures: without('eidoverse.worldsRepoUrl'),
-  layeredIntelligence: 'open',
   localLlm: without(...['llama', 'mtplx', 'slotstream']
     .flatMap((runtime) => ['model', 'draftModel', 'projector'].map((key) => `${runtime}.launch.${key}`))),
   location: 'operator',

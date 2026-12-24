@@ -44,6 +44,7 @@ import { WALK_TRACK, getAnimationTrack, clampTrackFrameCount, clampTrackFps } fr
 // user-defined one, so its bounds come from the effective table.
 import { getEffectiveAnimationTracks } from './animationTrackStore.js';
 import { trackColumnLabels } from './atlasGrid.js';
+import { requireFfmpeg } from '../../lib/ffmpeg/missing.js';
 
 export { WALK_PHASES, WALK_DEFAULT_FRAME_COUNT, WALK_DEFAULT_FPS, WALK_MIN_FRAME_COUNT, WALK_MAX_FRAME_COUNT, WALK_MIN_FPS, WALK_MAX_FPS, clampFrameCount, clampFps } from './walkBounds.js';
 
@@ -1006,8 +1007,7 @@ const RAW_FRAME_PATTERN = /^source-\d{4}\.png$/;
  * (decrease-only), first 8 seconds. Returns the sorted raw PNG filenames.
  */
 export async function extractVideoFrames(videoPath, rawDir) {
-  const ffmpeg = await findFfmpeg();
-  if (!ffmpeg) throw new Error('ffmpeg not found — install ffmpeg to postprocess walk videos');
+  const ffmpeg = requireFfmpeg(await findFfmpeg());
   await ensureDir(rawDir);
   const stale = (await readdir(rawDir)).filter((n) => RAW_FRAME_PATTERN.test(n));
   await Promise.all(stale.map((n) => rmGuarded(join(rawDir, n), { force: true })));

@@ -39,7 +39,8 @@ vi.mock('../services/gitSubmodules.js', () => ({
   getSubmodules: vi.fn().mockResolvedValue([]),
   getSubmoduleOverview: vi.fn().mockResolvedValue({ submodules: [], defaultBranch: 'main' }),
   getSubmodulePaths: vi.fn().mockResolvedValue([]),
-  updateSubmodule: vi.fn().mockResolvedValue({ newCommit: 'abc', committed: false })
+  updateSubmodule: vi.fn().mockResolvedValue({ newCommit: 'abc', committed: false }),
+  commitSubmodulePointer: vi.fn().mockResolvedValue({ newCommit: 'abc', committed: true, outOfSync: false })
 }));
 
 vi.mock('../services/apps.js', () => ({
@@ -487,6 +488,18 @@ describe('git routes — submodules', () => {
 
     expect(res.status).toBe(403);
     expect(gitSubmoduleService.getSubmoduleOverview).not.toHaveBeenCalled();
+  });
+
+  it('POST /submodules/update with commitOnly records the checkout pointer and does not update', async () => {
+    gitSubmoduleService.commitSubmodulePointer.mockResolvedValue({ newCommit: 'def4567', committed: true, commitNote: 'committed on main', outOfSync: false });
+
+    const res = await request(makeApp())
+      .post('/api/git/submodules/update')
+      .send({ path: 'lib/dep', repoPath: WORKSPACE, commitOnly: true });
+
+    expect(res.status).toBe(200);
+    expect(gitSubmoduleService.commitSubmodulePointer).toHaveBeenCalledWith('lib/dep', { repoPath: WORKSPACE });
+    expect(gitSubmoduleService.updateSubmodule).not.toHaveBeenCalled();
   });
 
   it('POST /submodules/update forwards repoPath + commit and echoes the commit result', async () => {

@@ -40,6 +40,7 @@ import { pickThumbnailFrames, scoreThumbnailFrame, thumbnailCandidates } from '.
 
 import { resolveRenderVideoFile } from './render/finalRenderFile.js';
 import { getHistoryItem } from '../videoGen/history.js';
+import { requireFfmpeg } from '../../lib/ffmpeg/missing.js';
 
 const projectBuilds = admittedRenderMap('music-video-publish-kit', { noun: 'publishing kit build', link: (projectId) => `/music-video/${encodeURIComponent(projectId)}` });
 // 9:16 canvas: the full frame fitted to width over a blurred, cover-scaled copy of itself, so edge text is never cropped.
@@ -200,8 +201,7 @@ async function beginPublishKitBuild(projectId, jobId, { crop, loudnessPreset, ve
   if (crop && crop.renderHistoryId !== project.renderHistoryId) throw staleCropPreview();
   const master = await finalRenderFile(project);
   const { entry, path: masterPath } = master;
-  const ffmpeg = await findFfmpeg();
-  if (!ffmpeg) throw kitError(500, 'FFMPEG_MISSING', 'ffmpeg not found on PATH');
+  const ffmpeg = requireFfmpeg(await findFfmpeg());
   const cropPlan = crop ? await resolveCropPreview(project, master, crop) : null;
   const rect = cropPlan ? publishCropRect(crop.width, crop.height, crop.position) : null;
   const pendingFiles = new Set();
@@ -460,8 +460,7 @@ export async function capturePublishKitFrame(projectId, atSec, { sceneId } = {})
     ? await (await import('./publishKitBlenderFrame.js')).publishKitBlenderFrame(project, atSec) : null;
   const write = async () => {
     if (rendered) return copyFile(rendered, output);
-    const bin = await findFfmpeg();
-    if (!bin) throw kitError(500, 'FFMPEG_MISSING', 'ffmpeg not found on PATH');
+    const bin = requireFfmpeg(await findFfmpeg());
     const seek = frame.kind === 'still' ? [] : ['-ss', String(atSec)];
     const flip = frame.mirrored ? ['-vf', 'hflip'] : [];
     const result = await runFfmpegProcess({ bin, args: ['-hide_banner', '-loglevel', 'error', ...seek, '-i', frame.path, ...flip, '-frames:v', '1', '-y', output] });

@@ -724,7 +724,7 @@ describe('generateVideo — IC-LoRA remix arg threading (#3100)', () => {
       vi.mocked(findFfmpeg).mockResolvedValueOnce(null).mockResolvedValueOnce(null);
       await expect(generateVideo({
         ...baseIngredients, jobId: 'ing-no-ffmpeg', sourceImagePath: '/mock/images/source.png',
-      })).rejects.toMatchObject({ code: 'IC_LORA_STILL_NEEDS_FFMPEG', status: 400 });
+      })).rejects.toMatchObject({ code: 'FFMPEG_MISSING', status: 503 });
     });
 
     it.each(['missing ffmpeg', 'failed resize'])('passes the original image to the child after %s', async (failure) => {

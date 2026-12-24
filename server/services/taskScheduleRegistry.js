@@ -294,16 +294,6 @@ const TASK_INTERVAL_DEFAULTS = {
   // buildTaskInput hook never spawns a coordinator agent — hence no prompt.
   // taskMetadata holds the run caps (lib/cos/cosValidation.js clamps them).
   'error-log-triage': { type: INTERVAL_TYPES.ON_DEMAND, enabled: true, providerId: null, model: null, prompt: null, taskMetadata: Object.fromEntries(Object.entries(ERROR_LOG_TRIAGE_LIMITS).map(([key, limit]) => [key, limit.default])) },
-  // layered-intelligence is a programmatic-I/O task (agent-backed, hooked). On-demand
-  // by default; per-app scheduling (enabled/interval/provider/model) is set in the
-  // Intelligence tab and stored on the app's taskTypeOverrides['layered-intelligence'].
-  // No `prompt` field — the buildTaskInput hook renders the prompt (no
-  // DEFAULT_TASK_PROMPTS entry, so the prompt-version machinery in loadSchedule
-  // skips it). taskMetadata pins the throwaway-worktree posture: the reasoning
-  // agent runs in a worktree that is discarded without a commit/merge/PR
-  // (discardWorktree), so it can't land code — its `.agent-done` payload is the
-  // only sanctioned output (consumed by the processTaskOutput hook).
-  'layered-intelligence': { type: INTERVAL_TYPES.ON_DEMAND, enabled: true, providerId: null, model: null, prompt: null, taskMetadata: { useWorktree: true, openPR: false, discardWorktree: true } },
   // The two PROGRAMMATIC handlers. No `prompt` (PortOS performs the work itself
   // — there is no template to render and no DEFAULT_TASK_PROMPTS entry), and no
   // agent posture keys, because no agent, worktree, or PR is ever involved.
@@ -498,7 +488,6 @@ export const TASK_TYPE_DESCRIPTIONS = {
   'media-render-research': 'Research local Apple Silicon image/video models, runtimes and settings; file ready-to-work issues for improvements (no code)',
   'user-action-review': 'Review the operator-action log for repeated manual work and propose automations — file issues (default) or queue CoS tasks',
   'error-log-triage': 'Triage new stderr lines from PortOS processes — fingerprint and dedupe against issues, then queue one investigation agent per new fault',
-  'layered-intelligence': "Use app goals + performance metrics to file at most one deduplicated improvement issue; inspect read-only context and file a visibility gap when evidence is insufficient — no code",
   'music-video-autopilot': 'Turn the next unused Brain idea into a fully autonomous music video — lyrics, Suno song, mood board and video. No agent',
   'quality-audit-batch': 'Run selected quality checks sequentially using current repository evidence and saved audit settings',
   'code-animation-benchmark': 'Queue The Last Resort fixed benchmark, or its variations, for the provider and model on this card. No agent and no retyped brief',
@@ -533,10 +522,6 @@ export const TASK_TYPE_PROMPT_INFO = Object.freeze({
   'error-log-triage': Object.freeze({
     mode: 'runtime-generated',
     description: 'PortOS reads its own stderr logs, fingerprints and redacts each new fault, and dedupes it against the issue tracker with no model call. Each new fault seen at least the configured number of times queues one investigation agent on the provider and model below, up to the per-run cap; that prompt is generated from the redacted excerpt.'
-  }),
-  'layered-intelligence': Object.freeze({
-    mode: 'runtime-generated',
-    description: 'Generated for each run from the app\'s configured goals, metrics, and repository context.'
   }),
   // `programmatic` is NOT `runtime-generated`: there is no prompt at all for the
   // user to read or a hook to render. PortOS performs the work itself, so the

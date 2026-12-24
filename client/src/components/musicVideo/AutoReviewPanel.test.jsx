@@ -99,4 +99,21 @@ describe('AutoReviewPanel (#8988)', () => {
     expect(screen.getByText(/Temporal evidence: not measured/)).toBeInTheDocument();
     expect(screen.queryByText(/Temporal evidence: unavailable/)).not.toBeInTheDocument();
   });
+
+  it('says a running review waits for maintenance, after a reload and as the server reports it (#26150)', () => {
+    const running = { ...limitRun, status: 'running', stopReason: null };
+    const waiting = { ...running, waitingForMaintenance: true };
+    render(<Harness initial={{ ...baseProject, autoReviews: [waiting] }} />);
+    expect(screen.getByText('Waiting for maintenance to end…')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /continue/i })).not.toBeInTheDocument();
+
+    act(() => listeners.get('music-video:auto-review')({ projectId: 'mv-1', run: running,
+      project: { ...baseProject, autoReviews: [running] }, action: { type: 'reviewing' } }));
+    expect(screen.queryByText('Waiting for maintenance to end…')).not.toBeInTheDocument();
+    expect(screen.getByText(/Reviewing the draft/)).toBeInTheDocument();
+
+    act(() => listeners.get('music-video:auto-review')({ projectId: 'mv-1', run: waiting,
+      project: { ...baseProject, autoReviews: [waiting] }, action: { type: 'wait', on: 'maintenance' } }));
+    expect(screen.getByText('Waiting for maintenance to end…')).toBeInTheDocument();
+  });
 });

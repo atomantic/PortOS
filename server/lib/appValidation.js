@@ -1,5 +1,5 @@
 /**
- * Zod schemas for managed-app records, app integrations (Jira, DataDog), layered intelligence, app task-type overrides and app icons.
+ * Zod schemas for managed-app records, app integrations (Jira, DataDog), app task-type overrides and app icons.
  *
  * Moved out of the retired catch-all validation.js (#16828); the route family that consumes these schemas imports this module directly.
  */
@@ -7,8 +7,7 @@
 import { z } from './schema/index.js';
 import { validateAppLifecycleCommand, validateEditorCommand } from './commandSecurity.js';
 import { APP_FEATURE_IDS } from './instanceFeatureRegistry.js';
-import { emptyToUndefined, providerRefSchema, presetProviderIdSchema, partialWithoutDefaults } from './zodCompat.js';
-import { LAYERED_INTELLIGENCE_SOURCE_KEYS } from './layeredIntelligenceSourceKeys.js';
+import { emptyToUndefined, presetProviderIdSchema, partialWithoutDefaults } from './zodCompat.js';
 import { findCronExpressionError } from './cronValidation.js';
 import { INTERVAL_TYPES, decodeIntervalType, isCronExpression, isKnownIntervalType } from './cos/scheduleCadence.js';
 import { sanitizeTaskMetadata } from './cos/cosTaskMetadata.js';
@@ -119,74 +118,6 @@ export const workspaceContextParamsSchema = z.object({
 
 const taskIntervalMsSchema = z.number().int().min(60_000);
 
-// Layered Intelligence per-app config (the self-improvement loop). Off by
-// default; the loop is a user-enabled scheduled automation. `lastRunAt` is
-// server-managed run bookkeeping (cadence, not issue memory) but accepted here
-// so a round-tripped config doesn't 400. See server/services/layeredIntelligence.js.
-const LAYERED_INTELLIGENCE_SCOPES = ['app-improvement', 'app-data-gap', 'loop-meta', 'portos-self'];
-export const layeredIntelligenceConfigSchema = z.object({
-  enabled: z.boolean().optional(),
-  intervalMs: taskIntervalMsSchema.optional(),
-  providerId: providerRefSchema.nullable().optional(),
-  model: z.string().nullable().optional(),
-  sources: z.object({
-    // One optional toggle per built-in Layer-1 source; the ordered key list (and
-    // what each source means) lives in layeredIntelligenceSourceKeys.js.
-    ...Object.fromEntries(LAYERED_INTELLIGENCE_SOURCE_KEYS.map(key => [key, z.boolean().optional()])),
-    // Custom Layer-1 sources. Discriminated on `type`: a repo-relative `file`,
-    // an `http`(s) URL, or a shell `cmd`. All three carry an optional display
-    // `label`. gatherSources also re-enforces the file confinement + the
-    // http scheme + a cmd timeout at read time (defense in depth).
-    custom: z.array(z.discriminatedUnion('type', [
-      z.object({
-        type: z.literal('file'),
-        // A safe repo-relative path — reject absolute paths and `..` traversal so a
-        // custom source can't read files outside the app repo into the LLM prompt.
-        ref: z.string().min(1).max(500)
-          .refine(r => !r.startsWith('/') && !r.split(/[/\\]/).includes('..'), {
-            message: 'ref must be a repo-relative path (no leading / and no ".." segments)'
-          }),
-        label: z.string().max(120).optional()
-      }),
-      z.object({
-        type: z.literal('http'),
-        // Only http/https — gatherSources rejects any other scheme at read time too.
-        url: z.string().url().max(2000)
-          .refine(u => /^https?:\/\//i.test(u), { message: 'url must be http(s)' }),
-        label: z.string().max(120).optional()
-      }),
-      z.object({
-        type: z.literal('cmd'),
-        cmd: z.string().min(1).max(2000),
-        label: z.string().max(120).optional()
-      })
-    ])).optional()
-  }).optional(),
-  rules: z.string().max(8000).optional(),
-  allowedScopes: z.array(z.enum(LAYERED_INTELLIGENCE_SCOPES)).optional(),
-  // Engine-A hand-off: when enabled, a reasoner-marked trivial+safe proposal is
-  // also enqueued as an approval-gated CoS coding-agent task. Off by default.
-  handoff: z.object({
-    enabled: z.boolean().optional()
-  }).optional(),
-  lastRunAt: z.string().nullable().optional(),
-  lastRunSources: z.array(z.object({
-    name: z.string(),
-    chars: z.number().int().nonnegative(),
-    sentChars: z.number().int().nonnegative()
-  })).nullable().optional()
-});
-
-// Install-level Layered Intelligence settings (data/settings.json, distinct from
-// the per-app config above). `trustShellSources` unlocks full-shell custom `cmd`
-// sources for the whole install — off by default; when false/absent, custom cmd
-// sources are restricted to the allowlisted-binary + shell:false runner. See the
-// threat-model comment on runShellCommand in server/services/layeredIntelligence.js
-// (issue #2515).
-export const layeredIntelligenceSettingsSchema = z.object({
-  trustShellSources: z.boolean().optional()
-});
-
 const nativeLaunchSchema = z.object({
   label: z.string().trim().min(1).max(40),
   command: z.string().trim().min(1).max(500),
@@ -230,8 +161,7 @@ export function normalizeAppTaskInterval(interval, intervalMs) {
 const appTaskTypeOverrideFields = {
   enabled: z.boolean().optional(),
   interval: z.string().nullish(),
-  // Per-app scheduling fields for handler-backed tasks (e.g. layered-intelligence);
-  // nullable = "clear back to inherit/default".
+  // Per-app scheduling fields; nullable = "clear back to inherit/default".
   intervalMs: taskIntervalMsSchema.nullish(),
   // PRESET-ONLY: an app pin is read straight off `providers.json` by the task
   // walker, so a composite (`harness.method@service`) would name a record
@@ -342,10 +272,6 @@ export const appSchema = z.object({
   // pins both the token and the GIT_AUTHOR/GIT_COMMITTER identity to that
   // account. Empty string clears the pin.
   forgeAccount: z.string().trim().max(120).optional(),
-  // Layered Intelligence per-app config (the self-improvement loop). Full config
-  // accepted on create/update; the dedicated updateAppLayeredIntelligence merge
-  // (server/services/apps.js) preserves untouched fields on partial PATCHes.
-  layeredIntelligence: layeredIntelligenceConfigSchema.optional()
   // referenceRepos is INTENTIONALLY not part of the create/update API
   // surface. createApp() doesn't persist it and updateApp() (via the
   // omit() in appUpdateSchema) ignores it — the dedicated

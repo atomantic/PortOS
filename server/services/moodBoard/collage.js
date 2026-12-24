@@ -28,6 +28,7 @@ import { emitRecordUpdated } from '../sharing/recordEvents.js';
 import { boardItemLocalImage, squareGridDims, frameSampleTimes } from './logic.js';
 import * as store from './db.js';
 import { moodBoardItemCaption } from './styleContext.js';
+import { requireFfmpeg } from '../../lib/ffmpeg/missing.js';
 
 export const MAX_FRAMES_PER_VIDEO = 24;
 export const DEFAULT_CELL_SIZE = 512;
@@ -55,8 +56,7 @@ async function requireBoard(boardId) {
 async function sampleVideoFrames(videoFile, count, outDir, prefix, picked = null) {
   const videoPath = safeUnder(PATHS.videos, videoFile);
   if (!videoPath) throw new ServerError('Invalid video reference', { status: 400, code: 'VALIDATION_ERROR' });
-  const ffmpeg = await findFfmpeg();
-  if (!ffmpeg) throw new ServerError('ffmpeg is not installed', { status: 422, code: 'FFMPEG_MISSING' });
+  const ffmpeg = requireFfmpeg(await findFfmpeg());
   const duration = await probeVideoDuration(videoPath);
   if (!duration) throw new ServerError('Could not read that video (missing or unreadable)', { status: 422, code: 'VIDEO_UNREADABLE' });
 

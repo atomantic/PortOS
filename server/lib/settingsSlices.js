@@ -33,7 +33,6 @@ import {
   apiAccessSettingsSchema, instanceFeatureSettingsSchema, instanceFeatureGroupSettingsSchema,
 } from './instanceSettingsValidation.js';
 import { featurePrioritySettingsSchema } from './featurePriorityValidation.js';
-import { layeredIntelligenceSettingsSchema } from './appValidation.js';
 import { subscriptionCostsMapSchema, subscriptionPlanTiersMapSchema, usageApiBilledInstanceIdsSchema } from './usageValidation.js';
 import { untrustedContentSettingsSchema } from './untrustedContent.js';
 import { decisionClassifierSettingsSchema } from './decisionEngineSettings.js';
@@ -92,7 +91,6 @@ export const SETTINGS_SLICE_VALIDATORS = [
   ['imageGen.gemini', imageGenGeminiSettingsSchema.partial()],
   ['renderDefaults', renderDefaultsSettingsSchema],
   ['videoGen', videoGenSettingsSchema],
-  ['layeredIntelligence', layeredIntelligenceSettingsSchema.partial()],
   ['subscriptionCosts', subscriptionCostsMapSchema],
   ['subscriptionPlanTiers', subscriptionPlanTiersMapSchema],
   ['usageApiBilledInstanceIds', usageApiBilledInstanceIdsSchema],

@@ -22,7 +22,6 @@ import { writersRoomStore } from '../writersRoom/store.js';
 import { mediaCollectionStore } from '../mediaCollections.js';
 import { rapidReaderLibraryStore } from '../rapidReaderLibrary.js';
 import { commissionStore } from '../creativeCommissions/store.js';
-import { outcomesStore as liOutcomesStore } from '../layeredIntelligenceOutcomes.js';
 import * as gameStore from '../games/store.js';
 import * as fableLoomStore from '../fableLoom/store.js';
 import { listProjects } from '../creativeDirector/local.js';
@@ -73,7 +72,7 @@ export const preRouteStorageSteps = ({ serverDir, dataDir, smokeBoot, exit }) =>
   // but DO NOT crash the server. PortOS is single-user (AGENTS.md "Security
   // Model"); a hard exit on startup is worse than a noisy log the user can act
   // on. Returns per-store statuses for downstream telemetry; we discard them.
-  verifyCollections: () => verifyCollectionVersions([universeStore(), seriesStore(), issueStore(), conflictJournalStore(), getStoryBuilderStore(), mediaCollectionStore(), rapidReaderLibraryStore, liOutcomesStore(), commissionStore(), gameStore, fableLoomStore, ...brainCollectionStores()]),
+  verifyCollections: () => verifyCollectionVersions([universeStore(), seriesStore(), issueStore(), conflictJournalStore(), getStoryBuilderStore(), mediaCollectionStore(), rapidReaderLibraryStore, commissionStore(), gameStore, fableLoomStore, ...brainCollectionStores()]),
 });
 
 /**

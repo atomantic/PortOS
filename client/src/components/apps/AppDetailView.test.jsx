@@ -61,7 +61,6 @@ const APP_READS = {
   issues: { issues: [], reason: 'no-open-issues' },
   'lane-health': { lanes: [] },
   'launch-videos': { videos: [] },
-  'layered-intelligence': { layers: [] },
   'pull-requests': { pullRequests: [], reason: 'no-open-pull-requests' },
   'quality-history': { history: [] },
   'reference-repos': { referenceRepos: [] },
@@ -226,7 +225,7 @@ describe('AppDetailView header title', () => {
 
   it('re-opens the edit drawer on a reload carrying ?appTab and forgets the tab on close', async () => {
     getApp.mockResolvedValue(APP);
-    renderDetail('/apps/app-1/overview?appTab=intelligence');
+    renderDetail('/apps/app-1/overview?appTab=workflow');
     await screen.findByRole('heading', { level: 1, name: APP.name });
     await act(() => vi.dynamicImportSettled());
 

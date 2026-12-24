@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
-import { useNavigate, useSearchParams } from '../../../lib/router/index.js';
-import { RefreshCw, Play, PauseCircle, Sparkles, AlertTriangle, Search } from '../../icons';
+import { useSearchParams } from '../../../lib/router/index.js';
+import { RefreshCw, Play, PauseCircle, AlertTriangle, Search } from '../../icons';
 import toast from '../../ui/Toast';
 import BrailleSpinner from '../../BrailleSpinner';
 import ListLoadError from '../../ui/ListLoadError';
@@ -55,7 +55,6 @@ function CosActionButton({ onClick, busy, label, busyLabel }) {
 
 export default function AutomationTab({ app }) {
   const { id: appId, name: appName } = app;
-  const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const showParam = searchParams.get('show');
   const query = searchParams.get('q') || '';
@@ -81,8 +80,7 @@ export default function AutomationTab({ app }) {
   const [pendingBulkEnabled, setPendingBulkEnabled] = useState(null);
   const [cronEditing, setCronEditing] = useState({});
   // Only one Configure panel open at a time — a per-task disclosure holding the
-  // per-app provider/model override (and, for layered-intelligence, a link to
-  // the behavior config on the Edit App → Intelligence tab).
+  // per-app provider/model override.
   const [expandedTaskType, setExpandedTaskType] = useState(null);
 
   // The overrides and the schedule are separate resources: a failed overrides
@@ -401,7 +399,6 @@ export default function AutomationTab({ app }) {
               : overrideInterval || (globalConfig.type || 'rotation');
             const intervalSuffix = !overrideInterval && globalConfig.intervalMs ? ` (${Math.round(globalConfig.intervalMs / 3600000)}h)` : '';
             const isExpanded = expandedTaskType === taskType;
-            const isLayeredIntelligence = taskType === 'layered-intelligence';
             // The per-app pin outranks the task's Schedule pin at spawn for EVERY
             // task type (#4783), so it always counts toward "effective".
             const hasProviderOverride = hasProviderPin(override);
@@ -511,7 +508,7 @@ export default function AutomationTab({ app }) {
                   </div>
                   {managedNote && <p id={managedNoteId} className="w-full text-xs text-gray-500">{managedNote}</p>}
                 </div>
-                {/* Expanded config: per-app provider/model override (+ LI behavior link) */}
+                {/* Expanded config: per-app provider/model override */}
                 {isExpanded && (
                   <div className="border-t border-port-border pt-3 space-y-3">
                     <AppProviderPin
@@ -527,20 +524,6 @@ export default function AutomationTab({ app }) {
                       Effective provider: <span className="text-gray-300">{effectiveProviderName}</span>
                       {hasProviderOverride ? ' (app override, wins over the task default)' : globalConfig.providerId ? ' (task default)' : ''}
                     </p>
-                    {isLayeredIntelligence && (
-                      <div className="pt-1">
-                        <button
-                          onClick={() => navigate(`/apps/${appId}?edit=1&appTab=intelligence`)}
-                          className="inline-flex items-center gap-1 text-xs text-port-accent hover:underline"
-                        >
-                          <Sparkles size={12} />
-                          Configure behavior (sources, scopes, rules) →
-                        </button>
-                        <p className="text-xs text-gray-500 mt-1">
-                          Telemetry sources, allowed scopes, and guidance rules live on the Edit App → Intelligence tab.
-                        </p>
-                      </div>
-                    )}
                   </div>
                 )}
               </AppTaskCard>
