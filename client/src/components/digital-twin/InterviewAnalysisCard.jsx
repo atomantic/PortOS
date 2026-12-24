@@ -1,6 +1,7 @@
 import { FileText, Layers, BarChart3 } from '../icons';
 import CollapsibleSection from '../ui/CollapsibleSection';
 import { plural } from '../../lib/formatters';
+import { pluralize } from '../../lib/textUtils';
 
 const SKIP_REASONS = {
   invalid_filename: 'its file name is not allowed',
@@ -44,17 +45,17 @@ export default function InterviewAnalysisCard({ analysisResult }) {
       <div className="flex flex-wrap gap-2">
         {traitCount > 0 && (
           <span className="px-2 py-1 text-xs rounded-full bg-port-accent/20 text-port-accent border border-port-accent/30">
-            {traitCount} trait categories updated
+            {pluralize(traitCount, 'trait category', 'trait categories')} updated
           </span>
         )}
         {docsCreatedCount > 0 && (
           <span className="px-2 py-1 text-xs rounded-full bg-port-success/20 text-port-success border border-port-success/30">
-            {docsCreatedCount} docs created
+            {plural(docsCreatedCount, 'doc')} created
           </span>
         )}
         {docsUpdatedCount > 0 && (
           <span className="px-2 py-1 text-xs rounded-full bg-port-warning/20 text-port-warning border border-port-warning/30">
-            {docsUpdatedCount} docs updated
+            {plural(docsUpdatedCount, 'doc')} updated
           </span>
         )}
         {docsSkippedCount > 0 && (

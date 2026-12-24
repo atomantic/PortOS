@@ -4,7 +4,9 @@ import InterviewAnalysisCard from './InterviewAnalysisCard';
 
 describe('InterviewAnalysisCard', () => {
   it('lists new dimensions as the labels the prompt asks for', () => {
-    render(<InterviewAnalysisCard analysisResult={{ newDimensions: ['stress response'] }} />);
+    render(<InterviewAnalysisCard analysisResult={{ traitsUpdated: { communicationProfile: { formality: 4 } }, newDimensions: ['stress response'] }} />);
+    expect(screen.getByText('1 trait category updated')).toBeInTheDocument();
+    expect(screen.getByText('1 new dimension')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'New Dimensions' }));
     expect(screen.getByText('stress response')).toBeInTheDocument();
   });
