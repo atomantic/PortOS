@@ -5,7 +5,8 @@ const writeFileGuarded = vi.fn(async () => {});
 vi.mock('../../lib/safeUrlFetch.js', () => net);
 const writeSidecar = vi.fn(async () => true);
 vi.mock('../imageGen/imageRecords.js', () => ({ writeLocalImageSidecarIfMissing: (...args) => writeSidecar(...args) }));
-vi.mock('./db.js', () => ({ getBoard: vi.fn() }));
+const store = { getBoard: vi.fn(), applyLocalizedItemImages: vi.fn() };
+vi.mock('./db.js', () => store);
 vi.mock('../externalMediaCollection.js', () => ({ fileExternalMedia: vi.fn() }));
 vi.mock('../sharing/recordEvents.js', () => ({ emitRecordUpdated: vi.fn() }));
 vi.mock('../../lib/backupSnapshotBoundary.js', () => ({ withBackupAssetPublication: (fn) => fn() }));
@@ -16,7 +17,8 @@ vi.mock('../../lib/fileUtils.js', async (importOriginal) => ({
   writeFileGuarded: (...args) => writeFileGuarded(...args),
 }));
 
-const { localizeImageUrl } = await import('./localize.js');
+const { localizeBoardMedia, localizeImageUrl } = await import('./localize.js');
+const { applyLocalizedImageUrls } = await import('./logic.js');
 
 describe('localizeImageUrl', () => {
   beforeEach(() => {
@@ -52,5 +54,24 @@ describe('localizeImageUrl', () => {
     await expect(localizeImageUrl(`data:image/png;base64,${Buffer.from('not-an-image').toString('base64')}`))
       .rejects.toMatchObject({ status: 400, code: 'INVALID_IMAGE_DATA_URL' });
     expect(writeFileGuarded).not.toHaveBeenCalled();
+  });
+});
+
+describe('localizeBoardMedia', () => {
+  it('points only the images it saved at their local copy, and keeps the address of one it could not get', async () => {
+    const png = Buffer.from('89504e470d0a1a0a0000000d49484452', 'hex');
+    net.fetchPublicBinary.mockImplementation(async (url) => (url.includes('good') ? { buffer: png } : url.includes('page') ? { buffer: Buffer.from('<html>') } : null));
+    const saved = [];
+    writeFileGuarded.mockImplementation(async (path) => { saved.push(path.split(/[\\/]/).at(-1)); });
+    const image = (id, imageUrl) => ({ id, type: 'image', imageUrl });
+    const board = { id: 'mb-1', items: [image('a', 'https://example.com/good.png'), image('b', 'https://example.com/gone.png'),
+      image('c', 'https://example.com/page'), image('d', '/data/images/mine.png')] };
+    store.getBoard.mockResolvedValue(board);
+    store.applyLocalizedItemImages.mockImplementation(async (_id, replacements) => applyLocalizedImageUrls(board, replacements));
+
+    const result = await localizeBoardMedia('mb-1');
+    expect(result).toMatchObject({ localized: 1, failed: 2 });
+    expect(saved).toHaveLength(1);
+    expect(result.board.items.map((item) => item.imageUrl)).toEqual([`/data/images/${saved[0]}`, 'https://example.com/gone.png', 'https://example.com/page', '/data/images/mine.png']);
   });
 });
