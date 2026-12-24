@@ -33,13 +33,16 @@ export function SizeFields({ value, onChange }) {
   );
 }
 
+const SHOWN_ITEMS = 12;
 const catalogEvents = ['catalog:primitive-changed'];
 
 function ExistingItems({ type, linked, busy, onSelect }) {
   const [q, setQ] = useState('');
-  const { data, error, refetch } = useSocketResource(({ signal }) => listCatalogIngredients({ type, q, limit: 12, signal, silent: true }),
-    { events: catalogEvents, resourceKey: `${type}:${q}` });
-  const results = data?.items.filter((item) => !linked.has(item.id));
+  // Items already in the world are left out below, so ask for that many more.
+  const limit = Math.min(200, SHOWN_ITEMS + linked.size);
+  const { data, error, refetch } = useSocketResource(({ signal }) => listCatalogIngredients({ type, q, limit, signal, silent: true }),
+    { events: catalogEvents, resourceKey: `${type}:${q}:${limit}` });
+  const results = data?.items.filter((item) => !linked.has(item.id)).slice(0, SHOWN_ITEMS);
   return (
     <div className="space-y-2">
       <FormField label="Search the catalog" labelClassName={labelCls}>
