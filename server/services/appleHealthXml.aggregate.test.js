@@ -17,7 +17,7 @@ vi.mock('../lib/fileUtils.js', async () =>
 const { PATHS } = await import('../lib/fileUtils.js');
 const { ingestHealthData, readDayFile, writeDayFile } = await import('./appleHealthIngest.js');
 const { importAppleHealthXml } = await import('./appleHealthXml.js');
-const { getDailyAggregates } = await import('./appleHealthQuery.js');
+const { getAvailableMetrics, getDailyAggregates } = await import('./appleHealthQuery.js');
 
 const day = '2026-01-02';
 // The parser hands records over one stream chunk (64KiB) at a time and the
@@ -181,5 +181,19 @@ describe('XML per-record metrics across exports', () => {
       { date: day, value: 2 },
       { date: nextDay, value: 4 },
     ]);
+  });
+});
+
+describe('metric names from a real export', () => {
+  const hrv = `<Record type="HKQuantityTypeIdentifierHeartRateVariabilitySDNN" sourceName="Watch" unit="ms" startDate="${day} 08:00:00 -0800" value="45"/>`;
+
+  it('reads HRV from an XML import, also from a day stored before HRV was mapped', async () => {
+    await importXml(hrv);
+    expect(await total('heart_rate_variability_sdnn')).toBe(45);
+
+    const { metrics } = await readDayFile(day);
+    await writeDayFile(day, { date: day, metrics: { hkquantitytypeidentifierheartratevariabilitysdnn: metrics.heart_rate_variability_sdnn } });
+    expect(await total('heart_rate_variability_sdnn')).toBe(45);
+    expect(await getAvailableMetrics()).toContainEqual({ name: 'heart_rate_variability_sdnn', dayCount: 1 });
   });
 });
