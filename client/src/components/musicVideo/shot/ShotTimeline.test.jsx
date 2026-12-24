@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { cleanup, render, screen, fireEvent, within, waitFor, act } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { MemoryRouter } from '../../../lib/router/index.js';
 import ShotTimeline from './ShotTimeline.jsx';
 
 // The effect tiles paint with the render's canvas painter, which needs a real 2D canvas.
@@ -482,15 +483,43 @@ describe('ShotTimeline cold open and ending bands (#24987)', () => {
     ] }];
     render(<ShotTimeline project={{ ...project, lyricCues: [] }} activeSceneId="s2" shotName={shotName} onOpenShot={() => {}} onSeek={() => {}} cueTracks={cueTracks} />);
     const row = screen.getByRole('group', { name: 'Camera' });
+    expect(row).toHaveClass('h-7', 'pointer-coarse:h-12');
     const [open, missing] = within(row).getAllByRole('button');
     expect(open).toHaveAccessibleName('Shot s1 opens on Low POV');
     expect(open).toHaveTextContent('Low POV');
+    expect(open).toHaveClass('min-h-6', 'min-w-6', 'pointer-coarse:min-h-11');
     // Half a second is 10 px here: too narrow for its words, still named.
     expect(missing).toHaveAccessibleName('Shot s2 has no camera setup');
     expect(missing).toHaveTextContent('');
     expect(missing.className).toContain('border-port-error');
+    expect(missing).toHaveClass('min-h-6', 'min-w-6', 'pointer-coarse:min-h-11');
     missing.focus();
     await userEvent.setup().keyboard('{Enter}');
     expect(onSelect).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps fine-pointer targets at least 24x24px on cut handles and range markers while preserving coarse-pointer classes', () => {
+    render(
+      <MemoryRouter>
+        <ShotTimeline
+          project={project}
+          shotName={shotName}
+          onOpenShot={() => {}}
+          onSeek={() => {}}
+          onMoveCut={() => Promise.resolve()}
+          range={{ start: 0, end: 12 }}
+          onRangeChange={() => {}}
+        />
+      </MemoryRouter>,
+    );
+    const cut = screen.getByRole('slider', { name: 'Cut after Shot s1' });
+    expect(cut).toHaveClass('w-6', 'pointer-coarse:w-8');
+    const inMarker = screen.getByRole('slider', { name: 'In point' });
+    const outMarker = screen.getByRole('slider', { name: 'Out point' });
+    expect(inMarker).toHaveClass('h-6', 'w-6', 'pointer-coarse:w-8', 'top-0');
+    expect(outMarker).toHaveClass('h-6', 'w-6', 'pointer-coarse:w-8', 'bottom-0');
+    const lyricsLabel = document.querySelector('[data-timeline-track-label="cue:Lyrics:0"]');
+    expect(lyricsLabel).toHaveClass('h-5');
+    expect(lyricsLabel).not.toHaveClass('h-7');
   });
 });
