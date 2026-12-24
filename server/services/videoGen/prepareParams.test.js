@@ -413,24 +413,24 @@ describe('prepareVideoGenParams', () => {
 
   describe('per-chunk prompt beats (#3695)', () => {
     it('preserves nonblank beats as authored and keeps a blank entry in position as a fallback marker', async () => {
-      const prepared = await prepare({ mode: 'image', chunks: 3, chunkPrompts: ['  opens the door\n\t', '', 'the storm breaks'] });
+      const prepared = await prepare({ mode: 'image', sourceImageFile: 'frame.png', chunks: 3, chunkPrompts: ['  opens the door\n\t', '', 'the storm breaks'] });
       expect(prepared.effectiveChunkPrompts).toEqual(['  opens the door\n\t', null, 'the storm breaks']);
     });
 
     it('truncates a stale overlong list to the resolved chunk count', async () => {
       // The user typed four beats, then lowered Chunks to 2 — the extra beats
       // must not ride along and desync the list from the chain.
-      const prepared = await prepare({ mode: 'image', chunks: 2, chunkPrompts: ['a', 'b', 'c', 'd'] });
+      const prepared = await prepare({ mode: 'image', sourceImageFile: 'frame.png', chunks: 2, chunkPrompts: ['a', 'b', 'c', 'd'] });
       expect(prepared.effectiveChunkPrompts).toEqual(['a', 'b']);
     });
 
     it('leaves a short list short — uncovered chunks fall back to the main prompt', async () => {
-      const prepared = await prepare({ mode: 'image', chunks: 3, chunkPrompts: ['a'] });
+      const prepared = await prepare({ mode: 'image', sourceImageFile: 'frame.png', chunks: 3, chunkPrompts: ['a'] });
       expect(prepared.effectiveChunkPrompts).toEqual(['a']);
     });
 
     it('drops the list entirely for a single-chunk render', async () => {
-      const prepared = await prepare({ mode: 'image', chunks: 1, chunkPrompts: ['a', 'b'] });
+      const prepared = await prepare({ mode: 'image', sourceImageFile: 'frame.png', chunks: 1, chunkPrompts: ['a', 'b'] });
       expect(prepared.effectiveChunkPrompts).toBeUndefined();
     });
 
@@ -450,12 +450,12 @@ describe('prepareVideoGenParams', () => {
     it('collapses an all-blank list to undefined', async () => {
       // "every beat cleared" and "no beats sent" must persist identically —
       // otherwise a resume replays an array of nulls into the form.
-      const prepared = await prepare({ mode: 'image', chunks: 3, chunkPrompts: ['', '  ', ''] });
+      const prepared = await prepare({ mode: 'image', sourceImageFile: 'frame.png', chunks: 3, chunkPrompts: ['', '  ', ''] });
       expect(prepared.effectiveChunkPrompts).toBeUndefined();
     });
 
     it('is undefined when no beats were supplied', async () => {
-      const prepared = await prepare({ mode: 'image', chunks: 2 });
+      const prepared = await prepare({ mode: 'image', sourceImageFile: 'frame.png', chunks: 2 });
       expect(prepared.effectiveChunkPrompts).toBeUndefined();
     });
   });
@@ -579,6 +579,17 @@ describe('prepareVideoGenParams', () => {
     // Rejected here rather than in the worker: the request that named the bad
     // conditioner is the only place that can report it, and a persisted job
     // would otherwise sit in the queue only to die on dispatch.
+    it.each([['grok'], [undefined]])('refuses a start frame that is gone instead of rendering text-to-video (backend %s)', async (backend) => {
+      resolveGalleryImage.mockReturnValueOnce(null);
+      await expect(prepare({ ...(backend ? { backend } : {}), mode: 'image', sourceImageFile: 'gone.png' }))
+        .rejects.toMatchObject({ status: 400, code: 'VIDEO_SOURCE_IMAGE_MISSING' });
+    });
+
+    it.each([['grok'], [undefined]])('refuses Image mode with no start frame (backend %s)', async (backend) => {
+      await expect(prepare({ ...(backend ? { backend } : {}), mode: 'image' }))
+        .rejects.toMatchObject({ status: 400, code: 'VIDEO_SOURCE_IMAGE_REQUIRED' });
+    });
+
     it('rejects a text encoder the selected model cannot load, before staging', async () => {
       await expect(prepare(
         { textEncoderId: 'heretic-bf16' },
