@@ -374,6 +374,11 @@ export default function useLoomPlaybackState(loom, initialEpisode) {
     setActiveHoldIndex(0);
   };
 
+  // Without the video there is no main clip whose end opens the scene for answers.
+  useEffect(() => {
+    if (playbackPhase === 'entry' && !automaticCut && activePreviewMode !== 'video') enterHold();
+  }, [playbackPhase, automaticCut, activePreviewMode]);
+
   const handleVideoEnded = () => {
     if (playbackPhase === 'entry') {
       if (automaticCut) {
