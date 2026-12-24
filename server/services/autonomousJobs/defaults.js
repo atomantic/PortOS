@@ -11,7 +11,6 @@
 
 import { createHash } from 'crypto'
 import { DAY, WEEK, JOB_STRUCTURAL_FIELDS, JOB_ADDITIVE_FIELDS } from './constants.js'
-import { CLAIM_WORKFLOW_AUDIT_JOB } from './claimWorkflowAudit.js'
 import { PORTOS_CATALOG_REFRESH_JOB } from './portosCatalogRefresh.js'
 import { PORTOS_CLI_CATALOG_REFRESH_JOB } from './portosCliCatalogRefresh.js'
 import { AUTOMATION_OPTIMIZER_JOB } from './automationOptimizerJob.js'
@@ -20,7 +19,6 @@ import { AUTOMATION_OPTIMIZER_JOB } from './automationOptimizerJob.js'
  * Default job definitions
  */
 const DEFAULT_JOBS = [
-  CLAIM_WORKFLOW_AUDIT_JOB,
   {
     id: 'job-github-repo-maintenance',
     name: 'GitHub Repo Maintenance',
@@ -193,44 +191,6 @@ Phase 4 — Report:
     priority: 'LOW',
     type: 'script',
     scriptHandler: 'agent-data-cleanup',
-    lastRun: null,
-    runCount: 0,
-    createdAt: null,
-    updatedAt: null
-  },
-  {
-    id: 'job-self-diagnostics',
-    name: 'Self-Diagnostics',
-    description: 'Daily scan of CoS task-learning metrics. Surfaces any self-healing category with recorded failures (claim-work, etc.) into a single reusable GitHub summary issue marked `monitoring`, ordered by impact. Deterministic — no AI calls.',
-    category: 'self-diagnostics',
-    interval: 'daily',
-    intervalMs: DAY,
-    scheduledTime: '05:00',
-    enabled: false,
-    maintenance: true,
-    whenDisabled: 'Recurring Chief of Staff task-learning failures are not summarized into a monitoring issue.',
-    priority: 'LOW',
-    type: 'script',
-    scriptHandler: 'self-diagnostics',
-    lastRun: null,
-    runCount: 0,
-    createdAt: null,
-    updatedAt: null
-  },
-  {
-    id: 'job-brain-parity-sweep',
-    name: 'Brain Parity Sweep',
-    description: 'Audit record-level brain parity against every federating peer. The sync cycle only advances delta-log cursors, so a record silently dropped on one side leaves both installs reading "synced"; this compares ids, clocks, and a whole-brain checksum and names what diverged. Deterministic — no AI calls.',
-    category: 'brain-parity',
-    interval: 'weekly',
-    intervalMs: WEEK,
-    scheduledTime: '06:00',
-    enabled: false,
-    maintenance: true,
-    whenDisabled: 'Federated brain records are not audited for silent divergence between peers.',
-    priority: 'LOW',
-    type: 'script',
-    scriptHandler: 'brain-parity-sweep',
     lastRun: null,
     runCount: 0,
     createdAt: null,
@@ -440,11 +400,15 @@ function mergeWithDefaults(loaded) {
   // `job-moltworld-exploration` went with the Moltworld integration once
   // moltworld.io stopped accepting connections. `job-skill-curator` went with the
   // Agent Skills library (#25791). The notification center took over from the summary
-  // jobs (#25760); two of those had only stored copies left.
+  // jobs (#25760); two of those had only stored copies left. The self-diagnostics,
+  // claim-workflow audit and brain-parity sweep jobs never ran on any install, and the
+  // Jira pair had only stored copies left (#25790).
   const countBefore = loaded.jobs.length
   const retiredJobIds = new Set([
     'job-pr-reviewer', 'job-jira-sprint-manager', 'job-moltworld-exploration', 'job-skill-curator',
-    'job-daily-briefing', 'job-brain-review', 'job-goal-check-in', 'job-brain-processing', 'job-project-review'
+    'job-daily-briefing', 'job-brain-review', 'job-goal-check-in', 'job-brain-processing', 'job-project-review',
+    'job-self-diagnostics', 'job-portos-claim-workflow-audit', 'job-brain-parity-sweep',
+    'job-jira-app-maintenance', 'job-jira-ticket-implementation'
   ])
   loaded.jobs = loaded.jobs.filter(j => !retiredJobIds.has(j.id))
   let dirty = loaded.jobs.length !== countBefore

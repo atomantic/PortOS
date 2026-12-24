@@ -1,11 +1,10 @@
 // The Prompt Manager's editors and the URL shape that selects one:
-// `/prompts/:tab`, with the open record in `?stage=` / `?var=` / `?skill=`.
-import { Briefcase, FileText, Variable } from '../icons';
+// `/prompts/:tab`, with the open record in `?stage=` / `?var=`.
+import { FileText, Variable } from '../icons';
 
 export const PROMPT_TABS = [
   { id: 'stages', label: 'Stages', icon: FileText },
   { id: 'variables', label: 'Variables', icon: Variable },
-  { id: 'job-skills', label: 'Job Skills', icon: Briefcase },
 ];
 
 export const DEFAULT_PROMPT_TAB = 'stages';

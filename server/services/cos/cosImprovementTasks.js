@@ -14,7 +14,6 @@ import { sanitizeTaskMetadata, reviewerConfigMetadata } from '../../lib/cos/cosT
 import { resolveClaimReviewerConfig } from '../../lib/reviewerConfig.js';
 import { createFileWriteQueue } from '../../lib/fileWriteQueue.js';
 import { PATHS } from '../../lib/fileUtils.js';
-import { renderOrPrependSection } from '../../lib/promptSectionRenderer.js';
 import { TASK_READINESS_REASON } from '../../lib/taskReadinessReasons.js';
 import { isQueuedWithoutApp } from '../../lib/taskTargetScope.js';
 import { onDemandRequestMetadata } from '../../lib/scheduledStepOrigin.js';
@@ -32,8 +31,6 @@ import { getCodeReviewDefaults } from '../codeReview.js';
 import { appendReviewerEffortBlock, buildLocalReviewerInstructions } from './cosTaskPrompts.js';
 import { appendTaskDataInputs, resolveTaskDataInputs } from '../taskDataInputs.js';
 import { applyReleaseOptions, resolveRepoSyncBlock } from './cosTaskPreStepBlocks.js';
-import { detectIdleLeftoverBranches, formatUserActionDetectorBlock } from '../userActionDetectors.js';
-import { isFalsyMeta } from '../../lib/metadataFlags.js';
 import { finishPreflightCard, cardIdForRequest, reportPreflightStep } from '../preflightTaskCard.js';
 import { listProviders } from '../provider/providers.js';
 import { recordDeferredPerpetualDispatch } from './cosPerpetualDrain.js';
@@ -196,9 +193,9 @@ export async function queueDueInstallWideImprovementTasks({
     }
 
     const task = await generateTask(taskType, state);
-    // Hooks such as user-action-review's empty-ledger check deliberately
-    // advance their cadence while returning no task, so do not record a second
-    // execution here when the generator declines to dispatch.
+    // Hooks such as an empty-ledger skip deliberately advance their cadence
+    // while returning no task, so do not record a second execution here when
+    // the generator declines to dispatch.
     if (!task) {
       onSkip?.(taskType);
       continue;
@@ -615,8 +612,8 @@ export async function generateSelfImprovementTaskForType(taskType, state, option
   // returns `skip` when the sweep left nothing for an agent to do, which is the
   // common case on an already-clean machine and costs no provider call.
   // Programmatic pre-agent input hook (taskTypeHooks.js) — the install-wide
-  // lane mirrors the per-app one so a hook-gated type (user-action-review's
-  // empty-ledger check) can skip here too, without burning an agent. Gated to
+  // lane mirrors the per-app one so a hook-gated type (error-log-triage) can
+  // skip here too, without burning an agent. Gated to
   // INSTALL-WIDE types: a per-app hook may
   // guard on `!app`, and the synthetic `{ id: null }` row below is truthy — an
   // ungated call would march a per-app hook into resolving the PortOS repo as
@@ -627,16 +624,6 @@ export async function generateSelfImprovementTaskForType(taskType, state, option
     const inputHook = await resolveTaskInputHook({ id: null, name: 'PortOS' }, taskType, taskSchedule);
     if (inputHook.skip) return null;
     if (inputHook.hookPrompt) description = inputHook.hookPrompt;
-  }
-
-  // Operator review delivers actions/issues, never a commit.
-  // Stamp the action-output posture the way the audit file-issues path does —
-  // `noCodeOutput` is dispatch-stamped, not user-settable, so it cannot arrive
-  // from DEFAULT_TASK_INTERVALS through sanitizeTaskMetadata. Without it the
-  // completion contract tells a live-checkout agent to commit and `/do:push`.
-  if (taskType === 'user-action-review') {
-    metadata.noCodeOutput = true;
-    metadata.worktreeChangesExpected = false;
   }
 
   // Model comparison research investigates gaps, updates the local instance,
@@ -655,11 +642,7 @@ export async function generateSelfImprovementTaskForType(taskType, state, option
     }
   }
 
-  // user-action-review: render the delivery posture the operator chose
-  // (fileIssues on = tracker issues, off = queued CoS tasks).
-  description = applyUserActionDeliveryMode(description, taskType, metadata);
   description = applyReleaseOptions(description, taskType, metadata);
-  description = await applyUserActionDetectorSection(description, taskType);
 
   const repoSync = await resolveRepoSyncBlock(null, taskType, metadata);
   if (repoSync.skip) return null;
@@ -832,46 +815,3 @@ async function generateManagedAppImprovementTask(app, state, { ignoreTaskId = nu
   }
 }
 
-/**
- * user-action-review's `{userActionDelivery}` block: the operator's
- * `fileIssues` choice decides HOW proposals leave the run — filed tracker
- * issues (default) or queued CoS tasks. Resolved at dispatch, like the audit
- * mode contract, so a customized stored prompt still honors the toggle. The
- * type is not in the audit catalog (its "do work" alternative is queueing
- * tasks, not editing code), so the audit mode wrapper does not apply to it.
- */
-export function resolveUserActionDeliveryBlock(taskType, metadata) {
-  if (taskType !== 'user-action-review') return '';
-  return isFalsyMeta(metadata?.fileIssues)
-    ? 'Deliver each accepted proposal as a QUEUED CoS TASK (`POST /api/cos/tasks`, one bounded task per proposal, priority LOW unless the evidence is severe) — the operator turned off file-issues mode for this schedule. Do not file tracker issues.'
-    : 'Deliver each accepted proposal as a FILED TRACKER ISSUE in the PortOS repository (`gh issue create` with the required category and dispatch labels). This is file-issues mode, the default. Do not queue CoS tasks.';
-}
-
-/**
- * Render the delivery posture into a user-action-review prompt. Mirrors
- * `applyAuditModeWrapper`: a customized stored prompt that dropped the
- * `{userActionDelivery}` token still gets the operator's choice PREPENDED —
- * otherwise flipping fileIssues would be a silent no-op on that install.
- */
-export function applyUserActionDeliveryMode(promptTemplate, taskType, metadata) {
-  const prompt = typeof promptTemplate === 'string' ? promptTemplate : '';
-  const block = resolveUserActionDeliveryBlock(taskType, metadata);
-  if (!block) return prompt;
-  return renderOrPrependSection(prompt, '{userActionDelivery}', 'Delivery mode', block);
-}
-
-/**
- * Render leftover-branch detector findings into a user-action-review prompt.
- * A customized stored prompt that dropped `{userActionDetectors}` still gets
- * the section PREPENDED — otherwise the detector would be a silent no-op.
- */
-export async function applyUserActionDetectorSection(promptTemplate, taskType) {
-  if (taskType !== 'user-action-review') return typeof promptTemplate === 'string' ? promptTemplate : '';
-  const prompt = typeof promptTemplate === 'string' ? promptTemplate : '';
-  const findings = await detectIdleLeftoverBranches().catch((error) => {
-    console.error(`❌ user-action-review detector interpolation failed: ${error.message}`);
-    return [];
-  });
-  const block = formatUserActionDetectorBlock(findings) || 'No leftover-branch findings.';
-  return renderOrPrependSection(prompt, '{userActionDetectors}', 'Detectors', block);
-}

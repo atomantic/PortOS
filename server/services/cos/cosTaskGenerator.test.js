@@ -55,17 +55,8 @@ vi.mock('../taskSchedule.js', async (importActual) => {
       : actual.getTaskInterval(key))),
   };
 });
-const detectorMocks = vi.hoisted(() => ({
-  detectIdleLeftoverBranches: vi.fn(async () => []),
-  formatUserActionDetectorBlock: vi.fn(() => ''),
-}));
 vi.mock('../taskDataInputs.js', async original => ({
   ...await original(), resolveTaskDataInputs: vi.fn(async () => []),
-}));
-
-vi.mock('../userActionDetectors.js', () => ({
-  detectIdleLeftoverBranches: (...args) => detectorMocks.detectIdleLeftoverBranches(...args),
-  formatUserActionDetectorBlock: (...args) => detectorMocks.formatUserActionDetectorBlock(...args),
 }));
 
 import {
@@ -82,9 +73,6 @@ import {
   queueDueInstallWideImprovementTasks,
   prepareManagedAppImprovementTask,
   resolveTaskInputHook,
-  resolveUserActionDeliveryBlock,
-  applyUserActionDeliveryMode,
-  applyUserActionDetectorSection
 } from './cosImprovementTasks.js';
 import { buildJiraTicketTask, buildClaimWorkTask, resolveAppClaimReviewers } from './cosTaskClaimWork.js';
 import * as cosImprovementTasks from './cosImprovementTasks.js';
@@ -113,7 +101,7 @@ it('withholds a global PR review with no managed app target', async () => {
   expect(await cosImprovementTasks.generateSelfImprovementTaskForType('pr-reviewer', { config: {} })).toBeNull();
 });
 
-it('assembles the install-wide user-action review from its input hook without requiring a code change', async () => {
+it('assembles an install-wide task from its input hook without requiring a code change', async () => {
   const input = vi.fn(async () => ({ prompt: 'Review these recorded actions' }));
   vi.doMock('../taskTypeHooks.js', () => ({ getTaskInputHook: async () => input }));
   getTaskInterval.mockResolvedValueOnce({
@@ -123,18 +111,17 @@ it('assembles the install-wide user-action review from its input hook without re
     id: 'project-goals', label: 'Project goals', content: 'Keep synthetic work discoverable',
   }]);
   try {
-    const task = await cosImprovementTasks.generateSelfImprovementTaskForType('user-action-review', { config: {} });
+    const task = await cosImprovementTasks.generateSelfImprovementTaskForType('error-log-triage', { config: {} });
 
     expect(resolveTaskDataInputs).toHaveBeenCalledWith(['project-goals'], expect.objectContaining({
-      app: expect.objectContaining({ id: null }), taskType: 'user-action-review',
+      app: expect.objectContaining({ id: null }), taskType: 'error-log-triage',
     }));
     expect(input).toHaveBeenCalledWith(expect.objectContaining({
-      app: expect.objectContaining({ id: null }), taskType: 'user-action-review',
+      app: expect.objectContaining({ id: null }), taskType: 'error-log-triage',
     }));
     expect(task.description).toContain('Review these recorded actions');
     expect(task.description).toContain('Keep synthetic work discoverable');
-    expect(task.description).toContain(resolveUserActionDeliveryBlock('user-action-review', { fileIssues: false }));
-    expect(task.metadata).toMatchObject({ noCodeOutput: true, worktreeChangesExpected: false, approvalReason: expect.any(String) });
+    expect(task.metadata).toMatchObject({ approvalReason: expect.any(String) });
     expect(task.metadata).not.toHaveProperty('model');
   } finally {
     vi.doUnmock('../taskTypeHooks.js');
@@ -861,7 +848,7 @@ describe('buildImprovementDedupSets (#2614 — failure-blocked tasks occupy thei
   });
 
   it('queues a due install-wide task once and skips blocked or hook-declined types', async () => {
-    const generateTask = vi.fn(async (taskType) => (taskType === 'user-action-review'
+    const generateTask = vi.fn(async (taskType) => (taskType === 'error-log-triage'
       ? null
       : { id: 'generated', description: 'Global task\nwith full prompt', metadata: {} }));
     const persistTask = vi.fn(async (task) => ({ ...task, id: 'persisted-task' }));
@@ -875,12 +862,12 @@ describe('buildImprovementDedupSets (#2614 — failure-blocked tasks occupy thei
     const queued = await queueDueInstallWideImprovementTasks({
       dueTasks: [
         { taskType: 'repo-sync' },
-        { taskType: 'user-action-review' },
+        { taskType: 'error-log-triage' },
         { taskType: 'unrelated-task' }
       ],
       state: { config: {} },
       taskSchedule: {
-        INSTALL_WIDE_TASK_TYPES: new Set(['repo-sync', 'user-action-review']),
+        INSTALL_WIDE_TASK_TYPES: new Set(['repo-sync', 'error-log-triage']),
         recordExecution
       },
       existingTaskTypes,
@@ -895,7 +882,7 @@ describe('buildImprovementDedupSets (#2614 — failure-blocked tasks occupy thei
     expect(log).toHaveBeenCalledWith(expect.stringContaining('Skipping install-wide repo-sync: blocked task blocked-repo-sync'));
     expect(warn).not.toHaveBeenCalledWith(expect.stringContaining('Skipping install-wide'));
     expect(generateTask).toHaveBeenCalledTimes(1);
-    expect(generateTask).toHaveBeenCalledWith('user-action-review', { config: {} });
+    expect(generateTask).toHaveBeenCalledWith('error-log-triage', { config: {} });
     expect(persistTask).not.toHaveBeenCalled();
     expect(recordExecution).not.toHaveBeenCalled();
     expect(wake).not.toHaveBeenCalled();
@@ -960,10 +947,10 @@ describe('buildImprovementDedupSets (#2614 — failure-blocked tasks occupy thei
     const existingTaskTypes = new Set();
 
     const queued = await queueDueInstallWideImprovementTasks({
-      dueTasks: [{ taskType: 'user-action-review' }, { taskType: 'user-action-review' }],
+      dueTasks: [{ taskType: 'error-log-triage' }, { taskType: 'error-log-triage' }],
       state: { config: {} },
       taskSchedule: {
-        INSTALL_WIDE_TASK_TYPES: new Set(['user-action-review']),
+        INSTALL_WIDE_TASK_TYPES: new Set(['error-log-triage']),
         recordExecution
       },
       existingTaskTypes,
@@ -979,49 +966,14 @@ describe('buildImprovementDedupSets (#2614 — failure-blocked tasks occupy thei
     // Generator passes the full multi-line description to the store; the store
     // folds it into description: firstLine + metadata.prompt: full body (#6838).
     expect(persistTask.mock.calls[0][0]).toMatchObject({
-      id: expect.stringMatching(/^sys-install-user-action-review-/),
+      id: expect.stringMatching(/^sys-install-error-log-triage-/),
       description: 'Global task\nwith full prompt',
       metadata: {}
     });
     expect(recordExecution).toHaveBeenCalledTimes(1);
-    expect(recordExecution).toHaveBeenCalledWith('task:user-action-review');
+    expect(recordExecution).toHaveBeenCalledWith('task:error-log-triage');
     expect(wake).toHaveBeenCalledTimes(1);
-    expect(existingTaskTypes).toEqual(new Set(['user-action-review']));
-  });
-});
-
-describe('resolveUserActionDeliveryBlock (#5595)', () => {
-  it('renders the tracker-issue posture by default and the CoS-task posture when fileIssues is off', () => {
-    expect(resolveUserActionDeliveryBlock('user-action-review', { fileIssues: true })).toContain('FILED TRACKER ISSUE');
-    expect(resolveUserActionDeliveryBlock('user-action-review', {})).toContain('FILED TRACKER ISSUE');
-    expect(resolveUserActionDeliveryBlock('user-action-review', { fileIssues: false })).toContain('QUEUED CoS TASK');
-    // Metadata round-trips through COS-TASKS.md as text — string 'false' counts.
-    expect(resolveUserActionDeliveryBlock('user-action-review', { fileIssues: 'false' })).toContain('QUEUED CoS TASK');
-    expect(resolveUserActionDeliveryBlock('security', { fileIssues: false })).toBe('');
-  });
-
-  it('applyUserActionDeliveryMode substitutes the token, or PREPENDS on a customized prompt that dropped it', () => {
-    const withToken = applyUserActionDeliveryMode('Intro\n\n{userActionDelivery}\n\nOutro', 'user-action-review', {});
-    expect(withToken).toContain('FILED TRACKER ISSUE');
-    expect(withToken).not.toContain('{userActionDelivery}');
-    // A customized stored prompt without the token must still receive the
-    // operator's fileIssues choice — otherwise the toggle is a silent no-op.
-    const custom = applyUserActionDeliveryMode('My custom review prompt', 'user-action-review', { fileIssues: false });
-    expect(custom).toMatch(/^## Delivery mode\n\n.*QUEUED CoS TASK/s);
-    expect(custom).toContain('My custom review prompt');
-    // Every other task type passes through untouched.
-    expect(applyUserActionDeliveryMode('Prompt', 'security', {})).toBe('Prompt');
-  });
-
-  it('applyUserActionDetectorSection substitutes the token, or PREPENDS on a customized prompt that dropped it', async () => {
-    detectorMocks.formatUserActionDetectorBlock.mockReturnValue('LEFTOVER-FINDING');
-    const withToken = await applyUserActionDetectorSection('Intro\n\n{userActionDetectors}\n\nOutro', 'user-action-review');
-    expect(withToken).toContain('LEFTOVER-FINDING');
-    expect(withToken).not.toContain('{userActionDetectors}');
-    const custom = await applyUserActionDetectorSection('My custom review prompt', 'user-action-review');
-    expect(custom).toMatch(/^## Detectors\n\nLEFTOVER-FINDING/s);
-    expect(custom).toContain('My custom review prompt');
-    expect(await applyUserActionDetectorSection('Prompt', 'security')).toBe('Prompt');
+    expect(existingTaskTypes).toEqual(new Set(['error-log-triage']));
   });
 });
 

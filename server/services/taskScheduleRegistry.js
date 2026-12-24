@@ -266,19 +266,6 @@ const TASK_INTERVAL_DEFAULTS = {
   // work tracker before a new feature plan is filed.
   'plan-feature':         { type: INTERVAL_TYPES.ON_DEMAND, enabled: true, providerId: null, model: null, prompt: null, dataInputs: ['product-requirements', 'project-goals', 'open-issues', 'open-pull-requests', 'closed-unmerged-pull-requests'], runAfter: ['do-replan'], taskMetadata: { useWorktree: false, openPR: false, readOnly: false } },
   'repo-maintenance':     { type: INTERVAL_TYPES.ON_DEMAND, enabled: true, displayName: 'Repo Maintenance', providerId: null, model: null, prompt: null, taskMetadata: { ...NON_COMMITTING_COORDINATOR_METADATA, readOnly: false } },
-  // Same tracker-filing posture as plan-feature; the tracker Inventory step already lists issues.
-  'media-render-research': { type: INTERVAL_TYPES.ON_DEMAND, enabled: true, providerId: null, model: null, prompt: null, dataInputs: ['open-pull-requests'], taskMetadata: { useWorktree: false, openPR: false, readOnly: false } },
-  // user-action-review proposes automations from the operator-action ledger.
-  // fileIssues defaults ON (safer unattended: a filed issue over queued work);
-  // flipping it OFF makes the agent queue CoS tasks instead — either way it
-  // ships no code of its own (useWorktree/openPR off, like the other
-  // file-issues types; dispatch stamps noCodeOutput). On-demand + enabled per
-  // the AI-provider policy: a manual Run is the consent for the review's LLM
-  // run, and the empty-ledger skip in its buildTaskInput hook keeps an idle
-  // install silent. A cadence the user picks queues it once for the whole
-  // install; the hook skips every per-app dispatch, which would queue one
-  // identical global-ledger review PER app.
-  'user-action-review':  { type: INTERVAL_TYPES.ON_DEMAND, enabled: true, providerId: null, model: null, prompt: null, taskMetadata: { fileIssues: true, useWorktree: false, openPR: false } },
   // error-log-triage (#12851) triages new stderr lines from PortOS's own PM2
   // processes. Off by default the way every shipped task is: ON_DEMAND is never
   // clock-due, so a manual Run or a cadence the user picks is the consent for
@@ -471,8 +458,6 @@ export const TASK_TYPE_DESCRIPTIONS = {
   'repo-sync': 'Sync every managed app with origin — back on the default branch, pushed and pulled, merged branches/worktrees and redundant stashes cleared',
   'plan-feature': "Brainstorm one feature and file its decision-complete plan to the app's work tracker (no code)",
   'repo-maintenance': 'Review a repository as its maintainer and file actionable GitHub issues for product, codebase, performance, and CI/CD improvements',
-  'media-render-research': 'Research local Apple Silicon image/video models, runtimes and settings; file ready-to-work issues for improvements (no code)',
-  'user-action-review': 'Review the operator-action log for repeated manual work and propose automations — file issues (default) or queue CoS tasks',
   'error-log-triage': 'Triage new stderr lines from PortOS processes — fingerprint and dedupe against issues, then queue one investigation agent per new fault',
   'music-video-autopilot': 'Turn the next unused Brain idea into a fully autonomous music video — lyrics, Suno song, mood board and video. No agent',
   'quality-audit-batch': 'Run selected quality checks sequentially using current repository evidence and saved audit settings',

@@ -50,11 +50,7 @@ vi.mock('../services/cos/cos.js', () => ({
 vi.mock('../services/domainUsage.js', () => ({ getAllDomainUsageToday: vi.fn(async () => ({})) }));
 vi.mock('../services/memory/memoryEmbeddings.js', () => ({ reinitialize: vi.fn() }));
 vi.mock('../services/autonomousJobs.js', () => ({
-  LEGACY_JOB_SKILL_OVERRIDES: { 'job-example': 'example-skill' },
-  listJobSkillTemplates: vi.fn(async () => [{ name: 'example-skill', content: 'EXAMPLE-JOB-PROMPT' }]),
-  loadJobSkillTemplate: vi.fn(async () => 'EXAMPLE-JOB-PROMPT'),
   getJob: vi.fn(async () => ({ id: 'job-example', name: 'Example job' })),
-  getJobEffectivePrompt: vi.fn(async () => 'EXAMPLE-JOB-PROMPT'),
 }));
 vi.mock('../services/taskSchedule.js', () => ({
   getTaskPromptDetail: vi.fn(async () => ({ prompt: 'EXAMPLE-TASK-PROMPT', hasCustomPrompt: true })),
@@ -121,9 +117,6 @@ describe('private text in character, CoS config and prompt reads (#26188)', () =
   ];
   const REFUSED = {
     '/api/character': ['EXAMPLE-TASK-TEXT', 'EXAMPLE-TICKET-SUMMARY', '40.123456'],
-    '/api/prompts/skills/jobs': ['EXAMPLE-JOB-PROMPT'],
-    '/api/prompts/skills/jobs/example-skill': ['EXAMPLE-JOB-PROMPT'],
-    '/api/prompts/skills/jobs/example-skill/preview': ['EXAMPLE-JOB-PROMPT'],
     '/api/cos/schedule/task/example/prompt': ['EXAMPLE-TASK-PROMPT'],
   };
   const TRIMMED = ['/api/cos', '/api/cos/config'];

@@ -8,7 +8,7 @@
  */
 
 /** Task types whose "Run Now" with NO app is the REAL run (they sweep every managed app in one dispatch). Surfaced per task on `getScheduleStatus()` so the schedule UI can offer an "All apps" entry instead of forcing the app picker (which would make the install-wide lane unreachable on any install with apps). */
-export const INSTALL_WIDE_TASK_TYPES = new Set(['repo-sync', 'user-action-review', 'model-comparison-refresh', 'error-log-triage']);
+export const INSTALL_WIDE_TASK_TYPES = new Set(['repo-sync', 'model-comparison-refresh', 'error-log-triage']);
 
 // Cron handler types the queue path claims from the global scope and runs itself.
 const GLOBAL_CRON_HANDLER_TASK_TYPES = new Set(['music-video-autopilot', 'quality-audit-batch']);

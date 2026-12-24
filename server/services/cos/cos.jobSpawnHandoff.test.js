@@ -59,7 +59,7 @@ it('writes the execution before clearing the spawning guard and re-registering t
   expect(pendingCalls).toEqual(['record']);
   expect(callLog).toEqual(['record', 'clear', 'register']);
   expect(recordJobExecution).toHaveBeenCalledExactlyOnceWith(jobId);
-  expect(clearSpawningJob).toHaveBeenCalledExactlyOnceWith(jobId, { spawned: true });
+  expect(clearSpawningJob).toHaveBeenCalledExactlyOnceWith(jobId);
   expect(registerSingleJobSchedule).toHaveBeenCalledExactlyOnceWith(jobId);
 });
 
@@ -74,7 +74,7 @@ it('clears the spawning guard and re-registers even if recording fails', async (
   await setImmediate();
 
   expect(callLog).toEqual(['record', 'clear', 'register']);
-  expect(clearSpawningJob).toHaveBeenCalledExactlyOnceWith(jobId, { spawned: true });
+  expect(clearSpawningJob).toHaveBeenCalledExactlyOnceWith(jobId);
   expect(registerSingleJobSchedule).toHaveBeenCalledExactlyOnceWith(jobId);
 });
 

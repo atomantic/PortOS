@@ -118,6 +118,15 @@ export const RETIRED_FEATURES = Object.freeze([
     ]),
     tables: Object.freeze([]),
   }),
+  // The markdown job-skill overrides. Their text now lives on the jobs (#25790); the files stay until the user deletes them.
+  Object.freeze({
+    id: 'job-skill-files',
+    label: 'Job skill prompt files',
+    retiredIn: 'v10.0.0',
+    description: 'The markdown prompt overrides the Job Skills editor saved for built-in jobs. Each edited file was copied into its job\'s prompt at upgrade, so the files are only a record.',
+    dataDirs: Object.freeze(['prompts/skills/jobs']),
+    tables: Object.freeze([]),
+  }),
   // Not listed: cos/quota-burn-inflight.json, which the universe bible handlers still use
   // (services/scheduledHandlers/universeInFlight.js).
   Object.freeze({
