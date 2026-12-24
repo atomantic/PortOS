@@ -1521,3 +1521,15 @@ describe('library and cut playback (#26655)', () => {
     vi.restoreAllMocks();
   });
 });
+
+it('says that the clip records did not load, and Retry reads them without dropping an edit', async () => {
+  api.project = project({ segments: [clipSegment, stillSegment] });
+  api.getVideoHistoryByIds.mockRejectedValueOnce(new Error('offline'));
+  await renderEditor();
+  expect(screen.getByRole('alert')).toHaveTextContent('Could not load the clips of this timeline — offline');
+  fireEvent.click(screen.getByRole('button', { name: 'Remove plate.png from timeline' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+  expect(await screen.findByRole('button', { name: /^A dramatic sunrise/ })).toBeInTheDocument();
+  expect(screen.queryByRole('alert')).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Remove plate.png from timeline' })).toBeNull();
+});

@@ -60,6 +60,7 @@ export function useTimelineProjectData(projectId) {
   const [project, setProject] = useState(null);
   const [clipMetadata, setClipMetadata] = useState(() => new Map());
   const [checkedClipIds, setCheckedClipIds] = useState(() => new Set());
+  const [clipsStatus, setClipsStatus] = useState({ error: null, retrying: false });
   const [images, setImages] = useState([]);
   const [checkedImageNames, setCheckedImageNames] = useState(new Set());
   const [clipQuery, setClipQuery] = useState('');
@@ -146,9 +147,10 @@ export function useTimelineProjectData(projectId) {
     const clipIds = [...new Set((proj?.segments || []).filter(item => item.type === 'clip').map(item => item.clipId))];
     const [gallery, referencedClips] = proj ? await Promise.all([
       getGalleryImages(imageRefs, { silent: true }).catch(() => null),
-      getVideoHistoryByIds(clipIds, { silent: true }).catch(() => null),
+      getVideoHistoryByIds(clipIds, { silent: true }).catch(err => err),
     ]) : [];
     if (!isCurrent()) return;
+    setClipsStatus({ error: referencedClips instanceof Error ? referencedClips : null, retrying: false });
     if (Array.isArray(gallery)) {
       setImages(gallery);
       setCheckedImageNames(new Set(imageRefs));
@@ -186,6 +188,19 @@ export function useTimelineProjectData(projectId) {
     setMusicStatus({ loadFailure: library ? null : MUSIC_LOAD_ERROR, pending: false });
     setLoading(false);
   }, [projectId, showLanes, clearUndo]);
+
+  // Reads only the clips' records, so edits that are not saved yet stay.
+  const retryClips = useCallback(async () => {
+    const generation = refreshGenerationRef.current;
+    setClipsStatus((prev) => ({ ...prev, retrying: true }));
+    const ids = [...new Set(lanesRef.current.segments.filter(item => item.type === 'clip').map(item => item.clipId))];
+    const rows = await getVideoHistoryByIds(ids, { silent: true }).catch(err => err);
+    if (!activeRef.current || refreshGenerationRef.current !== generation) return;
+    setClipsStatus({ error: rows instanceof Error ? rows : null, retrying: false });
+    if (!Array.isArray(rows)) return;
+    setClipMetadata(previous => new Map([...previous, ...rows.map(clip => [clip.id, clip])]));
+    setCheckedClipIds(new Set(ids));
+  }, []);
 
   const retryMusic = useCallback(async () => {
     const generation = ++musicGenerationRef.current;
@@ -633,6 +648,8 @@ export function useTimelineProjectData(projectId) {
     removeFinishing,
     metaFor,
     imageFor,
+    clipsStatus,
+    retryClips,
     isSegmentMissing,
     isOverlayMissing,
     isBedMissing,
