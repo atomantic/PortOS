@@ -341,6 +341,27 @@ html[data-port-theme] [role="button"] {
   .cmdk-option-active {
     outline-color: Highlight;
   }
+
+  .port-toggle-track {
+    border: 2px solid ButtonText;
+  }
+
+  .port-toggle-track[data-checked="true"] {
+    border-color: Highlight;
+    background-color: Highlight;
+  }
+
+  .port-toggle-knob {
+    box-sizing: border-box;
+    border: 2px solid ButtonText;
+    background-color: ButtonText;
+  }
+
+  .port-toggle-track[data-checked="true"] .port-toggle-knob,
+  .port-toggle-knob[data-checked="true"] {
+    border-color: HighlightText;
+    background-color: HighlightText;
+  }
 }
 
 *:focus-visible {
