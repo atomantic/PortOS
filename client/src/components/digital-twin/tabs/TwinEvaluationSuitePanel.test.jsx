@@ -1,6 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { pressControl } from '../../../test/pressControl.js';
+import useBusyControlFocus from '../../../hooks/useBusyControlFocus.js';
 
 vi.mock('../../ui/Toast');
 
@@ -49,7 +51,7 @@ describe('TwinEvaluationSuitePanel load states', () => {
     const getTests = vi.fn().mockRejectedValue(new Error('boom'));
     renderPanel(makeSuite({ getTests }));
 
-    expect(await screen.findByRole('alert')).toHaveTextContent(/could not load the suite/i);
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not load Values-Alignment Tests — boom');
     // The empty-suite copy must NOT appear — failure and empty are distinct.
     expect(screen.queryByText(/no values-alignment suite found/i)).not.toBeInTheDocument();
 
@@ -58,7 +60,7 @@ describe('TwinEvaluationSuitePanel load states', () => {
     await userEvent.click(retry);
 
     await waitFor(() =>
-      expect(screen.queryByText(/could not load the suite/i)).not.toBeInTheDocument()
+      expect(screen.queryByText(/could not load/i)).not.toBeInTheDocument()
     );
     // Recovered into the (genuinely) empty state, not the error state.
     expect(screen.getByText(/no values-alignment suite found/i)).toBeInTheDocument();
@@ -71,8 +73,32 @@ describe('TwinEvaluationSuitePanel load states', () => {
     await waitFor(() =>
       expect(screen.getByText(/no values-alignment suite found/i)).toBeInTheDocument()
     );
-    expect(screen.queryByText(/could not load the suite/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/could not load/i)).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /retry/i })).not.toBeInTheDocument();
+  });
+});
+
+describe('TwinEvaluationSuitePanel keyboard focus', () => {
+  // `App` mounts `useBusyControlFocus` for every page.
+  const Page = ({ children }) => {
+    useBusyControlFocus();
+    return <main><section data-testid="tab">{children}</section></main>;
+  };
+
+  it('keeps the place on the page after Retry, when the read fails again and when it works', async () => {
+    const getTests = vi.fn().mockRejectedValue(new Error('boom'));
+    const user = userEvent.setup();
+    render(<Page><TwinEvaluationSuitePanel suite={makeSuite({ getTests })} renderDetail={() => null} /></Page>);
+
+    await pressControl(user, await screen.findByRole('button', { name: 'Retry' }));
+    const retry = await screen.findByRole('button', { name: 'Retry' });
+    expect(getTests).toHaveBeenCalledTimes(2);
+    expect(screen.getByTestId('tab')).toContainElement(document.activeElement);
+
+    getTests.mockResolvedValue([]);
+    await pressControl(user, retry);
+    expect(await screen.findByText(/no values-alignment suite found/i)).toBeInTheDocument();
+    expect(screen.getByTestId('tab')).toContainElement(document.activeElement);
   });
 });
 
