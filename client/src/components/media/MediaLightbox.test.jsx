@@ -9,6 +9,8 @@ const upscaleApi = vi.hoisted(() => ({ plan: vi.fn(), queue: vi.fn() }));
 vi.mock('../../services/apiImageVideo.js', async original => ({
   ...await original(),
   getImageUpscalePlan: upscaleApi.plan,
+  previewImagePrompt: () => Promise.resolve({ reviewedPromptDigest: 'digest', reviewedReferenceDigest: 'digest', reviewedReferenceImage: 'data:image/png;base64,eA==' }),
+  generateImage: () => Promise.resolve({ position: 1 }),
   queueImageUpscale: upscaleApi.queue,
 }));
 
@@ -25,6 +27,10 @@ function PromptDialog({ open, onClose, name }) {
   );
 }
 
+vi.mock('../../hooks/useImageEditChoices.js', async () => {
+  const { imageEditChoices } = await import('../../lib/imageEditChoices.js');
+  return { default: () => imageEditChoices({ backends: [{ id: 'codex' }] }) };
+});
 vi.mock('./AddToCollectionMenu', () => ({ default: () => null }));
 vi.mock('./PromptRefineModal', () => ({
   default: (props) => <PromptDialog {...props} name="Refine draft" />,
@@ -727,5 +733,58 @@ describe('MediaLightbox video source and reference images', () => {
     expect(refImg).toHaveAttribute('src', '/data/images/character.png');
     expect(screen.getByText('Uploaded for render')).toBeTruthy();
     expect(screen.getByText('One-off upload')).toBeTruthy();
+  });
+});
+
+describe('MediaLightbox image edit draft', () => {
+  const field = () => screen.getByRole('textbox', { name: 'What should change?' });
+  const editButton = () => screen.getByRole('button', { name: 'Edit', exact: true });
+
+  it('drops a sent draft even when the viewer stays open', async () => {
+    const onClose = vi.fn();
+    render(<MediaLightbox item={imageItem} onClose={onClose} />);
+    fireEvent.click(editButton());
+    fireEvent.change(field(), { target: { value: 'red coat' } });
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Create edit' })).toBeEnabled());
+    fireEvent.click(screen.getByRole('button', { name: 'Create edit' }));
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    fireEvent.click(editButton());
+    expect(field()).toHaveValue('');
+  });
+
+  it('keeps the draft through every way of leaving the panel, and starts the next item empty', () => {
+    const onClose = vi.fn();
+    const item = { ...imageItem, fileSizeBytes: 100 };
+    const referenceChoices = [{ kind: 'image', filename: 'rink.png' }];
+    const { rerender } = render(<MediaLightbox item={item} imageUpscale onClose={onClose} quickEditReferenceChoices={referenceChoices} />);
+    fireEvent.click(editButton());
+    expect(field()).toHaveFocus();
+    // Only the action row's button is named "Edit"; the form's sends by another name.
+    expect(screen.getAllByRole('button', { name: /^edit$/i })).toHaveLength(1);
+    fireEvent.change(field(), { target: { value: 'red coat' } });
+    fireEvent.change(screen.getByLabelText('Edit with'), { target: { value: 'codex' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add reference' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Page image 1' }));
+
+    const leave = [
+      () => fireEvent.click(editButton()),
+      () => fireEvent.click(screen.getByRole('button', { name: 'Close edit image' })),
+      () => fireEvent.keyDown(field(), { key: 'Escape' }),
+      () => selectTool('Upscale 2×'),
+    ];
+    for (const close of leave) {
+      close();
+      expect(screen.queryByRole('textbox', { name: 'What should change?' })).not.toBeInTheDocument();
+      fireEvent.click(editButton());
+      expect(field()).toHaveValue('red coat');
+      expect(screen.getByLabelText('Edit with')).toHaveValue('codex');
+      expect(screen.getByRole('img', { name: 'Reference image 2' })).toBeInTheDocument();
+      expect(field()).toHaveFocus();
+    }
+    expect(onClose).not.toHaveBeenCalled();
+
+    rerender(<MediaLightbox item={{ ...item, key: 'image:next.png', filename: 'next.png' }} imageUpscale onClose={onClose} />);
+    fireEvent.click(editButton());
+    expect(field()).toHaveValue('');
   });
 });
