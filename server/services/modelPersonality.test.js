@@ -151,6 +151,27 @@ describe('runPersonalityTest', () => {
     expect(await svc.getHistory()).toHaveLength(1);
   });
 
+  it('sends the self-profile and the twin traits to the picked provider only, with a retry there (#26606)', async () => {
+    loadMeta.mockResolvedValue({ traits: { bigFive: { O: 0.8 } } });
+    mockProfileRun();
+    runPromptThroughProvider.mockResolvedValueOnce({ text: alignmentText, runId: 'run-b', model: 'm', provider });
+
+    await svc.runPersonalityTest({ providerId: 'prov-1', includeAlignment: true });
+
+    const calls = runPromptThroughProvider.mock.calls.map(([args]) => args);
+    expect(calls.map((args) => args.source)).toEqual(['model-personality-profile', 'model-personality-alignment']);
+    for (const args of calls) {
+      expect(args).toMatchObject({ provider, allowFallback: false, allowModelCorrection: true });
+    }
+  });
+
+  it('fails with the picked provider\'s own error and saves nothing when the self-profile fails', async () => {
+    runPromptThroughProvider.mockRejectedValueOnce(new Error('Example server is off'));
+    await expect(svc.runPersonalityTest({ providerId: 'prov-1', includeAlignment: true })).rejects.toThrow('Example server is off');
+    expect(runPromptThroughProvider).toHaveBeenCalledTimes(1);
+    expect(await svc.getHistory()).toEqual([]);
+  });
+
   it('defaults includeAlignment from settings when the caller omits it', async () => {
     await svc.updateSettings({ defaultIncludeAlignment: false });
     mockProfileRun();
