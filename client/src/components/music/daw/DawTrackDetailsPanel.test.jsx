@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from '../../../lib/router/index.js';
 import DawTrackDetailsPanel from './DawTrackDetailsPanel.jsx';
 import {
-  deleteTrack, deleteTrackRender, getTrack, getTrackUsage, listMusicLibrary, updateTrackRender,
+  createTrack, deleteTrack, deleteTrackRender, getTrack, getTrackUsage, listMusicLibrary, listTrackStems, updateTrack, updateTrackRender,
 } from '../../../services/apiTracks.js';
 import { formatDateTime } from '../../../lib/formatters';
 
@@ -21,13 +21,15 @@ vi.mock('../../../services/apiTracks.js', async (importOriginal) => ({
   listMusicLibrary: vi.fn(async () => ({ tracks: [] })),
   listTrackSummaries: vi.fn(async () => [{ id: 'track-1', title: 'Example Song' }, { id: 'track-2', title: 'Kept Song' }]),
   updateTrackRender: vi.fn(),
+  updateTrack: vi.fn(),
+  createTrack: vi.fn(),
   deleteTrackRender: vi.fn(),
+  listTrackStems: vi.fn(),
 }));
 vi.mock('../../ui/Toast');
 vi.mock('../MusicGenPanel', () => ({ default: () => null }));
 vi.mock('../ChiptunePanel', () => ({ default: () => null }));
 vi.mock('../TrackWaveformHost', () => ({ default: () => null }));
-vi.mock('../TrackStems', () => ({ default: () => null }));
 vi.mock('../TrackSyncedLyricsPanel', () => ({ default: () => null }));
 vi.mock('../TrackMidiPanel', () => ({ default: () => null }));
 vi.mock('../ArtistPicker', () => ({ default: () => null }));
@@ -181,5 +183,21 @@ describe('DawTrackDetailsPanel keyboard focus', () => {
     expect(deleteTrackRender).toHaveBeenCalledWith('track-1', 'r1', { silent: true });
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(screen.getByRole('tabpanel')).toHaveFocus();
+  });
+
+  it('saves two stems in a row and keeps saving the open track', async () => {
+    const user = userEvent.setup();
+    listTrackStems.mockResolvedValue({ renderId: 'r1', modes: { 'vocals-2': { vocals: 'v.wav', instrumental: 'i.wav' } }, active: [] });
+    createTrack.mockImplementation(async (fields) => ({ id: `new-${fields.audioFilename}`, ...fields }));
+    updateTrack.mockResolvedValue(withAudio);
+    renderInTab();
+    await user.click(await screen.findByRole('button', { name: 'Stems' }));
+    const vocals = await screen.findByRole('button', { name: 'Save vocals as a track' });
+    await user.click(vocals);
+    await user.click(screen.getByRole('button', { name: 'Save instrumental as a track' }));
+    expect(createTrack).toHaveBeenCalledTimes(2);
+    expect(screen.getByRole('button', { name: 'Save instrumental as a track' })).toHaveFocus();
+    await user.click(screen.getByRole('button', { name: 'Save track' }));
+    expect(updateTrack).toHaveBeenCalledWith('track-1', expect.objectContaining({ title: 'Example Song', audioFilename: 'one.mp3' }), { silent: true });
   });
 });
