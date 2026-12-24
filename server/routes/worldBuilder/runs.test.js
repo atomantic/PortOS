@@ -274,6 +274,22 @@ describe('World Builder role capability (real provider checks, no doubles)', () 
     expect(project().runs).toEqual([]);
     expect(runPromptThroughProvider).not.toHaveBeenCalled();
   });
+
+  it('refuses a model that is known to be text-only for a job that looks at pictures, and lets it do the others', async () => {
+    world.providers.api.models = [{ id: 'example-text', capabilities: ['completion'] }, { id: 'example-vision', capabilities: ['completion', 'vision'] }];
+    const compose = (body) => request(app).post(`${BASE}/${ID}/runs/compose`).send(body);
+    const review = { kind: 'review', target: lamp };
+    expect((await compose({ ...review, agent: { providerId: 'api', model: 'example-text' } })).body).toMatchObject({ code: 'PROVIDER_ROLE_UNSUPPORTED',
+      error: 'example-text, the model Example API would run, cannot look at pictures, and "Checking" has to. Choose another model for it.' });
+    expect((await compose(review)).status).toBe(200);
+    // The provider's own model counts the same when none is picked.
+    world.providers.api.defaultModel = 'example-text';
+    expect((await compose(review)).body.code).toBe('PROVIDER_ROLE_UNSUPPORTED');
+    expect((await compose({ kind: 'concept', brief: 'Who works the night desk?' })).status).toBe(200);
+    // A model PortOS knows nothing about is allowed.
+    world.providers.api.models = [];
+    expect((await compose(review)).status).toBe(200);
+  });
 });
 
 describe('who does a job', () => {

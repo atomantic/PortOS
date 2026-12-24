@@ -83,18 +83,28 @@ async function pickRoleAgent(project, role, override, { providers, activeProvide
     : `No AI is chosen for ${jobName(role)}, and no provider is active.`);
 }
 
+/**
+ * What PortOS knows of an agent's eyes: 'supported', 'unsupported' or 'unknown'. A provider that can be shown
+ * pictures may run a model that cannot read them.
+ */
+async function eyesOf({ provider, agent }) {
+  const { resolvePersistentMindImageCapability } = await import('../persistent/persistentMindImageCapability.js');
+  return (await resolvePersistentMindImageCapability({ provider, model: agent.model })).status;
+}
+
+/** Whether this agent can look at pictures without host tools, as far as PortOS knows. */
+export const seesPictures = async (picked) => canReviewImages(picked.provider) && await eyesOf(picked) === 'supported';
+
 /** Who does a job in this world: `{ provider, agent, source }`, or a refusal. `override` is the run's own choice. */
 export async function resolveRoleAgent(project, role, override = null) {
   const picked = await pickRoleAgent(project, role, override, await getAllProviders());
   // The list leaves out a key the provider inherits from its gateway; a run needs it.
-  return { ...picked, provider: await getProviderById(picked.provider.id) };
-}
-
-/** Whether this agent can look at pictures without host tools, as far as PortOS knows: its provider can be shown them, and its model is known to see. */
-export async function seesPictures({ provider, agent }) {
-  if (!canReviewImages(provider)) return false;
-  const { PERSISTENT_MIND_IMAGE_CAPABILITY: { SUPPORTED }, resolvePersistentMindImageCapability } = await import('../persistent/persistentMindImageCapability.js');
-  return (await resolvePersistentMindImageCapability({ provider, model: agent.model })).status === SUPPORTED;
+  const resolved = { ...picked, provider: await getProviderById(picked.provider.id) };
+  if (WORLD_ROLES[role].capability === 'imageReview' && await eyesOf(resolved) === 'unsupported') {
+    const { model, providerName: name } = describeAgent(resolved);
+    throw refusal('PROVIDER_ROLE_UNSUPPORTED', `${model}, the model ${name} would run, cannot look at pictures, and ${jobName(role)} has to. Choose another model for it.`);
+  }
+  return resolved;
 }
 
 function describeAgent({ provider, agent, source }) {
