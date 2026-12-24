@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import useMounted from '../../../hooks/useMounted.js';
 import {
   getPostReviewReps,
   getPostRecommendations,
@@ -68,6 +69,9 @@ export default function usePostLauncherData(config, timezone) {
   // of composed sessions; the Learn page reports the failure itself).
   const [learnDecksState, setLearnDecksState] = useState({ status: 'loading', deckCount: null, dueCount: 0 });
 
+  const mountedRef = useMounted();
+  const recommendationsRequestRef = useRef(0);
+
   const loadReviewReps = useCallback(() => {
     setReviewRepsError(null);
     getPostReviewReps(5, { silent: true })
@@ -76,21 +80,30 @@ export default function usePostLauncherData(config, timezone) {
       .finally(() => setReviewRepsLoaded(true));
   }, []);
 
-  useEffect(() => {
-    let active = true;
-    loadReviewReps();
-    getPostRecommendations()
+  const loadRecommendations = useCallback(() => {
+    const requestId = ++recommendationsRequestRef.current;
+    return getPostRecommendations()
       .then(r => {
-        if (!active) return;
+        if (!mountedRef.current || requestId !== recommendationsRequestRef.current) return;
         setRecommendations(r?.recommendations || []);
         setRecentPractice(r?.recentPractice || null);
       })
       .catch(() => {
-        if (!active) return;
+        if (!mountedRef.current || requestId !== recommendationsRequestRef.current) return;
         setRecommendations([]);
         setRecentPractice(null);
       })
-      .finally(() => { if (active) setRecommendationsLoaded(true); });
+      .finally(() => {
+        if (mountedRef.current && requestId === recommendationsRequestRef.current) {
+          setRecommendationsLoaded(true);
+        }
+      });
+  }, [mountedRef]);
+
+  useEffect(() => {
+    let active = true;
+    loadReviewReps();
+    loadRecommendations();
     getMemoryItems({ silent: true })
       .then(items => { if (active) setMemoryItemsState({ status: 'ready', items: Array.isArray(items) ? items : [] }); })
       .catch(() => { if (active) setMemoryItemsState({ status: 'error', items: [] }); });
@@ -108,7 +121,7 @@ export default function usePostLauncherData(config, timezone) {
         if (active) setLearnDecksState({ status: 'error', deckCount: null, dueCount: 0 });
       });
     return () => { active = false; };
-  }, [loadReviewReps]);
+  }, [loadReviewReps, loadRecommendations]);
 
   // Only fetch Morse progress when a Morse WPM goal exists — avoids an extra
   // request on the common path. Effective WPM prefers the Farnsworth setting.
@@ -169,7 +182,7 @@ export default function usePostLauncherData(config, timezone) {
 
   return {
     quickDurationMin, setQuickDurationMin, providers, reviewReps, reviewRepsError, loadReviewReps,
-    recommendations, recommendationsLoaded, recentPractice, morseWpm, todayMinutesTotal,
+    recommendations, recommendationsLoaded, loadRecommendations, recentPractice, morseWpm, todayMinutesTotal,
     memoryItemsState, learnDecksState, learnDueCount: learnDecksState.dueCount, cognitiveProgress,
     // Everything a one-tap start chooses from has answered, even if with an error.
     drillSourcesSettled: reviewRepsLoaded && recommendationsLoaded && learnDecksState.status !== 'loading' && memoryItemsState.status !== 'loading',
