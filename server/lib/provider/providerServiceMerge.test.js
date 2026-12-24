@@ -142,6 +142,12 @@ describe('planServiceInstanceMerges refusals', () => {
     expect(plan(twoRows({ credentials: { apiKey: 'key-one' } }, { credentials: { OPENAI_API_KEY: 'key-two' } }), [])).toEqual([]);
   });
 
+  it('keeps two rows apart when a second saved key differs, so neither key is dropped', () => {
+    const held = (token) => ({ credentials: { apiKey: 'key-one', ANTHROPIC_AUTH_TOKEN: token } });
+    expect(plan(twoRows(held('token-one'), held('token-one')), [])).toHaveLength(1);
+    expect(plan(twoRows(held('token-one'), held('token-two')), [])).toEqual([]);
+  });
+
   it('sits out a row whose route is still pending, where the same route with nothing pending folds', () => {
     const providers = [{ id: 'example', type: 'api', endpoint: NIM_URL }];
     const graph = twoRows();
