@@ -38,23 +38,23 @@ async function jobInputKeys(videos) {
 }
 
 /**
- * `{ places, isReplaced, isUnlinked, usedKeys, replacedKeys, videos, collections, unreadFilmTitles, stamp }` over the whole
- * library, or null on the file backend, which has no index. While `unreadFilmTitles` names a film, one of its saved
- * versions may use a file listed here, so nothing may be deleted as unused.
+ * `{ places, isReplaced, isUnlinked, usedKeys, replacedKeys, videos, collections, unreadFilmTitles, unreadableTitles, stamp }`
+ * over the whole library, or null on the file backend, which has no index. While `unreadFilmTitles` or `unreadableTitles`
+ * names a record, it may use a file listed here, so nothing may be deleted as unused.
  */
 export async function readUnusedMedia() {
   if (isFileBackend()) return null;
   const [{ loadCompactHistory }, { listCollections }] = await Promise.all([import('./videoGen/history.js'), import('./mediaCollections.js')]);
   // Read before the index, so a change during the read shows as a new stamp.
   const stamp = await usageStamp();
-  const [{ index, candidates, unreadFilmTitles }, videos, collections] = await Promise.all([readUsage(), loadCompactHistory(), listCollections()]);
+  const [{ index, candidates, unreadFilmTitles, unreadableTitles }, videos, collections] = await Promise.all([readUsage(), loadCompactHistory(), listCollections()]);
   const used = new Set([...await jobInputKeys(videos), ...collections.filter(keptByUser).flatMap(collectionKeys)]);
   for (const [key, usages] of Object.entries(index)) if (usages.some((usage) => !usage.spare)) used.add(key);
   for (const [key, places] of Object.entries(candidates)) if (places.some((place) => place.state === 'kept')) used.add(key);
   for (const row of videos) if (row.stitchedFrom || row.timelineProjectId || isAssembledVideo({ ...row, kind: 'video' })) used.add(`video:${row.id}`);
   const isReplaced = (key) => Object.hasOwn(candidates, key) && !used.has(key);
   return {
-    videos, collections, unreadFilmTitles, stamp, usedKeys: used, isReplaced,
+    videos, collections, unreadFilmTitles, unreadableTitles, stamp, usedKeys: used, isReplaced,
     isUnlinked: (key) => !Object.hasOwn(candidates, key) && !used.has(key),
     replacedKeys: Object.keys(candidates).filter(isReplaced),
     places: (key) => (Object.hasOwn(candidates, key) ? candidates[key] : []),
@@ -66,7 +66,7 @@ export async function isStillUnused(key, unused) {
   const stamp = await usageStamp();
   if (!stamp || stamp !== unused.stamp) {
     const now = await readUnusedMedia();
-    return !now.unreadFilmTitles.length && !now.usedKeys.has(key);
+    return !now.unreadFilmTitles.length && !now.unreadableTitles.length && !now.usedKeys.has(key);
   }
   // Jobs and collections are not in the stamp.
   const { listCollections } = await import('./mediaCollections.js');
@@ -127,13 +127,13 @@ async function sizeOf(keys, fileOf) {
 }
 
 /**
- * `{ replaced, unlinked, projects, unread }` for the visible library: `{ count, bytes }` of files on this machine for
- * each group (of `project` when given), every project that has any, most first, and `unreadFilmTitles`.
+ * `{ replaced, unlinked, projects, unread, unreadable }` for the visible library: `{ count, bytes }` of files on this machine for
+ * each group (of `project` when given), every project that has any, most first, `unreadFilmTitles` and `unreadableTitles`.
  */
 export async function summarizeUnusedMedia({ project } = {}) {
   const unused = await readUnusedMedia();
   const none = { count: 0, bytes: 0 };
-  if (!unused) return { replaced: none, unlinked: none, projects: [], unread: [] };
+  if (!unused) return { replaced: none, unlinked: none, projects: [], unread: [], unreadable: [] };
   const { listGalleryImageRefs } = await import('./mediaAssetIndex/db.js');
   const images = await listGalleryImageRefs({ visibleOnly: true });
   const files = new Map([
@@ -156,6 +156,7 @@ export async function summarizeUnusedMedia({ project } = {}) {
     .map((test) => sizeOf(scope.filter(test), (key) => files.get(key))));
   return {
     replaced, unlinked, unread: unused.unreadFilmTitles.map((title) => title || 'Untitled'),
+    unreadable: unused.unreadableTitles.map((title) => title || 'Untitled'),
     projects: [...projects.values()].map(({ keys, ...row }) => ({ ...row, count: keys.size })).sort((a, b) => b.count - a.count),
   };
 }

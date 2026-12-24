@@ -26,7 +26,7 @@ describe('writers-room:work-changed', () => {
     const { properties, required, additionalProperties } = contract.payloadSchema;
     expect(required).toEqual(['workId', 'draftId', 'part']);
     expect(additionalProperties).toBe(false);
-    expect(properties.part.enum).toEqual(['body', 'soundtrack', 'finishing', 'previz', 'audioCue', 'meta', 'all', 'deleted', 'take-skipped', 'spend', 'repair-pins']);
+    expect(properties.part.enum).toEqual(['body', 'soundtrack', 'finishing', 'previz', 'audioCue', 'meta', 'all', 'deleted', 'take-skipped', 'spend', 'repair-pins', 'analysis']);
     expect(properties.draftId.type).toEqual(['string', 'null']);
   });
 });

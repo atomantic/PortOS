@@ -53,7 +53,11 @@ vi.mock('../federatedMedia/defaultRouting.js', () => ({
   enqueueUnattendedMediaJob: (...args) => enqueueMock(...args),
   hasConfiguredMediaRoute: async () => false,
 }));
-vi.mock('../pipeline/seriesAutopilot/session.js', () => ({ isAutopilotActive: () => true }));
+const cancelAutopilotMock = vi.fn();
+vi.mock('../pipeline/seriesAutopilot/session.js', () => ({
+  isAutopilotActive: () => true,
+  cancelSeriesAutopilot: (...a) => cancelAutopilotMock(...a),
+}));
 vi.mock('./videoReview.js', () => ({ videoReviewAllowsDispatch: async () => true }));
 vi.mock('./videoExecution.js', async (importOriginal) => ({
   ...await importOriginal(),
@@ -284,10 +288,11 @@ describe('stopProject', () => {
     expect(updateRunMock).toHaveBeenCalledWith('cd-1', 'r1', expect.objectContaining({ status: 'failed' }));
   });
 
-  it.each(['scene', 'scene with a queued cancellation', 'media step', 'media step with a queued cancellation', 'autopilot step'])('detaches the %s listener at Stop and dispatches again on Resume', async (kind) => {
+  it.each(['scene', 'scene with a queued cancellation', 'media step', 'media step with a queued cancellation', 'autopilot step', 'joined autopilot step'])('detaches the %s listener at Stop and dispatches again on Resume', async (kind) => {
     const isScene = kind.startsWith('scene');
     const queuedCancellation = kind.endsWith('queued cancellation');
-    const isAutopilot = kind === 'autopilot step';
+    const isAutopilot = kind.endsWith('autopilot step');
+    const joined = kind === 'joined autopilot step';
     const saved = project({ status: 'rendering', aspectRatio: '16:9', quality: 'standard',
       ...(isScene ? { treatment: { scenes: [{ sceneId: 'sc-1', order: 0, durationSeconds: 6, status: 'pending' }] } }
         : { directive: { goal: 'Create a clip' }, plan: { steps: [{
@@ -308,7 +313,7 @@ describe('stopProject', () => {
     updateRunMock.mockImplementation(async (_id, runId, patch) => Object.assign(saved.runs.find(run => run.runId === runId), patch));
     enqueueMock.mockResolvedValueOnce({ jobId: 'job-1' }).mockResolvedValueOnce({ jobId: 'job-2' });
     dispatchMock.mockResolvedValueOnce({ ok: true, longRunning: true,
-      result: isAutopilot ? { runId: 'autopilot-1' } : { jobId: 'job-1' },
+      result: isAutopilot ? { runId: 'autopilot-1', alreadyRunning: joined } : { jobId: 'job-1' },
     }).mockResolvedValueOnce({ ok: true, longRunning: true,
       result: isAutopilot ? { runId: 'autopilot-2' } : { jobId: 'job-2' },
     });
@@ -322,6 +327,9 @@ describe('stopProject', () => {
       expect(emitter.listenerCount(event)).toBe(baseline);
       mediaJobEvents.emit('canceled', { ...job, status: 'canceled' });
       if (isAutopilot) autopilotEvents.emit(event, { type: 'canceled', runId: 'autopilot-1' });
+    });
+    cancelAutopilotMock.mockImplementation((seriesId) => {
+      autopilotEvents.emit(seriesId, { type: 'canceled', runId: 'autopilot-1' });
     });
     await startCreativeDirectorProject(saved.id);
     expect(emitter.listenerCount(event)).toBe(baseline + 1);
@@ -339,6 +347,8 @@ describe('stopProject', () => {
     expect(await stopProject(saved.id)).toMatchObject({ stopped: true, jobs: 1 });
     expect(saved.status).toBe('paused');
     expect(stage.status).toBe('pending');
+    // Only a run this project started is canceled; a joined one is someone else's.
+    expect(cancelAutopilotMock.mock.calls).toEqual(isAutopilot && !joined ? [['series-1']] : []);
 
     const resume = resolveCreativeDirectorProjectCommand(saved, 'resume');
     expect(resume).toMatchObject({ outcome: 'apply', advance: true });
@@ -351,6 +361,67 @@ describe('stopProject', () => {
     expect(isScene ? enqueueMock : dispatchMock).toHaveBeenCalledTimes(2);
     expect(stage.status).toBe(isScene ? 'rendering' : 'running');
     expect(emitter.listenerCount(event)).toBe(baseline + 1);
+  });
+
+  // One autopilot plan step over a stateful project, so Stop and Resume see each other's writes.
+  const autopilotProject = () => {
+    const saved = project({ directive: { goal: 'Create a series' }, plan: { steps: [{
+      stepId: 'step-1', status: 'pending', args: { seriesId: 'series-1' }, dependsOn: [], toolName: 'pipeline_startSeriesAutopilot',
+    }] } });
+    const step = saved.plan.steps[0];
+    getProjectMock.mockImplementation(async () => structuredClone(saved));
+    updateProjectMock.mockImplementation(async (_id, patch) => Object.assign(saved, patch));
+    updatePlanStepMock.mockImplementation(async (_id, _stepId, patch) => Object.assign(step, patch));
+    recordRunMock.mockImplementation(async (_id, entry) => {
+      const run = { ...entry, runId: `run-${saved.runs.length + 1}` };
+      saved.runs.push(run);
+      return run;
+    });
+    updateRunMock.mockImplementation(async (_id, runId, patch) => Object.assign(saved.runs.find(run => run.runId === runId), patch));
+    return { saved, step };
+  };
+  const autopilotStarted = (result) => ({ ok: true, longRunning: true, result });
+
+  it('completes the stop when canceling the autopilot throws', async () => {
+    const { saved, step } = autopilotProject();
+    dispatchMock.mockResolvedValue(autopilotStarted({ runId: 'autopilot-1' }));
+    cancelAutopilotMock.mockImplementation(() => { throw new Error('cancel broke'); });
+    listJobsMock.mockReturnValue([{ id: 'j2', owner: 'creative-director:cd-1', status: 'queued' }]);
+    await startCreativeDirectorProject(saved.id);
+
+    expect(await stopProject(saved.id)).toMatchObject({ stopped: true, jobs: 1 });
+    expect(cancelAutopilotMock).toHaveBeenCalledExactlyOnceWith('series-1');
+    expect(step.status).toBe('pending');
+  });
+
+  it.each([
+    ['started', false, false],
+    ['joined', true, false],
+    ['started then resumed', false, true],
+  ])('handles a stop while the autopilot start is in flight (%s run)', async (_name, joined, resumed) => {
+    const { saved, step } = autopilotProject();
+    const startCall = Promise.withResolvers();
+    dispatchMock
+      .mockReturnValueOnce(startCall.promise)
+      .mockResolvedValueOnce(autopilotStarted({ runId: 'autopilot-2' }));
+    const baseline = autopilotEvents.listenerCount('series-1');
+    const starting = startCreativeDirectorProject(saved.id);
+    await vi.waitFor(() => expect(dispatchMock).toHaveBeenCalled());
+
+    await stopProject(saved.id);
+    if (resumed) {
+      await updateProjectMock(saved.id, resolveCreativeDirectorProjectCommand(saved, 'resume').patch);
+      await startCreativeDirectorProject(saved.id);
+      // A second start now would join the run that is about to be canceled.
+      expect(dispatchMock).toHaveBeenCalledTimes(1);
+    }
+    startCall.resolve(autopilotStarted({ runId: 'autopilot-1', alreadyRunning: joined }));
+    await starting;
+
+    expect(cancelAutopilotMock.mock.calls).toEqual(joined ? [] : [['series-1']]);
+    expect(dispatchMock).toHaveBeenCalledTimes(resumed ? 2 : 1);
+    expect(step.status).toBe(resumed ? 'running' : 'pending');
+    expect(autopilotEvents.listenerCount('series-1')).toBe(baseline + (resumed ? 1 : 0));
   });
 });
 

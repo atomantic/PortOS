@@ -567,6 +567,32 @@ describe('runScheduledCommission gates', () => {
     expect(goal).toContain('Recent dislikes: "A neon city in the rain.": too dark');
   });
 
+  it('gives the planner a note left without a like or dislike, with no stored feedback', async () => {
+    earlierSketchesMock.mockResolvedValueOnce([
+      { id: 'sketch-a', run_id: 'run-a', premise: 'A paper boat.', rating: null, note: 'Make it darker.', rated_at: new Date('2026-08-02T00:00:00Z') },
+    ]);
+    getCommissionMock.mockResolvedValue(videoCommission());
+    await runScheduledCommission('commission-1');
+    expect(createProjectMock.mock.calls.at(-1)[0].directive.goal).toContain('Recent remarks: "A paper boat.": Make it darker.');
+  });
+
+  it.each([
+    [3, ['newest like', 'the remark', 'oldest like']],
+    [2, ['newest like', 'the remark']],
+    [0, []],
+  ])('places a remark between two rated results by date, in a window of %s', async (feedbackWindow, included) => {
+    earlierSketchesMock.mockResolvedValueOnce([
+      { id: 'sketch-b', run_id: 'run-b', premise: '', rating: null, note: 'the remark', rated_at: new Date('2026-08-02T00:00:00Z') },
+    ]);
+    getCommissionMock.mockResolvedValue(videoCommission({ feedbackWindow, feedback: [
+      { id: 'cfeedback-run-a', rating: 'up', note: 'oldest like', at: '2026-08-01T00:00:00.000Z' },
+      { id: 'cfeedback-run-c', rating: 'up', note: 'newest like', at: '2026-08-03T00:00:00.000Z' },
+    ] }));
+    await runScheduledCommission('commission-1');
+    const { goal } = createProjectMock.mock.calls.at(-1)[0].directive;
+    for (const note of ['newest like', 'the remark', 'oldest like']) expect(goal.includes(note)).toBe(included.includes(note));
+  });
+
   it.each([[0, 25], [1, 35]])('steers a music recipe by the last %s reactions', async (feedbackWindow, explorationPercent) => {
     getCommissionMock.mockResolvedValue(videoCommission({
       targetAbility: 'music', brief: { intent: 'ambient', musicTaste: { source: 'digital-twin', explorationPercent: 25 } },

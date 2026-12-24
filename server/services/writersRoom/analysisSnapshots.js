@@ -4,6 +4,7 @@ import { PATHS, atomicWrite, ensureDir, safeJSONParse, tryReadFile, rmGuarded } 
 import { ANALYSIS_KINDS } from '../../lib/writersRoomPresets.js';
 import { createRevisionCache, fileRevision } from '../../lib/fileRevisionCache.js';
 import { createRecordWriteQueue } from '../../lib/fileWriteQueue.js';
+import { writersRoomEvents } from '../writersRoomEvents.js';
 import { assertValidWorkId, nowIso } from './_shared.js';
 
 // Analysis id == kind. Each work keeps at most one snapshot per kind on disk
@@ -26,7 +27,11 @@ const analysisPath = (workId, id) => join(analysisDir(workId), `${id}.json`);
 export async function listAnalysisIds(workId) {
   const dir = analysisDir(workId);
   await ensureDir(dir);
-  const entries = await readdir(dir, { withFileTypes: true }).catch(() => []);
+  // A directory that cannot be listed must not read as "no analyses": media cleanup deletes on that answer.
+  const entries = await readdir(dir, { withFileTypes: true }).catch((err) => {
+    if (err.code === 'ENOENT') return [];
+    throw err;
+  });
   return entries
     .filter((e) => e.isFile() && e.name.endsWith('.json'))
     .map((e) => e.name.replace(/\.json$/, ''))
@@ -68,6 +73,8 @@ export const withAnalysisLock = createRecordWriteQueue();
 export async function saveAnalysis(workId, snapshot) {
   await ensureDir(analysisDir(workId));
   await atomicWrite(analysisPath(workId, snapshot.id), snapshot);
+  // Analysis files move no database row, so this is how the media usage index hears of a new scene picture.
+  writersRoomEvents.emit('work-changed', { workId, draftId: snapshot.draftVersionId ?? null, part: 'analysis' });
 }
 
 // ---------- startup recovery ----------

@@ -16,7 +16,8 @@
  *
  * Built on demand and cached until a source table or file changes (a cheap
  * count/updated_at fingerprint), so repeat reads cost one small query. A Writers
- * Room draft body write also drops the Film rows: a synced text lands after its row.
+ * Room draft body write also drops the Film rows (a synced text lands after its row), and a saved analysis the
+ * storyboard scene pictures (analysis files move no row).
  */
 import { join } from 'node:path';
 import { stat } from 'node:fs/promises';
@@ -124,6 +125,11 @@ const USAGE_SOURCES = Object.freeze([
       || '|' || (SELECT count(*) || ':' || COALESCE(md5(string_agg(v.id || ':' || COALESCE(v.content_hash, ''), ',' ORDER BY v.id)), '')
         FROM writers_room_draft_versions v JOIN writers_room_works w ON w.id = v.work_id WHERE w.deleted = FALSE)`,
     href: (id) => `/film/${enc(id)}`, locate: filmTakeRole, candidates: filmCandidates },
+  // Scene pictures sit in each work's analysis files; the `work-changed` listener below covers a change to those.
+  { source: 'writers-room-scene', label: 'Writers Room storyboard',
+    load: async () => (await import('./writersRoom/sceneImageUsage.js')).listSceneImageUsageRows(),
+    fingerprint: `SELECT count(*) || ':' || COALESCE(max(updated_at)::text, '') FROM writers_room_works WHERE deleted = FALSE`,
+    href: (id) => `/writers-room/works/${enc(id)}`, locate: () => ({ role: 'Scene picture' }) },
   { source: 'album', label: 'Album', ...table('albums', { titleSql: 'title' }), href: (id) => `/music/albums/${enc(id)}` },
   { source: 'artist', label: 'Artist', ...table('artists'), href: (id) => `/music/artists/${enc(id)}` },
   { source: 'author', label: 'Author', ...table('authors'), href: (id) => `/authors/${enc(id)}` },
@@ -157,6 +163,11 @@ const USAGE_SOURCES = Object.freeze([
       role: path[1] === 'renderHistoryId' ? 'Final render' : path[1] === 'scenes' && typeof path[2] === 'number' ? `Shot ${path[2] + 1}` : null,
     }) },
 ]);
+
+// The character sheet picked for a built-in style lives in settings, so it has no SQL fingerprint.
+const STYLE_SOURCE = Object.freeze({ source: 'music-video-style', label: 'Music Video character style',
+  href: () => '/music-video', locate: () => ({ role: 'Character sheet' }) });
+const styleRows = async () => (await import('./musicVideo/characterStyles.js')).listCharacterStyleUsageRows();
 
 const CATALOG_LIBRARIES = { character: ['/casting', 'Casting'], place: ['/environments', 'Environment'], object: ['/objects', 'Object'] };
 
@@ -374,7 +385,7 @@ function extractVideoTimelineEntries(projects, videos) {
 }
 
 // Merge order matches the original sequential buildIndex: USAGE_SOURCES, then
-// catalog_ingredient_media, then video-timeline.
+// catalog_ingredient_media, then video-timeline; the settings-held styles last.
 const ALL_SOURCES = Object.freeze([
   ...USAGE_SOURCES.map((spec) => ({
     key: spec.source,
@@ -383,16 +394,20 @@ const ALL_SOURCES = Object.freeze([
   })),
   { key: CATALOG_MEDIA_KEY, fetch: fetchCatalogMediaRows, extract: extractCatalogMediaEntries },
   { key: VIDEO_TIMELINE_KEY, fetch: fetchVideoTimelineRows, extract: extractVideoTimelineEntries },
+  { key: STYLE_SOURCE.source, fetch: styleRows, extract: (rows, videos) => extractUsageSourceEntries(STYLE_SOURCE, rows, videos) },
 ]);
 
 async function fingerprint() {
   const sql = [...USAGE_SOURCES.map((s) => s.fingerprint), CATALOG_MEDIA_FINGERPRINT]
     .map((q, i) => `SELECT ${i} AS i, (${q}) AS f`).join(' UNION ALL ');
-  const [{ rows }, videoHistory, videoProjects] = await Promise.all([
+  const [{ rows }, videoHistory, videoProjects, styles] = await Promise.all([
     query(sql),
     fileStamp(VIDEO_HISTORY_FILE()),
     fileStamp(VIDEO_PROJECTS_FILE()),
+    styleRows(),
   ]);
+  // The picks themselves, not the settings file's size and time: a cleared pick always reads as a change.
+  const styleStamp = styles.some((row) => row.unreadable) ? null : JSON.stringify(styles);
   const byIndex = new Map();
   for (const row of rows) byIndex.set(Number(row.i), row.f ?? null);
   const sources = new Map();
@@ -401,10 +416,12 @@ async function fingerprint() {
   });
   sources.set(CATALOG_MEDIA_KEY, byIndex.has(USAGE_SOURCES.length) ? byIndex.get(USAGE_SOURCES.length) : null);
   sources.set(VIDEO_TIMELINE_KEY, videoProjects);
+  sources.set(STYLE_SOURCE.source, styleStamp);
   const overall = JSON.stringify([
     rows.slice().sort((a, b) => a.i - b.i).map((r) => r.f),
     videoHistory,
     videoProjects,
+    styleStamp,
   ]);
   return { overall, videoHistory, sources };
 }
@@ -445,7 +462,8 @@ async function buildIndex(fp, snapshot) {
     : ALL_SOURCES.filter((source) => {
       const nextStamp = fp.sources.get(source.key);
       const prev = snapshot.slices.get(source.key);
-      return !prev || nextStamp == null || prev.stamp !== nextStamp;
+      // A file that could not be read may be repaired without moving its stamp.
+      return !prev || nextStamp == null || prev.stamp !== nextStamp || prev.unreadable.length > 0;
     });
 
   let videos;
@@ -468,6 +486,8 @@ async function buildIndex(fp, snapshot) {
       // Titles of records whose files are not all known yet (Film: a synced script still on its way).
       pending: fetchedRows[i].filter((row) => row.textPending).map((row) => row.title),
       unread: fetchedRows[i].filter((row) => row.textPending || row.earlierTextPending).map((row) => row.title),
+      // Titles of records with a file that cannot be read, so what they use is not known.
+      unreadable: fetchedRows[i].filter((row) => row.unreadable).map((row) => row.title),
     });
   });
 
@@ -475,6 +495,7 @@ async function buildIndex(fp, snapshot) {
     ...mergeSlices(nextSlices),
     pendingFilmTitles: nextSlices.get('film')?.pending ?? [],
     unreadFilmTitles: nextSlices.get('film')?.unread ?? [],
+    unreadableTitles: [...nextSlices.values()].flatMap((slice) => slice.unreadable),
     videos,
     videoHistoryStamp: fp.videoHistory,
     slices: nextSlices,
@@ -503,13 +524,14 @@ export function invalidateMediaUsageCache() {
 }
 registerDbRestoreCacheReset(invalidateMediaUsageCache);
 
-// A synced script's text lands after its row, so the Film fingerprint does not move for it.
-// Other sources keep their slices; a build in flight may have read the old text, so it is orphaned.
+// A synced script's text lands after its row, and analysis files have no row, so no fingerprint moves for either.
+// Other sources keep their slices; a build in flight may have read the old files, so it is orphaned.
+const SOURCE_BY_PART = { body: 'film', analysis: 'writers-room-scene' };
 writersRoomEvents.on('work-changed', ({ part }) => {
-  if (part !== 'body') return;
+  if (!Object.hasOwn(SOURCE_BY_PART, part)) return;
   generation += 1;
   cached = null;
-  sourceCache.delete('film');
+  sourceCache.delete(SOURCE_BY_PART[part]);
   building = null;
 });
 
@@ -520,15 +542,15 @@ export async function getMediaUsageIndex() {
 
 /**
  * The index, `candidates` (`{ key: [{ ref, source, label, id, title, role, href, state, by }] }`, see mediaUsageCandidates.js) and
- * `pendingFilmTitles` (the active text is not on this machine yet) and `unreadFilmTitles` (any saved version's is not), all from
- * the same build.
+ * `pendingFilmTitles` (the active text is not on this machine yet), `unreadFilmTitles` (any saved version's is not) and
+ * `unreadableTitles` (a file naming its media cannot be read), all from the same build.
  */
 export async function readUsage() {
   // The file backend and test runners have no Postgres to scan (the same
   // escape hatch as mediaAssetIndex), so nothing reads as used there.
-  if (isFileBackend()) return { index: {}, candidates: {}, pendingFilmTitles: [], unreadFilmTitles: [] };
+  if (isFileBackend()) return { index: {}, candidates: {}, pendingFilmTitles: [], unreadFilmTitles: [], unreadableTitles: [] };
   const fp = await fingerprint();
-  if (cached?.stamp === fp.overall) return cached;
+  if (cached?.stamp === fp.overall && !cached.unreadableTitles.length) return cached;
   if (building?.stamp === fp.overall) return building.promise;
   const builtGeneration = generation;
   const seq = ++buildSeq;
@@ -540,7 +562,7 @@ export async function readUsage() {
   const promise = buildIndex(fp, snapshot).then((result) => {
     if (builtGeneration === generation && seq >= latestPublishedSeq) {
       latestPublishedSeq = seq;
-      cached = { stamp: fp.overall, index: result.index, candidates: result.candidates, pendingFilmTitles: result.pendingFilmTitles, unreadFilmTitles: result.unreadFilmTitles };
+      cached = { stamp: fp.overall, index: result.index, candidates: result.candidates, pendingFilmTitles: result.pendingFilmTitles, unreadFilmTitles: result.unreadFilmTitles, unreadableTitles: result.unreadableTitles };
       cachedVideos = result.videos;
       cachedVideoHistoryStamp = result.videoHistoryStamp;
       sourceCache = result.slices;
@@ -556,7 +578,8 @@ export async function readUsage() {
 /** Changes when a record that can use media changes; null when that cannot be told. Deleting a video alone leaves it as it was. */
 export async function usageStamp() {
   const stamps = [...(await fingerprint()).sources.values()];
-  return stamps.includes(null) ? null : JSON.stringify(stamps);
+  // `generation` moves for the announced changes no fingerprint sees.
+  return stamps.includes(null) ? null : JSON.stringify([generation, ...stamps]);
 }
 
 const describe = (u) => [u.title ? `${u.label} "${u.title}"` : u.label, u.role].filter(Boolean).join(' ');

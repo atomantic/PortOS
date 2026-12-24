@@ -231,15 +231,29 @@ async function resolveCommissionSeeds(commission) {
 
 const RATED_RESULT_MAX = 160;
 
-// Each reaction with what it was about, from the ideas this machine kept of earlier runs.
+// Each reaction with what it was about, from the ideas this machine kept of earlier runs, plus
+// the notes left there without a like or dislike, which are never stored as commission feedback.
 async function nameRatedResults(commission) {
-  if (!commission.feedback?.length || !commission.feedbackWindow) return commission;
+  if (!commission.feedbackWindow) return commission;
   const { listEarlierSketches } = await import('../creativeSketches/store.js');
-  const about = new Map((await listEarlierSketches(commission.id)).flatMap(({ id, run_id: runId, premise }) => {
+  const sketches = await listEarlierSketches(commission.id);
+  const about = new Map(sketches.flatMap(({ id, run_id: runId, premise }) => {
     const words = trimToClause(premise, RATED_RESULT_MAX);
     return words ? [[deterministicFeedbackId(runId), words], [deterministicFeedbackId(id), words]] : [];
   }));
-  return { ...commission, feedback: commission.feedback.map((entry) => ({ ...entry, about: about.get(entry.id) })) };
+  const feedback = (commission.feedback ?? []).map((entry) => ({ ...entry, about: about.get(entry.id) }));
+  const stored = new Set(feedback.map(({ id }) => id));
+  const remarks = sketches
+    .map(({ id, rating, note, rated_at: at }) => ({ id: deterministicFeedbackId(id), rating, note, at }))
+    .filter(({ id, rating, note }) => !rating && note && !stored.has(id))
+    // A note with no date counts as the oldest.
+    .sort((a, b) => (a.at ?? 0) - (b.at ?? 0));
+  // Insert by date without re-sorting the stored reactions, whose order the window already follows.
+  for (const remark of remarks) {
+    const later = feedback.findIndex((entry) => Date.parse(entry.at) > (remark.at ?? 0));
+    feedback.splice(later < 0 ? feedback.length : later, 0, { ...remark, about: about.get(remark.id) });
+  }
+  return { ...commission, feedback };
 }
 
 // What the user likes and avoids in music, strongest first in whole entries, or null when the taste memory says nothing about it.

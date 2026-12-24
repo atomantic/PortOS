@@ -515,6 +515,28 @@ describe('autopilot conductor', () => {
     expect(autopilot.__testing.runs.get(seriesId).runId).toBe(first.runId);
   });
 
+  it('a start after cancel waits for the dying run, then launches a fresh one (#26594)', async () => {
+    state.verifyFindings = [{ severity: 'high', problem: 'x' }];
+    const step = Promise.withResolvers();
+    // mockReset drops never-resolving implementations earlier tests queued and did not consume.
+    arcSpies.resolveVerifyIssues.mockReset().mockImplementationOnce(() => step.promise);
+    const { seriesId } = await seedComplete();
+    const first = await autopilot.startSeriesAutopilot(seriesId, { maxArcVerifyRounds: 5 });
+    await waitFor(() => arcSpies.resolveVerifyIssues.mock.calls.length > 0);
+    const dying = autopilot.__testing.runs.get(seriesId);
+    autopilot.cancelSeriesAutopilot(seriesId);
+
+    const restart = autopilot.startSeriesAutopilot(seriesId, {});
+    step.resolve({});
+    const second = await restart;
+
+    expect(second.alreadyRunning).toBe(false);
+    expect(second.runId).not.toBe(first.runId);
+    expect(dying.finished).toBe(true);
+    expect(dying.lastPayload.type).toBe('canceled');
+    autopilot.cancelSeriesAutopilot(seriesId);
+  });
+
   it('releases the start lock when the first start rejects (#18309)', async () => {
     const { seriesId } = await seedComplete();
     state.cosMode = 'off';

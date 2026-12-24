@@ -8,7 +8,9 @@
  *
  *   1. Park as `paused` FIRST (unless already parked, see projectCommands.js), so a
  *      completion / media-job event mid-stop returns early instead of dispatching.
- *   2. Detach settlement listeners and mark in-flight run rows `failed`.
+ *   2. Detach settlement listeners, cancel the Series Autopilot runs the project
+ *      started (after the detach, so `canceled` cannot touch the reset step),
+ *      and mark in-flight run rows `failed`.
  *   3. Kill live agent processes attached to those runs.
  *   4. Retire the internal CoS tasks so sweeps can't respawn them (same
  *      `'internal'` / `'completed'` constraints as recovery.js).

@@ -45,7 +45,9 @@ import { buildDryRunPlan } from './dryRun.js';
  */
 export async function startSeriesAutopilot(sId, options = {}) {
   const existing = runs.get(sId);
-  if (existing && !existing.finished) {
+  // A canceled run that is still unwinding is not joinable: its next terminal frame
+  // is `canceled`. The fresh launch below waits for it instead.
+  if (existing && !existing.finished && !existing.cancelRequested) {
     return { runId: existing.runId, alreadyRunning: true, mode: existing.mode };
   }
 
@@ -71,6 +73,9 @@ export async function startSeriesAutopilot(sId, options = {}) {
 const startingRuns = new Map();
 
 async function launchSeriesAutopilot(sId, options) {
+  // Two loops must never drive one series (frames and the marker are keyed by series).
+  const dying = runs.get(sId);
+  if (dying && !dying.finished) await dying.settled;
   const state = await loadState().catch(() => ({ config: {} }));
   const mode = getDomainMode(state.config, 'cos');
   if (mode === 'off') {
@@ -363,7 +368,7 @@ async function launchSeriesAutopilot(sId, options) {
   // runners, the editorial checks, the judges — without threading an option key
   // through a dozen intermediate services. Off (the default) it is a plain call.
   let ordinal = 0;
-  withStagePinsIgnored(runOptions.overrideStagePins, async () => {
+  record.settled = withStagePinsIgnored(runOptions.overrideStagePins, async () => {
     try {
       // DRY-RUN: enumerate the plan, no side effects.
       if (mode === 'dry-run') {
