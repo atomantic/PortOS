@@ -36,10 +36,8 @@ export function now() {
 /** Shown when a model answered but nothing usable could be read from the reply. */
 export const UNREADABLE_REPLY = "The model's reply could not be read, so there is no result. Run it again, or pick another model.";
 
-/** A test whose answer got no verdict. It counts in neither the score nor the total. */
-export const UNSCORED = 'unscored';
-
-export const unscored = (why) => ({ result: UNSCORED, reasoning: why });
+/** The verdict of a test the scorer did not judge. It counts in neither the score nor the total. */
+export const unscored = (why) => ({ result: 'unscored', reasoning: why });
 
 /**
  * Parse a JSON-ish scorer response into { result, reasoning }. Tolerates both
