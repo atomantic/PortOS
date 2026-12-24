@@ -18,6 +18,7 @@ import { query } from '../lib/db.js';
 import { PATHS, dirSize } from '../lib/fileUtils.js';
 import { ServerError } from '../lib/errorHandler.js';
 import { resolveHostCaches } from '../lib/hostCaches.js';
+import { keepLocalRunLocal } from '../lib/provider/localOnlyModel.js';
 import { assertProvider, resolveProviderAndModel, runPromptThroughProvider } from './promptRunner.js';
 import { getDataOverview } from './dataManager.js';
 import { listHfModelStorage, listLoraStorage } from './mediaModelStorage.js';
@@ -846,6 +847,7 @@ export async function triageSystemResources({
     effort,
     prompt: buildSystemResourceTriagePrompt(report),
     source: 'system-resource-triage',
+    ...keepLocalRunLocal(provider, selectedModel),
     responseSchema: TRIAGE_RESPONSE_SCHEMA,
     onRunCreated,
     onRunSettled,

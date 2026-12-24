@@ -13,6 +13,7 @@ import { getActiveProvider, getProviderById } from '../provider/providers.js';
 import { runPromptThroughProvider } from '../promptRunner.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { extractJson } from '../../lib/jsonExtract.js';
+import { keepLocalRunLocal } from '../../lib/provider/localOnlyModel.js';
 import { classifyPostItems, isCategoryLabelAnswer, measurePostItems } from './meatspacePostItemValidity.js';
 import {
   LEGACY_POST_LLM_PROVENANCE,
@@ -56,7 +57,7 @@ export async function callAI(prompt, providerId, model, effort = null, source = 
 
   const result = await runPromptThroughProvider({
     provider: providerForCall, prompt, source, model: selectedModel, effort,
-    timeout: provider.timeout || 120000,
+    timeout: provider.timeout || 120000, ...keepLocalRunLocal(provider, selectedModel),
   });
   return {
     text: result.text,
