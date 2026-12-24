@@ -15,7 +15,7 @@ describe('listInFlightSceneJobs (#10154)', () => {
   it('returns only this project\'s live scene frame/clip jobs', () => {
     jobs.list = [
       job({ id: 'a', status: 'running' }),
-      job({ id: 'b', kind: 'video', status: 'queued', params: { musicVideo: { projectId: 'p1', sceneId: 's2' } } }),
+      job({ id: 'b', kind: 'video', status: 'queued', params: { musicVideo: { projectId: 'p1', sceneId: 's2', tier: 'final' } } }),
       job({ id: 'upscale', kind: 'video-upscale' }),
       job({ id: 'done', status: 'completed' }),
       job({ id: 'failed', status: 'failed' }),
@@ -26,7 +26,7 @@ describe('listInFlightSceneJobs (#10154)', () => {
     ];
     expect(listInFlightSceneJobs('p1')).toEqual([
       { jobId: 'a', lane: 'image', sceneId: 's1', status: 'running' },
-      { jobId: 'b', lane: 'video', sceneId: 's2', status: 'queued', label: 'local' },
+      { jobId: 'b', lane: 'video', sceneId: 's2', status: 'queued', label: 'local', tier: 'final' },
       { jobId: 'upscale', lane: 'upscale', sceneId: 's1', status: 'running' },
     ]);
   });

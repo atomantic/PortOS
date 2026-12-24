@@ -45,7 +45,7 @@ export function listInFlightSceneJobs(projectId) {
     const lane = LANE_BY_KIND[job.kind];
     const tag = job.params?.musicVideo;
     if (!lane || tag?.projectId !== projectId) continue;
-    const extra = { ...(lane === 'video' ? { label: videoJobLabel(job) } : {}), ...waitingFields(job) };
+    const extra = { ...(lane === 'video' ? { label: videoJobLabel(job), ...(tag.tier ? { tier: tag.tier } : {}) } : {}), ...waitingFields(job) };
     // One sequence clip (#14241) is in flight on every scene it covers.
     if (!tag.sceneId) {
       for (const span of tag.sequence?.spans || []) out.push({ jobId: job.id, lane, sceneId: span.sceneId, status: job.status, ...extra });

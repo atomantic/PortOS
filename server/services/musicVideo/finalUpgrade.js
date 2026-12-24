@@ -19,6 +19,13 @@ import { mutateProjectRecord } from './projects/projects.js';
 import { submitShotUpscale } from './shots/shotUpscale.js';
 import { requireProject } from './requireProject.js';
 import { renderSceneClips } from './sceneCardRender.js';
+import { listInFlightSceneJobs } from './sceneJobs.js';
+
+// Shots on their way to the queue, where a second request cannot see them yet.
+const submitting = new Set();
+const submitKey = (projectId, sceneId) => `${projectId}/${sceneId}`;
+const finalIsRendering = (projectId, sceneId) => submitting.has(submitKey(projectId, sceneId))
+  || listInFlightSceneJobs(projectId).some((job) => job.sceneId === sceneId && job.lane === 'video' && job.tier === 'final');
 
 const findScene = (project, sceneId) => {
   const scene = project.scenes?.find((entry) => entry.sceneId === sceneId);
@@ -84,6 +91,7 @@ async function planShot(project, scene, method, upscale) {
   const choices = sceneRenderTierChoices(project.videoSettings?.backend, { scene, scenes: project.scenes, videoSettings: project.videoSettings, songDurationSec: project.audioAnalysis?.durationSec ?? null });
   const final = choices?.find((choice) => choice.tier === 'final');
   if (!final) return { sceneId: scene.sceneId, status: 'no-final-tier' };
+  if (finalIsRendering(project.id, scene.sceneId)) return { sceneId: scene.sceneId, status: 'rendering' };
   return { sceneId: scene.sceneId, status: 'ready', method, resolution: final.resolution, costUsd: final.costUsd };
 }
 
@@ -98,6 +106,18 @@ async function planUpgrade(project, { sceneIds, method, ...overrides }) {
   // A lane PortOS cannot price leaves the total unknown rather than understated.
   const totalCostUsd = priced.some((shot) => shot.costUsd == null) ? null : priced.reduce((sum, shot) => sum + shot.costUsd, 0);
   return { method, ...upscale, shots, totalCostUsd };
+}
+
+/** Submit one final clip, or none while an earlier one of the shot is on its way: each is paid for. */
+async function submitRerender(project, sceneId) {
+  if (finalIsRendering(project.id, sceneId)) return { ok: false, status: 'rendering' };
+  const key = submitKey(project.id, sceneId);
+  submitting.add(key);
+  try {
+    return await renderSceneClips(project, { sceneId, tier: 'final' });
+  } finally {
+    submitting.delete(key);
+  }
 }
 
 /** Plan the upgrade and, unless `dryRun`, run it; each shot reports its own `ok` or error. */
@@ -118,7 +138,7 @@ export async function upgradeApproved(projectId, { sceneIds, method, dryRun = fa
           method: shot.upscaleMethod, targetResolution: shot.upscaleTargetResolution,
           topazToken: topazQuotes?.[shot.sceneId], requireApproval: true,
         }).then(({ job, takeId }) => job ? { jobId: job.jobId, status: job.status } : { takeId })
-        : await renderSceneClips(project, { sceneId: shot.sceneId, tier: 'final' });
+        : await submitRerender(project, shot.sceneId);
       results.push({ sceneId: shot.sceneId, ok: true, method, ...outcome });
     } catch (error) {
       results.push({ sceneId: shot.sceneId, ok: false, error: error.message, code: error.code || null });

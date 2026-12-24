@@ -44,6 +44,7 @@ const ltxPlan = {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  listInFlightSceneJobs.mockReturnValue([]);
   state.project = { id: 'p1', videoSettings: { backend: 'local', upscaleMethod: 'lanczos' }, scenes: [draftShot('a', true), draftShot('b', false)] };
 });
 
@@ -253,5 +254,38 @@ describe('final upgrade', () => {
     expect(renderSceneClips).toHaveBeenCalledWith(expect.anything(), { sceneId: 'a', tier: 'final' });
     expect(appendSceneTakes).not.toHaveBeenCalled();
     expect(out.results[0].ok).toBe(true);
+  });
+
+  describe('a paid re-render', () => {
+    const rerender = (options = {}) => upgradeApproved('p1', { method: 'rerender', ...options });
+    beforeEach(() => { state.project.videoSettings = { backend: 'fal' }; });
+
+    it('is bought once while the first one is queued or running, and again when that has ended', async () => {
+      renderSceneClips.mockResolvedValue({ jobId: 'j1' });
+      expect((await rerender({ dryRun: true })).totalCostUsd).toBeGreaterThan(0);
+
+      listInFlightSceneJobs.mockReturnValue([{ jobId: 'j1', lane: 'video', sceneId: 'a', status: 'queued', tier: 'final' }]);
+      expect(await rerender({ dryRun: true })).toMatchObject({ totalCostUsd: 0, shots: [{ sceneId: 'a', status: 'rendering' }] });
+      expect((await rerender()).results).toEqual([{ sceneId: 'a', ok: false, status: 'rendering' }]);
+      expect(renderSceneClips).not.toHaveBeenCalled();
+
+      // A draft of the shot, and a final clip of another one, are no reason to wait.
+      listInFlightSceneJobs.mockReturnValue([
+        { jobId: 'd', lane: 'video', sceneId: 'a', status: 'running', tier: 'draft' }, { jobId: 'b', lane: 'video', sceneId: 'b', status: 'running', tier: 'final' },
+      ]);
+      expect((await rerender()).results).toMatchObject([{ ok: true, jobId: 'j1' }]);
+      expect(renderSceneClips).toHaveBeenCalledOnce();
+    });
+
+    it('is bought once for two requests at the same time', async () => {
+      let accept;
+      renderSceneClips.mockReturnValueOnce(new Promise((resolve) => { accept = resolve; })).mockResolvedValue({ jobId: 'j2' });
+      const first = rerender();
+      await vi.waitFor(() => expect(renderSceneClips).toHaveBeenCalledOnce());
+      expect((await rerender()).results).toEqual([{ sceneId: 'a', ok: false, status: 'rendering' }]);
+      accept({ jobId: 'j1' });
+      expect((await first).results).toMatchObject([{ ok: true, jobId: 'j1' }]);
+      expect(renderSceneClips).toHaveBeenCalledOnce();
+    });
   });
 });
