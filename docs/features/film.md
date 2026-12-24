@@ -94,8 +94,8 @@ still or take. It only reads and calls no model.
 - A shot you remove, or merge into its neighbor, leaves its looks, blocking and
   render jobs under its old name until you choose **Remove them**. The name is
   not used again.
-- The header's count of changed shots leaves out alternate takes, prompts and
-  camera directions. It counts what you would see or hear in the cut.
+- The changed-shots count under **Project** leaves out alternate takes, prompts
+  and camera directions. It counts what you would see or hear in the cut.
 - **Follow shots** keeps a full-length score or effects mix in step when you
   move, trim or remove shots. Every shot needs a shot note. A new shot, or the
   added end of a longer one, is silent. Your file is never changed. Each version

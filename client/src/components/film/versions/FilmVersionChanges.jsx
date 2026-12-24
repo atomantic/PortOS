@@ -1,4 +1,4 @@
-// The Film header's "2 shots changed since <parent>" popover (#25769): old and new pictures, Play changes and Compare.
+// The Project menu's "2 shots changed since <parent>" list (#25769): old and new pictures, Play changes and Compare.
 import { useState } from 'react';
 import MediaImage from '../../MediaImage.jsx';
 import { useSocketResource } from '../../../hooks/useSocketResource';
@@ -25,12 +25,12 @@ export default function FilmVersionChanges({ workId, draftId, drafts, onPlay, on
   const since = drafts.find((item) => item.id === data.since)?.label ?? 'its parent';
   const playable = data.shots.filter((shot) => shot.to !== null).map((shot) => shot.shotId);
   return (
-    <div className="relative">
+    <div className="w-full">
       <button type="button" className="port-studio-btn" aria-expanded={open} onClick={() => setOpen((value) => !value)}>
         {changeSummary({ ...data, changed: data.shots.length })} since {since}
       </button>
       {open && (
-        <div className="absolute right-0 z-30 mt-1 w-80 max-w-[calc(100vw-1rem)] space-y-2 rounded border border-port-border bg-port-card p-3 text-xs shadow-lg">
+        <div className="mt-1.5 space-y-2 rounded border border-port-border bg-port-bg/40 p-2 text-xs">
           <button type="button" className="port-btn port-btn-secondary" disabled={!playable.length}
             onClick={() => { setOpen(false); onPlay(playable); }}>Play changes</button>
           <ul aria-label="Changed shots" className="max-h-80 space-y-2 overflow-y-auto">
