@@ -3,6 +3,8 @@
 import { vi, afterAll } from 'vitest';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+// Not the global timer, which a suite may leave faked.
+import { setTimeout as delay } from 'node:timers/promises';
 
 // Exercise the real gate in workflow tests, with private test-owned journals.
 // Register teardown in setup (not inside a lazy mock factory); resetModules can
@@ -10,6 +12,9 @@ import { join } from 'node:path';
 const coordinatorTestRoots = [];
 afterAll(async () => {
   for (const entry of coordinatorTestRoots.splice(0)) {
+    // A settlement still on its way to the journal would be refused below and log a false
+    // recovery error. Bounded, so a settlement that never finishes cannot hang the suite.
+    await Promise.race([entry.maintenance?.startedSettlements(), delay(2000, undefined, { ref: false })]);
     entry.closed = true;
     // A write still in flight would recreate the journal after its removal. Transactions
     // run in order, so this one, refused because the entry is closed, settles after them.

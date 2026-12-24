@@ -344,6 +344,8 @@ export function createMaintenanceAdmission(dataDir = PATHS.data, { io = fs, ioPr
     finishing.set(id, { owner, pending });
     return pending;
   };
+  // Settles the finishes already started. Test teardown waits here before closing a journal.
+  const startedSettlements = () => Promise.allSettled([...finishing.values()].map(entry => entry.pending));
   // Only trusted lifecycle code calls this after terminal persistence/cleanup.
   // A server restarted during a runner job can finish the old owner's record.
   const resourceOperations = (kind, resource) => read().operations.filter(op => op.kind === kind && op.resource === resource);
@@ -554,7 +556,7 @@ export function createMaintenanceAdmission(dataDir = PATHS.data, { io = fs, ioPr
   };
   const { observeIdle, claimReady, getExclusive, transitionExclusive, settleExclusive, issueExecutionCapability } = exclusive;
   return { deferredUpdate, harnessActions, directory, status, statusAsync, held, agentDiskPressure, agentDiskPressureAsync, assertOpen, admit, admitAsync, tryAdmit, recoverOwned, operations, transferObservedOperation, releaseOperations, markOperationsUncertain, run, currentId, finish, finishResource, withResource, markResourceUnsettled, markCurrentUnsettled, continueSettlement, begin, resume, events,
-    observeIdle, claimReady, getExclusive, transitionExclusive, settleExclusive, issueExecutionCapability, reconcileInactiveReservations, isLocallyFinished, assertCurrent };
+    observeIdle, claimReady, getExclusive, transitionExclusive, settleExclusive, issueExecutionCapability, reconcileInactiveReservations, isLocallyFinished, assertCurrent, startedSettlements };
 }
 
 // Resolve the configured data root on first use, after host/test setup.
