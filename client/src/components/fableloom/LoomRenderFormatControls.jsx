@@ -66,7 +66,7 @@ export default function LoomRenderFormatControls({
               onChange={(event) => setImageModel(event.target.value || null)}
               className="text-[11px] bg-port-bg border border-port-border rounded px-1.5 py-1 text-port-text"
             >
-              <option value="">Saved image model</option>
+              <option value="">Default model</option>
               {modelOptions(imageModelList.items, imageModel).map((modelOption) => (
                 <option key={modelOption.id} value={modelOption.id}>{modelOption.label}</option>
               ))}
@@ -103,7 +103,7 @@ export default function LoomRenderFormatControls({
                 onChange={(event) => setVideoModel(event.target.value || null)}
                 className="text-[11px] bg-port-bg border border-port-border rounded px-1.5 py-1 text-port-text"
               >
-                <option value="">Saved video model</option>
+                <option value="">Default model</option>
                 {modelOptions(videoModelList.items, videoModel).map((modelOption) => (
                   <option key={modelOption.id} value={modelOption.id}>{modelOption.label}</option>
                 ))}

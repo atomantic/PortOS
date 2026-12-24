@@ -619,6 +619,16 @@ describe('FableLoom routes', () => {
       expect(fableLoom.planEpisodeProduction).toHaveBeenCalledWith('loom-1', 'ep-1', { videoMode: 'grok' });
     });
 
+    it.each([
+      ['plan', 'planEpisodeProduction'], ['batch', 'startEpisodeProductionBatch'],
+    ])('passes "no choice" on the %s route on as null, not as a missing field', async (route, service) => {
+      const noChoice = { imageMode: null, imageModel: null, videoMode: null, videoModel: null, effort: null };
+      fableLoom[service].mockResolvedValueOnce({});
+      const res = await request(makeApp()).post(`/api/fableloom/loom-1/episodes/ep-1/production/${route}`).send(noChoice);
+      expect(res.status).toBeLessThan(300);
+      expect(fableLoom[service]).toHaveBeenLastCalledWith('loom-1', 'ep-1', noChoice);
+    });
+
     it.each(['plan', 'batch'])('accepts an older client\'s current_canon on the %s route and refuses the removed mode by name', async (route) => {
       fableLoom.planEpisodeProduction.mockResolvedValueOnce({ plannedAssets: [] });
       fableLoom.startEpisodeProductionBatch.mockResolvedValueOnce({ id: 'batch-1' });

@@ -487,24 +487,25 @@ const retiredProductionModeSchema = z.literal('current_canon', {
     : undefined),
 }).optional();
 
+// null is "no choice", so the install default applies. A missing one keeps the choice saved with the story.
+const renderChoiceShape = {
+  imageMode: z.enum(QUEUEABLE_IMAGE_MODES).nullish(),
+  imageModel: z.string().trim().min(1).max(200).nullish(),
+  videoMode: z.enum(VIDEO_GEN_MODES).nullish(),
+  videoModel: z.string().trim().min(1).max(200).nullish(),
+  effort: z.enum(EFFORT_LEVELS).nullish(),
+};
+
 export const productionPlanSchema = z.object({
   mode: retiredProductionModeSchema,
-  imageMode: z.enum(QUEUEABLE_IMAGE_MODES).optional(),
-  imageModel: z.string().trim().min(1).max(200).optional(),
-  videoMode: z.enum(VIDEO_GEN_MODES).optional(),
-  videoModel: z.string().trim().min(1).max(200).optional(),
-  effort: z.enum(EFFORT_LEVELS).optional(),
+  ...renderChoiceShape,
 });
 
 export const productionBatchCreateSchema = z.object({
   mode: retiredProductionModeSchema,
   assetTypes: z.array(z.enum(FABLELOOM_ASSET_TYPES)).max(20).optional(),
   nodeIds: z.array(nodeIdStr).max(LOOM_LIMITS.NODES_MAX).optional(),
-  imageMode: z.enum(QUEUEABLE_IMAGE_MODES).optional(),
-  imageModel: z.string().trim().min(1).max(200).optional(),
-  videoMode: z.enum(VIDEO_GEN_MODES).optional(),
-  videoModel: z.string().trim().min(1).max(200).optional(),
-  effort: z.enum(EFFORT_LEVELS).optional(),
+  ...renderChoiceShape,
 });
 
 export const continuityReviewSchema = z.object({});
