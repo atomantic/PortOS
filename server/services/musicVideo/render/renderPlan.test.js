@@ -14,7 +14,7 @@ vi.mock('../../videoGen/history.js', async (load) => ({ ...await load(), loadHis
 
 import { hasAudioStream, probeVideoGeometryResult } from '../../../lib/ffmpeg.js';
 import { loadHistory } from '../../videoGen/history.js';
-import { planMusicVideoRender } from './renderPlan.js';
+import { planMusicVideoRender, planMusicVideoRoughCut } from './renderPlan.js';
 
 describe('planMusicVideoRender clip probes', () => {
   beforeEach(() => vi.resetAllMocks());
@@ -88,5 +88,48 @@ describe('planMusicVideoRender clip probes', () => {
       composition: { mode: 'composed' },
       scenes: [{ sceneId: 'still-1', visualLayer: 'still', startSec: 0, endSec: 4, referenceImageId: null }],
     })).rejects.toMatchObject({ code: 'MISSING_STILLS', context: { sceneIds: ['still-1'] } });
+  });
+});
+
+// A draft cut keeps every timed shot in place and names what it could not play, so the export review can see the gaps.
+describe('planMusicVideoRoughCut keeps timed shots in place and names what is missing', () => {
+  const geometry = { width: 768, height: 512, fps: 24, numFrames: 96 };
+  const roughCut = (available) => ({
+    localMedia: vi.fn(async (_dir, id) => (available.includes(id) ? `/media/${id}` : null)),
+    probeGeometry: vi.fn(async () => geometry),
+  });
+  const timed = (sceneId, startSec, over = {}) => ({ sceneId, startSec, endSec: startSec + 1, ...over });
+  beforeEach(() => {
+    loadHistory.mockResolvedValue([{ id: 'clip-a', filename: 'a.mp4', ...geometry }]);
+  });
+
+  it('plays a still whose end frame is missing without its effect and names the missing end frame', async () => {
+    const project = { uploadedAudioFilename: 'master.wav', composition: { mode: 'composed' }, scenes: [
+      timed('still', 0, { visualLayer: 'still', referenceImageId: 'ref-start', imageEffect: 'end-fade', endImageId: 'ref-end' }),
+    ] };
+    const plan = await planMusicVideoRoughCut(project, null, roughCut(['ref-start']));
+    expect(plan.problems).toEqual([{ sceneId: 'still', reason: 'missing-end-frame' }]);
+    expect(plan.clips).toEqual([expect.objectContaining({ sceneId: 'still', layer: 'still', imagePath: '/media/ref-start' })]);
+    expect(plan.clips[0]).not.toHaveProperty('effect');
+  });
+
+  it('keeps a shot with no rendered take in its authored place as a gap and names it', async () => {
+    const project = { uploadedAudioFilename: 'master.wav', composition: { mode: 'composed' }, scenes: [
+      timed('first', 0, { videoHistoryId: 'clip-a' }), timed('unrendered', 1), timed('last', 2, { videoHistoryId: 'clip-a' }),
+    ] };
+    const plan = await planMusicVideoRoughCut(project, null, roughCut(['a.mp4']));
+    expect(plan.problems).toContainEqual({ sceneId: 'unrendered', reason: 'unrendered-take' });
+    expect(plan.clips.map(({ sceneId }) => sceneId)).toEqual(['first', 'unrendered', 'last']);
+    expect(plan.clips[0]).toMatchObject({ sceneId: 'first', videoPath: '/media/a.mp4' });
+    expect(plan.clips[1]).toMatchObject({ sceneId: 'unrendered', layer: 'gap', inSec: 0, outSec: 1 });
+  });
+
+  it('frames a footage shot set to a still fit with black when that still is missing, and names it', async () => {
+    const project = { uploadedAudioFilename: 'master.wav', composition: { mode: 'composed' }, scenes: [
+      timed('fit', 0, { videoHistoryId: 'clip-a', frameFit: 'still', referenceImageId: 'ref-gone' }),
+    ] };
+    const plan = await planMusicVideoRoughCut(project, null, roughCut(['a.mp4']));
+    expect(plan.problems).toEqual([{ sceneId: 'fit', reason: 'missing-frame-fit-image' }]);
+    expect(plan.clips[0]).toMatchObject({ sceneId: 'fit', frameFit: 'black' });
   });
 });

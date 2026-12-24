@@ -12,12 +12,13 @@ const h = vi.hoisted(() => {
   };
   const procs = [];
   const spawn = () => {
+    if (h.spawnError) { const err = h.spawnError; h.spawnError = null; throw err; }
     const proc = { ...emitter(), stderr: emitter(), kill: vi.fn() };
     procs.push(proc);
     return proc;
   };
   const store = new Map();
-  return { procs, spawn, store };
+  return { procs, spawn, store, spawnError: null };
 });
 
 vi.mock('../../../lib/childProcess.js', () => ({ spawn: h.spawn, execFile: vi.fn(), exec: vi.fn() }));
@@ -254,6 +255,24 @@ describe('excerpt render cancellation', () => {
     expect(excerpt(id, excerptId).status).toBe('canceled');
   });
 
+});
+
+describe('draft excerpt whose ffmpeg cannot start', () => {
+  it('ends as an error that names the spawn failure, and frees the project for the next render', async () => {
+    const id = 'excerpt-spawn-throws';
+    prime(id);
+    h.spawnError = new Error('spawn ENOENT');
+    const { jobId, excerptId } = await startExcerptRender(id, { startSec: 0, endSec: 2 });
+    await vi.waitFor(() => expect(terminalFrames(jobId)).toHaveLength(1));
+    expect(terminalFrames(jobId)).toEqual([{ type: 'error', error: 'Failed to spawn ffmpeg: spawn ENOENT' }]);
+    expect(excerpt(id, excerptId)).toMatchObject({ status: 'error', error: 'Failed to spawn ffmpeg: spawn ENOENT', filename: null, jobId: null });
+
+    const next = await startExcerptRender(id, { startSec: 0, endSec: 2 });
+    lastProc().emit('spawn');
+    lastProc().emit('close', 0, null);
+    await vi.waitFor(() => expect(terminalFrames(next.jobId)).toHaveLength(1));
+    expect(terminalFrames(next.jobId)[0].type).toBe('complete');
+  });
 });
 
 describe('excerpt range', () => {
