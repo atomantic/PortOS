@@ -787,6 +787,36 @@ describe('Writers Room live sync with Film (#24903)', () => {
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
+  it('keeps a title being typed when the text changes elsewhere', async () => {
+    const { area } = await renderPage();
+    fireEvent.change(screen.getByLabelText('Work title'), { target: { value: 'Half a new ti' } });
+    getWritersRoomWork.mockResolvedValue({ ...work, activeDraftBody: 'The hero runs.' });
+    await announce();
+    expect(area).toHaveValue('The hero runs.');
+    expect(screen.getByLabelText('Work title')).toHaveValue('Half a new ti');
+  });
+
+  it('keeps an unsaved voice passage through a prose save and sends only the edited list', async () => {
+    const voiced = { ...work, voiceExemplars: [{ passage: 'Old passage' }], voiceAntiExemplars: [{ passage: 'Too ornate' }] };
+    const { area } = await renderPage();
+    getWritersRoomWork.mockResolvedValue({ ...voiced, activeDraftBody: 'The hero runs.' });
+    await announce();
+    fireEvent.click(screen.getByLabelText('Work menu'));
+    fireEvent.click(screen.getByRole('button', { name: 'Voice exemplars' }));
+    const passage = await screen.findByDisplayValue('Old passage');
+    fireEvent.change(passage, { target: { value: 'A new passage' } });
+
+    fireEvent.change(area, { target: { value: 'The hero hides.' } });
+    saveWritersRoomDraft.mockResolvedValueOnce(structuredClone({ ...voiced, activeDraftBody: 'The hero hides.' }));
+    await act(async () => { fireEvent.keyDown(window, { key: 's', ctrlKey: true }); });
+    expect(saveWritersRoomDraft).toHaveBeenCalled();
+    expect(screen.getByDisplayValue('A new passage')).toBeInTheDocument();
+
+    updateWritersRoomWork.mockResolvedValueOnce({ ...voiced, voiceExemplars: [{ passage: 'A new passage' }] });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Save voice' })); });
+    expect(updateWritersRoomWork).toHaveBeenCalledWith(work.id, { voiceExemplars: [{ passage: 'A new passage' }] }, { silent: true });
+  });
+
   it('refreshes the library list on work-changed', async () => {
     vi.useFakeTimers();
     try {

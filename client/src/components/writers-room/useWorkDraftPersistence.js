@@ -17,7 +17,7 @@ export default function useWorkDraftPersistence({ work, onChange, exercisePendin
   const [polishBusy, setPolishBusy] = useState(false);
   const draftTransitionRef = useRef(false);
 
-  // Rehydrate body/title when the parent swaps the active work OR switches to
+  // Rehydrate the body when the parent swaps the active work OR switches to
   // a different draft version of the same work.
   const prevKey = useRef({ id: work.id, draftId: work.activeDraftVersionId });
   const dirty = body !== savedBody;
@@ -36,11 +36,16 @@ export default function useWorkDraftPersistence({ work, onChange, exercisePendin
     prevKey.current = key;
     setBody(work.activeDraftBody || '');
     setSavedBody(work.activeDraftBody || '');
-    setTitle(work.title);
-  }, [work.id, work.activeDraftVersionId, work.activeDraftBody, work.title, savedBody, dirty]);
+  }, [work.id, work.activeDraftVersionId, work.activeDraftBody, savedBody, dirty]);
 
   useEffect(() => { setStatus(work.status); }, [work.id, work.activeDraftVersionId, work.status]);
-  useEffect(() => { setTitle(work.title); }, [work.id, work.activeDraftVersionId, work.title]);
+  // The title follows the saved one until the writer edits it; another work always brings its own.
+  const savedTitle = useRef({ id: work.id, title: work.title });
+  useEffect(() => {
+    const previous = savedTitle.current;
+    savedTitle.current = { id: work.id, title: work.title };
+    setTitle((current) => (previous.id !== work.id || current === previous.title ? work.title : current));
+  }, [work.id, work.title]);
 
   // Live mirror of `body` for callbacks that only READ the prose (#3387).
   // Typing is the hot path here: `setBody` re-renders WorkEditor on every
@@ -172,7 +177,7 @@ export default function useWorkDraftPersistence({ work, onChange, exercisePendin
       return null;
     });
     if (!publishMetadata(updated, ['title'], startOwner)) return;
-    if (updated.title !== title) setTitle(updated.title);
+    if (updated.title !== title) setTitle((current) => (current === title ? updated.title : current));
   }, () => `${work.id}:${title}`);
 
   // useCallback + bodyRef: this is a StoryboardPanel prop, and the panel is
