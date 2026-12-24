@@ -31,26 +31,65 @@ import ScaleInput from '../ScaleInput';
 import TwinContextChip from '../TwinContextChip';
 import { formatCount, formatDateNumeric } from '../../../lib/formatters';
 
-// Writing-analysis values are raw model output. Keep only what renders as text:
-// a non-empty string or a finite number. Objects, booleans and null are dropped,
-// since React throws when an object is rendered as a child.
-function printable(value) {
-  if (typeof value === 'string') return value.trim() ? value : null;
-  if (typeof value === 'number' && Number.isFinite(value)) return value;
-  return null;
-}
+// Writing-analysis values are raw model output, and React throws on an object child:
+// keep non-empty texts and finite numbers, alone or in a list, and drop the rest.
+const printableItems = (value) => (Array.isArray(value) ? value : [value]).filter((item) => (
+  typeof item === 'string' ? item.trim() !== '' : Number.isFinite(item)
+));
+const printableText = (value) => printableItems(value).join(', ');
 
-function printableList(value) {
-  if (!Array.isArray(value)) return null;
-  const items = value.map(printable).filter((item) => item !== null);
-  return items.length ? items : null;
-}
+// A number takes the unit, also when the model wrote it as text; other text is shown as written.
+const withUnit = (value, unit) => {
+  const text = printableText(value);
+  return text && Number.isFinite(Number(text)) ? `${text}${unit}` : text;
+};
 
-// Numbers take the unit suffix; text is shown as written.
-function analysisStat(value, suffix = '') {
-  const shown = printable(value);
-  if (shown === null) return null;
-  return typeof shown === 'number' ? `${shown}${suffix}` : shown;
+function WritingAnalysisFields({ analysis }) {
+  const stats = [
+    { label: 'Formality', text: printableText(analysis.formality), className: 'capitalize' },
+    { label: 'Directness', text: withUnit(analysis.directness, '/10') },
+    { label: 'Warmth', text: withUnit(analysis.warmth, '/10') },
+    { label: 'Humor', text: printableText(analysis.humor), className: 'capitalize' },
+    { label: 'Avg sentence', text: withUnit(analysis.avgSentenceLength, ' words') },
+  ].filter(({ text }) => text);
+  const passages = [
+    { label: 'Vocabulary', text: printableText(analysis.vocabulary) },
+    { label: 'Structure', text: printableText(analysis.structure) },
+    { label: 'Punctuation habits', text: printableText(analysis.punctuationHabits) },
+    { label: 'Overall Voice', text: printableText(analysis.overallVoice) },
+  ].filter(({ text }) => text);
+  const markers = printableItems(analysis.distinctiveMarkers);
+
+  return (
+    <>
+      {stats.length > 0 && (
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-3">
+          {stats.map(({ label, text, className = '' }) => (
+            <div key={label} className="p-3 bg-port-bg rounded-lg">
+              <div className="text-xs text-gray-500">{label}</div>
+              <div className={`text-white ${className}`}>{text}</div>
+            </div>
+          ))}
+        </div>
+      )}
+      {passages.map(({ label, text }) => (
+        <div key={label} className="p-3 bg-port-bg rounded-lg">
+          <div className="text-xs text-gray-500 mb-1">{label}</div>
+          <div className="text-white text-sm">{text}</div>
+        </div>
+      ))}
+      {markers.length > 0 && (
+        <div className="p-3 bg-port-bg rounded-lg">
+          <div className="text-xs text-gray-500 mb-1">Distinctive markers</div>
+          <div className="flex flex-wrap gap-1.5">
+            {markers.map((marker, i) => (
+              <span key={i} className="text-xs px-2 py-0.5 rounded-full bg-port-border/60 text-gray-300">{marker}</span>
+            ))}
+          </div>
+        </div>
+      )}
+    </>
+  );
 }
 
 export default function EnrichTab({ onRefresh }) {
@@ -727,57 +766,7 @@ export default function EnrichTab({ onRefresh }) {
                   Analysis Results
                 </h4>
 
-                {(() => {
-                  const analysis = writingAnalysis.analysis || {};
-                  const stats = [
-                    ['Formality', analysisStat(analysis.formality), 'capitalize'],
-                    ['Directness', analysisStat(analysis.directness, '/10')],
-                    ['Warmth', analysisStat(analysis.warmth, '/10')],
-                    ['Humor', analysisStat(analysis.humor), 'capitalize'],
-                    ['Avg sentence', analysisStat(analysis.avgSentenceLength, ' words')],
-                  ].filter(([, shown]) => shown !== null);
-                  const texts = [
-                    ['Vocabulary', printable(analysis.vocabulary)],
-                    ['Structure', printable(analysis.structure)],
-                    ['Punctuation habits', printable(analysis.punctuationHabits)],
-                    ['Overall Voice', printable(analysis.overallVoice)],
-                  ].filter(([, shown]) => shown !== null);
-                  const markers = printableList(analysis.distinctiveMarkers);
-                  return (
-                    <>
-                      {stats.length > 0 && (
-                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-3">
-                          {stats.map(([label, shown, cls = '']) => (
-                            <div key={label} className="p-3 bg-port-bg rounded-lg">
-                              <div className="text-xs text-gray-500">{label}</div>
-                              <div className={`text-white ${cls}`}>{shown}</div>
-                            </div>
-                          ))}
-                        </div>
-                      )}
-
-                      {texts.map(([label, shown]) => (
-                        <div key={label} className="p-3 bg-port-bg rounded-lg">
-                          <div className="text-xs text-gray-500 mb-1">{label}</div>
-                          <div className="text-white text-sm">{shown}</div>
-                        </div>
-                      ))}
-
-                      {markers && (
-                        <div>
-                          <div className="text-xs text-gray-500 mb-1">Distinctive Markers</div>
-                          <div className="flex flex-wrap gap-1.5">
-                            {markers.map((marker, i) => (
-                              <span key={i} className="text-xs px-2 py-0.5 rounded-full bg-port-border/60 text-gray-300">
-                                {marker}
-                              </span>
-                            ))}
-                          </div>
-                        </div>
-                      )}
-                    </>
-                  );
-                })()}
+                {writingAnalysis.analysis && <WritingAnalysisFields analysis={writingAnalysis.analysis} />}
 
                 <SuggestedDocuments
                   source="writing"

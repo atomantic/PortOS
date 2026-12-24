@@ -370,6 +370,13 @@ describe('EnrichTab writing analysis results', () => {
     expect(screen.getByText('42')).toBeInTheDocument();
     expect(screen.getByText('Short version:')).toBeInTheDocument();
     expect(screen.getByText('3')).toBeInTheDocument();
-    expect(screen.queryByText('Overall Voice')).toBeNull();
+    expect(screen.getByText('two, parts')).toBeInTheDocument();
+  });
+
+  it('accepts a list, a single marker and a score written as text', async () => {
+    await analyzeWith({ directness: '7', vocabulary: ['plain', 'some jargon'], distinctiveMarkers: 'Short version:' });
+    expect(screen.getByText('7/10')).toBeInTheDocument();
+    expect(screen.getByText('plain, some jargon')).toBeInTheDocument();
+    expect(screen.getByText('Short version:')).toBeInTheDocument();
   });
 });
