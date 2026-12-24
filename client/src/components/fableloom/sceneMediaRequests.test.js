@@ -80,7 +80,6 @@ describe('FableLoom scene media request composition', () => {
       backend: 'local',
       mode: 'image',
       sourceImageFile: 'scene.png',
-      disableAudio: true,
       width: 1024,
       height: 576,
       fableLoom: JSON.stringify({ loomId: 'loom-1', episodeId: 'ep-1', nodeId: 'node-1' }),

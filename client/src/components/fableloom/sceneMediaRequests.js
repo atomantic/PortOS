@@ -52,7 +52,6 @@ export function buildFableLoomVideoRequest({ loom, episodeId, node, backend }) {
     ...(preferences.videoModel ? { modelId: preferences.videoModel } : {}),
     mode: node?.image ? 'image' : 'text',
     ...(node?.image ? { sourceImageFile: node.image } : {}),
-    disableAudio: true,
     width: render.width,
     height: render.height,
     fableLoom: JSON.stringify({ loomId: loom.id, episodeId, nodeId: node.id }),
