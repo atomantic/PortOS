@@ -91,7 +91,7 @@ export async function setPrimitiveOwner(id, universeId) {
   return getPrimitiveContext(id).catch(() => getPrimitiveContext(id, { includeDerived: false }));
 }
 
-const REHEARSED = Symbol('rehearsed');
+const REHEARSED = new Error('Rehearsal rolled back');
 
 /**
  * Move every catalog link of a universe that is merged away, ownership included, to the universe
