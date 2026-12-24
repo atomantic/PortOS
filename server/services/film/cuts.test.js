@@ -1,7 +1,7 @@
 /** Cut admission refuses a second concurrent cut and cut ids never collide within the same millisecond. */
 import { afterAll, beforeEach, expect, it, vi } from 'vitest';
-import { join } from 'node:path';
-import { writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../../lib/mockPathsDataRoot.js';
 import { normalizeBlenderRecord } from '../../lib/musicVideo/musicVideoBlender.js';
 import { createFakeBlender, exampleManifest } from '../musicVideo/blender/__blenderFixture.js';
@@ -9,6 +9,7 @@ import { scaffoldBlenderWorkspace } from './sources.js';
 import { startBlenderSync } from './sync.js';
 import { startBlenderCut } from './cuts.js';
 import { getBlenderState } from './state.js';
+import { blenderRenderFile, blenderShotVideo } from './renderIndex.js';
 import { listBlenderJobs, __resetBlenderJobsForTests } from './jobs.js';
 
 function ROOT() { return lazyTempDataRoot('film-cuts-test-'); }
@@ -91,4 +92,24 @@ it('keeps both cuts and distinct ids when two cuts are minted in the same millis
   expect(new Set(cuts.map((cut) => cut.id)).size).toBe(2);
   expect(new Set(cuts.map((cut) => cut.file)).size).toBe(2);
   for (const cut of cuts) expect(cut.file).toMatch(/^cuts\/preview-[0-9A-Za-z-]+\.mp4$/);
+});
+
+it('lists a shot whose render finishes during assembly as rerendered', async () => {
+  const owner = await syncedOwner();
+  const { job } = await startBlenderCut(owner, {
+    quality: 'preview',
+    finish: async ({ assemble }) => {
+      await assemble();
+      // s020's preview render finishes while the cut is still being assembled, so the cut does not contain it.
+      const video = blenderShotVideo(owner, 's020', 'preview');
+      mkdirSync(dirname(video), { recursive: true });
+      writeFileSync(video, 'video');
+      writeFileSync(blenderRenderFile(owner, 's020', 'preview'), JSON.stringify({ complete: true, finishedAt: new Date(Date.now() + 1).toISOString() }));
+      return { durationSec: 6 };
+    },
+  });
+  await settled(owner, [job.id]);
+  const { cuts } = await getBlenderState(owner);
+  expect(cuts).toHaveLength(1);
+  expect(cuts[0].rerendered).toEqual(['s020']);
 });
