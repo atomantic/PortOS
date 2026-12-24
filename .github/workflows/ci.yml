@@ -254,6 +254,17 @@ jobs:
       CI_TEST_SOURCES: ${{ toJSON(fromJSON(needs.impact.outputs.plan).server_sources) }}
       CI_SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
     steps:
+      # Seeds the checkout; see the impact job's copy of this step.
+      - name: Seed the checkout from the cached repository
+        if: github.event_name == 'pull_request' || github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+        continue-on-error: true
+        timeout-minutes: 2
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .git
+          key: git-seed-v1-${{ runner.os }}-
+          restore-keys: git-seed-v1-${{ runner.os }}-
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -432,6 +443,17 @@ jobs:
     permissions:
       contents: read
     steps:
+      # Seeds the checkout; see the impact job's copy of this step.
+      - name: Seed the checkout from the cached repository
+        if: github.event_name == 'pull_request' || github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+        continue-on-error: true
+        timeout-minutes: 2
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .git
+          key: git-seed-v1-${{ runner.os }}-
+          restore-keys: git-seed-v1-${{ runner.os }}-
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -517,7 +539,7 @@ jobs:
         with:
           persist-credentials: false
 
-      # The only writer of the entry the impact job seeds its checkout from: one
+      # The only writer of the entry the impact and test jobs seed from: one
       # a day, from a default-branch checkout that holds no credential, saved
       # before any step can change `.git`. This job never restores it, so a bad
       # entry is not copied into the next one.
@@ -653,6 +675,17 @@ jobs:
       PGPASSWORD: portos
       PORTOS_REQUIRE_DB: '1'
     steps:
+      # Seeds the checkout; see the impact job's copy of this step.
+      - name: Seed the checkout from the cached repository
+        if: github.event_name == 'pull_request' || github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+        continue-on-error: true
+        timeout-minutes: 2
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .git
+          key: git-seed-v1-${{ runner.os }}-
+          restore-keys: git-seed-v1-${{ runner.os }}-
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false

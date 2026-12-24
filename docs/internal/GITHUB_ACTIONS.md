@@ -17,12 +17,12 @@ the impact job summary for selection and reasons.
 
 ## Seeded checkout
 
-The impact job restores a cached `.git` holding a recent `main` before
-`actions/checkout`, which then fetches only what changed since (#25504). The lint
-job writes it, at most once a day, on default-branch non-PR runs: a depth-1
-checkout with `persist-credentials: false`, about 65 MB, under
-`git-seed-v1-<os>-<UTC date>`. A run that skips the lint job writes nothing and
-the impact job restores the newest earlier entry. A dispatch on another branch
+The impact, server, client and DB jobs restore a cached `.git` holding a recent
+`main` before `actions/checkout`, which then fetches only what changed since
+(#25504, #26282). The lint job writes it, at most once a day, on default-branch
+non-PR runs: a depth-1 checkout with `persist-credentials: false`, about 65 MB,
+under `git-seed-v1-<os>-<UTC date>`. A run that skips the lint job writes nothing
+and those jobs restore the newest earlier entry. A dispatch on another branch
 does not restore: the entry's stale `origin/main` would become the
 hidden-content scan's base.
 
@@ -33,7 +33,7 @@ in it. Keep a ref on the saved commit: the fetch offers ref tips only.
 
 Measured on `ubuntu-latest` (median, 2026-12-23): checkout 12.2 s unseeded,
 3.6 s with a current entry and 5.3 s with one 696 commits old, plus 1.4 to 1.9 s
-to restore. Other jobs check out unseeded.
+to restore. The lint, browser, Windows, macOS and native jobs check out unseeded.
 
 ## Test selection
 
