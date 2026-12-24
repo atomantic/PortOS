@@ -18,7 +18,7 @@ const SCRIPT = join(import.meta.dirname, 'ensure-ffmpeg.js');
  * on PATH, `run` records each install command and installs ffmpeg when it
  * succeeds (so the final 'installed' check sees it), `failing` makes it fail.
  */
-function simulate({ platform, available = [], isRoot = false, nonInteractive = false, passwordlessSudo = true, failing = [] }) {
+function simulate({ platform, available = [], isRoot = false, nonInteractive = false, passwordlessSudo = true, failing = [], wingetInstalled = () => false }) {
   const present = new Set(available);
   const ran = [];
   const logs = [];
@@ -34,6 +34,7 @@ function simulate({ platform, available = [], isRoot = false, nonInteractive = f
       return true;
     },
     canSudoNonInteractive: () => passwordlessSudo,
+    wingetInstalled,
     log: (line) => logs.push(line)
   });
   return { status, ran, logs: logs.join('\n') };
@@ -117,6 +118,11 @@ describe('ensureFfmpeg', () => {
     const result = simulate({ platform: 'win32', available: ['winget', 'brew', 'apt-get'] });
     expect(result.status).toBe('installed');
     expect(result.ran).toEqual(['winget install --id Gyan.FFmpeg --exact --disable-interactivity --accept-source-agreements --accept-package-agreements']);
+  });
+
+  it('finds an earlier winget install that is not on PATH yet and runs nothing', () => {
+    const result = simulate({ platform: 'win32', available: ['winget'], wingetInstalled: () => true });
+    expect(result).toMatchObject({ status: 'present', ran: [] });
   });
 
   it('says what is missing on Windows without winget and runs nothing', () => {

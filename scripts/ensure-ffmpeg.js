@@ -127,9 +127,11 @@ export function ensureFfmpeg({
   has = (name) => commandExists(name, { platform }),
   run = runCommand,
   canSudoNonInteractive = () => runCommand(['sudo', '-n', 'true']),
-  log = console.log
+  log = console.log,
+  // winget links the binary into a directory a PATH inherited from before the install lacks.
+  wingetInstalled = () => wingetFfmpegCandidates().some((candidate) => existsSync(candidate))
 } = {}) {
-  if (has('ffmpeg')) return 'present';
+  if (has('ffmpeg') || (platform === 'win32' && wingetInstalled())) return 'present';
   log('🎞️  ffmpeg not found — required for camera devices, video generation, and thumbnails.');
 
   if (platform === 'darwin') {
@@ -154,8 +156,7 @@ export function ensureFfmpeg({
   } else if (platform === 'win32' && has('winget')) {
     log('📦 Installing ffmpeg via winget...');
     if (!run(WINGET_FFMPEG_INSTALL)) log('⚠️  winget install of ffmpeg failed');
-    // winget links the binary into a directory this process's PATH predates.
-    if (wingetFfmpegCandidates().some((candidate) => existsSync(candidate))) return 'installed';
+    if (wingetInstalled()) return 'installed';
   } else {
     log(`⚠️  ${MANUAL_HINTS[platform] ?? MANUAL_HINTS.other}`);
   }
