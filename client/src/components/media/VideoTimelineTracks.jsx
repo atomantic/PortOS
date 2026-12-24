@@ -243,7 +243,7 @@ export default function VideoTimelineTracks({
   const laneScroll = useLaneScroll({ laneRef, scrubRef, playheadSec, playing, pxPerSec, activeStartSec, activeDurationSec });
 
   return (
-    <div {...laneScroll} className="bg-port-card/30 border border-port-border rounded-lg p-2 overflow-x-auto">
+    <div {...laneScroll} role="group" aria-label="Timeline lanes" className="bg-port-card/30 border border-port-border rounded-lg p-2 overflow-x-auto">
       {playSegments.length === 0 && overlays.length === 0 && playTracks.length === 0 ? (
         <div className="text-xs text-gray-500 py-6 text-center">
           Drag-drop reorder once you've added clips. Add clips, stills, overlays and audio from the library.

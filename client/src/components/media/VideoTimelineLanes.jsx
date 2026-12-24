@@ -89,6 +89,7 @@ export const TimelineBlock = memo(function TimelineBlock({
   return (
     <div
       ref={setNodeRef}
+      data-entry-key={clip._key}
       style={style}
       className={`always-dark absolute inset-y-0 select-none group focus-within:z-10 ${corners} ${isDragging ? 'z-10' : ''} ${isMissing ? 'bg-port-error/20' : 'bg-port-card'}`}
     >
@@ -169,7 +170,7 @@ export const LaneBlock = memo(function LaneBlock({
     top: `${row * LANE_ROW_PX + 4}px`,
   };
   return (
-    <div style={style} className={`absolute h-6 group focus-within:z-10 ${isSelected || draggedSec !== null ? 'z-10' : ''}`}>
+    <div data-entry-key={entry._key} style={style} className={`absolute h-6 group focus-within:z-10 ${isSelected || draggedSec !== null ? 'z-10' : ''}`}>
       <button
         type="button"
         aria-pressed={isSelected}
