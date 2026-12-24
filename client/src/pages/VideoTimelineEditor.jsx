@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
-import { Link, useNavigate, useParams, useSearchParams } from '../lib/router/index.js';
+import { BackLink, Link, useParams, useSearchParams } from '../lib/router/index.js';
 import { ArrowLeft, Loader2, Save, Settings as SettingsIcon, Undo2 } from '../components/icons';
 import MediaSettingsDrawer from '../components/settings/MediaSettingsDrawer';
 import PageSkeleton from '../components/ui/PageSkeleton';
@@ -31,7 +31,6 @@ export default function VideoTimelineEditor() {
 }
 
 function TimelineProjectEditor({ projectId }) {
-  const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const settingsOpen = searchParams.get('settings') === '1';
   const openSettings = () => setSearchParams(prev => { const next = new URLSearchParams(prev); next.set('settings', '1'); return next; }, { preserveScroll: true });
@@ -157,13 +156,7 @@ function TimelineProjectEditor({ projectId }) {
           {error?.status === 404
             ? <LoadFailedState title="This timeline no longer exists." />
             : <LoadFailedState title="Could not load the timeline" hint={error?.message} onRetry={refresh} />}
-          <button
-            type="button"
-            onClick={() => navigate('/media/timeline')}
-            className="port-btn port-btn-primary"
-          >
-            Back to projects
-          </button>
+          <BackLink to="/media/timeline" className="port-btn port-btn-primary">Back to projects</BackLink>
         </div>
       )}
       <div className={ready ? '@container/timeline space-y-3' : 'hidden'} {...passPointerFocusProps}>
@@ -197,14 +190,13 @@ function TimelineProjectEditor({ projectId }) {
             />
             <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-port-border">
               <div className="flex flex-wrap items-center gap-2 flex-1 basis-full sm:basis-96 min-w-[120px]">
-                <button
-                  type="button"
-                  onClick={() => navigate('/media/timeline')}
+                <BackLink
+                  to="/media/timeline"
                   className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-1.5 text-gray-400 hover:text-white"
                   title="Back to projects" aria-label="Back to projects"
                 >
                   <ArrowLeft className="w-4 h-4" />
-                </button>
+                </BackLink>
                 <div role="group" aria-label="Project name" className="flex-1 min-w-0 sm:basis-80">
                   <input
                     type="text"
