@@ -110,8 +110,8 @@ export function fableLoomProductionWorkflow(loom, episode, {
   const continuityReviewedCount = continuityResults.filter(Boolean).length;
   const continuityPassedCount = continuityResults.filter((result) => result?.passed === true).length;
   const continuityReady = episodes.length > 0 && continuityPassedCount === episodes.length;
-  const editorialIsCurrent = isNonBlankStr(loom?.productionStatus?.editorialApprovedAt)
-    || editorialRun?.status === 'completed';
+  // The saved approval alone decides. A finished autopilot may have reviewed only the plan, or an older text.
+  const editorialIsCurrent = isNonBlankStr(loom?.productionStatus?.editorialApprovedAt);
   const deliveryApproved = isNonBlankStr(loom?.productionStatus?.deliveryApprovedAt);
 
   const stages = [
