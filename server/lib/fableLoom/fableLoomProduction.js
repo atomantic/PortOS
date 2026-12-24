@@ -346,7 +346,7 @@ function evaluateNodeVisualAndConvergence({
 }
 
 function collectLiveInteractionBlockers({
-  node, loom, universe, characterById, canonicalProtagonistId, localVoiceProfiles,
+  node, universe, characterById, canonicalProtagonistId, localVoiceProfiles,
 }) {
   const blockers = [];
   const interactionCharacterId = node.interactionWindow.protagonistCharacterId;
@@ -366,7 +366,7 @@ function collectLiveInteractionBlockers({
     && profile.approval?.status === 'approved'
     && profile.routes?.interactive?.enabled === true
   ));
-  if (!approvedProfile && !interactionCharacter?.voiceId && !loom?.defaultVoiceId) {
+  if (!approvedProfile && !interactionCharacter?.voiceId) {
     blockers.push(`Live interaction protagonist "${interactionCharacterId || 'unknown'}" has no approved voice binding.`);
   }
 
@@ -561,7 +561,7 @@ export function buildEpisodeProductionPlan({
 
     if (node.interactionWindow?.enabled) {
       nodeBlockers.push(...collectLiveInteractionBlockers({
-        node, loom, universe, characterById, canonicalProtagonistId, localVoiceProfiles,
+        node, universe, characterById, canonicalProtagonistId, localVoiceProfiles,
       }));
     }
 

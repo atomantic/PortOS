@@ -35,13 +35,13 @@ import {
   diagnosticLines,
 } from './editorialDiagnostics.js';
 import {
-  analysisStrings,
   applyFableLoomEditorialPatch,
   sanitizeEvaluation,
   sanitizePlaythroughReview,
 } from './editorialPatch.js';
 import {
   aiShapeError,
+  analysisStrings,
   assertEditorialPromptBudget,
   createLoomAiStatus,
   editorialLlmOptions as llmOptions,
@@ -177,7 +177,7 @@ export async function evaluateAndRemediateFableLoom(loomId, {
     return {
       loom: updated,
       changed: applied.changed,
-      changes: analysisStrings(content?.changes),
+      changes: analysisStrings(content?.changes, 20),
       evaluation,
       before: diagnostics.stats,
       after: afterDiagnostics.stats,

@@ -329,13 +329,7 @@ export async function weaveEpisode(loomId, episodeId, {
     throw aiShapeError(`The expanded teleplay has structural issues: ${generatedAnalysis.issues.find((issue) => issue.severity === 'error').message}`);
   }
   if (loom.participationMode === 'helper') {
-    const audienceErrors = analyzeEpisodeGraph(
-      { ...episode, nodes, startNodeId },
-      {
-        participationMode: 'helper',
-        requireAudienceIntroduction: requiresAudienceIntroduction(loom, episode),
-      },
-    ).issues.filter((issue) => issue.severity === 'error' && (
+    const audienceErrors = generatedAnalysis.issues.filter((issue) => issue.severity === 'error' && (
       AUDIENCE_GRAPH_ERROR_CODES.has(issue.code)
       || (issue.code === GRAPH_ISSUE_CODES.CUT_TRANSITION_COUNT
         && nodes.find((node) => node.id === issue.nodeId)?.audienceConnection !== 'connected')

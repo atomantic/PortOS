@@ -471,7 +471,8 @@ export function deleteNodeTransition(loomId, episodeId, nodeId, transitionId) {
 
 /**
  * Puts one finished render on its scene. Null when the scene is gone, or when `slot.replaces` says what a
- * batch planned to replace and the scene has something else there by now: the user's choice stays.
+ * batch planned to replace and the scene has something else there by now: the user's choice stays. A failed
+ * save throws.
  */
 async function attachRender(loomId, episodeId, nodeId, slot, attach) {
   let attached = false;
@@ -483,7 +484,10 @@ async function attachRender(loomId, episodeId, nodeId, slot, attach) {
     attached = true;
     episode.updatedAt = new Date().toISOString();
     return loom;
-  }).catch(() => null);
+  }).catch((error) => {
+    if (error?.code === 'NOT_FOUND') return null;
+    throw error;
+  });
   if (!attached) return null;
   return updated?.episodes.find((e) => e.id === episodeId)?.nodes.find((n) => n.id === nodeId) ?? null;
 }

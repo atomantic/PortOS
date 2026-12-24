@@ -12,7 +12,7 @@
  */
 
 import { asArray } from '../arrayUtils.js';
-import { isSinglePathCut } from './fableLoomGraph.js';
+import { computeDramaticDepths, isSinglePathCut } from './fableLoomGraph.js';
 import { LOOM_LIMITS } from './fableLoomLimits.js';
 import { FABLELOOM_PROTAGONIST_PRESENCE } from './fableLoomPlayback.js';
 import { trimTo, isNonBlankStr } from '../textUtils.js';
@@ -205,33 +205,6 @@ function computeBeatDepths(byKey, startKey) {
   return { reachable, depthByKey };
 }
 
-/**
- * Depth measured in dramatic scenes: a 0-1 BFS where extra camera cuts inside
- * one dramatic scene cost nothing. Previously discovered beats are relaxed so a
- * later same-scene shortcut can lower their dramatic depth.
- */
-function computeDramaticDepths(byKey, startKey, groupByKey) {
-  const dramaticDepthByKey = new Map();
-  if (!byKey.has(startKey)) return dramaticDepthByKey;
-  dramaticDepthByKey.set(startKey, 0);
-  const deque = [startKey];
-  while (deque.length) {
-    const key = deque.shift();
-    const base = dramaticDepthByKey.get(key);
-    for (const transition of asArray(byKey.get(key)?.transitions)) {
-      const target = transition.targetKey;
-      if (!byKey.has(target)) continue;
-      const sameScene = groupByKey.has(key) && groupByKey.get(key) === groupByKey.get(target);
-      const cost = sameScene ? 0 : 1;
-      if (!dramaticDepthByKey.has(target) || base + cost < dramaticDepthByKey.get(target)) {
-        dramaticDepthByKey.set(target, base + cost);
-        if (cost === 0) deque.unshift(target); else deque.push(target);
-      }
-    }
-  }
-  return dramaticDepthByKey;
-}
-
 function pathExists(byKey, fromScenes, toScenes) {
   const targets = new Set(toScenes.map((scene) => scene.key));
   const queue = fromScenes.map((scene) => scene.key);
@@ -321,7 +294,6 @@ export function analyzeStoryOutline(outline, {
 
   const { reachable, depthByKey } = computeBeatDepths(byKey, startKey);
   const groupByKey = new Map(asArray(nodes).map((node) => [node.id, node.shot?.dramaticSceneId || node.id]));
-  const dramaticDepthByKey = computeDramaticDepths(byKey, startKey, groupByKey);
 
   const endings = scenes.filter((scene) => scene.isEnding);
   if (scenes.length && !endings.length) {
@@ -341,6 +313,11 @@ export function analyzeStoryOutline(outline, {
         'The outline never activates the audience communication channel.',
       );
     } else {
+      const dramaticDepthByKey = computeDramaticDepths(
+        startKey,
+        (key) => asArray(byKey.get(key).transitions).map(({ targetKey }) => targetKey).filter((target) => byKey.has(target)),
+        (key) => groupByKey.get(key) || key,
+      );
       const firstDepth = Math.min(...connected.map((scene) => dramaticDepthByKey.get(scene.key)));
       if (firstDepth > 3) {
         push(

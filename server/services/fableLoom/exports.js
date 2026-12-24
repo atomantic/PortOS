@@ -507,8 +507,7 @@ async function run(job, context, permit) {
   }
 }
 
-/** Read-only gates; the build repeats these against its own immutable snapshot. */
-export async function preflightFableLoomExport(loomId, input = {}) {
+function parseExportOptions(input) {
   const options = exportOptionsSchema.parse(input);
   if (options.includeVoice && !options.includeCharacters) {
     throw error('EXPORT_VOICE_REQUIRES_CHARACTERS', 'Voice export requires character opt-in (includeCharacters).', 400);
@@ -516,39 +515,39 @@ export async function preflightFableLoomExport(loomId, input = {}) {
   if (options.mediaProfile === 'source' && options.includeWebm) {
     throw error('EXPORT_OPTION_UNSUPPORTED', 'WebM requires a web media profile.', 400);
   }
+  return options;
+}
+
+function selectExportEpisodes(loom, { episodeIds }) {
+  const episodes = episodeIds ? episodeIds.map(id => loom.episodes.find(e => e.id === id)) : loom.episodes;
+  if (!episodes.length || episodes.some(e => !e)) throw error('EXPORT_EPISODES_INVALID', 'Select existing episodes from this loom.', 400);
+  return episodes;
+}
+
+/** Read-only gates; the build repeats these against its own immutable snapshot. */
+export async function preflightFableLoomExport(loomId, input = {}) {
+  const options = parseExportOptions(input);
   const loom = await getLoom(loomId);
   if (!loom) throw error('NOT_FOUND', 'Loom not found.', 404);
-  const ids = options.episodeIds ?? loom.episodes.map(e => e.id);
-  const episodes = ids.map(id => loom.episodes.find(e => e.id === id));
-  if (!episodes.length || episodes.some(e => !e)) throw error('EXPORT_EPISODES_INVALID', 'Select existing episodes from this loom.', 400);
+  const episodes = selectExportEpisodes(loom, options);
   const universe = await findLoomUniverse(loom);
   const job = { options, findings: [] };
   await inspectContext(job, loom, episodes, universe);
   return { findings: job.findings, canBuild: !job.findings.some(f => f.severity === 'error'),
-    episodeIds: ids, options, note: 'Build rechecks gates and source media bytes; preflight does not certify a finished package.' };
+    episodeIds: episodes.map(e => e.id), options, note: 'Build rechecks gates and source media bytes; preflight does not certify a finished package.' };
 }
 
 export async function startFableLoomExport(loomId, input = {}) {
-  const options = exportOptionsSchema.parse(input);
-  if (options.mediaProfile === 'source' && options.includeWebm) {
-    throw error('EXPORT_OPTION_UNSUPPORTED', 'WebM requires a web media profile.', 400);
-  }
-  if (options.includeVoice && !options.includeCharacters) {
-    throw error('EXPORT_VOICE_REQUIRES_CHARACTERS', 'Voice export requires character opt-in (includeCharacters).', 400);
-  }
+  const options = parseExportOptions(input);
   const jobId = randomUUID();
   const permit = maintenance.admit('media', jobId);
   try {
     const context = await serializeAdmission(async () => {
       const loom = await getLoom(loomId);
       if (!loom) throw error('NOT_FOUND', 'Loom not found.', 404);
-      const ids = new Set(options.episodeIds ?? loom.episodes.map(e => e.id));
-      if (!ids.size || loom.episodes.filter(e => ids.has(e.id)).length !== ids.size) {
-        throw error('EXPORT_EPISODES_INVALID', 'Select existing episodes from this loom.', 400);
-      }
-      await prune();
       const snapshot = structuredClone(loom);
-      const episodes = [...ids].map(id => snapshot.episodes.find(e => e.id === id));
+      const episodes = selectExportEpisodes(snapshot, options);
+      await prune();
       const sourceHistory = await loadHistory();
       if (!Array.isArray(sourceHistory)) throw error('EXPORT_MEDIA_INVALID', 'Video history is unreadable.');
       const videoIds = new Set(episodes.flatMap(e => e.nodes.flatMap(n => fableLoomExportAssetRequests(n)

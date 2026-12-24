@@ -22,7 +22,7 @@ import {
   outlineErrorIdentities,
   playthroughErrorIdentities,
 } from './editorialDiagnostics.js';
-import { aiShapeError } from './weaveShared.js';
+import { aiShapeError, analysisStrings } from './weaveShared.js';
 
 const REVIEW_SEVERITIES = new Set(['high', 'medium', 'low']);
 const REVIEW_CATEGORIES = new Set([
@@ -47,12 +47,6 @@ const hasOwn = (value, key) => Object.hasOwn(value, key);
 const clampScore = (value) => (Number.isFinite(value)
   ? Math.max(0, Math.min(10, Math.round(value * 10) / 10))
   : null);
-
-export const analysisStrings = (value) => asArray(value)
-  .filter((item) => typeof item === 'string')
-  .map((item) => trimTo(item, 1000))
-  .filter(Boolean)
-  .slice(0, 20);
 
 export const sanitizeEvaluation = (content, loom) => {
   const episodeIds = new Set(loom.episodes.map((episode) => episode.id));
@@ -79,7 +73,7 @@ export const sanitizeEvaluation = (content, loom) => {
     });
   return {
     summary: trimTo(content?.summary, 2500),
-    strengths: analysisStrings(content?.strengths),
+    strengths: analysisStrings(content?.strengths, 20),
     findings,
   };
 };
@@ -429,7 +423,7 @@ export function applyFableLoomEditorialPatch(
 
   const before = editorialFingerprint(loom);
   const after = editorialFingerprint(sanitized);
-  if (before === after && analysisStrings(content?.changes).length) {
+  if (before === after && analysisStrings(content?.changes, 20).length) {
     throw aiShapeError('The model claimed editorial changes but returned no applicable patch');
   }
   return {
@@ -476,7 +470,7 @@ export const sanitizePlaythroughReview = (content, loom, deterministic) => {
     passed: content?.passed === true,
     qualityScore,
     summary: trimTo(content.summary, 2500),
-    strengths: analysisStrings(content?.strengths),
+    strengths: analysisStrings(content?.strengths, 20),
     findings,
   };
 };

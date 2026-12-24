@@ -15,6 +15,7 @@
  * Produces structured findings without automatic mutations.
  */
 
+import { asArray } from '../arrayUtils.js';
 import { computeTopologicalNodeOrder } from './fableLoomProduction.js';
 import { resolveContinuitySources } from './fableLoomGraph.js';
 import {
@@ -48,8 +49,6 @@ export const CONTINUITY_CODES = Object.freeze({
   DISCONNECTED_INTERACTION_CHANNEL: 'DISCONNECTED_INTERACTION_CHANNEL',
   UNREACHABLE_SCENE_CONTINUITY: 'UNREACHABLE_SCENE_CONTINUITY',
 });
-
-const asArray = (value) => (Array.isArray(value) ? value : []);
 
 /**
  * Universe terminology (character names/aliases, places, objects) that scene
