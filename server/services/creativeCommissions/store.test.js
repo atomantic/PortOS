@@ -602,6 +602,10 @@ describe('recordCommissionRun', () => {
     expect(ctx.prompt).toContain('do not reproduce source tracks');
     expect(ctx.prompt.length).toBeLessThanOrEqual(MAX_RUN_PROMPT_LEN);
 
+    // A run under way keeps its recipe when the commission makes something else from now on.
+    await updateCommission(created.id, { targetAbility: 'video' });
+    expect(await getCommissionMusicContextForProject('cd-long')).toEqual(ctx);
+
     // A run that stored its engine prompt sends that, not the planner's goal.
     await recordCommissionRun(created.id, {
       status: 'started', projectId: 'cd-engine', tasteRecipe: recipe, promptUsed: 'Planner goal', renderPrompt: 'Engine prompt',
