@@ -143,6 +143,8 @@ async function createDocumentLeased(data, operatorAuthored, createOnly = false) 
     weight: data.weight || 5,
     createdAt: supersedingTimestamp(deletedAt)
   };
+  // A peer that has not seen the delete still holds the dated settings of the old document.
+  if (deletedAt !== null) docMeta.settingsUpdatedAt = docMeta.createdAt;
 
   // A row already under this name has no file (checked above), so it is replaced, not doubled.
   meta.documents = documentRecords(meta).filter(d => d?.filename !== data.filename);
@@ -190,6 +192,11 @@ async function updateDocumentLeased(id, updates, operatorAuthored) {
   }
 
   // Update metadata
+  if (updates.title && updates.title !== docMeta.title
+    || updates.category && updates.category !== docMeta.category
+    || ['enabled', 'priority', 'weight'].some((key) => updates[key] !== undefined && updates[key] !== docMeta[key])) {
+    docMeta.settingsUpdatedAt = supersedingTimestamp(docMeta.settingsUpdatedAt);
+  }
   if (updates.title) docMeta.title = updates.title;
   if (updates.category) docMeta.category = updates.category;
   if (updates.enabled !== undefined) docMeta.enabled = updates.enabled;

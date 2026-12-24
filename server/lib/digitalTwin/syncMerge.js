@@ -550,20 +550,30 @@ function settleTombstones(entries, tombstones, keyField) {
   return { survivors, pruned };
 }
 
+const DOCUMENT_SETTINGS = ['title', 'category', 'enabled', 'weight', 'priority'];
+
+/** `doc` with the settings of `peer`, when the peer changed them later. */
+function withNewerPeerSettings(doc, peer) {
+  if (!compareNewerWins(peer.settingsUpdatedAt, doc.settingsUpdatedAt)) return doc;
+  const settings = DOCUMENT_SETTINGS.filter((key) => peer[key] !== undefined).map((key) => [key, peer[key]]);
+  return { ...doc, ...Object.fromEntries(settings), settingsUpdatedAt: peer.settingsUpdatedAt };
+}
+
 /**
  * Merge the document list against both sides' delete tombstones (#3530).
  *
- * The document union is still ADD-ONLY — a local entry's title/priority/weight
- * is never replaced — but the tombstone lists union in BOTH directions first,
- * and any document a surviving tombstone covers is then dropped. That makes a
- * delete performed on either machine converge: the deleting side stops
- * resurrecting the entry, and the side that still has the document removes it.
+ * Documents union by filename. When both sides have one, the newer
+ * `settingsUpdatedAt` gives its title, category, switch, weight and priority;
+ * without a date the local values stay. The tombstone lists union in BOTH
+ * directions first, and any document a surviving tombstone covers is then
+ * dropped. That makes a delete performed on either machine converge: the
+ * deleting side stops resurrecting the entry, and the side that still has the
+ * document removes it.
  *
  * A document whose own live stamp is strictly newer than the tombstone
  * supersedes it (re-created, or edited after the delete), and the now-obsolete
  * tombstone is pruned so it can't bounce back from a peer that hasn't seen that
- * yet. The two stamps themselves are the one part of a document entry that is
- * NOT add-only: each takes the newer of the two sides, so the knowledge that a
+ * yet. Each stamp takes the newer of the two sides, so the knowledge that a
  * document was re-created (or edited) propagates to every peer. Without that, a
  * machine holding a stale entry would keep an older stamp and a third peer's
  * still-live tombstone would reap the document there.
@@ -586,13 +596,15 @@ export function mergeDocumentsWithTombstones(local, remote) {
       createdAt: newerStamp(doc.createdAt, prev?.createdAt),
       updatedAt: newerStamp(doc.updatedAt, prev?.updatedAt),
       content: newerStamp(documentContentStamp(doc), prev?.content),
+      settings: prev ? withNewerPeerSettings(prev.settings, doc) : doc,
     });
   }
 
   const { merged: unioned } = unionByKey(localDocuments, remoteDocuments, 'filename');
-  const withNewerPeerStamps = (doc) => {
-    const peer = remoteStamps.get(doc.filename);
-    if (!peer) return doc;
+  const withNewerPeerStamps = (local) => {
+    const peer = remoteStamps.get(local.filename);
+    if (!peer) return local;
+    const doc = withNewerPeerSettings(local, peer.settings);
     const createdAt = newerStamp(peer.createdAt, doc.createdAt);
     const updatedAt = newerStamp(peer.updatedAt, doc.updatedAt);
     const content = newerStamp(peer.content, documentContentStamp(doc));
@@ -642,8 +654,8 @@ export function mergePersonasWithTombstones(local, remote) {
 }
 
 /**
- * Merge digital-twin meta.json: documents union by filename (ADD-ONLY — a local
- * doc entry is never replaced) minus anything either side has tombstoned in
+ * Merge digital-twin meta.json: documents union by filename (see
+ * mergeDocumentsWithTombstones) minus anything either side has tombstoned in
  * `deletedDocuments`, the four test histories union by runId, personas union by
  * id (LWW) minus anything tombstoned in `deletedPersonas`, enrichment
  * deep-unions, settings fill missing keys (local values win), and the newest

@@ -282,6 +282,33 @@ describe('newer peer document text replaces an existing file (#14160)', () => {
     expect(readFileSync(docPath, 'utf-8')).toBe(CONTENT);
   });
 
+  it('sends a switched-off document to the other machine, and keeps it off after an edit of its text', async () => {
+    const created = await newDoc();
+    await updateDocument(created.id, { content: EDITED, title: 'Custom Routine' });
+    expect((await localEntry()).settingsUpdatedAt).toBeUndefined();
+    const { data: before } = await getDigitalTwinSnapshot();
+
+    await updateDocument(created.id, { enabled: false });
+    const { settingsUpdatedAt } = await localEntry();
+    await updateDocument(created.id, { content: CONTENT });
+    expect((await localEntry()).settingsUpdatedAt).toBe(settingsUpdatedAt);
+    const { data: after } = await getDigitalTwinSnapshot();
+
+    await saveMeta(before.meta);
+    await applyDigitalTwinRemote(after);
+    expect(await localEntry()).toMatchObject({ enabled: false, settingsUpdatedAt });
+  });
+
+  it('gives a document created again its new settings, not those a peer kept of the deleted one', async () => {
+    const created = await newDoc();
+    await updateDocument(created.id, { enabled: false, title: 'Old title' });
+    const { data: behind } = await getDigitalTwinSnapshot();
+    await deleteDocument(created.id);
+    await newDoc();
+    await applyDigitalTwinRemote(behind);
+    expect(await localEntry()).toMatchObject({ enabled: true, title: 'Custom Routine' });
+  });
+
   it('never blanks a local file from a newer stamp with no body', async () => {
     const created = await newDoc();
     const stamp = at(created.createdAt, 60_000);

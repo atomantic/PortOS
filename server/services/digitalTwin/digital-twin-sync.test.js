@@ -12,6 +12,7 @@ import {
   safeMdName,
   TEST_HISTORY_KEYS,
 } from './digital-twin-sync.js';
+import { documentContentStamp } from '../../lib/digitalTwin/syncMerge.js';
 
 // Minimal shape of a digital-twin evaluation-run history entry — the real
 // schemas (digitalTwinValidation.js) key each run on `runId`, never `id`.
@@ -321,13 +322,42 @@ describe('mergeMeta', () => {
     expect(on.settings.includePrivacyContext).toBe(true);
   });
 
-  it('unions documents by filename (add-only) and keeps local entry on conflict', () => {
+  it('unions documents by filename and keeps the local settings when neither side dated them', () => {
     const local = { documents: [{ id: '1', filename: 'SOUL.md', weight: 9 }] };
     const remote = { documents: [{ id: '1', filename: 'SOUL.md', weight: 1 }, { id: '2', filename: 'FAVORITES.md', weight: 5 }] };
     const { merged, changed } = mergeMeta(local, remote);
     expect(merged.documents).toHaveLength(2);
     expect(merged.documents.find((d) => d.filename === 'SOUL.md').weight).toBe(9);
     expect(changed).toBe(true);
+  });
+
+  describe('document settings', () => {
+    const base = { id: 'local', filename: 'PRIVATE.md', title: 'Private', category: 'core', enabled: true, weight: 5, priority: 50, createdAt: '2026-01-01T00:00:00.000Z' };
+    const settings = { title: 'Diary', category: 'lifestyle', enabled: false, weight: 2, priority: 70 };
+    const mergedDocument = (local, remote) => {
+      const { merged } = mergeMeta({ documents: [local] }, { documents: [remote] });
+      return merged.documents[0];
+    };
+
+    it('takes all five from the side that changed them last, in both directions, and passes the date on', () => {
+      const changed = { ...base, id: 'peer', ...settings, updatedAt: '2026-02-01T00:00:00.000Z', contentUpdatedAt: base.createdAt, settingsUpdatedAt: '2026-02-01T00:00:00.000Z' };
+      const received = mergedDocument(base, changed);
+      expect(received).toMatchObject({ ...settings, id: 'local', settingsUpdatedAt: changed.settingsUpdatedAt });
+      expect(mergedDocument(changed, base)).toEqual(changed);
+      expect(mergedDocument({ ...base, id: 'third' }, received)).toMatchObject({ ...settings, id: 'third' });
+      const again = { ...changed, enabled: true, settingsUpdatedAt: '2026-03-01T00:00:00.000Z' };
+      expect(mergedDocument(received, again).enabled).toBe(true);
+      expect(mergedDocument(again, received).enabled).toBe(true);
+    });
+
+    it.each(['2026-01-15T00:00:00.000Z', '2026-03-01T00:00:00.000Z'])('keeps a switch on one side and an edit of the text at %s on the other', (editedAt) => {
+      const switched = { ...base, enabled: false, updatedAt: '2026-02-01T00:00:00.000Z', contentUpdatedAt: base.createdAt, settingsUpdatedAt: '2026-02-01T00:00:00.000Z' };
+      const edited = { ...base, id: 'peer', updatedAt: editedAt };
+      for (const document of [mergedDocument(switched, edited), mergedDocument(edited, switched)]) {
+        expect(document.enabled).toBe(false);
+        expect(documentContentStamp(document)).toBe(editedAt);
+      }
+    });
   });
 
   it('unions all four test histories by runId and personas by id', () => {

@@ -80,7 +80,10 @@ export const documentMetaSchema = z.object({
   updatedAt: z.string().optional(),
   // When the text last changed, kept while a later change of the switch, title, priority or weight
   // moved `updatedAt`. Absent when `updatedAt` (or `createdAt`) is also the time of the text.
-  contentUpdatedAt: z.string().optional()
+  contentUpdatedAt: z.string().optional(),
+  // When the title, category, switch, weight or priority last changed. The newer side of a sync gives all five;
+  // `updatedAt` cannot decide that, because an edit of the text moves it too. Absent until one of them changes.
+  settingsUpdatedAt: z.string().optional()
 });
 
 // Tombstone for a deleted Digital Twin document (#3530). Keyed on `filename`,
