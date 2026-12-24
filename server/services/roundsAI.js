@@ -157,7 +157,12 @@ export async function generateRound({ title, artist, brief, mood, existingRound,
   if (!song) {
     throw new ServerError('The AI produced an unusable song. Try rerunning.', { status: 502, code: 'LLM_EMPTY' });
   }
-  const { id: _drop, createdAt: _c, updatedAt: _u, ...fields } = song;
+  const { id: _drop, createdAt: _c, updatedAt: _u, ...normalized } = song;
+  // The sanitizer fills '' and [] for what the answer left out or got wrong. Leave those out, or
+  // applying the draft would clear the user's lyrics or notes.
+  const answered = ([key, value]) => (Array.isArray(value) ? Array.isArray(parsed[key])
+    : typeof value === 'string' ? typeof parsed[key] === 'string' : key in parsed);
+  const fields = Object.fromEntries(Object.entries(normalized).filter(answered));
   console.log(`🎵 Generated a song via ${provider.id}/${ranModel || 'default'}`);
   return { song: fields, llm: { provider: provider.id, model: ranModel || null }, sentPrompt: prompt, promptAdditions };
 }
