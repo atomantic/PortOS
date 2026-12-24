@@ -144,11 +144,11 @@ describe('codex provider — checkConnection', () => {
     await expect(result).resolves.toEqual({ connected: true, mode: 'codex', model });
   });
 
-  it('preserves spawn-error and nonzero-exit reasons', async () => {
+  it('sanitizes spawn-error and preserves nonzero-exit reasons', async () => {
     const missing = codex.checkConnection();
     spawnCalls[0].child.emit('error', new Error('spawn codex ENOENT'));
     await expect(missing).resolves.toEqual({
-      connected: false, mode: 'codex', reason: 'Codex CLI not found (spawn codex ENOENT)',
+      connected: false, mode: 'codex', reason: 'Codex CLI is not installed or not in PATH',
     });
     const failed = codex.checkConnection();
     spawnCalls[1].child.emit('close', 2);

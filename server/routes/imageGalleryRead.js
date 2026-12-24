@@ -24,10 +24,6 @@ export function createImageGalleryHandlers(listGallery = async () => (await impo
   });
 
   const list = asyncHandler(async (req, res) => {
-    // No paging keys preserves the full legacy array for callers not migrated yet.
-    // New callers use ?limit=5 (recent strip) or ?limit=60&offset=0&q=...
-    const paginated = Object.keys(galleryQuerySchema.shape).some(key => req.query[key] !== undefined);
-    if (!paginated) return res.json(await listGallery());
     const options = validateRequest(galleryQuerySchema, req.query);
     const { listGalleryPage } = await import('../services/mediaAssetIndex/gallery.js');
     res.json(await listGalleryPage(options, listGallery));

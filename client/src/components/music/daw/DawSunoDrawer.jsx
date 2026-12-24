@@ -7,8 +7,9 @@
  * 3. Send it as a private draft: upload the ingredient through the signed-in
  *    PortOS Browser, or create, cover or extend through Suno MCP. The manual
  *    steps (download, copy, open Suno) need no automation at all.
- * 4. Import a result as a lane, optionally matched to the session tempo, and
- *    split its vocals into their own lanes.
+ * 4. Import a result as a new song or a new take of one, lay it on a lane,
+ *    optionally matched to the session tempo, and split its vocals into lanes.
+ *    A new song that looks like another take of one offers to merge into it.
  * Publishing on Suno stays a human action on suno.com; nothing here publishes.
  */
 
@@ -24,7 +25,7 @@ import { uuidv4 } from '../../../lib/uuid.js';
 import { bounceDawSession, dawBounceEventsUrl } from '../../../services/apiDaw.js';
 import { listDawSunoSources, prepareDawIngredient, submitDawSuno } from '../../../services/apiDawSuno.js';
 import {
-  analyzeTrack, cancelTrackImport, importTrackFromSuno, separateTrackStems, trackAudioUrl, trackImportEventsUrl, trackStemEventsUrl,
+  analyzeTrack, cancelTrackImport, importTrackFromSuno, listTrackSummaries, separateTrackStems, trackAudioUrl, trackImportEventsUrl, trackStemEventsUrl,
 } from '../../../services/apiTracks.js';
 import {
   DAW_SUNO_INGREDIENT_MAX_SEC, DAW_SUNO_INGREDIENT_MIN_SEC, DAW_SUNO_STYLE_MAX, composeDawSunoStyle, dawSunoChips,
@@ -64,7 +65,7 @@ const upsertIngredient = (session, ingredient) => ({
 
 const failure = (frame, fallback) => new Error(String(frame?.error || frame?.message || fallback));
 
-export default function DawSunoDrawer({ open, onClose, session, live, flush, onEdit, onImportTake }) {
+export default function DawSunoDrawer({ open, onClose, session, live, flush, onEdit, onImportTake, openTrackId = null, onMergeTrack }) {
   const lanes = session.lanes.filter((lane) => lane.kind !== 'lyrics');
   const loop = session.loopRange;
   const loopSeconds = loop ? loop.endSec - loop.startSec : 0;
@@ -85,7 +86,10 @@ export default function DawSunoDrawer({ open, onClose, session, live, flush, onE
   const [results, setResults] = useState([]);
   const [paste, setPaste] = useState('');
   const [matchTempo, setMatchTempo] = useState(true);
-  const [imported, setImported] = useState(null); // { trackId, title }
+  const [imported, setImported] = useState(null); // { trackId, renderId, title, takeCandidate }
+  // null until chosen: an import is then a new take of the open track, if there is one.
+  const [takeOf, setTakeOf] = useState(null);
+  const [library, setLibrary] = useState([]);
   const [busy, setBusy] = useState(null);
   const [lastAction, setLastAction] = useState(null);
   const [error, setError] = useState('');
@@ -111,6 +115,17 @@ export default function DawSunoDrawer({ open, onClose, session, live, flush, onE
       .catch((err) => live && setError(err?.message || 'Could not list the Suno songs behind this session'));
     return () => { live = false; };
   }, [open, needsSource, sources, session.id]);
+
+  const target = takeOf ?? openTrackId ?? '';
+  useEffect(() => {
+    if (!open) return undefined;
+    let live = true;
+    listTrackSummaries({ silent: true })
+      .then((list) => live && setLibrary(list))
+      .catch((err) => live && setError(err?.message || 'Could not list your songs'));
+    return () => { live = false; };
+  }, [open]);
+  const titleOf = (trackId) => library.find((track) => track.id === trackId)?.title;
 
   async function act(name, task) {
     if (busy) return;
@@ -154,35 +169,52 @@ export default function DawSunoDrawer({ open, onClose, session, live, flush, onE
   });
 
   const importSong = (url) => act('import', async () => {
-    const { jobId } = await importTrackFromSuno(url, { silent: true });
+    const { jobId } = await importTrackFromSuno(url, { ...(target ? { trackId: target } : {}), silent: true });
     setImportJobId(jobId);
     const frame = await waitFor(trackImportEventsUrl(jobId)).finally(() => setImportJobId(null));
     if (frame.type === 'canceled') { setNotice('Import cancelled.'); return; }
     if (frame.type !== 'complete') throw failure(frame, 'The Suno import did not finish');
-    const next = await onImportTake({ trackId: frame.trackId });
+    const { trackId, renderId, takeCandidate } = frame;
+    const next = await onImportTake({ trackId, ...(renderId ? { renderId } : {}) });
     const lane = next.lanes.at(-1);
-    let note = `Added “${frame.track?.title ?? 'Suno song'}” as a lane.`;
+    const title = frame.track?.title ?? 'Suno song';
+    let note = `Added “${title}” as a lane.`;
+    if (frame.reused) note = `Already in your library on “${title}”. Added it as a lane.`;
+    else if (target) note = `Added a new take of “${title}” and laid it on a lane.`;
     if (matchTempo && lane?.clips[0]) {
-      const intel = await analyzeTrack(frame.trackId, undefined, {}, { silent: true });
+      const intel = await analyzeTrack(trackId, renderId, {}, { silent: true });
       const bpm = intel?.audioAnalysis?.bpm;
       const rate = tempoMatchRate(session.bpm, bpm);
       if (rate) onEdit((current) => mapClip(current, lane.id, lane.clips[0].id, (clip) => setClipRate(clip, rate)));
       note += rate ? ` Matched ${bpm} BPM to ${session.bpm} BPM.` : ` Tempo left as is (${bpm ? `${bpm} BPM is more than 15% away` : 'no tempo detected'}).`;
     }
-    setImported({ trackId: frame.trackId, title: frame.track?.title ?? 'Suno song' });
+    if (frame.track) setLibrary((list) => (list.some((track) => track.id === trackId) ? list : [...list, frame.track]));
+    setImported({ trackId, renderId, title, takeCandidate });
     setPaste('');
     setNotice(note);
   });
 
+  const addAsTake = () => act('merge', async () => {
+    const { takeCandidate, trackId, renderId } = imported;
+    const { renderIds } = await onMergeTrack(trackId, takeCandidate.id);
+    setLibrary((list) => list.filter((track) => track.id !== trackId));
+    setImported({ trackId: takeCandidate.id, renderId: renderIds?.[renderId] ?? renderId, title: takeCandidate.title });
+    setNotice(`Moved it into “${takeCandidate.title}” as a take.`);
+  });
+
   const splitVocals = () => act('split', async () => {
-    const started = await separateTrackStems(imported.trackId, { mode: 'vocals-2' }, { silent: true });
+    const take = imported.renderId ? { renderId: imported.renderId } : {};
+    const started = await separateTrackStems(imported.trackId, { mode: 'vocals-2', ...take }, { silent: true });
     let stems = started.stems;
     if (!stems) {
       const frame = await waitFor(trackStemEventsUrl(started.jobId));
       if (frame.type !== 'complete') throw failure(frame, 'Vocal separation did not finish');
       stems = frame.stems;
     }
-    await onImportTake({ trackId: imported.trackId, stems: Object.entries(stems).map(([stemRole, audioFilename]) => ({ audioFilename, stemRole })) });
+    await onImportTake({
+      trackId: imported.trackId,
+      stems: Object.entries(stems).map(([stemRole, audioFilename]) => ({ audioFilename, stemRole, ...(imported.renderId ? { sourceRenderId: imported.renderId } : {}) })),
+    });
     setNotice(`Added vocal and instrumental lanes for “${imported.title}”. Mute the full-mix lane to hear them alone.`);
   });
 
@@ -196,6 +228,7 @@ export default function DawSunoDrawer({ open, onClose, session, live, flush, onE
   const percent = typeof progress?.progress === 'number' ? progress.progress * 100
     : typeof progress?.percent === 'number' ? progress.percent : null;
   const spinner = (name) => busy === name && <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" />;
+  const besideImport = lastAction === 'import' || lastAction === 'merge';
   const status = (
     <>
       {error && <p role="alert" className="break-words text-port-error">{error}</p>}
@@ -213,7 +246,7 @@ export default function DawSunoDrawer({ open, onClose, session, live, flush, onE
   return (
     <Drawer open={open} onClose={busy ? () => {} : onClose} title="Suno" subtitle={session.title} size="md">
       <div className="space-y-5 text-sm text-gray-300">
-        {lastAction !== 'import' && status}
+        {!besideImport && status}
 
         <section aria-labelledby="daw-suno-ingredient" className="space-y-2">
           <h3 id="daw-suno-ingredient" className="text-xs font-semibold uppercase tracking-wider text-gray-400">1 · Audio ingredient</h3>
@@ -346,6 +379,14 @@ export default function DawSunoDrawer({ open, onClose, session, live, flush, onE
 
         <section aria-labelledby="daw-suno-results" className="space-y-2">
           <h3 id="daw-suno-results" className="text-xs font-semibold uppercase tracking-wider text-gray-400">4 · Bring a result back</h3>
+          <div>
+            <label htmlFor="daw-suno-target" className={LABEL_CLASS}>Import as</label>
+            <select id="daw-suno-target" className={FIELD_CLASS} value={target} disabled={!!busy} onChange={(event) => setTakeOf(event.target.value)}>
+              <option value="">New song</option>
+              {target && !titleOf(target) && <option value={target}>New take of the open track</option>}
+              {library.map((track) => <option key={track.id} value={track.id}>New take of “{track.title}”</option>)}
+            </select>
+          </div>
           {songs.length > 0 && (
             <ul className="space-y-1">
               {songs.map((song) => (
@@ -365,11 +406,16 @@ export default function DawSunoDrawer({ open, onClose, session, live, flush, onE
               Import to lane
             </button>
           </div>
-          {lastAction === 'import' && status}
+          {besideImport && status}
           <label className="flex min-h-9 items-center gap-2">
             <input type="checkbox" checked={matchTempo} onChange={(event) => setMatchTempo(event.target.checked)} />
             Match the session tempo ({session.bpm} BPM) when the song is within 15%
           </label>
+          {imported?.takeCandidate && (
+            <button type="button" className={GHOST_BTN} disabled={!!busy} onClick={addAsTake}>
+              {spinner('merge')} Add as a take of “{imported.takeCandidate.title}”
+            </button>
+          )}
           {imported && (
             <button type="button" className={GHOST_BTN} disabled={!!busy} onClick={splitVocals}>
               {spinner('split') || <Split className="h-4 w-4" />} Split vocals of “{imported.title}”

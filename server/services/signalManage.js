@@ -16,11 +16,14 @@ export async function listConversations(options = {}) {
     blocked: isBlocked({ conversationId: row.chatGuid, handles: [row.handle] }),
   }));
 }
-// Runs once the purge has committed, so the digests are rebuilt without the erased events.
-async function refreshDigests(days) {
-  if (!days.size) return;
-  const { refreshDigestsAfterErase } = await import('./activityDigest.js');
-  await refreshDigestsAfterErase([...days]);
+// Runs once the purge has committed, so what was made from the erased events is rebuilt without them or deleted.
+async function eraseCopies(days) {
+  if (days.size) {
+    const { refreshDigestsAfterErase } = await import('./activityDigest.js');
+    await refreshDigestsAfterErase([...days]);
+  }
+  const { deleteErasedOutreachDrafts } = await import('./messageDrafts.js');
+  await deleteErasedOutreachDrafts();
 }
 
 async function purge(conversationId, aliases = []) {
@@ -39,7 +42,7 @@ async function purge(conversationId, aliases = []) {
     }
     return result;
   });
-  await refreshDigests(erasedDays);
+  await eraseCopies(erasedDays);
   return purged;
 }
 
@@ -115,7 +118,7 @@ async function purgeHandles(keys) {
     }
     return { purged, touchpoints };
   });
-  await refreshDigests(erasedDays);
+  await eraseCopies(erasedDays);
   return result;
 }
 

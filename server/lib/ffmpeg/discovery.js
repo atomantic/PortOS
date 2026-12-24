@@ -5,7 +5,7 @@ import { dirname, join, resolve as resolvePath } from 'path';
 import { promisify } from 'util';
 import { execFile } from '../childProcess.js';
 import { safeChildProcessOptions, whichFirst } from '../processEnv.js';
-import { wingetFfmpegCandidates } from '../../../scripts/ensure-ffmpeg.js';
+import { wingetFfmpegCandidates } from '../../../lib/wingetFfmpeg.js';
 import { ffmpegMissingError } from './missing.js';
 
 const execFileAsync = promisify(execFile);

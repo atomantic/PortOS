@@ -29,12 +29,12 @@ const makeApp = () => {
 describe('Three.js model routes', () => {
   beforeEach(() => vi.clearAllMocks());
 
-  it('lists full records by default and the summary projection for ?view=summary', async () => {
+  it('lists the summary projection by default and full records for ?view=full', async () => {
     models.listModels.mockResolvedValue([{ id: 'threejs-1' }]);
     expect((await request(makeApp()).get('/api/threejs-models')).body).toEqual([{ id: 'threejs-1' }]);
-    expect(models.listModels).toHaveBeenLastCalledWith({ summary: false });
-    await request(makeApp()).get('/api/threejs-models?view=summary');
     expect(models.listModels).toHaveBeenLastCalledWith({ summary: true });
+    await request(makeApp()).get('/api/threejs-models?view=full');
+    expect(models.listModels).toHaveBeenLastCalledWith({ summary: false });
     expect((await request(makeApp()).get('/api/threejs-models?view=bogus')).status).toBe(400);
   });
 

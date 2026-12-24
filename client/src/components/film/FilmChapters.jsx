@@ -155,9 +155,9 @@ export default function FilmChapters({ workId, workTitle, body, plan, disabled, 
   }
 
   return (
-    <details className="relative">
+    <details>
       <summary className="port-studio-btn cursor-pointer">Chapters</summary>
-      <div className="absolute right-0 z-30 mt-1 w-80 max-w-[calc(100vw-1rem)] max-sm:fixed max-sm:inset-x-2 max-sm:top-24 max-sm:w-auto space-y-3 rounded border border-port-border bg-port-card p-3 shadow-lg">
+      <div className="mt-1.5 space-y-3 rounded border border-port-border bg-port-bg/40 p-2">
         <div className="space-y-1">
           <button type="button" className="port-studio-btn" disabled={cutBlocked || !plan.scenes.length} onClick={() => prepareCut(null)}>Prepare full-film cut</button>
           <button type="button" className="port-studio-btn" disabled={cutBlocked || !plan.scenes.length} onClick={() => exportTimeline(null)}>Export timeline (.otio)</button>
