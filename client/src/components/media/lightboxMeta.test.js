@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { describe, it, expect } from 'vitest';
-import { buildLightboxMeta, describeCleanedLineage, extractVideoSourceImages, formatSpeedProfileLabel } from './lightboxMeta.js';
+import { normalizeImage } from './normalize.js';
+import { buildLightboxMeta, describeCleanedLineage, describeImageExecution, extractVideoSourceImages, formatSpeedProfileLabel } from './lightboxMeta.js';
 
 describe('lightboxMeta', () => {
   it('drops empty rows and keeps populated ones', () => {
@@ -52,5 +53,29 @@ describe('lightboxMeta', () => {
       { filename: 'set.png', role: 'Reference 4', ephemeralUpload: false },
     ]);
     expect(extractVideoSourceImages({ kind: 'image', raw: { sourceImageFile: 'start.png' } })).toEqual([]);
+  });
+});
+
+describe('describeImageExecution', () => {
+  const confirmed = { version: 1, state: 'confirmed', requestedDevice: 'auto', effectiveDevice: 'mps', placement: 'mps', cpuFallback: false };
+
+  it('reads the provenance a normalized gallery record keeps under raw', () => {
+    const item = normalizeImage({ filename: 'a.png', modelId: 'qwen-image-2.1', executionProvenance: confirmed });
+    expect(describeImageExecution(item)).toBe('Confirmed · mps');
+    expect(Object.fromEntries(buildLightboxMeta(item, false)).Execution).toBe('Confirmed · mps');
+  });
+
+  it('reads a degraded provenance from a normalized gallery record', () => {
+    const item = normalizeImage({ filename: 'a.png', executionProvenance: { state: 'degraded', requestedDevice: 'mps', effectiveDevice: 'cpu', placement: 'cpu' } });
+    expect(describeImageExecution(item)).toBe('Degraded · CPU fallback (requested mps)');
+  });
+
+  it('still reads top-level and media-job result provenance', () => {
+    expect(describeImageExecution({ kind: 'image', executionProvenance: confirmed })).toBe('Confirmed · mps');
+    expect(describeImageExecution({ kind: 'image', raw: { result: { executionProvenance: confirmed } } })).toBe('Confirmed · mps');
+  });
+
+  it('labels an image whose record has no provenance as unknown', () => {
+    expect(describeImageExecution(normalizeImage({ filename: 'old.png' }))).toBe('Unknown (legacy runner)');
   });
 });
