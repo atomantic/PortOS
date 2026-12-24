@@ -33,7 +33,7 @@ import CronSchedulePicker from '../CronSchedulePicker';
 import useUserTimezone from '../../hooks/useUserTimezone.js';
 import {
   inputCls, labelCls,
-  ABILITY_OPTIONS, GENERATION_FIELDS_BY_ABILITY, mergeGenerationForAbility,
+  ABILITY_OPTIONS, GENERATION_FIELDS_BY_ABILITY, mergeGenerationForAbility, qualityReach,
   backendFieldsForAbility, clipLengthLimit, MEDIA_SETTINGS_PATH, RENDER_BACKEND_AUTO,
   COMMISSION_NAME_MAX, COMMISSION_INTENT_MAX, COMMISSION_SEED_REFS_USED, COMMISSION_STYLE_SPEC_MAX, COMMISSION_BRIEF_TAG_MAX,
 } from './commissionForm.js';
@@ -376,8 +376,9 @@ function GenerationSection({ ability, generation, limits, warning, patchForm }) 
   // Backend pins (#3135) are rendered by RenderBackendSection — they need a
   // conditional model picker and live availability data the generic grid has no
   // room for, so they're excluded here rather than squeezed into a bare select.
+  const quality = qualityReach(ability, generation);
   const fields = (GENERATION_FIELDS_BY_ABILITY[ability] || GENERATION_FIELDS_BY_ABILITY.video)
-    .filter((f) => f.type !== 'backend');
+    .filter((f) => f.type !== 'backend' && (f.key !== 'quality' || quality.shown));
   // Auto says nothing here: its backend is resolved at each run, which checks the shape itself.
   const formatIssue = videoFormatIssue(generation.videoMode, generation.aspectRatio, { textOnly: true });
   const abilityLabel = (ABILITY_OPTIONS.find((o) => o.id === ability) || ABILITY_OPTIONS[0]).label;
@@ -417,6 +418,7 @@ function GenerationSection({ ability, generation, limits, warning, patchForm }) 
                 />
               )}
               {limit && <p id={`${id}-limit`} role="status" className={`mt-1 text-xs ${tooLong ? 'text-port-error' : 'text-port-text-muted'}`}>{limit.text}</p>}
+              {field.key === 'quality' && quality.partly && <p className="text-xs text-gray-500 mt-1">Cloud backends ignore Quality.</p>}
               {field.key === 'aspectRatio' && formatIssue && <p role="status" className="mt-1 text-xs text-port-warning">{formatIssue}</p>}
               {field.key === 'durationMode' && value === 'auto' && (
                 <p className="text-xs text-gray-500 mt-1">The length fits the brief, at most {HOSTED_CHOSEN_SECONDS_MAX} seconds on a cloud backend.</p>

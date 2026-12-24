@@ -374,6 +374,43 @@ describe('CommissionConfigForm backends that are not set up', () => {
   });
 });
 
+describe('CommissionConfigForm quality', () => {
+  function QualityHarness({ targetAbility, generation, onSave = () => {} }) {
+    const [form, setForm] = useState(() => toForm({ brief: { intent: 'a drifting city' }, targetAbility, generation: { quality: 'high', ...generation } }));
+    return <CommissionConfigForm form={form} patchForm={(path, value) => setForm((prev) => patchFormState(prev, path, value))} saving={false} onSave={() => onSave(toPayload(form))} />;
+  }
+  const IGNORED = 'Cloud backends ignore Quality.';
+
+  it.each([
+    ['image', { imageMode: 'codex' }, false],
+    ['video', { videoMode: 'grok' }, false],
+    ['music-video', { videoMode: 'grok', imageMode: 'codex' }, false],
+    ['image', { imageMode: 'local' }, true],
+    ['image', { imageMode: 'external' }, true],
+    ['image', { imageMode: 'auto' }, true, IGNORED],
+    ['video', { videoMode: 'local' }, true],
+    ['video', { videoMode: 'auto' }, true, IGNORED],
+    ['music-video', { videoMode: 'grok', imageMode: 'external' }, true, IGNORED],
+    ['music-video', { videoMode: 'local', imageMode: 'codex' }, true, IGNORED],
+  ])('for %s on %j is shown: %s', async (targetAbility, generation, shown, note) => {
+    render(<QualityHarness targetAbility={targetAbility} generation={generation} />);
+    await waitFor(() => expect(api.getSettings).toHaveBeenCalled());
+    expect(Boolean(screen.queryByLabelText('Quality'))).toBe(shown);
+    expect(Boolean(screen.queryByText(IGNORED))).toBe(Boolean(note));
+  });
+
+  it('is kept and saved while a hosted backend hides it', async () => {
+    const onSave = vi.fn();
+    render(<QualityHarness targetAbility="video" generation={{ videoMode: 'local' }} onSave={onSave} />);
+    fireEvent.change(await screen.findByLabelText('Video backend'), { target: { value: 'grok' } });
+    expect(screen.queryByLabelText('Quality')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ generation: expect.objectContaining({ quality: 'high', videoMode: 'grok' }) }));
+    fireEvent.change(screen.getByLabelText('Video backend'), { target: { value: 'local' } });
+    expect(screen.getByLabelText('Quality')).toHaveValue('high');
+  });
+});
+
 describe('CommissionConfigForm shape that a backend does not render', () => {
   const issue = (label) => `${label} renders 16:9 or 9:16 video only, not 1:1. Change the aspect ratio or choose another video backend.`;
   function ShapeHarness({ record }) {

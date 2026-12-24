@@ -27,7 +27,7 @@ import {
 // module is imported from a server-workspace parity test
 // (creativeCommissionSpec.parity.test.js), which fails with ERR_MODULE_NOT_FOUND
 // if anything here pulls in a browser-only package.
-import { RENDER_TARGET_BACKEND_AUTO as RENDER_BACKEND_AUTO, modeLabel } from '../../lib/imageGenModes.js';
+import { RENDER_TARGET_BACKEND_AUTO as RENDER_BACKEND_AUTO, isCloudCliMode, isCloudVideoMode, modeLabel } from '../../lib/imageGenModes.js';
 import { fitVideoParamsToModel } from '../../../../server/lib/video/fitVideoParams.js';
 import { fpsForModel } from '../../../../server/lib/video/videoFrameOptions.js';
 import { QUALITY_PRESETS, presetToRenderParams } from '../../../../server/lib/creative/creativeDirectorPresets.js';
@@ -173,6 +173,16 @@ export const MUSIC_TASTE_DEFAULTS = Object.freeze({
 // dedicated backend section; the generic field grid skips `type: 'backend'`.
 export function backendFieldsForAbility(ability) {
   return (GENERATION_FIELDS_BY_ABILITY[abilityOr(ability)] || []).filter((f) => f.type === 'backend');
+}
+
+/**
+ * Whether Quality does anything on the picked backends. It stands for steps, guidance and frame rate, which a hosted
+ * backend chooses itself, so it is `shown` while one of them may not be hosted and `partly` when one is or may be.
+ */
+export function qualityReach(ability, generation) {
+  const modes = backendFieldsForAbility(ability).map(({ key }) => generation?.[key]);
+  const hosted = modes.filter((mode) => isCloudCliMode(mode) || isCloudVideoMode(mode));
+  return { shown: hosted.length < modes.length, partly: hosted.length > 0 || modes.includes(RENDER_BACKEND_AUTO) };
 }
 
 function abilityOr(ability) {
