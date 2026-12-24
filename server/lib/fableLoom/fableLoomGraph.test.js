@@ -238,7 +238,7 @@ describe('describeGraphForPrompt', () => {
     expect(text).toContain('[n1] The Gate (START)');
     expect(text).toContain('[n4] The Vault (ENDING: Treasure found)');
     expect(text).not.toContain('The Vault (ENDING: Treasure found) (DECISION LOOP)');
-    expect(text).toContain('-> [n2] intent "enter the gate"');
+    expect(text).toContain('-> path t1 to [n2] intent "enter the gate"');
   });
 
   it('truncates long prose and video direction at proseLimit', () => {

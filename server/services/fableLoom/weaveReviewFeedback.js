@@ -73,8 +73,13 @@ const normalizeFeedbackPatch = (content, episode) => {
 
   const nodeIds = new Set(episode.nodes.map((node) => node.id));
   const scenePatches = [];
+  let droppedPathEdits = 0;
   for (const rawScene of Array.isArray(content.scenes) ? content.scenes : []) {
-    if (!rawScene || typeof rawScene !== 'object' || !nodeIds.has(rawScene.id)) continue;
+    if (!rawScene || typeof rawScene !== 'object') continue;
+    if (!nodeIds.has(rawScene.id)) {
+      droppedPathEdits += Array.isArray(rawScene.transitions) ? rawScene.transitions.length : 0;
+      continue;
+    }
     const nodePatch = { id: rawScene.id };
     for (const key of FEEDBACK_NODE_FIELDS) {
       const value = rawScene[key];
@@ -98,7 +103,11 @@ const normalizeFeedbackPatch = (content, episode) => {
     const transitions = [];
     if (Object.hasOwn(rawScene, 'transitions') && Array.isArray(rawScene.transitions)) {
       for (const rawTransition of rawScene.transitions) {
-        if (!rawTransition || typeof rawTransition !== 'object' || !transitionIds.has(rawTransition.id)) continue;
+        if (!rawTransition || typeof rawTransition !== 'object') continue;
+        if (!transitionIds.has(rawTransition.id)) {
+          droppedPathEdits += 1;
+          continue;
+        }
         const transitionPatch = { id: rawTransition.id };
         for (const key of FEEDBACK_TRANSITION_FIELDS) {
           const value = rawTransition[key];
@@ -118,7 +127,7 @@ const normalizeFeedbackPatch = (content, episode) => {
   if (!Object.keys(episodePatch).length && !scenePatches.length) {
     throw aiShapeError('The model returned no usable episode feedback edits');
   }
-  return { episodePatch, scenePatches };
+  return { episodePatch, scenePatches, droppedPathEdits };
 };
 
 const sameValue = (a, b) => JSON.stringify(a) === JSON.stringify(b);
@@ -169,7 +178,7 @@ export async function feedbackEpisode(loomId, episodeId, {
     action: 'feedback-episode', label: 'Updating episode', source: 'fableloom-feedback',
   });
 
-  const { episodePatch, scenePatches } = normalizeFeedbackPatch(content, episode);
+  const { episodePatch, scenePatches, droppedPathEdits } = normalizeFeedbackPatch(content, episode);
   const tally = { applied: 0, skipped: 0 };
   let changedScenes = 0;
   const updated = await mutateLoom(loomId, (current) => {
@@ -198,6 +207,7 @@ export async function feedbackEpisode(loomId, episodeId, {
     changedScenes,
     appliedEdits: tally.applied,
     skippedEdits: tally.skipped,
+    droppedPathEdits,
     runId,
   };
 }

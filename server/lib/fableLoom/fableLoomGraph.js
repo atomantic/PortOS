@@ -291,7 +291,7 @@ export function analyzeEpisodeGraph(episode, {
  *
  *   [n1] Title (START) (ENDING: label)
  *   prose…
- *   -> [n2] intent "search the wreck" (triggers: poke around; investigate)
+ *   -> path t1 to [n2] intent "search the wreck" (triggers: poke around; investigate)
  *
  * `proseLimit` truncates each node's prose so a large graph stays inside the
  * stage's context window.
@@ -321,7 +321,7 @@ export function describeGraphForPrompt(episode, {
     if (isNonBlankStr(node.cameraMovement)) lines.push(`Camera movement: ${node.cameraMovement}`);
     for (const tr of asArray(node.transitions)) {
       const triggers = asArray(tr?.triggers).filter(isNonBlankStr);
-      lines.push(`-> [${tr?.targetNodeId}] intent "${tr?.intent || ''}"${triggers.length ? ` (triggers: ${triggers.join('; ')})` : ''}`);
+      lines.push(`-> path ${tr?.id} to [${tr?.targetNodeId}] intent "${tr?.intent || ''}"${triggers.length ? ` (triggers: ${triggers.join('; ')})` : ''}`);
     }
     lines.push('');
   }

@@ -10,13 +10,14 @@ import { feedbackLoomEpisode } from '../../services/apiFableLoom.js';
 import { fieldClass, labelClass } from './fieldStyles';
 import LoomAiRunStatus from './LoomAiRunStatus';
 
-const feedbackMessage = ({ changedScenes, appliedEdits, skippedEdits }) => {
+const feedbackMessage = ({ changedScenes, appliedEdits, skippedEdits, droppedPathEdits }) => {
   const summary = changedScenes
     ? `Episode updated — ${changedScenes} scene${changedScenes === 1 ? '' : 's'} changed`
     : appliedEdits === 0 ? 'No edits applied' : 'Episode updated';
   return [
     summary,
     skippedEdits ? `${skippedEdits} edit${skippedEdits === 1 ? ' was' : 's were'} left out because the text had changed` : '',
+    droppedPathEdits ? `${droppedPathEdits} path edit${droppedPathEdits === 1 ? '' : 's'} could not be applied` : '',
   ].filter(Boolean).join('. ');
 };
 
