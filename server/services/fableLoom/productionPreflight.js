@@ -24,6 +24,7 @@ import {
   countAssetsByStatus,
   holdClipsForApproval,
   inspectEpisodeProductionOrder,
+  isLockedCanon,
 } from '../../lib/fableLoom/fableLoomProduction.js';
 import { fableLoomImageMode } from '../../lib/fableLoom/fableLoomImageMode.js';
 import { analyzeEpisodeContinuity } from '../../lib/fableLoom/fableLoomContinuity.js';
@@ -168,14 +169,20 @@ function imageProvider(render, settings) {
   };
 }
 
-/** Why the plan's video backend or local model cannot run here. Only a batch that renders video is blocked by these. */
-function videoEnvironmentIssues(render, settings) {
+/**
+ * Why the plan's video backend or local model cannot make its clips here. Only a batch that renders video is
+ * blocked by these. `needsImage` says that a clip has to start from its image. A draft scene can do without it.
+ */
+function videoEnvironmentIssues(render, settings, { needsImage }) {
   const backendIssue = videoBackendIssue(settings, render.videoMode) || videoFormatIssue(render.videoMode, render.aspectRatio);
   if (backendIssue) return [backendIssue];
-  const modelId = render.videoMode === VIDEO_GEN_MODE.LOCAL && (render.videoModel || settings.videoGen?.defaultModelId);
-  return modelId && !listVideoModels().some((model) => model.id === modelId)
-    ? [`Video model "${modelId}" is not available on this machine.`]
-    : [];
+  if (render.videoMode !== VIDEO_GEN_MODE.LOCAL) return [];
+  const modelId = requestedLocalVideoModelId(settings, render);
+  const model = listVideoModels().find(({ id }) => id === modelId);
+  if (!model) return [modelId ? `Video model "${modelId}" is not available on this machine.` : 'No local video model is available on this machine.'];
+  const modes = model.supportedModes || [];
+  if (modes.includes('image') || (!needsImage && modes.includes('text'))) return [];
+  return [`${model.name || model.id} cannot start a clip from an image, which this story needs. Choose another video model.`];
 }
 
 /** The clip length of each video the batch will render, so it is on screen before a start. */
@@ -242,7 +249,12 @@ export async function planEpisodeProduction(loomId, episodeId, options = {}) {
   for (const issue of seriesStoryReadiness.issues.filter((candidate) => candidate.severity === 'error')) {
     plan.planningIssues.push(`Story arc: ${issue.message}`);
   }
-  plan.videoIssues = videoEnvironmentIssues(render, settings);
+  const lockedIds = new Set((episode.nodes || []).filter(isLockedCanon).map(({ id }) => id));
+  const newClips = plan.plannedAssets.filter(({ type, status, awaitsApproval }) => type.startsWith('video_')
+    && (status === 'ready' || awaitsApproval));
+  plan.videoIssues = newClips.length ? videoEnvironmentIssues(render, settings, {
+    needsImage: newClips.some(({ nodeId }) => !universe || lockedIds.has(nodeId)),
+  }) : [];
   plan.isFullyReady = plan.blockedAssetsCount === 0
     && plan.planningIssues.length === 0
     && plan.imageIssues.length === 0
