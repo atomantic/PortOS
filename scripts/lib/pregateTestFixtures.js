@@ -31,6 +31,7 @@ export const PREGATE_CLI_FILES = [
   'scripts/lib/cosWorkerBudget.js', 'scripts/vitestCiPool.js', 'scripts/migrations/shippedPromptHistory.js',
   'server/lib/aiToolkit/internal/windowsSafeSpawn.js', 'server/lib/diffHiddenContentScan.js',
   'server/lib/modelAbuseGuard.js', 'server/lib/textUtils.js', 'server/lib/workspaceTestCacheRoots.js',
+  'server/lib/yamlLoad.js',
 ];
 
 export const planWith = (overrides = {}) => ({
