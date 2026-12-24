@@ -259,7 +259,7 @@ export default function MediaAnnotate() {
 
   const noun = isBlank ? 'Sketch' : 'Annotation';
   const backPath = returnTo || '/media/history';
-  const backLabel = returnTo ? 'Back' : 'Media History';
+  const backLabel = /^\/media\/history(\?|$)/.test(backPath) ? 'Media History' : 'Back';
 
   const handleSave = useCallback(async () => {
     const res = await save();
@@ -391,7 +391,7 @@ export default function MediaAnnotate() {
         onDiscard={discardAndLeave}
       />
       <div className="p-3 md:p-4 border-b border-port-border flex flex-wrap items-center gap-2 sticky top-0 bg-port-bg/95 backdrop-blur z-10">
-        <Link to={backPath} aria-label={backLabel} className="min-h-[44px] min-w-[44px] justify-center text-gray-400 hover:text-white inline-flex items-center gap-1 text-sm mr-1" title={`Back to ${backLabel}`}>
+        <Link to={backPath} aria-label={backLabel} className="min-h-[44px] min-w-[44px] justify-center text-gray-400 hover:text-white inline-flex items-center gap-1 text-sm mr-1" title={backLabel === 'Back' ? 'Back' : `Back to ${backLabel}`}>
           <ArrowLeft className="w-4 h-4" /> <span className="max-sm:sr-only">{backLabel}</span>
         </Link>
 
