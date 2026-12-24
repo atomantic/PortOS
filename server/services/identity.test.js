@@ -1039,13 +1039,14 @@ describe('Integration: Goal CRUD', () => {
     expect(result).toBeNull();
   });
 
-  it('should complete a milestone', async () => {
+  it('should complete a milestone and open it again', async () => {
     const goal = await createGoal({ title: 'With milestones' });
     const milestone = await addMilestone(goal.id, { title: 'Complete me' });
     vi.setSystemTime(new Date(TEST_TIMESTAMP));
     const completed = await completeMilestone(goal.id, milestone.id);
 
     expect(completed).toMatchObject({ id: milestone.id, completedAt: TEST_TIMESTAMP });
+    expect(await completeMilestone(goal.id, milestone.id)).toMatchObject({ id: milestone.id, completedAt: null });
   });
 
   it('should return null for completing non-existent milestone', async () => {

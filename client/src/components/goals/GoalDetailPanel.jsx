@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef } from 'react';
-import { X, AlertTriangle, Calendar, Activity, Tag, Check, Trash2 } from '../icons';
+import { X, AlertTriangle, Calendar, Activity, Tag, Check, RotateCcw, Trash2 } from '../icons';
 import Pill from '../ui/Pill';
 import ProvenanceChip from '../ui/ProvenanceChip';
 import InlineConfirmRow from '../ui/InlineConfirmRow';
@@ -339,16 +339,16 @@ export default function GoalDetailPanel({ goal: treeGoal, allGoals, evidence, on
             >
               Edit
             </button>
-            {goal.status === 'active' && (
-              <button
-                onClick={s.handleComplete}
-                disabled={s.pendingActions.has('complete-goal')}
-                className="flex items-center gap-1 px-3 py-1.5 text-xs rounded bg-port-success/20 text-port-success hover:bg-port-success/30 disabled:opacity-50"
-              >
-                <Check className="w-3 h-3" />
-                Complete
-              </button>
-            )}
+            {/* One button for both, so it keeps the keyboard's place when a press changes it. */}
+            <button
+              onClick={s.handleToggleComplete}
+              disabled={s.pendingActions.has('goal-status')}
+              className={`flex items-center gap-1 px-3 py-1.5 text-xs rounded disabled:opacity-50 ${goal.status === 'active'
+                ? 'bg-port-success/20 text-port-success hover:bg-port-success/30'
+                : 'bg-port-border text-gray-300 hover:bg-gray-600'}`}
+            >
+              {goal.status === 'active' ? <><Check className="w-3 h-3" /> Complete</> : <><RotateCcw className="w-3 h-3" /> Reopen</>}
+            </button>
             <button
               onClick={() => requestDelete(goal.id)}
               className="flex items-center gap-1 px-3 py-1.5 text-xs rounded bg-red-500/20 text-red-400 hover:bg-red-500/30"

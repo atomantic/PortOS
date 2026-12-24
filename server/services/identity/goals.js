@@ -599,6 +599,7 @@ export async function reconcileCalendarProgress(sourceKey, { goalId, date, note,
   return entry;
 }
 
+/** Switch a milestone between done and open. */
 export async function completeMilestone(goalId, milestoneId) {
   return editGoals(goals => {
     const goal = goals.goals.find(g => g.id === goalId);
@@ -607,7 +608,7 @@ export async function completeMilestone(goalId, milestoneId) {
     const milestone = goal.milestones.find(m => m.id === milestoneId);
     if (!milestone) return null;
 
-    milestone.completedAt = new Date().toISOString();
+    milestone.completedAt = milestone.completedAt ? null : new Date().toISOString();
     goal.updatedAt = new Date().toISOString();
     goals.updatedAt = new Date().toISOString();
     return milestone;

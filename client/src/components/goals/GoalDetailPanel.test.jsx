@@ -18,6 +18,7 @@ vi.mock('../../services/apiCalendar.js', () => ({
 }));
 vi.mock('../../services/apiGoals.js', () => ({
   updateGoal: vi.fn(() => Promise.resolve({})),
+  completeGoalMilestone: vi.fn(),
   generateGoalPhases: vi.fn(),
   decomposeGoal: vi.fn(),
 }));
@@ -28,7 +29,7 @@ vi.mock('../../services/apiAppShell.js', async (importOriginal) => ({
   getSettings: vi.fn(() => Promise.resolve({ timezone: 'UTC' })),
 }));
 
-import { updateGoal, generateGoalPhases, decomposeGoal } from '../../services/apiGoals.js';
+import { completeGoalMilestone, updateGoal, generateGoalPhases, decomposeGoal } from '../../services/apiGoals.js';
 import { getActivities } from '../../services/apiMeatspace.js';
 import { getCalendarAccounts } from '../../services/apiCalendar.js';
 import { __resetInstanceFeatureCache } from '../../hooks/useInstanceFeatures.js';
@@ -206,6 +207,34 @@ describe('GoalDetailPanel accessibility', () => {
     const monday = within(screen.getByRole('group', { name: 'Preferred days' })).getByRole('button', { name: 'Monday' });
     fireEvent.keyDown(monday, { key: 'Escape' });
     expect(onClose).not.toHaveBeenCalled();
+  });
+});
+
+describe('GoalDetailPanel completion', () => {
+  const press = async (name) => {
+    fireEvent.click(screen.getByRole('button', { name }));
+    await act(async () => { await Promise.resolve(); });
+  };
+
+  it('opens a completed goal again in place, and a completed or abandoned one from its panel', async () => {
+    updateGoal.mockImplementation(async (id, patch) => ({ ...baseGoal, ...patch, updatedAt: new Date().toISOString() }));
+    const { unmount } = await renderPanel();
+    await press('Complete');
+    expect(updateGoal).toHaveBeenLastCalledWith('g-1', { status: 'completed' });
+    await press('Reopen');
+    expect(updateGoal).toHaveBeenLastCalledWith('g-1', { status: 'active' });
+    unmount();
+
+    await renderPanel({ ...baseGoal, status: 'abandoned' });
+    await press('Reopen');
+    expect(updateGoal).toHaveBeenLastCalledWith('g-1', { status: 'active' });
+  });
+
+  it('unchecks a completed milestone', async () => {
+    completeGoalMilestone.mockResolvedValue({});
+    await renderPanel({ ...baseGoal, milestones: [{ id: 'ms-1', title: 'Draft', completedAt: '2026-05-01T00:00:00.000Z' }] });
+    await press('Mark Draft incomplete');
+    expect(completeGoalMilestone).toHaveBeenCalledWith('g-1', 'ms-1');
   });
 });
 
