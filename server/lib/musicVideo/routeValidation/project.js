@@ -2,6 +2,7 @@
 
 import { voiceOverLinesSchema } from '../../projectVoiceOver.js';
 import { z } from '../../schema/index.js';
+import { listViewSchema } from '../../queryValidation.js';
 import { recordRenderPinFields } from '../../sharedSchemas.js';
 import { filmLookSchema } from '../../film/filmLookValidation.js';
 import { GREYBOX_SHOT_ID_MAX, GREYBOX_SHOT_ID_PATTERN } from '../../greybox/greyboxVocabulary.js';
@@ -735,13 +736,6 @@ export const musicVideoCompletionSchema = z.object({
 
 export const musicVideoLibraryArchiveSchema = z.object({ archived: z.boolean() }).strict();
 
-// Mark a project finished outside PortOS (or clear the marker). The server
-// stamps `markedAt`; the note says where it was made (musicVideoFinishedOutside.js).
-export const musicVideoFinishedOutsideSchema = z.object({
-  finished: z.boolean(),
-  note: z.string().trim().max(500).optional(),
-}).strict();
-
 // Fork a project into its next editable version. The server derives lineage and
 // version numbers from the source; callers may only override the display name
 // and choose whether generated scene media should remain attached. A video
@@ -826,6 +820,7 @@ export const musicVideoSongSceneActionSchema = musicVideoCastAndSetsStartSchema.
 // (an offset the summary page issued) falls back to the first page.
 export const musicVideoProjectListQuerySchema = z.object({
   summary: z.enum(['1', 'true', '0', 'false']).optional(),
+  view: listViewSchema.optional(),
   statusFilter: z.enum(['all', 'completed', 'in-progress', 'archived']).optional(),
   // Summary page order; absent keeps newest-created first.
   sort: z.enum(MUSIC_VIDEO_LIBRARY_SORTS).optional(),

@@ -12,6 +12,7 @@ const mocks = {
   rm: vi.fn(async () => {}),
   rmdir: vi.fn(async () => {}),
   eraseEvents: vi.fn(async () => ({ deleted: 1 })),
+  aggregateTwinEvidence: vi.fn(async () => ({})),
 };
 
 vi.mock('../lib/fileCore.js', () => ({
@@ -37,7 +38,9 @@ vi.mock('../lib/fetchWithTimeout.js', () => ({
   fetchWithTimeout: (...args) => mocks.fetchWithTimeout(...args),
 }));
 
+vi.mock('./activityDigest.js', () => ({ refreshDigestsAfterErase: vi.fn(async () => {}) }));
 vi.mock('./humanActivity.js', () => ({ eraseEvents: (...args) => mocks.eraseEvents(...args) }));
+vi.mock('./twinEnrichment.js', () => ({ aggregateTwinEvidence: (...args) => mocks.aggregateTwinEvidence(...args) }));
 
 vi.mock('../lib/peer/peerSelfHost.js', () => ({
   getSelfHost: (...args) => mocks.getSelfHost(...args),
@@ -47,7 +50,8 @@ vi.mock('../lib/httpsState.js', () => ({
   getHttpsEnabledAtBoot: (...args) => mocks.getHttpsEnabledAtBoot(...args),
 }));
 
-import { withLiveRestore, isTokenExpired, withExpiry, getRedirectUri, getAuthStatus, getAccessToken, getAuthUrl, handleCallback, clearAuth, saveCredentials, SPOTIFY_SCOPES } from './spotifyAuth.js';
+import { refreshDigestsAfterErase } from './activityDigest.js';
+import { isTokenExpired, withExpiry, getRedirectUri, getAuthStatus, getAccessToken, getAuthUrl, handleCallback, clearAuth, saveCredentials, SPOTIFY_SCOPES } from './spotifyAuth.js';
 
 describe('clearAuth', () => {
   beforeEach(() => vi.clearAllMocks());
@@ -63,8 +67,26 @@ describe('clearAuth', () => {
     expect(mocks.eraseEvents.mock.calls).toEqual(Array.from({ length: 2 }, () => [{ source: 'spotify', allowResync: false }]));
   });
 
-  it('retains the grant for retry if timeline erasure fails', async () => {
-    mocks.eraseEvents.mockRejectedValueOnce(new Error('Storage unavailable'));
+  it('refreshes the digests of the days that lost plays', async () => {
+    mocks.eraseEvents.mockResolvedValueOnce({ deleted: 1, days: ['2026-07-04'] });
+    await expect(clearAuth()).resolves.toEqual({ cleared: true, deleted: 1 });
+    expect(refreshDigestsAfterErase).toHaveBeenCalledExactlyOnceWith(['2026-07-04']);
+    expect(mocks.aggregateTwinEvidence).toHaveBeenLastCalledWith({ erased: true, deleted: 1 });
+  });
+
+  it('refreshes the taste evidence also when the digest cleanup fails, and reports that failure', async () => {
+    mocks.eraseEvents.mockResolvedValueOnce({ deleted: 1, days: ['2026-07-04'] });
+    refreshDigestsAfterErase.mockRejectedValueOnce(new Error('Storage unavailable'));
+    mocks.aggregateTwinEvidence.mockClear();
+    await expect(clearAuth()).rejects.toThrow('Storage unavailable');
+    expect(mocks.aggregateTwinEvidence).toHaveBeenCalledExactlyOnceWith({ erased: true, deleted: 1 });
+  });
+
+  it.each([
+    ['timeline erasure', mocks.eraseEvents],
+    ['the taste evidence refresh', mocks.aggregateTwinEvidence],
+  ])('retains the grant for retry if %s fails', async (_step, step) => {
+    step.mockRejectedValueOnce(new Error('Storage unavailable'));
     await expect(clearAuth()).rejects.toThrow('Storage unavailable');
     expect(mocks.rm).not.toHaveBeenCalledWith('/tmp/spotify/tokens.json', { force: true });
     await expect(clearAuth()).resolves.toEqual({ cleared: true, deleted: 1 });
@@ -410,41 +432,5 @@ describe('handleCallback', () => {
     expect(mocks.fetchWithTimeout).toHaveBeenCalledTimes(2);
     const [, options] = mocks.fetchWithTimeout.mock.calls[0];
     expect(new URLSearchParams(options.body).get('redirect_uri')).toBe(url.searchParams.get('redirect_uri'));
-  });
-});
-
-describe('spotifyAuth withLiveRestore', () => {
-  beforeEach(() => vi.clearAllMocks());
-
-  it('holds auth writes for the transfer and invalidates pre-restore OAuth state', async () => {
-    mocks.tryReadFile.mockImplementation(async (path) => (
-      String(path).endsWith('credentials.json') ? JSON.stringify({ clientId: 'cid', clientSecret: 'secret' }) : null
-    ));
-    const { url } = await getAuthUrl({ origin: 'https://example.test' });
-    const state = new URL(url).searchParams.get('state');
-
-    const entered = Promise.withResolvers();
-    const release = Promise.withResolvers();
-    const restoring = withLiveRestore(async () => {
-      entered.resolve();
-      await release.promise;
-    });
-    await entered.promise;
-
-    const clearing = clearAuth();
-    await new Promise((resolve) => setImmediate(resolve));
-    expect(mocks.rm).not.toHaveBeenCalled();
-
-    release.resolve();
-    await Promise.all([restoring, clearing]);
-    expect(mocks.rm).toHaveBeenCalled();
-
-    // The state was issued before the restore advanced the generation.
-    await expect(handleCallback({ code: 'c', state })).resolves.toEqual({ error: expect.stringMatching(/OAuth state/) });
-  });
-
-  it('advances the generation and releases the lock when the restore throws', async () => {
-    await expect(withLiveRestore(async () => { throw new Error('transfer failed'); })).rejects.toThrow('transfer failed');
-    await expect(saveCredentials({ clientId: 'a', clientSecret: 'b' })).resolves.toMatchObject({ hasCredentials: true });
   });
 });

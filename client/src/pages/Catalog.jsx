@@ -713,7 +713,7 @@ export default function Catalog() {
               : 'border-port-border text-gray-300 hover:text-white'
           }`}
         >
-          All <span className="ml-1 text-[10px] opacity-70">{formatCount(totalCount)}</span>
+          All <span className="ml-1 text-[10px]">{formatCount(totalCount)}</span>
         </button>
         {TYPES.map((t) => (
           <button
@@ -726,7 +726,7 @@ export default function Catalog() {
                 : 'border-port-border text-gray-300 hover:text-white'
             }`}
           >
-            {t.label} <span className="ml-1 text-[10px] opacity-70">{formatCount(countForType(t.id))}</span>
+            {t.label} <span className="ml-1 text-[10px]">{formatCount(countForType(t.id))}</span>
           </button>
         ))}
       </div>

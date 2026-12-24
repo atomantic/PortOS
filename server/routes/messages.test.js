@@ -4,6 +4,7 @@ import express from '../lib/http/index.js';
 import { request } from '../lib/testHelper.js';
 import messagesRoutes from './messages.js';
 
+vi.mock('../services/activityDigest.js', () => ({ refreshDigestsAfterErase: vi.fn(async () => {}) }));
 vi.mock('../services/humanActivity.js', () => ({ deleteEvents: vi.fn().mockResolvedValue({ deleted: 0 }) }));
 vi.mock('../services/tribe.js', () => ({ deleteAutoTouchpoints: vi.fn().mockResolvedValue({ touchpoints: 0, auditRows: 0 }) }));
 vi.mock('../services/decisionExamples.js', () => ({ purgeMessageDecisionCorpora: vi.fn().mockResolvedValue({ deleted: 0 }) }));
@@ -46,7 +47,8 @@ vi.mock('../services/messageDrafts.js', () => ({
   approveDraft: vi.fn(),
   reconcileDraftSend: vi.fn(),
   deleteDraft: vi.fn(),
-  deleteDraftsByAccountId: vi.fn()
+  deleteDraftsByAccountId: vi.fn(),
+  deleteErasedOutreachDrafts: vi.fn()
 }));
 
 
@@ -72,6 +74,7 @@ vi.mock('../services/messageTokenExtractor.js', () => ({
 import * as messageAccounts from '../services/messageAccounts.js';
 import * as messageSync from '../services/messageSync.js';
 import * as messageDrafts from '../services/messageDrafts.js';
+import { refreshDigestsAfterErase } from '../services/activityDigest.js';
 import * as humanActivity from '../services/humanActivity.js';
 import * as tribe from '../services/tribe.js';
 import * as decisionExamples from '../services/decisionExamples.js';
@@ -245,6 +248,7 @@ describe('Messages Routes', () => {
       messageAccounts.deleteAccount.mockResolvedValue(true);
       messageSync.deleteCache.mockResolvedValue();
       messageDrafts.deleteDraftsByAccountId.mockResolvedValue();
+      humanActivity.deleteEvents.mockResolvedValueOnce({ deleted: 1, days: ['2026-07-04'] });
 
       const response = await request(app).delete(`/api/messages/accounts/${VALID_UUID}`);
 
@@ -253,6 +257,8 @@ describe('Messages Routes', () => {
       expect(messageSync.deleteCache).toHaveBeenCalledWith(VALID_UUID);
       expect(messageDrafts.deleteDraftsByAccountId).toHaveBeenCalledWith(VALID_UUID);
       expect(humanActivity.deleteEvents).toHaveBeenCalledWith({ accountId: VALID_UUID });
+      expect(refreshDigestsAfterErase).toHaveBeenCalledExactlyOnceWith(['2026-07-04']);
+      expect(messageDrafts.deleteErasedOutreachDrafts).toHaveBeenCalledAfter(humanActivity.deleteEvents);
       expect(tribe.deleteAutoTouchpoints).toHaveBeenCalledWith({ accountId: VALID_UUID });
       expect(decisionExamples.purgeMessageDecisionCorpora).toHaveBeenCalledWith(VALID_UUID, { remainingAccountCount: 1 });
     });

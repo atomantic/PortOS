@@ -315,6 +315,34 @@ describe('ecosystem.config.cjs server bind HOST (#10946)', () => {
   });
 });
 
+describe('ecosystem.config.cjs settings added to .env on a running install (#26005)', () => {
+  const NAMES = ['PORTOS_ALLOWED_HOSTS', 'PORTOS_PGDUMP', 'PORTOS_VNC_PORT', 'PORTOS_WORKSPACE_ROOTS', 'FFLF_LTX2_PIXEL_BUDGET',
+    'LM_STUDIO_MODELS_DIR', 'PORTOS_SHELL', 'SLOTSTREAM_MODEL_DIR', 'VLLM_QWEN_WEIGHTS_DIR', 'SGLANG_QWEN_WEIGHTS_DIR', 'PUBLIC_HOST'];
+  const unset = Object.fromEntries([...NAMES, 'PORTOS_COS_TRUSTED_BIN_DIRS'].map((name) => [name, undefined]));
+  const envs = (content, exported = {}) => Object.fromEntries(
+    loadConfig(content, { ...unset, ...exported }).apps.map((app) => [app.name, app.env]),
+  );
+
+  it.each(NAMES)('passes %s to portos-server, exported value first, and never to portos-cos', (name) => {
+    const saved = envs(`${name}=from-dotenv\n`);
+    expect(saved['portos-server'][name]).toBe('from-dotenv');
+    expect(saved['portos-cos']).not.toHaveProperty(name);
+    expect(envs(`${name}=from-dotenv\n`, { [name]: 'from-shell' })['portos-server'][name]).toBe('from-shell');
+  });
+
+  // PM2 merges env on a restart, so a key left out here would keep the deleted value.
+  it('clears a value that was deleted from .env', () => {
+    const { 'portos-server': server, 'portos-cos': cos, 'portos-autofixer': autofixer } = envs('');
+    for (const name of Object.keys(unset)) expect(server[name], name).toBe('');
+    expect(cos.PORTOS_COS_TRUSTED_BIN_DIRS).toBe('');
+    expect(autofixer.PORTOS_ALLOWED_HOSTS).toBe('');
+  });
+
+  it('gives the Autofixer page the same allowed host names as the server', () => {
+    expect(envs('PORTOS_ALLOWED_HOSTS=portos.example.com\n')['portos-autofixer'].PORTOS_ALLOWED_HOSTS).toBe('portos.example.com');
+  });
+});
+
 // Compare real configuration bodies without running setup or db.sh operations.
 describe('database settings agree across setup, PM2 and CLI (#11254)', () => {
   const setupSource = readFileSync(join(REPO_ROOT, 'scripts/setup-db.js'), 'utf8');

@@ -48,12 +48,11 @@ unresolved host passes through untouched.
 ## 2. The app must name the account to run as
 
 Set **GitHub Account** on the app (Apps → edit → Workflow), or `forgeAccount` in
-the app record. It takes a `gh` login you are already authenticated as:
-
-```bash
-gh auth login --hostname github.com  # use the app's Enterprise hostname when applicable
-gh auth status --hostname github.com
-```
+the app record. It takes a `gh` login you are already authenticated as. Add one from
+**GitHub › Accounts** (or **Add GitHub account** in the account menu on the
+Repositories tab), which signs `gh` in on that host with a one-time code; the same
+menu's **Switch GitHub account** lists the logins `gh` holds and makes one active.
+If the GitHub CLI is missing, install it from **Settings › Software**.
 
 When set, PortOS resolves that account on the repository's host for every agent it
 launches against the app's repo (and every worktree of it), and for PortOS-owned

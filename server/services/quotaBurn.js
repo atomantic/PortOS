@@ -3,7 +3,7 @@
  *
  * Owns the SELECTION half only (which family, which window, is the window's
  * dispatch cap spent). The plan lives in `quotaBurnStore.js`, invocation in
- * `quotaBurnInvoke.js`, the loop in `quotaBurnRunner.js`.
+ * `scheduledStepInvoke.js`, the loop in `quotaBurnRunner.js`.
  *
  * Everything here fails CLOSED: an unknown reset time, unsupported provider,
  * quota-read error, or unburnable card all mean "do not dispatch"; a permissive

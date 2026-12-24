@@ -9,7 +9,11 @@ const mocks = vi.hoisted(() => ({
   deleteAutoTouchpoints: vi.fn(),
   purgeBridgeCache: vi.fn(),
   query: vi.fn(),
+  refreshDigests: vi.fn(),
+  deleteDrafts: vi.fn(),
 }));
+vi.mock('./messageDrafts.js', () => ({ deleteErasedOutreachDrafts: mocks.deleteDrafts }));
+vi.mock('./activityDigest.js', () => ({ refreshDigestsAfterErase: mocks.refreshDigests }));
 
 vi.mock('../lib/fileUtils.js', async (original) => ({
   ...await original(),
@@ -259,12 +263,14 @@ describe('addToBlocklist purgeExisting', () => {
       })
       .mockResolvedValueOnce({ rows: [{ chat_guid: groupChat }] });
     mocks.deleteEvents
-      .mockResolvedValueOnce({ deleted: 2 }) // incoming rows for Blocked@Example.com
-      .mockResolvedValueOnce({ deleted: 1 }); // solo-sent
+      .mockResolvedValueOnce({ deleted: 2, days: ['2026-07-04', '2026-07-05'] }) // incoming rows for Blocked@Example.com
+      .mockResolvedValueOnce({ deleted: 1, days: ['2026-07-05', '2026-07-06'] }); // solo-sent
     mocks.deleteAutoTouchpoints.mockResolvedValueOnce({ touchpoints: 1, auditRows: 1 });
 
     const result = await addToBlocklist(['blocked@example.com'], { purgeExisting: true });
     expect(result).toMatchObject({ purged: 3, touchpoints: 1 });
+    expect(mocks.refreshDigests).toHaveBeenCalledExactlyOnceWith(['2026-07-04', '2026-07-05', '2026-07-06']);
+    expect(mocks.deleteDrafts).toHaveBeenCalledTimes(1);
     expect(mocks.deleteEvents).toHaveBeenNthCalledWith(1, {
       source: 'imessage',
       handle: 'Blocked@Example.com',

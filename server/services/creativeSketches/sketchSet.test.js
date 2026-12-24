@@ -5,7 +5,7 @@ import { ServerError } from '../../lib/errorHandler.js';
 const f = vi.hoisted(() => ({
   settings: {}, provider: null, providers: [], active: null, reply: null, earlier: [], sketches: [], candidates: {}, fits: vi.fn(async () => {}),
   run: vi.fn(), enqueue: vi.fn(), video: vi.fn(), createProject: vi.fn(), usage: vi.fn(async () => {}), config: {},
-  code: vi.fn(), wav: vi.fn(), jobs: [], saveTake: vi.fn(async () => ({})), deleteTrack: vi.fn(async () => {}),
+  code: vi.fn(), wav: vi.fn(), stopped: vi.fn(), jobs: [], saveTake: vi.fn(async () => ({})), deleteTrack: vi.fn(async () => {}),
 }));
 const records = vi.hoisted(() => new Map());
 vi.mock('../../lib/collectionStore.js', () => ({ createCollectionStore: ({ type }) => ({
@@ -35,7 +35,19 @@ vi.mock('../creativeStyleSources.js', () => ({
   resolveUniverseStyleSource: vi.fn(),
   resolveMoodBoardStyleSource: async () => ({ board: { name: 'Salt', stylePrompt: 'chalky film, low sun', items: [{ caption: 'a red boat' }] }, images: [] }),
 }));
-vi.mock('../mediaJobQueue/index.js', () => ({ enqueueJob: f.enqueue, listJobs: () => f.jobs }));
+vi.mock('../mediaJobQueue/index.js', () => ({
+  enqueueJob: f.enqueue, listJobs: () => f.jobs,
+  // As the queue does: a job that started is not one of its waiting jobs, and the render hook settles a canceled one.
+  cancelQueuedJobs: async ({ match }) => {
+    const waiting = f.jobs.filter(job => job.status === 'queued' && match(job));
+    for (const job of waiting) {
+      job.status = 'canceled';
+      const sketch = f.sketches.find(({ id }) => id === job.params.creativeSketch.sketchId);
+      if (sketch?.status === 'queued') Object.assign(sketch, { status: 'failed', failureReason: 'The render was canceled.' });
+    }
+    return { canceled: waiting.length };
+  },
+}));
 vi.mock('../videoGen/submitJob.js', () => ({ submitVideoGenJob: f.video }));
 vi.mock('../musicCode.js', () => ({ writeMusicCode: f.code, saveCodeTakeToTrack: f.saveTake }));
 vi.mock('../../lib/songSynth/songSynthLocalRenderer.js', () => ({ renderLocalSongSynth: f.wav }));
@@ -50,6 +62,7 @@ vi.mock('./store.js', () => ({
     return saved;
   },
   listEarlierSketches: async () => f.earlier,
+  listSketches: async ({ sourceId }) => (f.stopped(sourceId), f.sketches).filter(row => row.sourceId === sourceId),
   listSeedHistory: async () => [],
   setSketchJob: async (id, jobId) => { f.sketches.find(row => row.id === id).jobId = jobId; },
   settleSketch: async (id, patch) => Object.assign(f.sketches.find(row => row.id === id), patch),
@@ -277,6 +290,84 @@ describe('a sketch set', () => {
     await vi.waitFor(() => expect(f.sketches[0]).toMatchObject({ status: 'failed', failureReason: expect.stringContaining('8 seconds') }));
     expect(f.code).toHaveBeenCalledWith(expect.objectContaining({ localOnly: true }));
     expect(f.saveTake).not.toHaveBeenCalled();
+  });
+});
+
+describe('pausing or deleting a commission with a sketch set', () => {
+  const canceled = { status: 'failed', failureReason: 'The render was canceled.' };
+  beforeEach(() => {
+    let jobs = 0;
+    const queue = async ({ params }) => {
+      f.jobs.push({ id: `job-${++jobs}`, status: 'queued', params });
+      return { jobId: `job-${jobs}` };
+    };
+    f.enqueue.mockImplementation(queue);
+    f.video.mockImplementation(params => queue({ params }));
+  });
+
+  it.each([
+    ['pausing', id => updateCommission(id, { enabled: false })],
+    ['deleting', id => deleteCommission(id)],
+  ])('%s cancels its waiting renders and no others', async (_what, stop) => {
+    f.reply = items('image', 'image', 'image', 'clip');
+    const { id } = await createCommission({ ...input({ image: 3, clip: 1 }), enabled: true });
+    await runCommissionNow(id);
+    const other = { id: 'job-other', status: 'queued', params: { creativeSketch: { sketchId: 'sketch-of-another' } } };
+    f.jobs.push(other);
+    f.jobs[0].status = 'running';
+    Object.assign(f.sketches[1], { status: 'ready', mediaKey: 'image:done.png' });
+    f.jobs[1].status = 'completed';
+    await stop(id);
+    await vi.waitFor(() => expect(f.sketches[3]).toMatchObject(canceled));
+    expect(f.sketches[2]).toMatchObject(canceled);
+    expect(f.sketches[0].status).toBe('queued'); // Its render already started, so it finishes.
+    expect(f.sketches[1]).toMatchObject({ status: 'ready', mediaKey: 'image:done.png' });
+    expect(f.jobs.map(({ status }) => status)).toEqual(['running', 'completed', 'canceled', 'canceled', 'queued']);
+  });
+
+  it('also cancels the waiting render of a sketch the user parked or tried again in the Render Queue', async () => {
+    f.reply = items('image', 'clip');
+    const { id } = await createCommission({ ...input({ image: 1, clip: 1 }), enabled: true });
+    await runCommissionNow(id);
+    f.sketches[0].status = 'parked';
+    f.sketches[1].status = 'failed';
+    await updateCommission(id, { enabled: false });
+    await vi.waitFor(() => expect(f.jobs.map(({ status }) => status)).toEqual(['canceled', 'canceled']));
+    expect(f.sketches[0].status).toBe('parked');
+  });
+
+  it('ends a set that is still being queued or written, and lets Run now make a new one', async () => {
+    f.reply = items('image', 'image', 'synth', 'synth');
+    const { id } = await createCommission({ ...input({ image: 2, synth: 2 }), enabled: true });
+    let answer;
+    f.run.mockImplementationOnce(() => new Promise(resolve => { answer = () => resolve({ text: f.reply }); }));
+    const run = runCommissionNow(id);
+    await vi.waitFor(() => expect(f.run).toHaveBeenCalled());
+    await updateCommission(id, { enabled: false });
+    await vi.waitFor(() => expect(f.stopped).toHaveBeenCalledWith(id));
+    answer();
+    await run;
+    await vi.waitFor(() => expect(f.sketches.map(({ status, failureReason }) => ({ status, failureReason }))).toEqual(Array(4).fill(canceled)));
+    expect(f.enqueue).not.toHaveBeenCalled();
+    expect(f.code).not.toHaveBeenCalled();
+
+    f.sketches.length = 0;
+    await runCommissionNow(id);
+    await vi.waitFor(() => expect(f.sketches.map(({ status }) => status)).toEqual(['queued', 'queued', 'ready', 'ready']));
+  });
+
+  it('finishes the tune it is making and starts no other', async () => {
+    f.reply = items('synth', 'synth');
+    const { id } = await createCommission({ ...input({ synth: 2 }), enabled: true });
+    let finish;
+    f.wav.mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
+    await runCommissionNow(id);
+    await vi.waitFor(() => expect(f.wav).toHaveBeenCalledOnce());
+    await deleteCommission(id);
+    await vi.waitFor(() => expect(f.stopped).toHaveBeenCalledWith(id));
+    finish({ wav: Buffer.from('RIFF'), durationSeconds: 66 });
+    await vi.waitFor(() => expect(f.sketches.map(({ status }) => status)).toEqual(['ready', 'failed']));
+    expect(f.code).toHaveBeenCalledOnce();
   });
 });
 

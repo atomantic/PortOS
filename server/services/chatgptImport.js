@@ -9,7 +9,8 @@
  *
  * Two upload shapes are supported:
  *   - The legacy single `conversations.json` (parsed in the browser, POSTed as
- *     JSON). No assets — image/audio parts render as `[image]` / `[audio]`.
+ *     JSON). It holds no assets, so an image/audio part links the file an earlier
+ *     ZIP import stored, or renders as `[image]` / `[audio]`.
  *   - The modern multi-file ZIP export (streamed up whole, extracted server-
  *     side by `chatgptZipImport.js`). That path passes an `assetResolver` so
  *     image/audio/file parts render as inline markdown (`![name](url)`,
@@ -20,24 +21,21 @@
  */
 
 import { join } from 'path';
-import { OWN_WRITING_MIN_WORDS, stripChatgptCitations } from '../lib/chatgptText.js';
-import { readdir, stat, unlink } from 'fs/promises';
+import { CHATGPT_ROLE_LABELS, OWN_WRITING_MIN_WORDS, stripChatgptCitations } from '../lib/chatgptText.js';
+import { readdir, readFile, stat, unlink } from 'fs/promises';
 import { withBackupAssetPublication } from '../lib/backupSnapshotBoundary.js';
 import { atomicWrite, ensureDir, PATHS, tryReadFile, safeJSONParse, safeDate } from '../lib/fileUtils.js';
 import { mapWithConcurrency } from '../lib/mapWithConcurrency.js';
 import { countWords } from '../lib/textUtils.js';
-import { createMemoryEntry, updateMemoryEntry, query as queryBrain } from './brain/brainStorage.js';
+import { BRAIN_ENTITY_TYPES } from './brain/brainEvents.js';
+import { createMemoryEntry, updateWith, query as queryBrain } from './brain/brainStorage.js';
+import { updateConversationText } from './brain/conversationText.js';
+import { chatgptArchiveRoot, isArchiveName } from './chatgptArchive.js';
 
 const MAX_MEMORY_CONTENT = 9800;
 const CUT_NOTE = '…(transcript truncated — open the full conversation to see everything)';
 const MAX_TITLE_LEN = 200;
 const MAX_TAG_LEN = 50;
-const ROLE_LABEL = { user: 'You', assistant: 'ChatGPT', system: 'System', tool: 'Tool' };
-// Resolve lazily — computing it at module load reads PATHS.brain, which is
-// undefined in suites that mock fileUtils with a partial PATHS (e.g.
-// brain.test.js) and would crash the import. Each call is a cheap path join.
-const importRoot = () => join(PATHS.brain, 'imports', 'chatgpt');
-
 const sanitizeTag = (s) => String(s || '')
   .toLowerCase()
   .replace(/[^a-z0-9-_]+/g, '-')
@@ -143,7 +141,7 @@ const renderAttachments = (msg, assetResolver, renderedIds) => {
     const resolved = assetResolver?.(id);
     if (resolved?.url) {
       const icon = (resolved.mime || att.mime_type || '').startsWith('image/') ? '🖼️' : '📎';
-      links.push(`[${icon} ${escapeMd(resolved.name || att.name || 'file')}](${resolved.url})`);
+      links.push(`[${icon} ${escapeMd(att.name || resolved.name || 'file')}](${resolved.url})`);
     }
   }
   return links.length ? `\n\n${links.join('\n')}` : '';
@@ -192,7 +190,7 @@ export function extractMessages(conversation, { assetResolver = null } = {}) {
  */
 export function formatTranscript(messages) {
   return messages
-    .map((m) => `**${ROLE_LABEL[m.role] || m.role}**:\n${m.text}`)
+    .map((m) => `**${CHATGPT_ROLE_LABELS[m.role] || m.role}**:\n${m.text}`)
     .join('\n\n---\n\n');
 }
 
@@ -313,123 +311,81 @@ const safeFilename = (s) => String(s || 'conversation')
  */
 export async function readArchivedConversation(archiveName) {
   const name = String(archiveName || '');
-  // Reject path traversal — archive names are flat `<safe-id>.json`.
-  if (!/^[a-zA-Z0-9-_]+\.json$/.test(name)) return null;
-  const raw = await tryReadFile(join(importRoot(), name));
+  if (!isArchiveName(name)) return null;
+  const raw = await tryReadFile(join(chatgptArchiveRoot(), name));
   if (!raw) return null;
   return safeJSONParse(raw, null, { allowArray: false });
 }
 
-// Served-asset URL prefix every imported image/audio/file link points at (see
-// chatgptZipImport.js — assets land at `/data/brain-imports/<assetId><ext>`).
-const ASSET_URL_PREFIX = '/data/brain-imports/';
-
 /**
- * Extract the bare asset filenames an imported memory's markdown `content`
- * references (`/data/brain-imports/<file>`). Returns a Set of filenames (no
- * directory, no query/hash). The leading-bytes restriction in the asset
- * filename charset means a simple bounded match is safe against path traversal —
- * we additionally reject any name that isn't a flat basename below.
+ * The names of imported files that a text links (`/data/brain-imports/<assetId><ext>`, see
+ * chatgptZipImport.js). A link can end in any other character, or in a full stop.
  */
-export const extractAssetFileNames = (content) => {
-  const names = new Set();
-  if (typeof content !== 'string') return names;
-  // Match the served prefix followed by a flat filename (no slash) up to the
-  // markdown link close `)`, whitespace, or end — then strip any trailing
-  // punctuation a transcript might place right after the URL.
-  const re = new RegExp(`${ASSET_URL_PREFIX.replace(/\//g, '\\/')}([^)\\s]+)`, 'g');
-  let m;
-  while ((m = re.exec(content)) !== null) {
-    const name = m[1].replace(/[).,]+$/, '');
-    // Served asset names are `<assetId><ext>` (see chatgptZipImport.js) and are
-    // flat in practice. These guards are the actual safety boundary regardless
-    // of how the producer names files: the charset anchor rejects `/`, `\`,
-    // null bytes, and stray query-string/punctuation tails, and the explicit
-    // `..` reject keeps it a strict superset of the prior path-traversal guard
-    // (the charset alone would admit a literal `..`, which `join` resolves to
-    // the parent dir). Together a crafted link can't produce a name we'd hand
-    // to unlink() that escapes — or names — the assets dir.
-    if (/^[a-zA-Z0-9._-]+$/.test(name) && !name.includes('..')) {
-      names.add(name);
-    }
-  }
-  return names;
+const linkedAssetNames = (text) => [...text.matchAll(/\/data\/brain-imports\/([\w.-]+)/g)].map(([, name]) => name.replace(/\.+$/, ''));
+
+const ignoreMissing = (fallback) => (err) => {
+  if (err.code === 'ENOENT' || err.code === 'ENOTDIR') return fallback;
+  throw err;
 };
+const listPaths = async (dir) => (await readdir(dir).catch(ignoreMissing([]))).map((name) => join(dir, name));
+const listRecordPaths = async (type) => (await listPaths(join(PATHS.brain, type))).map((dir) => join(dir, 'index.json'));
 
 /**
- * Every asset filename an import memory references — across BOTH its (possibly
- * truncated) `content` AND its full archived transcript. The memory `content`
- * is capped at MAX_MEMORY_CONTENT, so an asset linked only past the truncation
- * point is invisible in `content` but present in the archive; unioning the two
- * catches it. Reads the archive only when the memory carries a `sourceRef`.
+ * Delete the archived transcript and the images, audio and files of a conversation that was
+ * deleted on this machine or on another one, and nothing that is still in use:
+ *   - The archive stays while another memory names it. Installs that imported the same export
+ *     twice before imports were matched by conversation id can hold such a pair.
+ *   - An asset stays while any other Brain record, archive or Writers Room draft links it.
+ *     ChatGPT reuses an asset id across conversations, and the user can paste a link anywhere.
+ *     An archive counts without its memory: it can be the only full copy of a conversation.
+ *
+ * The files are read as text: a damaged record still counts, and a file that cannot be read stops
+ * the removal, because it could link anything. `keepAssets` leaves every asset in place, for a
+ * conversation whose text lives on in a Writers Room draft.
+ *
+ * The archive goes last, because it names the assets: after a failure or a stop, the same call
+ * finishes the work.
  */
-const assetNamesForMemory = async (record) => {
-  const names = extractAssetFileNames(record?.content);
-  if (record?.sourceRef) {
-    const archive = await readArchivedConversation(record.sourceRef);
-    if (typeof archive?.transcript === 'string') {
-      for (const name of extractAssetFileNames(archive.transcript)) names.add(name);
-    }
-  }
-  return names;
-};
+export async function deleteMemoryAssets({ id, sourceRef, content }, { keepAssets = false } = {}) {
+  const ref = String(sourceRef || '');
+  const archivePath = isArchiveName(ref) ? join(chatgptArchiveRoot(), ref) : null;
+  const archive = archivePath && await readFile(archivePath, 'utf8').catch(ignoreMissing(null));
+  const stored = new Set(keepAssets ? [] : await readdir(PATHS.brainImportAssets).catch(ignoreMissing([])));
+  const linked = new Set(linkedAssetNames(`${content ?? ''}\n${archive ?? ''}`).filter((name) => stored.has(name)));
+  // A machine that did not import the conversation has neither, and need not read anything else.
+  if (archive === null && !linked.size) return;
 
-/**
- * Delete the on-disk assets + archived transcript that belonged to a deleted
- * `chatgpt-import` memory, leaving no orphans under `data/brain/imports/`.
- *
- * `survivors` is every OTHER live import memory. Neither the archive nor an
- * asset is unlinked while a survivor still references it:
- *   - `importConversations` now upserts by conversation id, so re-importing
- *     the same export can no longer CREATE a second memory sharing an
- *     archive. Installs that imported the same export twice before that fix
- *     shipped can still hold such a pair, so the survivor check stays: keep
- *     the archive while any survivor shares its `sourceRef`.
- *   - An asset id can likewise recur across conversations (ChatGPT reuses a
- *     `file-service://` id), so an asset is only unlinked when NO survivor
- *     still references it — compared via the FULL archived transcript, not the
- *     truncated `content`, so an asset linked only in a survivor's truncated
- *     tail isn't wrongly pulled out from under it.
- *
- * `keepAssets` leaves every served asset in place, for a conversation whose text lives on
- * in a Writers Room draft. The archive still goes.
- *
- * Best-effort: a missing file is a no-op (already gone), and any unlink failure
- * is logged but never thrown — cleanup must not turn a successful delete into a
- * request error.
- */
-export async function deleteMemoryAssets(record, survivors = [], { keepAssets = false } = {}) {
-  if (!record || record.source !== 'chatgpt-import') return;
-
-  // Resolve the deleted record's full asset set BEFORE unlinking its transcript
-  // below (the transcript is one of the sources we read asset links from).
-  const referenced = await assetNamesForMemory(record);
-
-  // 1. Archived transcript — remove only when no surviving import shares it (a
-  // re-import of the same conversation reuses the same `<id>.json` archive).
-  const ref = String(record.sourceRef || '');
-  const refStillUsed = survivors.some((m) => m?.sourceRef === ref);
-  if (/^[a-zA-Z0-9-_]+\.json$/.test(ref) && !refStillUsed) {
-    await unlink(join(importRoot(), ref)).catch((err) => {
-      if (err?.code !== 'ENOENT') console.error(`⚠️ Failed to remove archived transcript ${ref}: ${err.message}`);
-    });
+  const readEach = (paths, visit) => mapWithConcurrency(paths, 16, async (path) => {
+    visit(await readFile(path, 'utf8').catch(ignoreMissing('')));
+  });
+  const keepLinked = (text) => {
+    for (const name of linked) if (text.includes(`/${name}`)) linked.delete(name);
+  };
+  let archiveInUse = false;
+  const ownRecord = join(PATHS.brain, 'memories', id, 'index.json');
+  await readEach((await listRecordPaths('memories')).filter((path) => path !== ownRecord), (text) => {
+    archiveInUse ||= text.includes(`"${ref}"`);
+    keepLinked(text);
+  });
+  if (linked.size) {
+    const works = await listPaths(join(PATHS.data, 'writers-room', 'works'));
+    const users = await Promise.all([
+      ...BRAIN_ENTITY_TYPES.filter((type) => type !== 'memories').map(listRecordPaths),
+      listPaths(chatgptArchiveRoot()),
+      ...works.map((work) => listPaths(join(work, 'drafts'))),
+    ]);
+    await readEach(users.flat().filter((path) => archiveInUse || path !== archivePath), keepLinked);
   }
 
-  // 2. Served assets — only those no surviving import memory still references
-  // (in its content OR its full archive). Short-circuit when this memory had no
-  // assets so an asset-free conversation never reads a single survivor archive.
-  if (referenced.size === 0 || keepAssets) return;
-  const stillUsed = new Set();
-  for (const m of survivors) {
-    for (const name of await assetNamesForMemory(m)) stillUsed.add(name);
+  const removed = await Promise.allSettled([...linked].map((name) => unlink(join(PATHS.brainImportAssets, name)).catch(ignoreMissing())));
+  const failure = removed.find(({ status }) => status === 'rejected');
+  if (failure) throw failure.reason;
+  if (linked.size) console.log(`🧠 Removed ${linked.size} orphaned import asset(s) for memory ${id}`);
+  if (archive !== null && !archiveInUse) {
+    await unlink(archivePath).catch(ignoreMissing());
+    // Never rejects. Rows left by a failure or a stop here go with the next fill.
+    await updateConversationText([ref]);
   }
-  const orphaned = [...referenced].filter((name) => !stillUsed.has(name));
-  await Promise.all(orphaned.map((name) =>
-    unlink(join(PATHS.brainImportAssets, name)).catch((err) => {
-      if (err?.code !== 'ENOENT') console.error(`⚠️ Failed to remove import asset ${name}: ${err.message}`);
-    })
-  ));
-  if (orphaned.length) console.log(`🧠 Removed ${orphaned.length} orphaned import asset(s) for memory ${record.id}`);
 }
 
 /**
@@ -448,8 +404,8 @@ const conversationArchiveName = (summary) => `${safeFilename(summary.id || `conv
  * import archive directory.
  */
 async function archiveConversation(summary, fname = conversationArchiveName(summary)) {
-  await ensureDir(importRoot());
-  const filePath = join(importRoot(), fname);
+  await ensureDir(chatgptArchiveRoot());
+  const filePath = join(chatgptArchiveRoot(), fname);
   const payload = {
     id: summary.id || `conv-${Date.now()}`,
     title: summary.title,
@@ -488,6 +444,41 @@ const buildContent = (summary) => {
 const importedRevision = (memory) => safeDate(memory.sourceUpdatedAt
   ?? memory.content?.match(/^Updated: (\d{4}-\d\d-\d\dT[\d:.]+Z)$/m)?.[1]);
 
+// The header `fullContent` writes before the transcript.
+const CONTENT_HEADER = /^Source: ChatGPT export\n(?:Started: \S+\n)?(?:Updated: \S+\n)?Messages: \d+\n(?:Assets: \d+\n)?\n/;
+
+// A textarea saves CRLF as LF, also in a field the user did not change.
+const toLF = (text) => String(text ?? '').replace(/\r\n?/g, '\n');
+
+// True when `content` is an import's own text, cut or not, of a conversation that has since only grown.
+const isEarlierImport = (content, transcript) => {
+  const text = toLF(content);
+  const header = text.match(CONTENT_HEADER)?.[0];
+  if (!header) return false;
+  const body = text.slice(header.length);
+  const kept = (body.endsWith(CUT_NOTE) ? body.slice(0, -CUT_NOTE.length) : body).trimEnd();
+  return kept !== '' && toLF(transcript).startsWith(kept);
+};
+
+/**
+ * What a newer revision writes over an imported memory: a title or text the user changed stays.
+ * `previous` is the archive from before this import. It tells what the earlier import stored only
+ * when it is of the revision the memory names (archives do not sync to peers).
+ */
+const keepUserEdits = (memory, previous, summary, next) => {
+  const archive = previous && safeDate(previous.updateTime) === importedRevision(memory) ? previous : null;
+  const untouchedTitle = archive && memory.title === archive.title;
+  const untouchedText = archive
+    ? toLF(memory.content) === toLF(buildContent(archive))
+    : isEarlierImport(memory.content, summary.transcript);
+  return {
+    ...next,
+    title: untouchedTitle ? next.title : memory.title,
+    content: untouchedText ? next.content : memory.content,
+    tags: [...new Set([...(memory.tags || []), ...next.tags])]
+  };
+};
+
 /**
  * The complete text of an imported conversation, for a caller that keeps or sends it.
  * A long conversation's memory holds only a shortened preview; the whole is in the archive.
@@ -514,12 +505,12 @@ const longestOwnMessage = new Map();
  * without the archives could not fill the field, and the Brain checksums would never match.
  */
 export async function listOwnWriting() {
-  const names = await readdir(importRoot()).catch((err) => {
+  const names = await readdir(chatgptArchiveRoot()).catch((err) => {
     if (err.code === 'ENOENT') return [];
     throw err;
   });
   const counts = await mapWithConcurrency(names, 16, async (name) => {
-    const info = await stat(join(importRoot(), name)).catch(() => null);
+    const info = await stat(join(chatgptArchiveRoot(), name)).catch(() => null);
     if (!info) return [name, 0];
     const stamp = `${info.mtimeMs}:${info.size}`;
     if (longestOwnMessage.get(name)?.stamp !== stamp) {
@@ -549,7 +540,7 @@ export async function importConversations(parsed, options = {}) {
     .filter(Boolean);
   const skipEmpty = options.skipEmpty !== false;
 
-  await ensureDir(importRoot());
+  await ensureDir(chatgptArchiveRoot());
 
   // Upsert by conversation id (sourceRef == archive filename), keyed BEFORE the
   // loop so a re-import of the same export — or a newer export overlapping
@@ -561,6 +552,7 @@ export async function importConversations(parsed, options = {}) {
   }
 
   const results = [];
+  const written = new Set();
   let imported = 0;
   let updated = 0;
   let unchanged = 0;
@@ -584,8 +576,20 @@ export async function importConversations(parsed, options = {}) {
       // same revision brings the full text back; an older export must not stand in for it.
       const sameRevision = safeDate(summary.updateTime) === importedRevision(existingMemory);
       const archive = sameRevision && await readArchivedConversation(archiveName);
-      if (sameRevision && (!archive || safeDate(archive.updateTime) < safeDate(summary.updateTime))) {
-        await withBackupAssetPublication(() => archiveConversation(summary, archiveName));
+      const isCurrent = archive && safeDate(archive.updateTime) >= safeDate(summary.updateTime);
+      // The first import of this revision can have lacked files that are here now.
+      const addsAssets = isCurrent && summary.assetCount > (archive.assetCount ?? 0);
+      if (sameRevision && (!isCurrent || addsAssets)) {
+        await withBackupAssetPublication(async () => {
+          await archiveConversation(summary, archiveName);
+          // Text that is not what the import wrote is the user's own edit, and stays.
+          if (addsAssets) {
+            await updateWith('memories', existingMemory.id, (fresh) => (
+              fresh.content === buildContent(archive) ? { content: buildContent(summary) } : null
+            ));
+          }
+        });
+        written.add(archiveName);
         archived += 1;
       }
       results.push({
@@ -595,13 +599,15 @@ export async function importConversations(parsed, options = {}) {
         messageCount: summary.messageCount,
         assetCount: summary.assetCount,
         archiveName,
-        status: 'unchanged'
+        status: addsAssets ? 'updated' : 'unchanged'
       });
-      unchanged += 1;
+      if (addsAssets) updated += 1;
+      else unchanged += 1;
       continue;
     }
 
     archived += 1;
+    written.add(archiveName);
 
     const tags = [
       ...baseTags,
@@ -621,15 +627,20 @@ export async function importConversations(parsed, options = {}) {
       sourceUpdatedAt: summary.updateTime || null
     };
 
-    // The archived transcript and the memory row that names it are one backup
-    // workflow; the assets were extracted earlier and are named only by this row.
-    const commit = (write) => withBackupAssetPublication(async () => {
-      await archiveConversation(summary, archiveName);
-      return write();
-    });
-
     if (existingMemory) {
-      const entry = await commit(() => updateMemoryEntry(existingMemory.id, memoryData));
+      // The archived transcript and the memory row that names it are one backup workflow. Both happen
+      // inside the record's write queue, so the edits kept are those there at the time of the write.
+      const entry = await withBackupAssetPublication(() => updateWith('memories', existingMemory.id, async (fresh) => {
+        const previous = await readArchivedConversation(archiveName);
+        await archiveConversation(summary, archiveName);
+        return keepUserEdits(fresh, previous, summary, memoryData);
+      }));
+      if (!entry) {
+        results.push({ id: summary.id, title: summary.title, status: 'skipped', reason: 'deleted' });
+        skipped += 1;
+        archived -= 1;
+        continue;
+      }
       results.push({
         id: summary.id,
         memoryId: entry.id,
@@ -643,7 +654,11 @@ export async function importConversations(parsed, options = {}) {
       continue;
     }
 
-    const entry = await commit(() => createMemoryEntry(memoryData));
+    // The assets were extracted earlier and are named only by this row.
+    const entry = await withBackupAssetPublication(async () => {
+      await archiveConversation(summary, archiveName);
+      return createMemoryEntry(memoryData);
+    });
 
     results.push({
       id: summary.id,
@@ -657,6 +672,8 @@ export async function importConversations(parsed, options = {}) {
     imported += 1;
   }
 
+  await updateConversationText(written);
+
   return {
     ok: true,
     imported,
@@ -664,9 +681,9 @@ export async function importConversations(parsed, options = {}) {
     unchanged,
     skipped,
     archived,
-    archiveDir: importRoot(),
+    archiveDir: chatgptArchiveRoot(),
     results
   };
 }
 
-export const __test = { sanitizeTag, cleanTitle, partsToText, buildContent, assetPointerId, extractAssetFileNames };
+export const __test = { sanitizeTag, cleanTitle, partsToText, buildContent, assetPointerId };

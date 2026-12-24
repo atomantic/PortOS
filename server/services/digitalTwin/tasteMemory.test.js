@@ -1,5 +1,6 @@
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { readFile, rm, writeFile } from 'fs/promises';
+import { existsSync } from 'fs';
+import { mkdir, readFile, rm, writeFile } from 'fs/promises';
 import { join } from 'path';
 import { mockPathsDataRoot } from '../../lib/mockPathsDataRoot.js';
 
@@ -31,7 +32,7 @@ const { getActiveTwinBriefing } = await import('./digital-twin-context.js');
 const taste = await import('../taste-questionnaire.js');
 const { invalidateDigitalTwinCaches } = await import('./digital-twin-cache.js');
 
-const twinDir = (await import('../../lib/fileUtils.js')).PATHS.digitalTwin;
+const { digitalTwin: twinDir, runs: runsDir } = (await import('../../lib/fileUtils.js')).PATHS;
 let day = 0;
 /** `count` new commission reactions, each a day after the last. */
 function react(count, { rating = 'up', note = '', intent = 'worn tape footage' } = {}) {
@@ -176,6 +177,46 @@ describe('learning', () => {
     expect(await readFile(join(twinDir, 'taste-profile.json'), 'utf-8')).not.toContain('commission:run-1"');
   });
 
+  describe('after the user erased listening history (#26116)', () => {
+    const savedRun = async (id, source) => {
+      await mkdir(join(runsDir, id), { recursive: true });
+      await writeFile(join(runsDir, id, 'metadata.json'), JSON.stringify({ id, source }));
+    };
+    const hasRun = (id) => existsSync(join(runsDir, id));
+
+    it('removes the saved learning runs and the last prompt, and keeps the result of the last run', async () => {
+      react(5);
+      await learn();
+      await savedRun('taste-run', 'taste-memory');
+      await savedRun('other-run', 'insights-narrative');
+      await memory.forgetSentPrompts();
+      const { lastRun } = await memory.getTasteMemory();
+      expect(lastRun).toMatchObject({ status: 'learned', newReactions: 5 });
+      expect(lastRun).not.toHaveProperty('sentPrompt');
+      expect(await readFile(join(twinDir, 'taste-memory-run.json'), 'utf-8')).not.toContain('sentPrompt');
+      expect([hasRun('taste-run'), hasRun('other-run')]).toEqual([false, true]);
+    });
+
+    it('keeps a run that was waiting for its model from saving its prompt', async () => {
+      react(5);
+      let answer;
+      fake.reply = () => new Promise((resolve) => { answer = resolve; });
+      const run = learn();
+      await vi.waitFor(() => expect(answer).toBeTypeOf('function'));
+      await memory.forgetSentPrompts();
+      await savedRun('late-run', 'taste-memory');
+      answer([add()]);
+      expect(await run).toMatchObject({ status: 'learned' });
+      expect((await memory.getTasteMemory()).lastRun).not.toHaveProperty('sentPrompt');
+      expect(hasRun('late-run')).toBe(false);
+      // The next run reads what is left, so its prompt is kept again.
+      react(5);
+      fake.reply = () => [];
+      await learn();
+      expect((await memory.getTasteMemory()).lastRun).toHaveProperty('sentPrompt');
+    });
+  });
+
   it('refuses a provider that can act on its own, and frees the next click', async () => {
     react(5);
     fake.provider = { id: 'agent', name: 'Example agent', type: 'tui', enabled: true };
@@ -216,6 +257,48 @@ describe('a document from another machine', () => {
     expect(document).toContain('Written over there.');
     expect(document).toContain('- Images: Low window light.');
     expect(document).not.toContain('- Images: Window light.');
+  });
+});
+
+describe('a question of the Persistent Mind', () => {
+  const ask = (text) => memory.askTasteQuestion({ domain: 'image', text, why: 'It decides whether the next picture has people.' });
+  const questions = async () => (await memory.getTasteMemory()).entries.filter(({ kind }) => kind === 'question');
+
+  it('waits with the others, at most three at a time, and becomes a like without its reason', async () => {
+    for (const text of ['People\nin frame?', 'Hard light?', 'Wide lenses?']) await ask(text);
+    await expect(ask('Any grain?')).rejects.toMatchObject({ status: 409 });
+    expect((await questions()).map(({ text }) => text).sort()).toEqual(['Hard light?', 'People in frame?', 'Wide lenses?']);
+
+    const [question] = await questions();
+    expect(question).toMatchObject({ source: 'learned', why: expect.any(String), askedAt: expect.any(String) });
+    const answered = await memory.updateTasteEntry(question.id, { kind: 'like', text: 'Always, and small.' });
+    expect(answered).toMatchObject({ kind: 'like', source: 'owner', askedAt: question.askedAt });
+    expect(answered).not.toHaveProperty('why');
+    await ask('Any grain?');
+    expect(await questions()).toHaveLength(3);
+  });
+
+  it('is never asked again once the user sent it away', async () => {
+    await ask('People in frame?');
+    await memory.deleteTasteEntry((await questions())[0].id);
+    await expect(ask('people in frame')).rejects.toMatchObject({ code: 'TASTE_QUESTION' });
+    expect(await questions()).toEqual([]);
+  });
+
+  it('goes away after two weeks without an answer, makes room, and is not asked again', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.parse('2026-01-01T12:00:00.000Z') });
+    try {
+      for (const text of ['People in frame?', 'Hard light?', 'Wide lenses?']) await ask(text);
+      vi.setSystemTime(Date.parse('2026-01-15T11:00:00.000Z'));
+      expect(await questions()).toHaveLength(3);
+      vi.setSystemTime(Date.parse('2026-01-15T13:00:00.000Z'));
+      expect(await questions()).toEqual([]);
+      await expect(ask('people in frame')).rejects.toMatchObject({ code: 'TASTE_QUESTION' });
+      await ask('Any grain?');
+      expect((await questions()).map(({ text }) => text)).toEqual(['Any grain?']);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 

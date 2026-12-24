@@ -1,6 +1,6 @@
 /** Programmatic on-demand request dispatch and empty-result handling, including preflight, parking and escalation. */
 
-import { isManualOnDemandRequest } from '../../lib/quota/quotaBurnOrigin.js';
+import { isManualOnDemandRequest } from '../../lib/scheduledStepOrigin.js';
 import { ABUSE_GUARD_PAGE_BREADCRUMB } from '../../lib/navManifest.js';
 import { isImprovementEnabled } from './cosState.js';
 import { cosEvents, emitLog } from './cosEvents.js';
@@ -46,7 +46,7 @@ export async function drainProgrammaticOnDemandRequests({ taskScheduleMod, reque
     const taskConfig = schedule?.tasks?.[request.taskType];
     handled.add(request.id);
     if (!isImprovementEnabled(state)) {
-      emitLog('warn', `On-demand request dropped — improvement is disabled (Config → Improve)`, { requestId: request.id, taskType: request.taskType });
+      emitLog('warn', `On-demand request dropped — improvement is disabled (Chief of Staff → Config → Improvement tasks)`, { requestId: request.id, taskType: request.taskType });
       await taskScheduleMod.clearOnDemandRequest(request.id);
       continue;
     }
@@ -138,7 +138,7 @@ export async function emitOnDemandEmpty({ taskScheduleMod, request, targetApp, t
     reason = app?.layeredIntelligence?.lastRunReason || null;
   }
   if (outcome === 'idle' && request.taskType === 'pr-reviewer') {
-    reason = skip?.gate === 'security-preflight' ? skip.reason : null;
+    reason = ['security-preflight', 'review-withheld'].includes(skip?.gate) ? skip.reason : null;
   }
   // error-log-triage never produces an agent task of its own — its pass IS the
   // run — so toast what that pass did instead of "nothing to do".
@@ -180,7 +180,7 @@ export async function emitOnDemandEmpty({ taskScheduleMod, request, targetApp, t
   // either spawn engine from running this diagnostic as a task, and a retry has
   // to enter through the security scan again. The PR row paints from the
   // `preflightFailure` + `note` this stamps.
-  const securityFailure = request.taskType === 'pr-reviewer' && appId
+  const securityFailure = request.taskType === 'pr-reviewer' && appId && skip?.gate !== 'review-withheld'
     && reason?.startsWith('security-') && reason !== 'security-scan-report-pending';
   if (securityFailure) {
     // Minted when absent: an automated cadence run reaches the same failure with
@@ -196,7 +196,7 @@ export async function emitOnDemandEmpty({ taskScheduleMod, request, targetApp, t
       note: `PR review stopped before an agent started (${reason}). No PR actions were taken. `
         + (reason.startsWith('security-guard-')
           ? `Open ${ABUSE_GUARD_PAGE_BREADCRUMB}, check its setup and repair it if needed, then retry PR review. The classifier did not return a usable safety verdict; this is not a finding against the PR.`
-          : 'Check the repository connection and security scan configuration, then retry PR review.'),
+          : skip.detail || 'Check the repository connection and security scan configuration, then retry PR review.'),
     });
   } else {
     // An ordinary empty outcome — parked, transient, plain nothing to do. Only

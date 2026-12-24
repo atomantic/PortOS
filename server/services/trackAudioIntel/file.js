@@ -24,3 +24,17 @@ export const save = (record) => queueWrite(async () => {
   await atomicWrite(filename(), rows);
   return record;
 });
+
+export const copy = (fromTrackId, toTrackId, audioFilenames) => queueWrite(async () => {
+  const rows = await entries();
+  for (const source of rows.filter(row => row.trackId === fromTrackId && audioFilenames.includes(row.audioFilename))) {
+    const index = rows.findIndex(row => row.trackId === toTrackId && row.audioFilename === source.audioFilename);
+    if (index < 0) rows.push({ ...source, trackId: toTrackId });
+    else if (rows[index].audioSha256 === source.audioSha256) {
+      // The receiving row's own values win, except the nulls a measurement starts with.
+      const own = Object.fromEntries(Object.entries(rows[index]).filter(([, value]) => value !== null));
+      rows[index] = { ...source, ...own };
+    }
+  }
+  await atomicWrite(filename(), rows);
+});

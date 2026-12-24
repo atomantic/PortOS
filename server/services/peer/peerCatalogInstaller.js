@@ -9,6 +9,7 @@ import { createHash } from 'node:crypto';
 import { isAbsolute, join } from 'node:path';
 import * as fs from 'node:fs/promises';
 import { z } from '../../lib/schema/index.js';
+import { ENV_SETTING_STEPS } from '../../lib/ui/copyGlossary.js';
 import { sha256File, syncDirectory } from '../../lib/fileCore.js';
 import { canonicalStringify } from '../../lib/objects.js';
 import { assertNotRealDataWrite } from '../../lib/testDataIsolation.js';
@@ -255,7 +256,7 @@ async function production() {
       // changed. Require the receiver's explicit model-root configuration.
       const configuredRoot = process.env.LM_STUDIO_MODELS_DIR;
       if (!configuredRoot || !isAbsolute(configuredRoot))
-        fail('PEER_EXECUTION_DESTINATION_UNKNOWN', 'Set LM_STUDIO_MODELS_DIR to the Models directory configured in LM Studio before reviewing peer imports.');
+        fail('PEER_EXECUTION_DESTINATION_UNKNOWN', `Before reviewing peer imports, set LM_STUDIO_MODELS_DIR to the Models directory configured in LM Studio ${ENV_SETTING_STEPS}.`);
       const modelsRoot = await fs.realpath(configuredRoot);
       if (modelsRoot !== await fs.realpath(await manager.getModelsDir()))
         fail('PEER_EXECUTION_DESTINATION_CHANGED', 'LM Studio model destination could not be verified.');

@@ -45,7 +45,7 @@ function LabelFilterChip({ facet, hidden, onToggle }) {
   // in theme neutrals with its graded color silently dead. Emit the neutrals
   // only when there's no graded style to paint, the way `Pill tone="bare"` does.
   const neutral = hidden
-    ? 'border-port-border bg-port-bg text-gray-500 line-through opacity-60 hover:opacity-100'
+    ? 'border-port-border bg-port-bg text-gray-500 line-through hover:text-white'
     : 'border-port-border bg-port-bg text-gray-300 hover:opacity-80';
   return (
     <button
@@ -62,7 +62,7 @@ function LabelFilterChip({ facet, hidden, onToggle }) {
       style={style}
     >
       {facet.name}
-      <span className="font-mono opacity-70">{facet.count}</span>
+      <span className="font-mono">{facet.count}</span>
     </button>
   );
 }

@@ -206,6 +206,29 @@ describe('getPostProgress bucketing', () => {
     expect(mine).toMatchObject({ id: 'm1', title: 'Elements', overallPct: 42 });
     // Past-due nextReview → dueCount 1.
     expect(mine.dueCount).toBe(1);
+    expect(p.mastery.powers).toHaveProperty('level');
+    expect(p.mastery.powers).toHaveProperty('floorLevel');
+    expect(p.mastery.appliedNumeracy).toMatchObject({ level: 0, floorLevel: 0, difficulty: 1 });
+    expect(p.mastery.delayedRecall90).toEqual({ reviews: 0, recallPct: null });
+  });
+
+  it('derives appliedNumeracy level and floorLevel from mastered difficulty rungs', async () => {
+    const numeracyTask = () => ({
+      module: 'mental-math',
+      type: 'applied-numeracy',
+      config: { difficulty: 1 },
+      score: 90,
+      accuracy: 0.9,
+      completion: 1,
+    });
+    state.sessions = [{
+      date: todayStr(),
+      durationMs: 60000,
+      score: 90,
+      tasks: [numeracyTask(), numeracyTask(), numeracyTask()],
+    }];
+    const p = await getPostProgress({ days: 90 });
+    expect(p.mastery.appliedNumeracy).toMatchObject({ level: 1, floorLevel: 0, difficulty: 2 });
   });
 });
 

@@ -126,21 +126,6 @@ async function ensureAuthDir() {
   await ensureSecureDir(AUTH_DIR);
 }
 
-/**
- * Live restore of `spotify/`: holds the auth lock for the transfer, then
- * advances the generation so in-flight refreshes and OAuth states from before
- * the restore are rejected.
- */
-export function withLiveRestore(restore) {
-  return withAuthLock(async () => {
-    try {
-      return await restore();
-    } finally {
-      advanceAuthGeneration();
-    }
-  });
-}
-
 export async function getCredentials() {
   await ensureAuthDir();
   const raw = await tryReadFile(CREDENTIALS_FILE);
@@ -181,7 +166,19 @@ async function eraseSpotifyAccountData({ allowResync = false } = {}) {
     if (error?.code !== 'ENOENT' && error?.code !== 'ENOTEMPTY') throw error;
   });
   const { eraseEvents } = await import('./humanActivity.js');
-  return eraseEvents({ source: 'spotify', allowResync });
+  const { deleted, days } = await eraseEvents({ source: 'spotify', allowResync });
+  try {
+    if (days?.length) {
+      const { refreshDigestsAfterErase } = await import('./activityDigest.js');
+      await refreshDigestsAfterErase(days);
+    }
+  } finally {
+    // The erasure stamp stops a paired machine's older copy from restoring the taste evidence.
+    // Also after a failed refresh: a retry erases no events, so it would keep the saved prompts.
+    const { aggregateTwinEvidence } = await import('./twinEnrichment.js');
+    await aggregateTwinEvidence({ erased: true, deleted });
+  }
+  return { deleted };
 }
 
 export async function clearAuth() {

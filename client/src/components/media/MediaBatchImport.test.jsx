@@ -125,7 +125,8 @@ it.each([undefined, 'collection-a'])('clears completed rows while later files re
   }
   expect(screen.queryByText('portrait.png')).not.toBeInTheDocument();
   expect(within(screen.getByRole('list', { name: 'Import queue' })).getAllByRole('listitem')).toHaveLength(1);
-  expect(screen.getByRole('status')).toHaveTextContent('1 of 2 imported');
+  expect(screen.getByText('1 of 2 imported — working…')).toBeVisible();
+  expect(screen.getByRole('status')).toHaveTextContent('Importing…');
   await act(async () => finishVideo(savedVideo));
   expect(screen.queryByRole('list', { name: 'Import queue' })).not.toBeInTheDocument();
   expect(screen.queryByText('clip.mp4')).not.toBeInTheDocument();

@@ -3,6 +3,7 @@ import { useId, useState } from 'react';
 import useMusicVideoShotRenders from '../../hooks/useMusicVideoShotRenders.js';
 import { formatCount, formatTimecode } from '../../lib/formatters.js';
 import ToggleChip from '../ui/ToggleChip.jsx';
+import JobProgress from '../ui/JobProgress.jsx';
 import LlmRouteNote from './LlmRouteNote.jsx';
 import RendersStrip from './shot/RendersStrip.jsx';
 import { Link } from '../../lib/router/index.js';
@@ -13,6 +14,7 @@ import { isLayeredComposition, isSelfDrawnLayer, sceneRenderReady, sceneVisualLa
 import { compositionDraft, RENDER_STYLES } from './compositionDraft.js';
 import { isFinalRenderCurrent, projectServicesSummary } from '../../lib/musicVideoStages.js';
 import { scenesWaitingForFrame, videoBatchPreview, videosButtonLabel } from '../../lib/musicVideoBatchPlan.js';
+import useSwapFocus from '../../hooks/useSwapFocus.js';
 
 /**
  * The board-level actions the old single toolbar carried, split by the step
@@ -45,6 +47,7 @@ export function AnalyzeAction({ project, busy, onAnalyze }) {
 
 /** Transcribe the track to MIDI (an advanced audio tool). */
 export function MidiAction({ project, midi, midiBound }) {
+  const swapRef = useSwapFocus(midiBound);
   const noAudio = noAudioOf(project);
   if (midiBound && midi.context !== project.id) {
     return <p role="status" className="text-xs text-port-text-muted">MIDI transcription running…</p>;
@@ -57,7 +60,7 @@ export function MidiAction({ project, midi, midiBound }) {
         </p>
       )}
       {midiBound ? (
-        <button onClick={midi.cancel} title="Cancel MIDI transcription"
+        <button ref={swapRef} onClick={midi.cancel} title="Cancel MIDI transcription"
           className="flex items-center gap-1 bg-port-warning/20 text-port-warning border border-port-border rounded px-2 py-1.5 text-sm min-h-[44px] pointer-fine:sm:min-h-0">
           <Activity size={15} className="animate-spin" /> {midi.stageLabel} · Cancel
         </button>
@@ -70,7 +73,7 @@ export function MidiAction({ project, midi, midiBound }) {
             className="bg-port-bg border border-port-border rounded px-1.5 py-1.5 text-sm capitalize min-h-[44px] pointer-fine:sm:min-h-0 disabled:opacity-50">
             {MUSCRIPTOR_MODELS.map((m) => <option key={m} value={m}>{m}</option>)}
           </select>
-          <button onClick={() => midi.start(project.id)}
+          <button ref={swapRef} onClick={() => midi.start(project.id)}
             disabled={midi.active || noAudio}
             title={noAudio
               ? 'Link a track first'
@@ -357,9 +360,8 @@ export function RenderFinalButton({ project, renderJob, readiness }) {
   if (renderJob.active && renderJob.context === project.id) {
     return (
       <div className="flex flex-wrap items-center gap-2">
-        <span role="status" className="flex min-h-[44px] items-center gap-1 rounded border border-port-border bg-port-warning/20 px-2 py-1.5 text-sm text-port-warning pointer-fine:sm:min-h-0">
-          <Activity size={15} className="animate-spin" aria-hidden="true" /> {renderJob.pending ? 'Preparing render…' : `Rendering ${Math.round(renderJob.progress)}%`}
-        </span>
+        <JobProgress icon={Activity} label={renderJob.pending ? 'Preparing render…' : 'Rendering'} percent={renderJob.pending ? null : renderJob.progress} barLabel="Final render progress"
+          className="min-h-[44px] rounded border border-port-border bg-port-warning/20 px-2 py-1.5 text-sm text-port-warning pointer-fine:sm:min-h-0" />
         {!renderJob.pending && <CancelRenderButton onCancel={renderJob.cancel} cancelling={renderJob.cancelling} />}
       </div>
     );

@@ -95,13 +95,11 @@ const BULK_READ_CONCURRENCY = 16;
  * @param {boolean} [opts.cacheBulkReads]
  *   Reuse deeply frozen JSON records across bulk reads until the file revision
  *   changes. Enable for read-only consumers and sanitizers independent of other
- *   state. Live restore owners must call `invalidateBulkReadCache` after transfer.
+ *   state. Call `invalidateBulkReadCache` after replacing records outside this store.
  * @param {TypeIndexConfig} [opts.defaultTypeIndexConfig]
  *   Initial `config` for a fresh type index (and the fallback when an on-disk
  *   index has a missing/non-object `config`). Defaults to `{}`; NOT re-applied
  *   on later `saveTypeIndex` writes.
- * @param {(work: () => Promise<any>) => Promise<any>} [opts.withWrite]
- *   Optional outer fence shared by this collection’s write queues.
  * @param {RegExp} [opts.idPattern]
  *   Allowlist for record-directory names. Defaults to a permissive pattern
  *   (`/^[A-Za-z0-9_-]{1,128}$/`) — services with stricter id rules should pass
@@ -114,7 +112,6 @@ export function createCollectionStore({
   sanitizeRecord = null,
   cacheBulkReads = false,
   defaultTypeIndexConfig = {},
-  withWrite = work => work(),
   idPattern = /^[A-Za-z0-9_-]{1,128}$/,
 } = {}) {
   if (typeof dir !== 'string' || !dir) {
@@ -146,13 +143,10 @@ export function createCollectionStore({
       throw new ServerError(`collectionStore[${type}]: invalid record id — must match ${idPattern}`, { status: 400, code: 'INVALID_RECORD_ID' });
     }
   };
-  const queueRecord = createRecordWriteQueue(assertId);
-
-  const queueRecordWrite = (id, work) => queueRecord(id, () => withWrite(work));
+  const queueRecordWrite = createRecordWriteQueue(assertId);
 
   // Type-index single-tail queue; also the write-fence for config-slot updates.
-  const queueTypeIndex = createFileWriteQueue();
-  const queueTypeIndexWrite = work => queueTypeIndex(() => withWrite(work));
+  const queueTypeIndexWrite = createFileWriteQueue();
 
   const buildEmptyTypeIndex = () => ({
     schemaVersion,

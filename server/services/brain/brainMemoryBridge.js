@@ -25,8 +25,9 @@ import * as brainStorage from './brainStorage.js';
 import * as memory from '../memory/memoryBackend.js';
 import * as embeddings from '../memory/memoryEmbeddings.js';
 import { atomicWrite, ensureDir, PATHS } from '../../lib/fileUtils.js';
-import { createFileWorkFence, createKeyedFileWriteQueue } from '../../lib/fileWriteQueue.js';
+import { createKeyedFileWriteQueue } from '../../lib/fileWriteQueue.js';
 import { BRAIN_BRIDGE_SOURCE_AGENT_ID } from '../../lib/brainBridgeSource.js';
+import { dailyLogTextForModels } from '../../lib/brain/activityDigestSection.js';
 import { iterateJournals, getJournal } from './brainJournal.js';
 
 const BRIDGE_MAP_PATH = join(PATHS.brain, 'memory-bridge-map.json');
@@ -57,9 +58,7 @@ const BRIDGED_ENTITY_TYPES = Object.keys(TYPE_MAP)
 // bridge can re-read, which is what the coverage tally and the refresh
 // reconcile walk.
 const RECONCILABLE_TYPES = [...BRIDGED_ENTITY_TYPES, 'journals'];
-const bridgeWork = createFileWorkFence();
-const queueCommitByKey = createKeyedFileWriteQueue();
-const queueBridgeCommit = (key, work) => queueCommitByKey(key, () => bridgeWork.run(work));
+const queueBridgeCommit = createKeyedFileWriteQueue();
 
 function readCanonicalRecord(brainType, id) {
   return brainType === 'journals' ? getJournal(id) : brainStorage.getById(brainType, id);
@@ -72,11 +71,7 @@ let bridgeMap = null;
 let bridgeMapLoading = null;
 const queueMapWrite = createFileWriteQueue();
 
-export const withLiveRestore = restore => bridgeWork.exclusive(() => restore(() => { bridgeMap = null; }));
-
-export const loadBridgeMap = options => bridgeWork.run(() => readBridgeMap(options));
-
-async function readBridgeMap({ readOnly = false } = {}) {
+export async function loadBridgeMap({ readOnly = false } = {}) {
   if (bridgeMap) return bridgeMap;
   if (bridgeMapLoading) return bridgeMapLoading;
   const load = async () => {
@@ -174,10 +169,9 @@ function composeJournalContent(r) {
   return parts.join('\n');
 }
 
+// Ask and the agents read this copy, so it holds the day without its Google Calendar and Gmail lines.
 function composeDailyLogContent(r) {
-  const parts = [`Daily Log — ${r.date}`];
-  if (r.content) parts.push(r.content);
-  return parts.join('\n');
+  return [`Daily Log — ${r.date}`, dailyLogTextForModels(r.content)].filter(Boolean).join('\n');
 }
 
 // SongBook repertoire entry (brain type `songs`). The sheet body
@@ -272,7 +266,7 @@ export async function syncBrainRecord(brainType, record, {
   // An embedding may finish after a newer edit, archive, or delete. Check
   // canonical state at commit time without making those writes wait for it.
   return queueBridgeCommit(key, async () => {
-    const map = await readBridgeMap();
+    const map = await loadBridgeMap();
     if (RECONCILABLE_TYPES.includes(brainType)) {
       const current = await readCanonicalRecord(brainType, record.id);
       if (!current || current.archived) {
@@ -432,9 +426,7 @@ export async function syncAllBrainData({ refresh = false, onlyMissing = false } 
     return stats;
   } finally {
     if (bridgeMapChanged) {
-      await bridgeWork.run(async () => {
-        if (bridgeMap) await saveBridgeMap();
-      }).catch((err) => {
+      await saveBridgeMap().catch((err) => {
         console.error(`❌ Failed to save brain bridge map after bulk sync: ${err.message}`);
         stats.errors++;
       });
@@ -609,7 +601,7 @@ async function reconcileInactiveMemory(brainType, id, map, key, record, { hardDe
 function reconcileBrainRecord(brainType, id, options = {}) {
   const key = bridgeKey(brainType, id);
   return queueBridgeCommit(key, async () => {
-    const map = await readBridgeMap();
+    const map = await loadBridgeMap();
     const record = await readCanonicalRecord(brainType, id);
     if (record && !record.archived) return { record, archived: false };
     const archived = await reconcileInactiveMemory(brainType, id, map, key, record, options);

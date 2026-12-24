@@ -154,6 +154,43 @@ describe('claim human-review handoff', () => {
     expect(localReviewLifecycle).not.toHaveBeenCalled();
   });
 
+  describe('a swarm shipped as one combined PR', () => {
+    const batch = 'claim/batch-42-43';
+    const combined = (claimBranches) => ({ ...agent, metadata: { ...agent.metadata, claimBranches } });
+    beforeEach(() => {
+      tips[batch] = head;
+      views[batch] = view(batch, 9);
+      listWorktrees.mockResolvedValue([
+        { branch: 'refs/heads/main', path: '/example/project' },
+        { branch: `refs/heads/${batch}`, path: '/example/claim-batch' },
+        { branch: 'refs/heads/claim/issue-43', path: '/example/claim-43' },
+      ]);
+    });
+
+    it('verifies a clean integrated PR awaiting approval from its own combined review receipt', async () => {
+      expect(await verify({ agent: combined([batch]) })).toMatchObject({ status: 'verified', pullRequests: [
+        { branch: batch, number: 9, state: 'OPEN', awaitingHumanReview: true },
+      ] });
+      expect(localReviewLifecycle).toHaveBeenCalledExactlyOnceWith('/example/claim-batch', { prUrl: url(9) });
+    });
+
+    it('keeps the retry when the combined checkout has no review receipt of its own', async () => {
+      localReviewLifecycle.mockResolvedValue({ reusable: false, receipt: null });
+      expect(await verify({ agent: combined([batch]) })).toEqual({ status: 'unverified', reason: 'local-review-incomplete' });
+    });
+
+    it('verifies a conflict-excluded child handed off on its own PR beside the combined one', async () => {
+      views['claim/issue-43'] = view('claim/issue-43', 8);
+      expect(await verify({ agent: combined([batch, 'claim/issue-43']) })).toMatchObject({ status: 'verified', pullRequests: [
+        { branch: batch, number: 9 }, { branch: 'claim/issue-43', number: 8 },
+      ] });
+    });
+
+    it('keeps the retry while a conflict-excluded child is still unpublished', async () => {
+      expect(await verify({ agent: combined([batch, 'claim/issue-43']) })).toEqual({ status: 'unverified', reason: 'pull-request-head-unverified' });
+    });
+  });
+
   describe('a swarm with several bound claims', () => {
     const swarm = { ...agent, metadata: { ...agent.metadata, claimBranches: ['claim/issue-42', 'claim/issue-43'] } };
 

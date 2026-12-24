@@ -64,11 +64,34 @@ credentials, local paths, or build identity to these responses.
 The separate `/federation/media/v1` surface is already versioned and has its
 own wire contract in [FEDERATED_MEDIA_PROVIDERS.md](./FEDERATED_MEDIA_PROVIDERS.md).
 
-## Media gallery compatibility
+## List views
 
-`GET /api/image-gen/gallery` without paging or filter keys returns a legacy
-array. Pass `limit` (1–200) and `offset` for `{ items, total, limit, offset }`;
-`total` counts matches even when the requested page is empty.
+**A list of large records returns the card row by default, and `view=full` returns
+the record.** This applies to `GET /api/tracks`, `/api/mood-boards`,
+`/api/creative-director`, `/api/media/collections`, `/api/image-to-3d/models`,
+`/api/threejs-models` and `/api/blender-models`. `view=summary` still names the
+default. Three reads keep an older name and also accept `view`:
+
+- `GET /api/creative-director/:id` returns the record; `view=summary` or `slim=1`
+  slims it.
+- `GET /api/messages/inbox` returns full messages; `view=summary` or
+  `summary=true` returns rows.
+- `GET /api/music-video` returns cards; `view=full` returns records, and
+  `view=summary` or `summary=1|true` returns the cursor-paged cards.
+
+`GET /api/creative-director?ids=` names its records, so it returns them in full
+unless `view=summary` is sent.
+
+`GET /api/image-gen/gallery` and `GET /api/brain/memories` have no card row, so
+they are always paged: without `limit` they return the first 50.
+
+## Media gallery
+
+`GET /api/image-gen/gallery` returns `{ items, total, limit, offset }`, with a
+default `limit` of 50 and a maximum of 200. `total` counts matches even when the
+requested page is empty. `GET /api/brain/memories` returns
+`{ memories, total, limit, offset }` (default `limit` 50, maximum 500), or
+`{ items, total, nextCursor }` when `cursor` or `search` is sent.
 Use `media=true` for image and video records as `{ kind, data }`.
 Use an exact filename to resolve a deep-linked preview or
 `POST /api/image-gen/gallery/lookup` to resolve a list of up to 200 filenames.
@@ -84,18 +107,19 @@ and looms return arrays, and Tribe and rounds return `{ people }` and `{ rounds 
 
 ## Light list views for pickers
 
-`GET /api/tracks` returns every full track record. `GET /api/tracks?view=summary`
+`GET /api/tracks`
 returns `{ id, title, artist, durationSec, audioFilename, createdAt }` per track in
 the same order, selected in SQL so takes, lyrics and prompts stay out of the
-response. `limit` and `offset` page either view.
+response. `view=full` returns every full track record. `limit` and `offset` page
+either view.
 
-`GET /api/mood-boards` returns full boards. `GET /api/mood-boards?view=summary`
+`GET /api/mood-boards`
 returns one card per board with `id`, `name`, `description`, `posterImageRef`,
 `createdAt`, `updatedAt`, `itemCounts` (`images`, `videos`, `texts`, `total`),
 `analysis` (`analyzed`, `media`), `hasTaste`, `hasStyle` (a non-blank style
 prompt), `visualCount` (items with a display image) and `previewItems`, the first
 five of those items as `{ id, type, imageUrl, mediaKey, caption }`. It carries no
-taste, style or item bodies. `GET /api/mood-boards/pins?mediaKey=<key>` or
+taste, style or item bodies; `view=full` returns full boards. `GET /api/mood-boards/pins?mediaKey=<key>` or
 `?imageUrl=<url>` returns `{ id, name, pinnedItemId }` for every board, where
 `pinnedItemId` is the item that asset is pinned as, or `null`. A `mediaKey` takes
 precedence, so an asset pinned only by URL is found with `imageUrl`. `GET

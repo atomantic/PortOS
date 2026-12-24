@@ -4,7 +4,7 @@ import StageChecklist from './StageChecklist.jsx';
 import { stageChecklist } from '../../lib/musicVideoStages.js';
 
 describe('StageChecklist Revert buttons (#10241)', () => {
-  const project = { id: 'example-project', scenes: [] };
+  const project = { id: 'example-project', automation: {}, scenes: [] };
   const readiness = (revertible) => ({ art: { approved: false, problems: [], stale: { approvedAt: null, changedFields: ['concept', 'cast'], ...(revertible ? { revertible } : {}) } } });
   const items = (r) => stageChecklist('cast-sets', project, r).filter((i) => i.id === 'approve-art');
 

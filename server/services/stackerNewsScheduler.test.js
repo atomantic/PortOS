@@ -34,7 +34,7 @@ vi.mock('./eventScheduler.js', async (importOriginal) => {
 });
 vi.mock('./stackerNews.js', () => ({ listAccounts, getAccount, listTerritories, syncAccount }));
 
-const { saveSettings, reloadSettings, __resetSettingsCache, flushSettingsLedger } = await import('./settings.js');
+const { saveSettings, refreshSettingsIfChangedOnDisk, __resetSettingsCache, flushSettingsLedger } = await import('./settings.js');
 const { getEvent, cancelAll } = await import('./eventScheduler.js');
 const { reconcileStackerNewsSchedulers, stopStackerNewsSchedulers } = await import('./stackerNewsScheduler.js');
 
@@ -226,14 +226,14 @@ describe('Stacker News scheduler', () => {
       await expect(reconcileStackerNewsSchedulers()).resolves.toBe(1);
       expect(getEvent('stacker-news-sync:acct-1')).not.toBeNull();
 
-      // Corrupt settings.json causes reloadSettings() to emit settings:invalidated and fail closed.
+      // Corrupt settings.json makes the re-read emit settings:invalidated and fail closed.
       await writeFile(join(getDataRoot(), 'settings.json'), '{not-valid-json', 'utf8');
-      await reloadSettings();
+      await refreshSettingsIfChangedOnDisk();
       await vi.waitFor(() => expect(getEvent('stacker-news-sync:acct-1')).toBeNull());
 
       // Restoring valid settings.json and reloading re-arms without restart.
       await writeFile(join(getDataRoot(), 'settings.json'), '{}', 'utf8');
-      await reloadSettings();
+      await refreshSettingsIfChangedOnDisk();
       await vi.waitFor(() => expect(getEvent('stacker-news-sync:acct-1')).not.toBeNull());
     } finally {
       errorSpy.mockRestore();

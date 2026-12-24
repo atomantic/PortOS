@@ -50,6 +50,11 @@ vi.mock('../services/notifications.js', () => ({
   getNotifications: vi.fn().mockResolvedValue([])
 }));
 
+const space = vi.hoisted(() => ({ state: { level: null, freeBytes: null, plan: null } }));
+vi.mock('../services/spaceRecovery/spaceRecovery.js', () => ({
+  STORAGE_PATH: '/system-resources/storage', peekSpaceRecovery: () => space.state,
+}));
+
 import { setTimeout as delay } from 'node:timers/promises';
 import { PORTOS_APP_ID } from '../lib/appIdentity.js';
 import { getActiveApps } from '../services/apps.js';
@@ -292,6 +297,21 @@ describe('CoS Insight Routes', () => {
       await readInsights();
       expect(getActiveApps).toHaveBeenCalledTimes(3);
       expect(emit).not.toHaveBeenCalled();
+    });
+
+    it('offers one-click recovery when space is low, in place of the plain disk issue', async () => {
+      getAllTasks.mockResolvedValue({ user: null, cos: null });
+      getHealthStatus.mockResolvedValue({ issues: [{ type: 'warning', category: 'disk', message: 'Low disk space: 2.0 GB free' }] });
+      space.state = { level: 'critical', freeBytes: 2 * 1024 ** 3, plan: {
+        recommended: [{ id: 'cache:uv', label: 'uv package cache' }], recommendedBytes: 5, review: [{ id: 'hf:big' }],
+      } };
+      const response = await request(app).get('/api/cos/actionable-insights');
+      space.state = { level: null, freeBytes: null, plan: null };
+      expect(response.body.insights).toEqual([expect.objectContaining({
+        type: 'space-recovery', priority: 'critical', title: 'Low disk space: 2.0 GB free',
+        recovery: { ids: ['cache:uv'], estimatedBytes: 5 },
+        action: { label: 'Review storage', route: '/system-resources/storage' },
+      })]);
     });
 
     it.each([

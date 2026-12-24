@@ -10,22 +10,25 @@
 const LOCAL = 'local';
 const EXTERNAL = 'external';
 
+// The scene inputs a hosted video backend can be conditioned on.
+const TEXT_OR_FRAME = Object.freeze(['text', 'image']);
+
 // One row per backend, ordered so each lane and the shared labels retain their
 // published order. Local and external participate only in the mode alphabets.
 const GENERATION_BACKENDS = Object.freeze([
   { id: LOCAL, label: 'Local', hosted: false, mindDirectDraftKinds: Object.freeze(['image', 'video']), mindDefaultRule: 'allow' },
   { id: 'codex', label: 'Codex', image: true },
-  { id: 'grok', label: 'Grok', image: true, video: true, enabledSetting: 'imageGen.grok.enabled', mindDefaultRule: 'review' },
+  { id: 'grok', label: 'Grok', image: true, video: true, conditionsOn: Object.freeze(['image']), enabledSetting: 'imageGen.grok.enabled', mindDefaultRule: 'review' },
   { id: 'agy', label: 'Agy', image: true },
   { id: EXTERNAL, label: 'External', hosted: false },
-  { id: 'fal', label: 'fal.ai', image: true, video: true, credentialId: 'fal', metered: true, mindDirectDraftKinds: Object.freeze(['image', 'video']) },
-  { id: 'reactor', label: 'Reactor.inc', video: true, credentialId: 'reactor', metered: true },
-  { id: 'runway', label: 'Runway', image: true, video: true, credentialId: 'runway', metered: true },
+  { id: 'fal', label: 'fal.ai', image: true, video: true, conditionsOn: TEXT_OR_FRAME, credentialId: 'fal', metered: true, mindDirectDraftKinds: Object.freeze(['image', 'video']) },
+  { id: 'reactor', label: 'Reactor.inc', video: true, conditionsOn: TEXT_OR_FRAME, credentialId: 'reactor', metered: true },
+  { id: 'runway', label: 'Runway', image: true, video: true, conditionsOn: TEXT_OR_FRAME, credentialId: 'runway', metered: true },
   // Only the render can check whether the PortOS Browser is signed in.
-  { id: 'gemini', label: 'Gemini', image: true, video: true, audio: true, alwaysUsable: true },
-  { id: 'higgsfield', label: 'Higgsfield', image: true, video: true, credentialId: 'higgsfield', metered: true },
-  { id: 'google', label: 'Google', image: true, video: true, credentialId: 'google-cloud', metered: true },
-  { id: 'vivix', label: 'Vivix', video: true, credentialId: 'vivix', metered: true },
+  { id: 'gemini', label: 'Gemini', image: true, video: true, conditionsOn: TEXT_OR_FRAME, audio: true, alwaysUsable: true },
+  { id: 'higgsfield', label: 'Higgsfield', image: true, video: true, conditionsOn: TEXT_OR_FRAME, credentialId: 'higgsfield', metered: true },
+  { id: 'google', label: 'Google', image: true, video: true, conditionsOn: TEXT_OR_FRAME, credentialId: 'google-cloud', metered: true },
+  { id: 'vivix', label: 'Vivix', video: true, conditionsOn: TEXT_OR_FRAME, credentialId: 'vivix', metered: true },
 ].map(Object.freeze));
 
 // Creative provider policy reads this. `metered` is a paid upstream API; every other
@@ -66,6 +69,13 @@ export const SONG_REFERENCE_VIDEO_BACKENDS = Object.freeze([VIDEO_GEN_MODE.HIGGS
 
 // The Creative Director writer, shot validator and enqueue boundary share this request constraint.
 export const VIDEO_BACKENDS_WITHOUT_NEGATIVE_PROMPT = Object.freeze([VIDEO_GEN_MODE.GEMINI, VIDEO_GEN_MODE.REACTOR]);
+
+/** The model a scene compiler plans against for a hosted video backend; a local render uses its own model. */
+export function hostedVideoConditioningModel(mode) {
+  const supportedModes = mediaBackendDefinition(mode)?.conditionsOn;
+  if (!supportedModes) throw new Error(`The ${mode} video backend declares no conditioning inputs (conditionsOn in generationModes.js).`);
+  return { id: `${mode}-video`, supportedModes: [...supportedModes] };
+}
 
 // Music engines that render off this machine, by the hosted backend whose lane they use.
 // Every other engine is a local sidecar on the accelerator.

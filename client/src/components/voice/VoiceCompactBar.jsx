@@ -1,3 +1,4 @@
+import { useMemo, useRef } from 'react';
 import { Link } from '../../lib/router/index.js';
 import './satphone.css';
 import {
@@ -18,6 +19,7 @@ import {
   VolumeX,
   X,
 } from '../icons';
+import useStickToBottom from '../../hooks/useStickToBottom';
 import VoiceImageChips from './VoiceImageChips';
 import VoiceTurnContent from './VoiceTurnContent';
 import { floatingMicAriaLabel, floatingMicTitle } from './voiceSurfaceLabels';
@@ -88,7 +90,6 @@ export default function VoiceCompactBar({
   conversationId,
   history,
   interimTranscript,
-  scrollRef,
   inputRef,
   draft,
   onDraft,
@@ -118,6 +119,12 @@ export default function VoiceCompactBar({
   onToggleVision,
   onClaimVoiceOutput,
 }) {
+  const scrollRef = useRef(null);
+  const follow = useStickToBottom(scrollRef, {
+    // On a phone the bar is hidden until it is opened.
+    enabled: !collapsed && history.length > 0 && (expanded ? 'opened' : 'docked'),
+    revision: useMemo(() => [history, interimTranscript], [history, interimTranscript]),
+  });
   return (
     <div className={`${expanded ? 'flex' : 'hidden'} md:flex flex-col items-start gap-2 w-96 max-w-[calc(100vw-2rem)]`}>
       {!collapsed && history.length > 0 && (
@@ -139,7 +146,7 @@ export default function VoiceCompactBar({
             <div role="log" aria-live="polite" aria-label="Conversation" className="space-y-2">
               {history.map((turn, i) => (
                 <div key={i} className={turn.role === 'user' ? 'text-port-text-muted' : 'text-port-text'}>
-                  <span className="text-[10px] uppercase tracking-wide opacity-60 mr-2">
+                  <span className="text-[10px] uppercase tracking-wide mr-2">
                     {turn.role === 'user' ? 'you' : 'assistant'}
                   </span>
                   <VoiceTurnContent turn={turn} />
@@ -148,7 +155,7 @@ export default function VoiceCompactBar({
             </div>
             {interimTranscript && (
               <div aria-hidden="true" className="text-port-text-muted italic">
-                <span className="text-[10px] uppercase tracking-wide opacity-60 mr-2">you</span>
+                <span className="text-[10px] uppercase tracking-wide mr-2">you</span>
                 {interimTranscript}
               </div>
             )}
@@ -159,7 +166,7 @@ export default function VoiceCompactBar({
         <VoiceImageChips images={images.pending} onRemove={images.remove} className={`w-full bg-port-card/95 backdrop-blur border rounded-xl p-1.5 ${FAB_SURFACE}`} />
       )}
       <form
-        onSubmit={(e) => { e.preventDefault(); onSend(); }}
+        onSubmit={(e) => { e.preventDefault(); follow(); onSend(); }}
         className={`flex items-center gap-1 bg-port-card/95 backdrop-blur border rounded-full pl-1 pr-1 py-1 w-full focus-within:border-port-accent focus-within:ring-2 focus-within:ring-port-accent ${FAB_SURFACE}`}
       >
         <FilePickerButton

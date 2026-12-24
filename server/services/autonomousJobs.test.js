@@ -32,7 +32,6 @@ tryReadFile: vi.fn().mockResolvedValue(null),
     save: async (data) => data,
     mutate: async (fn) => { const data = { repos: {}, secrets: {} }; return (await fn(data)) ?? data; },
     invalidateCache: () => {},
-    withLiveRestore: (restore) => restore(() => {}),
   }),
   HOUR: 60 * 60 * 1000,
   DAY: 24 * 60 * 60 * 1000

@@ -10,18 +10,9 @@
 import { z } from '../schema/index.js';
 import { EFFORT_LEVELS } from '../provider/providerModels.js';
 import { extractJson } from '../jsonExtract.js';
+import { RHETORIC_MODE_IDS, RHETORIC_DRILL_TYPES } from './postDrillTypes.js';
 
-export const RHETORIC_MODE_IDS = Object.freeze([
-  'meter',
-  'diacope',
-  'chiasmus',
-  'progressia',
-  'brainstorm',
-]);
-
-export const RHETORIC_DRILL_TYPES = Object.freeze(
-  RHETORIC_MODE_IDS.map((mode) => `rhetoric-${mode}`),
-);
+export { RHETORIC_MODE_IDS, RHETORIC_DRILL_TYPES };
 
 export const RHETORIC_EVALUATOR_RUBRIC_VERSION = 'rhetoric-evaluator-v1';
 

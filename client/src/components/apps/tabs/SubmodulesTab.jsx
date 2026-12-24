@@ -8,8 +8,11 @@ import BrailleSpinner from '../../BrailleSpinner';
 import { getSubmodules, updateSubmodule } from '../../../services/apiGit.js';
 import { parseRepoUrl, repoBrowseUrl } from '../../../lib/repoUrl';
 
-/** Whether a submodule's pointer differs from what its remote default branch has. */
-const needsUpdate = (sub) => sub.behind > 0 || sub.outOfSync || !sub.initialized || sub.conflicted;
+/** On the newest remote commit, but the repo points at another one: a commit is missing, not an update. (`behind` is null when the remote could not be checked. A checkout with commits of its own is not behind either, but committing it here would first move it to the remote commit.) */
+const isUncommitted = (sub) => sub.outOfSync && sub.behind === 0 && sub.currentCommit === sub.latestCommit && sub.initialized && !sub.conflicted;
+
+/** Whether a submodule's checkout differs from what its remote default branch has. */
+const needsUpdate = (sub) => !isUncommitted(sub) && (sub.behind > 0 || sub.outOfSync || !sub.initialized || sub.conflicted);
 
 /**
  * Browsable URL for a submodule's remote. `.gitmodules` commonly declares the
@@ -33,6 +36,7 @@ function StatusPill({ sub }) {
       </Pill>
     );
   }
+  if (isUncommitted(sub)) return <Pill tone="warning" className="shrink-0">update not committed</Pill>;
   if (sub.outOfSync) return <Pill tone="warning" className="shrink-0">out of sync</Pill>;
   if (sub.behind > 0) return <Pill tone="warning" className="shrink-0">{sub.behind} behind</Pill>;
   if (sub.fetched === false) return <Pill className="shrink-0">not checked</Pill>;
@@ -41,8 +45,9 @@ function StatusPill({ sub }) {
 
 /**
  * Git submodules for one managed app's repo. Lists each submodule's pointer vs
- * its remote default branch, updates it, and (when "Commit after update" is on)
- * has the server commit the pointer bump on the repo's default branch.
+ * its remote default branch, updates it, and has the server commit the pointer
+ * bump on the repo's default branch: with the update when "Commit after update"
+ * is on, or afterwards with the row's Commit button.
  */
 export default function SubmodulesTab({ repoPath }) {
   const [submodules, setSubmodules] = useState([]);
@@ -87,32 +92,39 @@ export default function SubmodulesTab({ repoPath }) {
 
   useEffect(() => { loadSubmodules(); }, [loadSubmodules]);
 
-  const handleUpdate = async (subPath) => {
+  // The server updates and commits in one request, so a commit left over from an earlier update sends the same one.
+  const handleUpdate = async (sub) => {
+    const subPath = sub.path;
+    const committing = isUncommitted(sub);
     setUpdating(subPath);
-    const result = await updateSubmodule(subPath, { repoPath, commit: commitAfterUpdate })
+    const result = await updateSubmodule(subPath, { repoPath, commit: committing || commitAfterUpdate })
       .catch(() => null);
     if (result?.success) {
       // The note comes from the server's own outcome, not from the toggle — the
       // toggle can be flipped mid-batch, and only the server knows what it did.
-      toast.success(`Updated ${subPath} to ${result.newCommit}${result.commitNote ? ` — ${result.commitNote}` : ''}`);
+      if (!committing) toast.success(`Updated ${subPath} to ${result.newCommit}${result.commitNote ? ` — ${result.commitNote}` : ''}`);
+      else if (result.commitSkipped === 'not-on-default-branch') toast.error(`${subPath}: ${result.commitNote}`);
+      else toast.success(`${subPath}: ${result.commitNote}`);
       setSubmodules(prev => prev.map(s =>
         s.path === subPath
-          ? { ...s, currentCommit: result.newCommit, behind: 0, fetched: true, outOfSync: false, initialized: true, conflicted: false }
+          ? { ...s, currentCommit: result.newCommit, latestCommit: result.newCommit, behind: 0, fetched: true, outOfSync: result.outOfSync, initialized: true, conflicted: false }
           : s
       ));
     }
     if (!batchUpdating.current) setUpdating(null);
   };
 
+  const inUpdateAll = (sub) => needsUpdate(sub) || (commitAfterUpdate && isUncommitted(sub));
+
   const handleUpdateAll = async () => {
-    const outdated = submodules.filter(needsUpdate);
+    const outdated = submodules.filter(inUpdateAll);
     if (outdated.length === 0) {
       toast.success('All submodules are up to date');
       return;
     }
     batchUpdating.current = true;
     for (const sub of outdated) {
-      await handleUpdate(sub.path);
+      await handleUpdate(sub);
     }
     batchUpdating.current = false;
     setUpdating(null);
@@ -134,7 +146,7 @@ export default function SubmodulesTab({ repoPath }) {
     );
   }
 
-  const hasUpdates = submodules.some(needsUpdate);
+  const hasUpdates = submodules.some(inUpdateAll);
 
   return (
     <div className="space-y-4">
@@ -217,16 +229,20 @@ export default function SubmodulesTab({ repoPath }) {
                   )}
                 </div>
                 <button
-                  onClick={() => handleUpdate(sub.path)}
-                  disabled={!!updating || !needsUpdate(sub)}
+                  onClick={() => handleUpdate(sub)}
+                  disabled={!!updating || !(needsUpdate(sub) || isUncommitted(sub))}
                   className="port-btn port-btn-primary flex gap-2 shrink-0 min-h-[40px]"
                 >
                   {updating === sub.path ? (
                     <RefreshCw size={14} className="animate-spin" />
+                  ) : isUncommitted(sub) ? (
+                    <GitCommit size={14} />
                   ) : (
                     <ArrowUpCircle size={14} />
                   )}
-                  {updating === sub.path ? 'Updating...' : 'Update'}
+                  {isUncommitted(sub)
+                    ? (updating === sub.path ? 'Committing...' : 'Commit')
+                    : (updating === sub.path ? 'Updating...' : 'Update')}
                 </button>
               </div>
             </div>

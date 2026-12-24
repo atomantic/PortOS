@@ -201,12 +201,14 @@ export function renderCiOutcomes(report) {
     report.mainRedShare > MAX_MAIN_RED_SHARE && 'the time main was red',
   ].filter(Boolean);
   const stages = Object.keys(STAGES);
+  // What could not be read may hold more failures, so a rate without them is only a lower bound.
+  const atLeast = report.unreadable ? 'at least ' : '';
   return [
     `${report.failures} failures in ${report.runs} CI runs. ${report.passedUnchanged} passed on a re-run of the same commit. Of the other ${report.failures - report.passedUnchanged}, the fixing commit labelled ${report.labelledByFixer}.`,
     [
-      `- Pull requests stopped: ${report.pullRequestsStoppedPerDay.toFixed(1)} a day.`,
-      `- Real bugs past the pull request stage: ${report.lateBugsPerDay.toFixed(1)} a day (limit ${MAX_LATE_BUGS_PER_DAY}). Failures there without a label: ${report.lateUnlabelled}.`,
-      `- Main was red ${percent(report.mainRedShare)} of the time (limit ${percent(MAX_MAIN_RED_SHARE)}).`,
+      `- Pull requests stopped: ${atLeast}${report.pullRequestsStoppedPerDay.toFixed(1)} a day.`,
+      `- Real bugs past the pull request stage: ${atLeast}${report.lateBugsPerDay.toFixed(1)} a day (limit ${MAX_LATE_BUGS_PER_DAY}). Failures there without a label: ${atLeast}${report.lateUnlabelled}.`,
+      `- Main was red ${atLeast}${percent(report.mainRedShare)} of the time (limit ${percent(MAX_MAIN_RED_SHARE)}).`,
       ...(report.unreadable ? [`- Left out because GitHub could not be read: ${report.unreadable}.`] : []),
     ].join('\n'),
     ...(overLimit.length ? [`Over the limit: ${overLimit.join(' and ')}. If a week stays over, move the tests that caught those failures back to pull requests.`] : []),

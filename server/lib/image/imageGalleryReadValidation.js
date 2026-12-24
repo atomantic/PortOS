@@ -3,7 +3,7 @@
 import { z } from '../schema/index.js';
 
 export const galleryQuerySchema = z.object({
-  limit: z.coerce.number().int().min(1).max(200).default(60),
+  limit: z.coerce.number().int().min(1).max(200).default(50),
   offset: z.coerce.number().int().min(0).max(Number.MAX_SAFE_INTEGER).default(0),
   q: z.string().max(500).default(''),
   hidden: z.enum(['true', 'false']).optional().transform(v => v === undefined ? undefined : v === 'true'),

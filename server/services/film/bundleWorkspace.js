@@ -10,6 +10,9 @@ import { assertInsideWithoutSymlinks } from './workspace.js';
 
 const PUBLISH_CONCURRENCY = 16;
 
+// An entry's `file` sits beside its list. A path could name a file outside the film, which a later render would delete.
+const namesPlainFile = (entry) => entry?.file == null || (typeof entry.file === 'string' && !/[\\/]|\.\./.test(entry.file));
+
 // These JSON indexes are read automatically when the restored workspace opens.
 // Source files under src/ are retained as inert bytes, not parsed here.
 export async function validateWorkspaceIndexes(workspace, sources, { bad, fallbackFps }) {
@@ -43,7 +46,7 @@ export async function validateWorkspaceIndexes(workspace, sources, { bad, fallba
         }
       }
     }
-    if (/\/(?:stills|sheets|cuts)\.json$/.test(file.path) && !Array.isArray(value)) throw bad('Invalid Film render index');
+    if (/\/(?:stills|sheets|cuts)\.json$/.test(file.path) && !(Array.isArray(value) && value.every(namesPlainFile))) throw bad('Invalid Film render index');
   }
 }
 

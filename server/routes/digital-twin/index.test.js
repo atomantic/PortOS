@@ -30,9 +30,6 @@ vi.mock('../../services/taste-questionnaire.js', () => fnMap([
   'TASTE', 'getNextQuestion', 'skipFollowUp', 'submitAnswer', 'getTasteProfile', 'getSectionResponses', 'generateSectionSummary',
   'resetSection', 'generatePersonalizedTasteQuestion',
 ]));
-vi.mock('../../services/feedbackLoop.js', () => fnMap([
-  'submitFeedback', 'getFeedbackStats', 'getRecentFeedback', 'recalculateWeights',
-]));
 vi.mock('../../services/timeCapsule.js', () => fnMap([
   'createSnapshot', 'listSnapshots', 'getSnapshot', 'deleteSnapshot', 'compareSnapshots',
 ]));
@@ -43,7 +40,6 @@ vi.mock('../../services/spotifyBrowserImport.js', () => fnMap([
 import digitalTwinRoutes from './index.js';
 import * as digitalTwinService from '../../services/digitalTwin/digital-twin.js';
 import * as spotifyBrowserImport from '../../services/spotifyBrowserImport.js';
-import * as feedbackService from '../../services/feedbackLoop.js';
 
 const VALID_UUID = '11111111-1111-1111-1111-111111111111';
 
@@ -63,21 +59,6 @@ describe('Digital Twin Routes', () => {
       const res = await request(app).get('/api/digital-twin');
       expect(res.status).toBe(200);
       expect(res.body).toEqual({ documentCount: 3, enabled: true });
-    });
-  });
-
-  describe('feedback', () => {
-    it('GET /feedback/recent 400s on a repeated contentType key and never reads feedback', async () => {
-      const res = await request(app).get('/api/digital-twin/feedback/recent?contentType=a&contentType=b');
-      expect(res.status).toBe(400);
-      expect(feedbackService.getRecentFeedback).not.toHaveBeenCalled();
-    });
-
-    it('GET /feedback/recent clamps limit to 50 and passes a null filter by default', async () => {
-      feedbackService.getRecentFeedback.mockResolvedValue([]);
-      const res = await request(app).get('/api/digital-twin/feedback/recent?limit=999');
-      expect(res.status).toBe(200);
-      expect(feedbackService.getRecentFeedback).toHaveBeenCalledWith(null, 50);
     });
   });
 

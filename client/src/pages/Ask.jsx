@@ -2,7 +2,7 @@ import useListResource from '../hooks/useListResource';
 import ListLoadError from '../components/ui/ListLoadError';
 import { useEffect, useRef, useState, useCallback, memo } from 'react';
 import { useParams, useNavigate } from '../lib/router/index.js';
-import { Send, Loader2, MessageCircle, Trash2, Pin, Brain, Calendar, Target, BookOpen, FileText, ExternalLink, ListTodo, CheckCircle2, AlertTriangle } from '../components/icons';
+import { Send, Loader2, MessageCircle, Trash2, Pin, Brain, Calendar, Target, BookOpen, FileText, ExternalLink, ListTodo, CheckCircle2, AlertTriangle, ChevronDown } from '../components/icons';
 import PageHeader from '../components/PageHeader';
 import PageLayout from '../components/PageLayout';
 import {
@@ -21,6 +21,7 @@ import toast from '../components/ui/Toast';
 import ConfirmButtonPair from '../components/ui/ConfirmButtonPair';
 import { useConfirmDelete } from '../hooks/useConfirmDelete';
 import useMounted from '../hooks/useMounted';
+import useStickToBottom from '../hooks/useStickToBottom';
 import useDefaultModel, { defaultModelSelection } from '../hooks/useDefaultModel';
 import { DefaultModelRunsOn, describeDefaultModel } from '../components/models/DefaultModelWidget';
 import { modKey } from '../lib/platform';
@@ -32,6 +33,7 @@ import { openExternalUrl } from '../lib/openExternalUrl.js';
 
 import { ID_RE as CONV_ID_RE, formatAskId } from '../../../server/lib/askConversationIds.js';
 import { uuidv4 } from '../lib/uuid.js';
+import useSwapFocus from '../hooks/useSwapFocus.js';
 
 export const ASK_MODES = [
   { id: 'ask', label: 'Ask', help: 'Answer as yourself, grounded in your own notes and goals.' },
@@ -103,12 +105,15 @@ const fetchGoals = async () => {
   return [...list].sort((a, b) => (a.title || '').localeCompare(b.title || ''));
 };
 
-function Sidebar({ conversations, activeId, onPick, onNew, isConfirmingDelete, onRequestDelete, onConfirmDelete, onCancelDelete, listState, listError, onRetry, streaming }) {
+function Sidebar({ conversations, activeId, onPick, onNew, isConfirmingDelete, onRequestDelete, onConfirmDelete, onCancelDelete, listState, listError, onRetry, streaming, mobileOpen = false }) {
   const [search, setSearch] = useState('');
   const query = search.trim().toLowerCase();
   const filtered = conversations.filter((conversation) => conversation.title.toLowerCase().includes(query));
   return (
-    <aside className="w-full shrink-0 max-h-[25%] overflow-y-auto md:w-64 md:max-h-none border-r border-port-border bg-port-card md:h-full">
+    <aside
+      id="ask-conversations-sidebar"
+      className={`${mobileOpen || listState === 'error' ? 'block' : 'hidden'} md:block w-full shrink-0 max-h-[40vh] overflow-y-auto md:w-64 md:max-h-none border-b md:border-b-0 md:border-r border-port-border bg-port-card md:h-full`}
+    >
       <div className="p-3 border-b border-port-border flex items-center gap-2">
         <button
           onClick={onNew}
@@ -280,9 +285,11 @@ function PromoteButton({ label, savedLabel, icon: Icon, savedRef, pending, disab
 }
 
 function GoalPicker({ goals, goalsState, goalsError, retryGoals, pending, disabled, open, onToggle, onPick }) {
+  const toggleRef = useSwapFocus(open);
   if (!open) {
     return (
       <button
+        ref={toggleRef}
         type="button"
         onClick={onToggle}
         disabled={disabled}
@@ -298,6 +305,7 @@ function GoalPicker({ goals, goalsState, goalsError, retryGoals, pending, disabl
       <div className="inline-flex min-w-0 max-w-full flex-wrap items-center gap-1.5">
         <ListLoadError what="goals" error={goalsError} onRetry={retryGoals} />
         <button
+          ref={toggleRef}
           type="button"
           onClick={onToggle}
           className="min-h-[44px] min-w-[44px] text-xs text-gray-500 hover:text-white"
@@ -313,6 +321,7 @@ function GoalPicker({ goals, goalsState, goalsError, retryGoals, pending, disabl
       <div className="inline-flex min-w-0 max-w-full flex-wrap items-center gap-1.5">
         <span className="text-xs text-gray-400"><BrailleSpinner text="Loading goals…" /></span>
         <button
+          ref={toggleRef}
           type="button"
           onClick={onToggle}
           className="min-h-[44px] min-w-[44px] text-xs text-gray-500 hover:text-white"
@@ -341,6 +350,7 @@ function GoalPicker({ goals, goalsState, goalsError, retryGoals, pending, disabl
         ))}
       </select>
       <button
+        ref={toggleRef}
         type="button"
         onClick={onToggle}
         className="min-h-[44px] min-w-[44px] text-xs text-gray-500 hover:text-white"
@@ -518,12 +528,10 @@ export default function Ask() {
     return () => { cancelled = true; };
   }, [conversationId, convLoadAttempt]);
 
-  // Auto-scroll the transcript to the bottom on new turns / streaming deltas.
-  useEffect(() => {
-    if (scrollRef.current) {
-      scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
-    }
-  }, [activeConv?.turns?.length, streamingTurn?.content]);
+  // Follow new turns and the answer being written, until the reader scrolls up.
+  const followTranscript = useStickToBottom(scrollRef, {
+    revision: `${activeConv?.turns?.length}:${streamingTurn?.content.length}`,
+  });
 
   // Abort the in-flight stream only when the user navigates *away* from the
   // conversation it belongs to. Brand-new conversations transition through
@@ -607,6 +615,7 @@ export default function Ask() {
     if (!trimmed || abortRef.current || !scopeValid || convLoadError || (conversationId && (!routeConv || loadingConv))) return;
     setQuestion('');
     setUnavailableSelection(null);
+    followTranscript();
     setStreamingTurn({ content: '', sources: [], context: null });
     const controller = new AbortController();
     abortRef.current = controller;
@@ -822,7 +831,7 @@ export default function Ask() {
       });
     }
     refreshList();
-  }, [activeConv, convLoadError, conversationId, loadingConv, mode, model, navigate, providerId, question, refreshList, scope, scopeValid]);
+  }, [activeConv, convLoadError, conversationId, followTranscript, loadingConv, mode, model, navigate, providerId, question, refreshList, scope, scopeValid]);
 
   // Effects run after render, so a route switch can otherwise render the old
   // conversation once under the new URL before the fetch effect clears it.
@@ -831,6 +840,9 @@ export default function Ask() {
     : activeConv?.id === conversationId ? activeConv : null;
   const turns = visibleConv?.turns || [];
   const showEmptyState = !conversationId && !streaming;
+  const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
+  const showMobileSidebarToggle = conversations.length > 0 || listState === 'error';
+  const activeMode = ASK_MODES.find((m) => m.id === mode) || ASK_MODES[0];
 
   return (
     <PageLayout
@@ -868,11 +880,49 @@ export default function Ask() {
       )}
       bodyClassName="flex flex-col md:flex-row overflow-hidden"
     >
+      {showMobileSidebarToggle && (
+        <div className="md:hidden shrink-0 border-b border-port-border bg-port-card px-3 py-1.5 flex items-center justify-between gap-2">
+          {listState === 'error' ? (
+            <div className="min-h-[44px] flex-1 inline-flex items-center gap-1.5 px-2 py-1 text-xs font-medium text-port-text truncate">
+              <MessageCircle size={14} className="text-port-accent shrink-0" aria-hidden="true" />
+              <span className="truncate">Conversations (load failed)</span>
+            </div>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setMobileSidebarOpen((open) => !open)}
+              aria-expanded={mobileSidebarOpen}
+              aria-controls="ask-conversations-sidebar"
+              className="min-h-[44px] flex-1 inline-flex items-center justify-between gap-2 px-2 py-1 rounded-md text-xs font-medium text-port-text hover:bg-port-border/40 transition-colors"
+            >
+              <span className="inline-flex items-center gap-1.5 truncate">
+                <MessageCircle size={14} className="text-port-accent shrink-0" aria-hidden="true" />
+                <span>Conversations ({conversations.length})</span>
+              </span>
+              <ChevronDown
+                size={14}
+                aria-hidden="true"
+                className={`shrink-0 text-port-text-muted transition-transform ${mobileSidebarOpen ? 'rotate-180' : ''}`}
+              />
+            </button>
+          )}
+          {conversationId && (
+            <button
+              type="button"
+              onClick={() => { startNew(); setMobileSidebarOpen(false); }}
+              disabled={streaming}
+              className="min-h-[44px] shrink-0 px-2.5 py-1 rounded-md bg-port-accent/15 text-port-accent hover:bg-port-accent/25 text-xs font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+            >
+              New
+            </button>
+          )}
+        </div>
+      )}
       <Sidebar
         conversations={conversations}
         activeId={conversationId}
-        onPick={(id) => navigate(`/ask/${id}`)}
-        onNew={startNew}
+        onPick={(id) => { setMobileSidebarOpen(false); navigate(`/ask/${id}`); }}
+        onNew={() => { setMobileSidebarOpen(false); startNew(); }}
         isConfirmingDelete={isConfirmingDelete}
         onRequestDelete={handleRequestDelete}
         onConfirmDelete={handleDelete}
@@ -881,6 +931,7 @@ export default function Ask() {
         listError={listError}
         onRetry={refreshList}
         streaming={streaming}
+        mobileOpen={mobileSidebarOpen}
       />
 
       <section className="flex-1 flex flex-col min-w-0 min-h-0">
@@ -917,12 +968,15 @@ export default function Ask() {
             </div>
           )}
           {showEmptyState && (
-            <div className="max-w-2xl mx-auto mt-8 text-center text-gray-400 space-y-3">
+            <div className="max-w-2xl mx-auto mt-4 sm:mt-8 text-center text-gray-400 space-y-3">
               <h2 className="text-xl text-white">Talk to your digital twin.</h2>
               <p className="text-sm">
                 Every question pulls from your memory, brain notes, autobiography, goals, and calendar in parallel — answers come back in your voice with the sources cited.
               </p>
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-left mt-6">
+              <p className="text-xs text-port-text-muted sm:hidden" data-testid="ask-active-mode-help">
+                <span className="font-medium text-port-text">{activeMode.label}:</span> {activeMode.help}
+              </p>
+              <div className="hidden sm:grid sm:grid-cols-3 gap-2 text-left mt-6">
                 {ASK_MODES.map((m) => (
                   <button type="button" key={m.id} aria-pressed={mode === m.id}
                     onClick={() => { setMode(m.id); questionRef.current?.focus(); }}
@@ -988,7 +1042,7 @@ export default function Ask() {
               </button>
             )}
           </div>
-          <div className="mt-1.5 text-xs text-gray-500">{modKey}+Enter to send</div>
+          <div className="mt-1.5 hidden sm:block pointer-coarse:hidden text-xs text-port-text-muted">{modKey}+Enter to send</div>
         </form>
       </section>
     </PageLayout>

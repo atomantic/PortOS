@@ -54,6 +54,22 @@ function conversationFilter(field, source, parameter) {
      WHERE source = 'whatsapp' AND ${WHATSAPP_RAW_ID_SQL} = $${parameter}) = 1`;
 }
 
+/**
+ * Of these Tribe outreach conversation keys, the ones that still have an event. A key is any conversation selector
+ * `listEvents` takes, or `thread:<account>:<thread>` (services/tribeOutreach.js).
+ */
+export async function findConversationKeysWithEvents(keys) {
+  await ensureReady();
+  const { rows } = await query(
+    `SELECT DISTINCT key FROM human_activity_events, LATERAL unnest(ARRAY[
+       metadata->>'chatGuid', metadata->>'conversationId', metadata->>'threadId', metadata->>'handle',
+       'thread:' || account_id || ':' || (metadata->>'threadId'), ${CONVERSATION_ID_SQL}
+     ]) AS key WHERE key = ANY($1::text[])`,
+    [keys],
+  );
+  return rows.map((row) => row.key);
+}
+
 export async function listEvents(filters = {}) {
   const rows = await selectEventRows(filters);
   return rows.map(rowToEvent);
@@ -176,8 +192,27 @@ export async function forEachEventPage({ from, to, pageSize = 2000 } = {}, onPag
   }
 }
 
+// Delete the matching rows and report, from the same statement, how many went and
+// which calendar days (user's timezone) they were on. A caller needs the days to
+// refresh copies made per day, and a large erase must not return every row.
+async function deleteReportingDays(execute, clauses, params) {
+  const timezone = await getUserTimezone();
+  const { rows } = await execute(
+    `WITH removed AS (
+       DELETE FROM human_activity_events WHERE ${clauses.join(' AND ')} RETURNING happened_at
+     )
+     SELECT COUNT(*)::int AS deleted,
+            COALESCE(array_agg(DISTINCT to_char(happened_at AT TIME ZONE $${params.length + 1}, 'YYYY-MM-DD')), '{}') AS days
+       FROM removed`,
+    [...params, timezone],
+  );
+  return rows[0];
+}
+
 /**
- * Delete activity events by explicit id list and/or filters. Returns `{ deleted }`.
+ * Delete activity events by explicit id list and/or filters. Returns
+ * `{ deleted, days }`. Pass `days` to activityDigest's refreshDigestsAfterErase
+ * once the delete has committed.
  *
  * Safety: refuses unbounded wipes. Accepts either:
  *   - `ids` (optionally scoped with `source`), or
@@ -201,10 +236,10 @@ export async function deleteEvents({ ids, source, chatGuid, conversationId, thre
   const calendarEvents = normalizeFilterIds(calendarEventIds);
   if (hasCalendarFilter) {
     if (!hasAccount || (source && source !== 'calendar') || (subcalendars.length === 0 && calendarEvents.length === 0)) {
-      return { deleted: 0 };
+      return { deleted: 0, days: [] };
     }
   } else if (!hasIds && !hasAccount && !(source && (hasChat || hasConversation || hasThread || hasHandle))) {
-    return { deleted: 0 };
+    return { deleted: 0, days: [] };
   }
   if (!client) await ensureReady();
 
@@ -250,16 +285,12 @@ export async function deleteEvents({ ids, source, chatGuid, conversationId, thre
   }
 
   const execute = client ? client.query.bind(client) : query;
-  const result = await execute(
-    `DELETE FROM human_activity_events WHERE ${clauses.join(' AND ')}`,
-    params,
-  );
-  const deleted = result.rowCount || 0;
+  const { deleted, days } = await deleteReportingDays(execute, clauses, params);
   if (deleted > 0) {
     console.log(`🗓️  Deleted ${deleted} activity event(s)${source ? ` (source=${source})` : ''}`);
     notifyTimelineChanged(client);
   }
-  return { deleted };
+  return { deleted, days };
 }
 
 /** Delete exact events by their ingest keys, for messages the source says must not be kept (#25712). */
@@ -285,10 +316,11 @@ export async function deleteEventsByDedupeKey(source, dedupeKeys) {
  * idempotent, so re-importing the same export restores erased rows. Erasing
  * without `kind` or `from` also moves the source's sync floor, so background
  * syncs do not (#25713). `allowResync` leaves the floor alone, for a cleanup
- * the user did not ask for as an erasure.
+ * the user did not ask for as an erasure. Returns `{ deleted, days }` like
+ * deleteEvents.
  */
 export async function eraseEvents({ source, kind, from, to, allowResync = false } = {}) {
-  if (!source) return { deleted: 0 };
+  if (!source) return { deleted: 0, days: [] };
   await ensureReady();
   const params = [String(source)];
   const clauses = ['source = $1'];
@@ -303,14 +335,10 @@ export async function eraseEvents({ source, kind, from, to, allowResync = false 
       [String(source), to ? new Date(to).toISOString() : null],
     );
   }
-  const result = await query(
-    `DELETE FROM human_activity_events WHERE ${clauses.join(' AND ')}`,
-    params,
-  );
-  const deleted = result.rowCount || 0;
+  const { deleted, days } = await deleteReportingDays(query, clauses, params);
   console.log(`🗓️  Erased ${deleted} activity event(s) (source=${source})`);
   if (deleted > 0) notifyTimelineChanged();
-  return { deleted };
+  return { deleted, days };
 }
 
 /** Per-source event counts and date range, for the "Manage imported data" panel. */

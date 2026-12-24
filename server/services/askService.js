@@ -545,8 +545,10 @@ async function* streamCompletion(provider, model, { persona, request }, signal) 
     // Advisors then aggregator, each a tracked bounded completion sharing
     // `signal`, so a client disconnect cancels every member. The answer
     // arrives whole: MoA has nothing to stream until the aggregator replies.
+    // The conversation keeps the question, its sources and the answer, and an
+    // erase blanks them there, so the runs keep no copy of the text (#26120).
     const { runPromptThroughProvider } = await import('./promptRunner.js');
-    const result = await runPromptThroughProvider({ provider, prompt, source: 'ask', signal, completion: { temperature: 0.4 } });
+    const result = await runPromptThroughProvider({ provider, prompt, source: 'ask', signal, persistContent: false, completion: { temperature: 0.4 } });
     yield result.text;
     return;
   }

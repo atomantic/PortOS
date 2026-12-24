@@ -14,14 +14,16 @@ export default function DownloadModal({ download, file, error, sharing, progress
   const statusText = file ? 'Ready. Tap Save, then choose Save Video or Save to Files.'
     : tooLarge ? `This file is ${tooLarge.bytes ? formatBytes(tooLarge.bytes) : `over ${formatBytes(SHARE_SHEET_MAX_BYTES)}`}, too big for the phone's save sheet. Tap Browser download to save it directly.`
     : error ? 'Use the browser download or close and try again.'
-    : `Loading the file onto this device${percent == null ? '…' : ` (${Math.floor(percent)}%)`}`;
+    : 'Loading the file onto this device';
 
   return (
     <Modal open onClose={onClose} ariaLabel="Save download" size="sm" usePortal zIndexClassName="z-[60]"
       panelClassName="bg-port-card border border-port-border rounded-xl p-4 space-y-3">
       <h2 className="text-lg font-semibold">Save download</h2>
       <p className="text-sm break-all">{download.filename}</p>
-      <p role="status" className="text-sm text-port-text-muted">{statusText}</p>
+      <p className="text-sm text-port-text-muted">
+        <span role="status">{statusText}</span>{preparing && (percent == null ? '…' : ` (${Math.floor(percent)}%)`)}
+      </p>
       {preparing && (
         <div className="space-y-1">
           <ProgressBar percent={percent} label="Download progress" valueText={progressText} />

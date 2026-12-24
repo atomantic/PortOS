@@ -1,9 +1,9 @@
 import { useRef, useState } from 'react';
-import { Loader2 } from '../../icons';
 import { sceneTakeList, takePreviewKey, TAKE_SLOT } from '../../../lib/musicVideoTakes.js';
 import SceneTakeCard from './SceneTakeCard.jsx';
 import SceneTakeNote from './SceneTakeNote.jsx';
 import useClipTravelAdvice from '../../../hooks/useClipTravelAdvice.js';
+import InlineStatus from '../../ui/InlineStatus.jsx';
 
 const KIND_LABEL = { image: 'Frame takes', video: 'Clip takes', endImage: 'End frame takes' };
 
@@ -76,9 +76,8 @@ export default function SceneTakeStrip({
           const pct = job.running && typeof job.progress === 'number' ? Math.round(job.progress * 100) : null;
           return (
             <li key={`pending-${job.key}`} className={thumbClass} data-testid="pending-take">
-              <div role="status" className="flex aspect-video w-full flex-col items-center justify-center gap-1 rounded border border-dashed border-port-accent/60 bg-port-bg px-1 text-center text-[10px] text-port-text-muted">
-                <Loader2 size={14} className="animate-spin text-port-accent" aria-hidden="true" />
-                <span className="text-port-text">Rendering{job.label ? ` ${job.label}` : ''}…</span>
+              <div className="flex aspect-video w-full flex-col items-center justify-center gap-1 rounded border border-dashed border-port-accent/60 bg-port-bg px-1 text-center text-[10px] text-port-text-muted">
+                <InlineStatus className="flex-col gap-1 text-port-text" iconClassName="text-port-accent">Rendering{job.label ? ` ${job.label}` : ''}…</InlineStatus>
                 <span>{job.running ? (pct != null ? `${pct}%` : 'Running') : 'Queued'}</span>
               </div>
             </li>

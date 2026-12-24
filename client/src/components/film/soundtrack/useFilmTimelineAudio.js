@@ -27,15 +27,17 @@ export default function useFilmTimelineAudio(soundtrack, placed, audioUrl, recor
         if (!edited) return soundtrack.remove(layer.id);
         if (layer === edited) continue;
         const fields = {};
-        if (layer.startSec !== edited.startSec) {
-          const source = soundtrack.tracks.find(item => soundtrackTrackKey(item) === layer.id);
+        const source = soundtrack.tracks.find(item => soundtrackTrackKey(item) === layer.id);
+        // A track that follows the shots is placed by them.
+        if (layer.startSec !== edited.startSec && !source.followShots) {
           const anchor = layer.startSec - source.offsetSec;
           fields.offsetSec = Math.max(0, Math.round((edited.startSec - anchor) * 1000) / 1000);
         }
         if (layer.volume !== edited.volume) fields.gain = edited.volume;
         if (layer.muted !== edited.muted) fields.muted = edited.muted;
         if (layer.label !== edited.label) fields.label = edited.label;
-        return soundtrack.patch(layer.id, fields);
+        if (Object.keys(fields).length) soundtrack.patch(layer.id, fields);
+        return;
       }
     },
   };
