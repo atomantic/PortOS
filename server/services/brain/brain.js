@@ -18,7 +18,7 @@ import { ServerError } from '../../lib/errorHandler.js';
 import { getDomainAutonomyMode } from '../cos/cosState.js';
 import { getDomainBudgetStatus, recordDomainUsage } from '../domainUsage.js';
 import { eraseDeletedConversations } from './conversationErasure.js';
-import { createLinkFromUrl } from './brainLinks.js';
+import { addToLinkNote, createLinkFromUrl } from './brainLinks.js';
 import { parseBareUrl } from '../../lib/bareUrl.js';
 import { keepLocalRunLocal } from '../../lib/provider/localOnlyModel.js';
 import { transitionInbox, INBOX_EVENTS } from '../../lib/brainInboxTransitions.js';
@@ -234,7 +234,8 @@ export async function captureThought(text, providerOverride, modelOverride, { cr
  * File a bare-URL capture to the links collection and log it as an already-filed
  * inbox entry (so the capture is still auditable from the inbox, showing where
  * it went). Re-pasting a URL that's already saved reuses that link instead of
- * failing the capture — the inbox entry then points at the existing bookmark.
+ * failing the capture — the inbox entry then points at the existing bookmark,
+ * and a note typed with it is added to the bookmark's own.
  *
  * `repoIntake` carries the capture box's opt-in post-clone agent actions
  * (malware scan / repo study). It applies only to a NEW GitHub link: re-pasting
@@ -243,6 +244,8 @@ export async function captureThought(text, providerOverride, modelOverride, { cr
  */
 async function captureUrlAsLink(url, capturedText, { repoIntake = null, note } = {}) {
   const existing = await storage.getLinkByUrl(url);
+  const addedNote = existing && note?.trim();
+  if (addedNote) await storage.updateLinkWith(existing.id, (fresh) => ({ note: addToLinkNote(fresh.note, addedNote) }));
   const link = existing || await createLinkFromUrl(url, { repoIntake, note });
 
   // No `classification` block: nothing classified this — the destination was
@@ -267,7 +270,7 @@ async function captureUrlAsLink(url, capturedText, { repoIntake = null, note } =
     inboxLog: inboxEntry,
     link,
     message: existing
-      ? 'Already saved in Links.'
+      ? `Already saved in Links.${addedNote ? ' Your note was added to it.' : ''}`
       : (link.isRepo ? repoCaptureMessage(link.repoIntake) : 'Saved to Links!')
   };
 }
