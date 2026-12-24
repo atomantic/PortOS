@@ -444,6 +444,17 @@ describe('fableLoom production service', () => {
       expect(clipJob().params.mode).toBe('vivix');
     });
 
+    it('replaces the choices saved with the story by null, and keeps them when the request names none', async () => {
+      const saved = { imageMode: 'gemini', imageModel: null, videoMode: 'runway', videoModel: null, effort: 'high' };
+      (await records.getLoom()).renderSettings = saved;
+      settingsMocks.getSettings.mockResolvedValue(usable('vivix'));
+      const noChoice = { imageMode: null, imageModel: null, videoMode: null, videoModel: null, effort: null };
+      expect((await planEpisodeProduction('loom-1', 'ep-1')).renderOptions).toMatchObject(saved);
+      expect((await planEpisodeProduction('loom-1', 'ep-1', noChoice)).renderOptions).toMatchObject({ ...noChoice, videoMode: 'vivix' });
+      expect((await planEpisodeProduction('loom-1', 'ep-1', { ...noChoice, imageModel: 'image-model' })).renderOptions)
+        .toMatchObject({ imageMode: null, imageModel: 'image-model' });
+    });
+
     it('renders locally when the run names a local model but no provider', async () => {
       settingsMocks.getSettings.mockResolvedValue(usable('fal'));
       await startEpisodeProductionBatch('loom-1', 'ep-1', { ...clipOnly, videoModel: 'video-model' });

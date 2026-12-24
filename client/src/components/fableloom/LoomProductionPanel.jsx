@@ -89,13 +89,8 @@ export default function LoomProductionPanel({ loom, episode, onSelectNode, onLoo
   planInputKeyRef.current = planInputKey;
   const planRequestRef = useRef(0);
 
-  const renderOptions = () => ({
-    ...(imageMode ? { imageMode } : {}),
-    ...(imageModel ? { imageModel } : {}),
-    ...(videoMode ? { videoMode } : {}),
-    ...(videoModel ? { videoModel } : {}),
-    ...(effort ? { effort } : {}),
-  });
+  // All five, with null for "no choice": the server reads a missing one as the choice saved with the story.
+  const renderOptions = () => ({ imageMode, imageModel, videoMode, videoModel, effort });
 
   const [fetchPlan, planning] = useAsyncAction(async () => {
     const requestId = planRequestRef.current + 1;
