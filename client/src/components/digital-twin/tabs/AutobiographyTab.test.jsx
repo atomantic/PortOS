@@ -152,7 +152,7 @@ describe('AutobiographyTab model pick and peer sync', () => {
   it('sends the browser model pick with Score craft, Follow-ups and Weave and says where they run', async () => {
     generateAutobiographyFollowUps.mockResolvedValue({ followUps: ['Q?'] });
     evaluateAutobiographyStory.mockResolvedValue({ evaluation: { overallScore: 3, maxScore: 5 } });
-    weaveAutobiographyNarrative.mockResolvedValue({ narrative: 'Woven.', storyCount: 2 });
+    weaveAutobiographyNarrative.mockResolvedValue({ narrative: 'Woven.', storyCount: 2, storyIds: ['story-1', 'story-2'], wovenAt: '2026-01-05T00:00:00.000Z', firstStoryId: 'story-1' });
     const user = userEvent.setup();
     renderTab();
 
@@ -413,14 +413,13 @@ describe('AutobiographyTab keyboard focus', () => {
     expect(await screen.findByRole('group', { name: 'Stories' })).toHaveFocus();
   });
 
-  it('says that the narrative is woven, and goes back to Weave when it is dismissed', async () => {
-    weaveAutobiographyNarrative.mockResolvedValue({ narrative: 'Woven text', storyCount: 2 });
+  it('says that the narrative is woven and keeps the keyboard on the button', async () => {
+    weaveAutobiographyNarrative.mockResolvedValue({ narrative: 'Woven text', storyCount: 2, storyIds: ['story-1', 'story-2'], wovenAt: '2026-01-05T00:00:00.000Z', firstStoryId: 'story-1' });
     const user = await open(/A follow-up/);
     await pressControl(user, button('Weave'));
     expect(await screen.findByText('Woven text')).toBeInTheDocument();
     expect(toast.success).toHaveBeenCalledWith('Narrative woven from 2 stories');
-    await pressControl(user, button('Dismiss narrative'));
-    expect(button('Weave')).toHaveFocus();
+    expect(button('Weave again')).toHaveFocus();
   });
 });
 
@@ -448,36 +447,50 @@ it('keeps the edited text of one story when Edit is pressed on another, until th
   expect(screen.getByLabelText('Edit story')).toHaveValue('Later on');
 });
 
-it('asks before a woven narrative is dropped by a link or by the next Weave, and not after it was copied', async () => {
-  vi.clearAllMocks();
-  getAutobiographyStats.mockResolvedValue(null);
-  getAutobiographyConfig.mockResolvedValue(null);
-  getAutobiographyThemes.mockResolvedValue([]);
-  getAutobiographySuggestions.mockResolvedValue([]);
-  getAutobiographyStories.mockResolvedValue([STORY, { ...STORY, id: 'story-2', promptText: 'A follow-up?', parentStoryId: 'story-1' }]);
-  weaveAutobiographyNarrative.mockResolvedValue({ narrative: 'Woven text', storyCount: 2 });
-  const user = userEvent.setup();
-  render(
-    <MemoryRouter initialEntries={['/story']}>
-      <Link to="/other">Leave</Link>
-      <Routes>
-        <Route path="/story" element={<AutobiographyTab />} />
-        <Route path="/other" element={<p>Other page</p>} />
-      </Routes>
-    </MemoryRouter>,
-  );
-  const click = (name) => user.click(screen.getByRole('button', { name }));
-  await user.click(await screen.findByText('A question?'));
-  await click('Weave');
-  await screen.findByText('Woven text');
-  await click('Weave');
-  expect(weaveAutobiographyNarrative).toHaveBeenCalledTimes(1);
-  await click('Keep it');
-  await user.click(screen.getByRole('link', { name: 'Leave' }));
-  await click('Keep it');
-  expect(screen.getByText('Woven text')).toBeInTheDocument();
+describe('a saved woven narrative (#26827)', () => {
+  const wovenNarrative = { text: 'Woven text', storyIds: ['story-1', 'story-2'], wovenAt: '2026-02-01T00:00:00.000Z' };
+  const FIRST = { ...STORY, wovenNarrative };
+  const SECOND = { ...STORY, id: 'story-2', promptText: 'A follow-up?', parentStoryId: 'story-1' };
+  const open = async (stories, name) => {
+    vi.clearAllMocks();
+    getAutobiographyStats.mockResolvedValue(null);
+    getAutobiographyConfig.mockResolvedValue(null);
+    getAutobiographyThemes.mockResolvedValue([]);
+    getAutobiographySuggestions.mockResolvedValue([]);
+    getAutobiographyStories.mockResolvedValue(stories);
+    const user = userEvent.setup();
+    renderTab();
+    await user.click(await screen.findByText(name));
+    return user;
+  };
 
-  await click('Copy');
-  await user.click(screen.getByRole('link', { name: 'Leave' }));
-  expect(await screen.findByText('Other page')).toBeInTheDocument();
+  it.each(['A question?', 'A follow-up?'])('is shown again under each story of its chain: %s', async (name) => {
+    await open([FIRST, SECOND], name);
+    expect(screen.getByRole('group', { name: 'Woven narrative' })).toHaveTextContent('Woven text');
+    expect(screen.queryByText(/Out of date/)).toBeNull();
+    expect(weaveAutobiographyNarrative).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['a story was edited', [FIRST, { ...SECOND, updatedAt: '2026-02-02T00:00:00.000Z' }]],
+    ['a story was added', [FIRST, SECOND, { ...SECOND, id: 'story-3', promptText: 'Deeper?', parentStoryId: 'story-2' }]],
+  ])('says that it is out of date after %s', async (_change, stories) => {
+    await open(stories, 'A question?');
+    expect(screen.getByText('Out of date: the stories changed')).toBeInTheDocument();
+  });
+
+  it('stays current when a story outside its chain changes', async () => {
+    await open([FIRST, SECOND, { ...STORY, id: 'other', promptText: 'Another?', updatedAt: '2026-03-01T00:00:00.000Z' }], 'A question?');
+    expect(screen.queryByText(/Out of date/)).toBeNull();
+  });
+
+  it('goes with a deleted story, and the question says so', async () => {
+    deleteAutobiographyStory.mockResolvedValue({ success: true });
+    const user = await open([FIRST, SECOND], 'A follow-up?');
+    await user.click(screen.getByRole('button', { name: 'Delete' }));
+    expect(screen.getByText('Delete this story and the narrative woven from it? This cannot be undone.')).toBeInTheDocument();
+    await user.click(screen.getByTitle('Confirm delete'));
+    await user.click(await screen.findByText('A question?'));
+    expect(screen.queryByText('Woven text')).toBeNull();
+  });
 });

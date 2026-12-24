@@ -22,7 +22,6 @@ import BrailleSpinner from '../../BrailleSpinner';
 import InlineConfirmRow from '../../ui/InlineConfirmRow';
 import Pill from '../../ui/Pill';
 import UnsavedChangesConfirm from '../../ui/UnsavedChangesConfirm';
-import useDraftExit from '../../../hooks/useDraftExit.js';
 import useUnsavedChangesGuard from '../../../hooks/useUnsavedChangesGuard';
 import StoryCraftPanel from '../StoryCraftPanel';
 import {
@@ -72,6 +71,18 @@ const SYNC_EVENT = 'digital-twin:changed';
 // True when the story was edited after a score or follow-ups were made from it.
 // A missing timestamp is unknown, never stale.
 const predatesEdit = (story, madeAt) => Date.parse(story.updatedAt) > Date.parse(madeAt);
+
+// The story that `story` goes back to. It keeps the narrative that is woven from the whole chain.
+const firstOfChain = (story, stories) => {
+  const parent = story.parentStoryId && stories.find(s => s.id === story.parentStoryId);
+  return parent ? firstOfChain(parent, stories) : story;
+};
+
+// True when a story of the chain was added or edited after the weave. A deleted one takes the narrative with it.
+const isNarrativeOutdated = (first, stories) => {
+  const { storyIds, wovenAt } = first.wovenNarrative;
+  return stories.some(s => (storyIds.includes(s.id) ? predatesEdit(s, wovenAt) : firstOfChain(s, stories) === first));
+};
 
 export default function AutobiographyTab({ onRefresh }) {
   const questionId = useId();
@@ -125,9 +136,6 @@ export default function AutobiographyTab({ onRefresh }) {
   const [parentStoryId, setParentStoryId] = useState(null); // when writing a follow-up
 
   // Woven-narrative state
-  const [narrative, setNarrative] = useState(null); // { storyId, text, storyCount, copied }
-  // The narrative is stored nowhere: only a copy keeps it.
-  const narrativeDraft = useDraftExit(narrative !== null && !narrative.copied);
   const [weavingStoryId, setWeavingStoryId] = useState(null);
 
   // Where the keyboard goes when the control it is on goes away. After a save the first of two equally near targets
@@ -137,8 +145,6 @@ export default function AutobiographyTab({ onRefresh }) {
   const followUpsRef = useSwapFocus(followUps);
   const [lastEditedId, setLastEditedId] = useState(null);
   const editRef = useSwapFocus(editingStory);
-  const [lastWovenId, setLastWovenId] = useState(null);
-  const weaveRef = useSwapFocus(narrative);
 
   const { isConfirming, requestDelete, cancelDelete, confirmDelete } = useConfirmDelete();
 
@@ -326,18 +332,14 @@ export default function AutobiographyTab({ onRefresh }) {
 
   const handleWeaveNarrative = async (storyId) => {
     setWeavingStoryId(storyId);
-    setLastWovenId(storyId);
     const result = await weaveAutobiographyNarrative(storyId, selection, { silent: true })
       .catch((err) => { toast.error(err.message); return null; });
     if (result?.narrative) {
-      setNarrative({ storyId, text: result.narrative, storyCount: result.storyCount });
+      const wovenNarrative = { text: result.narrative, storyIds: result.storyIds, wovenAt: result.wovenAt };
+      setStories(prev => prev.map(s => (s.id === result.firstStoryId ? { ...s, wovenNarrative } : s)));
       toast.success(`Narrative woven from ${result.storyCount} stories`);
     }
     setWeavingStoryId(null);
-  };
-
-  const copyNarrative = async () => {
-    if (await copyToClipboard(narrative.text, 'Narrative copied')) setNarrative(prev => prev && { ...prev, copied: true });
   };
 
   // A story's chain is "weavable" once it links to at least one other story
@@ -386,7 +388,9 @@ export default function AutobiographyTab({ onRefresh }) {
       .catch((err) => { toast.error(err.message); return null; });
     if (result) {
       toast.success('Story deleted');
-      setStories(prev => prev.filter(s => s.id !== storyId));
+      setStories(prev => prev.filter(s => s.id !== storyId).map(s => (
+        s.wovenNarrative?.storyIds.includes(storyId) ? { ...s, wovenNarrative: undefined } : s
+      )));
       if (editingStory === storyId) {
         setEditingStory(null);
         setEditContent('');
@@ -394,7 +398,6 @@ export default function AutobiographyTab({ onRefresh }) {
       }
       setExpandedStory(prev => (prev === storyId ? null : prev));
       setFollowUps(prev => (prev?.storyId === storyId ? null : prev));
-      setNarrative(prev => (prev?.storyId === storyId ? null : prev));
       refreshStats();
     }
   };
@@ -460,13 +463,6 @@ export default function AutobiographyTab({ onRefresh }) {
         question="Discard your unsaved story?"
         label="Discard unsaved story"
         onDiscard={discardAndLeave}
-      />
-      <UnsavedChangesConfirm
-        guard={narrativeDraft.exit}
-        question="The woven narrative is not saved. Copy it first, or discard it."
-        cancelText="Keep it"
-        label="Discard the woven narrative"
-        onDiscard={narrativeDraft.discard}
       />
       {/* Header Stats */}
       <div className="flex flex-wrap items-center gap-4">
@@ -830,6 +826,8 @@ export default function AutobiographyTab({ onRefresh }) {
       {stories.map((story) => {
         const isExpanded = expandedStory === story.id;
         const isEditing = editingStory === story.id;
+        const first = isExpanded ? firstOfChain(story, stories) : null;
+        const narrative = first?.wovenNarrative;
 
         return (
           <div
@@ -955,28 +953,23 @@ export default function AutobiographyTab({ onRefresh }) {
                     <StoryCraftPanel evaluation={story.evaluation} stale={predatesEdit(story, story.evaluation?.evaluatedAt)} />
 
                     {/* Woven narrative for this chain */}
-                    {narrative?.storyId === story.id && (
-                      <div className="mt-3 bg-port-bg border border-amber-500/30 rounded-lg p-4 space-y-2">
-                        <div className="flex items-center justify-between">
-                          <span className="text-xs text-amber-300 flex items-center gap-1">
-                            <ScrollText size={12} />
-                            Woven narrative ({narrative.storyCount} stories)
+                    {narrative && (
+                      <div role="group" aria-label="Woven narrative" className="mt-3 bg-port-bg border border-port-border rounded-lg p-4 space-y-2">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="text-xs text-port-text-muted flex flex-wrap items-center gap-2">
+                            <span className="flex items-center gap-1">
+                              <ScrollText size={12} />
+                              Woven narrative ({narrative.storyIds.length} stories)
+                            </span>
+                            {isNarrativeOutdated(first, stories) && <Pill tone="warning">Out of date: the stories changed</Pill>}
                           </span>
-                          <div className="flex items-center gap-2">
-                            <button
-                              onClick={copyNarrative}
-                              className="text-xs text-gray-400 hover:text-white transition-colors"
-                            >
-                              Copy
-                            </button>
-                            <button
-                              onClick={() => setNarrative(null)}
-                              className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-0.5 text-gray-500 hover:text-white"
-                              aria-label="Dismiss narrative"
-                            >
-                              <X size={12} />
-                            </button>
-                          </div>
+                          <button
+                            type="button"
+                            onClick={() => copyToClipboard(narrative.text, 'Narrative copied')}
+                            className="min-h-9 pointer-coarse:min-h-11 px-2 text-xs text-port-text-muted hover:text-port-text transition-colors"
+                          >
+                            Copy
+                          </button>
                         </div>
                         <p className="text-sm text-white whitespace-pre-wrap leading-relaxed">
                           {narrative.text}
@@ -998,15 +991,14 @@ export default function AutobiographyTab({ onRefresh }) {
                       </button>
                       {isChainable(story) && (
                         <button
-                          ref={story.id === lastWovenId ? weaveRef : undefined}
                           type="button"
-                          onClick={() => narrativeDraft.leave(() => handleWeaveNarrative(story.id))}
+                          onClick={() => handleWeaveNarrative(story.id)}
                           disabled={weavingStoryId === story.id}
                           className="flex items-center gap-1 min-h-9 pointer-coarse:min-h-11 px-2 py-1 text-xs text-amber-400/70 hover:text-amber-400 transition-colors disabled:opacity-50"
-                          title="Weave this chain of stories into one cohesive narrative"
+                          title={narrative ? 'Weave this chain of stories again and replace the saved narrative' : 'Weave this chain of stories into one cohesive narrative'}
                         >
                           {weavingStoryId === story.id ? <BrailleSpinner /> : <ScrollText size={12} />}
-                          Weave
+                          {narrative ? 'Weave again' : 'Weave'}
                         </button>
                       )}
                       {!story.followUpPrompts && (
@@ -1052,7 +1044,9 @@ export default function AutobiographyTab({ onRefresh }) {
                     )}
                     {isConfirming(story.id) && (
                       <InlineConfirmRow
-                        question="Delete this story? This cannot be undone."
+                        question={narrative?.storyIds.includes(story.id)
+                          ? 'Delete this story and the narrative woven from it? This cannot be undone.'
+                          : 'Delete this story? This cannot be undone.'}
                         confirmTitle="Confirm delete"
                         cancelTitle="Cancel delete"
                         onConfirm={() => confirmDelete(() => handleDeleteStory(story.id))}

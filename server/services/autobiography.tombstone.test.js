@@ -33,7 +33,14 @@ vi.mock('./notifications.js', () => ({
   exists: vi.fn(() => false),
 }));
 
-const { saveStory, updateStory, deleteStory, getStories } = await import('./autobiography.js');
+const answer = vi.hoisted(() => vi.fn(async () => ({ text: 'Woven text' })));
+vi.mock('./privatePrompt.js', () => ({ runPrivatePrompt: answer }));
+vi.mock('./promptRunner.js', async (original) => ({
+  ...(await original()),
+  resolveProviderAndModel: async () => ({ provider: { id: 'example', type: 'api', defaultModel: 'm' }, selectedModel: 'm' }),
+}));
+
+const { saveStory, updateStory, deleteStory, getStories, weaveChainNarrative } = await import('./autobiography.js');
 const { applyDigitalTwinRemote, getDigitalTwinSnapshot, mergeAutobiographyStories } = await import('./digitalTwin/digital-twin-sync.js');
 
 const storiesFile = join(twinDir, 'autobiography', 'stories.json');
@@ -262,5 +269,54 @@ describe('mergeAutobiographyStories tombstones (#3531)', () => {
     expect(existsSync(weaveDir)).toBe(false);
     expect(existsSync(evalDir)).toBe(false);
     expect(existsSync(otherDir)).toBe(true);
+  });
+});
+
+describe('the woven narrative of a chain (#26827)', () => {
+  const chain = async () => {
+    const first = await newStory('The first memory.');
+    const second = await saveStory({ promptId: `followup-${first.id}`, parentStoryId: first.id, customPromptText: 'And then?', content: 'The second memory.' });
+    return { first, second };
+  };
+  const stored = async (id) => (await getStories()).find((story) => story.id === id);
+
+  it('is kept on the first story, also when it is woven from a later one, and covers the whole chain', async () => {
+    const { first, second } = await chain();
+    const result = await weaveChainNarrative(second.id);
+    expect(result).toMatchObject({ narrative: 'Woven text', storyCount: 2, firstStoryId: first.id });
+    expect((await stored(first.id)).wovenNarrative).toEqual({ text: 'Woven text', storyIds: [first.id, second.id], wovenAt: result.wovenAt });
+    expect((await stored(second.id)).wovenNarrative).toBeUndefined();
+  });
+
+  it('is deleted with a story it was woven from, here and on a peer', async () => {
+    const { first, second } = await chain();
+    await weaveChainNarrative(first.id);
+    const before = await readStoriesFile();
+    await deleteStory(second.id);
+    expect((await stored(first.id)).wovenNarrative).toBeUndefined();
+
+    const after = await readStoriesFile();
+    for (const [local, remote] of [[before, after], [after, before]]) {
+      expect(JSON.stringify(mergeAutobiographyStories(local, remote).merged)).not.toContain('Woven text');
+    }
+  });
+
+  it('is not saved when a story was deleted while the model wrote', async () => {
+    const { first, second } = await chain();
+    answer.mockImplementationOnce(async () => { await deleteStory(second.id); return { text: 'Woven text' }; });
+    expect((await weaveChainNarrative(first.id)).error).toMatch(/deleted meanwhile/);
+    expect((await stored(first.id)).wovenNarrative).toBeUndefined();
+  });
+
+  it('reaches a peer, and the newer one stays when the peer edits the story', () => {
+    const story = { id: 's1', content: 'Old', createdAt: '2026-01-01T00:00:00.000Z' };
+    const woven = { ...story, wovenNarrative: { text: 'Woven text', storyIds: ['s1'], wovenAt: '2026-01-03T00:00:00.000Z' } };
+    const edited = { ...story, content: 'New', updatedAt: '2026-01-04T00:00:00.000Z' };
+    const older = { ...edited, wovenNarrative: { text: 'Earlier', storyIds: ['s1'], wovenAt: '2026-01-02T00:00:00.000Z' } };
+    const merge = (local, remote) => mergeAutobiographyStories({ stories: [local] }, { stories: [remote] }).merged.stories[0];
+    for (const [local, remote] of [[woven, edited], [edited, woven], [woven, older], [older, woven]]) {
+      expect(merge(local, remote)).toEqual({ ...edited, wovenNarrative: woven.wovenNarrative });
+    }
+    expect(mergeAutobiographyStories({ stories: [woven] }, { stories: [woven] }).changed).toBe(false);
   });
 });
