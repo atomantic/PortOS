@@ -1,10 +1,11 @@
-import { useId, useState } from 'react';
-import { Milestone, Check, Calendar, Pencil, Trash2 } from '../icons';
+import { useId } from 'react';
+import { Milestone, Check, Calendar, Pencil, Plus, Trash2 } from '../icons';
 import LimitedTextarea, { isTextOverLimit } from '../ui/LimitedTextarea.jsx';
 import InlineConfirmRow from '../ui/InlineConfirmRow';
 import { useConfirmDelete } from '../../hooks/useConfirmDelete';
 import useSwapFocus from '../../hooks/useSwapFocus.js';
 import GoalTaskForm from './GoalTaskForm';
+import useFormDraft from './useFormDraft';
 import { PRIORITY_BADGE } from './goalConstants';
 import { formatDateNumeric, plural } from '../../lib/formatters';
 
@@ -13,12 +14,11 @@ const DESCRIPTION_MAX = 2000;
 const FIELD = 'w-full bg-port-card border border-port-border rounded px-2 py-1 text-xs text-port-text';
 const ICON_BUTTON = 'port-hit-target-24 pointer-coarse:min-h-11 pointer-coarse:min-w-11 inline-flex items-center justify-center shrink-0 text-port-text-muted disabled:opacity-50';
 
-function MilestoneForm({ milestone, saving, titleRef, onSave, onCancel }) {
+function MilestoneForm({ milestone, saving, titleRef, onDirty, onSave, onCancel }) {
   const id = useId();
-  const [draft, setDraft] = useState({
+  const [draft, change] = useFormDraft({
     title: milestone.title, description: milestone.description || '', targetDate: milestone.targetDate || '',
-  });
-  const change = (patch) => setDraft(current => ({ ...current, ...patch }));
+  }, onDirty);
   const invalid = !draft.title.trim() || isTextOverLimit(draft.description, DESCRIPTION_MAX);
   return (
     <form
@@ -44,16 +44,121 @@ function MilestoneForm({ milestone, saving, titleRef, onSave, onCancel }) {
   );
 }
 
+function MilestoneTasks({ milestone, forms, pendingActions, milestoneActions, onAdd, onUpdate, onDelete, onComplete }) {
+  const tasks = milestone.tasks ?? [];
+  const newTask = `new-task:${milestone.id}`;
+  const ownForm = forms.open === newTask || tasks.some(task => forms.open === `task:${task.id}`);
+  const formRef = useSwapFocus(ownForm ? forms.open : null);
+  const groupRef = useSwapFocus(tasks.length);
+  const { isConfirming, requestDelete, cancelDelete, confirmDelete } = useConfirmDelete();
+  return (
+    <div ref={groupRef} role="group" aria-label={`Tasks of ${milestone.title}`} className="pl-6 space-y-0.5">
+      {tasks.map(task => {
+        const done = task.status === 'done';
+        const form = `task:${task.id}`;
+        if (forms.open === form) return (
+          <GoalTaskForm
+            key={task.id}
+            task={task}
+            label={`Edit task ${task.title}`}
+            titleRef={formRef}
+            saving={pendingActions.has(`edit-task:${task.id}`)}
+            onDirty={forms.onDirty}
+            onSave={async (data) => { if (await onUpdate(task.id, data)) forms.close(); }}
+            onCancel={forms.close}
+          />
+        );
+        return (
+          <div key={task.id}>
+            <div className="flex items-center gap-1.5 text-[11px]">
+              <button
+                type="button"
+                onClick={() => onComplete(task.id)}
+                disabled={milestoneActions?.has(`task:${milestone.id}:${task.id}`)}
+                aria-label={done ? `Mark ${task.title} incomplete` : `Mark ${task.title} complete`}
+                className={`port-hit-target-24 pointer-coarse:min-h-11 pointer-coarse:min-w-11 w-3.5 h-3.5 rounded border flex items-center justify-center shrink-0 ${
+                  done
+                    ? 'bg-port-success/20 border-port-success text-port-success'
+                    : 'border-gray-600 hover:border-port-accent'
+                }`}
+              >
+                {done && <Check className="w-2.5 h-2.5" />}
+              </button>
+              <span className={`flex-1 min-w-0 wrap-anywhere text-port-text-muted ${done ? 'line-through' : ''}`}>
+                {task.title}
+              </span>
+              {task.estimateMinutes != null && (
+                <span className="text-port-text-muted shrink-0">{task.estimateMinutes}m</span>
+              )}
+              <span className={`shrink-0 px-1 rounded ${PRIORITY_BADGE[task.priority] || PRIORITY_BADGE.medium}`}>
+                {task.priority || 'medium'}
+              </span>
+              <div className="flex shrink-0 items-center gap-3">
+                <button
+                  ref={forms.last === form ? formRef : undefined}
+                  type="button"
+                  onClick={() => { cancelDelete(); forms.show(form); }}
+                  aria-label={`Edit task ${task.title}`}
+                  title="Edit"
+                  className={`${ICON_BUTTON} hover:text-port-text`}
+                >
+                  <Pencil className="w-3 h-3" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => requestDelete(task.id)}
+                  disabled={pendingActions.has(`delete-task:${task.id}`)}
+                  aria-label={`Delete task ${task.title}`}
+                  title="Delete"
+                  className={`${ICON_BUTTON} hover:text-port-error`}
+                >
+                  <Trash2 className="w-3 h-3" />
+                </button>
+              </div>
+            </div>
+            {isConfirming(task.id) && (
+              <InlineConfirmRow
+                stacked
+                question="Delete this task? This cannot be undone."
+                confirmTitle="Confirm delete task"
+                cancelTitle="Cancel delete"
+                onConfirm={() => confirmDelete(() => onDelete(task.id))}
+                onCancel={cancelDelete}
+              />
+            )}
+          </div>
+        );
+      })}
+      {forms.open === newTask ? (
+        <GoalTaskForm
+          task={{ title: '' }}
+          label={`New task of ${milestone.title}`}
+          titleRef={formRef}
+          saving={pendingActions.has(`add-task:${milestone.id}`)}
+          onDirty={forms.onDirty}
+          onSave={async (data) => { if (await onAdd(data)) forms.close(); }}
+          onCancel={forms.close}
+        />
+      ) : (
+        <button
+          ref={forms.last === newTask ? formRef : undefined}
+          type="button"
+          onClick={() => forms.show(newTask)}
+          aria-label={`Add a task to ${milestone.title}`}
+          className="min-h-6 pointer-coarse:min-h-11 inline-flex items-center gap-1 text-[11px] text-port-text-muted hover:text-port-text"
+        >
+          <Plus className="w-3 h-3" /> Add task
+        </button>
+      )}
+    </div>
+  );
+}
+
 export default function GoalMilestones({
-  goal, newMilestone, setNewMilestone, handleAddMilestone, handleUpdateMilestone, handleUpdateMilestoneTask, handleDeleteMilestone, handleCompleteMilestone,
-  handleCompleteMilestoneTask, milestoneSubmitting, milestoneActions, pendingActions
+  goal, forms, newMilestone, setNewMilestone, handleAddMilestone, handleUpdateMilestone, handleDeleteMilestone, handleCompleteMilestone,
+  handleAddMilestoneTask, handleUpdateMilestoneTask, handleDeleteMilestoneTask, handleCompleteMilestoneTask, milestoneSubmitting, milestoneActions, pendingActions
 }) {
-  const [editingId, setEditingId] = useState(null);
-  const [lastEditedId, setLastEditedId] = useState(null);
-  const editRef = useSwapFocus(editingId);
-  const [editingTaskId, setEditingTaskId] = useState(null);
-  const [lastEditedTaskId, setLastEditedTaskId] = useState(null);
-  const taskRef = useSwapFocus(editingTaskId);
+  const editRef = useSwapFocus(forms.open?.startsWith('milestone:') ? forms.open : null);
   const newTitleRef = useSwapFocus(goal.milestones?.length ?? 0);
   const { isConfirming, requestDelete, cancelDelete, confirmDelete } = useConfirmDelete();
 
@@ -78,13 +183,14 @@ export default function GoalMilestones({
         <div className="space-y-1.5 mb-2">
           {goal.milestones.map(ms => (
             <div key={ms.id} className="space-y-1">
-              {editingId === ms.id ? (
+              {forms.open === `milestone:${ms.id}` ? (
                 <MilestoneForm
                   milestone={ms}
                   titleRef={editRef}
                   saving={pendingActions?.has(`edit-milestone:${ms.id}`)}
-                  onSave={async (data) => { if (await handleUpdateMilestone(ms.id, data)) setEditingId(null); }}
-                  onCancel={() => setEditingId(null)}
+                  onDirty={forms.onDirty}
+                  onSave={async (data) => { if (await handleUpdateMilestone(ms.id, data)) forms.close(); }}
+                  onCancel={forms.close}
                 />
               ) : (
                 <>
@@ -113,9 +219,9 @@ export default function GoalMilestones({
                     )}
                     <div className="flex shrink-0 items-center gap-3">
                       <button
-                        ref={ms.id === lastEditedId ? editRef : undefined}
+                        ref={forms.last === `milestone:${ms.id}` ? editRef : undefined}
                         type="button"
-                        onClick={() => { cancelDelete(); setEditingId(ms.id); setLastEditedId(ms.id); }}
+                        onClick={() => { cancelDelete(); forms.show(`milestone:${ms.id}`); }}
                         aria-label={`Edit milestone ${ms.title}`}
                         title="Edit"
                         className={`${ICON_BUTTON} hover:text-port-text`}
@@ -147,60 +253,16 @@ export default function GoalMilestones({
                   onCancel={cancelDelete}
                 />
               )}
-              {ms.tasks?.length > 0 && (
-                <div className="pl-6 space-y-0.5">
-                  {ms.tasks.map(task => {
-                    const done = task.status === 'done';
-                    if (editingTaskId === task.id) return (
-                      <GoalTaskForm
-                        key={task.id}
-                        task={task}
-                        label={`Edit task ${task.title}`}
-                        titleRef={taskRef}
-                        saving={pendingActions?.has(`edit-task:${task.id}`)}
-                        onSave={async (data) => { if (await handleUpdateMilestoneTask(ms.id, task.id, data)) setEditingTaskId(null); }}
-                        onCancel={() => setEditingTaskId(null)}
-                      />
-                    );
-                    return (
-                      <div key={task.id} className="flex items-center gap-1.5 text-[11px]">
-                        <button
-                          type="button"
-                          onClick={() => handleCompleteMilestoneTask?.(ms.id, task.id)}
-                          disabled={milestoneActions?.has(`task:${ms.id}:${task.id}`)}
-                          aria-label={done ? `Mark ${task.title} incomplete` : `Mark ${task.title} complete`}
-                          className={`port-hit-target-24 pointer-coarse:min-h-11 pointer-coarse:min-w-11 w-3.5 h-3.5 rounded border flex items-center justify-center shrink-0 ${
-                            done
-                              ? 'bg-port-success/20 border-port-success text-port-success'
-                              : 'border-gray-600 hover:border-port-accent'
-                          }`}
-                        >
-                          {done && <Check className="w-2.5 h-2.5" />}
-                        </button>
-                        <span className={`flex-1 min-w-0 wrap-anywhere text-port-text-muted ${done ? 'line-through' : ''}`}>
-                          {task.title}
-                        </span>
-                        {task.estimateMinutes != null && (
-                          <span className="text-port-text-muted shrink-0">{task.estimateMinutes}m</span>
-                        )}
-                        <span className={`shrink-0 px-1 rounded ${PRIORITY_BADGE[task.priority] || PRIORITY_BADGE.medium}`}>
-                          {task.priority || 'medium'}
-                        </span>
-                        <button
-                          ref={task.id === lastEditedTaskId ? taskRef : undefined}
-                          type="button"
-                          onClick={() => { setEditingTaskId(task.id); setLastEditedTaskId(task.id); }}
-                          aria-label={`Edit task ${task.title}`}
-                          title="Edit"
-                          className={`${ICON_BUTTON} hover:text-port-text`}
-                        >
-                          <Pencil className="w-3 h-3" />
-                        </button>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
+              <MilestoneTasks
+                milestone={ms}
+                forms={forms}
+                pendingActions={pendingActions}
+                milestoneActions={milestoneActions}
+                onAdd={(data) => handleAddMilestoneTask(ms.id, data)}
+                onUpdate={(taskId, data) => handleUpdateMilestoneTask(ms.id, taskId, data)}
+                onDelete={(taskId) => handleDeleteMilestoneTask(ms.id, taskId)}
+                onComplete={(taskId) => handleCompleteMilestoneTask(ms.id, taskId)}
+              />
             </div>
           ))}
         </div>

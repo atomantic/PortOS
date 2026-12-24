@@ -181,6 +181,35 @@ describe('shared goal document writers', () => {
     expect(await goals.updateMilestoneTask('example', 'missing', 't1', { title: 'Gone' })).toBeNull();
   });
 
+  it('adds and deletes a single task of a milestone', async () => {
+    h.document.goals[0].milestones = [{ id: 'm1', title: 'Prepare', completedAt: null, tasks: [{ id: 't1', title: 'Cut' }] }, { id: 'm2', title: 'From an older version' }];
+    await goals.addMilestoneTask('example', 'm1', { title: 'Measure', priority: 'high' });
+    expect(h.document.goals[0].milestones[0].tasks).toEqual([
+      { id: 't1', title: 'Cut' },
+      expect.objectContaining({ id: expect.stringMatching(/^ms-task-/), title: 'Measure', priority: 'high', estimateMinutes: null, status: 'pending' }),
+    ]);
+    await goals.addMilestoneTask('example', 'm2', { title: 'First', estimateMinutes: 20 });
+    expect(h.document.goals[0].milestones[1].tasks).toMatchObject([{ title: 'First', priority: 'medium', estimateMinutes: 20 }]);
+    await goals.deleteMilestoneTask('example', 'm1', 't1');
+    expect(h.document.goals[0].milestones[0].tasks.map(({ title }) => title)).toEqual(['Measure']);
+    expect(await goals.addMilestoneTask('example', 'missing', { title: 'Gone' })).toBeNull();
+    expect(await goals.deleteMilestoneTask('example', 'm1', 't1')).toBeNull();
+  });
+
+  it('corrects a progress entry and the link to an activity in place', async () => {
+    const entry = await goals.addProgressEntry('example', { date: '2025-12-20', note: 'Practsied', durationMinutes: 30 });
+    await goals.updateProgressEntry('example', entry.id, { note: 'Practised', durationMinutes: null });
+    expect(h.document.goals[0].progressLog).toEqual([{ ...entry, note: 'Practised', durationMinutes: null }]);
+    expect(await goals.updateProgressEntry('example', 'missing', { note: 'Gone' })).toBeNull();
+
+    await goals.linkActivity('example', { activityName: 'Walk', requiredFrequency: 4, note: 'By the river' });
+    await goals.linkActivity('example', { activityName: 'Read' });
+    await goals.linkActivity('example', { activityName: 'Walk', requiredFrequency: null, note: '' });
+    expect(h.document.goals[0].linkedActivities).toEqual([
+      { activityName: 'Walk', requiredFrequency: null, note: '' }, { activityName: 'Read', requiredFrequency: null, note: '' },
+    ]);
+  });
+
   it('keeps the day a goal was completed or given up until it is active again', async () => {
     const day = ({ completedDate, abandonedDate }) => [completedDate ?? null, abandonedDate ?? null];
     expect(day(await goals.updateGoal('example', { status: 'completed' }))).toEqual(['2026-01-01', null]);

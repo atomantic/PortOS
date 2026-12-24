@@ -11,6 +11,7 @@ import {
   updateMilestoneInputSchema,
   updateMilestoneTaskInputSchema,
   addProgressEntrySchema,
+  updateProgressEntrySchema,
   linkActivityInputSchema,
   linkCalendarInputSchema,
   addTodoInputSchema,
@@ -210,6 +211,16 @@ router.post('/goals/:id/progress', asyncHandler(async (req, res) => {
   res.status(201).json(entry);
 }));
 
+// PUT /api/digital-twin/identity/goals/:id/progress/:entryId — Correct a progress entry's date, note or minutes
+router.put('/goals/:id/progress/:entryId', asyncHandler(async (req, res) => {
+  const data = validateRequest(updateProgressEntrySchema, req.body);
+  const goal = await identityService.updateProgressEntry(req.params.id, req.params.entryId, data);
+  if (!goal) {
+    throw new ServerError('Goal or progress entry not found', { status: 404, code: 'NOT_FOUND' });
+  }
+  res.json(goal);
+}));
+
 // DELETE /api/digital-twin/identity/goals/:id/progress/:entryId — Delete progress entry
 router.delete('/goals/:id/progress/:entryId', asyncHandler(async (req, res) => {
   const result = await identityService.deleteProgressEntry(req.params.id, req.params.entryId);
@@ -219,7 +230,7 @@ router.delete('/goals/:id/progress/:entryId', asyncHandler(async (req, res) => {
   res.status(204).send();
 }));
 
-// POST /api/digital-twin/identity/goals/:id/activities — Link activity to goal
+// POST /api/digital-twin/identity/goals/:id/activities — Link an activity to a goal, or change the frequency and note of its link
 router.post('/goals/:id/activities', asyncHandler(async (req, res) => {
   const data = validateRequest(linkActivityInputSchema, req.body);
   const goal = await identityService.linkActivity(req.params.id, data);
@@ -321,6 +332,25 @@ router.post('/goals/:id/decompose', asyncHandler(async (req, res) => {
 router.post('/goals/:id/accept-decomposition', asyncHandler(async (req, res) => {
   const data = validateRequest(acceptDecompositionInputSchema, req.body);
   const goal = await identityService.acceptGoalDecomposition(req.params.id, data.milestones);
+  res.json(goal);
+}));
+
+// POST /api/digital-twin/identity/goals/:id/milestones/:milestoneId/tasks — Add one task to a milestone
+router.post('/goals/:id/milestones/:milestoneId/tasks', asyncHandler(async (req, res) => {
+  const data = validateRequest(addTodoInputSchema, req.body);
+  const goal = await identityService.addMilestoneTask(req.params.id, req.params.milestoneId, data);
+  if (!goal) {
+    throw new ServerError('Goal or milestone not found', { status: 404, code: 'NOT_FOUND' });
+  }
+  res.status(201).json(goal);
+}));
+
+// DELETE /api/digital-twin/identity/goals/:id/milestones/:milestoneId/tasks/:taskId — Delete one task of a milestone
+router.delete('/goals/:id/milestones/:milestoneId/tasks/:taskId', asyncHandler(async (req, res) => {
+  const goal = await identityService.deleteMilestoneTask(req.params.id, req.params.milestoneId, req.params.taskId);
+  if (!goal) {
+    throw new ServerError('Goal, milestone, or task not found', { status: 404, code: 'NOT_FOUND' });
+  }
   res.json(goal);
 }));
 

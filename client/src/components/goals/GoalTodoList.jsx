@@ -1,4 +1,3 @@
-import { useState } from 'react';
 import { ListTodo, Check, Pencil, Trash2 } from '../icons';
 import InlineConfirmRow from '../ui/InlineConfirmRow';
 import { useConfirmDelete } from '../../hooks/useConfirmDelete';
@@ -9,12 +8,10 @@ import { PRIORITY_BADGE } from './goalConstants';
 const ICON_BUTTON = 'port-hit-target-24 pointer-coarse:min-h-11 pointer-coarse:min-w-11 inline-flex items-center justify-center shrink-0 text-port-text-muted disabled:opacity-50';
 
 export default function GoalTodoList({
-  goal, pendingActions, newTodoTitle, setNewTodoTitle, newTodoPriority, setNewTodoPriority,
+  goal, forms, pendingActions, newTodoTitle, setNewTodoTitle, newTodoPriority, setNewTodoPriority,
   newTodoEstimate, setNewTodoEstimate, todoSubmitting, handleAddTodo, handleToggleTodo, handleUpdateTodo, handleDeleteTodo
 }) {
-  const [editingId, setEditingId] = useState(null);
-  const [lastEditedId, setLastEditedId] = useState(null);
-  const editRef = useSwapFocus(editingId);
+  const editRef = useSwapFocus(forms.open?.startsWith('todo:') ? forms.open : null);
   const { isConfirming, requestDelete, cancelDelete, confirmDelete } = useConfirmDelete();
   const titleRef = useSwapFocus(goal.todos?.length ?? 0);
   return (
@@ -29,14 +26,15 @@ export default function GoalTodoList({
         <div className="space-y-1 mb-2">
           {goal.todos.map(todo => (
             <div key={todo.id}>
-            {editingId === todo.id ? (
+            {forms.open === `todo:${todo.id}` ? (
               <GoalTaskForm
                 task={todo}
                 label={`Edit todo ${todo.title}`}
                 titleRef={editRef}
                 saving={pendingActions.has(`todo:${todo.id}`)}
-                onSave={async (data) => { if (await handleUpdateTodo(todo.id, data)) setEditingId(null); }}
-                onCancel={() => setEditingId(null)}
+                onDirty={forms.onDirty}
+                onSave={async (data) => { if (await handleUpdateTodo(todo.id, data)) forms.close(); }}
+                onCancel={forms.close}
               />
             ) : (
             <div className="flex items-center gap-2 text-xs group">
@@ -68,9 +66,9 @@ export default function GoalTodoList({
               )}
               <div className="flex shrink-0 items-center gap-3 py-1">
                 <button
-                  ref={todo.id === lastEditedId ? editRef : undefined}
+                  ref={forms.last === `todo:${todo.id}` ? editRef : undefined}
                   type="button"
-                  onClick={() => { cancelDelete(); setEditingId(todo.id); setLastEditedId(todo.id); }}
+                  onClick={() => { cancelDelete(); forms.show(`todo:${todo.id}`); }}
                   className={`${ICON_BUTTON} hover:text-port-text`}
                   title="Edit" aria-label={`Edit todo ${todo.title}`}
                 >

@@ -55,6 +55,14 @@ export default function GoalDetailPanel({ goal: treeGoal, allGoals, evidence, on
   const { goal } = s;
   const editGuard = useUnsavedChangesGuard(s.isEditDirty && !s.saving);
   const workDraft = useDraftExit(s.hasUnsavedWork);
+  const formDraft = useDraftExit(s.formDirty);
+  const forms = {
+    open: s.openForm,
+    last: s.lastForm,
+    show: (key) => formDraft.leave(() => s.showForm(key)),
+    close: s.closeForm,
+    onDirty: s.setFormDirty,
+  };
   const { isConfirming, requestDelete, cancelDelete, confirmDelete } = useConfirmDelete();
 
   const editRef = useSwapFocus(s.editing);
@@ -143,11 +151,19 @@ export default function GoalDetailPanel({ goal: treeGoal, allGoals, evidence, on
 
       <UnsavedChangesConfirm
         guard={workDraft.exit}
-        question="Discard the proposed plan or progress note that you did not save?"
+        question="Discard the proposed plan or the text that you did not save?"
         cancelText="Keep it"
         label="Discard unsaved goal work"
         stacked
         onDiscard={workDraft.discard}
+      />
+
+      <UnsavedChangesConfirm
+        guard={formDraft.exit}
+        question="Discard the changes in the open form?"
+        label="Discard the changes in the open form"
+        stacked
+        onDiscard={formDraft.discard}
       />
 
       {s.editing ? (
@@ -200,6 +216,7 @@ export default function GoalDetailPanel({ goal: treeGoal, allGoals, evidence, on
           {/* Todos */}
           <GoalTodoList
             goal={goal}
+            forms={forms}
             pendingActions={s.pendingActions}
             newTodoTitle={s.newTodoTitle}
             setNewTodoTitle={s.setNewTodoTitle}
@@ -265,11 +282,14 @@ export default function GoalDetailPanel({ goal: treeGoal, allGoals, evidence, on
           {/* Milestones */}
           <GoalMilestones
             goal={goal}
+            forms={forms}
             newMilestone={s.newMilestone}
             setNewMilestone={s.setNewMilestone}
             handleAddMilestone={s.handleAddMilestone}
             handleUpdateMilestone={s.handleUpdateMilestone}
+            handleAddMilestoneTask={s.handleAddMilestoneTask}
             handleUpdateMilestoneTask={s.handleUpdateMilestoneTask}
+            handleDeleteMilestoneTask={s.handleDeleteMilestoneTask}
             handleDeleteMilestone={s.handleDeleteMilestone}
             pendingActions={s.pendingActions}
             handleCompleteMilestone={s.handleCompleteMilestone}
@@ -320,6 +340,8 @@ export default function GoalDetailPanel({ goal: treeGoal, allGoals, evidence, on
           {/* Progress Log */}
           <GoalProgressLog
             goal={goal}
+            forms={forms}
+            pendingActions={s.pendingActions}
             showProgressForm={s.showProgressForm}
             setShowProgressForm={s.setShowProgressForm}
             progressForm={s.progressForm}
@@ -327,12 +349,14 @@ export default function GoalDetailPanel({ goal: treeGoal, allGoals, evidence, on
             progressSubmitting={s.progressSubmitting}
             handleAddProgress={s.handleAddProgress}
             resetProgressForm={s.resetProgressForm}
+            handleUpdateProgress={s.handleUpdateProgress}
             handleDeleteProgress={s.handleDeleteProgress}
           />
 
           {/* Linked Activities */}
           <GoalLinkedActivities
             goal={goal}
+            forms={forms}
             pendingActions={s.pendingActions}
             activities={s.activities}
             activitiesState={s.activitiesState}
@@ -345,6 +369,7 @@ export default function GoalDetailPanel({ goal: treeGoal, allGoals, evidence, on
             activityNote={s.activityNote}
             setActivityNote={s.setActivityNote}
             handleLinkActivity={s.handleLinkActivity}
+            handleUpdateActivityLink={s.handleUpdateActivityLink}
             handleUnlinkActivity={s.handleUnlinkActivity}
           />
 
@@ -368,7 +393,7 @@ export default function GoalDetailPanel({ goal: treeGoal, allGoals, evidence, on
           <div className="flex flex-wrap gap-2 pt-2 border-t border-port-border">
             <button
               ref={editRef}
-              onClick={s.startEdit}
+              onClick={() => formDraft.leave(s.startEdit)}
               className="px-3 py-1.5 text-xs rounded bg-port-border text-gray-300 hover:bg-gray-600"
             >
               Edit

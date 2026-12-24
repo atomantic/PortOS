@@ -27,6 +27,9 @@ vi.mock('../services/identity.js', async (importOriginal) => ({
   deleteTodo: vi.fn(),
   completeMilestoneTask: vi.fn(),
   updateMilestoneTask: vi.fn(),
+  addMilestoneTask: vi.fn(),
+  deleteMilestoneTask: vi.fn(),
+  updateProgressEntry: vi.fn(),
   checkInGoal: vi.fn(),
 }));
 vi.mock('../services/tracks/index.js', () => ({ listTrackSummaries: async () => [{ id: 't1', title: 'Example track', audioFilename: 't1.mp3', createdAt: '2026-02-01T10:00:00.000Z' }] }));
@@ -54,7 +57,7 @@ describe('/api/digital-twin/identity goals', () => {
     { method: 'completeMilestone', request: () => request(app).put(`${BASE}/goals/g1/milestones/m1/complete`), status: 200 },
     { method: 'addProgressEntry', request: () => request(app).post(`${BASE}/goals/g1/progress`).send({ date: '2026-01-01', note: 'Progress' }), invalid: () => request(app).post(`${BASE}/goals/g1/progress`).send({ date: 'bad', note: '' }), status: 201 },
     { method: 'deleteProgressEntry', request: () => request(app).delete(`${BASE}/goals/g1/progress/p1`), status: 204 },
-    { method: 'linkActivity', request: () => request(app).post(`${BASE}/goals/g1/activities`).send({ activityName: 'Running' }), invalid: () => request(app).post(`${BASE}/goals/g1/activities`).send({ activityName: '' }), status: 200 },
+    { method: 'linkActivity', request: () => request(app).post(`${BASE}/goals/g1/activities`).send({ activityName: 'Running', requiredFrequency: null }), invalid: () => request(app).post(`${BASE}/goals/g1/activities`).send({ activityName: '' }), status: 200 },
     { method: 'unlinkActivity', request: () => request(app).delete(`${BASE}/goals/g1/activities/Running`), status: 200 },
     { method: 'linkCalendarToGoal', request: () => request(app).post(`${BASE}/goals/g1/calendars`).send({ subcalendarId: 'cal1', subcalendarName: 'Calendar' }), invalid: () => request(app).post(`${BASE}/goals/g1/calendars`).send({ subcalendarId: '' }), status: 200 },
     { method: 'unlinkCalendarFromGoal', request: () => request(app).delete(`${BASE}/goals/g1/calendars/cal1`), status: 200 },
@@ -63,6 +66,9 @@ describe('/api/digital-twin/identity goals', () => {
     { method: 'updateTodo', request: () => request(app).put(`${BASE}/goals/g1/todos/t1`).send({ status: 'done' }), invalid: () => request(app).put(`${BASE}/goals/g1/todos/t1`).send({ status: 'invalid' }), status: 200 },
     { method: 'deleteTodo', request: () => request(app).delete(`${BASE}/goals/g1/todos/t1`), status: 200 },
     { method: 'updateMilestoneTask', request: () => request(app).put(`${BASE}/goals/g1/milestones/m1/tasks/t1`).send({ title: 'Measure', priority: 'high', estimateMinutes: null }), invalid: () => request(app).put(`${BASE}/goals/g1/milestones/m1/tasks/t1`).send({ title: '' }), status: 200 },
+    { method: 'addMilestoneTask', request: () => request(app).post(`${BASE}/goals/g1/milestones/m1/tasks`).send({ title: 'Measure' }), invalid: () => request(app).post(`${BASE}/goals/g1/milestones/m1/tasks`).send({ title: '' }), status: 201 },
+    { method: 'deleteMilestoneTask', request: () => request(app).delete(`${BASE}/goals/g1/milestones/m1/tasks/t1`), status: 200 },
+    { method: 'updateProgressEntry', request: () => request(app).put(`${BASE}/goals/g1/progress/p1`).send({ note: 'Practised', durationMinutes: null }), invalid: () => request(app).put(`${BASE}/goals/g1/progress/p1`).send({ note: ' ' }), status: 200 },
     { method: 'completeMilestoneTask', request: () => request(app).put(`${BASE}/goals/g1/milestones/m1/tasks/t1/complete`), status: 200 },
   ];
 
