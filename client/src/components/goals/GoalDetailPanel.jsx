@@ -370,6 +370,7 @@ export default function GoalDetailPanel({ goal: treeGoal, allGoals, evidence, on
           {isConfirming(goal.id) && (
             <InlineConfirmRow
               question={`Delete this goal and all its todos & progress? ${timeBlocks ? `Its ${plural(timeBlocks, 'time block')} ${timeBlocks === 1 ? 'is' : 'are'} removed from Google Calendar. ` : ''}This cannot be undone.`}
+              stacked
               confirmText="Delete goal"
               confirmTitle="Confirm delete goal"
               cancelTitle="Cancel delete"

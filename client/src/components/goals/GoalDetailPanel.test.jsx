@@ -227,7 +227,7 @@ describe('GoalDetailPanel completion', () => {
   };
 
   it('opens a completed goal again in place, and a completed or abandoned one from its panel', async () => {
-    updateGoal.mockImplementation(async (id, patch) => ({ ...baseGoal, ...patch, updatedAt: new Date().toISOString() }));
+    updateGoal.mockImplementation(async (_id, patch) => ({ ...baseGoal, ...patch, updatedAt: new Date().toISOString() }));
     const { unmount } = await renderPanel();
     await press('Complete');
     expect(updateGoal).toHaveBeenLastCalledWith('g-1', { status: 'completed' });
