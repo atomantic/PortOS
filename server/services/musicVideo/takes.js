@@ -128,8 +128,8 @@ export function ensureSceneTakes(scene, now = new Date().toISOString(), source =
   return added.length ? [...takes, ...added] : takes;
 }
 
-// Drop the oldest prunable take until the list fits the cap.
-function pruneTakes(takes, scene) {
+// Drop the oldest prunable take until the list fits the cap. `arrived` is a take that was just put here and stays.
+function pruneTakes(takes, scene, arrived = null) {
   if (takes.length <= MAX_SCENE_TAKES) return takes;
   const selected = new Set(Object.entries(TAKE_SLOT)
     .map(([kind, field]) => (isNonBlankStr(scene[field]) ? `${kind}:${scene[field]}` : null))
@@ -138,7 +138,7 @@ function pruneTakes(takes, scene) {
   for (const wanted of ['rejected', 'candidate']) {
     for (let i = 0; i < next.length && next.length > MAX_SCENE_TAKES;) {
       const t = next[i];
-      if (t.status === wanted && !selected.has(`${t.kind}:${t.assetId}`)) next.splice(i, 1);
+      if (t.status === wanted && t !== arrived && !selected.has(`${t.kind}:${t.assetId}`)) next.splice(i, 1);
       else i += 1;
     }
   }
@@ -427,7 +427,7 @@ export function moveSceneTake(project, sceneId, takeId, { toSceneId }) {
   const provenance = take.kind === 'video' && !take.dependencies && take.sourceImageId
     ? { dependencies: captureTakeDependencies(scene, take.sourceImageId) } : {};
   const moved = existing || { ...take, ...provenance, movedFrom: { sceneId, at: now } };
-  const target = { ...targetScene, takes: existing ? targetTakes : pruneTakes([...targetTakes, moved], targetScene) };
+  const target = { ...targetScene, takes: existing ? targetTakes : pruneTakes([...targetTakes, moved], targetScene, moved) };
   const scenes = project.scenes.slice();
   scenes[idx] = source;
   scenes[targetIdx] = target;
