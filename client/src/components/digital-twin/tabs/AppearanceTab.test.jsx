@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 
 vi.mock('../../../services/apiProviders.js', () => ({ getProviders: vi.fn(), getProviderCatalog: vi.fn(), createProviderPreset: vi.fn() }));
 vi.mock('../../../services/apiLocalLlm', () => ({ getVisionModels: vi.fn(), getToolUseModels: vi.fn() }));
@@ -87,4 +88,19 @@ describe('AppearanceTab saving the identity document (#26622)', () => {
     expect(screen.getByText(NOTICE)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Replace' })).toBeEnabled();
   });
+});
+
+it('moves keyboard focus to Remove photo, and back to the Photo field', async () => {
+  getProviders.mockResolvedValue({ providers: [CLOUD] });
+  getVisionModels.mockResolvedValue({ models: [] });
+  const user = userEvent.setup();
+  render(<MemoryRouter><AppearanceTab /></MemoryRouter>);
+  const field = screen.getByLabelText(/Choose a photo/);
+  field.focus();
+  await user.keyboard('{Shift}');
+  fireEvent.change(field, { target: { files: [new File(['example'], 'photo.png', { type: 'image/png' })] } });
+  const remove = await screen.findByRole('button', { name: 'Remove photo' });
+  expect(remove).toHaveFocus();
+  await user.keyboard('{Enter}');
+  expect(screen.getByRole('group', { name: 'Photo' })).toHaveFocus();
 });

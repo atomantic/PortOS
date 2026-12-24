@@ -438,6 +438,7 @@ function PersonaForm({ form, setForm, idPrefix, ref }) {
 function TraitAdjustmentsEditor({ idPrefix, adjustments, setAdjustments }) {
   const preview = describeTraitAdjustments(buildAdjustmentsPayload(adjustments) || {});
   const [open, setOpen] = useState(preview.length > 0);
+  const toggleRef = useSwapFocus(preview.length > 0);
 
   const setField = (key, value) => setAdjustments(a => ({ ...a, [key]: value }));
   const setBigFive = (key, value) => setAdjustments(a => ({ ...a, bigFive: { ...a.bigFive, [key]: value } }));
@@ -446,6 +447,7 @@ function TraitAdjustmentsEditor({ idPrefix, adjustments, setAdjustments }) {
   return (
     <div className="border border-port-border rounded-lg">
       <button
+        ref={toggleRef}
         type="button"
         onClick={() => setOpen(o => !o)}
         className="w-full flex items-center justify-between gap-2 px-3 py-2.5 min-h-[44px] text-left text-sm text-gray-300 hover:text-white"

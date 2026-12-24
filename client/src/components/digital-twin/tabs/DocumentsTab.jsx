@@ -67,6 +67,7 @@ export default function DocumentsTab({ onRefresh }) {
   const [lastDocId, setLastDocId] = useState(null);
   let view = 'list';
   if (docId) view = selectedDoc?.id === docId ? docId : 'loading';
+  // Side by side, the list stays on screen and keeps this ref, so the editor must not take it over.
   const viewRef = useSwapFocus(view);
   const leaveGuard = useUnsavedChangesGuard(dirty);
   const discardAndLeave = () => {
@@ -238,6 +239,10 @@ export default function DocumentsTab({ onRefresh }) {
     }
     toast.success('Document deleted');
     setConfirmingDelete(false);
+    // The keyboard goes on from the document that takes the deleted one's place, else from the one above it.
+    const shown = Object.keys(DOCUMENT_CATEGORIES).flatMap((category) => documents.filter((doc) => categoryOf(doc) === category));
+    const index = shown.findIndex((doc) => doc.id === id);
+    setLastDocId((shown[index + 1] ?? shown[index - 1])?.id ?? null);
     setRemovingId(id);
     if (selectedDoc?.id === id) selectDoc(null);
     onRefresh();
@@ -262,6 +267,7 @@ export default function DocumentsTab({ onRefresh }) {
         <div className="p-3 border-b border-port-border flex items-center justify-between">
           <h2 className="font-medium text-white">Documents</h2>
           <button
+            ref={documents.every((doc) => doc.id === removingId) ? viewRef : undefined}
             onClick={() => setShowCreate(true)}
             className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 p-2 min-h-[40px] min-w-[40px] flex items-center justify-center text-gray-400 hover:text-white transition-colors"
             title="Create document" aria-label="Create document"
@@ -328,7 +334,7 @@ export default function DocumentsTab({ onRefresh }) {
       {(wide || docId) && (
       <div className="flex flex-1 bg-port-card rounded-lg border border-port-border overflow-hidden flex-col">
         {docId && !selectedDoc ? (
-          <div key="loading" ref={viewRef} role="group" aria-label="Document" className="flex-1 flex flex-col">
+          <div key="loading" ref={wide ? undefined : viewRef} role="group" aria-label="Document" className="flex-1 flex flex-col">
           <SkeletonRegion label="Loading document" className="flex-1 flex flex-col">
             <div className="p-3 border-b border-port-border flex items-center justify-between gap-3">
               <SkeletonBlock tone="border" className="h-5 w-48" />
@@ -339,7 +345,7 @@ export default function DocumentsTab({ onRefresh }) {
             </div>
           </SkeletonRegion>
           </div>
-        ) : selectedDoc ? (
+        ) : docId ? (
           <>
             {/* Editor Header */}
             <div className="p-3 border-b border-port-border">
@@ -348,7 +354,7 @@ export default function DocumentsTab({ onRefresh }) {
                 <div className="flex items-center gap-2 min-w-[140px] flex-1">
                   {/* Back button for mobile */}
                   <button
-                    ref={viewRef}
+                    ref={wide ? undefined : viewRef}
                     onClick={() => requestSelect(null)}
                     className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 lg:hidden p-2 min-h-[40px] min-w-[40px] flex items-center justify-center text-gray-400 hover:text-white transition-colors"
                     title="Back to list" aria-label="Back to list"

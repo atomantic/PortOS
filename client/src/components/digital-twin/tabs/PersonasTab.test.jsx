@@ -115,6 +115,16 @@ describe('PersonasTab keyboard focus', () => {
     expect(screen.getByRole('group', { name: 'Personas' })).toHaveFocus();
   });
 
+  it('goes to Voice calibration after Clear', async () => {
+    getDigitalTwinPersonas.mockResolvedValue([{ ...PERSONA, traitAdjustments: { formality: 3 } }]);
+    const user = userEvent.setup();
+    render(<PersonasTab />);
+    await screen.findByText('Example Persona');
+    await user.click(button(/^Edit persona/));
+    await pressControl(user, button('Clear'));
+    expect(button(/^Voice calibration/)).toHaveFocus();
+  });
+
   it('leaves focus alone after a mouse click', async () => {
     const user = userEvent.setup();
     render(<PersonasTab />);

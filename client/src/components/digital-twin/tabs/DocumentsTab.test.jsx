@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { afterEach, describe, it, expect, vi, beforeEach } from 'vitest';
 import { act, render, screen, waitFor, fireEvent } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Link, MemoryRouter, useLocation } from '../../../lib/router/index.js';
@@ -347,5 +347,56 @@ describe('DocumentsTab keyboard focus', () => {
     await user.keyboard('{Enter}');
     expect(await screen.findByRole('button', { name: /Core Values/ })).toHaveFocus();
     vi.unstubAllGlobals();
+  });
+
+  describe.each([['side by side', true], ['one pane at a time', false]])('after a delete, %s', (_name, wide) => {
+    const NEXT = { ...DOC, id: 'doc-2', title: 'Next Doc', category: 'enrichment' };
+    const open = async (id, docs = [NEXT, DOC]) => {
+      vi.stubGlobal('matchMedia', () => ({ matches: wide }));
+      getDigitalTwinDocuments.mockResolvedValue(docs);
+      getDigitalTwinDocument.mockImplementation(async (docId) => docs.find((doc) => doc.id === docId));
+      const user = userEvent.setup();
+      renderTab(vi.fn(), `/digital-twin/documents?doc=${id}`);
+      await screen.findByLabelText('Soul document');
+      return user;
+    };
+    const confirm = async (user) => {
+      await pressControl(user, screen.getByRole('button', { name: 'Delete' }));
+      await pressControl(user, screen.getByRole('button', { name: 'Delete' }));
+    };
+    afterEach(() => vi.unstubAllGlobals());
+
+    // The page shows Core before Enrichment, whatever the order of the reply.
+    it.each([['doc-1', /Next Doc/], ['doc-2', /Core Values/]])('of %s goes to the document beside it', async (id, name) => {
+      deleteDigitalTwinDocument.mockResolvedValue();
+      await confirm(await open(id));
+      await waitFor(() => expect(screen.queryByLabelText('Soul document')).toBeNull());
+      expect(screen.getByRole('button', { name })).toHaveFocus();
+      await waitFor(() => expect(screen.getAllByRole('button', { name: /Next Doc|Core Values/ })).toHaveLength(1));
+      expect(screen.getByRole('button', { name })).toHaveFocus();
+    });
+
+    it('goes to Create document when none is left', async () => {
+      deleteDigitalTwinDocument.mockResolvedValue();
+      await confirm(await open('doc-1', [DOC]));
+      expect(await screen.findByText('No documents yet')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Create document' })).toHaveFocus();
+    });
+
+    it('stays on Delete when the server refuses', async () => {
+      deleteDigitalTwinDocument.mockRejectedValue(new Error('offline'));
+      await confirm(await open('doc-1'));
+      expect(await screen.findByRole('button', { name: 'Delete' })).toHaveFocus();
+      expect(screen.getByLabelText('Soul document')).toBeInTheDocument();
+    });
+
+    it('leaves focus alone after a mouse click', async () => {
+      deleteDigitalTwinDocument.mockResolvedValue();
+      const user = await open('doc-1');
+      await user.click(screen.getByRole('button', { name: 'Delete' }));
+      await user.click(screen.getByRole('button', { name: 'Delete' }));
+      await waitFor(() => expect(screen.queryByLabelText('Soul document')).toBeNull());
+      expect(screen.getByRole('button', { name: /Next Doc/ })).not.toHaveFocus();
+    });
   });
 });

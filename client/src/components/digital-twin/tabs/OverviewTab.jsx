@@ -151,6 +151,10 @@ export default function OverviewTab({ status, settings, onRefresh, onSettingsCha
 
   // Every install ships with the behavioral tests, so they do not count as a twin.
   const isEmpty = !status || status.documentCount === (status.documentsByCategory?.behavioral ?? 0);
+  let view = 'ready';
+  if (isEmpty) view = showWizard ? 'wizard' : 'empty';
+  // The keys below keep React from reusing one view's focused group for the next view.
+  const viewRef = useSwapFocus(view);
   const maxContextTokens = settingsForm.maxContextTokens ?? 4000;
   const tokens = Number(maxContextTokens);
   const validTokens = Number.isInteger(tokens) && tokens >= 1000 && tokens <= 100000;
@@ -176,7 +180,7 @@ export default function OverviewTab({ status, settings, onRefresh, onSettingsCha
   if (isEmpty) {
     if (showWizard) {
       return (
-        <div className="max-w-2xl mx-auto p-8">
+        <div key="wizard" ref={viewRef} role="group" aria-label="Soul wizard" className="max-w-2xl mx-auto p-8">
           <SoulWizard
             onComplete={() => {
               setShowWizard(false);
@@ -189,7 +193,7 @@ export default function OverviewTab({ status, settings, onRefresh, onSettingsCha
     }
 
     return (
-      <div className="flex flex-col items-center justify-center min-h-full max-w-2xl mx-auto text-center p-8">
+      <div key="empty" className="flex flex-col items-center justify-center min-h-full max-w-2xl mx-auto text-center p-8">
         <Heart className="w-16 h-16 text-pink-500 mb-6" />
         <h2 className="text-2xl font-bold text-white mb-4">Create Your Digital Twin</h2>
         <p className="text-gray-400 mb-8">
@@ -218,6 +222,7 @@ export default function OverviewTab({ status, settings, onRefresh, onSettingsCha
 
         <div className="flex flex-col sm:flex-row gap-3 sm:gap-4">
           <button
+            ref={viewRef}
             onClick={() => setShowWizard(true)}
             className="port-btn port-btn-primary min-h-[44px] px-6 py-3"
           >
@@ -250,7 +255,7 @@ export default function OverviewTab({ status, settings, onRefresh, onSettingsCha
   const validationPanelOpen = showValidation && !loadingCompleteness && !!completeness;
 
   return (
-    <div className="space-y-6">
+    <div key="ready" ref={viewRef} role="group" aria-label="Overview" className="space-y-6">
       {/* Next Action Banner */}
       {traits !== undefined && gaps && (
         <NextActionBanner
