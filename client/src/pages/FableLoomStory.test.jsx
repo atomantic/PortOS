@@ -1051,14 +1051,7 @@ describe('FableLoomStory scene media lifecycle', () => {
     await user.click(await screen.findByRole('button', { name: 'Canvas automate fal.ai' }));
 
     await waitFor(() => expect(startLoomFalVideo).toHaveBeenCalledWith(
-      'loom-1',
-      'ep-1',
-      'node-1',
-      {
-        prompt: 'The door opens in one uninterrupted practical-effects reveal.\n\nStyle: blue dusk lighting',
-        aspectRatio: '16:9',
-      },
-      { silent: true },
+      'loom-1', 'ep-1', 'node-1', { silent: true },
     ));
     expect(screen.getByTestId('canvas-video-status')).toHaveTextContent('queued');
     expect(screen.getByTestId('canvas-video-id')).toHaveTextContent('batch-clip');
@@ -1109,32 +1102,6 @@ describe('FableLoomStory scene media lifecycle', () => {
     await userEvent.setup().click(await screen.findByRole('button', { name: 'Simulate image completion' }));
     expect(screen.getByTestId('canvas-image-status')).toHaveTextContent('idle');
     expect(screen.getByTestId('canvas-image-filename')).toHaveTextContent('own.png');
-  });
-
-  // Uniquely catches the fal.ai browser handoff, which has no server compile, losing a
-  // linked loom's universe style and avoid list (#11317).
-  it('hands fal.ai a linked loom\'s universe style and avoid list', async () => {
-    const user = userEvent.setup();
-    getLoom.mockResolvedValue(loom({
-      universeId: 'universe-1',
-      episodes: [episode({
-        nodes: [{
-          id: 'node-1', title: 'Threshold', prose: 'You stand before the first door.',
-          videoPrompt: 'The door opens.', image: 'threshold.png', transitions: [],
-        }],
-      })],
-    }));
-    getUniverse.mockResolvedValue({ id: 'universe-1', influences: { embrace: ['painted ink'], avoid: ['photorealism'] } });
-    startLoomFalVideo.mockResolvedValue({ id: 'fal-job-1', source: 'fal-browser', loomId: 'loom-1', episodeId: 'ep-1', nodeId: 'node-1', status: 'queued' });
-    renderEditor('/fableloom/loom-1/ep-1');
-
-    await user.click(await findEnabledByRole('button', { name: 'Canvas automate fal.ai' }));
-
-    await waitFor(() => expect(startLoomFalVideo).toHaveBeenCalledWith(
-      'loom-1', 'ep-1', 'node-1',
-      { prompt: 'painted ink. The door opens.\n\nAvoid: photorealism', aspectRatio: '16:9' },
-      { silent: true },
-    ));
   });
 });
 

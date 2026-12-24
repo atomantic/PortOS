@@ -71,7 +71,7 @@ const workflows = [
     scenes: [{ lines: [{ type: 'action', text: 'Example action at dusk.' }] }], bible: {},
   }, effects.continuousVideo, 200],
   ['post', '/api/fableloom/example-loom/episodes/example-episode/nodes/example-node/fal-video',
-    { prompt: 'Example scene direction, slow push-in.' }, effects.falVideo, 202],
+    {}, effects.falVideo, 202],
   ['post', '/api/pipeline/editorial/custom-checks', { label: 'Example check', prompt: 'Flag example problems' }, effects.saveSettings, 201],
   ['post', '/api/writers-room/works/wr-work-example/cd-bridge/send', { proposal: {
     logline: 'Example logline', synopsis: 'Example synopsis.',

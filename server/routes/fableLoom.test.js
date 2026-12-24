@@ -290,7 +290,7 @@ describe('FableLoom routes', () => {
     expect(fableLoom.deleteNode).toHaveBeenCalledWith('loom-1', 'ep-1', 'node-1');
   });
 
-  it('starts and reads a validated fal.ai browser job for one scene', async () => {
+  it('starts and reads a fal.ai browser job for one scene', async () => {
     const job = {
       id: 'fal-job-1', source: 'fal-browser', loomId: 'loom-1', episodeId: 'ep-1', nodeId: 'node-1', status: 'queued',
     };
@@ -300,13 +300,12 @@ describe('FableLoom routes', () => {
     app.set('io', io);
     const created = await request(app)
       .post('/api/fableloom/loom-1/episodes/ep-1/nodes/node-1/fal-video')
+      // A page from before the server wrote the prompt still sends one.
       .send({ prompt: 'One continuous example shot.', aspectRatio: '9:16' });
 
     expect(created.status).toBe(202);
     expect(created.body).toEqual(job);
-    expect(fableLoom.startFalVideoAutomation).toHaveBeenCalledWith('loom-1', 'ep-1', 'node-1', {
-      prompt: 'One continuous example shot.', aspectRatio: '9:16', io,
-    });
+    expect(fableLoom.startFalVideoAutomation).toHaveBeenCalledWith('loom-1', 'ep-1', 'node-1', { io });
 
     fableLoom.getFalVideoAutomation.mockReturnValueOnce({ ...job, status: 'running' });
     const status = await request(makeApp())
@@ -341,15 +340,6 @@ describe('FableLoom routes', () => {
     expect(listed.status).toBe(200);
     expect(listed.body).toEqual(jobs);
     expect(fableLoom.listEpisodeMediaJobs).toHaveBeenCalledWith('loom-1', 'ep-1');
-  });
-
-  it('rejects an empty fal.ai scene prompt before browser automation starts', async () => {
-    const response = await request(makeApp())
-      .post('/api/fableloom/loom-1/episodes/ep-1/nodes/node-1/fal-video')
-      .send({ prompt: '   ', aspectRatio: '16:9' });
-
-    expect(response.status).toBe(400);
-    expect(fableLoom.startFalVideoAutomation).not.toHaveBeenCalled();
   });
 
   it('POST transitions mints one path and answers with the loom plus the row', async () => {

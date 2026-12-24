@@ -7,6 +7,7 @@ const mocks = vi.hoisted(() => ({
   connectOverCDP: vi.fn(),
   getHealthStatus: vi.fn(),
   getLoom: vi.fn(),
+  getUniverse: vi.fn(),
   launchBrowser: vi.fn(),
   resolveGalleryImage: vi.fn(),
   saveUploadedGalleryVideoBuffer: vi.fn(),
@@ -20,22 +21,29 @@ vi.mock('../browserService.js', () => ({
   getHealthStatus: (...args) => mocks.getHealthStatus(...args),
   launchBrowser: (...args) => mocks.launchBrowser(...args),
 }));
-vi.mock('../../lib/pathSafety.js', () => ({
+vi.mock('../../lib/pathSafety.js', async (original) => ({
+  ...await original(),
   resolveGalleryImage: (...args) => mocks.resolveGalleryImage(...args),
 }));
-vi.mock('../../lib/fileUtils.js', () => ({
+vi.mock('../../lib/fileUtils.js', async (original) => ({
+  ...await original(),
   sleep: (...args) => mocks.sleep(...args),
 }));
 vi.mock('../videoUpload.js', () => ({
   MAX_GALLERY_VIDEO_UPLOAD_BYTES: 50 * 1024 * 1024,
   saveUploadedGalleryVideoBuffer: (...args) => mocks.saveUploadedGalleryVideoBuffer(...args),
 }));
+vi.mock('../universeBuilder.js', () => ({ getUniverse: mocks.getUniverse }));
+vi.mock('../pipeline/series.js', () => ({ getSeries: vi.fn() }));
 vi.mock('./records.js', () => ({
   attachNodeVideo: (...args) => mocks.attachNodeVideo(...args),
   getLoom: (...args) => mocks.getLoom(...args),
 }));
 
 import { listActiveRenders } from '../renderActivity.js';
+import { hostedVideoConditioningModel } from '../../lib/generationModes.js';
+import { plannedAssetPrompt } from '../../lib/fableLoom/fableLoomProduction.js';
+import { compileFableLoomVisualRequest, fableLoomVideoCapabilities } from './visualConditioning.js';
 import { SOCKET_EVENT_CONTRACTS } from '../../lib/socketEventContracts.js';
 
 import {
@@ -49,7 +57,7 @@ import {
 
 const loomWithImage = (image = 'scene.png') => ({
   id: 'loom-1',
-  episodes: [{ id: 'ep-1', nodes: [{ id: 'node-1', image }] }],
+  episodes: [{ id: 'ep-1', nodes: [{ id: 'node-1', image, prose: 'The example door opens.' }] }],
 });
 
 const makeBrowser = ({
@@ -160,10 +168,8 @@ beforeEach(() => {
 describe('FableLoom fal.ai browser automation', () => {
   it('uploads the scene still and full prompt, downloads the result, and attaches the gallery video', async () => {
     const { apiResponse, controls, image, page, prompt, request } = makeBrowser();
-    const queued = await startFalVideoAutomation('loom-1', 'ep-1', 'node-1', {
-      prompt: 'One uninterrupted reveal.\n\nAvoid: cuts, logos',
-      aspectRatio: '9:16',
-    });
+    mocks.getLoom.mockResolvedValue({ ...loomWithImage(), styleNotes: 'blue dusk', renderSettings: { formatId: 'portrait-9-16' } });
+    const queued = await startFalVideoAutomation('loom-1', 'ep-1', 'node-1');
 
     expect(queued).toMatchObject({ source: 'fal-browser', status: 'queued' });
     expect(queued).not.toHaveProperty('prompt');
@@ -177,7 +183,7 @@ describe('FableLoom fal.ai browser automation', () => {
     });
     expect(page.goto).toHaveBeenCalledWith(FAL_H3_MAX_FREE_URL, expect.any(Object));
     expect(image.setInputFiles).toHaveBeenCalledWith('/example/images/scene.png', expect.any(Object));
-    expect(prompt.fill).toHaveBeenCalledWith('One uninterrupted reveal.\n\nAvoid: cuts, logos');
+    expect(prompt.fill).toHaveBeenCalledWith('The example door opens.\n\nStyle: blue dusk');
     expect(controls.get('9:16').click).toHaveBeenCalledTimes(1);
     expect(controls.get('5s').click).toHaveBeenCalledTimes(1);
     expect(controls.get('Generate').click).toHaveBeenCalledTimes(1);
@@ -189,6 +195,7 @@ describe('FableLoom fal.ai browser automation', () => {
     expect(mocks.saveUploadedGalleryVideoBuffer).toHaveBeenCalledWith(
       Buffer.from('example mp4 bytes'),
       'fal.ai H3 Max scene video.mp4',
+      'The example door opens.\n\nStyle: blue dusk',
     );
     expect(mocks.attachNodeVideo).toHaveBeenCalledWith('loom-1', 'ep-1', 'node-1', {
       videoHistoryId: 'upload-ab12cd34',
@@ -202,7 +209,7 @@ describe('FableLoom fal.ai browser automation', () => {
     let save, attach;
     mocks.saveUploadedGalleryVideoBuffer.mockImplementationOnce(() => new Promise(resolve => { save = resolve; }));
     mocks.attachNodeVideo.mockImplementationOnce(() => new Promise(resolve => { attach = resolve; }));
-    const queued = await startFalVideoAutomation('loom-1', 'ep-1', 'node-1', { prompt: 'Example direction', io });
+    const queued = await startFalVideoAutomation('loom-1', 'ep-1', 'node-1', { io });
     const frames = () => io.emit.mock.calls.map(([event, data]) => {
       expect(event).toBe('fableloom:fal-video:changed');
       return data;
@@ -232,7 +239,7 @@ describe('FableLoom fal.ai browser automation', () => {
     makeBrowser();
     const io = recordingOperatorIo();
     mocks.attachNodeVideo.mockRejectedValueOnce(new Error('Synthetic storage failure'));
-    const queued = await startFalVideoAutomation('loom-1', 'ep-1', 'node-1', { prompt: 'Example direction', io });
+    const queued = await startFalVideoAutomation('loom-1', 'ep-1', 'node-1', { io });
     const failed = await waitForTerminalJob(queued);
     const terminal = io.emit.mock.calls.map(([, data]) => data)
       .filter(data => ['completed', 'failed'].includes(data.status));
@@ -244,7 +251,7 @@ describe('FableLoom fal.ai browser automation', () => {
   it('preserves durable completion when socket delivery throws', async () => {
     makeBrowser();
     const io = recordingOperatorIo(vi.fn(() => { throw new Error('Synthetic socket failure'); }));
-    const queued = await startFalVideoAutomation('loom-1', 'ep-1', 'node-1', { prompt: 'Example direction', io });
+    const queued = await startFalVideoAutomation('loom-1', 'ep-1', 'node-1', { io });
     await expect(waitForTerminalJob(queued)).resolves.toMatchObject({
       status: 'completed', videoHistoryId: 'upload-ab12cd34',
     });
@@ -259,9 +266,7 @@ describe('FableLoom fal.ai browser automation', () => {
       expect(timeout).toBe(1500);
       setPrivacyConsent(true);
     });
-    const queued = await startFalVideoAutomation('loom-1', 'ep-1', 'node-1', {
-      prompt: 'The example door opens.', aspectRatio: '16:9',
-    });
+    const queued = await startFalVideoAutomation('loom-1', 'ep-1', 'node-1');
 
     await expect(waitForTerminalJob(queued)).resolves.toMatchObject({ status: 'completed' });
     expect(privacy.click).toHaveBeenCalledTimes(1);
@@ -273,12 +278,8 @@ describe('FableLoom fal.ai browser automation', () => {
     makeBrowser();
     let resolveLookup;
     mocks.getLoom.mockImplementationOnce(() => new Promise((resolve) => { resolveLookup = resolve; }));
-    const firstRequest = startFalVideoAutomation('loom-1', 'ep-1', 'node-1', {
-      prompt: 'The example door opens.', aspectRatio: '16:9',
-    });
-    const secondRequest = startFalVideoAutomation('loom-1', 'ep-1', 'node-1', {
-      prompt: 'A duplicate click.', aspectRatio: '16:9',
-    });
+    const firstRequest = startFalVideoAutomation('loom-1', 'ep-1', 'node-1');
+    const secondRequest = startFalVideoAutomation('loom-1', 'ep-1', 'node-1');
     resolveLookup(loomWithImage());
     const [first, second] = await Promise.all([firstRequest, secondRequest]);
 
@@ -294,9 +295,7 @@ describe('FableLoom fal.ai browser automation', () => {
       previousVideoUrl: 'https://v3.fal.media/files/prior-scene.mp4',
       resultVideoUrl: 'https://v3.fal.media/files/current-scene.mp4',
     });
-    const queued = await startFalVideoAutomation('loom-1', 'ep-1', 'node-1', {
-      prompt: 'The current scene begins.', aspectRatio: '16:9',
-    });
+    const queued = await startFalVideoAutomation('loom-1', 'ep-1', 'node-1');
 
     await expect(waitForTerminalJob(queued)).resolves.toMatchObject({ status: 'completed' });
     expect(video.evaluate).toHaveBeenCalledTimes(2);
@@ -316,9 +315,7 @@ describe('FableLoom fal.ai browser automation', () => {
       .mockResolvedValueOnce('https://v3.fal.media/files/prior-scene.mp4')
       .mockResolvedValueOnce('https://v3.fal.media/files/prior-scene.mp4')
       .mockResolvedValue('https://v3.fal.media/files/current-scene.mp4');
-    const queued = await startFalVideoAutomation('loom-1', 'ep-1', 'node-1', {
-      prompt: 'The current scene begins.', aspectRatio: '16:9',
-    });
+    const queued = await startFalVideoAutomation('loom-1', 'ep-1', 'node-1');
 
     await expect(waitForTerminalJob(queued)).resolves.toMatchObject({ status: 'completed' });
     expect(mocks.sleep).toHaveBeenCalledWith(2000);
@@ -333,9 +330,7 @@ describe('FableLoom fal.ai browser automation', () => {
       .mockReturnValueOnce((20 * 60 * 1000) - 1)
       .mockReturnValue(20 * 60 * 1000);
     try {
-      const queued = await startFalVideoAutomation('loom-1', 'ep-1', 'node-1', {
-        prompt: 'The example door opens.', aspectRatio: '16:9',
-      });
+      const queued = await startFalVideoAutomation('loom-1', 'ep-1', 'node-1');
 
       await expect(waitForTerminalJob(queued)).resolves.toMatchObject({ status: 'completed' });
       expect(video.waitFor).toHaveBeenCalledWith({ state: 'visible', timeout: 1 });
@@ -355,18 +350,14 @@ describe('FableLoom fal.ai browser automation', () => {
       .mockResolvedValueOnce('https://v3.fal.media/files/prior-scene.mp4')
       .mockResolvedValueOnce('https://v3.fal.media/files/prior-scene.mp4')
       .mockResolvedValue('https://v3.fal.media/files/current-scene.mp4');
-    const queued = await startFalVideoAutomation('loom-1', 'ep-1', 'node-1', {
-      prompt: 'The example door opens.', aspectRatio: '16:9',
-    });
+    const queued = await startFalVideoAutomation('loom-1', 'ep-1', 'node-1');
 
     await expect(waitForTerminalJob(queued)).resolves.toMatchObject({ status: 'completed' });
   });
 
   it('closes a newly created blank tab when fal.ai navigation fails', async () => {
     const { page } = makeBrowser({ gotoError: new Error('navigation failed') });
-    const queued = await startFalVideoAutomation('loom-1', 'ep-1', 'node-1', {
-      prompt: 'The current scene begins.', aspectRatio: '16:9',
-    });
+    const queued = await startFalVideoAutomation('loom-1', 'ep-1', 'node-1');
 
     await expect(waitForTerminalJob(queued)).resolves.toMatchObject({ status: 'failed' });
     expect(page.close).toHaveBeenCalledTimes(1);
@@ -376,17 +367,62 @@ describe('FableLoom fal.ai browser automation', () => {
   it('requires a current storyboard image before it consumes fal.ai', async () => {
     mocks.getLoom.mockResolvedValueOnce(loomWithImage(null));
 
-    await expect(startFalVideoAutomation('loom-1', 'ep-1', 'node-1', {
-      prompt: 'A text-only request.', aspectRatio: '16:9',
-    })).rejects.toMatchObject({ code: 'FAL_SCENE_IMAGE_REQUIRED' });
+    await expect(startFalVideoAutomation('loom-1', 'ep-1', 'node-1')).rejects.toMatchObject({ code: 'FAL_SCENE_IMAGE_REQUIRED' });
     expect(mocks.connectOverCDP).not.toHaveBeenCalled();
+  });
+
+  describe('in a story with a Universe', () => {
+    const universe = {
+      id: 'universe-1', influences: { embrace: ['painted ink'], avoid: ['photorealism'] },
+      characters: [{ id: 'char-1', name: 'Mara', physicalDescription: 'grey coat' }], places: [], objects: [],
+    };
+    const linkedLoom = (characterId) => {
+      const loom = { ...loomWithImage(), universeId: 'universe-1' };
+      Object.assign(loom.episodes[0].nodes[0], {
+        title: 'Door', prose: 'MARA\nIt is open.', videoPrompt: 'The door opens.', transitions: [],
+        shot: { durationSeconds: 5, framing: 'Wide' },
+        visualCanon: { mode: 'draft', characterAppearances: [{ characterId }], objectIds: [] },
+      });
+      return loom;
+    };
+
+    it('sends what a paid fal.ai render sends, with the avoid list in the text', async () => {
+      const { prompt } = makeBrowser();
+      const loom = linkedLoom('char-1');
+      mocks.getLoom.mockResolvedValue(loom);
+      mocks.getUniverse.mockResolvedValue(universe);
+      const paid = await compileFableLoomVisualRequest({
+        tag: { loomId: 'loom-1', episodeId: 'ep-1', nodeId: 'node-1' }, kind: 'video', clipSeconds: 5,
+        capability: fableLoomVideoCapabilities({ backend: 'fal', model: hostedVideoConditioningModel('fal') }),
+        authoredPrompt: plannedAssetPrompt(loom, loom.episodes[0].nodes[0], { role: 'entry' }).prompt,
+      });
+      await waitForTerminalJob(await startFalVideoAutomation('loom-1', 'ep-1', 'node-1'));
+      expect(paid.prompt).toContain('It is open.');
+      expect(prompt.fill).toHaveBeenCalledWith(`${paid.prompt}\n\nAvoid: ${paid.negativePrompt}.`);
+    });
+
+    it('refuses a character that was deleted, as a paid render does', async () => {
+      mocks.getLoom.mockResolvedValue(linkedLoom('char-gone'));
+      mocks.getUniverse.mockResolvedValue(universe);
+      await expect(startFalVideoAutomation('loom-1', 'ep-1', 'node-1')).rejects.toMatchObject({
+        status: 409, code: 'FABLELOOM_CANON_CONDITIONING_UNAVAILABLE', message: expect.stringContaining('char-gone'),
+      });
+      expect(mocks.connectOverCDP).not.toHaveBeenCalled();
+    });
+  });
+
+  it('refuses a scene without any text', async () => {
+    const loom = loomWithImage();
+    loom.episodes[0].nodes[0].prose = '';
+    mocks.getLoom.mockResolvedValue(loom);
+    await expect(startFalVideoAutomation('loom-1', 'ep-1', 'node-1')).rejects.toMatchObject({ code: 'FAL_SCENE_PROMPT_MISSING' });
   });
 
   it('refuses a scene locked to canon until its image is approved, as every other provider does', async () => {
     const loom = loomWithImage();
     loom.episodes[0].nodes[0].visualCanon = { mode: 'locked', storyboardImageApproved: false };
     mocks.getLoom.mockResolvedValue(loom);
-    await expect(startFalVideoAutomation('loom-1', 'ep-1', 'node-1', { prompt: 'The example door opens.' }))
+    await expect(startFalVideoAutomation('loom-1', 'ep-1', 'node-1'))
       .rejects.toMatchObject({ status: 409, code: 'FAL_SCENE_IMAGE_UNAPPROVED' });
     expect(mocks.connectOverCDP).not.toHaveBeenCalled();
   });
@@ -397,9 +433,7 @@ describe('FableLoom fal.ai browser automation', () => {
       .mockResolvedValueOnce(loomWithImage('scene.png'))
       .mockResolvedValueOnce(loomWithImage('scene.png'))
       .mockResolvedValueOnce(loomWithImage('replacement.png'));
-    const queued = await startFalVideoAutomation('loom-1', 'ep-1', 'node-1', {
-      prompt: 'The example door opens.', aspectRatio: '16:9',
-    });
+    const queued = await startFalVideoAutomation('loom-1', 'ep-1', 'node-1');
 
     const failed = await waitForTerminalJob(queued);
     expect(failed).toMatchObject({
@@ -415,9 +449,7 @@ describe('FableLoom fal.ai browser automation', () => {
     mocks.saveUploadedGalleryVideoBuffer.mockResolvedValueOnce({
       id: 'upload-ab12cd34', filename: 'upload-ab12cd34.webm',
     });
-    const queued = await startFalVideoAutomation('loom-1', 'ep-1', 'node-1', {
-      prompt: 'The example door opens.', aspectRatio: '16:9',
-    });
+    const queued = await startFalVideoAutomation('loom-1', 'ep-1', 'node-1');
 
     const failed = await waitForTerminalJob(queued);
     expect(failed).toMatchObject({
@@ -434,9 +466,7 @@ describe('FableLoom fal.ai browser automation', () => {
       resultError: new Error('result did not appear'),
       errorTexts: ['Daily free limit reached'],
     });
-    const queued = await startFalVideoAutomation('loom-1', 'ep-1', 'node-1', {
-      prompt: 'The example door opens.', aspectRatio: '16:9',
-    });
+    const queued = await startFalVideoAutomation('loom-1', 'ep-1', 'node-1');
 
     const failed = await waitForTerminalJob(queued);
     expect(failed).toMatchObject({
@@ -450,9 +480,7 @@ describe('FableLoom fal.ai browser automation', () => {
   it('rejects an oversized result before buffering it into the media gallery', async () => {
     const { apiResponse } = makeBrowser();
     apiResponse.headers.mockReturnValue({ 'content-length': String((50 * 1024 * 1024) + 1) });
-    const queued = await startFalVideoAutomation('loom-1', 'ep-1', 'node-1', {
-      prompt: 'The example door opens.', aspectRatio: '16:9',
-    });
+    const queued = await startFalVideoAutomation('loom-1', 'ep-1', 'node-1');
 
     const failed = await waitForTerminalJob(queued);
     expect(failed).toMatchObject({ status: 'failed', error: expect.stringContaining('too large') });
@@ -476,8 +504,8 @@ describe('FableLoom fal.ai browser automation', () => {
       episodes: [{
         id: 'ep-1',
         nodes: [
-          { id: 'node-1', image: 'scene.png' },
-          { id: 'node-2', image: 'scene-2.png' },
+          { id: 'node-1', image: 'scene.png', prose: 'One.' },
+          { id: 'node-2', image: 'scene-2.png', prose: 'Two.' },
         ],
       }],
     };
@@ -486,9 +514,7 @@ describe('FableLoom fal.ai browser automation', () => {
       .mockRejectedValueOnce(new UnreadableNameError('scene check failed')) // first job's in-flight scene check
       .mockResolvedValue(loom); // second job's lookup + in-flight scene check
 
-    const firstJob = await startFalVideoAutomation('loom-1', 'ep-1', 'node-1', {
-      prompt: 'Example direction', io: null,
-    });
+    const firstJob = await startFalVideoAutomation('loom-1', 'ep-1', 'node-1');
     expect(firstJob.status).toBe('queued');
     // Let the queue actually attempt (and reject on) the first job before
     // enqueuing the second, so the rejection is in place first. The first
@@ -499,9 +525,7 @@ describe('FableLoom fal.ai browser automation', () => {
     expect(firstResult.status).toBe('failed');
 
     makeBrowser();
-    const secondJob = await startFalVideoAutomation('loom-1', 'ep-1', 'node-2', {
-      prompt: 'Another direction', io: null,
-    });
+    const secondJob = await startFalVideoAutomation('loom-1', 'ep-1', 'node-2');
 
     const settled = await waitForTerminalJob(secondJob);
     expect(settled.status).toBe('completed');
@@ -521,9 +545,7 @@ describe('FableLoom fal.ai browser automation', () => {
         .mockResolvedValueOnce(loomWithImage())
         .mockRejectedValueOnce(new UnreadableNameError('scene check failed'));
 
-      await startFalVideoAutomation('loom-1', 'ep-1', 'node-1', {
-        prompt: 'Example direction', io: null,
-      });
+      await startFalVideoAutomation('loom-1', 'ep-1', 'node-1');
       // Give the queued job's promise chain a full turn to settle (and, if
       // unfixed, to surface as an unhandled rejection) with no other job
       // ever queued afterward.
@@ -542,10 +564,10 @@ describe('FableLoom fal.ai browser automation', () => {
     mocks.saveUploadedGalleryVideoBuffer.mockImplementationOnce(() => new Promise((resolve) => { releaseSave = resolve; }));
     mocks.getLoom.mockResolvedValue({
       id: 'loom-1',
-      episodes: [{ id: 'ep-1', nodes: [{ id: 'node-1', image: 'scene.png' }, { id: 'node-2', image: 'scene.png' }] }],
+      episodes: [{ id: 'ep-1', nodes: [{ id: 'node-1', image: 'scene.png', prose: 'One.' }, { id: 'node-2', image: 'scene.png', prose: 'Two.' }] }],
     });
-    const first = await startFalVideoAutomation('loom-1', 'ep-1', 'node-1', { prompt: 'First', io });
-    const second = await startFalVideoAutomation('loom-1', 'ep-1', 'node-2', { prompt: 'Second', io });
+    const first = await startFalVideoAutomation('loom-1', 'ep-1', 'node-1', { io });
+    const second = await startFalVideoAutomation('loom-1', 'ep-1', 'node-2', { io });
     expect(listActiveFalVideoAutomations('loom-1', 'ep-1').map((job) => job.id)).toEqual([first.id, second.id]);
     expect(listActiveFalVideoAutomations('loom-1', 'other-ep')).toEqual([]);
 
@@ -569,7 +591,7 @@ describe('FableLoom fal.ai browser automation', () => {
     // Yield a macrotask per poll so the never-finishing render loop cannot starve timers.
     mocks.sleep.mockImplementation(() => new Promise((resolve) => setTimeout(resolve, 1)));
     const io = recordingOperatorIo();
-    const queued = await startFalVideoAutomation('loom-1', 'ep-1', 'node-1', { prompt: 'Example', io });
+    const queued = await startFalVideoAutomation('loom-1', 'ep-1', 'node-1', { io });
     await vi.waitFor(() => expect(
       getFalVideoAutomation('loom-1', 'ep-1', 'node-1', queued.id).statusMsg,
     ).toBe('Generating the scene video on fal.ai…'));
@@ -587,7 +609,7 @@ describe('FableLoom fal.ai browser automation', () => {
 
   it('returns terminal jobs unchanged and rejects unknown or mis-scoped cancel targets', async () => {
     makeBrowser();
-    const queued = await startFalVideoAutomation('loom-1', 'ep-1', 'node-1', { prompt: 'Example' });
+    const queued = await startFalVideoAutomation('loom-1', 'ep-1', 'node-1');
     const done = await waitForTerminalJob(queued);
     expect(cancelFalVideoAutomation('loom-1', 'ep-1', 'node-1', queued.id)).toEqual(done);
     expect(() => cancelFalVideoAutomation('loom-1', 'ep-1', 'node-9', queued.id)).toThrow(/not found/);

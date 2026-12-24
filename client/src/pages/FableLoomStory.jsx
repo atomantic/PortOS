@@ -57,9 +57,6 @@ import {
   buildFableLoomVideoRequest,
 } from '../components/fableloom/sceneMediaRequests';
 import { fableLoomMediaReadiness } from '../lib/fableLoomReadiness';
-import { buildFalH3MaxPrompt } from '../lib/falVideoHandoff';
-import { composeStyledPrompt } from '../lib/composeStyledPrompt';
-import { universeStylePreset } from '../lib/universeStylePreset';
 import { LOOM_ORIENTATION, LOOM_STACK_WIDTH } from '../lib/loomLayout';
 import { asFableLoomRenderSettings } from '../../../server/lib/fableLoom/fableLoomProduction.js';
 import { fableLoomBoardPick } from '../../../server/lib/fableLoom/fableLoomBoard.js';
@@ -273,12 +270,6 @@ export default function FableLoomStory({ view = 'graph' }) {
 
   const episode = seriesPlanOpen ? null : loom?.episodes.find((e) => e.id === episodeId) || null;
   const node = episode?.nodes.find((n) => n.id === nodeId) || null;
-  // The fal.ai browser handoff types its prompt straight into fal's form, with no
-  // server compile, so it adds the linked universe and series style itself.
-  const falStylePreset = useMemo(
-    () => universeStylePreset(linkedUniverse, linkedSeries),
-    [linkedSeries, linkedUniverse],
-  );
   const mediaReadiness = useMemo(
     () => fableLoomMediaReadiness(loom, episode),
     [loom, episode],
@@ -486,25 +477,13 @@ export default function FableLoomStory({ view = 'graph' }) {
       toast.error(generationDisabledReason || 'Scene style is not ready');
       return null;
     }
-    const request = buildFableLoomVideoRequest({
-      loom, episodeId, node: targetNode,
-    });
-    const styled = composeStyledPrompt(request.prompt, request.negativePrompt, falStylePreset);
-    const fullPrompt = buildFalH3MaxPrompt(styled.prompt, styled.negativePrompt);
-    const render = asFableLoomRenderSettings(loom?.renderSettings);
     setJob(targetNode.id, 'video', {
       jobId: null,
       source: 'fal-browser',
       status: 'submitting',
       statusMsg: 'Starting fal.ai browser automation…',
     });
-    const queued = await startLoomFalVideo(
-      loom.id,
-      episodeId,
-      targetNode.id,
-      { prompt: fullPrompt, aspectRatio: render.aspectRatio },
-      { silent: true },
-    ).catch((error) => {
+    const queued = await startLoomFalVideo(loom.id, episodeId, targetNode.id, { silent: true }).catch((error) => {
       setJob(targetNode.id, 'video', {
         jobId: null,
         source: 'fal-browser',
@@ -518,7 +497,7 @@ export default function FableLoomStory({ view = 'graph' }) {
     setJob(targetNode.id, 'video', { ...queued, jobId: queued.id });
     toast.success(queued.status === 'queued' ? 'fal.ai scene video queued' : 'fal.ai scene video already running');
     return queued;
-  }, [episodeId, falStylePreset, generationDisabledReason, loom, mediaReadiness.reason, mediaWorkflowBlocked, scopeMediaJob, styleContextLoading, styleContextUnavailable]);
+  }, [episodeId, generationDisabledReason, loom, mediaReadiness.reason, mediaWorkflowBlocked, scopeMediaJob, styleContextLoading, styleContextUnavailable]);
 
   const cancelFalSceneVideo = useCallback(async (targetNode, job) => {
     const targetLoomId = loom.id;

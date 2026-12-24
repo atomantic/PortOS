@@ -94,10 +94,8 @@ export const deleteLoomNode = (id, episodeId, nodeId, options = {}) => request(n
   method: 'DELETE', ...options,
 });
 
-export const startLoomFalVideo = (id, episodeId, nodeId, body, options = {}) =>
-  request(nodePath(id, episodeId, nodeId, '/fal-video'), {
-    method: 'POST', body: JSON.stringify(body), ...options,
-  });
+export const startLoomFalVideo = (id, episodeId, nodeId, options = {}) =>
+  request(nodePath(id, episodeId, nodeId, '/fal-video'), { method: 'POST', ...options });
 
 export const getLoomFalVideo = (id, episodeId, nodeId, jobId, options = {}) =>
   request(nodePath(id, episodeId, nodeId, `/fal-video/${encodeURIComponent(jobId)}`), options);
