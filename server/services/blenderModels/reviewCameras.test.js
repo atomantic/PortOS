@@ -1,6 +1,13 @@
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import sharp from 'sharp';
 import { describe, expect, it } from 'vitest';
+import { execFileSync } from '../../lib/childProcess.js';
 import { BLENDER_MODEL_FIXED_VIEWS, reviewFrameMeters, reviewViews } from './reviewCameras.js';
 
+const BLENDER = ['/Applications/Blender.app/Contents/MacOS/Blender', '/usr/bin/blender'].find((path) => existsSync(path));
 const SIZE = { x: 0.4, y: 0.2, z: 0.6 };
 const byId = (views) => Object.fromEntries(views.map((view) => [view.id, view]));
 const dot = (a, b) => a.reduce((sum, value, axis) => sum + value * b[axis], 0);
@@ -44,3 +51,32 @@ describe('review cameras', () => {
     expect(reviewViews(SIZE, [{ id: 'camera-c', orbit: { ...orbit, target: null } }]).at(-1).location).toEqual([0.5, 0, 0.3]);
   });
 });
+
+it.skipIf(!BLENDER)('shows a flat glossy part that faces the camera in its own color', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'blender-review-'));
+  const run = (...args) => execFileSync(BLENDER, ['--background', '--factory-startup', '--disable-autoexec', '--python-exit-code', '1', ...args], { timeout: 60_000 });
+  try {
+    const blend = join(dir, 'model.blend');
+    writeFileSync(join(dir, 'plate.py'), `
+import bpy
+plate = bpy.data.objects["Cube"]
+plate.location, plate.scale = (0, 0, 0.3), (0.2, 0.1, 0.3)
+paint = bpy.data.materials.new("paint")
+paint.use_nodes = True
+shader = next(node for node in paint.node_tree.nodes if node.type == "BSDF_PRINCIPLED")
+shader.inputs["Base Color"].default_value = (0.6, 0.02, 0.02, 1.0)
+shader.inputs["Roughness"].default_value = 0.2
+plate.data.materials.clear()
+plate.data.materials.append(paint)
+bpy.ops.wm.save_as_mainfile(filepath=${JSON.stringify(blend)})
+`);
+    run('--python', join(dir, 'plate.py'));
+    writeFileSync(join(dir, 'job.json'), JSON.stringify({ mode: 'review', blend, out: dir, size: 64, looks: ['textured'], views: [byId(reviewViews(SIZE)).front] }));
+    run('--python', fileURLToPath(new URL('./py/portos_model_driver.py', import.meta.url)), '--', join(dir, 'job.json'));
+    const { dominant } = await sharp(await sharp(join(dir, 'front-textured.png')).extract({ left: 28, top: 28, width: 8, height: 8 }).toBuffer()).stats();
+    expect(dominant.r).toBeGreaterThan(150);
+    expect(Math.max(dominant.g, dominant.b)).toBeLessThan(90);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}, 130_000);
