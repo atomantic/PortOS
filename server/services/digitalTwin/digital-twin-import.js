@@ -16,7 +16,7 @@ import {
   getGapRecommendations,
   parseTraitsResponse
 } from './digital-twin-analysis.js';
-import { documentFilenameSchema } from '../../lib/digitalTwinSchemas.js';
+import { documentCategoryEnum, documentFilenameSchema } from '../../lib/digitalTwinSchemas.js';
 
 /**
  * Parse Goodreads CSV export
@@ -464,7 +464,10 @@ export async function analyzeImportedData(source, rawData, providerId, model) {
  * Save imported analysis as a document
  */
 export async function saveImportAsDocument(source, suggestedDoc) {
-  const { title, category, content } = suggestedDoc;
+  const { content } = suggestedDoc;
+  // A model may have written these: keep them inside what documentMetaSchema accepts.
+  const title = typeof suggestedDoc.title === 'string' ? suggestedDoc.title.slice(0, 200) : '';
+  const category = documentCategoryEnum.safeParse(suggestedDoc.category).data ?? 'enrichment';
   const filename = documentFilenameSchema.parse(suggestedDoc.filename);
 
   // Check if document already exists
@@ -473,13 +476,13 @@ export async function saveImportAsDocument(source, suggestedDoc) {
 
   if (existingDoc) {
     // Update existing document
-    return updateDocument(existingDoc.id, { content, title });
+    return updateDocument(existingDoc.id, { content, title: title || undefined });
   }
 
   // Create new document
   return createDocument({
     filename,
-    title,
+    title: title || filename.replace(/\.md$/i, '').slice(0, 200),
     category,
     content,
     enabled: true,
@@ -610,7 +613,7 @@ export async function analyzeAssessment(content, { providerId, model, effort } =
     const result = await saveImportAsDocument('interview', {
       filename,
       title: doc.title || filename.replace('.md', ''),
-      category: doc.category || 'enrichment',
+      category: doc.category,
       content: doc.content
     }).catch(() => null);
     if (!result) {

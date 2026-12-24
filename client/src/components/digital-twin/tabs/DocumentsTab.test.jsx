@@ -273,3 +273,27 @@ describe('DocumentsTab behavioral tests', () => {
     expect(screen.queryByRole('option', { name: 'Behavioral Tests' })).toBeNull();
   });
 });
+
+describe('DocumentsTab document stored with an unknown category', () => {
+  it('lists it under Enrichment, where it can be opened, edited, switched off and deleted', async () => {
+    vi.clearAllMocks();
+    const stray = { ...DOC, title: 'Reading Notes', category: 'literature' };
+    getDigitalTwinDocuments.mockResolvedValue([stray]);
+    getDigitalTwinDocument.mockResolvedValue(stray);
+    updateDigitalTwinDocument.mockImplementation(async (_id, patch) => ({ ...stray, ...patch }));
+    deleteDigitalTwinDocument.mockResolvedValue({});
+    const user = userEvent.setup();
+    renderTab();
+
+    await user.click(await screen.findByRole('button', { name: /Reading Notes/ }));
+    await user.type(await screen.findByLabelText('Soul document'), ' edited');
+    expect(screen.getAllByText('Enrichment')).toHaveLength(2);
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    expect(updateDigitalTwinDocument).toHaveBeenLastCalledWith('doc-1', { content: 'original edited' });
+    await user.click(screen.getByRole('button', { name: 'Disable in Twin prompts' }));
+    expect(updateDigitalTwinDocument).toHaveBeenLastCalledWith('doc-1', { enabled: false });
+    await user.click(screen.getByRole('button', { name: 'Delete' }));
+    await user.click(screen.getByRole('button', { name: /^(Yes|Confirm|Delete)$/ }));
+    expect(deleteDigitalTwinDocument).toHaveBeenCalledWith('doc-1');
+  });
+});
