@@ -318,6 +318,7 @@ vi.mock('../components/media/FilmShotFilingChip', () => ({ default: () => null }
 vi.mock('../components/media/MusicVideoShotFilingChip', () => ({ default: () => null }));
 vi.mock('../components/media/StylePresetPicker', () => ({ default: () => null }));
 vi.mock('../components/media/MediaJobsQueue', () => ({ default: () => null }));
+vi.mock('../components/meatspace/post/RenderPracticeOffer.jsx', () => ({ default: () => null }));
 vi.mock('../components/imageGen/LoraPicker', () => ({
   default: (props) => { state.loraPicker = props; return null; },
 }));

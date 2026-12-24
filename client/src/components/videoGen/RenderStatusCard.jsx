@@ -26,6 +26,7 @@
  */
 import { AlertTriangle, Check, Film, MonitorOff } from '../icons';
 import BrailleSpinner from '../BrailleSpinner';
+import RenderPracticeOffer from '../meatspace/post/RenderPracticeOffer.jsx';
 import Banner from '../ui/Banner';
 import ProgressBar from '../ui/ProgressBar';
 import { useTimeTick } from '../../hooks/useTimeTick';
@@ -63,9 +64,10 @@ export default function RenderStatusCard({
 
   return (
     <div className="bg-port-card border border-port-border rounded-xl p-4 space-y-3">
-      <div className="flex items-center justify-between gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-xs font-medium text-gray-400 uppercase tracking-wide">Render status</h2>
         <div className="flex items-center gap-2 text-xs">
+          {generating && <RenderPracticeOffer />}
           {generating && <RenderElapsed startedAt={startedAt} />}
           {progressPct != null && <span className="font-mono text-port-accent">{progressPct}%</span>}
         </div>

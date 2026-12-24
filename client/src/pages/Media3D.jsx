@@ -12,6 +12,7 @@ import NewBlenderModelForm from '../components/blenderModels/NewBlenderModelForm
 import ListLoadError from '../components/ui/ListLoadError';
 import Pill from '../components/ui/Pill';
 import StopRunButton from '../components/media/StopRunButton';
+import RenderPracticeOffer from '../components/meatspace/post/RenderPracticeOffer.jsx';
 import { useSocketResource } from '../hooks/useSocketResource';
 import { useModelLifecycle } from '../hooks/useModelLifecycle';
 import { useImageTo3dTargets } from '../hooks/useImageTo3dTargets';
@@ -303,9 +304,12 @@ export default function Media3D() {
                   <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" /> {genError}
                 </p>
               ) : (
-                <p role={genWaitingFor ? 'status' : undefined} className="text-xs text-gray-500">
-                  {genWaitingFor || (generating ? 'Rendering on-device — this takes a few minutes.' : (generateGatedReason || 'Ready to render on-device.'))}
-                </p>
+                <div className="flex w-full flex-wrap items-center gap-x-2">
+                  <p role={genWaitingFor ? 'status' : undefined} className="text-xs text-gray-500">
+                    {genWaitingFor || (generating ? 'Rendering on-device — this takes a few minutes.' : (generateGatedReason || 'Ready to render on-device.'))}
+                  </p>
+                  {generating && <RenderPracticeOffer />}
+                </div>
               )}
             </div>
 
