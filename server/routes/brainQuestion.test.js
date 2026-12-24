@@ -37,7 +37,7 @@ vi.mock('../services/musicVideo/projects/projects.js', () => ({ listProjectField
 vi.mock('../services/identity.js', () => ({ getGoals: async () => ({ goals: state.goals }) }));
 vi.mock('../services/autobiography.js', () => ({ getPromptSuggestions: async () => state.prompts }));
 vi.mock('../services/instanceFeatures.js', () => ({ isInstanceFeatureEnabled: async () => state.autobiography }));
-vi.mock('../services/userTimezone.js', () => ({ userLocalToday: async () => new Date().toISOString().slice(0, 10), getUserTimezone: async () => 'UTC' }));
+vi.mock('../services/userTimezone.js', () => ({ userLocalToday: async () => new Date().toISOString().slice(0, 10), getUserTimezone: async () => state.timezone }));
 vi.mock('../services/reviewQueueTriageStore.js', () => ({ listReviewQueueTriage: async () => state.triage }));
 
 import routes from './brainQuestion.js';
@@ -57,7 +57,7 @@ const old = (n) => `2025-01-0${n}T00:00:00.000Z`;
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-03-01T12:00:00.000Z') });
   Object.assign(state, {
-    meta: {}, projects: [], ideas: [], matches: [], catalog: [], videos: [], goals: [], prompts: [], linked: [], undone: [], triage: [], autobiography: false,
+    meta: {}, projects: [], ideas: [], matches: [], catalog: [], videos: [], goals: [], prompts: [], linked: [], undone: [], triage: [], autobiography: false, timezone: 'UTC',
   });
 });
 afterEach(() => vi.useRealTimers());
@@ -137,14 +137,21 @@ describe('GET /api/brain/question', () => {
   it('asks about a creative goal only when a video was finished after its last check-in', async () => {
     const video = (id, createdAt, status = 'complete') => ({ id, name: `Video ${id}`, createdAt, status });
     state.goals = [
-      { id: 'g1', title: 'Make films', status: 'active', category: 'creative', createdDate: '2025-01-01', checkIns: [{ date: '2025-06-01' }] },
+      { id: 'g1', title: 'Make films', status: 'active', category: 'creative', createdDate: '2025-01-01', checkIns: [{ date: '2025-06-01', progressPct: 10 }] },
       { id: 'g2', title: 'Run', status: 'active', category: 'health', createdDate: '2025-01-01' },
     ];
     state.videos = [video('before', '2025-05-01T00:00:00.000Z'), video('draft', '2025-07-01T00:00:00.000Z', 'draft')];
     expect(await ask()).toBeNull();
     state.videos.push(video('same-day', '2025-06-01T18:00:00.000Z'), video('after', '2025-08-01T00:00:00.000Z'), video('later', '2025-09-01T00:00:00.000Z'));
     expect(await ask()).toMatchObject({ id: 'goal:g1', answers: [], summary: 'Since your last check-in you made “Video later” and 1 more.', link: { to: '/goals/list/g1' } });
-    state.goals[0].checkIns.push({ date: '2026-03-01' });
+    // PortOS's own assessment is no news from the user.
+    state.goals[0].checkIns.push({ id: 'ci-1', date: '2026-02-01', status: 'behind' });
+    expect(await ask()).toMatchObject({ id: 'goal:g1' });
+    state.goals[0].progressLog = [{ id: 'prog-1', date: '2025-09-02', note: 'Finished it' }];
+    expect(await ask()).toBeNull();
+    // The evening of 2 September in Los Angeles is 3 September in UTC.
+    state.videos.push(video('evening', '2025-09-03T03:00:00.000Z'));
+    state.timezone = 'America/Los_Angeles';
     expect(await ask()).toBeNull();
   });
 

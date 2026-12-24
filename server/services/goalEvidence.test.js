@@ -73,6 +73,12 @@ describe('readGoalEvidence', () => {
     expect(await updated('2026-03-02T09:30:00.000Z')).toBeUndefined();
   });
 
+  it('starts at a logged progress entry', async () => {
+    store.tracks = [track('before', '2026-03-01T20:00:00.000Z'), track('after', '2026-03-05T20:00:00.000Z')];
+    const progressLog = [{ id: 'prog-1', date: '2026-03-03', note: 'Two hours' }];
+    expect(await readGoalEvidence([goal({ progressLog })])).toMatchObject({ g: { sinceCheckIn: true, areas: [{ area: 'music', count: 1 }] } });
+  });
+
   it('reports a failed count as null beside the counts that worked', async () => {
     store.videos = new Error('connection refused');
     store.tracks = [track('new', '2026-03-02T10:00:00.000Z')];

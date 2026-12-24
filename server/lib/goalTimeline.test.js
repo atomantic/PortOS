@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { goalTimeline } from './goalTimeline.js';
+import { goalStall, goalTimeline } from './goalTimeline.js';
 
 describe('goalTimeline', () => {
   it('merges history and dated check-ins oldest first, one value per day', () => {
@@ -17,6 +17,17 @@ describe('goalTimeline', () => {
       points: [{ date: '2026-02-01', value: 0 }, { date: '2026-03-01', value: 35 }],
       lastUpdateAt: '2026-04-01',
     });
+  });
+
+  it('counts a logged entry as an update without a number', () => {
+    const now = Date.now();
+    const daysAgo = (days) => new Date(now - days * 86_400_000).toISOString();
+    const goal = { createdAt: daysAgo(90), progressHistory: [{ date: daysAgo(40).slice(0, 10), value: 30, timestamp: daysAgo(40) }] };
+    const logged = (days) => ({ ...goal, progressLog: [{ id: 'prog-1', date: daysAgo(days).slice(0, 10), note: 'Two hours', durationMinutes: 120 }] });
+    expect(goalStall(goal).stalledAt).toBeLessThan(now);
+    expect(goalStall(logged(0)).stalledAt).toBeGreaterThan(now);
+    expect(goalStall(logged(21)).stalledAt).toBeLessThan(now);
+    expect(goalTimeline(logged(0)).points).toEqual(goalTimeline(goal).points);
   });
 
   it('skips unusable dates and values instead of passing them on', () => {
