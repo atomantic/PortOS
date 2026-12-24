@@ -501,7 +501,7 @@ function DrillCard({ type, meta, drillConfig, enabled, accent, onToggle, onUpdat
     <div className={`bg-port-card border rounded-lg p-4 transition-colors ${
       enabled ? activeBorder : 'border-port-border/50'
     }`}>
-      <div className="flex items-center justify-between mb-3">
+      <div className="flex items-center justify-between gap-3 mb-3">
         <div>
           <h3 className="text-white font-medium">{label}</h3>
           <p className="text-gray-500 text-xs">{DRILL_DESCRIPTIONS[type]}</p>

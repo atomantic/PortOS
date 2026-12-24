@@ -245,8 +245,8 @@ export default function ReviewTab({ accounts = [] }) {
                         />
                       )}
                       <div className="min-w-0 flex-1">
-                        <div className="flex items-center gap-2">
-                          <span className={`text-sm font-medium ${isSkipped ? 'line-through text-gray-500' : 'text-white'}`}>
+                        <div className="flex min-w-0 items-center gap-2">
+                          <span className={`min-w-0 break-words text-sm font-medium ${isSkipped ? 'line-through text-gray-500' : 'text-white'}`}>
                             {event.title}
                           </span>
                           {event.matchingGoals?.length > 0 && (
