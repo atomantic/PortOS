@@ -43,7 +43,7 @@ export async function prepareItem({ projectId, input, source, record, ask, signa
     if (step.kind === 'done') return null;
     if (step.kind === 'save') throw new Error('The model changed. Save it from the item card.');
     if (step.kind === 'build') {
-      const context = await modelerContext(catalogId);
+      const context = await modelerContext(catalogId, await getWorldProject(projectId));
       const prompt = await buildModelerPrompt(context);
       const screenshots = context.images.map((image) => image.path);
       await record({ stage: null, prompt, images: context.images.map(({ label, mediaKey }) => ({ label, mediaKey })) });

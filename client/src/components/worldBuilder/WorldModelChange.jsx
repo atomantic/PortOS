@@ -1,0 +1,40 @@
+/** Change a finished model in the person's own words: the AI edits the model there is, and the model stays in use until the changed one is ready. */
+import { useState } from 'react';
+import FormField from '../ui/FormField';
+import LimitedTextarea, { isTextOverLimit } from '../ui/LimitedTextarea';
+import { inputCls, labelCls } from '../musicVideo/blender/blenderStyles.js';
+import { Link } from '../../lib/router/index.js';
+import { runRoleProblem, worldProjectPath } from '../../lib/worldBuilder.js';
+import { startWorldRun } from '../../services/apiWorldBuilder.js';
+
+const CHANGE_LIMIT = 2000;
+
+export default function WorldModelChange({ project, subject, act, locked, tone }) {
+  const { catalogId, item: { model } } = subject;
+  const last = (project.runs || []).findLast((run) => run.brief && run.target?.catalogId === catalogId);
+  // A change that did not finish comes back as typed, to try again or reword.
+  const [text, setText] = useState(last && last.status !== 'complete' ? last.brief : '');
+  const problem = project.tool.ready ? runRoleProblem(project, 'build') : 'Blender is not ready on this machine.';
+  const suggestions = model.findings.map((f) => `${f.summary} ${f.suggestedFix}`.trim()).join('\n');
+  return (
+    <form className="space-y-2" onSubmit={(event) => {
+      event.preventDefault();
+      act(() => startWorldRun(project.id, { kind: 'build', target: { type: 'concept', catalogId }, brief: text.trim() }, { silent: true }));
+    }}>
+      <FormField label="What should change?" labelClassName={labelCls}>
+        <LimitedTextarea value={text} limit={CHANGE_LIMIT} rows={2} disabled={locked} placeholder="Make the legs longer and the hat red"
+          className={`${inputCls} pointer-coarse:text-base`} onChange={(event) => setText(event.target.value)} />
+      </FormField>
+      <div className="flex flex-wrap items-center gap-2">
+        <button type="submit" className={`port-btn port-btn-${tone}`} disabled={locked || Boolean(problem) || !text.trim() || isTextOverLimit(text, CHANGE_LIMIT)}>Change the model</button>
+        {suggestions && !text.includes(suggestions) && <button type="button" className="port-btn port-btn-secondary" disabled={locked}
+          onClick={() => setText([text.trim(), suggestions].filter(Boolean).join('\n'))}>Use the suggestions</button>}
+      </div>
+      {problem && <p className="text-port-warning">{problem} <Link className="underline" to={worldProjectPath(project.id, 'settings')}>Open settings</Link></p>}
+      <p className="text-xs text-port-text-muted">
+        {model.shared ? 'This model was made elsewhere, so the change goes into a copy for this item. ' : 'The rest of the model is kept. '}
+        You can use the model you have until the changed one is ready. Blender runs AI-written code with your permissions.
+      </p>
+    </form>
+  );
+}

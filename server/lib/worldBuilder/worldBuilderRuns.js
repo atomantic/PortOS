@@ -162,6 +162,8 @@ export const HAND_PARTS = Object.freeze(['hand_left', 'hand_right']);
 // How far a rig may change the declared size of the model it rigs.
 const RIG_SIZE_TOLERANCE = 0.02;
 const AXES = ['x', 'y', 'z'];
+const partIds = (report) => new Set((report?.describe?.parts || []).map((part) => part.id));
+const playable = (report) => new Set((report?.checks?.motion?.actions || []).filter((action) => !action.error).map((action) => action.id));
 
 /**
  * The errors a clean rig build still has for World Builder, as build findings:
@@ -174,11 +176,11 @@ export function rigFindings({ type, report, size }) {
   const described = report?.describe;
   const motion = report?.checks?.motion;
   if (!motion?.controls?.length) add('rig-no-controls', 'describe() declares no control the build could rig, so nothing on the model moves.');
-  const actions = new Set((motion?.actions || []).filter((action) => !action.error).map((action) => action.id));
+  const actions = playable(report);
   if (type === 'character') {
     const missing = CAST_ACTIONS.filter((id) => !actions.has(id));
     if (missing.length) add('rig-actions-missing', `A cast member needs the actions ${CAST_ACTIONS.join(', ')}; missing or not evaluated: ${missing.join(', ')}.`);
-    const parts = new Set((described?.parts || []).map((part) => part.id));
+    const parts = partIds(report);
     const hands = HAND_PARTS.filter((id) => !parts.has(id));
     if (hands.length) add('rig-hands-missing', `A cast member needs a part per hand, named ${HAND_PARTS.join(' and ')}; missing: ${hands.join(', ')}.`);
   } else if (!actions.size) add('rig-actions-missing', 'Declare at least one action that uses what moves on it, such as open.');
@@ -188,4 +190,11 @@ export function rigFindings({ type, report, size }) {
     add('rig-size-changed', `Rigging must keep the model's size; sizeMeters changed on ${changed.join(', ')} (was ${AXES.map((a) => size[a]).join(' x ')} m).`);
   }
   return findings;
+}
+
+/** The errors a clean build of a changed model still has: an action it could play, or a hand scenes use, is gone. */
+export function changeFindings(before, after) {
+  const [actions, parts] = [playable(after), partIds(after)];
+  const lost = [...[...playable(before)].filter((id) => !actions.has(id)), ...HAND_PARTS.filter((id) => partIds(before).has(id) && !parts.has(id))];
+  return lost.length ? [{ severity: 'error', code: 'change-lost-motion', message: `The model had ${lost.join(', ')} before the change. Keep its actions, its controls and its hand parts.` }] : [];
 }

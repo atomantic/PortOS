@@ -656,6 +656,8 @@ describe('World Builder asset build (#25620)', () => {
       { publishable: false, findings: [{ severity: 'error', code: 'SIZE_MISMATCH', message: 'Height is 2.1 m, declared 0.5 m' }, { severity: 'note', code: 'INFO', message: 'fine' }] },
       { publishable: true, findings: [] },
     ];
+    world.items.lamp.payload.description = 'Brass, with a cone shade.';
+    project().style.styleSnapshot = { universe: null, moodBoard: { id: 'mb-1', name: 'Offices', text: 'brass and green baize' }, capturedAt: '2026-01-01T00:00:00.000Z' };
     const replies = [answer(MODEL_PY, { mapsUsed: { side: { normals: 'n1.png' } }, notes: 'Used the side normals.' }), answer(MODEL_PY.replace('pass', 'return None'), { notes: 'Fixed the height.' })];
     say(() => replies.shift());
 
@@ -668,6 +670,9 @@ describe('World Builder asset build (#25620)', () => {
     expect(first).toMatchObject({ model: 'gpt-5.5', effort: 'high', toolFree: true, allowFallback: false, source: 'world-builder-build' });
     expect(first.screenshots).toEqual(['/example/images/front.png', '/example/images/side.png', '/example/images/n1.png']);
     expect(first.prompt).toContain('Real-world size: height 0.5 m');
+    expect(first.prompt).toContain('How it looks: Brass, with a cone shade.');
+    expect(first.prompt).toContain('World: Study');
+    expect(first.prompt).toContain('Mood board "Offices": brass and green baize');
     expect(first.prompt).toContain('def describe(ctx)');
     expect(second.prompt).toContain('SIZE_MISMATCH: Height is 2.1 m, declared 0.5 m');
     expect(second.prompt).not.toContain('INFO: fine');
@@ -807,6 +812,9 @@ describe('World Builder asset build (#25620)', () => {
       ...['front', 'right', 'back', 'left', 'three-quarter'].map((view) => `/example/renders/${first.id}/${view}-textured.png`)]);
     expect(calls[1].prompt).toContain('7. render of the model from the three-quarter');
     expect(calls[2].prompt).toContain('[major] shade: The shade is a cylinder');
+    // The next round shows the modeler what it built, after the pictures it built from.
+    expect(calls[2].screenshots).toEqual([...calls[0].screenshots, ...calls[1].screenshots.slice(2)]);
+    expect(calls[2].prompt).toContain('8. render of the model from the three-quarter');
     expect(model.publishedBuildId).toBe(second.id);
     expect(lastRun()).toMatchObject({ status: 'complete', publishedBuildId: second.id, reviewer: { providerId: 'codex' } });
     expect(lastRun().attempts.map((a) => a.review.verdict)).toEqual(['needs-work', 'pass']);
@@ -1288,14 +1296,64 @@ describe('World Builder asset build (#25620)', () => {
       expect(blender.uploads[0].library).toEqual({ builtFrom: null, motion: { controls: ['elbow_r', 'knee_l'], actions: ['walk', 'sit', 'reach', 'carry'] } });
     });
 
+    it('changes the published model as the person asks, checks the result against the request and keeps what the model could play', async () => {
+      const { files, publishedBuildId, builds } = blender.models.get(KIM_MODEL);
+      files['model.py'] = RIGGED_PY;
+      blender.hashOf = () => 'src-1';
+      builds[0].report = rigReport();
+      Object.assign(world.rows.get(ID).concepts.find((c) => c.catalogId === 'kim'), { rigRunId: 'run-rig', rigActions: ['walk', 'sit', 'reach', 'carry'] });
+      const change = { kind: 'build', target: kim, brief: 'Make the legs longer.' };
+      const LONGER_PY = RIGGED_PY.replace('pass', 'legs = 1.1');
+      const missed = { verdict: 'needs-work', findings: [{ severity: 'blocker', target: 'legs', summary: 'The legs are as they were.', suggestedFix: 'Lengthen them.' }] };
+      blender.reports = [rigReport({ actions: ['sit', 'reach', 'carry'], parts: ['torso', 'hand_right'] }), rigReport(), rigReport({ size: { ...SIZE, z: 1.8 } })];
+      say(answer(LONGER_PY, { notes: 'Longer legs.' }), [missed]);
+
+      const preview = await request(app).post(`${BASE}/${ID}/runs/compose`).send(change);
+      const started = await request(app).post(`${BASE}/${ID}/runs`).send(change);
+      expect(started.status, JSON.stringify(started.body)).toBe(200);
+      expect(started.body.runs.at(-1)).toMatchObject({ brief: change.brief, prompt: preview.body.prompt });
+      expect(started.body.conceptItems.find((c) => c.catalogId === 'kim').item.path.status).toBe('Changing the model');
+      await settled();
+
+      const calls = runPromptThroughProvider.mock.calls.map(([args]) => args);
+      expect(calls.map((c) => c.source)).toEqual(['world-builder-change', 'world-builder-change', 'world-builder-change-review', 'world-builder-change', 'world-builder-change-review']);
+      const pictures = (buildId) => ['front', 'right', 'back', 'left', 'three-quarter'].map((view) => `/example/renders/${buildId}/${view}-textured.png`);
+      const made = blender.models.get(KIM_MODEL).builds.slice(1).map((b) => b.id);
+      // The modeler starts from the model as it is, and sees it; no map of the pictures it was built from.
+      expect(calls[0].prompt).toContain('What to change: Make the legs longer.');
+      expect(calls[0].prompt).toContain(RIGGED_PY.trim());
+      expect(calls[0].prompt).toContain('2. the model before the change from the front');
+      expect(calls[0].prompt).not.toMatch(/depth map|desk lamp/);
+      expect(calls[0].screenshots).toEqual(['/example/images/kim-front.png', ...pictures(publishedBuildId)]);
+      expect(calls[1].prompt).toContain('change-lost-motion: The model had walk, hand_left before the change.');
+      // The reviewer is told what was asked and shown the model before and after.
+      expect(calls[2].prompt).toContain('The person asked for this change: Make the legs longer.');
+      expect(calls[2].screenshots).toEqual([...calls[0].screenshots, ...pictures(made[1])]);
+      expect(calls[3].prompt).toContain('[blocker] legs: The legs are as they were.');
+      expect(calls[3].screenshots).toEqual(calls[2].screenshots);
+
+      expect(lastRun()).toMatchObject({ kind: 'build', status: 'complete', publishedBuildId: made[2], notes: 'Longer legs.', rigActions: ['walk', 'sit', 'reach', 'carry'] });
+      expect(blender.models.get(KIM_MODEL)).toMatchObject({ publishedBuildId: made[2], files: { 'model.py': LONGER_PY } });
+      // Made from the model there was, so it is as up to date with the views as that one, and still rigged.
+      expect(blender.uploads[0].library).toEqual({ builtFrom: { front: 'kim-front-old.png' }, motion: { controls: ['elbow_r', 'knee_l'], actions: ['walk', 'sit', 'reach', 'carry'] } });
+      expect(project().concepts.find((c) => c.catalogId === 'kim')).toMatchObject({ modelBuildId: lastRun().id, rigRunId: 'run-rig', rigActions: ['walk', 'sit', 'reach', 'carry'] });
+    });
+
+    it('refuses a change without a model to change, and words for a job that changes none', async () => {
+      const start = (body) => request(app).post(`${BASE}/${ID}/runs`).send(body);
+      expect((await start({ kind: 'build', target: lamp, brief: 'Taller.' })).body.code).toBe('WORLD_MODEL_MISSING');
+      expect((await start({ kind: 'review', target: lamp, brief: 'Taller.' })).status).toBe(400);
+      expect(runPromptThroughProvider).not.toHaveBeenCalled();
+    });
+
     it('refuses an environment, an unbuilt concept, a model whose source changed since publishing, and a second run on the concept', async () => {
       world.items.hall = { id: 'hall', name: 'Hall', type: 'place', payload: {} };
       world.rows.get(ID).concepts.push({ catalogId: 'hall', type: 'place', approved: true, modelBuildId: null });
       const start = (target) => request(app).post(`${BASE}/${ID}/runs`).send({ kind: 'rig', target });
       expect((await start({ type: 'concept', catalogId: 'hall' })).body.code).toBe('WORLD_RIG_TYPE');
-      expect((await start(lamp)).body.code).toBe('WORLD_RIG_NO_MODEL');
+      expect((await start(lamp)).body.code).toBe('WORLD_MODEL_MISSING');
       blender.models.get(KIM_MODEL).files['model.py'] = 'edited by hand';
-      expect((await start(kim)).body.code).toBe('WORLD_RIG_SOURCE_CHANGED');
+      expect((await start(kim)).body.code).toBe('WORLD_MODEL_SOURCE_CHANGED');
       blender.models.get(KIM_MODEL).files['model.py'] = MODEL_PY;
       let release;
       runPromptThroughProvider.mockImplementationOnce(() => new Promise((_resolve, reject) => { release = reject; }));

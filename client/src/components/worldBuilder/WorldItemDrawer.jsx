@@ -15,10 +15,11 @@ import { publishBlenderModelBuild } from '../../services/apiBlenderModels.js';
 import useAsyncAction from '../../hooks/useAsyncAction';
 import { ItemLinks, ItemStatus, NextStep } from './WorldItemCard';
 import { SizeFields } from './WorldItemForm';
+import WorldModelChange from './WorldModelChange';
 
 const labels = { front: 'Front', side: 'Side', back: 'Back', sheet: 'Reference sheet', 'three-quarter': 'Three-quarter', right: 'Right', left: 'Left', top: 'Top', bottom: 'Bottom' };
 
-function ModelPictures({ model, locked, refresh }) {
+function ModelPictures({ model, locked, refresh, children }) {
   const [choice, setChoice] = useState(null);
   const [publish, saving] = useAsyncAction(async () => {
     await publishBlenderModelBuild(model.id, choice, { silent: true });
@@ -42,12 +43,13 @@ function ModelPictures({ model, locked, refresh }) {
       <div className="space-y-2 rounded-lg bg-port-success/10 p-3">
         <h3 className="font-medium">You can use this model in Scene.</h3>
         {model.findings.length ? <>
-          <p>Compare the suggestions with the pictures. To make a change, adjust the views or size, then choose Make a new model under More.</p>
+          <p>The check suggests:</p>
           <ul className="list-disc space-y-1 pl-4">{model.findings.map((f, index) => (
             <li key={`${f.target}-${index}`}>{f.summary} {f.suggestedFix}</li>
           ))}</ul>
         </> : <p>{model.checked ? 'The check found nothing to change.' : 'The build passed. No visual check is available for this build.'}</p>}
       </div>
+      {children}
       {model.earlier.length > 0 && <details>
         <summary className="cursor-pointer text-port-accent">Other builds</summary>
         {model.earlier.map((build, index) => (
@@ -82,7 +84,9 @@ function ItemDetails(props) {
   return (
     <div className="@container min-w-0 space-y-5 break-words text-sm">
       <ItemStatus item={item} inDrawer />
-      {item.model && <ModelPictures key={item.model.buildId} model={item.model} locked={locked} refresh={refresh} />}
+      {item.model && <ModelPictures key={item.model.buildId} model={item.model} locked={locked} refresh={refresh}>
+        <WorldModelChange project={project} subject={subject} act={act} locked={locked || dirty} tone={showButton || dirty ? 'secondary' : 'primary'} />
+      </ModelPictures>}
       {showButton && <div className="space-y-2">
         {item.path.action === 'prepare' && <p className="text-xs text-port-text-muted">Blender uses AI-written code with your permissions. Only build items you trust.</p>}
         <NextStep {...props} tone="primary" edited={dirty} />
@@ -98,7 +102,7 @@ function ItemDetails(props) {
               onChange={(e) => setDraft({ ...draft, description: e.target.value })} />
           </FormField>
           <h3 className="font-medium">Real size in meters{item.estimated && ' (AI estimate)'}</h3>
-          {item.model && <p className="text-xs text-port-text-muted">To use a different size, save it here, then choose More and Make a new model on the card.</p>}
+          {item.model && <p className="text-xs text-port-text-muted">To use a different size, save it here, then ask for it under What should change?</p>}
           <SizeFields value={Object.hasOwn(draft, 'dimensions') ? draft.dimensions : item.dimensions}
             onChange={(dimensions) => setDraft({ ...draft, dimensions })} />
           {dirty && <div className="flex flex-wrap items-center gap-2">

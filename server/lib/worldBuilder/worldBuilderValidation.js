@@ -170,10 +170,11 @@ export const putWorldRolesSchema = z.partialRecord(role, agentInput.nullable())
 
 /** Start a run. `agent` overrides the role's assigned agent for this run only. */
 export const WORLD_BRIEF_MAX = 2000;
+const brief = z.string().trim().min(1).max(WORLD_BRIEF_MAX);
 // A concept run designs new subjects from a brief (optionally of one type); the others act on a linked concept.
 const conceptRunInput = z.object({
   kind: z.literal('concept'),
-  brief: z.string().trim().min(1).max(WORLD_BRIEF_MAX),
+  brief,
   conceptType: z.enum(WORLD_CONCEPT_TYPES).optional(),
   agent: agentInput.optional(),
 }).strict();
@@ -185,7 +186,7 @@ const assembleRunInput = z.object({
 // An animate run turns a brief into the scene's beats; a direct run an instruction into its shots and lights.
 const animateRunInput = z.object({
   kind: z.enum(['animate', 'direct']),
-  brief: z.string().trim().min(1).max(WORLD_BRIEF_MAX),
+  brief,
   agent: agentInput.optional(),
 }).strict();
 const target = z.object({ type: z.literal('concept'), catalogId: id }).strict();
@@ -197,9 +198,12 @@ const targetRunInput = z.object({
   kind: z.enum(STARTABLE_RUN_KINDS.filter((kind) => !['prepare', 'concept', 'assemble', 'animate', 'direct'].includes(kind))),
   target,
   agent: agentInput.optional(),
+  // What a build should change about the model there is. Without it, a build starts over from the pictures.
+  brief: brief.optional(),
   // An improve run acts on this review's findings.
   parentRunId: id.optional(),
-}).strict().refine((input) => input.kind !== 'improve' || input.parentRunId, { path: ['parentRunId'], message: 'Choose the check to improve from' });
+}).strict().refine((input) => input.kind !== 'improve' || input.parentRunId, { path: ['parentRunId'], message: 'Choose the check to improve from' })
+  .refine((input) => !input.brief || input.kind === 'build', { path: ['brief'], message: 'Only a model can be changed in your own words' });
 export const startWorldRunSchema = z.union([conceptRunInput, assembleRunInput, animateRunInput, targetRunInput, prepareInput]);
 
 /** Build every concept that has no up-to-date model and is not left out; `agent` overrides the modeler for these runs. */

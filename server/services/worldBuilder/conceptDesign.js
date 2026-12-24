@@ -10,16 +10,10 @@ import { ServerError } from '../../lib/errorHandler.js';
 import { ingredientIdPrefix } from '../../lib/catalog/catalogTypes.js';
 import { MAX_CONCEPT_PROPOSALS } from '../../lib/worldBuilder/worldBuilderRuns.js';
 import { createIngredient, getIngredient, getIngredientIdentityIds } from '../catalogDB/ingredients.js';
+import { worldLines } from './reviewLoop.js';
 import { getWorldProject, mutateWorldProject } from './store.js';
 
 const TYPE_WORDS = { character: 'person', object: 'object', place: 'place' };
-
-// The saved copy of the world's universe and mood board style, as the page shows it.
-function styleLines(styleSnapshot) {
-  const sources = [['Universe', styleSnapshot?.universe], ['Mood board', styleSnapshot?.moodBoard]].filter(([, source]) => source?.text);
-  if (!sources.length) return ['Style: none saved; follow the brief.'];
-  return ['Style to match:', ...sources.map(([label, source]) => `${label} "${source.name}": ${source.text}`)];
-}
 
 /** The concept agent's prompt: the world, its style copy, what it already holds, and the brief. */
 export async function buildConceptDesignPrompt(project, { brief, conceptType }) {
@@ -28,12 +22,11 @@ export async function buildConceptDesignPrompt(project, { brief, conceptType }) 
   const kinds = conceptType ? `${TYPE_WORDS[conceptType]} subjects (type "${conceptType}")` : 'subjects: people (type "character"), objects ("object") or places ("place")';
   return [
     'You design subjects for a 3D world that will be modeled in Blender from reference images.',
-    `World: ${project.name}${project.description ? `. ${project.description}` : ''}`,
-    ...styleLines(project.style?.styleSnapshot),
+    ...worldLines(project),
     `Already in this world: ${existing.join('; ') || 'nothing yet'}. Do not repeat them.`,
     `Brief: ${brief}`,
     '',
-    `Propose 1 to ${MAX_CONCEPT_PROPOSALS} new ${kinds} that answer the brief and fit the style.`,
+    `Propose 1 to ${MAX_CONCEPT_PROPOSALS} new ${kinds} that answer the brief and fit this world.`,
     'For each give a short name, a description of how it looks that an image model can draw from (shape, proportions, materials, colours; for a person their face, build, hair and clothing; for a place its layout, architecture and light), and its real-world size in meters.',
     'Answer with JSON only: {"concepts":[{"type":"character"|"object"|"place","name":"…","description":"…","dimensions":{"heightM":0,"widthM":0,"depthM":0}}]}.',
   ].join('\n');
