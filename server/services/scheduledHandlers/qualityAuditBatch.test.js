@@ -57,6 +57,14 @@ describe('scheduled quality batch', () => {
     }));
   });
 
+  it('names why no batch started, and which did not when some did', async () => {
+    const start = selection => run({ job, params: { qualityAuditBatch: { appId: selection } } });
+    mocks.startMaintenanceRun.mockRejectedValue(new Error('Provider "codex" is switched off.'));
+    expect(await start('all')).toEqual({ dispatched: false, reason: 'Could not start 2 quality batches: Provider "codex" is switched off' });
+    mocks.startMaintenanceRun.mockResolvedValueOnce({});
+    expect(await start('all')).toEqual({ dispatched: true, summary: 'Started 1 quality batch; 1 could not start: Provider "codex" is switched off.' });
+  });
+
   it('does not dispatch when evidence or provider selection is unavailable', async () => {
     mocks.enrichAppsWithQuality.mockResolvedValue([{ ...apps[0], quality: { unavailable: true, categories } }]);
     expect(await run({ job, params: { qualityAuditBatch: { appId: 'app-1' } } })).toMatchObject({ dispatched: false, reason: expect.stringContaining('unavailable') });
