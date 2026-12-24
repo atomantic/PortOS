@@ -3,7 +3,8 @@
 import { DEPENDENCY_MANIFEST_RE } from './ciPlanDependencies.js';
 
 // Only what changes how code is installed, built, linted or tested. An application source is never
-// one, however many files import it: IRREVERSIBLE_RULES or DELETION_RE traces it, or `main` tests it.
+// one, however many files import it: a pull request runs its nearest tests and `main` runs the rest.
+// `mainOnly`: a pull request runs the nearest tests of these too, and `main` proves them against both suites.
 //
 // A full primary plan selects the Windows native job only when its execution
 // inputs are relevant. Dependency verdicts distinguish the workspace Windows
@@ -15,7 +16,7 @@ export const FULL_TRIGGER_RULES = [
   // ci.yml's composite actions (setup-server, diff-base, test-memo, …) are part
   // of its job definitions, windows-server included.
   { re: /^\.github\/actions\//, reason: 'workflow definition changed', windowsRelevant: true },
-  { re: /^\.github\/workflows\//, reason: 'workflow definition changed', windowsRelevant: false },
+  { re: /^\.github\/workflows\//, reason: 'workflow definition changed', windowsRelevant: false, mainOnly: true },
   { re: DEPENDENCY_MANIFEST_RE, reason: 'dependency manifest changed', windowsRelevant: 'dependencies' },
   // Every workspace's .npmrc pins ignore-scripts and install behavior; npm reads
   // it on the Windows install too.
@@ -39,16 +40,16 @@ export const FULL_TRIGGER_RULES = [
   // read by path, so no import edge would select the suites that check it.
   { re: /^client\/vite\.(?:config|react|reactRefreshRuntime)\.js$/, reason: 'client build configuration changed', windowsRelevant: false },
   // The scripts that decide what CI runs, run it, and gate the release on it.
-  // A bug in any of them can make a scoped plan silently test nothing, so they
-  // prove themselves against the complete suite rather than their own scope.
+  // A bug in any of them can make a scoped plan silently test nothing, so the
+  // complete suite on `main` proves them, not their own scope.
   // The Windows runner executes the diff-base and npm launch code and consumes
   // the planner outputs. Lint, hidden-content scanning and status verification
   // run on Linux only.
-  { re: /^scripts\/(?:lib\/(?:githubOutput|ciNpmRunner|ciTestDiagnosticsFormat|ffmpegSuites)|ci-base-sha|run-ci-tests(?:\.(?:launcherIntegration|selection|admission|memoShards|guardBudget|ctcAndTimings|workflow))?)(?:\.test)?\.js$/, reason: 'CI pipeline script changed', windowsRelevant: true },
+  { re: /^scripts\/(?:lib\/(?:githubOutput|ciNpmRunner|ciTestDiagnosticsFormat|ffmpegSuites)|ci-base-sha|run-ci-tests(?:\.(?:launcherIntegration|selection|admission|memoShards|guardBudget|ctcAndTimings|workflow))?)(?:\.test)?\.js$/, reason: 'CI pipeline script changed', windowsRelevant: true, mainOnly: true },
   // The planner, the modules it is split into and the module graph it walks (#16998).
-  { re: /^scripts\/(?:ci-test-plan|lib\/(?:ciPlan[A-Za-z]+|moduleGraph))(?:\.test)?\.js$/, reason: 'CI pipeline script changed', windowsRelevant: true },
-  { re: /^scripts\/(?:run-ci-lint|run-actionlint|run-shellcheck|scan-diff-hidden-content|verify-ci-status|release-version-change)(?:\.test)?\.js$/, reason: 'CI pipeline script changed', windowsRelevant: false },
-  { re: /^scripts\/(?:lib\/(?:actionlint|shellcheck)|fixtures\/(?:actionlint|shellcheck)\/.+)(?:\.test)?\.(?:js|sh|yml)$/, reason: 'CI pipeline script changed', windowsRelevant: false },
+  { re: /^scripts\/(?:ci-test-plan|lib\/(?:ciPlan[A-Za-z]+|moduleGraph))(?:\.test)?\.js$/, reason: 'CI pipeline script changed', windowsRelevant: true, mainOnly: true },
+  { re: /^scripts\/(?:run-ci-lint|run-actionlint|run-shellcheck|scan-diff-hidden-content|verify-ci-status|release-version-change)(?:\.test)?\.js$/, reason: 'CI pipeline script changed', windowsRelevant: false, mainOnly: true },
+  { re: /^scripts\/(?:lib\/(?:actionlint|shellcheck)|fixtures\/(?:actionlint|shellcheck)\/.+)(?:\.test)?\.(?:js|sh|yml)$/, reason: 'CI pipeline script changed', windowsRelevant: false, mainOnly: true },
 ];
 
 // Native Windows coverage is intentionally limited to CLI/TUI execution,
@@ -142,34 +143,9 @@ export const DB_RISK_RULES = [
   /^scripts\/(?:init-db\.sql|migrations\/.*(?:db|postgres|catalog|privacy))/i,
 ];
 
-// Code that deletes files, rows or git work, whatever its file is called.
-export const DELETION_RE = /\b(?:rm|rmdir|unlink)(?:Sync)?\(|\bdelete[A-Z]\w*Files?\(|\b(?:DELETE\s+FROM|TRUNCATE\s|DROP\s+(?:TABLE|COLUMN|SCHEMA|DATABASE))|'(?:branch', '-D|stash', 'drop|worktree', 'remove)'/;
-
-// Sources whose damage a later commit cannot undo on an install that already ran them. A pull request runs every
-// test that reaches one of these or matches DELETION_RE; for any other source, `main` does (docs/TESTING_STRATEGY.md).
-export const IRREVERSIBLE_RULES = [
-  ...DB_RISK_RULES,
-  // Checkouts that can hold unmerged work.
-  /^server\/services\/worktree(?:Manager\.js$|\/)/,
-  // Stored records: migrations, shipped seeds, backup and restore, the shared file writers and what picks the records to delete.
-  /^(?:server\/)?scripts\/(?:(?:db-)?migrations\/|migrate|prune|lib\/migration)/,
-  /^data\.reference\//,
-  /^server\/(?:lib|routes|services)\/(?:backup|databaseRestore)/,
-  /^server\/lib\/(?:atomicWrite|collectionStore|dataRoot|dualCollectionStore|fileUtils|fileWriteQueue)/,
-  /^server\/(?:lib|routes|services)\/.*(?:dataManager|Gc\.js$|[pP]urge|[pP]rune|[tT]rash|[tT]ombstone|[cC]leanup|Delete\.js$|Erasure|Retention\.js$|\/re(?:move|set)\.js$)/,
-  // The updater: a broken one cannot install its own fix.
-  /^(?:update\.(?:sh|ps1)$|scripts\/(?:update|deferred-update|manual-update|ensure-deps))/,
-  /^server\/(?:lib|routes|services)\/(?:update|autoUpdate|automaticUpdate|portosSelfUpdate)/,
-  // Sign-in, host control, secrets, and the screens between public content, private data and an agent.
-  /^(?:lib\/(?:portosAuth|sidecarAuth)|scripts\/reset-password|autofixer\/sandbox)/,
-  /^server\/(?:sessionRevocation|(?:lib|routes|services)\/(?:(?:agent|cos|socket)\/)?(?:auth(?!or)|secureAuth|agentApi|agentGuard|cosRunnerAuth|apiAccessPolicy|hostControl))/,
-  /^server\/(?:lib|routes|services)\/(?:.*(?:[vV]ault|[cC]redential)|secret|untrusted|managedUntrusted|privateSecuritySandbox|sandboxDelegation|pii|privacy)/,
-  // Records and commands that reach another install.
-  /^server\/(?:lib|routes|services)\/(?:peer|sharing|dataSync|federat|instances|sync)/,
-  /^server\/services\/(?:[^/]+\/)+(?:sync|[^/]*(?:Sync|syncMerge|peerMerge))\.js$/,
-  // Posts, messages, approvals and spending in the owner's name.
-  /^server\/(?:lib|routes|services)\/(?:message|imessage|telegram|gmailApi|tribeOutreach|publicClaim|issueWatcher|prReviewer|.*(?:[pP]ublish(?!Kit)|Spend))/,
-];
+// The suites that build the schema and run each migration on real rows, seconds together. A pull request that
+// changes a DB_RISK_RULES path runs them beside the DB tests nearest to it.
+export const DB_SCHEMA_TEST_RE = /^server\/(?:lib\/db\/schema|scripts)\/.*\.db\.test\.js$/;
 
 export const DOCUMENTATION_RULES = [
   /^\.changelog\//,

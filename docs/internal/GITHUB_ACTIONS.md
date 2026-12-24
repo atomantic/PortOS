@@ -38,17 +38,19 @@ to restore. Other jobs check out unseeded.
 ## Test selection
 
 `scripts/ci-test-plan.js` and `scripts/lib/ciPlan*.js` own the impact rules.
-For a PR, the planner uses the merge-base diff. It selects changed tests, contracts
-and guards. For a source in `IRREVERSIBLE_RULES`, or one whose code deletes files,
-rows or git work (`DELETION_RE`), it also selects feature tests, tests that name the source, and
-its importers through static, dynamic and mock edges. Removing a listed source
-requires full CI. The push to `main` runs the tests that reach any other source.
-Python sidecars select tests that name those scripts. Unknown artifacts, unmapped
-sidecars, test infrastructure or dependency changes, and broad diffs can require
-full CI. A manifest or configuration change needs only its own workspace's suite
-when the whole diff is inside `client/`, or inside `server/` but not `server/lib/`.
-DB adapter, schema, migration and restore paths can require the serial database
-suite or live restore probe against `portos_test`.
+For a PR, the planner uses the merge-base diff. `pullRequestSuitePlan` selects the
+changed tests, the contracts and the guards, then adds the nearest tests from
+`scripts/lib/nearestTests.js` until a suite's one runner is full
+(`MAX_TARGETED_TEST_FILES`, and `PR_DB_TEST_FILES` for the serial database suite).
+It reads no module graph: `git grep` narrows the files that can name a changed one,
+and quoted relative paths decide. An unknown, deleted or widely imported file does
+not widen the plan. `ci.yml`, its composite actions, dependency manifests and test,
+lint or build configuration still require full CI. A manifest or configuration
+change needs only its own workspace's suite when the whole diff is inside `client/`,
+or inside `server/` but not `server/lib/`. DB adapter, schema, migration and restore
+paths also select the live restore probe against `portos_test`.
+
+The push to `main` runs every test in both primary suites.
 
 The impact job emits a JSON plan, shard matrices and the DB image. Jobs read
 selection from that plan. `scripts/run-ci-tests.js` resolves exact workspace paths
@@ -113,15 +115,10 @@ session. Route suites mount the gates on their own apps, so nothing else fails w
 `server/index.js` stops mounting one. Client lint and production
 build run together in the combined `Lint & build` (`lint`) job.
 
-Scoped plans start with one job per selected workspace. Over-budget explicit
-or related selections fan out that workspace only (125 server or 400 client
-tests). The impact job measures the import reach of the sources it traces. If
-server related selectors and reach fit on one shard, it counts diff-dependent
-related candidates — tests whose static or dynamic import graph, bounded
-loaders, or path/non-JS inputs actually reach the changed sources, excluding
-diff-independent cold open-read or unresolved-edge baselines — stopping once the
-count exceeds the cap. Full local pregate runs the same server and client slices
-sequentially.
+A pull request plan has one job per selected workspace. `npm run pregate -- --full`
+still traces a scoped diff through the module graph, and runs over-budget explicit
+or related selections (125 server or 400 client tests) as the shards CI used to
+start for them, one after another.
 A matrix uses `fail-fast: false`, so sibling shards finish and their results
 remain visible when one fails.
 

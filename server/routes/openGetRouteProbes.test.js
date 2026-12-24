@@ -11,7 +11,7 @@
  * fixed route by route (#21919, #23136, #24006, #24184, #24476, #24478) and kept returning.
  *
  * It lives outside test/guards/ because mounting every router exceeds the always-run guard
- * budget; scripts/lib/ciPlanRules.js selects it for every server source change.
+ * budget. A pull request runs it only when it edits this file; `main` runs it after every merge.
  *
  * Runtime (#25636): the 6 s target for the main case is not met (12.4 s of a 33.6 s file in the
  * hosted run after #25541), and what is left is the coverage itself. Local proportions, under load:

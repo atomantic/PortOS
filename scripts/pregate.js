@@ -17,7 +17,6 @@ import { existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { buildCiTestPlan } from './ci-test-plan.js';
 import { assertNodeVersion } from './checkNodeVersion.js';
-import { selectWorkflowFiles } from './lib/actionlint.js';
 import { collectDependencyChanges, collectPathContractTests } from './lib/ciPlanInputs.js';
 import { isKnownByName, isLintSurface, runnerForTest } from './lib/ciPlanRules.js';
 import { isDirectlyInvoked } from './lib/directInvocation.js';
@@ -129,7 +128,7 @@ function pregatePlanFromRaw(raw) {
 /** The scan always runs; lint covers the changed sources, scripts and workflows that still exist. */
 function quickPlan(changedFiles, presentFiles) {
   const present = new Set(presentFiles);
-  const files = changedFiles.filter((path) => present.has(path) && (isLintSurface(path) || selectWorkflowFiles([path]).length > 0));
+  const files = changedFiles.filter((path) => present.has(path) && isLintSurface(path));
   const idle = { mode: 'skip', files: [], sources: [] };
   return { server: idle, client: idle, browser: { files: [] }, lint: { mode: files.length > 0 ? 'files' : 'skip', files } };
 }
