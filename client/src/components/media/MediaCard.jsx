@@ -190,7 +190,7 @@ function MediaCardTile({ item, isVideo, prompt, disabled, onClick, onPreview, pr
   );
 }
 
-function MediaCardOverlays({ item, selectionLabel, selectionOrderId, onToggleStar, starred, rating, hasNote, marksHidden }) {
+function MediaCardOverlays({ item, selectionLabel, selectionOrderId, onToggleStar, starred, rating, hasNote, marksHidden, cornerControl }) {
   return (
     <>
       {selectionLabel != null && (
@@ -243,7 +243,7 @@ function MediaCardOverlays({ item, selectionLabel, selectionOrderId, onToggleSta
       {/* The container is click-through so the tile stays clickable behind it,
           but each badge takes pointer events back — a `title` tooltip needs
           them, and these badges are the only thing explaining "frame". */}
-      <div className="absolute top-1.5 right-1.5 flex flex-col items-end gap-0.5 pointer-events-none">
+      <div className={`absolute right-1.5 flex flex-col items-end gap-0.5 pointer-events-none ${cornerControl ? 'top-10 pointer-coarse:top-14' : 'top-1.5'}`}>
         {[
           item.verification?.verdict === 'pass' && { label: '✓ verified', cls: 'bg-port-success/80 text-white', title: item.verification.summary || 'Verified clean' },
           item.verification?.verdict === 'fail' && { label: '⚠ defect', cls: 'bg-port-error/90 text-white', title: item.verification.summary || 'Defect detected' },
@@ -344,6 +344,7 @@ function MediaCard({
   pendingPeerName = null,
   onToggleHidden,
   marksHidden = false, // a list of visible and hidden items tells the hidden ones apart
+  cornerControl = false, // the page draws a button or check over the top right corner, so the badges start below it
   selectionLabel = null, // e.g. "1", "2" — shown as the stitch order badge
   selected, // Toggle callers pass a boolean. One-shot pickers omit it.
   disabled = false,
@@ -423,7 +424,7 @@ function MediaCard({
           pressed={onClick && selected !== undefined ? Boolean(selected) : undefined}
           selectionOrderId={onClick && selected && selectionLabel != null ? selectionOrderId : undefined}
         />
-        <MediaCardOverlays item={item} selectionLabel={selectionLabel} selectionOrderId={selectionOrderId} onToggleStar={onToggleStar} starred={starred} rating={rating} hasNote={hasNote} marksHidden={marksHidden} />
+        <MediaCardOverlays item={item} selectionLabel={selectionLabel} selectionOrderId={selectionOrderId} onToggleStar={onToggleStar} starred={starred} rating={rating} hasNote={hasNote} marksHidden={marksHidden} cornerControl={cornerControl} />
       </div>
       <div className="p-2 space-y-1.5">
         <p className="text-[11px] text-gray-300 line-clamp-2" title={prompt}>{prompt}</p>
