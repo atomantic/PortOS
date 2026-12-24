@@ -326,7 +326,9 @@ export const confidenceSchema = z.object({
   overall: z.number().min(0).max(1),
   dimensions: z.partialRecord(confidenceDimensionEnum, z.number().min(0).max(1)),
   gaps: z.array(gapRecommendationSchema),
-  lastCalculated: z.string().datetime().optional()
+  lastCalculated: z.string().datetime().optional(),
+  // A model scored the dimensions. Absent: the local keyword estimate.
+  source: z.literal('model').optional()
 });
 
 /** Mean of the numeric dimension scores, rounded to 2 decimals (0 when none). */

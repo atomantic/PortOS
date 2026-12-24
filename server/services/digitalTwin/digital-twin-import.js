@@ -12,7 +12,7 @@ import {
   getTwinContext,
   updateTraits,
   mergeTraits,
-  calculateConfidence,
+  refreshLocalConfidence,
   getGapRecommendations,
   parseTraitsResponse
 } from './digital-twin-analysis.js';
@@ -647,7 +647,7 @@ export async function analyzeAssessment(content, { providerId, model, effort } =
   }
 
   // 6. Recalculate confidence with updated content and traits
-  const confidenceResult = await calculateConfidence();
+  const confidenceResult = await refreshLocalConfidence();
   const confidenceAfter = confidenceResult.confidence?.overall || confidenceBefore;
 
   // 7. Get gap recommendations
