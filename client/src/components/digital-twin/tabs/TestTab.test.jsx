@@ -45,6 +45,7 @@ import {
   addDigitalTwinTests,
 } from '../../../services/apiDigitalTwin.js';
 import { getProviders } from '../../../services/apiProviders.js';
+import { addTwinModel } from '../../../test/addTwinModel.js';
 import { pressControl } from '../../../test/pressControl.js';
 
 const PROGRESS = 'digital-twin:test-progress';
@@ -65,8 +66,8 @@ beforeEach(() => {
 // Start a two-model batch and return the request id the tab minted for it.
 async function startBatch(user) {
   render(<TestTab onRefresh={vi.fn()} />);
-  await user.click(await screen.findByRole('button', { name: 'alpha' }));
-  await user.click(screen.getByRole('button', { name: 'beta' }));
+  await addTwinModel(user, 'alpha');
+  await addTwinModel(user, 'beta');
   await user.click(screen.getByRole('button', { name: /Run Selected Tests/ }));
   await waitFor(() => expect(runDigitalTwinMultiTests).toHaveBeenCalled());
   return runDigitalTwinMultiTests.mock.calls[0][3];
@@ -139,7 +140,7 @@ describe('TestTab multi-model progress (#10063)', () => {
     const user = userEvent.setup();
     runDigitalTwinTests.mockResolvedValue(passed('alpha'));
     render(<TestTab onRefresh={vi.fn()} />);
-    await user.click(await screen.findByRole('button', { name: 'alpha' }));
+    await addTwinModel(user, 'alpha');
     await user.click(screen.getByRole('button', { name: /Run Selected Tests/ }));
     await waitFor(() => expect(runDigitalTwinTests).toHaveBeenCalled());
     expect(runDigitalTwinMultiTests).not.toHaveBeenCalled();
@@ -157,7 +158,7 @@ describe('TestTab failed reads stay distinct from empty lists (#12783)', () => {
     expect(screen.queryByRole('button', { name: /Run Selected Tests/ })).not.toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'Retry' }));
-    expect(await screen.findByRole('button', { name: 'alpha' })).toBeInTheDocument();
+    expect(await screen.findByRole('option', { name: 'alpha' })).toBeInTheDocument();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
@@ -170,7 +171,7 @@ describe('TestTab failed reads stay distinct from empty lists (#12783)', () => {
     expect(screen.queryByRole('button', { name: /Run Selected Tests/ })).not.toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'Retry' }));
-    expect(await screen.findByRole('button', { name: 'alpha' })).toBeInTheDocument();
+    expect(await screen.findByRole('option', { name: 'alpha' })).toBeInTheDocument();
   });
 
   it('flags failed history and persona reads inline while the rest of the tab stays usable', async () => {
@@ -183,7 +184,7 @@ describe('TestTab failed reads stay distinct from empty lists (#12783)', () => {
       .mockResolvedValueOnce([{ id: 'persona-1', name: 'Alice Example' }]);
     render(<TestTab onRefresh={vi.fn()} />);
 
-    await screen.findByRole('button', { name: 'alpha' });
+    await screen.findByRole('option', { name: 'alpha' });
     const alerts = await screen.findAllByRole('alert');
     expect(alerts.map(a => a.textContent)).toEqual([
       expect.stringContaining('Could not load personas — personas offline'),
@@ -212,7 +213,7 @@ describe('TestTab result-row disclosure (#22889)', () => {
       results: [{ testId: 1, result: 'passed', response: 'r1' }, { testId: 2, result: 'passed', response: 'r2' }],
     });
     render(<TestTab onRefresh={vi.fn()} />);
-    await user.click(await screen.findByRole('button', { name: 'alpha' }));
+    await addTwinModel(user, 'alpha');
     await user.click(screen.getByRole('button', { name: /Run Selected Tests/ }));
 
     const toggle = await screen.findByRole('button', { name: /1\. Honesty/ });
@@ -243,7 +244,7 @@ describe('TestTab expanded model response status (#22890)', () => {
     const user = userEvent.setup();
     runDigitalTwinTests.mockResolvedValue({ providerId: 'p1', model: 'alpha', score: 0, passed: 0, total: 1, results: [{ testId: 1, result: 'failed', response: 'nope' }] });
     render(<TestTab onRefresh={vi.fn()} />);
-    await user.click(await screen.findByRole('button', { name: 'alpha' }));
+    await addTwinModel(user, 'alpha');
     await user.click(screen.getByRole('button', { name: /Run Selected Tests/ }));
     await user.click(await screen.findByRole('button', { name: /1\. Honesty/ }));
 
@@ -253,34 +254,12 @@ describe('TestTab expanded model response status (#22890)', () => {
   });
 });
 
-describe('TestTab selection state is exposed to assistive tech (#22888)', () => {
-  it('reports model chip selection through aria-pressed inside a provider-labelled group', async () => {
-    const user = userEvent.setup();
-    render(<TestTab onRefresh={vi.fn()} />);
-
-    const group = await screen.findByRole('group', { name: 'P1' });
-    const alpha = within(group).getByRole('button', { name: 'alpha' });
-    const beta = within(group).getByRole('button', { name: 'beta' });
-    expect(alpha).toHaveAttribute('type', 'button');
-    expect(alpha).toHaveAttribute('aria-pressed', 'false');
-
-    await user.click(alpha);
-    expect(alpha).toHaveAttribute('aria-pressed', 'true');
-    expect(beta).toHaveAttribute('aria-pressed', 'false');
-
-    // Keyboard activation toggles the same state.
-    beta.focus();
-    await user.keyboard(' ');
-    expect(beta).toHaveAttribute('aria-pressed', 'true');
-    await user.keyboard('{Enter}');
-    expect(beta).toHaveAttribute('aria-pressed', 'false');
-  });
-
+describe('TestTab run response', () => {
   it('shows a run response without a sounds-like-me rating', async () => {
     const user = userEvent.setup();
     runDigitalTwinTests.mockResolvedValue({ ...passed('alpha'), results: [{ testId: 1, result: 'passed', response: 'An answer' }] });
     render(<TestTab onRefresh={vi.fn()} />);
-    await user.click(await screen.findByRole('button', { name: 'alpha' }));
+    await addTwinModel(user, 'alpha');
     await user.click(screen.getByRole('button', { name: /Run Selected Tests/ }));
 
     await user.click(await screen.findByRole('button', { name: /1\. Honesty/ }));
@@ -292,9 +271,13 @@ describe('TestTab selection state is exposed to assistive tech (#22888)', () => 
 });
 
 describe('TestTab model choice (#26375)', () => {
-  const chips = async (name) => within(await screen.findByRole('group', { name })).getAllByRole('button').map((chip) => chip.textContent);
+  const offered = async (user, providerId) => {
+    await user.selectOptions(await screen.findByRole('combobox', { name: 'AI provider' }), providerId);
+    return within(screen.getByRole('combobox', { name: 'Model' })).getAllByRole('option').map((option) => option.textContent);
+  };
 
-  it('offers no embedding model and no placeholder name, and "provider default" where nothing else is left', async () => {
+  it('offers no embedding model and no placeholder name, and "Provider default" where nothing else is left', async () => {
+    const user = userEvent.setup();
     getProviders.mockResolvedValue({ providers: [
       { id: 'p1', name: 'Mixed', type: 'api', enabled: true, models: ['alpha', 'nomic-embed-text:latest', 'antigravity-configured-default'], defaultModel: 'alpha' },
       { id: 'p2', name: 'Placeholder', type: 'cli', enabled: true, models: ['kimi-configured-default'], defaultModel: 'kimi-configured-default' },
@@ -302,10 +285,10 @@ describe('TestTab model choice (#26375)', () => {
       { id: 'p4', name: 'Fixed', type: 'cli', enabled: true, models: ['a', 'b'], defaultModel: 'a', args: ['--model', 'b'] },
     ] });
     render(<TestTab onRefresh={vi.fn()} />);
-    expect(await chips('Mixed')).toEqual(['alpha']);
-    expect(await chips('Placeholder')).toEqual(['provider default']);
-    expect(await chips('Empty')).toEqual(['provider default']);
-    expect(await chips('Fixed')).toEqual(['provider default']);
+    expect(await offered(user, 'p1')).toEqual(['alpha']);
+    expect(await offered(user, 'p2')).toEqual(['Provider default']);
+    expect(await offered(user, 'p3')).toEqual(['Provider default']);
+    expect(await offered(user, 'p4')).toEqual(['Provider default — b']);
   });
 
   it('shows the model that answered a "provider default" run, also as it arrives', async () => {
@@ -315,8 +298,8 @@ describe('TestTab model choice (#26375)', () => {
       { id: 'p2', name: 'P2', type: 'cli', enabled: true, models: [], defaultModel: null },
     ] });
     render(<TestTab onRefresh={vi.fn()} />);
-    await user.click(await screen.findByRole('button', { name: 'alpha' }));
-    await user.click(screen.getByRole('button', { name: 'provider default' }));
+    await addTwinModel(user, 'alpha');
+    await addTwinModel(user, '', 'p2');
     await user.click(screen.getByRole('button', { name: /Run Selected Tests/ }));
     await waitFor(() => expect(runDigitalTwinMultiTests).toHaveBeenCalled());
     expect(runDigitalTwinMultiTests.mock.calls[0][0]).toEqual([{ providerId: 'p1', model: 'alpha' }, { providerId: 'p2', model: null }]);
@@ -329,12 +312,13 @@ describe('TestTab model choice (#26375)', () => {
     const user = userEvent.setup();
     getProviders.mockResolvedValue({ providers: [{ id: 'p1', name: 'P1', type: 'api', enabled: true, models: Array.from({ length: 11 }, (_, i) => `m${i}`) }] });
     render(<TestTab onRefresh={vi.fn()} />);
-    await screen.findByRole('group', { name: 'P1' });
-    for (let i = 0; i < 10; i++) await user.click(screen.getByRole('button', { name: `m${i}` }));
+    for (let i = 0; i < 10; i++) await addTwinModel(user, `m${i}`);
     expect(screen.getByRole('status')).toHaveTextContent('Up to 10 models per run');
-    expect(screen.getByRole('button', { name: 'm10' })).toBeDisabled();
-    await user.click(screen.getByRole('button', { name: 'm0' }));
-    expect(screen.getByRole('button', { name: 'm10' })).toBeEnabled();
+    await addTwinModel(user, 'm10');
+    expect(within(screen.getByRole('list', { name: 'Chosen models' })).getAllByRole('listitem')).toHaveLength(10);
+    await user.click(screen.getByRole('button', { name: 'Remove m0, P1' }));
+    await user.click(screen.getByRole('button', { name: 'Add model' }));
+    expect(screen.getByRole('button', { name: 'Remove m10, P1' })).toBeInTheDocument();
   });
 });
 
@@ -342,7 +326,7 @@ describe('TestTab run selection guards (#23986)', () => {
   it('disables Run Selected Tests when no tests are selected and never dispatches an unscoped run', async () => {
     const user = userEvent.setup();
     render(<TestTab onRefresh={vi.fn()} />);
-    await user.click(await screen.findByRole('button', { name: 'alpha' }));
+    await addTwinModel(user, 'alpha');
     await user.click(screen.getByRole('button', { name: 'None' }));
     const runButton = screen.getByRole('button', { name: /Run Selected Tests/ });
     expect(runButton).toBeDisabled();
@@ -355,7 +339,7 @@ describe('TestTab run selection guards (#23986)', () => {
     const user = userEvent.setup();
     runDigitalTwinTests.mockResolvedValue({ score: 1, passed: 1, total: 1, results: [{ testId: 1, result: 'passed', response: 'hello' }] });
     render(<TestTab onRefresh={vi.fn()} />);
-    await user.click(await screen.findByRole('button', { name: 'alpha' }));
+    await addTwinModel(user, 'alpha');
     await user.click(screen.getByRole('button', { name: /Run Selected Tests/ }));
     const table = await screen.findByRole('table');
     expect(within(table).getByRole('rowheader', { name: /Honesty/ })).toBeInTheDocument();
@@ -371,7 +355,7 @@ describe('TestTab failed re-run', () => {
     const user = userEvent.setup();
     runDigitalTwinTests.mockResolvedValueOnce(passed('alpha')).mockRejectedValueOnce(new Error('provider down'));
     render(<TestTab onRefresh={vi.fn()} />);
-    await user.click(await screen.findByRole('button', { name: 'alpha' }));
+    await addTwinModel(user, 'alpha');
     await user.click(screen.getByRole('button', { name: /Run Selected Tests/ }));
     expect(await screen.findByRole('table', { name: 'Test results by model' })).toBeInTheDocument();
 
@@ -386,7 +370,7 @@ describe('TestTab generated-test context chip', () => {
     generateDigitalTwinTests.mockResolvedValue({ tests: [{ testId: 'g1', testName: 'Gen', prompt: 'p', expectedBehavior: 'e', failureSignals: 'f' }], context });
     const user = userEvent.setup();
     render(<TestTab onRefresh={vi.fn()} />);
-    await user.click(await screen.findByRole('button', { name: 'alpha' }));
+    await addTwinModel(user, 'alpha');
     await user.click(screen.getByRole('button', { name: /Generate Tests/ }));
     await screen.findByText(/AI-Generated Tests/);
   };
@@ -408,7 +392,7 @@ describe('TestTab adding generated tests to the suite (#26128)', () => {
     generateDigitalTwinTests.mockResolvedValue({ tests: [draft('First'), draft('Second')] });
     const user = userEvent.setup();
     render(<MemoryRouter><TestTab onRefresh={vi.fn()} /></MemoryRouter>);
-    await user.click(await screen.findByRole('button', { name: 'alpha' }));
+    await addTwinModel(user, 'alpha');
     await user.click(screen.getByRole('button', { name: /Generate Tests/ }));
     await screen.findByText(/AI-Generated Tests/);
     return user;
@@ -470,7 +454,7 @@ it('moves keyboard focus from Add to suite to the text that takes its place', as
   addDigitalTwinTests.mockResolvedValue([{ ...draft('First'), testId: 2 }]);
   const user = userEvent.setup();
   render(<MemoryRouter><TestTab onRefresh={vi.fn()} /></MemoryRouter>);
-  await user.click(await screen.findByRole('button', { name: 'alpha' }));
+  await addTwinModel(user, 'alpha');
   await user.click(screen.getByRole('button', { name: /Generate Tests/ }));
   await pressControl(user, await screen.findByRole('button', { name: 'Add to suite: First' }));
   expect(await screen.findByText('In the suite as test 2')).toHaveFocus();
