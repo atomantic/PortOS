@@ -101,14 +101,11 @@ const toDraft = (thread) => ({
 });
 
 // The form edits a calendar day, but a scheduled step is due at a time of day
-// (its reminder fires then). An unchanged day keeps the stored instant, and a
-// moved day keeps its local time, so saving any other field never resets the
-// due time to midnight.
+// (its reminder fires then), so a moved day keeps its local time.
 const pad2 = (n) => String(n).padStart(2, '0');
 function dueAtPatch(draftDay, stored) {
   if (!draftDay) return null;
   const prev = typeof stored === 'string' && Number.isFinite(Date.parse(stored)) ? new Date(stored) : null;
-  if (prev && localDateKey(prev) === draftDay) return stored;
   const time = prev ? `${pad2(prev.getHours())}:${pad2(prev.getMinutes())}` : '00:00';
   return new Date(`${draftDay}T${time}:00`).toISOString();
 }
@@ -125,6 +122,13 @@ const draftToPatch = (draft, stored = {}) => ({
   tags: tagsToArray(draft.tags),
   notes: draft.notes,
 });
+
+// The draft on top of the record as it is stored now: the fields the user changed since `from` stay, the others take
+// the stored value.
+const rebaseDraft = (draft, from, thread) => {
+  const next = toDraft(thread);
+  return Object.fromEntries(Object.keys(next).map((key) => [key, draft[key] === from[key] ? next[key] : draft[key]]));
+};
 
 const loadRecord = (id) => getThread(id, { silent: true });
 
@@ -317,10 +321,12 @@ export default function ThreadsTab() {
     // A read started before the mutation could still return the older row.
     if (listReadPending.current) currentListRead.current();
   };
-  const adoptRecord = (full) => {
+  const adoptRecord = (full, from = toDraft(record)) => {
+    replaceRow(full);
+    if (selectedIdRef.current !== full.id) return;
     beginRecordRead();
     setRecord(full);
-    replaceRow(full);
+    setDraft((prev) => rebaseDraft(prev, from, full));
   };
 
   const completeFromSource = (updated) => {
@@ -357,11 +363,12 @@ export default function ThreadsTab() {
       setDrawerTab('details');
       return null;
     }
-    const updated = await updateThread(record.id, draftToPatch(draft, record), { silent: true });
+    // Only what the user changed: the other fields show the thread as it was opened, which can be old by now.
+    const opened = toDraft(record);
+    const edits = Object.fromEntries(Object.entries(draftToPatch(draft, record)).filter(([key]) => draft[key] !== opened[key]));
+    const updated = await updateThread(record.id, edits, { silent: true });
     // A PUT answers with the bare record; keep the hydrated refs we already hold.
-    const full = { ...record, ...updated };
-    adoptRecord(full);
-    setDraft(toDraft(full));
+    adoptRecord({ ...record, ...updated }, draft);
     toast.success('Thread saved');
     return updated;
   }, { errorMessage: 'Failed to save thread' });
