@@ -1026,6 +1026,19 @@ describe('reviewQueue.buildQueue', () => {
     expect(row.investigation.prompt).toContain('/api/review/queue/resolve');
   });
 
+  it('never offers an agent task on an alert about a person', async () => {
+    proactiveAlerts.generateNonProductAlerts.mockResolvedValue([
+      { id: 'tribe_unanswered:example', type: 'tribe_unanswered', severity: 'high', title: 'Unanswered: Example Person', detail: 'You never replied to “Example message” (8 days ago)', link: '/tribe?tab=care&outreach=example', metadata: { handle: 'person@example.com' } },
+      { id: 'tribe_cadence:all', type: 'tribe_cadence', severity: 'high', title: '3 people are overdue for contact', detail: 'Reach out to Example Person', link: '/tribe' },
+    ]);
+    const rows = (await buildQueue()).items.filter((item) => item.source === 'health');
+    expect(rows.map((row) => row.drillTo).sort()).toEqual(['/tribe', '/tribe?tab=care&outreach=example']);
+    for (const row of rows) {
+      expect(row).not.toHaveProperty('investigation');
+      expect(row).toMatchObject({ nextAction: 'Reply or mark resolved', operations: [{ id: 'complete', label: 'Mark resolved', available: true }] });
+    }
+  });
+
   it('offers a process investigation in the registered owning app with full evidence', async () => {
     apps.getAllApps.mockResolvedValue([{ id: 'example-app', name: 'Example App', repoPath: '/repos/example', pm2ProcessNames: ['example-worker'] }]);
     proactiveAlerts.generateNonProductAlerts.mockResolvedValue([{
