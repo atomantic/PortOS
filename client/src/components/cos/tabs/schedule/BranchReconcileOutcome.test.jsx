@@ -165,8 +165,8 @@ it('refreshes one app immediately, excludes legacy remote holds, and restores au
   expect(screen.getByText('Remote-only inventory · 1 informational')).toBeVisible();
   fireEvent.click(screen.getByRole('button', { name: 'Refresh inventory' }));
   expect(screen.getByRole('button', { name: 'Refreshing inventory…' })).toBeDisabled();
-  finish({ appId: 'app-1', outcome: { status: 'drained', remaining: [], observedAt: '2026-10-02T00:00:00Z' } });
-  await waitFor(() => expect(screen.queryByText(/app-1 ·/)).toBeNull());
+  await act(async () => finish({ appId: 'app-1', outcome: { status: 'drained', remaining: [], observedAt: '2026-10-02T00:00:00Z' } }));
+  expect(screen.queryByText(/app-1 ·/)).toBeNull();
   expect(screen.queryByText('/example/held')).toBeNull();
   expect(refresh).toHaveBeenCalledWith('app-1', { silent: true });
   rerender(<BranchReconcileOutcome outcomes={{ ...stale }} apps={[]} />);
