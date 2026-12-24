@@ -4,10 +4,12 @@
  * ingest reports to are stubbed.
  */
 
-import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { EventEmitter } from 'node:events';
-import { writeFileSync } from 'fs';
+import { existsSync, writeFileSync } from 'fs';
+import { mkdir } from 'fs/promises';
 import { PassThrough } from 'node:stream';
+import { join } from 'path';
 import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy, mockTestIdentity } from '../lib/mockPathsDataRoot.js';
 
 const ytDlp = vi.hoisted(() => ({ video: null, captions: null }));
@@ -17,6 +19,7 @@ vi.mock('../lib/fileUtils.js', async (importOriginal) =>
 vi.mock('./instanceIdentity.js', () => mockTestIdentity());
 vi.mock('../lib/backupSnapshotBoundary.js', () => ({ withBackupAssetPublication: (work) => work() }));
 vi.mock('../lib/ytdlp.js', () => ({ findYtDlp: async () => '/test/yt-dlp' }));
+vi.mock('../lib/ffmpeg.js', async (importOriginal) => ({ ...(await importOriginal()), findFfmpeg: async () => '/test/ffmpeg' }));
 vi.mock('../lib/childProcess.js', async (importOriginal) => ({
   ...(await importOriginal()),
   spawn: (_command, args) => {
@@ -32,7 +35,10 @@ vi.mock('../lib/childProcess.js', async (importOriginal) => ({
     return proc;
   },
 }));
-vi.mock('./ytdlpAudioImport.js', () => ({ cleanupYtDlpTemp: vi.fn(), downloadAudioToTempMp3: vi.fn() }));
+vi.mock('./ytdlpAudioImport.js', () => ({
+  cleanupYtDlpTemp: async () => {},
+  downloadAudioToTempMp3: async () => ({ outcome: 'failed', reason: 'stubbed' }),
+}));
 vi.mock('./videoDownload.js', () => ({ downloadVideoIntoLibrary: vi.fn() }));
 vi.mock('./brain/brainJournal.js', () => ({ getSettings: async () => ({ obsidianVaultId: null }) }));
 vi.mock('./humanActivity.js', () => ({ recordEvents: async () => {} }));
@@ -40,15 +46,17 @@ vi.mock('./cos/cosTaskStore.js', () => ({ addTask: vi.fn() }));
 
 import * as brainStorage from './brain/brainStorage.js';
 import { createLinkFromUrl } from './brain/brainLinks.js';
-import { attachIngestSseClient, deleteIngest, startYoutubeIngest } from './youtubeIngest.js';
+import { addVault } from './obsidian.js';
+import { attachIngestSseClient, deleteIngest, getIngest, startYoutubeIngest, updateSettings } from './youtubeIngest.js';
 
 const VIDEO_ID = 'aBcDeFgHiJk';
 const VIDEO_URL = `https://www.youtube.com/watch?v=${VIDEO_ID}`;
 const TALK = { id: VIDEO_ID, title: 'The Talk', channel: 'Example Channel', duration: 754 };
 
+/** Run one ingest and return its last frame. */
 async function ingest(options = {}) {
   const { jobId } = await startYoutubeIngest({ url: VIDEO_URL, ...options });
-  const frame = await new Promise((resolve) => {
+  return new Promise((resolve) => {
     attachIngestSseClient(jobId, Object.assign(new EventEmitter(), {
       writeHead: () => {},
       end: () => {},
@@ -58,8 +66,6 @@ async function ingest(options = {}) {
       },
     }));
   });
-  expect(frame).toMatchObject({ type: 'complete' });
-  return frame;
 }
 
 beforeEach(async () => {
@@ -110,4 +116,58 @@ describe('a bookmark that already has the video', () => {
 
     expect(await onlyLink()).toMatchObject({ title: 'My favourite talk', description: 'Final Channel · 12:34' });
   });
+});
+
+describe('a transcript and note from an earlier ingest', () => {
+  const vaultPath = join(lazyTempDataRoot('youtube-rerun-vault-'), 'vault');
+  let mirror;
+  let first;
+  const noteFile = () => join(vaultPath, first.obsidian.path);
+
+  beforeAll(async () => {
+    await mkdir(vaultPath);
+    const vault = await addVault({ name: 'Example Vault', path: vaultPath });
+    mirror = { obsidianVaultId: vault.id, autoSync: true };
+  });
+
+  beforeEach(async () => {
+    await updateSettings(mirror);
+    await ingest();
+    first = await getIngest(VIDEO_ID);
+    expect(existsSync(first.transcript.path)).toBe(true);
+    expect(existsSync(noteFile())).toBe(true);
+  });
+
+  it('stay listed when a later ingest finds no captions, so Forget removes them', async () => {
+    ytDlp.captions = null;
+
+    const frame = await ingest();
+
+    expect(frame).toMatchObject({
+      type: 'complete',
+      ingest: { transcript: first.transcript, obsidian: first.obsidian },
+      warnings: ['No captions were available for this video'],
+    });
+    expect(await deleteIngest(VIDEO_ID)).toBe(true);
+    expect(existsSync(first.transcript.path)).toBe(false);
+    expect(existsSync(noteFile())).toBe(false);
+  });
+
+  it.each([
+    ['mirroring is off', { autoSync: false }],
+    ['no vault is chosen', { obsidianVaultId: null }],
+  ])('keep the note listed when %s, also after a failed ingest', async (_label, settings) => {
+    await updateSettings(settings);
+
+    expect(await ingest()).toMatchObject({ type: 'complete', ingest: { obsidian: first.obsidian } });
+
+    expect(await ingest({ ingestAudio: true })).toMatchObject({ type: 'error' });
+    expect(await getIngest(VIDEO_ID)).toMatchObject({ obsidian: first.obsidian, incomplete: expect.any(String) });
+  });
+});
+
+it('records no transcript for a first ingest without captions', async () => {
+  ytDlp.captions = null;
+
+  expect(await ingest()).toMatchObject({ type: 'complete', ingest: { transcript: null, obsidian: null } });
 });
