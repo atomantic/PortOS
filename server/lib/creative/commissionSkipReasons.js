@@ -14,7 +14,7 @@ const REASONS = {
   budget: ['Today’s Chief of Staff budget is used up. The next run tries again, or raise the limit in {page}.', '/cos/config'],
   'unknown-ability': ['This version of PortOS cannot make what this commission asks for. Choose another creative output on the commission, or update PortOS.'],
   'taste-source-unavailable': ['Your Digital Twin knows no music for the listening window of this commission. Press Recompute in {page}, or choose another window on the commission.', '/digital-twin/taste'],
-  'music-engine-unavailable': ['The music engine of this commission cannot run here. Set it up in {page}, or choose another one on the commission.', '/music/generate'],
+  'music-engine-unavailable': ['The music engine for this commission is not ready on this machine. Set one up in {page}, or choose another one if the commission names one.', '/music/generate'],
   'music-model-unavailable': ['The music model of this commission is not installed. Install it in {page}, or choose another one on the commission.', '/music/generate'],
 };
 

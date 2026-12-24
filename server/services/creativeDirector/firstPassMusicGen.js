@@ -8,19 +8,7 @@
  */
 
 import { enqueueJob } from '../mediaJobQueue/index.js';
-import { ENGINES, DEFAULT_ENGINE_ID, isEngineHealthy } from '../pipeline/musicGen.js';
-
-// First provisioned engine in ENGINES' declared (preference) order, so a project with
-// only a non-default backend still gets a bed; null when none. Sequential on
-// purpose: the first healthy one wins and isEngineHealthy caches its verdict.
-// A hosted engine is never picked here: it spends the user's Google plan, so it
-// renders only when someone chooses it.
-async function firstReadyEngineId() {
-  for (const [id, engine] of Object.entries(ENGINES)) {
-    if (!engine.hosted && await isEngineHealthy(id)) return id;
-  }
-  return null;
-}
+import { DEFAULT_ENGINE_ID } from '../pipeline/musicGen.js';
 
 // A music-gen prompt is a short mood/style brief, not the full treatment.
 export const MUSIC_BED_PROMPT_CHARS = 400;
@@ -63,12 +51,13 @@ export async function enqueueFirstPassMusicBed(project, { engine } = {}) {
       maxPromptChars: MUSIC_BED_PROMPT_CHARS,
     };
   }
-  // An explicit `engine` wins; otherwise prefer any provisioned local backend.
-  const resolvedEngine = engine || await firstReadyEngineId() || DEFAULT_ENGINE_ID;
-  // Health, not presence: a half-built venv would die at render with an ImportError.
-  if (!await isEngineHealthy(resolvedEngine)) {
-    return { mode: resolvedEngine, enqueued: false, reason: 'engine-not-ready' };
+  // An explicit `engine` wins; otherwise an installed local one is chosen, never a hosted one.
+  const { resolveMusicEngineSelection } = await import('../musicEngineCatalog.js');
+  const { selection } = await resolveMusicEngineSelection({ engineId: engine });
+  if (!selection) {
+    return { mode: engine || DEFAULT_ENGINE_ID, enqueued: false, reason: 'engine-not-ready' };
   }
+  const resolvedEngine = selection.engine;
   if (!prompt) {
     return { mode: resolvedEngine, enqueued: false, reason: 'no-prompt' };
   }
@@ -76,7 +65,7 @@ export async function enqueueFirstPassMusicBed(project, { engine } = {}) {
     kind: 'audio',
     params: {
       prompt,
-      engine: resolvedEngine,
+      ...selection,
       // Tag so creativeDirectorMusicBedHook files the track onto `musicBed`.
       creativeDirectorMusicBed: { projectId: project.id },
     },
