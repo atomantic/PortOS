@@ -1,9 +1,9 @@
 /**
  * Live PM2 log tail for one process over the shared socket: owns the
  * `logs:subscribe`/`line`/`subscribed`/`error` lifecycle, per-`processName` frame filtering, and a
- * ring buffer of 1000 lines, or as many as were asked for.
+ * ring buffer.
  *
- * Pass `appId` so an app with its own PM2_HOME streams from the right home. Returns `{ logs,
+ * The buffer holds 1000 lines, or `lines` when that is more. Pass `appId` so an app with its own PM2_HOME streams from the right home. Returns `{ logs,
  * subscribed, status, statusDetail, retry, clear }`; `status` is
  * `connecting`/`live`/`closed`/`error`/`disconnected`, shared by every consumer — a
  * closed/errored/disconnected stream keeps its lines and `retry()` resubscribes once (#9959). Use
