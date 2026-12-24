@@ -53,7 +53,10 @@ function DailyStrip({ daily }) {
 }
 
 const formatLadderLevel = (ladder) => {
-  if (!ladder || (ladder.level == null && ladder.floorLevel == null)) return '—';
+  if (!ladder) return '—';
+  if (ladder.status === 'disabled') return 'Disabled';
+  if (ladder.status === 'unavailable') return 'Unavailable';
+  if (ladder.level == null && ladder.floorLevel == null) return '—';
   const current = ladder.level != null ? `L${ladder.level}` : '—';
   const floor = ladder.floorLevel != null ? `floor L${ladder.floorLevel}` : null;
   return floor ? `${current} (${floor})` : current;
@@ -109,8 +112,24 @@ function DrillDifficulty({ drills, difficulty }) {
               <Stat
                 key={name}
                 label={name}
-                value={ladder.level != null ? `L${ladder.level}` : '—'}
-                hint={ladder.floorLevel != null ? `Floor L${ladder.floorLevel}` : 'No samples yet'}
+                value={
+                  ladder.status === 'disabled'
+                    ? 'Disabled'
+                    : ladder.status === 'unavailable'
+                      ? '—'
+                      : ladder.level != null
+                        ? `L${ladder.level}`
+                        : '—'
+                }
+                hint={
+                  ladder.status === 'disabled'
+                    ? 'Off in POST config'
+                    : ladder.status === 'unavailable'
+                      ? 'Config unavailable'
+                      : ladder.floorLevel != null
+                        ? `Floor L${ladder.floorLevel}`
+                        : 'No samples yet'
+                }
               />
             ))}
           </div>
@@ -152,7 +171,9 @@ function RecallHorizons({ recallHorizons }) {
           </div>
         ) : null}
 
-        {learn?.status === 'unavailable' ? (
+        {learn?.status === 'disabled' ? (
+          <p className="text-sm text-port-text-muted">Learn recall horizons: Disabled in POST config.</p>
+        ) : learn?.status === 'unavailable' ? (
           <p className="text-sm text-port-warning">
             Learn recall horizons could not be read ({learn.reason}). This is not zero progress.
           </p>
@@ -169,7 +190,9 @@ function RecallHorizons({ recallHorizons }) {
           </div>
         ) : null}
 
-        {memory?.status === 'unavailable' ? (
+        {memory?.status === 'disabled' ? (
+          <p className="text-sm text-port-text-muted">Memory recall checks: Disabled in POST config.</p>
+        ) : memory?.status === 'unavailable' ? (
           <p className="text-sm text-port-warning">
             Memory recall checks could not be read ({memory.reason}). This is not zero retention.
           </p>
@@ -229,16 +252,18 @@ function BenchmarkTrend({ benchmark }) {
   );
 }
 
-function PostMetrics({ post, daily }) {
+function PostMetrics({ post, daily, dailyStatus }) {
   if (post.status === 'disabled') {
-    return <p className="text-sm text-gray-400">POST is turned off on this install, so it is not measured.</p>;
+    return <p className="text-sm text-port-text-muted">POST is turned off on this install, so it is not measured.</p>;
   }
   if (post.status !== 'ok') {
-    return <p className="text-sm text-port-warning">POST history could not be read ({post.reason}). This is not zero activity.</p>;
+    return <p className="text-sm text-port-warning" role="status">POST history could not be read ({post.reason}). This is not zero activity.</p>;
   }
   const learning = post.learning;
+  const memoryDisabled = learning?.memory?.status === 'disabled';
   const memoryUnavailable = learning?.memory?.status === 'unavailable';
   const skillRetentionUnavailable = learning?.skillRetention?.status === 'unavailable';
+  const configUnavailable = learning?.configStatus?.status === 'unavailable';
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-3">
@@ -253,18 +278,29 @@ function PostMetrics({ post, daily }) {
         <Stat label="Streak" value={formatCount(post.currentStreak)} hint={`Best ${formatCount(post.longestStreak)}`} />
         <Stat label="Minutes (30 days)" value={learning?.status === 'ok' ? formatCount(learning.minutesLast30) : '—'} />
       </div>
-      <DailyStrip daily={daily} />
+      {dailyStatus?.status === 'unavailable' ? (
+        <p className="text-sm text-port-warning" role="status">
+          Daily activity strip could not be read ({dailyStatus.reason || 'unknown'}). This is not zero activity.
+        </p>
+      ) : (
+        <DailyStrip daily={daily} />
+      )}
       <PostFunnel funnel={post.funnel} />
       {learning?.status === 'ok' ? (
         <>
+          {configUnavailable && (
+            <p className="text-sm text-port-warning" role="status">
+              POST config could not be read ({learning.configStatus.reason || 'post-config-read-failed'}). Enabled/disabled drill states are unknown.
+            </p>
+          )}
           {learning.domains.length > 0 && (
             <Section title="Score by domain (last 14 days vs 14 before)">
               <ul className="divide-y divide-port-border rounded-lg border border-port-border bg-port-card">
                 {learning.domains.map((domain) => (
                   <li key={domain.domain} className="flex items-center justify-between gap-3 px-3 py-2 text-sm">
-                    <span className="min-w-0 truncate text-gray-200 capitalize">{domain.domain}</span>
+                    <span className="min-w-0 truncate text-port-text capitalize">{domain.domain}</span>
                     <span className="flex items-center gap-3 shrink-0">
-                      <span className="text-white">{domain.recentScore ?? '—'}</span>
+                      <span className="text-port-text">{domain.recentScore ?? '—'}</span>
                       <Change value={domain.change} />
                     </span>
                   </li>
@@ -276,13 +312,13 @@ function PostMetrics({ post, daily }) {
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
             <Stat
               label="Memory items"
-              value={memoryUnavailable ? '—' : formatCount(learning.memory?.items, { fallback: '0' })}
-              hint={memoryUnavailable ? 'Unavailable' : `${formatCount(learning.memory?.due, { fallback: '0' })} due`}
+              value={memoryDisabled ? 'Disabled' : memoryUnavailable ? '—' : formatCount(learning.memory?.items, { fallback: '0' })}
+              hint={memoryDisabled ? 'Off in POST config' : memoryUnavailable ? 'Unavailable' : `${formatCount(learning.memory?.due, { fallback: '0' })} due`}
             />
             <Stat
               label="Memory mastery"
-              value={memoryUnavailable ? '—' : pct(learning.memory?.averageMasteryPct)}
-              hint={memoryUnavailable ? 'Unavailable' : undefined}
+              value={memoryDisabled ? 'Disabled' : memoryUnavailable ? '—' : pct(learning.memory?.averageMasteryPct)}
+              hint={memoryDisabled ? 'Off in POST config' : memoryUnavailable ? 'Unavailable' : undefined}
             />
             <Stat
               label="Skill retention"
@@ -291,30 +327,37 @@ function PostMetrics({ post, daily }) {
             />
             <Stat
               label="Delayed recall (30 days)"
-              value={memoryUnavailable ? '—' : pct(learning.memory?.delayedRecallPct)}
-              hint={memoryUnavailable ? 'Unavailable' : 'First try on due items'}
+              value={memoryDisabled ? 'Disabled' : memoryUnavailable ? '—' : pct(learning.memory?.delayedRecallPct)}
+              hint={memoryDisabled ? 'Off in POST config' : memoryUnavailable ? 'Unavailable' : 'First try on due items'}
             />
           </div>
           {memoryUnavailable && (
-            <p className="text-sm text-port-warning">Memory items could not be read. This is not zero progress.</p>
+            <p className="text-sm text-port-warning" role="status">Memory items could not be read. This is not zero progress.</p>
           )}
           {skillRetentionUnavailable && (
-            <p className="text-sm text-port-warning">Skill retention could not be read. This is not zero progress.</p>
+            <p className="text-sm text-port-warning" role="status">Skill retention could not be read. This is not zero progress.</p>
           )}
           <RecallHorizons recallHorizons={learning.recallHorizons} />
           <BenchmarkTrend benchmark={learning.benchmark} />
           <NewMaterial learn={learning.newMaterial} />
         </>
       ) : (
-        <p className="text-sm text-port-warning">Learning progress could not be read. This is not zero progress.</p>
+        <p className="text-sm text-port-warning" role="status">Learning progress could not be read. This is not zero progress.</p>
       )}
     </div>
   );
 }
 
 function NewMaterial({ learn }) {
+  if (learn?.status === 'disabled') {
+    return (
+      <Section title="New material">
+        <p className="text-sm text-port-text-muted">Disabled in POST config.</p>
+      </Section>
+    );
+  }
   if (learn?.status === 'unavailable') {
-    return <p className="text-sm text-port-warning">Learn cards could not be read. This is not zero progress.</p>;
+    return <p className="text-sm text-port-warning" role="status">Learn cards could not be read. This is not zero progress.</p>;
   }
   if (!learn) return null;
   return (
@@ -378,7 +421,7 @@ export default function PortosMetricsTab() {
         </button>
       </div>
       <Section title="POST (daily brain exercise)">
-        <PostMetrics post={report.post} daily={report.daily} />
+        <PostMetrics post={report.post} daily={report.daily} dailyStatus={report.dailyStatus} />
       </Section>
       <Section title="Creative feedback">
         <CreativeMetrics creative={report.creativeCommissions} />

@@ -1,9 +1,10 @@
-import { render, screen, cleanup, act, waitFor } from '@testing-library/react';
+import { render, screen, cleanup, act, waitFor, fireEvent } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from '../../lib/router/index.js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import ActiveProcessingWidget from './ActiveProcessingWidget';
 import { __resetSystemActivityForTests } from '../../hooks/useSystemActivity';
+import { __resetInstanceFeatureCache } from '../../hooks/useInstanceFeatures.js';
 
 const handlers = new Map();
 vi.mock('../../services/socket', () => ({
@@ -14,10 +15,13 @@ vi.mock('../../services/socket', () => ({
   onSocketReconnect: () => () => {},
 }));
 
-const { mockGetSystemActivity, mockGetGpuTelemetry, mockCancelMediaJob } = vi.hoisted(() => ({
+const { mockGetSystemActivity, mockGetGpuTelemetry, mockCancelMediaJob, mockGetInstanceFeatures, mockGetPostStats, mockReportPostFunnelStep } = vi.hoisted(() => ({
   mockGetSystemActivity: vi.fn(),
   mockGetGpuTelemetry: vi.fn(),
   mockCancelMediaJob: vi.fn().mockResolvedValue({}),
+  mockGetInstanceFeatures: vi.fn(),
+  mockGetPostStats: vi.fn(),
+  mockReportPostFunnelStep: vi.fn(),
 }));
 
 // The widget imports apiSystem.js and apiMediaJobs.js directly, not the api barrel (#16813).
@@ -28,6 +32,13 @@ vi.mock('../../services/apiSystem.js', async (importOriginal) => ({
 vi.mock('../../services/apiAppShell.js', async (importOriginal) => ({
   ...(await importOriginal()),
   getSystemActivity: (...args) => mockGetSystemActivity(...args),
+  getInstanceFeatures: (...args) => mockGetInstanceFeatures(...args),
+}));
+vi.mock('../../services/apiMeatspace.js', () => ({
+  getPostStats: (...args) => mockGetPostStats(...args),
+}));
+vi.mock('../../services/apiPostFunnel.js', () => ({
+  reportPostFunnelStep: (...args) => mockReportPostFunnelStep(...args),
 }));
 vi.mock('../../services/apiMediaJobs.js', () => ({
   cancelMediaJob: (...args) => mockCancelMediaJob(...args),
@@ -45,11 +56,16 @@ const idle = { activity: { idle: true, activeCount: 0, queuedCount: 0, blockers:
 
 beforeEach(() => {
   handlers.clear();
+  localStorage.clear();
+  __resetInstanceFeatureCache();
   intersecting = true;
   globalThis.IntersectionObserver = FakeObserver;
   mockGetSystemActivity.mockReset();
   mockGetGpuTelemetry.mockReset();
   mockCancelMediaJob.mockClear();
+  mockGetInstanceFeatures.mockReset().mockResolvedValue({ features: [{ id: 'post', enabled: false }] });
+  mockGetPostStats.mockReset().mockResolvedValue({ completedToday: false });
+  mockReportPostFunnelStep.mockReset();
   mockGetSystemActivity.mockResolvedValue(idle);
   mockGetGpuTelemetry.mockResolvedValue({ gpu: { status: 'available', gpus: [] } });
 });
@@ -363,5 +379,73 @@ describe('ActiveProcessingWidget', () => {
     await waitFor(() => {
       expect(screen.getByRole('link', { name: /Persistent Mind is thinking/ }).textContent).not.toBe(originalMindText);
     });
+  });
+});
+
+describe('ActiveProcessingWidget — RenderPracticeOffer', () => {
+  beforeEach(() => {
+    mockGetInstanceFeatures.mockResolvedValue({ features: [{ id: 'post', enabled: true }] });
+    mockGetPostStats.mockResolvedValue({ completedToday: false });
+  });
+
+  it.each([
+    ['running media jobs', {
+      jobs: [{ id: 'image-1', kind: 'image', status: 'running', progress: 0.5, startedAt: new Date().toISOString(), params: { prompt: 'Example image' } }],
+      activity: { idle: false, activeCount: 1, queuedCount: 0, blockers: [] },
+    }],
+    ['active renders', {
+      renders: [{ kind: 'music-video-final', noun: 'music video render', to: '/music-video/mv-example', startedAt: new Date().toISOString() }],
+      activity: { idle: false, activeCount: 1, queuedCount: 0, blockers: [] },
+    }],
+    ['active imageTo3d jobs', {
+      extras: { imageTo3d: [{ id: 'model-1', name: 'Example mesh' }] },
+      activity: { idle: false, activeCount: 1, queuedCount: 0, blockers: [] },
+    }],
+  ])('shows one RenderPracticeOffer when %s are present', async (_label, patch) => {
+    mockGetSystemActivity.mockResolvedValue({ ...idle, ...patch });
+    renderWidget();
+    const link = await screen.findByRole('link', { name: 'One-minute drill' });
+    expect(screen.getAllByRole('link', { name: 'One-minute drill' })).toHaveLength(1);
+    const url = new URL(link.getAttribute('href'), 'http://localhost');
+    expect(url.pathname).toBe('/post/launcher');
+    expect(Object.fromEntries(url.searchParams)).toEqual({ start: 'one', from: 'render', returnTo: '/' });
+    expect(mockReportPostFunnelStep).toHaveBeenCalledWith('shown', 'render');
+  });
+
+  it.each([
+    ['idle', idle],
+    ['only non-render work is active', {
+      ...idle,
+      agents: { active: 1, queued: 0 },
+      mind: { trusted: true, thinking: true, queued: 0, thinkingSince: new Date().toISOString() },
+      activity: { idle: false, activeCount: 2, queuedCount: 0, blockers: [] },
+    }],
+    ['only queued jobs are present', {
+      ...idle,
+      jobs: [{ id: 'image-q', kind: 'image', status: 'queued', position: 1, params: { prompt: 'Queued image' } }],
+      renders: [{ id: 'r-q', kind: 'film', noun: 'film job', to: '/music-video/mv-example', queued: true }],
+      activity: { idle: false, activeCount: 0, queuedCount: 2, blockers: [] },
+    }],
+  ])('hides RenderPracticeOffer when %s', async (_label, snapshot) => {
+    mockGetSystemActivity.mockResolvedValue(snapshot);
+    renderWidget();
+    await screen.findByText('Live activity');
+    await act(async () => { await Promise.resolve(); });
+    expect(screen.queryByRole('link', { name: 'One-minute drill' })).toBeNull();
+    expect(mockReportPostFunnelStep).not.toHaveBeenCalled();
+  });
+
+  it('hides RenderPracticeOffer for the day when dismissed', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date(2026, 11, 23, 10) });
+    mockGetSystemActivity.mockResolvedValue({
+      ...idle,
+      jobs: [{ id: 'image-1', kind: 'image', status: 'running', progress: 0.5, startedAt: new Date().toISOString(), params: { prompt: 'Example image' } }],
+      activity: { idle: false, activeCount: 1, queuedCount: 0, blockers: [] },
+    });
+    renderWidget();
+    await screen.findByRole('link', { name: 'One-minute drill' });
+    fireEvent.click(screen.getByRole('button', { name: 'Hide the one-minute drill for today' }));
+    expect(screen.queryByRole('link', { name: 'One-minute drill' })).toBeNull();
+    expect(localStorage.getItem('portos.post.renderOfferHidden')).toBe(new Date(2026, 11, 23, 10).toDateString());
   });
 });

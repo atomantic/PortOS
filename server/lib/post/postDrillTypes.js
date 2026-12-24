@@ -93,10 +93,23 @@ export const COGNITIVE_DRILL_TYPES = Object.freeze([
   'flanker',
 ]);
 
+// Opt-in executive-control subset of COGNITIVE_DRILL_TYPES (disabled by default
+// so existing composed sessions keep their established length).
+export const EXECUTIVE_CONTROL_TYPES = Object.freeze([
+  'task-switching',
+  'go-no-go',
+  'flanker',
+]);
+
 // Recall practice on the user's own Learn cards (`services/meatspace/meatspacePostLearn.js`).
 export const LEARN_DRILL_TYPES = Object.freeze(['learn-cards']);
 
 export const MEMORY_DRILL_TYPES = ['memory-fill-blank', 'memory-sequence', 'memory-element-flash'];
+
+// Standalone memory practice modes that log to the training log rather than
+// scored POST sessions. Kept separate from MEMORY_DRILL_TYPES and
+// POST_SUPPORTED_MEMORY_TYPES so standalone modes cannot enter scored session submits.
+export const MEMORY_PRACTICE_DRILL_TYPES = Object.freeze(['memory-spaced']);
 
 // Memory drills supported by the POST runner (client-side string-comparison scoring), trusted for score + schedule/mastery advancement on session submit (#2099). Currently identical to MEMORY_DRILL_TYPES but a separate list so a FUTURE memory drill can ship generation-only, ahead of scoring support, without trusting a client-supplied score.
 export const POST_SUPPORTED_MEMORY_TYPES = ['memory-fill-blank', 'memory-sequence', 'memory-element-flash'];

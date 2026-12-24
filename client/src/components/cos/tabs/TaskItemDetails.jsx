@@ -4,6 +4,7 @@ import { formatBytes, formatDateTime } from '../../../lib/formatters';
 import CollapsibleText from '../../ui/CollapsibleText';
 import PreflightProgress from './PreflightProgress';
 import BlockedSystemRecovery from '../BlockedSystemRecovery';
+import TaskChallengeInvestigation from './TaskChallengeInvestigation.jsx';
 
 
 const approvalDetailsReason = metadata => {
@@ -27,9 +28,9 @@ function SecurityScanReport({ scan, idScope, taskId }) {
       <div className="flex items-center gap-2 text-port-error/90">
         <AlertCircle size={14} aria-hidden="true" />
         <span className="font-medium">{incomplete ? 'Security scan report' : 'Security scan findings'}</span>
-        <span className="text-xs text-gray-400">read-only report · no PR actions taken</span>
+        <span className="text-xs text-port-text-muted">read-only report · no PR actions taken</span>
       </div>
-      <p className="mt-1 text-xs text-gray-400">
+      <p className="mt-1 text-xs text-port-text-muted">
         {incomplete
           ? 'Stage 1 could not complete safely. Any collected report remains human-only and no PR actions have been taken.'
           : 'Stage 1 flagged possible model-abuse content. The flagged diff and report are withheld from the Stage 2 model; no PR actions have been taken.'}
@@ -40,7 +41,7 @@ function SecurityScanReport({ scan, idScope, taskId }) {
           const url = typeof report?.url === 'string' && /^https?:\/\//i.test(report.url) ? report.url : null;
           return (
             <div key={`${taskId}-security-report-${number}`} className="pl-2 border-l border-port-error/30">
-              <div className="flex items-center gap-2 flex-wrap text-xs text-gray-300">
+              <div className="flex items-center gap-2 flex-wrap text-xs text-port-text">
                 <span className="font-medium">PR #{number}</span>
                 {url && (
                   <a
@@ -57,7 +58,7 @@ function SecurityScanReport({ scan, idScope, taskId }) {
               <CollapsibleText
                 id={`security-report-${idScope}-${taskId}-${number}`}
                 text={typeof report?.findings === 'string' && report.findings ? report.findings : 'No findings.'}
-                className="mt-1 text-gray-300 whitespace-pre-wrap"
+                className="mt-1 text-port-text whitespace-pre-wrap"
               />
             </div>
           );
@@ -134,7 +135,7 @@ export default function TaskItemDetails({ task, idScope, unconfirmed, retryWaiti
       <CollapsibleText
         id={`task-desc-${idScope}-${task.id}`}
         text={task.description}
-        className="text-white"
+        className="text-port-text"
       />
       {task.status === 'completed' && task.metadata?.taskOutcomeNote && (
         <p className="mt-1 text-sm text-port-text-muted">{task.metadata.taskOutcomeNote}</p>
@@ -148,14 +149,14 @@ export default function TaskItemDetails({ task, idScope, unconfirmed, retryWaiti
         <CollapsibleText
           id={`task-prompt-${idScope}-${task.id}`}
           text={task.metadata.prompt}
-          className="text-sm text-gray-500 mt-1"
+          className="text-sm text-port-text-muted mt-1"
         />
       )}
       {task.metadata?.context && (
         <CollapsibleText
           id={`task-context-${idScope}-${task.id}`}
           text={task.metadata.context}
-          className="text-sm text-gray-500 mt-1"
+          className="text-sm text-port-text-muted mt-1"
         />
       )}
       <PreflightProgress
@@ -192,7 +193,7 @@ export default function TaskItemDetails({ task, idScope, unconfirmed, retryWaiti
       {/* Attachments display */}
       {task.metadata?.attachments?.length > 0 && (
         <div className="flex items-center gap-2 mt-2 flex-wrap">
-          <Paperclip size={12} className="text-gray-500" aria-hidden="true" />
+          <Paperclip size={12} className="text-port-text-muted" aria-hidden="true" />
           {task.metadata.attachments.map((att, idx) => (
             <a
               key={idx}
@@ -217,19 +218,38 @@ export default function TaskItemDetails({ task, idScope, unconfirmed, retryWaiti
       {task.metadata?.challenge?.reason && (
         <div className="flex items-start gap-2 mt-2 px-2 py-1.5 bg-port-warning/10 border border-port-warning/20 rounded text-sm">
           <Scale size={14} className="text-port-warning shrink-0 mt-0.5" aria-hidden="true" />
-          <div className="text-port-warning/90 min-w-0">
-            <span className="font-medium">Challenge{task.metadata.challenge.reviewer ? ` (${task.metadata.challenge.reviewer})` : ''}:</span>
+          <div className="text-port-warning/90 min-w-0 flex-1">
+            <span className="font-medium">Worker’s challenge:</span>
             {/* Clamped: the reason is free text a worker agent writes to
                 argue its case, so multi-paragraph is the expected shape. */}
             <CollapsibleText
               id={`task-challenge-${idScope}-${task.id}`}
               text={task.metadata.challenge.reason}
             />
+            {task.metadata.challenge.evidence && (
+              <details className="mt-2">
+                <summary className="cursor-pointer font-medium">Worker’s evidence</summary>
+                <p className="mt-1 whitespace-pre-wrap break-words text-port-text">{task.metadata.challenge.evidence}</p>
+              </details>
+            )}
             {task.metadata.challengeResolution?.outcome && (
-              <div className="mt-1 text-gray-400">
-                Resolved: {task.metadata.challengeResolution.outcome}
-                {task.metadata.challengeResolution.note ? ` — ${task.metadata.challengeResolution.note}` : ''}
+              <div className="mt-2 text-port-text-muted">
+                <p className="font-medium">{task.metadata.challengeResolution.outcome === 'escalated'
+                  ? (task.status === 'blocked' && task.metadata.blockedCategory === 'challenge-escalation' && !task.metadata.blocker ? 'Arbitration requested' : 'Earlier arbitration')
+                  : 'Challenge upheld'}</p>
+                {task.metadata.challenge.reviewer && <p className="break-words text-xs">Reviewer: {task.metadata.challenge.reviewer}</p>}
+                {task.metadata.challengeResolution.note && <p>{task.metadata.challengeResolution.note}</p>}
+                {task.metadata.challengeResolution.findings ? (
+                  <details className="mt-1">
+                    <summary className="cursor-pointer font-medium">Reviewer findings</summary>
+                    <p className="mt-1 whitespace-pre-wrap break-words text-port-text">{task.metadata.challengeResolution.findings}</p>
+                  </details>
+                ) : task.metadata.challengeResolution.outcome === 'escalated' && <p>Specific reviewer findings were not retained. An agent can recover the review from the original run.</p>}
               </div>
+            )}
+            {task.status === 'blocked' && task.metadata.blockedCategory === 'challenge-escalation'
+              && task.metadata.challengeResolution?.outcome === 'escalated' && (
+              <TaskChallengeInvestigation key={task.metadata.challenge.challengedAt} task={task} idScope={idScope} />
             )}
             {/* Inline resolve controls while parked in `challenged` and not
                 yet settled (#2471) — Uphold overturns the rejection and

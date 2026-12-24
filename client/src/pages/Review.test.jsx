@@ -35,6 +35,9 @@ vi.mock('../services/apiProviders.js', () => ({
 vi.mock('../services/apiHarnesses.js', () => ({
   getHarnessUpdateReference: vi.fn(() => Promise.resolve({ state: 'unknown' })),
 }));
+vi.mock('../services/apiPostFunnel.js', () => ({
+  reportPostFunnelStep: vi.fn(),
+}));
 
 vi.mock('../services/apiReview.js', async (importOriginal) => ({
   ...(await importOriginal()),
@@ -1125,5 +1128,30 @@ describe('the Brain’s daily question', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Drop' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Undo' }));
     await waitFor(() => expect(resolveReviewQueueItem.mock.calls).toEqual([[QUESTION.id, { operation: 'drop' }], [QUESTION.id, { operation: 'undo-drop' }]]));
+  });
+});
+
+describe('POST drill return path', () => {
+  const DAILY_POST = {
+    id: 'product:daily-post',
+    source: 'product',
+    sourceLabel: 'Product recommendations',
+    required: false,
+    isRecommendation: true,
+    title: 'Daily POST',
+    summary: 'Practice today',
+    drillTo: '/post/launcher?start=one&from=review',
+    drillLabel: 'One drill, about a minute',
+    operations: [],
+  };
+
+  it('appends the active Review Hub route as returnTo when starting a POST drill', async () => {
+    routerState.searchParams = new URLSearchParams('view=all');
+    getReviewQueue.mockResolvedValueOnce({ partial: false, sources: {}, items: [DAILY_POST] });
+    render(<Review />);
+    fireEvent.click(await screen.findByRole('button', { name: 'One drill, about a minute' }));
+    expect(routerState.navigate).toHaveBeenCalledWith(
+      '/post/launcher?start=one&from=review&returnTo=%2Freview%3Fview%3Dall',
+    );
   });
 });

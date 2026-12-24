@@ -41,6 +41,7 @@ vi.mock('../../../services/apiSystem.js', () => ({
 }));
 
 import PostSessionLauncher, { buildCleanConditions, cognitiveSummary, interleaveByDomain } from './PostSessionLauncher';
+import toast from '../../ui/Toast';
 import { buildOneDrill, buildFullSessionDrills, collectLauncherDrills } from './postLauncherBuilders';
 import {
   getPostRecommendations,
@@ -1242,6 +1243,13 @@ describe('PostSessionLauncher composed memory drills (issue #3254)', () => {
 });
 
 describe('PostSessionLauncher — POST section discoverability', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    getLearnDecks.mockResolvedValue([]);
+    getPostRecommendations.mockResolvedValue({ recommendations: [] });
+    updatePostConfig.mockResolvedValue({});
+  });
+
   const config = {
     mentalMath: { enabled: true, drillTypes: { multiplication: { enabled: true } } },
     llmDrills: { enabled: false, drillTypes: {} },
@@ -1345,5 +1353,247 @@ describe('PostSessionLauncher — POST section discoverability', () => {
     await act(async () => {});
     expect(screen.queryByRole('link', { name: /Set up Learn Cards/ })).toBeNull();
     warn.mockRestore();
+  });
+
+  const executiveControlDisabledConfig = {
+    ...config,
+    sessionModules: ['mental-math', 'cognitive'],
+    cognitive: {
+      enabled: true,
+      drillTypes: {
+        'n-back': { enabled: true, n: 2 },
+        'task-switching': { enabled: false },
+        'go-no-go': { enabled: false },
+        flanker: { enabled: false },
+      },
+    },
+  };
+
+  it('shows the executive-control opt-in card with a /post/config link when all three pack drills are disabled', async () => {
+    const { container } = renderIt({ config: executiveControlDisabledConfig });
+    await waitFor(() => expect(screen.getByRole('button', { name: /Enable executive-control drills/ })).toBeInTheDocument());
+    expect(container.querySelector('a[href="/post/config"]')).toBeTruthy();
+  });
+
+  it('hides the executive-control opt-in card when Cognitive is disabled, excluded, or any pack drill is enabled', async () => {
+    for (const override of [
+      { cognitive: { ...executiveControlDisabledConfig.cognitive, enabled: false } },
+      { sessionModules: ['mental-math'] },
+      { topics: { cognitive: { enabled: false } } },
+      {
+        cognitive: {
+          ...executiveControlDisabledConfig.cognitive,
+          drillTypes: {
+            ...executiveControlDisabledConfig.cognitive.drillTypes,
+            'task-switching': { enabled: true },
+          },
+        },
+      },
+    ]) {
+      const { unmount } = renderIt({
+        config: { ...executiveControlDisabledConfig, ...override },
+      });
+      await waitFor(() => expect(getPostRecommendations).toHaveBeenCalled());
+      await act(async () => {});
+      expect(screen.queryByRole('button', { name: /Enable executive-control drills/ })).toBeNull();
+      unmount();
+    }
+  });
+
+  it('enables all three executive-control drills in one click, disables while saving, updates config, and reloads recommendations', async () => {
+    const onConfigChange = vi.fn();
+    let resolveUpdate;
+    updatePostConfig.mockImplementation(() => new Promise((resolve) => { resolveUpdate = resolve; }));
+    const mergedConfig = {
+      ...executiveControlDisabledConfig,
+      cognitive: {
+        enabled: true,
+        drillTypes: {
+          'n-back': { enabled: true, n: 2 },
+          'task-switching': { enabled: true },
+          'go-no-go': { enabled: true },
+          flanker: { enabled: true },
+        },
+      },
+    };
+
+    renderIt({ config: executiveControlDisabledConfig, onConfigChange });
+    await waitFor(() => expect(getPostRecommendations).toHaveBeenCalledTimes(1));
+
+    const button = screen.getByRole('button', { name: /Enable executive-control drills/ });
+    fireEvent.click(button);
+    expect(button).toBeDisabled();
+    fireEvent.click(button);
+    expect(updatePostConfig).toHaveBeenCalledTimes(1);
+    expect(updatePostConfig).toHaveBeenCalledWith(
+      {
+        cognitive: {
+          drillTypes: {
+            'task-switching': { enabled: true },
+            'go-no-go': { enabled: true },
+            flanker: { enabled: true },
+          },
+        },
+      },
+      { silent: true },
+    );
+
+    await act(async () => { resolveUpdate(mergedConfig); });
+    expect(onConfigChange).toHaveBeenCalledWith(mergedConfig);
+    expect(getPostRecommendations).toHaveBeenCalledTimes(2);
+    expect(button).not.toBeDisabled();
+  });
+
+  it('shows a toast error and re-enables the opt-in button when updatePostConfig fails', async () => {
+    const errorSpy = vi.spyOn(toast, 'error').mockImplementation(() => {});
+    const onConfigChange = vi.fn();
+    updatePostConfig.mockRejectedValue(new Error('disk full'));
+
+    renderIt({ config: executiveControlDisabledConfig, onConfigChange });
+    await waitFor(() => expect(getPostRecommendations).toHaveBeenCalledTimes(1));
+
+    const button = screen.getByRole('button', { name: /Enable executive-control drills/ });
+    fireEvent.click(button);
+
+    await waitFor(() => expect(errorSpy).toHaveBeenCalledWith('Could not enable executive-control drills: disk full'));
+    expect(onConfigChange).not.toHaveBeenCalled();
+    expect(getPostRecommendations).toHaveBeenCalledTimes(1);
+    expect(button).not.toBeDisabled();
+    errorSpy.mockRestore();
+  });
+});
+
+describe('PostSessionLauncher — resume banner and overwrite guard', () => {
+  const config = {
+    mentalMath: { enabled: true, drillTypes: { multiplication: { enabled: true, count: 10, timeLimitSec: 120 } } },
+    cognitive: { enabled: true, drillTypes: { 'n-back': { enabled: true, length: 20 } } },
+    llmDrills: { enabled: false, drillTypes: {} },
+    goals: {},
+  };
+
+  const renderLauncher = (props = {}) => render(
+    <MemoryRouter>
+      <PostSessionLauncher
+        config={config}
+        recentSessions={[]}
+        stats={{ sessionCount: 1, overall: 80, currentStreak: 1, longestStreak: 1 }}
+        statsWeek={{ sessionCount: 1 }}
+        onStart={vi.fn()}
+        onNavigate={vi.fn()}
+        {...props}
+      />
+    </MemoryRouter>,
+  );
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    getPostRecommendations.mockResolvedValue({ recommendations: [] });
+    getPostReviewReps.mockResolvedValue({ reps: [] });
+    getMorseProgress.mockResolvedValue({ settings: { wpm: 18, farnsworthWpm: 12 } });
+    getPostProgress.mockResolvedValue({ series: { byDay: [] } });
+    getPostCognitiveProgress.mockResolvedValue({});
+    getMemoryItems.mockResolvedValue([]);
+    getLearnDecks.mockResolvedValue([]);
+  });
+
+  it.each([
+    { state: 'drilling', completedCount: 1, totalCount: 3, runType: 'Scored', progressText: /1 of 3 drills completed/ },
+    { state: 'between-drills', completedCount: 2, totalCount: 4, runType: 'Training', progressText: /2 of 4 drills completed/ },
+    { state: 'complete', completedCount: 2, totalCount: 2, runType: 'Benchmark', progressText: /2 of 2 drills completed/ },
+  ])('renders the resume banner for a $runType run in $state state and wires Resume/Discard', async ({ state, completedCount, totalCount, runType, progressText }) => {
+    const onResumeRun = vi.fn();
+    const onDiscardRun = vi.fn();
+    renderLauncher({
+      activeRun: { state, completedCount, totalCount, runType },
+      onResumeRun,
+      onDiscardRun,
+    });
+    await act(async () => {});
+
+    const banner = screen.getByRole('region', { name: 'In-progress session' });
+    expect(banner.textContent).toMatch(new RegExp(runType));
+    expect(banner.textContent).toMatch(progressText);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Resume' }));
+    expect(onResumeRun).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Discard' }));
+    expect(onDiscardRun).toHaveBeenCalledTimes(1);
+  });
+
+  it('prompts inline before overwriting a saved run when clicking a new start button', async () => {
+    const onStart = vi.fn();
+    renderLauncher({
+      activeRun: { state: 'between-drills', completedCount: 1, totalCount: 3, runType: 'Scored' },
+      onStart,
+    });
+    await act(async () => {});
+
+    fireEvent.click(screen.getByRole('button', { name: 'Full POST' }));
+    expect(onStart).not.toHaveBeenCalled();
+
+    const alert = screen.getByRole('alert');
+    expect(alert.textContent).toMatch(/replace your saved Scored run/i);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(onStart).not.toHaveBeenCalled();
+    expect(screen.queryByRole('alert')).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Full POST' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Replace & start' }));
+    expect(onStart).toHaveBeenCalledTimes(1);
+    expect(onStart.mock.calls[0][1]).toEqual({ confirmedOverwrite: true });
+  });
+
+  it('guards ?start=one with inline overwrite confirmation when a saved run is active', async () => {
+    const onStartOne = vi.fn();
+    const onNavigate = vi.fn();
+    renderLauncher({
+      activeRun: { state: 'drilling', completedCount: 0, totalCount: 2, runType: 'Scored' },
+      startOne: true,
+      onStartOne,
+      onNavigate,
+    });
+
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toMatch(/replace your saved Scored run/i);
+    expect(onStartOne).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Replace & start' }));
+    expect(onStartOne).toHaveBeenCalledTimes(1);
+    expect(onStartOne.mock.calls[0][1]).toEqual({ confirmedOverwrite: true });
+  });
+
+  it('distinguishes a pending save from a saved run and holds ?start=one behind confirmation', async () => {
+    const onStartOne = vi.fn();
+    renderLauncher({
+      activeRun: { state: 'saving', completedCount: 2, totalCount: 2, runType: 'Scored' },
+      startOne: true,
+      onStartOne,
+    });
+
+    const banner = await screen.findByRole('region', { name: 'In-progress session' });
+    expect(banner.textContent).toMatch(/Saving Scored run/);
+    expect(banner.textContent).toMatch(/Save in progress/);
+    expect(banner.textContent).toMatch(/2 of 2 drills completed/);
+
+    const alert = screen.getByRole('alert');
+    expect(alert.textContent).toMatch(/currently saving/i);
+    expect(onStartOne).not.toHaveBeenCalled();
+  });
+
+  it('shows Loading next drill and holds ?start=one when a mid-run next-drill request is in flight', async () => {
+    const onStartOne = vi.fn();
+    renderLauncher({
+      activeRun: { state: 'loading', completedCount: 1, totalCount: 3, runType: 'Scored' },
+      startOne: true,
+      onStartOne,
+    });
+
+    const banner = await screen.findByRole('region', { name: 'In-progress session' });
+    expect(banner.textContent).toMatch(/Loading next drill/);
+    expect(banner.textContent).toMatch(/1 of 3 drills completed/);
+    expect(screen.getByRole('alert').textContent).toMatch(/replace your saved Scored run/i);
+    expect(onStartOne).not.toHaveBeenCalled();
   });
 });

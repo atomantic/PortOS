@@ -2,13 +2,14 @@
 
 import { useState, useRef, useEffect, useLayoutEffect, useId } from 'react';
 import { createPortal } from 'react-dom';
-import { useNavigate } from '../lib/router/index.js';
+import { useLocation, useNavigate } from '../lib/router/index.js';
 import { Bell, X, CheckCheck, Trash2, ListTodo, AlertTriangle, Code, HelpCircle, BellRing, Film, Sparkles, AlarmClock, Inbox, Target, Share2, GitPullRequest } from './icons';
 import { timeAgo } from '../lib/formatters';
 import { useActionQueue } from '../hooks/useActionQueue';
 import ActionQueuePreview from './ActionQueuePreview';
 import { getNotificationBellMeta } from '../lib/actionQueueMeta';
 import { isHttpUrl } from '../lib/urlNormalize';
+import { appendPostReturnPath } from '../lib/returnPath.js';
 import { useEscLayer } from '../hooks/useEscLayer.js';
 import useFocusTrap from '../hooks/useFocusTrap.js';
 import useClickOutside from '../hooks/useClickOutside.js';
@@ -118,6 +119,7 @@ export default function NotificationDropdown({
   const containerRef = useRef(null);
   const closeRef = useRef(null);
   const navigate = useNavigate();
+  const { pathname, search } = useLocation();
   const titleId = useId();
   const panelId = useId();
 
@@ -167,7 +169,7 @@ export default function NotificationDropdown({
       if (isHttpUrl(notification.link)) {
         window.open(notification.link, '_blank', 'noopener,noreferrer');
       } else {
-        navigate(notification.link);
+        navigate(appendPostReturnPath(notification.link, `${pathname}${search}`));
       }
       setIsOpen(false);
     }
@@ -250,7 +252,7 @@ export default function NotificationDropdown({
 
           {/* Notification list */}
           <div className="min-h-0 max-h-[60dvh] overflow-y-auto sm:max-h-96">
-            <ActionQueuePreview compact queue={actionQueue} onSelect={() => setIsOpen(false)} />
+            <ActionQueuePreview compact queue={actionQueue} surface="review" onSelect={() => setIsOpen(false)} />
             {visible.length > 0 && (
               <>
                 <h2 className="border-t border-port-border px-4 py-2 text-sm text-port-text-muted">New notifications</h2>

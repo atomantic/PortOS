@@ -104,7 +104,7 @@ describe('getPostProgress bucketing', () => {
     expect(day.minutes).toBe(2);
   });
 
-  it('uses the user-local day for legacy ISO training buckets and windows', async () => {
+  it('uses the user-local day for legacy ISO training buckets and inclusive windows', async () => {
     settingsState.timezone = 'Asia/Tokyo';
     vi.useFakeTimers();
     vi.setSystemTime(new Date('2026-07-18T00:30:00.000Z'));
@@ -117,11 +117,37 @@ describe('getPostProgress bucketing', () => {
       totalMs: 60000,
     }];
 
-    const p = await getPostProgress({ days: 1 });
-    expect(p.totals.practiceEntries).toBe(1); // July 17 in Tokyo; raw UTC prefix is July 16.
-    expect(p.series.byDay).toEqual([
-      expect.objectContaining({ date: '2026-07-17', minutes: 1, sessions: 0 }),
+    // In Tokyo, 2026-07-18T00:30Z is 2026-07-18 09:30 and 2026-07-16T15:30Z is
+    // 2026-07-17 00:30 (raw UTC prefix is July 16).
+    // days: 1 covers only today (July 18); days: 2 covers July 17..18.
+    const todayOnly = await getPostProgress({ days: 1 });
+    expect(todayOnly.totals.practiceEntries).toBe(0);
+    expect(todayOnly.series.byDay).toEqual([]);
+
+    const twoDays = await getPostProgress({ days: 2 });
+    expect(twoDays.totals.practiceEntries).toBe(1);
+    expect(twoDays.series.byDay).toEqual([
+      expect.objectContaining({ date: '2026-07-17', minutes: 1, sessions: 0, trainingEntries: 1 }),
     ]);
+  });
+
+  it('accepts an explicit now date and enforces an inclusive window ending at today', async () => {
+    state.sessions = [
+      { date: '2026-07-31', durationMs: 60000, score: 50, tasks: [mathTask(50, [q(true)])] }, // 30 days before 2026-08-30 -> outside 30-day window
+      { date: '2026-08-01', durationMs: 60000, score: 75, tasks: [mathTask(75, [q(true)])] }, // 29 days before -> first included day
+      { date: '2026-08-30', durationMs: 60000, score: 90, tasks: [mathTask(90, [q(true)])] }, // today -> last included day
+      { date: '2026-08-31', durationMs: 60000, score: 99, tasks: [mathTask(99, [q(true)])] }, // future -> excluded
+    ];
+    state.training = [
+      { date: '2026-08-15', module: 'memory', drillType: 'memory-spaced', questionCount: 2, correctCount: 2, totalMs: 10000 },
+    ];
+
+    const p = await getPostProgress({ days: 30, now: new Date('2026-08-30T23:59:00.000Z') });
+    expect(p.series.byDay.map(d => d.date)).toEqual(['2026-08-01', '2026-08-15', '2026-08-30']);
+    expect(p.totals.sessions).toBe(2);
+    expect(p.totals.practiceEntries).toBe(1);
+    const shortPracticeDay = p.series.byDay.find(d => d.date === '2026-08-15');
+    expect(shortPracticeDay).toMatchObject({ date: '2026-08-15', sessions: 0, minutes: 0, trainingEntries: 1 });
   });
 
   it('builds per-domain and per-drill series keyed correctly', async () => {

@@ -1,11 +1,12 @@
 // Previews queued actions with a custom title, source filter, queue override, and selection callback.
 
 import { useId } from 'react';
-import { Link } from '../lib/router/index.js';
+import { Link, useLocation } from '../lib/router/index.js';
 import { useActionQueue } from '../hooks/useActionQueue';
 import { formatCount } from '../lib/formatters';
 
 import { actionSelectionLink, isOptionalSoftwareUpdate } from '../lib/actionQueueMeta';
+import { buildPostLauncherLink } from '../lib/returnPath.js';
 import BrainQuestionCard from './brain/BrainQuestionCard';
 import PostMoreOptionsLink from './meatspace/post/PostMoreOptionsLink.jsx';
 import PostPromptShown from './meatspace/post/PostPromptShown.jsx';
@@ -25,7 +26,9 @@ function selectPreviewItems(items, limit) {
 }
 
 /** The same canonical rows and failure contract in every compact surface. */
-export default function ActionQueuePreview({ title = 'Actions', sources, queue, onSelect, compact = false, summary }) {
+export default function ActionQueuePreview({ title = 'Actions', sources, queue, onSelect, compact = false, summary, surface = 'review' }) {
+  const { pathname, search } = useLocation();
+  const returnTo = `${pathname}${search}`;
   const live = useActionQueue();
   const { data, loading, error } = queue || live;
   const heading = useId();
@@ -77,12 +80,12 @@ export default function ActionQueuePreview({ title = 'Actions', sources, queue, 
             {selectPreviewItems(group.items, summary ? 3 : 5).map((item) => (item.id === DAILY_POST_ID ? (
               // Starts the drill itself instead of opening the action's details first.
               <li key={item.id} data-action-id={item.id} className="flex items-center gap-1">
-                <PostPromptShown surface="review" />
-                <Link to={item.drillTo} onClick={onSelect} className="block min-h-[44px] min-w-0 flex-1 p-2 rounded hover:bg-port-border/50 focus:outline-hidden focus:ring-2 focus:ring-port-accent">
+                <PostPromptShown surface={surface} />
+                <Link to={buildPostLauncherLink({ from: surface, returnTo })} onClick={onSelect} className="block min-h-[44px] min-w-0 flex-1 p-2 rounded hover:bg-port-border/50 focus:outline-hidden focus:ring-2 focus:ring-port-accent">
                   <span className="block text-sm text-port-text break-words">{item.title}</span>
                   <span className="block text-xs text-port-text-muted">{item.drillLabel}</span>
                 </Link>
-                <PostMoreOptionsLink from="review" onClick={onSelect} />
+                <PostMoreOptionsLink from={surface} onClick={onSelect} />
               </li>
             ) : (
               <li key={item.id} data-action-id={item.id}>

@@ -472,7 +472,7 @@ export default function VideoGen() {
         remote={rendersOffMachine}
       />
 
-      <MediaJobsQueue kind="video" hideWhenEmpty />
+      <MediaJobsQueue kind="video" hideWhenEmpty practiceOffer={!run.generating} />
       <MediaJobsQueue kind="video-upscale" allowClearFailed hideWhenEmpty />
       <MediaJobsQueue kind="video-erase" allowClearFailed hideWhenEmpty />
 

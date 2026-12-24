@@ -3,6 +3,7 @@ import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from '../../lib/router/index.js';
 import { AudioLines, Bot, Brain, Cpu, ExternalLink, Film, Image as ImageIcon, Layers3, Package, Terminal, X } from '../icons';
 import { GreeblePressureBank, GreebleRelayBank } from '../greebles';
+import RenderPracticeOffer from '../meatspace/post/RenderPracticeOffer.jsx';
 import { cancelMediaJob } from '../../services/apiMediaJobs.js';
 import { getGpuTelemetry } from '../../services/apiSystem.js';
 import { formatBytes, formatCount, formatDurationSec, shortAgentId } from '../../lib/formatters';
@@ -364,6 +365,7 @@ function ActiveProcessingWidget() {
     appOperations, runningJobs, gpu, ollama, hasTimedActivity,
   } = deriveProcessingSummary(snapshot, status, telemetry);
   const now = useTimeTick(1000, { enabled: visible && hasTimedActivity });
+  const hasActiveRenderWork = runningJobs > 0 || imageTo3d.length > 0;
   const laneSlots = useMemo(() => {
     const agentActive = (agents?.active ?? 0) > 0;
     const agentQueued = (agents?.queued ?? 0) > 0;
@@ -402,6 +404,11 @@ function ActiveProcessingWidget() {
           <LlmAndOllamaLanes llm={llm} ollama={ollama} now={now} />
           <SystemWorkLanes imageTo3d={imageTo3d} mind={mind} agents={agents} appOperations={appOperations} now={now} />
           {!idle ? <GpuUtilization gpu={gpu} /> : null}
+          {hasActiveRenderWork ? (
+            <div className="mt-2 flex items-center empty:hidden">
+              <RenderPracticeOffer />
+            </div>
+          ) : null}
         </>
       ) : <p className="text-xs text-gray-500">{confirmed ? 'Activity unknown' : 'Checking render lanes…'}</p>}
     </div>

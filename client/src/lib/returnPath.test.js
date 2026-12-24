@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { readReturnPath, returnPageLabel } from './returnPath.js';
+import { appendPostReturnPath, buildPostLauncherLink, readReturnPath, returnPageLabel } from './returnPath.js';
 
 const read = (returnTo) => readReturnPath(`?${new URLSearchParams({ start: 'one', returnTo })}`);
 
@@ -17,6 +17,45 @@ describe('readReturnPath', () => {
 
   it('is null without the param', () => {
     expect(readReturnPath('?start=one')).toBeNull();
+  });
+});
+
+describe('buildPostLauncherLink', () => {
+  it('builds a same-origin /post/launcher link with start=one, from, and returnTo', () => {
+    expect(buildPostLauncherLink({ from: 'dashboard', returnTo: '/' }))
+      .toBe('/post/launcher?start=one&from=dashboard&returnTo=%2F');
+    expect(buildPostLauncherLink({ from: 'reminder', returnTo: '/review?view=all#top' }))
+      .toBe('/post/launcher?start=one&from=reminder&returnTo=%2Freview%3Fview%3Dall%23top');
+  });
+
+  it.each([
+    'https://example.com/a', '//example.com/a', '/\\example.com/a', '/.//example.com/a', 'javascript:alert(1)', '',
+  ])('omits off-origin or invalid returnTo %j', (returnTo) => {
+    expect(buildPostLauncherLink({ from: 'dashboard', returnTo }))
+      .toBe('/post/launcher?start=one&from=dashboard');
+  });
+
+  it('supports omitting optional parameters', () => {
+    expect(buildPostLauncherLink({ start: '' })).toBe('/post/launcher');
+  });
+});
+
+describe('appendPostReturnPath', () => {
+  it('appends returnTo to /post/launcher links while preserving existing params', () => {
+    expect(appendPostReturnPath('/post/launcher?start=one&from=reminder', '/cos/tasks?tab=active'))
+      .toBe('/post/launcher?start=one&from=reminder&returnTo=%2Fcos%2Ftasks%3Ftab%3Dactive');
+    expect(appendPostReturnPath('/post/launcher', '/review?view=today'))
+      .toBe('/post/launcher?returnTo=%2Freview%3Fview%3Dtoday');
+  });
+
+  it('leaves non-POST links and external URLs unchanged', () => {
+    expect(appendPostReturnPath('/cos/tasks', '/')).toBe('/cos/tasks');
+    expect(appendPostReturnPath('https://example.com/post/launcher', '/')).toBe('https://example.com/post/launcher');
+  });
+
+  it('ignores off-origin returnTo values', () => {
+    expect(appendPostReturnPath('/post/launcher?start=one&from=reminder', 'https://example.com/evil'))
+      .toBe('/post/launcher?start=one&from=reminder');
   });
 });
 

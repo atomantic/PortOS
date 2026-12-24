@@ -1,9 +1,10 @@
 import { useState, useEffect, useRef } from 'react';
-import { Target } from '../../icons';
+import { AlertTriangle, Play, Target, Trash2 } from '../../icons';
 import { getPostReviewReps, getPostBenchmarkProtocol, updatePostConfig } from '../../../services/apiMeatspace.js';
 import ListLoadError from '../../ui/ListLoadError';
 import toast from '../../ui/Toast';
-import { DOMAINS, DRILL_TO_DOMAIN } from './constants';
+import { DOMAINS, DRILL_TO_DOMAIN, EXECUTIVE_CONTROL_TYPES } from './constants';
+import useMounted from '../../../hooks/useMounted.js';
 import {
   CognitiveDrillTutorialPreview, hasDrillTutorial, hasSeenDrillTutorial, markDrillTutorialSeen,
 } from './CognitiveDrillTutorial';
@@ -54,9 +55,13 @@ function StartOneDrill({ pick, onReady }) {
 
 export default function PostSessionLauncher({
   config,
+  onConfigChange,
   recentSessions,
   stats,
   statsWeek,
+  activeRun = null,
+  onResumeRun = null,
+  onDiscardRun = null,
   onStart,
   startOne = false,
   onStartOne,
@@ -75,7 +80,9 @@ export default function PostSessionLauncher({
   // `conditions` lives above it, so collapsing never discards typed values.
   const [showConditions, setShowConditions] = useState(false);
   const [mode, setMode] = useState('test'); // 'test' | 'train'
+  const mountedRef = useMounted();
   const [quickDurationSaveState, setQuickDurationSaveState] = useState('idle');
+  const [enablingExecutiveControl, setEnablingExecutiveControl] = useState(false);
   const [benchmarkState, setBenchmarkState] = useState('idle');
   const [benchmarkError, setBenchmarkError] = useState(null);
   // Drill TYPE whose how-to card is open, or null (issue #4732) — same shape as
@@ -83,11 +90,24 @@ export default function PostSessionLauncher({
   // show a config snapshot that has since moved. Nothing mounts a runner, so no
   // drill timer is affected.
   const [howItWorksType, setHowItWorksType] = useState(null);
+  // Holds a pending start request when a restorable run is active so the user
+  // confirms inline before overwriting `post.activeRun`.
+  const [pendingStart, setPendingStart] = useState(null);
+  const [dismissedStartOne, setDismissedStartOne] = useState(false);
   const {
     quickDurationMin, setQuickDurationMin, providers, reviewReps, reviewRepsError, loadReviewReps,
-    recommendations, recommendationsLoaded, recentPractice, morseWpm, todayMinutesTotal,
+    recommendations, recommendationsLoaded, loadRecommendations, recentPractice, morseWpm, todayMinutesTotal,
     memoryItemsState, learnDecksState, cognitiveProgress, drillSourcesSettled,
   } = usePostLauncherData(config, timezone);
+
+  useEffect(() => {
+    if (!activeRun) {
+      setPendingStart(null);
+      setDismissedStartOne(false);
+    } else if (!startOne) {
+      setDismissedStartOne(false);
+    }
+  }, [activeRun, startOne]);
 
   if (startOne && !(config && drillSourcesSettled)) return STARTING_ONE;
   if (!config) {
@@ -101,15 +121,72 @@ export default function PostSessionLauncher({
     topicAllowed, allowedReviewReps, allEnabledDrills, enabledDomains, sessionEnabledDomains,
     domainCount, hasSessionDrills, compositionExcludesAll,
   } = drillCatalog;
-  if (startOne) {
-    const needsHowTo = (type) => hasDrillTutorial(type) && !hasSeenDrillTutorial(type);
-    return <StartOneDrill pick={buildOneDrill(drillCatalog, { recentSessions, recommendations, recentPractice, needsHowTo })} onReady={onStartOne} />;
+  const needsHowTo = (type) => hasDrillTutorial(type) && !hasSeenDrillTutorial(type);
+  const oneDrillPick = startOne
+    ? buildOneDrill(drillCatalog, { recentSessions, recommendations, recentPractice, needsHowTo })
+    : null;
+  if (startOne && !activeRun) {
+    return <StartOneDrill pick={oneDrillPick} onReady={onStartOne} />;
   }
   const quickPlan = buildLauncherQuickPlan(drillCatalog, { recommendations, quickDurationMin, recentSessions, recentPractice });
 
+  function requestStart(options) {
+    if (activeRun) {
+      setPendingStart({ kind: 'session', options });
+      return;
+    }
+    onStart(options);
+  }
+
+  const effectivePendingStart = pendingStart || (
+    startOne && activeRun && !dismissedStartOne && oneDrillPick?.drill
+      ? { kind: 'one', pick: oneDrillPick }
+      : null
+  );
+
+  function handleConfirmOverwrite() {
+    if (!effectivePendingStart) return;
+    const toStart = effectivePendingStart;
+    setPendingStart(null);
+    setDismissedStartOne(true);
+    if (toStart.kind === 'one') {
+      if (toStart.pick?.known) markDrillTutorialSeen(toStart.pick.drill.type);
+      onStartOne?.(toStart.pick.drill, { confirmedOverwrite: true });
+      return;
+    }
+    onStart(toStart.options, { confirmedOverwrite: true });
+  }
+
+  function handleCancelOverwrite() {
+    if (effectivePendingStart?.kind === 'one') {
+      setDismissedStartOne(true);
+      onNavigate?.('/post/launcher', { replace: true });
+    }
+    setPendingStart(null);
+  }
+
   function handleStart() {
     const drillConfigs = buildFullSessionDrills({ ...drillCatalog, allowedReviewReps });
-    onStart({ drills: drillConfigs, conditions: buildCleanConditions(conditions), training: mode === 'train' });
+    requestStart({ drills: drillConfigs, conditions: buildCleanConditions(conditions), training: mode === 'train' });
+  }
+
+  function handleEnableExecutiveControlPack() {
+    if (enablingExecutiveControl) return;
+    setEnablingExecutiveControl(true);
+    const drillTypes = Object.fromEntries(EXECUTIVE_CONTROL_TYPES.map(type => [type, { enabled: true }]));
+    updatePostConfig({ cognitive: { drillTypes } }, { silent: true })
+      .then((updated) => {
+        if (!mountedRef.current) return;
+        if (updated) onConfigChange?.(updated);
+        loadRecommendations();
+      })
+      .catch((error) => {
+        if (!mountedRef.current) return;
+        toast.error(`Could not enable executive-control drills: ${error.message || 'Unknown error'}`);
+      })
+      .finally(() => {
+        if (mountedRef.current) setEnablingExecutiveControl(false);
+      });
   }
 
   function handleQuickDurationChange(event) {
@@ -128,7 +205,7 @@ export default function PostSessionLauncher({
   function handleQuickSession() {
     const drillConfigs = buildQuickSessionDrills(quickPlan, drillCatalog);
     if (!drillConfigs.length) return;
-    onStart({
+    requestStart({
       drills: drillConfigs,
       conditions: buildCleanConditions(conditions),
       training: mode === 'train',
@@ -156,7 +233,7 @@ export default function PostSessionLauncher({
           config: { ...task.config },
           timeLimitSec: task.timeLimitSec,
         }));
-        onStart({
+        requestStart({
           drills: drillConfigs,
           conditions: buildCleanConditions(conditions),
           benchmark: {
@@ -177,7 +254,7 @@ export default function PostSessionLauncher({
   function handleFocusDomain(domainKey) {
     const drills = enabledDomains[domainKey];
     if (!drills || drills.length === 0) return;
-    onStart({ drills: drills.map(d => buildFocusDrillConfig(d, drillCatalog, domainKey)), conditions: buildCleanConditions(conditions), training: mode === 'train' });
+    requestStart({ drills: drills.map(d => buildFocusDrillConfig(d, drillCatalog, domainKey)), conditions: buildCleanConditions(conditions), training: mode === 'train' });
   }
 
   // Start a session with exactly ONE recommended drill (issue #2100): an Up next
@@ -186,7 +263,7 @@ export default function PostSessionLauncher({
   function startDrillByType(type) {
     const entry = allEnabledDrills.find(d => d.type === type);
     if (!entry) return;
-    onStart({ drills: [buildFocusDrillConfig(entry, drillCatalog)], conditions: buildCleanConditions(conditions), training: mode === 'train' });
+    requestStart({ drills: [buildFocusDrillConfig(entry, drillCatalog)], conditions: buildCleanConditions(conditions), training: mode === 'train' });
   }
 
   // Launch a single due maintenance-review rep from an "Up next" skill-review
@@ -217,7 +294,7 @@ export default function PostSessionLauncher({
       reviewLabel: rep.label,
       ...(rep.providerId && { providerId: rep.providerId }),
     };
-    onStart({ drills: [drillConfig], conditions: buildCleanConditions(conditions), training: mode === 'train' });
+    requestStart({ drills: [drillConfig], conditions: buildCleanConditions(conditions), training: mode === 'train' });
   }
 
   // How the launcher acts on a recommendation: either an in-page session start
@@ -263,7 +340,7 @@ export default function PostSessionLauncher({
 
   // A default/full recommendation may include memory drills, so wait until the
   // item pool is known before deciding whether its session is runnable.
-  if (autoStartRecommendationId && recommendationsLoaded && memoryItemsState.status !== 'loading') {
+  if (autoStartRecommendationId && !activeRun && recommendationsLoaded && memoryItemsState.status !== 'loading') {
     const recommendation = recommendations.find(rec => rec.id === autoStartRecommendationId);
     return (
       <AutoStartRecommendation
@@ -274,8 +351,106 @@ export default function PostSessionLauncher({
     );
   }
 
+  const isSavingRun = activeRun?.state === 'saving';
+  const isLoadingNextDrill = activeRun?.state === 'loading';
+  const activeRunStateLabel = isSavingRun
+    ? 'Save in progress'
+    : isLoadingNextDrill
+      ? 'Loading next drill…'
+      : activeRun?.state === 'complete'
+        ? 'Ready to review & save'
+        : activeRun?.state === 'between-drills'
+          ? 'Between drills'
+          : 'In progress';
+  const activeRunHeading = activeRun
+    ? (isSavingRun ? `Saving ${activeRun.runType} run` : `Saved ${activeRun.runType} run`)
+    : '';
+  const activeRunDrillWord = activeRun?.totalCount === 1 ? 'drill' : 'drills';
+
   return (
     <div className="space-y-6 max-w-6xl mx-auto">
+      {activeRun && (
+        <section
+          aria-label="In-progress session"
+          className="bg-port-card border border-port-accent/40 rounded-lg p-4 space-y-3"
+        >
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="space-y-1 min-w-0">
+              <div className="flex items-center gap-2 flex-wrap">
+                <span className="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium bg-port-accent/15 text-port-accent">
+                  {activeRun.runType}
+                </span>
+                <span className="text-sm font-medium text-port-text">
+                  {activeRunHeading}
+                </span>
+                <span className="text-xs text-port-text-muted">
+                  · {activeRunStateLabel}
+                </span>
+              </div>
+              <p className="text-xs text-port-text-muted">
+                {activeRun.completedCount} of {activeRun.totalCount} {activeRunDrillWord} completed
+              </p>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  setPendingStart(null);
+                  onResumeRun?.();
+                }}
+                className="port-btn port-btn-primary px-4 py-2 text-sm"
+              >
+                <Play size={15} />
+                Resume
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setPendingStart(null);
+                  onDiscardRun?.();
+                }}
+                className="port-btn port-btn-danger px-3 py-2 text-sm"
+              >
+                <Trash2 size={15} />
+                Discard
+              </button>
+            </div>
+          </div>
+
+          {effectivePendingStart && (
+            <div
+              role="alert"
+              className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-lg border border-port-warning/40 bg-port-warning/10 px-3 py-2.5 text-sm"
+            >
+              <div className="flex items-start gap-2 text-port-warning min-w-0">
+                <AlertTriangle size={16} className="mt-0.5 shrink-0" />
+                <span>
+                  {isSavingRun
+                    ? `A ${activeRun.runType} run is currently saving (${activeRun.completedCount} of ${activeRun.totalCount} ${activeRunDrillWord} completed). Starting a new session now will detach from that pending save.`
+                    : `Starting a new session will replace your saved ${activeRun.runType} run (${activeRun.completedCount} of ${activeRun.totalCount} ${activeRunDrillWord} completed).`}
+                </span>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={handleCancelOverwrite}
+                  className="port-btn port-btn-secondary px-3 py-1.5 text-xs"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  onClick={handleConfirmOverwrite}
+                  className="port-btn port-btn-danger px-3 py-1.5 text-xs"
+                >
+                  Replace &amp; start
+                </button>
+              </div>
+            </div>
+          )}
+        </section>
+      )}
+
       {reviewRepsError && (
         <ListLoadError what="due skill reviews" error={reviewRepsError} onRetry={loadReviewReps} />
       )}
@@ -343,6 +518,8 @@ export default function PostSessionLauncher({
           providers={providers}
           recentSessions={recentSessions}
           setHowItWorksType={setHowItWorksType}
+          onEnableExecutiveControlPack={handleEnableExecutiveControlPack}
+          enablingExecutiveControl={enablingExecutiveControl}
         />
       </div>
 

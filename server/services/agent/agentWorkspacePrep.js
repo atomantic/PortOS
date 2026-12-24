@@ -30,6 +30,7 @@ import { canRunHostPrRemediation, hasTrustedForkHead } from '../../lib/prHandbac
 import { resolveTaskForkHead } from '../../lib/forkHead.js';
 import { getAppWorkspace } from './agentAppWorkspace.js';
 import { INVESTIGATION_TASK_DELIVERY, isInvestigationTask } from '../../lib/investigationTasks.js';
+import { explicitPrCompletion, PR_COMPLETIONS } from '../../lib/prDisposition.js';
 import { provisionClaimCheckout, serverClaimCheckoutBranch } from '../claimCheckoutProvision.js';
 import { matchesNotificationIssueRepository } from '../../lib/githubNotificationIssue.js';
 import { admitClaimWorkspace, blockTask, refuseUnsafeLaunchTarget, resolveTaskPinnedHead, WORKTREE_BUSY_COOLDOWN_MS, WORKTREE_BUSY_MAX_ATTEMPTS } from './agentWorkspaceAdmission.js';
@@ -119,7 +120,14 @@ export async function prepareAgentWorkspace({ agentId, task, inboxEnv, onPrepare
   // flags. Normalize them at the last common spawn boundary so an old queued
   // investigation cannot fall back to committing in the shared checkout.
   if (isInvestigationTask(task)) {
-    task.metadata = { ...(task.metadata || {}), ...INVESTIGATION_TASK_DELIVERY };
+    const completion = explicitPrCompletion(task);
+    task.metadata = {
+      ...(task.metadata || {}), ...INVESTIGATION_TASK_DELIVERY,
+      // Keep a deliberate reviewed or human-held handoff; only legacy or
+      // unattended investigations use the automatic default.
+      ...([PR_COMPLETIONS.REVIEW_THEN_MERGE, PR_COMPLETIONS.LEAVE_OPEN].includes(completion)
+        ? { prCompletion: completion } : {}),
+    };
   }
 
   // Determine workspace path and resolve app name
