@@ -26,7 +26,7 @@ import { resolveVideoMode, VIDEO_GEN_MODE } from '../videoGen/modes.js';
 import { listCommissions, getCommission, recordCommissionRun, commissionEvents, ERR_NOT_FOUND } from './store.js';
 import { commissionToCron, commissionToRecurrence } from './directive.js';
 import { buildCommissionDirective, getAbilityAdapter } from './abilityAdapters.js';
-import { buildMusicTasteRecipe } from './musicTasteRecipe.js';
+import { buildMusicTasteRecipe, MUSIC_TASTE_RECIPE_MAX_CONTEXT } from './musicTasteRecipe.js';
 import { surfaceCommissionBlocked, surfaceCommissionHistoryLoss } from './surface.js';
 import { registerCommissionProjectReconciler } from './projectControl.js';
 
@@ -226,15 +226,27 @@ async function resolveCommissionSeeds(commission) {
   return buildCastFromIngredients(found.slice(0, COMMISSION_SEED_REFS_USED));
 }
 
-// Source reads are intentionally lazy and machine-local. The recipe receives
-// only the bounded stated summary and observed rollup; raw Digital Twin answers,
-// Spotify caches, and activity events never enter a commission record or CD
-// project. A source read failure is treated exactly like absent taste data so an
+// What the user likes and avoids in music, strongest first in whole entries, or null when the taste memory says nothing about it.
+async function readMusicLikes() {
+  const [{ readTasteMemory }, { renderTasteMemory }] = await Promise.all([
+    import('../taste-questionnaire.js'),
+    import('../../lib/digitalTwin/tasteMemory.js'),
+  ]);
+  const entries = (await readTasteMemory()).entries.filter(({ domain }) => domain === 'music' || domain === 'any');
+  const summary = renderTasteMemory({ entries }, { maxChars: MUSIC_TASTE_RECIPE_MAX_CONTEXT, headings: { like: 'Likes:', dislike: 'Avoid:' } });
+  return summary ? { summary, updatedAt: entries.map(({ updatedAt }) => updatedAt).sort().at(-1) } : null;
+}
+
+// Source reads are intentionally lazy and machine-local. The recipe receives only
+// the bounded likes and dislikes (or the stated summary) and the observed rollup;
+// raw Digital Twin answers, Spotify caches, and activity events never enter a
+// commission record or CD project. A source read failure is treated exactly like absent taste data so an
 // opted-in commission records an explicit skip instead of generating generically.
 async function resolveMusicTasteRecipe(commission) {
   const config = commission?.targetAbility === 'music' ? commission?.brief?.musicTaste : null;
   if (!config) return null;
-  const [profile, observed] = await Promise.all([
+  const [likes, profile, observed] = await Promise.all([
+    readMusicLikes().catch(() => null),
     import('../taste-questionnaire.js')
       .then(({ getTasteProfile }) => getTasteProfile())
       .catch(() => null),
@@ -246,7 +258,7 @@ async function resolveMusicTasteRecipe(commission) {
   return buildMusicTasteRecipe({
     commissionId: commission.id,
     config,
-    stated: {
+    stated: likes ?? {
       summary: musicSection?.summary || null,
       lastSessionAt: profile?.lastSessionAt || null,
     },

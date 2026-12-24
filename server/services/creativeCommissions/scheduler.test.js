@@ -74,7 +74,10 @@ const tasteEvidenceMock = vi.fn(async () => ({
     topTracks: [{ name: 'Example Track', artist: 'Example Artist', count: 2 }],
   } } },
 }));
-vi.mock('../taste-questionnaire.js', () => ({ getTasteProfile: (...a) => tasteProfileMock(...a) }));
+const tasteMemoryMock = vi.fn(async () => ({ entries: [] }));
+vi.mock('../taste-questionnaire.js', () => ({
+  getTasteProfile: (...a) => tasteProfileMock(...a), readTasteMemory: (...a) => tasteMemoryMock(...a),
+}));
 vi.mock('../twinEnrichment.js', () => ({ getTasteEvidence: (...a) => tasteEvidenceMock(...a) }));
 const resolveMusicEngineSelectionMock = vi.fn(async () => ({
   status: 'ready', selection: { engine: 'musicgen', modelId: 'musicgen-medium', durationSec: 45 },
@@ -131,6 +134,7 @@ beforeEach(() => {
   budgetMock.mockResolvedValue({ withinBudget: true });
   loadStateMock.mockResolvedValue({ config: {} });
   tasteProfileMock.mockResolvedValue({ sections: [{ id: 'music', summary: 'Example stated preference' }], lastSessionAt: '2026-08-15T00:00:00.000Z' });
+  tasteMemoryMock.mockResolvedValue({ entries: [] });
   tasteEvidenceMock.mockResolvedValue({
     derivedAt: '2026-08-16T00:00:00.000Z',
     windows: { month: { listen: {
@@ -481,6 +485,45 @@ describe('runScheduledCommission gates', () => {
       status: 'started', tasteRecipe: expect.objectContaining({ source: 'digital-twin', anchors: expect.any(Array) }),
       musicGeneration: { engine: 'musicgen', modelId: 'musicgen-medium', durationSec: 45 },
     }));
+  });
+
+  describe('the likes and dislikes in a music recipe', () => {
+    const entry = (kind, domain, text, more) => ({
+      id: text, kind, domain, text, confidence: 3, source: 'owner', pinned: false, updatedAt: '2026-08-17T00:00:00.000Z', deletedAt: null, ...more,
+    });
+    const recipeWith = async (entries) => {
+      tasteMemoryMock.mockResolvedValue({ entries });
+      getCommissionMock.mockResolvedValue(videoCommission({
+        targetAbility: 'music', brief: { intent: 'ambient', musicTaste: { source: 'digital-twin' } }, generation: { lengthSeconds: 45 },
+      }));
+      await runScheduledCommission('commission-1');
+      const { tasteRecipe } = recordRunMock.mock.calls.at(-1)[1];
+      return { ...tasteRecipe, goal: createProjectMock.mock.calls.at(-1)[0].directive.goal };
+    };
+
+    it('carries what is about music or everything, and nothing else', async () => {
+      const { statedContext, sourceVersion, goal } = await recipeWith([
+        entry('dislike', 'music', 'vocals'),
+        entry('like', 'any', 'worn textures', { updatedAt: '2026-08-18T00:00:00.000Z' }),
+        entry('like', 'image', 'example picture'), entry('like', 'video', 'example shot'), entry('dislike', 'text', 'example phrase'),
+        entry('like', 'music', 'example deleted', { deletedAt: '2026-08-17T00:00:00.000Z' }),
+        entry('question', 'music', 'example question?', { askedAt: new Date().toISOString() }),
+      ]);
+      expect(statedContext).toBe('Likes:\n\n- Everything: worn textures\n\nAvoid:\n\n- Music: vocals');
+      expect(goal).toContain('- Music: vocals\n\nCreate an original work');
+      expect(sourceVersion).toContain('2026-08-18');
+    });
+
+    it('drops whole entries that do not fit', async () => {
+      const texts = Array.from({ length: 12 }, (_, index) => `${index} ${'slow piano '.repeat(8)}end`);
+      const { statedContext } = await recipeWith(texts.map((text) => entry('like', 'music', text)));
+      expect(statedContext.length).toBeLessThanOrEqual(500);
+      expect(statedContext.split('\n').filter((line) => line.startsWith('- ')).every((line) => line.endsWith('end'))).toBe(true);
+    });
+
+    it('stays on the questionnaire summary while no entry is about music', async () => {
+      expect((await recipeWith([entry('like', 'image', 'example picture')])).statedContext).toBe('Example stated preference');
+    });
   });
 
   it.each([
