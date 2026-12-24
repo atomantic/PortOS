@@ -127,6 +127,7 @@ export async function renderFilmCodeFrames({
       }
       const spec = { frame: frame.frame, t: frame.t, localT: frame.localT, width, height, alpha: alpha === true };
       const encoded = await page.evaluate(`globalThis.portosFilm.frame(${JSON.stringify(spec)})`);
+      if (encoded?.problem) throw new Error(encoded.problem);
       if (typeof encoded !== 'string' || !encoded) throw new Error(`Shot frame ${frame.frame} returned no pixels`);
       const bytes = await encodeFilmPixels(Buffer.from(encoded, 'base64'), { width, height, alpha: alpha === true, jpeg: !alpha && frame.file.endsWith('.jpg') });
       await mkdir(dirname(frame.file), { recursive: true });
