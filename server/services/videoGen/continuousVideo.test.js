@@ -203,6 +203,21 @@ describe('generateContinuousVideoEpisode', () => {
     expect(stitchVideos).not.toHaveBeenCalled();
   });
 
+  it('ends as failed, not completed, when its clips cannot be joined', async () => {
+    succeedLocalQueue();
+    stitchVideos.mockRejectedValueOnce(new Error('ffmpeg stopped'));
+    const events = [];
+    const listeners = ['completed', 'failed'].map((type) => [type, (event) => events.push({ type, ...event })]);
+    for (const [type, listener] of listeners) videoGenEvents.on(type, listener);
+    try {
+      const result = await generateContinuousVideoEpisode({ scenes, bible, framings: [null, 'medium shot'], backend: 'local', jobId: 'stitch-fails-ep' });
+      expect(result).toMatchObject({ ok: false, stage: 'stitch', error: 'ffmpeg stopped' });
+    } finally {
+      for (const [type, listener] of listeners) videoGenEvents.off(type, listener);
+    }
+    expect(events).toEqual([expect.objectContaining({ type: 'failed', generationId: 'stitch-fails-ep', error: expect.stringContaining('ffmpeg stopped') })]);
+  });
+
   it('conditions a reactor continuation clip with continue_from_clip_id instead of a frame still', async () => {
     succeedOn(reactorGenerate);
     const result = await generateContinuousVideoEpisode({

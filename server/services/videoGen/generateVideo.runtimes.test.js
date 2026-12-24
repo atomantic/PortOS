@@ -176,7 +176,7 @@ describe('generateVideo — Wan MLX-Gen contract', () => {
     spawnMock.mockClear();
     await generateVideo({
       jobId: 'wan-i2v-lightning-args',
-      modelId: 'wan22_i2v_a14b_lightning', prompt: 'a boat crosses a lake',
+      modelId: 'wan22_i2v_a14b_lightning', prompt: 'a boat crosses a lake', negativePrompt: 'fog',
       sourceImagePath: '/mock/data/images/boat.png',
       width: 480, height: 256, numFrames: 81, fps: 20, mode: 'image',
     });
@@ -189,6 +189,8 @@ describe('generateVideo — Wan MLX-Gen contract', () => {
       'high_noise_transformer',
       'low_noise_transformer',
     ]);
+    expect(args[args.indexOf('--image') + 1]).toMatch(/(?:boat|resized-src-wan-i2v-lightning-args)\.png$/);
+    expect(args[args.indexOf('--negative-prompt') + 1]).toBe('fog');
   });
 
   it('rejects a Wan model in an unsupported mode before spawn', async () => {
