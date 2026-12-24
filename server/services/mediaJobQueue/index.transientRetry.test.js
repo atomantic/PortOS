@@ -142,6 +142,19 @@ describe('busy-provider requeue (#24580)', () => {
     expect(mediaJobQueue.getJob(jobId).transientAttempts).toBe(1);
   });
 
+  it.each([
+    ['a chain with finished parts', { chainDurations: [6, 6] }, {}],
+    ['a clip that arrived in part', {}, { results: [{ filename: 'part-1.mp4' }] }],
+    ['a Creative Director attempt', { videoProduction: { projectId: 'cd-1', attemptId: 'a-1' } }, {}],
+  ])('does not send %s again by itself after the provider was busy', async (_label, params, payload) => {
+    mediaJobQueue.setTransientRetryDelaysForTests([10]);
+    scriptCli(stubs.generateVideoGrok, videoGenEvents, [{ error: BUSY, ...payload }], 'grok');
+    const { jobId } = await mediaJobQueue.enqueueJob({ kind: 'video', params: { mode: 'grok', prompt: 'a harbour', ...params } });
+    await waitFor(() => ['failed', 'completed'].includes(status(jobId)));
+    expect(status(jobId)).toBe('failed');
+    expect(stubs.generateVideoGrok).toHaveBeenCalledOnce();
+  });
+
   it('restores a waiting job as queued with its attempt count after a restart', async () => {
     mediaJobQueue.setTransientRetryDelaysForTests([60_000]);
     scriptCli(stubs.generateImageCodex, imageGenEvents, [{ error: BUSY }], 'codex');

@@ -335,6 +335,16 @@ describe('mediaJobQueue', () => {
     expect(settleVideoAttempt).toHaveBeenCalledWith('example-project', 'example-attempt', { jobId: job.jobId, status: 'uncertain' });
   });
 
+  it('settles a Creative Director clip that may be billed as uncertain, so it is not paid for again without a click', async () => {
+    const { jobId } = await mediaJobQueue.enqueueJob({ kind: 'video', params: { mode: 'grok', prompt: 'lost answer', videoProduction: { projectId: 'example-project', attemptId: 'example-attempt' } } });
+    await waitFor(() => stubs.generateVideoGrok.mock.calls.length === 1);
+    const { settleVideoAttempt } = await import('../creativeDirector/videoExecution.js');
+    settleVideoAttempt.mockClear();
+    videoGenEvents.emit('failed', { generationId: jobId, error: 'No answer. This render may be billed' });
+    await waitFor(() => settleVideoAttempt.mock.calls.length === 1);
+    expect(settleVideoAttempt).toHaveBeenCalledWith('example-project', 'example-attempt', { jobId, status: 'uncertain' });
+  });
+
   it('refuses cancellation when completion starts during provider resolution', async () => {
     const job = await mediaJobQueue.enqueueJob({ kind: 'video', params: { prompt: 'import race' } });
     await waitFor(() => stubs.generateVideo.mock.calls.length === 1);
