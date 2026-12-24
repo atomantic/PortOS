@@ -9,6 +9,7 @@
 import { analyzeEpisodeShots } from './fableLoomShots.js';
 import { computeGraphLayers, computeIncomingScenes, resolveContinuitySources } from './fableLoomGraph.js';
 import { EFFORT_LEVELS } from '../provider/providerModels.js';
+import { resolveSceneCast } from './fableLoomCast.js';
 import { isAssetSafeForLiveVoice, liveCharacterId, selectLiveVoice } from './fableLoomPlayback.js';
 import { productionAssetId, resolveSceneClips, sceneClipSlots } from './fableLoomClips.js';
 import { composeFableLoomPrompt } from './fableLoomPromptAdditions.js';
@@ -279,15 +280,17 @@ function resolveEpisodeProtagonistContext(loom, universe) {
   return { characterById, canonicalProtagonistId, canonicalProtagonistBlockers };
 }
 
-function collectBoundVisualCanonBlockers(visualCanon, universe, characterById) {
+function collectBoundVisualCanonBlockers({ loom, node, universe, characterById }) {
+  const { visualCanon } = node;
   const blockers = [];
-  for (const appearance of (Array.isArray(visualCanon.characterAppearances)
-    ? visualCanon.characterAppearances
-    : [])) {
+  const { appearances } = resolveSceneCast(visualCanon.characterAppearances || [], { node, loom, characterById });
+  for (const appearance of appearances) {
     const character = characterById.get(appearance.characterId);
     if (!character) {
       blockers.push(`Bound character "${appearance.characterId}" is not present in the linked Universe.`);
     } else if (appearance.wardrobeId
+      // canonicalProtagonistBlockers already names a missing outfit of the story.
+      && appearance.wardrobeId !== loom?.protagonistWardrobeId
       && !character.wardrobes?.some((wardrobe) => wardrobe.id === appearance.wardrobeId)) {
       blockers.push(`Bound wardrobe "${appearance.wardrobeId}" is not present on character "${appearance.characterId}".`);
     }
@@ -322,7 +325,7 @@ const CONTINUITY_PROBLEMS = Object.freeze({
 });
 
 function evaluateNodeVisualAndConvergence({
-  node, continuity, universe, characterById, canonicalProtagonistBlockers,
+  loom, node, continuity, universe, characterById, canonicalProtagonistBlockers,
 }) {
   const nodeBlockers = analyzeEpisodeShots({ nodes: [node] }).issues.map((issue) => issue.message);
   const lockedCanon = isLockedCanon(node);
@@ -331,7 +334,7 @@ function evaluateNodeVisualAndConvergence({
   }
   nodeBlockers.push(...canonicalProtagonistBlockers);
   if (node.visualCanon && universe) {
-    nodeBlockers.push(...collectBoundVisualCanonBlockers(node.visualCanon, universe, characterById));
+    nodeBlockers.push(...collectBoundVisualCanonBlockers({ loom, node, universe, characterById }));
   }
   const { source, reason, incomingCount } = continuity;
   const problem = CONTINUITY_PROBLEMS[reason];
@@ -550,6 +553,7 @@ export function buildEpisodeProductionPlan({
     const {
       nodeBlockers, temporalSourceNodeId, convergenceDetail,
     } = evaluateNodeVisualAndConvergence({
+      loom,
       node,
       continuity: continuityByNodeId.get(node.id),
       universe,
