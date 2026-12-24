@@ -329,7 +329,7 @@ export function GeneralTab() {
               aria-labelledby="general-single-char-shortcuts-label"
               aria-describedby="general-single-char-shortcuts-desc"
               onClick={toggleSingleCharShortcuts}
-              className={`inline-flex items-center justify-center min-h-[44px] sm:min-h-[36px] px-3.5 py-1.5 rounded-lg text-sm font-medium transition-colors ${
+              className={`inline-flex items-center justify-center min-h-[44px] pointer-fine:sm:min-h-[36px] px-3.5 py-1.5 rounded-lg text-sm font-medium transition-colors ${
                 singleCharShortcuts
                   ? 'bg-port-accent text-port-on-accent'
                   : 'bg-port-border text-port-text-muted'
@@ -340,7 +340,7 @@ export function GeneralTab() {
             <button
               type="button"
               onClick={openKeyboardHelp}
-              className="port-btn port-btn-secondary min-h-[44px] sm:min-h-[36px] px-3.5 py-1.5 rounded-lg text-sm whitespace-nowrap"
+              className="port-btn port-btn-secondary min-h-[44px] pointer-fine:sm:min-h-[36px] px-3.5 py-1.5 rounded-lg text-sm whitespace-nowrap"
             >
               View keyboard shortcuts
             </button>

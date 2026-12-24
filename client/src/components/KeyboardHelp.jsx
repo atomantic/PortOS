@@ -116,7 +116,7 @@ export default function KeyboardHelp({ open: controlledOpen, setOpen: controlled
               aria-labelledby="keyboard-help-single-char-label"
               aria-describedby="keyboard-help-single-char-desc"
               onClick={toggleSingleChar}
-              className={`shrink-0 inline-flex items-center min-h-[44px] sm:min-h-[32px] px-3 py-1 rounded-lg text-xs font-medium transition-colors ${
+              className={`shrink-0 inline-flex items-center min-h-[44px] pointer-fine:sm:min-h-[32px] px-3 py-1 rounded-lg text-xs font-medium transition-colors ${
                 singleCharEnabled
                   ? 'bg-port-accent text-port-on-accent'
                   : 'bg-port-border text-port-text-muted'
