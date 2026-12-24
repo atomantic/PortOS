@@ -274,6 +274,14 @@ describe('goal urgency ranks on the re-derived horizons', () => {
     expect((await updateGoal('open', { status: 'active' })).urgency).toBe(1);
   });
 
+  it('projects a completion date for an active goal only', async () => {
+    const day = (days) => new Date(Date.now() - days * 86_400_000).toISOString().slice(0, 10);
+    const progressHistory = [{ date: day(60), value: 10 }, { date: day(30), value: 50 }];
+    h.goalsData.goals = ['active', 'completed', 'abandoned'].map((status) => normalizedGoal({ id: status, status, progress: 50, progressHistory }));
+    const { flat } = await getGoalsTree();
+    expect(flat.map(({ velocity }) => velocity && Boolean(velocity.projectedCompletion))).toEqual([true, null, null]);
+  });
+
   it('counts the Activity Budget up to a target date that comes before the end of the horizon (#26787)', async () => {
     getActivities.mockResolvedValueOnce([{ name: 'Example walk', cadence: 'week', frequency: 3 }]);
     const inDays = days => new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 10);
