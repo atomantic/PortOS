@@ -13,8 +13,8 @@ import { readText, REPO_ROOT } from '../../../../scripts/lib/guardCorpus.js';
 
 const SERVER_ROOT = join(REPO_ROOT, 'server');
 // The shared runners are the only paths the runner-side stamp sits behind.
-// runCreativeRefinement and callProviderAISimple are thin wrappers over runPromptThroughProvider, so their sources need classifying too.
-const RUNNER_CALL = /\b(runPromptThroughProvider|runStagedLLM|runInlineLLM|runStageScopedInlineLLM|runCreativeRefinement|callProviderAISimple)\s*\(/g;
+// runCreativeRefinement, runStoryPrompt and callProviderAISimple are thin wrappers over runPromptThroughProvider, so their sources need classifying too.
+const RUNNER_CALL = /\b(runPromptThroughProvider|runStagedLLM|runInlineLLM|runStageScopedInlineLLM|runCreativeRefinement|runStoryPrompt|callProviderAISimple)\s*\(/g;
 // A generous window: the `source:` key is inside the same options object, and
 // these calls run to a couple dozen lines with comments interleaved.
 const CALL_WINDOW = 900;
@@ -96,9 +96,9 @@ describe('run-source census (IP-latitude clause)', () => {
 
   it('names a run source at every callProviderAISimple call site', () => {
     const sites = collectSimpleCallSites(SERVER_ROOT);
-    // Thirteen call sites when this number was last set; a rename of the helper
+    // Eleven call sites when this number was last set; a rename of the helper
     // would empty the scan and pass vacuously.
-    expect(sites.length).toBeGreaterThanOrEqual(13);
+    expect(sites.length).toBeGreaterThanOrEqual(11);
     expect(sites.filter((site) => site.source === null).map((site) => site.file)).toEqual([]);
   });
 
@@ -110,7 +110,6 @@ describe('run-source census (IP-latitude clause)', () => {
     // Reclassifying one of these, or stamping a new one, changes the prompt a
     // provider receives, so it has to be a deliberate edit here too.
     expect(creative).toEqual([
-      'services/autobiography.js: autobiography-weave',
       'services/taste-questionnaire.js: taste-deep-question',
       'services/taste-questionnaire.js: taste-summary',
     ]);

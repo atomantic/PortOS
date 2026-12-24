@@ -233,6 +233,8 @@ describe('callers of callProviderAISimple leave one run and one usage session pe
 
       const body = JSON.parse(globalThis.fetch.mock.calls[0][1].body);
       expect(body.messages[0].content).toContain(STORY);
+      const { CREATIVE_LATITUDE_HEADING } = await import('../lib/creative/creativeLatitude.js');
+      expect(body.messages[0].content.includes(CREATIVE_LATITUDE_HEADING)).toBe(action === 'weaveChainNarrative');
       expect(body.temperature).toBeGreaterThan(0);
       await expectTrackedRuns({ source });
       expect(await storedText()).not.toMatch(/lighthouse|curiosity/);
