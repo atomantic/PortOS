@@ -1,4 +1,5 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, vi, afterAll, beforeEach, afterEach } from 'vitest';
+import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../../lib/mockPathsDataRoot.js';
 
 // Birth dates are personal data, so every fixture below is computed relative to
 // "now" instead of being transcribed from anywhere — which also keeps the
@@ -7,6 +8,14 @@ const YEAR_MS = 365.25 * 24 * 60 * 60 * 1000;
 const birthDateYearsAgo = years => new Date(Date.now() - years * YEAR_MS).toISOString().slice(0, 10);
 
 const h = vi.hoisted(() => ({ goalsData: null, longevityData: null }));
+
+// The birth date falls back to the MeatSpace profile on disk, so an empty data folder keeps the install's own out.
+vi.mock('../../lib/fileUtils.js', async (original) => makePathsProxy(await original(), {
+  dataRoot: () => lazyTempDataRoot('portos-longevity-'),
+}));
+vi.mock('../../lib/paths.js', async (original) => makePathsProxy(await original(), {
+  dataRoot: () => lazyTempDataRoot('portos-longevity-'),
+}));
 
 vi.mock('./store.js', () => ({
   queueDerivedIdentityWrite: (_file, work) => work(),
@@ -70,6 +79,8 @@ const normalizedGoal = overrides => ({
   urgency: null,
   ...overrides
 });
+
+afterAll(cleanupTempDataRoots);
 
 beforeEach(() => {
   h.goalsData = { goals: [], birthDate: null, lifeExpectancy: null, timeHorizons: null };
