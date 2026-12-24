@@ -311,6 +311,8 @@ describe('CommissionConfigForm video duration controls', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Save' }));
       expect(onSave).not.toHaveBeenCalled();
       expect(toast.error).toHaveBeenCalledWith('Example Listed makes at most 15 seconds. Enter a shorter duration or choose another model.');
+      fireEvent.change(field, { target: { value: '5' } });
+      expect(screen.getByText('Example Listed makes at most 15 seconds. This one will be 4.5 seconds, the nearest it makes.')).toBeInTheDocument();
       fireEvent.change(field, { target: { value: '15' } });
       fireEvent.click(screen.getByRole('button', { name: 'Save' }));
       expect(onSave).toHaveBeenCalledOnce();
@@ -393,6 +395,7 @@ describe('CommissionConfigForm sketch set', () => {
 
   it('offers only providers that answer without tools, starts on local renderers and says what a paid one bills', async () => {
     api.getSettings.mockResolvedValue({ imageGen: { codex: { enabled: true } } });
+    api.getVideoGenModelContext.mockResolvedValue({ usableBackends: ['local'], defaultModel: 'example-fixed', models: [{ id: 'example-fixed', frameOptions: [107, 124], fpsOptions: [24] }] });
     api.getProviders.mockResolvedValue({ providers: [
       { id: 'example-api', name: 'Example API', type: 'api', models: [] },
       { id: 'example-tui', name: 'Example TUI', type: 'tui', models: [] },
@@ -420,9 +423,11 @@ describe('CommissionConfigForm sketch set', () => {
 
     fireEvent.change(screen.getByLabelText('Clips'), { target: { value: '2' } });
     expect(screen.getByLabelText('Clip backend')).toHaveValue('local');
+    expect(await screen.findByText('Your default video model makes each clip 4.5 seconds long.')).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText('Clip backend'), { target: { value: 'runway' } });
     expect(await screen.findByText(/This clip backend is not set up/)).toBeInTheDocument();
     expect(screen.getByText(/bills 2 clips/)).toBeInTheDocument();
+    expect(screen.queryByText(/makes each clip/)).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('checkbox', { name: /unfinished/ }));
     fireEvent.change(screen.getByRole('slider', { name: 'Explore: 25%' }), { target: { value: '60' } });

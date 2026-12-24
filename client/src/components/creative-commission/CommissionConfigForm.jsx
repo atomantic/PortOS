@@ -33,11 +33,11 @@ import useUserTimezone from '../../hooks/useUserTimezone.js';
 import {
   inputCls, labelCls,
   ABILITY_OPTIONS, GENERATION_FIELDS_BY_ABILITY, mergeGenerationForAbility,
-  backendFieldsForAbility, longestClipSeconds, MEDIA_SETTINGS_PATH, RENDER_BACKEND_AUTO,
+  backendFieldsForAbility, clipLengthLimit, MEDIA_SETTINGS_PATH, RENDER_BACKEND_AUTO,
   COMMISSION_NAME_MAX, COMMISSION_INTENT_MAX, COMMISSION_SEED_REFS_USED, COMMISSION_STYLE_SPEC_MAX, COMMISSION_BRIEF_TAG_MAX,
 } from './commissionForm.js';
 import SketchSetSection from './SketchSetSection.jsx';
-import useMissingBackend from './useMissingBackend.js';
+import useRenderBackends from './useRenderBackends.js';
 import useCommissionMusicEngine from './useCommissionMusicEngine.js';
 
 // A limit without `seconds` only says something about the length.
@@ -54,14 +54,10 @@ export default function CommissionConfigForm({ form, patchForm, saving, onSave, 
   const { generation } = form;
   const models = useBackendModels(form.sketchSet ? [] : backendFieldsForAbility(form.targetAbility));
   const videoModel = generation.videoMode === 'local' ? models.video.find((model) => model.id === generation.videoModelId) : null;
-  const longest = longestClipSeconds(videoModel, generation.quality);
-  const clipLimit = longest && {
-    seconds: longest, text: `${videoModel.name || videoModel.id} makes at most ${longest} seconds.`, advice: 'Enter a shorter duration or choose another model.',
-  };
   const music = useCommissionMusicEngine(form);
   const tasteOn = form.targetAbility === 'music' && form.musicTaste.enabled;
   // The longest each length field may be, for what will make it.
-  const limits = { targetDurationSeconds: generation.durationMode === 'auto' ? null : clipLimit, lengthSeconds: music.limit };
+  const limits = { targetDurationSeconds: generation.durationMode === 'auto' ? null : clipLengthLimit(videoModel, generation), lengthSeconds: music.limit };
   const save = () => {
     const passed = Object.entries(limits).find(([key, limit]) => isOverLimit(generation[key], limit))?.[1];
     if (passed) {
@@ -565,7 +561,7 @@ function useBackendModels(fields) {
 function RenderBackendSection({ ability, generation, models, patchForm }) {
   const fields = backendFieldsForAbility(ability);
   const pins = (kind) => fields.some(({ modelKind }) => modelKind === kind);
-  const missingBackend = useMissingBackend({ image: pins('image'), video: pins('video') });
+  const { missingBackend } = useRenderBackends({ image: pins('image'), video: pins('video') });
 
   if (fields.length === 0) return null;
 

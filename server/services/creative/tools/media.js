@@ -17,7 +17,8 @@ import { videoBackendJobParams, resolveVideoBackendPin } from '../../videoGen/ba
 import { getDefaultVideoModelId, getVideoModels } from '../../../lib/mediaModels.js';
 import { chosenLengthSeconds, directorChoosesLength, hostedLengthChoices } from '../../../lib/creative/creativeDirectorVideoCompiler.js';
 import { coveringLength } from '../../../lib/hostedVideoClipRules.js';
-import { FRAME_OPTIONS, fpsForModel, nearestOption } from '../../../lib/video/videoFrameOptions.js';
+import { fitVideoParamsToModel } from '../../../lib/video/fitVideoParams.js';
+import { FRAME_OPTIONS } from '../../../lib/video/videoFrameOptions.js';
 import { commissionSkipReason } from '../../../lib/creative/commissionSkipReasons.js';
 import { COST_RENDER, resolveOwner } from './shared.js';
 
@@ -101,13 +102,6 @@ function enforceImageRenderPreset(params, project) {
   };
 }
 
-/** The frame count nearest to `frames` that a local model renders: one it lists, or one on its frame grid. */
-function closestFrameCount(model, frames) {
-  if (model?.frameOptions?.length) return nearestOption(frames, model.frameOptions);
-  const stride = Number(model?.frameStride);
-  return stride > 0 ? Math.max(1, Math.round((frames - 1) / stride)) * stride + 1 : frames;
-}
-
 export function reconcileVideoParamsWithModel(params, project, models = getVideoModels()) {
   const locked = enforceVideoRenderPreset(params, project);
   if (locked === params) return params;
@@ -120,26 +114,13 @@ export function reconcileVideoParamsWithModel(params, project, models = getVideo
       return !best || distance < best.distance ? { option, distance } : best;
     }, null)?.option
     : null;
-  const fps = fpsForModel(model, locked.fps);
-  const requestedFrames = Math.max(1, Math.round((locked.numFrames / locked.fps) * fps));
-  const numFrames = closestFrameCount(model, requestedFrames);
-  const reconciled = {
+  const fitted = fitVideoParamsToModel({
     ...locked,
     modelId: requestedModelId,
     width: Number(resolution?.w) || locked.width,
     height: Number(resolution?.h) || locked.height,
-    fps,
-    numFrames,
-    durationSeconds: numFrames / fps,
-  };
-  if (model?.samplerLocked) {
-    delete reconciled.steps;
-    delete reconciled.guidanceScale;
-  }
-  if (model?.supportsNegativePrompt === false) delete reconciled.negativePrompt;
-  if (model?.supportsDisableAudio === false) delete reconciled.disableAudio;
-  if (model?.supportsTiling === false) delete reconciled.tiling;
-  return reconciled;
+  }, model);
+  return { ...fitted, durationSeconds: fitted.numFrames / fitted.fps };
 }
 
 /**

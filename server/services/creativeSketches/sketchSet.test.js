@@ -49,6 +49,7 @@ vi.mock('../mediaJobQueue/index.js', () => ({
   },
 }));
 vi.mock('../videoGen/submitJob.js', () => ({ submitVideoGenJob: f.video }));
+vi.mock('../videoGen/modelSelection.js', () => ({ resolveVideoModelSelection: async () => ({ model: { frameOptions: [107, 124], fpsOptions: [24] } }) }));
 vi.mock('../musicCode.js', () => ({ writeMusicCode: f.code, saveCodeTakeToTrack: f.saveTake }));
 vi.mock('../../lib/songSynth/songSynthLocalRenderer.js', () => ({ renderLocalSongSynth: f.wav }));
 vi.mock('../tracks/index.js', () => ({ createTrack: async ({ title }) => ({ id: `track-${title}` }), deleteTrack: f.deleteTrack }));
@@ -253,13 +254,14 @@ describe('a sketch set', () => {
     expect(surfaceCommissionBlocked).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id }), expect.objectContaining({ status: 'failed' }));
   });
 
-  it('renders clips on the backend of this commission, whatever the install default is', async () => {
+  it('renders clips on the backend of this commission, whatever the install default is, at a length its model makes', async () => {
     f.settings = { videoGen: { mode: 'grok' }, imageGen: { grok: { enabled: true } } };
     f.reply = items('clip');
     await runSet({ clip: 1 });
-    expect(f.video).toHaveBeenLastCalledWith(expect.objectContaining({ backend: 'local', mode: 'text', numFrames: 97, creativeSketch: { sketchId: 'sketch-1' } }), {});
+    expect(f.video).toHaveBeenLastCalledWith(expect.objectContaining({ backend: 'local', mode: 'text', numFrames: 107, fps: 24, creativeSketch: { sketchId: 'sketch-1' } }), {});
     await runSet({ clip: 1 }, { clipMode: 'grok' });
     expect(f.video).toHaveBeenLastCalledWith(expect.objectContaining({ backend: 'grok' }), {});
+    expect(f.video.mock.lastCall[0]).not.toHaveProperty('numFrames');
   });
 
   it('keeps an idea whose render was refused, with the reason', async () => {

@@ -206,6 +206,12 @@ it('bounds planner calls and refuses stale or replica dispatch', async () => {
 });
 
 
+it('queues a 10-second shot that a local model rounds up to its next length', async () => {
+  await startVideoExecution('example-video', await startInput());
+  await expect(enqueueVideoProductionJob(state.project, { sceneId: 'opening', workRevision: 0,
+    params: { mode: 'text', numFrames: 243, fps: 24, prompt: 'Example' } })).resolves.toMatchObject({ attemptId: expect.any(String) });
+});
+
 it('checks the duration the backend actually consumes and rejects batch expansion', async () => {
   await startVideoExecution('example-video', await startInput());
   await expect(enqueueVideoProductionJob(state.project, { sceneId: 'opening', workRevision: 0,
