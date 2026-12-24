@@ -3,7 +3,8 @@
 import { randomUUID } from 'node:crypto';
 import { ServerError } from '../../lib/errorHandler.js';
 import { renderCharacterEvolutionListForPrompt } from '../../lib/characterEvolution.js';
-import { analyzeEpisodeGraph } from '../../lib/fableLoom/fableLoomGraph.js';
+import { sceneTakesChoice } from '../../lib/fableLoom/fableLoomClips.js';
+import { analyzeEpisodeGraph, pathsOut } from '../../lib/fableLoom/fableLoomGraph.js';
 import { describeGraphForPrompt } from '../../lib/fableLoom/fableLoomGraphPrompt.js';
 import { checkEpisodeOutline, describeStoryOutlineForPrompt, fableLoomPlotPointKind } from '../../lib/fableLoom/fableLoomOutline.js';
 import { LOOM_LIMITS, fableLoomEvolutionEvidenceRefs, findEpisode, mutateLoom, setEpisodeHeading } from './records.js';
@@ -114,8 +115,8 @@ export async function reviewEpisodeOutline(loomId, episodeId, { providerId, mode
       if (!openingGroups.has(group) && openingGroups.size >= 3) break;
       openingGroups.add(group);
       opening.push({ key: beat.key, title: beat.title, summary: beat.summary });
-      if (beat.playbackMode === 'decision') break;
-      beat = byKey.get(beat.transitions[0]?.targetKey);
+      if (sceneTakesChoice(beat)) break;
+      beat = byKey.get(pathsOut(beat)[0]?.targetKey);
     }
     const cold = await runLoomAi('fableloom-review-episode-outline', {
       storyContext: 'COLD OPENING REVIEW ONLY. You are a first-time viewer with no synopsis or world bible. From the opening beats alone, explain who the protagonist is, what they want right now, what interrupts them, and why that matters emotionally. Cite observable actions for each answer. Do not infer missing motivation from genre or fill gaps using imagined dialogue. Mystery about the cause is welcome; confusion about the basic situation is a blocking risk. Put missing orientation, unearned emotional investment and unexplained terminology needed to follow the action in risks, not recommendations. Return the usual summary, strengths, risks and recommendations JSON; summary and risks are required. Evaluate only this opening, not absent later endings.',
