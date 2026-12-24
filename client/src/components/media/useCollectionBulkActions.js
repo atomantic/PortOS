@@ -36,12 +36,18 @@ export default function useCollectionBulkActions({
     }
   };
 
+  // What failed stays selected, so the user can run the action again on exactly those items.
+  const settleSelection = (failedItems) => {
+    if (failedItems.length) setSelected(new Map(failedItems.map(item => [item.key, item])));
+    else exitSelectMode();
+  };
+
   const bulkRemove = async () => {
     if (selectedItems.length === 0) return;
     returningBulkFocus.current = true;
     setBulkBusy(true);
     let lastOk = null;
-    let failed = 0;
+    const failedItems = [];
     const errors = new Set();
     for (const chunk of chunkItems(selectedItems, MEDIA_COLLECTION_BULK_MAX)) {
       const keys = chunk.map((it) => it.key);
@@ -50,11 +56,12 @@ export default function useCollectionBulkActions({
         return null;
       });
       if (res?.collection) lastOk = res.collection;
-      else failed += chunk.length;
+      else failedItems.push(...chunk);
     }
     if (lastOk) { setCollection(lastOk); refreshPage(); }
     setBulkBusy(false);
-    exitSelectMode();
+    const failed = failedItems.length;
+    settleSelection(failedItems);
     if (failed && errors.size) toast.error(`Removed ${selectedItems.length - failed}; ${failed} failed: ${[...errors].join('; ')}`);
     if (!failed) toast.success(`Removed ${selectedItems.length} item${selectedItems.length === 1 ? '' : 's'} from "${collection.name}"`);
   };
@@ -76,6 +83,7 @@ export default function useCollectionBulkActions({
     setPickerMode(null);
     setBulkBusy(true);
     const placedItems = [];
+    const strandedItems = [];
     const errors = new Set();
     let added = 0;
     let dupes = 0;
@@ -90,7 +98,7 @@ export default function useCollectionBulkActions({
         added += chunkAdded;
         dupes += Math.max(0, chunk.length - chunkAdded);
         placedItems.push(...chunk);
-      }
+      } else strandedItems.push(...chunk);
     }
     // A move is two writes: add to the target, then remove from here. When the
     // second half fails the items now live in BOTH collections — that is a
@@ -119,16 +127,10 @@ export default function useCollectionBulkActions({
       }
     }
     setBulkBusy(false);
-    if (removeFailedKeys.size > 0) {
-      // Stay in select mode with only the half-moved items selected so the
-      // user can re-run the move (or remove) on exactly what failed.
-      setSelected(new Map(selectedItems.filter(item => removeFailedKeys.has(item.key)).map(item => [item.key, item])));
-    } else {
-      exitSelectMode();
-    }
+    settleSelection([...placedItems.filter(item => removeFailedKeys.has(item.key)), ...strandedItems]);
     const verb = mode === 'move' ? (isUnsorted ? 'Filed' : 'Moved') : 'Copied';
     const note = dupes > 0 ? ` (${dupes} already there)` : '';
-    const stranded = selectedItems.length - added - dupes;
+    const stranded = strandedItems.length;
     const addNote = stranded > 0 ? `; ${stranded} failed to add` : '';
     if (removeFailedKeys.size > 0) {
       // Deliberately says "Copied" — calling a half-completed move a "Move"
