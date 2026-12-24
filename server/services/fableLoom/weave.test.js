@@ -656,6 +656,23 @@ describe('episode outline AI review', () => {
     expect(opening.map((beat) => beat.key)).toEqual(Array.from({ length: 8 }, (_, index) => `shot-${index}`));
   });
 
+  it('ends the cold read at an ending that still has an old path', async () => {
+    const { loomId, episodeId } = await setup();
+    const beat = (key, isEnding, targetKey) => ({
+      key, title: key, summary: key, playbackMode: 'cut', isEnding, transitions: targetKey ? [{ targetKey, intent: 'continue' }] : [],
+    });
+    await mutateLoom(loomId, (loom) => {
+      loom.episodes[0].storyOutline = {
+        startKey: 'start', scenes: [beat('start', false, 'end'), beat('end', true, 'leftover'), beat('leftover', true)],
+      };
+      return loom;
+    });
+    runStagedLLM.mockResolvedValueOnce({ content: { summary: 'Opening reviewed.', risks: ['Clarify the goal.'] } });
+    await reviewEpisodeOutline(loomId, episodeId);
+    const opening = JSON.parse(runStagedLLM.mock.calls[0][1].outlineDigest);
+    expect(opening.map(({ key }) => key)).toEqual(['start', 'end']);
+  });
+
   it('does not treat a missing opening verdict as approval', async () => {
     const { loomId, episodeId } = await setup();
     runStagedLLM.mockResolvedValueOnce({ content: generatedOutline(), runId: 'outline-run' });
