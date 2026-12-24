@@ -5,7 +5,7 @@ import { getDailyReview, confirmDailyReviewEvent } from '../../services/apiCalen
 import { formatCount, formatDurationMin, formatTimeOfDay, localDateKey } from '../../lib/formatters';
 import BrailleSpinner from '../BrailleSpinner';
 import EmptyState from '../EmptyState';
-import { calendarDateFromParam } from './calendarUtils';
+import { calendarDateFromParam, eventMinutesOnDay } from './calendarUtils';
 import { usePagedCollection } from '../../hooks/usePagedCollection';
 import useUrlParams from '../../hooks/useUrlParams';
 
@@ -71,14 +71,10 @@ export default function ReviewTab({ accounts = [] }) {
     const isEditing = editingEvent?.id === eventId;
 
     if (happened && event.matchingGoals?.length > 0 && !isEditing) {
-      const startTime = event.startTime ? new Date(event.startTime) : null;
-      const endTime = event.endTime ? new Date(event.endTime) : null;
-      const durationMinutes = startTime && endTime && !event.isAllDay
-        ? Math.round((endTime - startTime) / 60000)
-        : '';
       setEditingEvent({ id: eventId });
       setEditForm({
-        durationMinutes: durationMinutes || '',
+        // An event across midnight is reviewed on both days, so each day logs its own part.
+        durationMinutes: (!event.isAllDay && event.startTime && event.endTime && eventMinutesOnDay(event, dateObj)) || '',
         note: event.title || '',
         goalId: event.matchingGoals[0]?.goalId || ''
       });
@@ -95,11 +91,11 @@ export default function ReviewTab({ accounts = [] }) {
 
     const result = await confirmDailyReviewEvent(date, data).catch(() => null);
     setConfirming(current => current === eventId ? null : current);
+    // A failed save keeps the form open with what was typed.
+    if (!result) return;
     if (isEditing) {
       setEditingEvent(current => current === editingEvent ? null : current);
     }
-
-    if (!result) return;
     if (result.progressEntry) {
       toast.success('Event confirmed & progress logged');
     } else {

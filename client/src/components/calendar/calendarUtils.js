@@ -22,6 +22,16 @@ export function getEventDayMinutes(event, day) {
   };
 }
 
+/** Whole minutes of a timed event inside one calendar day; null when it has none there. */
+export function eventMinutesOnDay(event, day) {
+  const dayStart = new Date(day);
+  dayStart.setHours(0, 0, 0, 0);
+  const dayEnd = new Date(dayStart);
+  dayEnd.setDate(dayEnd.getDate() + 1);
+  const ms = Math.min(new Date(event.endTime), dayEnd) - Math.max(new Date(event.startTime), dayStart);
+  return ms > 0 ? Math.round(ms / 60000) : null;
+}
+
 // Google all-day values are `YYYY-MM-DDT00:00:00` and Outlook stamps that same
 // midnight with `Z`. Neither is an absolute instant: `new Date` of the Z form
 // is UTC midnight, so a July 4 all-day event starts on July 3 for anyone west
