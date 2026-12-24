@@ -10,7 +10,7 @@ import DevelopAsMenu from '../threads/DevelopAsMenu';
 import DevelopedAsLinks from '../threads/DevelopedAsLinks';
 import { Archive, Bookmark, RotateCcw } from '../icons';
 import LimitedTextarea, { isTextOverLimit } from '../ui/LimitedTextarea.jsx';
-import { SOURCES, canTryAgain, developTargets, ideaPicture, sketchReaction, waitingText } from './ideaRows';
+import { SOURCES, canTryAgain, developTargets, ideaPicture, sketchReaction, statusBeforePark, waitingText } from './ideaRows';
 
 const REVISION_LIMIT = 3000;
 
@@ -70,7 +70,7 @@ export default function IdeaDetails({ sketch, onToggleKeep, onRestore, onPark, o
             <Archive className="h-4 w-4" aria-hidden="true" /> Park
           </button>
         )}
-        {status === 'parked' && (sketch.output || sketch.media_key) && (
+        {status === 'parked' && statusBeforePark(sketch) && (
           <button type="button" onClick={() => onRestore(sketch)} className="port-btn port-btn-secondary min-h-11">Bring back</button>
         )}
         {['ready', 'kept'].includes(status) && <DevelopAsMenu source={{ kind: 'creative.sketch', id }} targets={developTargets(sketch)} triggerClassName="port-btn port-btn-secondary min-h-11" showLabel />}

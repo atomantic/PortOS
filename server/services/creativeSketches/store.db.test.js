@@ -102,6 +102,10 @@ describe.runIf(runDb)('machine-local draft workbench', () => {
       expect(await decideSketch(second.id, { action: 'restore' })).toMatchObject({ status: 'ready' });
     }
     await decideSketch(second.id, { action: 'park' });
+    const other = await queueIdeaDraft(source(), config);
+    await settleSketch(other.id, { status: 'failed', failureReason: 'The model was off.' });
+    await decideSketch(other.id, { action: 'park' });
+    expect(await decideSketch(other.id, { action: 'restore' })).toMatchObject({ status: 'failed', failure_reason: 'The model was off.' });
     await queueIdeaDraft(idea, config);
     await expect(decideSketch(second.id, { action: 'restore' })).rejects.toMatchObject({ code: 'IDEA_DRAFT_CONFLICT' });
   });
