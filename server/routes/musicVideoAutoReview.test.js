@@ -754,8 +754,9 @@ describe('a maintenance hold that starts while the draft renders (#26150)', () =
     expect(listeners()).toBe(idle + 1);
 
     // A second hold starting as the first ends is waited out too.
+    const admitted = runPromptThroughProvider.getMockImplementation();
+    runPromptThroughProvider.mockImplementationOnce(() => { beginHold(); return admitted(); });
     endHold();
-    beginHold();
     await vi.waitFor(() => expect(runPromptThroughProvider).toHaveBeenCalledTimes(2), { timeout: 5000 });
     await settleAutoReviewBackground();
     expect(await read(projectId)).toMatchObject({ status: 'running', usage: { reviews: 0 } });

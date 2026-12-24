@@ -9,7 +9,7 @@
  */
 
 import { randomUUID } from 'node:crypto';
-import { presentCastAndSets } from './cast/castAndSets.js';
+import { matchesCastAndSetsStage, presentCastAndSets } from './cast/castAndSets.js';
 import { presentProductionPilot } from './production/productionPilot.js';
 
 export const CAST_SETS_PROCESS_ID = `proc-${randomUUID()}`;
@@ -18,6 +18,20 @@ export const PRODUCTION_PROCESS_ID = `proc-${randomUUID()}`;
 
 /** Test seam: this process's Cast & Sets pin. */
 export const __castAndSetsProcessId = () => CAST_SETS_PROCESS_ID;
+
+/**
+ * The continuations waiting for a maintenance hold to end: project id → `{ controller, expected }`
+ * for Cast & Sets, run id → controller for auto-review. In memory only, so a restart shows none.
+ */
+export const CAST_SETS_HOLD_WAITS = new Map();
+export const AUTO_REVIEW_HOLD_WAITS = new Map();
+
+const waitsOutHold = (run) => run.status === 'running' && AUTO_REVIEW_HOLD_WAITS.has(run.id);
+
+/** `waitingForMaintenance` on each auto-review a hold has paused; reader-only — never persist the result. */
+export const presentProjectAutoReviews = (project) => (project?.autoReviews?.some(waitsOutHold)
+  ? { ...project, autoReviews: project.autoReviews.map((run) => (waitsOutHold(run) ? { ...run, waitingForMaintenance: true } : run)) }
+  : project);
 
 /** The run as the client sees it: `interrupted` when it was pinned to a previous server process. */
 export const presentAutonomousRun = (run) => (run
@@ -36,9 +50,11 @@ export const __autonomousProcessId = () => AUTONOMOUS_PROCESS_ID;
  * The project as a client reads its Cast & Sets stage. Not for write paths —
  * never persist the result.
  */
-export const presentProjectCastAndSets = (project) => (project?.castAndSets
-  ? { ...project, castAndSets: presentCastAndSets(project.castAndSets, CAST_SETS_PROCESS_ID) }
-  : project);
+export const presentProjectCastAndSets = (project) => {
+  if (!project?.castAndSets) return project;
+  const waiting = matchesCastAndSetsStage(project.castAndSets, CAST_SETS_HOLD_WAITS.get(project.id)?.expected);
+  return { ...project, castAndSets: { ...presentCastAndSets(project.castAndSets, CAST_SETS_PROCESS_ID), ...(waiting ? { waitingForMaintenance: true } : {}) } };
+};
 
 /** A production run as the client reads it: `interrupted` after a restart, with each pilot's review state. */
 export const presentProductionRun = (run, project) => ({ ...run,

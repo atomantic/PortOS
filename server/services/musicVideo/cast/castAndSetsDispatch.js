@@ -10,7 +10,7 @@ import { settleCastSetsImageEdit } from './castAndSetsImageEdit.js';
 import { musicVideoAllowsMedia, assertMusicVideoMediaSelections } from '../../../lib/musicVideo/musicVideoMediaPolicy.js';
 import { castAndSetsStoryInputs, directorArtGuides, productionFeedbackContext, selectArtGuideIfNone } from '../productionReview.js';
 import { withMusicVideoStyle } from '../styleReferences.js';
-import { CAST_SETS_PROCESS_ID as PROCESS_ID } from '../processPins.js';
+import { CAST_SETS_HOLD_WAITS as holdWaits, CAST_SETS_PROCESS_ID as PROCESS_ID } from '../processPins.js';
 import { castSetsInspectionInputs, currentCastSetsInspection, castSetsInspectionBlockers, sameCastSetsInspectionInputs } from '../../../lib/musicVideo/musicVideoCastSetsInspection.js';
 import { readFile } from 'fs/promises';
 import { existsSync } from 'node:fs';
@@ -701,19 +701,19 @@ async function advanceOnce(projectId, expected) {
 // top frames, so a failure like a stack overflow names where it happened.
 const where = (err) => (err instanceof ServerError || !err?.stack ? '' : ` at ${err.stack.split('\n').slice(1, 4).map((l) => l.trim()).join(' < ')}`);
 
-// projectId → the one continuation waiting for a maintenance hold to end. In memory only:
-// after a restart the stage reads interrupted, and only an explicit Resume continues it.
-const holdWaits = new Map();
-
 // Statuses of whatever is driving this check-in, to notice a stop or cancel made during a wait.
 const driversOf = (project, stage) => [project.autonomousRun?.status,
   project.productionRuns?.find((run) => run.id === stage.productionRunId)?.status];
 
+// One wait per project, in memory only: after a restart the stage reads interrupted, and only an
+// explicit Resume continues it.
 async function waitOutHold(label, projectId, expected, again) {
-  const before = driversOf(await requireProject(projectId), expected);
-  holdWaits.get(projectId)?.abort();
+  const started = await requireProject(projectId);
+  const before = driversOf(started, expected);
+  holdWaits.get(projectId)?.controller.abort();
   const controller = new AbortController();
-  holdWaits.set(projectId, controller);
+  holdWaits.set(projectId, { controller, expected });
+  publish(projectId, started);
   console.log(`⏸️ Music Video Cast & Sets ${short(projectId)} waits for maintenance to end`);
   // Detached: the caller may be an admitted job's completion, which the hold is waiting on.
   maintenanceEnded(maintenance, controller.signal).then((ended) => {
@@ -721,6 +721,7 @@ async function waitOutHold(label, projectId, expected, again) {
     holdWaits.delete(projectId);
     inBackground(label, projectId, expected, async () => {
       const project = await requireProject(projectId);
+      publish(projectId, project);
       if (!ownsStage(project, expected)) return;
       if (!driversOf(project, expected).some((status, i) => before[i] === 'running' && status !== 'running')) return again();
       // Leave it interrupted: resuming the run resumes it.

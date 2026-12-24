@@ -18,6 +18,7 @@ function progress(stage) {
 
 function statusLine(stage) {
   if (stage.interrupted) return 'Interrupted by a restart — resume to continue.';
+  if (stage.waitingForMaintenance) return 'Waiting for maintenance to end…';
   if (stage.feedbackRenderPlan?.phase === 'planning' && stage.status !== 'failed') return 'Preparing the feedback plan — no images are being rendered.';
   if (stage.status === 'review' && stage.feedbackRenderPlan) return 'Feedback planned — images are waiting for your decision.';
   switch (stage.status) {
