@@ -83,7 +83,9 @@ export async function generateEnrichmentQuestion(category, providerOverride, mod
   const fallbackAlreadyAnswered = questionsAnswered > structuredAnswered;
 
   // Generate follow-up question using AI
-  const { content: existingSoul, ...context } = await getDigitalTwinContextWithDocs({ maxTokens: 2000, includePrivacyContext: false });
+  const { content: existingSoul, ...context } = await getDigitalTwinContextWithDocs({
+    maxTokens: 2000, includePrivacyContext: false, firstDocument: config.targetDoc
+  });
 
   const prompt = await buildPrompt('soul-enrichment', {
     category,
