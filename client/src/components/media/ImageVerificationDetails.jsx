@@ -33,7 +33,7 @@ export default function ImageVerificationDetails({ item, onVerificationChange })
         aria-controls={reviewerPickerId}
         disabled={verifying}
         onClick={() => setReviewerPickerOpen((open) => !open)}
-        className="min-w-0 max-w-full truncate rounded border border-port-border bg-port-card px-2 py-1 text-xs text-gray-300 hover:text-white disabled:opacity-50"
+        className="pointer-coarse:min-h-11 min-w-0 max-w-full truncate rounded border border-port-border bg-port-card px-2 py-1 text-xs text-port-text-muted hover:text-port-text disabled:opacity-50"
       >
         {picker.reviewer?.model ? `Reviewer: ${picker.reviewer.model}` : 'Choose reviewer'}
       </button>
@@ -183,7 +183,7 @@ export default function ImageVerificationDetails({ item, onVerificationChange })
               value={selectedProfile}
               onChange={(e) => setSelectedProfile(e.target.value)}
               disabled={verifying}
-              className="text-[11px] bg-port-card border border-port-border rounded px-2 py-1 text-gray-300 focus:outline-none focus:border-port-accent"
+              className="pointer-coarse:min-h-11 text-[11px] bg-port-card border border-port-border rounded px-2 py-1 text-port-text focus:outline-none focus:border-port-accent"
               title="Select verification profile"
               aria-label="Verification profile"
             >
@@ -196,7 +196,7 @@ export default function ImageVerificationDetails({ item, onVerificationChange })
               type="button"
               onClick={handleRunVerification}
               disabled={verifying || !picker.ready}
-              className="port-btn port-btn-primary min-h-0 px-2.5 py-1 text-[11px]"
+              className="port-btn port-btn-primary min-h-0 pointer-coarse:min-h-11 px-2.5 py-1 text-[11px]"
             >
               {verifying ? <Loader2 className="w-3 h-3 animate-spin" /> : <RotateCw className="w-3 h-3" />}
               {verifying ? 'Verifying...' : 'Re-verify'}
@@ -207,7 +207,7 @@ export default function ImageVerificationDetails({ item, onVerificationChange })
                 onClick={handleOverridePass}
                 disabled={overriding}
                 title="Mark this image as verified clean if the reported defect is a false alarm or intentional stylization"
-                className="inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium bg-purple-600/30 hover:bg-purple-600/50 text-purple-200 border border-purple-500/30 rounded transition-colors"
+                className="pointer-coarse:min-h-11 inline-flex items-center gap-1 px-2.5 py-1 text-[11px] font-medium bg-purple-600/30 hover:bg-purple-600/50 text-purple-200 border border-purple-500/30 rounded transition-colors"
               >
                 <UserCheck className="w-3 h-3" />
                 Force Pass (False Alarm)
@@ -225,7 +225,7 @@ export default function ImageVerificationDetails({ item, onVerificationChange })
               value={selectedProfile}
               onChange={(e) => setSelectedProfile(e.target.value)}
               disabled={verifying}
-              className="text-[11px] bg-port-card border border-port-border rounded px-2 py-1 text-gray-300 focus:outline-none focus:border-port-accent"
+              className="pointer-coarse:min-h-11 text-[11px] bg-port-card border border-port-border rounded px-2 py-1 text-port-text focus:outline-none focus:border-port-accent"
               title="Select verification profile"
               aria-label="Verification profile"
             >
