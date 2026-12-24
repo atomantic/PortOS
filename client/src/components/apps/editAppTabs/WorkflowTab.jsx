@@ -2,7 +2,8 @@ import { Link } from '../../../lib/router/index.js';
 import { BarChart3, GitBranch, GitMerge, GitPullRequest, ShieldCheck } from '../../icons';
 import { PORTOS_APP_ID } from '../../../services/apiCore';
 import LimitedTextarea from '../../ui/LimitedTextarea.jsx';
-import { DEFAULT_PR_COMPLETION, TASK_PR_COMPLETION_OPTIONS, prCompletionMerges, prCompletionOption } from '../../cos/constants';
+import { DEFAULT_PR_COMPLETION, TASK_PR_COMPLETION_OPTIONS, prCompletionMerges } from '../../cos/constants';
+import PrCompletionField from '../../cos/PrCompletionField';
 import AppAuditPrioritiesEditor from '../AppAuditPrioritiesEditor';
 import { WORK_TRACKER_LABELS, WORK_TRACKER_OPTIONS, appUsesJira } from '../constants';
 import { DEPLOYMENT_MODEL_LIMIT } from '../editAppValidation';
@@ -92,28 +93,21 @@ export default function WorkflowTab({
           className="rounded border-port-border bg-port-bg text-port-accent focus:ring-port-accent disabled:opacity-40"
         />
         <GitPullRequest size={14} className="text-blue-400" />
-        <span className={`text-sm ${formData.defaultUseWorktree ? 'text-white' : 'text-gray-600'}`} title="When checked, agents open a PR to the default branch. Choose below whether new PRs are reviewed and merged, merged on green CI, or left open. When unchecked with worktree enabled, agents merge the branch directly on completion.">Default to Open PR for new tasks</span>
+        <span className={`text-sm ${formData.defaultUseWorktree ? 'text-white' : 'text-gray-600'}`} title="When checked, agents open a PR to the default branch. Choose below whether new PRs merge after a review, merge without one, or stay open. When unchecked with worktree enabled, agents merge the branch directly on completion.">Default to Open PR for new tasks</span>
       </label>
-      <div className="ml-6 mt-2 max-w-sm">
-        <label htmlFor="edit-app-default-pr-completion" className={`block text-sm mb-1 ${formData.defaultOpenPR ? 'text-gray-400' : 'text-gray-600'}`}>Default PR completion</label>
-        <select
-          id="edit-app-default-pr-completion"
-          value={formData.defaultPrCompletion}
-          disabled={!formData.defaultOpenPR}
-          onChange={e => setFormData(prev => ({ ...prev, defaultPrCompletion: e.target.value }))}
-          className="w-full rounded border border-port-border bg-port-bg px-3 py-2 text-sm text-white focus:border-port-accent focus:outline-hidden disabled:opacity-40"
-        >
-          {TASK_PR_COMPLETION_OPTIONS.map(option => (
-            <option key={option.value} value={option.value}>{option.label}</option>
-          ))}
-        </select>
-        <p className="mt-1 text-xs text-gray-500">
-          {prCompletionOption(formData.defaultPrCompletion)?.description}
-          {' Per-run choices override this default.'}
-          {app.id === PORTOS_APP_ID && !app.defaultPrCompletion && formData.defaultPrCompletion === DEFAULT_PR_COMPLETION
-            ? ' Issue claims on PortOS itself merge first and are reviewed after. Change that in Chief of Staff → Schedule → Claim issue.' : ''}
-        </p>
-      </div>
+      <PrCompletionField
+        label="Default PR completion"
+        value={formData.defaultPrCompletion}
+        options={TASK_PR_COMPLETION_OPTIONS}
+        disabled={!formData.defaultOpenPR}
+        onChange={value => setFormData(prev => ({ ...prev, defaultPrCompletion: value }))}
+        className="ml-6 mt-2 max-w-sm"
+        labelClassName={`text-sm ${formData.defaultOpenPR ? 'text-port-text-muted' : 'text-port-text-subtle'}`}
+      >
+        {' Per-run choices override this default.'}
+        {app.id === PORTOS_APP_ID && !app.defaultPrCompletion && formData.defaultPrCompletion === DEFAULT_PR_COMPLETION
+          ? ' Issue claims on PortOS itself merge first and are reviewed after. Change that in Chief of Staff → Schedule → Claim issue.' : ''}
+      </PrCompletionField>
       <label htmlFor="edit-app-use-auto-merge" className="flex items-center gap-2 cursor-pointer">
         <input
           id="edit-app-use-auto-merge"

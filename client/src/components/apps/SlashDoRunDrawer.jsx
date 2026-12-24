@@ -3,7 +3,8 @@ import { Loader2, Terminal, Wand2 } from '../icons';
 import Drawer from '../Drawer';
 import ProviderModelSelector from '../ProviderModelSelector';
 import ReviewerPicker from '../cos/ReviewerPicker';
-import { DEFAULT_PR_COMPLETION, DEPFREE_MODE_DEFAULT, DEPFREE_MODE_OPTIONS, PR_COMPLETION_OPTIONS, depfreeModeOption, prCompletionOption, prCompletionReviews } from '../cos/constants';
+import PrCompletionField from '../cos/PrCompletionField';
+import { CLAIM_PR_COMPLETION_OPTIONS, DEFAULT_PR_COMPLETION, DEPFREE_MODE_DEFAULT, DEPFREE_MODE_OPTIONS, depfreeModeOption, prCompletionReviews } from '../cos/constants';
 import useRunWithPicker from '../../hooks/useRunWithPicker';
 import useReviewerModelOptions from '../../hooks/useReviewerModelOptions';
 import { reviewerModelsFromDefaults, reviewerEffortsFromDefaults } from '../../lib/reviewerModels';
@@ -62,7 +63,6 @@ function SlashDoRunDrawerBody({ open, command, label, appId, appName, onClose, o
   );
   const reviewValue = review ?? seededReview;
 
-  const prCompletionId = useId();
   const [prCompletion, setPrCompletion] = useState(DEFAULT_PR_COMPLETION);
   const [prCompletionTouched, setPrCompletionTouched] = useState(false);
   useEffect(() => {
@@ -181,25 +181,11 @@ function SlashDoRunDrawerBody({ open, command, label, appId, appName, onClose, o
               nothing — the user would pick a reviewer and a model and the run would
               silently discard both. */}
           {isNext && (
-            <div>
-              <label htmlFor={prCompletionId} className="block text-xs text-gray-400 mb-1">
-                After opening PR
-              </label>
-              <select
-                id={prCompletionId}
-                aria-label="After opening PR"
-                value={prCompletion}
-                onChange={e => { setPrCompletion(e.target.value); setPrCompletionTouched(true); }}
-                className="w-full bg-port-bg border border-port-border rounded px-3 py-2 text-white text-sm focus:border-port-accent focus:outline-hidden"
-              >
-                {PR_COMPLETION_OPTIONS.map(option => (
-                  <option key={option.value} value={option.value}>{option.label}</option>
-                ))}
-              </select>
-              <p className="text-xs text-gray-500 mt-1">
-                {prCompletionOption(prCompletion)?.description}
-              </p>
-            </div>
+            <PrCompletionField
+              value={prCompletion}
+              options={CLAIM_PR_COMPLETION_OPTIONS}
+              onChange={value => { setPrCompletion(value); setPrCompletionTouched(true); }}
+            />
           )}
           {isNext && prCompletionReviews(prCompletion) && (
             <>
@@ -221,7 +207,7 @@ function SlashDoRunDrawerBody({ open, command, label, appId, appName, onClose, o
                   setReview({ reviewers, usernames, optionalReviewers, reviewerMaxRounds, reviewerModels, reviewerEfforts })}
               />
               <p className="text-xs text-gray-500">
-                The claim flow opens and merges its own PR, so these reviewers gate that merge (slashdo <code>--review-with</code>).
+                The claim runs these reviewers itself (slashdo <code>--review-with</code>).
                 {!review && ' Leave them untouched to use this app’s configured reviewers.'}
               </p>
               {/* Which layer supplied the seeded list. A claim-work override wins

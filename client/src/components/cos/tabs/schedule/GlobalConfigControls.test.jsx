@@ -652,7 +652,7 @@ it('lets only a claim review after the merge, explains it and keeps its reviewer
    const taskMetadata = { useWorktree: false, openPR: false, claimFlow: true, prCompletion: 'merge-then-review' };
    renderControls({ taskType: 'claim-issue', taskMetadata });
    expect(prSelect()).toHaveValue('merge-then-review');
-   expect(screen.getByText(/The configured reviewers then read the merged change/)).toBeInTheDocument();
+   expect(screen.getByText(/Your reviewers then read the merged change/)).toBeInTheDocument();
    expect(screen.getByTestId('reviewer-picker')).toBeInTheDocument();
    cleanup();
    renderControls({ taskMetadata: { useWorktree: true, openPR: true } });

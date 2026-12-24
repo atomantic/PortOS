@@ -7,6 +7,7 @@ import ProviderModelSelector from '../ProviderModelSelector';
 import AutoSizeTextarea from '../ui/AutoSizeTextarea';
 import AppContextPicker from '../AppContextPicker';
 import FilePickerButton from '../ui/FilePickerButton';
+import PrCompletionField from './PrCompletionField';
 import ReviewerPicker from './ReviewerPicker';
 import InstancePicker from './InstancePicker';
 import { ATTACHMENT_ACCEPT } from '../../lib/fileUpload';
@@ -575,18 +576,14 @@ function TaskCompletionFields({ form }) {
               </span>
             </label>
             {state.openPR && (
-              <label htmlFor="task-pr-completion" className="flex flex-wrap items-center gap-2 py-1 basis-full @sm:basis-auto">
-                <span className="text-sm text-gray-400">After opening PR</span>
-                <select
-                  id="task-pr-completion"
-                  value={state.prCompletion}
-                  title={prCompletionOption(state.prCompletion)?.description}
-                  onChange={(event) => setField('prCompletion', event.target.value)}
-                  className="w-full @sm:w-auto @sm:min-w-44 rounded border border-port-border bg-port-bg px-2 py-1 text-sm text-white focus:border-port-accent focus:outline-hidden"
-                >
-                  {TASK_PR_COMPLETION_OPTIONS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
-                </select>
-              </label>
+              <PrCompletionField
+                value={state.prCompletion}
+                options={TASK_PR_COMPLETION_OPTIONS}
+                onChange={(value) => setField('prCompletion', value)}
+                className="basis-full py-1"
+                labelClassName="text-sm text-port-text-muted"
+                selectClassName="w-full @sm:w-auto @sm:min-w-44 rounded border border-port-border bg-port-bg px-2 py-1 text-sm text-port-text focus:border-port-accent focus:outline-hidden"
+              />
             )}
             {state.openPR && prCompletionMerges(state.prCompletion) && (
               <label htmlFor="task-use-auto-merge" className="flex items-center gap-2 cursor-pointer py-1" title="Turn on GitHub auto-merge once reviews pass, so the PR merges when CI finishes. The agent still watches CI and fixes failures.">

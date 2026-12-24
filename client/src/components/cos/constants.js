@@ -18,7 +18,7 @@ import { isProviderReviewer, normalizeReviewerSlug, REVIEWER_VALUES } from '../.
 import { AVATAR_STYLE_LABELS } from '../../lib/avatarStyles';
 import { inPlaceClipName } from '../../lib/animationClips';
 import { getNavPageForPath, getPageNavTabs } from '../../../../server/lib/navManifest.js';
-import { PR_REVIEW_MODES, DEFAULT_PR_REVIEW_MODE, DEFAULT_PR_COMPLETION, resolveAppPrCompletion, resolveUseAutoMerge, resolveAutoApprovePR, resolveAdminMerge, resolveManualTaskRunShape } from '../../../../server/lib/prDisposition.js';
+import { PR_REVIEW_MODES, DEFAULT_PR_REVIEW_MODE, DEFAULT_PR_COMPLETION, claimReviewTiming, resolveAppPrCompletion, resolveUseAutoMerge, resolveAutoApprovePR, resolveAdminMerge, resolveManualTaskRunShape } from '../../../../server/lib/prDisposition.js';
 import { buildPageNavTabs } from '../../lib/pageNavTabs.js';
 import { isFalsyMeta, isTruthyMeta } from '../../../../server/lib/metadataFlags.js';
 import { LOCAL_RUNTIME_LABELS } from '../../../../server/lib/modelPinMembership.js';
@@ -251,32 +251,37 @@ export const healthIssueTone = (issues) => {
 export const AGENT_OPTIONS = [
   { field: 'requireApproval', label: 'Require approval', shortLabel: 'Apr', description: 'Queue as awaiting-approve and do not auto-run — including Run Now — until you approve. Off (default): Run Now starts immediately; scheduled runs still follow the confidence and safety gates.' },
   { field: 'useWorktree', label: 'Worktree', shortLabel: 'WT', description: 'Work in an isolated git worktree on a feature branch. If unchecked, commits directly to the default branch.' },
-  { field: 'openPR', label: 'Open PR', shortLabel: 'PR', description: 'Open a pull request to the default branch (implies worktree). Choose whether PortOS reviews and merges it, merges on green CI, or leaves it open. If unchecked with worktree enabled, auto-merges to the default branch on completion.' },
+  { field: 'openPR', label: 'Open PR', shortLabel: 'PR', description: 'Open a pull request to the default branch (implies worktree). Choose whether it merges after a review, merges without one, or stays open. If unchecked with worktree enabled, auto-merges to the default branch on completion.' },
   { field: 'simplify', label: 'Run /simplify', shortLabel: '/s', description: 'Review code for reuse and quality before committing' }
 ];
 
-export const PR_COMPLETION_OPTIONS = [
-  { value: 'review-then-merge', label: 'Review then merge', description: 'PortOS automatically merges after configured reviewers and required checks pass for the current PR head. CI waits use the pending-merge coordinator without keeping an agent running.' },
-  { value: 'merge-then-review', label: 'Merge, then review', claimOnly: true, description: 'The agent merges once required checks pass. The configured reviewers then read the merged change, and what they find gets its own fix PR. Changes that migrate or delete your data, or handle credentials, are still reviewed first.' },
-  { value: 'merge-on-green', label: 'Merge on green CI', description: 'PortOS automatically merges after required checks pass for the current PR head, without external review. Repository admission checks still apply.' },
-  { value: 'leave-open', label: 'Leave PR open', description: 'Open the PR and stop so you can inspect and merge it yourself.' },
-  { value: 'draft', label: 'Leave a draft PR', description: 'Open a draft PR and leave it for you to review and merge.' }
+// What a task does with its PR. A claim's own agent runs the reviewers under every choice but `merge-on-green`, so the
+// PRs that stay open get a `claimDescription`. It is also the only agent still there after the merge (`claimOnly`).
+const PR_COMPLETION_CHOICES = [
+  { value: 'review-then-merge', label: 'Review, then merge', description: 'Your reviewers read the change first. The PR merges once their findings are handled and CI passes.' },
+  { value: 'merge-then-review', label: 'Merge, then review', claimOnly: true, description: 'The PR merges as soon as CI passes. Your reviewers then read the merged change, and the agent ships the fixes in a second PR. Changes that migrate or delete your data, or handle credentials, are still reviewed first.' },
+  { value: 'merge-on-green', label: 'Merge without review', description: 'The PR merges as soon as CI passes. No reviewer reads it, before or after the merge.' },
+  { value: 'leave-open', label: 'Leave PR open', description: 'The agent opens the PR and stops. No reviewer reads it. You check it and merge it yourself.',
+    claimDescription: 'Your reviewers read the change and CI runs, then the agent stops. You merge the PR yourself. The issue stays open until then.' },
+  { value: 'draft', label: 'Leave a draft PR', description: 'The agent opens a draft PR and stops. No reviewer reads it. You check it, mark it ready and merge it yourself.',
+    claimDescription: 'Your reviewers read the change and CI runs, then the agent stops. The PR stays a draft: you mark it ready and merge it yourself.' }
 ];
 
-// Only an issue claim's own agent is still running after its merge, so every other task form leaves out the review that follows it.
-export const TASK_PR_COMPLETION_OPTIONS = PR_COMPLETION_OPTIONS.filter(option => !option.claimOnly);
+export const TASK_PR_COMPLETION_OPTIONS = PR_COMPLETION_CHOICES.filter(option => !option.claimOnly);
 
-export const prCompletionOption = (value) => PR_COMPLETION_OPTIONS.find(option => option.value === value);
+export const CLAIM_PR_COMPLETION_OPTIONS = PR_COMPLETION_CHOICES.map(option => ({ ...option, description: option.claimDescription ?? option.description }));
+
+export const prCompletionOption = (value) => PR_COMPLETION_CHOICES.find(option => option.value === value);
 
 export { DEFAULT_PR_COMPLETION, resolveAppPrCompletion, resolveUseAutoMerge, resolveAutoApprovePR, resolveAdminMerge, resolveManualTaskRunShape };
 
 // Leave-open and draft policies hand the PR to a human, so auto-merge has nothing to do.
 export const prCompletionMerges = (value) => ['review-then-merge', 'merge-then-review', 'merge-on-green'].includes(value);
 
-// Whether a claim under this policy runs its configured reviewers and merges its own PR.
-export const prCompletionReviews = (value) => value === 'review-then-merge' || value === 'merge-then-review';
+// Whether a claim under this policy runs its configured reviewers, before or after the merge.
+export const prCompletionReviews = (value) => claimReviewTiming(value) !== 'never';
 
-// WHO reviews a PR action's change — orthogonal to `PR_COMPLETION_OPTIONS`
+// WHO reviews a PR action's change — orthogonal to the completion choices
 // above, which decides whether a review happens at all. The values come from
 // the server leaf that owns the vocabulary (it imports nothing, so reaching for
 // it costs the bundle nothing); only the UI copy lives here.
