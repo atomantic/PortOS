@@ -17,10 +17,14 @@ const SIZES = {
 
 export default function ToggleSwitch({ enabled, onChange, disabled, ariaLabel, id, role = 'switch', size = 'md', activeColor = 'bg-port-accent', className = '', tabIndex, decorative = false }) {
   const s = SIZES[size] || SIZES.md;
+  const checkedAttr = enabled ? 'true' : 'false';
   const knob = (
-    <span className={`port-toggle-knob inline-block ${s.knob} transform rounded-full transition-transform ${
-      enabled ? s.on : s.off
-    }`} />
+    <span
+      data-checked={checkedAttr}
+      className={`port-toggle-knob inline-block ${s.knob} transform rounded-full transition-transform ${
+        enabled ? s.on : s.off
+      }`}
+    />
   );
   const trackClass = `port-toggle-track relative inline-flex ${s.track} items-center pointer-coarse:before:absolute pointer-coarse:before:-inset-2 rounded-full transition-colors shrink-0 ${
     enabled ? activeColor : 'port-toggle-track-off'
@@ -29,7 +33,7 @@ export default function ToggleSwitch({ enabled, onChange, disabled, ariaLabel, i
   // Decorative mode renders as a <span> so it can sit inside another <button>
   // without producing invalid nested-button HTML (which breaks tap on iOS Safari).
   if (decorative) {
-    return <span aria-hidden="true" className={trackClass}>{knob}</span>;
+    return <span aria-hidden="true" data-checked={checkedAttr} className={trackClass}>{knob}</span>;
   }
 
   return (
@@ -37,6 +41,7 @@ export default function ToggleSwitch({ enabled, onChange, disabled, ariaLabel, i
       type="button"
       role={role}
       aria-checked={enabled}
+      data-checked={checkedAttr}
       id={id}
       onClick={onChange}
       disabled={disabled}

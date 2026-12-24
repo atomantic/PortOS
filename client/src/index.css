@@ -375,9 +375,25 @@ html[data-port-theme] [role="button"] {
     outline-color: Highlight;
   }
 
-  .port-toggle-track,
+  .port-toggle-track {
+    border: 2px solid ButtonText;
+  }
+
+  .port-toggle-track[data-checked="true"] {
+    border-color: Highlight;
+    background-color: Highlight;
+  }
+
   .port-toggle-knob {
-    border-color: ButtonText;
+    box-sizing: border-box;
+    border: 2px solid ButtonText;
+    background-color: ButtonText;
+  }
+
+  .port-toggle-track[data-checked="true"] .port-toggle-knob,
+  .port-toggle-knob[data-checked="true"] {
+    border-color: HighlightText;
+    background-color: HighlightText;
   }
 }
 

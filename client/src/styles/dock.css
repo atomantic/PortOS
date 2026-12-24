@@ -156,9 +156,9 @@
 
 .port-dock-splitter-grip {
   border-radius: 999px;
-  background-color: rgb(var(--port-border) / 0.55);
+  background-color: var(--port-control-border);
   transition: background-color var(--port-motion-fast) ease, opacity var(--port-motion-fast) ease;
-  opacity: 0.45;
+  opacity: 1;
 }
 
 .port-dock-splitter[data-orientation="vertical"] .port-dock-splitter-grip {
@@ -278,4 +278,27 @@ html[data-port-theme] .port-studio-bar :is(.rounded, .rounded-md, .rounded-lg, .
 html[data-port-theme] .port-dock-layer .bg-port-card {
   box-shadow: none !important;
   backdrop-filter: none !important;
+}
+
+@media (forced-colors: active) {
+  .port-dock-splitter-grip {
+    box-sizing: border-box;
+    background-color: ButtonText;
+    border: 1px solid ButtonText;
+  }
+
+  .port-dock-splitter:hover .port-dock-splitter-grip,
+  .port-dock-splitter:focus-visible .port-dock-splitter-grip,
+  .port-dock-splitter[data-dragging="true"] .port-dock-splitter-grip {
+    background-color: Highlight;
+    border-color: Highlight;
+  }
+
+  .port-dock-tab[aria-selected="true"]::after {
+    border-bottom: 2px solid Highlight;
+  }
+
+  .port-dock-tab-indicator {
+    border-left: 2px solid Highlight;
+  }
 }

@@ -778,10 +778,11 @@ describe('form control border contrast and cascade', () => {
   });
 
   it.each(entries.map((theme) => [theme.id, theme]))(
-    '%s: --port-control-border clears 3:1 non-text contrast against card, minimum card, and input surfaces',
+    '%s: --port-control-border clears 3:1 non-text contrast against page, card, minimum card, and input surfaces',
     (_id, theme) => {
       const { rgb, alpha } = parseControlBorder(theme);
       const surfaces = {
+        page: parseRgb(theme.colors['--port-bg']),
         card: parseRgb(theme.colors['--port-card']),
         minCard: minimumCardSurface(theme),
         input: inputSurface(theme),
@@ -826,6 +827,65 @@ describe('black-ice-terminal heading color rule', () => {
     for (const cls of ['.text-lg', '.text-xl', '.text-2xl', '.text-3xl']) {
       expect(rule[1]).not.toContain(cls);
     }
+  });
+});
+
+describe('dock splitter contrast and forced-colors coverage', () => {
+  const dockCss = readFileSync(
+    join(THEMES_DIR, '..', 'styles', 'dock.css'),
+    'utf8',
+  ).replace(/\/\*[\s\S]*?\*\//g, '');
+
+  const extractForcedColorsBlocks = (source) => {
+    const clean = source.replace(/\/\*[\s\S]*?\*\//g, '');
+    const blocks = [];
+    const mediaRe = /@media\s*\(\s*forced-colors\s*:\s*active\s*\)\s*\{/g;
+    for (const match of clean.matchAll(mediaRe)) {
+      let depth = 1;
+      let cursor = match.index + match[0].length;
+      const start = cursor;
+      while (cursor < clean.length && depth > 0) {
+        if (clean[cursor] === '{') depth += 1;
+        else if (clean[cursor] === '}') depth -= 1;
+        cursor += 1;
+      }
+      blocks.push(clean.slice(start, cursor - 1));
+    }
+    return blocks.join('\n');
+  };
+
+  it('styles .port-dock-splitter-grip with --port-control-border and no sub-1 opacity', () => {
+    const gripMatch = dockCss.match(/\.port-dock-splitter-grip\s*\{([^}]+)\}/);
+    expect(gripMatch, '.port-dock-splitter-grip rule not found in dock.css').toBeTruthy();
+    const body = gripMatch[1];
+    expect(body).toContain('background-color: var(--port-control-border)');
+    const opacityMatch = body.match(/opacity\s*:\s*([\d.]+)/);
+    if (opacityMatch) {
+      expect(Number(opacityMatch[1])).toBeGreaterThanOrEqual(1);
+    }
+    expect(body).not.toMatch(/opacity\s*:\s*0?\.\d+/);
+  });
+
+  it('covers dock splitters, active tabs, tab indicators, and toggle switches in @media (forced-colors: active)', () => {
+    const forcedColorsCss = extractForcedColorsBlocks(INDEX_CSS);
+    expect(forcedColorsCss).toBeTruthy();
+
+    // Dock splitter grip at rest and on hover/focus/drag
+    expect(forcedColorsCss).toMatch(/\.port-dock-splitter-grip\s*\{[^}]*background-color:\s*ButtonText/s);
+    expect(forcedColorsCss).toMatch(/\.port-dock-splitter-grip\s*\{[^}]*border:\s*1px\s+solid\s+ButtonText/s);
+    expect(forcedColorsCss).toMatch(
+      /\.port-dock-splitter:hover\s+\.port-dock-splitter-grip,\s*\.port-dock-splitter:focus-visible\s+\.port-dock-splitter-grip,\s*\.port-dock-splitter\[data-dragging="true"\]\s+\.port-dock-splitter-grip\s*\{[^}]*background-color:\s*Highlight[^}]*border-color:\s*Highlight/s,
+    );
+
+    // Active dock tab bar and drag insertion indicator
+    expect(forcedColorsCss).toMatch(/\.port-dock-tab\[aria-selected="true"\]::after\s*\{[^}]*border-bottom:\s*2px\s+solid\s+Highlight/s);
+    expect(forcedColorsCss).toMatch(/\.port-dock-tab-indicator\s*\{[^}]*border-left:\s*2px\s+solid\s+Highlight/s);
+
+    // ToggleSwitch track and knob off/on states
+    expect(forcedColorsCss).toMatch(/\.port-toggle-track\s*\{[^}]*border:\s*2px\s+solid\s+ButtonText/s);
+    expect(forcedColorsCss).toMatch(/\.port-toggle-track\[data-checked="true"\]\s*\{[^}]*border-color:\s*Highlight[^}]*background-color:\s*Highlight/s);
+    expect(forcedColorsCss).toMatch(/\.port-toggle-knob\s*\{[^}]*border:\s*2px\s+solid\s+ButtonText[^}]*background-color:\s*ButtonText/s);
+    expect(forcedColorsCss).toMatch(/\.port-toggle-knob\[data-checked="true"\]\s*\{[^}]*border-color:\s*HighlightText[^}]*background-color:\s*HighlightText/s);
   });
 });
 
@@ -907,7 +967,10 @@ describe('toggle switch non-text contrast and forced-colors contract', () => {
       );
     }
     expect(rawIndexCss).toMatch(
-      /@media\s*\(forced-colors:\s*active\)\s*\{[\s\S]*?\.port-toggle-track,\s*\.port-toggle-knob\s*\{[^}]*border-color:\s*ButtonText/,
+      /@media\s*\(forced-colors:\s*active\)\s*\{[\s\S]*?\.port-toggle-track\s*\{[^}]*border:\s*2px\s+solid\s+ButtonText/,
+    );
+    expect(rawIndexCss).toMatch(
+      /@media\s*\(forced-colors:\s*active\)\s*\{[\s\S]*?\.port-toggle-knob\s*\{[^}]*border:\s*2px\s+solid\s+ButtonText/,
     );
   });
 });
