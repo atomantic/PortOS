@@ -151,11 +151,14 @@ describe('CI lint runner', () => {
     ]);
   });
 
-  it('keeps client/src JavaScript and owned root client/*.js, stripping the workspace prefix', () => {
+  it('keeps client/src, client/public, client/test JavaScript and owned root client/*.js, stripping the workspace prefix', () => {
     expect(selectClientFiles([
       'client/src/pages/Dashboard.jsx',
       'client/src/lib/uuid.js',
       'client/src/components/Deep/Nested.JSX',
+      'client/public/sw.js',
+      'client/test/fixtures/realtimeServer.js',
+      'client/test/helpers/Harness.jsx',
       'server/services/backup.js',
       'client/vite.config.js',
       'client/vite.reactRefreshRuntime.js',
@@ -166,6 +169,9 @@ describe('CI lint runner', () => {
       'src/pages/Dashboard.jsx',
       'src/lib/uuid.js',
       'src/components/Deep/Nested.JSX',
+      'public/sw.js',
+      'test/fixtures/realtimeServer.js',
+      'test/helpers/Harness.jsx',
       'vite.config.js',
     ]);
   });
