@@ -153,6 +153,7 @@ export default function JiraConfigPanel({ app, onSaved }) {
   // Only a later read can say that the settings changed elsewhere (a peer sync, another browser tab).
   const [base, setBase] = useState({ saved: form, app });
   const [saving, setSaving] = useState(false);
+  const enabledRef = useRef(null);
   const appRef = useRef(app);
   appRef.current = app;
   const dirty = changedFormKeys(base.saved, form).length > 0;
@@ -364,15 +365,24 @@ export default function JiraConfigPanel({ app, onSaved }) {
       )}
 
       {changedElsewhere && dirty && (
-        <Banner tone="warning" size="md" actions={(
-          <button type="button" onClick={loadStored} className="port-btn port-btn-secondary">Load the newer settings</button>
-        )}>
-          These settings changed elsewhere while you were editing. Saving replaces them with yours.
+        <Banner tone="warning" size="md">
+          <span className="flex flex-wrap items-center gap-2">
+            <span className="grow basis-64">These settings changed elsewhere while you were editing. Saving replaces them with yours.</span>
+            <button
+              type="button"
+              // The banner goes away with its button, so focus moves to the first setting below it.
+              onClick={() => { loadStored(); enabledRef.current.focus(); }}
+              className="port-btn port-btn-secondary"
+            >
+              Load the newer settings
+            </button>
+          </span>
         </Banner>
       )}
 
       <label className="flex items-center gap-2 cursor-pointer">
         <input
+          ref={enabledRef}
           type="checkbox"
           checked={form.enabled}
           onChange={e => setForm({ ...form, enabled: e.target.checked })}
