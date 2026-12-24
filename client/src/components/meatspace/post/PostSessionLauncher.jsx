@@ -118,10 +118,22 @@ export default function PostSessionLauncher({
     memoryItemsState, learnDecksState, cognitiveProgress, drillSourcesSettled,
   } = usePostLauncherData(config, timezone);
 
+  function invalidatePendingBenchmark() {
+    launchIntentRef.current += 1;
+    benchmarkLoadingRef.current = false;
+    setBenchmarkState((prev) => (prev === 'idle' ? prev : 'idle'));
+  }
+
   useEffect(() => () => {
     launchIntentRef.current += 1;
     benchmarkLoadingRef.current = false;
   }, []);
+
+  useEffect(() => {
+    if (startOne || autoStartRecommendationId) {
+      invalidatePendingBenchmark();
+    }
+  }, [startOne, autoStartRecommendationId]);
 
   useEffect(() => {
     if (!activeRun) {
@@ -151,15 +163,17 @@ export default function PostSessionLauncher({
     ? buildOneDrill(drillCatalog, { recentSessions, recommendations, recentPractice, needsHowTo })
     : null;
   if (startOne && !activeRun) {
-    return <StartOneDrill pick={oneDrillPick} onReady={onStartOne} />;
+    return (
+      <StartOneDrill
+        pick={oneDrillPick}
+        onReady={(drill) => {
+          invalidatePendingBenchmark();
+          onStartOne?.(drill);
+        }}
+      />
+    );
   }
   const quickPlan = buildLauncherQuickPlan(drillCatalog, { recommendations, quickDurationMin, recentSessions, recentPractice });
-
-  function invalidatePendingBenchmark() {
-    launchIntentRef.current += 1;
-    benchmarkLoadingRef.current = false;
-    setBenchmarkState('idle');
-  }
 
   function requestStart(options) {
     if (activeRun) {
@@ -425,7 +439,10 @@ export default function PostSessionLauncher({
     return (
       <AutoStartRecommendation
         action={autoAction}
-        onConsumed={onAutoStartConsumed}
+        onConsumed={() => {
+          invalidatePendingBenchmark();
+          onAutoStartConsumed?.();
+        }}
         onNavigate={onNavigate}
       />
     );

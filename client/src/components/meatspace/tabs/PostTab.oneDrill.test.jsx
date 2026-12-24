@@ -35,9 +35,12 @@ await Promise.all([
 
 const settle = () => act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
 
+let routeNavigate;
+
 function PostRoute() {
   const { tab, subtab } = useParams();
   const navigate = useNavigate();
+  routeNavigate = navigate;
   const { pathname, search } = useLocation();
   return (
     <>
@@ -350,5 +353,82 @@ describe('PostTab one-tap drill', () => {
     await waitFor(() => expect(loc()).toBe('/post/session/run'));
     expect(api.getPostBenchmarkProtocol).toHaveBeenCalledTimes(1);
     expect(api.generatePostDrill.mock.calls[0][0]).toBe('doubling-chain');
+  });
+
+  it('ignores a deferred benchmark protocol response when same-page ?start=one navigation supersedes it before drill generation finishes', async () => {
+    api.sessions = [daysAgo(3, 'multiplication')];
+    api.recommendations = [
+      {
+        id: 'benchmark:foundation',
+        kind: 'benchmark-due',
+        title: 'Run baseline benchmark',
+        deepLink: '/post/launcher?start=benchmark',
+        drillType: null,
+        practicedToday: false,
+      },
+      {
+        id: 'weak-skill:powers',
+        kind: 'weak-skill',
+        title: 'Shore up Powers',
+        deepLink: '/post/launcher',
+        drillType: 'powers',
+        practicedToday: false,
+      },
+    ];
+
+    let resolveProtocol;
+    api.getPostBenchmarkProtocol.mockImplementationOnce(() => new Promise((resolve) => {
+      resolveProtocol = resolve;
+    }));
+    let resolveDrill;
+    api.generatePostDrill.mockImplementationOnce((type, config) => new Promise((resolve) => {
+      resolveDrill = () => resolve({ type, config, questions: [{ prompt: '2^5', expected: 32 }], trials: [] });
+    }));
+
+    await open('/post/launcher');
+    await waitFor(() => expect(screen.getByText('Start: Run baseline benchmark')).toBeInTheDocument());
+
+    // Start a slow benchmark launch, then navigate same-page to ?start=one while the launcher stays mounted.
+    fireEvent.click(screen.getByText('Start: Run baseline benchmark'));
+    expect(api.getPostBenchmarkProtocol).toHaveBeenCalledTimes(1);
+    expect(api.generatePostDrill).not.toHaveBeenCalled();
+
+    await act(async () => {
+      routeNavigate('/post/launcher?start=one');
+    });
+    await waitFor(() => expect(api.generatePostDrill).toHaveBeenCalledTimes(1));
+    expect(api.generatePostDrill.mock.calls[0][0]).toBe('powers');
+
+    // Resolve the stale benchmark protocol BEFORE one-drill generation finishes.
+    await act(async () => {
+      resolveProtocol({
+        protocolId: 'post-foundation-battery',
+        protocolVersion: 1,
+        scorerVersion: 'post-deterministic-v2',
+        nextFormId: 'b',
+        forms: [
+          {
+            formId: 'b',
+            tasks: [
+              { type: 'doubling-chain', domain: 'mental-math', config: { startValue: 7, steps: 8 }, timeLimitSec: 60 },
+              { type: 'task-switching', domain: 'cognitive', config: { seed: 'post-foundation-b', count: 12 } },
+            ],
+          },
+        ],
+      });
+    });
+    await settle();
+
+    // The stale benchmark must be ignored and must not kick off its own drill generation.
+    expect(api.generatePostDrill).toHaveBeenCalledTimes(1);
+
+    // Finish generating the requested one-drill and verify only that run opens.
+    await act(async () => {
+      resolveDrill();
+    });
+    await waitFor(() => expect(loc()).toBe('/post/session/run?start=one'));
+    expect(screen.getByText('2^5')).toBeInTheDocument();
+    expect(api.generatePostDrill).toHaveBeenCalledTimes(1);
+    expect(api.generatePostDrill.mock.calls[0][0]).toBe('powers');
   });
 });
