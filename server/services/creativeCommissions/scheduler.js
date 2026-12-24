@@ -20,7 +20,7 @@ import { getSettings } from '../settings.js';
 import { RENDER_TARGET } from '../../lib/renderTargets.js';
 import { COMMISSION_SEED_REFS_USED } from '../../lib/creative/creativeBriefLimits.js';
 import { commissionSkipReason } from '../../lib/creative/commissionSkipReasons.js';
-import { trimToClause } from '../../lib/textUtils.js';
+import { pluralize, trimToClause } from '../../lib/textUtils.js';
 import { videoFormatIssue } from '../../lib/video/videoFormats.js';
 import { renderTargetDefaults } from '../imageGen/cloudProviderConfig.js';
 import { resolveVideoMode, VIDEO_GEN_MODE } from '../videoGen/modes.js';
@@ -206,18 +206,20 @@ export async function runCommissionNow(commissionId) {
   return fireCommission(commission, 'manual');
 }
 
-// `brief.seedRefs` are catalog ingredient ids; the planner gets names and summaries.
+// `brief.seedRefs` are catalog ingredient ids; the planner gets names and summaries. `note` says how many are gone.
 async function resolveCommissionSeeds(commission) {
   const ids = commission.brief?.seedRefs || [];
-  if (!ids.length) return [];
+  if (!ids.length) return { seeds: [], note: null };
   const [{ resolveIngredientsByIds }, { buildCastFromIngredients }] = await Promise.all([
     import('../catalog/catalogDB.js'),
     import('../creativeDirector/catalogSeed.js'),
   ]);
   const found = await resolveIngredientsByIds(ids);
   const missing = new Set(ids).size - found.length;
-  if (missing > 0) console.log(`⚠️ Creative commission ${commission.id}: ${missing} seed reference(s) not in the catalog, skipped`);
-  return buildCastFromIngredients(found.slice(0, COMMISSION_SEED_REFS_USED));
+  return {
+    seeds: buildCastFromIngredients(found.slice(0, COMMISSION_SEED_REFS_USED)),
+    note: missing > 0 ? `${pluralize(missing, 'catalog entry', 'catalog entries')} of this commission no longer ${missing === 1 ? 'exists, so this run was made without it' : 'exist, so this run was made without them'}.` : null,
+  };
 }
 
 const RATED_RESULT_MAX = 160;
@@ -440,10 +442,11 @@ async function fireCommission(commission, trigger) {
     // project styleSpec). Resolved per fire so edits to the universe or board
     // reach the next run.
     const styleSource = await resolveCommissionStyleSource(commission);
+    const { seeds, note: missingSeeds } = await resolveCommissionSeeds(commission);
     // `renderPrompt` belongs to the run, not to the project's directive.
     const { renderPrompt, ...directive } = buildCommissionDirective(await nameRatedResults(commission), {
       styleSource,
-      seeds: await resolveCommissionSeeds(commission),
+      seeds,
       tasteRecipe: startedTasteRecipe,
       defaultVideoModelId,
       effectiveVideoMode,
@@ -490,7 +493,7 @@ async function fireCommission(commission, trigger) {
       trigger,
       projectId: project.id,
       promptUsed: directive.goal,
-      note: missingLookNote(styleSource),
+      note: [missingLookNote(styleSource), missingSeeds].filter(Boolean).join(' ') || null,
       ...(renderPrompt ? { renderPrompt } : {}),
       ...(startedTasteRecipe ? { tasteRecipe: startedTasteRecipe } : {}),
       ...(startedMusicGeneration ? { musicGeneration: startedMusicGeneration } : {}),
