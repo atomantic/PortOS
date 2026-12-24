@@ -578,6 +578,24 @@ describe('runScheduledCommission gates', () => {
     expect(goal).toContain('Recent dislikes: "A neon city in the rain.": too dark');
   });
 
+  it('takes the last word on a run that made one thing, and every reaction to one that made several', async () => {
+    earlierSketchesMock.mockResolvedValueOnce([
+      { id: 'sketch-a', run_id: 'run-a', premise: 'A paper boat.' },
+      { id: 'sketch-b', run_id: 'run-b', premise: 'A neon city.' },
+      { id: 'sketch-c', run_id: 'run-b', premise: 'A quiet harbour.' },
+    ]);
+    getCommissionMock.mockResolvedValue(videoCommission({ feedback: [
+      { id: 'cfeedback-run-a', runId: 'run-a', rating: 'down', note: 'rated while it was made' },
+      { id: 'cfeedback-sketch-a', runId: 'run-a', rating: 'up', note: '' },
+      { id: 'cfeedback-sketch-b', runId: 'run-b', rating: 'down', note: '' },
+      { id: 'cfeedback-sketch-c', runId: 'run-b', rating: 'up', note: '' },
+    ] }));
+    await runScheduledCommission('commission-1');
+    const { goal } = createProjectMock.mock.calls.at(-1)[0].directive;
+    expect(goal).toContain('Recent likes: "A quiet harbour."; "A paper boat.".');
+    expect(goal).toContain('Recent dislikes: "A neon city.".');
+  });
+
   it('gives the planner a note left without a like or dislike, with no stored feedback', async () => {
     earlierSketchesMock.mockResolvedValueOnce([
       { id: 'sketch-a', run_id: 'run-a', premise: 'A paper boat.', rating: null, note: 'Make it darker.', rated_at: new Date('2026-08-02T00:00:00Z') },

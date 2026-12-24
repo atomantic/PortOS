@@ -77,6 +77,16 @@ describe('RenderHistory finished tune', () => {
     expect(screen.queryByText('Like or dislike it to save this choice.')).toBeNull();
   });
 
+  it('still shows the reaction from while the run was made, until the finished tune has its own', () => {
+    const feedback = [{ id: 'cfeedback-run-tune', runId: 'run-tune', rating: 'down', note: 'Too long', tags: [] }];
+    const { unmount } = mount({}, { feedback, sketchesByRun: new Map([['run-tune', [{ ...tune, rating: null, rated_at: null }]]]) });
+    expect(screen.getByRole('button', { name: 'Dislike this result' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByDisplayValue('Too long')).toBeInTheDocument();
+    unmount();
+    mount({}, { feedback });
+    expect(screen.getByRole('button', { name: 'Like Slow bell' })).toHaveAttribute('aria-pressed', 'true');
+  });
+
   it('offers no steering on a run without a taste recipe', () => {
     mount({});
     expect(screen.getByRole('button', { name: 'Like Slow bell' })).toBeInTheDocument();

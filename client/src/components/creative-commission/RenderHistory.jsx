@@ -62,6 +62,9 @@ function lengthNote(project) {
   return `${played} seconds. You set ${set}, but the ${isTrack ? 'music engine made a shorter track' : 'renderer made a shorter clip'}.`;
 }
 
+// A reaction from while the run was made still steers the next one, so it stays on the card until the finished work has its own.
+const hasOnlyRunReaction = (run, { rating, note }, reaction) => !rating && !note && reaction?.id === `cfeedback-${run.id}`;
+
 function renderState(run, project, projectsLoading) {
   if (run.synthTrackId) return PROJECT_STATE.complete;
   if (project) return PROJECT_STATE[project.status] || (project.status ? [project.status, 'text-port-text-muted'] : null);
@@ -133,7 +136,7 @@ export default function RenderHistory({ runs, feedback, projectsById, projectsLo
       projectsLoading={projectsLoading}
       current={feedbackByRun[r.id]}
       onRate={onRate}
-      onlySketch={!r.sketchIds && made?.length === 1 ? made[0] : null}
+      onlySketch={!r.sketchIds && made?.length === 1 && !hasOnlyRunReaction(r, made[0], feedbackByRun[r.id]) ? made[0] : null}
       onRateSketch={onRateSketch}
       sketches={(r.sketchIds || made?.length > 1) && (sketchesByRun ? (
         <SketchSetRun run={r} sketches={made} onRateSketch={onRateSketch} onSketchesLoaded={onSketchesLoaded} />
