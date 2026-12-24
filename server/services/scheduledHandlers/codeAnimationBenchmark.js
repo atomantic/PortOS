@@ -3,7 +3,7 @@
  *
  * PROGRAMMATIC: no agent is spawned. The task's provider and model on the schedule card
  * are one route. `taskMetadata.codeAnimationBenchmark` can name the fixed brief or the
- * variations seed, extra models, and a per-run provider policy. Count stays at zero until
+ * variations seed, extra models, and a per-run provider policy. A run declines until
  * a model is selected, so a fresh install spends nothing.
  */
 
@@ -21,16 +21,6 @@ const targetsOf = (spec, job) => {
   }
   return { models, routes };
 };
-
-export async function countPending({ params, job } = {}) {
-  const spec = normalizeCodeAnimationBenchmarkParams(params?.codeAnimationBenchmark);
-  if (!spec) return { count: 0, detail: 'Code animation benchmark settings are not valid' };
-  const { models, routes } = targetsOf(spec, job);
-  if (!models.length && !routes.length) {
-    return { count: 0, detail: 'Choose a provider and model on the Code Animation benchmark task' };
-  }
-  return { count: 1, detail: `Ready: ${spec.taskId}` };
-}
 
 export async function run({ params, job } = {}) {
   const spec = normalizeCodeAnimationBenchmarkParams(params?.codeAnimationBenchmark);

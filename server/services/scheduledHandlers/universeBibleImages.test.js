@@ -19,7 +19,7 @@ vi.mock('./universeInFlight.js', () => ({
 }));
 
 const {
-  buildRenderSelection, countPending, findMissingImageEntries, inFlightKey, resolveRenderMode, run,
+  buildRenderSelection, findMissingImageEntries, inFlightKey, run,
 } = await import('./universeBibleImages.js');
 
 const universe = {
@@ -100,35 +100,6 @@ describe('buildRenderSelection', () => {
   });
 });
 
-describe('resolveRenderMode', () => {
-  it('refuses to fall through to the install default for a family with no image backend', () => {
-    // `claude` renders no images. Falling through would spend a DIFFERENT
-    // provider's image quota while claude's window expires unused — and charge
-    // claude's dispatch cap for it, the exact inversion the pin exists to stop.
-    expect(resolveRenderMode({ family: { id: 'claude' }, params: {} }))
-      .toMatchObject({ mode: null, reason: expect.stringContaining('renders no images') });
-    expect(resolveRenderMode({ family: { id: 'codex' }, params: {} })).toEqual({ mode: 'codex' });
-    // An explicit pin on the job always wins.
-    expect(resolveRenderMode({ family: { id: 'claude' }, params: { mode: 'grok' } })).toEqual({ mode: 'grok' });
-  });
-
-  it('lets the render-target ladder decide when there is no burning family', () => {
-    // An ordinary scheduled run has no window to protect, so an unset backend
-    // must resolve to "let renderUniverseJobs pick" (mode undefined) rather than
-    // to the family refusal — the two are opposite outcomes, which is why the
-    // helper returns an object instead of a single falsy value.
-    expect(resolveRenderMode({ params: {} })).toEqual({ mode: undefined });
-    expect(resolveRenderMode({ params: { mode: 'codex' } })).toEqual({ mode: 'codex' });
-  });
-});
-
-describe('countPending', () => {
-  it('reports zero (with a fixable reason) when the family has no render backend', async () => {
-    await expect(countPending({ params: {}, family: { id: 'claude' } }))
-      .resolves.toMatchObject({ count: 0, detail: expect.stringContaining('renders no images') });
-  });
-});
-
 describe('label deduping', () => {
   it('collapses entries that share a label case-insensitively', () => {
     // compilePrompts matches a selection entry against EVERY variation whose
@@ -153,7 +124,7 @@ describe('label deduping', () => {
   });
 });
 
-describe('probe → run context handoff', () => {
+describe('run', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     getUniverseEntriesInFlight.mockResolvedValue(new Set());
@@ -161,30 +132,24 @@ describe('probe → run context handoff', () => {
     renderUniverseJobs.mockResolvedValue({ runId: 'run-1', jobIds: ['j1'], promptCount: 2, mode: 'codex' });
   });
 
-  it('reuses the probe\'s scan instead of walking every universe again', async () => {
-    const probe = await countPending({ params: { maxEntries: 2 }, family: { id: 'codex' } });
-    listUniverses.mockClear();
-
-    const result = await run({ params: { maxEntries: 2 }, job: {}, family: { id: 'codex' }, context: probe.context });
-
-    expect(result.dispatched).toBe(true);
-    expect(listUniverses).not.toHaveBeenCalled();
+  it('skips entries already in flight and stamps the ones it queues', async () => {
+    const row = { kind: 'variation', categoryKey: 'landscapes', label: 'Salt Flats' };
+    getUniverseEntriesInFlight.mockResolvedValue(new Set([inFlightKey('u1', row)]));
+    const result = await run({ params: { maxEntries: 1 }, job: {} });
+    expect(result.detail.backlog).toBe(3);
+    expect(renderUniverseJobs).toHaveBeenCalledWith('u1', expect.objectContaining({ selection: {}, sheetSelection: ['Cast Sheet'] }), expect.any(Function));
+    expect(recordUniverseEntriesInFlight).toHaveBeenCalledWith([inFlightKey('u1', { kind: 'sheet', label: 'Cast Sheet' })]);
   });
 
-  it('still runs when there is no probe context — the manual/force path', async () => {
-    const result = await run({ params: { maxEntries: 2 }, job: {}, family: { id: 'codex' }, context: undefined });
-    expect(result.dispatched).toBe(true);
-    expect(listUniverses).toHaveBeenCalled();
+  it('ignores the cooldown on a forced run', async () => {
+    const row = { kind: 'variation', categoryKey: 'landscapes', label: 'Salt Flats' };
+    getUniverseEntriesInFlight.mockResolvedValue(new Set([inFlightKey('u1', row)]));
+    await run({ params: { maxEntries: 1 }, job: {}, force: true });
+    expect(renderUniverseJobs).toHaveBeenCalledWith('u1', expect.objectContaining({ selection: { landscapes: ['Salt Flats'] } }), expect.any(Function));
   });
 
-  it('probes without writing, enqueueing, or calling a provider', async () => {
-    await countPending({ params: {}, family: { id: 'codex' } });
-    expect(renderUniverseJobs).not.toHaveBeenCalled();
-    expect(recordUniverseEntriesInFlight).not.toHaveBeenCalled();
-  });
-
-  it('leaves the render backend to the ladder on an ordinary scheduled run', async () => {
-    await run({ params: { maxEntries: 2 }, job: {} });
-    expect(renderUniverseJobs).toHaveBeenCalledWith('u1', expect.objectContaining({ mode: undefined }), expect.any(Function));
+  it.each([[{}, undefined], [{ mode: 'grok' }, 'grok']])('renders %o through backend %s', async (params, mode) => {
+    await run({ params, job: {} });
+    expect(renderUniverseJobs).toHaveBeenCalledWith('u1', expect.objectContaining({ mode }), expect.any(Function));
   });
 });
