@@ -31,10 +31,10 @@ export const HOSTED_SPEECH_ACK_TIMEOUT_MS = 90_000;
  * 1. Node has audienceConnection === 'connected'
  * 2. Node playbackMode === 'decision'
  * 3. Playback phase is 'hold' (or active interaction window)
- * 4. Protagonist presence is offscreen (or not explicitly onscreen)
+ * 4. The protagonist is not on screen: an enabled live window decides, and in helper stories also the scene
  * 5. Active hold asset is safe for live voice (no character dialogue / blocking SFX)
  */
-export function revalidateLiveConversationGate({ session, node, asset }) {
+export function revalidateLiveConversationGate({ session, node, asset, participationMode }) {
   if (session?.status !== 'active') {
     return { allowed: false, reason: 'SESSION_INACTIVE' };
   }
@@ -42,6 +42,7 @@ export function revalidateLiveConversationGate({ session, node, asset }) {
     node,
     phase: session.playbackPhase,
     asset,
+    participationMode,
   });
 }
 
@@ -87,7 +88,7 @@ export async function startHostedListening(sessionId, { io } = {}) {
       activeHoldIndex: session.activeHoldIndex,
     });
 
-    const gate = revalidateLiveConversationGate({ session, node, asset });
+    const gate = revalidateLiveConversationGate({ session, node, asset, participationMode: loom.participationMode });
     if (!gate.allowed) {
       throw new ServerError(`Live voice conversation is not permitted: ${gate.reason}`, {
         status: 409,

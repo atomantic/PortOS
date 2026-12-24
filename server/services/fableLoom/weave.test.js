@@ -34,6 +34,9 @@ const {
 } = await import('./records.js');
 const { _resetFableLoomBackend } = await import('./store.js');
 const { EVOLUTION_STAGES } = await import('../../lib/characterEvolution.js');
+const { evaluateFableLoomLiveInput } = await import('../../lib/fableLoom/fableLoomPlayback.js');
+const { projectFableLoomExportNode } = await import('../../lib/fableLoom/fableLoomExport.js');
+const { liveInputAllowed } = await import('./static-player/runtime.js');
 const { aiStatusEvents } = await import('../aiStatusEvents.js');
 const {
   branchNode, buildCanonDigest, feedbackEpisode, feedbackSeriesPlan, generateEpisodeOutline, generateSeriesPlan,
@@ -2044,6 +2047,76 @@ describe('an AI edit and a save made while the model is working', () => {
     expect(result).toMatchObject({ rewritten: 1, remaining: 1 });
     expect(result.loom.format).toBe('prose');
     expect(result.loom.episodes[0].nodes.map((node) => node.prose)).toEqual(['My words.', 'INT. GATE - NIGHT']);
+  });
+});
+
+describe('live answers in a protagonist story written by the AI', () => {
+  /** What hosted play and the exported player say about typed answers, with and without a protagonist character. */
+  const answers = (loom, node) => [null, 'character-example'].flatMap((protagonistCharacterId) => {
+    const story = { ...loom, protagonistCharacterId };
+    const { participationMode } = story;
+    return [
+      evaluateFableLoomLiveInput({ node, phase: 'hold', participationMode }).allowed,
+      liveInputAllowed(projectFableLoomExportNode(node, story, []), 'hold', null, participationMode).allowed,
+    ];
+  });
+  const accepted = [true, true, true, true];
+  const refused = [false, false, false, false];
+
+  it.each([undefined, 'onscreen', 'offscreen'])('are accepted on decisions written from an outline with presence %s', async (protagonistPresence) => {
+    const { loomId, episodeId } = await setup();
+    const outline = generatedOutline();
+    for (const beat of outline.scenes) Object.assign(beat, { audienceConnection: undefined, protagonistPresence });
+    runStagedLLM.mockResolvedValueOnce({ content: outline });
+    await generateEpisodeOutline(loomId, episodeId, {});
+    await validateEpisodeOutline(loomId, episodeId);
+    runStagedLLM.mockResolvedValueOnce({ content: generatedGraphFromOutline() });
+    const { loom } = await weaveEpisode(loomId, episodeId, { expandFromOutline: true });
+
+    const [cut, choice] = loom.episodes[0].nodes;
+    expect(cut.audienceConnection).toBe('disconnected');
+    expect(answers(loom, choice)).toEqual(accepted);
+    const onscreenWindow = { ...choice, interactionWindow: { enabled: true, protagonistPresence: 'onscreen' } };
+    expect(answers(loom, onscreenWindow)).toEqual(refused);
+  });
+
+  it('stay off on a beat that the author disconnected', async () => {
+    const { loomId, episodeId } = await setup();
+    runStagedLLM.mockResolvedValueOnce({ content: generatedOutline() });
+    const { outline } = await generateEpisodeOutline(loomId, episodeId, {});
+    outline.scenes[1].audienceConnection = 'disconnected';
+    await updateEpisode(loomId, episodeId, { storyOutline: outline });
+    await validateEpisodeOutline(loomId, episodeId);
+    runStagedLLM.mockResolvedValueOnce({ content: generatedGraphFromOutline() });
+    const { loom } = await weaveEpisode(loomId, episodeId, { expandFromOutline: true });
+    expect(answers(loom, loom.episodes[0].nodes[1])).toEqual(refused);
+  });
+
+  it.each([
+    ['branching', branchNode, () => ({ branches: [{ intent: 'climb', node: { title: 'The Wall' } }] })],
+    ['episode feedback', feedbackEpisode, (id) => ({ scenes: [{ id, title: 'The Gate', playbackMode: 'decision' }] })],
+  ])('are accepted on a cut that %s turns into a decision, and stay off where the author turned them off', async (_label, run, reply) => {
+    const { loomId, episodeId } = await setup();
+    const add = async (fields) => (await addNode(loomId, episodeId, fields)).episodes[0].nodes.at(-1).id;
+    const cutId = await add({ playbackMode: 'cut' });
+    const offId = await add({ playbackMode: 'decision', audienceConnection: 'disconnected' });
+    const edited = async (id) => {
+      runStagedLLM.mockResolvedValueOnce({ content: reply(id) });
+      const { loom } = run === branchNode
+        ? await branchNode(loomId, episodeId, id, {})
+        : await feedbackEpisode(loomId, episodeId, { feedback: 'Let the viewer choose here.' });
+      return answers(loom, loom.episodes[0].nodes.find((node) => node.id === id));
+    };
+    expect(await edited(cutId)).toEqual(accepted);
+    expect(await edited(offId)).toEqual(refused);
+  });
+
+  it('keep the connection that episode feedback names', async () => {
+    const { loomId, episodeId } = await setup();
+    const { id } = (await addNode(loomId, episodeId, { playbackMode: 'cut' })).episodes[0].nodes[0];
+    runStagedLLM.mockResolvedValueOnce({ content: { scenes: [{ id, playbackMode: 'decision', audienceConnection: 'disconnected' }] } });
+    const { loom } = await feedbackEpisode(loomId, episodeId, { feedback: 'Buttons only.' });
+    expect(loom.episodes[0].nodes[0]).toMatchObject({ playbackMode: 'decision', audienceConnection: 'disconnected' });
   });
 });
 

@@ -262,13 +262,14 @@
     ]
   },
   "stages/fableloom-outline-episode.md": {
-    "current": "2b53ae0955b68a420d6b17440dd9082a",
+    "current": "6d09ea029a1c170b978f895b9ecaf40e",
     "retired": [
       "2ff6fb72777ff0c6fc70f3afd0ddfd53",
       "3f5144103b2ab6203fa071ff5026251b",
       "513b2b5b8fa98766852cdde7b87198c9",
       "820b8c157c1977b34eb317e44236519e",
-      "76f5211b851de7a0a23d9c11c5969b25"
+      "76f5211b851de7a0a23d9c11c5969b25",
+      "2b53ae0955b68a420d6b17440dd9082a"
     ]
   },
   "stages/fableloom-plan-shots.md": {

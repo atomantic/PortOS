@@ -23,8 +23,10 @@ clip only. Missing playback mode defaults to `decision`.
 ## Live input and commitment
 
 Admit only active sessions at a connected, non-ending decision in `hold`,
-with an offscreen or unspecified protagonist. An enabled window's explicit
-presence overrides the node. Reject occupied holds with character dialogue,
+with the protagonist not on screen. An enabled window's explicit presence
+decides this in every story. Without one, a node's `onscreen` presence refuses
+input only when `participationMode` is `helper`; elsewhere it describes the
+picture. An unspecified presence is admitted. Reject occupied holds with character dialogue,
 blocking effects, clipping or explicit `safeForLiveVoice: false`. Occupancy is
 optional: admit a hold without it. Its intervals are half-open milliseconds.
 Evaluate the active asset anew.
