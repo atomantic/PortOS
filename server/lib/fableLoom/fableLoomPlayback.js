@@ -356,7 +356,8 @@ export function sanitizeVisualConditioning(raw, { asSchemaVersion = Infinity } =
 }
 
 /**
- * Check if a manifest or asset is safe for live voice.
+ * Check if a manifest or asset is safe for live voice. Occupancy is optional: a clip without a
+ * manifest is safe, and only a manifest that records speech or loud sound blocks.
  */
 export function isAssetSafeForLiveVoice(manifest) {
   if (!manifest) return true;
@@ -594,13 +595,11 @@ export function resolvePlaybackPhaseAsset({
   const occupancy = selectedVideoId && node.playbackAssets?.audioOccupancy?.[selectedVideoId];
   const audioOccupancy = occupancy ? validateAudioOccupancy(occupancy) : null;
 
-  const safeForLiveVoice = audioOccupancy ? audioOccupancy.safeForLiveVoice : true;
-
   return {
     phase: effectivePhase,
     videoHistoryId: selectedVideoId,
     audioOccupancy,
-    safeForLiveVoice,
+    safeForLiveVoice: isAssetSafeForLiveVoice(audioOccupancy),
     isEntry: effectivePhase === 'entry',
     isHold: effectivePhase === 'hold',
     isExit: effectivePhase === 'exit',

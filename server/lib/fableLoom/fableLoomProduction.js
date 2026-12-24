@@ -9,7 +9,7 @@
 import { analyzeEpisodeShots } from './fableLoomShots.js';
 import { computeGraphLayers, computeIncomingScenes, resolveContinuitySources } from './fableLoomGraph.js';
 import { EFFORT_LEVELS } from '../provider/providerModels.js';
-import { validateAudioOccupancy } from './fableLoomPlayback.js';
+import { isAssetSafeForLiveVoice } from './fableLoomPlayback.js';
 import { resolveSceneClips, sceneClipSlots } from './fableLoomClips.js';
 import { composeFableLoomPrompt } from './fableLoomPromptAdditions.js';
 import { QUEUEABLE_IMAGE_MODES, VIDEO_GEN_MODES } from '../generationModes.js';
@@ -379,8 +379,7 @@ function collectLiveInteractionBlockers({
 
   // A missing hold loop is a clip to render, not a blocker. One that exists has to leave room for the voice.
   for (const holdId of resolveSceneClips(node).holds) {
-    const occupancy = node.playbackAssets?.audioOccupancy?.[holdId];
-    if (occupancy && !validateAudioOccupancy(occupancy).safeForLiveVoice) {
+    if (!isAssetSafeForLiveVoice(node.playbackAssets?.audioOccupancy?.[holdId])) {
       blockers.push(`Hold loop "${holdId}" is not safe for live voice.`);
     }
   }

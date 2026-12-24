@@ -21,6 +21,7 @@ import { maintenance } from '../../lib/maintenanceAdmission.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { exportOptionsSchema } from '../../lib/fableLoom/fableLoomValidation.js';
 import { computeGraphLayers } from '../../lib/fableLoom/fableLoomGraph.js';
+import { isAssetSafeForLiveVoice } from '../../lib/fableLoom/fableLoomPlayback.js';
 import {
   FABLELOOM_EXPORT_LIMITS, FABLELOOM_EXPORT_SCHEMA_VERSION,
   fableLoomExportAssetRequests, fableLoomExportOccupancy, inspectFableLoomExport,
@@ -294,6 +295,12 @@ async function inspectContext(job, snapshot, episodes, universe, signal) {
       episodeId: request.episode.id, nodeId: request.node.id,
       message: `A required ${request.role} asset is missing.`,
     });
+    if (request.role === 'hold' && request.node.interactionWindow?.enabled
+      && !isAssetSafeForLiveVoice(request.node.playbackAssets?.audioOccupancy?.[request.sourceId])) job.findings.push({
+      gate: 'media', severity: 'error', code: 'EXPORT_OCCUPANCY_UNSAFE',
+      episodeId: request.episode.id, nodeId: request.node.id,
+      message: `The hold loop of "${request.node.title || request.node.id}" has speech or loud sound that would talk over the live voice. Use another hold loop, or turn off live conversation in that scene.`,
+    });
     if (provenance.draftFlags.length) job.findings.push({
       gate: 'approval', severity: job.options.allowDraft ? 'warning' : 'error',
       code: 'EXPORT_ASSET_DRAFT', episodeId: request.episode.id, nodeId: request.node.id,
@@ -394,10 +401,6 @@ async function build(job, snapshot, episodes, history, universe, signal) {
       cache.set(key, prepared);
     }
     const occupancy = request.kind === 'video' ? fableLoomExportOccupancy(request.node, request.sourceId) : null;
-    if (request.node.interactionWindow?.enabled && request.role === 'hold'
-      && (!occupancy || !occupancy.safeForLiveVoice)) {
-      throw error('EXPORT_OCCUPANCY_UNSAFE', 'Live holds require a verified speech-safe audio occupancy manifest.');
-    }
     if (occupancy && (occupancy.durationMs > prepared.durationMs
       || ['characterDialogue', 'music', 'effects'].some(key => occupancy[key].some(i => i.endMs > prepared.durationMs)))) {
       throw error('EXPORT_OCCUPANCY_INVALID', 'An audio occupancy interval exceeds its clip duration.');

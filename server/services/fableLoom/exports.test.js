@@ -17,6 +17,7 @@ import {
   FABLELOOM_EXPORT_LIMITS, inspectFableLoomExportCharacters,
 } from '../../lib/fableLoom/fableLoomExport.js';
 import { FABLELOOM_STATIC_PLAYER_FILES } from './staticPlayerFiles.js';
+import { liveInputAllowed } from './static-player/runtime.js';
 import { execFileSync } from '../../lib/childProcess.js';
 
 vi.mock('../../lib/paths.js', async original => makePathsProxy(await original(), {
@@ -522,14 +523,44 @@ describe('portable FableLoom export boundary', () => {
     await expect(getFableLoomExportDownload(loom.id, jobIds.at(-1))).rejects.toMatchObject({ code: 'EXPORT_NOT_READY' });
   });
 
-  videoIt('uses an immutable record snapshot and refuses unsafe or missing live occupancy', async () => {
+  videoIt('uses an immutable record snapshot', async () => {
     const id = await begin({ episodeIds: ['episode-one'] });
     loom.name = 'Changed after admission';
     const output = await archive(id);
     expect(JSON.parse(output.files.get('manifest.json')).loom.name).toBe('The quiet gate');
-    delete loom.episodes[0].nodes[0].playbackAssets.audioOccupancy['hold-record'];
-    const unsafe = await terminal(await begin({ episodeIds: ['episode-one'], allowDraft: true }));
-    expect(unsafe).toMatchObject({ status: 'failed', error: { code: 'EXPORT_OCCUPANCY_UNSAFE' } });
+  });
+
+  // Nothing in the app writes this manifest, so a live scene normally has none (#26263).
+  videoIt('exports a live scene without an occupancy manifest for a player that lets the audience speak', async () => {
+    delete loom.episodes[0].nodes[0].playbackAssets.audioOccupancy;
+    const packed = await archive(await begin({ episodeIds: ['episode-one'] }));
+    const [start] = JSON.parse(packed.files.get('manifest.json')).loom.episodes[0].nodes;
+    expect(start.playbackAssets.holds[0]).not.toHaveProperty('audioOccupancy');
+    expect(liveInputAllowed(start, 'hold', start.playbackAssets.holds[0])).toEqual({ allowed: true });
+  });
+
+  it('names the scene with an unsafe live hold loop in the check, and the build still refuses it', async () => {
+    const [node] = loom.episodes[0].nodes;
+    node.playbackAssets.audioOccupancy['hold-record'].effects[0].blocking = true;
+    const finding = expect.objectContaining({
+      gate: 'media', severity: 'error', code: 'EXPORT_OCCUPANCY_UNSAFE', episodeId: 'episode-one', nodeId: node.id,
+      message: expect.stringContaining('"At the gate"'),
+    });
+    const checked = await preflightFableLoomExport(loom.id, { allowDraft: true });
+    expect(checked.canBuild).toBe(false);
+    expect(checked.findings).toContainEqual(finding);
+    const refused = await terminal(await begin({ allowDraft: true }));
+    expect(refused).toMatchObject({ status: 'failed', error: { code: 'EXPORT_VALIDATION_FAILED' } });
+    expect(refused.findings).toContainEqual(finding);
+
+    node.interactionWindow.enabled = false;
+    expect((await preflightFableLoomExport(loom.id, {})).canBuild).toBe(true);
+  });
+
+  videoIt('refuses an occupancy interval that is longer than its clip', async () => {
+    loom.episodes[0].nodes[0].playbackAssets.audioOccupancy['hold-record'].effects[0].endMs = 60_000;
+    expect(await terminal(await begin({ episodeIds: ['episode-one'] })))
+      .toMatchObject({ status: 'failed', error: { code: 'EXPORT_OCCUPANCY_INVALID' } });
   });
 
   it('refuses unsupported and malformed options before creating jobs', async () => {
