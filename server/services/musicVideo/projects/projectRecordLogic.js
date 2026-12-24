@@ -301,6 +301,7 @@ export function cloneProjectRecord(source, {
       const next = includeGeneratedMedia && sceneIdMap.get(shotId);
       return next ? [[next, { ...pin, shotId: next }]] : [];
     })) } : {}),
+    ...(source.makingOfStory ? { makingOfStory: { ...source.makingOfStory, items: source.makingOfStory.items.map((item) => ({ ...item, sceneId: sceneIdMap.get(item.sceneId) ?? item.sceneId })) } } : {}),
     // #8980 — the treatment's shot directions follow the scenes to
     // their new ids.
     treatment: source.treatment ? remapTreatmentForClone(source.treatment, sceneIdMap, {

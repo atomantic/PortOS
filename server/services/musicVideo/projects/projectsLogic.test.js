@@ -1680,13 +1680,15 @@ describe('a shot that returns to another shot\'s clip', () => {
     expect(back(removeScene(board(), 'between')).sourceTake).toEqual({ sceneId: 'source' });
   });
 
-  it('follows the clip\'s shot into a new version, with its previz cut and repair pin', () => {
+  it('follows the clip\'s shot into a new version, with its previz cut, repair pin and making-of items', () => {
     const source = { ...board(), name: 'Return', takeRepairPins: { source: { shotId: 'source', revision: 'r1' } },
-      previz: { cuts: [{ id: 'cut-1', sceneId: 'between' }, { id: 'cut-2', sceneId: null }], tracks: [] } };
+      previz: { cuts: [{ id: 'cut-1', sceneId: 'between' }, { id: 'cut-2', sceneId: null }], tracks: [] },
+      makingOfStory: { version: 1, items: [{ id: 'item-1', sceneId: 'between' }, { id: 'item-2', sceneId: null }], posts: [] } };
     const clone = cloneProjectRecord(source, { id: 'mv-next', now: '2026-01-01T00:00:00.000Z' });
     const [first, middle, last] = clone.scenes;
     expect(last.sourceTake).toEqual({ sceneId: first.sceneId });
     expect(clone.previz.cuts.map((cut) => cut.sceneId)).toEqual([middle.sceneId, null]);
+    expect(clone.makingOfStory.items.map((item) => item.sceneId)).toEqual([middle.sceneId, null]);
     expect(clone.takeRepairPins).toEqual({ [first.sceneId]: { shotId: first.sceneId, revision: 'r1' } });
     expect(cloneProjectRecord(source, { id: 'mv-clean', now: '2026-01-01T00:00:00.000Z', includeGeneratedMedia: false }).takeRepairPins).toEqual({});
   });
