@@ -341,8 +341,8 @@ function MediaCollectionDetailContent() {
       const lockMsg = 'Linked to a Universe — rename the universe to rename this collection.';
       return (
         <span className="inline-flex items-center gap-2" title={lockMsg}>
-          {collection.name}
-          <Lock className="w-4 h-4 text-gray-500" aria-hidden="true" />
+          <span className="min-w-0 wrap-anywhere">{collection.name}</span>
+          <Lock className="w-4 h-4 shrink-0 text-gray-500" aria-hidden="true" />
           <span className="sr-only">{lockMsg}</span>
         </span>
       );
@@ -364,9 +364,9 @@ function MediaCollectionDetailContent() {
       />
     );
     return (
-      <button ref={renameRef} type="button" onClick={() => { setNameDraft(collection.name); setEditingName(true); }} className="hover:text-port-accent inline-flex items-center gap-2 pointer-coarse:min-h-11">
-        {collection.name}
-        <Pencil className="w-4 h-4 text-gray-500" />
+      <button ref={renameRef} type="button" onClick={() => { setNameDraft(collection.name); setEditingName(true); }} className="hover:text-port-accent max-w-full inline-flex items-center gap-2 pointer-coarse:min-h-11">
+        <span className="min-w-0 wrap-anywhere">{collection.name}</span>
+        <Pencil className="w-4 h-4 shrink-0 text-gray-500" />
       </button>
     );
   };
