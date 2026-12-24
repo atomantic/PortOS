@@ -473,7 +473,10 @@ describe('scheduled audit measurement workflow', () => {
   it('calibrates audit instructions for whole-slice scoring and below-target re-verification', () => {
     const instructions = auditQualityInstructions('code-quality');
     expect(instructions).toContain(`Check \`audit-slice-history\` FIRST for any slice that scored below ${QUALITY_HEALTHY_THRESHOLD} whose filed issues or fix PRs have landed in the checkout`);
-    expect(instructions).toContain('re-verify the newest such slice in this run and make it the whole scored slice: look for new defects there as well as the fixed ones');
+    // A re-check that searched the slice again found something every time, and no slice ever passed the target.
+    expect(instructions).toContain('A re-check confirms repairs and does not search the slice again');
+    expect(instructions).toContain('any other fault of severity 7 or more that you meet in the slice');
+    expect(instructions).toContain('On a re-check, steps 5 and 6 count only what step 3 names.');
     expect(instructions).toContain('Rotate only when no such slice remains.');
     expect(instructions).toContain('a fault that needs a rare or unusual situation is 1–3');
     expect(instructions).toContain('That does not lower permanent data loss, a leak of private data or unauthorized access to the host');
