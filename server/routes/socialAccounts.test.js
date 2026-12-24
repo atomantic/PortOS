@@ -46,6 +46,35 @@ describe('/api/digital-twin/social-accounts', () => {
     expect((await request(app).get(`${BASE}/${created.id}`)).body.url).toBe('http://example.test/profile');
   });
 
+  // The body the Accounts form sends: every field, blank when the user left it empty.
+  const formBody = (platform, extra) => ({
+    platform, username: 'example-user', displayName: '', url: '', bio: '', notes: '', ...extra,
+  });
+
+  it('builds a blank profile URL, and leaves it empty where there is none to build', async () => {
+    const github = await request(app).post(BASE).send(formBody('github'));
+    expect(github.status).toBe(201);
+    expect(github.body.url).toBe('https://github.com/example-user');
+
+    for (const platform of ['mastodon', 'other']) {
+      const created = await request(app).post(BASE).send(formBody(platform));
+      expect(created.status).toBe(201);
+      expect(created.body.url).toBe('');
+    }
+  });
+
+  it('saves a changed platform and rebuilds a cleared URL from what will be saved', async () => {
+    const { body: created } = await request(app).post(BASE).send(formBody('github', { url: 'https://example.test/me' }));
+    const updated = await request(app).put(`${BASE}/${created.id}`).send(formBody('instagram', { username: 'other-user' }));
+    expect(updated.status).toBe(200);
+    expect((await request(app).get(`${BASE}/${created.id}`)).body).toMatchObject({
+      platform: 'instagram', username: 'other-user', url: 'https://instagram.com/other-user',
+    });
+
+    const toMastodon = await request(app).put(`${BASE}/${created.id}`).send(formBody('mastodon'));
+    expect(toMastodon.body).toMatchObject({ platform: 'mastodon', url: '' });
+  });
+
   it('filters the list by platform or category from the query string', async () => {
     await request(app).post(BASE).send({ platform: 'linkedin', username: 'pro-user' });
     const byPlatform = await request(app).get(`${BASE}?platform=linkedin`);

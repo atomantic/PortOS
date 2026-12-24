@@ -408,7 +408,8 @@ export default function AccountsTab() {
               type="url"
               value={form.url}
               onChange={e => setForm(prev => ({ ...prev, url: e.target.value }))}
-              placeholder={selectedPlatformDef?.urlTemplate?.replace('{username}', form.username || 'username') || 'https://...'}
+              placeholder={(selectedPlatformDef?.urlTemplate !== '{url}'
+                && selectedPlatformDef?.urlTemplate?.replace('{username}', form.username || 'username')) || 'https://...'}
               className="w-full px-3 py-2 bg-port-bg border border-port-border rounded-lg text-white text-sm focus:outline-hidden focus:border-port-accent min-h-[40px]"
             />
           </FormField>
