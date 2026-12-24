@@ -13,9 +13,9 @@
 import { ServerError } from '../errorHandler.js';
 import { GROK_VIDEO_DURATIONS } from '../grokVideoClip.js';
 import { REACTOR_MIN_CLIP_SECONDS, REACTOR_MAX_CLIP_SECONDS, REACTOR_MAX_PROMPT_LENGTH, REACTOR_ASPECTS } from '../reactorVideoClip.js';
-import { GEMINI_WEB_ASPECTS } from '../geminiWebVideo.js';
 import { GENERATION_MODE_LABELS, VIDEO_BACKENDS_WITHOUT_NEGATIVE_PROMPT } from '../generationModes.js';
 import { hostedClipLengths, videoShotClipOptions } from '../hostedVideoClipOptions.js';
+import { limitedVideoFormats } from '../video/videoFormats.js';
 import { GENERATION_KEY_DEFS, HOSTED_CHOSEN_SECONDS_MAX } from './creativeCommissionSpec.js';
 
 /** The lengths of one hosted clip the Creative Director may choose from, shortest first. Empty when the catalog names none. */
@@ -54,9 +54,8 @@ export function validateVideoShot(project, scene, isFirst, {
     if (scene.prompt.length > REACTOR_MAX_PROMPT_LENGTH) unsupported.push(`prompt (maximum ${REACTOR_MAX_PROMPT_LENGTH} characters)`);
     if (!REACTOR_ASPECTS.includes(project.aspectRatio)) unsupported.push('aspect ratio');
   }
-  if (backend === 'gemini') {
-    if (!GEMINI_WEB_ASPECTS.includes(project.aspectRatio)) unsupported.push(`aspect ratio (Gemini renders ${GEMINI_WEB_ASPECTS.join(' or ')})`);
-  }
+  const formats = limitedVideoFormats(backend);
+  if (formats && !formats.includes(project.aspectRatio)) unsupported.push(`aspect ratio (${GENERATION_MODE_LABELS[backend]} renders ${formats.join(' or ')})`);
   if (VIDEO_BACKENDS_WITHOUT_NEGATIVE_PROMPT.includes(backend) && String(scene.negativePrompt ?? '').trim()) {
     unsupported.push(`negative prompt (${GENERATION_MODE_LABELS[backend]} takes none; state exclusions in the prompt)`);
   }

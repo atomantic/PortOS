@@ -2,7 +2,7 @@ import CollectionPrimaryControl from '../components/media/CollectionPrimaryContr
 import MediaBatchImport from '../components/media/MediaBatchImport';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useParams, Link } from '../lib/router/index.js';
-import { ArrowLeft, Cloud, CloudOff, CheckSquare, DatabaseZap, HardDrive, HardDriveDownload, Inbox, LayoutGrid, Lock, Pencil, Star } from '../components/icons';
+import { ArrowLeft, Cloud, CloudOff, CheckSquare, DatabaseZap, HardDrive, HardDriveDownload, ImageUp, Inbox, LayoutGrid, Lock, Pencil, Search } from '../components/icons';
 import PageSkeleton from '../components/ui/PageSkeleton';
 import PageHeader from '../components/PageHeader';
 import toast from '../components/ui/Toast';
@@ -438,6 +438,15 @@ function MediaCollectionDetailContent() {
                 >
                   <CheckSquare className="w-3.5 h-3.5" /> Select
                 </button>
+                {!isUnsorted && (
+                  <Link
+                    to={`/media/history?collection=${encodeURIComponent(id)}`}
+                    className="min-h-[44px] pointer-fine:sm:min-h-0 px-2.5 py-1 text-xs bg-port-border hover:bg-port-border/70 text-white rounded flex items-center gap-1.5"
+                    title="Search this collection in Media History"
+                  >
+                    <Search className="w-3.5 h-3.5" /> Search
+                  </Link>
+                )}
               </>
             )}
             <OverflowMenu
@@ -526,7 +535,7 @@ function MediaCollectionDetailContent() {
                   }`}
                   title={isCover ? 'Cover (click to reset to newest)' : 'Set as cover'} aria-label={isCover ? 'Cover (click to reset to newest)' : 'Set as cover'}
                 >
-                  <Star className="w-3.5 h-3.5" fill={isCover ? 'currentColor' : 'none'} />
+                  <ImageUp className="w-3.5 h-3.5" />
                 </button>
               )}
               {selectMode && selected.has(item.key) && (

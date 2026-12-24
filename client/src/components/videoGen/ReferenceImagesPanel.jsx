@@ -208,25 +208,17 @@ export default function ReferenceImagesPanel({
             </div>
           ))}
           {audioFiles.length < maxAudios && (
-            <>
-              <label
-                htmlFor="reference-audio-input"
-                className="inline-flex items-center gap-1.5 text-[11px] text-port-accent hover:text-port-accent/80 cursor-pointer"
-              >
-                <Upload className="w-3.5 h-3.5" /> Add voice reference
-              </label>
-              <input
-                id="reference-audio-input"
-                type="file"
-                accept="audio/*"
-                className="sr-only"
-                onChange={(e) => {
-                  const picked = e.target.files?.[0];
-                  if (picked) onAddAudio(picked);
-                  e.target.value = '';
-                }}
-              />
-            </>
+            <FilePickerButton
+              id="reference-audio-input"
+              accept="audio/*"
+              className="inline-flex items-center gap-1.5 text-[11px] text-port-accent hover:text-port-accent/80"
+              onChange={(e) => {
+                const picked = e.target.files?.[0];
+                if (picked) onAddAudio(picked);
+              }}
+            >
+              <Upload className="w-3.5 h-3.5" /> Add voice reference
+            </FilePickerButton>
           )}
         </div>
       )}

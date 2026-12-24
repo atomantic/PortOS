@@ -4,7 +4,6 @@ import { isHostShuttingDown } from '../../lib/hostShutdown.js';
 import { outsideGitMutationLifetime } from '../../lib/gitMutationLifetime.js';
 import { cancel as cancelEvent } from '../eventScheduler.js';
 import { recordJobExecution } from '../autonomousJobs.js';
-import { addNotification, NOTIFICATION_TYPES } from '../notifications.js';
 import { loadState, ensureDirectories, isDaemonRunning } from './cosState.js';
 import { cosEvents, emitLog } from './cosEvents.js';
 import { retryTasksResolvedByInvestigation } from '../investigationRetry.js';
@@ -72,30 +71,6 @@ export async function init() {
 
     handleJobAgentCompleted(agent).catch(err =>
       console.error(`❌ Failed to record job incident for agent ${agent?.id}: ${err.message}`));
-
-    // Create notification when a daily briefing completes. A run that ended without
-    // saving a briefing (handleJobAgentCompleted records that on the job) must not
-    // announce one: the tab would open on "No briefing yet".
-    if (agent?.metadata?.jobId === 'job-daily-briefing' && agent?.result?.success) {
-      import('./cosReports.js')
-        .then(async ({ getTodaysBriefing, getBriefingImageAttachments }) => {
-          const briefing = await getTodaysBriefing({ startedAt: agent.startedAt });
-          if (!briefing) {
-            console.log(`📋 Daily briefing run ${agent.id} finished without a saved briefing, so no ready notification`);
-            return null;
-          }
-          const attachments = await getBriefingImageAttachments(briefing.date);
-          return addNotification({
-            type: NOTIFICATION_TYPES.BRIEFING_READY,
-            title: 'Daily Briefing Ready',
-            description: `Your daily briefing for ${briefing.date} is ready for review.`,
-            priority: 'low',
-            link: '/cos/briefing',
-            metadata: { date: briefing.date, agentId: agent.id, ...(attachments.length ? { attachments } : {}) }
-          });
-        })
-        .catch(err => console.error(`❌ Failed to create briefing notification: ${err.message}`));
-    }
   });
 
   // Record autonomous job execution only after the agent actually spawns.

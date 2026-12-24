@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DndContext, DragOverlay, KeyboardSensor, MouseSensor, PointerSensor, TouchSensor, closestCenter, useDraggable, useDroppable, useSensor, useSensors } from './index.js';
 import { createFreeDroppableKeyboardCoordinates } from '../dndKeyboardCoordinates.js';
 
@@ -102,5 +102,181 @@ describe('drag input and lifecycle', () => {
     rerender(<Board sensor={PointerSensor} disabled onDragEnd={end} />);
     key('Space');
     expect(screen.queryByText('Preview')).toBeNull();
+  });
+});
+
+// jsdom has no layout: give an element a box, a content size and a scroll position that clamps like a browser's.
+function layout(element, { left = 0, top = 0, width, height, scrollWidth = width, scrollHeight = height }) {
+  const position = { scrollLeft: 0, scrollTop: 0 };
+  const size = { scrollWidth, scrollHeight, clientWidth: width, clientHeight: height };
+  element.getBoundingClientRect = () => ({ left, top, width, height, right: left + width, bottom: top + height });
+  for (const name of Object.keys(size)) Object.defineProperty(element, name, { configurable: true, get: () => size[name] });
+  for (const [name, total, shown] of [['scrollLeft', 'scrollWidth', 'clientWidth'], ['scrollTop', 'scrollHeight', 'clientHeight']]) {
+    Object.defineProperty(element, name, { configurable: true, get: () => position[name],
+      set: value => { position[name] = Math.min(Math.max(value, 0), size[total] - size[shown]); } });
+  }
+  return { size, position };
+}
+
+describe('edge scrolling', () => {
+  const frames = new Map();
+  let nextFrame = 0;
+  beforeEach(() => {
+    frames.clear();
+    vi.spyOn(window, 'requestAnimationFrame').mockImplementation(callback => { frames.set(++nextFrame, callback); return nextFrame; });
+    vi.spyOn(window, 'cancelAnimationFrame').mockImplementation(id => frames.delete(id));
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+    for (const name of ['scrollWidth', 'scrollHeight', 'clientWidth', 'clientHeight', 'scrollLeft', 'scrollTop']) delete document.documentElement[name];
+  });
+
+  // Run frames until none is pending, delivering the scroll events a browser would.
+  const run = (limit = 200) => {
+    for (let count = 0; frames.size && count < limit; count++) {
+      const [[id, callback]] = frames;
+      frames.delete(id);
+      act(() => { callback(); fireEvent.scroll(document); });
+    }
+  };
+
+  function Scrolling({ overflow = 'auto', ...props }) {
+    return <div data-testid="scroller" style={{ overflowX: overflow, overflowY: overflow }}><Items {...props} /></div>;
+  }
+
+  function setup({ overflow, box, page, ...callbacks } = {}) {
+    function Harness() {
+      const sensors = useSensors(useSensor(MouseSensor), useSensor(TouchSensor, { activationConstraint: { delay: 250, tolerance: 5 } }), useSensor(KeyboardSensor));
+      return <DndContext sensors={sensors} {...callbacks}><Scrolling overflow={overflow} /></DndContext>;
+    }
+    const view = render(<Harness />);
+    const scroller = screen.getByTestId('scroller');
+    const inner = layout(scroller, { width: 400, height: 300, scrollWidth: 700, scrollHeight: 500, ...box });
+    const outer = layout(document.documentElement, { width: 1000, height: 800, ...page });
+    const handle = screen.getByRole('button');
+    const move = (x, y) => fireEvent.mouseMove(document, { clientX: x, clientY: y });
+    const lift = (x = 200, y = 150) => { fireEvent.mouseDown(handle, { button: 0, clientX: x, clientY: y }); };
+    return { ...view, handle, inner: inner.position, size: inner.size, outer: outer.position, lift, move };
+  }
+
+  it('scrolls nothing for a drag that stays away from the edges', () => {
+    const { inner, lift, move } = setup();
+    lift();
+    move(352, 150);
+    move(48, 252);
+    run();
+    expect(inner).toEqual({ scrollLeft: 0, scrollTop: 0 });
+    expect(frames.size).toBe(0);
+  });
+
+  it('scrolls each axis to the end of the content and back, faster nearer the edge', () => {
+    const { inner, lift, move } = setup();
+    lift();
+    move(360, 150);
+    run(1);
+    expect(inner).toEqual({ scrollLeft: 3, scrollTop: 0 });
+    move(399, 299);
+    run();
+    expect(inner).toEqual({ scrollLeft: 300, scrollTop: 200 });
+    expect(frames.size).toBe(0);
+    move(1, 1);
+    run();
+    expect(inner).toEqual({ scrollLeft: 0, scrollTop: 0 });
+    expect(frames.size).toBe(0);
+  });
+
+  it('updates the drop target and keeps the preview under the pointer as content scrolls by', () => {
+    const end = vi.fn();
+    const underPointer = ({ pointerCoordinates: { x }, droppableRects }) => {
+      const rect = droppableRects.get('target');
+      return x >= rect.left && x <= rect.right ? [{ id: 'target' }] : [];
+    };
+    const { inner, lift, move } = setup({ onDragEnd: end, collisionDetection: underPointer });
+    screen.getByText('Target').getBoundingClientRect = () => {
+      const left = 600 - inner.scrollLeft;
+      return { left, top: 140, width: 20, height: 20, right: left + 20, bottom: 160 };
+    };
+    lift();
+    move(390, 150);
+    const preview = screen.getByText('Preview').style.transform;
+    // 18 frames of 12px bring the target, at 600 on pickup, under the pointer at 390.
+    run(18);
+    expect(screen.getByText('Preview').style.transform).toBe(preview);
+    fireEvent.mouseUp(document);
+    expect(end.mock.calls[0][0].over?.id).toBe('target');
+  });
+
+  it.each([
+    ['drop', () => fireEvent.mouseUp(document)],
+    ['Escape', () => fireEvent.keyDown(document, { code: 'Escape' })],
+    ['window blur', () => fireEvent.blur(window)],
+    ['unmount', ({ unmount }) => unmount()],
+  ])('leaves no frame scheduled after %s', (_, stop) => {
+    const view = setup();
+    view.lift();
+    view.move(399, 150);
+    run(2);
+    stop(view);
+    expect(frames.size).toBe(0);
+  });
+
+  it('stops when the pointer leaves the edge zone, and not for a keyboard drag', () => {
+    const { handle, inner, lift, move } = setup();
+    fireEvent.keyDown(handle, { code: 'Space' });
+    expect(frames.size).toBe(0);
+    fireEvent.keyDown(handle, { code: 'Escape' });
+    lift();
+    move(399, 150);
+    run(2);
+    move(200, 150);
+    run();
+    expect(inner.scrollLeft).toBe(30);
+    expect(frames.size).toBe(0);
+  });
+
+  it('scrolls during a long-press touch drag', () => {
+    vi.useFakeTimers();
+    const { handle, inner } = setup();
+    const touch = x => ({ touches: [{ identifier: 1, clientX: x, clientY: 150 }] });
+    fireEvent.touchStart(handle, touch(399));
+    expect(frames.size).toBe(0);
+    act(() => vi.advanceTimersByTime(250));
+    run(2);
+    fireEvent.touchEnd(document);
+    expect(inner.scrollLeft).toBe(30);
+  });
+
+  it('keeps the limit measured on pickup and treats a fraction of a pixel as the end', () => {
+    const view = setup();
+    view.lift();
+    view.size.scrollWidth = 5000;
+    view.move(399, 150);
+    run();
+    expect(view.inner.scrollLeft).toBe(300);
+    view.inner.scrollLeft = 299.5;
+    view.move(399, 150);
+    run(3);
+    expect(view.inner.scrollLeft).toBe(299.5);
+    expect(frames.size).toBe(0);
+  });
+
+  it('uses the visible part of an oversized box, then moves outward once the innermost ends', () => {
+    const { inner, outer, lift, move } = setup({
+      box: { width: 400, height: 1000, scrollWidth: 400, scrollHeight: 1015 }, page: { width: 400, height: 800, scrollHeight: 900 },
+    });
+    lift();
+    move(200, 799);
+    run(1);
+    expect([inner.scrollTop, outer.scrollTop]).toEqual([15, 0]);
+    run();
+    expect([inner.scrollTop, outer.scrollTop]).toEqual([15, 100]);
+  });
+
+  it('does not scroll an overflow-hidden ancestor', () => {
+    const { inner, lift, move } = setup({ overflow: 'hidden' });
+    lift();
+    move(399, 299);
+    run();
+    expect(inner).toEqual({ scrollLeft: 0, scrollTop: 0 });
   });
 });

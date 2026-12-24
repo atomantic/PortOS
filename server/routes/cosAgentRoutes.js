@@ -13,7 +13,7 @@ import { getHealthStatus, runHealthCheck } from '../services/cos/cosHealthMonito
 // Lifecycle transitions go through the facade (#3450).
 import * as agentOrchestrator from '../services/agent/agentOrchestrator.js';
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';
-import { toAgentListItems, withoutHostDetails } from '../lib/cos/cosAgentListProjection.js';
+import { openAgent, toAgentListItems, withoutHostDetails } from '../lib/cos/cosAgentListProjection.js';
 import { requestHasHostControl } from '../lib/requestOrigin.js';
 import { isFederatableCosAgent } from '../lib/cos/cosFederationPolicy.js';
 import { retryHoldOwnerId } from '../lib/taskRetryHold.js';
@@ -119,10 +119,13 @@ router.get('/agents', asyncHandler(async (req, res) => {
     getAgents(),
     active ? getTaskView({ kind: 'queue' }) : null,
   ]);
-  // A paired peer or password-free remote caller never sees private-security, machine-local or Privacy-Vault runs,
-  // nor the folders and launch line of the others.
-  const forPeer = list => hostControl ? list : list.filter(isFederatableCosAgent).map(withoutHostDetails);
-  if (!active) return res.json(toAgentListItems(forPeer(agents)));
+  // Without host control a caller never sees private-security, machine-local or Privacy-Vault runs. A verified peer
+  // (scoped token or legacy Basic password) keeps the task text the Instances page shows, without host paths; anyone
+  // else gets only the allowlisted fields.
+  const isPeer = ['peer', 'basic'].includes(req.portosAuthContext?.method);
+  const project = isPeer ? withoutHostDetails : openAgent;
+  const forCaller = list => hostControl ? list : list.filter(isFederatableCosAgent).map(project);
+  if (!active) return res.json(toAgentListItems(forCaller(agents)));
 
   const resident = new Map(agents.map(agent => [agent.id, agent]));
   const visible = new Map(agents.filter(agent => agent.status !== 'completed').map(agent => [agent.id, agent]));
@@ -141,7 +144,7 @@ router.get('/agents', asyncHandler(async (req, res) => {
       visible.set(id, { ...agent, deliveryPending: true, ...(deliveryActivity && { deliveryActivity }) });
     }
   }));
-  res.json(toAgentListItems(forPeer([...visible.values()])));
+  res.json(toAgentListItems(forCaller([...visible.values()])));
 }));
 
 router.get('/agents/completed', asyncHandler(async (req, res) => {

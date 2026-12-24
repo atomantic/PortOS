@@ -27,17 +27,18 @@ import { getProviders } from '../../services/apiProviders.js';
 import { Link } from '../../lib/router/index.js';
 import { listImageModels, listVideoModels } from '../../services/apiImageVideo.js';
 import { HOSTED_CHOSEN_SECONDS_MAX } from '../../../../server/lib/creative/creativeCommissionSpec.js';
+import { videoFormatIssue } from '../../../../server/lib/video/videoFormats.js';
 import UniverseMoodBoardPicker, { useStyleSourceLists } from '../media/UniverseMoodBoardPicker';
 import CronSchedulePicker from '../CronSchedulePicker';
 import useUserTimezone from '../../hooks/useUserTimezone.js';
 import {
   inputCls, labelCls,
-  ABILITY_OPTIONS, GENERATION_FIELDS_BY_ABILITY, mergeGenerationForAbility,
-  backendFieldsForAbility, longestClipSeconds, MEDIA_SETTINGS_PATH, RENDER_BACKEND_AUTO,
+  ABILITY_OPTIONS, GENERATION_FIELDS_BY_ABILITY, mergeGenerationForAbility, qualityReach,
+  backendFieldsForAbility, clipLengthLimit, MEDIA_SETTINGS_PATH, RENDER_BACKEND_AUTO,
   COMMISSION_NAME_MAX, COMMISSION_INTENT_MAX, COMMISSION_SEED_REFS_USED, COMMISSION_STYLE_SPEC_MAX, COMMISSION_BRIEF_TAG_MAX,
 } from './commissionForm.js';
 import SketchSetSection from './SketchSetSection.jsx';
-import useMissingBackend from './useMissingBackend.js';
+import useRenderBackends from './useRenderBackends.js';
 import useCommissionMusicEngine from './useCommissionMusicEngine.js';
 
 // A limit without `seconds` only says something about the length.
@@ -54,14 +55,10 @@ export default function CommissionConfigForm({ form, patchForm, saving, onSave, 
   const { generation } = form;
   const models = useBackendModels(form.sketchSet ? [] : backendFieldsForAbility(form.targetAbility));
   const videoModel = generation.videoMode === 'local' ? models.video.find((model) => model.id === generation.videoModelId) : null;
-  const longest = longestClipSeconds(videoModel, generation.quality);
-  const clipLimit = longest && {
-    seconds: longest, text: `${videoModel.name || videoModel.id} makes at most ${longest} seconds.`, advice: 'Enter a shorter duration or choose another model.',
-  };
   const music = useCommissionMusicEngine(form);
   const tasteOn = form.targetAbility === 'music' && form.musicTaste.enabled;
   // The longest each length field may be, for what will make it.
-  const limits = { targetDurationSeconds: generation.durationMode === 'auto' ? null : clipLimit, lengthSeconds: music.limit };
+  const limits = { targetDurationSeconds: generation.durationMode === 'auto' ? null : clipLengthLimit(videoModel, generation), lengthSeconds: music.limit };
   const save = () => {
     const passed = Object.entries(limits).find(([key, limit]) => isOverLimit(generation[key], limit))?.[1];
     if (passed) {
@@ -379,8 +376,11 @@ function GenerationSection({ ability, generation, limits, warning, patchForm }) 
   // Backend pins (#3135) are rendered by RenderBackendSection — they need a
   // conditional model picker and live availability data the generic grid has no
   // room for, so they're excluded here rather than squeezed into a bare select.
+  const quality = qualityReach(ability, generation);
   const fields = (GENERATION_FIELDS_BY_ABILITY[ability] || GENERATION_FIELDS_BY_ABILITY.video)
-    .filter((f) => f.type !== 'backend');
+    .filter((f) => f.type !== 'backend' && (f.key !== 'quality' || quality.shown));
+  // Auto says nothing here: its backend is resolved at each run, which checks the shape itself.
+  const formatIssue = videoFormatIssue(generation.videoMode, generation.aspectRatio, { textOnly: true });
   const abilityLabel = (ABILITY_OPTIONS.find((o) => o.id === ability) || ABILITY_OPTIONS[0]).label;
   return (
     <section className="space-y-3 border-t border-port-border pt-4">
@@ -418,6 +418,8 @@ function GenerationSection({ ability, generation, limits, warning, patchForm }) 
                 />
               )}
               {limit && <p id={`${id}-limit`} role="status" className={`mt-1 text-xs ${tooLong ? 'text-port-error' : 'text-port-text-muted'}`}>{limit.text}</p>}
+              {field.key === 'quality' && quality.partly && <p className="mt-1 text-xs text-port-text-muted">Cloud backends ignore Quality.</p>}
+              {field.key === 'aspectRatio' && formatIssue && <p role="status" className="mt-1 text-xs text-port-warning">{formatIssue}</p>}
               {field.key === 'durationMode' && value === 'auto' && (
                 <p className="text-xs text-gray-500 mt-1">The length fits the brief, at most {HOSTED_CHOSEN_SECONDS_MAX} seconds on a cloud backend.</p>
               )}
@@ -565,7 +567,7 @@ function useBackendModels(fields) {
 function RenderBackendSection({ ability, generation, models, patchForm }) {
   const fields = backendFieldsForAbility(ability);
   const pins = (kind) => fields.some(({ modelKind }) => modelKind === kind);
-  const missingBackend = useMissingBackend({ image: pins('image'), video: pins('video') });
+  const { missingBackend } = useRenderBackends({ image: pins('image'), video: pins('video') });
 
   if (fields.length === 0) return null;
 

@@ -285,7 +285,7 @@ export const isOsMetadataFile = (name) => OS_METADATA_FILES.has(name) || name.st
 export const OS_METADATA_RSYNC_EXCLUDES = [...OS_METADATA_FILES, '._*'].map(name => `--exclude=${name}`);
 
 // The same restore policy feeds the transfer, manifest and scope inventory.
-export const RESTORE_PRESERVED_FILES = Object.freeze(MACHINE_LOCAL_PATHS.flatMap(({ path, restore }) => path && restore !== false ? [path] : []));
+const RESTORE_PRESERVED_FILES = Object.freeze(MACHINE_LOCAL_PATHS.flatMap(({ path, restore }) => path && restore !== false ? [path] : []));
 // Matched case-insensitively (rsync has no such flag, so each letter becomes a
 // `[xX]` class): on a case-insensitive volume a `Database-Authority.json` entry
 // would otherwise overwrite the destination's lowercase record.

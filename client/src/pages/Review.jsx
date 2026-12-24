@@ -1,4 +1,4 @@
-import { useState, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
+import { useState, useLayoutEffect, useMemo, useRef } from 'react';
 import { useNavigate, useParams } from '../lib/router/index.js';
 import {
   ClipboardList,
@@ -15,7 +15,6 @@ import PageHeader from '../components/PageHeader';
 import RuntimeInstallModal from '../components/install/RuntimeInstallModal';
 import ActionQueueRow, { safeExternalHttpUrl } from '../components/review/ActionQueueRow';
 import ActionDetailDrawer from '../components/review/ActionDetailDrawer';
-import ReviewHistoryDisclosure from '../components/review/ReviewHistoryDisclosure';
 import Banner from '../components/ui/Banner';
 import CollapsibleListItem from '../components/ui/CollapsibleListItem';
 import TabPills, { tabButtonId } from '../components/ui/TabPills';
@@ -24,7 +23,6 @@ import useUrlParams from '../hooks/useUrlParams';
 import { formatCount } from '../lib/formatters';
 import { safeReadStorage, safeWriteStorage } from '../lib/safeStorage';
 import { useActionQueue } from '../hooks/useActionQueue';
-import { getCosLatestBriefing } from '../services/apiAgents.js';
 import {
   resolveReviewQueueItem,
   triageReviewQueueItem,
@@ -63,7 +61,6 @@ export default function Review() {
     currentActionRoute.current = { actionId, actionView };
     return () => { currentActionRoute.current = null; };
   }, [actionId, actionView]);
-  const [briefing, setBriefing] = useState(null);
   const [newTodo, setNewTodo] = useState('');
 
   // Cross-domain live queue (M42 P5). Source payloads remain live projections;
@@ -125,12 +122,6 @@ export default function Review() {
   const selectedAction = useMemo(
     () => (queue?.items || []).find((item) => item.id === actionId) || null,
     [queue, actionId]);
-  useEffect(() => {
-    // A null answer (no report yet) means no briefing; the history disclosure reads `generatedAt`.
-    getCosLatestBriefing({ silent: true })
-      .catch(() => null)
-      .then((latest) => setBriefing(latest ? { source: 'cos', content: latest.content, generatedAt: latest.date } : null));
-  }, []);
 
   const handleCreateTodo = useSingleFlight(async (e) => {
     e.preventDefault();
@@ -383,8 +374,8 @@ export default function Review() {
           </form>
 
           {emptyQueue && !emptyToday && <p className="text-sm text-port-text-muted">No actions in this view</p>}
-          {(briefing || pendingCount != null) && (
-            <ReviewHistoryDisclosure briefing={briefing} pendingCount={pendingCount} partial={lowerBound} />
+          {pendingCount != null && (
+            <p className="text-xs text-port-text-muted">{lowerBound ? 'At least ' : ''}{formatCount(pendingCount)} pending</p>
           )}
           </TabbedSectionOutlet>
         </div>

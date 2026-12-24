@@ -9,11 +9,8 @@ import {
   CLIENT_LINT_RE,
   SERVER_LINT_CONFIG_RE,
   SERVER_LINT_FILE_RE,
-  SERVER_LINT_RE,
   SHARED_LINT_FILE_RE,
 } from './lib/serverLintSurface.js';
-
-export { SERVER_LINT_RE };
 
 const repoRoot = join(import.meta.dirname, '..');
 
@@ -55,11 +52,6 @@ export function selectSharedFiles(repoFiles) {
 /** True when a changed-file list touches a server or repo-root Biome config or GritQL plugin. */
 export function touchesLintConfig(repoFiles) {
   return repoFiles.some((path) => SERVER_LINT_CONFIG_RE.test(path));
-}
-
-/** True when a changed-file list touches a tree the server rule set lints, or its config. */
-export function touchesServer(repoFiles) {
-  return repoFiles.some((path) => SERVER_LINT_RE.test(path));
 }
 
 // Both trees reject warnings, including diagnostics whose severity comes from tool defaults.

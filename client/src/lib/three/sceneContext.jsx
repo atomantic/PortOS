@@ -8,15 +8,15 @@ const identity = (state) => state;
 /** Provides `root` (from `createSceneRoot`) to a scene subtree, attaching top-level objects to its scene. */
 export function SceneRoot({ root, children }) {
   return (
-    <SceneRootContext.Provider value={root}>
-      <SceneParentContext.Provider value={root.getState().scene}>{children}</SceneParentContext.Provider>
-    </SceneRootContext.Provider>
+    <SceneRootContext value={root}>
+      <SceneParentContext value={root.getState().scene}>{children}</SceneParentContext>
+    </SceneRootContext>
   );
 }
 
 /** Makes `object` the parent that scene objects created by `children` attach to. */
 export function SceneParent({ object, children }) {
-  return <SceneParentContext.Provider value={object}>{children}</SceneParentContext.Provider>;
+  return <SceneParentContext value={object}>{children}</SceneParentContext>;
 }
 
 export function useSceneRoot() {

@@ -322,7 +322,7 @@ export default function RapidReaderPage() {
               value={text}
               onChange={(e) => setText(e.target.value)}
               rows={5}
-              placeholder="Paste an article, email, briefing, or any prose…"
+              placeholder="Paste an article, email, report, or any prose…"
               className="w-full sm:h-36 bg-port-bg border border-port-border rounded-md px-3 py-2 text-sm text-gray-200 placeholder-gray-600 font-mono focus:outline-none focus:border-port-accent/60"
             />
             <div className="flex flex-wrap items-center justify-between gap-3 text-xs text-gray-500">
@@ -365,9 +365,6 @@ export default function RapidReaderPage() {
                   </button>
                 </>
               )}
-              <span className="text-xs text-gray-500">
-                Tip: many surfaces in PortOS expose a Rapid Read button — Briefing, Wiki notes, and more.
-              </span>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
               <label className="text-xs text-gray-400"><span className="sr-only">Shelf title</span><input value={saveTitle} onChange={(event) => setSaveTitle(event.target.value)} placeholder="Title to save" className="w-full min-h-10 bg-port-bg border border-port-border rounded-md px-3" /></label>

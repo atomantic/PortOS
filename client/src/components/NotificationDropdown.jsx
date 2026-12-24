@@ -3,7 +3,7 @@
 import { useState, useRef, useEffect, useLayoutEffect, useId } from 'react';
 import { createPortal } from 'react-dom';
 import { useNavigate } from '../lib/router/index.js';
-import { Bell, X, CheckCheck, Trash2, ListTodo, AlertTriangle, Code, HelpCircle, BellRing, Film, Sparkles, AlarmClock, Share2, GitPullRequest } from './icons';
+import { Bell, X, CheckCheck, Trash2, ListTodo, AlertTriangle, Code, HelpCircle, BellRing, Film, Sparkles, AlarmClock, Inbox, Target, Share2, GitPullRequest } from './icons';
 import { timeAgo } from '../lib/formatters';
 import { useActionQueue } from '../hooks/useActionQueue';
 import ActionQueuePreview from './ActionQueuePreview';
@@ -57,6 +57,16 @@ const NOTIFICATION_TYPE_CONFIG = {
   },
   action_due: {
     icon: AlarmClock,
+    color: 'text-port-accent',
+    bgColor: 'bg-port-accent/20'
+  },
+  capture_review: {
+    icon: Inbox,
+    color: 'text-port-accent',
+    bgColor: 'bg-port-accent/20'
+  },
+  goal_check_in: {
+    icon: Target,
     color: 'text-port-accent',
     bgColor: 'bg-port-accent/20'
   },

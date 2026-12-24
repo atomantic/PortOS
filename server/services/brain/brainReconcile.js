@@ -233,7 +233,7 @@ export async function applyBrainSnapshot(snapshot) {
       if (result.applied) {
         if (op === 'delete') deleted++;
         else updated++;
-        relayBatch.push({ op, type, id, record: applyRecord, originInstanceId: record.originInstanceId });
+        relayBatch.push({ op, type, id, record: result.record ?? applyRecord, originInstanceId: record.originInstanceId });
         appliedRecords.push({ type, id });
         continue;
       }

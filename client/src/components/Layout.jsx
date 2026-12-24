@@ -129,7 +129,7 @@ export default function Layout({ documentTitle: documentTitleOverride }) {
   useAIStatusNotifications();
 
   return (
-    <SidebarContext.Provider value={sidebarContext}>
+    <SidebarContext value={sidebarContext}>
       <div className="h-dvh-screen print:h-auto print:min-h-screen w-full max-w-full overflow-x-hidden bg-port-bg flex">
         {/* Owns the voice config for the toggle buttons below and appends the
             push-to-talk widget after its children, loading that chunk only once
@@ -246,6 +246,6 @@ export default function Layout({ documentTitle: documentTitleOverride }) {
           </NotificationBellProvider>
         </VoiceWidgetGate>
       </div>
-    </SidebarContext.Provider>
+    </SidebarContext>
   );
 }

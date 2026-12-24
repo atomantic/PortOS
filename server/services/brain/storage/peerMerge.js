@@ -1,4 +1,5 @@
 /** Apply peer changes and maintain Brain tombstones and record origins. */
+import { mergeDailyLogVersions } from '../../../lib/brain/dailyLogVersions.js';
 import { mergeIncomingLinkRecord } from '../../../lib/brainLinkLocalFields.js';
 import { parseTsMs, compareNewerWins } from '../../../lib/lwwTimestamp.js';
 import { mapWithConcurrency } from '../../../lib/mapWithConcurrency.js';
@@ -41,6 +42,10 @@ function rejectedAgainst(existing, record, incomingIsDelete) {
  * Apply a remote record to a store (last-writer-wins by updatedAt).
  * Rejections carry `reason` `local_newer` (stale op) or `local_current` (op
  * already applied — `current` is our copy in wire shape); see rejectedAgainst.
+ *
+ * A Daily Log day that was written here and there independently is merged instead
+ * (dailyLogVersions.js). The result then carries the merged `record`, which is
+ * what the caller must relay.
  */
 export async function applyRemoteRecord(type, id, record, op) {
   const store = storeFor(type);
@@ -64,8 +69,12 @@ export async function applyRemoteRecord(type, id, record, op) {
   }
   return store.queueRecordWrite(id, async () => {
     const existing = await store.loadOne(id);
+    const isEditOfLiveDay = type === 'journals' && op !== 'delete' && !record._deleted && existing && !isTombstone(existing);
+    const merged = isEditOfLiveDay ? mergeDailyLogVersions(existing, record) : null;
 
-    if (op === 'delete') {
+    if (merged) {
+      await store.saveOneNow(id, merged);
+    } else if (op === 'delete') {
       // LWW: skip if our copy (live record OR existing tombstone) is at least as
       // new as the incoming delete. The tombstone-vs-tombstone case makes a
       // repeated delete idempotent → not relayed → the echo loop converges.
@@ -106,7 +115,7 @@ export async function applyRemoteRecord(type, id, record, op) {
     // Still no per-record event (that would echo back to the peer, #1077) —
     // just the local invalidation signal so derived projections re-read.
     emitRecordChanged(type, id);
-    return { applied: true };
+    return merged ? { applied: true, record: merged } : { applied: true };
   });
 }
 

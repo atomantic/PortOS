@@ -49,6 +49,13 @@ I used to count the carriages.
    and render an MP4 there.
 8. **Check the export.** See [Review an exported cut](#review-an-exported-cut).
 
+To join two shots, select one and use **Merge with previous** or **Merge with
+next** on the Timeline toolbar or in the Shots panel's **More shot actions**
+menu. The other shot goes away, its script text joins this one, and its stills
+and clips become alternate takes here. **Remove shot** deletes a shot, its takes
+and its text; the files stay in the gallery. Undo reverses both, and **Save
+script** keeps them.
+
 The videos rendered from a film's cuts go to one media collection. The
 collections that older cuts had stay. Deleting one deletes it on your other
 machines too.

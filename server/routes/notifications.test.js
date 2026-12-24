@@ -21,7 +21,7 @@ const { proposeMindRender } = await import('../services/persistent/mindRenderPro
 const { adaptNotification } = await import('../services/reviewActionAdapters.js');
 const { default: notificationsRoutes } = await import('./notifications.js');
 
-const { HEALTH_ISSUE, TASK_APPROVAL, BRIEFING_READY } = notifications.NOTIFICATION_TYPES;
+const { HEALTH_ISSUE, TASK_APPROVAL, DAILY_POST_REMINDER } = notifications.NOTIFICATION_TYPES;
 
 const note = (id, type, timestamp, read = false) => ({ id, type, title: id, read, timestamp });
 
@@ -54,7 +54,7 @@ describe('notifications routes', () => {
       note('n2', HEALTH_ISSUE, '2025-01-02T00:00:00.000Z', true),
       note('n3', TASK_APPROVAL, '2025-01-03T00:00:00.000Z'),
       note('n4', HEALTH_ISSUE, '2025-01-04T00:00:00.000Z'),
-      note('n5', BRIEFING_READY, '2025-01-05T00:00:00.000Z'),
+      note('n5', DAILY_POST_REMINDER, '2025-01-05T00:00:00.000Z'),
     ]);
   });
 
@@ -208,8 +208,8 @@ describe('notification responses match their published contracts', () => {
   it('covers list, snapshot, count, read, read-all, remove and clear', async () => {
     await seed([
       note('n1', HEALTH_ISSUE, '2025-01-01T00:00:00.000Z'),
-      note('n2', BRIEFING_READY, '2025-01-02T00:00:00.000Z'),
-      note('n3', BRIEFING_READY, '2025-01-03T00:00:00.000Z'),
+      note('n2', DAILY_POST_REMINDER, '2025-01-02T00:00:00.000Z'),
+      note('n3', DAILY_POST_REMINDER, '2025-01-03T00:00:00.000Z'),
     ]);
     conforms(notificationListResponse, (await get()).body);
     conforms(notificationListResponse, (await get('?includeCount=true&limit=2')).body);

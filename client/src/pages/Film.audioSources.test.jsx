@@ -5,6 +5,7 @@ import {
   audioChooser, findVoices, keepAlternativeButton, openSoundtrack, openSources, savedWork, soundtrackAudio, speakButton,
   takeUseButton,
 } from '../test/filmPageMocks.jsx';
+import { formatDateTime } from '../lib/formatters.js';
 import { getWritersRoomWork } from '../services/apiWritersRoom.js';
 import { readFilmLine, saveWritersRoomSoundtrack } from '../services/apiFilm.js';
 import { createTrack, listMusicLibrary, uploadMusicLibraryFile } from '../services/apiTracks.js';
@@ -111,6 +112,21 @@ describe('Film audio sources (#25167)', () => {
     fireEvent.click(keepAlternativeButton(view));
     await waitFor(() => expect(stored.tracks).toEqual([{ ...score, takes: [{ filename: 'other.wav', label: 'Other'.repeat(40), origin: 'file', durationSec: 9 }] }]));
     expect(soundtrackAudio('score')).toHaveAttribute('src', '/data/music/score.wav');
+  });
+
+  it('names every library entry, by date when nothing names the file, with its length', async () => {
+    await load([score]);
+    const view = openSources('Score');
+    const updatedAt = '2026-01-02T03:04:00.000Z';
+    listMusicLibrary.mockResolvedValueOnce({ tracks: [
+      { filename: 'music-a.wav', label: 'music-a', title: 'Door slam', durationSec: 75, updatedAt },
+      { filename: 'music-b.wav', label: 'music-b', updatedAt },
+    ] });
+    pick(view, 'library');
+    const menu = view.getByLabelText('Library audio for Score');
+    fireEvent.focus(menu);
+    expect(await view.findByRole('option', { name: 'Door slam · 1:15' })).toBeInTheDocument();
+    expect(view.getByRole('option', { name: `Audio from ${formatDateTime(updatedAt)}` })).toBeInTheDocument();
   });
 
   it.each([['synth', 'PortOS Synth'], ['supercollider', 'SuperCollider']])('places a %s bounce as an effect without running the patch on open', async (language, name) => {

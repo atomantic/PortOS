@@ -11,6 +11,7 @@ import { Router } from '../lib/http/index.js';
 import { catalogEvents } from '../services/catalog/catalogEvents.js';
 import { projectToCanon } from '../services/catalog/catalogCanonProjection.js';
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';
+import { requestHasHostControl } from '../lib/requestOrigin.js';
 import { validateRequest } from '../lib/validateRequest.js';
 import {
   catalogLookAroundRenderSchema, catalogLookAroundClipParamsSchema,
@@ -111,7 +112,10 @@ router.post('/photoreal/textures/:id/install', asyncHandler(async (req, res) => 
 // Photoreal: the place's greybox rebuilt in Blender and rendered from its saved
 // cameras (host-control gated: runs the operator-checked Blender executable).
 router.get('/ingredients/:id/photoreal', asyncHandler(async (req, res) => {
-  res.json(await getPhotorealStatus(req.params.id));
+  const status = await getPhotorealStatus(req.params.id);
+  if (requestHasHostControl(req)) return res.json(status);
+  // A render's failure text can quote a host path, like `files`.
+  res.json({ ...status, files: null, job: status.job && { ...status.job, error: null } });
 }));
 
 router.post('/ingredients/:id/photoreal/render', asyncHandler(async (req, res) => {

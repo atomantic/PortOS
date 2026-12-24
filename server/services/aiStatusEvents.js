@@ -42,12 +42,6 @@ const ICONS = {
  * @param {string} [init.workspacePath] — CoS-agent workspace this call works on behalf of
  * @param {string} [init.operationId]   — caller-owned id for correlating a UI operation
  * @param {boolean} [init.localOnly]   — keep the event off the global AI toast surface
- * @param {boolean} [init.background]    — this call is part of an UNATTENDED job (a
- *   scheduled/autopilot task the user isn't watching), NOT merely display-silent.
- *   Distinct from `silent` (which only suppresses the start toast — user-triggered
- *   op-less actions are silent too). The client coalesces per-provider error toasts
- *   for background ops so a systematically-failing provider in a fan-out job (e.g.
- *   the multi-goal check-in) yields one notification instead of N stacked toasts.
  *
  * `appId`/`workspacePath` let the OpenWorld AI Core aim its activity beam at the
  * originating building; ops with neither get the generic radial beam. Token counts
@@ -66,8 +60,7 @@ export function startAIOp(init) {
     workspacePath: init.workspacePath,
     operationId: init.operationId,
     localOnly: !!init.localOnly,
-    silent: !!init.silent,
-    background: !!init.background
+    silent: !!init.silent
   };
 
   emit('start', base, init.label || `Calling ${init.providerName || init.providerId || 'AI'}…`);

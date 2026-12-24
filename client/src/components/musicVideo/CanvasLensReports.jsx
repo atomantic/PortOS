@@ -17,9 +17,9 @@ export function CanvasLensReportProvider({ children }) {
       return next;
     });
   }, []);
-  return <CanvasLensWriter.Provider value={record}>
-    <CanvasLensReader.Provider value={reports}>{children}</CanvasLensReader.Provider>
-  </CanvasLensWriter.Provider>;
+  return <CanvasLensWriter value={record}>
+    <CanvasLensReader value={reports}>{children}</CanvasLensReader>
+  </CanvasLensWriter>;
 }
 
 export function useCanvasLensReporter(directory) {

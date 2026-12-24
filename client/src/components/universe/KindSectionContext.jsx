@@ -11,9 +11,9 @@ const KindSectionContext = createContext(null);
 
 export function KindSectionProvider({ value, children }) {
   return (
-    <KindSectionContext.Provider value={value}>
+    <KindSectionContext value={value}>
       {children}
-    </KindSectionContext.Provider>
+    </KindSectionContext>
   );
 }
 

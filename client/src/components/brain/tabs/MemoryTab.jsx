@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback, useMemo, useRef, Suspense } from 'react';
 import { lazyWithReload } from '../../../lib/lazyWithReload';
+import { sameJsonShape } from '../../../lib/sameJsonShape.js';
 import { useNavigate, useParams, useLocation, useSearchParams } from '../../../lib/router/index.js';
 import { getMemoryBackendStatus } from '../../../services/apiMemory.js';
 import { Plus, X, Search, AlertTriangle, NotebookPen } from '../../icons';
@@ -254,7 +255,11 @@ function BrainMemoryTab({ onRefresh, fixedType = null }) {
     setSavingEdit(true);
     setEditStatus('saving');
     const adapter = adapterFor(session.type);
-    const result = await attempt(adapter.update(session.id, adapter.preparePayload(editForm, 'update'), { silent: true }));
+    // Only what the user changed: the other fields show the record as it was opened, which can be old by now.
+    const opened = adapter.preparePayload(session.opened, 'update');
+    const edits = Object.fromEntries(Object.entries(adapter.preparePayload(editForm, 'update'))
+      .filter(([key, value]) => !sameJsonShape(value, opened[key])));
+    const result = await attempt(adapter.update(session.id, edits, { silent: true }));
 
     pendingSave.current = false;
     if (mounted.current) setSavingEdit(false);
@@ -342,19 +347,19 @@ function BrainMemoryTab({ onRefresh, fixedType = null }) {
     beginDetailRead();
     editSession.current = session;
     setEditingId(record.id);
+    const open = (full) => {
+      session.opened = { ...full, tagInput: (full.tags || []).join(', ') };
+      setEditForm(session.opened);
+      setEditStatus('ready');
+    };
     if (activeType === 'memories' && record.contentTruncated) {
       setEditForm({});
       setEditStatus('loading');
       const full = await adapterFor('memories').get(record.id, { silent: true }).catch(() => null);
       if (editSession.current !== session) return;
-      if (full?.id === record.id && !full.contentTruncated) {
-        setEditForm({ ...full, tagInput: (full.tags || []).join(', ') });
-        setEditStatus('ready');
-      } else setEditStatus('error');
-    } else {
-      setEditForm({ ...record, tagInput: (record.tags || []).join(', ') });
-      setEditStatus('ready');
-    }
+      if (full?.id === record.id && !full.contentTruncated) open(full);
+      else setEditStatus('error');
+    } else open(record);
   };
 
   const editState = {

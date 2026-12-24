@@ -9,7 +9,7 @@
  * bounced here; songSynthScore.test.js covers their sound and ending.
  */
 import { randomUUID } from 'node:crypto';
-import { mkdir, readFile } from 'node:fs/promises';
+import { copyFile, mkdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it, vi } from 'vitest';
 import express from '../lib/http/index.js';
@@ -123,6 +123,11 @@ it.skipIf(!ffmpeg || !ffprobe)('seeds from the active take and appends aligned s
   const direct = await create({ title: 'Direct audio', source: { libraryFilename: audioFilename } });
   expect(direct.lanes[0].clips[0]).toMatchObject({ audioFilename, durationSec: 1 });
   expect(direct.lanes[0].clips[0]).not.toHaveProperty('sourceTrackId');
+  // The lane is named by the track that plays the file, not the raw file name.
+  expect(direct.lanes[0].name).toBe('Example track');
+  await copyFile(join(PATHS.music, audioFilename), join(PATHS.music, 'unnamed.wav'));
+  const bare = await create({ title: 'Bare audio', source: { libraryFilename: 'unnamed.wav' } });
+  expect(bare.lanes[0].name).toBe('Audio');
   const appended = await api('post', `${base}/import-track`, { libraryFilename: audioFilename });
   expect(appended.status).toBe(200);
   expect(appended.body.lanes).toHaveLength(4);

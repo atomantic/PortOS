@@ -176,7 +176,7 @@ function IngredientEditor() {
   const busyReason = saving || lookSaving || unlocking ? 'Wait for the current save to finish.' : null;
 
   return (
-    <ExploreKindContext.Provider value={record.type}>
+    <ExploreKindContext value={record.type}>
     <CatalogImagePreviewProvider
       key={record.id}
       ingredientId={record.id}
@@ -281,6 +281,6 @@ function IngredientEditor() {
       </div>
     </fieldset>
     </CatalogImagePreviewProvider>
-    </ExploreKindContext.Provider>
+    </ExploreKindContext>
   );
 }
