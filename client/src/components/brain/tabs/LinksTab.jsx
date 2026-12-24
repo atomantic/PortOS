@@ -12,9 +12,9 @@ import {
   Link2,
   RefreshCw,
   Search,
-  X,
 } from '../../icons';
 import BrailleSpinner from '../../BrailleSpinner';
+import SearchField from '../../ui/SearchField';
 import InfiniteScrollFooter from '../../ui/InfiniteScrollFooter';
 import useIncrementalWindow from '../../../hooks/useIncrementalWindow';
 import Banner from '../../ui/Banner';
@@ -310,27 +310,14 @@ export default function LinksTab({ onRefresh }) {
             </div>
 
             {/* Search */}
-            <div className="relative mb-4">
-              <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-500 pointer-events-none" />
-              <input
-                type="text"
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                placeholder="Search links by title, URL, note, description, or tag..."
-                aria-label="Search links"
-                className="w-full pl-9 pr-9 py-2 bg-port-card border border-port-border rounded-lg text-white text-sm placeholder-gray-500 focus:outline-hidden focus:border-port-accent"
-              />
-              {search && (
-                <button
-                  onClick={() => setSearch('')}
-                  className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center absolute right-2 top-1/2 -translate-y-1/2 p-1 text-gray-500 hover:text-white transition-colors"
-                  title="Clear search"
-                  aria-label="Clear search"
-                >
-                  <X size={14} />
-                </button>
-              )}
-            </div>
+            <SearchField
+              label="Search links"
+              placeholder="Search links by title, URL, note, description, or tag..."
+              value={search}
+              onChange={setSearch}
+              results={visibleLinks.length}
+              className="mb-4"
+            />
 
             {/* Links list */}
             <div className="space-y-3">

@@ -77,7 +77,7 @@ describe('AgendaTab empty states', () => {
   it('offers to clear active filters instead of suggesting a sync', async () => {
     await renderAgenda([{ id: 'enabled', name: 'Personal', enabled: true }]);
 
-    fireEvent.change(await screen.findByRole('textbox', { name: 'Search events' }), {
+    fireEvent.change(await screen.findByRole('searchbox', { name: 'Search events' }), {
       target: { value: 'missing' },
     });
 
@@ -136,7 +136,7 @@ describe('AgendaTab date scope and paging', () => {
       await renderAgenda(accounts);
       expect(getCalendarEvents).toHaveBeenCalledTimes(1);
 
-      const input = screen.getByRole('textbox', { name: 'Search events' });
+      const input = screen.getByRole('searchbox', { name: 'Search events' });
       fireEvent.change(input, { target: { value: 'm' } });
       await act(async () => vi.advanceTimersByTimeAsync(200));
       fireEvent.change(input, { target: { value: 'meeting' } });
@@ -212,13 +212,13 @@ describe('AgendaTab date scope and paging', () => {
       new Date(2099, 0, 1, 0, i).toISOString()));
     serveEvents(records);
     await renderAgenda(accounts);
-    expect(screen.getByRole('status')).toHaveTextContent('50 of 105');
+    expect(screen.getByText(/events loaded/)).toHaveTextContent('50 of 105');
     fireEvent.click(screen.getByRole('button', { name: 'Load more' }));
     await act(async () => {});
-    expect(screen.getByRole('status')).toHaveTextContent('100 of 105');
+    expect(screen.getByText(/events loaded/)).toHaveTextContent('100 of 105');
     fireEvent.click(screen.getByRole('button', { name: 'Load more' }));
     await act(async () => {});
-    expect(screen.getByRole('status')).toHaveTextContent('105 of 105');
+    expect(screen.getByText(/events loaded/)).toHaveTextContent('105 of 105');
     expect(screen.queryByRole('button', { name: 'Load more' })).toBeNull();
     expect(screen.getAllByRole('button', { name: /^Event / }).map(button => button.textContent.slice(0, 9)))
       .toEqual(records.map(record => record.title));
@@ -233,7 +233,7 @@ describe('AgendaTab date scope and paging', () => {
     await act(async () => {});
     fireEvent.change(screen.getByLabelText('Search events'), { target: { value: '104' } });
     expect(await screen.findByText('Event 104')).toBeTruthy();
-    expect(screen.getByRole('status')).toHaveTextContent('1 of 1');
+    expect(screen.getByText(/events loaded/)).toHaveTextContent('1 of 1');
     expect(getCalendarEvents).toHaveBeenLastCalledWith(expect.objectContaining({ search: '104', offset: 0 }));
 
     fireEvent.change(screen.getByLabelText('Search events'), { target: { value: '' } });
@@ -241,12 +241,12 @@ describe('AgendaTab date scope and paging', () => {
     await act(async () => {});
     fireEvent.change(screen.getByLabelText('From date'), { target: { value: '2099-01-01' } });
     await act(async () => {});
-    expect(screen.getByRole('status')).toHaveTextContent('50 of 105');
+    expect(screen.getByText(/events loaded/)).toHaveTextContent('50 of 105');
     fireEvent.click(screen.getByRole('button', { name: 'Load more' }));
     await act(async () => {});
     const syncHandler = socketMock.on.mock.calls.filter(([name]) => name === 'calendar:sync:completed').at(-1)[1];
     await act(async () => syncHandler({ accountId: 'personal', status: 'success' }));
-    expect(screen.getByRole('status')).toHaveTextContent('50 of 105');
+    expect(screen.getByText(/events loaded/)).toHaveTextContent('50 of 105');
     expect(getCalendarEvents).toHaveBeenLastCalledWith(expect.objectContaining({ offset: 0 }));
   });
 
