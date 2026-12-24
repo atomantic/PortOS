@@ -3,8 +3,8 @@
  * the checks a beat list must pass. Pure.
  *
  * A beat is one thing an actor (a placed cast member) or a prop does from a
- * time on the scene film's timeline: walk to an anchor, sit, stand, pick a prop
- * up, place it at an anchor, read it, or play one of its own actions. Each
+ * time on the scene film's timeline: walk to an anchor, sit, lie down, stand up, pick a
+ * prop up, place it at an anchor, read it, or play one of its own actions. Each
  * is played with the actions the actor's or prop's rig declares (#25622 rig
  * run); the scene kit (portos_film/actions.py) evaluates the same plan in
  * Blender at any time, so a frame never depends on the one before.
@@ -13,6 +13,7 @@
  * order, same positions. A test runs both on one scene.
  */
 import { z } from '../schema/index.js';
+import { LYING_DEG, TIP_SIDES } from './sceneBoxes.js';
 
 export const sceneSlug = z.string().regex(/^[a-z0-9][a-z0-9_-]{0,39}$/);
 export const sceneAnchorId = z.string().regex(/^[a-z0-9][a-z0-9_]{0,63}$/);
@@ -26,7 +27,7 @@ export const MAX_SCENE_BEATS = 200;
 export const WALK_SPEED_MPS = 1.2;
 // The shortest walk, so a turn on the spot still takes a moment.
 export const MIN_WALK_SECONDS = 0.25;
-export const BEAT_DEFAULT_SECONDS = Object.freeze({ sit: 1.5, stand: 1.5, pick_up: 1.2, place_on: 1.2, use: 1.0, act: 1.0, read: 4.0 });
+export const BEAT_DEFAULT_SECONDS = Object.freeze({ sit: 1.5, lie: 2, stand: 1.5, pick_up: 1.2, place_on: 1.2, use: 1.0, act: 1.0, read: 4.0 });
 // The rig actions each kind plays (cast actions from the rig run's contract).
 export const BEAT_ACTOR_ACTIONS = Object.freeze({
   walk_to: ['walk'], sit: ['sit'], stand: ['sit'], pick_up: ['reach', 'carry'], place_on: ['reach'], read: ['carry'],
@@ -37,7 +38,10 @@ export const beatSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('walk_to'), actor: sceneSlug, anchor: sceneAnchorId, start, speedMps: z.number().finite().min(0.2).max(4).optional() }).strict(),
   // Sits where it stands, or at a seat anchor (it steps there first).
   z.object({ kind: z.literal('sit'), actor: sceneSlug, anchor: sceneAnchorId.optional(), start, seconds: seconds.optional() }).strict(),
-  z.object({ kind: z.literal('stand'), actor: sceneSlug, start, seconds: seconds.optional() }).strict(),
+  // Lies down where it is, or on an anchor's surface, on its back unless `toward` names another side.
+  z.object({ kind: z.literal('lie'), actor: sceneSlug, anchor: sceneAnchorId.optional(), toward: z.enum(TIP_SIDES).optional(), start, seconds: seconds.optional() }).strict(),
+  // Gets up from a seat or from lying, where it is or at an anchor (beside the bed).
+  z.object({ kind: z.literal('stand'), actor: sceneSlug, anchor: sceneAnchorId.optional(), start, seconds: seconds.optional() }).strict(),
   z.object({ kind: z.literal('pick_up'), actor: sceneSlug, prop: sceneSlug, start, seconds: seconds.optional() }).strict(),
   z.object({ kind: z.literal('place_on'), actor: sceneSlug, prop: sceneSlug, anchor: sceneAnchorId, start, seconds: seconds.optional() }).strict(),
   // Holds the prop up and plays its action (open by default) at the start, closing it again at the end.
@@ -69,7 +73,7 @@ export function planBeats(data) {
   const actorOf = (slug) => {
     if (!actors.has(slug)) {
       const at = placed.get(slug);
-      actors.set(slug, { x: at?.position[0] ?? 0, y: at?.position[1] ?? 0, busyUntil: 0, seated: false, holding: null });
+      actors.set(slug, { x: at?.position[0] ?? 0, y: at?.position[1] ?? 0, busyUntil: 0, posture: at?.tip?.deg > LYING_DEG ? 'lying' : 'standing', holding: null });
     }
     return actors.get(slug);
   };
@@ -115,44 +119,52 @@ export function planBeats(data) {
     const actor = needAsset(beat.actor, 'character', 'a cast member', index);
     const prop = beat.prop ? needAsset(beat.prop, 'object', 'an object', index) : null;
     if (!actor) { planned.push({ ...beat, index, end: round(end) }); continue; }
-    needActions(actor, BEAT_ACTOR_ACTIONS[beat.kind], index);
     if (beat.kind === 'read' && prop) needActions(prop, [beat.action || DEFAULT_READ_ACTION], index);
     const state = actorOf(beat.actor);
+    // Whoever has no way to sit still lies down and gets up again.
+    needActions(actor, beat.kind === 'stand' && state.posture === 'lying' ? [] : BEAT_ACTOR_ACTIONS[beat.kind] || [], index);
     if (beat.start < state.busyUntil - 1e-9) add('BEAT_OVERLAP', `beat ${index + 1}`, `Beat ${index + 1} starts before ${actor.name}'s previous beat ends.`);
     // A prop is in one beat at a time for the whole of it, so a hand-over waits for the hand-off to finish.
     if (prop) {
       const reserved = propOf(beat.prop);
       if (beat.start < reserved.busyUntil - 1e-9) add('BEAT_OVERLAP', `beat ${index + 1}`, `Beat ${index + 1} starts before ${prop.name}'s previous beat ends.`);
     }
-    const seatedCheck = (wanted) => {
-      if (state.seated !== wanted) add('BEAT_POSTURE', `beat ${index + 1}`, `Beat ${index + 1}: ${actor.name} is ${state.seated ? 'seated; add a stand beat first' : 'not seated'}.`);
+    const needPosture = (...fine) => {
+      if (fine.includes(state.posture)) return;
+      const is = { standing: 'standing already', seated: 'seated; add a stand beat first', lying: 'lying down; add a stand beat first' }[state.posture];
+      add('BEAT_POSTURE', `beat ${index + 1}`, `Beat ${index + 1}: ${actor.name} is ${is}.`);
     };
+    const goTo = (spot) => { if (spot) [state.x, state.y] = spot.position; };
     if (beat.kind === 'walk_to') {
-      seatedCheck(false);
+      needPosture('standing');
       if (anchor) {
         const distance = Math.hypot(anchor.position[0] - state.x, anchor.position[1] - state.y);
         end = beat.start + Math.max(MIN_WALK_SECONDS, distance / (beat.speedMps ?? WALK_SPEED_MPS));
-        state.x = anchor.position[0];
-        state.y = anchor.position[1];
+        goTo(anchor);
       }
     } else if (beat.kind === 'sit') {
-      seatedCheck(false);
-      if (anchor) { state.x = anchor.position[0]; state.y = anchor.position[1]; }
-      state.seated = true;
+      needPosture('standing', 'lying');
+      goTo(anchor);
+      state.posture = 'seated';
+    } else if (beat.kind === 'lie') {
+      needPosture('standing', 'seated');
+      goTo(anchor);
+      state.posture = 'lying';
     } else if (beat.kind === 'stand') {
-      seatedCheck(true);
-      state.seated = false;
+      needPosture('seated', 'lying');
+      goTo(anchor);
+      state.posture = 'standing';
     } else if (prop) {
       const held = propOf(beat.prop);
       if (beat.kind === 'pick_up') {
-        seatedCheck(false);
+        needPosture('standing');
         if (state.holding) add('BEAT_HANDS_FULL', `beat ${index + 1}`, `Beat ${index + 1}: ${actor.name} already holds ${assets.get(state.holding)?.name ?? state.holding}.`);
         else if (held.heldBy) add('BEAT_PROP_HELD', `beat ${index + 1}`, `Beat ${index + 1}: ${prop.name} is already held.`);
         else { state.holding = beat.prop; held.heldBy = beat.actor; }
       } else if (state.holding !== beat.prop) {
         add('BEAT_NOT_HOLDING', `beat ${index + 1}`, `Beat ${index + 1}: ${actor.name} is not holding ${prop.name}; add a pick_up beat first.`);
       } else if (beat.kind === 'place_on') {
-        seatedCheck(false);
+        needPosture('standing');
         state.holding = null;
         held.heldBy = null;
       }

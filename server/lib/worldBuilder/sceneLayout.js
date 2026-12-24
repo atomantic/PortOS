@@ -9,10 +9,12 @@
  * front toward -Y (where the wide camera stands). Z is the height above the
  * floor or ground right there: an environment model's floor or land can rise,
  * and the kit stands everything on it (py/world/kit/land.py).
- * `rotationDeg` turns an asset about Z; 0 keeps the model's own front at -Y.
+ * `rotationDeg` turns an asset about Z; 0 keeps the model's own front at -Y. A `tip` leans it or lays it down first
+ * (sceneBoxes.js).
  */
 import { z } from '../schema/index.js';
 import { beatsSchema, planBeats, sceneAnchorId, sceneSlug } from './sceneBeats.js';
+import { TIP_SIDES, depthInto, placedBox } from './sceneBoxes.js';
 import { checkDirection, directionSchema } from './sceneDirection.js';
 
 export const WORLD_SCENE_SCHEMA = 1;
@@ -24,7 +26,7 @@ export const DEFAULT_ROOM = Object.freeze({ widthM: 6, depthM: 5, heightM: 2.8 }
 export const DEFAULT_CAMERA = Object.freeze({ cameraHeightM: 1.6, fovDeg: 50 });
 // How far an asset may sit off the floor or the asset under it before it reads as floating or buried.
 export const GROUND_TOLERANCE_M = 0.02;
-// Overlap below this depth on any axis is contact, not a collision.
+// Overlap below this depth is contact, not a collision.
 export const OVERLAP_TOLERANCE_M = 0.02;
 const GAP_M = 0.3;
 // In the open air new assets stand together within this many meters of the middle, not at a far edge of the place.
@@ -38,6 +40,8 @@ const size = z.object({ x: meters, y: meters, z: meters });
 
 export const placementSchema = z.object({
   slug, position: z.tuple([coordinate, coordinate, coordinate]), rotationDeg: z.number().finite().min(-360).max(360),
+  // How it leans or lies; none stands upright.
+  tip: z.object({ toward: z.enum(TIP_SIDES), deg: z.number().finite().min(0).max(180) }).nullish(),
 });
 export const anchorSchema = z.object({
   id: anchorId, label: z.string().max(120),
@@ -98,17 +102,6 @@ export const worldSceneSchema = z.object({
 export function catalogSize(dimensions) {
   if (!dimensions?.widthM || !dimensions?.depthM || !dimensions?.heightM) return null;
   return { x: dimensions.widthM, y: dimensions.depthM, z: dimensions.heightM };
-}
-
-/** The asset's footprint and height once turned: an axis-aligned box `{ min:[x,y,z], max:[x,y,z] }`. */
-export function placedBox(asset, placement) {
-  const turn = (placement.rotationDeg * Math.PI) / 180;
-  const cos = Math.abs(Math.cos(turn));
-  const sin = Math.abs(Math.sin(turn));
-  const halfX = (asset.sizeMeters.x * cos + asset.sizeMeters.y * sin) / 2;
-  const halfY = (asset.sizeMeters.x * sin + asset.sizeMeters.y * cos) / 2;
-  const [x, y, zz] = placement.position;
-  return { min: [x - halfX, y - halfY, zz], max: [x + halfX, y + halfY, zz + asset.sizeMeters.z] };
 }
 
 const overlapDepth = (a, b, axis) => Math.min(a.max[axis], b.max[axis]) - Math.max(a.min[axis], b.min[axis]);
@@ -183,9 +176,9 @@ export function checkSceneLayout(data) {
     if (!asset) { add('error', 'UNKNOWN_ASSET', placement.slug, `A placement names ${placement.slug}, which is not in the scene.`); continue; }
     if (seen.has(placement.slug)) { add('error', 'PLACED_TWICE', placement.slug, `${asset.name} is placed more than once.`); continue; }
     seen.add(placement.slug);
-    if (placement.slug !== room.shell) boxes.push({ asset, box: placedBox(asset, placement) });
+    if (placement.slug !== room.shell) boxes.push({ asset, placement, box: placedBox(asset, placement) });
     // The environment model is the room: it stands where the walls would, unturned.
-    else if (placement.position.some((n) => Math.abs(n) > GROUND_TOLERANCE_M) || placement.rotationDeg % 360 !== 0) {
+    else if (placement.position.some((n) => Math.abs(n) > GROUND_TOLERANCE_M) || placement.rotationDeg % 360 !== 0 || placement.tip) {
       add('error', 'SHELL_MOVED', placement.slug, `${asset.name} is the ${room.outdoors ? 'place' : 'room'} itself and must stand at the center, unturned.`);
     }
   }
@@ -218,7 +211,7 @@ export function checkSceneLayout(data) {
     for (let j = i + 1; j < boxes.length; j += 1) {
       const a = boxes[i];
       const b = boxes[j];
-      if ([0, 1, 2].every((axis) => overlapDepth(a.box, b.box, axis) > OVERLAP_TOLERANCE_M)) {
+      if (depthInto([a.asset, a.placement], [b.asset, b.placement]) > OVERLAP_TOLERANCE_M) {
         add('error', 'OVERLAP', `${a.asset.slug}+${b.asset.slug}`, `${a.asset.name} and ${b.asset.name} pass through each other.`);
       }
     }

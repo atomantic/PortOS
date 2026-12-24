@@ -61,7 +61,6 @@ export function buildDirectorPrompt(context, { findings = [], reviewFindings = [
     'You are directing how a 3D scene in Blender is shot and lit: its shots, their framing and camera moves, and its lighting.',
     ...sceneLines(context),
     `The scene's timeline is ${fixed(context.durationSec)} s long.`,
-    data.anchors.length ? `Anchors: ${data.anchors.map((a) => `${a.id} (${a.label}, at [${a.position.map(fixed).join(', ')}])`).join('; ')}.` : 'No anchors.',
     beats.length ? 'What happens (the beats, which you do not change):' : 'Nothing moves in the scene yet.',
     ...beats.map((b) => `- ${fixed(b.start)} to ${fixed(b.end)} s: ${b.kind} ${[b.actor, b.prop, b.anchor].filter(Boolean).join(' ')}`),
     `The scene's direction now: ${directionText(data)}`,

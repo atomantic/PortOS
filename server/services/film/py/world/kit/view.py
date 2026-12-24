@@ -41,8 +41,8 @@ def _views(entry, subjects):
         return [{"hand": hand, "lift": lift, "near": near} for hand in (1.0, -1.0) for lift in LIFTS_DEG for near in NEARER]
     off = layout.FRAMINGS[entry["kind"]][2]
     sides = []
-    for side in [subject["heading"] + hand * off for hand in (1.0, -1.0) for subject in subjects] + [
-            subjects[0]["heading"] + off + turn for turn in range(0, 360, STEP_DEG)]:
+    for side in [subject["front"] + hand * off for hand in (1.0, -1.0) for subject in subjects] + [
+            subjects[0]["front"] + off + turn for turn in range(0, 360, STEP_DEG)]:
         if all(layout.apart(side, other) > 3.0 for other in sides):
             sides.append(side)
     return [{"side": side, "lift": lift, "near": near, "body": max(layout.body_toward(subject, side) for subject in subjects)}

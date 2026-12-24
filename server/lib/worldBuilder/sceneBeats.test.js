@@ -92,6 +92,28 @@ describe('scene beats (#25622)', () => {
     expect(planBeats(withBeats([{ kind: 'use', prop: 'book', action: 'open', start: 1, repeat: 4 }])).end).toBe(5);
   });
 
+  it('lets a cast member lie down and get up, and asks whoever lies to stand up before anything done on their feet', () => {
+    const bed = (data) => ({ ...data, anchors: [...data.anchors, { id: 'bed', label: 'On the bed', position: [2, 0, 0.5], facingDeg: 0, slug: null }] });
+    const lie = { kind: 'lie', actor: 'reader', anchor: 'bed', start: 0 };
+    const plan = planBeats(withBeats([lie, { kind: 'stand', actor: 'reader', anchor: 'chair_seat', start: 3 }, { kind: 'walk_to', actor: 'reader', anchor: 'book_spot', start: 5 }], bed));
+    // The walk starts where they got up.
+    expect(plan).toMatchObject({ findings: [], beats: [{ end: 2 }, { end: 4.5 }, { end: Number((5 + Math.hypot(1, 0.4) / 1.2).toFixed(6)) }] });
+    expect(codes(withBeats([lie, { kind: 'sit', actor: 'reader', start: 2 }, { ...lie, toward: 'left', start: 4 }, { kind: 'stand', actor: 'reader', start: 6 }], bed))).toEqual([]);
+    for (const next of [{ kind: 'walk_to', actor: 'reader', anchor: 'shelf' }, { kind: 'pick_up', actor: 'reader', prop: 'book' }, lie]) {
+      expect(codes(withBeats([lie, { ...next, start: 2 }], bed)), next.kind).toEqual(['BEAT_POSTURE']);
+    }
+    expect(planBeats(withBeats([lie, { kind: 'walk_to', actor: 'reader', anchor: 'shelf', start: 2 }], bed)).findings[0].message).toBe('Beat 2: Reader is lying down; add a stand beat first.');
+    // One who lies there from the start gets up first; one who only leans just goes.
+    const from = (deg) => (data) => ({ ...data, placements: data.placements.map((p) => (p.slug === 'reader' ? { ...p, tip: { toward: 'back', deg } } : p)) });
+    const go = { kind: 'walk_to', actor: 'reader', anchor: 'shelf', start: 2 };
+    expect(codes(withBeats([go], from(90)))).toEqual(['BEAT_POSTURE']);
+    expect(codes(withBeats([{ kind: 'stand', actor: 'reader', start: 0 }, go], from(90)))).toEqual([]);
+    expect(codes(withBeats([go], from(20)))).toEqual([]);
+    // Lying down takes no action of the rig: a fish without a way to sit rolls over and back.
+    const fish = (data) => ({ ...data, assets: data.assets.map((a) => (a.slug === 'reader' ? { ...a, actions: ['walk'] } : a)) });
+    expect(codes(withBeats([{ kind: 'lie', actor: 'reader', toward: 'left', start: 0 }, { kind: 'stand', actor: 'reader', start: 3 }], fish))).toEqual([]);
+  });
+
   it('plays beats in time order whatever order the list holds them in', () => {
     const shuffled = beatScene();
     shuffled.beats = [...shuffled.beats].reverse();
@@ -110,5 +132,6 @@ describe('scene beats (#25622)', () => {
     expect(beatSchema.safeParse({ kind: 'dance', actor: 'reader', start: 0 }).success).toBe(false);
     expect(beatSchema.safeParse({ kind: 'sit', actor: 'reader', start: 0, mood: 'sad' }).success).toBe(false);
     expect(beatSchema.safeParse({ kind: 'walk_to', actor: 'reader', anchor: 'shelf', start: -1 }).success).toBe(false);
+    expect(beatSchema.safeParse({ kind: 'lie', actor: 'reader', toward: 'up', start: 0 }).success).toBe(false);
   });
 });

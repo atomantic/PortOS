@@ -103,25 +103,29 @@ export function sceneLines({ project, data, items }) {
   return [
     ...worldLines(project),
     ...placeLines(data.room),
-    'A placement\'s position is the center of the asset\'s footprint at its base. rotationDeg turns it about Z, counterclockwise from above: 0 faces its front toward -Y (the camera), 90 toward +X, 180 toward the back, -90 toward -X.',
-    'Assets (slug, name, type, size X by Y by Z when unturned, current placement, description):',
+    'A placement\'s position is the middle of the ground the asset covers, at its lowest point. rotationDeg turns it about Z, counterclockwise from above: 0 faces its front toward -Y (the camera), 90 toward +X, 180 toward the back, -90 toward -X.',
+    'An asset stands upright unless its placement has a tip, which tips it over toward one of its own sides before it is turned (its left is +X at rotationDeg 0): {"toward":"back","deg":90} lies on its back, toward "front" on its face, toward "left" or "right" on that side; 5 to 20 degrees lean, 180 is upside down. It rests on whatever is lowest then, and what lies on a slope goes with the slope.',
+    'Assets (slug, name, type, size X by Y by Z when upright and unturned, current placement, description):',
     ...data.assets.map((asset) => {
       const p = placed.get(asset.slug);
-      const where = p ? `at [${p.position.map(fixed).join(', ')}] turned ${p.rotationDeg}` : 'not placed';
+      const where = p ? `at [${p.position.map(fixed).join(', ')}] turned ${p.rotationDeg}${p.tip ? `, tipped ${fixed(p.tip.deg)} toward its ${p.tip.toward}` : ''}` : 'not placed';
       const text = describe(items.get(asset.catalogId));
       return `- ${asset.slug}: ${asset.name} (${asset.type}), ${fixed(asset.sizeMeters.x)} x ${fixed(asset.sizeMeters.y)} x ${fixed(asset.sizeMeters.z)} m, ${where}${text ? `. ${text}` : ''}`;
     }),
-    data.anchors.length ? `Current anchors: ${data.anchors.map((a) => a.id).join(', ')}.` : 'No anchors yet.',
+    ...(data.anchors.length ? [
+      'Anchors now (id, label, position, the way a figure there faces, the asset it belongs to):',
+      ...data.anchors.map((a) => `- ${a.id}: ${a.label}, at [${a.position.map(fixed).join(', ')}], facing ${a.facingDeg}${a.slug ? `, on ${a.slug}` : ''}`),
+    ] : ['No anchors yet.']),
   ];
 }
 
 const ARRANGE_ROOM = [
-  'Arrange the room as the environment images show and as such a place is really used: furniture against walls or where it would stand, facing the way it is used, chairs at their tables, things that sit on furniture resting on top of it, characters standing or sitting where they would be. Keep clear paths to walk.',
-  'Rules: place every asset exactly once; keep each inside the room; each stands on the floor (Z = 0) or exactly on top of another asset (Z = that asset\'s top); no two assets pass through each other.',
+  'Arrange the room as the environment images show and as such a place is really used: furniture against walls or where it would stand, facing the way it is used, chairs at their tables, things that sit on furniture resting on top of it, characters standing, sitting or lying where they would be. Keep clear paths to walk.',
+  'Rules: place every asset exactly once; keep each inside the room; each stands or lies on the floor (Z = 0) or exactly on top of another asset (Z = that asset\'s top); no two assets pass through each other.',
 ];
 const ARRANGE_OUTDOORS = [
   'Arrange the assets as the environment images show and as they would really be there: on ground that carries them or in the water they swim in, clear of the place\'s own rocks, hills and plants, facing what they are busy with, near enough to each other to share a picture. Keep clear paths to walk.',
-  'Rules: place every asset exactly once; each stands on the ground (Z = 0) or exactly on top of another asset (Z = that asset\'s top); a Z below 0 puts it partly into the ground or water, and only what flies or hangs has air under it; no two assets pass through each other.',
+  'Rules: place every asset exactly once; each stands or lies on the ground (Z = 0) or exactly on top of another asset (Z = that asset\'s top); a Z below 0 puts it partly into the ground or water, and only what flies or hangs has air under it; no two assets pass through each other.',
 ];
 
 /**
@@ -146,7 +150,7 @@ export function buildAssemblerPrompt(context, { layoutFindings = [], reviewFindi
     ] : []),
     ...(room.outdoors ? ARRANGE_OUTDOORS : ARRANGE_ROOM),
     ...(context.map ? ['Read where its water, open ground, rocks and plants are off the map, and take every position from it.'] : []),
-    'Anchors are named points the later stages aim at: where a character stands or sits to use something (in front of a shelf, at a chair), spots on surfaces where an item is put down, and where characters enter or wait. Give each an id in lowercase snake_case (such as desk_chair or shelf_front), a short label, a position (Z = 0 for a standing spot, the surface height for an item spot), facingDeg (the way a figure there faces, same convention as rotationDeg) and the slug of the asset it belongs to, or null. Keep anchors that still fit and add the ones the scene needs.',
+    'Anchors are named points the later stages aim at: where a character stands or sits to use something (in front of a shelf, at a chair), spots on surfaces where an item is put down, and where characters enter or wait. Give each an id in lowercase snake_case (such as desk_chair or shelf_front), a short label, a position (Z = 0 for a standing spot, below 0 for one in the water, as deep as whoever goes there stands or swims, the surface height for an item spot or a bed), facingDeg (the way a figure there faces, same convention as rotationDeg) and the slug of the asset it belongs to, or null. Keep anchors that still fit and add the ones the scene needs.',
     `You may also set the wide camera's height and field of view so the shot shows the ${room.outdoors ? 'place' : 'room'} as the environment's front view does.`,
     ...(plainWalls ? [
       'The room is plain, so you also build its shell as the environment images show: give "openings" for every door and window in the back, left and right walls (wall, kind, offsetM = its center along the wall from the wall\'s center, toward +X on the back wall and toward the back on the side walls, widthM, heightM, sillM = its bottom edge above the floor, 0 for a door), and "ceiling": true when the room has one. Keep the floor in front of each door clear.',
@@ -156,9 +160,9 @@ export function buildAssemblerPrompt(context, { layoutFindings = [], reviewFindi
     ...(context.brief ? ['', `The brief: ${context.brief}`] : []),
     ...(context.brief && context.data.anchors.length ? ['Keep what neither the brief nor a finding asks to change.'] : []),
     '',
-    `Answer with JSON only: {"placements":[{"slug":"…","position":[x,y,z],"rotationDeg":0}],"anchors":[{"id":"…","label":"…","position":[x,y,z],"facingDeg":0,"slug":"…"|null}],"camera":{"cameraHeightM":0,"fovDeg":0},${undecided || context.brief ? '"outdoors":true|false,' : ''}${
+    `Answer with JSON only: {"placements":[{"slug":"…","position":[x,y,z],"rotationDeg":0,"tip":{"toward":"front"|"back"|"left"|"right","deg":0}}],"anchors":[{"id":"…","label":"…","position":[x,y,z],"facingDeg":0,"slug":"…"|null}],"camera":{"cameraHeightM":0,"fovDeg":0},${undecided || context.brief ? '"outdoors":true|false,' : ''}${
       plainWalls ? '"openings":[{"wall":"back"|"left"|"right","kind":"door"|"window","offsetM":0,"widthM":0,"heightM":0,"sillM":0}],"ceiling":true,' : ''}"notes":"<one or two sentences on the arrangement>"}. ${
-      `Omit ${['camera', ...(!undecided && context.brief ? ['outdoors'] : []), ...(plainWalls ? ['openings', 'ceiling'] : [])].join(' or ')} to keep it as it is.`}`,
+      `Give a tip only to what does not stand upright. Omit ${['camera', ...(!undecided && context.brief ? ['outdoors'] : []), ...(plainWalls ? ['openings', 'ceiling'] : [])].join(' or ')} to keep it as it is.`}`,
   ].join('\n');
 }
 

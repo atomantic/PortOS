@@ -58,8 +58,9 @@ it('plays the beats PortOS checked, the same way at any frame', async () => {
   expect(at['9'].actors.reader.layers).toEqual([['sit', 1], ['carry', 0]]);
   expect(at['9'].props.book.actions).toEqual({ open: 1 });
   // Put on the shelf, closed, standing where the shelf anchor says.
-  expect(at['17.9'].props.book).toEqual({ heldBy: null, position: [-2, 2, 1], heading: 0, actions: { open: 0 } });
-  expect(at['17.9'].actors.reader.position).toEqual([-2, 2]);
+  expect(at['17.9'].props.book).toEqual({ heldBy: null, position: [-2, 2, 1], heading: 0, tip: null, actions: { open: 0 } });
+  // At the shelf, not up on it.
+  expect(at['17.9'].actors.reader).toMatchObject({ position: [-2, 2], up: 0, tip: null });
 }, PY_TEST_TIMEOUT_MS);
 
 it('turns the cast into the way it goes and faces, over a few frames', async () => {
@@ -93,4 +94,94 @@ it('plays a cast member\'s own action over its walk, again and again, then leave
   expect(layers('2.25')).toEqual([['talk', 1], ['walk', 0.25]]);
   expect(layers('5')).toEqual([['talk', 1]]);
   expect(['0.5', '1.75', '5'].map((t) => at[t].props.book.actions.open)).toEqual([0.5, 0.25, 0]);
+}, PY_TEST_TIMEOUT_MS);
+
+it('lies down and gets up again, through a seat when the rig can sit, on the bed and beside it', async () => {
+  const scene = beatScene();
+  const anchors = [...scene.anchors, { id: 'bed', label: 'On the bed', position: [2, 0, 0.5], facingDeg: 90, slug: null }];
+  const beats = [
+    { kind: 'lie', actor: 'reader', anchor: 'bed', start: 0 },
+    { kind: 'stand', actor: 'reader', anchor: 'book_spot', start: 3, seconds: 2 },
+    { kind: 'lie', actor: 'reader', toward: 'left', start: 6 },
+    { kind: 'sit', actor: 'reader', start: 9, seconds: 1 },
+  ];
+  const times = [0, 1, 2, 4, 5, 8, 10];
+  const { at } = await play({ ...scene, anchors, beats }, times);
+  const reader = (t) => at[t].actors.reader;
+  expect(reader(0)).toMatchObject({ position: [-2, -1], up: 0, tip: null, layers: [] });
+  // Halfway they sit on the edge of the bed; then they lie on it.
+  expect(reader(1)).toMatchObject({ up: 0.25, tip: null, layers: [['sit', 1]] });
+  expect(reader(2)).toEqual({ position: [2, 0], up: 0.5, heading: 90, tip: { toward: 'back', deg: 90, share: 1 }, layers: [] });
+  expect(reader(4)).toMatchObject({ tip: null, layers: [['sit', 1]] });
+  expect(reader(5)).toEqual({ position: [1, 0.4], up: 0, heading: 180, tip: null, layers: [] });
+  expect(reader(8)).toMatchObject({ position: [1, 0.4], tip: { toward: 'left', deg: 90, share: 1 } });
+  expect(reader(10)).toMatchObject({ tip: null, layers: [['sit', 1]] });
+
+  // A fish has no way to sit: it rolls over in one go.
+  const fish = scene.assets.map((asset) => (asset.slug === 'reader' ? { ...asset, actions: ['walk'] } : asset));
+  const rolled = await play({ ...scene, assets: fish, beats: [beats[2], { kind: 'stand', actor: 'reader', start: 9, seconds: 2 }] }, [7, 10]);
+  for (const t of [7, 10]) expect(rolled.at[t].actors.reader).toMatchObject({ tip: { toward: 'left', deg: 45, share: 0.5 }, layers: [] });
+}, PY_TEST_TIMEOUT_MS);
+
+it('starts as the scene was arranged: lying, leaning or in the water, and comes out of it onto the beach', async () => {
+  const scene = beatScene();
+  const placed = (reader, book = {}) => scene.placements.map((p) => ({ ...p, ...(p.slug === 'reader' ? reader : p.slug === 'book' ? book : {}) }));
+  const waded = { ...scene.anchors[0], id: 'shallows', position: [-2, 2, -0.6] };
+  const [down, leaning] = [{ toward: 'back', deg: 90 }, { toward: 'left', deg: 20 }];
+
+  const wet = await play({
+    ...scene, anchors: [...scene.anchors, waded], placements: placed({ position: [-2, -1, -0.4], tip: leaning }, { tip: down }),
+    beats: [
+      { kind: 'walk_to', actor: 'reader', anchor: 'book_spot', start: 1 },
+      { kind: 'pick_up', actor: 'reader', prop: 'book', start: 4, seconds: 1 },
+      { kind: 'place_on', actor: 'reader', prop: 'book', anchor: 'shelf', start: 6, seconds: 1 },
+      { kind: 'walk_to', actor: 'reader', anchor: 'shallows', start: 8 },
+    ],
+  }, [0, 1.4, 3.9, 5, 7, 12]);
+  const { reader } = wet.at[0].actors;
+  expect(reader).toMatchObject({ up: -0.4, tip: { ...leaning, share: 1 } });
+  // They straighten as they set off, and are out of the water at an anchor on the sand.
+  expect(wet.at['1.4'].actors.reader.tip).toBeNull();
+  expect(wet.at['1.4'].actors.reader.up).toBeGreaterThan(-0.4);
+  expect(wet.at['3.9'].actors.reader.up).toBe(0);
+  expect(wet.at[12].actors.reader).toMatchObject({ position: [-2, 2], up: -0.6 });
+  // The book lies as it was placed, is held upright and lies again where it is put down.
+  expect([0, 5, 7].map((t) => wet.at[t].props.book.tip)).toEqual([down, null, down]);
+
+  const table = await play({
+    ...scene, placements: placed({ position: [-2, -1, 0.7], tip: down }),
+    beats: [{ kind: 'stand', actor: 'reader', start: 1, seconds: 2 }],
+  }, [0, 3]);
+  expect(table.at[0].actors.reader).toMatchObject({ up: 0.7, tip: { ...down, share: 1 } });
+  expect(table.at[3].actors.reader).toMatchObject({ position: [-2, -1], up: 0, tip: null });
+}, PY_TEST_TIMEOUT_MS);
+
+const SLOPE_SCRIPT = `
+import json, math, sys
+sys.path.insert(0, sys.argv[1])
+from portos_film import actions
+body = {"x": 1.0, "y": 2.0, "z": 0.5}
+rising = lambda x, y: 3.0 + 0.1 * x + 0.2 * y
+grounds = {
+    "level": lambda x, y: 4.0,
+    "hill": rising,
+    # A tall stone under one corner of the box, and a hollow under its middle.
+    "stone": lambda x, y: rising(x, y) + (5.0 if x > 0.4 and y > 0.9 else 0.0),
+    "hollow": lambda x, y: 0.1 * (x * x + y * y),
+}
+print(json.dumps({"%s/%d" % (name, heading): actions.slope(ground, 0.0, 0.0, heading, body) for name, ground in grounds.items() for heading in (0, 90)}))
+`;
+
+it('finds the slope under something that lies on the ground, the way it is turned, and is not thrown by a stone', async () => {
+  const { stdout } = await promisify(execFile)(resolveTestPython(), ['-I', '-c', SLOPE_SCRIPT, PY], { timeout: PY_SUBPROCESS_TIMEOUT_MS });
+  const out = JSON.parse(stdout);
+  const close = (name, [left, back, over]) => out[name].forEach((n, i) => expect(n, name).toBeCloseTo([left, back, over][i], 6));
+  close('level/0', [0, 0, 0]);
+  // Up to its left (+X) and its back (+Y); a quarter turn on, its left is +Y and its back is -X.
+  close('hill/0', [0.1, 0.2, 0]);
+  close('hill/90', [0.2, -0.1, 0]);
+  expect(out['stone/0'][0]).toBeLessThan(0.25);
+  expect(out['stone/0'][1]).toBeLessThan(0.35);
+  // In a hollow it rests on what is under its ends, over the ground in the middle.
+  expect(out['hollow/0'][2]).toBeGreaterThan(0.03);
 }, PY_TEST_TIMEOUT_MS);

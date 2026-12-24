@@ -16,6 +16,7 @@ import { useWorldScene } from './useWorldScene.js';
 const fixed = (n) => Number(n.toFixed(2));
 const list = (words) => new Intl.ListFormat('en').format(words);
 const sizeText = (s) => `${fixed(s.x)} × ${fixed(s.y)} × ${fixed(s.z)} m`;
+const tipText = ({ toward, deg }) => (deg > 170 ? 'upside down' : deg > 80 && deg < 100 ? `lying on its ${toward}` : `tipped ${fixed(deg)}° toward its ${toward}`);
 
 /**
  * The world's scene (#25621): its pictures, how the models are arranged and what happens. It is a
@@ -142,7 +143,7 @@ export default function WorldSceneTab({ project, layout, action, onSaved }) {
           </div>
         )}
         <SceneAsk {...ask} {...layout} kind="assemble" icon={LayoutGrid} optional tone={arranged ? 'secondary' : 'primary'}
-          label={arranged ? 'What should change? (optional)' : 'Where should things be? (optional)'} example={placeable.length > 1 ? `${placeable[0].name} is next to ${placeable[1].name} and faces the camera.` : 'In the middle, facing the camera.'}
+          label={arranged ? 'What should change? (optional)' : 'Where should things be? (optional)'} example={star && other ? `${star.name} is next to ${other.name} and faces the camera.` : placeable.length > 1 ? `${placeable[0].name} is next to ${placeable[1].name}.` : 'In the middle, facing the camera.'}
           button={arranged ? 'Arrange again' : 'Arrange the scene'} />
       </SceneSection>
 
@@ -232,7 +233,7 @@ function Measurements({ scene: { room, assets, anchors } }) {
           {place}. The wide camera is {fixed(room.cameraHeightM)} m up and sees {room.fovDeg}°.
         </p>
         <ul className="space-y-0.5" aria-label="Sizes and positions">{assets.map((a) => (
-          <li key={a.slug}>{a.name}: {sizeText(a.sizeMeters)}, {a.placement ? `at ${spot(a.placement.position)}${a.placement.rotationDeg ? `, turned ${a.placement.rotationDeg}°` : ''}` : 'not placed'}</li>
+          <li key={a.slug}>{a.name}: {sizeText(a.sizeMeters)}, {a.placement ? `at ${spot(a.placement.position)}${a.placement.rotationDeg ? `, turned ${a.placement.rotationDeg}°` : ''}${a.placement.tip ? `, ${tipText(a.placement.tip)}` : ''}` : 'not placed'}</li>
         ))}</ul>
         {anchors.length > 0 && <ul className="space-y-0.5" aria-label="Named spots">{anchors.map((a) => (
           <li key={a.id}>{a.label} ({a.id}): at {spot(a.position)}, facing {a.facingDeg}°</li>
@@ -285,7 +286,7 @@ function ShareScene({ project, filmId, sceneReady }) {
   );
 }
 
-const BEAT_VERBS = { walk_to: 'goes to', sit: 'sits', stand: 'stands up', pick_up: 'picks up', place_on: 'puts down', read: 'reads' };
+const BEAT_VERBS = { walk_to: 'goes to', sit: 'sits', lie: 'lies down', stand: 'stands up', pick_up: 'picks up', place_on: 'puts down', read: 'reads' };
 
 /** One beat in a sentence, with each asset's name and each spot's label (`names` holds a spot as "at <id>"). */
 function beatText(beat, names) {

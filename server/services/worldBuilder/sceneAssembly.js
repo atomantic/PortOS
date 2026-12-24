@@ -538,7 +538,8 @@ export const applyWorldLayout = (projectId, layout, { expectedRevision, signal }
       ...data.room, ...(layout.camera || {}), ...(layout.outdoors !== undefined ? { outdoors: layout.outdoors } : {}),
       ...(layout.openings ? { openings: layout.openings } : {}), ...(layout.ceiling !== undefined ? { ceiling: layout.ceiling } : {}),
     },
-    placements: layout.placements,
+    // What stands upright has no tip, however the answer says so.
+    placements: layout.placements.map(({ tip, ...placement }) => (tip?.deg ? { ...placement, tip } : placement)),
     anchors: layout.anchors,
   });
   if (!parsed.success) {

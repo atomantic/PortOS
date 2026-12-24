@@ -427,11 +427,12 @@ describe('World Builder scene', () => {
     const lamp = { slug: 'desk-lamp', position: [-1, 1.1, 0.75], rotationDeg: 0 };
     const anchors = [{ id: 'desk_chair', label: 'Desk chair', position: [-1, 0.5, 0], facingDeg: 180, slug: 'writing-desk' }];
     const door = { wall: 'left', kind: 'door', offsetM: 0, widthM: 0.9, heightM: 2.1, sillM: 0 };
+    const fallen = { ...lamp, position: [1, 1.1, 0.75], tip: { toward: 'left', deg: 90 } };
     const answers = [
       { text: JSON.stringify({ placements: [desk([-1, 1, 0]), { ...lamp, position: [-1, 1, 0] }], anchors, notes: 'Desk by the back wall.' }) },
       { text: JSON.stringify({ placements: [desk([-1, 1, 0]), lamp], anchors, camera: { fovDeg: 45 }, notes: 'Lamp on the desk.' }) },
       { text: JSON.stringify({ verdict: 'needs-work', findings: [{ severity: 'major', target: 'writing-desk', summary: 'The desk faces the wall.', suggestedFix: 'Turn it to face the room.' }] }) },
-      { text: JSON.stringify({ placements: [desk([1, 1, 0], 0), { ...lamp, position: [1, 1.1, 0.75] }], anchors: [{ ...anchors[0], position: [1, 0.5, 0] }], openings: [door], ceiling: true }) },
+      { text: JSON.stringify({ placements: [{ ...desk([1, 1, 0], 0), tip: null }, fallen], anchors: [{ ...anchors[0], position: [1, 0.5, 0] }], openings: [door], ceiling: true }) },
       { text: JSON.stringify({ verdict: 'pass', findings: [] }) },
     ];
     const prompts = [];
@@ -467,7 +468,9 @@ describe('World Builder scene', () => {
     }
     expect(prompts[3].prompt).toContain('Image 2: your last layout, Wide render');
     const data = await worldJson();
-    expect(data.placements).toEqual([desk([1, 1, 0], 0), { ...lamp, position: [1, 1.1, 0.75] }]);
+    // The lamp lies on the desk, and what stands upright says nothing about it.
+    expect(data.placements).toEqual([desk([1, 1, 0], 0), fallen]);
+    expect(prompts[4].prompt).toMatch(/desk-lamp: .* at \[1, 1\.1, 0\.75\] turned 0, tipped 90 toward its left/);
     expect(data.anchors.map((a) => a.position)).toEqual([[1, 0.5, 0]]);
     expect(data.room.fovDeg).toBe(45);
     // The plain room's shell: asked for from the first prompt, and the door and ceiling the last layout gave.
@@ -642,7 +645,7 @@ describe('World Builder scene', () => {
       expect(run, JSON.stringify(run)).toMatchObject({ status: 'complete', verdict: 'pass' });
       expect(run.attempts.map((a) => [a.attempt, a.saved, a.changed])).toEqual([[1, false, true], [2, true, false]]);
       expect(prompts[0]).toContain('No anchors yet.');
-      expect(prompts[1]).toContain('Current anchors: user_spot.');
+      expect(prompts[1]).toContain('- user_spot: Set by hand, at [1, -1, 0], facing 0');
       expect((await worldJson()).anchors).toEqual([userSpot]);
     });
 
