@@ -46,9 +46,9 @@ repository bare: run `git config --file <repo>/.git/config core.bare false`, the
 
 The repository hygiene stage fails on unreferenced modules, unreadable source and stale declared loads. A focused run skips it when every changed file is outside `server/`, `client/src/`, `scripts/`, `autofixer/`, `browser/` and `lib/` or is a test that still exists; `--full` always runs it. On macOS it takes the shared slot described below.
 
-The focused plan (`--tests`) selects changed suites, sibling tests, bounded selectors
-within two static, dynamic or mock import hops, and suites that name changed
-non-module inputs. Changes to sources listed in the schema parity fixture, the
+The focused plan (`--tests`) selects changed suites, sibling tests, suites that state
+wording the change removes, bounded selectors within two static, dynamic or mock import
+hops, and suites that name changed non-module inputs. Changes to sources listed in the schema parity fixture, the
 schema implementation directory, or the parity fixture directory select the
 schema parity suite outside the related-suite caps. Changed files known only by
 name (Python under `scripts/` or `server/`, shell, PowerShell and cmd scripts
@@ -63,9 +63,10 @@ ones kept are ranked by likelihood of breaking: first suites that factory-mock a
 module the changed source imports, then suites in its directory, then the rest.
 The skipped line names the `vitest related --run` command that runs the
 dropped suites. When the caps would leave 30 or fewer suites unrun in total,
-they all run instead of being reported. A client change that reaches six or
+they all run instead of being reported. A client module that reaches six or
 fewer pages (directly or through other modules) also selects those pages' own
-`<Page>.*test.*` suites; a module more widely shared than that selects none.
+`<Page>.*test.*` suites; one more widely shared than that selects none. One that
+only a single page uses also selects that page's slow suites.
 
 Client real-Chromium suites (`client/**/*.browser.test.js`) are reported apart
 from the cross-workspace browser suites. An edited one runs in its own stage, or

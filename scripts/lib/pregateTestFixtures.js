@@ -25,7 +25,7 @@ export const PREGATE_CLI_FILES = [
   'lib/trackedFiles.js', 'lib/gitWorktree.js', 'scripts/lib/browserSuites.js', 'scripts/lib/sourceTokens.js',
   'scripts/lib/workspaceDependencies.js', 'scripts/lib/pregateTreeStability.js', 'scripts/lib/pregateGitState.js',
   'scripts/lib/pregateProcessGroup.js', 'scripts/lib/pregateTestSlot.js', 'scripts/lib/pregateStages.js', 'scripts/lib/pregateFocusedPlan.js',
-  'scripts/lib/nearestTests.js', 'scripts/lib/testMemoSharding.js',
+  'scripts/lib/nearestTests.js', 'scripts/lib/removedWording.js', 'scripts/lib/testMemoSharding.js',
   'scripts/lib/guardBudget.js', 'scripts/lib/actionlint.js', 'scripts/run-actionlint.js',
   'scripts/lib/shellcheck.js', 'scripts/lib/compositeActions.js', 'scripts/run-shellcheck.js',
   'scripts/lib/ruff.js', 'scripts/run-ruff.js', 'ruff.toml', 'scripts/lib/testChrome.js',

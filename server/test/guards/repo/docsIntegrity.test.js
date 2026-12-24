@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, lstatSync, statSync } from 'node:fs';
 import { basename, dirname, join, posix, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { readGitObjects } from '../../../../lib/gitWorktree.js';
 import { ROOT_INSTRUCTION_MAX_BYTES, NESTED_INSTRUCTION_MAX_BYTES } from '../../../lib/agent/agentInstructionsFile.js';
 import { ALWAYS_PUBLIC_API_PATHS } from '../../../lib/apiAccessPolicy.js';
 import { getApiRouteCatalog } from '../../../lib/apiRouteGraph.js';
@@ -99,30 +100,6 @@ const DUAL_NAME_IMPLEMENTATION = [
   GUARD_PATH,
 ];
 
-/**
- * `git cat-file --batch` (or `--batch-check`) over `specs` in one process: a Map
- * from each spec to its object's content (or its `<sha> <type> <size>` header),
- * or null when git reports it missing. One spawn instead of one per file.
- */
-const catFileBatch = (specs, { check = false } = {}) => {
-  const out = execFileSync('git', ['cat-file', check ? '--batch-check' : '--batch'], {
-    cwd: REPO_ROOT, input: specs.map((spec) => `${spec}\n`).join(''), maxBuffer: 64 * 1024 * 1024,
-  });
-  const found = new Map();
-  let at = 0;
-  for (const spec of specs) {
-    const eol = out.indexOf(10, at);
-    const header = out.toString('utf8', at, eol);
-    at = eol + 1;
-    if (header.endsWith(' missing')) { found.set(spec, null); continue; }
-    if (check) { found.set(spec, header); continue; }
-    const size = Number(header.split(' ')[2]);
-    found.set(spec, out.toString('utf8', at, at + size));
-    at += size + 1;
-  }
-  return found;
-};
-
 // These two full-tree greps benefit from parallel reads without starting one
 // Git worker per logical core while the other guard groups are also running.
 const TREE_GREP_THREADS = '--threads=4';
@@ -183,7 +160,7 @@ describe('agent-instructions files (#4852)', () => {
 
     // Use the same comparison commit and fail-closed lookup as import growth.
     const baseSha = resolveImportGrowthBase({ repoRoot: REPO_ROOT }).sha;
-    const baseHeaders = catFileBatch(tracked.map((file) => `${baseSha}:${file}`), { check: true });
+    const baseHeaders = readGitObjects(REPO_ROOT, tracked.map((file) => `${baseSha}:${file}`), { check: true });
     const baseSizeOf = (file) => {
       const header = baseHeaders.get(`${baseSha}:${file}`);
       return header ? Number(header.split(' ')[2]) : 0;
@@ -242,7 +219,7 @@ describe('agent-instructions files (#4852)', () => {
 
     // The blob content IS the link target; a Windows checkout without symlink
     // support materializes a text file, so the disk entry can't be trusted.
-    const targets = catFileBatch(links.map((link) => `:${link}`));
+    const targets = readGitObjects(REPO_ROOT, links.map((link) => `:${link}`));
     const dangling = links.filter((link) => {
       const target = targets.get(`:${link}`);
       if (!submoduleReady && target.includes('lib/slashdo/')) return false;
@@ -267,7 +244,7 @@ describe('agent-instructions files (#4852)', () => {
     expect(links).toEqual(commands.map((command) => `${directory}/${basename(command)}`));
 
     const specs = links.map((link) => `:${link}`);
-    const targets = catFileBatch(specs);
+    const targets = readGitObjects(REPO_ROOT, specs);
     expect(specs.map((spec) => targets.get(spec)))
       .toEqual(commands.map((command) => `../../../${submodule}/${command}`));
   });

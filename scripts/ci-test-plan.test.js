@@ -188,6 +188,39 @@ it('recognizes a release only when a commit changes the root version', () => {
   }
 });
 
+it('runs the test that states a message a pull request rewords, however far away it is', () => {
+  const root = mkdtempSync(join(tmpdir(), 'portos-ci-wording-'));
+  const planner = fileURLToPath(new URL('./ci-test-plan.js', import.meta.url));
+  const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim();
+  const write = (path, body) => {
+    mkdirSync(dirname(join(root, path)), { recursive: true });
+    writeFileSync(join(root, path), body);
+  };
+  const commit = () => {
+    git('add', '--all');
+    git('-c', 'user.name=Example Contributor', '-c', 'user.email=contributor@example.com',
+      '-c', 'commit.gpgsign=false', 'commit', '-qm', 'fixture');
+    return git('rev-parse', 'HEAD');
+  };
+  try {
+    git('init', '-q');
+    git('config', 'core.hooksPath', join(root, 'empty-hooks'));
+    write('server/services/printer.js', "export const hint = 'The printer is offline. Check its cable.';\n");
+    write('server/routes/stating.test.js', 'export const pattern = /printer is offline/i;\n');
+    write('server/routes/other.test.js', 'export const pattern = /printer is busy/i;\n');
+    const base = commit();
+    write('server/services/printer.js', "export const hint = 'Turn the printer on.';\n");
+    commit();
+    const plan = JSON.parse(execFileSync(process.execPath, [planner], {
+      cwd: root, encoding: 'utf8', stdio: PLANNER_STDIO,
+      env: { ...process.env, CI_BASE_SHA: base, CI_FORCE_FULL: 'false', CI_EVENT_TIER: 'pr', GITHUB_OUTPUT: '' },
+    }));
+    expect(plan.server_files).toEqual(['server/routes/stating.test.js']);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
 it('preserves Git-quoted source and contract paths through the planner CLI', () => {
   const root = mkdtempSync(join(tmpdir(), 'portos-ci-paths-'));
   const planner = fileURLToPath(new URL('./ci-test-plan.js', import.meta.url));

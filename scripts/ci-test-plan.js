@@ -26,7 +26,7 @@ import {
   FULL_SUITE_SHARDS, MAX_TARGETED_TEST_FILES, PR_DB_TEST_FILES, emitGitHubPlan, reachCount, runnerShardCount, shardIndexes,
   suiteReasonsFor,
 } from './lib/ciPlanOutput.js';
-import { collectPlanInputs } from './lib/ciPlanInputs.js';
+import { collectPlanInputs, collectPreviousTexts } from './lib/ciPlanInputs.js';
 import { DEPENDENCY_MANIFEST_RE, macosDependencyRisk } from './lib/ciPlanDependencies.js';
 import { selectShellFiles } from './lib/shellcheck.js';
 import { changedReleaseVersion } from './release-version-change.js';
@@ -711,8 +711,10 @@ async function main() {
   };
   if (ciTier === 'pr' && !forceFull) {
     const { nearestTests } = await import('./lib/nearestTests.js');
+    const cwd = process.cwd();
+    const previousTexts = collectPreviousTexts(changedFiles, { cwd, baseSha: base });
     ({ tests: options.nearestTests } = await nearestTests(trackedFiles, changedFiles, undefined,
-      { pathContractTests, workingTreeFiles: [], database: true, cwd: process.cwd() }));
+      { pathContractTests, previousTexts, workingTreeFiles: [], database: true, cwd }));
   }
   let plan = buildCiTestPlan(changedFiles, options);
   if (plan.server.mode === 'related' && plan.shards.server.length === 1) {

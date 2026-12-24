@@ -43,12 +43,16 @@ changed tests, the contracts and the guards, then adds the nearest tests from
 `scripts/lib/nearestTests.js` until a suite's one runner is full
 (`MAX_TARGETED_TEST_FILES`, and `PR_DB_TEST_FILES` for the serial database suite).
 It reads no module graph: `git grep` narrows the files that can name a changed one,
-and quoted relative paths decide. An unknown, deleted or widely imported file does
-not widen the plan. `ci.yml`, its composite actions, dependency manifests and test,
-lint or build configuration still require full CI. A manifest or configuration
-change needs only its own workspace's suite when the whole diff is inside `client/`,
-or inside `server/` but not `server/lib/`. DB adapter, schema, migration and restore
-paths also select the live restore probe against `portos_test`.
+and quoted relative paths decide. `scripts/lib/removedWording.js` compares each
+changed module with the base commit and adds the tests that state a message, a label
+or a reason code none of them holds any more, at any import distance. A client module
+that only one page uses counts as part of that page, so all of the page's suites run.
+An unknown, deleted or widely imported file does not widen the plan. `ci.yml`, its
+composite actions, dependency manifests and test, lint or build configuration still
+require full CI. A manifest or configuration change needs only its own workspace's
+suite when the whole diff is inside `client/`, or inside `server/` but not
+`server/lib/`. DB adapter, schema, migration and restore paths also select the live
+restore probe against `portos_test`.
 
 The push to `main` runs every test in both primary suites.
 

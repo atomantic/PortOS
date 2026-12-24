@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { nearestTests, RELATED_SUITE_CAP } from './nearestTests.js';
-import { SERVER_HEAVY_SHARD_OWNERS } from './testMemoSharding.js';
+import { CLIENT_HEAVY_SHARD_OWNERS, SERVER_HEAVY_SHARD_OWNERS } from './testMemoSharding.js';
 
 // The import hops, caps and page owners are proven through the local plan in pregateFocusedPlan.test.js.
 const select = async (files, changed, options) => {
@@ -29,6 +29,18 @@ describe('nearestTests', () => {
     expect((await select(files, [owner])).tests).toEqual([slow]);
   });
 
+  it('counts a module that only one page uses as part of that page, whose slow suites run ahead of the importers', async () => {
+    const slow = Object.keys(CLIENT_HEAVY_SHARD_OWNERS).find((path) => /^client\/src\/pages\/[^/.]+\.test\.jsx$/.test(path));
+    const page = slow.replace('.test.jsx', '.jsx');
+    const part = 'client/src/components/Part.jsx';
+    const importer = 'client/src/components/frame.test.jsx';
+    const using = "import Part from '../components/Part';";
+    const files = { [part]: '', [importer]: "import Part from './Part';", [page]: using, [page.replace('.jsx', '.testFixtures.jsx')]: using, [slow]: '' };
+    const run = async (tree) => (await nearestTests(Object.keys(tree), [part], (path) => tree[path] ?? null)).tests;
+    expect(await run(files)).toEqual([slow, importer]);
+    expect(await run({ ...files, 'client/src/pages/SecondPage.jsx': using })).toEqual([importer]);
+  });
+
   it('adds the tests that spell a file without importing it, up to a cap for a module', async () => {
     const readers = Array.from({ length: RELATED_SUITE_CAP + 40 }, (_, i) => `server/lib/reader${String(i).padStart(2, '0')}.test.js`);
     const planner = 'scripts/ci-test-plan.test.js';
@@ -42,6 +54,21 @@ describe('nearestTests', () => {
     expect(module.relatedOverflow).toEqual([{ source: 'server/lib/store.js', count: 40, hop: 'name' }]);
     // The planner's own suite names many paths as examples; it joins only for the tooling it tests.
     expect((await select(files, ['scripts/lib/ciPlanRules.js'], naming('scripts/lib/ciPlanRules.js'))).tests).toContain(planner);
+  });
+
+  it('puts the suites that state wording a change removes ahead of its importers, at any distance, up to a cap', async () => {
+    const source = 'server/services/printer.js';
+    const suites = (dir, count, text) => Object.fromEntries(Array.from({ length: count }, (_, i) => [`server/${dir}/s${String(i).padStart(2, '0')}.test.js`, text(i)]));
+    const stating = suites('far', RELATED_SUITE_CAP + 40, (i) => `toThrow('Tray ${i} is out of paper')`);
+    const importing = suites('near', 3, () => "import '../services/printer.js';");
+    const files = { [source]: 'export const texts = [];', ...importing, ...stating };
+    const previousTexts = new Map([[source, `export const texts = [${Object.keys(stating).map((_, i) => `'Tray ${i} is out of paper'`)}];`]]);
+    const run = (options) => nearestTests(Object.keys(files), [source], (path) => files[path] ?? null, options);
+
+    const { tests, relatedOverflow } = await run({ previousTexts });
+    expect(tests).toEqual([...Object.keys(stating).slice(0, RELATED_SUITE_CAP), ...Object.keys(importing)]);
+    expect(relatedOverflow).toEqual([{ source: 'removed wording', count: 40, hop: 'text' }]);
+    expect((await run()).tests).toEqual(Object.keys(importing));
   });
 
   it('selects database suites only on request, and gives them their own share of a cap', async () => {
