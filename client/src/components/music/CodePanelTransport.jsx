@@ -10,7 +10,7 @@ import StudioDeck from './studio/StudioDeck';
 import { FIELD_CLASS, GHOST_BTN, LABEL_CLASS, PRIMARY_BTN } from './designerStyles';
 
 import { LANGUAGES, TAKE_SEC } from './codePanelLanguages';
-import { selectErrorLine } from './CodePanelEditor';
+import { goToLine } from './CodePanelEditor';
 
 function FrameTransport({ frame, language, lang, hasCode, savePhase, studio, lengthField, saveButton, takeLength }) {
   const { frameRef, frameReady, frameState, frameTimeline, controls, paletteWarning } = frame;
@@ -82,8 +82,7 @@ function ScoreTransport({ score, trackId, onGuide, visual, onFocusLane, busy, di
           const section = findStudioSections(shown, laneNames).find((item) => item.name === name);
           const editor = editorRef.current;
           if (!section || !editor) { toast.error('No separate declaration for this lane'); return; }
-          editor.focus();
-          selectErrorLine(editor, section.startLine + 1);
+          goToLine(editor, section.startLine + 1);
         }}
         onEditWindows={editWindows}
         canEditWindows={canEditWindows}
