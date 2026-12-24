@@ -126,13 +126,14 @@ export async function withCreativeTwinBriefing(prompt) {
  * filenames actually landed in the context (including one that was truncated),
  * how many documents were left out, and whether the budget shortened anything
  * (`truncated`, `chars` sent of the `limit`) so callers can tell the user.
- * `documentsUsed` is the real set, not every enabled document.
+ * `documentsUsed` is the real set, not every enabled document. `firstDocument`
+ * names the file that must not be the one the budget leaves out.
  */
 export async function getDigitalTwinContextWithDocs(options = {}) {
   // Callers decide whether the twin belongs in their prompt; CoS agents get it
   // only when their task opted in (task.metadata.includeDigitalTwin).
   const {
-    maxTokens: requestedMaxTokens, personaId, includePrivacyContext = true, preferCreativeDocuments = false
+    maxTokens: requestedMaxTokens, personaId, includePrivacyContext = true, preferCreativeDocuments = false, firstDocument
   } = options;
   const meta = await loadMeta();
   // Explicit caller override wins; otherwise the saved Digital Twin setting governs.
@@ -149,6 +150,10 @@ export async function getDigitalTwinContextWithDocs(options = {}) {
   const docs = meta.documents
     .filter(d => d.enabled && d.category !== 'behavioral')
     .sort((a, b) => {
+      if (firstDocument && a.filename !== b.filename) {
+        if (a.filename === firstDocument) return -1;
+        if (b.filename === firstDocument) return 1;
+      }
       // Aesthetic Preferences is a creative document. Give creative documents
       // space before general identity material fills the briefing.
       if (preferCreativeDocuments) {

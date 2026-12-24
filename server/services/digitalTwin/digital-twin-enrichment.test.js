@@ -3,6 +3,7 @@ import { atomicWrite } from '../../lib/fileUtils.js';
 import { ENRICHMENT_CATEGORIES, SCALE_QUESTIONS } from './digital-twin-constants.js';
 import { readFile } from 'node:fs/promises';
 import { analyzeEnrichmentList, generateEnrichmentQuestion, processEnrichmentAnswer } from './digital-twin-enrichment.js';
+import { getDigitalTwinContextWithDocs } from './digital-twin-context.js';
 import { callProviderAI } from './digital-twin-helpers.js';
 import { loadMeta, saveMeta } from './digital-twin-meta.js';
 import { buildPrompt } from '../promptService.js';
@@ -12,7 +13,7 @@ vi.mock('node:fs/promises', () => ({ readFile: vi.fn(async () => '# Existing con
 vi.mock('../../lib/backupSnapshotBoundary.js', () => ({ withBackupAssetPublication: run => run() }));
 vi.mock('../../lib/fileUtils.js', () => ({ atomicWrite: vi.fn() }));
 vi.mock('./digital-twin-analysis.js', async (original) => ({ applyConfidenceDimensions: (await original()).applyConfidenceDimensions, refreshLocalConfidence: vi.fn() }));
-vi.mock('./digital-twin-context.js', () => ({ getDigitalTwinContextWithDocs: async () => ({ content: 'Sample context', truncated: false, chars: 14, limit: 8000, documentsUsed: [], documentsOmitted: 0 }) }));
+vi.mock('./digital-twin-context.js', () => ({ getDigitalTwinContextWithDocs: vi.fn(async () => ({ content: 'Sample context', truncated: false, chars: 14, limit: 8000, documentsUsed: [], documentsOmitted: 0 })) }));
 vi.mock('./digital-twin-helpers.js', () => ({
   DIGITAL_TWIN_DIR: '/example/digital-twin',
   generateId: () => 'question-id',
@@ -102,6 +103,12 @@ describe('a generated follow-up question', () => {
     await withAnswers(count);
     callProviderAI.mockResolvedValue({ error: 'Quota used up' });
     await expect(generateEnrichmentQuestion(category)).rejects.toMatchObject({ status: 502, message: 'Quota used up' });
+  });
+
+  it('is written from a context that starts with the document of its category', async () => {
+    await withAnswers(questions.length);
+    await generateEnrichmentQuestion(category);
+    expect(getDigitalTwinContextWithDocs).toHaveBeenCalledWith(expect.objectContaining({ firstDocument: targetDoc }));
   });
 
   it('turns an empty reply into the fixed question once, then into no question', async () => {
