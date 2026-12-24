@@ -261,5 +261,8 @@ export function MidiCapture({ append, controls, playing, score, performed = scor
     } catch (error) { toast.error(error.message); }
   };
   if (!navigator.requestMIDIAccess) return <span>Web MIDI unavailable here. Use the note controls or a Web MIDI browser.</span>;
-  return <button type="button" aria-pressed={armed} className={GHOST_BTN} onClick={toggle}>{armed ? 'Stop MIDI capture · ' + count : 'Capture MIDI during playback'}</button>;
+  return <>
+    <button type="button" className={GHOST_BTN} onClick={toggle}>{armed ? 'Stop MIDI capture' : 'Capture MIDI during playback'}</button>
+    {armed && <span className="tabular-nums">Captured {count}</span>}
+  </>;
 }

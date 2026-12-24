@@ -186,7 +186,7 @@ function LayerEditor({ source, score, performed, layer, patch, settings, apply, 
         {ghosts.map((item, i) => <span aria-hidden="true" key={i} className="pointer-events-none absolute min-w-1 rounded-sm bg-port-text-muted/40" style={place(item)} />)}
         {events.map((item) => (
           <button key={item.id} type="button" aria-pressed={selected === item.id}
-            aria-label={`Note ${item.id + 1} ${midiNoteName(Math.round(item.n)) || item.s} at ${item.t}s`}
+            aria-label={`Note ${item.id + 1} ${midiNoteName(Math.round(item.n)) || item.s} at ${item.t}s${item.remove ? ', deleted' : ''}`}
             onClick={() => setSelected(item.id)}
             className="absolute min-w-1 rounded-sm border border-port-bg bg-port-accent/60 hover:bg-port-accent aria-pressed:bg-port-success"
             style={{ opacity: item.remove ? 0.2 : 1, ...place(item) }} />

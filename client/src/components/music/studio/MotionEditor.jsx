@@ -108,8 +108,8 @@ export default function MotionEditor({ data = {}, onChange, score, playing, cont
       {points.map(([x, y], i) => <rect key={x} x={position(x) - 0.7} y={height(y) - 2.5} width="1.4" height="5" fill="currentColor" className={i === index ? 'text-port-success' : ''} />)}
     </svg>
     <div className="grid grid-cols-2 gap-2">
-      <label>Zoom ×{zoom}<input className="w-full" type="range" min="1" max={Math.min(2048, Math.max(length * 8, 16))} value={zoom} onChange={(e) => { setZoom(Number(e.target.value)); setStart(0); }} /></label>
-      <label>Offset {start.toFixed(2)}<input className="w-full" type="range" min="0" step="any" max={length - span} value={start} onChange={(e) => setStart(Number(e.target.value))} /></label>
+      <label>Zoom ×{zoom}<input aria-label={prefix + name + ' zoom'} className="w-full" type="range" min="1" max={Math.min(2048, Math.max(length * 8, 16))} value={zoom} onChange={(e) => { setZoom(Number(e.target.value)); setStart(0); }} /></label>
+      <label>Offset {start.toFixed(2)}<input aria-label={prefix + name + ' offset'} aria-valuetext={start.toFixed(2)} className="w-full" type="range" min="0" step="any" max={length - span} value={start} onChange={(e) => setStart(Number(e.target.value))} /></label>
       <CommitNumber label={prefix + (expression ? 'Note fraction' : 'Bar offset')} value={at} low={0} high={length} change={(x) => put(x, value, true, tension)} />
       {number(name + ' point', value, min, max, (y) => put(at, y, true, tension))}
       {lane.shape === 'bezier' && number('Handle', tension, 0, 1, (v) => put(at, value, true, v))}

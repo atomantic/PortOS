@@ -158,7 +158,7 @@ export function SoundRack({ draft, update, note, layer, score }) {
       {routes.map((route, i) => <div key={i} className={grid}>
         {Object.entries({ source: MOD_SOURCES, target: MOD_TARGETS }).map(([key, list]) => <select className={FIELD_CLASS} key={key} aria-label={'Route ' + (i + 1) + ' ' + key}
           value={route[key]} onChange={(e) => replace(i, { [key]: e.target.value })}>{list.map((v) => <option key={v}>{v}</option>)}</select>)}
-        <label>Depth {route.amount}<input className="w-full" type="range" min="-1" max="1" step="0.01" value={route.amount} onChange={(e) => replace(i, { amount: Number(e.target.value) })} /></label>
+        <label>Depth {route.amount}<input aria-label={'Route ' + (i + 1) + ' depth'} className="w-full" type="range" min="-1" max="1" step="0.01" value={route.amount} onChange={(e) => replace(i, { amount: Number(e.target.value) })} /></label>
         <button type="button" className={GHOST_BTN} onClick={() => update({ routes: routes.filter((_, j) => j !== i) })}>Remove route</button>
       </div>)}
       <StudioButton ref={addRouteRef} off={routes.length >= 16} onClick={() => update({ routes: [...routes, { source: 'envelope', target: 'filter', amount: 0.5 }] })}>Add route</StudioButton>
