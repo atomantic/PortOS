@@ -605,7 +605,7 @@ describe('BlenderFilmPanel: cut', () => {
     expect(within(list).getAllByText('film look')).toHaveLength(1);
     expect(within(list).getAllByRole('button')[0]).toHaveTextContent('1 missing · 1 out of date · 1 rendered since');
     expect(within(list).getAllByRole('button')[1]).toHaveTextContent('matches the renders');
-    expect(screen.getByText('1 shot was rendered again after this cut: s010. Assemble a new cut to see it.')).toBeInTheDocument();
+    expect(screen.getByText('1 shot finished rendering after this cut was started: s010. Assemble a new cut to see it.')).toBeInTheDocument();
     expect(screen.getByText('1 shot was not rendered and plays as black: s030.')).toBeInTheDocument();
     expect(screen.getByLabelText('Preview cut').getAttribute('src')).toBe('/api/music-video/mv-test/blender/media?path=cuts%2Fpreview-2.mp4');
 

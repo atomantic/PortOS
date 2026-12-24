@@ -62,8 +62,8 @@ async function cutsState(owner, renders) {
     cuts.push({
       id: cut.id, quality: cut.quality, file: blenderMediaPath(owner, absolute), createdAt: cut.createdAt,
       durationSec: cut.durationSec, missing: cut.missing || [], stale: cut.stale || [], filmLook: cut.filmLook === true,
-      // `missing` and `stale` are what the cut was made from. A shot rendered since is not in
-      // this cut at all: the cut shows its older picture (or black), however current it was then.
+      // `missing` and `stale` are what the cut was made from. A shot rendered since it was
+      // started is not in this cut at all: the cut shows its older picture (or black), however current it was then.
       rerendered: Object.entries(renders).filter(([, render]) => String(blenderPlayableRender(render[cut.quality])?.finishedAt || '') > String(cut.createdAt))
         .map(([shotId]) => shotId),
     });
