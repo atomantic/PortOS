@@ -286,6 +286,18 @@ describe('a hosted video render accepted before a restart', () => {
     expect(saved(id)).toMatchObject({ status: 'running', cancelRequested: true });
   });
 
+  it('keeps its saved request while it waits for its lane, so a restart then does not pay again', async () => {
+    const id = await failedButAccepted();
+    api.status = never;
+    const { jobId: ahead } = await mediaJobQueue.enqueueJob({ kind: 'video', params });
+    await waitFor(() => saved(ahead)?.remoteRequest);
+    await expect(mediaJobQueue.checkRemoteRequestAgain(id)).resolves.toMatchObject({ status: 'queued' });
+    api.status = done;
+    await restart();
+    await settles(id, 'completed');
+    expect(api.submits).toBe(2);
+  });
+
   it('is canceled at the provider while it waits for its second check', async () => {
     const id = await failedButAccepted();
     const again = mediaJobQueue.checkRemoteRequestAgain(id);

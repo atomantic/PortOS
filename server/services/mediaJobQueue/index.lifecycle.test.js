@@ -618,9 +618,12 @@ describe('mediaJobQueue', () => {
     await waitFor(() => typeof finish === 'function');
     expect(mediaJobQueue.getJob(jobId).status).toBe('running');
     expect(mediaJobQueue.getJob(jobId).params.visualProfileSource.filename).toBe('example-source.png');
+    const [saved] = JSON.parse(readFileSync(join(tempDataDir, 'media-jobs.json'), 'utf8')).jobs;
     finish();
     await waitFor(() => mediaJobQueue.getJob(jobId).status === 'completed');
     expect(mediaJobQueue.getJob(jobId).result).toMatchObject({ filename: 'example-source.png', finishedVariant: { filename: 'example-finished.png' } });
+    // Saved before the finish starts: after a restart, Retry finishes this image instead of buying another.
+    expect(saved).toMatchObject({ id: jobId, params: { visualProfileSource: { filename: 'example-source.png' } } });
   });
 
   it.each([{}, { catalogAttach: { ingredientId: 'example', kind: 'reference' } }, { characterSheet: { entryId: 'example' } }])(
