@@ -42,9 +42,11 @@ const UNIVERSE_LINKS = [
     find: async (id) => (await (await import('./musicVideo/projects/projects.js')).listProjects({ stored: true }))
       .filter((project) => project.concept?.universeId === id),
     // Sent along, the project's own copy of the style stays; the id alone would copy the kept universe's.
+    // Scenes name a subject by its own id, so only `canonId` changes.
     move: async ({ id, concept: { universeStyle, subjects } }, universeId, canonIds) => (await import('./musicVideo/projects/projects.js'))
       .updateProject(id, { concept: { universeId, ...(universeStyle == null ? {} : { universeStyle }),
-        ...(replaceIds(subjects, canonIds) === subjects ? {} : { subjects: replaceIds(subjects, canonIds) }) } }),
+        ...(subjects?.some(({ canonId }) => canonIds.has(canonId))
+          ? { subjects: subjects.map((subject) => (canonIds.has(subject.canonId) ? { ...subject, canonId: canonIds.get(subject.canonId) } : subject)) } : {}) } }),
   },
   {
     label: 'FableLoom story',
