@@ -174,10 +174,10 @@ function parseLauncherInput(cliArgs, env) {
 
   const browserJob = env.PORTOS_CI_BROWSER_OWNER === 'browser';
   const beforeAudioSetup = browserJob && checkRemaining && env.PORTOS_CI_BEFORE_AUDIO_SETUP === '1';
-  const supportsPreplannedRun = scope === 'db' && mode === 'full'
+  const supportsPreplannedRun = scope === 'db' && mode !== 'related'
     || browserJob && scope === 'server' && mode === 'files';
   if (preplannedPath && (!supportsPreplannedRun || checkTools)) {
-    throw new Error('Preplanned runs require the DB full suite or the browser files job.');
+    throw new Error('Preplanned runs require the DB job or the browser files job.');
   }
 
   let emptySelectionMessage = null;

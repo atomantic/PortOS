@@ -9,14 +9,14 @@ PortOS is a single-user local application developed at high merge velocity under
 Accordingly, PortOS optimizes for:
 
 - **Low job count per PR** (targeting 4–7 jobs on ordinary PRs so multiple PRs run concurrently without queueing).
-- **High signal-to-cost ratio on the PR gate** (keep lint, build, guards, contracts, the PR's own tests, and every test around data, security, updates and actions in the owner's name; leave the other fast tests to `main`, and move heavy or near-zero-failure suites to scheduled/release verification).
+- **A PR check of about two minutes** (lint, build, guards, contracts, the PR's own tests and the tests nearest to the change, on one runner per suite). `main` runs every fast test minutes later, and scheduled and release runs take the heavy or near-zero-failure suites.
 - **Fix-forward tolerance** for visual/layout polish, social-card/PDF rendering, dormant features, and rare platform-specific regressions that are easy to notice and fix on `main`.
 
 ## CI Tiering
 
 | Tier | Trigger | What Runs | Purpose |
 | --- | --- | --- | --- |
-| **PR Gate** | `pull_request` (ordinary branches) | `Plan test impact`, combined `Lint & build`, server smoke boot with a sign-in check, the guards and contracts, and the tests the pull request adds or changes. Every test that reaches a changed source runs **only** for sources whose damage a later fix cannot undo (`IRREVERSIBLE_RULES` and `DELETION_RE`), and `DB tests` **only** when direct DB-risk paths (`DB_RISK_RULES`, migrations, `init-db.sql`, `*DB.js`, `*.db.test.js`) change. Workflow, dependency and test-runner changes still run the full server and client suites, or only one of them when the whole change is inside `server/` or `client/`. | Fast merge feedback (~2–4 min) without saturating the 20-runner cap. |
+| **PR Gate** | `pull_request` (ordinary branches) | `Plan test impact`, combined `Lint & build`, server smoke boot with a sign-in check, the guards and contracts, the tests the pull request adds or changes, and the tests nearest to its sources until each suite's one runner is full (125 server, 125 client and 30 database files). `DB tests` run **only** when direct DB-risk paths (`DB_RISK_RULES`, migrations, `init-db.sql`, `*DB.js`, `*.db.test.js`) change, and then include the schema and migration tests. A change to `ci.yml`, its actions, dependencies or test-runner configuration still runs the full server and client suites, or only one of them when the whole change is inside `server/` or `client/`. | Merge feedback in about 2 min without saturating the 20-runner cap. |
 | **Post-Merge (`main`)** | `push` to `main` | Full primary `Server tests` + `Client tests` + `Lint & build`, plus merged test-memo publication. | The first full run for most changes. Catch what the PR gate leaves out and cross-PR integration issues, and keep the trusted server/client test memos warm without launching 30-job browser/native storms on every merge. |
 | **Scheduled & Release** | Twice-daily `schedule` (`09:17`/`21:17 UTC`), `workflow_dispatch`, release version-bump PRs, `release.yml` | Complete matrix: all server `browserSuites.js` Chromium+ffmpeg suites, client `*.browser.test.js` suites, serial Postgres `DB tests` + live `pg_dump` restore, Windows native contracts, macOS native supervision, Linux/Docker containment live, SuperCollider native (`amd64` + `arm64`), Node minimum compatibility, and strict guard/temp-leak budgets. | Full cross-platform, real-browser, database, and release verification off the PR critical path. |
 
@@ -29,13 +29,14 @@ Accordingly, PortOS optimizes for:
    - Windows native contracts, macOS launchd supervision, Linux/Docker containment live, SuperCollider native (`amd64`/`arm64`), and Node minimum compatibility run on `schedule`, `workflow_dispatch`, and `release`.
    - Do **not** couple containment or live-runtime job selection to shared Vitest harness files (`server/vitest.setup.js`, `scripts/vitestCiPool.js`) that cause unrelated PRs to trigger container builds.
 3. **Direct-path DB gating on PRs, not transitive closure.**
-   - Ordinary PRs run `DB tests` only when direct DB-risk paths (`DB_RISK_RULES`, `dbLiveRestoreInputs`, or `*.db.test.js`) change—not because a shared server helper sits inside a 3,700-file transitive import graph. Full DB verification runs on `schedule` and `release`.
+   - Ordinary PRs run `DB tests` only when direct DB-risk paths (`DB_RISK_RULES` or `*.db.test.js`) change—not because a shared server helper sits inside a 3,700-file transitive import graph. They run the schema and migration tests (`DB_SCHEMA_TEST_RE`) and the nearest database tests, at most 30 files, because that suite runs one file at a time. A push to `main` with such a path runs the whole database suite, and `schedule` and `release` always do.
 4. **Separate correctness/security guards from stylistic ratchets.**
    - Keep security, host-control, API-route, import-purity, and data-safety guards on PRs (`server/test/guards/runtime`, security/boundary checks in `modules` and `repo`).
-   - Do **not** block PRs on stylistic/organizational ratchets (such as `flatDirectorySprawl` or class-string UI/a11y conventions) or on ephemeral CI `test temp leak guard` exits in throwaway containers; enforce those on `schedule` or via `npm run audit:health`.
+   - A guard that `main` enforces runs on the PRs that can break it, so the author fixes it before it turns `main` red. The client a11y and UI guards take 15 s. In their first eight hours off the PR gate they turned `main` red three times, and one of those failed four other pull requests.
+   - Do **not** block PRs on organizational ratchets (such as `flatDirectorySprawl`) or on ephemeral CI `test temp leak guard` exits in throwaway containers; enforce those on `schedule` or via `npm run audit:health`.
 5. **No re-escalation of ordinary feature PRs or client-only edits to full-repo CI.**
    - Colocated test files do not count toward `MAX_CHANGED_CODE_FILES`, and no application source runs every test, however many files import it. That includes `client/src/App.jsx`, `server/index.js` and `server/lib/schemaVersions.js`.
-   - A file known only by name (Python under `scripts/` or `server/`, a `.sh`, `.ps1` or `.cmd` script, a `.githooks/` file, `.env.example`) runs the tests that name it, and the full suite only when none does. Gate-tooling suites do not count, because they name paths as planner fixtures. `docker/` and `scripts/ci-*.sh` are not covered by this rule.
+   - An unknown, deleted or widely imported file, a wide change and a CI script do not widen it either: they run the tests nearest to them. A file without imports (Python, a shell script, a hook, a template) runs the tests that name it.
    - A manifest, build, lint or test configuration change runs only its own workspace's suite when the whole pull request is inside that workspace. An edit in `server/lib/` still runs both suites, because the client imports those files.
    - Weekly Dependabot npm updates are grouped per workspace in `.github/dependabot.yml` to avoid repeated back-to-back lockfile cache and test-memo invalidations.
 6. **Retire low-value / brittle tests rather than preserving test count.**
@@ -43,11 +44,11 @@ Accordingly, PortOS optimizes for:
 7. **Where new tests DO belong.**
    - Write fast, public-boundary tests (HTTP routes, service entry points, schema/migration contracts, security/auth boundaries, and fast happy-dom component behavior) that fail on real behavioral or data-loss defects.
    - Keep `scripts/` CI/tooling meta-tests scoped strictly to `scripts/` and `.github/` changes rather than running them on application PRs.
-8. **No tests that only reach a changed source on ordinary PRs.**
-   - Replayed on 130 failed pull requests from December 2 to 23, 2026, this rule stops 6.1 pull requests a day; running every test that reaches a changed source stopped 9.4. Of the 13 real bugs, 7 still fail on the pull request, 3 need the complete matrix either way, and 3 now fail on `main`. None of those 3 could lose data.
-   - The cost: a pull request that one of these tests stopped was green again in 9 minutes (median), and a red `main` takes about 30.
-   - `main` runs them minutes after the merge, and no release ships without the complete matrix. `npm run pregate -- --tests` runs the sibling tests and the tests within two imports on request.
-   - The exceptions are in `scripts/lib/ciPlanRiskRules.js`. `DELETION_RE` searches each changed server source for code that deletes files, rows or git work. It is a heuristic: it misses a deletion behind a helper with another name, so widen it when `main` shows one. `IRREVERSIBLE_RULES` lists the rest: git worktrees, which can hold unmerged work; migrations, seeds and database schema; backup, restore and the shared file writers; the updater; sign-in, host control, secrets and the screening of public content; sync with other installs; and posts, messages, approvals and spending in the owner's name. Add a path only when a bug there leaves damage that a later commit cannot repair, not because its tests failed on `main`.
+8. **The nearest tests on ordinary PRs, and every other test on `main`.**
+   - `scripts/lib/nearestTests.js` ranks them: tests named after a changed source, then the tests that import or mock it, then the tests of what imports it. A suite that takes 5 seconds or more joins only when it is edited or named after a changed source.
+   - No source is exempt, not even one that deletes data. `main` runs both full suites minutes after the merge, automatic updates install only a commit that passed there (`server/services/ciPassedCommit.js`), and no release ships without the complete matrix. Do not add a list of files that get a wider run.
+   - The owner's reason (December 2026): a bug that appears on `main` and is fixed quickly costs less than every pull request waiting, because waiting pull requests conflict with each other and keep their agents busy.
+   - Replayed on 146 pull requests from December 23, 2026: each fits one runner per suite, where 53 needed four, and the server tests take 25 s instead of 51 s (median). Replayed on 130 failed pull requests from December 2 to 23, the check stops 2.8 a day. The one before it stopped 6.1, and running every test that reaches a changed source stopped 9.4. Of the 13 real bugs, 5 still fail on the pull request, 5 on `main`, and 3 need the complete matrix.
 
 ## How a Test Earns Its Place
 
@@ -98,4 +99,4 @@ Of 130 CI failures traced from December 2 to 23, 2026, 13 were real bugs and 99 
 
 ## Re-evaluating These Decisions
 
-Revisit an exclusion only if a specific regression class recurs on `main` and causes real user disruption or data loss that outweighs the measured PR queue cost. Move the tests that caught it back to pull requests when, for a week, `npm run audit:ci-outcomes` shows more than one real bug a day past the pull request stage or `main` red more than 10% of the time. Record any structural CI re-evaluation in [the audit ledger](internal/AUDIT_LEDGER.md).
+A red `main` is expected now and then. Shorten it first: report it sooner, and fix or revert it faster. Move a test back to pull requests only when `npm run audit:ci-outcomes` shows it catching the same class of real bug on `main` more than once in a week, and only while the check still fits one runner per suite. Record any structural CI re-evaluation in [the audit ledger](internal/AUDIT_LEDGER.md).
