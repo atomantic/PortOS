@@ -82,12 +82,11 @@ describe('resolveQueueableImage and imageJob', () => {
     await expect(imageJob(target, { prompt: 'p' })).rejects.toMatchObject({ status: 400, code: 'IMAGE_GEN_UNKNOWN_MODEL' });
   });
 
-  it('keeps cleaner flags the surface set, and adds none when it opts out', async () => {
+  it('adds the saved cleaner settings, and keeps the flags the surface set', async () => {
     const settings = { imageGen: { mode: 'codex', codex: { enabled: true, denoise: true } } };
-    const params = async (route, common) => (await queueableImageParams(settings, route, common, refusal)).params;
-    expect(await params({}, {})).toMatchObject({ cleanC2PA: true, denoise: true });
-    expect(await params({}, { cleanC2PA: false, denoise: false })).toMatchObject({ cleanC2PA: false, denoise: false });
-    expect(await params({ savedCleaners: false }, {})).not.toHaveProperty('denoise');
+    const params = async (common) => (await queueableImageParams(settings, {}, common, refusal)).params;
+    expect(await params({})).toMatchObject({ cleanC2PA: true, denoise: true });
+    expect(await params({ cleanC2PA: false, denoise: false })).toMatchObject({ cleanC2PA: false, denoise: false });
   });
 });
 
