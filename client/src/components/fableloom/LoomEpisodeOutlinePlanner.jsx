@@ -19,6 +19,7 @@ import OutlineValidationResult from './OutlineValidationResult';
 import { asArray } from '../../../../server/lib/arrayUtils.js';
 import { isStoryOutlineTeleplaySyncIssue, outlineFromScenes } from '../../../../server/lib/fableLoom/fableLoomOutline.js';
 import useSwapFocus from '../../hooks/useSwapFocus.js';
+import { followRecord } from './useRecordForm';
 
 const cloneOutline = (outline) => (outline ? {
   ...outline,
@@ -70,7 +71,15 @@ export default function LoomEpisodeOutlinePlanner({
     const cameFromPlanner = publishedOutline.current?.outline === episode.storyOutline
       && publishedOutline.current?.episodeId === episode.id;
     publishedOutline.current = null;
-    if (!switchedEpisode && (dirty || cameFromPlanner)) return;
+    if (!switchedEpisode && cameFromPlanner) return;
+    if (!switchedEpisode && dirty) {
+      // Beats that the author has not touched follow the saved outline, so that saving does not undo it.
+      setOutline((current) => ({
+        ...followRecord(current, cloneOutline(previous.outline), cloneOutline(episode.storyOutline)),
+        validation: { ...draftValidation },
+      }));
+      return;
+    }
     setConfirmRefresh(false);
     setOutline(cloneOutline(episode.storyOutline));
     setValidation(null);
