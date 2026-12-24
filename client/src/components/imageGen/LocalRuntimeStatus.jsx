@@ -63,7 +63,7 @@ export default function LocalRuntimeStatus({
       : null;
   }
   const ready = runtime.readiness === IMAGE_RUNTIME_READINESS.READY;
-  if (hideWhenReady && ready) return null;
+  if (hideWhenReady && ready && !runtime.remedy) return null;
 
   const { tone, Icon } = TONE[runtime.readiness] || TONE[IMAGE_RUNTIME_READINESS.UNKNOWN];
   const remedy = runtime.remedy;
@@ -93,7 +93,7 @@ export default function LocalRuntimeStatus({
       >
         <span className="font-medium">
           {ready
-            ? `Ready — ${runtime.model || runtime.modelId}`
+            ? `Ready — ${runtime.model || runtime.modelId}${runtime.remedy ? ` · ${runtime.reason}` : ''}`
             : `${runtime.readiness === IMAGE_RUNTIME_READINESS.UNKNOWN ? 'Could not verify' : 'Unavailable'} — ${runtime.reason}`}
         </span>
         {runtime.runtimeLabel && <span className="mt-0.5 block text-[11px] text-gray-400">{runtime.runtimeLabel}</span>}

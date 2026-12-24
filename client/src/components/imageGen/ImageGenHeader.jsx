@@ -21,6 +21,13 @@ const CONNECTED_MODE_LABELS = {
 };
 
 export default function ImageGenHeader({ status, backends, remix, actions }) {
+  const remedy = status.value?.remedy;
+  // Offered even on a ready runtime: a verdict can be ready yet carry an update.
+  const remedyButton = isSelfServeRuntimeRemedy(remedy?.kind) ? (
+    <button type="button" onClick={() => actions.onInstallRuntime(remedy.kind)} className="inline-flex items-center rounded border border-port-border px-2 py-1 hover:bg-port-border/50 min-h-[44px] pointer-fine:sm:min-h-0">
+      {remedy.label}
+    </button>
+  ) : null;
   return (
     <>
       <div className="flex min-w-0 flex-col gap-2 text-xs sm:flex-row sm:items-center sm:justify-between">
@@ -38,16 +45,15 @@ export default function ImageGenHeader({ status, backends, remix, actions }) {
                   : 'border-port-error/40 bg-port-error/10 text-port-error'
             }`}>
               {status.ready ? (
-                <><span aria-hidden="true" className="w-2 h-2 rounded-full bg-port-success shrink-0" /> Ready — {status.value.model || CONNECTED_MODE_LABELS[status.value.mode] || 'external SD API'}</>
+                <>
+                  <span aria-hidden="true" className="w-2 h-2 rounded-full bg-port-success shrink-0" /> Ready — {status.value.model || CONNECTED_MODE_LABELS[status.value.mode] || 'external SD API'}
+                  {remedyButton && <> · {status.value.reason} {remedyButton}</>}
+                </>
               ) : (
                 <>
                   <AlertTriangle aria-hidden="true" className="w-3 h-3 shrink-0" />
                   {status.unknown ? 'Could not verify' : 'Unavailable'}: {status.value.reason || 'Not connected'} —
-                  {isSelfServeRuntimeRemedy(status.value.remedy?.kind) ? (
-                    <button type="button" onClick={() => actions.onInstallRuntime(status.value.remedy.kind)} className="inline-flex items-center rounded border border-port-border px-2 py-1 hover:bg-port-border/50 min-h-[44px] pointer-fine:sm:min-h-0">
-                      {status.value.remedy.label}
-                    </button>
-                  ) : (
+                  {remedyButton || (
                     <button type="button" onClick={actions.onOpenSettings} className="inline-flex items-center rounded border border-port-border px-2 py-1 hover:bg-port-border/50 min-h-[44px] pointer-fine:sm:min-h-0">Settings</button>
                   )}
                 </>
