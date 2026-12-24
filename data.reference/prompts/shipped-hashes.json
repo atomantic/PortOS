@@ -254,10 +254,11 @@
     ]
   },
   "stages/fableloom-generate-series-plan.md": {
-    "current": "ab912a52879d8ce78e9998dec19ddaa8",
+    "current": "d2609c35c6697f6f995dbf2e5e6acbf1",
     "retired": [
       "2591cf4ca6cc160765f029fcc497dc35",
-      "27336d8c64e6193aecd1ba697f52315e"
+      "27336d8c64e6193aecd1ba697f52315e",
+      "ab912a52879d8ce78e9998dec19ddaa8"
     ]
   },
   "stages/fableloom-outline-episode.md": {

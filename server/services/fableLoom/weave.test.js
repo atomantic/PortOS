@@ -1595,6 +1595,31 @@ describe('series plan AI', () => {
     }));
   });
 
+  it('keeps the beats of a story mapped when a new draft continues a plan item', async () => {
+    const { loomId, episodeId } = await setup();
+    await updateLoom(loomId, { seriesPlan: {
+      storyArc: 'Saved arc',
+      plotPoints: [{ id: 'plot-challenge', kind: 'challenge', title: 'The door', description: 'Recall the code.', episodeId }],
+      sideQuests: [],
+    } });
+    runStagedLLM.mockResolvedValueOnce({ content: generatedChallengeOutline() });
+    await generateEpisodeOutline(loomId, episodeId);
+    await validateEpisodeOutline(loomId, episodeId);
+    runStagedLLM.mockResolvedValueOnce({ content: {
+      storyArc: 'A new arc.',
+      plotPoints: [
+        { id: 'plot-challenge', title: 'The sealed door', description: 'Recall the code under pressure.', episodeId },
+        { kind: 'beat', title: 'The cost', description: 'The guard remembers.' },
+      ],
+      sideQuests: [{ title: 'The guard', description: 'A rival turns.' }],
+    } });
+
+    const { loom } = await generateSeriesPlan(loomId);
+
+    expect(loom.seriesPlan.plotPoints[0]).toMatchObject({ id: 'plot-challenge', kind: 'challenge', title: 'The sealed door' });
+    expect(loom.episodes[0].storyOutline.validation.status).toBe('valid');
+  });
+
   it('rejects an incomplete generated scaffold without replacing the saved plan', async () => {
     const { loomId } = await setup();
     await updateLoom(loomId, { seriesPlan: {
