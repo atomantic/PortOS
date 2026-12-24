@@ -50,7 +50,7 @@ import { FilmShotsPanel } from './FilmShotsPanel.jsx';
 import { filmShotActions } from './filmShotActions.js';
 import { FilmGuidePanel, FilmStagePanel } from './FilmStagePanel.jsx';
 import { shotChoices, shotPosters } from './filmTakes.js';
-import { chooseFilmTake, followShotsTrack, hasUsableFilmClip, stableFilmShotIds, filmScript, filmSpeakers, filmSrt, filmVoiceLinesStatus, filmVoiceSource, insertFilmNote, insertFilmShotAfter, insertFilmTake, lengthenFilmShot, mergeFilmShot, removeFilmShot, moveFilmShotCut, moveFilmTakeFirst, removeFilmNote, removeFilmTake, reorderFilmShot, resolveSoundtrackCues, selectTrackTake, setFilmTakeReview, soundtrackTrackKey, splitFilmShot } from '../../lib/filmScript.js';
+import { chooseFilmTake, followShotsTrack, hasUsableFilmClip, stableFilmShotIds, filmScript, filmSpeakers, filmSrt, filmVoiceLinesStatus, filmVoiceSource, insertFilmNote, insertFilmShotAfter, insertFilmTake, lengthenFilmShot, mergeFilmShot, removeFilmShot, moveFilmShotCut, moveFilmTakeFirst, removeFilmNote, removeFilmTake, reorderFilmShot, resolveSoundtrackCues, setFilmShotLength, selectTrackTake, setFilmTakeReview, soundtrackTrackKey, splitFilmShot } from '../../lib/filmScript.js';
 import { staleShotFinishingIds } from '../../../../server/lib/film/shotFinishing.js';
 import { takeRepairNeighbors } from '../../../../server/lib/film/takeRepair/takeRepairPin.js';
 
@@ -499,6 +499,16 @@ export default function FilmWorkspace({
     soundtrack.clearOverrun(sceneId);
   };
 
+  // A film may change length: shortening a shot to its clip moves later shots up rather than stretching the next one.
+  const shortenShot = (sceneId, seconds) => {
+    const next = setFilmShotLength(bodyRef.current, sceneId, seconds);
+    if (next === null) {
+      toast.error(`Shot ${sceneId} has no [[SHOT]] length note to change. Add one in Script.`);
+      return;
+    }
+    onReplaceBody(next, 'Shorten shot');
+  };
+
   // Timeline edits are ordinary unsaved script edits; a provisional shot or an out-of-range length cannot be edited this way.
   const moveCut = (sceneId, edge, t) => {
     const next = moveFilmShotCut(bodyRef.current, sceneId, edge, t);
@@ -892,6 +902,7 @@ export default function FilmWorkspace({
           onUseDefault={disabled ? null : setDefaultTake}
           onKeep={disabled || keeping ? null : keepTake}
           onTrimTake={disabled || keeping || !stableIds.has(shot.sceneId) ? null : trimTake}
+          onShortenShot={disabled ? null : shortenShot}
           onStoryboardTake={disabled || !stableIds.has(shot.sceneId) ? null : addStoryboardTake}
           moodBoardId={moodBoardId}
           startFromPrevious={disabled || !stableIds.has(shot.sceneId) ? null : { blocked: startFromPreviousBlock, busy: handingOff, onStart: startFromPrevious }}
@@ -1068,6 +1079,7 @@ export default function FilmWorkspace({
           onPreviewFinishing={finishing.available ? finishing.previewShot : null}
           onSettleFinishing={finishing.settleShot}
           onTrimTake={disabled || keeping || !stableIds.has(shot.sceneId) ? null : trimTake}
+          onShortenShot={disabled ? null : shortenShot}
           onStoryboardTake={disabled || !stableIds.has(shot.sceneId) ? null : addStoryboardTake}
           moodBoardId={moodBoardId}
           startFromPrevious={disabled || !stableIds.has(shot.sceneId) ? null : { blocked: startFromPreviousBlock, busy: handingOff, onStart: startFromPrevious }}

@@ -233,6 +233,7 @@ export function ShotNotes({ shot, onAddNote, onDoneNote }) {
  * unified clip offset/timing scrubber, add-take sources, prompt composer, and notes.
  */
 export function FilmTakesPromptPanel({
+  onShortenShot = null,
   workId, shot, take, choices, shortfalls, travel = null, savedFinishing, clipSec = null, frameAspect = null,
   onPatchFinishing, onPreviewFinishing, onSettleFinishing, changeTakes, onTryFiles, onGenerate, generateBlocked,
   onReview, onRemove, promptContext, posterFile = '', onSetPoster = null, onUseDefault, onKeep, onStoryboardTake,
@@ -400,6 +401,7 @@ export function FilmTakesPromptPanel({
           onPreviewVolume={(clipVolume) => onPreviewFinishing(shot.sceneId, { clipVolume })}
           onSettleVolume={onSettleFinishing}
           onScreenTravelChange={(screenTravel) => onPatchFinishing(shot.sceneId, { screenTravel })}
+          onShortenShot={onShortenShot ? (seconds) => onShortenShot(shot.sceneId, seconds) : null}
         />
       ) : onPatchFinishing ? (
         <ScreenTravelSelect
