@@ -1,6 +1,8 @@
 /** FableLoom workflow record lookup, stage options, and request-scoped AI status. */
 
 import { CHARS_PER_TOKEN, usableInputTokens } from '../../lib/contextBudget.js';
+import { asArray } from '../../lib/arrayUtils.js';
+import { trimTo } from '../../lib/textUtils.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { startAIOp } from '../aiStatusEvents.js';
 import { buildPrompt } from '../promptService.js';
@@ -9,6 +11,13 @@ import { getLoom } from './records.js';
 
 export const aiShapeError = (message) =>
   new ServerError(message, { status: 502, code: 'AI_RESPONSE_INVALID' });
+
+/** The non-empty strings of a list in a model's answer, trimmed and at most `limit` of them. */
+export const analysisStrings = (value, limit = 12) => asArray(value)
+  .filter((item) => typeof item === 'string')
+  .map((item) => trimTo(item, 1000))
+  .filter(Boolean)
+  .slice(0, limit);
 
 export const requireLoom = async (loomId) => {
   const loom = await getLoom(loomId);

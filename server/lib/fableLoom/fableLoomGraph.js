@@ -137,34 +137,26 @@ export function resolveContinuitySources(episode) {
 }
 
 /**
- * Depth measured in dramatic scenes: a transition between two shots of the same
- * `shot.dramaticSceneId` adds no depth, matching `fableLoomOutline.js`, so a
- * shot split never makes the audience introduction look narratively later.
+ * Depth of every scene reachable from `startId`, measured in dramatic scenes: a path between two shots of
+ * the same dramatic scene adds none, so a shot split never makes the audience introduction look narratively
+ * later. `nextIds(id)` lists the existing scenes a scene leads to, `sceneOf(id)` names its dramatic scene.
  */
-function computeDramaticDepths(episode, depthById) {
-  const nodes = asArray(episode?.nodes);
-  const byId = new Map(nodes.map((n) => [n.id, n]));
-  const groupOf = (id) => byId.get(id)?.shot?.dramaticSceneId || id;
-  const dramatic = new Map();
-  if (!depthById.has(episode?.startNodeId)) return dramatic;
+export function computeDramaticDepths(startId, nextIds, sceneOf) {
   // 0-1 BFS: same-scene hops cost 0 (front of deque), scene changes cost 1 (back);
   // relax on pop so each node holds its true minimum, not its first-discovered cost.
-  dramatic.set(episode.startNodeId, 0);
-  const deque = [episode.startNodeId];
+  const depths = new Map([[startId, 0]]);
+  const deque = [startId];
   while (deque.length) {
     const id = deque.shift();
-    const base = dramatic.get(id);
-    for (const tr of asArray(byId.get(id)?.transitions)) {
-      const target = tr?.targetNodeId;
-      if (!byId.has(target)) continue;
-      const cost = groupOf(id) === groupOf(target) ? 0 : 1;
-      if (!dramatic.has(target) || base + cost < dramatic.get(target)) {
-        dramatic.set(target, base + cost);
-        if (cost === 0) deque.unshift(target); else deque.push(target);
-      }
+    for (const target of nextIds(id)) {
+      const cost = sceneOf(id) === sceneOf(target) ? 0 : 1;
+      const depth = depths.get(id) + cost;
+      if (depths.has(target) && depth >= depths.get(target)) continue;
+      depths.set(target, depth);
+      if (cost === 0) deque.unshift(target); else deque.push(target);
     }
   }
-  return dramatic;
+  return depths;
 }
 
 /** An automatic cut with its one path: the player takes it by itself, so no viewer reads its label. */
@@ -213,7 +205,11 @@ export function analyzeEpisodeGraph(episode, {
         'The audience is never invited into the story through its communication medium.',
       );
     } else {
-      const dramaticDepth = computeDramaticDepths(episode, depthById);
+      const dramaticDepth = computeDramaticDepths(
+        episode.startNodeId,
+        (id) => asArray(byId.get(id).transitions).map((tr) => tr?.targetNodeId).filter((target) => byId.has(target)),
+        (id) => byId.get(id).shot?.dramaticSceneId || id,
+      );
       const firstDepth = Math.min(...connected.map((node) => dramaticDepth.get(node.id)));
       if (firstDepth > 3) {
         push(

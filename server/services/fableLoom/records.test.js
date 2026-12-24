@@ -15,6 +15,21 @@ vi.mock('../../lib/fileUtils.js', async (importOriginal) => {
   };
 });
 
+// The next story write fails with this error, once.
+const saveFailure = vi.hoisted(() => ({ next: null }));
+vi.mock('./store.js', async (importOriginal) => {
+  const actual = await importOriginal();
+  return {
+    ...actual,
+    writeRaw: async (...args) => {
+      const failure = saveFailure.next;
+      saveFailure.next = null;
+      if (failure) throw failure;
+      return actual.writeRaw(...args);
+    },
+  };
+});
+
 // createLoom/updateLoom validate soft refs through these services; default to
 // "exists" so fixtures with a universeId/seriesId pass, and individual tests
 // flip them to null to exercise the rejection.
@@ -1245,6 +1260,15 @@ describe('attachNodeImage', () => {
     expect(await attachNodeImage(loom.id, episodeId, 'node-gone', { filename: 'x.png' })).toBeNull();
     expect(await attachNodeImage(loom.id, episodeId, 'node-gone', { filename: '../x.png' })).toBeNull();
     expect(await attachNodeImage('loom-missing', episodeId, 'node-gone', { filename: 'x.png' })).toBeNull();
+  });
+
+  it('reports a failed save instead of a missing scene', async () => {
+    const loom = await makeLoom();
+    const episodeId = (await addEpisode(loom.id, {})).episodes[0].id;
+    const nodeId = (await addNode(loom.id, episodeId, { title: 'A' })).episodes[0].nodes[0].id;
+    saveFailure.next = new Error('disk full');
+    await expect(attachNodeImage(loom.id, episodeId, nodeId, { filename: 'x.png' })).rejects.toThrow('disk full');
+    expect((await getLoom(loom.id)).episodes[0].nodes[0].image).toBeNull();
   });
 });
 

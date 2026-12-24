@@ -659,8 +659,10 @@ describe('fableLoom production service', () => {
   it('renders a live conversation scene that has no clips yet', async () => {
     const loom = decisionLoom();
     loom.episodes[0].nodes[0].interactionWindow = { enabled: true, protagonistCharacterId: 'char-1' };
-    loom.defaultVoiceId = 'example-voice';
     records.getLoom.mockResolvedValue(loom);
+    const universe = structuredClone(sampleUniverse);
+    universe.characters[0].voiceId = 'example-voice';
+    universeBuilder.getUniverse.mockResolvedValue(universe);
 
     const plan = await planEpisodeProduction('loom-1', 'ep-1');
     expect(plan.isFullyReady).toBe(true);

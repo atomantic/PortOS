@@ -8,7 +8,7 @@ import { checkEpisodeOutline, describeStoryOutlineForPrompt, fableLoomPlotPointK
 import { LOOM_LIMITS, fableLoomEvolutionEvidenceRefs, findEpisode, mutateLoom, setEpisodeHeading } from './records.js';
 import { editorialOutlineContent } from './sanitize.js';
 import { isStr, trimTo } from '../../lib/textUtils.js';
-import { aiShapeError, requireLoom, createLoomAiStatus, runLoomAi } from './weaveShared.js';
+import { aiShapeError, analysisStrings, requireLoom, createLoomAiStatus, runLoomAi } from './weaveShared.js';
 import { buildCanonDigest, storyContext, episodeSequenceDigest } from './weaveContext.js';
 
 const seriesPlanDigest = (loom) => JSON.stringify({
@@ -81,12 +81,6 @@ const seriesPlanGenerationFingerprint = (loom) => JSON.stringify({
     id, number, title, synopsis, storyOutline: editorialOutlineContent(storyOutline),
   })),
 });
-
-const analysisStrings = (value) => (Array.isArray(value) ? value : [])
-  .filter((item) => typeof item === 'string')
-  .map((item) => trimTo(item, 1000))
-  .filter(Boolean)
-  .slice(0, 12);
 
 const requirePlanningVerdict = (content) => {
   if (typeof content?.summary !== 'string' || !content.summary.trim()

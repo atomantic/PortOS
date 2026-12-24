@@ -184,17 +184,17 @@ export function validateAudioOccupancy(raw) {
   const characterDialogue = (Array.isArray(raw.characterDialogue) ? raw.characterDialogue : [])
     .map(sanitizeAudioInterval)
     .filter(Boolean)
-    .slice(0, LOOM_LIMITS.AUDIO_INTERVALS_MAX || 50);
+    .slice(0, LOOM_LIMITS.AUDIO_INTERVALS_MAX);
 
   const music = (Array.isArray(raw.music) ? raw.music : [])
     .map(sanitizeAudioInterval)
     .filter(Boolean)
-    .slice(0, LOOM_LIMITS.AUDIO_INTERVALS_MAX || 50);
+    .slice(0, LOOM_LIMITS.AUDIO_INTERVALS_MAX);
 
   const effects = (Array.isArray(raw.effects) ? raw.effects : [])
     .map(sanitizeAudioInterval)
     .filter(Boolean)
-    .slice(0, LOOM_LIMITS.AUDIO_INTERVALS_MAX || 50);
+    .slice(0, LOOM_LIMITS.AUDIO_INTERVALS_MAX);
 
   const hasCharacterDialogue = characterDialogue.length > 0;
   const hasBlockingEffects = effects.some((e) => e.blocking === true);
@@ -406,7 +406,7 @@ export function sanitizePlaybackAssets(raw) {
 
   const holdLoopVideoHistoryIds = (Array.isArray(raw.holdLoopVideoHistoryIds) ? raw.holdLoopVideoHistoryIds : [])
     .filter(isSafeVideoHistoryId)
-    .slice(0, LOOM_LIMITS.HOLD_LOOPS_MAX || 8);
+    .slice(0, LOOM_LIMITS.HOLD_LOOPS_MAX);
 
   const exitByTransition = {};
   if (raw.exitByTransition && typeof raw.exitByTransition === 'object') {
@@ -461,7 +461,7 @@ export function sanitizeInteractionWindow(raw) {
 
   const enabled = raw.enabled === true;
   const protagonistCharacterId = isNonBlankStr(raw.protagonistCharacterId)
-    ? trimTo(raw.protagonistCharacterId, LOOM_LIMITS.REF_ID_MAX || 64)
+    ? trimTo(raw.protagonistCharacterId, LOOM_LIMITS.REF_ID_MAX)
     : null;
 
   const protagonistPresence = FABLELOOM_PROTAGONIST_PRESENCE.includes(raw.protagonistPresence)
@@ -475,10 +475,10 @@ export function sanitizeInteractionWindow(raw) {
   const ambientDuckDb = Number.isFinite(raw.ambientDuckDb)
     ? clamp(
       Math.round(raw.ambientDuckDb),
-      LOOM_LIMITS.AMBIENT_DUCK_DB_MIN || -60,
-      LOOM_LIMITS.AMBIENT_DUCK_DB_MAX || 0,
+      LOOM_LIMITS.AMBIENT_DUCK_DB_MIN,
+      LOOM_LIMITS.AMBIENT_DUCK_DB_MAX,
     )
-    : (LOOM_LIMITS.AMBIENT_DUCK_DB_DEFAULT || -8);
+    : LOOM_LIMITS.AMBIENT_DUCK_DB_DEFAULT;
 
   const holdLoopRotation = FABLELOOM_HOLD_ROTATION_MODES.includes(raw.holdLoopRotation)
     ? raw.holdLoopRotation
