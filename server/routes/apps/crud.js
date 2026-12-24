@@ -20,6 +20,7 @@ import { Router } from '../../lib/http/index.js';
 import { existsSync } from 'fs';
 import { join } from 'path';
 import { readJSONFile } from '../../lib/fileUtils.js';
+import { openApp } from '../../lib/apps/readAccess.js';
 import * as appsService from '../../services/apps.js';
 import { notifyAppsChanged, PORTOS_APP_ID } from '../../services/apps.js';
 import { validateRequest } from '../../lib/validateRequest.js';
@@ -111,11 +112,7 @@ router.get('/', asyncHandler(async (req, res) => {
   }
 
   if (!requestHasHostControl(req)) {
-    res.json(pm2Apps.map(({
-      repoPath, companionRepoPaths, pm2Home, appIconPath, envFile, referenceRepos,
-      lifecycle, nativeLaunch, buildCommand, updateCommand, startCommands, editorCommand,
-      ...app
-    }) => app));
+    res.json(pm2Apps.map(openApp));
     return;
   }
 

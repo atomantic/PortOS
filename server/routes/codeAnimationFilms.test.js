@@ -2,10 +2,11 @@
 import { afterAll, beforeEach, expect, it, vi } from 'vitest';
 import express from '../lib/http/index.js';
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync, symlinkSync, unlinkSync } from 'node:fs';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../lib/mockPathsDataRoot.js';
 import { errorMiddleware } from '../lib/errorHandler.js';
 import { request } from '../lib/testHelper.js';
+import { expectHostDetailsHidden } from '../test/helpers/hostControlTestHarness.js';
 import { createFakeBlender, exampleManifest } from '../services/musicVideo/blender/__blenderFixture.js';
 
 function ROOT() { return lazyTempDataRoot('code-film-route-'); }
@@ -249,6 +250,13 @@ it.each([['a 2-second lead-in', 2], ['no lead-in', 0]])('starts the soundtrack o
     expect(sound).toMatch(/atrim=start=0:end=6\.04/);
     expect(sound.match(/adelay=(\d+)/)?.[1]).toBe(leadSec ? '2000' : undefined);
   }
+});
+
+it('keeps the workspace path on this machine from another device', async () => {
+  await create();
+  const { device, operator } = await expectHostDetailsHidden(['/api/code-animation/films', routes], `/${id}/blender`, new RegExp(basename(ROOT())));
+  expect(device.workspace.dir).toBe(`data/code-animation/films/${id}`);
+  expect(operator.workspace.path).toBe(join(ROOT(), 'code-animation', 'films', id));
 });
 
 it('preserves host-control refusal and the same contained-Blender explanation', async () => {

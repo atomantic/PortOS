@@ -70,6 +70,16 @@ export const withoutPath = (object, [key, ...rest]) => {
 export const withoutPaths = (object, ...paths) =>
   paths.reduce((next, path) => withoutPath(next, path.split('.')), object);
 
+/**
+ * The fields of `record` that `access` opens: `'open'` as they are, a function as its projection. A field with no row,
+ * or with any other rule, is left out, so a new field starts private.
+ */
+export const openFields = (record, access) => Object.fromEntries(Object.entries(record).flatMap(([key, value]) => {
+  const rule = Object.hasOwn(access, key) ? access[key] : null;
+  if (typeof rule === 'function') return [[key, rule(value)]];
+  return rule === 'open' ? [[key, value]] : [];
+}));
+
 export const canonicalStringify = (value) => {
   if (Array.isArray(value)) {
     // Array.from (not .map) so SPARSE-array holes serialize as `null` like JSON.stringify ([1,,2] → "[1,null,2]"); `.map` keeps holes and `.join` would emit invalid JSON, diverging the cross-machine hash.

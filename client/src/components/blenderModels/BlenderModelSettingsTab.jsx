@@ -4,6 +4,7 @@ import { Trash2 } from '../icons';
 import InlineConfirmRow from '../ui/InlineConfirmRow';
 import useAsyncAction from '../../hooks/useAsyncAction';
 import { deleteBlenderModel } from '../../services/apiBlenderModels.js';
+import { blenderModelFolder } from '../../lib/blenderModels.js';
 import { copyToClipboard } from '../../lib/clipboard.js';
 import { buttonCls, inputCls, labelCls, primaryCls } from '../musicVideo/blender/blenderStyles.js';
 import BlenderModelReadiness from './BlenderModelReadiness.jsx';
@@ -39,8 +40,8 @@ export default function BlenderModelSettingsTab({ model }) {
       </section>
       <section aria-label="Workspace" className="flex min-w-0 flex-wrap items-center gap-2 text-xs">
         <h2 className="w-full text-sm font-medium">Workspace</h2>
-        <code className="min-w-0 break-all font-mono">{state.workspace.path}</code>
-        <button type="button" className={buttonCls} onClick={() => copyToClipboard(state.workspace.path, 'Workspace path copied')}>Copy path</button>
+        <code className="min-w-0 break-all font-mono">{blenderModelFolder(state)}</code>
+        <button type="button" className={buttonCls} onClick={() => copyToClipboard(blenderModelFolder(state), 'Workspace path copied')}>Copy path</button>
       </section>
       <form aria-label="Model details" className="min-w-0 space-y-2 border-t border-port-border pt-3"
         onSubmit={(event) => { event.preventDefault(); if (dirty && shown.name.trim() && !pending.update) save(); }}>

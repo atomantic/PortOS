@@ -300,7 +300,8 @@ export default function useTaskAddForm({
       return undefined;
     }
     let active = true;
-    getCosPopularTemplates(8, { silent: true })
+    // Another device may not read saved task text; its form shows no templates.
+    getCosPopularTemplates(8, { silent: true, hostControlOptional: true })
       .then((data) => {
         if (active) dispatch({ type: 'patch', patch: { templates: data?.templates || [] } });
       })

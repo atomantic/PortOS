@@ -370,6 +370,13 @@ describe('BlenderModelDetail', () => {
     for (const text of ['portos-blender-model', '/srv/example/blender-models/bmodel-1', 'A folding desk lamp', 'ready (5.3.0)', 'part-missing (bulb)', `/api/blender-models/${ID}`]) expect(brief).toContain(text);
   });
 
+  it('names the folder inside PortOS when the server leaves out the path on its machine', async () => {
+    const { path: _path, ...workspace } = modelState().workspace;
+    serve(modelState({ workspace }));
+    renderAt(`/3d/blender/${ID}/settings`);
+    expect(await screen.findByText(`data/blender-models/${ID}`)).toBeInTheDocument();
+  });
+
   it('saves only the changed details and deletes after a confirm', async () => {
     const user = userEvent.setup();
     renderAt(`/3d/blender/${ID}/settings`);

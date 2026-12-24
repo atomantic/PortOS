@@ -13,6 +13,7 @@ import {
   maintenanceRunStartSchema,
   maintenanceRunArchiveSchema,
 } from '../lib/cos/cosValidation.js';
+import { withoutAppTaskMetadata } from '../lib/apps/readAccess.js';
 import * as taskSchedule from '../services/taskSchedule.js';
 import { logCosScheduleUpdate } from '../services/userActionScheduleLog.js';
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';
@@ -25,13 +26,18 @@ import { setMaintenanceRunArchived, listMaintenanceRuns, startMaintenanceRun, st
 
 const router = Router();
 
+// Each app's own task settings stay with the operator, as in GET /api/apps (#26292).
+const openScheduleStatus = (status) => ({
+  ...status, tasks: Object.fromEntries(Object.entries(status.tasks).map(([taskType, task]) => [taskType, withoutAppTaskMetadata(task)])),
+});
+
 // GET /api/cos/schedule - Get full schedule status
 router.get('/schedule', asyncHandler(async (req, res) => {
   const { annotateMissingCheckouts, compactBranchReconcileOutcomes } = await import('../services/branchReconcileOutcome.js');
   // Read-only and compact: prompt bodies and checkout inventories load on demand.
   // Checkout presence annotation spawns host fs/git probes: operator and delegated callers only (#24475).
   const status = await taskSchedule.getScheduleStatus();
-  res.json(compactBranchReconcileOutcomes(requestHasHostControl(req) ? await annotateMissingCheckouts(status) : status));
+  res.json(compactBranchReconcileOutcomes(requestHasHostControl(req) ? await annotateMissingCheckouts(status) : openScheduleStatus(status)));
 }));
 
 // GET /api/cos/schedule/branch-reconcile[?appId=] - full per-app checkout inventories

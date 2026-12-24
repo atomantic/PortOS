@@ -172,14 +172,20 @@ describe('Apps CRUD Routes', () => {
   });
 
   describe('GET /api/apps', () => {
-    it('removes host paths and commands from non-operator lists without removing status', async () => {
+    it('removes host paths, commands, account names and task settings from non-operator lists without removing status', async () => {
       const hostFields = {
         repoPath: '/example/app', companionRepoPaths: ['/example/companion'],
         pm2Home: '/example/pm2', appIconPath: '/example/icon.png', envFile: '/example/env',
         buildCommand: 'example build', updateCommand: 'example update', startCommands: ['example start'],
         editorCommand: 'example edit', lifecycle: { start: 'example start' },
+        forgeAccount: 'example-account', deploymentModel: 'Example deployment',
+        prReviewerAuthorPolicy: { logins: ['example-author'] }, trustedIssueAuthorPolicy: { logins: ['example-author'] },
+        featurePriorities: [{ id: 'example', note: 'Example note' }], taskTypeOverrides: { example: { taskMetadata: { reviewers: ['example'] } } },
+        // A field that the table does not name yet.
+        exampleNewField: 'example',
       };
-      appsService.getAllApps.mockResolvedValue([{ id: 'portos-default', name: 'Example', type: 'ios-native', ...hostFields }]);
+      const integrations = { jira: { enabled: true, projectKey: 'EXAMPLE' }, datadog: { enabled: false, serviceName: 'example' } };
+      appsService.getAllApps.mockResolvedValue([{ id: 'portos-default', name: 'Example', type: 'ios-native', ...hostFields, ...integrations }]);
 
       const remoteApp = express();
       remoteApp.use((req, _res, next) => {
@@ -195,12 +201,14 @@ describe('Apps CRUD Routes', () => {
         const response = await callRoute(router, ['get', '/api/apps'], headers);
         expect(response.status).toBe(200);
         expect(response.body[0]).toMatchObject({ id: 'portos-default', name: 'Example', overallStatus: 'n/a' });
+        expect(response.body[0]).toMatchObject({ jira: { enabled: true }, datadog: { enabled: false } });
+        expect(JSON.stringify(response.body)).not.toMatch(/projectKey|serviceName/);
         for (const key of Object.keys(hostFields)) expect(response.body[0]).not.toHaveProperty(key);
       }
 
       const response = await request(app).get('/api/apps');
       expect(response.status).toBe(200);
-      expect(response.body[0]).toMatchObject(hostFields);
+      expect(response.body[0]).toMatchObject({ ...hostFields, ...integrations });
     });
 
     it('should return list of apps with PM2 status', async () => {

@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import express from '../lib/http/index.js';
 import { request } from '../lib/testHelper.js';
+import { expectHostDetailsHidden } from '../test/helpers/hostControlTestHarness.js';
 
 vi.mock('../services/workflow.js', () => ({
   getWorkflowGraph: vi.fn(),
@@ -36,6 +37,18 @@ describe('CoS Workflow Routes', () => {
       expect(response.status).toBe(200);
       expect(response.body.nodes).toHaveLength(1);
       expect(response.body.nodes[0].id).toBe('task:do-replan');
+    });
+
+    it('leaves the task settings of each app out for another device', async () => {
+      workflow.getWorkflowGraph.mockResolvedValue({ stages: [], edges: [], nodes: [
+        { id: 'task:example', appOverrides: { 'example-app': { enabled: true, interval: '0 3 * * *', taskMetadata: { issueExcludeLabels: ['HOST-label'] } } } },
+        { id: 'job:example' },
+      ] });
+      const { device } = await expectHostDetailsHidden(['/api/cos', workflowRoutes], '/workflow', /HOST-/);
+      expect(device.nodes).toEqual([
+        { id: 'task:example', appOverrides: { 'example-app': { enabled: true, interval: '0 3 * * *' } } },
+        { id: 'job:example' },
+      ]);
     });
 
     it('surfaces workflow service errors as 500', async () => {

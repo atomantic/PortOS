@@ -6,6 +6,7 @@ import express from '../lib/http/index.js';
 import { request } from '../lib/testHelper.js';
 import { errorMiddleware } from '../lib/errorHandler.js';
 import { remoteRequestHandler } from '../lib/requestOrigin.js';
+import { expectHostDetailsHidden } from '../test/helpers/hostControlTestHarness.js';
 
 vi.mock('../lib/fileUtils.js', async (importOriginal) =>
   makePathsProxy(await importOriginal(), { dataRoot: () => lazyTempDataRoot('portos-cos-schedule-routes-') }));
@@ -211,6 +212,13 @@ describe('CoS Schedule Routes', () => {
       expect(response.status).toBe(200);
       expect(response.body).toEqual(status);
       expect(annotateSpy).not.toHaveBeenCalled();
+    });
+
+    it('leaves the task settings of each app out for another device', async () => {
+      const example = { enabled: true, appOverrides: { 'example-app': { enabled: true, taskMetadata: { issueExcludeLabels: ['HOST-label'] } } } };
+      taskSchedule.getScheduleStatus.mockImplementation(async () => ({ tasks: { example }, onDemandRequests: [] }));
+      const { device } = await expectHostDetailsHidden(['/api/cos', scheduleRoutes], '/schedule', /HOST-/);
+      expect(device.tasks.example).toEqual({ enabled: true, appOverrides: { 'example-app': { enabled: true } } });
     });
 
     it.each([
