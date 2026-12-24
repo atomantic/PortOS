@@ -407,9 +407,10 @@ describe('World Project workspace', () => {
       api.startWorldRun.mockResolvedValue(world({ status: 'running', final: true }));
       await userEvent.click(film.getByRole('button', { name: 'Make the final video' }));
       expect(api.startWorldRun).toHaveBeenLastCalledWith(ID, { kind: 'film', final: true }, { silent: true });
-      const video = { finalStale: false, acceptedOutput: { path: '/data/videos/film-1.mp4' } };
+      const video = { finalStale: false, acceptedOutput: { videoId: 'v-1', path: '/data/videos/film-1.mp4' } };
       await now({ renders: rendered('final'), ...video }, { status: 'complete', final: true });
       expect(await film.findByRole('link', { name: 'Download the video' })).toHaveAttribute('href', '/data/videos/film-1.mp4');
+      expect(film.getByRole('link', { name: 'Media History' })).toHaveAttribute('href', '/media/history?preview=video%3Av-1');
       expect(film.queryByRole('button', { name: /^Make/ })).toBeNull();
     });
 
