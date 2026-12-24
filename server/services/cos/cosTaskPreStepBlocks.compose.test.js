@@ -111,7 +111,7 @@ vi.mock('../agent/agentState.js', async (importActual) => ({
   getActiveAgentIds: vi.fn(() => []),
 }));
 
-const admissionFixture = vi.hoisted(() => ({ state: null, task: null, app: null, trees: [], hold: null,
+const admissionFixture = vi.hoisted(() => ({ activity: null, state: null, task: null, app: null, trees: [], hold: null,
   branch: 'claim/issue-42', origin: { host: 'github.com', fullName: 'example/repo' } }));
 vi.mock('./cosState.js', () => ({
   AGENTS_DIR: '/tmp/synthetic-agents',
@@ -126,6 +126,7 @@ vi.mock('../../lib/gitRemote.js', async original => ({ ...await original(), getO
 vi.mock('../worktreeManager.js', async original => ({ ...await original(), listWorktrees: async () => admissionFixture.trees }));
 vi.mock('../../lib/execGit.js', async original => ({ ...await original(), execGit: async () => ({ stdout: admissionFixture.branch }) }));
 vi.mock('../branchCompletionPolicy.js', async original => ({ ...await original(), readBranchCompletionHold: async () => admissionFixture.hold }));
+vi.mock('../branchReconcile/checkoutActivity.js', async original => ({ ...await original(), readBranchHandoverHold: async () => admissionFixture.activity }));
 // The test's repository is synthetic; durable retirement fencing has real-filesystem coverage.
 
 import { registerAgent } from './cosAgentLifecycle.js';
@@ -615,7 +616,7 @@ describe('scheduled reconciliation registration through handoff ownership', () =
   };
   beforeEach(async () => {
     vi.clearAllMocks();
-    Object.assign(admissionFixture, { state: { agents: {}, stats: { agentsSpawned: 0 } }, task: null, app: APP,
+    Object.assign(admissionFixture, { activity: null, state: { agents: {}, stats: { agentsSpawned: 0 } }, task: null, app: APP,
       trees: [{ path: workspacePath, branch: `refs/heads/${branch}`, locked: false }], hold: null, branch,
       origin: { host: 'github.com', fullName: 'example/repo' } });
     readAgentsStateForSafetyCheck.mockImplementation(async () => ({ trusted: true, agents: structuredClone(admissionFixture.state.agents) }));
@@ -638,6 +639,17 @@ describe('scheduled reconciliation registration through handoff ownership', () =
     expect(handoff.workspacePath).toBe(workspacePath);
     expect(handoff.owns(branch)).toBe(true);
     expect(handoff.owns('claim/issue-99')).toBe(false);
+  });
+
+  it('keeps a reserved branch deliverable while the run itself works in its checkout', async () => {
+    const hold = { reason: 'checkout-process-active', retryAt: '2026-01-01T01:00:00.000Z' };
+    admissionFixture.activity = hold;
+    expect(await ownership()).toEqual({ admitted: false, ...hold });
+    admissionFixture.activity = null;
+    expect(await ownership()).toEqual({ admitted: true });
+    admissionFixture.activity = hold;
+    expect(await ownership()).toEqual({ admitted: true });
+    expect((await handoffOwner()).owns(branch)).toBe(true);
   });
 
   it('refuses an unassigned branch even when caller paths and copied prose describe it', async () => {

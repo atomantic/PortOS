@@ -43,6 +43,11 @@ vi.mock('../../lib/execGit.js', () => ({
 vi.mock('../cos/cosClaimOwnership.js', async (importOriginal) => ({
   ...await importOriginal(), readClaimOwnershipAgents: async () => [],
 }));
+// These repositories are synthetic, so nobody works in their checkouts. What
+// counts as activity is proven against real Git in branchReconcile.inUse.test.js.
+vi.mock('../branchReconcile/checkoutActivity.js', async (importOriginal) => ({
+  ...await importOriginal(), readBranchHandoverHold: async () => null,
+}));
 vi.mock('../worktreeManager.js', async () => {
   const { AGENT_SCRATCH_PATHS, matchesScratchRoot } = await import('../../lib/agent/agentScratchPaths.js');
   return {

@@ -146,6 +146,21 @@ function wipParkCause(entry) {
   return entry.openPr?.isDraft ? 'draft-review-required' : entry.liveOwnerReason || entry.completionPolicyReason || 'unfinished-work';
 }
 
+/** A row held only because its configured review has not finished. */
+export const isCompletionReviewRequired = (branch) =>
+  branch.rule === 'completion-policy' && branch.completionPolicyReason === 'pr-completion-review-required';
+
+// A ready (non-draft) PR held only by completion review, with a clean, unowned
+// checkout: the deterministic delivery path can finish it without a coordinator.
+export const isReviewHeldOpen = (branch) => Boolean(branch.openPr) && !branch.openPr.isDraft
+  && isCompletionReviewRequired(branch) && !branch.liveOwnerReason
+  && !branch.worktreeDirty && !branch.worktreeStatusUnavailable;
+
+const HANDOVER_STATES = new Set(['NEEDS_PR', 'IN_REVIEW', 'CONFLICTED', 'ABANDONED_WIP']);
+
+/** Whether a classified row can reach an agent that changes the branch: the rows worth asking about activity (#26389). */
+export const mayReachAgent = (branch) => HANDOVER_STATES.has(branch.state) || isReviewHeldOpen(branch);
+
 /**
  * Classify a list of gathered branch inputs. Pure.
  * @param {object[]} inputs - each from `gatherBranchState`
@@ -403,6 +418,7 @@ export function describeIdleReconcilePark(skipped = [], heldLive = [], { wip = [
       ...(entry.delivery === 'superseded' && entry.verdict && { supersededVerdict: supersededVerdictDisplay(entry.verdict) }),
       ...(entry.taskId && { taskId: entry.taskId }),
       ...((entry.nextAction || HOLD_NEXT_ACTIONS[entry.cause]) && { nextAction: entry.nextAction || HOLD_NEXT_ACTIONS[entry.cause] }),
+      ...(entry.inUse && { inUse: true, retryAt: entry.retryAt }),
       reason: entry.cause,
     })),
     notLaterThan: lifts.length ? new Date(Math.min(...lifts)).toISOString() : null

@@ -43,6 +43,10 @@ vi.mock('../services/worktreeManager.js', async (importOriginal) => ({
   ...await importOriginal(),
   listWorktrees: async () => [{ branch: 'refs/heads/claim/issue-101', path: '/synthetic/repo/worktree' }],
 }));
+// The checkout is synthetic; its activity is covered in cosClaimOwnership.test.js.
+vi.mock('../services/branchReconcile/checkoutActivity.js', async importOriginal => ({
+  ...await importOriginal(), readBranchHandoverHold: async () => null,
+}));
 vi.mock('../services/github/github.js', () => ({
   execGh: vi.fn(), ensureForgeReachable: vi.fn(),
   getIssueDispatchHint: async () => ({ status: 'unavailable', model: null, effort: null }),

@@ -3,6 +3,7 @@ import { forgeDispatchLabels } from '../../lib/dispatchLabels.js';
 import { RECONCILE_AGENT_ID_PLACEHOLDER } from '../../lib/claimContinuation.js';
 import { agentApiCurl } from '../../lib/agent/agentApiToken.js';
 import { localApiBaseUrl } from '../../lib/networkExposure.js';
+import { shellQuote } from '../../lib/shellQuote.js';
 import { getIssueDispatchHint } from '../github/github.js';
 import { resolveForgeExecOptions } from '../forgeExecOptions.js';
 import { issueNumberFromRef } from '../issueReconcile.js';
@@ -260,10 +261,12 @@ export async function formatInFlightForPrompt(inFlight, { app, defaultBranch, ac
   if (Number.isInteger(branchesPerAgent) && branchesPerAgent > 0) {
     lines.splice(1, 0, `This coordinator run is limited to up to ${branchesPerAgent} branch(es); finish every branch listed below before reporting done.`);
   }
-  // This list is a scan from before dispatch; a claim run can take a branch
-  // after it. Each branch's own recheck runs right before its first mutation (#10089).
+  // This list is a scan from before dispatch; somebody can take a branch after
+  // it. The first recheck comes before the run itself enters the checkout:
+  // workers outside PortOS are seen only by activity there, so the run's own
+  // would refuse the branch (#26389).
   if (appId && inFlight.some(b => b.state !== 'COMPARE_SHIPPED_CLAIM')) {
-    lines.splice(lines.length - 1, 0, '', 'Ownership recheck: immediately before the FIRST edit, commit, rebase, push, merge, PR change, move or removal on a branch below (and again before its merge), run that branch\'s "Recheck" command and require a parsed JSON response with admitted:true. On admitted:false, an HTTP/auth/transport error or unreadable JSON, leave that branch and its checkout untouched and report it as held by a live owner with the returned reason — a live claim run owns it now. A successful Recheck also reserves that branch for this run until it ends, so no claim run can take it mid-mutation.');
+    lines.splice(lines.length - 1, 0, '', 'Ownership recheck: run a branch\'s "Recheck" command before anything else touches that branch, and again immediately before its merge. Before anything else means before a command (even `git status`), a shell or a sub-agent enters its checkout, before you create a checkout for it, and before any edit, commit, rebase, push, PR change, move or removal. Workers outside PortOS are noticed only by the activity in a checkout, so your own activity there would get the branch refused. Require a parsed JSON response with admitted:true. On admitted:false, an HTTP/auth/transport error or unreadable JSON, leave that branch and its checkout untouched and report it as held by a live owner with the returned reason — somebody else works on it now. A successful Recheck also reserves that branch for this run until it ends, so no claim run can take it mid-mutation and your own work in it does not count against you.');
   }
   const batch = inFlight.length > 1;
   const defaultRequirements = requirements.find(entry => entry?.base === defaultBranch);
@@ -297,7 +300,8 @@ export async function formatInFlightForPrompt(inFlight, { app, defaultBranch, ac
         action: 'check', appId, branch: b.branch, ...(b.worktreePath ? { worktreePath: b.worktreePath } : {}),
         agentId: RECONCILE_AGENT_ID_PLACEHOLDER,
       });
-      lines.push(`- Recheck: \`${agentApiCurl({ apiBase: localApiBaseUrl(), path: '/api/cos/claim-ownership', payload })}\``);
+      // The shell that asks must not itself stand in the checkout it asks about.
+      lines.push(`- Recheck: \`${repoPath ? `cd ${shellQuote(repoPath)} && ` : ''}${agentApiCurl({ apiBase: localApiBaseUrl(), path: '/api/cos/claim-ownership', payload })}\``);
     }
     // A never-pushed NEEDS_PR branch reads identically to a pushed one in this
     // block, and the difference decides whether the push needs `-u`. State it

@@ -4,6 +4,7 @@ import { emitLog } from './cosEvents.js';
 import { getOriginInfo } from '../../lib/gitRemote.js';
 import { isMergeHandoffEnabled } from '../../lib/mergeGateContract.js';
 import { resolveReconcileDrainGate } from './cosPerpetualDrainGates.js';
+import { isCompletionReviewRequired, isReviewHeldOpen } from '../branchReconcile/classify.js';
 
 /**
  * `, N <noun> (reason, reason)` for a park/dispatch log line — or `''` when the set
@@ -22,15 +23,6 @@ const countSuffix = (items, noun, describe) => {
   const detail = describe ? ` (${[...new Set(list.map(describe))].join(', ')})` : '';
   return `, ${list.length} ${noun}${detail}`;
 };
-
-const isCompletionReviewRequired = (branch) =>
-  branch.rule === 'completion-policy' && branch.completionPolicyReason === 'pr-completion-review-required';
-
-// A ready (non-draft) PR held only by completion review, with a clean, unowned
-// checkout: the deterministic delivery path can finish it without a coordinator.
-const isReviewHeldOpen = (branch) => Boolean(branch.openPr) && !branch.openPr.isDraft
-  && isCompletionReviewRequired(branch) && !branch.liveOwnerReason
-  && !branch.worktreeDirty && !branch.worktreeStatusUnavailable;
 
 /**
  * Retire merged local work held for completion review when cleanup is enabled. The inventory is persisted
