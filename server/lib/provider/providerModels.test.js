@@ -1,4 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
+import { extractBakedModel } from '../aiToolkit/internal/bakedModel.js';
 import {
   ANTIGRAVITY_CONFIGURED_DEFAULT,
   CODEX_CONFIGURED_DEFAULT,
@@ -8,7 +9,6 @@ import {
   resolveCliModel,
   filterSelectableModels,
   hasModelFlag,
-  extractBakedModel,
   isBedrockEnabled,
   hasBedrockRegionPrefix,
   toBedrockModelId,

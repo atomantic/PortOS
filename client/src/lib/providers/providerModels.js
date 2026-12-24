@@ -18,7 +18,6 @@ import {
   antigravityBaseModels,
   clampEffortToLadder,
   effortLevelsForProvider as serverEffortLevelsForProvider,
-  extractBakedModel,
   filterSelectableModels,
   hasModelFlag,
   isConfiguredDefaultModel,
@@ -28,6 +27,7 @@ import {
 import { collapseSplashModelAliases, SPLASH_INKLING_ALIAS, SPLASH_MODEL } from '../../../../server/lib/splashRuntime.js';
 import { localRuntimeKind, modelPinIsOffered } from '../../../../server/lib/modelPinMembership.js';
 import { isGenerationModel } from '../../../../server/lib/localModelHeuristics.js';
+import { extractBakedModel } from '../../../../server/lib/aiToolkit/internal/bakedModel.js';
 
 export {
   CODEX_CONFIGURED_DEFAULT,
