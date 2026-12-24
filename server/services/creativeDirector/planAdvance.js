@@ -671,9 +671,11 @@ async function handlePlanStepFailure(projectId, step) {
     await dispatchPlanner(projectId);
     return;
   }
+  // The failure is saved on the step before this runs, whichever way the step ended.
+  const error = project.plan?.steps?.find(({ stepId }) => stepId === step.stepId)?.result?.error;
   return pausePlanWithResidual(
     projectId,
-    `Step "${step.stepId}" (${step.toolName || 'tool'}) failed after ${rounds} re-plan round(s) — paused for human review`,
+    `Step "${step.stepId}" (${step.toolName || 'tool'}) failed after ${rounds} re-plan round(s)${error ? `: ${error}` : ' — paused for human review'}`,
   );
 }
 
@@ -715,7 +717,7 @@ function armPlanJobListener(projectId, stepId, jobId, runId, expectedProductionR
     const success = job.status === 'completed';
     // Runs outside the request lifecycle (media-queue emitter) — never throw out.
     maintenance.continueSettlement(async () => {
-      if (!await finishCurrentPlanRun(projectId, stepId, runId, success ? 'completed' : 'failed', success ? undefined : `job ${job.status}`)) return;
+      if (!await finishCurrentPlanRun(projectId, stepId, runId, success ? 'completed' : 'failed', success ? undefined : job.error || `job ${job.status}`)) return;
       if (success) {
         await patchPlanStep(projectId, stepId, { status: 'done', result: await finishedJobResult(job) }, expectedProductionRevision);
         await advanceAfterPlanStepSettled(projectId);
@@ -726,7 +728,7 @@ function armPlanJobListener(projectId, stepId, jobId, runId, expectedProductionR
           await advanceAfterPlanStepSettled(projectId);
           return;
         }
-        await patchPlanStep(projectId, stepId, { status: 'failed', result: { jobId, jobStatus: job.status } }, expectedProductionRevision);
+        await patchPlanStep(projectId, stepId, { status: 'failed', result: { jobId, jobStatus: job.status, ...(job.error ? { error: job.error } : {}) } }, expectedProductionRevision);
         await handlePlanStepFailure(projectId, { stepId, toolName: '(long-running job)', retryCount: 0 });
       }
     }).catch((e) => logPlanSettlementFailure(`❌ CD plan ${projectId} job settle for ${stepId} failed`, e));
