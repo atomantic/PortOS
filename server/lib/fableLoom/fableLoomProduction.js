@@ -258,9 +258,10 @@ export function holdClipsForApproval(plannedAssets, nodes) {
 
 /**
  * Blocks each new image of a locked scene that the render would refuse, because a character in the picture has
- * no complete identity images. An image that exists stays usable.
+ * no complete identity images, or because `soloProvider` cannot keep several characters apart. An image that
+ * exists stays usable. `soloProvider` is that provider's name, known only once the run's provider is.
  */
-export function blockUnrenderableImages(plannedAssets, { loom, nodes, universe }) {
+export function blockUnrenderableImages(plannedAssets, { loom, nodes, universe, soloProvider = null }) {
   const nodeById = new Map(nodes.map((node) => [node.id, node]));
   const characterById = new Map((universe?.characters || []).map((character) => [character.id, character]));
   for (const image of plannedAssets) {
@@ -270,6 +271,9 @@ export function blockUnrenderableImages(plannedAssets, { loom, nodes, universe }
     const reasons = castWithoutIdentity(appearances, characterById).map((character) => (
       `${character.name || character.id} needs one approved neutral, profile and full-body image in the Universe before a locked scene can show them.`
     ));
+    if (soloProvider && appearances.filter(({ characterId }) => characterById.has(characterId)).length > 1) {
+      reasons.push(`${soloProvider} cannot keep several characters apart in a locked scene. Choose Runway or a local FLUX.2 model for images, or allow a degraded draft in the scene.`);
+    }
     if (!reasons.length) continue;
     image.status = 'blocked';
     image.readiness = { ready: false, reasons };

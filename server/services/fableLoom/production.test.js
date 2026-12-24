@@ -384,6 +384,28 @@ describe('fableLoom production service', () => {
     expect(snapshots.every(snapshot => !('tail' in snapshot) && !('runtime' in snapshot))).toBe(true);
   });
 
+  it.each([
+    ['a provider that keeps characters apart', true, 'ready'],
+    ['any other provider', false, 'blocked'],
+  ])('plans a new locked image of two characters on %s', async (_label, multiCharacterPreservation, status) => {
+    const loom = structuredClone(sampleLoom);
+    loom.episodes[0].nodes[0].visualCanon = {
+      mode: 'locked', characterAppearances: [{ characterId: 'char-1' }, { characterId: 'char-2' }], objectIds: [],
+    };
+    records.getLoom.mockResolvedValue(loom);
+    const identityPack = { assets: ['neutral', 'profile', 'full-body'].map((role) => ({ role, imageRef: `${role}.png`, approved: true })) };
+    universeBuilder.getUniverse.mockResolvedValue({
+      ...sampleUniverse, characters: [{ id: 'char-1', name: 'Hero', identityPack }, { id: 'char-2', name: 'Guide', identityPack }],
+    });
+    visualConditioningMocks.fableLoomImageCapabilities.mockReturnValue({ kind: 'image', multiCharacterPreservation });
+    const image = (await planEpisodeProduction('loom-1', 'ep-1')).plannedAssets.find(({ id }) => id === 'asset-node-1-still');
+    expect(image.status).toBe(status);
+    if (status === 'ready') return;
+    expect(image.readiness.reasons).toEqual([expect.stringContaining('cannot keep several characters apart')]);
+    await expect(startEpisodeProductionBatch('loom-1', 'ep-1', { assetTypes: ['image'] })).rejects.toMatchObject({ code: 'PRODUCTION_NOT_READY' });
+    expect(queueMocks.enqueueJob).not.toHaveBeenCalled();
+  });
+
   describe('video backend choice', () => {
     const usable = (mode) => ({
       imageGen: { local: {}, grok: { enabled: true } },

@@ -1,6 +1,7 @@
 /** Plans FableLoom production and checks render formats and backend readiness. */
 
 import { ServerError } from '../../lib/errorHandler.js';
+import { GENERATION_MODE_LABELS } from '../../lib/generationModes.js';
 import { getImageModels } from '../../lib/mediaModels.js';
 import { selectLocalImageModelFromSettings } from '../imageGen/prepareParams.js';
 import { readImageSidecar } from '../imageGen/local.js';
@@ -28,6 +29,7 @@ import { analyzeSeriesStoryOutlines } from '../../lib/fableLoom/fableLoomOutline
 import { findLoomUniverse } from './linkedRecords.js';
 import { listVoiceProfiles } from '../voice/profiles.js';
 import { getLoom, findEpisode } from './records.js';
+import { fableLoomImageCapabilities } from './visualConditioning.js';
 import {
   RENDER_NEEDS_INPUT_IMAGES,
   finishedRendersSaved,
@@ -35,6 +37,7 @@ import {
   normalizedRenderOptions,
   requestedLocalVideoModelId,
   requestedVideoBackend,
+  resolveImageBackend,
 } from './productionConditioning.js';
 
 const aspectMismatch = (width, height, expectedWidth, expectedHeight) => {
@@ -145,6 +148,17 @@ function imageEnvironmentIssues(render, settings) {
   return issues;
 }
 
+/** The name of the run's image provider when it cannot keep several characters of a locked scene apart, or null. */
+function soloImageProvider(render, settings) {
+  const mode = resolveImageBackend(settings, render);
+  const model = mode === IMAGE_GEN_MODE.LOCAL
+    ? selectLocalImageModelFromSettings(settings, render.imageModel || undefined)
+    : null;
+  if (mode === IMAGE_GEN_MODE.LOCAL && !model) return null;
+  if (fableLoomImageCapabilities({ mode, model }).multiCharacterPreservation) return null;
+  return model?.name || GENERATION_MODE_LABELS[mode] || mode;
+}
+
 /** Why the plan's video backend or local model cannot run here. Only a batch that renders video is blocked by these. */
 function videoEnvironmentIssues(render, settings) {
   const backendIssue = videoBackendIssue(settings, render.videoMode) || videoFormatIssue(render.videoMode, render.aspectRatio);
@@ -194,9 +208,13 @@ export async function planEpisodeProduction(loomId, episodeId, options = {}) {
   const settings = await getSettings();
   // Named here, not at each clip, so a changed default cannot move a started batch to another provider.
   render.videoMode = requestedVideoBackend(settings, render);
+  const imageIssues = imageEnvironmentIssues(render, settings);
   await flagRenderFormatMismatches(plan, episode, render);
   // A format change can ask for new images, so both rules run again.
-  blockUnrenderableImages(plan.plannedAssets, { loom, nodes: episode.nodes || [], universe });
+  blockUnrenderableImages(plan.plannedAssets, {
+    loom, nodes: episode.nodes || [], universe,
+    soloProvider: imageIssues.length ? null : soloImageProvider(render, settings),
+  });
   holdClipsForApproval(plan.plannedAssets, episode.nodes || []);
   for (const asset of plan.plannedAssets) {
     if (asset.status === 'ready' && liveJobs.has(asset.id)) asset.status = 'queued';
@@ -213,7 +231,7 @@ export async function planEpisodeProduction(loomId, episodeId, options = {}) {
   for (const issue of seriesStoryReadiness.issues.filter((candidate) => candidate.severity === 'error')) {
     plan.planningIssues.push(`Story arc: ${issue.message}`);
   }
-  plan.planningIssues.push(...imageEnvironmentIssues(render, settings));
+  plan.planningIssues.push(...imageIssues);
   plan.videoIssues = videoEnvironmentIssues(render, settings);
   plan.isFullyReady = plan.blockedAssetsCount === 0
     && plan.planningIssues.length === 0
