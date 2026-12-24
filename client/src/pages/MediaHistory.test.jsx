@@ -91,10 +91,10 @@ const openTracked = (url, props = {}) => render(<MemoryRouter initialEntries={[u
 const currentLocation = () => new URL(screen.getByTestId('location').textContent, 'https://example.test');
 
 it('opens Annotate with the way back to this search', async () => {
-  openTracked('/media/history?q=fox');
+  openTracked('/media/history?q=Picture');
   fireEvent.click((await screen.findAllByRole('button', { name: /^Annotate / }))[0]);
   expect(currentLocation().pathname).toMatch(/^\/media\/annotate\//);
-  expect(currentLocation().searchParams.get('returnTo')).toBe('/media/history?q=fox');
+  expect(currentLocation().searchParams.get('returnTo')).toBe('/media/history?q=Picture');
 });
 
 describe('unused media cleanup', () => {
