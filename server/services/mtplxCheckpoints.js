@@ -1,6 +1,7 @@
 /** Temporarily switch the managed MTPLX checkpoint and restore its previous launch after the caller finishes. */
 
 import { ServerError } from '../lib/errorHandler.js';
+import { RUNTIMES_PAGE_BREADCRUMB } from '../lib/navManifest.js';
 import { probeOpenAiModels } from '../lib/openAiModelsProbe.js';
 import { ISOLATED_SIDECARS_REASON, usesInstallSidecars } from '../lib/runtimeEnv.js';
 
@@ -69,7 +70,7 @@ export function createMtplxCheckpointRunner({
       throw new ServerError(why, { status: 409, code: 'MTPLX_SWITCH_REFUSED' });
     }
     if (status.running && !status.config?.model) {
-      throw new ServerError('MTPLX is serving its own default checkpoint, which PortOS cannot name — restart it on a chosen checkpoint from the LLMs page before switching checkpoints', {
+      throw new ServerError(`MTPLX is serving its own default checkpoint, which PortOS cannot name — restart it on a chosen checkpoint from ${RUNTIMES_PAGE_BREADCRUMB} before switching checkpoints`, {
         status: 409,
         code: 'MTPLX_SWITCH_REFUSED',
       });

@@ -53,6 +53,7 @@ import {
 import { claimHeavyLocalJob } from '../lib/heavyJobClaim.js';
 import { maintenance } from '../lib/maintenanceAdmission.js';
 import { nowIso } from '../lib/primitives/nowIso.js';
+import { RUNTIMES_PAGE_BREADCRUMB } from '../lib/navManifest.js';
 
 // One sweep at a time. This is a re-entrancy guard, not a concurrency control:
 // PortOS serves one user, and the thing being prevented is a second click (or a
@@ -454,7 +455,7 @@ async function beginSweep({ scope, backend, modelId, tunings, models, benchmarkR
   if (grid && !launchStates[named.backend]) {
     return {
       ...snapshot(),
-      rejected: `PortOS is not running ${named.backend}, so it cannot vary the launch configuration — start it from the LLMs page first`,
+      rejected: `PortOS is not running ${named.backend}, so it cannot vary the launch configuration — start it from ${RUNTIMES_PAGE_BREADCRUMB} first`,
     };
   }
 

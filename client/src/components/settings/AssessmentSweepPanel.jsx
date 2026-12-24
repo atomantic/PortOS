@@ -33,6 +33,7 @@ import { subscribeSocketEvent, subscribeSocketReconcile } from '../../hooks/useS
 import useMounted from '../../hooks/useMounted';
 import { useAsyncAction } from '../../hooks/useAsyncAction';
 import { formatContextTokens, throughputLabel, timeAgo } from '../../lib/formatters';
+import { RUNTIMES_PAGE_BREADCRUMB } from '../../../../server/lib/navManifest.js';
 import {
   getLocalLlmAssessmentSweep,
   startLocalLlmAssessmentSweep,
@@ -526,7 +527,7 @@ export default function AssessmentSweepPanel({
         <p className="text-xs text-port-warning flex items-center gap-1.5" role="alert">
           <AlertTriangle size={12} />
           The sweep finished, but the launch configuration it started from was not restored:{' '}
-          {status.restoreError}. Check the runtime on the LLMs page.
+          {status.restoreError}. Check the runtime on {RUNTIMES_PAGE_BREADCRUMB}.
         </p>
       )}
 

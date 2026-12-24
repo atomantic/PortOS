@@ -21,6 +21,7 @@ import { createSoftwareJobRunner } from '../lib/softwareJobLog.js'
 import { recordSoftwareMaintenance } from './softwareHistory.js'
 import { compareSemver } from '../lib/versionUtils.js'
 import * as ollamaManager from './ollamaManager.js'
+import { RUNTIMES_PAGE_BREADCRUMB } from '../lib/navManifest.js'
 
 // Backend (app/binary) installs go through a package manager and can pull a
 // large cask; bound them so a wedged installer can't hang the request forever.
@@ -664,7 +665,7 @@ async function upgradeBackendRuntime(backend, label, emit, signal, assertIdle) {
     const stop = await ollamaManager.stopPersistentService().catch((err) => ({ success: false, error: err.message }))
     const restart = await ollamaManager.startPersistentService().catch((err) => ({ success: false, error: err.message }))
     if (!restart.success) {
-      return { success: false, backend, error: `Could not verify the Ollama upgrade because its service could not restart (${restart.error || stop.error}). Restart it from the Local LLMs tab.` }
+      return { success: false, backend, error: `Could not verify the Ollama upgrade because its service could not restart (${restart.error || stop.error}). Start it from ${RUNTIMES_PAGE_BREADCRUMB}.` }
     }
     const after = await waitForOllamaVersion()
     if (!after) return { success: false, backend, error: 'Could not verify the Ollama upgrade: the service did not come back online within 30s.' }

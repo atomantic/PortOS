@@ -630,7 +630,7 @@ describe('startSweep — the tuning dimension', () => {
     captureLaunchState.mockResolvedValue(null);
 
     const result = await startSweep({ backend: 'llama', modelId: 'target', tunings: true });
-    expect(result.rejected).toMatch(/start it from the LLMs page/);
+    expect(result.rejected).toMatch(/start it from Models → Runtimes first/);
     expect(runAssessment).not.toHaveBeenCalled();
   });
 

@@ -1,7 +1,7 @@
 /** Capture, relaunch and restore managed llama-server configurations for tuning sweeps and alias changes. */
 
 import { PORTS } from '../lib/ports.js';
-import { getNavPageForPath } from '../lib/navManifest.js';
+import { getNavPageForPath, RUNTIMES_PAGE_BREADCRUMB } from '../lib/navManifest.js';
 import { LOCAL_RUNTIME_MANAGE_URLS } from '../lib/localProviderRuntime.js';
 import { tuningSpecsFor } from '../lib/localModelTuning.js';
 import {
@@ -189,7 +189,7 @@ export async function relaunchLlamaServerWithTuningUnlocked(tuning = {}, { reset
       // their tuning could not be applied contradicts what they are looking at.
       reason: clearing
         ? 'llama-server was started outside PortOS, so PortOS cannot relaunch it without the tuning it is carrying'
-        : 'llama-server was started outside PortOS — start it from the LLMs page to let PortOS apply tuning',
+        : `llama-server was started outside PortOS — start it from ${RUNTIMES_PAGE_BREADCRUMB} to let PortOS apply tuning`,
       config: status.config || null,
     };
   }
