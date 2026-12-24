@@ -5,6 +5,7 @@ import ListLoadError from '../../ui/ListLoadError';
 import ConfirmButtonPair from '../../ui/ConfirmButtonPair';
 import { FormField } from '../../ui/FormField';
 import { useConfirmDelete } from '../../../hooks/useConfirmDelete';
+import useSwapFocus from '../../../hooks/useSwapFocus.js';
 import { isMemoryItemDue } from './constants';
 
 const ITEM_TYPES = [
@@ -42,6 +43,7 @@ export default function MemoryBuilder({ onBack, onSelectItem, onReviewItem = onS
   const [newContent, setNewContent] = useState('');
   const [saving, setSaving] = useState(false);
   const { isConfirming, requestDelete, cancelDelete, confirmDelete } = useConfirmDelete();
+  const swapRef = useSwapFocus(creating);
 
   useEffect(() => {
     loadItems();
@@ -121,6 +123,7 @@ export default function MemoryBuilder({ onBack, onSelectItem, onReviewItem = onS
         </div>
         {!creating && (
           <button
+            ref={swapRef}
             onClick={() => setCreating(true)}
             className="port-btn port-btn-primary flex gap-1.5"
           >
@@ -180,6 +183,7 @@ export default function MemoryBuilder({ onBack, onSelectItem, onReviewItem = onS
 
           <FormField label="Title" labelClassName="block text-gray-400 text-xs mb-1.5">
             <input
+              ref={swapRef}
               type="text"
               value={newTitle}
               onChange={e => setNewTitle(e.target.value)}

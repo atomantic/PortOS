@@ -62,7 +62,7 @@ function Review({ target, track, take, disabled, auditioning, broken, onLength, 
  * `target` names the cue: `{ key, role, label, startSec, lengthSec }` for a track that exists (`track`), or `{ role, cue, … }`
  * for a new one. Nothing changes on the soundtrack until a take is applied.
  */
-export default function FilmAudioSources({ target, track = null, workId, title = 'Film', shot = null, soundtrack, library, loadLibrary, auditioning, brokenFiles, onAudition, onStopAudition, onRunway, onClose }) {
+export default function FilmAudioSources({ target, track = null, workId, title = 'Film', shot = null, soundtrack, library, loadLibrary, auditioning, brokenFiles, onAudition, onStopAudition, onRunway, onClose, ref }) {
   const sources = filmAudioSources(target.role);
   const [picked, setPicked] = useState(sources[0].id);
   const source = sources.some((item) => item.id === picked) ? picked : sources[0].id;
@@ -111,7 +111,7 @@ export default function FilmAudioSources({ target, track = null, workId, title =
     if (soundtrack.applyTake(target, take, { keep })) setTake(null);
   };
   return (
-    <section aria-label={`Audio source for ${target.label}`} className="space-y-2 rounded border border-port-border p-2 text-[11px]">
+    <section ref={ref} aria-label={`Audio source for ${target.label}`} className="space-y-2 rounded border border-port-border p-2 text-[11px]">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <label className="flex min-w-0 items-center gap-1">Source
           <select className={field} value={source} onChange={(event) => { leave(); setPicked(event.target.value); }}>
