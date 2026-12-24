@@ -98,7 +98,7 @@ vi.mock('./prProbe.js', async (importOriginal) => ({
 // A checkout in `unprobed` is one the probe cannot see into (Windows, no lsof).
 vi.mock('../lib/processCwdProbe.js', () => {
   const probe = async dir => (injected.unprobed.has(dir) ? null : injected.occupied.has(dir));
-  return { probeProcessCwdInside: probe, hasProcessCwdInside: async dir => await probe(dir) !== false };
+  return { createProcessCwdProbe: () => probe, probeProcessCwdInside: probe, hasProcessCwdInside: async dir => await probe(dir) !== false };
 });
 
 // Keep the run hermetic: the verdict ledger otherwise reads this install's

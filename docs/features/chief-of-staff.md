@@ -55,6 +55,16 @@ Retirement follows confirmed delivery and ownership checks. CoS reconciles the e
 
 Cleanup runs once when an agent completes. A step that could not finish, for example because the agent still used its checkout or its pull request was still open, is saved as pending and runs again when the agent's process exits, when its review follow-up completes and when Chief of Staff starts. While Chief of Staff auto-run is on, PortOS also asks every 30 minutes whether the pull request of a pending run has merged, and finishes the cleanup when it has. A repeated cleanup never opens a second pull request or queues a second follow-up. Runs older than the live run history are not tried again: run branch reconcile for a branch or checkout that is still left.
 
+### Branches somebody still works on
+
+Branch reconcile finishes branches that were left behind. Workers outside PortOS leave no record there, so before it hands an unfinished branch to an agent it looks for activity. A branch is in use, and stays where it is, while one of these is true:
+
+- A process has its working directory in the branch's checkout.
+- The checkout changed in the last hour. A commit, a Git operation and an edit to an uncommitted file all count. Where PortOS cannot list processes, for example on Windows, the checkout must be quiet for a day.
+- The branch has no checkout and its last commit is less than an hour old.
+
+A branch whose PortOS agent has ended does not wait, unless somebody changed it after that agent ended. A `git worktree lock` that names a process, such as `(pid 1234)`, counts only while that process may be alive; every other lock counts until somebody removes it. The agent asks the same question again before it touches a branch, so work that started after the scan is safe too. The inventory on the schedule card marks such a branch as in use and says from when a run checks it again.
+
 ## Claim branch ownership
 
 Claim selection checks current need, security-model compatibility, active ownership and durable delivery evidence before admission. A matching claim/next/CoS ref, an open claim PR, assignment or in-progress marker can indicate ownership. A run must bind to its own provisioned branch and exact issue. A new run cannot adopt another run's ref just because the forge identity matches. Where ownership evidence is incomplete, retain the checkout and markers and report the specific conflict. Keep issue claiming in the configured repository.
