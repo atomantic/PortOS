@@ -197,13 +197,14 @@ describe('a hosted video render accepted before a restart', () => {
     expect(api.submits).toBe(1);
   });
 
-  it('does not wait for a hold or a schedule that only delays new submits', async () => {
+  it('does not wait for a hold, a schedule or a quota pause that only delays new submits', async () => {
     const { jobId: id } = await mediaJobQueue.enqueueJob({ kind: 'video', params });
     await waitFor(() => saved(id)?.remoteRequest);
     const snapshot = JSON.parse(readFileSync(jobsFile(), 'utf8'));
     snapshot.jobs[0].params.schedule = { startAt: new Date(Date.now() + 3_600_000).toISOString() };
     snapshot.laneHolds = [{ id: '00000000-0000-4000-8000-0000000000b1', scope: 'lane', lane: 'cloud:video:higgsfield', kind: 'video', mode: 'higgsfield',
       classification: 'other', cause: 'Example outage', heldAt: new Date().toISOString() }];
+    snapshot.quotaCooldowns = [['higgsfield', Date.now() + 3_600_000]];
     api.status = done;
     await restart(JSON.stringify(snapshot));
     await settles(id, 'completed');

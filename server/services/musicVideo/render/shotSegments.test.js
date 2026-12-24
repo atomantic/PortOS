@@ -41,6 +41,7 @@ const { buildRenderPreview } = await import('./shotRenderPreview.js');
 const { getShotRenderStatus, startShotRender, cancelShotRender } = await import('./shotRenderJobs.js');
 const { assertSegmentCleanupIdle } = await import('./shotSegmentActivity.js');
 const { buildMusicVideoFfmpegArgs } = await import('./renderFfmpegArgs.js');
+const { projectRenders } = await import('./renderActivityState.js');
 const { assertRenderCleanupIdle } = await import('./renderCleanupActivity.js');
 const { musicVideoEvents } = await import('../events.js');
 const { applyFilmLookFinish } = await import('../filmLookFinish.js');
@@ -232,6 +233,15 @@ describe.skipIf(!hasFfmpeg)('shot segments', () => {
     const listed = await listFilmLooks(fixture.project.id);
     expect(listed.total).toBe(3);
     expect(listed.looks.map((l) => [l.look.preset, l.current, l.rendered])).toEqual([['super8', true, 3], ['vhs', false, 3]]);
+
+    // The final render reads these files.
+    projectRenders.set(fixture.project.id, 'job-1');
+    await expect(deleteFilmLook(fixture.project.id, listed.looks[1].id)).rejects.toMatchObject({ code: 'RENDER_IN_PROGRESS' });
+    projectRenders.delete(fixture.project.id);
+    expect(planA.segments.every((s) => existsSync(s.path))).toBe(true);
+    // An unknown look is not the look in use.
+    await deleteFilmLook(fixture.project.id, '0'.repeat(32));
+    expect(planB.segments.every((s) => existsSync(s.path))).toBe(true);
 
     const left = await deleteFilmLook(fixture.project.id, listed.looks[1].id);
     expect(left.looks.map((l) => l.look.preset)).toEqual(['super8']);

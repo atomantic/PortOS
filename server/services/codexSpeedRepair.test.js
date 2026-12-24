@@ -1,7 +1,6 @@
-import { rm } from 'node:fs/promises';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../lib/mockPathsDataRoot.js';
 
-const dataDir = '/tmp/portos-codex-speed-repair-test';
 const { usage, addDatedUsageBatch } = vi.hoisted(() => {
   const usage = { grokRepairIds: [], reconciledRuns: {} };
   return {
@@ -10,9 +9,8 @@ const { usage, addDatedUsageBatch } = vi.hoisted(() => {
   };
 });
 
-vi.mock('../lib/fileUtils.js', async (importOriginal) => ({
-  ...await importOriginal(),
-  PATHS: { data: '/tmp/portos-codex-speed-repair-test' },
+vi.mock('../lib/fileUtils.js', async (importOriginal) => makePathsProxy(await importOriginal(), {
+  dataRoot: () => lazyTempDataRoot('codex-speed-repair-'),
 }));
 vi.mock('./usage/usage.js', async (importOriginal) => ({
   ...await importOriginal(),
@@ -40,12 +38,14 @@ function inventory(sessions, issues = {}) {
   return { sessions, coverage: { issues } };
 }
 
-beforeEach(async () => {
+afterAll(cleanupTempDataRoots);
+
+beforeEach(() => {
   usage.grokRepairIds = [];
   usage.reconciledRuns = {};
   addDatedUsageBatch.mockClear();
   readCodexAccountingSources.mockReset();
-  await rm(dataDir, { recursive: true, force: true });
+  cleanupTempDataRoots();
 });
 
 describe('applyCodexSpeedRepair', () => {

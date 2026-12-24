@@ -34,6 +34,20 @@ describe('execution options at dispatch', () => {
   });
 
   it.each([
+    ['an API key login', {}, { accountType: 'apikey' }],
+    ['another model provider', {}, { config: { model_provider: 'example' } }],
+    ['a forced API login', {}, { config: { forced_login_method: 'api' } }],
+    ['a gateway', { gatewayBacked: true }],
+    ['args that pin another model', { args: ['--model', 'other-model'] }],
+    ['a resumed session without a chosen model', { type: 'tui', args: ['resume', 'example-session'] }, {}, null],
+  ])('refuses Fast for %s', async (_label, patch, details = {}, chosen = model) => {
+    const answer = await probeCodexModelsViaAppServer();
+    probeCodexModelsViaAppServer.mockResolvedValue({ ...answer, ...details });
+    await expect(prepareExecutionOptions({ ...provider, codexAuthMode: undefined, ...patch }, chosen, { serviceTier: 'fast' }))
+      .rejects.toMatchObject({ code: 'EXECUTION_OPTIONS_UNSUPPORTED' });
+  });
+
+  it.each([
     ['cli', 'fast', 'fast_mode'],
     ['tui', 'fast', 'fast_mode'],
     ['cli', 'ultrafast', 'ultrafast_mode'],
