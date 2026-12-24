@@ -125,7 +125,8 @@ router.delete('/events', asyncHandler(async (req, res) => {
   const disconnectSpotify = filters.source === 'spotify' && !filters.kind && !filters.from && !filters.to;
   const { deleted } = disconnectSpotify ? await spotifyAuth.clearAuth() : await humanActivity.eraseEvents(filters);
   // Lazy imports keep twinEnrichment and tribe off timeline's boot closure.
-  if (affectsTwinEvidence(filters)) {
+  // clearAuth already refreshed the evidence.
+  if (!disconnectSpotify && affectsTwinEvidence(filters)) {
     const { aggregateTwinEvidence } = await import('../services/twinEnrichment.js');
     await aggregateTwinEvidence({ erased: true });
   }
