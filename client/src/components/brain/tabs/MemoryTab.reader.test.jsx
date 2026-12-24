@@ -51,7 +51,7 @@ describe('Brain memory reader', () => {
     api.getBrainProject.mockResolvedValue(project);
     mount('/brain/memory/projects/proj');
     await screen.findByRole('complementary');
-    const search = screen.getByRole('textbox', { name: 'Search projects' });
+    const search = screen.getByRole('searchbox', { name: 'Search projects' });
     fireEvent.change(search, { target: { value: 'Example' } });
     await waitFor(() => expect(api.getBrainProjects).toHaveBeenCalledWith(expect.objectContaining({ search: 'Example' })));
     const entries = screen.getByRole('region', { name: 'Memory entries' });
@@ -111,7 +111,7 @@ describe('Brain memory reader', () => {
     ];
     for (const { tab, required } of forms) {
       await act(async () => { fireEvent.click(screen.getByRole('button', { name: tab })); });
-      await screen.findByRole('textbox', { name: `Search ${tab.toLowerCase()}` });
+      await screen.findByRole('searchbox', { name: `Search ${tab.toLowerCase()}` });
       fireEvent.click(screen.getByRole('button', { name: 'Add' }));
       await screen.findByRole('heading', { name: `Add ${tab}` });
       const create = screen.getByRole('button', { name: 'Create' });
@@ -130,7 +130,7 @@ describe('Brain memory reader', () => {
     expect(api.createBrainMemory).not.toHaveBeenCalled();
     mounted.unmount();
     mount('/brain/ideas', 'ideas');
-    await screen.findByRole('textbox', { name: 'Search ideas' });
+    await screen.findByRole('searchbox', { name: 'Search ideas' });
     fireEvent.click(screen.getByRole('button', { name: 'Add' }));
     const createIdea = screen.getByRole('button', { name: 'Create' });
     expect(createIdea).toBeDisabled();
@@ -262,7 +262,7 @@ describe('Brain memory reader', () => {
   it('says when the full text of imported conversations could not be searched', async () => {
     api.getBrainMemories.mockResolvedValue({ items: [], total: 0, nextCursor: null, fullTextUnavailable: true });
     mount();
-    fireEvent.change(await screen.findByRole('textbox', { name: 'Search memories' }), { target: { value: 'harbor' } });
+    fireEvent.change(await screen.findByRole('searchbox', { name: 'Search memories' }), { target: { value: 'harbor' } });
     expect(await screen.findByText(/could not be searched/)).toBeTruthy();
   });
 
@@ -462,7 +462,7 @@ describe('Brain deletion preserves the list', () => {
     const first = await screen.findByRole('button', { name: 'Read Example first' });
     const second = screen.getByRole('button', { name: 'Read Example second' });
     const region = screen.getByRole('region', { name: 'Memory entries' });
-    const search = screen.getByRole('textbox', { name: /Search/ });
+    const search = screen.getByRole('searchbox', { name: /Search/ });
     fireEvent.change(search, { target: { value: 'Example' } });
     // The 250ms search debounce triggers a legitimate reload; under full-suite
     // load that reload can land after the naive baseline snapshot below and

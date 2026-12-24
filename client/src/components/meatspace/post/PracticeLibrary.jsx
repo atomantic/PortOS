@@ -1,6 +1,7 @@
 import { memo, useMemo, useState } from 'react';
 import { Link } from '../../../lib/router/index.js';
-import { ArrowLeft, ArrowRight, Compass, Search } from '../../icons';
+import { ArrowLeft, ArrowRight, Compass } from '../../icons';
+import SearchField from '../../ui/SearchField';
 import Pill from '../../ui/Pill';
 import { filterPracticeGroups, otherPostSections, PRACTICE_ENTRIES, TAG_LABELS } from './practiceCatalog';
 import { postIcon } from './postIcons';
@@ -76,18 +77,14 @@ export default function PracticeLibrary({ config, onBack }) {
             </p>
           </div>
         </div>
-        <div className="relative w-full sm:w-72">
-          <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-500" />
-          <label htmlFor="practice-library-search" className="sr-only">Search practice</label>
-          <input
-            id="practice-library-search"
-            type="search"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search tests and practice…"
-            className="w-full bg-port-card border border-port-border rounded-lg pl-8 pr-3 py-2 text-sm text-white placeholder-gray-600 focus:outline-none focus:border-port-accent"
-          />
-        </div>
+        <SearchField
+          label="Search practice"
+          placeholder="Search tests and practice…"
+          value={query}
+          onChange={setQuery}
+          results={groups.reduce((sum, group) => sum + group.entries.length, 0)}
+          className="sm:w-72"
+        />
       </div>
 
       {/* Section table of contents — the rest of POST, one click away. */}

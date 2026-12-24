@@ -53,4 +53,17 @@ describe('SearchField', () => {
     expect(input.className).not.toContain('focus:outline-none');
     expect(input.className).not.toContain('focus-visible:ring-2');
   });
+
+  it('announces how many rows match a query, and nothing without one or while they load', () => {
+    const field = (value, results) => <SearchField label="Search decks" value={value} onChange={() => {}} results={results} />;
+    const { rerender } = render(field('', 12));
+    const status = screen.getByRole('status');
+    expect(status).toBeEmptyDOMElement();
+    rerender(field('tar', null));
+    expect(status).toBeEmptyDOMElement();
+    rerender(field('tar', 1));
+    expect(status).toHaveTextContent('1 result');
+    rerender(field('tarx', 0));
+    expect(status).toHaveTextContent('No results');
+  });
 });

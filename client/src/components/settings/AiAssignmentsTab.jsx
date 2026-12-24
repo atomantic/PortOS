@@ -664,6 +664,7 @@ export default function AiAssignmentsTab() {
           placeholder="Search assignments"
           value={query}
           onChange={setQuery}
+          results={filtered.length}
           className="flex-1"
         />
         <FormField label="Filter by area" labelClassName="sr-only" className="contents">

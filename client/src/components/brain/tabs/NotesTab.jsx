@@ -659,9 +659,9 @@ export default function NotesTab() {
               {folderFilter}
             </button>
           )}
-          {searchResults && (
-            <span className="text-port-accent">{formatCount(searchResults.total)} {searchResults.total === 1 ? 'result' : 'results'}</span>
-          )}
+          <span role="status" className="text-port-accent">
+            {searchResults && `${formatCount(searchResults.total)} ${searchResults.total === 1 ? 'result' : 'results'}`}
+          </span>
           <button
             onClick={() => { loadTags(); setShowTags(!showTags); }}
             className={`min-h-[44px] min-w-[44px] inline-flex items-center justify-center ml-auto p-0.5 rounded ${showTags ? 'text-port-accent' : 'text-gray-500 hover:text-white'}`}

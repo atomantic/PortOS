@@ -11,7 +11,8 @@
 // scroll region like the Daily Log.
 import LimitedTextarea, { isTextOverLimit } from '../../ui/LimitedTextarea.jsx';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Check, Info, Link2, ListTodo, Pin, Plus, Search, Trash2, X } from '../../icons';
+import { Check, Info, Link2, ListTodo, Pin, Plus, Trash2, X } from '../../icons';
+import SearchField from '../../ui/SearchField';
 import useUrlParams from '../../../hooks/useUrlParams';
 import useDrawerTab from '../../../hooks/useDrawerTab';
 import useAsyncAction from '../../../hooks/useAsyncAction';
@@ -460,17 +461,14 @@ export default function ThreadsTab() {
             ariaLabel="Thread status"
             controlsIdPrefix="brain-threads"
           />
-          <div className="relative flex-1 min-w-[10rem]">
-            <Search size={14} className="absolute left-2 top-1/2 -translate-y-1/2 text-gray-500" aria-hidden="true" />
-            <label htmlFor="brain-threads-q" className="sr-only">Search threads</label>
-            <input
-              id="brain-threads-q"
-              value={searchInput}
-              onChange={(e) => setSearchInput(e.target.value)}
-              placeholder="Search"
-              className={`${inputClass} pl-7 py-1.5`}
-            />
-          </div>
+          <SearchField
+            label="Search threads"
+            placeholder="Search"
+            value={searchInput}
+            onChange={setSearchInput}
+            results={loading || listError || !hasCurrentList || searchInput.trim() !== q ? null : threads.length}
+            className="flex-1 min-w-[10rem]"
+          />
           {tag && (
             <button ref={tagRef} type="button" onClick={() => setTag(tag)} className="inline-flex items-center gap-1 text-xs text-port-accent">
               #{tag} <X size={12} aria-label={`Clear tag ${tag}`} />

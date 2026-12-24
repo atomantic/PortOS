@@ -1,11 +1,14 @@
 // Shared search input for list pages. Controlled and data-free: the caller owns the query
-// (usually via `hooks/useSearchQuery`) and filters its own rows.
+// (usually via `hooks/useSearchQuery`) and filters its own rows. Pass `results`, the number of rows that match, and it
+// is announced to screen readers while there is a query; leave it null while the matches are still loading.
 
 import { useRef } from 'react';
 import { Search, X } from '../icons';
+import { formatCount } from '../../lib/formatters';
 
-export default function SearchField({ label, value, onChange, placeholder = 'Search…', className = '' }) {
+export default function SearchField({ label, value, onChange, placeholder = 'Search…', results = null, className = '' }) {
   const inputRef = useRef(null);
+  const found = results === 0 ? 'No results' : `${formatCount(results)} ${results === 1 ? 'result' : 'results'}`;
 
   const handleClear = () => {
     onChange('');
@@ -34,6 +37,7 @@ export default function SearchField({ label, value, onChange, placeholder = 'Sea
           <X size={14} aria-hidden="true" />
         </button>
       ) : null}
+      <span role="status" className="sr-only">{value && results !== null ? found : ''}</span>
     </div>
   );
 }

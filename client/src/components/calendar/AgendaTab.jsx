@@ -1,6 +1,6 @@
 import { useEffect, useState, useRef } from 'react';
 import toast from '../ui/Toast';
-import { RefreshCw, Search, MapPin, Users, Clock } from '../icons';
+import { RefreshCw, MapPin, Users, Clock } from '../icons';
 import {
   getCalendarEvents,
   syncCalendarAccount,
@@ -13,6 +13,7 @@ import { allDayCalendarDate } from './calendarUtils';
 import { formatCount, formatTimeOfDay as formatTime, formatWeekdayDate, localDateKey } from '../../lib/formatters';
 import BrailleSpinner from '../BrailleSpinner';
 import EmptyState from '../EmptyState';
+import SearchField from '../ui/SearchField';
 import useUrlParams from '../../hooks/useUrlParams';
 
 const RSVP_STYLES = {
@@ -171,17 +172,14 @@ export default function AgendaTab({ accounts }) {
             Today
           </button>
         </div>
-        <div className="relative flex-1 min-w-[200px]">
-          <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-500" />
-          <input
-            type="text"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search events..."
-            aria-label="Search events"
-            className="w-full pl-9 pr-3 py-2 bg-port-card border border-port-border rounded-lg text-sm text-white placeholder-gray-500 focus:outline-none focus:border-port-accent"
-          />
-        </div>
+        <SearchField
+          label="Search events"
+          placeholder="Search events..."
+          value={search}
+          onChange={setSearch}
+          results={!loading && !failed && search === debouncedSearch && total === 0 ? 0 : null}
+          className="flex-1 min-w-[200px]"
+        />
         {accounts.length > 1 && (
           <select
             aria-label="Filter by account"
