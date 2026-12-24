@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { act, render, screen } from '@testing-library/react';
+import { act, render as renderView, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 vi.mock('../../../services/apiDigitalTwin.js', () => ({
@@ -23,6 +23,9 @@ import {
   deleteDigitalTwinPersona,
 } from '../../../services/apiDigitalTwin.js';
 import { pressControl } from '../../../test/pressControl.js';
+import { Link, MemoryRouter, Route, Routes } from '../../../lib/router/index.js';
+
+const render = (ui) => renderView(ui, { wrapper: MemoryRouter });
 
 const PERSONA = { id: 'persona-1', name: 'Example Persona', instructions: 'Be brief.' };
 
@@ -131,5 +134,36 @@ describe('PersonasTab keyboard focus', () => {
     await screen.findByText('Example Persona');
     await user.click(button(/^Edit persona/));
     expect(screen.getByLabelText('Name')).not.toHaveFocus();
+  });
+});
+
+describe('PersonasTab unsaved text', () => {
+  const second = { id: 'persona-2', name: 'Second Persona', instructions: 'Be warm.' };
+
+  it('asks before the Edit of another persona or another page drops it', async () => {
+    getDigitalTwinPersonas.mockResolvedValue([PERSONA, second]);
+    const user = userEvent.setup();
+    renderView(
+      <MemoryRouter initialEntries={['/digital-twin/personas']}>
+        <Link to="/other">Leave</Link>
+        <Routes>
+          <Route path="/digital-twin/personas" element={<PersonasTab />} />
+          <Route path="/other" element={<p>Other page</p>} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    await user.click(await screen.findByRole('button', { name: 'Edit persona Example Persona' }));
+    await user.type(screen.getByLabelText('Instructions'), ' Lead with the answer.');
+    for (const control of [() => screen.getByRole('button', { name: 'Edit persona Second Persona' }), () => screen.getByRole('link', { name: 'Leave' })]) {
+      await user.click(control());
+      await user.click(await screen.findByRole('button', { name: 'Keep editing' }));
+      expect(screen.getByLabelText('Instructions')).toHaveValue('Be brief. Lead with the answer.');
+    }
+    await user.click(screen.getByRole('button', { name: 'Edit persona Second Persona' }));
+    await user.click(await screen.findByRole('button', { name: 'Discard' }));
+    expect(screen.getByLabelText('Instructions')).toHaveValue('Be warm.');
+    // Nothing typed in this one, so nothing is asked.
+    await user.click(screen.getByRole('link', { name: 'Leave' }));
+    expect(await screen.findByText('Other page')).toBeInTheDocument();
   });
 });
