@@ -8,7 +8,8 @@ import {
   evaluateAndRemediateFableLoom,
   __testing,
 } from './editorial.js';
-import { addEpisode, addNode, createLoom, mutateLoom, sanitizeLoom } from './records.js';
+import { addEpisode, addNode, attachNodeImage, createLoom, mutateLoom, sanitizeLoom, updateNode } from './records.js';
+import { editorialContentSignature } from './sanitize.js';
 import * as pipelineSeries from '../pipeline/series.js';
 
 vi.mock('../../lib/fileUtils.js', async (importOriginal) => makePathsProxy(await importOriginal(), {
@@ -196,7 +197,7 @@ describe('editorial prompt graph contract', () => {
     expect(__testing.editorialFingerprint(designed)).not.toBe(__testing.editorialFingerprint(plain));
     expect(() => __testing.assertEditorialSnapshotUnchanged(
       designed,
-      __testing.editorialFingerprint(plain),
+      editorialContentSignature(plain),
       { code: 'STALE', message: 'Series design changed' },
     )).toThrow(/series design changed/i);
 
@@ -685,6 +686,28 @@ describe('editorial generation guards', () => {
     await expect(evaluateAndRemediateFableLoom(loom.id)).resolves.toMatchObject({ changed: true });
   });
 
+  it('saves a repair, and keeps the image and position that a scene got while the editor was working', async () => {
+    let loom = await createLoom({ name: 'Example Story' });
+    loom = await addEpisode(loom.id, { title: 'Pilot' });
+    const episodeId = loom.episodes[0].id;
+    loom = await addNode(loom.id, episodeId, { title: 'Gate', prose: 'You wait.', isEnding: true });
+    const nodeId = loom.episodes[0].nodes[0].id;
+    const answerAfter = (save) => runStageScopedInlineLLM.mockImplementationOnce(async () => {
+      await save();
+      return { content: { summary: 'A clear spine.', episodes: [{ id: episodeId, scenes: [{ id: nodeId, prose: 'You listen.' }] }] }, runId: 'run-example' };
+    });
+
+    answerAfter(async () => {
+      await attachNodeImage(loom.id, episodeId, nodeId, { filename: 'gate.png', jobId: 'job-example' });
+      await updateNode(loom.id, episodeId, nodeId, { pos: { x: 40, y: 80 } });
+    });
+    const { loom: repaired } = await evaluateAndRemediateFableLoom(loom.id);
+    expect(repaired.episodes[0].nodes[0]).toMatchObject({ prose: 'You listen.', image: 'gate.png', pos: { x: 40, y: 80 } });
+
+    answerAfter(() => updateNode(loom.id, episodeId, nodeId, { prose: 'You leave.' }));
+    await expect(evaluateAndRemediateFableLoom(loom.id)).rejects.toMatchObject({ status: 409, code: 'LOOM_CHANGED_DURING_GENERATION' });
+  });
+
   it('uses the requested complete playthrough report throughout diagnostics', async () => {
     const loom = makeHighVariationLoom();
     const deterministic = analyzeLoomPlaythroughs(loom, { maxPaths: 128 });
@@ -721,7 +744,7 @@ describe('editorial generation guards', () => {
     const loom = makeLoom();
     expect(() => __testing.assertEditorialSnapshotUnchanged(
       { ...loom, format: 'teleplay' },
-      __testing.editorialFingerprint(loom),
+      editorialContentSignature(loom),
       { code: 'LOOM_CHANGED_DURING_REVIEW', message: 'Story changed' },
     )).toThrow(/story changed/i);
 

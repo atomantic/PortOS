@@ -13,6 +13,7 @@ import { renderCastIntegrity } from '../../lib/castIntegrityPrompt.js';
 import { renderStoryCanonDigest } from '../../lib/universe/universePromptRenderers.js';
 import { renderSeriesDesign } from '../../lib/story/storyArc.js';
 import { findLoomUniverse } from './linkedRecords.js';
+import { editorialContentSignature } from './sanitize.js';
 import { listVoiceProfiles } from '../voice/profiles.js';
 import { isNonBlankStr } from '../../lib/textUtils.js';
 
@@ -137,15 +138,16 @@ export const teleplayDigest = (loom) => asArray(loom.episodes).map((episode) => 
     : '(no expanded teleplay scenes)',
 ].filter(Boolean).join('\n')).join('\n\n');
 
-// Whole-record writes must conflict on every semantic persisted field. Only
-// timestamps are excluded: they can change without changing the story input.
+// Tells whether a patch changed anything that is stored. Only the record's own
+// timestamps are excluded.
 export const editorialFingerprint = (loom) => {
   const { createdAt: _createdAt, updatedAt: _updatedAt, ...semantic } = loom || {};
   return JSON.stringify(semantic);
 };
 
-export const assertEditorialSnapshotUnchanged = (current, fingerprint, { code, message }) => {
-  if (editorialFingerprint(current) !== fingerprint) {
+/** `signature` is the `editorialContentSignature` of the story the model read: a finished render or a moved scene is no conflict. */
+export const assertEditorialSnapshotUnchanged = (current, signature, { code, message }) => {
+  if (editorialContentSignature(current) !== signature) {
     throw new ServerError(message, { status: 409, code });
   }
 };
