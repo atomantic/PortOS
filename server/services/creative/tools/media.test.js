@@ -600,6 +600,25 @@ describe('commission style reference images (#8724)', () => {
   });
 });
 
+describe('the look the planner writes for a video', () => {
+  it.each([
+    ['local', {}, null],
+    ['hosted', { videoGen: { fal: { apiKey: 'example-test-key' } } }, { video: { mode: 'fal' } }],
+  ])('reaches a %s backend at the end of the prompt', async (_name, settings, pin) => {
+    getSettings.mockResolvedValue(settings);
+    getProject.mockResolvedValue({ ...projectWithPin(pin), aspectRatio: '9:16', quality: 'standard', targetDurationSeconds: 8 });
+    await run('media_enqueueVideoJob', { prompt: 'A fox crosses a field', style: 'Ink wash on rice paper.' }, { projectId: 'cd-1' });
+    expect(enqueued().params.prompt).toBe('A fox crosses a field. Ink wash on rice paper.');
+    expect(enqueued().params).not.toHaveProperty('style');
+  });
+
+  it.each([['  '], [['ink']], [null], ['ink wash']])('leaves the prompt as it is for the style %j', async (style) => {
+    getProject.mockResolvedValue(projectWithPin(null));
+    await run('media_enqueueVideoJob', { prompt: 'A fox in ink wash', style }, { projectId: 'cd-1' });
+    expect(enqueued().params).toEqual({ prompt: 'A fox in ink wash' });
+  });
+});
+
 describe('render-backend pin — video (#3135)', () => {
   it('locks a video commission to the form duration instead of a planner beat', async () => {
     getProject.mockResolvedValue({
