@@ -21,6 +21,7 @@ vi.mock('../../services/apiGoals.js', () => ({
   updateGoal: vi.fn(() => Promise.resolve({})),
   completeGoalMilestone: vi.fn(),
   deleteGoal: vi.fn(),
+  addGoalMilestone: vi.fn(),
   generateGoalPhases: vi.fn(),
   decomposeGoal: vi.fn(),
 }));
@@ -32,7 +33,7 @@ vi.mock('../../services/apiAppShell.js', async (importOriginal) => ({
 }));
 
 import toast from '../ui/Toast';
-import { completeGoalMilestone, deleteGoal, updateGoal, generateGoalPhases, decomposeGoal } from '../../services/apiGoals.js';
+import { addGoalMilestone, completeGoalMilestone, deleteGoal, updateGoal, generateGoalPhases, decomposeGoal } from '../../services/apiGoals.js';
 import { getActivities } from '../../services/apiMeatspace.js';
 import { getCalendarAccounts } from '../../services/apiCalendar.js';
 import { __resetInstanceFeatureCache } from '../../hooks/useInstanceFeatures.js';
@@ -239,6 +240,17 @@ describe('GoalDetailPanel completion', () => {
     await press('Mark Draft incomplete');
     expect(completeGoalMilestone).toHaveBeenCalledWith('g-1', 'ms-1');
   });
+});
+
+it('adds a milestone with its target date', async () => {
+  addGoalMilestone.mockResolvedValue({});
+  await renderPanel();
+  fireEvent.change(screen.getByLabelText('New milestone title'), { target: { value: 'Draft' } });
+  fireEvent.change(screen.getByLabelText('New milestone target date'), { target: { value: '2026-09-01' } });
+  fireEvent.keyDown(screen.getByLabelText('New milestone title'), { key: 'Enter' });
+  await act(async () => { await Promise.resolve(); });
+  expect(addGoalMilestone).toHaveBeenCalledWith('g-1', { title: 'Draft', targetDate: '2026-09-01' });
+  expect(screen.getByLabelText('New milestone target date')).toHaveValue('');
 });
 
 describe('GoalDetailPanel deletion', () => {
