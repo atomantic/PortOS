@@ -106,7 +106,7 @@ describe('MediaLightbox image upscale', () => {
       runtime: { supported: true, installed: true },
     } });
     upscaleApi.queue.mockResolvedValue({ jobId: 'job-1', status: 'queued' });
-    render(<MediaLightbox item={localImage} imageUpscale onClose={vi.fn()} />);
+    render(<MemoryRouter><MediaLightbox item={localImage} imageUpscale onClose={vi.fn()} /></MemoryRouter>);
 
     selectTool('Upscale 2×');
     expect(await screen.findByText('31 × 23 → 62 × 46')).toBeInTheDocument();
@@ -114,6 +114,7 @@ describe('MediaLightbox image upscale', () => {
     expect(upscaleApi.queue).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'Queue 2× upscale' }));
     expect(await screen.findByText(/Upscale queued/)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Render Queue' })).toHaveAttribute('href', '/system-resources/queues');
     expect(upscaleApi.queue).toHaveBeenCalledExactlyOnceWith('frame.png', { silent: true });
   });
 

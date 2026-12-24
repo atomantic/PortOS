@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { Link } from '../../lib/router/index.js';
 import { getImageUpscalePlan, queueImageUpscale } from '../../services/apiImageVideo.js';
 import FooterAction from './FooterAction.jsx';
 import RealesrganInstallButton from './RealesrganInstallButton.jsx';
@@ -42,7 +43,7 @@ export default function ImageUpscalePlan({ filename }) {
   const runtime = plan?.runtime;
   return (
     <section aria-label="Image upscale plan" className="w-full space-y-2 rounded border border-port-border p-2 text-xs">
-      {queued ? <p role="status">Upscale queued. Track progress or cancel in Media Jobs.</p> : (
+      {queued ? <p role="status">Upscale queued. Track progress or cancel in the <Link className="underline" to="/system-resources/queues">Render Queue</Link>.</p> : (
         <>
           {!plan && !readError && <p role="status">Checking image and Real-ESRGAN…</p>}
           {readError && <p role="alert" className="text-port-error">{readError}</p>}
