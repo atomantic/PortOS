@@ -8,6 +8,8 @@ import {
 } from '../../icons';
 import { compareSpokenWrittenStyle, getDigitalTwinTraits, updateDigitalTwinTraits } from '../../../services/apiDigitalTwin.js';
 import toast from '../../ui/Toast';
+import useDraftExit from '../../../hooks/useDraftExit.js';
+import UnsavedChangesConfirm from '../../ui/UnsavedChangesConfirm';
 import useDefaultModel, { defaultModelSelection } from '../../../hooks/useDefaultModel';
 import { pickedSelection } from '../../../lib/providers/providerModels';
 import { DefaultModelRunsOn } from '../../models/DefaultModelWidget';
@@ -104,6 +106,8 @@ export default function VoiceStyleTab({ onRefresh }) {
   const [applying, setApplying] = useState(false);
   const [applied, setApplied] = useState(false);
 
+  const draft = useDraftExit(Boolean(result?.suggestedCommunicationProfile) && !applied);
+
   // Counted exactly as the server joins what it sends.
   const transcriptChars = transcript.trim().length;
   const writtenBody = written.trim();
@@ -120,8 +124,6 @@ export default function VoiceStyleTab({ onRefresh }) {
     }
 
     setComparing(true);
-    setResult(null);
-    setApplied(false);
 
     const payload = {
       spokenTranscript: transcript.trim(),
@@ -148,6 +150,7 @@ export default function VoiceStyleTab({ onRefresh }) {
           .then(({ traits }) => traits?.communicationProfile ?? null, () => undefined));
       }
       setResult(res);
+      setApplied(false);
       toast.success('Style comparison complete');
     }
     setComparing(false);
@@ -237,7 +240,7 @@ export default function VoiceStyleTab({ onRefresh }) {
 
           <div className="flex justify-end">
             <button
-              onClick={handleCompare}
+              onClick={() => draft.leave(handleCompare)}
               disabled={comparing || overLimit || transcript.trim().length < MIN_TRANSCRIPT}
               className="port-btn port-btn-primary flex gap-2 min-h-[48px] px-6 py-3"
             >
@@ -250,6 +253,16 @@ export default function VoiceStyleTab({ onRefresh }) {
           </div>
         </div>
       </div>
+
+      <UnsavedChangesConfirm
+        guard={draft.exit}
+        when={!applying}
+        question="Discard the suggested voice profile that you did not apply?"
+        cancelText="Keep it"
+        label="Discard the suggested voice profile"
+        onDiscard={draft.discard}
+        variant="box"
+      />
 
       {/* Results */}
       {result && (
