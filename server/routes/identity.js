@@ -23,7 +23,8 @@ import {
   acceptDecompositionInputSchema,
   organizeGoalsInputSchema,
   applyOrganizationInputSchema,
-  checkInGoalInputSchema
+  checkInGoalInputSchema,
+  removeScheduleQuerySchema
 } from '../lib/identityValidation.js';
 import * as goalCalendarScheduler from '../services/goalCalendarScheduler.js';
 import { readGoalEvidence } from '../services/goalEvidence.js';
@@ -400,9 +401,11 @@ router.post('/goals/:id/schedule', asyncHandler(async (req, res) => {
   res.json(result);
 }));
 
-// DELETE /api/digital-twin/identity/goals/:id/schedule — Remove scheduled events
+// DELETE /api/digital-twin/identity/goals/:id/schedule — Remove scheduled events, or only those of `?milestoneId`, or
+// with `?comingOnly=true` only those that start later than now
 router.delete('/goals/:id/schedule', asyncHandler(async (req, res) => {
-  const result = await goalCalendarScheduler.removeScheduledEvents(req.params.id);
+  const { milestoneId, comingOnly } = validateRequest(removeScheduleQuerySchema, req.query);
+  const result = await goalCalendarScheduler.removeScheduledEvents(req.params.id, { milestoneId, comingOnly: comingOnly === 'true' });
   res.json(result);
 }));
 

@@ -139,6 +139,18 @@ describe('/api/digital-twin/identity goals', () => {
     expect(removeScheduledEvents).not.toHaveBeenCalled();
   });
 
+  it('removes all time blocks, or only the coming ones of a goal or a milestone', async () => {
+    removeScheduledEvents.mockResolvedValue({ deleted: 1 });
+    const remove = async (query) => (await request(app).delete(`${BASE}/goals/g1/schedule${query}`)).status;
+    expect(await remove('')).toBe(200);
+    expect(removeScheduledEvents).toHaveBeenLastCalledWith('g1', { milestoneId: undefined, comingOnly: false });
+    expect(await remove('?comingOnly=true&milestoneId=m1')).toBe(200);
+    expect(removeScheduledEvents).toHaveBeenLastCalledWith('g1', { milestoneId: 'm1', comingOnly: true });
+    // A misspelled option must not take out every block.
+    expect(await remove('?coming=true')).toBe(400);
+    expect(removeScheduledEvents).toHaveBeenCalledTimes(2);
+  });
+
   describe('deleting a goal with time blocks in Google Calendar', () => {
     beforeEach(() => {
       identityService.getGoals.mockResolvedValue({ goals: [{ id: 'g1', scheduledEvents: [{ id: 's1' }, { id: 's2' }] }] });

@@ -4,13 +4,8 @@ import { getAuthenticatedClient, needsScopeUpgrade, getTokens } from './googleAu
 import { createCalendarApi } from './calendarApi.js';
 import { loadJSON, mutateGoals, GOALS_FILE, DEFAULT_GOALS } from './identity/store.js';
 import { getUserTimezone } from './userTimezone.js';
-import { todayInTimezone } from '../lib/timezone.js';
-
-const TIME_SLOT_HOURS = {
-  morning: 9,
-  afternoon: 13,
-  evening: 18
-};
+import { resolveEventInstant, todayInTimezone } from '../lib/timezone.js';
+import { comingTimeBlocks, timeSlotClock } from '../lib/digitalTwin/goalTimeBlocks.js';
 
 const DAY_MAP = {
   sun: 0, mon: 1, tue: 2, wed: 3, thu: 4, fri: 5, sat: 6
@@ -46,16 +41,6 @@ function toWallClockString(dateStr, hour, minute, addMinutes = 0) {
   const min = String(dt.getUTCMinutes()).padStart(2, '0');
   const sec = String(dt.getUTCSeconds()).padStart(2, '0');
   return `${year}-${month}-${day}T${h}:${min}:${sec}`;
-}
-
-function resolveTimeSlotHour(timeSlot) {
-  if (TIME_SLOT_HOURS[timeSlot] !== undefined) return TIME_SLOT_HOURS[timeSlot];
-  return parseInt(timeSlot.split(':')[0], 10);
-}
-
-function resolveTimeSlotMinute(timeSlot) {
-  if (TIME_SLOT_HOURS[timeSlot] !== undefined) return 0;
-  return parseInt(timeSlot.split(':')[1], 10) || 0;
 }
 
 const eventKey = evt => `${evt.calendarId || 'primary'}:${evt.googleEventId}`;
@@ -113,8 +98,7 @@ export async function scheduleTimeBlocks(goalId) {
   const { preferredDays, timeSlot, sessionDurationMinutes, subcalendarId } = goal.timeBlockConfig;
   const calendarId = subcalendarId || 'primary';
   const preferredDayNums = new Set(preferredDays.map(d => DAY_MAP[d]));
-  const hour = resolveTimeSlotHour(timeSlot);
-  const minute = resolveTimeSlotMinute(timeSlot);
+  const [hour, minute] = timeSlotClock(timeSlot).split(':').map(Number);
   const tz = await getUserTimezone();
   const today = todayInTimezone(tz);
 
@@ -169,6 +153,7 @@ export async function scheduleTimeBlocks(goalId) {
         calendarId,
         milestoneId: batch[j].milestoneId,
         date: batch[j].date,
+        startsAt: resolveEventInstant(batch[j].requestBody.start.dateTime, tz)?.toISOString(),
         createdAt: new Date().toISOString()
       });
     }
@@ -209,8 +194,8 @@ export async function scheduleTimeBlocks(goalId) {
   return { count: scheduledEvents.length, events: scheduledEvents };
 }
 
-/** Delete a goal's time blocks from Google Calendar, or only those of `milestoneId`. */
-export async function removeScheduledEvents(goalId, { milestoneId } = {}) {
+/** Delete a goal's time blocks from Google Calendar, or only those of `milestoneId`, or only those that start later than now. */
+export async function removeScheduledEvents(goalId, { milestoneId, comingOnly = false } = {}) {
   const auth = await getAuthenticatedClient();
   if (!auth) throw new ServerError('Google OAuth not configured', { status: 401, code: 'NO_AUTH' });
 
@@ -221,7 +206,9 @@ export async function removeScheduledEvents(goalId, { milestoneId } = {}) {
   if (!goal) throw new ServerError('Goal not found', { status: 404, code: 'NOT_FOUND' });
 
   const cal = createCalendarApi(auth);
-  const events = (goal.scheduledEvents || []).filter(evt => !milestoneId || evt.milestoneId === milestoneId);
+  const events = comingOnly
+    ? comingTimeBlocks(goal, { milestoneId, timezone: await getUserTimezone() })
+    : (goal.scheduledEvents || []).filter(evt => !milestoneId || evt.milestoneId === milestoneId);
 
   const survivors = await deleteCalendarEvents(cal, events);
   const removedIds = new Set(events.filter(evt => !survivors.includes(evt)).map(eventKey));

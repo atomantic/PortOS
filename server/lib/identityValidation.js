@@ -258,6 +258,12 @@ export const organizeGoalsInputSchema = aiProviderInputSchema;
 
 export const checkInGoalInputSchema = aiProviderInputSchema;
 
+// Strict, because without its options this request takes out every time block.
+export const removeScheduleQuerySchema = z.strictObject({
+  milestoneId: z.string().min(1).optional(),
+  comingOnly: z.enum(['true', 'false']).optional()
+});
+
 export const applyOrganizationInputSchema = z.object({
   organization: z.array(z.object({
     id: z.string().min(1),

@@ -4,6 +4,7 @@ import LimitedTextarea, { isTextOverLimit } from '../ui/LimitedTextarea.jsx';
 import InlineConfirmRow from '../ui/InlineConfirmRow';
 import { useConfirmDelete } from '../../hooks/useConfirmDelete';
 import useSwapFocus from '../../hooks/useSwapFocus.js';
+import GoalBlocksQuestion from './GoalBlocksQuestion';
 import GoalTaskForm from './GoalTaskForm';
 import useFormDraft from './useFormDraft';
 import { PRIORITY_BADGE } from './goalConstants';
@@ -156,7 +157,7 @@ function MilestoneTasks({ milestone, forms, pendingActions, milestoneActions, on
 
 export default function GoalMilestones({
   goal, forms, newMilestone, setNewMilestone, handleAddMilestone, handleUpdateMilestone, handleDeleteMilestone, handleCompleteMilestone,
-  handleAddMilestoneTask, handleUpdateMilestoneTask, handleDeleteMilestoneTask, handleCompleteMilestoneTask, milestoneSubmitting, milestoneActions, pendingActions
+  handleAddMilestoneTask, handleUpdateMilestoneTask, handleDeleteMilestoneTask, handleCompleteMilestoneTask, milestoneSubmitting, milestoneActions, pendingActions, blocksQuestion
 }) {
   const editRef = useSwapFocus(forms.open?.startsWith('milestone:') ? forms.open : null);
   const newTitleRef = useSwapFocus(goal.milestones?.length ?? 0);
@@ -243,6 +244,7 @@ export default function GoalMilestones({
                   {ms.description && <p className="pl-6 text-xs text-port-text-muted whitespace-pre-line wrap-anywhere">{ms.description}</p>}
                 </>
               )}
+              {blocksQuestion && blocksQuestion.milestoneId === ms.id && <GoalBlocksQuestion question={blocksQuestion} />}
               {isConfirming(ms.id) && (
                 <InlineConfirmRow
                   stacked

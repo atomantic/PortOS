@@ -329,6 +329,34 @@ describe('goalCalendarScheduler write serialization (#8755)', () => {
     expect(JSON.parse(readFileSync(goalsFile(), 'utf8')).goals[0].scheduledEvents.map(({ id }) => id)).toEqual(['b']);
   });
 
+  it('takes out only the coming events when asked, also those stored before a block had its own time', async () => {
+    getUserTimezone.mockResolvedValue('America/Los_Angeles');
+    // 08:00 in Los Angeles.
+    vi.setSystemTime(new Date('2026-12-21T16:00:00Z'));
+    const goal = baseGoal();
+    const block = (id, date, fields) => ({ id, googleEventId: `evt-${id}`, calendarId: 'primary', milestoneId: 'ms1', date, ...fields });
+    goal.scheduledEvents = [
+      block('past', '2026-12-14'), block('done-today', '2026-12-21', { startsAt: '2026-12-21T15:00:00.000Z' }),
+      block('this-morning', '2026-12-21'), block('next', '2026-12-28', { startsAt: '2026-12-28T17:00:00.000Z' }),
+      block('other', '2026-12-28', { milestoneId: 'ms2' }),
+    ];
+    writeFileSync(goalsFile(), JSON.stringify({ goals: [goal] }));
+    const left = () => JSON.parse(readFileSync(goalsFile(), 'utf8')).goals[0].scheduledEvents.map(({ id }) => id);
+
+    // 'morning' is 9:00, so the block without a stored time is still to come.
+    expect(await removeScheduledEvents('g1', { milestoneId: 'ms1', comingOnly: true })).toEqual({ deleted: 2 });
+    expect(left()).toEqual(['past', 'done-today', 'other']);
+    expect(deleteEvent.mock.calls.map(([{ eventId }]) => eventId)).toEqual(['evt-this-morning', 'evt-next']);
+    expect(await removeScheduledEvents('g1', { comingOnly: true })).toEqual({ deleted: 1 });
+    expect(left()).toEqual(['past', 'done-today']);
+  });
+
+  it('stores when each new block starts', async () => {
+    getUserTimezone.mockResolvedValue('America/Los_Angeles');
+    writeFileSync(goalsFile(), JSON.stringify({ goals: [baseGoal()] }));
+    expect((await scheduleTimeBlocks('g1')).events[0]).toMatchObject({ date: '2026-12-21', startsAt: '2026-12-21T17:00:00.000Z' });
+  });
+
   describe('user timezone and milestone boundary scheduling (#12611)', () => {
     it('schedules events in the user timezone with local wall-clock times and correct local weekdays under TZ=UTC', async () => {
       getUserTimezone.mockResolvedValue('America/Los_Angeles');

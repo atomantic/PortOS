@@ -17,6 +17,7 @@ import GoalEvidence from './GoalEvidence';
 import ProgressSlider from './ProgressSlider';
 import GoalEditForm from './GoalEditForm';
 import GoalTodoList from './GoalTodoList';
+import GoalBlocksQuestion from './GoalBlocksQuestion';
 import GoalMilestones from './GoalMilestones';
 import GoalPlanSection from './GoalPlanSection';
 import GoalCheckIns from './GoalCheckIns';
@@ -296,6 +297,7 @@ export default function GoalDetailPanel({ goal: treeGoal, allGoals, evidence, on
             handleCompleteMilestoneTask={s.handleCompleteMilestoneTask}
             milestoneSubmitting={s.milestoneSubmitting}
             milestoneActions={s.milestoneActions}
+            blocksQuestion={s.blocksQuestion}
           />
 
           {/* Target Date */}
@@ -430,6 +432,7 @@ export default function GoalDetailPanel({ goal: treeGoal, allGoals, evidence, on
               {s.pendingActions.has('delete-goal') ? 'Deleting...' : 'Delete'}
             </button>
           </div>
+          {s.blocksQuestion && !s.blocksQuestion.milestoneId && <GoalBlocksQuestion question={s.blocksQuestion} />}
           {isConfirming(goal.id) && (
             <InlineConfirmRow
               question={`Delete this goal and all its todos & progress? ${timeBlocks ? `Its ${plural(timeBlocks, 'time block')} ${timeBlocks === 1 ? 'is' : 'are'} removed from Google Calendar. ` : ''}This cannot be undone.`}
