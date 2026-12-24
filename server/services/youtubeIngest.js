@@ -68,6 +68,7 @@ import { createSettingsStore } from '../lib/settingsStore.js';
 import { cleanupYtDlpTemp, downloadAudioToTempMp3 } from './ytdlpAudioImport.js';
 import { downloadVideoIntoLibrary } from './videoDownload.js';
 import { assertYoutubeVideoUrl } from '../lib/youtubeUrlAssert.js';
+import { defaultLinkTitle } from '../lib/repoLinkFields.js';
 // The pure half of the ingest — yt-dlp metadata normalization, the Obsidian
 // note body, the CoS agent prompt, and the index's Obsidian-pointer rule — lives
 // in lib/ so it is unit-testable without this module's spawn/store graph (#6015).
@@ -365,6 +366,13 @@ const buildNotePath = (settings, meta, capturedAt) => {
   return folder ? `${folder}/${filename}` : filename;
 };
 
+// ─── Saved link ────────────────────────────────────────────────────────────
+
+const describeVideo = ({ channel, durationSec }) => [channel, formatSecondsClock(durationSec)].filter(Boolean).join(' · ');
+
+// The text on a saved link belongs to the user unless PortOS put it there.
+const refreshText = (current, next, writtenByPortOS) => (!current || writtenByPortOS.includes(current) ? next : current);
+
 // ─── Job orchestration ─────────────────────────────────────────────────────
 
 // jobId -> { id, clients, lastPayload, process, canceled }
@@ -642,19 +650,23 @@ export async function startYoutubeIngest({
       const existingLink = priorLink || await brainStorage.getLinkByUrl(url).catch(() => null);
       const linkFields = {
         title: meta.title,
-        description: [meta.channel, formatSecondsClock(meta.durationSec)].filter(Boolean).join(' · '),
+        description: describeVideo(meta),
         linkType: 'reference',
         tags: ['youtube', ...cleanTags],
       };
       if (linkNote) linkFields.note = linkNote;
-      // A reused link still has to pick up THIS ingest's tags and the resolved
-      // title/channel — otherwise tags typed on a re-ingest are silently dropped
-      // and a link first saved as a bare URL keeps its hostname title forever.
+      // A reused link still has to pick up THIS ingest's tags, and the video's
+      // title and channel when it was saved as a bare URL or described by the
+      // previous ingest. Decided on the fresh record, so an edit the user makes
+      // while the ingest runs is kept too.
       const link = existingLink
-        ? (await brainStorage.updateLink(existingLink.id, {
+        ? (await brainStorage.updateLinkWith(existingLink.id, (fresh) => ({
           ...linkFields,
-          tags: [...new Set([...(existingLink.tags || []), ...linkFields.tags])],
-        }).catch(() => existingLink)) || existingLink
+          title: refreshText(fresh.title, linkFields.title, [defaultLinkTitle(fresh.url), prior?.title]),
+          description: refreshText(fresh.description, linkFields.description, [describeVideo(prior ?? {})]),
+          linkType: refreshText(fresh.linkType, linkFields.linkType, ['other']),
+          tags: [...new Set([...(fresh.tags || []), ...linkFields.tags])],
+        })).catch(() => existingLink)) || existingLink
         : await createLinkFromUrl(url, { ...linkFields, autoClone: false });
 
       // Machine-local consumption log, so the video shows on the Timeline next

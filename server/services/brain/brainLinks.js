@@ -4,7 +4,7 @@ import * as storage from './brainStorage.js';
 import { ensureInstanceId, UNKNOWN_INSTANCE_ID } from '../instanceIdentity.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import * as repoCloner from '../repoCloner.js';
-import { deriveRepoLinkFields } from '../../lib/repoLinkFields.js';
+import { defaultLinkTitle, deriveRepoLinkFields } from '../../lib/repoLinkFields.js';
 import { normalizeRepoIntake } from '../../lib/repoIntakeActions.js';
 import { v4 as uuidv4 } from '../../lib/uuid.js';
 
@@ -95,13 +95,6 @@ export async function deleteBucketAndUnlinkChildren(id) {
   }
   await storage.deleteBucket(id);
   return { deleted: true, unassigned };
-}
-
-/**
- * Extract a clean hostname from a URL (strip a leading www.), or null if unparseable.
- */
-function hostnameFromUrl(url) {
-  return URL.parse(url)?.hostname.replace(/^www\./, '') ?? null;
 }
 
 /**
@@ -223,17 +216,11 @@ export async function createLinkFromUrl(url, {
   // if the clone is still running.
   const intake = shouldClone ? normalizeRepoIntake(repoIntake) : null;
 
-  // Derive a readable default title: repo slug for a repository, hostname for
-  // plain URLs (so quick-added bucket chips read "example.com" instead of the
-  // full URL).
-  const defaultTitle = repoFields.isRepo
-    ? `${repoFields.repoOwner}/${repoFields.repoName}`
-    : (hostnameFromUrl(url) || url);
   const cleanNote = typeof note === 'string' ? note.trim() : '';
 
   const link = await storage.createLink({
     url,
-    title: title || defaultTitle,
+    title: title || defaultLinkTitle(url),
     description: description || '',
     note: cleanNote,
     linkType: linkType || (repoFields.isRepo ? 'repo' : 'other'),
