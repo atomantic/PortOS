@@ -11,6 +11,7 @@ vi.mock('../../services/apiFilm', () => ({
   retryFailedFilmClips: vi.fn(),
 }));
 vi.mock('../ui/Toast', () => ({ default: { success: vi.fn(), error: vi.fn(), info: vi.fn() } }));
+vi.mock('../../services/apiProductionRules', () => ({ getProductionRules: vi.fn(async () => ({ rules: [] })) }));
 vi.mock('../../services/apiImageVideo', () => ({ listVideoModels: vi.fn(async () => []) }));
 
 // A still is the shot's default take; `review` decides whether `onlyApproved` counts it.
