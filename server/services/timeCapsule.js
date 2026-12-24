@@ -295,7 +295,7 @@ async function stripGenomeFromSnapshot(snapshot) {
         ...baseline,
         geneticMarkers: {},
         caffeineMarkers: {},
-        recommendations: computeRecommendations(baseline.type, {}, null)
+        recommendations: computeRecommendations(baseline.type, {}, null, behavioralData)
       })) changed = true;
     }
 

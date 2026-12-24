@@ -29,6 +29,9 @@ const SCHEDULE_TEMPLATES = {
   }
 };
 
+// The wind-down before bedtime in every template above.
+const WIND_DOWN_MINUTES = 90;
+
 // === Pure Functions (exported for testing) ===
 
 export function computeChronotype(geneticMarkers, behavioralData) {
@@ -122,8 +125,22 @@ export function computeChronotype(geneticMarkers, behavioralData) {
 /** False for the default record, which holds a type and a `derivedAt` although nothing is known about the user. */
 export const isStatedChronotype = (record) => record?.confidence > 0;
 
-export function computeRecommendations(type, caffeineMarkers, mtnr1bStatus) {
-  const schedule = { ...SCHEDULE_TEMPLATES[type] };
+// The user's own times replace those of the type; the wind-down keeps its length before bedtime.
+function withSavedTimes(schedule, behavioralData) {
+  const { preferredWakeTime, preferredSleepTime } = behavioralData ?? {};
+  const result = { ...schedule };
+  if (preferredWakeTime) result.wakeTime = preferredWakeTime;
+  if (preferredSleepTime) {
+    const [h, m] = preferredSleepTime.split(':').map(Number);
+    const start = (h * 60 + m - WIND_DOWN_MINUTES + 1440) % 1440;
+    result.sleepTime = preferredSleepTime;
+    result.windDownStart = [Math.floor(start / 60), start % 60].map((n) => String(n).padStart(2, '0')).join(':');
+  }
+  return result;
+}
+
+export function computeRecommendations(type, caffeineMarkers, mtnr1bStatus, behavioralData) {
+  const schedule = withSavedTimes(SCHEDULE_TEMPLATES[type], behavioralData);
 
   // Caffeine cutoff based on CYP1A2 metabolism
   const cyp1a2 = caffeineMarkers?.cyp1a2;
@@ -154,8 +171,10 @@ export function computeRecommendations(type, caffeineMarkers, mtnr1bStatus) {
 
 export async function getChronotype() {
   const existing = await loadJSON(CHRONOTYPE_FILE, DEFAULT_CHRONOTYPE);
-  if (existing.derivedAt) return existing;
-  return writeChronotype({ initialize: true });
+  if (!existing.derivedAt) return writeChronotype({ initialize: true });
+  if (!existing.recommendations) return existing;
+  // Records from before the saved times counted, here or on a peer, hold the times of the type.
+  return { ...existing, recommendations: withSavedTimes(existing.recommendations, existing.behavioralData) };
 }
 
 export function deriveChronotype({ withoutGenetics = false } = {}) {
@@ -199,7 +218,7 @@ async function saveChronotype(geneticMarkers, caffeineMarkers, behavioralData, g
   const { type, confidence, scores } = computeChronotype(geneticMarkers, behavioralData);
 
   const mtnr1bStatus = geneticMarkers.mtnr1b?.status ?? null;
-  const recommendations = computeRecommendations(type, caffeineMarkers, mtnr1bStatus);
+  const recommendations = computeRecommendations(type, caffeineMarkers, mtnr1bStatus, behavioralData);
 
   const chronotype = {
     type,
@@ -247,7 +266,7 @@ export async function getEnergySchedule() {
   if (rec.wakeTime) {
     const wake = parseTime(rec.wakeTime);
     if (validMinutes(wake)) {
-      zones.push({ id: 'wake', label: 'Wake Up', startMin: wake, endMin: wake + 30, color: '#f59e0b', opacity: 0.12 });
+      zones.push({ id: 'wake', label: 'Wake Up', startMin: wake, endMin: Math.min(wake + 30, 1440), color: '#f59e0b', opacity: 0.12 });
     }
   }
 
