@@ -4,7 +4,7 @@ import { readFile } from 'fs/promises';
 import { existsSync } from 'fs';
 import { join } from 'path';
 import { mapWithConcurrency } from '../../lib/mapWithConcurrency.js';
-import { requireEnabledProvider } from './digitalTwinProvider.js';
+import { answeringModel, requireEnabledProvider } from './digitalTwinProvider.js';
 import { buildPrompt } from '../promptService.js';
 import {
   DIGITAL_TWIN_DIR,
@@ -91,7 +91,7 @@ export function createEvaluationSuiteRunner({
     const historyEntry = {
       runId: generateId(),
       providerId,
-      model,
+      model: answeringModel(provider, model),
       ...resolveTestPersona(meta.personas, personaId),
       score: toRun.length > 0 ? (positive + partial * 0.5) / toRun.length : 0,
       [verdicts.positive]: positive,

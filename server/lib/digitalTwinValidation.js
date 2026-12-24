@@ -7,6 +7,7 @@ import { z } from './schema/index.js';
 import { partialWithoutDefaults } from './zodCompat.js';
 import {
   MAX_ANALYSIS_INPUT_CHARS,
+  MAX_MODELS_PER_TEST_RUN,
   MAX_WRITING_SAMPLE_CHARS,
   joinWritingSamples,
   joinWrittenSamples,
@@ -25,6 +26,12 @@ import {
 } from './digitalTwinSchemas.js';
 
 export * from './digitalTwinSchemas.js';
+
+// The clients send null or '' for "none chosen" as often as they leave the key out.
+const blankAsAbsent = (schema) => z.preprocess(v => (v == null || v === '') ? undefined : v, schema.optional());
+
+// Absent means the provider's own default. Many providers list no model and have no default to name.
+export const optionalModelSchema = blankAsAbsent(z.string().min(1));
 
 // --- Input schemas for API endpoints ---
 
@@ -56,17 +63,13 @@ const optionalTestIds = z.preprocess(
 );
 
 // Optional persona to embody for a test run. The UI's "Base twin" choice sends
-// '' (or omits it); a specific persona sends its uuid. Treat null/'' as absent
-// so a base-twin run validates instead of 400-ing on the sentinel.
-const optionalPersonaId = z.preprocess(
-  v => (v == null || v === '') ? undefined : v,
-  z.string().guid().optional()
-);
+// '' (or omits it); a specific persona sends its uuid.
+const optionalPersonaId = blankAsAbsent(z.string().guid());
 
 // Run tests input
 export const runTestsInputSchema = z.object({
   providerId: z.string().min(1),
-  model: z.string().min(1),
+  model: optionalModelSchema,
   testIds: optionalTestIds,
   personaId: optionalPersonaId
 });
@@ -74,17 +77,14 @@ export const runTestsInputSchema = z.object({
 // Optional client-minted batch id, echoed on every `digital-twin:test-progress`
 // frame so a run can tell its own progress from another run's. Absent for
 // callers that only read the final response array.
-const optionalRequestId = z.preprocess(
-  v => (v == null || v === '') ? undefined : v,
-  z.string().min(1).max(100).optional()
-);
+const optionalRequestId = blankAsAbsent(z.string().min(1).max(100));
 
 // Run multi-model tests input
 export const runMultiTestsInputSchema = z.object({
   providers: z.array(z.object({
     providerId: z.string().min(1),
-    model: z.string().min(1)
-  })).min(1).max(10),
+    model: optionalModelSchema
+  })).min(1).max(MAX_MODELS_PER_TEST_RUN),
   testIds: optionalTestIds,
   personaId: optionalPersonaId,
   requestId: optionalRequestId
@@ -140,7 +140,7 @@ export const avatarBioQuerySchema = z.object({
 // LLM-polish input — explicit user-triggered provider call.
 export const avatarBioPolishInputSchema = z.object({
   providerId: z.string().min(1).optional(),
-  model: z.string().min(1).optional(),
+  model: optionalModelSchema,
   length: avatarBioLengthEnum.optional().default('persona')
 });
 
@@ -155,13 +155,13 @@ export const testHistoryQuerySchema = z.object({
 // Contradiction detection input
 export const contradictionInputSchema = z.object({
   providerId: z.string().min(1),
-  model: z.string().min(1)
+  model: optionalModelSchema
 });
 
 // Dynamic test generation input
 export const generateTestsInputSchema = z.object({
   providerId: z.string().min(1),
-  model: z.string().min(1)
+  model: optionalModelSchema
 });
 
 // Tests to append to the behavioral suite; the four fields its document holds.
@@ -188,7 +188,7 @@ export const writingAnalysisInputSchema = z.object({
   samples: z.array(z.string().min(10).max(MAX_WRITING_SAMPLE_CHARS)).min(1).max(10)
     .superRefine(joinedWithinLimit(joinWritingSamples, 'Writing samples (with separators)')),
   providerId: z.string().min(1),
-  model: z.string().min(1)
+  model: optionalModelSchema
 });
 
 // Spoken-vs-written style comparison input (M34 P5 — multi-modal capture).
@@ -210,7 +210,7 @@ export const spokenWrittenStyleInputSchema = z.object({
     ))
     .optional(),
   providerId: z.string().min(1).optional(),
-  model: z.string().min(1).optional()
+  model: optionalModelSchema
 });
 
 // Image identity-source input (M34 P5 — multi-modal capture). A base64 image
@@ -236,7 +236,7 @@ export const analyzeListInputSchema = z.object({
   category: enrichmentCategoryEnum,
   items: z.array(listItemSchema).min(1).max(50),
   providerId: z.string().min(1),
-  model: z.string().min(1)
+  model: optionalModelSchema
 });
 
 // Save list document input
@@ -256,7 +256,7 @@ export const getListItemsInputSchema = z.object({
 // Analyze traits input
 export const analyzeTraitsInputSchema = z.object({
   providerId: z.string().min(1),
-  model: z.string().min(1),
+  model: optionalModelSchema,
   forceReanalyze: z.boolean().optional().default(false)
 });
 
@@ -270,7 +270,7 @@ export const updateTraitsInputSchema = z.object({
 // Calculate confidence input
 export const calculateConfidenceInputSchema = z.object({
   providerId: z.string().min(1).optional(),
-  model: z.string().min(1).optional()
+  model: optionalModelSchema
 });
 
 // --- Phase 4: External Data Import Schemas ---
@@ -288,7 +288,7 @@ export const importDataInputSchema = z.object({
   source: importSourceEnum,
   data: z.string().min(1).max(10000000), // Up to 10MB of text data
   providerId: z.string().min(1),
-  model: z.string().min(1)
+  model: optionalModelSchema
 });
 
 // --- Assessment Analyzer Schema ---
@@ -301,7 +301,7 @@ export const analyzeAssessmentInputSchema = z.object({
     }
   }),
   providerId: z.string().min(1).optional(),
-  model: z.string().min(1).optional()
+  model: optionalModelSchema
 });
 
 // --- Taste Questionnaire Schemas ---
@@ -334,13 +334,13 @@ export const tasteSkipInputSchema = z.object({
 
 export const tastePersonalizedQuestionInputSchema = z.object({
   providerId: z.string().min(1).optional(),
-  model: z.string().min(1).optional()
+  model: optionalModelSchema
 });
 
 export const tasteSummaryInputSchema = z.object({
   section: tasteSectionEnum,
   providerId: z.string().min(1),
-  model: z.string().min(1)
+  model: optionalModelSchema
 });
 
 export const tasteReactionsQuerySchema = z.object({

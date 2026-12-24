@@ -576,7 +576,7 @@ export async function calculateConfidence(providerId, model) {
   const currentTraits = meta.traits || {};
 
   // If no provider specified, do local heuristic calculation on full unbounded content
-  if (!providerId || !model) {
+  if (!providerId) {
     return calculateLocalConfidence(await getAllTwinContent({ meta }), currentTraits, meta.documents);
   }
 

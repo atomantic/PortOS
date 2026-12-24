@@ -28,7 +28,7 @@ import InlineConfirmRow from '../../ui/InlineConfirmRow';
 import { useConfirmDelete } from '../../../hooks/useConfirmDelete';
 import useChartColors from '../../../hooks/useChartColors.js';
 import { timeAgo, formatDateShort } from '../../../lib/formatters';
-import { filterGenerationModels } from '../../../lib/localModelHeuristics.js';
+import { modelOrProviderDefault, providerModelOptions } from '../../../lib/providers/providerModels.js';
 import ProviderModelSelector from '../../ProviderModelSelector';
 import ListLoadError from '../../ui/ListLoadError';
 import useProviderList from '../../../hooks/useProviderList';
@@ -49,18 +49,6 @@ export const seriesLabel = (run) => `${run.model || run.providerId} · ${formatD
 // suffixing later occurrences with their 1-based position.
 export const dedupeSeriesLabels = (bases) =>
   bases.map((base, i) => (bases.indexOf(base) === i ? base : `${base} (${i + 1})`));
-
-// Selectable model chips for a provider — configured-default sentinels AND
-// embedding-only models (which can't serve a chat-generation prompt) are
-// excluded. A provider whose list holds only sentinels (e.g. antigravity)
-// still gets one `null` chip — "provider default" — which submits no model
-// override and lets the server resolve the effective model.
-export const providerModelOptions = (provider) => {
-  const models = filterGenerationModels(
-    provider.models?.length ? provider.models : [provider.defaultModel]
-  ).filter(Boolean);
-  return models.length ? models : [null];
-};
 
 export const alignmentColor = (score) =>
   score >= 0.7 ? 'text-port-success' : score >= 0.4 ? 'text-port-warning' : 'text-port-error';
@@ -419,7 +407,7 @@ export default function PersonalityTab() {
                           : 'border-port-border text-gray-400 hover:text-white hover:border-gray-500'
                       }`}
                     >
-                      {model ?? 'provider default'}
+                      {modelOrProviderDefault(model)}
                     </button>
                   );
                 })}
@@ -442,7 +430,7 @@ export default function PersonalityTab() {
           {running ? (
             <>
               <BrailleSpinner />
-              Testing {running.model} ({running.current}/{running.total})...
+              Testing {modelOrProviderDefault(running.model)} ({running.current}/{running.total})...
             </>
           ) : (
             <>
@@ -508,7 +496,7 @@ export default function PersonalityTab() {
                 className="w-full px-3 py-2 min-h-[40px] text-sm rounded-lg border border-port-border bg-port-bg text-white focus:ring-port-accent focus:border-port-accent disabled:opacity-50"
               >
                 <option value="">Provider default</option>
-                {filterGenerationModels(scorerProvider?.models).map((m) => (
+                {providerModelOptions(scorerProvider).filter(Boolean).map((m) => (
                   <option key={m} value={m}>{m}</option>
                 ))}
               </select>

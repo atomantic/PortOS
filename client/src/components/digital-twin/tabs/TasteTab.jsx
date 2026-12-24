@@ -13,6 +13,7 @@ import {
 import socket from '../../../services/socket';
 import toast from '../../ui/Toast';
 import useProviderList from '../../../hooks/useProviderList';
+import { startingSelection } from '../../../lib/providers/providerModels.js';
 import { isApiProvider } from '../../../lib/providers/providerTypes';
 import TasteOverview from './TasteOverview';
 import TasteQuestionSession from './TasteQuestionSession';
@@ -110,9 +111,7 @@ export default function TasteTab({ onRefresh }) {
   // Seed the default model once the provider list is read; a later re-read never
   // overrides a choice the user already made.
   useEffect(() => {
-    if (providers.length > 0) {
-      setSelectedProvider(prev => prev || { providerId: providers[0].id, model: providers[0].defaultModel });
-    }
+    setSelectedProvider(prev => prev ?? startingSelection(providers));
   }, [providers]);
 
   useEffect(() => {

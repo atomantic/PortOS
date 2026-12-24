@@ -83,7 +83,7 @@ describe('Digital Twin analysis and enrichment routes', () => {
   const mutations = [
     {
       method: 'post', path: '/validate/contradictions', service: twin.detectContradictions,
-      input: picker, invalid: { ...picker, model: '' }, args: pickerArgs,
+      input: picker, invalid: { ...picker, providerId: '' }, args: pickerArgs,
     },
     {
       method: 'post', path: '/analyze-writing', service: twin.analyzeWritingSamples,
