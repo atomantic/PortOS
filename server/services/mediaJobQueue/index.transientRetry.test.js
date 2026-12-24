@@ -2,7 +2,10 @@
 // Shared mocks, stubs and per-test lifecycle live in ./index.test.fixture.js,
 // which must stay the first import that can resolve a mocked module.
 import { describe, it, expect } from 'vitest';
-import { stubs, mediaJobQueue, imageGenEvents, videoGenEvents, importFresh, waitFor, persistedJobs } from './index.test.fixture.js';
+import { tempDataDir, stubs, mediaJobQueue, imageGenEvents, videoGenEvents, importFresh, waitFor, persistedJobs } from './index.test.fixture.js';
+import { createHash } from 'node:crypto';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 
 const BUSY = 'Codex generation failed: Exit code 1\nERROR: stream error: resource_exhausted';
 const status = (id) => mediaJobQueue.getJob(id)?.status;
@@ -44,6 +47,28 @@ describe('busy-provider requeue (#24580)', () => {
     } finally {
       stop();
     }
+  });
+
+  it('sends the reviewed picture of an edit again after the provider was busy', async () => {
+    mediaJobQueue.setTransientRetryDelaysForTests([10]);
+    const source = join(tempDataDir, 'images', 'reviewed.png');
+    mkdirSync(join(tempDataDir, 'images'), { recursive: true });
+    writeFileSync(source, 'reviewed bytes');
+    const received = [];
+    stubs.generateImageCodex.mockImplementation(async ({ jobId, referenceImagePaths }) => {
+      received.push(readFileSync(referenceImagePaths[0], 'utf8'));
+      const outcome = received.length === 1 ? ['failed', { error: BUSY }] : ['completed', { filename: `${jobId}.png` }];
+      setTimeout(() => imageGenEvents.emit(outcome[0], { generationId: jobId, mode: 'codex', inputProcessSettled: true, ...outcome[1] }), 0);
+      return { jobId };
+    });
+    const { jobId } = await mediaJobQueue.enqueueJob({ kind: 'image', params: {
+      mode: 'codex', prompt: 'edit', referenceImagePaths: [source],
+      reviewedReferenceDigest: createHash('sha256').update('reviewed bytes').digest('hex'),
+    } });
+    writeFileSync(source, 'changed after the review');
+    await waitFor(() => ['completed', 'failed'].includes(status(jobId)));
+    expect(mediaJobQueue.getJob(jobId)).toMatchObject({ status: 'completed', transientAttempts: 1 });
+    expect(received).toEqual(['reviewed bytes', 'reviewed bytes']);
   });
 
   it('holds the jobs behind it on that lane while it waits, but not other lanes', async () => {

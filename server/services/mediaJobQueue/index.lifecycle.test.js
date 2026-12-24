@@ -42,6 +42,25 @@ describe('mediaJobQueue', () => {
     );
   });
 
+  it('deletes the prepared video of a Topaz upscale that is canceled while it waits', async () => {
+    const { registerStaging, topazPreparedPath } = await import('../videoGen/topazStaging.js');
+    const preparedId = '00000000-0000-4000-8000-0000000000c1';
+    await registerStaging(preparedId);
+    const prepared = topazPreparedPath(preparedId);
+    writeFileSync(prepared, 'prepared video');
+    const { hold } = currentAdmission.begin({ reason: 'Keep the upscale waiting', owner: 'Operator' });
+    try {
+      const { jobId } = await mediaJobQueue.enqueueJob({ kind: 'video-upscale', params: { mode: 'topaz', preparedId } });
+      expect(prepared.startsWith(tempDataDir) && existsSync(prepared)).toBe(true);
+      await expect(mediaJobQueue.cancelJob(jobId)).resolves.toEqual({ ok: true, status: 'canceled' });
+      await flush();
+      expect(existsSync(prepared)).toBe(false);
+      expect(stubs.runTopazUpscale).not.toHaveBeenCalled();
+    } finally {
+      currentAdmission.resume({ id: hold.id, revision: hold.revision });
+    }
+  });
+
   it.each(['image', 'video', 'video-upscale'])('clears the full %s failure archive while retaining protected, completed, active and other-kind jobs', async (kind) => {
     const otherKind = kind === 'image' ? 'video' : 'image';
     const now = new Date().toISOString();

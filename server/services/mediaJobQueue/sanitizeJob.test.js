@@ -20,6 +20,15 @@ describe('sanitizeJob origin (#24582)', () => {
 });
 
 describe('sanitizeJob', () => {
+  it('shows the prompt and model of a waiting reviewed edit', () => {
+    // The queue keeps the request of a reviewed edit apart, so that an older PortOS version cannot render it.
+    const { params } = sanitizeJob({ kind: 'image', status: 'queued', params: {
+      mode: 'codex', prompt: '', modelId: null, referenceImagePaths: [],
+      reviewedReferenceRequest: { prompt: 'make the sky darker', modelId: 'example-model', referenceImagePaths: ['/data/image-refs/snapshot-1.png'] },
+    } });
+    expect(params).toMatchObject({ prompt: 'make the sky darker', modelId: 'example-model' });
+  });
+
   it('projects bounded continuation evidence without worker paths or unsupported nested values', () => {
     const continuation = resolveContinuityRequest({ model: { runtime: 'minimax_h3' }, continuityStrategy: 'frame' });
     const projected = sanitizeJob({ kind: 'video', params: { continuityStrategy: 'frame', continuation: {
