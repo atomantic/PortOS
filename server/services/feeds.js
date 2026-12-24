@@ -283,16 +283,16 @@ export async function removeFeed(id) {
 export async function refreshFeed(id) {
   const snapshot = await store.load();
   const feedSnapshot = snapshot.feeds.find(f => f.id === id);
-  if (!feedSnapshot) return { error: 'Feed not found' };
+  if (!feedSnapshot) return { error: 'Feed not found', code: 'NOT_FOUND' };
 
   // Network fetch happens outside the write lock; the parsed result is applied
   // under mutate so a concurrent write can't clobber the merge (applyParsedFeed
   // is the shared no-I/O merge — dedupe, trim, bump lastFetched/itemCount/title).
   const xml = await fetchFeedXml(feedSnapshot.url);
-  if (!xml) return { error: 'Could not fetch feed' };
+  if (!xml) return { error: 'Could not fetch feed', code: 'FEED_FETCH_FAILED' };
 
   const parsed = parseFeed(xml);
-  if (!parsed.format) return { error: 'Could not fetch feed' };
+  if (!parsed.format) return { error: 'Could not fetch feed', code: 'FEED_FETCH_FAILED' };
 
   let result = null;
   await store.mutate((data) => {
@@ -305,7 +305,7 @@ export async function refreshFeed(id) {
     return data;
   });
 
-  if (!result) return { error: 'Feed not found' };
+  if (!result) return { error: 'Feed not found', code: 'NOT_FOUND' };
   console.log(`🔄 Feed refreshed: ${result.feed.id} (+${result.newCount} new)`);
   return result;
 }

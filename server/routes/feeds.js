@@ -84,7 +84,10 @@ router.post('/items/:id/read', asyncHandler(async (req, res) => {
 router.post('/:id/refresh', asyncHandler(async (req, res) => {
   const result = await feedsService.refreshFeed(req.params.id);
   if (result.error) {
-    throw new ServerError(result.error, { status: 404 });
+    throw new ServerError(result.error, {
+      status: result.code === 'NOT_FOUND' ? 404 : 502,
+      code: result.code,
+    });
   }
   res.json(result);
 }));
