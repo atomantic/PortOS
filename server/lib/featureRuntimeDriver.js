@@ -1,5 +1,6 @@
 /**
  * Drive a feature's PortOS-installed runtime toward its toggle: on installs it, off removes it.
+ *
  * The latest toggle wins: a job that settles while the state it worked toward is no longer
  * wanted starts the opposite job. One job runs at a time (the runner's own slot).
  *
