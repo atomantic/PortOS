@@ -6,22 +6,18 @@ import { openDisclosure } from '../../../test/openDisclosure.js';
 import { describe, it, expect, vi } from 'vitest';
 // The scaffold registers the mocks, so it loads before any mocked module.
 import {
-  PROJECT_WITH_CLIP,
-  PROJECT_NO_CLIP,
-  PROJECT_ANALYZED,
-  MV_ROUTES,
-  openStage,
-  openProject,
-  LocationProbe,
-  savedProjectEdits,
-  editResult,
-  installMusicVideoPageHooks,
+  PROJECT_WITH_CLIP, PROJECT_NO_CLIP, openStage, openProject, LocationProbe, savedProjectEdits, editResult, installMusicVideoPageHooks, castGuideField,
+  previewPanel, stepNeedsRegion, renderMV, PROJECT_ANALYZED,
 } from '../../../test/musicVideoPageMocks.jsx';
-import { render, screen, waitFor, fireEvent, within, act } from '@testing-library/react';
-import { MemoryRouter } from '../../../lib/router/index.js';
+import { screen, waitFor, fireEvent, within, act } from '@testing-library/react';
 import toast from '../../ui/Toast';
 import { listMusicVideoProjects, updateMusicVideoProject, linkMusicVideoCastAndSetsToCatalog } from '../../../services/apiMusicVideo.js';
 import { getUniverse } from '../../../services/apiUniverseBuilder.js';
+import { locator } from '../../../test/locator.js';
+
+const lookReferencesRegion = locator('Role', 'region', { name: 'Look references' });
+const conditionFramesField = locator('LabelText', 'Condition frames', undefined, lookReferencesRegion);
+const pullFromUniverseButton = locator('Role', 'button', { name: /^Pull from universe$/ }, lookReferencesRegion);
 
 installMusicVideoPageHooks();
 
@@ -35,9 +31,7 @@ describe('MusicVideo YouTube audio import (#1945)', () => {
     };
     const project = { ...PROJECT_NO_CLIP, devArtifacts: [sheet] };
     listMusicVideoProjects.mockResolvedValue([project]);
-    render(
-      <MemoryRouter initialEntries={[`/music-video/${project.id}/cast-sets/dev/mvd-1?v=1`]}>{MV_ROUTES}</MemoryRouter>,
-    );
+    renderMV(`/music-video/${project.id}/cast-sets/dev/mvd-1?v=1`);
     const frame = await screen.findByTitle('Cast & Sets — Nova v1');
     expect(frame.getAttribute('sandbox')).toBe('allow-scripts');
     expect(frame.getAttribute('src')).toBe(`/api/music-video/${project.id}/dev-artifacts/mvd-1/file?version=1`);
@@ -66,7 +60,7 @@ describe('MusicVideo pull references from universe (#8978)', () => {
     await openProject(UNIVERSE_PROJECT, 'cast-sets');
     await openDisclosure('Mood board & other asset links');
 
-    fireEvent.click(await screen.findByRole('button', { name: /^Pull from universe$/ }));
+    fireEvent.click(await pullFromUniverseButton.find());
     await waitFor(() => expect(getUniverse).toHaveBeenCalledWith('u1', { silent: true }));
     await waitFor(() => expect(updateMusicVideoProject).toHaveBeenCalledWith(
       'mv-universe',
@@ -87,7 +81,7 @@ describe('MusicVideo pull references from universe (#8978)', () => {
     });
     await openProject(UNIVERSE_PROJECT, 'cast-sets');
     await openDisclosure('Mood board & other asset links');
-    fireEvent.click(await screen.findByRole('button', { name: /^Pull from universe$/ }));
+    fireEvent.click(await pullFromUniverseButton.find());
     await waitFor(() => expect(getUniverse).toHaveBeenCalledTimes(1));
     expect(updateMusicVideoProject).not.toHaveBeenCalled();
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Every canon image is already a reference'));
@@ -100,7 +94,7 @@ describe('MusicVideo pull references from universe (#8978)', () => {
     await openProject(UNIVERSE_PROJECT, 'cast-sets');
     await openDisclosure('Mood board & other asset links');
 
-    fireEvent.click(await screen.findByRole('button', { name: /^Pull from universe$/ }));
+    fireEvent.click(await pullFromUniverseButton.find());
     await waitFor(() => expect(getUniverse).toHaveBeenCalledTimes(1));
 
     // While the universe fetch is still in flight, remove the existing
@@ -131,19 +125,14 @@ describe('MusicVideo pull references from universe (#8978)', () => {
 });
 
 describe('MusicVideo stage tabs (#9243)', () => {
-  const renderAt = (path) => render(
-    <MemoryRouter initialEntries={[path]}>
-      <LocationProbe />
-      {MV_ROUTES}
-    </MemoryRouter>,
-  );
+  const renderAt = (path) => renderMV(path, <LocationProbe />);
 
   // Uniquely catches the opening title card form leaving the Look step or reappearing on Plan/Shots.
   it('edits the opening title card on the Look step only, right under the preview', async () => {
     listMusicVideoProjects.mockResolvedValue([PROJECT_WITH_CLIP]);
     renderAt('/music-video/mv-1/cast-sets');
     await screen.findByRole('heading', { level: 2, name: PROJECT_WITH_CLIP.name });
-    const preview = screen.getByRole('complementary', { name: 'Preview' });
+    const preview = previewPanel.get();
     const card = screen.getByRole('region', { name: 'Opening title card' });
     expect(preview.nextElementSibling).toBe(card);
     for (const stage of ['board', 'produce']) {
@@ -164,7 +153,7 @@ describe('stage checklist and project options', () => {
       productionReadiness: { readyForProduction: false, basis: {}, art: { approved: false, problems: [] },
         storyboard: { approved: false, problems: [] }, proof: { approved: false, problems: [] } } };
     await openProject(project, 'cast-sets');
-    const checklist = screen.getByRole('region', { name: 'What this step needs' });
+    const checklist = stepNeedsRegion.get();
     expect(checklist).toHaveTextContent('1 of 2 done');
     expect(checklist).toHaveTextContent('Pick a file below with Use as visual guide, or import one.');
     expect(checklist).toHaveTextContent('Art direction approved');
@@ -181,14 +170,14 @@ describe('stage checklist and project options', () => {
         storyboard: { approved: false, problems: [] }, proof: { approved: false, problems: [] } } };
     linkMusicVideoCastAndSetsToCatalog.mockResolvedValue({ project, stage: null });
     await openProject(project, 'cast-sets');
-    const checklist = screen.getByRole('region', { name: 'What this step needs' });
+    const checklist = stepNeedsRegion.get();
     expect(checklist).toHaveTextContent('Link the cast & sets from the catalog, then write the art direction separately.');
     expect(checklist).toHaveTextContent('Pick a file below with Use as visual guide, or import one.');
     expect(checklist).not.toHaveTextContent('needs editable direction');
     fireEvent.click(within(checklist).getByRole('button', { name: 'Link cast & sets' }));
     await waitFor(() => expect(linkMusicVideoCastAndSetsToCatalog).toHaveBeenCalledWith(project.id, { silent: true }));
     fireEvent.click(within(checklist).getByRole('button', { name: 'Write it yourself' }));
-    await waitFor(() => expect(screen.getByLabelText('Cast guide')).toHaveFocus());
+    await waitFor(() => expect(castGuideField.get()).toHaveFocus());
   });
 });
 
@@ -215,12 +204,12 @@ describe('queued look reference saves', () => {
       saves.push(() => resolve({ edit: editResult([], [], { project: { visualSpec: patch.visualSpec } }) }));
     }));
     const look = await openLook();
-    fireEvent.click(look.getAllByLabelText('Condition frames')[0]);
+    fireEvent.click(conditionFramesField.getAll(look)[0]);
     await waitFor(() => expect(saves).toHaveLength(1));
-    fireEvent.click(look.getAllByLabelText('Condition frames')[1]);
+    fireEvent.click(conditionFramesField.getAll(look)[1]);
     await act(async () => saves[0]());
     await waitFor(() => expect(saves).toHaveLength(2));
-    expect(look.getAllByLabelText('Condition frames').map((box) => box.checked)).toEqual([true, true]);
+    expect(conditionFramesField.getAll(look).map((box) => box.checked)).toEqual([true, true]);
     await act(async () => saves[1]());
     expect(updateMusicVideoProject.mock.calls[1][1].visualSpec.references.map((ref) => ref.condition)).toEqual([true, true]);
   });
@@ -229,8 +218,8 @@ describe('queued look reference saves', () => {
     updateMusicVideoProject.mockReset();
     updateMusicVideoProject.mockRejectedValueOnce(new Error('Save failed'));
     const look = await openLook();
-    await act(async () => fireEvent.click(look.getAllByLabelText('Condition frames')[0]));
-    await waitFor(() => expect(look.getAllByLabelText('Condition frames')[0]).not.toBeChecked());
+    await act(async () => fireEvent.click(conditionFramesField.getAll(look)[0]));
+    await waitFor(() => expect(conditionFramesField.getAll(look)[0]).not.toBeChecked());
     expect(toast.error).toHaveBeenCalledWith('Save failed');
   });
 
@@ -239,13 +228,13 @@ describe('queued look reference saves', () => {
     updateMusicVideoProject.mockReset();
     updateMusicVideoProject.mockImplementation(() => new Promise((_, reject) => failures.push(() => reject(new Error('Save failed')))));
     const look = await openLook();
-    fireEvent.click(look.getAllByLabelText('Condition frames')[0]);
+    fireEvent.click(conditionFramesField.getAll(look)[0]);
     await waitFor(() => expect(failures).toHaveLength(1));
-    fireEvent.click(look.getAllByLabelText('Condition frames')[1]);
+    fireEvent.click(conditionFramesField.getAll(look)[1]);
     await act(async () => failures[0]());
     await waitFor(() => expect(failures).toHaveLength(2));
-    expect(look.getAllByLabelText('Condition frames')[1]).toBeChecked();
+    expect(conditionFramesField.getAll(look)[1]).toBeChecked();
     await act(async () => failures[1]());
-    expect(look.getAllByLabelText('Condition frames').map((box) => box.checked)).toEqual([false, false]);
+    expect(conditionFramesField.getAll(look).map((box) => box.checked)).toEqual([false, false]);
   });
 });

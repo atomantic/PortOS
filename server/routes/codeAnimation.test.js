@@ -24,7 +24,9 @@ vi.mock('../lib/paths.js', async (importOriginal) =>
   makePathsProxy(await importOriginal(), { dataRoot: () => lazyTempDataRoot('portos-code-animation-') }));
 const ratedAnimations = vi.hoisted(() => new Map());
 vi.mock('../services/mediaAnnotations.js', () => ({
-  listAnnotations: vi.fn(async ({ kind } = {}) => Object.fromEntries([...ratedAnimations].filter(([key]) => !kind || key.startsWith(`${kind}:`)))),
+  listRatedRefs: vi.fn(async (kind, rating) => [...ratedAnimations]
+    .filter(([key, entry]) => key.startsWith(`${kind}:`) && entry.own?.rating === rating)
+    .map(([key]) => key.slice(kind.length + 1))),
 }));
 vi.mock('../services/codeAnimation/jobStore.js', () => ({
   getCodeAnimationJobRecord: vi.fn(async (id) => codeAnimationRecords.get(id) ?? null),
@@ -1069,7 +1071,8 @@ describe('POST /api/code-animation/generate', () => {
     await pollUntilSettled(app, id);
     expect(listActiveRenders().filter((render) => render.kind === 'code-animation-fast')).toEqual([]);
     expect(summarizeSystemActivity({ renders: listActiveRenders() }).idle).toBe(true);
-    expect(maintenance.deferredUpdate.acquire(update.id)).toBe(true);
+    const acquired = maintenance.deferredUpdate.acquire(update.id);
+    expect(acquired, `still admitted: ${maintenance.operations().map((op) => op.kind)}`).toBe(true);
     const heldStart = await request(app).post('/api/code-animation/generate').send({ ...brief, providerId: 'api-1' });
     expect(heldStart.status).toBe(503);
     expect(heldStart.body.code).toBe('MAINTENANCE_HELD');
@@ -1084,6 +1087,34 @@ describe('POST /api/code-animation/generate', () => {
     const failedJob = await pollUntilSettled(app, startedFail.body.id);
     expect(failedJob.status).toBe('failed');
     expect(listActiveRenders().filter((render) => render.kind === 'code-animation-fast')).toEqual([]);
+  });
+
+  it.each([
+    ['completes', (run) => run.resolve({ text: '```html\n<!DOCTYPE html><html></html>\n```', provider: { id: 'api-1' } })],
+    ['fails', (run) => run.reject(new Error('provider crashed'))],
+  ])('announces a run that %s only after its maintenance permit is released', async (_outcome, settle) => {
+    getProviderById.mockResolvedValue({ id: 'api-1', type: 'api', enabled: true, servicePlan: 'local' });
+    const run = Promise.withResolvers();
+    runPromptThroughProvider.mockImplementationOnce(() => run.promise);
+    // Stall the permit's journal write, as a loaded disk does.
+    const finishing = Promise.withResolvers();
+    const unstall = Promise.withResolvers();
+    const admit = maintenance.admit;
+    const spy = vi.spyOn(maintenance, 'admit').mockImplementationOnce((...args) => {
+      const permit = admit(...args);
+      return { ...permit, finish: async () => { finishing.resolve(); await unstall.promise; return permit.finish(); } };
+    });
+    const app = makeApp();
+    const { body: { id } } = await request(app).post('/api/code-animation/generate').send({ ...brief, providerId: 'api-1' });
+    spy.mockRestore();
+
+    settle(run);
+    await finishing.promise;
+    // Only the start has been announced; the outcome waits for the release.
+    expect(emitCodeAnimationChanged).toHaveBeenCalledTimes(1);
+    unstall.resolve();
+    await pollUntilSettled(app, id);
+    expect(maintenance.operations()).not.toContainEqual(expect.objectContaining({ resource: id }));
   });
 
   it('cancels before run creation, enforces beforeExecute abort, and stops any late-created runId', async () => {

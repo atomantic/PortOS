@@ -12,6 +12,7 @@
  */
 
 import { LOOM_LIMITS } from './fableLoomLimits.js';
+import { resolveSceneClips } from './fableLoomClips.js';
 import { clamp } from '../vectorMath.js';
 import { isNonBlankStr, trimTo } from '../textUtils.js';
 import { FILM_LOOK_CONTROLS, FILM_LOOK_PRESET_IDS } from '../film/filmLook.js';
@@ -536,10 +537,7 @@ export function sanitizeInteractionWindow(raw) {
   };
 }
 
-/**
- * Resolve which video asset should be active for a given playback phase and node.
- * Backward compatible with legacy nodes having only videoHistoryId.
- */
+/** Resolve which video asset should be active for a given playback phase and node. */
 export function resolvePlaybackPhaseAsset({
   node,
   phase = 'entry',
@@ -560,23 +558,19 @@ export function resolvePlaybackPhaseAsset({
     };
   }
 
-  const assets = node.playbackAssets || null;
-  const legacyVideoId = node.videoHistoryId || null;
-
+  const { entry, holds, exits } = resolveSceneClips(node);
   let selectedVideoId = null;
   let effectivePhase = phase;
 
   if (effectivePhase === 'entry') {
-    selectedVideoId = assets?.entryVideoHistoryId || legacyVideoId || null;
-    // If no entry video, try to fall back to hold loop or legacy video
-    if (!selectedVideoId && assets?.holdLoopVideoHistoryIds?.length) {
-      selectedVideoId = assets.holdLoopVideoHistoryIds[0];
+    selectedVideoId = entry;
+    // Without a main clip, a scene opens on its hold loop.
+    if (!selectedVideoId && holds.length) {
+      selectedVideoId = holds[0];
       effectivePhase = 'hold';
     }
   } else if (effectivePhase === 'hold') {
-    const holdIds = (assets?.holdLoopVideoHistoryIds?.length)
-      ? assets.holdLoopVideoHistoryIds
-      : (assets?.entryVideoHistoryId ? [assets.entryVideoHistoryId] : (legacyVideoId ? [legacyVideoId] : []));
+    const holdIds = holds.length ? holds : [entry].filter(Boolean);
 
     if (holdIds.length > 0) {
       const rotationMode = node.interactionWindow?.holdLoopRotation || 'deterministic';
@@ -594,18 +588,11 @@ export function resolvePlaybackPhaseAsset({
       selectedVideoId = holdIds[index] || holdIds[0];
     }
   } else if (effectivePhase === 'exit') {
-    if (transitionId && assets?.exitByTransition?.[transitionId]) {
-      selectedVideoId = assets.exitByTransition[transitionId];
-    } else {
-      selectedVideoId = null;
-    }
-  } else if (effectivePhase === 'ended') {
-    selectedVideoId = null;
+    selectedVideoId = exits[transitionId] || null;
   }
 
-  const audioOccupancy = (selectedVideoId && assets?.audioOccupancy?.[selectedVideoId])
-    ? validateAudioOccupancy(assets.audioOccupancy[selectedVideoId])
-    : null;
+  const occupancy = selectedVideoId && node.playbackAssets?.audioOccupancy?.[selectedVideoId];
+  const audioOccupancy = occupancy ? validateAudioOccupancy(occupancy) : null;
 
   const safeForLiveVoice = audioOccupancy ? audioOccupancy.safeForLiveVoice : true;
 
@@ -634,33 +621,31 @@ export function inspectNodeProductionReadiness(node, { universe = null, loom = n
     return { ready: false, findings: [{ code: 'NO_NODE', severity: 'error', message: 'No scene provided.', remediation: 'Select a scene.' }] };
   }
 
-  const assets = node.playbackAssets;
+  const { entry, holds, exits } = resolveSceneClips(node);
   const interaction = node.interactionWindow;
 
   // Check audio occupancy safety on hold loops
-  if (assets?.holdLoopVideoHistoryIds?.length) {
-    for (const holdId of assets.holdLoopVideoHistoryIds) {
-      const occ = assets.audioOccupancy?.[holdId];
-      if (occ) {
-        const validated = validateAudioOccupancy(occ);
-        if (validated.characterDialogue.length > 0) {
-          push(
-            'HOLD_ASSET_HAS_DIALOGUE',
-            'error',
-            `Hold loop "${holdId}" contains rendered character dialogue and cannot open a live voice window.`,
-            'Render dialogue separately or remove speech lane from hold loop.',
-            { assetId: holdId },
-          );
-        }
-        if (validated.effects.some((e) => e.blocking)) {
-          push(
-            'HOLD_ASSET_HAS_BLOCKING_EFFECTS',
-            'warning',
-            `Hold loop "${holdId}" contains author-marked voice-blocking sound effects.`,
-            'Adjust effect intervals or unmark blocking flag.',
-            { assetId: holdId },
-          );
-        }
+  for (const holdId of holds) {
+    const occ = node.playbackAssets.audioOccupancy?.[holdId];
+    if (occ) {
+      const validated = validateAudioOccupancy(occ);
+      if (validated.characterDialogue.length > 0) {
+        push(
+          'HOLD_ASSET_HAS_DIALOGUE',
+          'error',
+          `Hold loop "${holdId}" contains rendered character dialogue and cannot open a live voice window.`,
+          'Render dialogue separately or remove speech lane from hold loop.',
+          { assetId: holdId },
+        );
+      }
+      if (validated.effects.some((e) => e.blocking)) {
+        push(
+          'HOLD_ASSET_HAS_BLOCKING_EFFECTS',
+          'warning',
+          `Hold loop "${holdId}" contains author-marked voice-blocking sound effects.`,
+          'Adjust effect intervals or unmark blocking flag.',
+          { assetId: holdId },
+        );
       }
     }
   }
@@ -722,11 +707,7 @@ export function inspectNodeProductionReadiness(node, { universe = null, loom = n
       );
     }
 
-    const hasHoldAsset = (assets?.holdLoopVideoHistoryIds?.length > 0)
-      || !!assets?.entryVideoHistoryId
-      || !!node.videoHistoryId;
-
-    if (!hasHoldAsset) {
+    if (!holds.length && !entry) {
       push(
         'NO_HOLD_ASSET',
         'warning',
@@ -738,16 +719,14 @@ export function inspectNodeProductionReadiness(node, { universe = null, loom = n
 
   // Optional transition exit check
   const transitions = node.transitions || [];
-  if (assets && transitions.length > 0) {
-    const missingExits = transitions.filter((t) => !assets.exitByTransition?.[t.id]);
-    if (missingExits.length > 0 && Object.keys(assets.exitByTransition || {}).length > 0) {
-      push(
-        'PARTIAL_EXIT_CLIPS',
-        'info',
-        `${missingExits.length} of ${transitions.length} transition(s) do not have exit clips and will cut directly to target scene.`,
-        'Render and attach matching exit clips if continuous transition is desired.',
-      );
-    }
+  const missingExits = transitions.filter((t) => !exits[t.id]);
+  if (missingExits.length > 0 && Object.keys(exits).length > 0) {
+    push(
+      'PARTIAL_EXIT_CLIPS',
+      'info',
+      `${missingExits.length} of ${transitions.length} transition(s) do not have exit clips and will cut directly to target scene.`,
+      'Render and attach matching exit clips if continuous transition is desired.',
+    );
   }
 
   const errorCount = findings.filter((f) => f.severity === 'error').length;

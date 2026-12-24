@@ -4,6 +4,7 @@ import { FAL_H3_MAX_FREE_ALLOWANCE_NOTE } from '../../lib/falVideoHandoff.js';
 import GalleryVideoPicker from '../videoGen/GalleryVideoPicker';
 import LoomSceneVideoSlot from './LoomSceneVideoSlot';
 import LoomSceneStillSlot from './LoomSceneStillSlot';
+import { resolveSceneClips } from '../../../../server/lib/fableLoom/fableLoomClips.js';
 
 /**
  * FableLoom's shared scene-media surface.
@@ -93,7 +94,8 @@ export default function LoomSceneMedia({
   // The final video wins. During a new video render its live frame wins; when
   // no live frame exists, retain the still rather than replacing useful visual
   // context with an empty spinner.
-  const showFinalVideo = Boolean(node.videoHistoryId) && !videoActive;
+  const mainClip = resolveSceneClips(node).entry;
+  const showFinalVideo = Boolean(mainClip) && !videoActive;
   const liveFrame = activeJob?.currentImage || null;
 
   // Compact media still lives inside an SVG foreignObject. Keep its overlapping
@@ -112,7 +114,7 @@ export default function LoomSceneMedia({
       <div className={previewClass}>
         {showFinalVideo ? (
           <LoomSceneVideoSlot
-            node={node}
+            videoHistoryId={mainClip}
             compact={compact}
             title={title}
             previewItemClass={previewItemClass}
@@ -140,6 +142,7 @@ export default function LoomSceneMedia({
 
       <SceneMediaActions
         node={node}
+        hasVideo={Boolean(mainClip)}
         compact={compact}
         imageActive={imageActive}
         videoActive={videoActive}
@@ -199,7 +202,7 @@ function SceneMediaPreviewStatus({ compact, activeLabel, noticeJob, noticeLabel,
 }
 
 function SceneMediaActions({
-  node, compact, imageActive, videoActive, videoJob, generationDisabled,
+  node, hasVideo, compact, imageActive, videoActive, videoJob, generationDisabled,
   generationDisabledReason, onGenerateImage, onGenerateVideo, clipLabel, videoProvider, onAutomateFalVideo, falActive,
   freeToolDisabled, freeToolDisabledReason, onCancelFalVideo, onAttachVideo,
   setVideoPickerOpen,
@@ -232,11 +235,11 @@ function SceneMediaActions({
         type="button"
         onClick={() => onGenerateVideo?.(node)}
         disabled={videoActive || generationDisabled || !onGenerateVideo}
-        title={generationDisabledReason || `${node.videoHistoryId ? 'Regenerate scene video' : 'Generate scene video'}${clipLabel ? `: ${clipLabel}` : ''}`}
+        title={generationDisabledReason || `${hasVideo ? 'Regenerate scene video' : 'Generate scene video'}${clipLabel ? `: ${clipLabel}` : ''}`}
         className={buttonClass}
       >
         {videoActive ? <Loader2 size={compact ? 13 : 12} className="animate-spin" /> : <Video size={compact ? 13 : 12} />}
-        <span className={labelClass}>{videoActive ? 'Generating video' : node.videoHistoryId ? 'Regenerate video' : 'Generate video'}</span>
+        <span className={labelClass}>{videoActive ? 'Generating video' : hasVideo ? 'Regenerate video' : 'Generate video'}</span>
         {/* The provider may be a paid one, so an icon alone is not enough here. */}
         {compact && videoProvider && !videoActive && <span className="ml-1 truncate">{videoProvider}</span>}
       </button>

@@ -32,7 +32,7 @@ settings let you configure harnesses, services, and tool permissions.
 
 - [Chief of Staff](./chief-of-staff.md) and [Persistent Mind](./persistent-mind-continuous-play.md)
 - [Providers and harnesses](../AI_PROVIDERS.md) and [fleet model hosting](./fleet-llm-host.md)
-- [Agent skills](./agent-skills.md), [tool context](./agent-context.md), and [prompt management](./prompt-manager.md)
+- [Tool context](./agent-context.md) and [prompt management](./prompt-manager.md)
 
 ## 3. Create Stories, Media, Music, and Games (Create Suite)
 

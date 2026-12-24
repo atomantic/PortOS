@@ -97,6 +97,14 @@ describe('blenderShotClip', () => {
     expect(blenderShotClip(renders)).toMatchObject({ ...expected, render: renders[expected.quality] });
   });
 
+  it('plays the last finished video of a render that is unfinished, as out of date', () => {
+    const lastFinished = { finishedAt: '2026-10-01T09:00:00.000Z' };
+    const unfinishedFinal = render('final', { complete: false, lastFinished });
+    expect(blenderShotClip({ final: unfinishedFinal })).toMatchObject({ quality: 'final', stale: true, render: { file: 's010/final/shot.mp4', ...lastFinished } });
+    expect(blenderShotClip({ final: unfinishedFinal, preview: render('preview') })).toMatchObject({ quality: 'preview', stale: false });
+    expect(blenderShotPlayable({ renders: { s010: { final: unfinishedFinal } } }, 's010')).toMatchObject({ quality: 'final', render: lastFinished });
+  });
+
   it('plays nothing for a shot with no finished render', () => {
     expect(blenderShotClip(undefined)).toBeNull();
     expect(blenderShotClip({ stills: [] })).toBeNull();

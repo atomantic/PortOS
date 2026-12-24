@@ -66,8 +66,6 @@
   "/devtools/jira/reports": "padded",
   "/devtools/processes": "full",
   "/devtools/processes/agents": "full",
-  "/devtools/quota-burn": "full",
-  "/devtools/quota-burn/:familyId": "full",
   "/devtools/runner": "full",
   "/devtools/usage": "full",
   "/devtools/video-download": "full",

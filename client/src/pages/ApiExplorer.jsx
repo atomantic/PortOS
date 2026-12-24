@@ -7,6 +7,7 @@ import {
 } from '../components/icons';
 import PageHeader from '../components/PageHeader';
 import RouteTabsHeader from '../components/ui/RouteTabsHeader';
+import TabbedSectionOutlet from '../components/TabbedSectionOutlet';
 import LoadFailedState from '../components/ui/LoadFailedState';
 import { CardGridSkeleton, StackedCardsSkeleton } from '../components/ui/TabSkeleton';
 import useMounted from '../hooks/useMounted';
@@ -725,24 +726,26 @@ export default function ApiExplorer() {
       <RouteTabsHeader tabs={TABS} activeTab={tab} ariaLabel="API Explorer sections" />
       <div role="tabpanel" aria-labelledby="api-explorer-panel-heading" className="min-h-0 flex-1 overflow-auto">
         <h2 id="api-explorer-panel-heading" className="sr-only">{activeTabLabel}</h2>
-        {tab === 'catalog' && (
-          <CatalogView
-            catalog={apiCatalog}
-            error={apiCatalogError}
-            onRetry={retryCatalog}
-            retrying={apiCatalogRetrying}
-          />
-        )}
-        {tab === 'rest' && (
-          <RestReferenceView
-            catalog={apiCatalog}
-            catalogError={apiCatalogError}
-            onRetryCatalog={retryCatalog}
-            retryingCatalog={apiCatalogRetrying}
-          />
-        )}
-        {tab === 'events' && <EventCatalogView />}
-        {tab === 'tools' && <AgentToolsView />}
+        <TabbedSectionOutlet label={activeTabLabel || tab} resetKey={tab}>
+          {tab === 'catalog' && (
+            <CatalogView
+              catalog={apiCatalog}
+              error={apiCatalogError}
+              onRetry={retryCatalog}
+              retrying={apiCatalogRetrying}
+            />
+          )}
+          {tab === 'rest' && (
+            <RestReferenceView
+              catalog={apiCatalog}
+              catalogError={apiCatalogError}
+              onRetryCatalog={retryCatalog}
+              retryingCatalog={apiCatalogRetrying}
+            />
+          )}
+          {tab === 'events' && <EventCatalogView />}
+          {tab === 'tools' && <AgentToolsView />}
+        </TabbedSectionOutlet>
       </div>
     </div>
   );

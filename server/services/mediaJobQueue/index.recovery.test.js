@@ -587,6 +587,7 @@ describe('mediaJobQueue', () => {
       await mediaJobQueue.initMediaJobQueue();
       expect(mediaJobQueue.getJob(id)).toMatchObject({ status: 'running' });
       expect(mediaJobQueue.getJob(id).error).toBeUndefined();
+      expect(mediaJobQueue.listQueueJobs()).toEqual([]);
       expect(mediaJobQueue.getMediaRecoveryActivity()).toEqual({ trusted: true, pending: true });
       const [saved] = JSON.parse(readFileSync(join(tempDataDir, 'media-jobs.json'), 'utf8')).jobs;
       expect(saved).toMatchObject({ id, status: 'running' });

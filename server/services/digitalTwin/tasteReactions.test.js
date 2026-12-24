@@ -10,8 +10,8 @@ vi.mock('../moodBoard/index.js', () => ({ listBoards: stores.listBoards }));
 vi.mock('../musicVideo/projects/projects.js', () => ({ listProjectFields: stores.listProjectFields }));
 vi.mock('../writersRoom/filmTakeUsage.js', () => ({ listFilmTakeOutcomes: stores.listFilmTakeOutcomes }));
 vi.mock('../mediaAssetIndex/db.js', () => ({ listAssetPrompts: stores.listAssetPrompts }));
-const creative = vi.hoisted(() => ({ getTrack: vi.fn(), getDawSession: vi.fn(), getRun: vi.fn(), getCodeAnimationJobRecord: vi.fn() }));
-vi.mock('../tracks/index.js', () => ({ getTrack: creative.getTrack }));
+const creative = vi.hoisted(() => ({ getTrack: vi.fn(), listTracks: vi.fn(), getDawSession: vi.fn(), getRun: vi.fn(), getCodeAnimationJobRecord: vi.fn() }));
+vi.mock('../tracks/index.js', () => ({ getTrack: creative.getTrack, listTracks: creative.listTracks }));
 vi.mock('../dawSessions/index.js', () => ({ getDawSession: creative.getDawSession }));
 vi.mock('../htmlPages/db.js', () => ({ getRun: creative.getRun }));
 vi.mock('../codeAnimation/jobStore.js', () => ({ getCodeAnimationJobRecord: creative.getCodeAnimationJobRecord }));
@@ -32,6 +32,7 @@ beforeEach(() => {
   stores.listProjectFields.mockResolvedValue([]);
   stores.listSketches.mockResolvedValue([]);
   stores.listFilmTakeOutcomes.mockResolvedValue([]);
+  creative.listTracks.mockResolvedValue([]);
   stores.listAssetPrompts.mockImplementation(async (keys) => new Map(keys.map((key) => [key, { prompt: `prompt of ${key}`, createdAt: day(1) }])));
 });
 
@@ -219,6 +220,23 @@ describe('readTasteReactions', () => {
     stores.listProjectFields.mockResolvedValue([project({ renderHistoryId: 'final', takes: [take('v-1', { selected: true }), take('v-2')] })]);
     const { reactions } = await readTasteReactions({ since: day(10) });
     expect(reactions).toEqual([expect.objectContaining({ key: 'video:v-1', verdict: 'picked', subject: 'a slow turn', at: day(20) })]);
+  });
+
+  it('reads thumbs and notes on music takes, dated by when they were judged', async () => {
+    creative.listTracks.mockResolvedValue([{ id: 't-1', title: 'Night drive', renders: [
+      { id: 'r-1', rating: 'down', note: 'Too busy in the drums', prompt: 'busy breakbeat', engine: 'suno', createdAt: day(1), ratedAt: day(9) },
+      { id: 'r-2', rating: 'up', authoredPrompt: 'sparse synth pop', prompt: 'expanded', codeProvenance: { language: 'synth' }, createdAt: day(2) },
+      { id: 'r-3', prompt: 'never judged', createdAt: day(3) },
+    ] }]);
+    const { reactions, sources } = await readTasteReactions({ since: day(5) });
+    expect(reactions).toEqual([expect.objectContaining({
+      key: 'take:t-1:r-1', verdict: 'dislike', strength: 3, domain: 'music', at: day(9), note: 'Too busy in the drums',
+      subject: 'Night drive. busy breakbeat. Engine: suno', link: '/music/tracks/t-1', context: 'Night drive',
+    })]);
+    expect(stateOf(sources, 'take')).toEqual({ source: 'take', state: 'ready', count: 1 });
+    const all = (await readTasteReactions()).reactions;
+    expect(byKey(all, 'take:t-1:r-2')).toMatchObject({ verdict: 'like', subject: 'Night drive. sparse synth pop. Engine: synth' });
+    expect(byKey(all, 'take:t-1:r-3')).toBeUndefined();
   });
 
   it.each([

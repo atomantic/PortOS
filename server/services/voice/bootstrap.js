@@ -21,10 +21,14 @@ import { PORTS } from '../../lib/ports.js';
 import { inspectVoiceAsset, isManagedVoiceAsset, isVoiceAssetUsable } from '../../lib/voice/modelAssets.js';
 import { createMutex } from '../../lib/asyncMutex.js';
 import { ServerError } from '../../lib/errorHandler.js';
+import { newLocalServerKey, redactLocalServerKeys } from '../../lib/localServerKeyToken.js';
+import { clearLocalServerKey, publishLocalServerKey, readLocalServerKey } from '../../lib/localServerKeys.js';
+import { whisperRequestPathArgs } from '../../lib/voice/whisperRequestPath.js';
+import { WHISPER_APP } from './whisperEndpoint.js';
 
 export const pexec = promisify(execFile);
 
-export const WHISPER_APP = 'portos-whisper';
+export { WHISPER_APP };
 
 // Reconcile holds this lock across setup and uses the internal PM2 operations.
 const withVoiceLifecycle = createMutex();
@@ -211,14 +215,21 @@ const startWhisperProcess = async (cfg) => {
     throw new Error(`${occupied} — voice.stt.endpoint is misconfigured for ${host}:${port}. Check Settings → Voice and ensure the host/IP is valid and bindable on this machine.`);
   }
 
+  const key = readLocalServerKey('whisper') || newLocalServerKey();
+  const requestPath = await whisperRequestPathArgs(whisperBin, key);
+  await (requestPath.length ? publishLocalServerKey('whisper', key, `${host}:${port}`) : clearLocalServerKey('whisper'));
+
   await execPm2([
     'start', whisperBin,
     '--name', WHISPER_APP,
     '--interpreter', 'none',
     '--no-autorestart',
     '--',
-    '--host', host, '--port', port, '--model', modelPath,
-  ]);
+    '--host', host, '--port', port, '--model', modelPath, ...requestPath,
+  ]).catch((err) => {
+    // PM2 failures can quote the whole launch line.
+    throw new Error(redactLocalServerKeys(err.message));
+  });
 
   // Verify the server actually bound. whisper-server returns 0 to PM2 even
   // when it aborts on bind failure, so we can't trust pm2 exit status alone.
@@ -252,6 +263,7 @@ const stopWhisperProcess = async () => {
       });
     }
   });
+  await clearLocalServerKey('whisper');
   console.log(`🛑 voice: ${WHISPER_APP} stopped`);
   return { stopped: true };
 };

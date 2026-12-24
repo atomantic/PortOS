@@ -116,7 +116,7 @@ export default function DawLyricsLane({ engine, playing, pxPerSec, seconds, revi
 
   return (
     <div className="flex border-t border-port-border" data-daw-lyrics-lane>
-      <div className="sticky left-0 z-10 flex shrink-0 flex-col gap-1 border-r border-port-border bg-port-card p-2" style={{ width: `${HEADER_WIDTH_REM}rem` }}>
+      <div className="sticky left-0 z-10 flex shrink-0 flex-col gap-1 border-r border-port-border bg-port-card port-opaque-surface p-2" style={{ width: `${HEADER_WIDTH_REM}rem` }}>
         <button type="button" className="flex items-center gap-1 text-left text-xs font-medium text-gray-200" aria-expanded={open} onClick={() => setOpen((value) => !value)}>
           {open ? <ChevronDown className="h-3 w-3" /> : <ChevronRight className="h-3 w-3" />} Lyrics &amp; Chords
         </button>

@@ -4,6 +4,7 @@ import { ServerError } from '../../lib/errorHandler.js';
 import { shotGroupsSchema } from '../../lib/fableLoom/fableLoomValidation.js';
 import { analyzeEpisodeShots, estimatedShotSeconds } from '../../lib/fableLoom/fableLoomShots.js';
 import { analyzeEpisodeGraph } from '../../lib/fableLoom/fableLoomGraph.js';
+import { sceneTakesChoice } from '../../lib/fableLoom/fableLoomClips.js';
 import { analyzeStoryOutline, fableLoomEpisodeChallenges } from '../../lib/fableLoom/fableLoomOutline.js';
 import { findLinkedUniverse } from './linkedRecords.js';
 import { startAIOp } from '../aiStatusEvents.js';
@@ -43,6 +44,8 @@ function compile(loom, episode, groups) {
       visualCanon: scene.visualCanon ? { ...scene.visualCanon, characterAppearances: shot.visibleCharacterIds ? appearances.filter((appearance) => shot.visibleCharacterIds.includes(appearance.characterId)) : appearances, storyboardImageApproved: false, continuitySourceNodeId: null } : null,
       playbackMode: last ? scene.playbackMode : 'cut', isEnding: last && scene.isEnding,
       endingLabel: last ? scene.endingLabel : '',
+      // The viewer talks over a decision's hold loop, and only the last shot has one.
+      interactionWindow: last && sceneTakesChoice(scene) ? scene.interactionWindow : null,
       // Preparatory dialogue for a decision belongs to setup, not the loop.
       challengePhase: decision && !last ? 'setup' : scene.challengePhase,
       transitions: last ? scene.transitions.map((t) => ({ ...t, id: `tr-${randomUUID()}`, targetNodeId: ids.get(t.targetNodeId)?.[0] || t.targetNodeId }))

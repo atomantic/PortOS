@@ -32,6 +32,8 @@ import { runStreamingCommand } from '../../../lib/streamingSpawn.js';
 import { streamResumableDownload } from '../../../lib/downloadPreflight.js';
 import { fetchWithTimeout } from '../../../lib/fetchWithTimeout.js';
 import { killWithEscalation } from '../../../lib/killWithEscalation.js';
+import { newLocalServerKey } from '../../../lib/localServerKeyToken.js';
+import { whisperRequestPathArgs } from '../../../lib/voice/whisperRequestPath.js';
 import {
   inspectVoiceAsset,
   isVoiceAssetUsable,
@@ -254,10 +256,12 @@ function freeLoopbackPort() {
 }
 
 /** Start a private whisper-server for this alignment; resolves `{ endpoint, stop }`. */
-async function startTemporaryWhisperServer({ bin, modelPath }) {
+export async function startTemporaryWhisperServer({ bin, modelPath }) {
   const port = await freeLoopbackPort();
-  const endpoint = `http://127.0.0.1:${port}`;
-  const child = spawn(bin, ['--host', '127.0.0.1', '--port', String(port), '--model', modelPath], { stdio: 'ignore' });
+  const origin = `http://127.0.0.1:${port}`;
+  const requestPath = await whisperRequestPathArgs(bin, newLocalServerKey());
+  const endpoint = `${origin}${requestPath[1] || ''}`;
+  const child = spawn(bin, ['--host', '127.0.0.1', '--port', String(port), '--model', modelPath, ...requestPath], { stdio: 'ignore' });
   let exited = false;
   child.on('exit', () => { exited = true; });
   child.on('error', (err) => {
@@ -271,7 +275,7 @@ async function startTemporaryWhisperServer({ bin, modelPath }) {
   const deadline = Date.now() + SERVER_BOOT_MS;
   while (Date.now() < deadline && !exited) {
     if (await probeSttEndpoint(endpoint)) {
-      console.log(`🎙️ Temporary whisper-server up on ${endpoint} for lyric alignment`);
+      console.log(`🎙️ Temporary whisper-server up on ${origin} for lyric alignment`);
       return { endpoint, stop };
     }
     await new Promise((resolve) => setTimeout(resolve, 300));
