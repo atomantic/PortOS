@@ -4,10 +4,8 @@
  *
  * Default positions come from BFS layering (depth from the opening scene, then
  * a barycenter pass so forward edges cross as little as possible). Unreachable
- * nodes trail in extra layers so the author can see them — this is a VIEW
- * concern, deliberately not a mirror of the server's `computeGraphLayers`
- * (which omits them; the server's analysis stays authoritative for
- * reachability/depth stats).
+ * nodes, which `computeGraphLayers` omits, trail in extra layers so the author
+ * can see them.
  *
  * A node the author dragged carries a persisted `pos` that wins on the
  * left-to-right desktop layout. Narrow viewports flip the flow top-to-bottom
@@ -23,6 +21,8 @@
  * then de-collide; automatic cuts use a compact, unlabeled connection — see
  * `routeLoomEdges`.
  */
+
+import { computeGraphLayers, isSinglePathCut } from '../../../server/lib/fableLoom/fableLoomGraph.js';
 
 export const LOOM_NODE_W = 200;
 // Tall enough for the scene's visual preview + always-visible image/video
@@ -59,37 +59,14 @@ const MIN_NODE_W = 168;
 
 const asArray = (v) => (Array.isArray(v) ? v : []);
 const isFinitePos = (pos) => pos && Number.isFinite(pos.x) && Number.isFinite(pos.y);
-const isAutomaticContinuation = (node) => (
-  !node?.isEnding
-  && node?.playbackMode === 'cut'
-  && asArray(node?.transitions).length === 1
-);
 
 /** BFS layers from the start node, ordered to reduce edge crossings. */
 export function loomGraphLayers(episode) {
   const nodes = asArray(episode?.nodes);
   const byId = new Map(nodes.map((n) => [n.id, n]));
-  const layers = [];
-  const seen = new Set();
-  if (byId.has(episode?.startNodeId)) {
-    let frontier = [episode.startNodeId];
-    seen.add(episode.startNodeId);
-    while (frontier.length) {
-      layers.push(frontier);
-      const next = [];
-      for (const id of frontier) {
-        for (const tr of asArray(byId.get(id)?.transitions)) {
-          if (byId.has(tr?.targetNodeId) && !seen.has(tr.targetNodeId)) {
-            seen.add(tr.targetNodeId);
-            next.push(tr.targetNodeId);
-          }
-        }
-      }
-      frontier = next;
-    }
-  }
+  const { layers, depthById } = computeGraphLayers(episode);
   // Unreachable nodes trail in chunked extra columns so they stay visible.
-  const orphans = nodes.filter((n) => !seen.has(n.id)).map((n) => n.id);
+  const orphans = nodes.filter((n) => !depthById.has(n.id)).map((n) => n.id);
   for (let i = 0; i < orphans.length; i += 4) {
     layers.push(orphans.slice(i, i + 4));
   }
@@ -174,7 +151,7 @@ function layerFlowGaps(layers, byId, depthById, defaultGap) {
         .filter((transition) => depthById.get(transition?.targetNodeId) === depth + 1)
         .map(() => node);
     });
-    return forwardSources.length > 0 && forwardSources.every(isAutomaticContinuation)
+    return forwardSources.length > 0 && forwardSources.every(isSinglePathCut)
       ? COMPACT_FLOW_GAP
       : defaultGap;
   });
@@ -408,7 +385,7 @@ export function routeLoomEdges(nodes, positions, cardExtent, options = {}) {
       const back = !self && (byDepth
         ? toD <= fromD
         : (isLR ? to.x <= from.x : to.y <= from.y));
-      const automatic = !self && !skip && !back && isAutomaticContinuation(node);
+      const automatic = !self && !skip && !back && isSinglePathCut(node);
       routes.push({
         id: tr.id,
         sourceId: node.id,

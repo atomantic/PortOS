@@ -30,6 +30,13 @@ describe('loomGraphLayers', () => {
     expect(layers[3]).toEqual(['orphan']);
   });
 
+  it('trails a scene that only a path left on an ending leads to, as the outline and the checks count it', () => {
+    const ep = episode();
+    ep.nodes[2].transitions = [tr('t4', 'after')];
+    ep.nodes.push({ id: 'after', transitions: [tr('t5', 'later')] }, { id: 'later', transitions: [] });
+    expect(loomGraphLayers(ep)).toEqual([['n1'], ['n2', 'n3'], ['n4'], ['after', 'later']]);
+  });
+
   it('returns only orphan chunks when there is no valid start', () => {
     const layers = loomGraphLayers({ startNodeId: 'gone', nodes: [{ id: 'a' }, { id: 'b' }] });
     expect(layers).toEqual([['a', 'b']]);
