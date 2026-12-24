@@ -289,14 +289,17 @@ it('checks coverage against the saved plan step before reserving a hosted clip',
   expect(enqueueUnattendedMediaJob).not.toHaveBeenCalled();
 });
 
-it('blocks Start for a Gemini production on a canvas Gemini does not render', async () => {
-  state.project.renderBackend = { video: { mode: 'gemini' } };
-  state.settings = {};
-  expect(await getVideoExecutionPreview('example-video')).toMatchObject({ canStart: true, blockers: [], choices: { video: { mode: 'gemini' } } });
+it.each([
+  ['gemini', {}, 'Gemini renders 16:9 or 9:16 video only, not 1:1'],
+  ['google', { videoGen: { google: { apiKey: 'example-key' } } }, 'Google renders 16:9 or 9:16 video only, not 1:1'],
+])('blocks Start for a %s production in a shape it does not render', async (mode, settings, sentence) => {
+  state.project.renderBackend = { video: { mode } };
+  state.settings = settings;
+  expect(await getVideoExecutionPreview('example-video')).toMatchObject({ canStart: true, blockers: [], choices: { video: { mode } } });
   state.project.aspectRatio = '1:1';
   const preview = await getVideoExecutionPreview('example-video');
   expect(preview.canStart).toBe(false);
-  expect(preview.blockers).toEqual([expect.stringContaining('Gemini renders 16:9 or 9:16 only')]);
+  expect(preview.blockers).toEqual([expect.stringContaining(sentence)]);
   await expect(startVideoExecution('example-video', { configurationRevision: preview.configurationRevision, limits: {} }))
     .rejects.toMatchObject({ code: 'VIDEO_START_BLOCKED' });
 });

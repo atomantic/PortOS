@@ -2,6 +2,7 @@
 import { CREATIVE_COMMISSION_ASPECT_RATIOS, SKETCH_NOTES_MAX, SKETCH_SET_MAX } from '../../../../server/lib/creative/creativeCommissionSpec.js';
 import { MEDIA_BACKEND_BILLING, VIDEO_GEN_MODE } from '../../../../server/lib/generationModes.js';
 import { DRAFT_CLIP_SECONDS, shotClipLength } from '../../../../server/lib/video/shotClipLength.js';
+import { videoFormatIssue } from '../../../../server/lib/video/videoFormats.js';
 import { Link } from '../../lib/router/index.js';
 import { FormField } from '../ui/FormField';
 import useRenderBackends from './useRenderBackends.js';
@@ -28,6 +29,7 @@ export default function SketchSetSection({ sketchSet, aspectRatio, patchForm }) 
   const localClip = makes('clip') && clipMode === VIDEO_GEN_MODE.LOCAL && shotClipLength(clipMode, DRAFT_CLIP_SECONDS, {
     model: videoContext?.models?.find(({ id }) => id === videoContext.defaultModel),
   });
+  const formatIssue = makes('clip') && videoFormatIssue(clipMode, aspectRatio, { textOnly: true });
   const backend = (field, label, value, options) => (
     <FormField label={label} labelClassName={labelCls}>
       <select className={inputCls} value={value} onChange={(e) => patchForm(['sketchSet', field], e.target.value)}>
@@ -77,6 +79,7 @@ export default function SketchSetSection({ sketchSet, aspectRatio, patchForm }) 
           </FormField>
         </div>
       )}
+      {formatIssue && <p role="status" className="text-xs text-port-warning">{formatIssue}</p>}
       {notSetUp('image', 'image', imageMode)}
       {notSetUp('clip', 'video', clipMode)}
       {bills('image', imageMode, 'image')}

@@ -374,6 +374,31 @@ describe('CommissionConfigForm backends that are not set up', () => {
   });
 });
 
+describe('CommissionConfigForm shape that a backend does not render', () => {
+  const issue = (label) => `${label} renders 16:9 or 9:16 video only, not 1:1. Change the aspect ratio or choose another video backend.`;
+  function ShapeHarness({ record }) {
+    const [form, setForm] = useState(() => toForm(record));
+    return <CommissionConfigForm form={form} patchForm={(path, value) => setForm((prev) => patchFormState(prev, path, value))} saving={false} onSave={() => {}} />;
+  }
+  it.each([
+    ['a video', { targetAbility: 'video', generation: { aspectRatio: '1:1', videoMode: 'auto' } }, 'Video backend'],
+    ['a sketch set', { sketchSet: { counts: { image: 0, clip: 1 } }, generation: { aspectRatio: '1:1' } }, 'Clip backend'],
+  ])('is named for %s once both are picked', async (_what, record, label) => {
+    render(<ShapeHarness record={record} />);
+    const backend = await screen.findByLabelText(label);
+    expect(screen.queryByText(/video only/)).not.toBeInTheDocument();
+    for (const [mode, name] of [['gemini', 'Gemini'], ['google', 'Google']]) {
+      fireEvent.change(backend, { target: { value: mode } });
+      expect(screen.getByText(issue(name))).toBeInTheDocument();
+    }
+    fireEvent.change(screen.getByLabelText('Aspect ratio'), { target: { value: '9:16' } });
+    expect(screen.queryByText(/video only/)).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Aspect ratio'), { target: { value: '1:1' } });
+    fireEvent.change(backend, { target: { value: 'vivix' } });
+    expect(screen.queryByText(/video only/)).not.toBeInTheDocument();
+  });
+});
+
 describe('CommissionConfigForm sketch set', () => {
   const renderSet = (assignment) => render(<CommissionConfigForm form={toForm({ sketchSet: {}, assignment })} patchForm={() => {}} saving={false} onSave={() => {}} />);
 

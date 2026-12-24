@@ -34,7 +34,7 @@ import { grokVideoClipParams } from '../../lib/grokVideoClip.js';
 import { nearestReactorAspect } from '../../lib/reactorVideoClip.js';
 import { getRunwayVideoModel } from '../../lib/runwayVideoModels.js';
 import { getHiggsfieldVideoModel } from '../../lib/higgsfieldVideoModels.js';
-import { GOOGLE_DEFAULT_VIDEO_MODEL, getGoogleVideoModel } from '../../lib/googleVideoModels.js';
+import { getGoogleVideoModel } from '../../lib/googleVideoModels.js';
 import { getVivixVideoModel } from '../../lib/video/vivixVideoModels.js';
 import { GEMINI_WEB_ASPECTS, geminiWebRendersCanvas } from '../../lib/geminiWebVideo.js';
 import { GENERATION_MODE_LABELS, VIDEO_BACKENDS_WITHOUT_NEGATIVE_PROMPT } from '../../lib/generationModes.js';
@@ -61,17 +61,6 @@ export function assertVideoBackendUsable(settings, mode) {
   const issue = videoBackendIssue(settings, mode);
   if (issue) throw new ServerError(issue, { status: 409, code: 'VIDEO_BACKEND_UNAVAILABLE' });
 }
-
-// Backends that offer only some output formats, and would quietly answer the others with the nearest one.
-const LIMITED_FORMATS = Object.freeze({
-  [VIDEO_GEN_MODE.GEMINI]: GEMINI_WEB_ASPECTS,
-  [VIDEO_GEN_MODE.GOOGLE]: getGoogleVideoModel(GOOGLE_DEFAULT_VIDEO_MODEL).aspectRatios,
-});
-
-/** Why a backend cannot render an output format such as '1:1', or null when it can. */
-export const videoFormatIssue = (mode, aspectRatio) => (!LIMITED_FORMATS[mode] || LIMITED_FORMATS[mode].includes(aspectRatio)
-  ? null
-  : `${GENERATION_MODE_LABELS[mode]} renders ${LIMITED_FORMATS[mode].join(' or ')} video only, not ${aspectRatio}. Change the output format or choose another video backend.`);
 
 /**
  * Resolve the video backend for a CD project through the pin ladder: the
