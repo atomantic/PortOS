@@ -2,7 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from '../../../lib/router/index.js';
 import DawTrackDetailsPanel from './DawTrackDetailsPanel.jsx';
-import { deleteTrack, getTrack, getTrackUsage, updateTrackRender } from '../../../services/apiTracks.js';
+import { deleteTrack, getTrack, getTrackUsage, listMusicLibrary, updateTrackRender } from '../../../services/apiTracks.js';
+import { formatDateTime } from '../../../lib/formatters';
 
 vi.mock('../../../hooks/useSocketEvent', () => ({ useSocketEvent: vi.fn() }));
 vi.mock('../../../hooks/useMediaAnnotations', () => ({ useAnnotationMap: () => ({ annotations: {}, updateAnnotation: vi.fn() }) }));
@@ -88,6 +89,19 @@ describe('DawTrackDetailsPanel track usage', () => {
 });
 
 describe('DawTrackDetailsPanel takes of one idea', () => {
+  it('lists library audio by name, or by date for an unnamed file', async () => {
+    getTrackUsage.mockResolvedValue(noUsage);
+    const updatedAt = '2026-01-02T03:04:00.000Z';
+    listMusicLibrary.mockResolvedValueOnce({ tracks: [
+      { filename: 'music-a.wav', label: 'music-a', title: 'Door slam', updatedAt },
+      { filename: 'music-b.wav', label: 'music-b', updatedAt },
+    ] });
+    renderPanel();
+    fireEvent.click(await screen.findByRole('button', { name: 'Library' }));
+    expect(await screen.findByRole('button', { name: 'Door slam' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: `Audio from ${formatDateTime(updatedAt)}` })).toBeInTheDocument();
+  });
+
   it('saves a thumb on a take and shows the stored result', async () => {
     const take = { id: 'r1', audioFilename: 'one.mp3' };
     getTrack.mockResolvedValue({ ...track, renders: [take] });

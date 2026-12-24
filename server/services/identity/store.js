@@ -13,6 +13,7 @@ import { atomicWrite, PATHS, ensureDir, readJSONFileStrict, readJSONFile } from 
 import { isMortalLoomEnabled, mlArrayIfEnabled, mlApplyGoalChanges } from '../mortalLoomStore.js';
 import { nativeGoalId, overlayMortalLoomGoals } from '../mortalLoomGoals.js';
 import { createKeyCachedQueue } from '../../lib/createKeyCachedQueue.js';
+import { getInstanceId, UNKNOWN_INSTANCE_ID } from '../instanceIdentity.js';
 
 // === Goal normalization defaults ===
 
@@ -189,6 +190,20 @@ export const queueDerivedIdentityWrite = createKeyCachedQueue();
 // their own reads/writes.
 const goalsQueue = createKeyCachedQueue();
 
+const goalDates = goal => JSON.stringify([
+  goal?.targetDate ?? null, (goal?.milestones ?? []).filter(m => m.targetDate).map(m => [m.id, m.targetDate]),
+]);
+
+/** Remember on each goal whose dates changed that they were set here: that machine alerts on the day (goalDateAlerts.js). */
+async function stampDateInstance(before, next) {
+  const prior = new Map((before ?? []).map(goal => [goal.id, goal]));
+  const moved = (next ?? []).filter(goal => goalDates(goal) !== goalDates(prior.get(goal.id)));
+  if (moved.length === 0) return;
+  const instanceId = await getInstanceId();
+  if (instanceId === UNKNOWN_INSTANCE_ID) return;
+  for (const goal of moved) goal.dateInstanceId = instanceId;
+}
+
 /**
  * @param {(goals: object) => (object | Promise<object>)} fn - receives a freshly
  *   loaded goals document (post any earlier slow work in the caller) and returns
@@ -205,6 +220,7 @@ export function mutateGoals(fn, { localOnly = false } = {}) {
     const goals = synced ? await loadJSON(GOALS_FILE, DEFAULT_GOALS, { strict: true }) : local;
     const before = structuredClone(goals);
     const next = await fn(goals);
+    if (!localOnly) await stampDateInstance(before.goals, next.goals);
     if (JSON.stringify(next) !== JSON.stringify(before)) {
       const goalsChanged = JSON.stringify(before.goals) !== JSON.stringify(next.goals);
       if (synced && goalsChanged) await mlApplyGoalChanges(before.goals, next.goals);

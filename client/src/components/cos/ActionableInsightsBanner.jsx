@@ -5,7 +5,6 @@ import {
   AlertTriangle,
   XCircle,
   Brain,
-  Newspaper,
   ListTodo,
   MessageSquare,
   HardDrive,
@@ -62,7 +61,6 @@ export const INSIGHT_ICONS = {
   AlertTriangle,
   XCircle,
   Brain,
-  Newspaper,
   ListTodo,
   MessageSquare,
   HardDrive

@@ -170,15 +170,14 @@ describe('callers of callProviderAISimple leave one run and one usage session pe
     await expectTrackedRuns({ source: 'insights-narrative' });
   });
 
-  it('goalCheckIn: one request per active goal, each its own run', async () => {
-    await seedJson(join(PATHS.digitalTwin, 'goals.json'), { goals: [goal('g1'), goal('g2')] });
+  it('identity/goals: check-in', async () => {
+    await seedJson(join(PATHS.digitalTwin, 'goals.json'), { goals: [goal('g1')] });
     vi.stubGlobal('fetch', vi.fn(async () => reply('{"assessment":"ok","recommendations":["keep going"]}')));
-    const { runGoalCheckIn } = await import('./goalCheckIn.js');
+    const { checkInGoal } = await import('./identity/goals.js');
 
-    const result = await runGoalCheckIn({ background: true });
+    await checkInGoal('g1');
 
-    expect(result.checked).toBe(2);
-    await expectTrackedRuns({ source: 'goal-check-in', calls: 2 });
+    await expectTrackedRuns({ source: 'goal-check-in' });
   });
 
   it('identity/goals: phase generation', async () => {

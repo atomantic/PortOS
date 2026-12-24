@@ -86,6 +86,98 @@ export function invalidateArchivedRecord(agentId) {
   }
 }
 
+const descOrder = (a, b) => (a < b ? 1 : a > b ? -1 : 0);
+const mapHas = Map.prototype.has;
+const mapGet = Map.prototype.get;
+const mapSet = Map.prototype.set;
+const mapDelete = Map.prototype.delete;
+const mapClear = Map.prototype.clear;
+
+/**
+ * Create a Map<agentId, YYYY-MM-DD> that keeps a secondary Map<day, Set<agentId>>
+ * and a lazily cached descending day list in sync across set/delete/clear.
+ * External callers mutate the Map directly; keeping synchronization inside the
+ * Map methods guarantees the secondary index never drifts while preserving the
+ * exact Map prototype/constructor contract (including Vitest `toEqual(new Map(...))`).
+ */
+export function createAgentIndexMap(entries) {
+  const map = new Map();
+  const byDay = new Map();
+  let sortedDaysDesc = null;
+
+  const set = (agentId, day) => {
+    const had = mapHas.call(map, agentId);
+    const prevDay = had ? mapGet.call(map, agentId) : undefined;
+    if (had && prevDay === day) return map;
+    if (had) {
+      const prevBucket = byDay.get(prevDay);
+      if (prevBucket) {
+        prevBucket.delete(agentId);
+        if (prevBucket.size === 0) {
+          byDay.delete(prevDay);
+          sortedDaysDesc = null;
+        }
+      }
+    }
+    mapSet.call(map, agentId, day);
+    let bucket = byDay.get(day);
+    if (!bucket) {
+      bucket = new Set();
+      byDay.set(day, bucket);
+      sortedDaysDesc = null;
+    }
+    bucket.add(agentId);
+    return map;
+  };
+
+  const del = (agentId) => {
+    if (!mapHas.call(map, agentId)) return false;
+    const prevDay = mapGet.call(map, agentId);
+    mapDelete.call(map, agentId);
+    const bucket = byDay.get(prevDay);
+    if (bucket) {
+      bucket.delete(agentId);
+      if (bucket.size === 0) {
+        byDay.delete(prevDay);
+        sortedDaysDesc = null;
+      }
+    }
+    return true;
+  };
+
+  const clear = () => {
+    mapClear.call(map);
+    byDay.clear();
+    sortedDaysDesc = null;
+  };
+
+  const getDayBucket = (day) => byDay.get(day);
+
+  // Cached descending list of non-empty indexed days. Callers must not mutate.
+  const getSortedDaysDesc = () => {
+    if (!sortedDaysDesc) {
+      sortedDaysDesc = [...byDay.keys()].sort(descOrder);
+    }
+    return sortedDaysDesc;
+  };
+
+  Object.defineProperties(map, {
+    set: { value: set, writable: true, configurable: true },
+    delete: { value: del, writable: true, configurable: true },
+    clear: { value: clear, writable: true, configurable: true },
+    getDayBucket: { value: getDayBucket, writable: true, configurable: true },
+    getSortedDaysDesc: { value: getSortedDaysDesc, writable: true, configurable: true },
+  });
+
+  if (entries) {
+    for (const [agentId, day] of entries) {
+      set(agentId, day);
+    }
+  }
+
+  return map;
+}
+
 // Lightweight index mapping agentId → YYYY-MM-DD date bucket (~50KB vs 16MB full cache)
 // Lazy-loaded from data/cos/agents/index.json on first access
 let agentIndex = null;
@@ -114,7 +206,7 @@ async function loadAgentIndexLeased() {
     if (content !== null || !ok) {
       const parsed = ok ? safeJSONParse(content, null, { allowArray: false }) : null;
       if (isPlainObject(parsed)) {
-        agentIndex = new Map(Object.entries(parsed));
+        agentIndex = createAgentIndexMap(Object.entries(parsed));
         console.log(`📂 Loaded agent index: ${agentIndex.size} entries`);
       } else {
         // Present but unreadable or malformed is not an empty index: saving that
@@ -338,7 +430,7 @@ async function migrateAgentsToDateBuckets() {
 
 // Index every agent already archived under a YYYY-MM-DD bucket directory.
 async function scanDateBucketIndex(entries) {
-  const index = new Map();
+  const index = createAgentIndexMap();
   const dirEntries = entries ?? await readdir(AGENTS_DIR, { withFileTypes: true });
   const dateDirPattern = /^\d{4}-\d{2}-\d{2}$/;
   for (const entry of dirEntries) {
@@ -365,7 +457,7 @@ async function migrateAgentsToDateBucketsLeased() {
     await ensureDir(AGENTS_DIR);
     await atomicWrite(INDEX_FILE, {});
     console.log('📂 Created empty agent index (no agents to migrate)');
-    return new Map();
+    return createAgentIndexMap();
   }
 
   const entries = await readdir(AGENTS_DIR, { withFileTypes: true });
@@ -443,13 +535,10 @@ async function migrateAgentsToDateBucketsLeased() {
 // Get available agent date buckets with counts, sorted descending
 export async function getAgentDates() {
   const idx = await loadAgentIndex();
-  const dateCounts = {};
-  for (const date of idx.values()) {
-    dateCounts[date] = (dateCounts[date] || 0) + 1;
-  }
-  return Object.entries(dateCounts)
-    .map(([date, count]) => ({ date, count }))
-    .sort((a, b) => b.date.localeCompare(a.date));
+  return idx.getSortedDaysDesc().map(date => ({
+    date,
+    count: idx.getDayBucket(date).size,
+  }));
 }
 
 // Read one archived record from its date bucket, normalized the way every
@@ -508,10 +597,18 @@ export async function selectArchivedCompletions({ dates, taskIds, app, includeIn
   const taskIdSet = taskIds ? new Set(taskIds) : null;
   const idx = await loadAgentIndex();
   const order = await loadCompletionOrderIndex();
+  const daysToScan = wanted ? [...wanted] : idx.getSortedDaysDesc();
 
-  const unprojectedDays = new Set();
-  for (const [agentId, day] of idx) {
-    if ((!wanted || wanted.has(day)) && !order.has(agentId)) unprojectedDays.add(day);
+  const unprojectedDays = [];
+  for (const day of daysToScan) {
+    const bucket = idx.getDayBucket(day);
+    if (!bucket) continue;
+    for (const agentId of bucket) {
+      if (!order.has(agentId)) {
+        unprojectedDays.push(day);
+        break;
+      }
+    }
   }
   for (const day of unprojectedDays) {
     const learned = (await getAgentsByDate(day, { repairSummaries: false }))
@@ -520,13 +617,16 @@ export async function selectArchivedCompletions({ dates, taskIds, app, includeIn
   }
 
   const selected = [];
-  for (const [agentId, day] of idx) {
-    if (wanted && !wanted.has(day)) continue;
-    const projection = order.get(agentId);
-    if (!projection || (!includeIncomplete && !projection.completed)) continue;
-    if (taskIdSet && !taskIdSet.has(projection.taskId)) continue;
-    if (app && projection.app !== app && projection.taskApp !== app) continue;
-    selected.push({ id: agentId, day, projection });
+  for (const day of daysToScan) {
+    const bucket = idx.getDayBucket(day);
+    if (!bucket) continue;
+    for (const agentId of bucket) {
+      const projection = order.get(agentId);
+      if (!projection || (!includeIncomplete && !projection.completed)) continue;
+      if (taskIdSet && !taskIdSet.has(projection.taskId)) continue;
+      if (app && projection.app !== app && projection.taskApp !== app) continue;
+      selected.push({ id: agentId, day, projection });
+    }
   }
   // A dateless record stays on its archive day rather than sinking below every dated run.
   const sortKey = ({ day, projection }) => projection.completedAt || day;
@@ -541,7 +641,7 @@ const newestFirst = (a, b) => (a.key < b.key ? 1 : a.key > b.key ? -1 : 0);
 async function searchCompletedAgentPage(idx, liveById, query, limit, cursor) {
   const liveByDay = Map.groupBy(liveById.values(), agent =>
     idx.get(agent.id) || (agent.completedAt || agent.startedAt || '1970-01-01').slice(0, 10));
-  const archiveDays = new Set(idx.values());
+  const archiveDays = new Set(idx.getSortedDaysDesc());
   const days = [...new Set([...archiveDays, ...liveByDay.keys()])].sort().reverse();
   const selected = [];
   let total = 0;
@@ -593,52 +693,88 @@ export async function getCompletedAgentPage({ liveAgents = [], limit = 25, curso
   const dayOf = agent => (agent.completedAt || agent.startedAt || '1970-01-01').slice(0, 10);
   const cursorDay = cursor ? cursor.slice(0, 10) : null;
 
-  // Group every candidate by archive day WITHOUT touching disk. A day owning an
-  // id the projection does not know is FLAGGED, not read — the walk below pays
-  // for it only if the requested page actually reaches that day.
-  const byDay = new Map();
-  const dayBucket = (day) => {
-    let bucket = byDay.get(day);
-    if (!bucket) byDay.set(day, bucket = { entries: new Map(), unprojected: false });
-    return bucket;
+  // Group live runs by day and compute total in O(live) without scanning idx.
+  const liveByDay = new Map();
+  let liveOnlyCount = 0;
+  for (const agent of liveById.values()) {
+    const archivedDay = idx.get(agent.id);
+    if (!archivedDay) liveOnlyCount += 1;
+    const day = archivedDay || dayOf(agent);
+    let list = liveByDay.get(day);
+    if (!list) liveByDay.set(day, list = []);
+    list.push(agent);
+  }
+  const total = idx.size + liveOnlyCount;
+
+  // Walk descending day buckets starting at cursorDay, allocating entries only
+  // for days actually reached by queueNextDay.
+  const archivedDays = idx.getSortedDaysDesc();
+  let archivedIdx = 0;
+  if (cursorDay) {
+    let lo = 0;
+    let hi = archivedDays.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1;
+      if (archivedDays[mid] > cursorDay) lo = mid + 1;
+      else hi = mid;
+    }
+    archivedIdx = lo;
+  }
+  const liveOnlyDays = [];
+  for (const day of liveByDay.keys()) {
+    if (!idx.getDayBucket(day) && (!cursorDay || day <= cursorDay)) liveOnlyDays.push(day);
+  }
+  liveOnlyDays.sort(descOrder);
+  let liveIdx = 0;
+
+  const nextDay = () => {
+    const hasArchived = archivedIdx < archivedDays.length;
+    const hasLive = liveIdx < liveOnlyDays.length;
+    if (!hasArchived && !hasLive) return null;
+    if (!hasLive) return archivedDays[archivedIdx++];
+    if (!hasArchived) return liveOnlyDays[liveIdx++];
+    return archivedDays[archivedIdx] > liveOnlyDays[liveIdx]
+      ? archivedDays[archivedIdx++]
+      : liveOnlyDays[liveIdx++];
   };
-  for (const [agentId, day] of idx) {
-    if (liveById.has(agentId)) continue; // the live record is fresher — added below
-    const projected = order.get(agentId);
-    if (!projected) { dayBucket(day).unprojected = true; continue; }
-    if (!projected.completed) continue;
-    dayBucket(day).entries.set(agentId, { id: agentId, day, key: completionKey(day, projected.completedAt, agentId) });
-  }
-  for (const agent of live) {
-    const day = idx.get(agent.id) || dayOf(agent);
-    dayBucket(day).entries.set(agent.id, { id: agent.id, day, agent, key: completionKey(day, agent.completedAt, agent.id) });
-  }
 
-  const total = new Set([...idx.keys(), ...live.map(agent => agent.id)]).size;
-  const days = [...byDay.keys()].sort().reverse();
-
-  const hydrateDay = async (day, bucket) => {
-    bucket.unprojected = false;
+  const hydrateDay = async (day, entries) => {
     const learned = [];
     for (const agent of await getAgentsByDate(day, { repairSummaries: false })) {
       learned.push([agent.id, projectArchivedAgent(agent)]);
-      const existing = bucket.entries.get(agent.id);
+      const existing = entries.get(agent.id);
       if (existing) { existing.agent ||= agent; continue; }
       if (agent.status !== 'completed' || !idx.has(agent.id)) continue;
-      bucket.entries.set(agent.id, { id: agent.id, day, agent, key: completionKey(day, agent.completedAt, agent.id) });
+      entries.set(agent.id, { id: agent.id, day, agent, key: completionKey(day, agent.completedAt, agent.id) });
     }
     await recordArchivedCompletions(learned);
   };
 
-  let dayCursor = 0;
   let queued = [];
   const queueNextDay = async () => {
-    while (queued.length === 0 && dayCursor < days.length) {
-      const day = days[dayCursor++];
-      if (cursorDay && day > cursorDay) continue;
-      const bucket = byDay.get(day);
-      if (bucket.unprojected) await hydrateDay(day, bucket);
-      queued = [...bucket.entries.values()].filter(entry => !cursor || entry.key < cursor).sort(newestFirst);
+    while (queued.length === 0) {
+      const day = nextDay();
+      if (day === null) break;
+      const entries = new Map();
+      let unprojected = false;
+      const archivedIds = idx.getDayBucket(day);
+      if (archivedIds) {
+        for (const agentId of archivedIds) {
+          if (liveById.has(agentId)) continue; // the live record is fresher — added below
+          const projected = order.get(agentId);
+          if (!projected) { unprojected = true; continue; }
+          if (!projected.completed) continue;
+          entries.set(agentId, { id: agentId, day, key: completionKey(day, projected.completedAt, agentId) });
+        }
+      }
+      const liveForDay = liveByDay.get(day);
+      if (liveForDay) {
+        for (const agent of liveForDay) {
+          entries.set(agent.id, { id: agent.id, day, agent, key: completionKey(day, agent.completedAt, agent.id) });
+        }
+      }
+      if (unprojected) await hydrateDay(day, entries);
+      queued = [...entries.values()].filter(entry => !cursor || entry.key < cursor).sort(newestFirst);
     }
     return queued.length > 0;
   };

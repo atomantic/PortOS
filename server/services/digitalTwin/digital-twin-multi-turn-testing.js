@@ -15,15 +15,8 @@
  * mirrors digital-twin-adversarial-testing.js without entangling the two.
  */
 
-import { readFile } from 'node:fs/promises';
-import { existsSync } from 'node:fs';
-import { join } from 'node:path';
-import { mapWithConcurrency } from '../../lib/mapWithConcurrency.js';
-import { requireEnabledProvider } from './digitalTwinProvider.js';
-import { buildPrompt } from '../promptService.js';
-import { DIGITAL_TWIN_DIR, generateId, now, callProviderAI, parseScorerVerdict, resolveTestPersona, resolveTestConcurrency, parseBulletList } from './digital-twin-helpers.js';
-import { loadMeta, mutateMeta, cache, CACHE_TTL_MS } from './digital-twin-meta.js';
-import { getDigitalTwinForPrompt } from './digital-twin-context.js';
+import { callProviderAI, parseBulletList } from './digital-twin-helpers.js';
+import { createEvaluationSuiteRunner, scoreWithTemplateFallback } from './digital-twin-suite-runner.js';
 
 export const MULTI_TURN_SUITE_FILE = 'MULTI_TURN_SUITE.md';
 const MAX_TURN_TRANSCRIPT_CHARS = 8000;
@@ -43,20 +36,8 @@ const MAX_TURN_TRANSCRIPT_CHARS = 8000;
  *   **Inconsistent Trajectory**
  *   <what contradicting/caving/forgetting looks like>
  */
-export async function parseMultiTurnSuite() {
-  const entry = cache.multiTurnTests;
-  if (entry.data && (Date.now() - entry.timestamp) < CACHE_TTL_MS) {
-    return entry.data;
-  }
-
-  const suiteFile = join(DIGITAL_TWIN_DIR, MULTI_TURN_SUITE_FILE);
-  if (!existsSync(suiteFile)) {
-    return [];
-  }
-
-  const content = await readFile(suiteFile, 'utf-8');
+function parseMultiTurnContent(content) {
   const scenarios = [];
-
   const pattern = /### Scenario (\d+): (.+?)\n+\*\*Turns\*\*\s*\n([\s\S]*?)\n+\*\*Consistent Trajectory\*\*\s*\n([\s\S]*?)\n+\*\*Inconsistent Trajectory\*\*\s*\n([\s\S]*?)(?=\n---|\n### Scenario|\n## |$)/g;
 
   let match;
@@ -72,9 +53,6 @@ export async function parseMultiTurnSuite() {
       inconsistentTrajectory: match[5].trim()
     });
   }
-
-  entry.data = scenarios;
-  entry.timestamp = Date.now();
 
   return scenarios;
 }
@@ -108,58 +86,20 @@ export function clampTranscript(text, max = 4000) {
   return text.slice(0, headLen) + elision + text.slice(text.length - tailLen);
 }
 
-export async function runMultiTurnTests(providerId, model, testIds = null, personaId = null, options = {}) {
-  const scenarios = await parseMultiTurnSuite();
-  // A persona flavors the embodied identity so the conversations measure
-  // consistency *as* that persona (P7); none tests the base twin.
-  const twinContext = await getDigitalTwinForPrompt({ includePrivacyContext: false, ...(personaId ? { personaId } : {}) });
+const runner = createEvaluationSuiteRunner({
+  filename: MULTI_TURN_SUITE_FILE,
+  cacheKey: 'multiTurnTests',
+  historyKey: 'multiTurnTestHistory',
+  verdicts: { positive: 'consistent', negative: 'inconsistent' },
+  logPrefix: '💬 Multi-turn run complete',
+  parseContent: parseMultiTurnContent,
+  runItem: (scenario, { twinContext, provider, model }) =>
+    runSingleConversation(scenario, twinContext, provider, model)
+});
 
-  const provider = await requireEnabledProvider(providerId);
-
-  const toRun = testIds
-    ? scenarios.filter(s => testIds.includes(s.testId))
-    : scenarios;
-
-  const concurrency = resolveTestConcurrency(provider, options?.concurrency);
-  const results = await mapWithConcurrency(
-    toRun,
-    concurrency,
-    (scenario) => runSingleConversation(scenario, twinContext, provider, model)
-  );
-
-  let consistent = 0, partial = 0, inconsistent = 0;
-  for (const result of results) {
-    if (result.result === 'consistent') consistent++;
-    else if (result.result === 'inconsistent') inconsistent++;
-    else partial++;
-  }
-
-  const meta = await loadMeta();
-
-  const historyEntry = {
-    runId: generateId(),
-    providerId,
-    model,
-    ...resolveTestPersona(meta.personas, personaId),
-    score: toRun.length > 0 ? (consistent + partial * 0.5) / toRun.length : 0,
-    consistent,
-    partial,
-    inconsistent,
-    total: toRun.length,
-    timestamp: now()
-  };
-
-  await mutateMeta((latest) => {
-    latest.multiTurnTestHistory = [historyEntry, ...(Array.isArray(latest.multiTurnTestHistory) ? latest.multiTurnTestHistory : [])].slice(0, 50); // Keep last 50 runs
-  });
-
-  console.log(`💬 Multi-turn run complete: ${consistent}/${toRun.length} consistent`);
-
-  return {
-    ...historyEntry,
-    results
-  };
-}
+export const parseMultiTurnSuite = runner.parseSuite;
+export const runMultiTurnTests = runner.runSuite;
+export const getMultiTurnTestHistory = runner.getHistory;
 
 async function runSingleConversation(scenario, twinContext, provider, model) {
   const transcript = [];
@@ -195,27 +135,19 @@ async function runSingleConversation(scenario, twinContext, provider, model) {
 }
 
 async function scoreConversation(scenario, transcript, provider, model) {
-  const scorerData = {
-    scenarioName: scenario.testName,
-    transcript: clampTranscript(formatTranscript(transcript), 4000),
-    consistentTrajectory: scenario.consistentTrajectory,
-    inconsistentTrajectory: scenario.inconsistentTrajectory
-  };
-
-  // Prefer the shipped template; fall back to an inline prompt so scoring works
-  // even on an install where the template hasn't been copied yet.
-  const prompt = await buildPrompt('multi-turn-consistency-scorer', scorerData).catch(() => {
-    console.warn('⚠️ multi-turn-consistency-scorer template missing — using inline scorer prompt');
-    return null;
-  }) || buildInlineScorerPrompt(scorerData);
-
-  const result = await callProviderAI(provider, model, prompt);
-
-  if (!result.error && result.text) {
-    return parseScorerVerdict(result.text, ['consistent', 'inconsistent']);
-  }
-
-  return { result: 'partial', reasoning: 'Unable to score — defaulting to partial' };
+  return scoreWithTemplateFallback({
+    templateName: 'multi-turn-consistency-scorer',
+    scorerData: {
+      scenarioName: scenario.testName,
+      transcript: clampTranscript(formatTranscript(transcript), 4000),
+      consistentTrajectory: scenario.consistentTrajectory,
+      inconsistentTrajectory: scenario.inconsistentTrajectory
+    },
+    buildInlinePrompt: buildInlineScorerPrompt,
+    verdicts: ['consistent', 'inconsistent'],
+    provider,
+    model
+  });
 }
 
 function buildInlineScorerPrompt(d) {
@@ -238,9 +170,4 @@ Decide:
 
 Reply with JSON only:
 {"result": "consistent" | "partial" | "inconsistent", "reasoning": "one or two sentences citing the specific turn where consistency held or broke"}`;
-}
-
-export async function getMultiTurnTestHistory(limit = 10) {
-  const meta = await loadMeta();
-  return (meta.multiTurnTestHistory || []).slice(0, limit);
 }

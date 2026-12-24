@@ -25,6 +25,8 @@ import { emptyQuerySchema } from '../../lib/queryValidation.js';
 import { voiceOverRenderSchema } from '../../lib/projectVoiceOver.js';
 import { validateRequest } from '../../lib/validateRequest.js';
 import * as seriesSvc from '../../services/pipeline/series.js';
+import { listTracks } from '../../services/tracks/index.js';
+import { withLibraryNames } from '../../services/tracks/libraryNames.js';
 import * as issuesSvc from '../../services/pipeline/issues.js';
 import { getSeriesCanon } from '../../services/pipeline/seriesCanon.js';
 import { resolveSeriesLlmOverride } from '../../lib/seriesLlmOverride.js';
@@ -369,7 +371,7 @@ const audioModeAfterTrackClear = (stage) =>
   (stage.audioMode === 'uploaded-track' ? 'per-clip' : stage.audioMode);
 
 router.get('/audio/music-library', asyncHandler(async (_req, res) => {
-  res.json({ tracks: await listMusicLibrary() });
+  res.json({ tracks: await withLibraryNames(await listMusicLibrary(), listTracks) });
 }));
 
 // Preserve the flattened duration, models and readiness fields for single-engine clients.

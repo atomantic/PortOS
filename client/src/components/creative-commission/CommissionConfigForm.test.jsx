@@ -311,6 +311,8 @@ describe('CommissionConfigForm video duration controls', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Save' }));
       expect(onSave).not.toHaveBeenCalled();
       expect(toast.error).toHaveBeenCalledWith('Example Listed makes at most 15 seconds. Enter a shorter duration or choose another model.');
+      fireEvent.change(field, { target: { value: '5' } });
+      expect(screen.getByText('Example Listed makes at most 15 seconds. This one will be 4.5 seconds, the nearest it makes.')).toBeInTheDocument();
       fireEvent.change(field, { target: { value: '15' } });
       fireEvent.click(screen.getByRole('button', { name: 'Save' }));
       expect(onSave).toHaveBeenCalledOnce();
@@ -372,6 +374,68 @@ describe('CommissionConfigForm backends that are not set up', () => {
   });
 });
 
+describe('CommissionConfigForm quality', () => {
+  function QualityHarness({ targetAbility, generation, onSave = () => {} }) {
+    const [form, setForm] = useState(() => toForm({ brief: { intent: 'a drifting city' }, targetAbility, generation: { quality: 'high', ...generation } }));
+    return <CommissionConfigForm form={form} patchForm={(path, value) => setForm((prev) => patchFormState(prev, path, value))} saving={false} onSave={() => onSave(toPayload(form))} />;
+  }
+  const IGNORED = 'Cloud backends ignore Quality.';
+
+  it.each([
+    ['image', { imageMode: 'codex' }, false],
+    ['video', { videoMode: 'grok' }, false],
+    ['music-video', { videoMode: 'grok', imageMode: 'codex' }, false],
+    ['image', { imageMode: 'local' }, true],
+    ['image', { imageMode: 'external' }, true],
+    ['image', { imageMode: 'auto' }, true, IGNORED],
+    ['video', { videoMode: 'local' }, true],
+    ['video', { videoMode: 'auto' }, true, IGNORED],
+    ['music-video', { videoMode: 'grok', imageMode: 'external' }, true, IGNORED],
+    ['music-video', { videoMode: 'local', imageMode: 'codex' }, true, IGNORED],
+  ])('for %s on %j is shown: %s', async (targetAbility, generation, shown, note) => {
+    render(<QualityHarness targetAbility={targetAbility} generation={generation} />);
+    await waitFor(() => expect(api.getSettings).toHaveBeenCalled());
+    expect(Boolean(screen.queryByLabelText('Quality'))).toBe(shown);
+    expect(Boolean(screen.queryByText(IGNORED))).toBe(Boolean(note));
+  });
+
+  it('is kept and saved while a hosted backend hides it', async () => {
+    const onSave = vi.fn();
+    render(<QualityHarness targetAbility="video" generation={{ videoMode: 'local' }} onSave={onSave} />);
+    fireEvent.change(await screen.findByLabelText('Video backend'), { target: { value: 'grok' } });
+    expect(screen.queryByLabelText('Quality')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ generation: expect.objectContaining({ quality: 'high', videoMode: 'grok' }) }));
+    fireEvent.change(screen.getByLabelText('Video backend'), { target: { value: 'local' } });
+    expect(screen.getByLabelText('Quality')).toHaveValue('high');
+  });
+});
+
+describe('CommissionConfigForm shape that a backend does not render', () => {
+  const issue = (label) => `${label} renders 16:9 or 9:16 video only, not 1:1. Change the aspect ratio or choose another video backend.`;
+  function ShapeHarness({ record }) {
+    const [form, setForm] = useState(() => toForm(record));
+    return <CommissionConfigForm form={form} patchForm={(path, value) => setForm((prev) => patchFormState(prev, path, value))} saving={false} onSave={() => {}} />;
+  }
+  it.each([
+    ['a video', { targetAbility: 'video', generation: { aspectRatio: '1:1', videoMode: 'auto' } }, 'Video backend'],
+    ['a sketch set', { sketchSet: { counts: { image: 0, clip: 1 } }, generation: { aspectRatio: '1:1' } }, 'Clip backend'],
+  ])('is named for %s once both are picked', async (_what, record, label) => {
+    render(<ShapeHarness record={record} />);
+    const backend = await screen.findByLabelText(label);
+    expect(screen.queryByText(/video only/)).not.toBeInTheDocument();
+    for (const [mode, name] of [['gemini', 'Gemini'], ['google', 'Google']]) {
+      fireEvent.change(backend, { target: { value: mode } });
+      expect(screen.getByText(issue(name))).toBeInTheDocument();
+    }
+    fireEvent.change(screen.getByLabelText('Aspect ratio'), { target: { value: '9:16' } });
+    expect(screen.queryByText(/video only/)).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Aspect ratio'), { target: { value: '1:1' } });
+    fireEvent.change(backend, { target: { value: 'vivix' } });
+    expect(screen.queryByText(/video only/)).not.toBeInTheDocument();
+  });
+});
+
 describe('CommissionConfigForm sketch set', () => {
   const renderSet = (assignment) => render(<CommissionConfigForm form={toForm({ sketchSet: {}, assignment })} patchForm={() => {}} saving={false} onSave={() => {}} />);
 
@@ -393,6 +457,7 @@ describe('CommissionConfigForm sketch set', () => {
 
   it('offers only providers that answer without tools, starts on local renderers and says what a paid one bills', async () => {
     api.getSettings.mockResolvedValue({ imageGen: { codex: { enabled: true } } });
+    api.getVideoGenModelContext.mockResolvedValue({ usableBackends: ['local'], defaultModel: 'example-fixed', models: [{ id: 'example-fixed', frameOptions: [107, 124], fpsOptions: [24] }] });
     api.getProviders.mockResolvedValue({ providers: [
       { id: 'example-api', name: 'Example API', type: 'api', models: [] },
       { id: 'example-tui', name: 'Example TUI', type: 'tui', models: [] },
@@ -420,9 +485,11 @@ describe('CommissionConfigForm sketch set', () => {
 
     fireEvent.change(screen.getByLabelText('Clips'), { target: { value: '2' } });
     expect(screen.getByLabelText('Clip backend')).toHaveValue('local');
+    expect(await screen.findByText('Your default video model makes each clip 4.5 seconds long.')).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText('Clip backend'), { target: { value: 'runway' } });
     expect(await screen.findByText(/This clip backend is not set up/)).toBeInTheDocument();
     expect(screen.getByText(/bills 2 clips/)).toBeInTheDocument();
+    expect(screen.queryByText(/makes each clip/)).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('checkbox', { name: /unfinished/ }));
     fireEvent.change(screen.getByRole('slider', { name: 'Explore: 25%' }), { target: { value: '60' } });

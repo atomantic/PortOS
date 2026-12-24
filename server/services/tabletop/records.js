@@ -14,7 +14,7 @@ import { persistedRenderPinFields } from '../../lib/renderTargets.js';
 import { emitToOperators } from '../socketIo.js';
 import {
   TABLETOP_COMPONENT_KIND, TABLETOP_COMPONENT_KINDS, TABLETOP_FORMAT, TABLETOP_FORMATS, TABLETOP_ITEM_STATUS,
-  TABLETOP_ITEM_STATUSES, TABLETOP_LIMITS as L, TABLETOP_SIZE_MM_MAX, TABLETOP_SIZE_MM_MIN,
+  TABLETOP_ITEM_STATUSES, TABLETOP_LIMITS as L, TABLETOP_SIZE_MM_MAX, TABLETOP_SIZE_MM_MIN, tabletopCompletion,
 } from '../../lib/tabletop/tabletopTemplates.js';
 import { tabletopRulesSchema } from '../../lib/tabletop/tabletopValidation.js';
 import {
@@ -167,9 +167,26 @@ export function sanitizeTabletopGame(raw) {
 
 const newId = (prefix) => `${prefix}-${randomUUID()}`;
 
+export function summarizeTabletopGame(game) {
+  if (!game || typeof game !== 'object') return null;
+  return {
+    id: game.id,
+    name: game.name,
+    format: game.format,
+    pitch: game.pitch,
+    createdAt: game.createdAt,
+    updatedAt: game.updatedAt,
+    completion: tabletopCompletion(game),
+  };
+}
+
 export async function listTabletopGames() {
   const records = (await listRaw()).map(sanitizeTabletopGame).filter(Boolean);
   return records.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt) || a.name.localeCompare(b.name));
+}
+
+export async function listTabletopGameSummaries() {
+  return (await listTabletopGames()).map(summarizeTabletopGame);
 }
 
 export async function getTabletopGame(id) {

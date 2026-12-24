@@ -37,7 +37,6 @@ vi.mock('./apps.js', () => ({
 vi.mock('./cos/cosState.js', () => ({ readAgentsStateForSafetyCheck: async () => ({ trusted: true, agents: {} }) }));
 vi.mock('./cos/cosAgentRepository.js', () => ({ listStoredAgentStatuses: async () => [] }));
 vi.mock('./autobiography.js', () => ({ checkAndPrompt: vi.fn() }));
-vi.mock('./goalCheckIn.js', () => ({ runGoalCheckIn: vi.fn() }));
 vi.mock('./branchCompletionPolicy.js', async importOriginal => ({
   ...await importOriginal(),
   readBranchCompletionHold: async () => null,

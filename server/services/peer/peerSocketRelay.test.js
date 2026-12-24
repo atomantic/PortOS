@@ -29,11 +29,13 @@ const MALFORMED = [null, undefined, 'agent', 42, [], { agent: null }, {}, { id: 
 let httpServer;
 let ioServer;
 
-const startHostilePeer = (onSubscribe) => new Promise((resolve) => {
+const SNAPSHOT = [null, 'agent', { id: 'agent-listed' }, { id: '' }];
+
+const startHostilePeer = (onSubscribe, snapshot = SNAPSHOT) => new Promise((resolve) => {
   httpServer = createServer((req, res) => {
     // fetchPeerAgents' initial snapshot, equally peer-controlled.
     res.setHeader('Content-Type', 'application/json');
-    res.end(JSON.stringify({ running: [null, 'agent', { id: 'agent-listed' }, { id: '' }] }));
+    res.end(JSON.stringify(snapshot));
   });
   ioServer = new Server(httpServer);
   ioServer.on('connection', (socket) => socket.on('cos:subscribe', () => onSubscribe(socket)));
@@ -76,6 +78,24 @@ describe('peer socket relay with hostile payloads', () => {
     } finally {
       log.mockRestore();
     }
+  });
+
+  it('fills the first snapshot with the active agents of the list the peer answers', async () => {
+    const snapshot = new Promise((resolve) => instanceEvents.once('peer:agents:updated', resolve));
+    const port = await startHostilePeer(() => {}, [
+      ...SNAPSHOT,
+      { id: 'agent-running', status: 'running' },
+      { id: 'agent-paused', status: 'paused' },
+      { id: 'agent-done', status: 'completed' },
+    ]);
+    const requested = new Promise((resolve) => httpServer.on('request', (req) => {
+      if (req.url.startsWith('/api/')) resolve(req.url);
+    }));
+
+    connectToPeer({ ...PEER, port });
+
+    expect(await requested).toBe('/api/cos/agents?active=1');
+    expect((await snapshot).agents.map((agent) => agent.id)).toEqual(['agent-listed', 'agent-running', 'agent-paused']);
   });
 
   it('drops malformed agent events without throwing and still relays well-formed ones', async () => {

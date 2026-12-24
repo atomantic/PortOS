@@ -60,10 +60,21 @@ const summaryColumns = `id, title, ${KIND_SQL} AS kind, accepted_revision_id AS 
   candidate_revision_id AS "candidateRevisionId", created_at AS "createdAt", updated_at AS "updatedAt",
   data->'acceptedOutput' IS NOT NULL AS finished, data->'acceptedOutput'->>'acceptedAt' AS "finishedAt"`;
 
+const escapeLike = (text) => text.replace(/[\\%_]/g, '\\$&');
+
 /** Every film's id, oldest first. */
 export async function listFilmProjectIds() {
   const { rows } = await query(`SELECT id FROM code_animation_projects WHERE ${KIND_SQL} = 'film' ORDER BY created_at, id`);
   return rows.map(({ id }) => id);
+}
+
+/** Case-insensitive title search over film projects, newest first, bounded by `limit`. */
+export async function searchFilmProjectRecords(searchQuery, limit = 5) {
+  const pattern = `%${escapeLike(String(searchQuery ?? ''))}%`;
+  const { rows } = await query(`SELECT id, title FROM code_animation_projects
+    WHERE ${KIND_SQL} = 'film' AND title ILIKE $1 ESCAPE '\\'
+    ORDER BY created_at DESC, id DESC LIMIT $2`, [pattern, limit]);
+  return rows;
 }
 
 // Most recently edited first, for a "what is in flight" read. Keyset paging is by creation time, so this

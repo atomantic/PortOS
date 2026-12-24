@@ -41,7 +41,7 @@ import { adaptNotification } from './reviewActionAdapters.js'
 
 describe('notifications', () => {
   it('requests private permissions for the notification store', async () => {
-    await addNotification({ type: NOTIFICATION_TYPES.BRIEFING_READY, title: 'Private reminder' });
+    await addNotification({ type: NOTIFICATION_TYPES.CREATIVE_COMMISSION, title: 'Private reminder' });
     expect(ensureDir).toHaveBeenCalledWith('/mock/data', { mode: 0o700 });
     expect(atomicWrite).toHaveBeenCalledWith('/mock/data/notifications.json', expect.any(Object), {
       mode: 0o600, dirMode: 0o700,
@@ -204,11 +204,11 @@ describe('notifications', () => {
     }
     readJSONFile.mockResolvedValue({ version: 1, notifications: [question,
       ...Array.from({ length: 500 }, (_, index) => ({
-        id: `history-${index}`, type: NOTIFICATION_TYPES.BRIEFING_READY,
+        id: `history-${index}`, type: NOTIFICATION_TYPES.CREATIVE_COMMISSION,
         timestamp: '2026-09-02T00:00:00.000Z', metadata: {}
       }))
     ] })
-    await addNotification({ type: NOTIFICATION_TYPES.BRIEFING_READY, title: 'New history event' })
+    await addNotification({ type: NOTIFICATION_TYPES.CREATIVE_COMMISSION, title: 'New history event' })
     expect((await getNotifications()).some(item => item.id === question.id)).toBe(false)
     const actions = async () => (await getNotifications({ includeHidden: true })).map(adaptNotification).filter(Boolean)
     expect(await actions()).toEqual([expect.objectContaining({ id: 'plan:agent-example', summary: question.description })])
@@ -326,8 +326,8 @@ describe('notifications', () => {
 
     it('should use default priority when not specified', async () => {
       const result = await addNotification({
-        type: NOTIFICATION_TYPES.BRIEFING_READY,
-        title: 'Briefing ready'
+        type: NOTIFICATION_TYPES.CREATIVE_COMMISSION,
+        title: 'Commission ready'
       })
 
       expect(result.priority).toBe(PRIORITY_LEVELS.MEDIUM)
@@ -335,7 +335,7 @@ describe('notifications', () => {
 
     it('should handle missing optional fields', async () => {
       const result = await addNotification({
-        type: NOTIFICATION_TYPES.BRIEFING_READY,
+        type: NOTIFICATION_TYPES.CREATIVE_COMMISSION,
         title: 'Test'
       })
 

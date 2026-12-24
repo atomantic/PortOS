@@ -35,7 +35,7 @@ import { todayInTimezone, localDayRangeUtc } from '../lib/timezone.js';
 import { getUserTimezone } from './userTimezone.js';
 import { localDayKey, forEachEventPage } from './humanActivity.js';
 import * as journal from './brain/brainJournal.js';
-import { buildMarkers } from '../lib/markedSection.js';
+import { SCORECARD_DIGEST_MARKERS } from '../lib/brain/dailyLogVersions.js';
 import { getProviderById, getActiveProvider } from './provider/providers.js';
 import { runPromptThroughProvider } from './promptRunner.js';
 import { estimateTokens } from '../lib/contextBudget.js';
@@ -46,10 +46,6 @@ const INSIGHTS_DIR = join(PATHS.data, 'insights');
 const SCORECARD_FILE = join(INSIGHTS_DIR, 'goal-scorecard.json');
 const RULES_FILE = join(INSIGHTS_DIR, 'goal-scorecard-rules.json');
 const SETTINGS_FILE = join(INSIGHTS_DIR, 'goal-scorecard-settings.json');
-
-// Marker pair for the one-line slice spliced into the week-anchor day's Brain
-// daily-log entry (checkbox 4 — feed a slice into the digest).
-export const SCORECARD_DIGEST_MARKERS = buildMarkers('goal-scorecard');
 
 // How many weeks (including the current one) the trend series spans.
 export const TREND_WEEKS = 4;

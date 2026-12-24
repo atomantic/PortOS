@@ -440,8 +440,8 @@ describe('telegramBridge service', () => {
       fetchSpy.mockClear();
 
       await forwardAdded({
-        type: NOTIFICATION_TYPES.BRIEFING_READY,
-        title: 'Daily Briefing Ready',
+        type: NOTIFICATION_TYPES.CREATIVE_COMMISSION,
+        title: 'Commission ready',
         description: 'Image: /data/images/daily.png\nSecret: /data/settings.json\nCode: `/data/images/daily.png`',
         priority: PRIORITY_LEVELS.LOW,
         metadata: { attachments: [{ path: join(deliverableBase, 'data', 'settings.json') }] }
@@ -492,8 +492,8 @@ describe('telegramBridge service', () => {
       fetchSpy.mockClear();
 
       await forwardAdded({
-        type: NOTIFICATION_TYPES.BRIEFING_READY,
-        title: 'Daily Briefing Ready',
+        type: NOTIFICATION_TYPES.CREATIVE_COMMISSION,
+        title: 'Commission ready',
         description: 'Image: /data/images/daily.png',
         priority: PRIORITY_LEVELS.LOW
       });
@@ -511,8 +511,8 @@ describe('telegramBridge service', () => {
       fetchSpy.mockClear();
 
       await forwardAdded({
-        type: NOTIFICATION_TYPES.BRIEFING_READY,
-        title: 'Daily Briefing Ready',
+        type: NOTIFICATION_TYPES.CREATIVE_COMMISSION,
+        title: 'Commission ready',
         description: 'Gone: /data/images/vanished.png',
         priority: PRIORITY_LEVELS.LOW,
         metadata: { attachments: [{ path: '/etc/hosts.png' }] }

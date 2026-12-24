@@ -55,7 +55,9 @@ export const updateNoteSchema = z.object({
   // Deliberate user override for a false-positive iCloud dataless screen (#3717):
   // bypass the screen and issue the write. Defaults off so every ordinary save —
   // and every background mirror — keeps the refuse-to-block guard.
-  force: z.boolean().optional().default(false)
+  force: z.boolean().optional().default(false),
+  // `contentHash` of the note as it was opened: the save answers 409 when the file holds something else by now.
+  ifMatch: z.string().max(64).optional()
 });
 
 export const searchQuerySchema = z.object({

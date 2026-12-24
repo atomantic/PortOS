@@ -205,10 +205,13 @@ export default function ShotClipTimingBar({
   onPreviewVolume = null,
   onSettleVolume = null,
   onScreenTravelChange = null,
+  onShortenShot = null,
 }) {
   const rate = clipSpeedRate({ speedFps });
   const shortSource = clipSec != null ? cutSource({ startSec, inSec, shotSec, rate }).to - clipSec : 0;
   const shortBy = clipSec != null ? roundSec(shortSource / rate) : 0;
+  // The longest whole-frame length the clip covers from its start (from the unrounded shortfall, not the display one), for a page whose shots may change the film's length.
+  const fitSec = Math.floor((shotSec - shortSource / rate) * fps + 1e-6) / fps;
   const startDraft = useFieldDraft(roundSec(startSec), (text) => {
     const next = Number(text);
     if (onChangeStartSec && Number.isFinite(next) && next >= minStartSec && next !== startSec) onChangeStartSec(next);
@@ -431,13 +434,19 @@ export default function ShotClipTimingBar({
         )}
       </div>
 
-      {shortBy > 0.05 && (
+      {shortBy > 0.05 && (<>
         <p role="status" className={`text-[11px] ${holdLastFrame ? 'text-port-text-muted' : 'text-port-warning'}`}>
           {holdLastFrame
             ? `The clip ends ${shortBy} s before the shot does; its last frame holds for ${shortBy} s.`
             : `Starting at ${roundSec(startSec)} s, the clip runs out ${shortBy} s before the shot ends (clip ${roundSec(clipSec)} s, shot ${roundSec(shotSec)} s). Prepare cut will refuse it: tick Hold last frame, start the clip earlier or shorten the shot.`}
         </p>
-      )}
+        {onShortenShot && !holdLastFrame && fitSec >= 0.1 && (
+          <button type="button" className="port-studio-btn self-start" disabled={disabled} onClick={() => onShortenShot(fitSec)}
+            title="Make the shot as long as the clip. Later shots move up, so the film gets shorter.">
+            Shorten shot to {roundSec(fitSec)} s
+          </button>
+        )}
+      </>)}
     </div>
   );
 }

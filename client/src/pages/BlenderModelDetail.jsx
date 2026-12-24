@@ -135,7 +135,7 @@ function BlenderModelPage({ id }) {
   );
 
   return (
-    <FilmApiContext.Provider value={BLENDER_MODEL_FILM_API}>
+    <FilmApiContext value={BLENDER_MODEL_FILM_API}>
       <PageLayout
         header={<PageHeader icon={Boxes} title={state.name} subtitle={state.description || 'Blender model'} actions={actions} />}
         navigation={<TabPills tabs={TABS} activeTab={tab} onChange={(next) => openTab(next)} mobileCompact ariaLabel="Blender model" controlsIdPrefix="blender-model-panel" runningKind={building ? 'builds' : null} />}
@@ -182,6 +182,6 @@ function BlenderModelPage({ id }) {
           {tab === 'settings' && <BlenderModelSettingsTab model={model} />}
         </TabPanel>
       </PageLayout>
-    </FilmApiContext.Provider>
+    </FilmApiContext>
   );
 }

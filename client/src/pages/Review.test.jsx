@@ -14,7 +14,6 @@ const TRIAGE_RECOMMENDATION = {
 };
 
 vi.mock('../services/apiAgents.js', () => ({
-  getCosLatestBriefing: vi.fn(() => Promise.resolve(null)),
   addCosTask: vi.fn(() => Promise.resolve({ id: 'task-1' })),
 }));
 vi.mock('../services/apiBrainThreads.js', () => ({
@@ -81,7 +80,7 @@ import {
   getGitHubDeploymentReview,
   reviewGitHubDeployment,
 } from '../services/apiGithub.js';
-import { addCosTask, getCosLatestBriefing } from '../services/apiAgents.js';
+import { addCosTask } from '../services/apiAgents.js';
 import { createThread, getThread, updateThread } from '../services/apiBrainThreads.js';
 import socket from '../services/socket';
 import toast, { Toaster } from '../components/ui/Toast';
@@ -1011,27 +1010,6 @@ describe('Review thread drawer', () => {
 });
 
 describe('Review Hub all-clear Today tab (#13005)', () => {
-  const historyDisclosure = () => screen.getByText(/Daily briefing ·/).closest('details');
-
-  it('opens the briefing automatically when it was generated within the last day', async () => {
-    getCosLatestBriefing.mockResolvedValueOnce({ date: new Date().toISOString(), content: 'Fresh briefing body' });
-    render(<Review />);
-
-    await screen.findByText('Fresh briefing body');
-    await waitFor(() => expect(historyDisclosure()).toHaveAttribute('open'));
-  });
-
-  it('opens a briefing dated today and shows its day without an invented time', async () => {
-    const now = new Date();
-    const today = [now.getFullYear(), now.getMonth() + 1, now.getDate()].map((n) => String(n).padStart(2, '0')).join('-');
-    getCosLatestBriefing.mockResolvedValueOnce({ date: today, content: 'Dated briefing body' });
-    render(<Review />);
-
-    await screen.findByText('Dated briefing body');
-    await waitFor(() => expect(historyDisclosure()).toHaveAttribute('open'));
-    expect(historyDisclosure()).not.toHaveTextContent('12:00');
-  });
-
   it('keeps the all-clear line off a non-empty canonical queue', async () => {
     getReviewQueue.mockResolvedValueOnce({ partial: false, sources: {}, items: [{
       id: 'health:example', source: 'health', sourceLabel: 'Health anomalies', title: 'Required health action',
@@ -1041,32 +1019,6 @@ describe('Review Hub all-clear Today tab (#13005)', () => {
 
     expect(await screen.findByText('1 required')).toBeInTheDocument();
     expect(screen.queryByText('Nothing needs you today')).not.toBeInTheDocument();
-  });
-});
-
-describe('Review Hub Daily Briefing fullscreen dialog (#9121)', () => {
-  it('acts as a focus-trapped, Escape-dismissable dialog and returns focus to the toggle', async () => {
-    getCosLatestBriefing.mockResolvedValueOnce({ date: '2026-09-29T00:00:00Z', content: 'Briefing body' });
-    render(<Review />);
-
-    const toggle = await screen.findByRole('button', { name: 'Fullscreen' });
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-    toggle.focus();
-    fireEvent.click(toggle);
-
-    const dialog = await screen.findByRole('dialog', { name: 'Daily Briefing' });
-    expect(dialog).toHaveAttribute('aria-modal', 'true');
-    await waitFor(() => expect(dialog.contains(document.activeElement)).toBe(true));
-
-    // Tab from the last (only) focusable wraps inside instead of escaping to the page behind.
-    const exit = screen.getByRole('button', { name: 'Exit fullscreen' });
-    exit.focus();
-    fireEvent.keyDown(dialog, { key: 'Tab' });
-    expect(dialog.contains(document.activeElement)).toBe(true);
-
-    fireEvent.keyDown(window, { key: 'Escape' });
-    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-    expect(screen.getByRole('button', { name: 'Fullscreen' })).toHaveFocus();
   });
 });
 
@@ -1085,10 +1037,10 @@ describe('Actions view tabs wiring', () => {
 
 describe('Stored items in Actions', () => {
   const storedAction = {
-    id: 'review:briefing-example',
+    id: 'review:stored-example',
     source: 'review',
-    sourceRef: 'briefing-example',
-    title: 'Older review briefing',
+    sourceRef: 'stored-example',
+    title: 'Older review item',
     required: false,
     operations: [
       { id: 'complete', label: 'Mark resolved', available: true },
@@ -1096,16 +1048,12 @@ describe('Stored items in Actions', () => {
     ],
   };
 
-  it('shows the empty state and preserves a collapsed older daily briefing', async () => {
-    getCosLatestBriefing.mockResolvedValueOnce({ date: '2026-04-05T12:00:00Z', content: 'Old briefing body' });
+  it('shows the empty state with the pending count', async () => {
     render(<Review />);
 
     expect(await screen.findByText('Nothing needs you today')).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'Stored review items' })).not.toBeInTheDocument();
-    const details = (await screen.findByText(/Daily briefing ·/)).closest('details');
-    expect(details).not.toHaveAttribute('open');
-    expect(details).toHaveTextContent('Apr 5, 2026');
-    expect(details).toHaveTextContent('0 pending');
+    expect(screen.getByText('0 pending')).toBeInTheDocument();
     expect(screen.getByLabelText('Quick add action')).toBeEnabled();
   });
 
@@ -1123,15 +1071,13 @@ describe('Stored items in Actions', () => {
     await waitFor(() => expect(screen.queryByText(storedAction.title)).not.toBeInTheDocument());
   });
 
-  it('keeps the daily briefing and the stored item’s own link available with queued actions', async () => {
-    getCosLatestBriefing.mockResolvedValueOnce({ date: new Date().toISOString(), content: 'New briefing body' });
+  it('keeps the stored item’s own link available with queued actions', async () => {
     getReviewQueue.mockResolvedValueOnce({ partial: false, sources: {}, items: [
       { ...storedAction, drillTo: 'https://example.com/report' },
     ] });
     const open = vi.spyOn(window, 'open').mockImplementation(() => null);
     render(<Review />);
 
-    expect(await screen.findByText('New briefing body')).toBeInTheDocument();
     fireEvent.click(await screen.findByRole('button', { name: 'Open source' }));
     expect(open).toHaveBeenCalledWith('https://example.com/report', '_blank', 'noopener,noreferrer');
   });
@@ -1139,12 +1085,12 @@ describe('Stored items in Actions', () => {
   it('keeps terminal stored records available on the History tab', async () => {
     routerState.searchParams = new URLSearchParams('view=history');
     getReviewQueue.mockResolvedValueOnce({ partial: false, sources: {}, items: [
-      { ...storedAction, id: 'history:done', source: 'history', title: 'Completed briefing', operations: [], meta: { status: 'completed' } },
+      { ...storedAction, id: 'history:done', source: 'history', title: 'Completed item', operations: [], meta: { status: 'completed' } },
       { ...storedAction, id: 'history:dismissed', source: 'history', title: 'Dismissed alert', operations: [], meta: { status: 'dismissed' } },
     ] });
     render(<Review />);
 
-    expect(await screen.findByText('Completed briefing')).toBeInTheDocument();
+    expect(await screen.findByText('Completed item')).toBeInTheDocument();
     expect(screen.getByText('Dismissed alert')).toBeInTheDocument();
     expect(getReviewQueue).toHaveBeenCalledWith({ view: 'history', silent: true });
     expect(screen.queryByText(/pending$/)).not.toBeInTheDocument();

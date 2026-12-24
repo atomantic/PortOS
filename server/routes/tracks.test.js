@@ -95,6 +95,11 @@ vi.mock('../services/pipeline/musicLibrary.js', () => ({
   statMusicTrack: vi.fn(async (f) => (lib.store.has(f) ? { filename: f, label: f, sizeBytes: 10 } : null)),
 }));
 
+// The other two name sources of the library list; their projections are covered beside their stores.
+const names = vi.hoisted(() => ({ soundtracks: vi.fn(async () => []), layers: vi.fn(async () => []) }));
+vi.mock('../services/writersRoom/store.js', () => ({ writersRoomStore: () => ({ listSoundtrackAudioNames: names.soundtracks }) }));
+vi.mock('../services/musicVideo/projects/projects.js', async (importOriginal) => ({ ...await importOriginal(), listProjectFields: names.layers }));
+
 import * as tracks from '../services/tracks/index.js';
 vi.mock('../services/albums/index.js', () => ({
   getAlbum: vi.fn(async () => null),
@@ -229,6 +234,73 @@ describe('tracks routes', () => {
       { ...withoutArtist, title: 'Coda' },
     ]);
     expect(tracks.getTrack).not.toHaveBeenCalled();
+  });
+
+  it('GET /library names a file from the first source that knows it', async () => {
+    const storedId = 'music-00000000-0000-4000-8000-000000000000';
+    const files = ['played', 'take', 'film', 'film-take', 'layer', 'replaced', 'fallthrough', 'unnamed']
+      .map((name) => ({ filename: `${name}.wav`, label: name }));
+    musicLibrary.listMusicLibrary.mockResolvedValueOnce(files);
+    tracks.listTracks.mockResolvedValueOnce([
+      // An earlier record holding the file as a take does not beat the track that plays it.
+      { audioFilename: 'other.wav', title: 'Old Song', artist: 'Example Band', renders: [
+        { audioFilename: 'played.wav', title: 'Demo' },
+        { audioFilename: 'take.wav', title: 'Slow version', durationSec: 31 },
+      ] },
+      { audioFilename: 'played.wav', title: 'Harbor' },
+    ]);
+    names.soundtracks.mockResolvedValueOnce([
+      { filename: 'played.wav', label: 'Film copy', takes: [] },
+      { filename: 'take.wav', label: 'Film copy', takes: [] },
+      { filename: 'fallthrough.wav', label: '  ', takes: [{ filename: 'unnamed.wav', label: storedId }] },
+      { filename: 'film.wav', label: 'Narration', durationSec: 12, takes: [{ filename: 'film-take.wav', label: 'Narration, calm', durationSec: 13 }] },
+    ]);
+    names.layers.mockResolvedValueOnce([{ id: 'mv-1', layers: [
+      { filename: 'film.wav', label: 'Layer copy' },
+      { filename: 'unnamed.wav', label: 'Audio' },
+      { filename: 'fallthrough.wav', label: 'Rain', durationSec: 8 },
+      { filename: 'layer.wav', label: 'Door slam', durationSec: 2, originalFilename: 'replaced.wav', originalDurationSec: 3 },
+    ] }]);
+
+    const r = await request(app).get('/api/tracks/library');
+
+    expect(r.status).toBe(200);
+    expect(r.body.tracks.map(({ title, durationSec }) => [title, durationSec])).toEqual([
+      ['Harbor', undefined],
+      ['Old Song · Slow version', 31],
+      ['Narration', 12],
+      ['Narration, calm', 13],
+      ['Door slam', 2],
+      ['Door slam', 3],
+      ['Rain', 8],
+      [undefined, undefined],
+    ]);
+    expect(r.body.tracks[1].artist).toBe('Example Band');
+    expect(names.soundtracks).toHaveBeenCalledTimes(1);
+    expect(names.layers).toHaveBeenCalledExactlyOnceWith('audioLayerNames');
+  });
+
+  it('GET /library takes no generated or echoed file name for a name', async () => {
+    const id = '00000000-0000-4000-8000-000000000000';
+    const hex = 'a'.repeat(32);
+    const generated = [`music-${id}`, `music-gen-${id}.wav`, `music-${id}-mix`, `music-${id}-part-2`, `daw-${id}-1.mp3`,
+      `${id}-vocals`, `film-read-${hex}`, `film-dialogue-${hex}.wav`, `film-${hex}${hex}-${'b'.repeat(20)}.wav`];
+    const files = [...generated.map((_, index) => ({ filename: `file-${index}.wav` })),
+      { filename: 'room tone.wav' }, { filename: 'door.wav' }, { filename: 'kept.wav' }];
+    musicLibrary.listMusicLibrary.mockResolvedValueOnce(files);
+    tracks.listTracks.mockResolvedValueOnce([]);
+    names.soundtracks.mockResolvedValueOnce([
+      ...generated.map((label, index) => ({ filename: `file-${index}.wav`, label })),
+      { filename: 'room tone.wav', label: 'room tone' },
+      { filename: 'door.wav', label: 'door.wav' },
+      { filename: 'kept.wav', label: 'Film noir theme' },
+    ]);
+    names.layers.mockResolvedValueOnce([{ id: 'mv-1', layers: [{ filename: 'door.wav', label: 'Door slam' }] }]);
+
+    const r = await request(app).get('/api/tracks/library');
+
+    expect(r.body.tracks.map((row) => row.title ?? null))
+      .toEqual([...generated.map(() => null), null, 'Door slam', 'Film noir theme']);
   });
 
   it('rejects malformed voices and unbounded vocal renders before running the optional engine', async () => {

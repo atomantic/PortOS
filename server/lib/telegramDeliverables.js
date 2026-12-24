@@ -1,5 +1,5 @@
 /**
- * Telegram deliverable attachments: finds artifact paths in notification prose, jails them to PortOS media/report directories, and picks each file's Bot API upload method.
+ * Telegram deliverable attachments: finds artifact paths in notification prose, jails them to PortOS media directories, and picks each file's Bot API upload method.
  *
  * Paths inside code are never extracted. The method is one of `sendPhoto`,
  * `sendDocument`, `sendAudio`, `sendVoice` or `sendVideo`.
@@ -36,8 +36,7 @@ const DELIVERABLE_ROOTS = Object.freeze([
   PATHS.videoThumbnails,
   PATHS.audio,
   PATHS.music,
-  PATHS.screenshots,
-  PATHS.reports
+  PATHS.screenshots
 ]);
 
 // Raw agent prompts/outputs live in `data/runs/` and are deliberately not a
@@ -47,7 +46,6 @@ const DELIVERABLE_ROOTS = Object.freeze([
 // text, so a path in its prose must never trigger an upload. Explicit
 // `metadata.attachments` stay honored for every type.
 const PROSE_DELIVERABLE_TYPES = Object.freeze(new Set([
-  NOTIFICATION_TYPES.BRIEFING_READY,
   NOTIFICATION_TYPES.CREATIVE_COMMISSION,
   NOTIFICATION_TYPES.MUSIC_VIDEO_ATTENTION
 ]));
@@ -126,16 +124,6 @@ export function extractDeliverablePaths(text) {
     for (const match of segment.text.matchAll(PATH_TOKEN)) found.add(match[0]);
   }
   return [...found];
-}
-
-/**
- * The first image path in the prose of `text` (code ignored), or null.
- *
- * @param {string} text
- * @returns {string|null}
- */
-export function firstImagePath(text) {
-  return extractDeliverablePaths(text).find(path => IMAGE_EXTS.has(extname(path).toLowerCase())) ?? null;
 }
 
 const escapeRegExp = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');

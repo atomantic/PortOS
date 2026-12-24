@@ -90,6 +90,16 @@ describe('Writers Room store dispatcher — file backend', () => {
     expect(all[0].status).toBe('finished');
   });
 
+  it('listSoundtrackAudioNames reads the files and labels of every draft soundtrack', async () => {
+    const s = writersRoomStore();
+    const work = manifest('wr-work-1');
+    work.drafts[0].soundtrack = { tracks: [{ role: 'score', filename: 'score.wav', lines: ['x'], takes: [{ filename: 'alt.wav', label: 'Alt' }] }] };
+    await s.writeWork(work);
+    expect(await s.listSoundtrackAudioNames()).toStrictEqual([
+      { filename: 'score.wav', label: null, durationSec: null, takes: [{ filename: 'alt.wav', label: 'Alt', durationSec: null }] },
+    ]);
+  });
+
   it('listDraftVersionsForCoherence enumerates every draft across works', async () => {
     const s = writersRoomStore();
     await s.writeWork(manifest('wr-work-1'));

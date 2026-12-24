@@ -52,7 +52,7 @@ import {
 
 export const ITERM_FEATURE_ID = 'iterm';
 export const ITERM_SESSION_PREFIX = 'iterm-';
-export const ITERM_SUBPROTOCOL = 'api.iterm2.com';
+const ITERM_SUBPROTOCOL = 'api.iterm2.com';
 
 const LOG_PREFIX = 'iTerm2 bridge';
 // Match xterm's scrollback capacity in the browser, plus its visible rows.

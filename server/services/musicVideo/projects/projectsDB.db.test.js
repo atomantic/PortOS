@@ -591,7 +591,8 @@ describe.skipIf(!runDb)('music video projects DB adapter', () => {
     const file = await import('./projectsFile.js');
     const records = [
       { id: `${PRUNE_PREFIX}f-posted`, name: 'Posted', concept: { universeId: 'u-1', subjects: [{ id: 's1', kind: 'object', name: 'Guitar' }] },
-        composition: { mode: 'blender' }, publishKit: { posts: { x: { reception: 'good' } }, drafts: 'x'.repeat(64 * 1024) },
+        composition: { mode: 'blender' },
+        audioLayers: [{ id: 'l1', filename: 'stem.wav', label: 'Rain', durationSec: 8, originalFilename: 'mix.wav', originalDurationSec: 9 }, { id: 'l2', filename: 'hit.wav' }], publishKit: { posts: { x: { reception: 'good' } }, drafts: 'x'.repeat(64 * 1024) },
         castAndSets: { status: 'approved', images: { character: { status: 'done', imageId: 'a.png' } }, direction: { cast: [{ id: 'bo' }], sets: [] }, prompts: 'x'.repeat(64 * 1024) },
         visualSpec: { references: [{ imageId: 'g.png', role: 'prop', label: 'Guitar' }] },
         assetMarks: { 'video:clip-2': 'bad' }, renderHistoryId: 'final-1',
@@ -608,7 +609,7 @@ describe.skipIf(!runDb)('music video projects DB adapter', () => {
       await query(`INSERT INTO music_video_projects (id, status, data, created_at, deleted)
         VALUES ($1, 'draft', $2::jsonb, $3, $4)`, [id, toPgJson(record), `2026-01-0${i + 1}`, record.deleted ?? false]);
     }
-    for (const name of ['publishPosts', 'castCandidates', 'tasteChoices', 'ideaText', 'compositionMode']) {
+    for (const name of ['publishPosts', 'castCandidates', 'tasteChoices', 'ideaText', 'compositionMode', 'audioLayerNames']) {
       const projected = await db.listProjectFields(name);
       expect(projected.map((p) => p.id)).toEqual([records[0].id, records[1].id]);
       expect(await file.listProjectFields(name)).toStrictEqual(projected);

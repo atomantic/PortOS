@@ -13,7 +13,7 @@ import { memo, useEffect, useMemo, useRef } from 'react';
 import { useSortable } from '../../lib/dnd/index.js';
 import MediaImage from '../MediaImage';
 import { X, Film, Plus, Pause, Play } from '../icons';
-import { formatDurationSec } from '../../lib/formatters';
+import { formatDurationSec, libraryAudioName } from '../../lib/formatters';
 import { dndTransformToCss } from '../../lib/dndTransform';
 import { assetUrl, historySourceDuration, laneRows, segmentDuration, segmentLabel } from '../../lib/videoTimelineModel';
 
@@ -301,7 +301,7 @@ export const StillTile = memo(function StillTile({ image, onAddStill, onAddOverl
 });
 
 export const AudioRow = memo(function AudioRow({ track, isPlaying, onToggleAudition, onAdd }) {
-  const name = track.title || track.label || track.filename;
+  const name = libraryAudioName(track);
   const auditionLabel = `${isPlaying ? 'Pause' : 'Play'} ${name}`;
   const AuditionIcon = isPlaying ? Pause : Play;
   return (

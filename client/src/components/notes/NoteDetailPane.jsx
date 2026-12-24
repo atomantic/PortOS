@@ -2,6 +2,7 @@ import { FolderOpen, ArrowLeft, Edit3, Save, Trash2, X, BookOpen } from '../icon
 import BrailleSpinner from '../BrailleSpinner.jsx';
 import InlineConfirmRow from '../ui/InlineConfirmRow.jsx';
 import ForceSaveNoteRow from '../ForceSaveNoteRow.jsx';
+import ChangedSinceOpened from '../ui/ChangedSinceOpened.jsx';
 import { timeAgo, formatBytes } from '../../lib/formatters.js';
 import { stripNoteFrontmatter } from '../../lib/noteFrontmatter.js';
 import useSwapFocus from '../../hooks/useSwapFocus.js';
@@ -10,15 +11,17 @@ export default function NoteDetailPane({
   selectedNote, loading, error, onRetry, onBack, backLabel = 'Back', headerBackLabel = backLabel,
   editing, onSetEditing, noteContent, onSetContent, saving, onSave,
   confirmingDelete, onRequestDelete, onDelete, onCancelDelete,
-  forceOffered, dismissForce, renderPreview, renderLinks,
+  noteChanged, onLoadNewer, forceOffered, dismissForce, renderPreview, renderLinks,
   emptyIcon: EmptyIcon = BookOpen, emptyLabel = 'Select a note to view',
   emptyHint, cancelLabel = 'Close editor',
   // Lets a caller that guards unsaved edits own the discard (and its confirm);
   // omitted, Cancel resets the buffer and leaves edit mode immediately.
   onCancelEdit,
 }) {
-  const editRef = useSwapFocus(!!selectedNote && editing);
-  if (loading) return (
+  // A note that is read again stays on screen, and its text cannot be changed until the newer version is there.
+  const rereading = loading && !!selectedNote;
+  const editRef = useSwapFocus(rereading ? 'rereading' : !!selectedNote && editing);
+  if (loading && !selectedNote) return (
     <div className="flex items-center justify-center h-full">
       <BrailleSpinner text="Loading" />
     </div>
@@ -73,7 +76,7 @@ export default function NoteDetailPane({
                   <>
                     <button
                       onClick={() => onSave()}
-                      disabled={saving}
+                      disabled={saving || rereading}
                       className="port-btn port-btn-primary flex gap-1"
                     >
                       <Save size={14} />
@@ -121,6 +124,16 @@ export default function NoteDetailPane({
               />
             )}
 
+            {editing && noteChanged && (
+              <ChangedSinceOpened
+                name={selectedNote.name}
+                onLoadNewer={onLoadNewer}
+                onSaveMine={() => onSave({ overwrite: true })}
+                disabled={saving || rereading}
+                className="border-b px-4"
+              />
+            )}
+
             {/* Editor-only: outside edit mode there is no buffer the user meant to
                 write, and a stray "Save anyway" click would still issue the risky
                 forced write. */}
@@ -139,13 +152,14 @@ export default function NoteDetailPane({
                     aria-label="Note content"
                     ref={editRef}
                     value={noteContent}
+                    readOnly={rereading}
                     onChange={e => onSetContent(e.target.value)}
                     className="w-full h-full p-4 bg-port-bg text-gray-200 font-mono text-sm resize-none focus:outline-none"
                     spellCheck={false}
                     onKeyDown={e => {
                       if ((e.metaKey || e.ctrlKey) && e.key === 's') {
                         e.preventDefault();
-                        onSave();
+                        if (!rereading) onSave();
                       }
                     }}
                   />

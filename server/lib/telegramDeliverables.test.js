@@ -5,7 +5,6 @@ import { join } from 'node:path';
 import {
   extractDeliverablePaths,
   stripDeliverablePaths,
-  firstImagePath,
   classifyAttachment,
   resolveDeliverable,
   collectNotificationDeliverables,
@@ -17,8 +16,8 @@ import {
 
 describe('extractDeliverablePaths', () => {
   it('finds absolute, /data/ URL and data/-relative artifact paths in prose', () => {
-    const text = 'Rendered /tmp/example/out.png and see /data/images/abc.png plus data/cos/reports/r.pdf.';
-    expect(extractDeliverablePaths(text)).toEqual(['/tmp/example/out.png', '/data/images/abc.png', 'data/cos/reports/r.pdf']);
+    const text = 'Rendered /tmp/example/out.png and see /data/images/abc.png plus data/screenshots/r.pdf.';
+    expect(extractDeliverablePaths(text)).toEqual(['/tmp/example/out.png', '/data/images/abc.png', 'data/screenshots/r.pdf']);
   });
 
   it('never extracts paths inside fenced code blocks or inline backticks', () => {
@@ -44,14 +43,6 @@ describe('extractDeliverablePaths', () => {
   it('handles empty and non-string input', () => {
     expect(extractDeliverablePaths('')).toEqual([]);
     expect(extractDeliverablePaths(undefined)).toEqual([]);
-  });
-});
-
-describe('firstImagePath', () => {
-  it('returns the first prose image path, skipping code and non-images', () => {
-    expect(firstImagePath('`/data/images/a.png` /data/cos/reports/r.pdf /data/images/b.webp /data/images/c.png')).toBe('/data/images/b.webp');
-    expect(firstImagePath('no images')).toBeNull();
-    expect(firstImagePath(undefined)).toBeNull();
   });
 });
 
@@ -116,21 +107,21 @@ describe('resolveDeliverable / collectNotificationDeliverables (filesystem jail)
   let base;
   let dataRoot;
   let images;
-  let reports;
+  let screenshots;
   let opts;
 
   beforeAll(async () => {
     base = await realpath(await mkdtemp(join(tmpdir(), 'tg-deliverables-')));
     dataRoot = join(base, 'data');
     images = join(dataRoot, 'images');
-    reports = join(dataRoot, 'cos', 'reports');
+    screenshots = join(dataRoot, 'screenshots');
     await mkdir(images, { recursive: true });
-    await mkdir(reports, { recursive: true });
+    await mkdir(screenshots, { recursive: true });
     await mkdir(join(base, 'outside'), { recursive: true });
     await writeFile(join(images, 'daily.png'), 'png-bytes');
     await writeFile(join(images, 'clip.ogg'), 'ogg-bytes');
     await writeFile(join(images, 'empty.png'), '');
-    await writeFile(join(reports, 'report.pdf'), 'pdf-bytes');
+    await writeFile(join(screenshots, 'report.pdf'), 'pdf-bytes');
     await writeFile(join(dataRoot, 'settings.json'), '{"secret":true}');
     await writeFile(join(dataRoot, 'loose.png'), 'not in a root');
     await writeFile(join(base, 'outside', 'escape.png'), 'outside bytes');
@@ -139,7 +130,7 @@ describe('resolveDeliverable / collectNotificationDeliverables (filesystem jail)
     // Symlink escapes: an image-named link out of the jail, and to a secret.
     await symlink(join(base, 'outside', 'escape.png'), join(images, 'link-out.png'));
     await symlink(join(dataRoot, 'settings.json'), join(images, 'link-secret.png'));
-    opts = { roots: [images, reports], dataRoot };
+    opts = { roots: [images, screenshots], dataRoot };
   });
 
   afterAll(async () => {
@@ -155,7 +146,7 @@ describe('resolveDeliverable / collectNotificationDeliverables (filesystem jail)
   });
 
   it('maps the /data/ URL form onto the data root', async () => {
-    const result = await resolveDeliverable({ path: '/data/cos/reports/report.pdf' }, opts);
+    const result = await resolveDeliverable({ path: '/data/screenshots/report.pdf' }, opts);
     expect(result.ok).toBe(true);
     expect(result.attachment.method).toBe('sendDocument');
   });
@@ -185,7 +176,7 @@ describe('resolveDeliverable / collectNotificationDeliverables (filesystem jail)
   it('collects structured attachments and text paths with the prose tokens that located them, and fails open', async () => {
     const log = vi.spyOn(console, 'log').mockImplementation(() => {});
     const result = await collectNotificationDeliverables({
-      type: 'briefing_ready',
+      type: 'creative_commission',
       description: `Today: /data/images/daily.png\nMissing: /data/images/gone.png\nCode: \`/data/images/clip.ogg\``,
       metadata: {
         audioAsVoice: true,
@@ -229,7 +220,7 @@ describe('resolveDeliverable / collectNotificationDeliverables (filesystem jail)
     const log = vi.spyOn(console, 'log').mockImplementation(() => {});
     const many = Array.from({ length: MAX_ATTACHMENTS_PER_MESSAGE }, (_, i) => ({ path: join(images, `n${i}.png`) }));
     await Promise.all(many.map(({ path }) => writeFile(path, 'x')));
-    const result = await collectNotificationDeliverables({ type: 'briefing_ready', description: 'again /data/images/n0.png', metadata: { attachments: many } }, opts);
+    const result = await collectNotificationDeliverables({ type: 'creative_commission', description: 'again /data/images/n0.png', metadata: { attachments: many } }, opts);
     log.mockRestore();
     expect(result).toHaveLength(MAX_ATTACHMENTS_PER_MESSAGE);
     expect(result[0].rawTokens).toEqual(['/data/images/n0.png']);
@@ -249,18 +240,18 @@ describe('default artifact roots', () => {
     const base = await mkdtemp(join(tmpdir(), 'tg-runs-'));
     try {
       await mkdir(join(base, 'data', 'runs', 'run-1'), { recursive: true });
-      await mkdir(join(base, 'data', 'cos', 'reports'), { recursive: true });
+      await mkdir(join(base, 'data', 'screenshots'), { recursive: true });
       await writeFile(join(base, 'data', 'runs', 'run-1', 'prompt.txt'), 'private prompt');
-      await writeFile(join(base, 'data', 'cos', 'reports', 'ok.pdf'), 'pdf');
+      await writeFile(join(base, 'data', 'screenshots', 'ok.pdf'), 'pdf');
       vi.resetModules();
       const real = await vi.importActual('./paths.js');
       vi.doMock('./paths.js', () => ({
-        PATHS: { ...real.PATHS, data: join(base, 'data'), runs: join(base, 'data', 'runs'), reports: join(base, 'data', 'cos', 'reports') }
+        PATHS: { ...real.PATHS, data: join(base, 'data'), runs: join(base, 'data', 'runs'), screenshots: join(base, 'data', 'screenshots') }
       }));
       const fresh = await import('./telegramDeliverables.js');
       expect(await fresh.resolveDeliverable({ path: join(base, 'data', 'runs', 'run-1', 'prompt.txt') }))
         .toEqual({ ok: false, reason: 'outside artifact directories' });
-      expect((await fresh.resolveDeliverable({ path: join(base, 'data', 'cos', 'reports', 'ok.pdf') })).ok).toBe(true);
+      expect((await fresh.resolveDeliverable({ path: join(base, 'data', 'screenshots', 'ok.pdf') })).ok).toBe(true);
     } finally {
       vi.doUnmock('./paths.js');
       vi.resetModules();

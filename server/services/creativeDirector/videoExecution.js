@@ -7,7 +7,8 @@ import { creativeDirectorVideoLimitsSchema } from '../../lib/creative/creativeDi
 import { isUncertainRenderError } from '../../lib/provider/remoteMediaJobPoll.js';
 import { assertVideoOwner } from '../../lib/creative/creativeDirectorVideoReview.js';
 import { FAL_DEFAULT_IMAGE_VIDEO_MODEL, FAL_DEFAULT_TEXT_VIDEO_MODEL, coerceFalVideoSeconds, estimateFalVideoCostUsd, getFalVideoModel } from '../../lib/falVideoModels.js';
-import { GEMINI_OMNI_WEB_MODEL, GEMINI_WEB_ASPECTS } from '../../lib/geminiWebVideo.js';
+import { GEMINI_OMNI_WEB_MODEL } from '../../lib/geminiWebVideo.js';
+import { videoFormatIssue } from '../../lib/video/videoFormats.js';
 
 const ACTIVE = new Set(['planning', 'rendering', 'stitching']);
 const isMediaAttempt = attempt => ['clip', 'audio'].includes(attempt.kind);
@@ -63,6 +64,9 @@ function estimateFalProjectCostUsd(project, video) {
 
 async function resolveVideoChoice(project, settings, pin) {
   const video = { mode: pin.mode, modelId: pin.modelId || (pin.mode === 'local' ? project.modelId : null) || null };
+  // Every clip of the run would be refused at enqueue or come out in another shape, so say it before Start.
+  const formatIssue = videoFormatIssue(pin.mode, project.aspectRatio);
+  if (formatIssue) throw new ServerError(formatIssue, { status: 409, code: 'VIDEO_BACKEND_INPUT_UNSUPPORTED' });
   if (pin.mode === 'reactor') {
     const { REACTOR_MODEL_ID } = await import('../videoGen/reactor.js');
     video.modelDescription = REACTOR_MODEL_ID;
@@ -72,10 +76,6 @@ async function resolveVideoChoice(project, settings, pin) {
     const { FAL_DEFAULT_TEXT_MODEL, FAL_DEFAULT_IMAGE_MODEL } = await import('../videoGen/fal.js');
     video.modelDescription = `${FAL_DEFAULT_TEXT_MODEL} (text) / ${FAL_DEFAULT_IMAGE_MODEL} (image)`;
     return video;
-  }
-  // Every clip of the run would be refused at enqueue (videoGen/backendPin.js), so say it before Start.
-  if (pin.mode === 'gemini' && !GEMINI_WEB_ASPECTS.includes(project.aspectRatio)) {
-    throw new ServerError(`Gemini renders ${GEMINI_WEB_ASPECTS.join(' or ')} only. Change the aspect ratio or the production backend before Start.`, { status: 409, code: 'VIDEO_BACKEND_INPUT_UNSUPPORTED' });
   }
   if (pin.mode !== 'local') return video;
   if (!settings.imageGen?.local?.pythonPath) throw new ServerError('Configure the local video runtime in Settings, or select a cloud backend.', { status: 409, code: 'VIDEO_BACKEND_UNAVAILABLE' });
@@ -419,7 +419,8 @@ function submittedClipSeconds(params, clip) {
 
 function assertSingleClipBounds(params, seconds, clip) {
   const boundedSeconds = clip ? (params.duration != null ? Number(params.duration) : undefined) : seconds;
-  const outOfBounds = boundedSeconds !== undefined && (!Number.isFinite(boundedSeconds) || boundedSeconds < 1 || boundedSeconds > 10.1);
+  // A local model rounds a 10-second shot up to its next frame count, by less than a second.
+  const outOfBounds = boundedSeconds !== undefined && (!Number.isFinite(boundedSeconds) || boundedSeconds < 1 || boundedSeconds >= 11);
   if (Number(params.chunks || 1) !== 1 || Number(params.batchSize || 1) !== 1 || outOfBounds) {
     throw new ServerError('A Video submission must contain one clip of at most 10 seconds.', { status: 409, code: 'VIDEO_PLAN_CLIP_BOUNDS' });
   }

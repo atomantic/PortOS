@@ -85,6 +85,10 @@ export async function listProductionProjects({ rating, ...page }) {
   if (!ids.length) return { items: [], total: 0, nextCursor: null };
   return store.pageProjectRecords({ ...page, ids });
 }
+
+export async function searchFilmProjects(searchQuery, limit = 5) {
+  return store.searchFilmProjectRecords(searchQuery, limit);
+}
 export async function getProductionHistory(id, page) {
   await getProductionProject(id);
   await store.interruptImports(id, [...activeImports.keys()]);

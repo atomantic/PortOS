@@ -653,7 +653,7 @@ export function ImageGenTab({ onDirtyStateChange }) {
         {toolRegistered && (
           <>
             <Wrench className="w-3 h-3" />
-            Registered as an agent tool — agents can use this backend for briefings, avatars, and visual content.
+            Registered as an agent tool — agents can use this backend for avatars and visual content.
           </>
         )}
       </div>

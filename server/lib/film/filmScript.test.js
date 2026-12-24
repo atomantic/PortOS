@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { filmDefaultTake, filmScript, filmTakeAdditions, insertFilmNote, insertFilmShotAfter, insertFilmTake, moveFilmShotCut, removeFilmChapter, removeFilmNote, removeFilmTake, renameFilmChapter, mergeFilmShot, removeFilmShot, reorderFilmShot, splitFilmShot } from './filmScript.js';
+import { filmDefaultTake, filmScript, filmTakeAdditions, insertFilmNote, insertFilmShotAfter, insertFilmTake, moveFilmShotCut, removeFilmChapter, removeFilmNote, removeFilmTake, renameFilmChapter, mergeFilmShot, removeFilmShot, reorderFilmShot, setFilmShotLength, splitFilmShot } from './filmScript.js';
 
 const body = ['EXT. PIER', '[[SHOT pier 4s | Wide.]]', '  [[TAKE pier.png | Frame]]', 'Rain.', '[[SHOT cabin 2s]]', 'A door.'].join('\r\n');
 
@@ -406,5 +406,22 @@ describe('mergeFilmShot paragraph boundary', () => {
     expect(mergeFilmShot(compact.replaceAll('\n', '\r\n'), 'a', 'next').body).toBe('[[SHOT a 6s]]\r\nALICE\r\nHi.\r\n\r\nBOB\r\nHello.');
     expect(mergeFilmShot('[[SHOT a 3s]]\nHi.\n\n[[SHOT b 3s]]\n\nBye.\n\n[[SHOT c 1s]]', 'a', 'next').body).toBe('[[SHOT a 6s]]\nHi.\n\nBye.\n\n[[SHOT c 1s]]');
     expect(mergeFilmShot('[[SHOT a 3s]]\nHi.\n[[SHOT b 3s]]\n\n[[SHOT c 1s]]', 'a', 'next').body).toBe('[[SHOT a 6s]]\nHi.\n\n[[SHOT c 1s]]');
+  });
+});
+
+describe('setFilmShotLength', () => {
+  const script = '[[SHOT a 4s | wide]]\nOne.\n\n[[SHOT b 11.833s]]\n[[TAKE b.mp4]]\nTwo.\n\n[[SHOT c 2s]]\nThree.';
+  it('shortens one shot and moves later shots up, so the film gets shorter', () => {
+    const next = setFilmShotLength(script, 'b', 9);
+    expect(next).toBe(script.replace('b 11.833s', 'b 9s'));
+    expect(timing(next)).toEqual([['a', 0, 4], ['b', 4, 13], ['c', 13, 15]]);
+    expect(setFilmShotLength(script, 'a', 4.25)).toContain('[[SHOT a 4.25s | wide]]');
+  });
+  it('refuses provisional, unknown and duplicated shots and lengths outside 0.1..3600 s', () => {
+    expect(setFilmShotLength('INT. LAB\n\nHe waits.', 'auto-1', 3)).toBeNull();
+    expect(setFilmShotLength(script, 'nope', 3)).toBeNull();
+    expect(setFilmShotLength('[[SHOT x 1s]]\n\n[[SHOT x 1s]]', 'x', 3)).toBeNull();
+    expect(setFilmShotLength(script, 'b', 0.05)).toBeNull();
+    expect(setFilmShotLength(script, 'b', 4000)).toBeNull();
   });
 });

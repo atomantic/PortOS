@@ -206,9 +206,9 @@ export const verifyVoiceArchiveSha256 = async (archiveName, filePath, table = PI
 // Pinned immutable HuggingFace commits for Whisper models/CoreML encoders and Piper voices.
 // Replacing mutable `/resolve/main/` prevents silent upstream weight or archive swaps across
 // installs while still allowing custom user-named models to fetch from the pinned commit.
-export const WHISPER_HF_REPO = 'ggerganov/whisper.cpp';
+const WHISPER_HF_REPO = 'ggerganov/whisper.cpp';
 export const WHISPER_HF_COMMIT = '5359861c739e955e79d9a303bcbc70fb988958b1';
-export const PIPER_VOICES_HF_REPO = 'rhasspy/piper-voices';
+const PIPER_VOICES_HF_REPO = 'rhasspy/piper-voices';
 // Keep this before the November 2026 Piper 1.5 retrain (cf910fb59f1d).
 // Its multi-codepoint vowel clusters abort in the bundled C++ Piper 2023.11.14-2.
 // Update these voice weights only with a runtime that understands vowel_clusters.

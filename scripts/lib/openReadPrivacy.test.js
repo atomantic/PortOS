@@ -31,6 +31,9 @@ const startServer = async (root, toDevice, seen = []) => {
   const sent = {
     '/api/settings': read('settings.json'), '/api/tools': [read('tools/example.json')], '/api/apps': read('apps.json').apps,
     '/api/music-video/example-id/blender': { workspace: { path: root } },
+    '/api/catalog/ingredients/example-place/photoreal': { files: { blend: root } },
+    '/api/cos/learning/dashboard': { tasks: [{ lastFailure: { message: root } }] },
+    '/api/cos/schedule/branch-reconcile': read('cos/task-schedule.json'),
   };
   const server = createServer((req, res) => {
     const device = Boolean(req.headers[DEV_PROXY_CLIENT_ADDRESS_HEADER]);
@@ -86,14 +89,20 @@ describe('checkOpenReads', () => {
     const root = installRoot();
     const leaks = {
       '/api/tools': [{ config: { path: 'private-seed-tool.config' } }],
+      '/api/catalog/ingredients/example-place/photoreal': { files: { blend: join(root, 'data') } },
+      '/api/cos/learning/dashboard': { message: join(root, 'data') },
+      '/api/cos/schedule': { supersededSourceEvidence: join(root, 'data') },
       '/api/cos/config': { note: 'private-seed-mind' },
       '/api/cos/health': { ageYears: 95.123456, born: '1931-07-23' },
       '/api/image-video/models': { hubDir: join(root, 'home') },
       '/api/music-video/example-id/blender': { workspace: { path: join(root, 'data') } },
     };
     await expect(checkOpenReads(await startServer(root, (path) => leaks[path]), root)).rejects.toThrow([
+      '  GET /api/catalog/ingredients/:id/photoreal returns the path of the data folder',
       '  GET /api/cos/config returns private-seed-mind',
       '  GET /api/cos/health returns the birth date, the exact age',
+      '  GET /api/cos/learning/dashboard returns the path of the data folder',
+      '  GET /api/cos/schedule returns the path of the data folder',
       '  GET /api/image-video/models returns the path of the data folder',
       '  GET /api/music-video/:id/blender returns the path of the data folder',
       '  GET /api/tools returns private-seed-tool.config',

@@ -35,7 +35,7 @@ export { DAY, HOUR }
 
 // Fields that are code contracts — always overwrite on restart so runtime
 // stays consistent with the shipped implementation.
-export const JOB_STRUCTURAL_FIELDS = ['type', 'scriptHandler', 'appId', 'portosOnly', 'usesProvider', 'maintenance', 'whenDisabled']
+export const JOB_STRUCTURAL_FIELDS = ['type', 'scriptHandler', 'appId', 'portosOnly', 'maintenance', 'whenDisabled']
 
 // Fields that ship with a default but are user-editable via PUT /api/cos/jobs/:id.
 // Only written when the field is absent on the stored job (first-time population).
@@ -59,8 +59,6 @@ export const JOB_ADDITIVE_FIELDS = [
  * This allowlist keeps those files editable through the job skill routes.
  */
 export const LEGACY_JOB_SKILL_OVERRIDES = {
-  'job-daily-briefing': 'daily-briefing',
   'job-github-repo-maintenance': 'github-repo-maintenance',
-  'job-brain-review': 'brain-review',
   'job-datadog-error-monitor': 'datadog-error-monitor'
 }

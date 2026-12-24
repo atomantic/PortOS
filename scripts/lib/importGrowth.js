@@ -106,11 +106,6 @@ function resolveFromDir(dir, spec) {
   return next;
 }
 
-export function resolveRepoSpecifier(fromRel, spec) {
-  if (!spec.startsWith('.')) return null;
-  return resolveFromDir(posix.dirname(fromRel), spec);
-}
-
 function closureOf(entry, resolved) {
   const files = new Set();
   const stack = [entry];

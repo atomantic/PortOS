@@ -12,16 +12,20 @@
  * `<ChordPreview>` (SongBook viewer/editor/importer).
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { parseTabSheet } from '../lib/tabNotation.js';
 import {
   buildChordSchedule, createChordPlayer, resolveChordPlayhead, sheetChordOccurrences,
   DEFAULT_CHORD_TEMPO, DEFAULT_CHORD_BEATS_PER_BAR, CHORD_BEATS_MIN, CHORD_BEATS_MAX,
-  CHORD_COUNT_IN_MAX,
 } from '../lib/chordPlayback.js';
-import { clampBpm } from '../lib/metronome.js';
-import { useLocalStorageBool } from './useLocalStorageBool.js';
 import { safeReadStorage, safeWriteStorage } from '../lib/safeStorage.js';
+import usePlayAlongTransport from './usePlayAlongTransport.js';
+
+const mapChordPulse = (head) => ({
+  index: head.countIn ? null : head.index,
+  beat: head.beat,
+  countingIn: !!head.countIn,
+});
 
 /**
  * Chord-sheet play-along transport for a SongBook `tab` / `chordpro` sheet
@@ -65,35 +69,43 @@ export default function useChordPlayer(text, { songId } = {}) {
   const bpmKey = songId ? `songbook:chordBpm:${songId}` : null;
   const beatsKey = songId ? `songbook:chordBeats:${songId}` : null;
 
-  const [bpm, setBpmState] = useState(DEFAULT_CHORD_TEMPO);
   const [beatsPerBar, setBeatsPerBarState] = useState(DEFAULT_CHORD_BEATS_PER_BAR);
-  const [countInBars, setCountInBarsState] = useState(1);
+
   // Off by default: a strummed backing already lands on its own downbeats, so a
-  // click over it is the deliberate choice rather than the resting state. The
-  // hook's own default keeps "never chosen" distinct from "chosen off".
-  const [clickEnabled, setClickEnabled] = useLocalStorageBool('songbook:chordClick', false);
-  const [playing, setPlaying] = useState(false);
-  const [pulse, setPulse] = useState(null);
+  // click over it is the deliberate choice rather than the resting state.
+  const {
+    playerRef,
+    bpm,
+    setBpm,
+    setBpmPercent,
+    countInBars,
+    setCountInBars,
+    clickEnabled,
+    setClickEnabled,
+    playing,
+    pulse,
+    getPlayhead,
+    toggle,
+    stop,
+    stopIfPlaying,
+  } = usePlayAlongTransport({
+    source: lines,
+    canMount: chordCount > 0,
+    canPlay: hasChords,
+    createPlayer: createChordPlayer,
+    resolvePlayhead: resolveChordPlayhead,
+    mapPulse: mapChordPulse,
+    bpmStorageKey: bpmKey,
+    clickStorageKey: 'songbook:chordClick',
+    defaultClickEnabled: false,
+    writtenTempo: DEFAULT_CHORD_TEMPO,
+    errorLabel: '🎸 Chord play-along',
+  });
 
-  const playerRef = useRef(null);
-  // Intent mirror of `playing`: during a first play the player's own flag only
-  // flips after `await ctx.resume()`, so a rapid double-toggle read off the
-  // player would start playback twice instead of netting out to a cancel.
-  const playingRef = useRef(false);
-  const setPlayingBoth = useCallback((v) => {
-    playingRef.current = v;
-    setPlaying(v);
-  }, []);
-
-  // Seed the per-song settings. `null` from safeReadStorage is "never set" —
-  // distinct from a stored value — so a fresh song takes the defaults.
+  // Seed per-song beats-per-chord. `null` (never set) must not reach Number(),
+  // which would turn it into a 0 that then has to be rescued by the range check
+  // — the sentinel is tested for explicitly instead.
   useEffect(() => {
-    setBpmState(clampBpm(bpmKey ? safeReadStorage(bpmKey) : null) ?? DEFAULT_CHORD_TEMPO);
-  }, [bpmKey]);
-  useEffect(() => {
-    // `null` (never set) must not reach Number(), which would turn it into a 0
-    // that then has to be rescued by the range check — the sentinel is tested
-    // for explicitly instead.
     const raw = beatsKey ? safeReadStorage(beatsKey) : null;
     const stored = raw == null ? null : Number(raw);
     setBeatsPerBarState(
@@ -103,71 +115,10 @@ export default function useChordPlayer(text, { songId } = {}) {
     );
   }, [beatsKey]);
 
-  // One player per sheet; torn down when the sheet changes or the host unmounts,
-  // so no interval or scheduled tone outlives the view. Settings arrive from the
-  // sync effect below, which runs right after this one.
+  // Push chord-specific timing after the shared mount effect creates the player.
   useEffect(() => {
-    if (!chordCount) {
-      playerRef.current = null;
-      return undefined;
-    }
-    const player = createChordPlayer(lines, { onEnded: () => setPlayingBoth(false) });
-    playerRef.current = player;
-    return () => {
-      player.stop();
-      playerRef.current = null;
-      setPlayingBoth(false);
-    };
-  }, [lines, chordCount, setPlayingBoth]);
-
-  // Push the timing settings into whatever player is mounted. The player's own
-  // setters rebuild only while idle, and every timing setter below stops
-  // playback first — so this never re-times live audio.
-  useEffect(() => {
-    const player = playerRef.current;
-    if (!player) return;
-    player.setBpm(bpm);
-    player.setBeatsPerBar(beatsPerBar);
-    player.setCountIn(countInBars);
-  }, [lines, bpm, beatsPerBar, countInBars]);
-
-  // The click touches no timing, so it gets its own effect rather than joining
-  // the one above — folding it in would rebuild the schedule to deliver what is
-  // really a one-line assignment.
-  useEffect(() => {
-    playerRef.current?.setClick(clickEnabled);
-  }, [lines, clickEnabled]);
-
-  // Live read off the audio clock — the source both consumers below share.
-  const getPlayhead = useCallback(() => {
-    const player = playerRef.current;
-    if (!player || !playingRef.current) return null;
-    return resolveChordPlayhead(player.schedule(), player.position());
-  }, []);
-
-  // The sounding chord + beat readout, polled per frame and committed only when
-  // it changes (see the header note).
-  useEffect(() => {
-    if (!playing || typeof requestAnimationFrame !== 'function') {
-      setPulse(null);
-      return undefined;
-    }
-    let raf = requestAnimationFrame(function tick() {
-      raf = requestAnimationFrame(tick);
-      const head = getPlayhead();
-      const next = head && {
-        index: head.countIn ? null : head.index,
-        beat: head.beat,
-        countingIn: !!head.countIn,
-      };
-      setPulse((prev) => (
-        prev?.index === next?.index && prev?.beat === next?.beat && prev?.countingIn === next?.countingIn
-          ? prev
-          : next
-      ));
-    });
-    return () => cancelAnimationFrame(raf);
-  }, [playing, getPlayhead]);
+    playerRef.current?.setBeatsPerBar(beatsPerBar);
+  }, [lines, chordCount, beatsPerBar, playerRef]);
 
   // Which sheet token to light. `null` while counting in and while stopped — a
   // stale highlight left on the last chord reads as "still playing".
@@ -177,48 +128,6 @@ export default function useChordPlayer(text, { songId } = {}) {
     return occurrence ? { index: pulse.index, ...occurrence } : null;
   }, [playing, pulse?.index, occurrences]);
 
-  const stop = useCallback(() => {
-    playerRef.current?.stop();
-    setPlayingBoth(false);
-  }, [setPlayingBoth]);
-
-  const toggle = useCallback(() => {
-    const player = playerRef.current;
-    if (!player) return;
-    if (playingRef.current) { stop(); return; }
-    // The same gate the Play button carries — a sheet with no voiceable chord
-    // has nothing to sound, and a key binding must not route around a disabled
-    // button.
-    if (!hasChords) return;
-    setPlayingBoth(true);
-    // play() resolves once playback has STARTED; an autoplay-policy failure
-    // lands here — reset the button rather than lying "playing".
-    Promise.resolve(player.play()).catch((err) => {
-      console.error(`🎸 Chord play-along failed to start: ${err.message}`);
-      setPlayingBoth(false);
-    });
-  }, [setPlayingBoth, stop, hasChords]);
-
-  // Timing-critical edits stop playback first (see the header note); the sync
-  // effect above then hands the new value to the now-idle player.
-  const stopIfPlaying = useCallback(() => {
-    if (playingRef.current) stop();
-  }, [stop]);
-
-  const setBpm = useCallback((next) => {
-    const clamped = clampBpm(next);
-    if (clamped == null) return;
-    stopIfPlaying();
-    setBpmState(clamped);
-    if (bpmKey) safeWriteStorage(bpmKey, String(clamped));
-  }, [stopIfPlaying, bpmKey]);
-
-  // Percent of the default reference tempo (the practice-slower control). A
-  // chord sheet has no written tempo, so DEFAULT_CHORD_TEMPO is the 100% mark.
-  const setBpmPercent = useCallback((percent) => {
-    setBpm(Math.round((DEFAULT_CHORD_TEMPO * percent) / 100));
-  }, [setBpm]);
-
   const setBeatsPerBar = useCallback((next) => {
     const n = Math.trunc(Number(next));
     if (!Number.isFinite(n) || n < CHORD_BEATS_MIN || n > CHORD_BEATS_MAX) return;
@@ -226,16 +135,6 @@ export default function useChordPlayer(text, { songId } = {}) {
     setBeatsPerBarState(n);
     if (beatsKey) safeWriteStorage(beatsKey, String(n));
   }, [stopIfPlaying, beatsKey]);
-
-  // Unparseable input is REJECTED rather than falling through to 0 — 0 is the
-  // legitimate "no count-in" choice, so a `|| 0` fallback would make a garbled
-  // value indistinguishable from that choice (and silently stop playback for it).
-  const setCountInBars = useCallback((next) => {
-    const n = Math.trunc(Number(next));
-    if (!Number.isFinite(n)) return;
-    stopIfPlaying();
-    setCountInBarsState(Math.max(0, Math.min(CHORD_COUNT_IN_MAX, n)));
-  }, [stopIfPlaying]);
 
   return {
     chordCount,

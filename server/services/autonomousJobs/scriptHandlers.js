@@ -11,7 +11,6 @@ import { join } from 'node:path'
 import { existsSync } from 'node:fs'
 import { DAY, PATHS, rmGuarded } from '../../lib/fileUtils.js'
 import { checkAndPrompt as autobiographyCheckAndPrompt } from '../autobiography.js'
-import { runGoalCheckIn } from '../goalCheckIn.js'
 import { getActiveAgentIds } from '../agent/agentState.js'
 import { buildProtectedSentinelAgentIds, sweepStaleDoneSentinels, checkoutDirsOf } from '../agent/agentSentinelSweep.js'
 import { runSelfDiagnostics } from './selfDiagnostics.js'
@@ -222,7 +221,6 @@ async function retireMergedBranches(app, getLiveProtectedIds) {
 const SCRIPT_HANDLERS = {
   'autobiography-prompt': autobiographyCheckAndPrompt,
   'agent-data-cleanup': agentDataCleanup,
-  'goal-check-in': runGoalCheckIn,
   // Daily self-diagnostics (#2464): reads task-learning per-category metrics and
   // files a single `monitoring`-labeled GitHub summary of failing self-healing
   // categories. Deterministic — no LLM calls (cold-bootstrap-safe).

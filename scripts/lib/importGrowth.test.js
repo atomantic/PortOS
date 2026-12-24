@@ -31,7 +31,6 @@ import {
   measureWorkingTree,
   measureWorkingTreeAsync,
   resolveImportGrowthBase,
-  resolveRepoSpecifier,
 } from './importGrowth.js';
 
 function sourceMap(files) {
@@ -538,14 +537,6 @@ describe('name-status parsing', () => {
 
   it('rejects a truncated rename record instead of guessing a path', () => {
     expect(() => basePathsToReadFromGit('R90\0server/old.js')).toThrow(/rename/);
-  });
-});
-
-describe('specifier resolution', () => {
-  it('keeps in-repo relative specifiers and drops ones that leave the repo', () => {
-    expect(resolveRepoSpecifier('server/lib/a.js', '../services/b.js')).toBe('server/services/b.js');
-    expect(resolveRepoSpecifier('server/a.js', '../../outside.js')).toBeNull();
-    expect(resolveRepoSpecifier('server/a.js', 'vitest')).toBeNull();
   });
 });
 

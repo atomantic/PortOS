@@ -90,6 +90,39 @@ describe('Hold last frame and the clip length (#24995)', () => {
     expect(screen.queryByRole('status')).not.toBeInTheDocument();
   });
 
+  it('offers to shorten the shot to what the clip covers, and only when the film can change length', () => {
+    const onShortenShot = vi.fn();
+    // A 3 s clip from its start leaves the 4 s shot 1 s short; at 24 fps the shot fits in 3 s.
+    clipPanel({ clipSec: 3, savedFinishing: {}, onShortenShot });
+    fireEvent.click(screen.getByRole('button', { name: 'Shorten shot to 3 s' }));
+    expect(onShortenShot).toHaveBeenCalledWith('door', 3);
+  });
+
+  it('fits the shot to the clip\'s exact frames, at the clip\'s speed', () => {
+    const onShortenShot = vi.fn();
+    // 3 s + 2 frames covers 74 frames of the 4 s shot; the 0.92 s shown must not cost a frame.
+    const { unmount } = render(<FilmTakesPromptPanel workId="w" shot={shot} take={{ name: 'Take 1', video: 'v.mp4', filename: 'v.mp4' }} choices={[]} shortfalls={new Map()}
+      changeTakes={vi.fn()} onTryFiles={vi.fn()} onGenerate={null} generateBlocked={false} clipSec={3 + 2 / 24} savedFinishing={{}}
+      onPatchFinishing={vi.fn()} onPreviewFinishing={vi.fn()} onSettleFinishing={vi.fn()} onShortenShot={onShortenShot} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Shorten shot to 3.08 s' }));
+    expect(onShortenShot).toHaveBeenLastCalledWith('door', 74 / 24);
+    unmount();
+    // At 48 fps (speedFps +24, 2x), 1 s into a 4 s clip leaves 3 s of source: 1.5 s of shot.
+    clipPanel({ clipSec: 4, savedFinishing: { clipStartSec: 1, speedFps: 24 }, onShortenShot });
+    fireEvent.click(screen.getByRole('button', { name: 'Shorten shot to 1.5 s' }));
+    expect(onShortenShot).toHaveBeenLastCalledWith('door', 1.5);
+  });
+
+  it('leaves out Shorten shot without a handler or once the last frame holds', () => {
+    const { unmount } = render(<FilmTakesPromptPanel workId="w" shot={shot} take={{ name: 'Take 1', video: 'v.mp4', filename: 'v.mp4' }} choices={[]} shortfalls={new Map()}
+      changeTakes={vi.fn()} onTryFiles={vi.fn()} onGenerate={null} generateBlocked={false} clipSec={3} savedFinishing={{ holdLastFrame: true }}
+      onPatchFinishing={vi.fn()} onPreviewFinishing={vi.fn()} onSettleFinishing={vi.fn()} onShortenShot={vi.fn()} />);
+    expect(screen.queryByRole('button', { name: /^Shorten shot/ })).toBeNull();
+    unmount();
+    clipPanel({ clipSec: 3, savedFinishing: {} });
+    expect(screen.queryByRole('button', { name: /^Shorten shot/ })).toBeNull();
+  });
+
   it('shows no length or warning while the clip length is unknown', () => {
     clipPanel({ clipSec: null, savedFinishing: { clipStartSec: 100 } });
     expect(screen.queryByText(/^of /)).not.toBeInTheDocument();

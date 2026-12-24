@@ -15,8 +15,9 @@
  * The journals.json store is OWNED by brainStorage (type `journals`, see
  * BRAIN_ENTITY_TYPES): writes go through brainStorage.upsertWithId so every
  * Daily Log edit lands in the brain sync log and federates to peers via the same
- * delta-log + LWW + tombstone pipeline as every other brain entity. This module
- * keeps the Daily-Log-specific concerns on top: date-keyed identity, segment
+ * delta-log + LWW + tombstone pipeline as every other brain entity, except that a
+ * day written on two machines independently is merged (dailyLogVersions.js). This
+ * module keeps the Daily-Log-specific concerns on top: date-keyed identity, segment
  * append semantics, the Obsidian mirror, and the bridge events the memory
  * vectorizer listens for. We must NOT write journals.json directly here anymore
  * — that would bypass the sync log and silently diverge peers again.
@@ -27,10 +28,11 @@ import { atomicWrite, ensureDir, readJSONFile, PATHS } from '../../lib/fileUtils
 import { createMutex } from '../../lib/asyncMutex.js';
 import { createSettingsStore } from '../../lib/settingsStore.js';
 import { ServerError } from '../../lib/errorHandler.js';
-import { hasMarkedSection, replaceMarkedSection } from '../../lib/markedSection.js';
+import { replaceMarkedSection } from '../../lib/markedSection.js';
+import { dailyLogSegments, describeDailyLogWrite, withoutAutoSections } from '../../lib/brain/dailyLogVersions.js';
 import { removeDailyLogFromNote, writeDailyLogNote } from '../../lib/brain/dailyLogNote.js';
 import * as brainStorage from './brainStorage.js';
-import { brainEvents, now } from './brainStorage.js';
+import { brainEvents } from './brainStorage.js';
 import * as obsidian from '../obsidian.js';
 import { todayInTimezone } from '../../lib/timezone.js';
 import { getUserTimezone } from '../userTimezone.js';
@@ -158,7 +160,7 @@ async function saveObsidianLocations() {
 
 // Daily Log entries are keyed by calendar date in the entity store, so the
 // record id IS the date — that's what lets two peers editing the same day
-// converge (LWW on one record) instead of forking into per-machine uuids.
+// converge on one record instead of forking into per-machine uuids.
 // Reads merge the local Obsidian location back onto the entry so callers
 // (summaries, UI, delete) still see obsidianPath/obsidianVaultId, even though
 // those fields live in the non-synced sidecar.
@@ -172,7 +174,8 @@ async function getEntry(date) {
 // Transform the fresh entry under brainStorage's per-record write lock, shared
 // with peer applies. A local-only mutex cannot protect a snapshot read before
 // this queue: an accepted peer edit could otherwise be overwritten by it.
-// Returning null leaves the entry unchanged. The inner `id` AND the
+// Returning null leaves the entry unchanged. `write` ({ by, at }) names this
+// write; a new segment carries it. The inner `id` AND the
 // machine-local Obsidian fields are stripped before storage: the map key IS the
 // id (so an inner `id` would be redundant and pollute the synced record /
 // reconcile checksum), and obsidianPath/obsidianVaultId must never federate
@@ -181,12 +184,12 @@ async function getEntry(date) {
 // with the segment, journals:appended, etc.) right after, and we don't want the
 // generic brainStorage `journals:upserted` to double-fire.
 async function putEntry(date, transform) {
-  const saved = await brainStorage.upsertWithId('journals', date, async (existing) => {
+  const saved = await brainStorage.upsertWithId('journals', date, async (existing, write) => {
     const loc = await getObsidianLocation(date);
-    const entry = await transform(existing ? { ...existing, ...loc } : null);
+    const entry = await transform(existing ? { ...existing, ...loc } : null, write);
     if (!entry) return null;
     const { id: _id, obsidianPath: _op, obsidianVaultId: _ov, ...rest } = entry;
-    return rest;
+    return describeDailyLogWrite(rest, existing, write);
   }, { emitEvent: false });
   if (!saved) return null;
   // Re-attach the local location so the returned entry shape is unchanged for callers.
@@ -335,7 +338,7 @@ function scheduleObsidianSync(entry) {
  */
 export async function setJournalContent(date, content, { ifMatchUpdatedAt } = {}) {
   if (!isIsoDate(date)) throw new Error(`invalid date: ${date}`);
-  const entry = await storeMutex(() => putEntry(date, (existing) => {
+  const entry = await storeMutex(() => putEntry(date, (existing, write) => {
     // Precondition: a full rewrite based on a known updatedAt must not clobber
     // a concurrent append (voice dictation is the common case — the client
     // autosave and the append share the same day key). When the on-disk entry
@@ -356,16 +359,16 @@ export async function setJournalContent(date, content, { ifMatchUpdatedAt } = {}
       });
     }
     const clean = content || '';
-    const next = {
+    const text = withoutAutoSections(clean);
+    return {
       ...(existing || newEntry(date)),
       content: clean,
       // Full replace invalidates the old segment history: the user rewrote the
       // whole day, so segment metadata (counts, per-line sources, timestamps)
       // would otherwise drift from what's actually stored in `content`. Collapse
       // to a single 'edit' segment that represents the rewrite.
-      segments: clean ? [{ text: clean, at: now(), source: 'edit' }] : [],
+      segments: text ? [{ text, source: 'edit', ...write }] : [],
     };
-    return next;
   }));
   scheduleObsidianSync(entry);
   // Per-entry event so downstream syncers (memory bridge) can update the
@@ -393,12 +396,12 @@ export async function appendJournal(date, text, { source = 'text' } = {}) {
 
   const { entry, segment } = await storeMutex(async () => {
     let segmentLocal;
-    const saved = await putEntry(date, (existing) => {
+    const saved = await putEntry(date, (existing, write) => {
       const base = existing || newEntry(date);
-      segmentLocal = { text: clean, at: now(), source: segmentSource };
+      segmentLocal = { text: clean, source: segmentSource, ...write };
       return {
         ...base,
-        segments: [...(Array.isArray(base.segments) ? base.segments : []), segmentLocal],
+        segments: [...dailyLogSegments(base), segmentLocal],
         content: base.content
           ? `${base.content.trimEnd()}\n\n${clean}`
           : clean,
@@ -423,9 +426,8 @@ export async function appendJournal(date, text, { source = 'text' } = {}) {
  * so a re-run replaces just the auto section and typed/dictated text stays
  * primary. Passing an empty `body` removes the section.
  *
- * A full rewrite (setJournalContent) stores the whole day, section included, as
- * one 'edit' segment. That copy is updated too, so removed text does not stay in
- * the record and sync to the user's other machines.
+ * Older days can hold a copy of the section in a segment. It goes too, so removed
+ * text does not stay in the record and sync to the user's other machines.
  *
  * Rides the same brainStorage.upsertWithId path as every other journal write
  * (via putEntry), so the edit federates + re-embeds through brainMemoryBridge.
@@ -438,21 +440,16 @@ export async function upsertAutoSection(date, body, markers) {
   const entry = await storeMutex(() => putEntry(date, (existing) => {
     const base = existing || newEntry(date);
     const nextContent = replaceMarkedSection(base.content || '', body, markers);
-    const segments = Array.isArray(base.segments) ? base.segments : [];
-    const nextSegments = segments
-      .map((segment) => (hasMarkedSection(segment?.text, markers)
-        ? { ...segment, text: replaceMarkedSection(segment.text, body, markers) }
-        : segment))
-      .filter((segment, i) => segment === segments[i] || segment.text);
-    const sameSegments = nextSegments.length === segments.length
-      && nextSegments.every((segment, i) => segment?.text === segments[i]?.text);
+    const segments = dailyLogSegments(base);
+    const sameSegments = segments.length === base.segments?.length
+      && segments.every((segment, i) => segment.text === base.segments[i]?.text);
     // Idempotent re-run against an unchanged day: skip the write, sync-log
     // append, and Obsidian round-trip entirely.
     if (existing && sameSegments && nextContent === (base.content || '')) return null;
     // Nothing to persist: no prior entry and the draft produced no section.
     if (!existing && !nextContent.trim()) return null;
     changed = true;
-    return { ...base, content: nextContent, ...(sameSegments ? {} : { segments: nextSegments }) };
+    return { ...base, content: nextContent, segments };
   }));
   if (!changed) return entry;
   scheduleObsidianSync(entry);

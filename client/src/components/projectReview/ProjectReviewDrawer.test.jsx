@@ -38,6 +38,16 @@ beforeEach(() => {
 });
 
 describe('ProjectReviewDrawer', () => {
+  it('draws a focus ring on every mode label, since the radio inside is visually hidden', async () => {
+    renderDrawer();
+    await screen.findByText('Vague clip prompt');
+    const radios = screen.getAllByRole('radio');
+    expect(radios.length).toBeGreaterThan(1);
+    for (const radio of radios) {
+      expect(radio.closest('label').className).toContain('has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-port-accent');
+    }
+  });
+
   it('requests a review on the picked model with the director\'s focus note', async () => {
     api.getProjectReviews.mockResolvedValue({ reviews: [] });
     api.requestProjectReview.mockResolvedValue({ review: { ...reported, id: 'prv-2', status: 'queued', findings: [], summary: '' } });

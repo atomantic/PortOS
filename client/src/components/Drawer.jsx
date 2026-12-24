@@ -196,8 +196,8 @@ export default function Drawer({
   // to portal into, and the containing-block trap is a layout concern that only
   // exists in a browser anyway.
   return (
-    <FocusTrapParent.Provider value={panelRef}>
+    <FocusTrapParent value={panelRef}>
       {typeof document === 'undefined' ? overlay : createPortal(overlay, document.body)}
-    </FocusTrapParent.Provider>
+    </FocusTrapParent>
   );
 }

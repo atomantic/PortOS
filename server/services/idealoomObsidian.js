@@ -496,7 +496,8 @@ const exportOne = async (vaultId, list, { recreateMissing = false } = {}) => {
     if (hashContent(pathResult.content) === hashContent(content)) {
       return { kind: 'skipped', reason: 'unchanged', notePath, id: list.id };
     }
-    const updated = await obsidian.updateNote(vaultId, notePath, content);
+    const updated = await obsidian.updateNote(vaultId, notePath, content, { ifMatch: hashContent(pathResult.content) });
+    if (updated?.error === 'NOTE_CHANGED') return { kind: 'skipped', reason: 'external-change', notePath };
     if (updated?.error === 'NOTE_EVICTED') return { kind: 'unavailable', reason: 'note-unavailable', notePath };
     if (updated?.error) return { kind: 'failed', reason: updated.error, notePath };
   } else if (pathResult.kind !== 'written') {

@@ -13,7 +13,7 @@ vi.mock('../../../services/apiThreejsModels.js', () => ({
 }));
 
 const renderPanel = (api, onChanged = vi.fn()) => {
-  render(<FilmApiContext.Provider value={api}><BlenderModelsPanel projectId="p1" onChanged={onChanged} /></FilmApiContext.Provider>);
+  render(<FilmApiContext value={api}><BlenderModelsPanel projectId="p1" onChanged={onChanged} /></FilmApiContext>);
   return onChanged;
 };
 

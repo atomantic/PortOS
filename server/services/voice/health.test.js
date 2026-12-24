@@ -4,7 +4,6 @@ import { join } from 'node:path';
 const mocks = vi.hoisted(() => ({
   existsSync: vi.fn(() => true),
   getVoiceConfig: vi.fn(),
-  expandPath: vi.fn((value) => value),
   voiceHome: vi.fn(() => '/voice'),
   readyState: vi.fn(() => 'loaded'),
   which: vi.fn(),
@@ -19,7 +18,6 @@ const mocks = vi.hoisted(() => ({
 vi.mock('node:fs', () => ({ existsSync: mocks.existsSync }));
 vi.mock('./config.js', () => ({
   getVoiceConfig: mocks.getVoiceConfig,
-  expandPath: mocks.expandPath,
   voiceHome: mocks.voiceHome,
   PIPER_BIN_NAME: 'piper.exe',
 }));

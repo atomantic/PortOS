@@ -242,12 +242,18 @@ describe('IdeaLoom Obsidian exchange', () => {
     obsidian.getNote.mockImplementation(async (_id, path) => path === importedPath
       ? { content: renderIdeaLoomMarkdown(list({ id: '0a1b2c3d-4e5f-4a6b-8c7d-8e9f0a1b2c3d' })) }
       : { error: 'NOTE_NOT_FOUND' });
-    obsidian.updateNote.mockResolvedValue({ path: importedPath });
+    obsidian.updateNote.mockResolvedValueOnce({ error: 'NOTE_CHANGED' }).mockResolvedValue({ path: importedPath });
     obsidian.createNote.mockResolvedValue({ path: 'created' });
+
+    // The note changes between the comparison and the write: it stays for the next import.
+    const refused = await exportToObsidian({ listId: '0a1b2c3d-4e5f-4a6b-8c7d-8e9f0a1b2c3d' });
+    expect(refused.counts.exported).toBe(0);
+    expect(refused.details.skipped).toMatchObject([{ reason: 'external-change' }]);
 
     const exported = await exportToObsidian({ listId: '0a1b2c3d-4e5f-4a6b-8c7d-8e9f0a1b2c3d' });
     expect(exported.counts.exported).toBe(1);
-    expect(obsidian.updateNote).toHaveBeenCalledWith('0f6c6a6f-8c16-4c7d-9a8b-2e2f6f2cb4d1', importedPath, expect.any(String));
+    expect(obsidian.updateNote).toHaveBeenLastCalledWith('0f6c6a6f-8c16-4c7d-9a8b-2e2f6f2cb4d1', importedPath, expect.any(String),
+      { ifMatch: createHash('sha256').update(renderIdeaLoomMarkdown(importedList), 'utf8').digest('hex') });
   });
 
   it('does not overwrite a note changed on both sides', async () => {

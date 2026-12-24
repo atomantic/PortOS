@@ -18,7 +18,7 @@ import { safeReadStorage, safeWriteStorage } from '../../../lib/safeStorage';
 
 // Per-device "last visit" marker. The widget shows agent activity that
 // completed since this timestamp; "Mark as seen" advances it to now. Kept in
-// localStorage (per the issue's while-away briefing slice) so there's no
+// localStorage (per the issue's while-away slice) so there's no
 // server-side presence state to migrate — it's intentionally per-browser.
 const LAST_SEEN_KEY = 'portos.whileAway.lastSeen';
 

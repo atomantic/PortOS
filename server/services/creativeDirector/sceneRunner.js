@@ -38,6 +38,7 @@ import { verifyVideoPlayable } from '../../lib/ffmpeg.js';
 import { isUncertainRenderError } from '../../lib/provider/remoteMediaJobPoll.js';
 import { musicVideoClipReferenceCapacity } from '../../lib/musicVideo/musicVideoConditioning.js';
 import { presetToRenderParams } from '../../lib/creative/creativeDirectorPresets.js';
+import { fitVideoParamsToModel } from '../../lib/video/fitVideoParams.js';
 import { decideSceneRetry, isMeteredBackend, sceneRetryLimit } from './sceneRetryPolicy.js';
 import { holdScene } from './sceneHolds.js';
 import { extractLastFrame, sampleEvaluationFrames } from '../videoGen/frameExtraction.js';
@@ -451,7 +452,13 @@ export async function runSceneRender(initialProject, initialScene) {
   let videoAttemptId;
   let renderAttempt = null;
   try {
-    const params = await buildContinuityRenderParams({ project, scene, settings, videoPin, useLocal, sceneParams });
+    let params = await buildContinuityRenderParams({ project, scene, settings, videoPin, useLocal, sceneParams });
+    // A routed render is negotiated with the machine that makes it, not fitted to this machine's model.
+    if (useLocal && !(await hasConfiguredMediaRoute('video'))) {
+      const { resolveVideoModelSelection } = await import('../videoGen/modelSelection.js');
+      const { model } = await resolveVideoModelSelection(params.modelId);
+      params = fitVideoParamsToModel(params, model, { coverSeconds: scene.durationSeconds });
+    }
     if (isVideoWorkspace) {
       const { enqueueVideoProductionJob } = await import('./videoExecution.js');
       const queued = await enqueueVideoProductionJob(project, { params, sceneId: scene.sceneId, workRevision });

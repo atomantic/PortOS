@@ -63,7 +63,6 @@ const { journalRecords, clock } = vi.hoisted(() => ({
 }));
 vi.mock('./brainStorage.js', () => ({
   brainEvents: { emit: vi.fn() },
-  now: () => '2026-04-17T12:00:00.000Z',
   getById: vi.fn(async (_type, id) => {
     const rec = journalRecords.get(id);
     return rec && !rec._deleted ? { id, ...rec } : null;
@@ -80,12 +79,12 @@ vi.mock('./brainStorage.js', () => ({
   upsertWithId: vi.fn(async (_type, id, record) => {
     const existing = journalRecords.get(id);
     const live = existing && !existing._deleted ? { id, ...existing } : null;
+    const stamp = `2026-04-17T12:00:${String(clock.n + 1).padStart(2, '0')}.000Z`;
     if (typeof record === 'function') {
-      record = await record(live);
+      record = await record(live, { by: 'local-instance', at: stamp });
       if (record == null) return live;
     }
     clock.n += 1;
-    const stamp = `2026-04-17T12:00:${String(clock.n).padStart(2, '0')}.000Z`;
     const stored = {
       ...record,
       createdAt: existing?.createdAt ?? stamp,

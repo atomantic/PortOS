@@ -470,7 +470,8 @@ export async function updateWith(type, id, fn) {
  * `update()` does). `emitEvent:false` lets a caller (e.g. brainJournal) emit its
  * own richer, bridge-shaped event instead of the generic one.
  * A function receives the fresh live `{ id, ...record }` (or null) INSIDE the
- * per-id queue and returns the full replacement. Returning null/undefined
+ * per-id queue, with this write's `{ by: instanceId, at: updatedAt }`, and
+ * returns the full replacement. Returning null/undefined
  * leaves storage, events and the sync log untouched and returns the live record.
  * Use this form for derived content and preconditions that must serialize with
  * peer applies as well as other local writes.
@@ -490,18 +491,21 @@ export async function upsertWithId(type, id, recordData, { emitEvent = true, cre
     // Test presence inside the queue so a peer or local write cannot race.
     if (createOnly && existing) return null;
     const live = existing && !isTombstone(existing) ? existing : null;
+    const timestamp = now();
+    // Local edits must outrank the version read inside this queue, even within
+    // one millisecond or after receiving a peer's faster clock.
+    const updatedAt = supersedingTimestamp(existing?.updatedAt, timestamp);
     const input = typeof recordData === 'function'
-      ? await recordData(live ? { id, ...live } : null)
+      ? await recordData(live ? { id, ...live } : null, { by: fallbackOrigin, at: updatedAt })
       : recordData;
     if (typeof recordData === 'function' && input == null) return live ? { id, ...live } : null;
-    const timestamp = now();
     const originInstanceId = live?.originInstanceId ?? fallbackOrigin;
 
     const record = {
       ...input,
       originInstanceId,
       createdAt: live?.createdAt ?? timestamp,
-      updatedAt: supersedingTimestamp(existing?.updatedAt, timestamp)
+      updatedAt
     };
 
     await store.saveOneNow(id, record);

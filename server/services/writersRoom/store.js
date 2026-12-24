@@ -221,6 +221,14 @@ function makeFileBackend() {
       return ids.filter((_, i) => isTombstoneBefore(manifests[i], olderThanMs));
     },
     pruneTombstonedWork: async (id, olderThanMs) => isTombstoneBefore(await loadManifest(id), olderThanMs),
+    listSoundtrackAudioNames: async () => {
+      const audio = ({ filename, label, durationSec }) => ({ filename: filename ?? null, label: label ?? null, durationSec: durationSec ?? null });
+      return (await loadLiveManifests())
+        .flatMap((work) => work.drafts ?? [])
+        .sort((a, b) => (a.createdAt || '').localeCompare(b.createdAt || '') || a.id.localeCompare(b.id))
+        .flatMap((draft) => draft.soundtrack?.tracks ?? [])
+        .map((track) => ({ ...audio(track), takes: (track.takes ?? []).map(audio) }));
+    },
     listDraftVersionsForCoherence: async () => {
       const ids = await listWorkDirIds();
       const out = [];
@@ -244,6 +252,7 @@ const DELEGATE_METHODS = [
   'readWork', 'listWorkIds', 'listWorks', 'listOrderedWorkIds', 'listWorkSummaries',
   'countWorks', 'writeWork', 'deleteWork', 'mergeWorksFromSync',
   'listPrunableWorkIds', 'pruneTombstonedWork', 'listDraftVersionsForCoherence',
+  'listSoundtrackAudioNames',
 ];
 
 const facade = createDualCollectionStore({

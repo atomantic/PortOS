@@ -105,7 +105,12 @@ export async function annotateMissingCheckouts(status) {
 }
 
 /** Counts and status without the per-row checkout and remote inventory arrays. */
-function summarizeOutcome({ remaining, remoteInventory, retired, ...rest }) {
+function summarizeOutcome({
+  remaining, remoteInventory, retired,
+  // Stored by older versions only; holds absolute host paths.
+  supersededSourceEvidence: _superseded,
+  ...rest
+}) {
   const rows = Array.isArray(remaining) ? remaining : null;
   return {
     ...rest,
