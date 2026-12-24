@@ -87,7 +87,7 @@ export const TimelineBlock = memo(function TimelineBlock({
     <div
       ref={setNodeRef}
       style={style}
-      className={`absolute inset-y-0 select-none group focus-within:z-10 ${corners} ${isDragging ? 'z-10' : ''} ${isMissing ? 'bg-port-error/20' : 'bg-port-card'}`}
+      className={`always-dark absolute inset-y-0 select-none group focus-within:z-10 ${corners} ${isDragging ? 'z-10' : ''} ${isMissing ? 'bg-port-error/20' : 'bg-port-card'}`}
     >
       {/* Enter clicks the native button; the keyboard sensor owns Space. */}
       <button
@@ -101,7 +101,6 @@ export const TimelineBlock = memo(function TimelineBlock({
         {thumbSrc && (
           <MediaImage thumbnail src={thumbSrc} alt="" draggable={false} className={`w-full h-full object-cover opacity-80 ${corners}`} />
         )}
-        {roomy && <span className="absolute inset-0 rounded-md bg-gradient-to-t from-black/70 via-transparent to-transparent pointer-events-none" />}
         <FadeRamp side="in" fadeSec={clip.fadeInSec} duration={dur} />
         <HoldTail holdSec={clip.holdSec} duration={dur} />
         <FadeRamp side="out" fadeSec={clip.fadeOutSec} duration={dur} />
@@ -113,7 +112,8 @@ export const TimelineBlock = memo(function TimelineBlock({
               : `${roomy ? 'border-2' : 'border'} border-port-border group-hover:border-port-accent/50`
         }`}
         />
-        <span className={roomy ? 'absolute bottom-1 left-1.5 right-1.5 text-[10px] text-white truncate font-medium' : 'sr-only'}>
+        {/* The name brings its own dark strip: a picture can be white, and the hold tail and the selection tint lie over it. */}
+        <span className={roomy ? 'absolute inset-x-0.5 bottom-0.5 rounded-b px-1 pb-0.5 pt-3 bg-gradient-to-t from-black/80 via-black/65 via-60% to-transparent text-[10px] text-white truncate font-medium' : 'sr-only'}>
           {caption}
         </span>
         <span className={roomy ? 'absolute top-1 left-1.5 text-[9px] port-media-overlay px-1 rounded' : 'sr-only'}>

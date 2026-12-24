@@ -4,6 +4,8 @@ import { BedAudio } from '../components/media/VideoTimelineLanes';
 import VideoTimelineTracks from '../components/media/VideoTimelineTracks';
 import { formatTimecode } from '../lib/formatters';
 import { assetUrl, bedAssetId, fadeMultiplier, overlayOpacityAt, segmentDuration, segmentStarts } from '../lib/videoTimelineModel';
+import { fitPxPerSec } from '../lib/musicVideoTimeline.js';
+import useContainerWidth from '../hooks/useContainerWidth.js';
 import useKeyCapture from '../hooks/useKeyCapture.js';
 import { useTimelinePlayback } from './useTimelinePlayback';
 
@@ -13,7 +15,11 @@ export default function VideoTimelineWorkspace({
   isSegmentMissing, isOverlayMissing, isBedMissing, bedName,
 }) {
   const { segments, overlays, audio } = lanes;
-  const [pxPerSec, setPxPerSec] = useState(60);
+  const [laneRef, lanesWidth] = useContainerWidth();
+  // The slider goes down to the whole cut in view. 0 stands for that end, so the cut stays in view when the window or its length changes.
+  const [zoom, setZoom] = useState(60);
+  const minZoom = Math.min(20, lanesWidth ? fitPxPerSec(lanesWidth, total) : 20);
+  const pxPerSec = Math.max(minZoom, zoom);
 
   const {
     t, playing, muted, seek, togglePlaying, toggleMuted,
@@ -172,10 +178,12 @@ export default function VideoTimelineWorkspace({
           <input
             id="timeline-zoom"
             type="range"
-            min={20}
+            min={minZoom}
             max={400}
+            step="any"
             value={pxPerSec}
-            onChange={(e) => setPxPerSec(Number(e.target.value))}
+            aria-valuetext={String(Math.round(pxPerSec))}
+            onChange={(e) => { const next = Number(e.target.value); setZoom(next <= minZoom ? 0 : next); }}
             className="w-20"
           />
         </label>
@@ -200,6 +208,7 @@ export default function VideoTimelineWorkspace({
         playing={playing}
         activeStartSec={activeStart}
         activeDurationSec={segmentDuration(activeSegment)}
+        laneRef={laneRef}
       />
     </div>
   );
