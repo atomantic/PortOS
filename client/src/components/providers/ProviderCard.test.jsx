@@ -384,6 +384,23 @@ describe('ProviderCard delete confirmation', () => {
     fireEvent.click(screen.getByRole('menuitem', { name: 'Delete' }));
     expect(screen.getByText(/Both its CLI and TUI modes are removed/)).toBeTruthy();
   });
+
+  const cliMode = wrapper({ id: 'opencode-cli', name: 'OpenCode CLI', type: 'cli' });
+  const tuiMode = wrapper({ id: 'opencode-tui', name: 'OpenCode TUI' });
+  const pair = { ...cliMode, executionModes: [{ id: 'opencode-cli' }, { id: 'opencode-tui' }] };
+  const pairProps = { providersById: { 'opencode-cli': cliMode, 'opencode-tui': tuiMode } };
+
+  it.each([
+    ['the default card', wrapper(), 'OpenCode OpenRouter TUI', { isDefault: true }, true],
+    ['another card', wrapper(), 'OpenCode OpenRouter TUI', {}, false],
+    ['a pair whose CLI mode is the default', pair, 'OpenCode', { ...pairProps, activeProviderId: 'opencode-cli' }, true],
+    ['a pair whose TUI mode is the default', pair, 'OpenCode', { ...pairProps, activeProviderId: 'opencode-tui' }, true],
+  ])('names the loss of the default when deleting %s only if it holds it', (_label, provider, name, props, warns) => {
+    renderDeletable(provider, props);
+    openMoreActions(name);
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Delete' }));
+    expect(Boolean(screen.queryByText(/This is your default provider\. Features without their own provider stop until you set another default\./))).toBe(warns);
+  });
 });
 
 describe('ProviderCard "Add interactive mode"', () => {

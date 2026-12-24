@@ -158,7 +158,7 @@ export default function ProviderCard({
             group, so the question has to say so. */}
         {confirmingDelete && (
           <InlineConfirmRow
-            question={`Delete ${displayName}?${unified ? ' Both its CLI and TUI modes are removed.' : ''} Its saved settings and model defaults are gone for good.`}
+            question={`Delete ${displayName}?${unified ? ' Both its CLI and TUI modes are removed.' : ''} Its saved settings and model defaults are gone for good.${isCardDefault ? ' This is your default provider. Features without their own provider stop until you set another default.' : ''}`}
             confirmText="Delete provider"
             autoFocus
             aria-label={`Confirm deleting ${displayName}`}

@@ -164,10 +164,9 @@ export function createProviderCrudService({
       const removed = (group || []).map(mode => mode.id);
       for (const modeId of removed) delete data.providers[modeId];
 
-      if (removed.includes(data.activeProvider)) {
-        const remaining = Object.keys(data.providers).filter((key) => !(data.providers[key].executionSourceProviderId || data.providers[key].executionSelectionRoot));
-        data.activeProvider = remaining.length > 0 ? remaining[0] : null;
-      }
+      // Which provider and account to run on is the user's choice, so a deleted
+      // default leaves none rather than being replaced.
+      if (removed.includes(data.activeProvider)) data.activeProvider = null;
 
       await saveProviders(data);
       return true;

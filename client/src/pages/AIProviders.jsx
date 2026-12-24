@@ -363,6 +363,7 @@ export default function AIProviders() {
     }
     providerListRevision.current.mutation += 1;
     setProviders(prev => prev.filter(p => p.id !== id));
+    setActiveProviderId(current => (current === id ? null : current));
   });
 
   // Complete a lone CLI provider into a CLI / TUI pair. A full `loadData()`
