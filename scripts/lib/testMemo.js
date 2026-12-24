@@ -57,13 +57,8 @@
  * either. Every unknown construct lands in one of those buckets rather than
  * silently narrowing the key.
  *
- * Related selection (`relatedTests`) reuses the records: a test with a
- * version 2 record (per-module digests) is selected through
- * `recordedReach`, which follows a lazy `import()` only where the record
- * cannot vouch for it; any other test through its full closure.
- *
- * The store is `testMemoStore.js`; selection and the summary line live in
- * `scripts/run-ci-tests.js`.
+ * The store is `testMemoStore.js`; the runner's plan and its summary line live
+ * in `testMemoRunner.js`.
  *
  * This file is the public facade. The implementation lives in `testMemo/`:
  * `constants.js` (tables), `tokens.js` (token helpers), `pathValues.js`
@@ -75,4 +70,4 @@
  */
 
 export { NEVER_MARKER, TEST_MEMO_NEVER, WORKSPACE_BASE_INPUTS, WORKSPACE_SETUP_ENTRIES } from './testMemo/constants.js';
-export { createDiskFs, createTestMemoAnalyzer, relatedTests } from './testMemo/analyzer.js';
+export { createDiskFs, createTestMemoAnalyzer } from './testMemo/analyzer.js';

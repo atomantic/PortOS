@@ -131,8 +131,8 @@ export const getAlwaysRunTests = (trackedFiles) => trackedFiles
   ? alwaysRunFrom(trackedFiles.filter(isGuardTest))
   : (alwaysRun ??= alwaysRunFrom(getGuardTests()));
 
-// The gate-tooling suites exercise CI/pregate machinery and spawn whole runs of it, so the test memo and the
-// nearest tests take one only for a change its closure reaches or one that touches a TOOLING_OWNER_RE path (#16798).
+// The gate-tooling suites exercise CI/pregate machinery and spawn whole runs of it, so the nearest tests take
+// one only for a change its closure reaches or one that touches a TOOLING_OWNER_RE path (#16798).
 // Every push to `main` runs all of them.
 // Before adding a file, audit its real-tree reads: each must sit under
 // TOOLING_OWNER_RE or inside the test's module closure. A test that asserts over

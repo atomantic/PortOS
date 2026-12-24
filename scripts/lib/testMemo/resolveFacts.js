@@ -73,7 +73,6 @@ export function factsFor(a, rel) {
     modules: new Set(), // import edges: narrowed to what a green run loaded by the recorded key
     sideModules: new Set(), // JS read as text, spawned, loaded natively or as a worker: in every key with its closure
     mockOnly: new Set(), // modules only named by a vi.mock-style registration, which loads nothing by itself
-    lazyModules: new Set(), // modules only reached through a literal import(): followed for selection only where no current record vouches (`recordedReach`)
     dataModules: new Set(), // side modules only read as data (as text, or listed by a directory read); never spawned, required or run as a worker
     edgeTargets: new Set(), // every file a literal relative import, require or mock-import names, JS or not
     directoryInputs: new Set(),
@@ -187,7 +186,6 @@ function resolveEdges(r, edges) {
   const { a, rel, resolved } = r;
   const registered = new Set();
   const loaded = new Set();
-  const eager = new Set();
   for (const { spec, kind } of edges) {
     if (spec.startsWith('/')) { resolved.unresolvedEdges.push(`absolute specifier ${spec}`); continue; }
     if (spec.startsWith('.')) {
@@ -200,7 +198,6 @@ function resolveEdges(r, edges) {
         continue;
       }
       (kind === 'mock' ? registered : loaded).add(target);
-      (kind === 'dynamic' ? resolved.lazyModules : eager).add(target);
       if (kind !== 'mock') resolved.edgeTargets.add(target);
       // require() is a native load the Vite module runner never records.
       addFile(r, target, { edge: kind !== 'require' });
@@ -217,7 +214,6 @@ function resolveEdges(r, edges) {
   }
   for (const target of registered) if (!loaded.has(target) && resolved.modules.has(target)) resolved.mockOnly.add(target);
   resolved.mocked = registered;
-  for (const target of eager) resolved.lazyModules.delete(target);
 }
 
 function resolveCwdLiterals(r, cwdLiterals) {
@@ -256,7 +252,7 @@ function addFile(r, target, { edge = false, data = false } = {}) {
 
 function addDir(r, dirRel, walk, guessed = false, open = false, via = null, filter = null) {
   const { a, resolved } = r;
-  // An open read may land outside the prefix. `gather` carries that fact into keying and selection.
+  // An open read may land outside the prefix. `gather` carries that fact into the key.
   if (open) resolved.openReads.add(openReadReason(dirRel, via));
   if (localState(dirRel)) { resolved.localReads.push(dirRel); return; }
   if (ignoredInput(dirRel)) return;

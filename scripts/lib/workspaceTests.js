@@ -1,11 +1,10 @@
 /**
  * The test files each Vitest workspace collects, enumerated without Vitest.
  *
- * `scripts/run-ci-tests.js` needs the explicit set a `full` plan runs and the
- * candidate set a `related` plan selects from, before Vitest starts. The
- * globs live here and the workspace configs import them, so the runner and
- * the config cannot disagree; `workspaceTests.test.js` pins the enumeration
- * against `vitest list` as well.
+ * `scripts/run-ci-tests.js` needs the explicit set a `full` plan runs before
+ * Vitest starts. The globs live here and the workspace configs import them, so
+ * the runner and the config cannot disagree; `workspaceTests.test.js` pins the
+ * enumeration against `vitest list` as well.
  *
  * Paths are workspace-relative posix (`lib/x.test.js`, `../scripts/x.test.js`),
  * the form the configs and the runner selection file use. `toRepoPath` /

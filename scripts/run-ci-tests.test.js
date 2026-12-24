@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { recordVitestDuration } from './lib/ciTestDiagnosticsFormat.js';
 import { extractCrashedTestFile, hasOtherTestFailures, planCrashRetry, repoRelativeFromCrashPath, spawnNpm } from './lib/ciNpmRunner.js';
-import { launcherDeadline, parseShard, requiresSourceFiles, shouldPublishTestMemo, shouldWarmTestChrome, toRunnerPath } from './run-ci-tests.js';
+import { launcherDeadline, parseShard, shouldPublishTestMemo, shouldWarmTestChrome, toRunnerPath } from './run-ci-tests.js';
 
 // Synthetic crash/retry cases must not print a fabricated crash as a real
 // Actions annotation. Duration/summary tests retain real I/O.
@@ -67,15 +67,6 @@ describe('recordVitestDuration', () => {
     process.env.GITHUB_STEP_SUMMARY = summaryPath;
     recordVitestDuration('server', 'full suite', Date.now() - 1500);
     expect(readFileSync(summaryPath, 'utf8')).toMatch(/^⏱ server full suite: 1\.\ds\n$/);
-  });
-});
-
-describe('requiresSourceFiles', () => {
-  it('fails closed only when related mode has no source selector', () => {
-    expect(requiresSourceFiles('related', [])).toBe(true);
-    expect(requiresSourceFiles('related', ['server/services/auth.js'])).toBe(false);
-    expect(requiresSourceFiles('files', [])).toBe(false);
-    expect(requiresSourceFiles('full', [])).toBe(false);
   });
 });
 

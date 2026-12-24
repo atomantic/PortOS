@@ -1,5 +1,4 @@
 import { spawnSync } from 'node:child_process';
-import { writeFileSync } from 'node:fs';
 import { delimiter, join } from 'node:path';
 import { expect, it } from 'vitest';
 import { toWorkspacePath } from './lib/workspaceTests.js';
@@ -10,11 +9,9 @@ import { createRunnerSandbox } from './lib/runCiTestsFixture.js';
 
 it('classifies runner selections for local Vitest admission using their original mode', async () => {
   const selected = 'server/lib/selected.test.js';
-  const source = 'server/lib/selected.js';
   const other = 'server/lib/other.test.js';
-  const { scratch, repo } = await createRunnerSandbox([selected, source, other]);
+  const { scratch, repo } = await createRunnerSandbox([selected, other]);
   try {
-    writeFileSync(join(repo, selected), "import './selected.js';\n");
     const setupUrl = new URL('./vitestTempRootSetup.js', import.meta.url).href;
     installFakeNpm(scratch, `
       const fs = require('node:fs');
@@ -23,18 +20,18 @@ it('classifies runner selections for local Vitest admission using their original
         console.log('ADMISSION ' + JSON.stringify({ include, focused: isFocusedRun({ _cliFilters: [] }) }));
       });
     `);
-    for (const [mode, shard, files, sources, focused] of [
-      ['files', '', [selected], [], true],
-      ['related', '', [], [source], true],
-      ['files', '1/2', [selected, other], [], false],
-      ['full', '1/2', [], [], false],
+    const launch = (mode, shard, files) => spawnSync(process.execPath, [join(repo, 'scripts/run-ci-tests.js'), 'server'], {
+      cwd: repo, encoding: 'utf8', timeout: 30_000,
+      env: { ...process.env, PATH: `${scratch}${delimiter}${process.env.PATH}`,
+        CI_TEST_MODE: mode, CI_SHARD: shard, PORTOS_TEST_MEMO: 'off', PORTOS_CI_TEST_FOCUSED: '1',
+        CI_TEST_FILES: JSON.stringify(files) },
+    });
+    for (const [mode, shard, files, focused] of [
+      ['files', '', [selected], true],
+      ['files', '1/2', [selected, other], false],
+      ['full', '1/2', [], false],
     ]) {
-      const result = spawnSync(process.execPath, [join(repo, 'scripts/run-ci-tests.js'), 'server'], {
-        cwd: repo, encoding: 'utf8', timeout: 30_000,
-        env: { ...process.env, PATH: `${scratch}${delimiter}${process.env.PATH}`,
-          CI_TEST_MODE: mode, CI_SHARD: shard, PORTOS_TEST_MEMO: 'off', PORTOS_CI_TEST_FOCUSED: '1',
-          CI_TEST_FILES: JSON.stringify(files), CI_TEST_SOURCES: JSON.stringify(sources) },
-      });
+      const result = launch(mode, shard, files);
       expect(result.error).toBeUndefined();
       expect(result.status, result.stderr).toBe(0);
       const evidence = result.stdout.split('\n').find(line => line.startsWith('ADMISSION '));
@@ -44,6 +41,10 @@ it('classifies runner selections for local Vitest admission using their original
       expect(admission.include).toHaveLength(1);
       if (focused) expect(admission.include).toEqual(['lib/selected.test.js']);
     }
+    // A mode the runner does not know stops the job instead of passing with nothing run.
+    const unknown = launch('changed', '', [selected]);
+    expect(unknown.status).toBe(2);
+    expect(unknown.stderr).toContain('Unsupported CI test mode: changed');
   } finally {
     await destroyGitSandbox(scratch);
   }
@@ -56,7 +57,7 @@ it('keeps explicit browser selectors with their owner', async () => {
   const run = ({ owner, files }) => spawnSync(process.execPath, [join(root, 'scripts/run-ci-tests.js'), 'server'], {
     cwd: root, encoding: 'utf8', timeout: 10000,
     env: { ...process.env, PATH: `${fixture}${delimiter}${process.env.PATH}`, CI_SHARD: '',
-      CI_TEST_MODE: 'files', CI_TEST_FILES: JSON.stringify(files), CI_TEST_SOURCES: '[]',
+      CI_TEST_MODE: 'files', CI_TEST_FILES: JSON.stringify(files),
       CI: 'true', PORTOS_CI_BROWSER_OWNER: owner, PORTOS_BROWSER_TEST_PROFILE: undefined,
       PORTOS_TEST_MEMO: 'off', GITHUB_ENV: '', GITHUB_STEP_SUMMARY: '' },
   });
@@ -93,7 +94,7 @@ it('keeps explicit DB selectors with the DB runner (#13455)', async () => {
   const run = ({ files }) => spawnSync(process.execPath, [join(root, 'scripts/run-ci-tests.js'), 'server'], {
     cwd: root, encoding: 'utf8', timeout: 10000,
     env: { ...process.env, PATH: `${fixture}${delimiter}${process.env.PATH}`, CI_SHARD: '',
-      CI_TEST_MODE: 'files', CI_TEST_FILES: JSON.stringify(files), CI_TEST_SOURCES: '[]',
+      CI_TEST_MODE: 'files', CI_TEST_FILES: JSON.stringify(files),
       CI: 'true',
       PORTOS_TEST_MEMO: 'off', GITHUB_ENV: '', GITHUB_STEP_SUMMARY: '' },
   });

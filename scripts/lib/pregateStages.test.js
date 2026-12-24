@@ -52,23 +52,22 @@ describe('resolvePlanStages', () => {
 
   it('hands each runner the plan\'s own selector lists', () => {
     const [, , stage] = resolvePlanStages(planWith({
-      server: { mode: 'related', files: ['server/lib/a.test.js'], sources: ['server/lib/a.js'] },
+      server: { mode: 'files', files: ['server/lib/a.test.js', 'server/lib/b.test.js'] },
     }));
     expect(stage.script).toBe('run-ci-tests.js');
     expect(stage.args).toEqual(['server']);
     expect(stage.env).toEqual({
       PORTOS_CI_BROWSER_OWNER: 'unit',
       PORTOS_TEST_QUIET: '1',
-      CI_TEST_MODE: 'related',
-      CI_TEST_FILES: '["server/lib/a.test.js"]',
-      CI_TEST_SOURCES: '["server/lib/a.js"]',
+      CI_TEST_MODE: 'files',
+      CI_TEST_FILES: '["server/lib/a.test.js","server/lib/b.test.js"]',
     });
   });
 
   it('scans hidden content before lint and tests using the resolved base', () => {
     const stages = resolvePlanStages(planWith({
       lint: { mode: 'files', files: ['client/src/App.jsx'] },
-      client: { mode: 'files', files: ['client/src/App.test.jsx'], sources: [] },
+      client: { mode: 'files', files: ['client/src/App.test.jsx'] },
     }), { baseSha: 'resolved-base' });
     expect(stages.map((stage) => stage.name)).toEqual(['hidden-content scan', 'repository hygiene', 'client/server lint', 'server tests', 'client tests']);
     expect(stages[0]).toEqual({
@@ -91,8 +90,8 @@ describe('resolvePlanStages', () => {
 
   it('runs each focused structural guard once while retaining direct regressions in both workspaces', () => {
     const plan = planWith({
-      server: { mode: 'files', files: ['server/guard.test.js', 'server/service.test.js'], sources: [] },
-      client: { mode: 'files', files: ['client/src/guard.test.js'], sources: [] }
+      server: { mode: 'files', files: ['server/guard.test.js', 'server/service.test.js'] },
+      client: { mode: 'files', files: ['client/src/guard.test.js'] }
     });
     const guardPlan = {
       server: { files: ['server/guard.test.js'] },
@@ -119,7 +118,7 @@ describe('resolvePlanStages', () => {
       const restorePlatform = pinPlatform(platformName);
       delete process.env.CI;
       try {
-        return planPregateStages(planWith({ server: { mode: 'files', files, sources: [] } }), { options: DEFAULT_OPTIONS, downgraded: true }).stages;
+        return planPregateStages(planWith({ server: { mode: 'files', files } }), { options: DEFAULT_OPTIONS, downgraded: true }).stages;
       } finally {
         restorePlatform();
         if (ci === undefined) delete process.env.CI;
@@ -169,19 +168,17 @@ describe('resolvePlanStages', () => {
     });
   });
 
-  it.each(['related', 'full'])('runs shared guards before every costly %s stage without changing the broad selection', (mode) => {
+  it('runs shared guards before every costly stage of a full plan without changing its selection', () => {
     const tracked = ['server/lib/socketEventInventory.test.js', getAlwaysRunTests()[0], 'client/src/fooConventions.guard.test.js'];
     const plan = planWith({
-      server: { mode, files: tracked.slice(0, 2), sources: ['server/lib/helper.js'] },
-      client: { mode, files: tracked.slice(2), sources: [] },
+      server: { mode: 'full', files: tracked.slice(0, 2) },
+      client: { mode: 'full', files: tracked.slice(2) },
       lint: { mode: 'full', files: [] },
       build: true, smoke: true, db: true, browser: { files: BROWSER_SUITES.slice(0, 1) },
     });
     const stages = resolvePlanStages(plan, { guardPlan: downgradeFullPlan(plan, tracked, ['server/lib/helper.js', 'client/src/App.jsx']) });
-    // A full plan runs CI's shard split one shard per stage; related stays whole.
-    const unit = (scope) => mode === 'full'
-      ? Array.from({ length: FULL_SUITE_SHARDS[scope] }, (_, index) => `${scope} tests (shard ${index + 1}/${FULL_SUITE_SHARDS[scope]})`)
-      : [`${scope} tests`];
+    // A full plan runs CI's shard split one shard per stage.
+    const unit = (scope) => Array.from({ length: FULL_SUITE_SHARDS[scope] }, (_, index) => `${scope} tests (shard ${index + 1}/${FULL_SUITE_SHARDS[scope]})`);
     expect(stages.map(stage => stage.name)).toEqual([
       'hidden-content scan', 'repository hygiene', 'server structural guards', 'client structural guards',
       'client/server lint', 'workflow lint (actionlint)', 'shell lint (shellcheck)', 'python lint (ruff)', ...unit('server'), ...unit('client'), 'client build',
@@ -190,7 +187,7 @@ describe('resolvePlanStages', () => {
     for (const scope of ['server', 'client']) {
       for (const name of unit(scope)) {
         expect(stages.find(stage => stage.name === name).env).toMatchObject({
-          CI_TEST_MODE: mode, CI_TEST_FILES: JSON.stringify(plan[scope].files), CI_TEST_SOURCES: JSON.stringify(plan[scope].sources),
+          CI_TEST_MODE: 'full', CI_TEST_FILES: JSON.stringify(plan[scope].files),
         });
       }
     }
@@ -269,8 +266,8 @@ describe('describeBrowserSelection', () => {
 
 describe('full-suite unit shards', () => {
   const fullPlan = planWith({
-    server: { mode: 'full', files: [], sources: [] },
-    client: { mode: 'full', files: [], sources: [] },
+    server: { mode: 'full', files: [] },
+    client: { mode: 'full', files: [] },
     browser: { files: BROWSER_SUITES.slice(0, 1) },
   });
   const unitStages = (stages, scope) => stages.filter((stage) => stage.suite === scope && stage.script === 'run-ci-tests.js' && !stage.guard);
@@ -290,7 +287,7 @@ describe('full-suite unit shards', () => {
   });
 
   it('keeps scoped plans, guards and the browser stage on one unslice invocation', () => {
-    const scoped = resolvePlanStages(planWith({ server: { mode: 'related', files: [], sources: ['server/lib/a.js'] } }), { baseSha: 'base' });
+    const scoped = resolvePlanStages(planWith(), { baseSha: 'base' });
     expect(unitStages(scoped, 'server')).toHaveLength(1);
     const browser = resolvePlanStages(fullPlan, { baseSha: 'base' }).find((stage) => stage.suite === 'browser');
     expect(browser.env).toHaveProperty('CI_SHARD', undefined);
@@ -306,7 +303,7 @@ describe('full-suite unit shards', () => {
 describe('resource suite stages', () => {
   const fullPlan = planWith({
     lint: { mode: 'full', files: [] },
-    client: { mode: 'files', files: ['client/src/App.test.jsx'], sources: [] },
+    client: { mode: 'files', files: ['client/src/App.test.jsx'] },
     browser: { files: BROWSER_SUITES.slice(0, 2) },
     db: true, build: true, smoke: true,
   });
@@ -341,7 +338,6 @@ describe('resource suite stages', () => {
     expect(browser.env).toEqual({
       CI_TEST_MODE: 'files',
       CI_TEST_FILES: JSON.stringify(BROWSER_SUITES.slice(0, 2)),
-      CI_TEST_SOURCES: '[]',
       PORTOS_BROWSER_TEST_PROFILE: 'smoke',
       PORTOS_REQUIRE_BROWSER_SUITES: '1',
       PORTOS_TEST_QUIET: '1',

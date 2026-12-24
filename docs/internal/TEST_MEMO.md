@@ -64,9 +64,9 @@ store. A missing, corrupt, incompatible or untrusted record executes the
 suite. The report combines matching memo hits and executed verdicts for
 the selected head.
 
-## Related selection
+## Selection and shards
 
-[CI selection](GITHUB_ACTIONS.md#test-selection) finds affected suites.
-Shards partition the planned files. Memo reuse applies within that set
-while preserving shard or browser-project identity where it affects the
-run. Its absence cannot reduce required coverage.
+[CI selection](GITHUB_ACTIONS.md#test-selection) picks the test files and
+shards partition them. The memo only skips files within that set while
+preserving shard or browser-project identity where it affects the run. Its
+absence cannot reduce required coverage.

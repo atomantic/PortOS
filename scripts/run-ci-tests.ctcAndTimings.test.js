@@ -11,12 +11,11 @@ import { numpyVenvSuites } from './run-ci-tests.js';
 const execFileAsync = promisify(execFile);
 
 describe('ci.yml shard wiring', () => {
-  it('requires NumPy and ffmpeg in related, explicit and full plans on their owning shard', async () => {
+  it('requires NumPy and ffmpeg in explicit and full plans on their owning shard', async () => {
     const fixture = mkdtempSync(join(tmpdir(), 'portos-check-tools-'));
     const ctc = 'scripts/ml/align_lyrics_ctc.test.js';
     const media = 'server/lib/video/clipTravel.test.js';
     try {
-      const sources = ['server/lib/testHelper.js'];
       let probeIndex = 0;
       // Full shards picked from the real partition: one that owns a media suite
       // and no CTC suite (CI's four co-locate them), and one that owns neither.
@@ -30,57 +29,47 @@ describe('ci.yml shard wiring', () => {
         }
         throw new Error('no such shard in the server partition');
       };
-      const mediaOnlyShard = shardOwning(held => held.length > 0 && !held.some(suite => numpyVenvSuites('related').includes(suite)));
+      const mediaOnlyShard = shardOwning(held => held.length > 0 && !held.some(suite => numpyVenvSuites('files').includes(suite)));
       const noVenvShard = shardOwning(held => held.length === 0);
-      const toolsFor = async (mode, files, sources = [], shard = '1/1') => {
+      const toolsFor = async (mode, files, shard = '1/1') => {
         const output = join(fixture, `github_output-${probeIndex++}`);
         writeFileSync(output, '');
         await execFileAsync(process.execPath, [join(import.meta.dirname, 'run-ci-tests.js'), 'server', '--check-tools'], {
-          env: { ...process.env, CI_TEST_MODE: mode, CI_TEST_FILES: JSON.stringify(files), CI_TEST_SOURCES: JSON.stringify(sources),
+          env: { ...process.env, CI_TEST_MODE: mode, CI_TEST_FILES: JSON.stringify(files),
             CI_SHARD: shard, GITHUB_OUTPUT: output, PORTOS_TEST_MEMO: 'off', PORTOS_CI_BROWSER_OWNER: 'unit', PORTOS_BROWSER_TEST_PROFILE: undefined },
         });
         return Object.fromEntries(readFileSync(output, 'utf8').trim().split('\n').map(line => line.split('=')));
       };
       const requiresNumpy = async (...args) => `required=${(await toolsFor(...args)).numpy}`;
       const results = await Promise.allSettled([
-        requiresNumpy('related', [ctc], sources),
-        requiresNumpy('related', [], sources),
-        // Related reach decides, not the candidate inventory: an unrelated source needs no venv (#24007).
-        requiresNumpy('related', [], ['server/routes/health.js']),
         requiresNumpy('files', [ctc]),
         requiresNumpy('files', ['scripts/ml/avatarforcing/avatarforcing.test.js']),
         requiresNumpy('files', ['scripts/run-ci-tests.test.js']),
         // The media suites are a full-run request: selecting one in a scoped run does not build the venv.
         requiresNumpy('files', ['scripts/ml/generate_wan22_cuda.test.js']),
-        requiresNumpy('full', [], [], mediaOnlyShard),
-        requiresNumpy('full', [], [], noVenvShard),
+        requiresNumpy('full', [], mediaOnlyShard),
+        requiresNumpy('full', [], noVenvShard),
         toolsFor('files', [media]).then(({ ffmpeg }) => `media=${ffmpeg}`),
         toolsFor('files', [ctc]).then(({ ffmpeg }) => `media=${ffmpeg}`),
-        toolsFor('related', [], ['server/lib/video/clipTravel.js']).then(({ ffmpeg }) => `media=${ffmpeg}`),
       ]);
       // Wait for all children before removing their independent output files.
       const values = results.map(result => {
         if (result.status === 'rejected') throw result.reason;
         return result.value;
       });
-      expect(values.slice(0, 7)).toEqual([
-        'required=true', 'required=true', 'required=false',
-        'required=true', 'required=true', 'required=false', 'required=false',
-      ]);
+      expect(values.slice(0, 4)).toEqual(['required=true', 'required=true', 'required=false', 'required=false']);
       // A full-plan shard requires the venv exactly when it owns a venv suite.
-      expect(values.slice(7, 9)).toEqual(['required=true', 'required=false']);
-      // Only a selection that reaches an ffmpeg-backed suite installs the tools.
-      expect(values.slice(9)).toEqual(['media=true', 'media=false', 'media=true']);
+      expect(values.slice(4, 6)).toEqual(['required=true', 'required=false']);
+      // Only a selection with an ffmpeg-backed suite installs the tools.
+      expect(values.slice(6)).toEqual(['media=true', 'media=false']);
     } finally {
       rmSync(fixture, { recursive: true, force: true });
     }
-    // Each related plan analyzes the real server workspace.
-  }, 600_000);
+  }, 120_000);
 
   it('asks for the venv for the media suites on full runs only (#25652)', () => {
     for (const suite of ['scripts/ml/_minimax_h3_mlx_history.test.js', 'scripts/ml/generate_wan22_cuda.test.js']) {
       expect(numpyVenvSuites('full')).toContain(suite);
-      expect(numpyVenvSuites('related')).not.toContain(suite);
       expect(numpyVenvSuites('files')).not.toContain(suite);
     }
     // A renamed suite would silently never be provisioned.
@@ -101,7 +90,7 @@ describe('ci.yml shard wiring', () => {
       const run = (file, expected) => spawnSync(process.execPath, [join(import.meta.dirname, 'run-ci-tests.js'), 'server'], {
         encoding: 'utf8', timeout: 30_000,
         env: { ...process.env, PATH: `${fixture}${delimiter}${process.env.PATH}`, CI_EXPECT_FFMPEG: expected, CI_TEST_MODE: 'files', CI_TEST_FILES: JSON.stringify([file]),
-          CI_TEST_SOURCES: '[]', CI_SHARD: '1/1', PORTOS_TEST_MEMO: 'off', GITHUB_ENV: '', GITHUB_STEP_SUMMARY: '' },
+          CI_SHARD: '1/1', PORTOS_TEST_MEMO: 'off', GITHUB_ENV: '', GITHUB_STEP_SUMMARY: '' },
       });
       const media = 'server/lib/video/clipTravel.test.js';
 
@@ -144,7 +133,7 @@ describe('ci.yml shard wiring', () => {
       const run = (fail) => spawnSync(process.execPath, [join(import.meta.dirname, 'run-ci-tests.js'), 'server'], {
         encoding: 'utf8', timeout: 30_000,
         env: { ...process.env, PATH: `${fixture}${delimiter}${process.env.PATH}`,
-          CI_TEST_MODE: 'files', CI_TEST_FILES: JSON.stringify(files), CI_TEST_SOURCES: '[]',
+          CI_TEST_MODE: 'files', CI_TEST_FILES: JSON.stringify(files),
           CI_SHARD: '1/1', PORTOS_TEST_MEMO: 'off', PORTOS_CI_TIMINGS_FILE: timingsPath,
           PORTOS_FAKE_FAIL: fail ? '1' : '0', CI_BASE_SHA: '', GITHUB_ENV: '', GITHUB_STEP_SUMMARY: '' },
       });

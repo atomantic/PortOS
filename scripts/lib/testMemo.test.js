@@ -1,9 +1,8 @@
-import { BASE, ENV, TREE, keyOf, memoryFs, options } from './testMemo.testFixtures.js';
-import { createHash } from 'node:crypto';
+import { BASE, ENV, TREE, keyOf, options } from './testMemo.testFixtures.js';
 import { describe, expect, it } from 'vitest';
 import { getAlwaysRunTests } from './ciPlanRules.js';
 import { DIRECTORY_INPUT_LIMIT } from './testMemo/constants.js';
-import { TEST_MEMO_NEVER, WORKSPACE_BASE_INPUTS, WORKSPACE_SETUP_ENTRIES, createTestMemoAnalyzer, relatedTests } from './testMemo.js';
+import { TEST_MEMO_NEVER } from './testMemo.js';
 import { computeTestMemoKeys } from './testMemo/analyzer.js';
 import { extractFileFacts } from './testMemo/fileFacts.js';
 
@@ -35,6 +34,17 @@ describe('floor key', () => {
     expect(keyOf(TREE, 'server/lib/a.test.js', { env: { ...ENV, PORTOS_TEST_QUIET: '1' } }).floor.key).not.toBe(baseline.floor.key);
     expect(keyOf(TREE, 'server/lib/a.test.js', { platform: 'win32' }).floor.key).not.toBe(baseline.floor.key);
     expect(keyOf(TREE, 'server/lib/a.test.js', { nodeVersion: '24.1.1' }).floor.key).not.toBe(baseline.floor.key);
+  });
+
+  it('keys a JSON file a module imports, also when the recorded run does not name it', () => {
+    const test = 'server/lib/a.test.js';
+    const tree = { ...TREE, 'server/lib/a.js': "import manifest from './manifest.json';\nexport const a = manifest;\n", 'server/lib/manifest.json': '{}' };
+    const keys = (files) => keyOf(files, test, { records: new Map([[test, [test, 'server/lib/a.js']]]) });
+    const before = keys(tree);
+    const after = keys({ ...tree, 'server/lib/manifest.json': '{"v":2}' });
+    expect(before.floor.memoizable && before.recorded.memoizable).toBe(true);
+    expect(after.floor.key).not.toBe(before.floor.key);
+    expect(after.recorded.key).not.toBe(before.recorded.key);
   });
 
   it('keys PORTOS_TEST_PYTHON only for a suite that reaches python (#24007)', () => {
@@ -248,16 +258,16 @@ describe('floor key', () => {
       expect(floor({ ...tooling, ...edited }).key).not.toBe(floor(tooling).key);
     });
 
-    it('selects the suite for a change anywhere in the tree, recorded or not', () => {
-      const keys = (extra = {}) => computeTestMemoKeys([one], options(files, { workspace: 'client', listFiles: () => tracked(files), ...extra }));
-      const digestOf = (rel) => createHash('sha256').update(files[rel]).digest('hex').slice(0, 16);
-      const recorded = keys({ records: new Map([[one, [one]]]), digests: new Map([[one, [digestOf(one)]]]) });
-      expect(recorded.get(one).narrowed).not.toBeNull();
-      for (const info of [keys(), recorded]) {
-        expect(relatedTests(info, ['client/src/components/C7.jsx'])).toEqual([one]);
-        expect(relatedTests(info, ['server/lib/navData.js'])).toEqual([one]);
-        expect(relatedTests(info, ['server/lib/unrelated.js'])).toEqual([]);
-      }
+    it('moves the recorded key with the tree as well', () => {
+      const recordedKey = (extra = {}) => {
+        const tree = { ...files, ...extra };
+        return computeTestMemoKeys([one], options(tree, { workspace: 'client', listFiles: () => tracked(tree), records: new Map([[one, [one]]]) })).get(one).recorded.key;
+      };
+      const before = recordedKey();
+      expect(before).not.toBeNull();
+      expect(recordedKey({ 'client/src/components/C7.jsx': 'export const C7 = 8;\n' })).not.toBe(before);
+      expect(recordedKey({ 'server/lib/navData.js': 'export const NAV = 2;\n' })).not.toBe(before);
+      expect(recordedKey({ 'server/lib/unrelated.js': 'export const unrelated = 2;\n' })).toBe(before);
     });
   });
 
@@ -367,20 +377,17 @@ describe('floor key', () => {
       }
     });
 
-    it('selects the suite for a change in a handed tree, recorded or not', () => {
-      const files = { ...SERVED, [test]: browserTest(handing) };
-      const digestOf = (rel) => createHash('sha256').update(files[rel]).digest('hex').slice(0, 16);
-      const recorded = computeTestMemoKeys([test], options(files, { records: new Map([[test, [test]]]), digests: new Map([[test, [digestOf(test)]]]) }));
-      expect(recorded.get(test).narrowed).not.toBeNull();
-      for (const info of [computeTestMemoKeys([test], options(files)), recorded]) {
-        expect(relatedTests(info, ['client/src/Panel.jsx'])).toEqual([test]);
-        expect(relatedTests(info, ['server/lib/static/player.js'])).toEqual([test]);
-        expect(relatedTests(info, ['server/lib/unrelated.js'])).toEqual([]);
-      }
+    it('moves the recorded key with a handed tree as well', () => {
+      const recordedKey = (extra = {}) => keyOf({ ...SERVED, ...extra, [test]: browserTest(handing) }, test, { records: new Map([[test, [test]]]) }).recorded.key;
+      const before = recordedKey();
+      expect(before).not.toBeNull();
+      expect(recordedKey({ 'client/src/Panel.jsx': 'export const Panel = 2;\n' })).not.toBe(before);
+      expect(recordedKey({ 'server/lib/static/player.js': 'export const play = 2;\n' })).not.toBe(before);
+      expect(recordedKey({ 'server/lib/unrelated.js': 'export const unrelated = 2;\n' })).toBe(before);
     });
 
     // #17616: a record of what the fixture's Vite server served stands in for the whole root,
-    // so an edit to a page the fixture never rendered neither moves its key nor selects it.
+    // so an edit to a page the fixture never rendered does not move its key.
     describe('narrowed to what a recorded fixture served', () => {
       const FIXTURE = 'fixture = await startBrowserFixture({ createServer, chromium, viteConfig: (temp) => ({ configFile: false, root: client }) });';
       const tree = {
@@ -399,14 +406,9 @@ describe('floor key', () => {
         [test]: browserTest(FIXTURE),
       };
       const served = { roots: ['client'], files: ['client/src/Panel.jsx', 'client/src/Panel.css', 'server/lib/nav.js'] };
-      const digestsOf = (files, modules) => modules.map((rel) => createHash('sha256').update(files[rel]).digest('hex').slice(0, 16));
-      const analyzed = (files, record = served, body = FIXTURE) => {
-        const withBody = { ...files, [test]: browserTest(body) };
-        return computeTestMemoKeys([test], options(withBody, {
-          records: new Map([[test, [test]]]), digests: new Map([[test, digestsOf(withBody, [test])]]), served: new Map(record ? [[test, record]] : []),
-        }));
-      };
-      const recordedKey = (files, record, body) => analyzed(files, record, body).get(test).recorded;
+      const recordedKey = (files, record = served, body = FIXTURE) => keyOf({ ...files, [test]: browserTest(body) }, test, {
+        records: new Map([[test, [test]]]), served: new Map(record ? [[test, record]] : []),
+      }).recorded;
       const edit = (rel) => ({ ...tree, [rel]: `${tree[rel] ?? ''}/* edited */\n` });
 
       it('keys the served graph and shared style inputs, and nothing else under the root', () => {
@@ -427,15 +429,6 @@ describe('floor key', () => {
         expect(baseline.key).not.toBe(recordedKey(tree, null).key);
       });
 
-      it('selects the suite only for a served or shared input when a narrowing record exists', () => {
-        const keys = analyzed(tree);
-        expect(keys.get(test).narrowed).not.toBeNull();
-        for (const rel of ['client/src/Panel.jsx', 'client/src/panelTokens.css', 'server/lib/nav.js', 'client/src/index.css', 'client/src/themes/tokens.js', 'client/postcss.config.js']) {
-          expect(relatedTests(keys, [rel]), rel).toEqual([test]);
-        }
-        expect(relatedTests(keys, ['client/src/pages/HtmlPages.jsx'])).toEqual([]);
-      });
-
       // #17893: ES6 shorthand `{ root }` is the same tool-rooting option as `{ root: root }`.
       it('narrows a shorthand { root } like root: root', () => {
         const SHORT = "const root = fileURLToPath(new URL('../../client', import.meta.url));\n" + FIXTURE.replace('root: client', 'root');
@@ -444,9 +437,6 @@ describe('floor key', () => {
         expect(baseline.memoizable).toBe(true);
         expect(recordedKey(edit('client/src/pages/HtmlPages.jsx'), served, SHORT).key).toBe(baseline.key);
         expect(recordedKey(edit('client/src/Panel.jsx'), served, SHORT).key).not.toBe(baseline.key);
-        const keys = analyzed(tree, served, SHORT);
-        expect(relatedTests(keys, ['client/src/pages/HtmlPages.jsx'])).toEqual([]);
-        expect(relatedTests(keys, ['client/src/Panel.jsx'])).toEqual([test]);
       });
 
       it('narrows suites using instrumented buildRecordedViteFixture, startRecordedViteServer and createRecordedStaticServer (#17894)', () => {
@@ -463,9 +453,6 @@ describe('floor key', () => {
           expect(baseline.memoizable, label).toBe(true);
           expect(recordedKey(edit('client/src/pages/HtmlPages.jsx'), served, body).key, label).toBe(baseline.key);
           expect(recordedKey(edit('client/src/Panel.jsx'), served, body).key, label).not.toBe(baseline.key);
-          const keys = analyzed(tree, served, body);
-          expect(relatedTests(keys, ['client/src/pages/HtmlPages.jsx']), label).toEqual([]);
-          expect(relatedTests(keys, ['client/src/Panel.jsx']), label).toEqual([test]);
         }
       });
 
@@ -482,8 +469,6 @@ describe('floor key', () => {
           'a served import.meta.glob': [{ ...served, files: [...served.files, 'client/src/routes.js'] }, FIXTURE],
         };
         for (const [label, [record, body]] of Object.entries(fallbacks)) {
-          const keys = analyzed({ ...tree, 'client/src/routes.js': "export const pages = import.meta.glob('./pages/*.jsx');\n" }, record, body);
-          expect(relatedTests(keys, ['client/src/pages/HtmlPages.jsx']), label).toEqual([test]);
           const globbed = { ...tree, 'client/src/routes.js': "export const pages = import.meta.glob('./pages/*.jsx');\n" };
           const changed = recordedKey({ ...globbed, 'client/src/pages/HtmlPages.jsx': 'export const HtmlPages = 2;\n' }, record, body);
           expect(changed.key, label).not.toBe(recordedKey(globbed, record, body).key);
@@ -514,36 +499,25 @@ describe('floor key', () => {
           [test]: delegatingTest,
         };
         const recordedModules = [test, fixtureRel];
-        const analyzer = createTestMemoAnalyzer({
-          fs: memoryFs(withFixture), workspaceRel: 'server', env: ENV, platform: 'linux', arch: 'x64', nodeVersion: '24.1.0',
+        const analyze = (files) => keyOf(files, test, {
+          records: new Map([[test, recordedModules]]), served: new Map([[test, served]]), readCoverage: true,
         });
-        const baseClosure = analyzer.workspaceBase(WORKSPACE_BASE_INPUTS.server, WORKSPACE_SETUP_ENTRIES.server);
-        const info = analyzer.analyzeTest(test, {
-          baseClosure,
-          recorded: recordedModules,
-          digests: digestsOf(withFixture, recordedModules),
-          served,
-          readCoverage: true,
-        });
+        const editedKey = (files, rel) => analyze({ ...files, [rel]: `${files[rel]}/* edited */\n` }).recorded.key;
+        const info = analyze(withFixture);
         expect(info.floor.memoizable).toBe(true);
         expect(info.floor.files.has('package.json')).toBe(true);
         expect(info.floor.directories.has('client')).toBe(true);
         expect(info.recorded.memoizable).toBe(true);
         expect(info.recorded.directories.has('client')).toBe(true);
-        expect(relatedTests(new Map([[test, info]]), ['client/src/Panel.jsx'])).toEqual([test]);
-        expect(relatedTests(new Map([[test, info]]), ['client/src/pages/HtmlPages.jsx'])).toEqual([]);
+        expect(editedKey(withFixture, 'client/src/Panel.jsx')).not.toBe(info.recorded.key);
+        expect(editedKey(withFixture, 'client/src/pages/HtmlPages.jsx')).toBe(info.recorded.key);
 
         // An uninstrumented server call inside the fixture helper forces fallback to the whole root.
         const unrecordedFixture = {
           ...withFixture,
           [fixtureRel]: `${fixtureSrc}\napp.use(express.static(client));\n`,
         };
-        const fallbackKeys = computeTestMemoKeys([test], options(unrecordedFixture, {
-          records: new Map([[test, recordedModules]]),
-          digests: new Map([[test, digestsOf(unrecordedFixture, recordedModules)]]),
-          served: new Map([[test, served]]),
-        }));
-        expect(relatedTests(fallbackKeys, ['client/src/pages/HtmlPages.jsx'])).toEqual([test]);
+        expect(editedKey(unrecordedFixture, 'client/src/pages/HtmlPages.jsx')).not.toBe(analyze(unrecordedFixture).recorded.key);
       });
     });
   });

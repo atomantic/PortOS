@@ -20,13 +20,6 @@ export const NEVER_MARKER = /^[ \t]*\/\/\s*test-memo:\s*never\b/m;
  */
 export const GIT_FIXTURE_MARKER = /^[ \t]*\/\/\s*test-memo:\s*git-fixture\b/m;
 
-/**
- * Hex characters of sha256 a v2 memo record keeps per loaded module. It only
- * detects that a module changed since the record (never authenticates), so
- * 64 bits is ample and keeps records small.
- */
-export const RECORD_DIGEST_LENGTH = 16;
-
 /** A literal directory input larger than this is "the tree", not an input. */
 export const DIRECTORY_INPUT_LIMIT = 400;
 

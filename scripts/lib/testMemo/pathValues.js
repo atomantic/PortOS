@@ -71,7 +71,7 @@ export const unfollowedPath = (value, member) => value.unfollowed ? value : { ..
  * such a path was keyed with before its literal directories were read: where
  * nothing bounds the variable part neither directory is proven, so where
  * such a path is not refused (the recorded key of a variable `import()`) both
- * are keyed rather than a narrower guess, and related selection reaches both.
+ * are keyed rather than a narrower guess.
  */
 function underLiteral(base, baseDir, piece, containment = piece) {
   const dir = piece.lit.slice(0, piece.lit.lastIndexOf('/') + 1);

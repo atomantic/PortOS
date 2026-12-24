@@ -3,26 +3,10 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import * as nodeFs from 'node:fs';
-import * as nodePath from 'node:path';
-import { computeTestMemoKeys } from './lib/testMemo/analyzer.js';
-import { createDiskFs, relatedTests } from './lib/testMemo.js';
 import { vitestShardSlice } from './lib/testMemoRunner.js';
 import { toWorkspacePath } from './lib/workspaceTests.js';
 import { getAlwaysRunTests } from './lib/ciPlanRules.js';
 import { REPORTING_NPM, installFakeNpm } from './lib/fakeNpmFixture.js';
-
-// Keep nested Vitest's own scratch under its separately owned pvt-* root,
-// just like the workspace configs; reporter diagnostics stay outside it.
-const FIXTURE_CONFIG = `
-  import { bootstrapVitestTempRoot } from ${JSON.stringify(new URL('./lib/vitestTempRoot.js', import.meta.url).href)};
-  // Beside the config, not in <fixture>/node_modules/.vite, so removing the fixture removes the cache.
-  const cacheDir = import.meta.dirname + '/.vitest-cache';
-  bootstrapVitestTempRoot();
-  export default { cacheDir,
-    test: { globals: true, maxWorkers: 1, testTimeout: 60000,
-    globalSetup: [${JSON.stringify(new URL('./vitestTempRootSetup.js', import.meta.url).href)}] } };
-`;
 
 // The fake npm process stands in for the Vitest worker and reports its empty
 // repository read set when dependency recording is active.
@@ -35,38 +19,32 @@ const FAKE_WORKER_READS = `
 `;
 
 it('hands Vitest the selection as a file, sliced by the runner for the matrix shard, never as --shard', () => {
-  const fixture = mkdtempSync(join(tmpdir(), 'portos-related-shard-'));
+  const fixture = mkdtempSync(join(tmpdir(), 'portos-files-shard-'));
   try {
     installFakeNpm(fixture, REPORTING_NPM);
     // The planner fans a large selection out (runnerShardCount in lib/ciPlanOutput.js), so
     // each shard must hand Vitest its slice rather than run the whole selection twice.
-    // Related mode reaches this same handoff after planTestMemo widens the
-    // selection; that union is pinned in lib/testMemoRunner.sharding.test.js and its
-    // parity with `vitest related` on the fixture graph below, without walking
-    // this whole repository's import graph here.
     const files = ['server/lib/example.test.js', 'scripts/example.test.js'];
-    for (const [mode, shard, sources, expected] of [
-      ['files', '', [], ['lib/example.test.js', '../scripts/example.test.js']],
+    for (const [shard, expected] of [
+      ['', ['lib/example.test.js', '../scripts/example.test.js']],
       // Two explicit files split three ways: shard 2 of 3 gets exactly one of them.
-      ['files', '2/3', [], [vitestShardSlice(files, { repoRoot: join(import.meta.dirname, '..'), scope: 'server', index: 2, count: 3 })].flat().map((rel) => toWorkspacePath('server', rel))],
+      ['2/3', [vitestShardSlice(files, { repoRoot: join(import.meta.dirname, '..'), scope: 'server', index: 2, count: 3 })].flat().map((rel) => toWorkspacePath('server', rel))],
     ]) {
       const result = spawnSync(process.execPath, [join(import.meta.dirname, 'run-ci-tests.js'), 'server'], {
         encoding: 'utf8', timeout: 120000,
         env: { ...process.env, PATH: `${fixture}${delimiter}${process.env.PATH}`,
-          CI_TEST_MODE: mode, CI_SHARD: shard, PORTOS_TEST_MEMO: 'off',
-          CI_TEST_SOURCES: JSON.stringify(sources),
+          CI_TEST_MODE: 'files', CI_SHARD: shard, PORTOS_TEST_MEMO: 'off',
           CI_TEST_FILES: JSON.stringify(files),
           GITHUB_ENV: '', GITHUB_STEP_SUMMARY: '' },
       });
       expect(result.error).toBeUndefined();
       expect(result.status, result.stderr).toBe(0);
       const { args, selection } = JSON.parse(result.stdout.split('\n').find(line => line.startsWith('{"args"')));
-      expect(args.slice(0, 5), mode).toEqual(['run', 'test:ci', '--prefix', 'server', '--']);
-      expect(args.some(arg => arg.startsWith('--shard')), mode).toBe(false);
-      expect(args, mode).not.toContain('--experimental.recordDependencies');
-      expect(selection.exclude, mode).toEqual([]);
-      expect(selection.include, `${mode} ${shard}`).toEqual(expect.arrayContaining(expected));
-      if (mode === 'files') expect(selection.include, shard).toHaveLength(expected.length);
+      expect(args.slice(0, 5), shard).toEqual(['run', 'test:ci', '--prefix', 'server', '--']);
+      expect(args.some(arg => arg.startsWith('--shard')), shard).toBe(false);
+      expect(args, shard).not.toContain('--experimental.recordDependencies');
+      expect(selection.exclude, shard).toEqual([]);
+      expect([...selection.include].sort(), shard).toEqual([...expected].sort());
     }
   } finally {
     rmSync(fixture, { recursive: true, force: true });
@@ -178,7 +156,7 @@ it('hands the DB plan, whole or by file, to the runner and reuses PR facts witho
       encoding: 'utf8', timeout: 120000,
       env: { ...process.env, PATH: `${fixture}${delimiter}${process.env.PATH}`, CI: '',
         // Exercise the full DB inventory path without analyzing all DB suites twice.
-        CI_TEST_MODE: 'full', CI_SHARD: '1/64', CI_TEST_FILES: '[]', CI_TEST_SOURCES: '[]',
+        CI_TEST_MODE: 'full', CI_SHARD: '1/64', CI_TEST_FILES: '[]',
         GITHUB_EVENT_NAME: 'pull_request', GITHUB_OUTPUT: output, GITHUB_ENV: '', GITHUB_STEP_SUMMARY: '',
         PORTOS_TEST_MEMO: '', PORTOS_TEST_MEMO_DIR: memoDir, PORTOS_TEST_MEMO_READ_DIRS: '',
         PORTOS_CI_PREPLANNED_RUN: preplanned, RUNNER_TEMP: fixture, ...env,
@@ -246,7 +224,7 @@ describe('test memo through the real runner', () => {
       const run = (extraEnv = {}) => spawnSync(process.execPath, [join(import.meta.dirname, 'run-ci-tests.js'), 'server'], {
         encoding: 'utf8', timeout: 120000,
         env: { ...process.env, PATH: `${fixture}${delimiter}${process.env.PATH}`,
-          CI_TEST_MODE: 'files', CI_TEST_FILES: JSON.stringify([test]), CI_TEST_SOURCES: '[]',
+          CI_TEST_MODE: 'files', CI_TEST_FILES: JSON.stringify([test]),
           // An inherited PORTOS_TEST_MEMO=off (a developer's shell, a recording run) must not turn this contract off,
           // and an inherited CI_SHARD (a matrix job) must not slice the one selected file away.
           PORTOS_TEST_MEMO: '', CI_SHARD: '', PORTOS_TEST_MEMO_DIR: memoDir, PORTOS_TEST_MEMO_VERBOSE: '1', GITHUB_ENV: '', GITHUB_STEP_SUMMARY: '', GITHUB_EVENT_NAME: 'push', ...extraEnv },
@@ -338,7 +316,7 @@ describe('test memo through the real runner', () => {
       const invoke = (args, extraEnv = {}) => spawnSync(process.execPath, [join(import.meta.dirname, 'run-ci-tests.js'), scope, ...args], {
         encoding: 'utf8', timeout: 120000,
         env: { ...process.env, PATH: `${fixture}${delimiter}${process.env.PATH}`,
-          CI_TEST_MODE: 'files', CI_TEST_FILES: JSON.stringify([test]), CI_TEST_SOURCES: '[]',
+          CI_TEST_MODE: 'files', CI_TEST_FILES: JSON.stringify([test]),
           PORTOS_TEST_MEMO: '', CI_SHARD: '', PORTOS_TEST_MEMO_DIR: memoDir,
           ...(scope === 'db' ? { PGDATABASE: 'portos_test', PORTOS_REQUIRE_DB: '1' } : {}),
           GITHUB_ENV: '', GITHUB_STEP_SUMMARY: '', GITHUB_OUTPUT: outputFile, GITHUB_EVENT_NAME: 'push', ...extraEnv },
@@ -380,37 +358,4 @@ describe('test memo through the real runner', () => {
       rmSync(fixture, { recursive: true, force: true });
     }
   }, 150_000);
-
-  it('selects the same files as `vitest related` on a fixture graph with a dynamic import', () => {
-    const fixture = mkdtempSync(join(tmpdir(), 'portos-related-parity-'));
-    try {
-      const host = join(fixture, 'host');
-      mkdirSync(host);
-      writeFileSync(join(fixture, 'vitest.config.mjs'), FIXTURE_CONFIG);
-      writeFileSync(join(fixture, 'a.js'), 'export const a = 1;\n');
-      writeFileSync(join(fixture, 'b.js'), "export const load = () => import('./c.js');\n");
-      writeFileSync(join(fixture, 'c.js'), 'export const c = 1;\n');
-      writeFileSync(join(fixture, 'a.test.js'), "import { a } from './a.js';\ntest('a', () => { expect(a).toBe(1); });\n");
-      writeFileSync(join(fixture, 'b.test.js'), "import { load } from './b.js';\ntest('b', async () => { expect((await load()).c).toBe(1); });\n");
-      writeFileSync(join(fixture, 'plain.test.js'), "test('plain', () => { expect(1).toBe(1); });\n");
-      // Vitest's JS entry through node: the .bin shim cannot be started by spawnSync on Windows.
-      const vitest = join(import.meta.dirname, '..', 'server', 'node_modules', 'vitest', 'vitest.mjs');
-      const env = { ...process.env, NODE_ENV: 'test', TMPDIR: host, TMP: host, TEMP: host, NODE_DISABLE_COMPILE_CACHE: '1', PORTOS_CI_TEST_SELECTION: '' };
-      delete env.PORTOS_TEST_TEMP_ROOT;
-      const viaVitest = (source) => {
-        const report = join(fixture, `${source}.json`);
-        const result = spawnSync(process.execPath, [vitest, 'related', `./${source}`, '--run', '--config', join(fixture, 'vitest.config.mjs'), '--root', fixture,
-          '--reporter=json', `--outputFile=${report}`, '--passWithNoTests'], { cwd: fixture, encoding: 'utf8', env, timeout: 60000 });
-        expect(result.error).toBeUndefined();
-        return JSON.parse(readFileSync(report, 'utf8')).testResults.map(suite => suite.name.replace(/\\/g, '/').split('/').pop()).sort();
-      };
-      const keys = computeTestMemoKeys(['a.test.js', 'b.test.js', 'plain.test.js'], { fs: createDiskFs(fixture, nodeFs, nodePath), workspace: '.', env: {} });
-      for (const source of ['a.js', 'b.js', 'c.js']) {
-        expect(relatedTests(keys, [source]).sort(), source).toEqual(viaVitest(source));
-      }
-      expect(relatedTests(keys, ['c.js'])).toEqual(['b.test.js']);
-    } finally {
-      rmSync(fixture, { recursive: true, force: true });
-    }
-  }, 120_000);
 });

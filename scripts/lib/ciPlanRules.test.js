@@ -58,7 +58,7 @@ describe('guards that every plan runs', () => {
   });
 
   it('leaves out a guard that does not exist, because Vitest fails on a selector it cannot find', () => {
-    expect(planFor(['docs/README.md']).server).toEqual({ mode: 'skip', files: [], sources: [] });
+    expect(planFor(['docs/README.md']).server).toEqual({ mode: 'skip', files: [] });
   });
 
   // A quality snapshot lands through its own pull request, and nothing in the checkout reads it.

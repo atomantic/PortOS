@@ -167,7 +167,7 @@ its holder exits or is killed, so a crashed run never holds one. A waiting run
 prints how long it waited. The wait is bounded (45 minutes, override with
 `PORTOS_TEST_SLOT_WAIT_MS`); afterwards the run proceeds unqueued with a
 warning. Hosted CI (`CI` set), focused runs (file filters, `related`,
-`--changed`, `-t`, `--project`, or unsharded runner `files` and `related` modes), watch
+`--changed`, `-t`, `--project`, or an unsharded runner `files` plan), watch
 mode, nested runs started by any local run (it marks its descendants whether or not it took a slot) and hosts without `lockf` never queue.
 Full-suite and sharded runner passes still queue when the launcher narrows the
 file list. File-scoped structural guard stages use the repository guard slot

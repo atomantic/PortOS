@@ -81,7 +81,7 @@ function relatedCommand(source) {
 const PROBE_FAILED_REMEDY = 'the prerequisite probe itself failed, which does not show anything is missing; rerun `npm run pregate`, and if it repeats diagnose Chrome startup/teardown before reinstalling anything';
 
 /** Does the plan select this suite at all? `browser` is a file list, the rest flags. */
-export function suiteSelected(plan, suite) {
+function suiteSelected(plan, suite) {
   return suite === 'browser' ? (plan.browser?.files?.length ?? 0) > 0 : Boolean(plan[suite]);
 }
 
@@ -255,7 +255,7 @@ export function resolvePlanStages(plan, { skipLint = false, baseSha, skip = {}, 
         name: `${scope} structural guards`, suite: scope, guard: true, files,
         sharedTestSlot: shareGuardSlot && files.some(file => SHARED_SLOT_GUARD_RUNNERS.includes(file)),
         script: 'run-ci-tests.js', args: [scope],
-        env: { ...scopeEnv[scope], ...base, CI_TEST_MODE: 'files', CI_TEST_FILES: JSON.stringify(files), CI_TEST_SOURCES: '[]' },
+        env: { ...scopeEnv[scope], ...base, CI_TEST_MODE: 'files', CI_TEST_FILES: JSON.stringify(files) },
       });
     }
   }
@@ -306,12 +306,12 @@ export function resolvePlanStages(plan, { skipLint = false, baseSha, skip = {}, 
     const scoped = plan[scope];
     if (scoped.mode === 'skip') return;
     // Exact local file plans already ran these guards above. Do not depend on
-    // the memo to suppress a second invocation of tree-scanning tests. Broad
-    // related/full plans retain their original selection and CI semantics.
+    // the memo to suppress a second invocation of tree-scanning tests. A full
+    // plan keeps its original selection and CI semantics.
     const files = scoped.mode === 'files'
       ? scoped.files.filter(file => !guardedFiles[scope].has(file))
       : scoped.files;
-    if (scoped.mode === 'files' && files.length === 0 && scoped.sources.length === 0) return;
+    if (scoped.mode === 'files' && files.length === 0) return;
     const stage = {
       name: `${scope} tests`,
       suite: scope,
@@ -322,7 +322,6 @@ export function resolvePlanStages(plan, { skipLint = false, baseSha, skip = {}, 
         ...scopeEnv[scope],
         CI_TEST_MODE: scoped.mode,
         CI_TEST_FILES: JSON.stringify(files),
-        CI_TEST_SOURCES: JSON.stringify(scoped.sources),
         // Same base the planner just used. The import-growth guard fails
         // closed without it; omitting it here would make pregate compare
         // against a different ref than CI.
@@ -363,7 +362,7 @@ export function resolvePlanStages(plan, { skipLint = false, baseSha, skip = {}, 
       script: 'run-ci-tests.js',
       args: ['client'],
       files: editedBrowser,
-      env: { CI_TEST_MODE: 'files', CI_TEST_FILES: JSON.stringify(editedBrowser), CI_TEST_SOURCES: '[]', CI_SHARD: undefined, ...base },
+      env: { CI_TEST_MODE: 'files', CI_TEST_FILES: JSON.stringify(editedBrowser), CI_SHARD: undefined, ...base },
     });
   }
 
@@ -384,7 +383,6 @@ export function resolvePlanStages(plan, { skipLint = false, baseSha, skip = {}, 
       env: {
         CI_TEST_MODE: 'files',
         CI_TEST_FILES: JSON.stringify(plan.browser.files),
-        CI_TEST_SOURCES: '[]',
         // The guards fail closed instead of skipping.
         PORTOS_BROWSER_TEST_PROFILE: 'smoke',
         PORTOS_REQUIRE_BROWSER_SUITES: '1',

@@ -27,7 +27,7 @@ export const CLIENT_FANOUT_TEST_FILES = 400;
 export const FULL_SUITE_SHARDS = { server: 4, client: 6, browser: FULL_BROWSER_SHARD_COUNT };
 // Pull requests and pushes skip the real-Chromium client suites, and the
 // happy-dom ones fit on two shards (docs/TESTING_STRATEGY.md).
-export const PR_CLIENT_SHARDS = 2;
+const PR_CLIENT_SHARDS = 2;
 
 /** Matrix values of `count` runners. */
 export const shardIndexes = (count) => Array.from({ length: count }, (_, index) => index + 1);
@@ -87,10 +87,8 @@ export function githubPlanOutput(plan) {
     reason: plan.reason.replace(/[`<>\r\n]+/g, ' '),
     server_mode: plan.server.mode,
     server_files: plan.server.files,
-    server_sources: plan.server.sources,
     client_mode: plan.client.mode,
     client_files: plan.client.files,
-    client_sources: plan.client.sources,
     skip_client_browser: !plan.native,
     browser_files: plan.browserFiles,
     windows_files: plan.windowsFiles,

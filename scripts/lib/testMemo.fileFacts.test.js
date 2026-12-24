@@ -119,7 +119,6 @@ describe('data-only JS files and bounded dynamic imports (#16902)', () => {
       'server/lib/a.test.js': "import { load } from './doc.js';\nexport const t = load;\n",
     };
     const first = analyze(baseFiles).get('server/lib/a.test.js');
-    expect(first.edgesResolved).toBe(true);
     expect(first.floor.memoizable).toBe(true);
     expect(first.floor.key).not.toBeNull();
 
@@ -144,7 +143,6 @@ describe('data-only JS files and bounded dynamic imports (#16902)', () => {
       'server/lib/a.test.js': "import { render } from './slashdoLoader.js';\nexport const t = render;\n",
     };
     const res = analyze(files).get('server/lib/a.test.js');
-    expect(res.edgesResolved).toBe(true);
     expect(res.floor.memoizable).toBe(true);
 
     const mocked = analyze({
@@ -204,7 +202,6 @@ describe('data-only JS files and bounded dynamic imports (#16902)', () => {
       ].join('\n'),
     };
     const first = analyze(files).get('server/lib/a.test.js');
-    expect(first.edgesResolved).toBe(true);
     expect(first.floor.memoizable).toBe(true);
     expect(first.floor.key).not.toBeNull();
 
