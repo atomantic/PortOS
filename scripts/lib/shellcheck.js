@@ -10,6 +10,7 @@
 import { spawnSync } from 'node:child_process';
 import { closeSync, openSync, readSync } from 'node:fs';
 import { join } from 'node:path';
+import { isCompositeActionFile } from './compositeActions.js';
 
 export const SHELL_FILE_RE = /\.sh$/;
 
@@ -62,7 +63,7 @@ function readFirstLine(filePath) {
 }
 
 /**
- * Repo-relative POSIX sh / bash files eligible for shellcheck.
+ * Repo-relative POSIX sh / bash scripts and composite actions eligible for shellcheck.
  *
  * Pure over path strings when `repoRoot` is omitted (matching `.sh` files and
  * known extensionless scripts). When `repoRoot` is given, existing `.sh` files
@@ -72,6 +73,7 @@ function readFirstLine(filePath) {
 export function selectShellFiles(repoFiles, { repoRoot } = {}) {
   return repoFiles.filter((path) => {
     if (EXCLUDED_SHELL_FILE_RE.test(path)) return false;
+    if (isCompositeActionFile(path)) return true;
     if (SHELL_FILE_RE.test(path)) {
       if (repoRoot) {
         const head = readFirstLine(join(repoRoot, path));
