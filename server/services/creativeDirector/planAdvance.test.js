@@ -582,6 +582,19 @@ describe('advanceAfterPlanStepSettled — executor', () => {
     if (stepStatus === 'blocked') expect(read().failureReason).toMatch(/may already be billed: render job-1 on fal\.ai/);
   });
 
+  it('tells the planner, and after the last round the user, why a render failed', async () => {
+    const read = makeStore(planProject([step('clip', { toolName: 'media_enqueueVideoJob' })]));
+    mockDispatch.mockResolvedValue({ ok: true, mode: 'execute', longRunning: true, result: { jobId: 'job-1' } });
+    mockListJobs.mockReturnValue([{ id: 'job-1', status: 'failed', params: { mode: 'text' }, error: 'The example model is not installed.' }]);
+    await advanceAfterPlanStepSettled('cd-1');
+    await vi.waitFor(() => expect(mockEnqueuePlanTask).toHaveBeenCalledOnce());
+    expect(read().plan.steps[0].result).toEqual({ jobId: 'job-1', jobStatus: 'failed', error: 'The example model is not installed.' });
+
+    const last = makeStore(planProject([], { plan: { steps: [step('clip', { toolName: 'media_enqueueVideoJob' })], replanRounds: 2 } }));
+    await advanceAfterPlanStepSettled('cd-1');
+    await vi.waitFor(() => expect(last()).toMatchObject({ status: 'paused', failureReason: expect.stringContaining('The example model is not installed.') }));
+  });
+
   it('ends a blocked step as done when a Retry in the Render Queue collects its render', async () => {
     const read = makeStore(planProject([step('clip', { toolName: 'media_enqueueVideoJob' })]));
     mockDispatch.mockResolvedValue({ ok: true, mode: 'execute', longRunning: true, result: { jobId: 'job-1' } });
