@@ -297,23 +297,6 @@ Phase 4 — Report:
     updatedAt: null
   },
   {
-    id: 'job-skill-curator',
-    name: 'Skill Curator',
-    description: 'Daily deterministic upkeep of agent-created local procedural skills: marks idle ones stale, then moves long-idle ones into data/skills/.archive/ (never deletes). Pinned, locked and job-referenced skills are skipped; every move is recorded in the reversible skill ledger. No AI calls.',
-    category: 'skill-curator',
-    interval: 'daily',
-    intervalMs: DAY,
-    scheduledTime: '04:30',
-    enabled: false,
-    priority: 'LOW',
-    type: 'script',
-    scriptHandler: 'skill-curator',
-    lastRun: null,
-    runCount: 0,
-    createdAt: null,
-    updatedAt: null
-  },
-  {
     id: 'job-self-diagnostics',
     name: 'Self-Diagnostics',
     description: 'Daily scan of CoS task-learning metrics. Surfaces any self-healing category with recorded failures (claim-work, layered-intelligence, etc.) into a single reusable GitHub summary issue marked `monitoring`, ordered by impact. Deterministic — no AI calls.',
@@ -568,9 +551,10 @@ function mergeWithDefaults(loaded) {
   // this filter is defense-in-depth against a lingering orphan (which, lacking a
   // SCRIPT_HANDLERS entry, would otherwise error on every scheduler fire).
   // `job-moltworld-exploration` went with the Moltworld integration once
-  // moltworld.io stopped accepting connections.
+  // moltworld.io stopped accepting connections. `job-skill-curator` went with the
+  // Agent Skills library (#25791).
   const countBefore = loaded.jobs.length
-  const retiredJobIds = new Set(['job-pr-reviewer', 'job-jira-sprint-manager', 'job-layered-intelligence', 'job-moltworld-exploration'])
+  const retiredJobIds = new Set(['job-pr-reviewer', 'job-jira-sprint-manager', 'job-layered-intelligence', 'job-moltworld-exploration', 'job-skill-curator'])
   loaded.jobs = loaded.jobs.filter(j => !retiredJobIds.has(j.id))
   let dirty = loaded.jobs.length !== countBefore
 

@@ -83,6 +83,14 @@ export const RETIRED_FEATURES = Object.freeze([
     dataDirs: Object.freeze(['brain/digests.jsonl', 'brain/reviews.jsonl']),
     tables: Object.freeze([]),
   }),
+  Object.freeze({
+    id: 'agent-skills',
+    label: 'Agent Skills library',
+    retiredIn: 'v10.0.0',
+    description: 'Procedural skills (SKILL.md directories) written by you or the Persistent Mind, with their usage record, archive and change history.',
+    dataDirs: Object.freeze(['skills']),
+    tables: Object.freeze([]),
+  }),
 ]);
 
 export const RETIRED_FEATURE_IDS = Object.freeze(RETIRED_FEATURES.map(({ id }) => id));
