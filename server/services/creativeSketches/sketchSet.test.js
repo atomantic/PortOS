@@ -378,6 +378,20 @@ describe('pausing or deleting a commission with a sketch set', () => {
     await vi.waitFor(() => expect(f.sketches.map(({ status }) => status)).toEqual(['queued', 'queued', 'ready', 'ready']));
   });
 
+  it('does not report a failed run when the pause left nothing to render', async () => {
+    f.reply = items('image');
+    const { id } = await createCommission({ ...input({ image: 1 }), enabled: true });
+    let answer;
+    f.run.mockImplementationOnce(() => new Promise(resolve => { answer = () => resolve({ text: f.reply }); }));
+    const run = runCommissionNow(id);
+    await vi.waitFor(() => expect(f.run).toHaveBeenCalled());
+    await updateCommission(id, { enabled: false });
+    await vi.waitFor(() => expect(f.stopped).toHaveBeenCalledWith(id));
+    answer();
+    expect(await run).toMatchObject({ status: 'completed', run: { status: 'completed', reason: expect.stringMatching(/paused/) } });
+    expect(f.sketches.map(({ status, failureReason }) => ({ status, failureReason }))).toEqual([canceled]);
+  });
+
   it('finishes the tune it is making and starts no other', async () => {
     f.reply = items('synth', 'synth');
     const { id } = await createCommission({ ...input({ synth: 2 }), enabled: true });
