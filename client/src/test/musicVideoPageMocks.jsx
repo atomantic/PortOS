@@ -15,6 +15,7 @@ import { expect, vi, beforeAll, beforeEach, afterEach } from 'vitest';
 import { render, screen, waitFor, fireEvent, within, act } from '@testing-library/react';
 import { MemoryRouter, Routes, Route, useNavigate, useLocation } from '../lib/router/index.js';
 import { mockApi } from './mockApi.js';
+import { MockEventSource } from './mockEventSource.js';
 import MusicVideo from '../pages/MusicVideo.jsx';
 import { locator } from './locator.js';
 import { modalDialog } from './musicVideoControls.js';
@@ -43,22 +44,6 @@ const PROJECT_NO_CLIP = {
   ...PROJECT_WITH_CLIP, id: 'mv-2', name: 'No Clips',
   scenes: [{ sceneId: 's1', order: 0, prompt: 'a', referenceImageId: 'img1', videoHistoryId: null }],
 };
-
-// The render job gets its own fixed state. The two independent YouTube-import
-// job slots (create form + detail-view track picker, #1945) each get a state
-// object keyed by their subscription URL (which encodes the jobId) — a single
-// shared state would leak one slot's terminal frame into the other's.
-const { sseState, ytSseStates, getYtSseState } = vi.hoisted(() => {
-  const states = new Map();
-  return {
-    sseState: { latest: null, closed: false, frames: [], isOpen: false },
-    ytSseStates: states,
-    getYtSseState: (url) => {
-      if (!states.has(url)) states.set(url, { latest: null, closed: false, frames: [], isOpen: false });
-      return states.get(url);
-    },
-  };
-});
 
 // This page suite exercises existing controls with production approvals already granted.
 // ProductionReviewPanel and route integration suites exercise the real approval refusals.
@@ -278,14 +263,6 @@ vi.mock('../services/apiTracks.js', (importOriginal) => mockApi(importOriginal, 
 vi.mock('../hooks/useSceneRenderLifecycle.js', () => ({
   default: () => ({ genScenes: {}, startScene: vi.fn(), clearScene: vi.fn(), trackJob: vi.fn() }),
 }));
-const TERMINAL_TYPES = new Set(['complete', 'canceled', 'cancelled', 'error']);
-vi.mock('../hooks/useSseProgress.js', () => ({
-  useSseProgress: (url) => {
-    if (!url) return { latest: null, closed: false, frames: [], isOpen: false };
-    return url.includes('/tracks/import/') ? getYtSseState(url) : sseState;
-  },
-  isTerminalSseFrame: (frame) => TERMINAL_TYPES.has(frame?.type),
-}));
 vi.mock('../components/ui/Toast', () => ({ default: { success: vi.fn(), error: vi.fn(), info: vi.fn() } }));
 vi.mock('../components/PageHeader', () => ({ default: ({ title, actions }) => <div>{title}{actions}</div> }));
 
@@ -421,11 +398,20 @@ const clickNewProject = async () => {
 
 const openCreateForm = clickNewProject;
 
-// Mocked useSseProgress mutates shared state without re-rendering; toggling the
-// rename form is a harmless page-level state change that forces a render.
-const forceRerender = () => {
-  chooseProjectAction(/^Rename v\d+$/);
-  fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+// Job streams run the real `useSseProgress` over `MockEventSource`, so a frame redraws the page the way
+// a server frame does. Both helpers wait for the page to subscribe, and fail naming the URL if it never does.
+const findStream = (url) => waitFor(() => {
+  const stream = MockEventSource.instances.findLast((source) => source.url === url && !source.closed);
+  if (!stream) throw new Error(`The page has no open stream on ${url}`);
+  return stream;
+});
+const sendStreamFrame = async (url, frame) => {
+  const stream = await findStream(url);
+  await act(async () => { stream.onopen?.(); stream.emit(frame); });
+};
+const dropStream = async (url) => {
+  const stream = await findStream(url);
+  await act(async () => { stream.fail(); });
 };
 
 // Probes/harness for the URL-nav backstop test: a location readout plus a
@@ -542,10 +528,8 @@ export function installMusicVideoPageHooks() {
     getMusicVideoCatalogCompletion.mockReset();
     listTrackSummaries.mockReset().mockResolvedValue([]);
     getTrack.mockReset().mockImplementation(async (id) => ({ id }));
-    sseState.latest = null;
-    sseState.closed = false;
-    sseState.isOpen = true;
-    ytSseStates.clear();
+    MockEventSource.reset();
+    globalThis.EventSource = MockEventSource;
   });
 }
 
@@ -574,9 +558,6 @@ export {
   savedSceneReplies,
   PROJECT_WITH_CLIP,
   PROJECT_NO_CLIP,
-  sseState,
-  ytSseStates,
-  getYtSseState,
   feedbackCalls,
   sharedMedia,
   socketHandlers,
@@ -597,7 +578,8 @@ export {
   openProject,
   clickNewProject,
   openCreateForm,
-  forceRerender,
+  sendStreamFrame,
+  dropStream,
   LocationProbe,
   NavTo,
   renderMVWithNav,

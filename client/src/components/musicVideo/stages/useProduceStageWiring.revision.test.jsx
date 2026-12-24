@@ -8,12 +8,12 @@ import {
   pushSocket, providerModelsState, renderMV, settle, openSettings, closeSettings, openStage, openProject, showFrames, installMusicVideoPageHooks, editResult,
   savedSceneReplies, addButton, addSceneButton, closeShotButton, doneCheckbox, dontSendPierButton, finalRenderIsOutOfDateText, frameTakesList, framesGroup,
   modalDialog, nextShotButton, previewPanel, previewSourceField, referencesSelectedForTheFramesGroup, renderFinalButton, renderOnField, renderRegion,
-  restoreButton, startFrameField, startOneFrameLaterButton, storyboardThumbnails, useButton, viewScene1ReferenceFrameFullButton, renderProjectStage, PROJECT_WITH_CLIP, PROJECT_NO_CLIP,
+  restoreButton, startFrameField, startOneFrameLaterButton, storyboardThumbnails, useButton, viewScene1ReferenceFrameFullButton, renderProjectStage, sendStreamFrame, PROJECT_WITH_CLIP, PROJECT_NO_CLIP,
 } from '../../../test/musicVideoPageMocks.jsx';
 import { screen, waitFor, fireEvent, within, act } from '@testing-library/react';
 import { findEnabledByRole } from '../../../test/enabledBarrier.js';
 import toast from '../../ui/Toast';
-import { addMusicVideoScene, listMusicVideoProjects, reorderMusicVideoScenes, updateMusicVideoProject, updateMusicVideoScene, proposeMusicVideoShotSheet, moveMusicVideoSceneStart, selectMusicVideoSceneTake, reviewMusicVideoSceneTake, importMusicVideoHandoff, addMusicVideoSceneTake, getMusicVideoHandoffBundle, getMusicVideoProject, startMusicVideoRevision, resumeMusicVideoRevision, cancelMusicVideoRevision, renderMusicVideoSceneFrame, musicVideoFilmApi, } from '../../../services/apiMusicVideo.js';
+import { addMusicVideoScene, listMusicVideoProjects, reorderMusicVideoScenes, updateMusicVideoProject, updateMusicVideoScene, proposeMusicVideoShotSheet, moveMusicVideoSceneStart, selectMusicVideoSceneTake, reviewMusicVideoSceneTake, importMusicVideoHandoff, addMusicVideoSceneTake, getMusicVideoHandoffBundle, getMusicVideoProject, startMusicVideoRevision, resumeMusicVideoRevision, cancelMusicVideoRevision, musicVideoExcerptRenderEventsUrl, renderMusicVideoSceneFrame, musicVideoFilmApi, } from '../../../services/apiMusicVideo.js';
 
 import { generateVideo, trimVideo, generateImage, uploadGalleryImage } from '../../../services/apiImageVideo.js';
 import { downloadBlob } from '../../../lib/downloadBlob.js';
@@ -81,6 +81,7 @@ describe('MusicVideo selective section revision (#8987)', () => {
 
     fireEvent.click(await findEnabledByRole('button', { name: /Render revised draft/i }));
     await waitFor(() => expect(resumeMusicVideoRevision).toHaveBeenCalledWith('mv-1', 'mvr-1', { silent: true }));
+    await sendStreamFrame(musicVideoExcerptRenderEventsUrl('mve-2'), { type: 'progress', progress: 0 });
     await screen.findByText(/Rendering draft/);
     expect(generateVideo).not.toHaveBeenCalled();
     expect(generateImage).not.toHaveBeenCalled();

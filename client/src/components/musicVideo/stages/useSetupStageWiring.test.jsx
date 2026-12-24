@@ -5,13 +5,13 @@
 import { describe, it, expect } from 'vitest';
 // The scaffold registers the mocks, so it loads before any mocked module.
 import {
-  PROJECT_WITH_CLIP, PROJECT_NO_CLIP, sseState, getYtSseState, PROJECT_ANALYZED, renderMV, settle, selectProject, openSettings, openStage, openProject,
-  pushSocket, openCreateForm, forceRerender, renderMVWithNav, installMusicVideoPageHooks, editResult, alertBox, changeTrackField, deleteProjectControl,
+  PROJECT_WITH_CLIP, PROJECT_NO_CLIP, PROJECT_ANALYZED, renderMV, settle, selectProject, openSettings, openStage, openProject,
+  pushSocket, openCreateForm, sendStreamFrame, renderMVWithNav, installMusicVideoPageHooks, editResult, alertBox, changeTrackField, deleteProjectControl,
   locationReadout, midiButton, noTracksInTheMusicLibraryText, projectNameField, renderFinalButton, retryButton, trackStepRegion, inertAround,
 } from '../../../test/musicVideoPageMocks.jsx';
 import { screen, waitFor, fireEvent, within, act } from '@testing-library/react';
 import toast from '../../ui/Toast';
-import { listMusicVideoProjects, createMusicVideoProject, renderMusicVideoProject, updateMusicVideoProject, deleteMusicVideoProject, transcribeMusicVideoMidi, prepareMusicVideoSong, importMusicVideoLyrics, alignMusicVideoLyrics, getMusicVideoActiveJobs, getMusicVideoProject, saveMusicVideoCutBeforeSongChange, cloneMusicVideoProject, reviseMusicVideoSongFromTrack } from '../../../services/apiMusicVideo.js';
+import { listMusicVideoProjects, createMusicVideoProject, renderMusicVideoProject, updateMusicVideoProject, deleteMusicVideoProject, transcribeMusicVideoMidi, prepareMusicVideoSong, importMusicVideoLyrics, alignMusicVideoLyrics, musicVideoLyricAlignEventsUrl, getMusicVideoActiveJobs, getMusicVideoProject, saveMusicVideoCutBeforeSongChange, cloneMusicVideoProject, reviseMusicVideoSongFromTrack } from '../../../services/apiMusicVideo.js';
 import { importTrackFromYoutube, importTrackFromSuno, trackImportEventsUrl, listTrackSummaries, getTrack } from '../../../services/apiTracks.js';
 import { locator } from '../../../test/locator.js';
 
@@ -178,12 +178,9 @@ describe('MusicVideo lyrics and shot coverage (#8964)', () => {
     alignMusicVideoLyrics.mockResolvedValue({ jobId: 'align-job-1' });
     fireEvent.click(screen.getByRole('button', { name: 'Align words' }));
     await waitFor(() => expect(alignMusicVideoLyrics).toHaveBeenCalledWith('mv-3', {}, { silent: true }));
-    await settle();
-    sseState.latest = { type: 'complete', project: { id: 'mv-3', vocalStemFilename: 'stem.wav', lyricCues: cues, updatedAt: 't' } };
-    forceRerender();
+    await sendStreamFrame(musicVideoLyricAlignEventsUrl('align-job-1'), { type: 'complete', project: { id: 'mv-3', vocalStemFilename: 'stem.wav', lyricCues: cues, updatedAt: 't' } });
     expect(await screen.findByText('walking')).toHaveClass('text-port-accent');
     expect(screen.getByText('home')).toHaveClass('text-port-warning');
-    sseState.latest = null;
     fireEvent.click(screen.getByRole('button', { name: 'Re-align line 1' }));
     await waitFor(() => expect(alignMusicVideoLyrics).toHaveBeenLastCalledWith('mv-3', { cueId: 'lc-1' }, { silent: true }));
   });
@@ -212,9 +209,7 @@ describe('MusicVideo YouTube audio import (#1945)', () => {
     const input = await pasteAYouTubeOrSunoLinkField.find();
     importLink(input, 'https://youtu.be/example');
     await waitFor(() => expect(importTrackFromYoutube).toHaveBeenCalled());
-    await settle();
-    getYtSseState(trackImportEventsUrl('yt-job-1')).latest = { type: 'complete', trackId: track.id, track };
-    fireEvent.change(input, { target: { value: 'https://youtu.be/completed' } });
+    await sendStreamFrame(trackImportEventsUrl('yt-job-1'), { type: 'complete', trackId: track.id, track });
     if (fails) {
       expect(await alertBox.find()).toHaveTextContent('Library reconciliation offline');
       expect(noTracksInTheMusicLibraryText.query()).not.toBeInTheDocument();
@@ -235,15 +230,9 @@ describe('MusicVideo YouTube audio import (#1945)', () => {
     importLink(urlInput, 'https://youtu.be/dQw4w9WgXcQ');
     await waitFor(() => expect(importTrackFromYoutube).toHaveBeenCalledWith('https://youtu.be/dQw4w9WgXcQ', { silent: true }));
 
-    // Simulate the SSE terminal frame the job's kickoff subscribed to. The mock
-    // hook returns a plain mutable object (not real React state), so mutating
-    // it alone doesn't trigger a re-render — nudge one via an unrelated input
-    // so the component re-reads the hook and its effect dependency changes.
-    const url = trackImportEventsUrl('yt-job-1');
-    getYtSseState(url).latest = {
+    await sendStreamFrame(trackImportEventsUrl('yt-job-1'), {
       type: 'complete', trackId: 'track-yt-1', track: { id: 'track-yt-1', title: 'Imported Song' },
-    };
-    fireEvent.change(urlInput, { target: { value: 'https://youtu.be/refresh' } });
+    });
     await waitFor(() => expect(updateMusicVideoProject).toHaveBeenCalledWith('mv-2', { trackId: 'track-yt-1' }, { silent: true }));
   });
 
@@ -288,19 +277,17 @@ describe('MusicVideo YouTube audio import (#1945)', () => {
 
     // Completing the EDIT job must attach to the project without disturbing
     // the still-in-flight CREATE job.
-    getYtSseState(trackImportEventsUrl('yt-job-edit')).latest = {
+    await sendStreamFrame(trackImportEventsUrl('yt-job-edit'), {
       type: 'complete', trackId: 'track-edit', track: { id: 'track-edit', title: 'Edit Track' },
-    };
-    fireEvent.change(projectNameField.get(), { target: { value: 'x' } });
+    });
     await waitFor(() => expect(updateMusicVideoProject).toHaveBeenCalledWith('mv-2', { trackId: 'track-edit' }, { silent: true }));
     // The create-form job is still running — its progress line remains.
     expect(screen.getAllByText('Starting the import…')).toHaveLength(1);
 
     // Completing the CREATE job independently attaches to the form.
-    getYtSseState(trackImportEventsUrl('yt-job-create')).latest = {
+    await sendStreamFrame(trackImportEventsUrl('yt-job-create'), {
       type: 'complete', trackId: 'track-create', track: { id: 'track-create', title: 'Create Track' },
-    };
-    fireEvent.change(projectNameField.get(), { target: { value: 'y' } });
+    });
     await waitFor(() => expect(screen.getByText(/Track set: Create Track/i)).toBeTruthy());
   });
 
