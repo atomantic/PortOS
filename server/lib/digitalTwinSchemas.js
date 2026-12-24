@@ -180,7 +180,9 @@ export const enrichmentProgressSchema = z.object({
   // Text answers that raised a dimension other than their category's own.
   redirectedAnswers: z.partialRecord(enrichmentCategoryEnum, z.partialRecord(z.string(), z.number().int().min(0))).optional(),
   scaleQuestionsAnswered: z.record(z.string(), z.number().int().min(1).max(5)).optional(),
-  listItems: z.partialRecord(enrichmentCategoryEnum, z.array(listItemSchema)).optional()
+  listItems: z.partialRecord(enrichmentCategoryEnum, z.array(listItemSchema)).optional(),
+  // When each list was saved: a sync keeps the newer one.
+  listItemsUpdatedAt: z.partialRecord(enrichmentCategoryEnum, z.string().datetime()).optional()
 }).passthrough();
 
 // Digital Twin settings schema

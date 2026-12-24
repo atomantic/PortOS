@@ -543,6 +543,7 @@ async function saveEnrichmentListDocumentLeased(category, content, items) {
   meta.enrichment.questionsAnswered[category] = items.length;
 
   meta.enrichment.lastSession = now();
+  meta.enrichment.listItemsUpdatedAt = { ...meta.enrichment.listItemsUpdatedAt, [category]: meta.enrichment.lastSession };
 
   if (content) {
     ensureDocumentInMeta(meta, config.targetDoc, config.label, config.targetCategory || 'enrichment');

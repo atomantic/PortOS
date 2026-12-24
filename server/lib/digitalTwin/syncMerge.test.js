@@ -116,6 +116,55 @@ describe('mergeMeta enrichment (mergeEnrichment remoteNewer on lastSession)', ()
   });
 });
 
+describe('mergeMeta saved enrichment lists (#26798)', () => {
+  const day = (n) => `2026-01-0${n}T00:00:00.000Z`;
+  const titles = (...names) => names.map((title) => ({ title }));
+  // `lists` is { category: [items, savedAt] }; no `savedAt` is a list from an older version.
+  const twin = (lastSession, lists) => ({
+    enrichment: {
+      completedCategories: [], lastSession,
+      questionsAnswered: Object.fromEntries(Object.entries(lists).map(([key, [items]]) => [key, items.length])),
+      listItems: Object.fromEntries(Object.entries(lists).map(([key, [items]]) => [key, items])),
+      ...(Object.values(lists).some(([, savedAt]) => savedAt) && {
+        listItemsUpdatedAt: Object.fromEntries(Object.entries(lists).filter(([, [, savedAt]]) => savedAt).map(([key, [, savedAt]]) => [key, savedAt])),
+      }),
+    },
+  });
+  const expectMerged = (a, b, lists, counts) => {
+    const { merged } = mergeMeta(a, b);
+    expect(merged.enrichment.listItems).toEqual(lists);
+    expect(merged.enrichment.questionsAnswered).toEqual(counts);
+    expect(mergeMeta(b, a).merged).toEqual(merged);
+    expect(mergeMeta(merged, a).changed).toBe(false);
+    expect(mergeMeta(merged, b).changed).toBe(false);
+  };
+  const long = titles('One', 'Two', 'Three');
+  const short = titles('One');
+
+  it('keeps the list saved last when another answer moved the session of the other machine', () => {
+    expectMerged(twin(day(3), { favorite_books: [long, day(3)] }), twin(day(4), { favorite_books: [short, day(1)] }),
+      { favorite_books: long }, { favorite_books: 3 });
+  });
+
+  it('keeps two different lists changed on two machines', () => {
+    expectMerged(
+      twin(day(3), { favorite_books: [long, day(3)], favorite_movies: [short, day(1)] }),
+      twin(day(4), { favorite_books: [short, day(1)], favorite_movies: [long, day(4)] }),
+      { favorite_books: long, favorite_movies: long }, { favorite_books: 3, favorite_movies: 3 },
+    );
+  });
+
+  it.each([['a stamped', day(1)], ['an older', undefined]])('keeps a shortened list and its count against %s copy', (_name, savedAt) => {
+    expectMerged(twin(day(3), { favorite_books: [short, day(3)] }), twin(day(2), { favorite_books: [long, savedAt] }),
+      { favorite_books: short }, { favorite_books: 1 });
+  });
+
+  it('merges two copies without stamps by session, with the higher count', () => {
+    expectMerged(twin(day(3), { favorite_books: [short] }), twin(day(2), { favorite_books: [long] }),
+      { favorite_books: short }, { favorite_books: 3 });
+  });
+});
+
 describe('mergeMeta answers of a deleted Enrich document (#26712)', () => {
   const answered = {
     completedCategories: ['communication', 'values'], lastSession: null,

@@ -237,6 +237,7 @@ it('preserves saved list items through a cold metadata load and settings save', 
 
   const saved = await readMeta();
   expect(saved.enrichment.listItems).toEqual({ favorite_books: items });
+  expect(saved.enrichment.listItemsUpdatedAt).toEqual({ favorite_books: saved.enrichment.lastSession });
   // A nested default distinguishes a successful parse from the raw fallback.
   delete saved.settings.includePrivacyContext;
   await writeFile(join(root, 'meta.json'), JSON.stringify(saved));
