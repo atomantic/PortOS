@@ -8,6 +8,12 @@ const { fetchWithTimeout, imageGenEvents } = vi.hoisted(() => ({
 }));
 
 vi.mock('../../lib/fetchWithTimeout.js', () => ({ fetchWithTimeout }));
+// One double answers both transports; `transport.real` sends the picture request to a loopback server instead.
+const transport = vi.hoisted(() => ({ real: false }));
+vi.mock('../../lib/aiToolkit/internal/streamTransport.js', async (importOriginal) => {
+  const { requestProviderStream } = await importOriginal();
+  return { requestProviderStream: (...args) => (transport.real ? requestProviderStream(...args) : fetchWithTimeout(...args)) };
+});
 // Real writes into a per-run temp dir, so the provider's own frame gate judges real bytes.
 vi.mock('../../lib/fileUtils.js', async (importOriginal) => {
   const { makePathsProxy, lazyTempDataRoot } = await import('../../lib/mockPathsDataRoot.js');
@@ -23,6 +29,7 @@ vi.mock('../instanceIdentity.js', () => ({ UNKNOWN_INSTANCE_ID: 'unknown', getIn
 
 import { atomicWrite } from '../../lib/fileUtils.js';
 import { cleanupTempDataRoots } from '../../lib/mockPathsDataRoot.js';
+import { closeLoopbackServer, startLoopbackServer } from '../../lib/testHelper.js';
 import { naturalUniverseVisualProfile } from '../../lib/universe/universeVisualProfile.js';
 import { generateImage, cancel, sdTarget } from './external.js';
 
@@ -294,4 +301,80 @@ it('fails a solid-fill render with DEGENERATE_FRAME and leaves no PNG behind', a
   expect(existsSync(atomicWrite.mock.calls[0][0])).toBe(false);
   expect(imageGenEvents.emit).not.toHaveBeenCalledWith('completed', expect.anything());
   expect(imageGenEvents.emit).toHaveBeenCalledWith('failed', expect.anything());
+});
+
+describe('a render that takes longer than five minutes', () => {
+  const MINUTE = 60_000;
+  const jobId = '44444444-4444-4444-8444-444444444444';
+  const urls = () => fetchWithTimeout.mock.calls.map(([url]) => url);
+  // Starts a render whose picture request stays open; `observe()` answers each progress read.
+  const startSlowRender = async (observe) => {
+    vi.useFakeTimers();
+    const picture = Promise.withResolvers();
+    fetchWithTimeout.mockImplementation(async (url, init) => {
+      if (url.endsWith('/txt2img')) {
+        init.signal.addEventListener('abort', () => picture.reject(init.signal.reason), { once: true });
+        return picture.promise;
+      }
+      return url.endsWith('/internal/progress') ? observe() : response({ sd_model_checkpoint: 'example-model' });
+    });
+    const pending = generateImage({ sdapiUrl: 'http://example.test', prompt: 'a slow image', steps: 90, jobId });
+    const outcome = pending.then((result) => ({ result }), (error) => ({ error: error.message }));
+    await vi.advanceTimersByTimeAsync(0);
+    return { picture, outcome };
+  };
+
+  it('saves the picture that arrives after six minutes, with its settings, and keeps the job alive', async () => {
+    atomicWrite.mockClear();
+    const { picture, outcome } = await startSlowRender(() => response({ active: true, progress: 0.5 }));
+    await vi.advanceTimersByTimeAsync(6 * MINUTE);
+    // The queue ends a job without activity, and this progress value never changed.
+    expect(imageGenEvents.emit.mock.calls.filter(([event]) => event === 'activity').length).toBeGreaterThan(600);
+    picture.resolve(response({ images: ['aGVsbG8='] }));
+    expect(await outcome).toMatchObject({ result: { filename: `${jobId}.png` } });
+    const sidecar = atomicWrite.mock.calls.find(([path]) => path.endsWith(`${jobId}.metadata.json`));
+    expect(sidecar?.[1]).toMatchObject({ prompt: 'a slow image', steps: 90, mode: 'external' });
+  });
+
+  it.each([
+    ['stops answering', () => { throw new TypeError('fetch failed'); }, 'stopped answering during the render'],
+    ['restarts and no longer knows the task', () => response({ active: false, queued: false, completed: false }), 'ended the render without sending a picture'],
+  ])('fails within minutes when the server %s', async (_name, afterwards, message) => {
+    let alive = true;
+    const { outcome } = await startSlowRender(() => (alive ? response({ active: true, progress: 0.5 }) : afterwards()));
+    await vi.advanceTimersByTimeAsync(6 * MINUTE);
+    alive = false;
+    await vi.advanceTimersByTimeAsync(4 * MINUTE);
+    expect(await outcome).toEqual({ error: expect.stringContaining(message) });
+    expect(imageGenEvents.emit).toHaveBeenCalledWith('failed', expect.objectContaining({ generationId: jobId, error: expect.stringContaining(message) }));
+  });
+
+  it('gives up after 30 minutes on a server that never reports the task', async () => {
+    const { outcome } = await startSlowRender(() => ({ ok: false, status: 404 }));
+    await vi.advanceTimersByTimeAsync(31 * MINUTE);
+    expect(await outcome).toEqual({ error: 'The external image server did not finish within 30 minutes' });
+  });
+
+  it('stops the render on the server when it is canceled after six minutes', async () => {
+    const { outcome } = await startSlowRender(() => response({ active: true, progress: 0.5 }));
+    await vi.advanceTimersByTimeAsync(6 * MINUTE);
+    expect(urls()).not.toContain('http://example.test/sdapi/v1/interrupt');
+    cancel(jobId);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(await outcome).toHaveProperty('error');
+    expect(urls()).toContain('http://example.test/sdapi/v1/interrupt');
+  });
+});
+
+it('names a dropped connection without the address of the server', async () => {
+  const server = await startLoopbackServer((req) => { req.resume(); req.on('end', () => req.socket.resetAndDestroy()); });
+  transport.real = true;
+  fetchWithTimeout.mockImplementation(async () => response({ sd_model_checkpoint: 'example-model' }));
+  try {
+    await expect(generateImage({ sdapiUrl: `http://127.0.0.1:${server.address().port}`, prompt: 'a test image' })).rejects.toThrow('fetch failed');
+    expect(imageGenEvents.emit).toHaveBeenCalledWith('failed', expect.objectContaining({ error: 'Network error contacting image generation service' }));
+  } finally {
+    transport.real = false;
+    await closeLoopbackServer(server);
+  }
 });

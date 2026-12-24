@@ -15,6 +15,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { getSettings } from '../settings.js';
 import { atomicWrite, ensureDir, PATHS, safeJSONParse, UUID_RE } from '../../lib/fileUtils.js';
 import { ServerError } from '../../lib/errorHandler.js';
+import { requestProviderStream } from '../../lib/aiToolkit/internal/streamTransport.js';
 import { fetchWithTimeout } from '../../lib/fetchWithTimeout.js';
 import { autoCleanGeneratedImage } from '../../lib/image/imageClean.js';
 import { imageGenEvents } from '../imageGenEvents.js';
@@ -26,6 +27,13 @@ import { renderTimingFields } from '../../lib/renderTiming.js';
 const PROGRESS_POLL_INTERVAL = 500;
 const IMAGE_PREVIEW_THROTTLE = 2000;
 const MODEL_CACHE_TTL = 5 * 60 * 1000;
+
+const RENDER_TIMEOUT_MS = 30 * 60 * 1000;
+const PICTURE_TRANSFER_TIMEOUT_MS = 5 * 60 * 1000;
+// A server that loads a model can leave progress reads unanswered for a while.
+const SERVER_SILENT_MS = 3 * 60 * 1000;
+// The server encodes the picture after it reports the task as finished.
+const FINISHED_TASK_GRACE_MS = 60 * 1000;
 
 let cachedModel = { name: null, timestamp: 0, baseUrl: null };
 
@@ -84,12 +92,17 @@ export async function checkConnection(sdapiUrl) {
   return { connected: true, model, mode: IMAGE_GEN_MODE.EXTERNAL, baseUrl };
 }
 
-function startProgressPolling(baseUrl, generationId, signal) {
+// Emits the task's progress. `onLost(reason)` runs when the server stops answering, or no longer
+// reports a task that it had reported as waiting or active.
+function startProgressPolling(baseUrl, generationId, signal, onLost) {
   let lastPercent = -1;
   let lastImageEmit = -Infinity;
   let lastPreviewId = -1;
   let inFlight = false;
   let stopped = false;
+  let silentSince = null;
+  let taskSeen = false;
+  let taskGoneSince = null;
   const poll = async () => {
     if (inFlight) return;
     inFlight = true;
@@ -103,9 +116,25 @@ function startProgressPolling(baseUrl, generationId, signal) {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ id_task: generationId, id_live_preview: lastPreviewId, live_preview: livePreview }),
       }, 5000).catch(() => null);
-      if (!res?.ok) return;
+      if (stopped || signal.aborted) return;
+      if (!res) {
+        silentSince ??= Date.now();
+        if (Date.now() - silentSince >= SERVER_SILENT_MS) onLost('The external image server stopped answering during the render');
+        return;
+      }
+      silentSince = null;
+      imageGenEvents.emit('activity', { generationId });
+      if (!res.ok) return;
       const data = await res.json().catch(() => null);
-      if (stopped || signal.aborted || data?.active !== true || (data.id_task !== undefined && data.id_task !== generationId)) return;
+      if (stopped || signal.aborted || !data || (data.id_task !== undefined && data.id_task !== generationId)) return;
+      if (data.active === true || data.queued === true) {
+        taskSeen = true;
+        taskGoneSince = null;
+      } else if (taskSeen && data.active === false) {
+        taskGoneSince ??= Date.now();
+        if (Date.now() - taskGoneSince >= FINISHED_TASK_GRACE_MS) onLost('The external image server ended the render without sending a picture');
+      }
+      if (data.active !== true) return;
 
       const { progress, eta, live_preview: preview, id_live_preview: previewId } = data;
       if (!Number.isFinite(progress) || progress < 0 || progress > 1) return;
@@ -155,6 +184,41 @@ async function interruptRender(baseUrl, generationId) {
     if (task?.active === true) await post('/sdapi/v1/interrupt', {});
   } catch (err) {
     console.log(`⚠️ External image [${generationId.slice(0, 8)}] could not be interrupted: ${err.message}`);
+  }
+}
+
+/**
+ * Ask for the picture. The server sends its response headers only when the render is done, and Node's `fetch`
+ * gives up on headers after five minutes, so this request uses the transport without that limit. The progress
+ * poll ends the wait early when the render is lost.
+ */
+async function requestPicture(baseUrl, generationId, payload, signal) {
+  const lost = new AbortController();
+  const lose = (reason) => lost.abort(new Error(reason));
+  const lostReason = (err) => (lost.signal.aborted && !signal.aborted ? lost.signal.reason : err);
+  const stopPolling = startProgressPolling(baseUrl, generationId, signal, lose);
+  let timer = setTimeout(() => lose(`The external image server did not finish within ${RENDER_TIMEOUT_MS / 60000} minutes`), RENDER_TIMEOUT_MS);
+  try {
+    const res = await requestProviderStream(`${baseUrl}/sdapi/v1/txt2img`, {
+      headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload), signal: AbortSignal.any([signal, lost.signal]),
+    }).catch(async (err) => {
+      stopPolling();
+      // Canceled, timed out or dropped: the next render must not queue behind this one.
+      await interruptRender(baseUrl, generationId);
+      // A socket error names the private address of the server.
+      throw typeof err.syscall === 'string' || err.code === 'ECONNRESET' ? new Error('fetch failed', { cause: err }) : lostReason(err);
+    });
+    stopPolling();
+    clearTimeout(timer);
+    timer = setTimeout(() => lose('The external image server stopped sending the picture'), PICTURE_TRANSFER_TIMEOUT_MS);
+    if (!res.ok) {
+      const errBody = await res.text().catch(() => '');
+      throw new Error(`SD API error ${res.status}: ${errBody.slice(0, 200)}`);
+    }
+    return await res.json().catch((err) => { throw lostReason(err); });
+  } finally {
+    stopPolling();
+    clearTimeout(timer);
   }
 }
 
@@ -214,57 +278,37 @@ async function render({ prompt, negativePrompt, width, height, steps, cfgScale, 
 
   console.log(`🎨 Generating image [${generationId.slice(0, 8)}] external (${payload.width}x${payload.height}, ${payload.steps} steps)`);
   imageGenEvents.emit('started', { generationId, totalSteps: payload.steps });
-  const stopPolling = startProgressPolling(baseUrl, generationId, signal);
-  try {
-    const res = await fetchWithTimeout(
-      `${baseUrl}/sdapi/v1/txt2img`,
-      { method: 'POST', signal, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) },
-      300000
-    ).catch(async (err) => {
-      // Canceled, timed out or dropped: the next render must not queue behind this one.
-      await interruptRender(baseUrl, generationId);
-      throw err;
-    });
-    stopPolling();
-    if (!res.ok) {
-      const errBody = await res.text().catch(() => '');
-      throw new Error(`SD API error ${res.status}: ${errBody.slice(0, 200)}`);
-    }
+  const data = await requestPicture(baseUrl, generationId, payload, signal);
+  signal.throwIfAborted();
+  if (!data.images?.length) throw new Error('SD API returned no images');
 
-    const data = await res.json();
-    signal.throwIfAborted();
-    if (!data.images?.length) throw new Error('SD API returned no images');
-
-    // Publication owns the outcome once the response has been accepted.
-    requests.delete(generationId);
-    return await withBackupAssetPublication(async () => {
-      await ensureDir(PATHS.images);
-      const filename = `${generationId}.png`;
-      const pngPath = join(PATHS.images, filename);
-      const sidecarPath = join(PATHS.images, `${filename.slice(0, -4)}.metadata.json`);
-      const actualSeed = renderedSeed(data, payload.seed);
-      const metadata = await withLocalImageOrigin({
-        prompt, negativePrompt: payload.negative_prompt, width: payload.width, height: payload.height,
-        steps: payload.steps, cfgScale: payload.cfg_scale, ...(actualSeed != null ? { seed: actualSeed } : {}),
-        model, mode: IMAGE_GEN_MODE.EXTERNAL, generationId, createdAt: new Date().toISOString(),
-        ...(visualProfile ? { visualProfile, visualProfileRevision } : {}), promptAdditions,
-        ...renderTimingFields(renderStartedAtMs),
-      });
-      return publishImageFiles([pngPath, sidecarPath], async () => {
-        await atomicWrite(pngPath, Buffer.from(data.images[0], 'base64'));
-        const reason = await rejectDegenerateFrame(pngPath);
-        if (reason) throw new ServerError(reason, { status: 502, code: 'DEGENERATE_FRAME' });
-        await atomicWrite(sidecarPath, metadata);
-        // Auto-clean BEFORE the SSE complete fires so the URL the client opens
-        // serves the cleaned bytes.
-        await autoCleanGeneratedImage({ cleanC2PA, denoise, pngPath, sidecarPath, mode: IMAGE_GEN_MODE.EXTERNAL });
-        const path = `/data/images/${filename}`;
-        console.log(`🖼️ Image saved: ${filename}`);
-        imageGenEvents.emit('completed', { mode: IMAGE_GEN_MODE.EXTERNAL, generationId, path, filename, model });
-        return { generationId, filename, path, mode: IMAGE_GEN_MODE.EXTERNAL, model };
-      });
+  // Publication owns the outcome once the response has been accepted.
+  requests.delete(generationId);
+  return await withBackupAssetPublication(async () => {
+    await ensureDir(PATHS.images);
+    const filename = `${generationId}.png`;
+    const pngPath = join(PATHS.images, filename);
+    const sidecarPath = join(PATHS.images, `${filename.slice(0, -4)}.metadata.json`);
+    const actualSeed = renderedSeed(data, payload.seed);
+    const metadata = await withLocalImageOrigin({
+      prompt, negativePrompt: payload.negative_prompt, width: payload.width, height: payload.height,
+      steps: payload.steps, cfgScale: payload.cfg_scale, ...(actualSeed != null ? { seed: actualSeed } : {}),
+      model, mode: IMAGE_GEN_MODE.EXTERNAL, generationId, createdAt: new Date().toISOString(),
+      ...(visualProfile ? { visualProfile, visualProfileRevision } : {}), promptAdditions,
+      ...renderTimingFields(renderStartedAtMs),
     });
-  } finally {
-    stopPolling();
-  }
+    return publishImageFiles([pngPath, sidecarPath], async () => {
+      await atomicWrite(pngPath, Buffer.from(data.images[0], 'base64'));
+      const reason = await rejectDegenerateFrame(pngPath);
+      if (reason) throw new ServerError(reason, { status: 502, code: 'DEGENERATE_FRAME' });
+      await atomicWrite(sidecarPath, metadata);
+      // Auto-clean BEFORE the SSE complete fires so the URL the client opens
+      // serves the cleaned bytes.
+      await autoCleanGeneratedImage({ cleanC2PA, denoise, pngPath, sidecarPath, mode: IMAGE_GEN_MODE.EXTERNAL });
+      const path = `/data/images/${filename}`;
+      console.log(`🖼️ Image saved: ${filename}`);
+      imageGenEvents.emit('completed', { mode: IMAGE_GEN_MODE.EXTERNAL, generationId, path, filename, model });
+      return { generationId, filename, path, mode: IMAGE_GEN_MODE.EXTERNAL, model };
+    });
+  });
 }
