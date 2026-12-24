@@ -4,9 +4,9 @@ import { videoBatchPreview } from '../../lib/musicVideoBatchPlan.js';
 import { GenerationActions } from './ProjectActionGroups.jsx';
 
 const scene = (order, extra = {}) => ({ sceneId: `s${order}`, order, startSec: order * 5, endSec: order * 5 + 5, prompt: 'p', ...extra });
-const setup = ({ scenes, backend = 'fal', pending, collectable = [], renders = null, submittingRenders = 0 } = {}) => {
+const setup = ({ scenes, backend = 'fal', pending, collectable = [], renders = null, submittingRenders = 0, genScenes = {}, genVideoScenes = {} } = {}) => {
   const sceneMedia = {
-    genScenes: {}, genVideoScenes: {},
+    genScenes, genVideoScenes,
     renders, submittingRenders, setRenders: vi.fn(),
     planMissingFrames: () => scenes.filter((s) => !s.referenceImageId),
     planMissingVideos: () => ({ pending: pending ?? scenes.filter((s) => s.referenceImageId && !s.videoHistoryId), collectable, skipped: 0 }),
@@ -14,8 +14,8 @@ const setup = ({ scenes, backend = 'fal', pending, collectable = [], renders = n
     generateMissingVideos: vi.fn(),
   };
   const videoSettings = { settings: { backend }, saving: false, framePinSaving: false, videoBlockedReason: '', audioReactiveSelected: false };
-  render(<GenerationActions project={{ id: 'p', scenes, audioAnalysis: { durationSec: 60 } }} videoSettings={videoSettings} sceneMedia={sceneMedia} />);
-  return sceneMedia;
+  const { unmount } = render(<GenerationActions project={{ id: 'p', scenes, audioAnalysis: { durationSec: 60 } }} videoSettings={videoSettings} sceneMedia={sceneMedia} />);
+  return { ...sceneMedia, unmount };
 };
 
 describe('GenerationActions batch confirm (#10153)', () => {
@@ -51,6 +51,17 @@ describe('GenerationActions batch confirm (#10153)', () => {
     setup({ scenes: [scene(0, { referenceImageId: 'a.png' }), scene(1, { sectionLabel: 'Bridge' })] });
     const videos = screen.getByRole('button', { name: /Videos 0\/2 \(1 waiting for a frame: Bridge\)/ });
     expect(videos.disabled).toBe(false);
+  });
+
+  it('offers the missing clips and frames while another shot renders, and nothing once every missing one is in flight', () => {
+    const scenes = [scene(0, { referenceImageId: 'a.png' }), scene(1, { referenceImageId: 'b.png' }), scene(2), scene(3)];
+    const { unmount } = setup({ scenes, genVideoScenes: { s0: true }, genScenes: { s2: true } });
+    expect(screen.getByRole('button', { name: /^Videos/ })).toBeEnabled();
+    expect(screen.getByRole('button', { name: /^Frames/ })).toBeEnabled();
+    unmount();
+    setup({ scenes, genVideoScenes: { s0: true, s1: true }, genScenes: { s2: true, s3: true } });
+    expect(screen.getByRole('button', { name: /^Videos/ })).toBeDisabled();
+    expect(screen.getByRole('button', { name: /^Frames/ })).toBeDisabled();
   });
 
   it('keeps Videos disabled when no scene has a frame yet', () => {

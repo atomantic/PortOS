@@ -216,9 +216,10 @@ export function GenerationActions({ project, videoSettings, sceneMedia, onEditSe
   const missingFrameCount = frameScenes.length - referenceFrameCount;
   const missingVideoCount = footageScenes.length - renderableSceneCount;
   const waitingForFrame = scenesWaitingForFrame(footageScenes);
-  const videoCandidateCount = footageScenes.filter((scene) => scene.referenceImageId && !scene.videoHistoryId).length;
-  const generatingFrames = Object.keys(sceneMedia.genScenes).length > 0;
-  const generatingVideos = Object.keys(sceneMedia.genVideoScenes).length > 0;
+  // Shots already rendering are left out, so the rest of the board can be started beside them.
+  const frameCandidateCount = frameScenes.filter((scene) => !scene.referenceImageId && !sceneMedia.genScenes[scene.sceneId]).length;
+  const framedCount = footageScenes.filter((scene) => scene.referenceImageId && !scene.videoHistoryId).length;
+  const videoCandidateCount = footageScenes.filter((scene) => scene.referenceImageId && !scene.videoHistoryId && !sceneMedia.genVideoScenes[scene.sceneId]).length;
   const confirmFrames = confirming === 'frames' ? sceneMedia.planMissingFrames() : null;
   const confirmVideos = confirming === 'videos' ? sceneMedia.planMissingVideos() : null;
   const videoPreview = confirmVideos?.pending.length
@@ -242,21 +243,22 @@ export function GenerationActions({ project, videoSettings, sceneMedia, onEditSe
       </span>
       <button
         onClick={() => setConfirming('frames')}
-        disabled={codeMode || videoSettings.framePinSaving || sceneCount === 0 || missingFrameCount === 0 || generatingFrames}
+        disabled={codeMode || videoSettings.framePinSaving || sceneCount === 0 || frameCandidateCount === 0}
         title={footageBlocked || (videoSettings.framePinSaving
           ? 'Saving the frame renderer…'
-          : (missingFrameCount > 0 ? `Generate ${missingFrameCount} missing reference frame${missingFrameCount === 1 ? '' : 's'}` : 'Every scene has a reference frame'))}
+          : (frameCandidateCount > 0 ? `Generate ${frameCandidateCount} missing reference frame${frameCandidateCount === 1 ? '' : 's'}`
+              : missingFrameCount > 0 ? 'The missing frames are already rendering' : 'Every scene has a reference frame'))}
         className={buttonCls}
       >
         <ImageIcon size={15} /> Frames {referenceFrameCount}/{frameScenes.length}
       </button>
       <button
         onClick={() => setConfirming('videos')}
-        disabled={codeMode || videoSettings.saving || footageScenes.length === 0 || missingVideoCount === 0 || videoCandidateCount === 0 || generatingVideos || !!videoSettings.videoBlockedReason}
+        disabled={codeMode || videoSettings.saving || footageScenes.length === 0 || missingVideoCount === 0 || videoCandidateCount === 0 || !!videoSettings.videoBlockedReason}
         title={footageBlocked || videoSettings.videoBlockedReason
           || (videoCandidateCount === 0 && missingVideoCount > 0
-            ? 'Generate a reference frame first'
-            : (missingVideoCount > 0 ? `Generate ${missingVideoCount} missing scene video${missingVideoCount === 1 ? '' : 's'}` : 'Every scene has a video'))}
+            ? (framedCount > 0 ? 'The missing videos are already rendering' : 'Generate a reference frame first')
+            : (videoCandidateCount > 0 ? `Generate ${videoCandidateCount} missing scene video${videoCandidateCount === 1 ? '' : 's'}` : 'Every scene has a video'))}
         className={buttonCls}
       >
         <Video size={15} /> {videosButtonLabel({ renderableCount: renderableSceneCount, footageCount: footageScenes.length, waiting: waitingForFrame })}
