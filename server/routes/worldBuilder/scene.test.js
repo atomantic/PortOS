@@ -52,8 +52,12 @@ vi.mock('../../services/codeAnimation/films.js', () => ({
     }
     return { kind: 'code-animation', id, workspaceDir: join(world.root, id), workspaceLabel: `films/${id}` };
   }),
-  requireFilmProject: vi.fn(async (id) => ({ id, film: { timeline: world.films.find((f) => f.id === id).timeline } })),
-  patchFilmProject: vi.fn(async (id, patch) => { Object.assign(world.films.find((f) => f.id === id), patch); }),
+  requireFilmProject: vi.fn(async (id) => ({ id, film: { timeline: world.films.find((f) => f.id === id).timeline, audio: world.films.find((f) => f.id === id).audio } })),
+  patchFilmProject: vi.fn(async (id, patch) => {
+    const record = world.films.find((f) => f.id === id);
+    if (patch.timeline && record.audio?.filename) throw Object.assign(new Error('Remove the soundtrack before changing the timeline; audio sets its length'), { status: 409 });
+    Object.assign(record, patch);
+  }),
 }));
 vi.mock('../../services/codeAnimation/projectStore.js', () => ({ deleteProjectRecord: vi.fn(async (id) => { world.deletedFilms.push(id); }) }));
 vi.mock('../../services/blenderModels/models.js', () => ({
@@ -929,6 +933,16 @@ describe('World Builder scene', () => {
       }
       readBlenderManifest.mockResolvedValueOnce({ fps: 24, shots: [{ id: 'open', label: 'Opening', start: 0, end: 3 }, { id: 'close', label: 'Her face', start: 3, end: 6 }] });
       expect(await sceneStillsAt(owner, [4])).toEqual([expect.objectContaining({ time: 4, shotId: 'close', label: 'Her face' })]);
+    });
+
+    it('sends beats that run past the scene\'s soundtrack back, before anything is saved', async () => {
+      world.films[0].timeline = { durationSec: 5, fps: 24 };
+      world.films[0].audio = { filename: 'example.wav', source: 'track' };
+      const past = await saveWorldBeats('world-1', beats);
+      expect(past).toMatchObject({ saved: false, changed: false, findings: [expect.objectContaining({ severity: 'error', code: 'BEATS_PAST_SOUNDTRACK' })] });
+      expect((await worldJson()).beats).toBeUndefined();
+      expect(await saveWorldBeats('world-1', beats.slice(0, 1))).toMatchObject({ saved: true });
+      expect(world.films[0].timeline.durationSec).toBe(5);
     });
 
     it('takes in what a republished model can play, and keeps the beats when models are added', async () => {
