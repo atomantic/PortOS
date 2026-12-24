@@ -14,7 +14,7 @@ import { describe, it, expect, afterAll, beforeAll, beforeEach, vi } from 'vites
 import { checkHealth, ensureSchema, query, close, withTransaction } from '../../lib/db.js';
 import { requireDbOrSkip } from '../../lib/dbTestGate.js';
 import { toPgJson } from '../../lib/pgJson.js';
-import { LOOM_LIMITS } from './limits.js';
+import { LOOM_LIMITS } from '../../lib/fableLoom/fableLoomLimits.js';
 
 vi.mock('../../lib/pgFileFacade.js', async (importOriginal) => {
   const actual = await importOriginal();

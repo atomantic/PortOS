@@ -10,7 +10,7 @@
 
 import { query, withTransaction } from '../../lib/db.js';
 import { createJsonbLeafDb } from '../../lib/jsonbLeafDb.js';
-import { LOOM_LIMITS } from './limits.js';
+import { LOOM_LIMITS } from '../../lib/fableLoom/fableLoomLimits.js';
 
 export const { readRaw, listRaw, listIds, listLiveIds, listTombstoneIdsBefore, writeRaw, deleteRaw } = createJsonbLeafDb({
   table: 'fableloom_stories',
