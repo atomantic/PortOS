@@ -16,6 +16,7 @@ import { isGateToolingTest, TOOLING_OWNER_RE, TOOLING_TESTS } from './ciPlanRule
 import { resolveDbTestFiles } from './dbTestFiles.js';
 import { moduleSpecifiers, resolveModuleCandidates } from './moduleGraph.js';
 import { testsStatingRemovedWording } from './removedWording.js';
+import { baseName, factoryMockKeys, specifierKey, suitesWithStaleMocks } from './staleMocks.js';
 import { CLIENT_HEAVY_SHARD_OWNERS, SERVER_HEAVY_SHARD_OWNERS } from './testMemoSharding.js';
 import { toRepoPath } from './workspaceTests.js';
 
@@ -50,7 +51,6 @@ const HEAVY_SUITES = new Set([
 const MODULE_FILE = /\.[cm]?[jt]sx?$/;
 const TEST_FILE = /\.test\.[cm]?[jt]sx?$/;
 const escapeRegExp = text => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-const baseName = path => path.slice(path.lastIndexOf('/') + 1).replace(MODULE_FILE, '');
 
 // Overlap file reads without queuing an open for every file in the checkout.
 const FOCUSED_READ_LIMIT = 32;
@@ -65,30 +65,6 @@ async function scanTexts(files, readText, visit) {
     }
   });
   await Promise.all(workers);
-}
-
-// A factory mock replaces a module wholesale, so a suite that does it for a module the
-// changed source imports fails at load when the source starts importing a new name
-// (an exhaustive factory; a passthrough one is excluded below).
-const FACTORY_MOCK_RE = /\bvi\.(?:mock|doMock)\(\s*(['"`])([^'"`]+)\1\s*,/g;
-
-/** Identity of a specifier for matching a mock to an import: base name when relative, else the package path. */
-const specifierKey = spec => spec.startsWith('.') ? baseName(spec.split(/[?#]/)[0]) : spec;
-
-// A factory that spreads the real module (`importOriginal`/`importActual`) keeps every export, so a
-// new import name cannot break it. The factory body is read as the text up to the next mock call
-// of any shape (`vi.mock(import(...))` and template specifiers included).
-const PASSTHROUGH_RE = /\bimport(?:Original|Actual)\b/;
-const ANY_MOCK_RE = /\bvi\.(?:mock|doMock)\(/g;
-
-function factoryMockKeys(text) {
-  const starts = [...text.matchAll(ANY_MOCK_RE)].map(match => match.index);
-  const keys = new Set();
-  for (const call of text.matchAll(FACTORY_MOCK_RE)) {
-    const body = text.slice(call.index, starts.find(start => start > call.index));
-    if (!PASSTHROUGH_RE.test(body)) keys.add(specifierKey(call[2]));
-  }
-  return keys;
 }
 
 /** The keys of every static import `source` spells; empty when it cannot be read or tokenized. */
@@ -108,10 +84,10 @@ const dirOf = path => path.slice(0, path.lastIndexOf('/'));
  * order within a tier: suites that factory-mock a module `source` imports, then suites beside
  * it, then the rest. `ownerRank(test)` lets a hop slot its own signal between the two.
  */
-async function rankByBreakage(source, tests, importKeys, readText, ownerRank = () => 1) {
+async function rankByBreakage(source, tests, importKeys, suiteOf, ownerRank = () => 1) {
   const tiers = new Map();
   await Promise.all(tests.map(async test => {
-    const mocks = importKeys.size ? factoryMockKeys((await readText(test)) ?? '') : null;
+    const mocks = importKeys.size ? (await suiteOf(test)).mocks : null;
     const mocking = mocks && [...mocks].some(key => importKeys.has(key));
     tiers.set(test, [mocking ? 0 : 1, ownerRank(test), dirOf(test) === dirOf(source) ? 0 : 1]);
   }));
@@ -174,9 +150,15 @@ function grepTextCandidates(changed, files, search) {
 // files, and a path in a comment only widens the result.
 const RELATIVE_PATH_RE = /(['"`])(\.{1,2}(?:\/[^'"`\n]*)?)\1/g;
 
+// A folder's path stands for its index module only where it is imported or mocked. `join(here, '..')` means the
+// folder: counted as an import, it tied 1,400 suites to `server/index.js` and to every module that file loads.
+const IMPORT_BEFORE_RE = /\b(?:from|import|(?:import|importActual|mock|doMock|require)\()\s*$/;
+const isFolderOf = (path, target) => baseName(target) === 'index' && baseName(path) !== 'index';
+
 /** The members of `known` that `text`, written in `file`, names by a relative path: an import, a mock or a file it reads. */
-const namedModules = (file, text, known) => [...text.matchAll(RELATIVE_PATH_RE)]
-  .flatMap(([, , path]) => resolveModuleCandidates(file, path, known)).filter(target => target !== file);
+const namedModules = (file, text, known) => [...text.matchAll(RELATIVE_PATH_RE)].flatMap(({ index, 2: path }) => (
+  resolveModuleCandidates(file, path, known).filter(target => target !== file
+    && (!isFolderOf(path, target) || IMPORT_BEFORE_RE.test(text.slice(Math.max(0, index - 30), index))))));
 
 /**
  * Which of `files` name each of `targets` by a relative path.
@@ -255,7 +237,8 @@ async function pagesReaching(sources, modules, readText) {
  * (JSON, a shell or PowerShell script, a doc) has no import edge, so a third
  * selector adds suites that spell its path, or an unambiguous name, as a quoted
  * string literal (`textReaders`). `previousTexts` (changed file -> its text before the change) adds, at
- * any distance, the suites that state wording the change removes (`testsStatingRemovedWording`). Deeper
+ * any distance, the suites that state wording the change removes (`testsStatingRemovedWording`), and puts the
+ * suites whose mock lacks a newly imported name ahead of both hops (`suitesWithStaleMocks`). Deeper
  * reach and broader integration coverage remain with `main`, which runs every test.
  *
  * Caps keep the run short: each hop adds at most RELATED_SUITE_CAP
@@ -327,12 +310,22 @@ export async function nearestTests(trackedFiles, changedFiles, readText, {
     if (fresh.length > take.length) relatedOverflow.push({ source, count: fresh.length - take.length, hop });
     if (budgets) budgets[index] -= take.length;
   });
+  const suites = new Map();
+  const suiteOf = async test => {
+    if (!suites.has(test)) {
+      const text = (await readWithTestMemo(test)) ?? '';
+      suites.set(test, { text, mocks: factoryMockKeys(text) });
+    }
+    return suites.get(test);
+  };
   const candidateTests = () => [...pool].filter(path => !focused.has(path) && !HEAVY_SUITES.has(path));
   const prefilter = search && ((targets, files) => grepCandidates(targets, files, search));
   const textPrefilter = search && ((targets, files) => grepTextCandidates(targets, files, search));
   // Removed wording and page suites go ahead of the import hops: the importers of a wide change fill the run.
-  if (previousTexts && changedSources.length) {
-    const changes = await Promise.all(changedSources.map(async path => ({ before: previousTexts.get(path), after: await readText(path) })));
+  const changes = previousTexts
+    ? await Promise.all(changedSources.map(async source => ({ source, before: previousTexts.get(source), after: await readText(source) })))
+    : [];
+  if (changes.length) {
     addCapped('removed wording', await testsStatingRemovedWording(changes, visit => scanTexts(candidateTests(), readWithTestMemo, visit)), 'text');
   }
   const pageSources = changedSources.filter(isClientSource);
@@ -349,16 +342,11 @@ export async function nearestTests(trackedFiles, changedFiles, readText, {
     const modules = trackedFiles.filter(path => MODULE_FILE.test(path) && !/\.test\./.test(path) && !changed.has(path));
     const tooling = [...pool].filter(path => isGateToolingTest(path) && !focused.has(path));
     const firstHop = await referrersOf(changedSources, [...new Set([...candidateTests(), ...tooling, ...modules])], readWithTestMemo, prefilter);
+    const directTests = new Map();
     const importerSources = new Map();
-    const importKeys = new Map(await Promise.all(changedSources.map(async source => [source, await importKeysOf(source, readText)])));
     for (const [source, referrers] of firstHop) {
-      const tests = [];
-      for (const file of referrers) {
-        if (pool.has(file)) tests.push(file);
-        else importerSources.set(file, [...(importerSources.get(file) ?? []), source]);
-      }
-      addCapped(source, naming(source).filter(test => !referrers.includes(test)), 'name');
-      addCapped(source, await rankByBreakage(source, tests, importKeys.get(source), readWithTestMemo), 1);
+      directTests.set(source, referrers.filter(file => pool.has(file)));
+      for (const file of referrers) if (!pool.has(file)) importerSources.set(file, [...(importerSources.get(file) ?? []), source]);
     }
 
     // Hop two: tests that reference a non-test module importing a changed source.
@@ -371,10 +359,21 @@ export async function nearestTests(trackedFiles, changedFiles, readText, {
         for (const test of tests) secondHop.get(source).set(test, Math.min(secondHop.get(source).get(test) ?? 1, test.startsWith(stem) ? 0 : 1));
       }
     }
+
+    // The likeliest breaks of either hop go first. Past the cap they keep their place in the hops below.
+    const reaching = source => [...directTests.get(source), ...secondHop.get(source).keys()];
+    const stale = await suitesWithStaleMocks(changes.map(change => ({ ...change, suites: reaching(change.source) })), suiteOf);
+    pools.forEach(suites => { stale.filter(test => suites.has(test)).slice(0, RELATED_SUITE_CAP).forEach(test => { focused.add(test); }); });
+
+    const importKeys = new Map(await Promise.all(changedSources.map(async source => [source, await importKeysOf(source, readText)])));
+    for (const [source, tests] of directTests) {
+      addCapped(source, naming(source).filter(test => !tests.includes(test)), 'name');
+      addCapped(source, await rankByBreakage(source, tests, importKeys.get(source), suiteOf), 1);
+    }
     const budgets = pools.map(() => SECOND_HOP_RUN_CAP);
     for (const [source, ranked] of secondHop) {
       const byPath = [...ranked.keys()].sort();
-      addCapped(source, await rankByBreakage(source, byPath, importKeys.get(source), readWithTestMemo, test => ranked.get(test)), 2, budgets);
+      addCapped(source, await rankByBreakage(source, byPath, importKeys.get(source), suiteOf, test => ranked.get(test)), 2, budgets);
     }
   }
   // Text selector: tests that read a changed non-module file leave no import edge, so they are
