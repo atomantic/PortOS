@@ -21,7 +21,7 @@ function DockMovePopover({ triggerRef, pane, activePanel, allPanes, panelMap, on
     const rect = trigger.getBoundingClientRect();
     const menuWidth = 216;
     const left = Math.max(8, Math.min(window.innerWidth - menuWidth - 8, rect.right - menuWidth));
-    const top = Math.min(window.innerHeight - 240, rect.bottom + 4);
+    const top = Math.max(8, Math.min(window.innerHeight - 240, rect.bottom + 4));
     setPos({ top, left });
   }, [triggerRef]);
 
@@ -47,8 +47,8 @@ function DockMovePopover({ triggerRef, pane, activePanel, allPanes, panelMap, on
       role="menu"
       aria-label={`Arrange ${activePanel.title}`}
       onKeyDown={(event) => onRovingMenuKeyDown(event, closeToTrigger)}
-      className="port-opaque-surface fixed z-[9980] w-54 max-w-[calc(100vw-1rem)] rounded-lg border border-port-border p-1.5 shadow-xl"
-      style={{ top: pos.top, left: pos.left }}
+      className="port-opaque-surface fixed z-[9980] w-54 max-w-[calc(100vw-1rem)] overflow-y-auto rounded-lg border border-port-border p-1.5 shadow-xl"
+      style={{ top: pos.top, left: pos.left, maxHeight: `calc(100dvh - ${pos.top + 8}px)` }}
     >
       <div className="px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-port-text-muted">
         Dock {activePanel.title}

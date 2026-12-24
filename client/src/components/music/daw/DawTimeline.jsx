@@ -10,7 +10,7 @@
 import { useEffect, useReducer, useRef, useState } from 'react';
 import { Code2, X } from '../../icons';
 import { studioColor } from '../studio/studioCode';
-import { barSeconds, mapLane, snapSeconds, synthTrackMixOf, updateSynthTrackMix } from './dawArrangement.js';
+import { BAR_SLOP, barNumberAt, barSeconds, mapLane, snapSeconds, synthTrackMixOf, updateSynthTrackMix } from './dawArrangement.js';
 import { synthBufferKey } from './dawAudioEngine.js';
 import DawClipTrack from './DawClipTrack';
 import DawLaneHeader, { RemoveLane } from './DawLaneHeader';
@@ -21,8 +21,6 @@ const DRAG_SLOP_PX = 3;
 const LOOP_BARS = 4;
 // The timeline clips a focus ring drawn outside its own edges.
 const INSET_RING = 'focus-visible:-outline-offset-2!';
-// Bar lines are stored rounded to a sample, so a range that sits on one can read a hair past it.
-const BAR_SLOP = 1e-3;
 const barCount = (seconds, bar) => Math.max(1, Math.ceil(seconds / bar - BAR_SLOP));
 
 /** The loop range by bar number, for anyone who does not drag the ruler. Changing one end leaves the other where it is. */
@@ -30,12 +28,12 @@ function LoopControls({ session, seconds, engine, onEdit }) {
   const range = session.loopRange;
   const bar = barSeconds(session);
   const bars = barCount(seconds, bar);
-  const first = range ? Math.floor(range.startSec / bar + BAR_SLOP) + 1 : null;
+  const first = range ? barNumberAt(range.startSec, session) : null;
   const last = range ? Math.max(first, Math.ceil(range.endSec / bar - BAR_SLOP)) : null;
   const barLine = (index) => snapSeconds(index * bar, session, 'bar');
   const setLoop = (loopRange) => onEdit((current) => ({ ...current, loopRange }));
   const loopFromPlayhead = () => {
-    const start = Math.min(bars - 1, Math.floor((engine?.position() ?? 0) / bar + BAR_SLOP));
+    const start = Math.min(bars, barNumberAt(engine?.position() ?? 0, session)) - 1;
     setLoop({ startSec: barLine(start), endSec: barLine(Math.min(bars, start + LOOP_BARS)) });
   };
   const setFirst = (value) => setLoop({ startSec: barLine(value - 1), endSec: value > last ? barLine(value) : range.endSec });
@@ -119,7 +117,7 @@ function Ruler({ session, seconds, pxPerSec, snap, engine, onSeek, onLoop }) {
           style={{ left: loop.startSec * pxPerSec, width: (loop.endSec - loop.startSec) * pxPerSec }} />
       )}
       {Array.from({ length: Math.ceil(bars / labelEvery) }, (_, index) => index * labelEvery).map((at) => (
-        <span key={at} aria-hidden="true" className="absolute top-0 h-full border-l border-port-border pl-1 font-mono text-[10px] leading-4 text-gray-500"
+        <span key={at} aria-hidden="true" className="absolute top-0 h-full border-l border-port-border pl-1 font-mono text-[10px] leading-4 text-port-text"
           style={{ left: at * bar * pxPerSec }}>
           {at + 1}
         </span>
@@ -152,23 +150,24 @@ function SynthGroupHeader({ lane, score, session, width, headerWidthRem, selecte
   const change = (fields) => onEdit((current) => mapLane(current, lane.id, () => fields));
   return (
     <div className="flex border-b border-port-border bg-port-card/70">
-      <div className={`sticky left-0 z-10 flex shrink-0 items-center gap-1.5 border-r border-port-border px-2 py-1 ${selected ? 'bg-port-accent/15' : 'bg-port-card/90'}`}
-        style={{ width: `${headerWidthRem}rem` }}>
-        <button type="button" className="min-w-0 flex-1 truncate text-left text-[11px] font-semibold text-white hover:text-port-accent"
-          title={`Select ${lane.name} Synth group`} aria-pressed={selected} onClick={onSelect}>
-          {lane.name}
-        </button>
-        <span className="shrink-0 font-mono text-[10px] text-port-text-muted">{score.tracks.length} tracks</span>
-        {onOpenCode && (
-          <button type="button" className="inline-flex min-h-6 min-w-6 items-center justify-center rounded border border-port-border px-1 text-[10px] text-port-text-muted hover:border-port-accent hover:text-white pointer-coarse:min-h-11 pointer-coarse:min-w-11"
-            aria-label={`View code for ${lane.name}`} title="View PortOS Synth code" onClick={onOpenCode}>
-            <Code2 className="h-3 w-3" />
+      <div className="sticky left-0 z-10 shrink-0 border-r border-port-border port-opaque-surface" style={{ width: `${headerWidthRem}rem` }}>
+        <div className={`flex h-full items-center gap-1.5 px-2 py-1 ${selected ? 'bg-port-accent/15' : ''}`}>
+          <button type="button" className="min-w-0 flex-1 truncate text-left text-[11px] font-semibold text-white hover:text-port-accent"
+            title={`Select ${lane.name} Synth group`} aria-pressed={selected} onClick={onSelect}>
+            {lane.name}
           </button>
-        )}
-        {session.lanes.length > 1 && (
-          <RemoveLane lane={lane} onEdit={onEdit}
-            className="inline-flex min-h-6 min-w-6 items-center justify-center rounded border border-port-border px-1 text-[10px] text-port-text-muted hover:border-port-accent hover:text-white pointer-coarse:min-h-11 pointer-coarse:min-w-11" />
-        )}
+          <span className="shrink-0 font-mono text-[10px] text-port-text-muted">{score.tracks.length} tracks</span>
+          {onOpenCode && (
+            <button type="button" className="inline-flex min-h-6 min-w-6 items-center justify-center rounded border border-port-border px-1 text-[10px] text-port-text-muted hover:border-port-accent hover:text-white pointer-coarse:min-h-11 pointer-coarse:min-w-11"
+              aria-label={`View code for ${lane.name}`} title="View PortOS Synth code" onClick={onOpenCode}>
+              <Code2 className="h-3 w-3" />
+            </button>
+          )}
+          {session.lanes.length > 1 && (
+            <RemoveLane lane={lane} onEdit={onEdit}
+              className="inline-flex min-h-6 min-w-6 items-center justify-center rounded border border-port-border px-1 text-[10px] text-port-text-muted hover:border-port-accent hover:text-white pointer-coarse:min-h-11 pointer-coarse:min-w-11" />
+          )}
+        </div>
       </div>
       <div className="flex shrink-0 items-center gap-3 px-2 py-1 text-[11px] text-port-text-muted" style={{ width }}>
         <span>PortOS Synth · {Math.round(score.bpm)} BPM · {score.bars} bars</span>
@@ -191,9 +190,9 @@ function SynthGroupHeader({ lane, score, session, width, headerWidthRem, selecte
             <span className="font-mono text-[10px] tabular-nums">{Math.round(mix.intensity * 100)}%</span>
           </label>
         )}
-        <button type="button" className="rounded border border-port-border px-1.5 py-0.5 text-[10px] hover:border-port-accent aria-pressed:bg-port-accent aria-pressed:text-white pointer-coarse:min-h-11 pointer-coarse:min-w-11"
+        <button type="button" className="rounded border border-port-border px-1.5 py-0.5 text-[10px] hover:border-port-accent aria-pressed:bg-port-accent aria-pressed:text-port-on-accent pointer-coarse:min-h-11 pointer-coarse:min-w-11"
           aria-label={`Mute ${lane.name}`} aria-pressed={lane.muted} onClick={() => change({ muted: !lane.muted })}>M</button>
-        <button type="button" className="rounded border border-port-border px-1.5 py-0.5 text-[10px] hover:border-port-accent aria-pressed:bg-port-accent aria-pressed:text-white pointer-coarse:min-h-11 pointer-coarse:min-w-11"
+        <button type="button" className="rounded border border-port-border px-1.5 py-0.5 text-[10px] hover:border-port-accent aria-pressed:bg-port-accent aria-pressed:text-port-on-accent pointer-coarse:min-h-11 pointer-coarse:min-w-11"
           aria-label={`Solo ${lane.name}`} aria-pressed={lane.solo} onClick={() => change({ solo: !lane.solo })}>S</button>
       </div>
     </div>
@@ -214,7 +213,7 @@ export default function DawTimeline({
     >
       <div className="relative" style={{ width: `calc(${HEADER_WIDTH_REM}rem + ${width}px)` }}>
         <div className="sticky top-0 z-30 flex">
-          <div className="sticky left-0 z-30 flex shrink-0 items-center justify-between gap-1 border-b border-r border-port-border bg-port-card px-2"
+          <div className="sticky left-0 z-30 flex shrink-0 items-center justify-between gap-1 border-b border-r border-port-border bg-port-card port-opaque-surface px-2"
             style={{ width: `${HEADER_WIDTH_REM}rem` }}>
             <span className="text-[10px] uppercase tracking-wider text-gray-500">Bars</span>
             <LoopControls session={session} seconds={seconds} engine={engine} onEdit={onEdit} />
@@ -267,7 +266,7 @@ export default function DawTimeline({
           }
           return (
             <div key={lane.id} role="group" aria-label={lane.name} data-daw-lane className={`flex border-b border-port-border last:border-b-0 ${INSET_RING}`}>
-              <div className="sticky left-0 z-10 shrink-0 border-r border-port-border bg-port-card" style={{ width: `${HEADER_WIDTH_REM}rem` }}>
+              <div className="sticky left-0 z-10 shrink-0 border-r border-port-border bg-port-card port-opaque-surface" style={{ width: `${HEADER_WIDTH_REM}rem` }}>
                 <DawLaneHeader lane={lane} color={lane.color || studioColor(index)} engine={engine} playing={playing} groups={session.groups}
                   selected={selection?.laneId === lane.id} onSelect={() => onSelect({ laneId: lane.id, clipId: null, synthTrack: null })} onEdit={onEdit} />
               </div>
