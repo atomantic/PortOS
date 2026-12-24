@@ -13,6 +13,7 @@
 
 import { LOOM_LIMITS } from './fableLoomLimits.js';
 import { resolveSceneClips } from './fableLoomClips.js';
+import { computeGraphLayers } from './fableLoomGraph.js';
 import { clamp } from '../vectorMath.js';
 import { isNonBlankStr, trimTo } from '../textUtils.js';
 import { FILM_LOOK_CONTROLS, FILM_LOOK_PRESET_IDS } from '../film/filmLook.js';
@@ -708,9 +709,10 @@ export function inspectNodeProductionReadiness(node, { universe = null, loom = n
   };
 }
 
-/** Inspect all scenes in an episode for production readiness. `findings` lists every scene's findings in scene order. */
+/** Inspect the scenes of an episode that a viewer can reach for production readiness. `findings` lists every scene's findings in scene order. */
 export function inspectEpisodeProductionReadiness(episode, { universe = null, loom = null } = {}) {
-  const nodes = Array.isArray(episode?.nodes) ? episode.nodes : [];
+  const { depthById } = computeGraphLayers(episode);
+  const nodes = (episode?.nodes || []).filter(({ id }) => depthById.has(id));
   const nodeResults = {};
   const findings = [];
   let totalErrors = 0;

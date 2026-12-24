@@ -148,6 +148,16 @@ describe('FableLoom story-first readiness', () => {
     expect(workflow.stages[11]).toMatchObject({ id: 'delivery', status: 'current' });
   });
 
+  it('keeps motion open while any episode has a scene that is not ready for live voice', () => {
+    const scene = (id) => ({ id, image: `${id}.png`, videoHistoryId: `${id}-clip`, isEnding: true, transitions: [] });
+    const episodes = ['one', 'two'].map((id) => ({ id, startNodeId: id, storyOutline: outline, nodes: [scene(id)] }));
+    const motion = (secondReady) => fableLoomProductionWorkflow({ episodes }, episodes[0], {
+      structuralByEpisode: { one: { productionReadiness: { ready: true } }, two: { productionReadiness: { ready: secondReady } } },
+    }).stages.find(({ id }) => id === 'motion').complete;
+    expect(motion(true)).toBe(true);
+    expect(motion(false)).toBe(false);
+  });
+
   it('requires series-wide structure and continuity evidence, not only the selected episode', () => {
     const episodes = [
       { id: 'ep-1', number: 1, storyOutline: outline, nodes: [{ id: 'one', isEnding: true, transitions: [] }] },

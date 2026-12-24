@@ -89,7 +89,7 @@ describe('LoomValidationPanel', () => {
   });
 
   const talkingScene = { id: 'scene-talk', title: 'The call', transitions: [], interactionWindow: { enabled: true } };
-  const readiness = inspectEpisodeProductionReadiness({ nodes: [...episode.nodes, talkingScene] });
+  const readiness = inspectEpisodeProductionReadiness({ startNodeId: talkingScene.id, nodes: [talkingScene] });
   const renderPanel = (loom, ep = episode, initial = '/?production=story', onSelectNode = vi.fn()) => render(
     <MemoryRouter initialEntries={[initial]}>
       <LoomValidationPanel loom={loom} episode={ep} onSelectNode={onSelectNode} />

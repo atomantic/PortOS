@@ -102,7 +102,7 @@ export function fableLoomProductionWorkflow(loom, episode, {
   ));
   const imagesReady = reachable.length > 0 && reachable.every((node) => isNonBlankStr(node?.image));
   const motionReady = reachable.length > 0 && reachable.every(nodeHasMotionDelivery)
-    && structural?.productionReadiness?.ready !== false;
+    && structuralResults.every((result) => result?.productionReadiness?.ready !== false);
   const handoffsReady = listMissingFableLoomHandoffs(loom).length === 0;
   const continuityResults = episodes.map((item) => (
     continuityByEpisode?.[item.id] || (item.id === episode?.id ? continuityReview : null)
