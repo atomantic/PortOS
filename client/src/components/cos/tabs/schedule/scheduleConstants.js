@@ -55,6 +55,8 @@ export const badge = (variant) => `text-xs font-medium px-2.5 py-1 rounded-full 
 export const IMPROVEMENT_DISABLED_TITLE = 'Improvement is disabled — enable it in Chief of Staff → Config';
 
 export const SAVING_TITLE = 'Saving provider/model settings — the run will use them once saved';
+export const MODEL_CHOICE_TITLE = 'Choose a provider and model first.';
+export const MODEL_CHOICE_SCHEDULE_HINT = 'Scheduled runs do not start until you choose a provider and a model.';
 
 // The task's pipeline stages (always an array). A non-empty one means its
 // provider/model are resolved per stage, so a task-level pin would be ignored.
