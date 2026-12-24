@@ -24,6 +24,7 @@ import { ANTIGRAVITY_CLI_ID } from '../lib/antigravity.js';
 import { CODEX_CLI_ID } from '../lib/codex.js';
 import { IMAGE_GEN_MODE, METERED_IMAGE_GEN_MODES } from '../lib/generationModes.js';
 import { MODEL_OVERRIDE_CAPABLE_MODES } from '../lib/image/imageGenCapabilities.js';
+import { withoutPath } from '../lib/objects.js';
 import { catalogOfferings, pinProviderIds, reconcileModelPins } from '../lib/modelPinReconcile.js';
 import { isProviderReviewer, reviewerModelsFromDefaults } from '../lib/reviewerConfig.js';
 import { reviewerProviderIds } from '../lib/reviewerProviderMatchers.js';
@@ -279,39 +280,12 @@ async function collectTaskTemplatePins() {
 }
 
 /**
- * One parent object with `key` REMOVED: "back to inherit" is the absence of the
- * field. `''` would also read as no-pin, but it survives a settings round-trip
- * as a value the user never typed.
+ * The `clear` every settings-backed pin source shares. A pin carries its own `settingsPath`, whatever its depth
+ * (`imageGen.<mode>.model`, `codeReview.providerModels.<token>`). A path whose parent holds no object changes nothing:
+ * writing `{}` into settings for an already-gone pin is a change the user did not ask for.
  */
-const withoutKey = (parent, key) => {
-  const next = { ...(parent || {}) };
-  delete next[key];
-  return next;
-};
-
-/**
- * `root` with the key at `path` removed, every level above it copied.
- *
- * Three pin sources store a model id at different depths under `settings`
- * (`imageGen.<mode>.model`, `codeReview.<reviewer>Model`,
- * `codeReview.providerModels.<token>`). A pin carries its own `settingsPath` and
- * they share this one writer, so a new settings-backed source is a
- * collector-only edit.
- *
- * A path whose parent holds no object is returned unchanged: there is nothing to
- * clear, and writing `{}` into settings for an already-gone pin is a change the
- * user did not ask for.
- */
-const withoutSettingsPath = (root, [head, ...rest]) => {
-  if (!root || typeof root !== 'object') return root;
-  if (rest.length === 0) return withoutKey(root, head);
-  if (!root[head] || typeof root[head] !== 'object') return root;
-  return { ...root, [head]: withoutSettingsPath(root[head], rest) };
-};
-
-/** The `clear` every settings-backed pin source shares. */
 const clearSettingsPath = (pin) =>
-  updateSettingsWith((current) => withoutSettingsPath(current, pin.settingsPath));
+  updateSettingsWith((current) => withoutPath(current, pin.settingsPath));
 
 /**
  * The pin sources, in the order the panel reads them (install-wide first).

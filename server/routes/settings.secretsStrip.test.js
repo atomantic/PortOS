@@ -54,6 +54,8 @@ const buildApp = async () => {
   const { default: settingsRoutes } = await import('./settings.js');
   const app = express();
   app.use(express.json());
+  // What authGate records for a local caller on an install with no password: the operator, who reads the whole document.
+  app.use((req, _res, next) => { req.portosAuthContext = { enabled: false }; next(); });
   app.use('/api/settings', settingsRoutes);
   return app;
 };
