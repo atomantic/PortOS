@@ -416,6 +416,12 @@ export default function TimeCapsuleTab({ onRefresh: _onRefresh }) {
                 {/* Expanded Detail View */}
                 {isViewing && viewingSnapshot && (
                   <div className="bg-port-bg border border-port-border border-t-0 rounded-b-lg p-4 -mt-1">
+                    {viewingSnapshot.description && (
+                      <div className="mb-4">
+                        <h4 className="text-xs text-port-text-muted uppercase tracking-wider mb-2">Notes</h4>
+                        <p className="text-sm text-port-text whitespace-pre-wrap wrap-anywhere">{viewingSnapshot.description}</p>
+                      </div>
+                    )}
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-4">
                       <div>
                         <h4 className="text-xs text-gray-500 uppercase tracking-wider mb-2">Metadata</h4>
