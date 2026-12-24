@@ -41,7 +41,7 @@ import { continuityFields, continuityShotOf } from '../lib/continuityHandoff.js'
 
 import { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from '../lib/router/index.js';
-import { ChevronDown } from '../components/icons';
+import MediaOptionsDisclosure from '../components/media/MediaOptionsDisclosure';
 import MediaSettingsDrawer from '../components/settings/MediaSettingsDrawer';
 import RuntimeInstallModal from '../components/install/RuntimeInstallModal';
 import RenderStatusCard from '../components/videoGen/RenderStatusCard';
@@ -72,11 +72,15 @@ import { useVideoGenSubmitGates } from '../hooks/useVideoGenSubmitGates.js';
 import { useReactorContinuableClips } from '../hooks/useReactorContinuableClips.js';
 import { useRunwayCatalog } from '../hooks/useRunwayCatalog.js';
 import { useFederatedMediaTarget } from '../hooks/useFederatedMediaTarget';
+import useMediaOptionsDisclosure from '../hooks/useMediaOptionsDisclosure';
 import { useModelInputPreview } from '../hooks/useModelInputPreview';
 import useListResource from '../hooks/useListResource';
 import { generateVideo, listLorasFull, previewVideoPrompt } from '../services/apiImageVideo.js';
-import { musicVideoFilingFields } from '../lib/musicVideoFiling';
-import { filesOntoShot, filmFilingFields } from '../lib/filmFiling';
+import { musicVideoFilingFields, musicVideoShotOf } from '../lib/musicVideoFiling';
+import { filesOntoShot, filmFilingFields, filmShotOf } from '../lib/filmFiling';
+import { buildHostedVideoDisclosure } from '../lib/hostedVideoDisclosure';
+import { buildMediaOptionsSummary } from '../lib/mediaOptionsSummary';
+import { defaultResolutionForModel } from '../lib/videoGenResolutions';
 
 // Stable fetcher for useListResource — the hook re-runs on identity change.
 const loadLoraLibrary = () => listLorasFull({ silent: true });
@@ -102,17 +106,11 @@ export default function VideoGen() {
     refreshStatus();
   };
 
-  const [optionsOpen, setOptionsOpen] = useState(() => (
-    window.matchMedia?.('(min-width: 1024px)').matches ?? true
-  ));
-  useEffect(() => {
-    const desktopOptions = window.matchMedia?.('(min-width: 1024px)');
-    if (!desktopOptions) return undefined;
-    const syncOptionsToViewport = () => setOptionsOpen(desktopOptions.matches);
-    syncOptionsToViewport();
-    desktopOptions.addEventListener('change', syncOptionsToViewport);
-    return () => desktopOptions.removeEventListener('change', syncOptionsToViewport);
-  }, []);
+  const {
+    open: optionsOpen,
+    toggleOpen: toggleOptionsOpen,
+    expandOptions,
+  } = useMediaOptionsDisclosure('videoGen');
 
   // Installed LoRA library — the picker filters this to the current model's
   // video family. A failed read is shown as such, with Retry, never as an
@@ -148,9 +146,9 @@ export default function VideoGen() {
   const selectMode = (nextMode) => {
     lane.handleModeChange(nextMode);
     // Non-text modes expose required conditioning inputs inside Options. Open
-    // the panel when the mode changes so a touch user never has to infer why
+    // the panel when the mode changes so users never have to infer why
     // Generate became disabled from a hover-only title.
-    if (nextMode !== 'text') setOptionsOpen(true);
+    if (nextMode !== 'text') expandOptions();
   };
 
   // Does an external provider API own this render? Its weights, sampler and
@@ -240,6 +238,18 @@ export default function VideoGen() {
     blockedAsset: weights.blockedAsset, modelContext, modelContextRequest, runwayCatalog,
   });
   const { canEnqueue } = gates;
+  const insideOptionsGateActive = Boolean(
+    extend.extendModeBlocked
+    || audio.a2vModeBlocked
+    || ic.icLoraModeBlocked
+    || keyframes.keyframesBlocked
+    || gates.remoteBlocked,
+  );
+  const prevInsideOptionsGateRef = useRef(false);
+  useEffect(() => {
+    if (insideOptionsGateActive && !prevInsideOptionsGateRef.current) expandOptions();
+    prevInsideOptionsGateRef.current = insideOptionsGateActive;
+  }, [insideOptionsGateActive, expandOptions]);
   const enqueueingRef = useRef(false);
   const [enqueueing, setEnqueueing] = useState(false);
 
@@ -282,7 +292,10 @@ export default function VideoGen() {
       if (canEnqueue) await handleEnqueue();
       return;
     }
-    if (!canEnqueue) return;
+    if (!canEnqueue) {
+      if (gates.optionsHint || gates.remoteBlocked) expandOptions();
+      return;
+    }
     // A capacity window expires on the clock, so an enabled button can already
     // be pointing at a lapsed peer — re-derive at the moment of commit and say
     // so, rather than letting the peer reject a render already paid for.
@@ -291,6 +304,44 @@ export default function VideoGen() {
   };
 
   const runwayPerformance = runway.runwayPerformance;
+  const defaultRes = defaultResolutionForModel(currentModel);
+  const hostedDisclosure = buildHostedVideoDisclosure({
+    lane,
+    mode,
+    width: sampler.width,
+    height: sampler.height,
+    batchSize: gates.effectiveBatchSize,
+    grok,
+    fal,
+    runway,
+    higgsfield,
+    google,
+    vivix,
+    reactor,
+  });
+  const videoSummaryItems = buildMediaOptionsSummary({
+    model: hostedDisclosure
+      ? hostedDisclosure.modelOverride
+      : (!remoteTarget.isRemote && model.modelId && modelContext?.defaultModel && model.modelId !== modelContext.defaultModel
+        ? (currentModel?.name || model.modelId)
+        : null),
+    resolution: hostedDisclosure
+      ? hostedDisclosure.clipOverride
+      : ((sampler.width !== defaultRes.w || sampler.height !== defaultRes.h)
+        ? `${sampler.width}×${sampler.height}`
+        : null),
+    stylePreset: promptFields.stylePreset?.label || promptFields.stylePreset?.name || null,
+    universeStyle: promptFields.selectedUniverse?.name || promptFields.selectedUniverse?.label || null,
+    loraCount: !rendersOffMachine && !remoteTarget.isRemote ? (model.selectedLoras?.length || 0) : 0,
+    remotePeer: !rendersOffMachine && remoteTarget.isRemote && remoteTarget.peer
+      ? (remoteTarget.peer.name || remoteTarget.peer.address || 'Remote')
+      : null,
+    filmShot: filmShotOf(searchParams),
+    musicVideoShot: musicVideoShotOf(searchParams),
+  });
+  const videoDefaultSummary = hostedDisclosure
+    ? hostedDisclosure.defaultSummary
+    : `${sampler.width}×${sampler.height} · Default style · Local`;
 
   return (
     <div className="space-y-2">
@@ -328,72 +379,69 @@ export default function VideoGen() {
             onEnqueue={handleEnqueue}
             unavailableReferenceImageNames={references.unavailableReferenceImageNames}
             rendersSleepDisplay={rendersSleepDisplay}
+            hostedDisclosure={hostedDisclosure}
           />
 
-          <details
+          <MediaOptionsDisclosure
             open={optionsOpen}
-            onToggle={(event) => setOptionsOpen(event.currentTarget.open)}
-            className="group min-w-0"
+            onToggle={toggleOptionsOpen}
+            summaryItems={videoSummaryItems}
+            defaultSummary={videoDefaultSummary}
+            contentClassName="mt-3 grid min-w-0 grid-cols-1 gap-4 @3xl/video-form:grid-cols-2"
           >
-            <summary className="flex min-h-[44px] cursor-pointer list-none items-center justify-between rounded-lg border border-port-border px-3 py-2 text-sm font-medium text-gray-300 hover:bg-port-border/30 lg:hidden">
-              Options
-              <ChevronDown className="h-4 w-4 transition-transform group-open:rotate-180" aria-hidden="true" />
-            </summary>
-            <div className="mt-3 grid min-w-0 grid-cols-1 gap-4 lg:mt-0 @3xl/video-form:grid-cols-2">
-              <section aria-label="Prompt styling and reference media" className="min-w-0 space-y-3">
-                {!runwayPerformance && (
-                  <VideoGenPromptStylePanel
-                    promptFields={promptFields}
-                    negativePromptSupported={gates.negativePromptSupported}
-                    enhancePromptBudget={gates.enhancePromptBudget}
-                    mode={mode}
-                    modelId={model.modelId}
-                  />
-                )}
-                <VideoGenSourceInputsPanel
-                  lane={lane}
-                  model={model}
-                  sampler={sampler}
-                  frames={frames}
-                  keyframes={keyframes}
-                  extend={extend}
-                  audio={audio}
-                  ic={ic}
-                  references={references}
-                  fal={fal}
-                  runway={runway}
-                  higgsfield={higgsfield}
-                  vivix={vivix}
-                  google={google}
-                  visibleHistory={history.visibleHistory}
-                  rendersOffMachine={rendersOffMachine}
-                  onBrowse={(kind, index) => setGalleryPicker({ kind, index })}
-                  weights={weights}
+            <section aria-label="Prompt styling and reference media" className="min-w-0 space-y-3">
+              {!runwayPerformance && (
+                <VideoGenPromptStylePanel
+                  promptFields={promptFields}
+                  negativePromptSupported={gates.negativePromptSupported}
+                  enhancePromptBudget={gates.enhancePromptBudget}
+                  mode={mode}
+                  modelId={model.modelId}
                 />
-              </section>
-              <VideoGenRenderSettingsPanel
+              )}
+              <VideoGenSourceInputsPanel
                 lane={lane}
-                providers={{ grok, fal, runway, higgsfield, google, vivix, reactor }}
                 model={model}
                 sampler={sampler}
-                promptFields={promptFields}
-                keyframesActive={keyframes.keyframesActive}
-                weights={weights}
-                catalog={{ models, modelContextRequest, refreshModelContext }}
-                loraLibrary={loraLibrary}
-                remoteTarget={remoteTarget}
-                remoteUnsupportedInputs={gates.remoteUnsupportedInputs}
+                frames={frames}
+                keyframes={keyframes}
+                extend={extend}
+                audio={audio}
+                ic={ic}
+                references={references}
+                fal={fal}
+                runway={runway}
+                higgsfield={higgsfield}
+                vivix={vivix}
+                google={google}
+                visibleHistory={history.visibleHistory}
                 rendersOffMachine={rendersOffMachine}
-                backendDisclosures={backendDisclosures}
-                systemMemoryGb={modelContext?.systemMemoryGb}
-                runwayCatalog={runwayCatalog}
-                reactorContinuableClips={reactorContinuableClips}
-                displaySleep={{ canSleepDisplay, displaySleepEnabled, setDisplaySleepOverride }}
-                generating={run.generating}
-                onOpenSettings={openSettings}
+                onBrowse={(kind, index) => setGalleryPicker({ kind, index })}
+                weights={weights}
               />
-            </div>
-          </details>
+            </section>
+            <VideoGenRenderSettingsPanel
+              lane={lane}
+              providers={{ grok, fal, runway, higgsfield, google, vivix, reactor }}
+              model={model}
+              sampler={sampler}
+              promptFields={promptFields}
+              keyframesActive={keyframes.keyframesActive}
+              weights={weights}
+              catalog={{ models, modelContextRequest, refreshModelContext }}
+              loraLibrary={loraLibrary}
+              remoteTarget={remoteTarget}
+              remoteUnsupportedInputs={gates.remoteUnsupportedInputs}
+              rendersOffMachine={rendersOffMachine}
+              backendDisclosures={backendDisclosures}
+              systemMemoryGb={modelContext?.systemMemoryGb}
+              runwayCatalog={runwayCatalog}
+              reactorContinuableClips={reactorContinuableClips}
+              displaySleep={{ canSleepDisplay, displaySleepEnabled, setDisplaySleepOverride }}
+              generating={run.generating}
+              onOpenSettings={openSettings}
+            />
+          </MediaOptionsDisclosure>
         </div>
 
       </form>
@@ -409,7 +457,7 @@ export default function VideoGen() {
         remote={rendersOffMachine}
       />
 
-      <MediaJobsQueue kind="video" />
+      <MediaJobsQueue kind="video" hideWhenEmpty />
       <MediaJobsQueue kind="video-upscale" allowClearFailed hideWhenEmpty />
       <MediaJobsQueue kind="video-erase" allowClearFailed hideWhenEmpty />
 

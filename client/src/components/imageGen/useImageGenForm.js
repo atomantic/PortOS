@@ -30,6 +30,9 @@ import { withoutAddedHouseRules } from '../../../../server/lib/productionRules/h
 import { peerModelRequiresInput } from '../../lib/federatedMediaReadiness.js';
 import { resolveCleanersFromConfig } from '../../lib/imageCleaners';
 import useMounted from '../../hooks/useMounted';
+import useMediaOptionsDisclosure from '../../hooks/useMediaOptionsDisclosure';
+import { filmShotOf } from '../../lib/filmFiling';
+import { musicVideoShotOf } from '../../lib/musicVideoFiling';
 import { listImageModels, listLorasFull } from '../../services/apiImageVideo.js';
 import { getSettings } from '../../services/apiSystem.js';
 import { resolveCloudModelPicker } from './cloudModelPicker';
@@ -166,9 +169,12 @@ export function useImageGenForm({ searchParams, setSearchParams, backend, initia
   const [settingsLoadFailed, setSettingsLoadFailed] = useState(false);
   const [prompt, setPrompt] = useState(typeof initialPrompt === 'string' ? initialPrompt : '');
   const [negativePrompt, setNegativePrompt] = useState('');
-  const [optionsOpen, setOptionsOpen] = useState(() => (
-    window.matchMedia?.('(min-width: 1024px)').matches ?? false
-  ));
+  const {
+    open: optionsOpen,
+    setOpen: setOptionsOpen,
+    toggleOpen: toggleOptionsOpen,
+    expandOptions,
+  } = useMediaOptionsDisclosure('imageGen');
   const [stylePreset, setStylePreset] = useState(null);
   const [selectedUniverse, setSelectedUniverse] = useState(null);
   const [modelId, setModelId] = useState('');
@@ -195,15 +201,6 @@ export function useImageGenForm({ searchParams, setSearchParams, backend, initia
   const [savedCleanC2PAByMode, setSavedCleanC2PAByMode] = useState({});
   const [savedDenoiseByMode, setSavedDenoiseByMode] = useState({});
   const wantI2iModeRef = useRef(false);
-
-  useEffect(() => {
-    const desktopOptions = window.matchMedia?.('(min-width: 1024px)');
-    if (!desktopOptions) return undefined;
-    const syncOptionsToViewport = () => setOptionsOpen(desktopOptions.matches);
-    syncOptionsToViewport();
-    desktopOptions.addEventListener('change', syncOptionsToViewport);
-    return () => desktopOptions.removeEventListener('change', syncOptionsToViewport);
-  }, []);
 
   const reloadBackends = useCallback(() => getSettings({ silent: true }).then((settings) => {
     setSettingsLoadFailed(false);
@@ -460,6 +457,30 @@ export function useImageGenForm({ searchParams, setSearchParams, backend, initia
     ...sharedSubmitGates,
   ]);
 
+  const activeFiling = useMemo(() => ({
+    filmShot: filmShotOf(searchParams),
+    musicVideoShot: musicVideoShotOf(searchParams),
+  }), [searchParams]);
+  const defaultLocalModelId = useMemo(() => {
+    if (!models.length) return savedLocalModelId || LOCAL_IMAGEGEN_DEFAULT_MODEL;
+    const preferredId = models.some((model) => model.id === savedLocalModelId)
+      ? savedLocalModelId
+      : LOCAL_IMAGEGEN_DEFAULT_MODEL;
+    return models.some((model) => model.id === preferredId) ? preferredId : models[0].id;
+  }, [models, savedLocalModelId]);
+  const insideOptionsGateActive = Boolean(
+    editImageMissing
+    || unsupportedLocalInputs
+    || unsupportedCloudInputs
+    || remoteBlocked
+    || (!remoteTargetActive && cloudModelPicker.unavailable),
+  );
+  const prevInsideOptionsGateRef = useRef(false);
+  useEffect(() => {
+    if (insideOptionsGateActive && !prevInsideOptionsGateRef.current) expandOptions();
+    prevInsideOptionsGateRef.current = insideOptionsGateActive;
+  }, [insideOptionsGateActive, expandOptions]);
+
   useEffect(() => {
     if (!wantI2iModeRef.current) return;
     if (i2iCapable) {
@@ -489,6 +510,7 @@ export function useImageGenForm({ searchParams, setSearchParams, backend, initia
       setNegativePrompt,
       optionsOpen,
       setOptionsOpen,
+      toggleOptionsOpen,
       stylePreset,
       setStylePreset,
       selectedUniverse,
@@ -580,6 +602,8 @@ export function useImageGenForm({ searchParams, setSearchParams, backend, initia
       currentRunnerFamily,
       currentCompatKey,
       needsHfTokenGate,
+      activeFiling,
+      defaultLocalModelId,
       statusReady,
       statusUnknown,
     },

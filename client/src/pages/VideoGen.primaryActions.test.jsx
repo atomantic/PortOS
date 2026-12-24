@@ -21,6 +21,7 @@ await loadVideoGenPage();
 
 describe('VideoGen primary actions', () => {
   beforeEach(() => {
+    localStorage.clear();
     resetVideoGenMockState();
     state.getVideoGenStatus.mockResolvedValue(videoGenStatus([MODEL]));
     state.getVideoGenModelContext.mockResolvedValue(videoGenModelContext([MODEL]));
@@ -95,23 +96,136 @@ describe('VideoGen primary actions', () => {
     expect(screen.getByRole('status')).toHaveTextContent('Open Options');
   });
 
-  it('opens Options by default at desktop width', async () => {
+  it('collapses Options by default at desktop width and persists manual toggles', async () => {
     window.matchMedia = vi.fn(() => ({
       matches: true,
       addEventListener: vi.fn(),
       removeEventListener: vi.fn(),
     }));
 
-    await renderVideoGenPage();
+    const first = await renderVideoGenPage();
 
+    const summary = (await screen.findByText('Options')).closest('summary');
+    const details = summary.closest('details');
+    expect(details).not.toHaveAttribute('open');
+    expect(summary.className).not.toContain('lg:hidden');
+    expect(screen.getByTestId('media-options-summary')).toHaveTextContent('768×512 · Default style · Local');
+
+    fireEvent.click(summary);
+    await waitFor(() => expect(details).toHaveAttribute('open'));
+    expect(localStorage.getItem('portos.mediaOptionsOpen.videoGen')).toBe('true');
+
+    first.unmount();
+    await renderVideoGenPage();
     expect((await screen.findByText('Options')).closest('details')).toHaveAttribute('open');
   });
 
-  it('keeps Options reachable when matchMedia is unavailable', async () => {
+  it('keeps Options collapsed and reachable when matchMedia is unavailable', async () => {
     window.matchMedia = undefined;
 
     await renderVideoGenPage();
 
-    expect((await screen.findByText('Options')).closest('details')).toHaveAttribute('open');
+    const summary = (await screen.findByText('Options')).closest('summary');
+    expect(summary.closest('details')).not.toHaveAttribute('open');
+    expect(summary.className).not.toContain('lg:hidden');
+  });
+
+  it('surfaces resolved fal model, clip specs, and list-price estimate near Generate while desktop Options stays collapsed', async () => {
+    window.matchMedia = vi.fn(() => ({
+      matches: true,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    }));
+    state.getVideoGenStatus.mockResolvedValue(videoGenStatus([MODEL], { falEnabled: true }));
+    state.getVideoGenModelContext.mockResolvedValue(videoGenModelContext([MODEL], { falEnabled: true }));
+    state.activeJob = {
+      jobId: 'fal-restored-1',
+      status: 'running',
+      params: {
+        mode: 'fal',
+        videoMode: 'text',
+        modelId: 'fal-ai/veo3.1/fast/image-to-video',
+        duration: 6,
+        resolution: '4k',
+        generateAudio: true,
+        prompt: 'a fox watches the rain',
+      },
+    };
+
+    await renderVideoGenPage();
+
+    const disclosure = await screen.findByTestId('hosted-render-disclosure');
+    const options = screen.getByText('Options').closest('details');
+    const primaryActions = screen.getByTestId('video-primary-actions');
+
+    expect(options).not.toHaveAttribute('open');
+    expect(options).not.toContainElement(disclosure);
+    expect(primaryActions).toContainElement(disclosure);
+    expect(disclosure.className).not.toContain('truncate');
+    expect(disclosure).toHaveTextContent(/fal\.ai/);
+    expect(disclosure).toHaveTextContent(/Veo 3\.1 Fast/i);
+    expect(disclosure).toHaveTextContent(/6s/);
+    expect(disclosure).toHaveTextContent(/4k/);
+    expect(disclosure).toHaveTextContent(/Audio on/);
+    expect(disclosure).toHaveTextContent(/Est\. \$2\.10\/clip list price/);
+    expect(disclosure).toHaveTextContent(/Counts against your fal\.ai balance/);
+    expect(screen.getByTestId('media-options-summary')).toHaveTextContent(/Veo 3\.1 Fast/i);
+    expect(screen.getByTestId('media-options-summary')).toHaveTextContent(/6s · 4k · Audio on/);
+    expect(state.generateVideo).not.toHaveBeenCalled();
+  });
+
+  it('surfaces explicit unknown cost near Generate for an uncatalogued fal model while Options stays collapsed', async () => {
+    window.matchMedia = vi.fn(() => ({
+      matches: true,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    }));
+    state.getVideoGenStatus.mockResolvedValue(videoGenStatus([MODEL], { falEnabled: true }));
+    state.getVideoGenModelContext.mockResolvedValue(videoGenModelContext([MODEL], { falEnabled: true }));
+    state.activeJob = {
+      jobId: 'fal-custom-1',
+      status: 'running',
+      params: {
+        mode: 'fal',
+        videoMode: 'text',
+        modelId: 'example/custom-video',
+        duration: 7,
+        prompt: 'wind in the trees',
+      },
+    };
+
+    await renderVideoGenPage();
+
+    const disclosure = await screen.findByTestId('hosted-render-disclosure');
+    const options = screen.getByText('Options').closest('details');
+
+    expect(options).not.toHaveAttribute('open');
+    expect(options).not.toContainElement(disclosure);
+    expect(disclosure).toHaveTextContent(/example\/custom-video/);
+    expect(disclosure).toHaveTextContent(/7s/);
+    expect(disclosure).toHaveTextContent(/Cost unknown/);
+    expect(disclosure).toHaveTextContent(/Counts against your fal\.ai balance/);
+    expect(state.generateVideo).not.toHaveBeenCalled();
+  });
+
+  it('preserves subscription quota wording near Generate when switching to Grok with Options collapsed', async () => {
+    window.matchMedia = vi.fn(() => ({
+      matches: true,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    }));
+    state.settings = { imageGen: { grok: { enabled: true } } };
+
+    await renderVideoGenPage();
+    fireEvent.click(await screen.findByRole('button', { name: 'Grok' }));
+
+    const disclosure = await screen.findByTestId('hosted-render-disclosure');
+    const options = screen.getByText('Options').closest('details');
+
+    expect(options).not.toHaveAttribute('open');
+    expect(options).not.toContainElement(disclosure);
+    expect(disclosure).toHaveTextContent(/Grok/);
+    expect(disclosure).toHaveTextContent(/Counts against your Grok plan/);
+    expect(state.generateVideo).not.toHaveBeenCalled();
   });
 });
