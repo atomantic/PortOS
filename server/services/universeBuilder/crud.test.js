@@ -434,6 +434,21 @@ describe("universeBuilder service", () => {
     expect(updated.influences.avoid).toEqual(["new bad"]);
   });
 
+  it("addStyleReference keeps fields locked since the analysis when it adopts a style", async () => {
+    const w = await svc.createUniverse({
+      name: "Adopt With Locks",
+      styleNotes: "Locked prose",
+      influences: { embrace: ["keep me"], avoid: ["old bad"] },
+      locked: { styleNotes: true, influencesEmbrace: true },
+    });
+    const updated = await svc.addStyleReference(w.id, { id: "style-ref-locked", title: "Ink wash", prompt: "Granular ink wash", imageRefs: ["adopt.png"] }, {
+      adopt: { styleNotes: "Should not land", influences: { embrace: ["should not land"], avoid: ["new bad"] } },
+    });
+    expect(updated.styleReferences).toHaveLength(1);
+    expect(updated.styleNotes).toBe("Locked prose");
+    expect(updated.influences).toEqual({ embrace: ["keep me"], avoid: ["new bad"] });
+  });
+
   it("addStyleReference is idempotent on a re-sent id and rejects an invalid reference", async () => {
     const reference = {
       id: "style-ref-once",
