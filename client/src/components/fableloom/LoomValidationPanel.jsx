@@ -6,7 +6,7 @@
  * the canvas.
  */
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from '../../lib/router/index.js';
 import {
   AlertTriangle, CircleAlert, Film, Layers, ListChecks, Loader2, Sparkles, Waypoints,
@@ -49,8 +49,8 @@ export default function LoomValidationPanel({
   const [continuityReload, setContinuityReload] = useState(0);
   const activeLoomIdRef = useRef(loom.id);
   activeLoomIdRef.current = loom.id;
-  // Episode ids are read through a ref so a prose edit (new loom.episodes
-  // identity, same structureKey) doesn't re-run validation for every episode.
+  // Read through a ref: a new loom.episodes identity without a save must not
+  // run the checks again.
   const episodesRef = useRef(loom.episodes);
   episodesRef.current = loom.episodes;
   const structural = structuralByEpisode[episode.id] || null;
@@ -65,28 +65,8 @@ export default function LoomValidationPanel({
   }, { replace: true });
 
 
-  // Re-validate only when something the check reads changes. A prose edit or a
-  // node drag bumps episode.updatedAt but can't change the result, so keying on
-  // updatedAt would re-run the full-loom server analysis on every blur-save.
-  const structureKey = useMemo(
-    () => JSON.stringify([
-      loom.participationMode, loom.protagonistCharacterId, loom.universeId, loom.seriesId,
-      (loom.episodes || []).map((item) => [
-        item.id,
-        item.startNodeId,
-        (item.nodes || []).map((node) => {
-          // The render record of a clip holds its prompts, which the check does not read.
-          const { visualConditioningByAsset: _prompts, ...clips } = node.playbackAssets || {};
-          return [
-            node.id, Boolean(node.isEnding), node.playbackMode || 'decision', node.audienceConnection, node.protagonistPresence,
-            node.interactionWindow, clips, node.videoHistoryId,
-            (node.transitions || []).map((transition) => [transition.targetNodeId, transition.intent]),
-          ];
-        }),
-      ])]),
-    [loom.participationMode, loom.protagonistCharacterId, loom.universeId, loom.seriesId, loom.episodes],
-  );
-
+  // Both checks run again on every save. What they read is decided on the
+  // server, so a list of "relevant" fields here would only go out of date.
   useEffect(() => {
     let active = true;
     Promise.all((episodesRef.current || []).map(async (item) => {
@@ -101,7 +81,7 @@ export default function LoomValidationPanel({
       setStructuralErrors(Object.fromEntries(entries.filter(([, , err]) => err).map(([id, , err]) => [id, err])));
     });
     return () => { active = false; };
-  }, [loom.id, structureKey, validationReload]);
+  }, [loom.id, loom.updatedAt, validationReload]);
 
   useEffect(() => {
     let active = true;
