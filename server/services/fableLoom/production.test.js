@@ -414,6 +414,39 @@ describe('fableLoom production service', () => {
     expect(queueMocks.enqueueJob).not.toHaveBeenCalled();
   });
 
+  describe('a local image model that cannot render here', () => {
+    beforeEach(async () => {
+      const actual = await vi.importActual('../imageGen/prepareParams.js');
+      imagePrepareMocks.resolveLocalImageModel.mockImplementation(actual.resolveLocalImageModel);
+      imagePrepareMocks.selectLocalImageModelFromSettings.mockImplementation(actual.selectLocalImageModelFromSettings);
+      mediaModelMocks.isEditOnly.mockImplementation((model) => model?.editOnly === true);
+      mediaModelMocks.getImageModels.mockReturnValue([
+        { id: 'dev', runner: 'mflux' },
+        { id: 'edit', name: 'Example Edit', runner: 'qwen', editOnly: true },
+        { id: 'big', runner: 'qwen', hardwareCompatibility: { state: 'unavailable', reasons: ['needs 64 GB'] } },
+      ]);
+    });
+
+    it.each([
+      ['no Python is set', { imageModel: 'dev' }, /pythonPath is missing/],
+      ['nothing is configured at all', {}, /pythonPath is missing/],
+      ['the model only edits pictures', { imageModel: 'edit' }, /requires a source image/],
+      ['the machine is too small', { imageModel: 'big' }, /needs 64 GB/],
+    ])('is named by the plan when %s, and the batch does not start', async (_label, options, issue) => {
+      const plan = await planEpisodeProduction('loom-1', 'ep-1', options);
+      expect(plan.imageIssues).toEqual([expect.stringMatching(issue)]);
+      expect(plan.isFullyReady).toBe(false);
+      await expect(startEpisodeProductionBatch('loom-1', 'ep-1', { ...options, assetTypes: ['image'] })).rejects.toThrow(issue);
+    });
+
+    it('does not matter to a story that has all its images', async () => {
+      const loom = structuredClone(sampleLoom);
+      loom.episodes[0].nodes.forEach((node) => { node.image = 'example-frame.png'; });
+      records.getLoom.mockResolvedValue(loom);
+      expect((await planEpisodeProduction('loom-1', 'ep-1', { imageModel: 'dev' })).imageIssues).toEqual([]);
+    });
+  });
+
   describe('canon pictures of a scene', () => {
     const PICTURES = ['node-1', 'neutral', 'profile', 'full-body', 'hall', 'compass'].map((name) => `${name}.png`);
     const modelsOf = {

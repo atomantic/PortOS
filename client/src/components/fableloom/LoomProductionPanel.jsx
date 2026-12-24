@@ -174,7 +174,7 @@ export default function LoomProductionPanel({ loom, episode, onSelectNode, onLoo
     ...(episode?.nodes?.length && !storyReadiness.ready
       ? [{ message: storyReadiness.reason, nodeId: null }]
       : []),
-    ...[...(plan?.planningIssues || []), ...(assetScope === 'images' ? [] : plan?.videoIssues || [])]
+    ...[...(plan?.planningIssues || []), ...(plan?.imageIssues || []), ...(assetScope === 'images' ? [] : plan?.videoIssues || [])]
       .map((message) => ({ message, nodeId: null })),
     ...scopedAssets
       .filter((asset) => !assetIsReady(asset) && !asset.awaitsApproval)

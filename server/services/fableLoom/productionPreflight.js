@@ -3,7 +3,7 @@
 import { ServerError } from '../../lib/errorHandler.js';
 import { GENERATION_MODE_LABELS } from '../../lib/generationModes.js';
 import { getImageModels } from '../../lib/mediaModels.js';
-import { selectLocalImageModelFromSettings } from '../imageGen/prepareParams.js';
+import { resolveLocalImageModel, selectLocalImageModelFromSettings } from '../imageGen/prepareParams.js';
 import { fableLoomImageBackend } from '../imageGen/fableLoomParams.js';
 import { readImageSidecar } from '../imageGen/local.js';
 import { IMAGE_GEN_MODE } from '../imageGen/modes.js';
@@ -128,27 +128,30 @@ async function flagRenderFormatMismatches(plan, episode, render) {
   plan.formatMismatches = formatMismatches;
 }
 
-/** Planning issues for the requested image backend or model this machine cannot run. */
+/** Why this machine cannot render new images for the plan. A local job runs `resolveLocalImageModel` again. */
 function imageEnvironmentIssues(render, settings) {
-  const issues = [];
   if (render.imageMode && render.imageMode !== IMAGE_GEN_MODE.LOCAL) {
-    const imageProvider = resolveRenderTargetConfig(settings, RENDER_TARGET.FABLELOOM_PRODUCTION, {
+    const { cloud } = resolveRenderTargetConfig(settings, RENDER_TARGET.FABLELOOM_PRODUCTION, {
       mode: render.imageMode, needsInputImages: RENDER_NEEDS_INPUT_IMAGES,
-    }).cloud;
-    if (imageProvider && !imageProvider.enabled) {
-      issues.push(`${render.imageMode} image generation is disabled in Media Gen Settings.`);
-    }
+    });
+    return cloud && !cloud.enabled ? [`${render.imageMode} image generation is disabled in Media Gen Settings.`] : [];
   }
-  if (render.imageMode === IMAGE_GEN_MODE.LOCAL || render.imageModel) {
-    const imageModelId = render.imageModel || selectLocalImageModelFromSettings(settings)?.id;
-    if (imageModelId && !getImageModels().some((model) => model.id === imageModelId)) {
-      issues.push(`Image model "${imageModelId}" is not available on this machine.`);
-    }
+  if (render.imageModel && !getImageModels().some((model) => model.id === render.imageModel)) {
+    return [`Image model "${render.imageModel}" is not available on this machine.`];
   }
-  return issues;
+  const provider = imageProvider(render, settings);
+  if (provider?.mode !== IMAGE_GEN_MODE.LOCAL) return [];
+  try {
+    resolveLocalImageModel(settings, { modelId: render.imageModel || undefined, width: render.width, height: render.height });
+    return [];
+  } catch (error) {
+    // The batch gives an edit-only model the scene's first canon picture to edit.
+    if (error.code === 'IMAGE_GEN_EDIT_IMAGE_REQUIRED' && provider.capability.referenceBudget > 0) return [];
+    return [error.message];
+  }
 }
 
-/** The run's image provider as `{ name, capability }`, or null when no local model is there to ask. */
+/** The run's image provider as `{ mode, name, capability }`, or null when no local model is there to ask. */
 function imageProvider(render, settings) {
   const mode = resolveImageBackend(settings, render);
   const localModel = mode === IMAGE_GEN_MODE.LOCAL
@@ -159,6 +162,7 @@ function imageProvider(render, settings) {
     mode, needsInputImages: RENDER_NEEDS_INPUT_IMAGES,
   });
   return {
+    mode,
     name: localModel?.name || GENERATION_MODE_LABELS[mode] || mode,
     capability: fableLoomImageBackend({ mode, localModel, cloudModel: cloud?.modelId }).capability,
   };
@@ -213,12 +217,13 @@ export async function planEpisodeProduction(loomId, episodeId, options = {}) {
   const settings = await getSettings();
   // Named here, not at each clip, so a changed default cannot move a started batch to another provider.
   render.videoMode = requestedVideoBackend(settings, render);
-  const imageIssues = imageEnvironmentIssues(render, settings);
   await flagRenderFormatMismatches(plan, episode, render);
+  const makesImages = plan.plannedAssets.some(({ type, status }) => type === 'image' && status === 'ready');
+  plan.imageIssues = makesImages ? imageEnvironmentIssues(render, settings) : [];
   // A format change can ask for new images, so both rules run again.
   blockUnrenderableImages(plan.plannedAssets, {
     loom, nodes: episode.nodes || [], universe,
-    provider: imageIssues.length ? null : imageProvider(render, settings),
+    provider: makesImages && !plan.imageIssues.length ? imageProvider(render, settings) : null,
   });
   holdClipsForApproval(plan.plannedAssets, episode.nodes || []);
   for (const asset of plan.plannedAssets) {
@@ -236,10 +241,10 @@ export async function planEpisodeProduction(loomId, episodeId, options = {}) {
   for (const issue of seriesStoryReadiness.issues.filter((candidate) => candidate.severity === 'error')) {
     plan.planningIssues.push(`Story arc: ${issue.message}`);
   }
-  plan.planningIssues.push(...imageIssues);
   plan.videoIssues = videoEnvironmentIssues(render, settings);
   plan.isFullyReady = plan.blockedAssetsCount === 0
     && plan.planningIssues.length === 0
+    && plan.imageIssues.length === 0
     && plan.videoIssues.length === 0;
   return {
     ...plan,

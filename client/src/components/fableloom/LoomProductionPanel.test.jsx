@@ -266,6 +266,13 @@ describe('LoomProductionPanel', () => {
     expect(startLoomEpisodeProductionBatch).not.toHaveBeenCalled();
   });
 
+  it('names an image model that cannot render here and keeps the batch from starting', async () => {
+    planLoomEpisodeProduction.mockResolvedValue({ ...samplePlan, imageIssues: ['Example Edit requires a source image.'] });
+    render(<LoomProductionPanel loom={sampleLoom} episode={sampleEpisode} onSelectNode={vi.fn()} />);
+    expect(await screen.findByText('Example Edit requires a source image.')).toBeInTheDocument();
+    expect(screen.getByText('Generate Storyboard Images')).toBeDisabled();
+  });
+
   it('names the video provider and clip lengths, and lets an unusable provider block clips, not storyboard images', async () => {
     const issue = 'The selected Vivix video backend is unavailable.';
     const clip = { id: 'a-2', nodeId: 'n-1', nodeTitle: 'Example', type: 'video_entry', status: 'ready', stageIndex: 1, clip: { shotSeconds: 10, seconds: 8 } };
