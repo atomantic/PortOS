@@ -6,6 +6,9 @@ import { parseLLMJSON } from '../aiProvider.js';
 import { runPrivatePrompt } from '../privatePrompt.js';
 import { userLocalToday } from '../userTimezone.js';
 import {
+  GOAL_DESCRIPTION_MAX_CHARS,
+  GOAL_TITLE_MAX_CHARS,
+  goalCategoryEnum,
   goalTypeEnum,
   goalPhasesProposalSchema,
   goalDecompositionProposalSchema
@@ -903,6 +906,21 @@ export async function completeMilestoneTask(goalId, milestoneId, taskId) {
 // Goal Hierarchy Organization (LLM-powered)
 // =============================================================================
 
+const MAX_SUGGESTED_PILLARS = 3;
+
+/** The suggested pillar goals as `createGoalInputSchema` accepts them, so that Apply cannot stop halfway. */
+function readSuggestedPillars(suggestions) {
+  return (Array.isArray(suggestions) ? suggestions : [])
+    .filter(item => typeof item?.title === 'string' && item.title.trim())
+    .slice(0, MAX_SUGGESTED_PILLARS)
+    .map(item => ({
+      ...item,
+      title: item.title.trim().slice(0, GOAL_TITLE_MAX_CHARS),
+      description: typeof item.description === 'string' ? item.description.slice(0, GOAL_DESCRIPTION_MAX_CHARS) : '',
+      category: goalCategoryEnum.options.includes(item.category) ? item.category : 'legacy'
+    }));
+}
+
 export async function organizeGoals({ providerId, model, effort } = {}) {
   const goals = await getGoals();
   const activeGoals = goals.goals.filter(g => g.status === 'active');
@@ -944,7 +962,7 @@ Respond with JSON only (no markdown fences). The response must be an object with
   - Sub-apex goals MUST have suggestedParentId set to the apex goal's existingId (if an existing goal is the apex) or "__new_apex__" (if you are suggesting a new apex goal). Sub-apex goals are never root nodes.
   - Standard goals should have suggestedParentId set to the most appropriate sub-apex goal id, or to the apex goal id if they directly support the apex.
   - The reasoning should be 1 sentence explaining why this goal fits where it does.
-- "suggestedSubApex": array of { "title": string, "description": string, "category": string, "suggestedParentId": string|null } — suggest 0-3 sub-apex goals if the existing goals don't cover major life pillars well. Set suggestedParentId to the apex goal's existingId or "__new_apex__" if suggesting a new apex.
+- "suggestedSubApex": array of { "title": string, "description": string, "category": ${goalCategoryEnum.options.map(name => `"${name}"`).join('|')}, "suggestedParentId": string|null } — suggest 0-3 sub-apex goals if the existing goals don't cover major life pillars well. Set suggestedParentId to the apex goal's existingId or "__new_apex__" if suggesting a new apex.
 - "analysis": string — 2-3 sentences summarizing the person's core purpose and how their goals connect.`;
 
   const result = await runPrivatePrompt({
@@ -971,6 +989,7 @@ Respond with JSON only (no markdown fences). The response must be an object with
   // Filter organization to only known goal IDs
   const goalIds = new Set(activeGoals.map(g => g.id));
   parsed.organization = parsed.organization.filter(item => item.id && goalIds.has(item.id));
+  parsed.suggestedSubApex = readSuggestedPillars(parsed.suggestedSubApex);
 
   console.log(`🎯 Organized ${activeGoals.length} goals into hierarchy`);
   return parsed;
