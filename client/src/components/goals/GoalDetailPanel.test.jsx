@@ -29,6 +29,7 @@ vi.mock('../../services/apiGoals.js', () => ({
   updateGoalProgressEntry: vi.fn(),
   acceptGoalPhases: vi.fn(),
   linkGoalActivity: vi.fn(),
+  linkGoalCalendar: vi.fn(),
   updateGoalMilestone: vi.fn(),
   deleteGoalMilestone: vi.fn(),
   deleteGoal: vi.fn(),
@@ -48,7 +49,7 @@ vi.mock('../../services/apiAppShell.js', async (importOriginal) => ({
 }));
 
 import toast from '../ui/Toast';
-import { addGoalMilestone, checkInGoal, completeGoalMilestone, deleteGoal, deleteGoalMilestone, updateGoalMilestone, updateGoalTodo, updateMilestoneTask, addMilestoneTask, deleteMilestoneTask, updateGoalProgressEntry, acceptGoalPhases, linkGoalActivity, scheduleGoalTimeBlocks, updateGoal, generateGoalPhases, decomposeGoal } from '../../services/apiGoals.js';
+import { addGoalMilestone, checkInGoal, completeGoalMilestone, deleteGoal, deleteGoalMilestone, updateGoalMilestone, updateGoalTodo, updateMilestoneTask, addMilestoneTask, deleteMilestoneTask, updateGoalProgressEntry, acceptGoalPhases, linkGoalActivity, linkGoalCalendar, scheduleGoalTimeBlocks, updateGoal, generateGoalPhases, decomposeGoal } from '../../services/apiGoals.js';
 import { getActivities } from '../../services/apiMeatspace.js';
 import { getCalendarAccounts } from '../../services/apiCalendar.js';
 import { __resetInstanceFeatureCache } from '../../hooks/useInstanceFeatures.js';
@@ -1003,4 +1004,21 @@ describe('corrections in the lists of a goal (#26827)', () => {
     expect(screen.queryByRole('button', { name: 'Edit milestone Prepare' })).toBeNull();
     expect(button('Edit todo Todo')).toBeInTheDocument();
   });
+});
+
+it('says which events of a linked calendar count, and changes that in place', async () => {
+  const link = { subcalendarId: 'c1', subcalendarName: 'Workshop', matchPattern: 'gmy' };
+  const goal = { ...baseGoal, updatedAt: '2026-01-01T00:00:00.000Z', linkedCalendars: [link] };
+  linkGoalCalendar.mockImplementation(async (_id, saved) => ({ ...goal, updatedAt: '2026-01-02T00:00:00.000Z', linkedCalendars: [saved] }));
+  const user = userEvent.setup();
+  await renderPanel(goal);
+  expect(screen.getByText('Only events that contain “gmy”')).toBeInTheDocument();
+  await pressControl(user, screen.getByRole('button', { name: 'Edit the link to Workshop' }));
+  const text = screen.getByLabelText('Only events that contain this text (optional)');
+  expect(text).toHaveFocus();
+  await user.clear(text);
+  await user.type(text, 'gym{Enter}');
+  expect(linkGoalCalendar).toHaveBeenCalledExactlyOnceWith('g-1', { ...link, matchPattern: 'gym' });
+  expect(await screen.findByText('Only events that contain “gym”')).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Edit the link to Workshop' })).toHaveFocus();
 });
