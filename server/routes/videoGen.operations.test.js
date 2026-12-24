@@ -388,6 +388,8 @@ describe('videoGen routes', () => {
         const ctx = await request(app).get('/api/video-gen/model-context');
         const status = await request(app).get('/api/video-gen/status');
         expect(ctx.body.falEnabled).toBe(true);
+        expect(ctx.body.usableBackends).toEqual(expect.arrayContaining(['local', 'fal', 'gemini']));
+        expect(ctx.body.defaultBackend).toBe('local');
         const enabledKeys = ['falEnabled', 'geminiEnabled', 'googleEnabled', 'higgsfieldEnabled', 'reactorEnabled', 'runwayEnabled', 'vivixEnabled'];
         expect(Object.keys(status.body).filter(key => key.endsWith('Enabled')).sort()).toEqual(enabledKeys);
         for (const key of enabledKeys) {

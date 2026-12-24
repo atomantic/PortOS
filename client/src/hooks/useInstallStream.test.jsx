@@ -6,8 +6,6 @@ import { MockEventSource, lastEventSource as last } from '../test/mockEventSourc
 beforeEach(() => {
   MockEventSource.reset();
   global.EventSource = MockEventSource;
-  // jsdom doesn't implement scrollIntoView; the auto-scroll effect calls it.
-  Element.prototype.scrollIntoView = vi.fn();
 });
 
 afterEach(() => {
@@ -139,11 +137,12 @@ describe('useInstallStream', () => {
     expect(result.current.logs.map((e) => e.text)).toEqual(['l3', 'l4', 'l5']);
   });
 
-  it('batches logs and continues scrolling when new lines replace old lines at the cap', () => {
+  it('batches logs, and follows the tail at the cap until the reader scrolls back (#26052)', () => {
     vi.useFakeTimers();
-    const logEnd = document.createElement('div');
+    const pane = document.createElement('div');
+    Object.defineProperties(pane, { scrollHeight: { value: 900, configurable: true }, clientHeight: { value: 200 } });
     const { result } = renderHook(() => useInstallStream('/x', { maxLogLines: 2, flushMs: 100 }));
-    result.current.logsEndRef.current = logEnd;
+    result.current.logsRef.current = pane;
     act(() => {
       last().emit({ type: 'log', message: 'first' });
       last().emit({ type: 'log', message: 'second' });
@@ -151,14 +150,25 @@ describe('useInstallStream', () => {
     expect(result.current.logs).toEqual([]);
     act(() => vi.advanceTimersByTime(100));
     expect(result.current.logs.map((e) => e.text)).toEqual(['first', 'second']);
-    expect(logEnd.scrollIntoView).toHaveBeenCalledTimes(1);
+    expect(pane.scrollTop).toBe(900);
+
+    Object.defineProperty(pane, 'scrollHeight', { value: 950, configurable: true });
 
     act(() => {
       last().emit({ type: 'log', message: 'third' });
       vi.advanceTimersByTime(100);
     });
     expect(result.current.logs.map((e) => e.text)).toEqual(['second', 'third']);
-    expect(logEnd.scrollIntoView).toHaveBeenCalledTimes(2);
+    expect(pane.scrollTop).toBe(950);
+
+    pane.scrollTop = 300;
+    pane.dispatchEvent(new Event('scroll'));
+    act(() => {
+      last().emit({ type: 'log', message: 'fourth' });
+      vi.advanceTimersByTime(100);
+    });
+    expect(result.current.logs.map((e) => e.text)).toEqual(['third', 'fourth']);
+    expect(pane.scrollTop).toBe(300);
   });
 
   it('does not tear down the stream on parent re-render with a fresh onComplete', () => {

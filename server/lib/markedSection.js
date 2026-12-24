@@ -8,7 +8,8 @@
  * start/end markers; everything else is preserved byte-for-byte.
  *
  * Consumers: `server/services/activityDigest.js` builds the section body,
- * `brainJournal.upsertAutoSection()` splices it in.
+ * `brainJournal.upsertAutoSection()` splices it in, and
+ * `brain/activityDigestSection.js` reads it back for the memory copy.
  */
 
 import { escapeRegExp } from './textUtils.js';
@@ -28,12 +29,17 @@ export function buildMarkers(id) {
 // so a replace/remove doesn't accumulate (or leave) widening gaps. Non-greedy
 // body so two regions can't be swallowed as one.
 function regionRegExp({ start, end }) {
-  return new RegExp(`(?:\\n{1,2})?${escapeRegExp(start)}[\\s\\S]*?${escapeRegExp(end)}`);
+  return new RegExp(`(?:\\n{1,2})?${escapeRegExp(start)}([\\s\\S]*?)${escapeRegExp(end)}`);
 }
 
 /** Whether `content` holds a complete region for these markers. */
 export function hasMarkedSection(content, markers) {
   return typeof content === 'string' && regionRegExp(markers).test(content);
+}
+
+/** The text between these markers, or null when `content` holds no complete region. */
+export function readMarkedSection(content, markers) {
+  return typeof content === 'string' ? content.match(regionRegExp(markers))?.[1].trim() ?? null : null;
 }
 
 /**

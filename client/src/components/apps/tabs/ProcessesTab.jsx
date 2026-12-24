@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useId, Fragment } from 'react';
+import { useState, useRef, useId, Fragment } from 'react';
 import Modal from '../../ui/Modal';
 import { Maximize2, X } from '../../icons';
 import { applyProcessAction } from '../../../services/apiCommands.js';
@@ -11,6 +11,7 @@ import { PORTOS_APP_ID } from '../../../lib/appIdentity.js';
 import { PORTOS_STOP_WARNING } from '../constants';
 import { useProcessSnapshot } from '../../../hooks/useProcessSnapshot';
 import { useProcessLogs } from '../../../hooks/useProcessLogs';
+import useStickToBottom from '../../../hooks/useStickToBottom';
 import { copyToClipboard } from '../../../lib/clipboard';
 import { formatBytes, formatCount, formatDurationMs, formatTimeOfDaySeconds } from '../../../lib/formatters';
 import useSwapFocus from '../../../hooks/useSwapFocus.js';
@@ -85,13 +86,15 @@ export default function ProcessesTab({ appId, pm2ProcessNames, filterFn }) {
   const { data, loading, error, refetch, applySnapshot } = useProcessSnapshot(appId);
   const processes = data ?? [];
 
-  // Pin both log panes to the bottom as lines arrive. Driven off `logs` rather
-  // than the socket frame so it also fires on the initial tail replay.
-  useEffect(() => {
-    for (const ref of [logsRef, fullscreenLogsRef]) {
-      if (ref.current) ref.current.scrollTop = ref.current.scrollHeight;
-    }
-  }, [logs]);
+  const filteredProcesses = filterFn
+    ? processes.filter(proc => filterFn(proc.name))
+    : pm2ProcessNames
+      ? processes.filter(proc => pm2ProcessNames.includes(proc.name))
+      : processes;
+
+  const logsShown = filteredProcesses.some(proc => proc.name === expandedProcess);
+  useStickToBottom(logsRef, { enabled: logsShown && expandedProcess, revision: logs });
+  useStickToBottom(fullscreenLogsRef, { enabled: fullscreen && expandedProcess, revision: logs });
 
   const pm2Action = async (action, name) => {
     setRestarting(prev => ({ ...prev, [name]: true }));
@@ -123,12 +126,6 @@ export default function ProcessesTab({ appId, pm2ProcessNames, filterFn }) {
       .join('\n');
     copyToClipboard(text, 'Logs copied');
   };
-
-  const filteredProcesses = filterFn
-    ? processes.filter(proc => filterFn(proc.name))
-    : pm2ProcessNames
-      ? processes.filter(proc => pm2ProcessNames.includes(proc.name))
-      : processes;
 
   if (loading) {
     return <div className="text-center py-8"><BrailleSpinner text="Loading processes" /></div>;
@@ -235,7 +232,7 @@ export default function ProcessesTab({ appId, pm2ProcessNames, filterFn }) {
             </tbody>
           </table>
         </div>
-        {filteredProcesses.some(proc => proc.name === expandedProcess) && (
+        {logsShown && (
           <section id={logsPanelId} aria-labelledby={logsHeadingId} className="min-w-0 rounded-xl border border-port-border bg-port-bg">
             <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2 border-b border-port-border">
               <div className="flex flex-wrap items-center gap-2">

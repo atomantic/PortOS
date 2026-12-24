@@ -7,6 +7,8 @@ description: Drive a Film (a screenplay with timed shots, stills, clips, soundtr
 
 Call every endpoint with `node scripts/portos-api.js` (see [portos-api](../portos-api/SKILL.md)). A film is a Writers Room work of kind `screenplay`; `:id` is the work id and `:draftId` a draft version id. `GET /api/writers-room/works/:id` returns the manifest plus `activeDraftBody`; the active draft's `id` and `contentHash` there are what every later call echoes. Stills, clips and voices spend quota or money, so run each stage only when asked, and preview before queueing.
 
+A new control explains itself on the page; edit the guide only when the order of work, what syncs, or a hidden limit changes.
+
 ## House rules
 
 Read the house rules first; add a rule here instead of in your own notes. `GET`, `POST` and `PATCH /api/production-rules` work as in [the Music Video skill](../portos-music-video/SKILL.md#house-rules). In a Film:
@@ -16,7 +18,7 @@ Read the house rules first; add a rule here instead of in your own notes. `GET`,
 
 ## Stage order
 
-Work top to bottom: check facts, try one risky shot, then batch. The checks are advice, not gates. The operator may skip a pilot test or keep a take you flagged; say what is unchecked and carry on. [The courier walkthrough](courier-walkthrough.md) applies steps 3 to 8 and 13 to three shots.
+Work top to bottom: check facts, try one risky shot, then batch. The checks are advice, not gates. The operator may skip a pilot test or keep a take you flagged; say what is unchecked and carry on. [The courier walkthrough](courier-walkthrough.md) applies steps 3 to 8 and 14 to three shots.
 
 1. **Create.** `POST /api/writers-room/works` with `{"title":"...","kind":"screenplay"}` (201).
 2. **Write and save.** Put the script in the grammar below. `PUT /api/writers-room/works/:id/draft` takes `{"body":"...","baseDraft":{"id":"<draftId>","contentHash":"<hash>"}}`. A stale base answers `409 DRAFT_CONFLICT`: re-read the work, merge your edit into the new body, save again. Omitting `baseDraft` overwrites, so only do that on a work you just created.
@@ -77,7 +79,8 @@ Work top to bottom: check facts, try one risky shot, then batch. The checks are 
 10. **Soundtrack and voices.** `PUT .../works/:id/versions/:draftId/soundtrack` with `{"baseRevision","tracks":[{"role","filename",...}],"voices"?}` binds tracks (roles `master`, `score`, `effects`, `dialogue`; `master` replaces score and effects). A track's optional `takes` holds alternatives (`{"filename","label",...}`); resend them with every save or they are dropped. To keep a full-length `score` or `effects` sound in step with later picture edits, send `"followShots":{}` on its track once, while the sound fits the saved shots, instead of cutting and re-uploading the sound after each edit. The save returns `followShots.pieces`; resend them unchanged with every later save (`{}` would read the current shots again). `POST .../versions/:draftId/soundtrack/follow-shots` returns the file each such track plays now and the shots with no sound in it (`layout.silentShotIds`). `POST .../works/:id/film/voice-read` with `{"text","voice"}` speaks one line into the audio library and returns a take without binding it. `POST .../film/elevenlabs/read` with `{"text","voiceId","modelId"}` does so on the operator's ElevenLabs plan: list choices with `GET .../film/elevenlabs`, and send it only when the operator asked for that paid read. `POST .../versions/:draftId/soundtrack/voice-lines` with `{"contentHash","baseRevision"}` speaks the saved lines with each speaker's local voice and binds a Dialogue stem. Finishing (`.../finishing`) and previz (`.../previz`) are saved the same way.
 11. **Cut.** `POST .../works/:id/film-chapter-cut` with `{"target":"film"|"chapter","chapterId"?,"draftId","contentHash","soundtrackRevision","finishingRevision"?}` builds an editable Video Timeline project (201); nothing is uploaded. `POST .../film-otio-export` takes the same body and streams a ZIP of `timeline.otio` and `media/`; its body is a ZIP, not JSON, so the `portos-api.js` text output is not a usable file: use it only to check the refusal messages, and leave the download to the Film page. Both refuse a missing take or a video shorter than its shot.
 12. **Cuts made.** `GET .../works/:id/film-cuts` lists the cuts prepared from this film, newest first, with `projectId`, `chapterId`, the `contentHash` it was cut from and its latest rendered MP4 (`lastRender`) and, once one was started, that render's export review (`review`: open items, `partial`, file `state`).
-13. **Review the export.** A good take does not show the cut is good. Verify the actual rendered file by following [portos-review-cut](../portos-review-cut/SKILL.md) steps 1 to 7.
+13. **Say what changed.** `GET .../works/:id/versions/:draftId/changes?since=<draftId>` (`since` defaults to the version it was made from) returns `shots` (`shotId`, `changes` among `added`, `removed`, `moved`, `take`, `length`, `clipStart`, `finishing`, old and new number `from`/`to`, default takes `before`/`after`), `soundtrack` and `look`. Report edits by shot id from this, not from memory; numbers shift when a shot is added. `since:null` with `shots:null` means there is nothing to compare. `GET .../works/:id/versions` gives each version's counts.
+14. **Review the export.** A good take does not show the cut is good. Verify the actual rendered file by following [portos-review-cut](../portos-review-cut/SKILL.md) steps 1 to 7.
 
 Above, paths starting `/works` or `...` are under `/api/writers-room`; continuity paths are written in full.
 
@@ -151,6 +154,43 @@ Record a physical fact once (a bag on the character's left shoulder until it is 
 - **Review.** `PUT .../film/:id/shots/:shotId/settings` with `{settings:{providerId,model,usePreviousFrame}}` opts the shot's future clips into a keyframe audit (vision calls cost quota; only on the operator's request). `GET /api/continuity/assets/:assetId` returns the clip's `report` and `factsChanged` (true once the shot's facts changed since the audit, null when unknown).
 
 Stills, clips and Image/Video Gen handoffs add the facts in effect for the shot automatically, as labelled `continuity-*` prompt additions and any reference stills the renderer still has room for; the batch preview shows them. Traps: `409 CONTINUITY_DRAFT_STALE` means the draft is no longer active (earlier versions are read-only; re-read the work); `422 CONTINUITY_SHOT_PROVISIONAL` means the shot needs its own `[[SHOT]]` note. A new version (`New version`) starts with a copy of its source's bindings; restoring a version restores its own.
+
+## Other endpoints and refusals
+
+Paths are under `/api/writers-room/works/:id` unless written in full. `GET /api/api-docs/internal/openapi.json` lists every route.
+
+- **Library.** `GET /api/writers-room/works?status=` takes `active` (neither complete nor archived) or a comma list of work statuses. `GET /api/mood-boards/:id/usages` lists the films and other records linking a board.
+- **Update a cut.** `POST .../film-cuts/:projectId/update` with `{draftId, contentHash, soundtrackRevision, finishingRevision?, expectedUpdatedAt}` re-prepares that timeline and answers `{project, overlaysPastEnd}`. It replaces the shots, Film Look, frame and soundtrack tracks and keeps overlays, other audio and the name. A timeline saved since `expectedUpdatedAt` answers 409; reload the cuts.
+- **Spend.** `GET .../film/spend` returns this machine's metered total by provider, plus `since`.
+- **Previous-shot frame.** `POST .../film/shots/:shotId/handoff-frame` answers 409 with a plain reason when the previous shot has no video take.
+- **Refine refusals.** `POST .../film/shots/:shotId/refine` and its preview answer `409 FILM_STILLS_STALE` when the draft changed and `409 CLIP_REFINEMENT_SOURCE_STALE` when the clip changed.
+- **Motion-reference refusals.** `409 FILM_REFERENCE_STALE` (draft or a file changed) and `409 FILM_REFERENCE_QUOTE_CHANGED` (price changed). `POST .../refine/reference/runs/:runId` also takes `{"action":"dismiss"}` once the operator has checked Runway's history.
+- **Repair pins.** `GET .../film/take-repair-pins`, `PUT .../film/shots/:shotId/take-repair-pin` with `{baseRevision, pin}` (`pin:null` clears) and `POST .../take-repair-pin/checks` with `{baseRevision, check}`. A stale `baseRevision` answers `409 TAKE_REPAIR_PIN_CONFLICT`.
+- **Previz.** `PUT .../versions/:draftId/previz` takes `{baseRevision, baseContentHash, previz:{cast, shots}}`. Key times are fractions of the shot (0 to 1). Out-of-range values, non-increasing key times and unknown cast instances answer 400; new blocking on a shot without a stable ID answers `409 PREVIZ_SHOT_ID_REQUIRED`. A refused write changes nothing.
+- **Compare look.** See [portos-look-development](../portos-look-development/SKILL.md#compare-look).
+
+### Development library
+
+Working files (maps, plans, diagrams, viewers) under `.../development`. They are local to this machine and not in bundles.
+
+| Method and path (after `.../development`) | Purpose |
+| --- | --- |
+| `GET /` | The active library with `missing` flags. `?view=summary` gives counts and bytes (mutations accept it too); `?view=page` takes `q`, `kind`, `status`, `shotId`, `removed=1`, `sort=largest`, `cursor`; `?view=detail&artifactId=ID` returns one artifact or `artifact:null`. |
+| `POST /` | Multipart `file` plus `kind` (map, plan, diagram, reference, comparison, viewer, other), optional `title`, `status`, `draftId`, and `shotIds`/`notes` as JSON arrays. Send `artifactId` instead of `kind` to add a version. PNG, JPEG, SVG, Markdown, MP4 or single-file HTML up to 512 MiB. |
+| `GET /:artifactId/file?version=N` | The bytes, sandboxed by type; `&download=1` returns the original. |
+| `PATCH /:artifactId` | `{title?, draftId?, shotIds?}`; `draftId:null` or `shotIds:[]` clears a link. `{deleted:false}` on its own restores a removed entry. |
+| `POST /:artifactId/restore` | `{version}` copies that version forward as current. |
+| `POST /:artifactId/review` | `{status, version?, note?}` |
+| `POST /:artifactId/notes`, `PATCH /:artifactId/notes/:noteId` | `{text, target?, version?}`; `{resolved}` |
+| `DELETE /:artifactId` | Remove from the library; files stay on disk. |
+
+```sh
+curl -sS -H "Authorization: Bearer $PORTOS_API_TOKEN" \
+  -F file=@seating.png -F kind=map --form-string 'shotIds=["dinner"]' \
+  http://127.0.0.1:5553/api/writers-room/works/<work-id>/development
+```
+
+A file from another work, an invalid ID or path, or missing bytes answers 404; an unsupported type or malformed field 400; a draft outside the work 422. Viewer HTML runs in an opaque-origin sandbox with no network, API, storage, cookies or form submission.
 
 ## Known traps
 

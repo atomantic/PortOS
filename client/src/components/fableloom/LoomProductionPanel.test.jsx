@@ -2,16 +2,19 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import LoomProductionPanel from './LoomProductionPanel';
 import {
+  getLoom,
   getLoomEpisodeProductionBatchStatus,
   planLoomEpisodeProduction,
   startLoomEpisodeProductionBatch,
   updateLoom,
 } from '../../services/apiFableLoom.js';
-import { listImageModels } from '../../services/apiImageVideo.js';
+import { getVideoGenModelContext, listImageModels } from '../../services/apiImageVideo.js';
+import { getSettings } from '../../services/apiSystem.js';
 import socket from '../../services/socket';
 
 vi.mock('../../services/apiFableLoom.js');
 vi.mock('../../services/apiImageVideo.js');
+vi.mock('../../services/apiSystem.js');
 vi.mock('../../services/socket', () => ({ default: { on: vi.fn(), off: vi.fn(), emit: vi.fn() } }));
 
 describe('LoomProductionPanel', () => {
@@ -19,7 +22,6 @@ describe('LoomProductionPanel', () => {
   const sampleEpisode = { id: 'ep-1', title: 'Episode 1' };
 
   const samplePlan = {
-    mode: 'current_canon',
     totalNodes: 3,
     reachableNodeCount: 3,
     totalAssets: 6,
@@ -37,13 +39,15 @@ describe('LoomProductionPanel', () => {
       { id: 'asset-6', nodeId: 'node-3', type: 'video_entry', status: 'ready' },
     ],
     convergenceIssues: [],
-    exactInputIssues: [],
     formatMismatches: [],
   };
 
   beforeEach(() => {
     vi.clearAllMocks();
     getLoomEpisodeProductionBatchStatus.mockResolvedValue({ run: null });
+    getLoom.mockResolvedValue(sampleLoom);
+    getVideoGenModelContext.mockResolvedValue({ models: [], usableBackends: ['local', 'gemini', 'vivix'], defaultBackend: 'vivix' });
+    getSettings.mockResolvedValue({ imageGen: { fal: { enabled: true }, external: { sdapiUrl: 'http://127.0.0.1:7860' } } });
     planLoomEpisodeProduction.mockResolvedValue(samplePlan);
     startLoomEpisodeProductionBatch.mockResolvedValue({
       id: 'batch-1', loomId: 'loom-1', episodeId: 'ep-1',
@@ -96,7 +100,7 @@ describe('LoomProductionPanel', () => {
     expect(screen.getByRole('option', { name: 'Image Model A' })).toBeInTheDocument();
   });
 
-  it('renders plan summary and allows switching mode', async () => {
+  it('renders the plan summary', async () => {
     render(<LoomProductionPanel loom={sampleLoom} episode={sampleEpisode} onSelectNode={vi.fn()} />);
 
     expect(await screen.findByText('Episodic Production Plan')).toBeInTheDocument();
@@ -105,13 +109,6 @@ describe('LoomProductionPanel', () => {
     const plannedCard = (await screen.findByText('Planned Assets')).parentElement;
     expect(within(plannedCard).getByText('3')).toBeInTheDocument(); // storyboard images only by default
     expect(await screen.findByText('Generate Storyboard Images')).toBeInTheDocument();
-
-    const modeSelect = screen.getByLabelText('Mode:');
-    fireEvent.change(modeSelect, { target: { value: 'exact_inputs' } });
-
-    await waitFor(() => {
-      expect(planLoomEpisodeProduction).toHaveBeenCalledWith('loom-1', 'ep-1', { mode: 'exact_inputs' }, { silent: true });
-    });
   });
 
   it('starts batch production when button is clicked', async () => {
@@ -124,7 +121,7 @@ describe('LoomProductionPanel', () => {
 
     await waitFor(() => {
       expect(startLoomEpisodeProductionBatch).toHaveBeenCalledWith(
-        'loom-1', 'ep-1', { mode: 'current_canon', assetTypes: ['image'] }, { silent: true },
+        'loom-1', 'ep-1', { assetTypes: ['image'] }, { silent: true },
       );
       expect(screen.getByText('Cancel Production Batch')).toBeInTheDocument();
     });
@@ -209,6 +206,43 @@ describe('LoomProductionPanel', () => {
     expect(startLoomEpisodeProductionBatch).not.toHaveBeenCalled();
   });
 
+  it('shows a clip that finishes after its batch was canceled', async () => {
+    const run = (revision, status, clip) => ({
+      id: 'batch-late', loomId: 'loom-1', episodeId: 'ep-1', status, revision, attempt: 1,
+      assets: [{ id: 'asset-2', nodeId: 'node-1', type: 'video_entry', status: clip }],
+    });
+    getLoomEpisodeProductionBatchStatus.mockResolvedValue({ run: run(1, 'in_progress', 'queued') });
+    const onLoomUpdate = vi.fn();
+    render(<LoomProductionPanel loom={sampleLoom} episode={sampleEpisode} onLoomUpdate={onLoomUpdate} />);
+    await screen.findByRole('button', { name: 'Cancel Production Batch' });
+    const emit = payload => socket.on.mock.calls.filter(([name]) => name === 'fableloom:production:run').at(-1)[1](payload);
+    await act(async () => emit(run(2, 'canceled', 'queued')));
+    expect(onLoomUpdate).toHaveBeenCalledTimes(1);
+
+    const withClip = { ...sampleLoom, name: 'With the late clip' };
+    getLoom.mockResolvedValue(withClip);
+    await act(async () => emit(run(3, 'canceled', 'completed')));
+    expect(onLoomUpdate).toHaveBeenLastCalledWith(withClip);
+    await act(async () => emit(run(4, 'canceled', 'completed')));
+    expect(onLoomUpdate).toHaveBeenCalledTimes(2);
+  });
+
+  it('starts a batch without the clips that wait for the approval of an image it makes', async () => {
+    const waiting = {
+      id: 'asset-2', nodeId: 'node-1', nodeTitle: 'The gate', type: 'video_entry', status: 'blocked', awaitsApproval: true,
+      readiness: { ready: false, reasons: ['Locked canon video requires an author-approved storyboard image.'] },
+    };
+    planLoomEpisodeProduction.mockResolvedValue({
+      ...samplePlan, plannedAssets: samplePlan.plannedAssets.map((asset) => (asset.id === waiting.id ? waiting : asset)),
+    });
+    render(<LoomProductionPanel loom={sampleLoom} episode={sampleEpisode} />);
+    fireEvent.change(await screen.findByLabelText('Production target:'), { target: { value: 'all' } });
+
+    expect(await screen.findByText('Left for your next batch')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'The gate · video entry' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Start Batch Production' })).toBeEnabled();
+  });
+
   it('shows and enforces the ordered storyboard sequence gate', async () => {
     planLoomEpisodeProduction.mockResolvedValueOnce({
       ...samplePlan,
@@ -228,6 +262,61 @@ describe('LoomProductionPanel', () => {
     expect(screen.getByText(/1 prior scene image\(s\) still need to be rendered/i)).toBeInTheDocument();
     expect(screen.getAllByText(/Finish storyboard images for Episode 1 before generating Episode 2/i)).toHaveLength(2);
     expect(startLoomEpisodeProductionBatch).not.toHaveBeenCalled();
+  });
+
+  it('names the video provider and clip lengths, and lets an unusable provider block clips, not storyboard images', async () => {
+    const issue = 'The selected Vivix video backend is unavailable.';
+    const clip = { id: 'a-2', nodeId: 'n-1', nodeTitle: 'Example', type: 'video_entry', status: 'ready', stageIndex: 1, clip: { shotSeconds: 10, seconds: 8 } };
+    planLoomEpisodeProduction.mockResolvedValue({
+      ...samplePlan, plannedAssets: [clip], videoIssues: [issue], renderOptions: { videoMode: 'vivix' },
+    });
+    render(<LoomProductionPanel loom={sampleLoom} episode={sampleEpisode} onSelectNode={vi.fn()} />);
+
+    expect(await screen.findByText('Generate Storyboard Images')).toBeEnabled();
+    expect(screen.queryByText(issue)).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Production target:'), { target: { value: 'all' } });
+    expect(screen.getByText(issue)).toBeInTheDocument();
+    expect(screen.getByText('Clips render on Vivix')).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Vivix' })).toBeInTheDocument();
+    expect(screen.getByText('10 s shot, 8 s clip (longest available)')).toBeInTheDocument();
+    expect(screen.getByText('Start Batch Production')).toBeDisabled();
+  });
+
+  it('offers every usable video provider, and keeps a saved one that is not usable now', async () => {
+    render(<LoomProductionPanel loom={{ ...sampleLoom, renderSettings: { videoMode: 'runway' } }} episode={sampleEpisode} onSelectNode={vi.fn()} />);
+
+    fireEvent.change(await screen.findByLabelText('Production target:'), { target: { value: 'all' } });
+    const picker = screen.getByRole('group', { name: 'Video provider' });
+    await waitFor(() => expect(within(picker).getAllByRole('button').map((chip) => chip.textContent))
+      .toEqual(['Auto', 'Local', 'Runway', 'Gemini', 'Vivix']));
+    fireEvent.click(within(picker).getByRole('button', { name: 'Vivix' }));
+    await waitFor(() => expect(planLoomEpisodeProduction).toHaveBeenLastCalledWith(
+      'loom-1', 'ep-1', { videoMode: 'vivix' }, { silent: true },
+    ));
+  });
+
+  it('offers the image providers that take references, and keeps a saved one that is switched off', async () => {
+    render(<LoomProductionPanel loom={{ ...sampleLoom, renderSettings: { imageMode: 'gemini' } }} episode={sampleEpisode} onSelectNode={vi.fn()} />);
+
+    const picker = await screen.findByRole('group', { name: 'Image provider' });
+    await waitFor(() => expect(within(picker).getAllByRole('button').map((chip) => chip.textContent))
+      .toEqual(['Auto', 'Local', 'fal.ai', 'Gemini']));
+    expect(within(picker).getByRole('button', { name: 'Gemini' })).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(within(picker).getByRole('button', { name: 'fal.ai' }));
+    await waitFor(() => expect(planLoomEpisodeProduction).toHaveBeenLastCalledWith(
+      'loom-1', 'ep-1', { imageMode: 'fal' }, { silent: true },
+    ));
+  });
+
+  it('starts clips on the provider the plan named, whatever the default is by then', async () => {
+    planLoomEpisodeProduction.mockResolvedValue({ ...samplePlan, renderOptions: { videoMode: 'vivix' } });
+    render(<LoomProductionPanel loom={sampleLoom} episode={sampleEpisode} onSelectNode={vi.fn()} />);
+
+    fireEvent.change(await screen.findByLabelText('Production target:'), { target: { value: 'all' } });
+    fireEvent.click(screen.getByText('Start Batch Production'));
+    await waitFor(() => expect(startLoomEpisodeProductionBatch).toHaveBeenCalledWith(
+      'loom-1', 'ep-1', { videoMode: 'vivix' }, { silent: true },
+    ));
   });
 
   it('explains which portrait assets will be regenerated in the selected format', async () => {
@@ -263,7 +352,7 @@ describe('LoomProductionPanel', () => {
       <LoomProductionPanel loom={sampleLoom} episode={sampleEpisode} onSelectNode={vi.fn()} />,
     );
     await waitFor(() => expect(planLoomEpisodeProduction).toHaveBeenCalledWith(
-      'loom-1', 'ep-1', { mode: 'current_canon' }, { silent: true },
+      'loom-1', 'ep-1', {}, { silent: true },
     ));
 
     rerender(
@@ -274,7 +363,7 @@ describe('LoomProductionPanel', () => {
       />,
     );
     await waitFor(() => expect(planLoomEpisodeProduction).toHaveBeenCalledWith(
-      'loom-1', 'ep-2', { mode: 'current_canon' }, { silent: true },
+      'loom-1', 'ep-2', {}, { silent: true },
     ));
     await act(async () => resolveSecond({
       ...samplePlan,
@@ -307,7 +396,7 @@ describe('LoomProductionPanel', () => {
     fireEvent.click(screen.getByText('Generate Storyboard Images'));
     await waitFor(() => {
       expect(startLoomEpisodeProductionBatch).toHaveBeenCalledWith(
-        'loom-1', 'ep-1', { mode: 'current_canon', assetTypes: ['image'] }, { silent: true },
+        'loom-1', 'ep-1', { assetTypes: ['image'] }, { silent: true },
       );
       expect(screen.getByText('Cancel Production Batch')).toBeInTheDocument();
     });
@@ -332,7 +421,8 @@ describe('LoomProductionPanel', () => {
   it('reattaches and applies scoped batch events, refreshing once per terminal attempt without polling', async () => {
     const run = { id: 'batch-live', loomId: 'loom-1', episodeId: 'ep-1', status: 'in_progress', revision: 1, attempt: 1, summary: { total: 6, completed: 1 } };
     getLoomEpisodeProductionBatchStatus.mockResolvedValue({ run });
-    const panel = render(<LoomProductionPanel loom={sampleLoom} episode={sampleEpisode} />);
+    const onLoomUpdate = vi.fn();
+    const panel = render(<LoomProductionPanel loom={sampleLoom} episode={sampleEpisode} onLoomUpdate={onLoomUpdate} />);
     await waitFor(() => expect(getLoomEpisodeProductionBatchStatus).toHaveBeenCalledTimes(1));
     const emit = payload => socket.on.mock.calls.filter(([name]) => name === 'fableloom:production:run').at(-1)[1](payload);
     await act(async () => {});
@@ -349,8 +439,12 @@ describe('LoomProductionPanel', () => {
     await act(async () => emit({ ...run, status: 'failed', revision: 3 }));
     expect(planLoomEpisodeProduction).toHaveBeenCalledTimes(2);
     await act(async () => emit({ ...run, attempt: 2, revision: 4 }));
+    // The scenes on the page get the finished images and clips without a reload.
+    const finished = { ...sampleLoom, name: 'With new clips' };
+    getLoom.mockResolvedValue(finished);
     await act(async () => emit({ ...run, attempt: 2, revision: 5, status: 'completed' }));
     expect(planLoomEpisodeProduction).toHaveBeenCalledTimes(3);
+    expect(onLoomUpdate).toHaveBeenLastCalledWith(finished);
     let resolveRead;
     getLoomEpisodeProductionBatchStatus
       .mockReturnValueOnce(new Promise(resolve => { resolveRead = resolve; }))

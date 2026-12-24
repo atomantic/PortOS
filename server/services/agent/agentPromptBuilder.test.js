@@ -1,4 +1,4 @@
-import { skillIndex, makeTask, installPromptBuilderHooks } from './agentPromptBuilder.test.fixture.js';
+import { makeTask, installPromptBuilderHooks } from './agentPromptBuilder.test.fixture.js';
 import { MANDATORY_DISPATCH_HINT_GUIDANCE, mandatoryDispatchHintGuidance } from '../../lib/dispatchLabels.js';
 import { buildIssueFilingSection } from '../promptSections/plannerAttribution.js';
 import { describe, it, expect, vi, beforeEach, afterEach, beforeAll, afterAll } from 'vitest';
@@ -1881,35 +1881,5 @@ describe('{portosApiUrl} spawn-time expansion (#12405)', () => {
       {}, '/repo', null, { providerType: 'api' },
     );
     expect(prompt).toContain('PATCH http://127.0.0.1:5553/api/creative-director/cd-1/treatment');
-  });
-});
-
-describe('Skill Registry index (#17387)', () => {
-  it.each(['api', 'cli', 'tui'])('adds applicable skills to %s briefings with the original app and task', async (providerType) => {
-    skillIndex.build.mockResolvedValueOnce('## Procedural Skills\n- `local:deploy` (deploy) — Deploy to staging');
-    const task = makeTask({ metadata: { app: 'app-example', prompt: 'Deploy to staging' } });
-    const prompt = await buildAgentPrompt(task, {}, '/r', null, { providerType });
-    expect(prompt).toContain('## Procedural Skills\n- `local:deploy` (deploy) — Deploy to staging');
-    expect(skillIndex.build).toHaveBeenLastCalledWith({
-      appId: 'app-example', taskText: `${task.description}\nDeploy to staging`,
-      ...(providerType !== 'api' && { scopedOnly: true, loadInstructions: expect.stringContaining('/api/skills/view?appId=app-example') }),
-    });
-  });
-
-  it.each([
-    { claimFlow: true }, { executionProfile: 'public-review-gate' }, { executionProfile: 'public-review-actions' },
-  ])('omits the registry from isolated API and TUI briefings (%j)', async (metadata) => {
-    skillIndex.build.mockClear();
-    for (const providerType of ['api', 'tui']) {
-      const prompt = await buildAgentPrompt(makeTask({ metadata: { ...metadata, app: 'app-example' } }), {}, '/r', null, { providerType });
-      expect(prompt).not.toContain('## Procedural Skills');
-    }
-    expect(skillIndex.build).not.toHaveBeenCalled();
-  });
-
-  it('never blocks a briefing when the skill tree cannot be read', async () => {
-    skillIndex.build.mockRejectedValueOnce(new Error('unreadable'));
-    const prompt = await buildAgentPrompt(makeTask(), {}, '/r', null, { providerType: 'api' });
-    expect(prompt).not.toContain('## Procedural Skills');
   });
 });

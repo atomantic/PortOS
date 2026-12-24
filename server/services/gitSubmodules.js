@@ -216,7 +216,8 @@ async function commitSubmoduleBump(root, subPath, newCommit) {
  * @param {object} [options]
  * @param {string} [options.repoPath] - Repo root; defaults to the PortOS checkout.
  * @param {boolean} [options.commit] - Commit the pointer bump on the default branch.
- * @returns {Promise<{newCommit: string|null} & SubmoduleCommitResult>}
+ * @returns {Promise<{newCommit: string|null, outOfSync: boolean} & SubmoduleCommitResult>}
+ *   `outOfSync`: the repo still points at another commit, as in `getSubmodules`.
  */
 export async function updateSubmodule(subPath, { repoPath, commit: shouldCommit = false } = {}) {
   const root = repoPath || PATHS.root;
@@ -244,6 +245,10 @@ export async function updateSubmodule(subPath, { repoPath, commit: shouldCommit 
   const parsed = parseSubmoduleStatusLine(statusResult.stdout);
   const newCommit = parsed ? parsed.commit.substring(0, 7) : null;
 
-  if (!shouldCommit) return { newCommit, committed: false };
-  return { newCommit, ...(await commitSubmoduleBump(root, subPath, newCommit)) };
+  const outOfSync = parsed?.statusChar === '+';
+
+  if (!shouldCommit) return { newCommit, committed: false, outOfSync };
+  const bump = await commitSubmoduleBump(root, subPath, newCommit);
+  // A commit, or nothing left to commit, means that the repo points here now.
+  return { newCommit, ...bump, outOfSync: outOfSync && bump.commitSkipped === 'not-on-default-branch' };
 }

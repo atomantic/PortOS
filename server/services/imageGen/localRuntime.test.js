@@ -11,6 +11,7 @@ vi.mock('./mossRuntime.js', () => ({ diagnoseMossRuntime: vi.fn(), MOSS_MANIFEST
 vi.mock('./mossWeights.js', () => ({ verifyMossWeights: vi.fn() }));
 vi.mock('../../lib/pythonSetup.js', () => ({
   isFlux2VenvHealthy: vi.fn(),
+  FLUX2_KV_PIPELINE_CLASS: 'Flux2KleinKVPipeline',
   FLUX2_VENV_DEFAULT: '/test/venv-flux2/bin/python3',
 }));
 
@@ -85,6 +86,18 @@ describe('diagnoseLocalRuntime remedies', () => {
     expect(verdict.readiness).toBe('unavailable');
     expect(verdict.reason).toContain('too old for QwenImage21Pipeline');
     expect(verdict.remedy).toMatchObject({ kind: 'install-torch-venv', label: 'Update runtime' });
+  });
+
+  it('keeps FLUX.2 ready but offers the update when reference editing cannot import', async () => {
+    models.value = [{ ...mflux, id: 'flux2-klein-4b', runner: 'flux2' }];
+    settings.value = { imageGen: { local: { modelId: 'flux2-klein-4b' } } };
+    isFlux2VenvHealthy.mockImplementation(async (cls) => cls !== 'Flux2KleinKVPipeline');
+
+    await expect(diagnoseLocalRuntime()).resolves.toMatchObject({
+      readiness: 'ready',
+      reason: expect.stringContaining('Flux2KleinKVPipeline'),
+      remedy: { kind: 'install-torch-venv', label: 'Update runtime' },
+    });
   });
 
   it('offers the pip install, with the pip-spec names, for a missing mflux package', async () => {

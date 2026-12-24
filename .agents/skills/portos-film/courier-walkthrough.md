@@ -78,4 +78,4 @@ The clip pilot is `handover` again, with its motion requirements spelled out:
 
 Watch it, compare its start, middle and end with `approach` and `leave` ([Inspecting a take](SKILL.md#inspecting-a-take)), and record with `coverage:"clip"`. If the single take muddles the exchange, split it as in [One action per take](SKILL.md#one-action-per-take) and rebind the ledger ranges to the new shot ids.
 
-**Step 13.** After the cut renders, review the export itself with [portos-review-cut](../portos-review-cut/SKILL.md): the handoff, both joins and the empty hands.
+**Step 14.** After the cut renders, review the export itself with [portos-review-cut](../portos-review-cut/SKILL.md): the handoff, both joins and the empty hands.

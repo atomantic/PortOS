@@ -7,7 +7,7 @@ import { focusGroup } from '../../../lib/a11yKeyboard';
 import { LANE_KIND_LABELS, mapLane } from './dawArrangement.js';
 import { CommitSlider } from './DawFields';
 
-const TOGGLE = 'min-h-7 min-w-7 rounded border border-port-border px-1.5 text-xs hover:border-port-accent aria-pressed:bg-port-accent aria-pressed:text-white pointer-coarse:min-h-11 pointer-coarse:min-w-11';
+const TOGGLE = 'min-h-7 min-w-7 rounded border border-port-border px-1.5 text-xs hover:border-port-accent aria-pressed:bg-port-accent aria-pressed:text-port-on-accent pointer-coarse:min-h-11 pointer-coarse:min-w-11';
 
 function LaneMeter({ engine, laneId, color, playing }) {
   const ref = useRef(null);

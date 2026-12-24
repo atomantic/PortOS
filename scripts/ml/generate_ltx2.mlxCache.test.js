@@ -575,7 +575,7 @@ describe.skipIf(!pyBin)('generate_ltx2.py MLX allocator-cache policy', () => {
         '    raise AssertionError("an unpreservable pin was accepted")',
       ].join('\n')}`);
       expect(output).toMatch(/ancestral \(SDE\) Euler/);
-      expect(output).toMatch(/setup-image-video\.sh/);
+      expect(output).toMatch(/Create → Generate Video/);
     });
   });
 });

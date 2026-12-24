@@ -90,7 +90,6 @@ A domain with five or more cohesive modules lives in its own named subdirectory 
 | `runwayCreative/`, `sunoMcp/` | Runway and Suno integrations, authentication, and media operations. |
 | `sunoBrowser/` | Suno Create-page steps in the signed-in PortOS Browser, shared by Music Video songs and DAW ingredient uploads. |
 | `scheduledHandlers/` | Handlers registered for scheduled development and creative work. |
-| `skills/` | Skill scanning, curation, draft runs, and usage records. |
 | `socket/` | Socket session authentication and bridges from domain events to clients. |
 | `software/` | Unattended software maintenance scheduling and host software automation. |
 | `spotify/` | Spotify Web API reads and the local, read-only Liked Songs shelf. |

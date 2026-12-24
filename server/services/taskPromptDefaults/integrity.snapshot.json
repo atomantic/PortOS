@@ -23,7 +23,7 @@
     "feature-ideas": "70c214cb01ae0789cba0106a9966ec27",
     "infrastructure-environment": "9f7153382a3fdce024d13f82b5b63910",
     "issue-reconcile": "d3075e42fff626b1936378329d8fca59",
-    "jira-sprint-manager": "1f2242d64027f2041620325eb395e2b9",
+    "jira-sprint-manager": "193918f101979f0160c5c5a24248b5e7",
     "jira-status-report": "bc9278070f3d6c119301b3aec0a41617",
     "media-render-research": "3fbacbe64040b901d5ea74d988285f9e",
     "model-comparison-refresh": "4c083b7676cdcdaccade92bf8592a21b",
@@ -72,7 +72,7 @@
     "feature-ideas": 14,
     "infrastructure-environment": 2,
     "issue-reconcile": 17,
-    "jira-sprint-manager": 3,
+    "jira-sprint-manager": 4,
     "jira-status-report": 4,
     "media-render-research": 3,
     "model-comparison-refresh": 8,
@@ -537,7 +537,8 @@
     ],
     "jira-sprint-manager": [
       "3e63c8a3bdf0d5a05a30faaa2dc07980",
-      "312d718789a93a2435a64d73b36b0eda"
+      "312d718789a93a2435a64d73b36b0eda",
+      "1f2242d64027f2041620325eb395e2b9"
     ],
     "jira-status-report": [
       "9d374a9d8ccb92c5c8fd0aa9899e79a5",

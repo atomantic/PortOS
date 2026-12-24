@@ -15,6 +15,7 @@ import useProviderModels from '../hooks/useProviderModels';
 import { DefaultModelRunsOn } from '../components/models/DefaultModelWidget';
 import PageHeader from '../components/PageHeader';
 import useListResource from '../hooks/useListResource.js';
+import useStickToBottom from '../hooks/useStickToBottom';
 import ListLoadError from '../components/ui/ListLoadError';
 import ContinuationBanner from '../components/runner/ContinuationBanner';
 import useContinuationPreview from '../components/runner/useContinuationPreview';
@@ -127,15 +128,14 @@ export function RunnerPage() {
     });
   }, [apps, appsState]);
 
+  useStickToBottom(outputRef, { revision: output });
+
   // Subscribe to run output
   useEffect(() => {
     if (!runId) return;
 
     const handleData = (data) => {
       setOutput(prev => prev + data);
-      if (outputRef.current) {
-        outputRef.current.scrollTop = outputRef.current.scrollHeight;
-      }
     };
 
     const handleComplete = (metadata) => {
@@ -163,9 +163,6 @@ export function RunnerPage() {
 
     const handleData = ({ data }) => {
       setOutput(prev => prev + data);
-      if (outputRef.current) {
-        outputRef.current.scrollTop = outputRef.current.scrollHeight;
-      }
     };
 
     const handleComplete = (result) => {

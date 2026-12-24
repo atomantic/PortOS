@@ -4,9 +4,11 @@ import { MemoryRouter } from '../../lib/router/index.js';
 import userEvent from '@testing-library/user-event';
 
 vi.mock('../../services/apiImageVideo.js', () => ({
+  getVideoGenModelContext: vi.fn(async () => ({ models: [], usableBackends: ['local', 'gemini', 'vivix'], defaultBackend: 'vivix' })),
   listImageModels: vi.fn(() => Promise.resolve([])),
   listVideoModels: vi.fn(() => Promise.resolve([])),
 }));
+vi.mock('../../services/apiSystem.js', () => ({ getSettings: vi.fn(async () => ({ imageGen: { fal: { enabled: true } } })) }));
 vi.mock('../../services/apiFableLoom.js', () => ({
   reformatLoomEpisode: vi.fn(),
   updateLoom: vi.fn(),
@@ -16,6 +18,7 @@ vi.mock('../ProviderModelSelector', () => ({ default: () => null }));
 vi.mock('../ui/Toast');
 
 import { listVideoModels } from '../../services/apiImageVideo.js';
+import { getSettings } from '../../services/apiSystem.js';
 import { reformatLoomEpisode, updateLoom } from '../../services/apiFableLoom.js';
 import toast from '../ui/Toast';
 import LoomSettingsDrawer from './LoomSettingsDrawer';
@@ -285,6 +288,28 @@ describe('LoomSettingsDrawer rendering defaults', () => {
       .getByRole('button', { name: 'Local' })).toHaveClass('bg-port-accent');
     expect(within(screen.getByRole('group', { name: 'Story video renderer' }))
       .getByRole('button', { name: 'Grok' })).toHaveClass('bg-port-accent');
+  });
+
+  it('offers every usable video provider and names the one Auto stands for', async () => {
+    await renderDrawer(makeLoom([]));
+    const picker = screen.getByRole('group', { name: 'Story video renderer' });
+    expect(within(picker).getAllByRole('button').map((chip) => chip.textContent)).toEqual(['Auto', 'Local', 'Gemini', 'Vivix']);
+    expect(screen.getByText('Auto renders on Vivix, the default in Media Gen Settings.')).toBeInTheDocument();
+  });
+
+  it('offers the image providers that are set up', async () => {
+    await renderDrawer(makeLoom([]));
+    const picker = screen.getByRole('group', { name: 'Story image renderer' });
+    expect(within(picker).getAllByRole('button').map((chip) => chip.textContent)).toEqual(['Auto', 'Local', 'fal.ai']);
+  });
+
+  it('shows an error with Retry when the image provider read fails', async () => {
+    getSettings.mockRejectedValueOnce(new Error('Settings unavailable'));
+    await renderDrawer(makeLoom([]));
+    expect(screen.getByRole('alert')).toHaveTextContent('Could not load image providers — Settings unavailable');
+    await act(async () => { screen.getByRole('button', { name: 'Retry' }).click(); });
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.getByRole('button', { name: 'fal.ai' })).toBeInTheDocument();
   });
 
   it('saves rendering defaults as one story-level pin', async () => {

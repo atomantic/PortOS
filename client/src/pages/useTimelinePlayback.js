@@ -170,7 +170,11 @@ export function useTimelinePlayback({ playSegments, playTracks, clipVolume, tota
   }, []);
 
   const seek = (seconds) => { setPlaying(false); setT(seconds); };
-  const togglePlaying = () => setPlaying((current) => !current);
+  // At the end of the cut there is nothing left to play, so Play starts it over, as in Film.
+  const togglePlaying = () => {
+    if (!playing && t >= total) setT(0);
+    setPlaying((current) => !current);
+  };
   const toggleMuted = () => setMuted((current) => !current);
 
   return {

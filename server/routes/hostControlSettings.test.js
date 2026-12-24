@@ -64,6 +64,12 @@ const fixture = () => ({
     mtplx: { keepLoaded: true, launch: { model: '/example/mtplx', port: 9000 } },
     slotstream: { pinned: true, launch: { model: '/example/slot', port: 9001, memoryGb: 12 } },
   },
+  codeAnimationExecution: { blender: { enabled: true, executable: '/example/blender' } },
+  codeAnimationExecutionArmed: { executable: '/example/blender' },
+  portosMetricsStitch: { workspaceId: 'example-workspace', contextId: 'example-context' },
+  musicVideoPublishing: { platforms: { example: { account: 'example-account' } } },
+  // A key the read-access table does not name.
+  exampleUndeclared: { note: 'example-private' },
 });
 
 let settingsRouter;
@@ -92,6 +98,11 @@ const HOST_DETAIL_KEYS = [
   ['privacy'],
   ['instanceFeatures', 'eidoverse', 'worldsRepoUrl'],
   ['videoGen', 'google', 'projectId'],
+  ['codeAnimationExecution'],
+  ['codeAnimationExecutionArmed'],
+  ['portosMetricsStitch'],
+  ['musicVideoPublishing'],
+  ['exampleUndeclared'],
 ];
 
 const hasPath = (body, path) => path.reduce((node, key) => (node == null ? undefined : node[key]), body) !== undefined;
@@ -129,6 +140,26 @@ describe('GET /api/settings host-detail authority (#23950)', () => {
     expect(body.messages).toEqual({ voiceMode: true });
     expect(body.instanceFeatures.eidoverse).toEqual({ enabled: true });
     expect(body.videoGen.google).toMatchObject({ location: 'us-central1' });
+  });
+
+  it.each([['a remote caller', REMOTE_ADDRESS], ['a local operator', '127.0.0.1']])('returns no saved private key to %s', async (_name, address) => {
+    const { PRIVATE_CREDENTIALS, putCredential } = await import('../services/privateKeyStore.js');
+    for (const entry of PRIVATE_CREDENTIALS) putCredential(state.settings, entry, `private-value-${entry.id}`);
+    const { body, status } = await request(await appAt(address)).get('/api/settings');
+    expect(status).toBe(200);
+    expect(JSON.stringify(body)).not.toContain('private-value-');
+  });
+
+  it('keeps the settings a page on a remote device reads', async () => {
+    const pageSettings = {
+      theme: 'example-theme', themeMode: 'dark', themeEffects: { example: true }, instanceAppIcon: 'example-icon',
+      renderDefaults: { global: { mode: 'local' } }, music: { designer: { templates: [] } }, filmLookPresets: [],
+      pipeline: { imageGen: { steps: 4 } }, writersRoom: { imageGen: null }, hideFirstRunCard: true, videoAudioTrackLimit: 4,
+      sharingDisplayName: 'Example', embeddings: { provider: 'none' }, codeReview: { reviewers: [] }, spotify: { enabled: true },
+    };
+    Object.assign(state.settings, pageSettings);
+    const { body } = await request(await appAt(REMOTE_ADDRESS)).get('/api/settings');
+    expect(body).toMatchObject(pageSettings);
   });
 
   it('leaves the stored settings untouched by the remote projection', async () => {

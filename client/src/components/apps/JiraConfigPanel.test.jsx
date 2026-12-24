@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from '../../lib/router/index.js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -76,6 +76,35 @@ describe('JiraConfigPanel', () => {
       api.getJiraInstances.mockResolvedValue(instance);
       api.getJiraBoards.mockResolvedValue([]);
       api.getJiraBoardSprints.mockResolvedValue([]);
+    });
+
+    it('keeps the settings when JIRA is turned off, asks JIRA nothing while off, and shows them when it is turned on again (#26049)', async () => {
+      const jira = { instanceId: 'i1', projectKey: 'PROJ', boardId: '7', issueType: 'Bug', labels: ['cos-auto', 'web'], assignee: 'user@example.com', epicKey: 'PROJ-10', createPR: false };
+      api.getJiraProjects.mockResolvedValue([{ key: 'PROJ', name: 'Project' }]);
+      api.getJiraBoards.mockResolvedValue([{ id: 7, name: 'Board', type: 'scrum' }]);
+      api.getJiraIssue.mockResolvedValue({ key: 'PROJ-10', summary: 'Epic', issueType: 'Epic' });
+      api.updateApp.mockImplementation(async (id, patch) => ({ id, ...patch }));
+      const { unmount } = renderApp(jira);
+      await screen.findByRole('option', { name: /Board/ });
+      fireEvent.click(screen.getByLabelText('Enable JIRA Integration'));
+      fireEvent.click(screen.getByRole('button', { name: 'Save JIRA Settings' }));
+      await waitFor(() => expect(api.updateApp).toHaveBeenCalledExactlyOnceWith('app-1', { jira: { ...jira, enabled: false } }, { silent: true }));
+      unmount();
+
+      const reads = [api.getJiraProjects, api.getJiraBoards, api.getJiraBoardSprints, api.getJiraIssue, api.searchJiraEpics];
+      reads.forEach(read => { read.mockClear(); });
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      renderApp({ ...jira, enabled: false });
+      await act(async () => vi.advanceTimersByTimeAsync(1000));
+      reads.forEach(read => { expect(read).not.toHaveBeenCalled(); });
+
+      fireEvent.click(screen.getByLabelText('Enable JIRA Integration'));
+      expect(await screen.findByDisplayValue('PROJ - Project')).toBeInTheDocument();
+      expect(await screen.findByLabelText('Board')).toHaveValue('7');
+      expect(screen.getByLabelText('JIRA Instance')).toHaveValue('i1');
+      expect(screen.getByLabelText('Labels (comma-separated)')).toHaveValue('cos-auto, web');
+      expect(screen.getByLabelText('Assignee')).toHaveValue('user@example.com');
+      expect(screen.getByLabelText('Epic Key')).toHaveValue('PROJ-10');
     });
 
     it('reports a failed projects read with Retry instead of silently offering a free-text key', async () => {

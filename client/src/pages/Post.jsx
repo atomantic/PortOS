@@ -16,6 +16,7 @@ import { WORKSPACES } from '../../../server/lib/ui/copyGlossary.js';
 import { useParams } from '../lib/router/index.js';
 import PageHeader from '../components/PageHeader';
 import GroupedRouteTabsHeader from '../components/ui/GroupedRouteTabsHeader';
+import TabbedSectionOutlet from '../components/TabbedSectionOutlet';
 import PostTab from '../components/meatspace/tabs/PostTab';
 import { getPageNavTabs } from '../../../server/lib/navManifest.js';
 import { buildPageNavTabs, buildPageNavGroups } from '../lib/pageNavTabs.js';
@@ -61,7 +62,12 @@ export default function Post() {
         )}
       </header>
       <div className="min-w-0 flex-1 overflow-auto p-3 sm:p-4">
-        <PostTab tab={tab} subtab={subtab} mode={mode} />
+        <TabbedSectionOutlet
+          label={TABS.find((entry) => entry.id === activeTab)?.label || activeTab}
+          resetKey={`${tab || activeTab}:${subtab ?? ''}:${mode ?? ''}`}
+        >
+          <PostTab tab={tab} subtab={subtab} mode={mode} />
+        </TabbedSectionOutlet>
       </div>
     </div>
   );

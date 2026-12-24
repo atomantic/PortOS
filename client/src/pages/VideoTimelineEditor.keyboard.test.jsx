@@ -1,9 +1,10 @@
 import { createMemoryRouter, RouterProvider } from '../lib/router/index.js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { awaitPageLoaded } from '../test/pageLoadBarrier';
 import { stubSequentialLayout, pressKey, dndAnnouncement } from '../test/dndKeyboardDrag';
+import { installVoiceHotkeySpy } from '../test/voiceHotkeySpy';
 
 // Guards #7243. This lives in its own file rather than in VideoTimelineEditor.test.jsx
 // because that suite mocks `useSortable` down to empty attributes/listeners —
@@ -94,6 +95,11 @@ describe('VideoTimelineEditor keyboard clip reordering (#7243)', () => {
     expect(first).toHaveFocus();
     await waitFor(() => expect(api.saved.length).toBeGreaterThan(0));
     expect(api.saved.at(-1).segments.map((s) => s.assetFile)).toEqual(['second.png', 'first.png']);
+
+    // The whole drag is one step.
+    await userEvent.setup().keyboard('{Meta>}z{/Meta}');
+    expect(screen.getByRole('button', { name: 'Undo' })).toHaveAttribute('aria-disabled', 'true');
+    await waitFor(() => expect(api.saved.at(-1).segments.map((s) => s.assetFile)).toEqual(['first.png', 'second.png']));
   });
 
   it('cancels on Escape and leaves the order untouched', async () => {
@@ -120,5 +126,91 @@ describe('VideoTimelineEditor keyboard clip reordering (#7243)', () => {
     expect(dndAnnouncement()).not.toMatch(/Picked up/);
     // The inspector only renders a Hold field once a still segment is selected.
     expect(screen.getByLabelText('Hold (s)')).toBeInTheDocument();
+  });
+});
+
+describe('Space plays the cut (#26135)', () => {
+  const voiceHotkey = installVoiceHotkeySpy();
+  const player = (state) => screen.getByRole('button', { name: state });
+  const savedOrder = () => api.saved.map((patch) => patch.segments.map((s) => s.assetFile));
+
+  it('starts and pauses it with nothing focused, and keeps the key from the voice hotkey', async () => {
+    const user = userEvent.setup();
+    await renderEditor();
+    expect(document.body).toHaveFocus();
+
+    await user.keyboard(' ');
+    expect(player('Pause')).toBeInTheDocument();
+    await user.keyboard(' ');
+    expect(player('Play')).toBeInTheDocument();
+    expect(voiceHotkey()).not.toHaveBeenCalled();
+  });
+
+  it('plays it after a mouse click on a clip, and leaves the clips where they are', async () => {
+    const user = userEvent.setup();
+    await renderEditor();
+    await user.click(await blockFor('first.png'));
+    expect(screen.getByLabelText('Hold (s)')).toBeInTheDocument();
+
+    await user.keyboard(' ');
+    expect(player('Pause')).toBeInTheDocument();
+    await user.keyboard('{ArrowRight}{ArrowRight} ');
+    expect(player('Play')).toBeInTheDocument();
+    expect(dndAnnouncement()).toBe('');
+    expect(screen.getByText('Clip 1 of 2')).toBeInTheDocument();
+    expect(player('Undo')).toHaveAttribute('aria-disabled', 'true');
+    expect(api.saved).toEqual([]);
+  });
+
+  it('still picks up, moves and drops a clip reached with Tab, also after a mouse click', async () => {
+    const user = userEvent.setup();
+    await renderEditor();
+    const first = await blockFor('first.png');
+    await user.click(first);
+    for (let i = 0; i < 40 && document.activeElement !== first; i += 1) await user.tab();
+    expect(first).toHaveFocus();
+
+    await user.keyboard(' ');
+    expect(dndAnnouncement()).toMatch(/Clip 1 is over position 1 of 2/);
+    await user.keyboard('{ArrowRight}');
+    await user.keyboard(' ');
+
+    expect(dndAnnouncement()).toMatch(/Dropped clip in position 2 of 2/);
+    expect(player('Play')).toBeInTheDocument();
+    await waitFor(() => expect(savedOrder()).toEqual([['second.png', 'first.png']]));
+  });
+
+  it('plays it after a clip was moved with the mouse in its menu', async () => {
+    const user = userEvent.setup();
+    await renderEditor();
+    await user.click(screen.getByRole('button', { name: 'Move clip 1' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Move right' }));
+
+    await user.keyboard(' ');
+    expect(player('Pause')).toBeInTheDocument();
+    expect(screen.queryByRole('menu')).toBeNull();
+    await waitFor(() => expect(savedOrder()).toEqual([['second.png', 'first.png']]));
+  });
+
+  it('types a space in the name field', async () => {
+    const user = userEvent.setup();
+    await renderEditor();
+    const name = screen.getByRole('textbox', { name: 'Project name' });
+    await user.click(name);
+    await user.keyboard(' two');
+    expect(name).toHaveValue('Example Project two');
+    expect(player('Play')).toBeInTheDocument();
+  });
+
+  it('starts the cut over from its end', async () => {
+    const user = userEvent.setup();
+    await renderEditor();
+    const playhead = screen.getByRole('slider', { name: 'Playhead position' });
+    fireEvent.change(playhead, { target: { value: '6' } });
+    expect(playhead).toHaveValue('6');
+
+    await user.keyboard(' ');
+    expect(player('Pause')).toBeInTheDocument();
+    expect(Number(playhead.value)).toBeLessThan(3);
   });
 });

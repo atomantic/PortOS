@@ -94,7 +94,7 @@ describe('FilmLibrary URL filters', () => {
     expect(lastQuery()).toEqual({ kind: 'essay', q: 'harbor', sort: 'title', status: 'archived' });
     expect(screen.getByRole('searchbox', { name: 'Search projects' })).toHaveValue('harbor');
     expect(screen.getByRole('combobox', { name: 'Project type' })).toHaveValue('essay');
-    expect(screen.getByRole('combobox', { name: 'Sort projects' })).toHaveValue('title');
+    expect(screen.getByRole('combobox', { name: 'Sort' })).toHaveValue('title');
     expect(screen.getByRole('combobox', { name: 'Project status' })).toHaveValue('archived');
   });
 
@@ -102,14 +102,14 @@ describe('FilmLibrary URL filters', () => {
     renderAt('/film');
     fireEvent.change(screen.getByRole('combobox', { name: 'Project status' }), { target: { value: 'all' } });
     fireEvent.change(screen.getByRole('combobox', { name: 'Project type' }), { target: { value: 'all' } });
-    fireEvent.change(screen.getByRole('combobox', { name: 'Sort projects' }), { target: { value: 'title' } });
+    fireEvent.change(screen.getByRole('combobox', { name: 'Sort' }), { target: { value: 'title' } });
     await waitFor(() => expect(screen.getByTestId('search')).toHaveTextContent('status=all'));
     expect(screen.getByTestId('search')).toHaveTextContent('kind=all');
     expect(screen.getByTestId('search')).toHaveTextContent('sort=title');
     expect(lastQuery()).toEqual({ kind: undefined, q: undefined, sort: 'title', status: undefined });
     fireEvent.change(screen.getByRole('combobox', { name: 'Project status' }), { target: { value: 'in-progress' } });
     fireEvent.change(screen.getByRole('combobox', { name: 'Project type' }), { target: { value: 'screenplay' } });
-    fireEvent.change(screen.getByRole('combobox', { name: 'Sort projects' }), { target: { value: 'recent' } });
+    fireEvent.change(screen.getByRole('combobox', { name: 'Sort' }), { target: { value: 'recent' } });
     await waitFor(() => expect(screen.getByTestId('search')).toHaveTextContent(/^$/));
   });
 
@@ -129,14 +129,14 @@ describe('FilmLibrary row summary', () => {
     expect(row).toHaveTextContent('1:15');
     expect(row).toHaveTextContent('12 shots · 8 with picture · 3 approved');
     expect(row.querySelector('img').getAttribute('src')).toBe('/data/image-thumbnails/door.webp');
-    expect(row.querySelectorAll('[data-testid="film-row-coverage"] > span')).toHaveLength(4);
+    expect(row.querySelectorAll('[data-testid="film-card-coverage"] > span')).toHaveLength(4);
   });
 
   it('shows the matching script line under a row found by its script', () => {
     libraryItems = [harbor, { ...harbor, id: 'work-2', title: 'Quay', scriptMatch: 'A beam from the lighthouse sweeps the water.' }];
     renderAt('/film?kind=all&q=lighthouse');
     expect(screen.getByText('Quay').closest('li')).toHaveTextContent('A beam from the lighthouse sweeps the water.');
-    expect(screen.getByText('Harbor').closest('li').querySelector('[data-testid="film-row-script-match"]')).toBeNull();
+    expect(screen.getByText('Harbor').closest('li').querySelector('[data-testid="film-card-script-match"]')).toBeNull();
     expect(screen.getByPlaceholderText('Search titles and scripts')).toBeInTheDocument();
   });
 
@@ -162,15 +162,22 @@ describe('FilmLibrary row summary', () => {
 });
 
 describe('FilmLibrary release link', () => {
-  it('shows Watch for an http(s) release link and never links a javascript: value', () => {
+  it('offers Watch in the card menu for an http(s) release link and never links a javascript: value', () => {
     libraryItems = [harbor, { ...harbor, id: 'work-2', title: 'Quay', releaseUrl: 'https://example.com/watch?v=1' }, { ...harbor, id: 'work-3', title: 'Pier', releaseUrl: 'javascript:alert(1)' }];
     renderAt('/film?kind=all');
-    const quay = screen.getByText('Quay').closest('li').querySelector('a[href^="https://"]');
-    expect(quay).toHaveTextContent('Watch');
-    expect(quay).toHaveAttribute('target', '_blank');
-    expect(quay).toHaveAttribute('rel', 'noopener noreferrer');
-    expect(screen.getByText('Pier').closest('li')).not.toHaveTextContent('Watch');
-    expect(screen.getByText('Harbor').closest('li')).not.toHaveTextContent('Watch');
+    const openMenu = (title) => fireEvent.click(screen.getByRole('button', { name: `More actions for ${title}` }));
+    openMenu('Quay');
+    const watch = screen.getByRole('menuitem', { name: 'Watch' });
+    expect(watch).toHaveAttribute('href', 'https://example.com/watch?v=1');
+    expect(watch).toHaveAttribute('target', '_blank');
+    expect(watch).toHaveAttribute('rel', 'noopener noreferrer');
+    openMenu('Quay');
+    for (const title of ['Pier', 'Harbor']) {
+      openMenu(title);
+      expect(screen.getByRole('menuitem', { name: 'Edit script' })).toBeInTheDocument();
+      expect(screen.queryByRole('menuitem', { name: 'Watch' })).toBeNull();
+      openMenu(title);
+    }
     expect(document.querySelector('a[href^="javascript:"]')).toBeNull();
   });
 });

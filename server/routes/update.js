@@ -279,6 +279,13 @@ router.post('/software/blender', asyncHandler(async (req, res) => {
   res.status(202).json(await startBlenderInstall({ acknowledgeBusy, expectedVersion, io: req.app.get('io') }));
 }));
 
+// POST /api/update/software/gh — install the GitHub CLI where it can run unattended.
+// Progress streams on `software:gh`.
+router.post('/software/gh', asyncHandler(async (req, res) => {
+  const { startGhCliInstall } = await import('../services/ghCliInstall.js');
+  res.status(202).json(startGhCliInstall({ io: req.app.get('io') }));
+}));
+
 // POST /api/update/software/ffmpeg — install FFmpeg where scripts/ensure-ffmpeg.js
 // can run unattended. Progress streams on `software:ffmpeg`.
 router.post('/software/ffmpeg', asyncHandler(async (req, res) => {

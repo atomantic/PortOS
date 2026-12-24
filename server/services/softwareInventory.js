@@ -38,6 +38,7 @@ const HOMES = Object.freeze({
   harnesses: { path: '/ai/harnesses', label: 'Harnesses' },
   localLlm: { path: '/models/llms-runtimes', label: 'Model runtimes' },
   ytdlp: { path: '/devtools/video-download', label: 'Video download' },
+  github: { path: '/github', label: 'GitHub' },
   codeAnimation: { path: '/code-animation/production', label: 'Code animation' },
   music: { path: '/music', label: 'Music' },
   models3d: { path: '/models/3d', label: '3D models' },
@@ -68,6 +69,7 @@ const USED_BY = Object.freeze({
   'prompt-guard': 'Untrusted content',
   'prompt-guard-candidate': 'Shadow scoring',
   ffmpeg: 'Film, Music Video, Video Gen and DAW',
+  gh: 'GitHub, pull requests and agent runs',
   'yt-dlp': 'Video download',
   blender: 'Code animation',
   supercollider: 'Music',
@@ -107,6 +109,7 @@ const nodeJobLines = ({ job, lastJob }, kind) => jobLines(
 const nodeBusyLabel = (job) => (job ? `${job.kind === 'pm2-update' ? 'pm2' : 'Node'} update running` : null);
 const ytDlpBusyLabel = (job) => (job ? (job.kind === 'ytdlp-install' ? 'Installing yt-dlp' : 'Updating yt-dlp') : null);
 const ffmpegBusyLabel = (job) => (job ? 'Installing FFmpeg' : null);
+const ghCliBusyLabel = (job) => (job ? 'Installing the GitHub CLI' : null);
 const ollamaBusyLabel = (job) => (job ? 'Updating Ollama' : null);
 const blenderBusyLabel = (job) => (job ? `Installing Blender ${job.version}` : null);
 const managedRuntimeBusyLabel = (busy) => (busy ? 'Runtime operation in progress' : null);
@@ -282,6 +285,19 @@ function ytDlpRow(status) {
         : !status.installed && status.canInstall
           ? { kind: 'ytdlp-install', label: 'Install yt-dlp', restarts: false }
           : null,
+  });
+}
+
+// Required by the GitHub page, pull requests and agent runs, so the client lists it even while missing.
+function ghCliRow(status) {
+  return entry({
+    id: 'gh', name: 'GitHub CLI', group: 'Runtime', home: HOMES.github, required: true,
+    installed: status.installed, version: status.version,
+    state: !status.installed ? 'missing' : status.version ? 'current' : 'unknown',
+    summary: status.installed
+      ? (status.version ? null : 'gh was found but its version could not be read.')
+      : status.blockedReason || 'GitHub features need the GitHub CLI.',
+    action: status.canInstall ? { kind: 'gh-install', label: 'Install GitHub CLI', restarts: false } : null,
   });
 }
 
@@ -524,6 +540,11 @@ const COLLECTORS = [
     read: async () => nodeRows(await (await import('./nodeRuntime.js')).getNodeRuntimeStatus()) },
   { id: 'postgresql', name: 'PostgreSQL', group: 'Runtime', home: HOMES.database,
     read: async ({ fresh }) => [postgresRow(await (await import('./postgresRuntime.js')).getPostgresRuntimeStatus({ fresh }))] },
+  { id: 'gh', name: 'GitHub CLI', group: 'Runtime', home: HOMES.github,
+    read: async () => {
+      const { getGhCliStatus, ghCliJobs } = await import('./ghCliInstall.js');
+      return [applyJobOverlay(ghCliBusyLabel)(ghCliRow(await getGhCliStatus()), ghCliJobs.status())];
+    } },
   { id: 'browser', name: 'PortOS Browser (Chrome)', group: 'Browser', home: HOMES.browser,
     read: async () => [browserRow((await import('./runtimeUpdateReview.js')).getBrowserUpdateSnapshot())] },
   { id: 'harnesses', name: 'Agent harnesses', group: 'Agent harnesses', home: HOMES.harnesses,
@@ -644,6 +665,17 @@ const applyOperationOverlay = (row, { operation }) => ({
 });
 
 const JOB_OVERLAY_SOURCES = [
+  {
+    ids: ['gh'],
+    read: async () => {
+      const { ghCliJobs, getLastGhCliInstallProbe } = await import('./ghCliInstall.js');
+      return { ...ghCliJobs.status(), probe: getLastGhCliInstallProbe() };
+    },
+    apply: (row, state, checkedAt) => applyJobOverlay(ghCliBusyLabel)(
+      state.probe && state.probe.at >= Date.parse(checkedAt) ? ghCliRow(state.probe.status) : row,
+      state,
+    ),
+  },
   {
     ids: ['ffmpeg'],
     read: async () => {
@@ -791,6 +823,6 @@ export async function getAdditionalSoftwareUpdateEvidence() {
 
 export const __testing = {
   COLLECTORS, UPDATE_COLLECTOR_IDS, managedRuntimeRow, nodeRows, browserRow, postgresRow, harnessRows, localLlmRows,
-  decisionEngineRow, promptGuardRow, guardCandidateRow, ffmpegRow, ytDlpRow, readBlenderVersion, blenderRow, condaRows,
+  decisionEngineRow, promptGuardRow, guardCandidateRow, ghCliRow, ffmpegRow, ytDlpRow, readBlenderVersion, blenderRow, condaRows,
   inventoryRefresh: () => inventoryRefresh?.promise || null,
 };

@@ -397,7 +397,6 @@ async function createAppUnlocked(appData) {
       ? { prReviewerAuthorPolicy: await bindPrReviewerAuthorPolicy(appData.repoPath, appData.prReviewerAuthors) } : {}),
     ...(appData.trustedIssueAuthors?.length
       ? { trustedIssueAuthorPolicy: await bindTrustedIssueAuthorPolicy(appData.repoPath, appData.trustedIssueAuthors) } : {}),
-    ...(appData.skillDiscovery === true ? { skillDiscovery: true } : {}),
     ...(typeof appData.publishQualitySnapshot === 'boolean'
       ? { publishQualitySnapshot: appData.publishQualitySnapshot }
       : {}),

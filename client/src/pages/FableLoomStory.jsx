@@ -45,6 +45,7 @@ import LoomEpisodeOutline from '../components/fableloom/LoomEpisodeOutline';
 import LoomEpisodeFeedback from '../components/fableloom/LoomEpisodeFeedback';
 import LoomMediaJobWatchers from '../components/fableloom/LoomMediaJobWatchers';
 import LoomNodeEditor from '../components/fableloom/LoomNodeEditor';
+import useSceneVideo from '../components/fableloom/useSceneVideo';
 import LoomValidationPanel from '../components/fableloom/LoomValidationPanel';
 import LoomAiRunStatus from '../components/fableloom/LoomAiRunStatus';
 import { lazyWithReload } from '../lib/lazyWithReload.js';
@@ -59,6 +60,7 @@ import { universeStylePreset } from '../lib/universeStylePreset';
 import { LOOM_ORIENTATION, LOOM_STACK_WIDTH } from '../lib/loomLayout';
 import { asFableLoomRenderSettings } from '../../../server/lib/fableLoom/fableLoomProduction.js';
 import { fableLoomBoardPick } from '../../../server/lib/fableLoom/fableLoomBoard.js';
+import { withMainClip } from '../../../server/lib/fableLoom/fableLoomClips.js';
 import {
   addLoomEpisode,
   addLoomNode,
@@ -85,6 +87,14 @@ const headerActionBase = 'flex min-h-[44px] items-center gap-1 rounded border px
 const headerActionClass = `${headerActionBase} border-port-border hover:border-port-accent`;
 const headerPlayClass = `${headerActionBase} border-port-accent bg-port-accent text-port-on-accent`;
 
+// A new still needs its own approval, as it does on the server.
+const withSceneImage = (image, imageJobId) => (scene) => ({
+  ...scene,
+  image,
+  imageJobId,
+  ...(scene.visualCanon ? { visualCanon: { ...scene.visualCanon, storyboardImageApproved: false } } : {}),
+});
+
 // Workspaces, drawers and modals that open on demand load their own chunk, so the story route
 // ships only the graph/board/outline views it lands on.
 const LoomSeriesPlan = lazyWithReload(() => import('../components/fableloom/LoomSeriesPlan'));
@@ -99,6 +109,7 @@ export default function FableLoomStory({ view = 'graph' }) {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const [loom, setLoom] = useState(null);
+  const { backend: videoBackend, provider: videoProvider, clipLabel, retry: retryVideoBackend } = useSceneVideo(loom);
   useRecordTitle(loom && loom.id === loomId ? loom.name : null);
   // The series this loom is soft-linked to, resolved for the header backlink.
   // `seriesId` is a soft ref: deleting the series is allowed and leaves the id
@@ -275,18 +286,12 @@ export default function FableLoomStory({ view = 'graph' }) {
     });
   }, []);
 
-  const applySceneMedia = useCallback((targetNodeId, patch, targetLoomId = activeLoomIdRef.current) => {
+  const applySceneMedia = useCallback((targetNodeId, change, targetLoomId = activeLoomIdRef.current) => {
     setLoom((prev) => (prev && prev.id === targetLoomId ? {
       ...prev,
       episodes: prev.episodes.map((item) => ({
         ...item,
-        nodes: item.nodes.map((scene) => (scene.id === targetNodeId ? {
-          ...scene,
-          ...patch,
-          ...(patch.image && scene.visualCanon ? {
-            visualCanon: { ...scene.visualCanon, storyboardImageApproved: false },
-          } : {}),
-        } : scene)),
+        nodes: item.nodes.map((scene) => (scene.id === targetNodeId ? change(scene) : scene)),
       })),
     } : prev));
   }, []);
@@ -301,9 +306,9 @@ export default function FableLoomStory({ view = 'graph' }) {
     if (progress.status !== 'completed') return;
 
     if (kind === 'image') {
-      applySceneMedia(targetNodeId, { image: progress.filename, imageJobId: jobId });
+      applySceneMedia(targetNodeId, withSceneImage(progress.filename, jobId));
     } else {
-      applySceneMedia(targetNodeId, { videoHistoryId: progress.videoHistoryId || jobId });
+      applySceneMedia(targetNodeId, (scene) => withMainClip(scene, progress.videoHistoryId || jobId));
     }
     setSceneMediaJob(targetNodeId, kind, null);
     toast.success(progress.source === 'fal-browser' ? 'Scene video ready from fal.ai' : `Scene ${label} ready`);
@@ -346,10 +351,7 @@ export default function FableLoomStory({ view = 'graph' }) {
     // the image onto the scene, so swap the preview immediately and do not
     // mount a watcher that would poll a nonexistent queue job.
     if (!queued.jobId && queued.filename) {
-      applySceneMedia(targetNode.id, {
-        image: queued.filename,
-        imageJobId: queued.generationId || null,
-      }, targetLoomId);
+      applySceneMedia(targetNode.id, withSceneImage(queued.filename, queued.generationId || null), targetLoomId);
       setJob(targetNode.id, 'image', null);
       toast.success('Scene image ready');
       return queued;
@@ -391,10 +393,15 @@ export default function FableLoomStory({ view = 'graph' }) {
       toast.error(generationDisabledReason || 'Scene style is not ready');
       return null;
     }
+    if (!videoBackend) {
+      retryVideoBackend();
+      toast.error('Still reading which video provider Auto uses. Try again in a moment, or choose a provider in Story settings.');
+      return null;
+    }
 
     setJob(targetNode.id, 'video', { jobId: null, status: 'submitting', progress: 0 });
     const queued = await generateVideo(buildFableLoomVideoRequest({
-      loom, episodeId, node: targetNode,
+      loom, episodeId, node: targetNode, backend: videoBackend,
     }), { silent: true }).catch((err) => {
       setJob(targetNode.id, 'video', {
         jobId: null, status: 'failed', progress: 0, error: err.message || 'Could not start the render',
@@ -413,9 +420,9 @@ export default function FableLoomStory({ view = 'graph' }) {
     setJob(targetNode.id, 'video', {
       jobId, status: queued.status || 'queued', progress: 0,
     });
-    toast.success('Scene video queued');
+    toast.success(`Scene video queued: ${clipLabel(targetNode)}`);
     return queued;
-  }, [episodeId, generationDisabledReason, loom, mediaReadiness.reason, mediaWorkflowBlocked, scopeMediaJob, styleContextLoading, styleContextUnavailable]);
+  }, [clipLabel, episodeId, generationDisabledReason, loom, mediaReadiness.reason, mediaWorkflowBlocked, retryVideoBackend, scopeMediaJob, styleContextLoading, styleContextUnavailable, videoBackend]);
 
   const automateFalSceneVideo = useCallback(async (targetNode) => {
     const targetLoomId = loom.id;
@@ -742,7 +749,7 @@ export default function FableLoomStory({ view = 'graph' }) {
         </div>
       </div>
 
-      <TabPanel prefix="loom-episode-panel" tabId={seriesPlanOpen ? 'plan' : episodeId} className="contents">
+      <TabPanel prefix="loom-episode-panel" tabId={seriesPlanOpen ? 'plan' : episodeId} isolate={seriesPlanOpen || !episode} className="contents">
       {seriesPlanOpen ? (
         <Suspense fallback={<PageSkeleton label="Loading series plan" sidebar={false} />}><LoomSeriesPlan loom={loom} universe={linkedUniverse} onLoomUpdate={applyLoomUpdate} /></Suspense>
       ) : !episode ? (
@@ -762,7 +769,7 @@ export default function FableLoomStory({ view = 'graph' }) {
           </div>
         </div>
       ) : (
-      <TabPanel prefix="loom-view-panel" tabId={outlineOpen ? 'outline' : boardOpen ? 'board' : 'graph'} className="contents">
+      <TabPanel prefix="loom-view-panel" tabId={outlineOpen ? 'outline' : boardOpen ? 'board' : 'graph'} resetKey={`${episode.id}:${outlineOpen ? 'outline' : boardOpen ? 'board' : 'graph'}`} className="contents">
       {boardOpen ? (
         <LoomBoard
           loomId={loomId}
@@ -800,6 +807,8 @@ export default function FableLoomStory({ view = 'graph' }) {
                 mediaJobs={mediaJobs}
                 onGenerateImage={queueSceneImage}
                 onGenerateVideo={queueSceneVideo}
+                clipLabel={clipLabel}
+                videoProvider={videoProvider}
                 onAutomateFalVideo={automateFalSceneVideo}
                 generationDisabled={styleContextLoading || styleContextUnavailable || mediaWorkflowBlocked}
                 generationDisabledReason={mediaGenerationDisabledReason}
@@ -877,6 +886,7 @@ export default function FableLoomStory({ view = 'graph' }) {
                   mediaJobs={mediaJobs[node.id]}
                   onGenerateImage={queueSceneImage}
                   onGenerateVideo={queueSceneVideo}
+                  clipLabel={clipLabel}
                   onAutomateFalVideo={automateFalSceneVideo}
                   onCancelFalVideo={cancelFalSceneVideo}
                   generationDisabled={styleContextLoading || styleContextUnavailable || mediaWorkflowBlocked}

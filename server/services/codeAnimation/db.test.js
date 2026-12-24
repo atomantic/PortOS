@@ -33,6 +33,8 @@ vi.mock('fs/promises', async importOriginal => {
   };
 });
 vi.mock('./events.js', () => ({ emitCodeAnimationChanged: vi.fn(), emitCodeAnimationFilm: vi.fn() }));
+const ratedProductions = vi.hoisted(() => ({ good: [], bad: [] }));
+vi.mock('../mediaAnnotations.js', () => ({ listRatedRefs: vi.fn(async (_kind, rating) => ratedProductions[rating]) }));
 import { checkHealth, ensureSchema, query, close } from '../../lib/db.js';
 import { requireDbOrSkip } from '../../lib/dbTestGate.js';
 import { request } from '../../lib/testHelper.js';
@@ -147,6 +149,26 @@ describe.skipIf(!ready)('Production persisted public boundary', () => {
     expect(filmsOnly.body.items.every(item => item.kind === 'film')).toBe(true);
     expect(filmsOnly.body.total).toBe(page.body.total);
     expect((await get(`/projects?sort=updated&cursor=${encodeURIComponent('abc')}`)).status).toBe(400);
+  });
+
+  it('lists only the productions rated good or bad, in both orders, with their own total', async () => {
+    const [liked, disliked, unrated] = [randomUUID(), randomUUID(), randomUUID()];
+    // Dated far in the past so these rows never sort ahead of a later test's newest-first pages.
+    await query(`INSERT INTO code_animation_projects (id, title, data, created_at, updated_at) VALUES
+      ($1, 'rated-good', '{"kind":"film"}', '1990-01-01T00:00:00Z', '1990-01-01T00:00:00Z'),
+      ($2, 'rated-bad', '{}', '1990-01-02T00:00:00Z', '1990-01-02T00:00:00Z'),
+      ($3, 'unrated', '{"kind":"film"}', '1990-01-03T00:00:00Z', '1990-01-03T00:00:00Z')`, [liked, disliked, unrated]);
+    ids.push(liked, disliked, unrated);
+    ratedProductions.good = [liked];
+    ratedProductions.bad = [disliked];
+    const good = await get('/projects?rating=good&limit=100');
+    expect(good.status).toBe(200);
+    expect(good.body).toMatchObject({ items: [expect.objectContaining({ id: liked })], total: 1, nextCursor: null });
+    expect((await get('/projects?rating=bad&sort=updated&limit=100')).body.items.map(item => item.id)).toEqual([disliked]);
+    expect((await get('/projects?rating=bad&kind=film&limit=100')).body).toMatchObject({ items: [], total: 0 });
+    ratedProductions.good = [];
+    expect((await get('/projects?rating=good&limit=100')).body).toEqual({ items: [], total: 0, nextCursor: null });
+    expect((await get('/projects?rating=meh')).status).toBe(400);
   });
 
   it('keeps keyset page boundaries stable when newer projects and runs arrive between requests', async () => {

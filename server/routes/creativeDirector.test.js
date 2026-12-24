@@ -276,9 +276,11 @@ describe('creativeDirector routes', () => {
       listStoredProjects.mockResolvedValue(projects);
       cdService.listProjects.mockResolvedValueOnce(projects);
       cdService.getProjectsByIds.mockResolvedValueOnce(projects.slice(0, 2));
-      const full = await request(app).get('/api/creative-director');
+      const full = await request(app).get('/api/creative-director?view=full');
       const batch = await request(app).get('/api/creative-director?ids=cd-0,cd-1');
-      const summary = await request(app).get('/api/creative-director?view=summary');
+      const summary = await request(app).get('/api/creative-director');
+      const named = await request(app).get('/api/creative-director?view=summary');
+      expect(named.text).toBe(summary.text);
       expect(full.text).toBe(JSON.stringify(projects));
       expect(batch.text).toBe(JSON.stringify(projects.slice(0, 2)));
       expect(Buffer.byteLength(full.text)).toBeGreaterThan(3_000_000);
@@ -298,14 +300,14 @@ describe('creativeDirector routes', () => {
 
     it('slices the page in storage when pagination is requested without ids', async () => {
       cdService.listProjectPage.mockResolvedValueOnce({ items: [{ id: 'cd-1' }, { id: 'cd-2' }], total: 5, limit: 2, offset: 1 });
-      const r = await request(app).get('/api/creative-director?limit=2&offset=1');
+      const r = await request(app).get('/api/creative-director?view=full&limit=2&offset=1');
       expect(r.status).toBe(200);
       expect(r.body).toEqual({ items: [{ id: 'cd-1' }, { id: 'cd-2' }], total: 5, limit: 2, offset: 1 });
       expect(cdService.listProjectPage).toHaveBeenCalledWith({ limit: 2, offset: 1, summary: false });
       expect(cdService.listProjects).not.toHaveBeenCalled();
 
       cdService.listProjectPage.mockResolvedValueOnce({ items: [], total: 0, limit: 50, offset: 0 });
-      await request(app).get('/api/creative-director?view=summary&offset=0');
+      await request(app).get('/api/creative-director?offset=0');
       expect(cdService.listProjectPage).toHaveBeenLastCalledWith({ limit: 50, offset: 0, summary: true });
     });
 
@@ -325,7 +327,7 @@ describe('creativeDirector routes', () => {
       await request(app).get('/api/creative-director?ids=%20cd-2%20,,');
       expect(cdService.getProjectsByIds).toHaveBeenCalledWith(['cd-2']);
 
-      const r = await request(app).get('/api/creative-director?ids=%20,,');
+      const r = await request(app).get('/api/creative-director?view=full&ids=%20,,');
       expect(r.status).toBe(200);
       expect(r.body).toEqual([{ id: 'cd-1', name: 'A' }]);
       expect(cdService.listProjects).toHaveBeenCalled();
@@ -392,6 +394,7 @@ describe('creativeDirector routes', () => {
         },
       });
       const r = await request(app).get('/api/creative-director/cd-1?slim=1');
+      expect((await request(app).get('/api/creative-director/cd-1?view=summary')).body).toEqual(r.body);
       expect(r.status).toBe(200);
       expect(r.body).toEqual({
         id: 'cd-1',

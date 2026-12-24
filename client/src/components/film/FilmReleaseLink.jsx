@@ -5,7 +5,7 @@ import { isHttpUrl } from '../../lib/urlNormalize.js';
 import { updateWritersRoomWork } from '../../services/apiWritersRoom';
 
 /** "Watch" link to where a finished film was released; renders only for an http(s) URL, never a javascript: one. */
-export function FilmWatchLink({ url, className = 'film-btn' }) {
+export function FilmWatchLink({ url, className }) {
   if (!isHttpUrl(url)) return null;
   return <a className={className} href={url} target="_blank" rel="noopener noreferrer">Watch <ExternalLink size={14} aria-hidden="true" /></a>;
 }

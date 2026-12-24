@@ -23,6 +23,8 @@ import { killWithEscalation } from '../lib/killWithEscalation.js';
 import { importUploadedTrack, MUSIC_UPLOAD_MAX_BYTES } from './pipeline/musicLibrary.js';
 import { createTrack, DURATION_MAX_SEC } from './tracks/index.js';
 import { RENDER_SOURCES } from './tracks/logic.js';
+import { appendImportedTake, suggestTakeTarget } from './tracks/importTake.js';
+import { requireTrack } from './tracks/requireTrack.js';
 import { trackedRenderMap } from './renderActivity.js';
 import { resolveYtDlpBinaries, downloadAudioToTempMp3, cleanupYtDlpTemp } from './ytdlpAudioImport.js';
 
@@ -69,11 +71,13 @@ export function cancelYoutubeImport(jobId) {
 /**
  * Kick off a YouTube audio import. Returns `{ jobId }` immediately; the
  * download+extract runs detached and streams progress over SSE. Terminal
- * frames: `{ type: 'complete', trackId, track }`, `{ type: 'error', error }`,
- * or `{ type: 'canceled' }`.
+ * frames: `{ type: 'complete', trackId, track, renderId, takeCandidate? }`,
+ * `{ type: 'error', error }`, or `{ type: 'canceled' }`. With `trackId` the
+ * audio becomes a new take of that track instead of a new track.
  */
-export async function startYoutubeImport(url) {
+export async function startYoutubeImport(url, { trackId } = {}) {
   assertYoutubeVideoUrl(url);
+  if (trackId) await requireTrack(trackId);
   const { ytDlp, ffmpeg } = await resolveYtDlpBinaries();
 
   const jobId = randomUUID();
@@ -120,13 +124,17 @@ export async function startYoutubeImport(url) {
       const { filename } = await importUploadedTrack(outPath, `${title || 'YouTube Import'}.mp3`);
       const durationSec = await probeVideoDuration(join(PATHS.music, filename)).catch(() => null);
       // The take records its provenance (#8967) so the library can say where it came from.
-      const track = await createTrack({
-        title: title || 'YouTube Import', audioFilename: filename, durationSec,
-        renders: [{ audioFilename: filename, durationSec, source: RENDER_SOURCES.YOUTUBE }],
-      });
+      const take = { audioFilename: filename, durationSec, source: RENDER_SOURCES.YOUTUBE, ...(title ? { title } : {}) };
+      let landed;
+      if (trackId) landed = await appendImportedTake(trackId, take);
+      else {
+        const track = await createTrack({ title: title || 'YouTube Import', audioFilename: filename, durationSec, renders: [take] });
+        const takeCandidate = await suggestTakeTarget(track).catch(() => null);
+        landed = { track, renderId: track.renders?.[0]?.id, ...(takeCandidate ? { takeCandidate } : {}) };
+      }
 
-      console.log(`📺 YouTube import ${shortId(jobId)} complete — track=${shortId(track.id)}`);
-      broadcastSse(job, { type: 'complete', trackId: track.id, track, source: 'youtube' });
+      console.log(`📺 YouTube import ${shortId(jobId)} complete — track=${shortId(landed.track.id)}`);
+      broadcastSse(job, { type: 'complete', trackId: landed.track.id, ...landed, source: 'youtube' });
     } catch (err) {
       console.error(`❌ YouTube import ${shortId(jobId)} failed: ${err?.message || err}`);
       broadcastSse(job, { type: 'error', error: err?.message || String(err) });

@@ -1,6 +1,6 @@
 # Voice Mode
 
-Open **Voice Call → Set up voice**, or **Settings → Voice → Open guided setup**. Choose your Voice brain, speech engine, voice and microphone setup. Use **Install Piper** if the runtime or selected voice is missing, then test the voice before you call. Realtime speech-to-speech and the animated avatar are optional. Local Whisper uses `portos-whisper` on loopback. Browser speech recognition may use the browser vendor's cloud service. Select local Whisper, local speech synthesis and a local language model when you need an offline conversation.
+Open **Voice Call → Set up voice**, or **Settings → Voice → Open guided setup**. Choose your Voice brain, speech engine, voice and microphone setup. Use **Install Piper** if the runtime or selected voice is missing, then test the voice before you call. Realtime speech-to-speech and the animated avatar are optional. Local Whisper uses `portos-whisper` on loopback. PortOS starts it with a private `--request-path` prefix it generates, so a web page on the same machine gets 404. A build without that flag starts as before, and a server you run yourself needs no key. Browser speech recognition may use the browser vendor's cloud service. Select local Whisper, local speech synthesis and a local language model when you need an offline conversation.
 
 ## Talk and listen
 
@@ -39,9 +39,9 @@ On Apple Silicon, the matching CoreML encoder can speed up local Whisper when th
 
 ## FaceTime Audio and meetings
 
-On the Mac running PortOS, run `npm run setup:facetime` and grant the installed helper Accessibility permission. Enable **FaceTime Audio** under **Settings → Features**. In **Settings → Voice**, add the target name and phone number in E.164 format or email, then use **Probe** or **Test call**.
+Enable **FaceTime Audio** under **Settings → Features** on the Mac running PortOS. PortOS compiles its call helper (macOS opens the Command Line Tools installer first if they are missing); grant `facetime-ax-v2` Accessibility permission. For two-way call audio, press **Install call audio** in **Settings → Voice**: Homebrew downloads BlackHole and macOS asks for your Mac password to install it. Turning the feature off removes the helper, and BlackHole too when PortOS installed it. In **Settings → Voice**, add the target name and phone number in E.164 format or email, then use **Probe** or **Test call**.
 
-If you previously installed `facetime-ax`, rerun `npm run setup:facetime` and grant `facetime-ax-v2` Accessibility permission. The updated helper receives contact details over standard input.
+If you previously installed `facetime-ax`, press **Install helper** in **Settings → Voice** and grant `facetime-ax-v2` Accessibility permission. The updated helper receives contact details over standard input.
 
 To carry the conversation, install BlackHole through the setup prompt or your package manager. Set FaceTime output to **BlackHole 16ch** and its microphone to **BlackHole 2ch**, both at 48 kHz. Use **Check setup** in Voice settings. Open `/voice/call-host` in a browser on this Mac, press **Attach call host**, then verify both directions with the meter and test tone. Keep that tab open during calls. Call transcripts go into the daily journal. Call audio stays unrecorded.
 

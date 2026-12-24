@@ -22,6 +22,9 @@ const voiceApi = vi.hoisted(() => ({
   installQwen3Runtime: vi.fn(),
   cancelQwen3RuntimeInstall: vi.fn(),
   controlFaceTime: vi.fn(),
+  getFaceTimeSoftware: vi.fn().mockResolvedValue({ job: null, lastJob: null }),
+  installFaceTimeHelper: vi.fn(),
+  installFaceTimeCallAudio: vi.fn(),
 }));
 
 vi.mock('../../services/apiVoice', () => voiceApi);

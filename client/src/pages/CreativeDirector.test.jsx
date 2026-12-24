@@ -161,7 +161,7 @@ describe('Video workspace draft creation', () => {
     cdApi.listCreativeDirectorProjects.mockResolvedValue([{ id: 'existing-project', name: 'Existing project', status: 'draft', workspace: 'video' }]);
     cdApi.createCreativeDirectorProject.mockResolvedValue({ id: 'new-draft', name: 'Example short', workspace: 'video', status: 'draft' });
     render(<MemoryRouter initialEntries={['/creative-director']}><CreativeDirector /></MemoryRouter>);
-    expect(await screen.findByRole('link', { name: 'Open Existing project' })).toHaveAttribute('href', '/creative-director/existing-project/overview');
+    expect(await screen.findByRole('link', { name: 'Existing project' })).toHaveAttribute('href', '/creative-director/existing-project/overview');
     await user.click(screen.getByRole('button', { name: 'New video draft' }));
     expect(screen.queryByRole('button', { name: 'Start' })).toBeNull();
     await user.type(screen.getByLabelText('Name'), 'Example short');
@@ -192,7 +192,7 @@ it('lists completed commission videos in Creative Director', async () => {
   vi.clearAllMocks();
   cdApi.listCreativeDirectorProjects.mockResolvedValue([{ id: 'commission-video', name: 'Example commission video', status: 'complete', commissionId: 'example-commission' }]);
   await renderPage();
-  expect(await screen.findByRole('link', { name: 'Open Example commission video' })).toHaveAttribute('href', '/creative-director/commission-video/overview');
+  expect(await screen.findByRole('link', { name: 'Example commission video' })).toHaveAttribute('href', '/creative-director/commission-video/overview');
 });
 
 describe('Project library discovery', () => {
@@ -202,29 +202,29 @@ describe('Project library discovery', () => {
     { id: 'new', name: 'Zeta draft', status: 'draft', createdAt: '2026-09-07', updatedAt: '2026-09-07' },
     { id: 'legacy', name: 'Legacy project', status: 'failed' },
   ];
-  const names = () => screen.getAllByRole('link', { name: /^Open (Alpha|Beta|Zeta|Legacy)/ }).map(link => link.getAttribute('aria-label'));
+  const names = () => screen.getAllByRole('heading', { level: 3 }).map(heading => heading.textContent);
   beforeEach(() => { vi.clearAllMocks(); cdApi.listCreativeDirectorProjects.mockResolvedValue(projects); });
 
-  it('prioritizes new unfinished work and supports alternate ordering and a compact view', async () => {
+  it('lists the last updated first and supports alternate ordering and a compact view', async () => {
     const user = userEvent.setup();
     await renderPage();
-    expect(names()).toEqual(['Open Zeta draft', 'Open Beta paused', 'Open Legacy project', 'Open Alpha finished']);
-    await user.selectOptions(screen.getByLabelText('Sort projects'), 'newest');
-    expect(names()[0]).toBe('Open Alpha finished');
-    await user.selectOptions(screen.getByLabelText('Sort projects'), 'updated');
-    expect(names().slice(0, 3)).toEqual(['Open Alpha finished', 'Open Beta paused', 'Open Zeta draft']);
-    await user.selectOptions(screen.getByLabelText('Sort projects'), 'name');
+    expect(names()).toEqual(['Alpha finished', 'Beta paused', 'Zeta draft', 'Legacy project']);
+    await user.selectOptions(screen.getByLabelText('Sort'), 'unfinished');
+    expect(names()).toEqual(['Zeta draft', 'Beta paused', 'Legacy project', 'Alpha finished']);
+    await user.selectOptions(screen.getByLabelText('Sort'), 'newest');
+    expect(names()[0]).toBe('Alpha finished');
+    await user.selectOptions(screen.getByLabelText('Sort'), 'name');
     await user.selectOptions(screen.getByLabelText('View'), 'list');
-    expect(names()).toEqual(['Open Alpha finished', 'Open Beta paused', 'Open Legacy project', 'Open Zeta draft']);
+    expect(names()).toEqual(['Alpha finished', 'Beta paused', 'Legacy project', 'Zeta draft']);
     expect(screen.queryByText('no render yet')).toBeNull();
-    expect(screen.getByRole('link', { name: 'Open Zeta draft' })).toHaveAttribute('href', '/creative-director/new/overview');
+    expect(screen.getByRole('link', { name: 'Zeta draft' })).toHaveAttribute('href', '/creative-director/new/overview');
   });
 
   it('combines bookmarkable text and status filters and recovers from no matches', async () => {
     const user = userEvent.setup();
     render(<MemoryRouter initialEntries={['/creative-director?q=TRAVELER%20mountain&status=unfinished&layout=list']}><CreativeDirector /></MemoryRouter>);
     await screen.findByText('Showing 1 of 4 projects');
-    expect(names()).toEqual(['Open Beta paused']);
+    expect(names()).toEqual(['Beta paused']);
     await user.selectOptions(screen.getByLabelText('Status'), 'draft');
     expect(screen.getByText('No projects match your search and filters.')).toBeTruthy();
     await user.click(screen.getByRole('button', { name: 'Clear filters' }));
@@ -235,13 +235,13 @@ describe('Project library discovery', () => {
 
   it('shows newly created work even when the previous filters hid drafts', async () => {
     const user = userEvent.setup();
-    cdApi.createCreativeDirectorProject.mockResolvedValue({ id: 'created', name: 'Newly created', status: 'draft', createdAt: '2026-09-09' });
+    cdApi.createCreativeDirectorProject.mockResolvedValue({ id: 'created', name: 'Newly created', status: 'draft', createdAt: '2026-09-10' });
     render(<MemoryRouter initialEntries={['/creative-director?status=complete&sort=name&q=Alpha']}><CreativeDirector /></MemoryRouter>);
     await user.click(await screen.findByRole('button', { name: 'New project' }));
     await user.type(screen.getByLabelText('Name'), 'Newly created');
     await user.click(screen.getByRole('button', { name: 'Create' }));
-    await screen.findByRole('link', { name: 'Open Newly created' });
-    expect(screen.getAllByRole('link', { name: /^Open / })[0]).toHaveAttribute('aria-label', 'Open Newly created');
+    await screen.findByRole('link', { name: 'Newly created' });
+    expect(names()[0]).toBe('Newly created');
     expect(screen.getByLabelText('Search projects')).toHaveValue('');
     expect(screen.getByLabelText('Status')).toHaveValue('all');
   });
@@ -257,7 +257,7 @@ describe('Project library discovery', () => {
   await openMenu(user);
   await user.click(screen.getByRole('menuitem', { name: ITEM_LABEL }));
   await user.click(screen.getByRole('button', { name: CONFIRM_LABEL }));
-  await screen.findByRole('link', { name: 'Open New test clip' });
+  await screen.findByRole('link', { name: 'New test clip' });
   expect(screen.getByLabelText('Status')).toHaveValue('all');
   expect(screen.getByLabelText('Search projects')).toHaveValue('');
 });
@@ -273,7 +273,8 @@ describe('Video project card status (#17221)', () => {
     expect(await screen.findByText(/Draft · waiting for you to start · open the project to start/)).toBeInTheDocument();
     expect(screen.getByText('Complete · final video ready')).toBeInTheDocument();
     expect(screen.queryByText(/production not enabled/)).toBeNull();
-    expect(screen.queryByRole('button', { name: /Start/ })).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'More actions for Video draft' }));
+    expect(screen.queryByRole('menuitem', { name: 'Start' })).toBeNull();
     expect(cdApi.startCreativeDirectorProject).not.toHaveBeenCalled();
   });
 });
@@ -287,12 +288,13 @@ it('renders summary counts, keeps the scene preview, and moves Start to the corr
   ]);
   const user = userEvent.setup();
   await renderPage();
-  expect(cdApi.listCreativeDirectorProjects).toHaveBeenCalledWith({ view: 'summary', silent: true });
+  expect(cdApi.listCreativeDirectorProjects).toHaveBeenCalledWith({ silent: true });
   expect(screen.getByText('2/3 scenes accepted')).toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Play Scene 2' })).toBeInTheDocument();
-  const [treated, untreated] = screen.getAllByRole('button', { name: 'Start' });
-  await user.click(treated);
-  await user.click(untreated);
+  for (const name of ['Has treatment', 'No treatment']) {
+    await user.click(screen.getByRole('button', { name: `More actions for ${name}` }));
+    await user.click(screen.getByRole('menuitem', { name: 'Start' }));
+  }
   expect(screen.getByText('rendering')).toBeInTheDocument();
   expect(screen.getByText('planning')).toBeInTheDocument();
 });
@@ -309,7 +311,7 @@ describe('CreativeDirector failed list read', () => {
     expect(screen.queryByText(/No projects yet/)).toBeNull();
     expect(screen.queryByText(/All projects/)).toBeNull();
     await user.click(screen.getByRole('button', { name: 'Retry' }));
-    expect(await screen.findByRole('link', { name: 'Open Existing project' })).toBeInTheDocument();
+    expect(await screen.findByRole('link', { name: 'Existing project' })).toBeInTheDocument();
   });
 });
 
@@ -323,10 +325,11 @@ describe('CreativeDirector list updates', () => {
     await renderPage();
     await act(async () => { socketHandlers['creative-director:project:changed']({ id: 'project-example' }); });
     expect(await screen.findByText('complete')).toBeInTheDocument();
-    expect(screen.getByText('2/2 scenes accepted')).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Delete project Example project' }));
+    expect(screen.getByText(/2\/2 scenes accepted/)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'More actions for Example project' }));
+    await user.click(screen.getByRole('menuitem', { name: 'Delete' }));
     expect(cdApi.deleteCreativeDirectorProject).not.toHaveBeenCalled();
-    await user.click(screen.getByRole('button', { name: 'Delete project Example project' }));
+    await user.click(screen.getByRole('button', { name: 'Delete' }));
     await waitFor(() => expect(cdApi.deleteCreativeDirectorProject).toHaveBeenCalledWith('project-example', { silent: true }));
   });
 });

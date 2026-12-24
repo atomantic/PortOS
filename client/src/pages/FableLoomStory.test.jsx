@@ -4,6 +4,7 @@ import { render, screen, fireEvent, waitFor, within } from '@testing-library/rea
 import { MemoryRouter, Route, Routes, useLocation, useNavigate } from '../lib/router/index.js';
 import userEvent from '@testing-library/user-event';
 import { findEnabledByRole } from '../test/enabledBarrier.js';
+import { resolvePlaybackPhaseAsset } from '../../../server/lib/fableLoom/fableLoomPlayback.js';
 
 const toastMocks = vi.hoisted(() => ({ error: vi.fn(), success: vi.fn(), warning: vi.fn() }));
 vi.mock('../components/threads/AddToThreadButton.jsx', () => ({ default: ({ kind, id }) => <button type="button" data-testid="thread-add" data-kind={kind} data-id={id}>Add to thread</button> }));
@@ -35,6 +36,7 @@ vi.mock('../services/apiImageVideo.js', () => ({
     referenceImages: [{ filename: 'example-canon.png', status: 'included', source: 'character-neutral' }],
   })),
   generateVideo: vi.fn(),
+  getVideoGenModelContext: vi.fn(async () => ({ models: [], defaultBackend: 'vivix' })),
 }));
 vi.mock('../services/apiPipeline.js', () => ({
   getPipelineSeries: vi.fn(),
@@ -79,7 +81,7 @@ vi.mock('../components/fableloom/LoomCanvas', () => ({
         Canvas generate video
       </button>
       <span data-testid="canvas-video-status">{mediaJobs[episode.nodes[0].id]?.video?.status || 'idle'}</span>
-      <span data-testid="canvas-video-id">{episode.nodes[0].videoHistoryId || 'none'}</span>
+      <span data-testid="canvas-video-id">{resolvePlaybackPhaseAsset({ node: episode.nodes[0] }).videoHistoryId || 'none'}</span>
     </div>
   ),
 }));
@@ -894,7 +896,7 @@ describe('FableLoomStory scene media lifecycle', () => {
     );
   });
 
-  it('reports one toast and marks the scene failed on video POST failure', async () => {
+  it('renders a scene on the install default, and reports one toast and a failed scene when the POST fails', async () => {
     const actual = await vi.importActual('../services/apiImageVideo.js');
     generateVideo.mockImplementationOnce(actual.generateVideo);
     getLoom.mockResolvedValue(loom({
@@ -913,6 +915,7 @@ describe('FableLoomStory scene media lifecycle', () => {
       await waitFor(() => expect(screen.getByTestId('canvas-video-status')).toHaveTextContent('failed'));
       expect(toastMocks.error).toHaveBeenCalledExactlyOnceWith('Could not start scene video: Video service unavailable');
       expect(fetchMock).toHaveBeenCalledWith('/api/video-gen', expect.objectContaining({ method: 'POST' }));
+      expect(generateVideo).toHaveBeenCalledWith(expect.objectContaining({ backend: 'vivix' }), { silent: true });
     } finally {
       fetchMock.mockRestore();
     }
@@ -929,6 +932,8 @@ describe('FableLoomStory scene media lifecycle', () => {
           prose: 'You stand before the first door.',
           videoPrompt: 'The door opens in one uninterrupted practical-effects reveal.',
           image: 'threshold.png',
+          videoHistoryId: 'batch-clip',
+          playbackAssets: { entryVideoHistoryId: 'batch-clip', holdLoopVideoHistoryIds: ['batch-loop'] },
           transitions: [],
         }],
       })],
@@ -957,6 +962,7 @@ describe('FableLoomStory scene media lifecycle', () => {
       { silent: true },
     ));
     expect(screen.getByTestId('canvas-video-status')).toHaveTextContent('queued');
+    expect(screen.getByTestId('canvas-video-id')).toHaveTextContent('batch-clip');
 
     await user.click(screen.getByRole('button', { name: 'Simulate fal.ai completion' }));
     await waitFor(() => expect(screen.getByTestId('canvas-video-id')).toHaveTextContent('upload-ab12cd34'));

@@ -52,6 +52,7 @@ const { asyncNoop, noop, steps, providerCalls, collectionStore } = vi.hoisted(()
       startPolling: vi.fn(),
       initSyncOrchestrator: vi.fn(),
       startBrainScheduler: vi.fn(),
+      fillConversationText: vi.fn(),
       startHostedSessions: vi.fn(),
       stopHostedSessions: vi.fn(),
       stopHarnessRecovery: vi.fn(),
@@ -302,6 +303,7 @@ vi.mock('./syncOrchestrator.js', () => ({ initSyncOrchestrator: steps.initSyncOr
 vi.mock('./mediaRemoteDelete.js', () => ({ initMediaRemoteDelete: asyncNoop }));
 vi.mock('./mediaHolders.js', () => ({ initMediaHolders: asyncNoop }));
 vi.mock('./brain/brainScheduler.js', () => ({ startBrainScheduler: steps.startBrainScheduler }));
+vi.mock('./brain/conversationText.js', () => ({ fillConversationText: steps.fillConversationText }));
 vi.mock('./mediaAssetIndex/index.js', () => ({ initMediaAssetIndex: asyncNoop, reconcileMediaAssetIndexAtBoot: steps.reconcileAssetIndex }));
 vi.mock('../scripts/run-db-migrations.js', () => ({ runDbMigrations: steps.migrateDb }));
 vi.mock('../scripts/migrateBibleToCatalog.js', () => ({ migrateBibleToCatalog: asyncNoop }));
@@ -498,6 +500,7 @@ describe('boot wiring', () => {
     const gated = [
       steps.initLocalProvider, steps.initAutoFixer, steps.initSpawner, steps.initCos, steps.startHostedSessions,
       steps.initImageQuotaHook, steps.recoverClones, steps.initSharing, steps.relayBrain, steps.startPolling, steps.initSyncOrchestrator, steps.startBrainScheduler,
+      steps.fillConversationText,
     ];
     if (smokeBoot) {
       for (const step of gated) expect(step).not.toHaveBeenCalled();

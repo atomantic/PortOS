@@ -1,5 +1,6 @@
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { readFile, rm, writeFile } from 'fs/promises';
+import { existsSync } from 'fs';
+import { mkdir, readFile, rm, writeFile } from 'fs/promises';
 import { join } from 'path';
 import { mockPathsDataRoot } from '../../lib/mockPathsDataRoot.js';
 
@@ -7,10 +8,14 @@ const { makeProxy, cleanup } = mockPathsDataRoot({ prefix: 'portos-taste-memory-
 vi.mock('../../lib/fileUtils.js', async () => makeProxy(await vi.importActual('../../lib/fileUtils.js')));
 
 // Only the stores with the evidence and the model are fakes; profile, document and briefing are real.
-const fake = vi.hoisted(() => ({ annotationsError: null, commissions: [], settings: {}, reply: null, prompts: [], provider: null }));
+const fake = vi.hoisted(() => ({ annotationsError: null, annotations: {}, trackError: null, commissions: [], settings: {}, reply: null, prompts: [], provider: null }));
 vi.mock('../creativeCommissions/store.js', () => ({ listCommissions: async () => fake.commissions }));
 vi.mock('../creativeSketches/store.js', () => ({ listSketches: async () => [] }));
-vi.mock('../mediaAnnotations.js', () => ({ listAnnotations: async () => { if (fake.annotationsError) throw fake.annotationsError; return {}; } }));
+vi.mock('../mediaAnnotations.js', () => ({ listAnnotations: async () => { if (fake.annotationsError) throw fake.annotationsError; return fake.annotations; } }));
+vi.mock('../tracks/index.js', () => ({
+  getTrack: async (id) => { if (fake.trackError) throw fake.trackError; return { id, title: 'Night drive', prompt: 'slow synth song' }; },
+  listTracks: async () => [],
+}));
 vi.mock('../moodBoard/index.js', () => ({ listBoards: async () => [] }));
 vi.mock('../musicVideo/projects/projects.js', () => ({ listProjectFields: async () => [] }));
 vi.mock('../mediaAssetIndex/db.js', () => ({ listAssetPrompts: async () => new Map() }));
@@ -31,7 +36,7 @@ const { getActiveTwinBriefing } = await import('./digital-twin-context.js');
 const taste = await import('../taste-questionnaire.js');
 const { invalidateDigitalTwinCaches } = await import('./digital-twin-cache.js');
 
-const twinDir = (await import('../../lib/fileUtils.js')).PATHS.digitalTwin;
+const { digitalTwin: twinDir, runs: runsDir } = (await import('../../lib/fileUtils.js')).PATHS;
 let day = 0;
 /** `count` new commission reactions, each a day after the last. */
 function react(count, { rating = 'up', note = '', intent = 'worn tape footage' } = {}) {
@@ -55,7 +60,7 @@ beforeEach(async () => {
   taste.invalidateCache();
   invalidateDigitalTwinCaches();
   runPromptThroughProvider.mockClear();
-  Object.assign(fake, { annotationsError: null, commissions: [], settings: {}, reply: () => [], prompts: [], provider: { id: 'example', name: 'Example', type: 'api', enabled: true } });
+  Object.assign(fake, { annotationsError: null, annotations: {}, trackError: null, commissions: [], settings: {}, reply: () => [], prompts: [], provider: { id: 'example', name: 'Example', type: 'api', enabled: true } });
   day = 0;
 });
 afterAll(cleanup);
@@ -152,6 +157,17 @@ describe('learning', () => {
     expect(await learn()).toMatchObject({ status: 'learned', newReactions: 5 });
   });
 
+  it('does not move past a bare thumb on a track whose store cannot be read', async () => {
+    fake.annotations = { 'track:t-1': { own: { starred: false, rating: 'bad', note: '', updatedAt: new Date(Date.UTC(2026, 0, day + 1)).toISOString() }, others: [] } };
+    react(5);
+    fake.trackError = new Error('db down');
+    await expect(learn()).rejects.toMatchObject({ code: 'TASTE_EVIDENCE_UNAVAILABLE' });
+    expect(runPromptThroughProvider).not.toHaveBeenCalled();
+    fake.trackError = null;
+    expect(await learn()).toMatchObject({ status: 'learned', newReactions: 6 });
+    expect(fake.prompts.at(-1).prompt).toContain('slow synth song');
+  });
+
   it('does not learn again what the user deleted, and tells the model so', async () => {
     react(5);
     fake.reply = () => [add()];
@@ -174,6 +190,46 @@ describe('learning', () => {
     await learn();
     expect((await memory.getTasteMemory()).lastRun).toMatchObject({ sentPrompt: sent.prompt, status: 'too-few', newReactions: 0 });
     expect(await readFile(join(twinDir, 'taste-profile.json'), 'utf-8')).not.toContain('commission:run-1"');
+  });
+
+  describe('after the user erased listening history (#26116)', () => {
+    const savedRun = async (id, source) => {
+      await mkdir(join(runsDir, id), { recursive: true });
+      await writeFile(join(runsDir, id, 'metadata.json'), JSON.stringify({ id, source }));
+    };
+    const hasRun = (id) => existsSync(join(runsDir, id));
+
+    it('removes the saved learning runs and the last prompt, and keeps the result of the last run', async () => {
+      react(5);
+      await learn();
+      await savedRun('taste-run', 'taste-memory');
+      await savedRun('other-run', 'insights-narrative');
+      await memory.forgetSentPrompts();
+      const { lastRun } = await memory.getTasteMemory();
+      expect(lastRun).toMatchObject({ status: 'learned', newReactions: 5 });
+      expect(lastRun).not.toHaveProperty('sentPrompt');
+      expect(await readFile(join(twinDir, 'taste-memory-run.json'), 'utf-8')).not.toContain('sentPrompt');
+      expect([hasRun('taste-run'), hasRun('other-run')]).toEqual([false, true]);
+    });
+
+    it('keeps a run that was waiting for its model from saving its prompt', async () => {
+      react(5);
+      let answer;
+      fake.reply = () => new Promise((resolve) => { answer = resolve; });
+      const run = learn();
+      await vi.waitFor(() => expect(answer).toBeTypeOf('function'));
+      await memory.forgetSentPrompts();
+      await savedRun('late-run', 'taste-memory');
+      answer([add()]);
+      expect(await run).toMatchObject({ status: 'learned' });
+      expect((await memory.getTasteMemory()).lastRun).not.toHaveProperty('sentPrompt');
+      expect(hasRun('late-run')).toBe(false);
+      // The next run reads what is left, so its prompt is kept again.
+      react(5);
+      fake.reply = () => [];
+      await learn();
+      expect((await memory.getTasteMemory()).lastRun).toHaveProperty('sentPrompt');
+    });
   });
 
   it('refuses a provider that can act on its own, and frees the next click', async () => {

@@ -519,6 +519,93 @@ describe('AppDetailView fetch lifecycle', () => {
 });
 
 
+describe('AppDetailView Tasks tab', () => {
+  afterEach(() => { APP_READS.agents = { agents: [] }; });
+
+  it('keeps a half-filled task and the run list while Refresh reads the runs again, also when that read fails (#26051)', async () => {
+    getApp.mockResolvedValue(APP);
+    const run = (id, taskDescription) => ({ id, status: 'completed', startedAt: '2026-09-10T16:00:00.000Z', completedAt: '2026-09-10T16:00:15.000Z', metadata: { taskDescription } });
+    APP_READS.agents = { agents: [run('agent-1', 'First run')], summary: { total: 1 } };
+    renderDetail('/apps/app-1/tasks');
+    fireEvent.click(await screen.findByRole('button', { name: 'More options' }));
+    fireEvent.click(screen.getByLabelText('Include Digital Twin'));
+    const refresh = screen.getByRole('button', { name: 'Refresh' });
+    const transport = globalThis.fetch;
+    const answer = Promise.withResolvers();
+    vi.stubGlobal('fetch', (url, options) => (String(url).includes('/agents') ? answer.promise : transport(url, options)));
+
+    fireEvent.click(refresh);
+    expect(refresh).toBeDisabled();
+    expect(screen.getByRole('link', { name: 'First run' })).toBeInTheDocument();
+    expect(screen.getByLabelText('Include Digital Twin')).toBeChecked();
+    await act(async () => answer.reject(new Error('Server unreachable')));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not load agent history');
+    expect(screen.getByRole('link', { name: 'First run' })).toBeInTheDocument();
+
+    vi.stubGlobal('fetch', transport);
+    APP_READS.agents = { agents: [run('agent-2', 'Second run')], summary: { total: 1 } };
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByRole('link', { name: 'Second run' })).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.getByLabelText('Include Digital Twin')).toBeChecked();
+  });
+});
+
+describe('AppDetailView live process status', () => {
+  const RUNNING = { ...APP, type: 'node', pm2ProcessNames: ['example-server'], uiPort: 4000 };
+  const read = (overallStatus, status) => ({ ...RUNNING, overallStatus, pm2Status: { 'example-server': { name: 'example-server', status } } });
+  const pushProcesses = (processes, appIds = [APP.id]) => act(async () => emitSocket('processes:changed', { processes, appIds, defaultHome: true }));
+  const running = { name: 'example-server', status: 'online', cpu: 1, memory: 100, uptime: 1000 };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    getApp.mockReset();
+    getApp.mockResolvedValue(read('online', 'online'));
+  });
+
+  it('follows a crash and a start of its process in the header, the buttons and the Overview list (#26048)', async () => {
+    renderDetail();
+    expect(await screen.findByRole('button', { name: 'Launch' })).toBeInTheDocument();
+
+    getApp.mockResolvedValue(read('error', 'errored'));
+    await pushProcesses([{ ...running, status: 'errored' }]);
+    expect(screen.getByRole('status', { name: 'Status: Error' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: `Start ${APP.name}` })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Launch' })).toBeNull();
+    expect(screen.getByText('errored')).toBeInTheDocument();
+
+    getApp.mockResolvedValue(read('online', 'online'));
+    await pushProcesses([running]);
+    expect(screen.getByRole('status', { name: 'Status: Online' })).toBeInTheDocument();
+    expect(screen.queryByText('errored')).toBeNull();
+  });
+
+  it('reads nothing for a CPU, memory or uptime sample, another process or another app (#26048)', async () => {
+    renderDetail();
+    await screen.findByRole('button', { name: 'Launch' });
+    await pushProcesses([running]);
+    await pushProcesses([{ ...running, cpu: 80, memory: 900, uptime: 2500 }]);
+    await pushProcesses([running, { name: 'example-server-2', status: 'errored' }]);
+    await pushProcesses([{ ...running, status: 'stopped' }], ['app-2']);
+    expect(getApp).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not stay on a status that a read caught halfway through a restart (#26048)', async () => {
+    renderDetail();
+    await screen.findByRole('button', { name: 'Launch' });
+    await pushProcesses([running]);
+    getApp.mockResolvedValue(read('stopped', 'stopped'));
+    await act(async () => emitSocket('apps:changed', { appId: APP.id, action: 'restart' }));
+    expect(screen.getByRole('status', { name: 'Status: Stopped' })).toBeInTheDocument();
+
+    getApp.mockResolvedValue(read('online', 'online'));
+    await pushProcesses([{ ...running, pid: 2 }]);
+    expect(screen.getByRole('status', { name: 'Status: Online' })).toBeInTheDocument();
+    await pushProcesses([{ ...running, pid: 2, cpu: 3 }]);
+    expect(getApp).toHaveBeenCalledTimes(3);
+  });
+});
+
 describe('native launch realtime status', () => {
   afterEach(() => vi.useRealTimers());
   it('applies process pushes without polling and reconciles reconnect/reshow once', async () => {
@@ -650,16 +737,42 @@ describe('AppDetailView touch targets and QualityTab refresh wiring', () => {
     await act(async () => repair.resolve(null));
   });
 
-  it('passes refetch into QualityTab so unavailable quality alerts can retry', async () => {
-    getApp
-      .mockResolvedValueOnce({ ...APP, quality: { unavailable: true, categories: [] } })
-      .mockResolvedValueOnce({ ...APP, quality: { score: 88, ratedCategories: 1, totalCategories: 1, applicableCategories: 1, categories: [] } });
+  it('reads quality only on the Quality tab, and shows the page while a paired machine keeps that read waiting (#26047)', async () => {
+    const scores = Promise.withResolvers();
+    getApp.mockImplementation((_id, { includeQuality } = {}) => (includeQuality ? scores.promise : Promise.resolve(APP)));
+    const qualityReads = () => getApp.mock.calls.filter(([, options]) => options?.includeQuality).length;
+    renderDetail('/apps/app-1/processes');
+    expect(await screen.findByText('No PM2 processes found')).toBeInTheDocument();
+    expect(qualityReads()).toBe(0);
+
+    fireEvent.click(screen.getByRole('tab', { name: 'Quality' }));
+    expect(await screen.findByText('Loading quality scores')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: APP.name })).toBeInTheDocument();
+    expect(qualityReads()).toBe(1);
+
+    await act(async () => scores.resolve({ ...APP, quality: {
+      score: 88, categories: [],
+      federation: { available: 0, unavailable: 1, unavailablePeers: [{ id: 'peer-b', name: 'Studio', reason: 'unreachable' }] },
+    } }));
+    expect(await screen.findByRole('heading', { name: 'Quality: 88/100' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Studio' }).closest('li')).toHaveTextContent('offline or unreachable');
+  });
+
+  it('keeps the page usable when the quality read fails, and retries that read alone (#26047)', async () => {
+    let answer = () => Promise.reject(new Error('Server unreachable'));
+    getApp.mockImplementation((_id, { includeQuality } = {}) => (includeQuality ? answer() : Promise.resolve(APP)));
     renderDetail('/apps/app-1/quality');
 
     const alert = await screen.findByRole('alert');
-    expect(alert).toHaveTextContent(/unavailable/i);
-    fireEvent.click(alert.querySelector('button'));
+    expect(alert).toHaveTextContent('Could not load quality scores — Server unreachable');
+    expect(screen.getByRole('button', { name: 'Edit app' })).toBeEnabled();
+    answer = () => Promise.resolve({ ...APP, quality: { unavailable: true, categories: [] } });
+    fireEvent.click(within(alert).getByRole('button', { name: 'Retry' }));
+
+    const unavailable = await screen.findByText(/Quality score is currently unavailable/);
+    answer = () => Promise.resolve({ ...APP, quality: { score: 88, categories: [] } });
+    fireEvent.click(within(unavailable.parentElement).getByRole('button', { name: 'Retry' }));
     expect(await screen.findByRole('heading', { name: 'Quality: 88/100' })).toBeInTheDocument();
+    expect(getApp.mock.calls.filter(([, options]) => !options?.includeQuality)).toHaveLength(1);
   });
 });
-

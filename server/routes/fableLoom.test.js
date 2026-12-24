@@ -576,12 +576,22 @@ describe('FableLoom routes', () => {
 
   describe('production orchestration & continuity review', () => {
     it('POST /:id/episodes/:episodeId/production/plan returns production plan', async () => {
-      fableLoom.planEpisodeProduction.mockResolvedValueOnce({ mode: 'current_canon', plannedAssets: [] });
+      fableLoom.planEpisodeProduction.mockResolvedValueOnce({ plannedAssets: [] });
       const res = await request(makeApp())
         .post('/api/fableloom/loom-1/episodes/ep-1/production/plan')
-        .send({ mode: 'current_canon' });
+        .send({ videoMode: 'grok' });
       expect(res.status).toBe(200);
-      expect(fableLoom.planEpisodeProduction).toHaveBeenCalledWith('loom-1', 'ep-1', { mode: 'current_canon' });
+      expect(fableLoom.planEpisodeProduction).toHaveBeenCalledWith('loom-1', 'ep-1', { videoMode: 'grok' });
+    });
+
+    it.each(['plan', 'batch'])('accepts an older client\'s current_canon on the %s route and refuses the removed mode by name', async (route) => {
+      fableLoom.planEpisodeProduction.mockResolvedValueOnce({ plannedAssets: [] });
+      fableLoom.startEpisodeProductionBatch.mockResolvedValueOnce({ id: 'batch-1' });
+      const send = (mode) => request(makeApp()).post(`/api/fableloom/loom-1/episodes/ep-1/production/${route}`).send({ mode });
+      expect((await send('current_canon')).status).toBeLessThan(300);
+      const refused = await send('exact_inputs');
+      expect(refused.status).toBe(400);
+      expect(JSON.stringify(refused.body)).toContain('Repeat exact inputs');
     });
 
     it('reattaches the latest scoped run without starting production', async () => {
@@ -597,9 +607,9 @@ describe('FableLoom routes', () => {
       fableLoom.startEpisodeProductionBatch.mockResolvedValueOnce({ id: 'batch-1', status: 'in_progress' });
       const res = await request(makeApp())
         .post('/api/fableloom/loom-1/episodes/ep-1/production/batch')
-        .send({ mode: 'current_canon' });
+        .send({ assetTypes: ['image'] });
       expect(res.status).toBe(201);
-      expect(fableLoom.startEpisodeProductionBatch).toHaveBeenCalledWith('loom-1', 'ep-1', { mode: 'current_canon' });
+      expect(fableLoom.startEpisodeProductionBatch).toHaveBeenCalledWith('loom-1', 'ep-1', { assetTypes: ['image'] });
     });
 
     it('POST /:id/episodes/:episodeId/production/batch/:runId/cancel cancels run', async () => {

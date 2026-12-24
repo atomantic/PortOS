@@ -52,7 +52,8 @@ export function buildFableLoomImageRequest({ loom, episodeId, node }) {
   };
 }
 
-export function buildFableLoomVideoRequest({ loom, episodeId, node }) {
+/** `backend` is the provider the scene names on screen (useSceneVideo.js), so Auto cannot move between the label and the click. */
+export function buildFableLoomVideoRequest({ loom, episodeId, node, backend }) {
   const authoredPrompt = (node?.videoPrompt || '').trim() || (node?.prose || '').trim();
   const movement = FABLELOOM_CAMERA_MOVEMENTS.find((move) => move.value === node?.cameraMovement);
   const direction = movement?.prompt || (node?.cameraMovement || '').trim();
@@ -64,7 +65,7 @@ export function buildFableLoomVideoRequest({ loom, episodeId, node }) {
   const preferences = asFableLoomRenderPreferences(loom?.renderSettings);
   return {
     ...composed,
-    backend: preferences.videoMode || 'local',
+    backend,
     ...(preferences.videoModel ? { modelId: preferences.videoModel } : {}),
     mode: node?.image ? 'image' : 'text',
     ...(node?.image ? { sourceImageFile: node.image } : {}),

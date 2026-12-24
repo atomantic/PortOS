@@ -1,16 +1,16 @@
 import LimitedTextarea, { isTextOverLimit } from '../ui/LimitedTextarea.jsx';
 import { bareButtonClass as buttonClass } from './controlClasses.js';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { CheckCircle2, Download, History, RotateCcw, Trash2, ExternalLink, MessageSquarePlus } from '../icons';
 import Drawer from '../Drawer.jsx';
 import DevArtifactPreview from './DevArtifactPreview.jsx';
 import DevArtifactCompare from '../devArtifacts/DevArtifactCompare.jsx';
 import Pill from '../ui/Pill.jsx';
+import InlineConfirmRow from '../ui/InlineConfirmRow.jsx';
 import { formatBytes, timeAgo } from '../../lib/formatters.js';
 import { isStandalonePwa } from '../../lib/standaloneDownload.js';
 import { devArtifactStatus } from './DevArtifactsPanel.jsx';
 import { musicVideoDevArtifactAdapter } from '../devArtifacts/devArtifactAdapter.js';
-import useSwapFocus from '../../hooks/useSwapFocus.js';
 
 const NOTE_LIMIT = 2000;
 
@@ -46,7 +46,7 @@ export default function DevArtifactDrawer({
   const [noteText, setNoteText] = useState('');
   const [noteTarget, setNoteTarget] = useState('');
   const [confirmDelete, setConfirmDelete] = useState(false);
-  const removeRef = useSwapFocus(confirmDelete);
+  const removeTriggerRef = useRef(null);
   if (!open) return null;
   if (!artifact) {
     return (
@@ -85,7 +85,7 @@ export default function DevArtifactDrawer({
 
   return (
     <Drawer open onClose={onClose} title={artifact.title} subtitle={`${kindLabel} · ${project?.name || ''}`}
-      widthClass="sm:w-[96vw] 2xl:w-[1600px]" closeLabel="Close development file" closeOnEsc={!noteText}>
+      widthClass="sm:w-[96vw] 2xl:w-[1600px]" closeLabel="Close development file" closeOnEsc={!noteText && !confirmDelete}>
       <div className="flex flex-col lg:flex-row gap-4 min-w-0">
         <div className="flex-1 min-w-0 space-y-2">
           <div className="flex flex-wrap items-center gap-2 text-xs">
@@ -241,13 +241,20 @@ export default function DevArtifactDrawer({
 
           <div className="pt-2 border-t border-port-border">
             {confirmDelete ? (
-              <div className="flex flex-wrap items-center gap-2 text-xs">
-                <span>{owner.removePrompt || 'Remove this file from the project?'}</span>
-                <button type="button" disabled={busy} onClick={() => ops.remove(artifact.id).then((res) => { if (res) onClose(); })} className="text-port-error min-h-[44px] pointer-fine:sm:min-h-0 px-1">Remove</button>
-                <button ref={removeRef} type="button" onClick={() => setConfirmDelete(false)} className="min-h-[44px] pointer-fine:sm:min-h-0 px-1">Cancel</button>
-              </div>
+              <InlineConfirmRow
+                question={owner.removePrompt || 'Remove this file from the project?'}
+                confirmText="Remove"
+                cancelText="Cancel"
+                confirmDisabled={busy}
+                cancelDisabled={busy}
+                autoFocus
+                dismissOnEscape
+                returnFocusRef={removeTriggerRef}
+                onConfirm={() => ops.remove(artifact.id).then((res) => { if (res) onClose(); })}
+                onCancel={() => setConfirmDelete(false)}
+              />
             ) : (
-              <button ref={removeRef} type="button" onClick={() => setConfirmDelete(true)} disabled={busy} className="flex items-center gap-1 text-xs text-port-error min-h-[44px] pointer-fine:sm:min-h-0">
+              <button ref={removeTriggerRef} type="button" onClick={() => setConfirmDelete(true)} disabled={busy} className="flex items-center gap-1 text-xs text-port-error min-h-[44px] pointer-fine:sm:min-h-0">
                 <Trash2 size={12} aria-hidden="true" /> Remove
               </button>
             )}

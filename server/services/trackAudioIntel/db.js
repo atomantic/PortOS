@@ -15,3 +15,13 @@ export async function save(record) {
   [trackId, audioFilename, audioSha256, toPgJson(data)]);
   return record;
 }
+
+export async function copy(fromTrackId, toTrackId, audioFilenames) {
+  // The receiving row's own values win, except the nulls a measurement starts with.
+  await query(`INSERT INTO track_audio_intel (track_id, audio_filename, audio_sha256, data)
+    SELECT $2, audio_filename, audio_sha256, data FROM track_audio_intel WHERE track_id=$1 AND audio_filename = ANY($3::text[])
+    ON CONFLICT (track_id, audio_filename) DO UPDATE SET data = EXCLUDED.data || (
+      SELECT COALESCE(jsonb_object_agg(key, value), '{}'::jsonb) FROM jsonb_each(track_audio_intel.data) WHERE value <> 'null'::jsonb)
+    WHERE track_audio_intel.audio_sha256 = EXCLUDED.audio_sha256`,
+  [fromTrackId, toTrackId, audioFilenames]);
+}

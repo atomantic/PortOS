@@ -24,7 +24,7 @@ import PageSkeleton from '../components/ui/PageSkeleton';
 import ListLoadError from '../components/ui/ListLoadError';
 import useListResource from '../hooks/useListResource';
 import { useSocketEvent } from '../hooks/useSocketEvent';
-import ConfirmButtonPair from '../components/ui/ConfirmButtonPair';
+import ProjectCard from '../components/ui/ProjectCard';
 import { useConfirmDelete } from '../hooks/useConfirmDelete';
 import Drawer from '../components/Drawer';
 import DirectiveComposer from '../components/creative-director/DirectiveComposer.jsx';
@@ -52,7 +52,21 @@ const STATUS_COLORS = {
 const EMPTY_DIRECTIVE = { goal: '', deliverables: [], constraints: { universeId: null, seriesId: null, budgetCap: null } };
 
 const fetchVideoModels = () => listVideoModels({ silent: true });
-const fetchProjectList = () => listCreativeDirectorProjects({ view: 'summary', silent: true });
+const fetchProjectList = () => listCreativeDirectorProjects({ silent: true });
+
+// The card's one line. A local model is named by its file, so only a requested hosted backend is printed.
+const projectCardMeta = (p) => {
+  const video = p.workspace === 'video';
+  return [
+    video && describeCreativeDirectorStatus(p).headline,
+    video && ['draft', 'paused', 'failed'].includes(p.status) && 'open the project to start',
+    p.sceneCount ? `${p.acceptedSceneCount}/${p.sceneCount} scenes accepted` : !video && 'No treatment yet',
+    p.aspectRatio,
+    p.quality,
+    creativeDirectorVideoConfiguration(p).summary,
+    p.targetDurationSeconds && `${p.targetDurationSeconds}s target`,
+  ].filter(Boolean).join(' · ');
+};
 
 export default function CreativeDirector() {
   const location = useLocation();
@@ -327,7 +341,7 @@ export default function CreativeDirector() {
                 },
               ]}
             />
-            <button onClick={() => { clearRemix(); setVideoDraftOpen(true); }} className="port-btn port-btn-primary">New video draft</button>
+            <button onClick={() => { clearRemix(); setVideoDraftOpen(true); }} className="port-btn port-btn-secondary">New video draft</button>
             <button
               onClick={() => { setShowForm((s) => !s); clearRemix(); }}
               className="port-btn port-btn-primary flex gap-2"
@@ -495,7 +509,7 @@ export default function CreativeDirector() {
         </form>
       )}
 
-      <div className="flex-1 overflow-auto p-6">
+      <div className="flex-1 overflow-auto px-3 py-2 sm:p-6">
         {projectsState === 'error' && (
           <ListLoadError what="Creative Director projects" error={projectsError} onRetry={retryProjects} />
         )}
@@ -507,58 +521,32 @@ export default function CreativeDirector() {
         {projectsState === 'ready' && (
         <ProjectLibrary projects={projects}>
           {(p, compact) => (
-            <div key={p.id} className="bg-port-card border border-port-border rounded p-3 flex flex-col gap-2">
-              {!compact && <ProjectPreview project={p} to={`/creative-director/${p.id}/overview`} />}
-              <div className="flex items-start justify-between gap-2">
-                <Link to={`/creative-director/${p.id}/overview`} aria-label={compact ? `Open ${p.name}` : undefined} className="flex-1 min-w-0">
-                  <div className="font-medium truncate">{p.name}</div>
-                  <div className="text-xs text-port-text-muted truncate">{p.id}</div>
-                </Link>
-                <span className={`text-xs px-2 py-0.5 rounded ${STATUS_COLORS[p.status] || ''}`}>{p.status}</span>
-              </div>
-              <div className="text-xs text-port-text-muted">
-                {[p.aspectRatio, p.quality, creativeDirectorVideoConfiguration(p).summary, `${p.targetDurationSeconds}s target`].filter(Boolean).join(' • ')}
-              </div>
-              <div className="text-xs text-port-text-muted">
-                {p.sceneCount ? `${p.acceptedSceneCount}/${p.sceneCount} scenes accepted` : 'No treatment yet'}
-              </div>
-              <div className="flex gap-1 mt-1">
-                {/* Video start needs the limits and config revision VideoExecutionPanel
-                    collects, so the card points at the project instead of starting it. */}
-                {p.workspace === 'video' && (
-                  <span className="text-xs text-port-text-muted">
-                    {describeCreativeDirectorStatus(p).headline}
-                    {['draft', 'paused', 'failed'].includes(p.status) && ' · open the project to start'}
-                  </span>
-                )}
-                {/* Pause is meaningful only when the agent could be in flight.
-                    `draft` has nothing running yet, and the terminal states are
-                    obviously inert — match the detail page's gating. */}
-                {!['paused', 'complete', 'failed', 'draft'].includes(p.status) && (
-                  <button onClick={() => handlePause(p.id)} className="flex items-center gap-1 px-2 py-1 bg-port-bg border border-port-border rounded text-xs">
-                    <Pause className="w-3 h-3" /> Pause
-                  </button>
-                )}
-                {p.workspace !== 'video' && (p.status === 'paused' || p.status === 'draft' || p.status === 'failed') && (
-                  <button onClick={() => handleStart(p.id)} className="flex items-center gap-1 px-2 py-1 bg-port-accent/30 text-port-accent rounded text-xs">
-                    <Play className="w-3 h-3" /> Start
-                  </button>
-                )}
-                {isConfirming(p.id) ? (
-                  <ConfirmButtonPair
-                    prompt="Delete project?"
-                    ariaLabel={`Confirm delete project ${p.name}`}
-                    confirmAriaLabel={`Delete project ${p.name}`}
-                    onConfirm={() => confirmDelete(() => handleDelete(p.id))}
-                    onCancel={cancelDelete}
-                  />
-                ) : (
-                  <button type="button" onClick={() => requestDelete(p.id)} aria-label={`Delete project ${p.name}`} className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 ml-auto flex items-center gap-1 px-2 py-1 bg-port-bg border border-port-border rounded text-xs hover:bg-port-error/20 hover:text-port-error">
-                    <Trash2 className="w-3 h-3" />
-                  </button>
-                )}
-              </div>
-            </div>
+            <ProjectCard
+              key={p.id}
+              to={`/creative-director/${p.id}/overview`}
+              title={p.name}
+              cover={compact ? null : <ProjectPreview project={p} />}
+              pill={<span className={`text-xs px-2 py-0.5 rounded ${STATUS_COLORS[p.status] || ''}`}>{p.status}</span>}
+              meta={projectCardMeta(p)}
+              menu={[
+                // Pause is meaningful only when the agent could be in flight: `draft` has nothing
+                // running yet and the terminal states are inert (matches the detail page).
+                !['paused', 'complete', 'failed', 'draft'].includes(p.status) && { id: 'pause', label: 'Pause', icon: Pause, onSelect: () => handlePause(p.id) },
+                // A video start needs the limits and config revision VideoExecutionPanel collects,
+                // so its card points at the project instead of starting it.
+                p.workspace !== 'video' && ['paused', 'draft', 'failed'].includes(p.status) && { id: 'start', label: 'Start', icon: Play, onSelect: () => handleStart(p.id) },
+                { id: 'delete', label: 'Delete', icon: Trash2, tone: 'danger', onSelect: () => requestDelete(p.id) },
+              ].filter(Boolean)}
+              confirm={isConfirming(p.id) ? (
+                <InlineConfirmRow
+                  variant="separator"
+                  question={`Delete "${p.name}"?`}
+                  onConfirm={() => confirmDelete(() => handleDelete(p.id))}
+                  onCancel={cancelDelete}
+                  autoFocus
+                />
+              ) : null}
+            />
           )}
         </ProjectLibrary>
         )}

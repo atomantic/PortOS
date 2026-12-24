@@ -4,8 +4,11 @@ import { join } from 'node:path';
 import { PATHS } from '../../lib/fileUtils.js';
 import { prepareFableLoomImageParams } from '../imageGen/fableLoomParams.js';
 import { initFableLoomSceneImageHook, __testing as sceneImageHookTesting } from '../fableLoomSceneImageHook.js';
+import { initFableLoomSceneVideoHook, __testing as sceneVideoHookTesting } from '../fableLoomSceneVideoHook.js';
+import { withPlaybackClip } from '../../lib/fableLoom/fableLoomClips.js';
 import { fableLoomRunEvents } from './runEvents.js';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
+import { VIDEO_GEN_MODES } from '../../lib/generationModes.js';
 import {
   _resetProductionBatchRuns,
   cancelEpisodeProductionBatch,
@@ -37,7 +40,7 @@ const queueMocks = vi.hoisted(() => {
       for (const handler of listeners.get(event) || []) handler(payload);
     },
   };
-  return { enqueueJob: vi.fn(), cancelJob: vi.fn(), mediaJobEvents };
+  return { enqueueJob: vi.fn(), cancelJob: vi.fn(), listQueueJobs: () => [], mediaJobEvents };
 });
 const settingsMocks = vi.hoisted(() => ({ getSettings: vi.fn() }));
 const mediaModelMocks = vi.hoisted(() => ({
@@ -83,6 +86,21 @@ beforeEach(() => { snapshots.length = 0; fableLoomRunEvents.on('production', rec
 afterEach(() => { fableLoomRunEvents.off('production', recordSnapshot); });
 
 describe('fableLoom production service', () => {
+  // Hosted jobs only send a start frame the image library really holds.
+  const suiteImages = PATHS.images;
+  let imagesDir;
+  let libraryFrame;
+  beforeAll(async () => {
+    imagesDir = await mkdtemp(join(tmpdir(), 'fableloom-production-'));
+    PATHS.images = imagesDir;
+    libraryFrame = join(imagesDir, 'example-frame.png');
+    await writeFile(libraryFrame, 'synthetic image fixture');
+  });
+  afterAll(async () => {
+    PATHS.images = suiteImages;
+    await rm(imagesDir, { recursive: true, force: true });
+  });
+
   const sampleLoom = {
     id: 'loom-1',
     name: 'Test Loom',
@@ -171,7 +189,6 @@ describe('fableLoom production service', () => {
       defaultWidth: 1024,
       defaultHeight: 576,
       defaultFrames: 16,
-      defaultFps: 24,
       steps: 30,
       guidance: 4,
       revision: 'video-revision-1',
@@ -193,8 +210,32 @@ describe('fableLoom production service', () => {
     queueMocks.cancelJob.mockResolvedValue({ ok: true, status: 'canceled' });
   });
 
+  // The opening scene offers a choice between two endings.
+  const decisionLoom = () => {
+    const loom = structuredClone(sampleLoom);
+    const [episode] = loom.episodes;
+    episode.nodes[0].playbackMode = 'decision';
+    episode.nodes[0].transitions.push({ id: 'tr-2', targetNodeId: 'node-3', intent: 'Turn back' });
+    episode.nodes.push({ ...episode.nodes[1], id: 'node-3', title: 'Node 3', endingLabel: 'Back' });
+    const [opening, ending] = episode.storyOutline.scenes;
+    opening.playbackMode = 'decision';
+    opening.transitions.push({ targetKey: 'node-3', intent: 'Turn back' });
+    episode.storyOutline.scenes.push({ ...ending, key: 'node-3', title: 'Node 3', endingLabel: 'Back' });
+    return loom;
+  };
+
+  // Completes every queued job until the batch is over.
+  const finishBatch = (run) => vi.waitFor(() => {
+    for (const asset of run.assets.filter(({ status }) => status === 'queued')) {
+      queueMocks.mediaJobEvents.emit('completed', {
+        id: asset.jobId, result: { filename: asset.type === 'image' ? `${asset.nodeId}.png` : `${asset.jobId}.mp4` },
+      });
+    }
+    expect(run.status).toBe('completed');
+  });
+
   it('plans episode production with topological asset enumeration', async () => {
-    const plan = await planEpisodeProduction('loom-1', 'ep-1', { mode: 'current_canon' });
+    const plan = await planEpisodeProduction('loom-1', 'ep-1');
     expect(plan.totalNodes).toBe(2);
     expect(plan.reachableNodeCount).toBe(2);
     expect(plan.plannedAssets.length).toBeGreaterThan(0);
@@ -217,7 +258,7 @@ describe('fableLoom production service', () => {
     };
     records.getLoom.mockResolvedValueOnce(preferredLoom);
 
-    const plan = await planEpisodeProduction('loom-1', 'ep-1', { mode: 'current_canon' });
+    const plan = await planEpisodeProduction('loom-1', 'ep-1');
 
     expect(plan.renderOptions).toMatchObject({
       formatId: 'square-1-1',
@@ -241,7 +282,7 @@ describe('fableLoom production service', () => {
       metadata: { width: 576, height: 1024 },
     });
 
-    const plan = await planEpisodeProduction('loom-1', 'ep-1', { mode: 'current_canon' });
+    const plan = await planEpisodeProduction('loom-1', 'ep-1');
 
     expect(plan.formatMismatches).toEqual([expect.objectContaining({
       nodeId: 'node-1',
@@ -271,7 +312,7 @@ describe('fableLoom production service', () => {
       id: 'portrait-video', width: 576, height: 1024,
     }]);
 
-    const plan = await planEpisodeProduction('loom-1', 'ep-1', { mode: 'current_canon' });
+    const plan = await planEpisodeProduction('loom-1', 'ep-1');
 
     expect(plan.formatMismatches).toEqual([expect.objectContaining({
       assetId: 'asset-node-1-video-entry',
@@ -288,7 +329,7 @@ describe('fableLoom production service', () => {
     draftLoom.episodes[0].storyOutline.validation = { status: 'draft', issues: [] };
     records.getLoom.mockResolvedValueOnce(draftLoom);
 
-    const plan = await planEpisodeProduction('loom-1', 'ep-1', { mode: 'current_canon' });
+    const plan = await planEpisodeProduction('loom-1', 'ep-1');
 
     expect(plan.seriesStoryReadiness.stats.ready).toBe(false);
     expect(plan.planningIssues).toEqual(expect.arrayContaining([
@@ -305,7 +346,7 @@ describe('fableLoom production service', () => {
     });
     records.getLoom.mockResolvedValueOnce(laterLoom);
 
-    const plan = await planEpisodeProduction('loom-1', 'ep-2', { mode: 'current_canon' });
+    const plan = await planEpisodeProduction('loom-1', 'ep-2');
 
     expect(plan.episodeOrderReadiness.ready).toBe(false);
     expect(plan.planningIssues).toEqual(expect.arrayContaining([
@@ -314,7 +355,7 @@ describe('fableLoom production service', () => {
   });
 
   it('creates and tracks batch production runs', async () => {
-    const run = await startEpisodeProductionBatch('loom-1', 'ep-1', { mode: 'current_canon' });
+    const run = await startEpisodeProductionBatch('loom-1', 'ep-1');
     expect(run.id).toMatch(/^batch-/);
     expect(run.loomId).toBe('loom-1');
     expect(run.episodeId).toBe('ep-1');
@@ -340,6 +381,98 @@ describe('fableLoom production service', () => {
     expect(snapshots.every(snapshot => !('tail' in snapshot) && !('runtime' in snapshot))).toBe(true);
   });
 
+  describe('video backend choice', () => {
+    const usable = (mode) => ({
+      imageGen: { local: {}, grok: { enabled: true } },
+      videoGen: { mode, ...Object.fromEntries(VIDEO_GEN_MODES.map((id) => [id, { apiKey: 'example-key' }])) },
+    });
+    const clipOnly = { assetTypes: ['video_entry'], nodeIds: ['node-1'] };
+    const clipJob = () => queueMocks.enqueueJob.mock.calls.map(([job]) => job).find((job) => job.kind === 'video');
+    beforeEach(() => {
+      const loom = structuredClone(sampleLoom);
+      loom.episodes[0].nodes.forEach((node) => { node.image = 'example-frame.png'; });
+      records.getLoom.mockResolvedValue(loom);
+      visualConditioningMocks.compileFableLoomVisualRequest.mockResolvedValue({
+        prompt: 'A fox crosses the clearing.', negativePrompt: '', sourceImagePath: libraryFrame,
+      });
+    });
+
+    it.each(VIDEO_GEN_MODES)('renders a batch on the %s default, and records it', async (mode) => {
+      settingsMocks.getSettings.mockResolvedValue(usable(mode));
+      const run = await startEpisodeProductionBatch('loom-1', 'ep-1', clipOnly);
+      await vi.waitFor(() => expect(clipJob()).toBeTruthy());
+      expect(clipJob().params.mode).toBe(mode === 'local' ? 'image' : mode);
+      expect(getEpisodeProductionBatch(run.id).assets.find((asset) => asset.type === 'video_entry').provider).toBe(mode);
+    });
+
+    it.each([
+      ['the default', { videoGen: { mode: 'vivix' } }, {}, 'Vivix'],
+      ['a picked', { videoGen: { mode: 'local' } }, { videoMode: 'higgsfield' }, 'Higgsfield'],
+    ])('refuses %s backend that cannot run, by name', async (_label, settings, pick, label) => {
+      settingsMocks.getSettings.mockResolvedValue({ imageGen: { local: {}, grok: { enabled: true } }, ...settings });
+      const plan = await planEpisodeProduction('loom-1', 'ep-1', pick);
+      expect(plan.videoIssues).toEqual([expect.stringContaining(`${label} video backend is unavailable`)]);
+      await expect(startEpisodeProductionBatch('loom-1', 'ep-1', { ...clipOnly, ...pick }))
+        .rejects.toMatchObject({ code: 'PRODUCTION_NOT_READY', message: expect.stringContaining(label) });
+      expect(queueMocks.enqueueJob).not.toHaveBeenCalled();
+      // Storyboard images need no video backend.
+      await startEpisodeProductionBatch('loom-1', 'ep-1', { ...pick, assetTypes: ['image'] });
+    });
+
+    it.each([['gemini', 'Gemini'], ['google', 'Google']])('refuses clips in a format %s does not render, before any image is made', async (mode, label) => {
+      const loom = await records.getLoom();
+      loom.renderSettings = { formatId: 'square-1-1' };
+      settingsMocks.getSettings.mockResolvedValue(usable(mode));
+      const plan = await planEpisodeProduction('loom-1', 'ep-1');
+      expect(plan.videoIssues).toEqual([expect.stringContaining(`${label} renders 16:9 or 9:16 video only, not 1:1`)]);
+      await expect(startEpisodeProductionBatch('loom-1', 'ep-1')).rejects.toMatchObject({ code: 'PRODUCTION_NOT_READY' });
+      expect(queueMocks.enqueueJob).not.toHaveBeenCalled();
+    });
+
+    it('keeps a started batch on its provider when the default changes before the clip is queued', async () => {
+      const loom = structuredClone(sampleLoom);
+      records.getLoom.mockResolvedValue(loom);
+      settingsMocks.getSettings.mockResolvedValue(usable('vivix'));
+      await startEpisodeProductionBatch('loom-1', 'ep-1', clipOnly);
+      await vi.waitFor(() => expect(queueMocks.enqueueJob).toHaveBeenCalledTimes(1));
+      settingsMocks.getSettings.mockResolvedValue(usable('grok'));
+      queueMocks.mediaJobEvents.emit('completed', { id: 'job-1', result: { filename: 'example-frame.png' } });
+      await vi.waitFor(() => expect(clipJob()).toBeTruthy());
+      expect(clipJob().params.mode).toBe('vivix');
+    });
+
+    it('renders locally when the run names a local model but no provider', async () => {
+      settingsMocks.getSettings.mockResolvedValue(usable('fal'));
+      await startEpisodeProductionBatch('loom-1', 'ep-1', { ...clipOnly, videoModel: 'video-model' });
+      await vi.waitFor(() => expect(clipJob()).toBeTruthy());
+      expect(clipJob().params).toMatchObject({ mode: 'image', modelId: 'video-model', numFrames: 16, fps: 24 });
+    });
+
+    it.each([
+      ['local', 10, 241 / 24, { numFrames: 241, fps: 24 }],
+      ['grok', 8, 10, { duration: 10 }],
+      ['fal', 8, 10, { duration: 10 }],
+      ['reactor', 5, 5.167, { seconds: 5.167 }],
+      ['runway', 10, 10, { duration: 10 }],
+      ['higgsfield', 10, 10, { duration: 10 }],
+      ['google', 5, 6, { duration: 6 }],
+      ['google', 10, 8, { duration: 8 }],
+      ['vivix', 10, 10, { duration: 10 }],
+      ['gemini', 8, 10, {}],
+      ['google', 10, 8, { duration: 8 }],
+    ])('plans and queues the %s clip that covers a %i s shot', async (mode, shotSeconds, seconds, length) => {
+      const loom = await records.getLoom();
+      loom.episodes[0].nodes[0].shot = { durationSeconds: shotSeconds };
+      settingsMocks.getSettings.mockResolvedValue(usable(mode));
+      const plan = await planEpisodeProduction('loom-1', 'ep-1');
+      expect(plan.plannedAssets.find((asset) => asset.id === 'asset-node-1-video-entry').clip).toEqual({ shotSeconds, seconds });
+      await startEpisodeProductionBatch('loom-1', 'ep-1', clipOnly);
+      await vi.waitFor(() => expect(clipJob()).toBeTruthy());
+      expect(clipJob().params).toMatchObject({ mode: mode === 'local' ? 'image' : mode, ...length });
+      expect(visualConditioningMocks.compileFableLoomVisualRequest).toHaveBeenCalledWith(expect.objectContaining({ clipSeconds: seconds }));
+    });
+  });
+
   it('queues the Runway text lane with the compiled prompt and no invented source frame', async () => {
     const loom = structuredClone(sampleLoom);
     loom.episodes[0].nodes.forEach(node => { node.image = 'example-frame.png'; });
@@ -361,17 +494,17 @@ describe('fableLoom production service', () => {
     }));
   });
 
-  it('queues fal without render geometry and Grok with its provider parameters and geometry', async () => {
+  it('queues fal on its catalog model and Grok with its provider parameters, both in the loom format', async () => {
     const loom = structuredClone(sampleLoom);
     loom.episodes[0].nodes.forEach(node => { node.image = 'example-frame.png'; });
     records.getLoom.mockResolvedValue(loom);
     const prompt = 'A lantern sways over the river.';
     visualConditioningMocks.compileFableLoomVisualRequest.mockResolvedValue({
-      prompt, promptAdditions: [{ id: 'style' }], sourceImagePath: '/example/frame.png',
+      prompt, promptAdditions: [{ id: 'style' }], sourceImagePath: libraryFrame,
       visualConditioning: { compiledPrompt: prompt },
     });
     const options = { assetTypes: ['video_entry'], nodeIds: ['node-1'] };
-    const fableLoom = { loomId: 'loom-1', episodeId: 'ep-1', nodeId: 'node-1', role: 'entry' };
+    const fableLoom = { loomId: 'loom-1', episodeId: 'ep-1', nodeId: 'node-1', role: 'entry', replaces: null };
 
     settingsMocks.getSettings.mockResolvedValue({ videoGen: { fal: { apiKey: 'example-key' } } });
     const falRun = await startEpisodeProductionBatch('loom-1', 'ep-1', { ...options, videoMode: 'fal' });
@@ -385,14 +518,14 @@ describe('fableLoom production service', () => {
     expect(falJob.kind).toBe('video');
     expect(falJob.params).toEqual({
       mode: 'fal', videoMode: 'image', prompt, promptAdditions: [{ id: 'style' }], negativePrompt: '',
-      sourceImagePath: '/example/frame.png',
+      width: 1024, height: 576, aspectRatio: '16:9', sourceImagePath: libraryFrame,
       visualConditioning: expect.objectContaining({ compiledPrompt: prompt }),
       fableLoom,
     });
 
     _resetProductionBatchRuns();
     queueMocks.enqueueJob.mockClear();
-    settingsMocks.getSettings.mockResolvedValue({ imageGen: { grok: { enabled: true } }, videoGen: {} });
+    settingsMocks.getSettings.mockResolvedValue({ imageGen: { grok: { enabled: true, aspectRatio: '1:1' } }, videoGen: {} });
     const grokRun = await startEpisodeProductionBatch('loom-1', 'ep-1', { ...options, videoMode: 'grok' });
     await vi.waitFor(() => expect(queueMocks.enqueueJob).toHaveBeenCalled());
     expect(videoAsset(grokRun)).toMatchObject({ provider: 'grok', modelId: 'grok-imagegen' });
@@ -403,7 +536,7 @@ describe('fableLoom production service', () => {
     expect(grokJob.kind).toBe('video');
     expect(grokJob.params).toMatchObject({
       mode: 'grok', videoMode: 'image', prompt, negativePrompt: '',
-      width: 1024, height: 576, aspectRatio: '16:9', sourceImagePath: '/example/frame.png', fableLoom,
+      width: 1024, height: 576, aspectRatio: '16:9', sourceImagePath: libraryFrame, fableLoom,
     });
   });
 
@@ -463,7 +596,7 @@ describe('fableLoom production service', () => {
     settingsMocks.getSettings.mockResolvedValue({ videoGen: { reactor: { apiKey: 'example-key' } } });
     const prompt = 'Preserve source identity. No subtitles. Static close-up. HERO: "The gate is open."';
     visualConditioningMocks.compileFableLoomVisualRequest.mockResolvedValue({
-      prompt, sourceImagePath: '/example/frame.png', visualConditioning: { compiledPrompt: prompt },
+      prompt, sourceImagePath: libraryFrame, visualConditioning: { compiledPrompt: prompt },
     });
     const options = { videoMode: 'reactor', assetTypes: ['video_entry'], nodeIds: ['node-1'] };
     await startEpisodeProductionBatch('loom-1', 'ep-1', options);
@@ -471,7 +604,7 @@ describe('fableLoom production service', () => {
     expect(visualConditioningMocks.fableLoomVideoCapabilities).toHaveBeenCalledWith(expect.objectContaining({ backend: 'reactor', model: { id: 'reactor-video', supportedModes: ['text', 'image'] } }));
     expect(queueMocks.enqueueJob).toHaveBeenCalledWith(expect.objectContaining({
       kind: 'video', params: expect.objectContaining({
-        mode: 'reactor', prompt, seconds: 8, sourceImagePath: '/example/frame.png',
+        mode: 'reactor', prompt, seconds: 8, sourceImagePath: libraryFrame,
         visualConditioning: expect.objectContaining({ compiledPrompt: prompt, render: expect.objectContaining({ provider: 'reactor', parameters: expect.objectContaining({ seconds: 8 }) }) }),
       }),
     }));
@@ -486,50 +619,19 @@ describe('fableLoom production service', () => {
     expect(getEpisodeProductionBatch(rejected.id).error).toContain('received 801');
   });
 
-  it('replays an older Reactor recording with exclusions that were never sent', async () => {
-    const loom = structuredClone(sampleLoom);
-    const prompt = 'Match the storyboard in a continuous shot.';
-    const baseConditioning = {
-      version: 1, compilerVersion: '1.2.0', status: 'locked',
-      bindings: { characterAppearances: [], objectIds: [] },
-      assets: [], adapters: [], omitted: [], warnings: [],
-    };
-    const geometry = { width: 1024, height: 576, aspectRatio: '16:9' };
-    const still = {
-      ...baseConditioning,
-      capability: { kind: 'image', backend: 'local', modelId: 'image-model', modelRevision: 'image-revision-1' },
-      render: { parameters: { ...geometry, steps: 30, guidance: 4, quantize: '8', seed: 123 } },
-    };
-    const motion = {
-      ...baseConditioning,
-      capability: { kind: 'video', backend: 'reactor', modelId: 'reactor-video' },
-      render: { parameters: { ...geometry, seconds: 6, mode: 'reactor', videoMode: 'image' } },
-      compiledPrompt: prompt,
-      compiledNegativePrompt: 'subtitles, captions',
-    };
-    for (const node of loom.episodes[0].nodes) {
-      node.image = `${node.id}.png`;
-      node.visualConditioning = still;
-    }
-    loom.episodes[0].nodes[0].playbackAssets = {
-      visualConditioningByAsset: { 'asset-node-1-video-entry': motion },
-    };
+  it('renders a live conversation scene that has no clips yet', async () => {
+    const loom = decisionLoom();
+    loom.episodes[0].nodes[0].interactionWindow = { enabled: true, protagonistCharacterId: 'char-1' };
+    loom.defaultVoiceId = 'example-voice';
     records.getLoom.mockResolvedValue(loom);
-    settingsMocks.getSettings.mockResolvedValue({ videoGen: { reactor: { apiKey: 'example-key' } } });
-    visualConditioningMocks.compileFableLoomVisualRequest.mockImplementation(async ({ kind }) => (kind === 'image'
-      ? { prompt: 'Storyboard', negativePrompt: '', visualConditioning: still }
-      : { prompt, negativePrompt: '', sourceImagePath: '/example/frame.png', visualConditioning: { ...motion, compiledNegativePrompt: '' } }));
 
-    await startEpisodeProductionBatch('loom-1', 'ep-1', {
-      mode: 'exact_inputs', videoMode: 'reactor', assetTypes: ['video_entry'], nodeIds: ['node-1'],
-    });
-    await vi.waitFor(() => expect(queueMocks.enqueueJob).toHaveBeenCalledWith(expect.objectContaining({ kind: 'image' })));
-    queueMocks.mediaJobEvents.emit('completed', { id: 'job-1', result: { filename: 'node-1.png' } });
-    await vi.waitFor(() => expect(queueMocks.enqueueJob).toHaveBeenCalledWith(expect.objectContaining({
-      kind: 'video',
-      params: expect.objectContaining({ mode: 'reactor', prompt, sourceImagePath: '/example/frame.png' }),
-    })));
-    expect(queueMocks.enqueueJob.mock.calls[1][0].params).not.toHaveProperty('negativePrompt');
+    const plan = await planEpisodeProduction('loom-1', 'ep-1');
+    expect(plan.isFullyReady).toBe(true);
+    const scene = plan.plannedAssets.filter(({ nodeId }) => nodeId === 'node-1');
+    expect(Object.fromEntries(scene.map(({ role, status }) => [role, status])))
+      .toEqual({ image: 'ready', entry: 'ready', hold: 'ready', exit: 'ready', dialogue: 'skipped' });
+    const run = await startEpisodeProductionBatch('loom-1', 'ep-1');
+    expect(run.status).toBe('in_progress');
   });
 
   it('refuses a batch when its selected assets are blocked', async () => {
@@ -539,126 +641,12 @@ describe('fableLoom production service', () => {
     blockedLoom.episodes[0].nodes[0].videoPrompt = '';
     records.getLoom.mockResolvedValueOnce(blockedLoom);
 
-    await expect(startEpisodeProductionBatch('loom-1', 'ep-1', { mode: 'current_canon' }))
+    await expect(startEpisodeProductionBatch('loom-1', 'ep-1'))
       .rejects.toMatchObject({ code: 'PRODUCTION_NOT_READY', status: 409 });
   });
 
-  it('refuses exact-input reproduction without recorded provenance', async () => {
-    await expect(startEpisodeProductionBatch('loom-1', 'ep-1', { mode: 'exact_inputs' }))
-      .rejects.toMatchObject({ code: 'EXACT_INPUTS_REFUSED', status: 409 });
-  });
-
-  describe('exact-input recorded environment audit', () => {
-    const planWithManifests = async (manifests) => {
-      const exactLoom = structuredClone(sampleLoom);
-      const [first, ...rest] = manifests;
-      exactLoom.episodes[0].nodes[0].visualConditioning = first;
-      exactLoom.episodes[0].nodes[0].playbackAssets = {
-        visualConditioningByAsset: Object.fromEntries(rest.map((manifest, index) => [`extra-${index}`, manifest])),
-      };
-      records.getLoom.mockResolvedValue(exactLoom);
-      const plan = await planEpisodeProduction('loom-1', 'ep-1', { mode: 'exact_inputs' });
-      return plan.exactInputIssues
-        .filter((issue) => issue.nodeId === 'node-1')
-        .flatMap((issue) => issue.errors)
-        .filter((error) => /names unsupported|requires Grok|is disabled/.test(error));
-    };
-    const manifest = (capability) => ({ version: 1, status: 'locked', capability });
-
-    it.each([
-      ['an unsupported video backend', { kind: 'video', backend: 'mystery', modelId: 'm' },
-        {}, 'Recorded visual conditioning names unsupported video backend "mystery".'],
-      ['a recorded Grok video while Grok is disabled', { kind: 'video', backend: 'grok', modelId: 'm' },
-        { imageGen: { grok: { enabled: false } } },
-        'Recorded visual conditioning requires Grok video, which is disabled in Media Gen Settings.'],
-      ['an unsupported image backend', { kind: 'image', backend: 'mystery', modelId: 'm' },
-        {}, 'Recorded visual conditioning names unsupported image backend "mystery".'],
-      ['a disabled cloud image provider', { kind: 'image', backend: 'fal', modelId: 'm' },
-        { imageGen: { fal: { enabled: false } } }, 'is disabled'],
-    ])('reports %s', async (_label, capability, settings, expected) => {
-      settingsMocks.getSettings.mockResolvedValue({ videoGen: {}, ...settings });
-      const errors = await planWithManifests([manifest(capability)]);
-      expect(errors).toHaveLength(1);
-      expect(errors[0]).toContain(expected);
-    });
-
-    it('reports one message when two manifests on a node share a capability key', async () => {
-      const capability = { kind: 'image', backend: 'mystery', modelId: 'm' };
-      const errors = await planWithManifests([manifest(capability), manifest(capability)]);
-      expect(errors).toEqual(['Recorded visual conditioning names unsupported image backend "mystery".']);
-    });
-
-    it('reports nothing for a recorded local image backend', async () => {
-      const errors = await planWithManifests([manifest({ kind: 'image', backend: 'local', modelId: 'image-model' })]);
-      expect(errors).toEqual([]);
-    });
-  });
-
-  it('replays the complete recorded image parameter tuple in exact-input mode', async () => {
-    const exactLoom = structuredClone(sampleLoom);
-    const recorded = (assetId) => ({
-      version: 1,
-      compilerVersion: 'visual-v1',
-      status: 'locked',
-      universeId: 'univ-1',
-      assetId,
-      capability: {
-        kind: 'image', backend: 'local', modelId: 'image-model', modelRevision: 'image-revision-1',
-      },
-      bindings: { inferred: false, characterAppearances: [], objectIds: [] },
-      assets: [],
-      adapters: [],
-      omitted: [],
-      warnings: [],
-      render: {
-        parameters: {
-          width: 1280,
-          height: 720,
-          aspectRatio: '16:9',
-          steps: 41,
-          guidance: 5.25,
-          quantize: '4',
-          seed: 987654,
-        },
-      },
-    });
-    for (const node of exactLoom.episodes[0].nodes) {
-      node.image = `${node.id}.png`;
-      node.visualConditioning = recorded(`asset-${node.id}-still`);
-    }
-    records.getLoom.mockResolvedValue(exactLoom);
-    visualConditioningMocks.compileFableLoomVisualRequest.mockImplementation(async ({ tag }) => ({
-      prompt: 'Recorded prompt',
-      negativePrompt: '',
-      referenceImagePaths: [],
-      referenceImageStrengths: [],
-      loraFilenames: [],
-      loraScales: [],
-      visualConditioning: recorded(`asset-${tag.nodeId}-still`),
-    }));
-
-    await startEpisodeProductionBatch('loom-1', 'ep-1', {
-      mode: 'exact_inputs',
-      assetTypes: ['image'],
-    });
-    await new Promise((resolve) => setTimeout(resolve, 0));
-
-    expect(queueMocks.enqueueJob).toHaveBeenCalledWith(expect.objectContaining({
-      kind: 'image',
-      params: expect.objectContaining({
-        width: 1280,
-        height: 720,
-        aspectRatio: '16:9',
-        steps: 41,
-        guidance: 5.25,
-        quantize: '4',
-        seed: 987654,
-      }),
-    }));
-  });
-
-  it('replays the same authored conditioning after persistence and refuses changed input bytes', async () => {
-    const dir = await mkdtemp(join(tmpdir(), 'fableloom-replay-'));
+  it('keeps a scene render\'s canon and request evidence when the loom is saved and loaded', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'fableloom-evidence-'));
     const originalImages = PATHS.images;
     const originalLoras = PATHS.loras;
     const originalData = PATHS.data;
@@ -686,12 +674,12 @@ describe('fableLoom production service', () => {
       universeBuilder.getUniverse.mockResolvedValue(universe);
       loras.listLoras.mockResolvedValue([{ filename: 'canon.safetensors', source: 'trained',
         character: { entryId: 'char-1' }, loraCompatKey: 'flux2', recommendedScale: 0.8 }]);
-      const exactLoom = structuredClone(sampleLoom);
-      for (const node of exactLoom.episodes[0].nodes) {
+      const savedLoom = structuredClone(sampleLoom);
+      for (const node of savedLoom.episodes[0].nodes) {
         node.image = `${node.id}.png`;
         node.visualCanon = { mode: 'locked', characterAppearances: [{ characterId: 'char-1' }], placeId: null, objectIds: [] };
       }
-      records.getLoom.mockImplementation(async () => exactLoom);
+      records.getLoom.mockImplementation(async () => savedLoom);
       const imageModel = {
         id: 'image-model', revision: 'image-revision-1', runner: 'flux2', quantization: 'none',
         hardwareCompatibility: { state: 'ready', reasons: [] },
@@ -725,7 +713,7 @@ describe('fableLoom production service', () => {
       const actualRecords = await vi.importActual('./records.js');
       store = await vi.importActual('./store.js');
       store._resetFableLoomBackend();
-      await store.writeRaw('loom-1', exactLoom);
+      await store.writeRaw('loom-1', savedLoom);
       records.attachNodeImage.mockImplementation(actualRecords.attachNodeImage);
       sceneImageHookTesting.reset();
       initFableLoomSceneImageHook();
@@ -752,48 +740,6 @@ describe('fableLoom production service', () => {
         expect.objectContaining({ source: 'Canon adapter', filename: 'canon.safetensors' }),
         expect.objectContaining({ source: 'Request adapter', relativePath: 'nested/adapter.safetensors' }),
       ]);
-      for (const node of reloadedLoom.episodes[0].nodes) node.visualConditioning = reloaded;
-      records.getLoom.mockResolvedValue(reloadedLoom);
-      await startEpisodeProductionBatch('loom-1', 'ep-1', { mode: 'exact_inputs', assetTypes: ['image'], nodeIds: ['node-1'] });
-      await vi.waitFor(() => expect(queueMocks.enqueueJob).toHaveBeenCalled());
-      expect(queueMocks.enqueueJob).toHaveBeenCalledWith(expect.objectContaining({ params: expect.objectContaining({
-        prompt: prepared.prompt, negativePrompt: prepared.negativePrompt, seed: 123,
-        referenceImagePaths: [...canonImages, reference], referenceImageStrengths: [1, 1, 1, 0.4],
-        loraFilenames: ['canon.safetensors'], loraPaths: [adapter], loraScales: [0.8, 0.7],
-      }) }));
-      reloadedLoom.episodes[0].nodes[0].visualCanon.placeId = 'place-that-no-longer-exists';
-      await expect(startEpisodeProductionBatch('loom-1', 'ep-1', { mode: 'exact_inputs', assetTypes: ['image'], nodeIds: ['node-1'] }))
-        .rejects.toMatchObject({ code: 'EXACT_INPUTS_REFUSED', status: 409 });
-      reloadedLoom.episodes[0].nodes[0].visualCanon.placeId = null;
-      await writeFile(reference, 'reference-changed');
-      await expect(startEpisodeProductionBatch('loom-1', 'ep-1', { mode: 'exact_inputs', assetTypes: ['image'], nodeIds: ['node-1'] }))
-        .rejects.toMatchObject({ code: 'EXACT_INPUTS_REFUSED', status: 409 });
-      await writeFile(reference, 'reference-original');
-      await writeFile(adapter, 'adapter-changed');
-      await expect(startEpisodeProductionBatch('loom-1', 'ep-1', { mode: 'exact_inputs', assetTypes: ['image'], nodeIds: ['node-1'] }))
-        .rejects.toMatchObject({ code: 'EXACT_INPUTS_REFUSED', status: 409 });
-      await writeFile(adapter, 'adapter-original');
-      await writeFile(canonAdapter, 'canon-changed');
-      await expect(startEpisodeProductionBatch('loom-1', 'ep-1', { mode: 'exact_inputs', assetTypes: ['image'], nodeIds: ['node-1'] }))
-        .rejects.toMatchObject({ code: 'EXACT_INPUTS_REFUSED', status: 409 });
-      await writeFile(canonAdapter, 'canon-original');
-      // A canon image keeps its filename but changes bytes after the render.
-      await writeFile(canonImages[1], 'canon-image-changed');
-      await expect(startEpisodeProductionBatch('loom-1', 'ep-1', { mode: 'exact_inputs', assetTypes: ['image'], nodeIds: ['node-1'] }))
-        .rejects.toMatchObject({ code: 'EXACT_INPUTS_REFUSED', status: 409 });
-      const plan = await planEpisodeProduction('loom-1', 'ep-1', { mode: 'exact_inputs', assetTypes: ['image'], nodeIds: ['node-1'] });
-      expect(plan.exactInputIssues.flatMap(issue => issue.errors)).toContain('Canon image "profile.png" is unavailable or changed.');
-      await writeFile(canonImages[1], 'canon-image-1');
-      // A render recorded before canon fingerprints names its canon images but cannot prove their bytes.
-      for (const node of reloadedLoom.episodes[0].nodes) {
-        node.visualConditioning = { ...reloaded, assets: reloaded.assets.map(({ inputRoot: _root, sha256: _sha, ...asset }) => (
-          asset.role.startsWith('request-') ? { ...asset, inputRoot: _root, sha256: _sha } : asset)) };
-      }
-      const legacyPlan = await planEpisodeProduction('loom-1', 'ep-1', { mode: 'exact_inputs', assetTypes: ['image'], nodeIds: ['node-1'] });
-      expect(legacyPlan.exactInputIssues.flatMap(issue => issue.errors)).toContainEqual(expect.stringContaining('images "neutral.png", "profile.png", "full-body.png" have no content fingerprints'));
-      await expect(startEpisodeProductionBatch('loom-1', 'ep-1', { mode: 'exact_inputs', assetTypes: ['image'], nodeIds: ['node-1'] }))
-        .rejects.toMatchObject({ code: 'EXACT_INPUTS_REFUSED', status: 409 });
-      expect(queueMocks.enqueueJob).toHaveBeenCalledTimes(1);
     } finally {
       sceneImageHookTesting.reset();
       records.attachNodeImage.mockReset();
@@ -805,79 +751,8 @@ describe('fableLoom production service', () => {
     }
   });
 
-  describe('exact replay on a local runner that now takes canon references', () => {
-    const qwen = {
-      id: 'qwen-image-2.1', revision: 'image-revision-1', runner: 'qwen', pipelineClass: 'QwenImage21Pipeline',
-      hardwareCompatibility: { state: 'ready', reasons: [] },
-    };
-    const tag = { loomId: 'loom-1', episodeId: 'ep-1', nodeId: 'node-1' };
-    const parameters = { width: 1024, height: 576, aspectRatio: '16:9', steps: 20, guidance: 1, quantize: '8', seed: 123 };
-    const originalImages = PATHS.images;
-    let dir;
-    let loom;
-    let realCompiler;
-    beforeEach(async () => {
-      dir = await mkdtemp(join(tmpdir(), 'fableloom-qwen-replay-'));
-      PATHS.images = dir;
-      await writeFile(join(dir, 'hall.png'), 'synthetic image fixture');
-      universeBuilder.getUniverse.mockResolvedValue({
-        ...sampleUniverse, places: [{ id: 'place-1', name: 'Hall', primaryImageRef: 'hall.png' }],
-      });
-      loom = structuredClone(sampleLoom);
-      records.getLoom.mockImplementation(async () => loom);
-      mediaModelMocks.getImageModels.mockReturnValue([qwen]);
-      imagePrepareMocks.selectLocalImageModelFromSettings.mockReturnValue(qwen);
-      imagePrepareMocks.resolveLocalImageModel.mockReturnValue({ pythonPath: null, selectedModel: qwen });
-      realCompiler = await vi.importActual('./visualConditioning.js');
-      visualConditioningMocks.compileFableLoomVisualRequest.mockImplementation(realCompiler.compileFableLoomVisualRequest);
-      visualConditioningMocks.fableLoomImageCapabilities.mockImplementation(realCompiler.fableLoomImageCapabilities);
-      loras.readTriggerWordsByFilename.mockResolvedValue({});
-    });
-    afterEach(async () => {
-      PATHS.images = originalImages;
-      await rm(dir, { recursive: true, force: true });
-    });
-
-    const bindPlace = (placeId) => {
-      loom.episodes[0].nodes[0].visualCanon = { mode: 'locked', characterAppearances: [], placeId, objectIds: [] };
-    };
-    const replay = async (manifest) => {
-      // Exact mode audits every scene's provenance, though only node-1 renders here.
-      for (const node of loom.episodes[0].nodes) {
-        node.image = `${node.id}.png`;
-        await writeFile(join(dir, node.image), 'synthetic image fixture');
-        node.visualConditioning = { ...manifest, assetId: `asset-${node.id}-still`, render: { parameters } };
-      }
-      await startEpisodeProductionBatch('loom-1', 'ep-1', { mode: 'exact_inputs', assetTypes: ['image'], nodeIds: ['node-1'] });
-      await vi.waitFor(() => expect(queueMocks.enqueueJob).toHaveBeenCalled());
-      return queueMocks.enqueueJob.mock.calls[0][0].params;
-    };
-
-    it('renders a recording made when the model took no references', async () => {
-      bindPlace(null);
-      const incapable = { ...realCompiler.fableLoomImageCapabilities({ mode: 'local', model: qwen }), referenceRoles: [], referenceBudget: 0 };
-      const recorded = await realCompiler.compileFableLoomVisualRequest({
-        tag, kind: 'image', capability: incapable, authoredPrompt: loom.episodes[0].nodes[0].imagePrompt,
-      });
-      const params = await replay(recorded.visualConditioning);
-      expect(params.referenceImagePaths).toEqual([]);
-      expect(params.prompt).toBe(recorded.prompt);
-    });
-
-    it('renders a recording that listed a strength the runner never applied', async () => {
-      bindPlace('place-1');
-      const prepared = await prepareFableLoomImageParams({
-        settings: await settingsMocks.getSettings(), mode: 'local',
-        params: { fableLoom: tag, prompt: 'An authored view', modelId: qwen.id },
-      });
-      const params = await replay({ ...prepared.visualConditioning, referenceImageStrengths: [0.4] });
-      expect(params.referenceImagePaths).toEqual([join(dir, 'hall.png')]);
-      expect(params.referenceImageStrengths).toEqual([1]);
-    });
-  });
-
   it('cancels an in-progress batch run', async () => {
-    const run = await startEpisodeProductionBatch('loom-1', 'ep-1', { mode: 'current_canon' });
+    const run = await startEpisodeProductionBatch('loom-1', 'ep-1');
     const canceled = await cancelEpisodeProductionBatch(run.id);
     expect(canceled.status).toBe('canceled');
     expect(canceled.cancelRequested).toBe(true);
@@ -886,7 +761,7 @@ describe('fableLoom production service', () => {
 
   // Completes stage 0 so the next stage (several assets) is the one under test.
   async function reachMultiAssetStage() {
-    const run = await startEpisodeProductionBatch('loom-1', 'ep-1', { mode: 'current_canon' });
+    const run = await startEpisodeProductionBatch('loom-1', 'ep-1');
     await new Promise((resolve) => setTimeout(resolve, 0));
     for (let i = 0; i < 4; i += 1) {
       const active = run.assets.filter((asset) => asset.jobId && asset.status === 'queued');
@@ -905,7 +780,7 @@ describe('fableLoom production service', () => {
     queueMocks.enqueueJob.mockImplementation(() => new Promise((resolve) => {
       release = () => resolve({ jobId: `late-${nextJobId++}`, position: 1, status: 'queued' });
     }));
-    const run = await startEpisodeProductionBatch('loom-1', 'ep-1', { mode: 'current_canon' });
+    const run = await startEpisodeProductionBatch('loom-1', 'ep-1');
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(queueMocks.enqueueJob).toHaveBeenCalledTimes(1);
 
@@ -926,7 +801,7 @@ describe('fableLoom production service', () => {
       queueMocks.mediaJobEvents.emit('canceled', { id: 'job-1', error: 'Canceled before start' });
       return { jobId: 'job-1', status: 'canceled' };
     });
-    const run = await startEpisodeProductionBatch('loom-1', 'ep-1', { mode: 'current_canon' });
+    const run = await startEpisodeProductionBatch('loom-1', 'ep-1');
     await vi.waitFor(() => expect(getEpisodeProductionBatch(run.id).status).toBe('canceled'));
     expect(run.assets.find((asset) => asset.jobId === 'job-1')).toMatchObject({ status: 'canceled' });
     expect(run.summary).toMatchObject({ pending: 0, preparing: 0, queued: 0 });
@@ -956,7 +831,7 @@ describe('fableLoom production service', () => {
   });
 
   it.each(['canceling', 'rejected', 'finishing'])('waits for a %s queue job before resuming the batch', async (outcome) => {
-    const run = await startEpisodeProductionBatch('loom-1', 'ep-1', { mode: 'current_canon' });
+    const run = await startEpisodeProductionBatch('loom-1', 'ep-1');
     await vi.waitFor(() => expect(run.summary.queued).toBe(1));
     const asset = run.assets.find((item) => item.jobId === 'job-1');
     if (outcome === 'rejected') queueMocks.cancelJob.mockRejectedValueOnce(new Error('Queue unavailable'));
@@ -983,7 +858,7 @@ describe('fableLoom production service', () => {
       if (calls === 3) throw new Error('queue exploded');
       return { jobId: `job-${calls}`, position: 1, status: 'queued' };
     });
-    const run = await startEpisodeProductionBatch('loom-1', 'ep-1', { mode: 'current_canon' });
+    const run = await startEpisodeProductionBatch('loom-1', 'ep-1');
     await new Promise((resolve) => setTimeout(resolve, 0));
     queueMocks.mediaJobEvents.emit('completed', { id: 'job-1', result: { filename: 'job-1.png' } });
     await new Promise((resolve) => setTimeout(resolve, 0));
@@ -996,7 +871,7 @@ describe('fableLoom production service', () => {
   });
 
   it('resumes a canceled run after resetting unfinished assets', async () => {
-    const run = await startEpisodeProductionBatch('loom-1', 'ep-1', { mode: 'current_canon' });
+    const run = await startEpisodeProductionBatch('loom-1', 'ep-1');
     await cancelEpisodeProductionBatch(run.id);
 
     const resumed = resumeEpisodeProductionBatch(run.id);
@@ -1008,7 +883,7 @@ describe('fableLoom production service', () => {
   });
 
   it('advances to the next dependency stage only after queue jobs complete', async () => {
-    const run = await startEpisodeProductionBatch('loom-1', 'ep-1', { mode: 'current_canon' });
+    const run = await startEpisodeProductionBatch('loom-1', 'ep-1');
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(queueMocks.enqueueJob).toHaveBeenCalledTimes(1);
     expect(queueMocks.enqueueJob.mock.calls[0][0].kind).toBe('image');
@@ -1035,6 +910,99 @@ describe('fableLoom production service', () => {
     expect(snapshots.at(-1)).toMatchObject({ id: run.id, status: 'completed', summary: run.summary });
   });
 
+  it('renders an episode with a path back to its opening scene to the end', async () => {
+    const loom = decisionLoom();
+    const [episode] = loom.episodes;
+    Object.assign(episode.nodes[2], { playbackMode: 'cut', isEnding: false, endingLabel: '', transitions: [{ id: 'tr-3', targetNodeId: 'node-1', intent: 'Go back' }] });
+    Object.assign(episode.storyOutline.scenes[2], { isEnding: false, endingLabel: '', transitions: [{ targetKey: 'node-1', intent: 'Go back' }] });
+    records.getLoom.mockResolvedValue(loom);
+
+    const run = await startEpisodeProductionBatch('loom-1', 'ep-1');
+    await finishBatch(run);
+    expect(run.status).toBe('completed');
+    expect(queueMocks.enqueueJob.mock.calls.map(([job]) => job.params.fableLoom).filter(({ role }) => role === 'image')
+      .map(({ nodeId }) => nodeId)).toEqual(['node-1', 'node-2', 'node-3']);
+  });
+
+  it('leaves alone what the user adds to a scene while the batch runs', async () => {
+    const loom = structuredClone(sampleLoom);
+    records.getLoom.mockResolvedValue(loom);
+    const run = await startEpisodeProductionBatch('loom-1', 'ep-1');
+    await vi.waitFor(() => expect(run.assets.some(({ status }) => status === 'queued')).toBe(true));
+    const [first, second] = loom.episodes[0].nodes;
+    first.videoHistoryId = 'own-clip';
+    second.image = 'example-frame.png';
+    await finishBatch(run);
+
+    const rendered = queueMocks.enqueueJob.mock.calls.map(([{ params }]) => `${params.fableLoom.nodeId} ${params.fableLoom.role}`);
+    expect(rendered.sort()).toEqual(['node-1 image', 'node-2 entry']);
+    expect(run.assets.filter(({ status }) => status === 'skipped').map(({ id }) => id).sort())
+      .toEqual(['asset-node-1-video-entry', 'asset-node-2-still']);
+    // The clip of the second scene starts from the image the user chose.
+    expect(queueMocks.enqueueJob.mock.calls.map(([job]) => job).find(({ kind }) => kind === 'video').params.sourceImagePath).toBe(libraryFrame);
+  });
+
+  it('renders a hold loop in the old shape once and keeps the other loops', async () => {
+    const loom = decisionLoom();
+    const [node] = loom.episodes[0].nodes;
+    node.playbackAssets = {
+      holdLoopVideoHistoryIds: ['portrait-loop', 'other-loop'], audioOccupancy: { 'portrait-loop': { durationMs: 5000 } },
+    };
+    records.getLoom.mockResolvedValue(loom);
+    videoHistoryMocks.loadHistory.mockResolvedValue([{ id: 'portrait-loop', width: 576, height: 1024 }]);
+    records.attachNodePlaybackAsset.mockImplementation(async (_loomId, _episodeId, nodeId, clip) => {
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      const target = loom.episodes[0].nodes.find(({ id }) => id === nodeId);
+      return Object.assign(target, withPlaybackClip(target, clip));
+    });
+    sceneVideoHookTesting.reset();
+    initFableLoomSceneVideoHook();
+    onTestFinished(() => sceneVideoHookTesting.reset());
+    const hold = async () => (await planEpisodeProduction('loom-1', 'ep-1')).plannedAssets.find(({ role }) => role === 'hold');
+    expect(await hold()).toMatchObject({ existingAssetId: 'portrait-loop', status: 'ready' });
+
+    const loopsWhenDone = new Promise((resolve) => {
+      const watch = ({ status }) => { if (status === 'completed') resolve([...node.playbackAssets.holdLoopVideoHistoryIds]); };
+      fableLoomRunEvents.on('production', watch);
+      onTestFinished(() => fableLoomRunEvents.off('production', watch));
+    });
+    const run = await startEpisodeProductionBatch('loom-1', 'ep-1', { assetTypes: ['video_hold'] });
+    await vi.waitFor(() => expect(run.assets.some(({ status }) => status === 'queued')).toBe(true));
+    for (const [job] of queueMocks.enqueueJob.mock.calls.filter(([{ kind }]) => kind === 'image')) {
+      queueMocks.mediaJobEvents.emit('completed', { id: 'job-1', kind: 'image', params: {}, result: { filename: `${job.params.fableLoom.nodeId}.png` } });
+    }
+    await vi.waitFor(() => expect(queueMocks.enqueueJob.mock.calls.some(([{ kind }]) => kind === 'video')).toBe(true));
+    const [job] = queueMocks.enqueueJob.mock.calls.map(([call]) => call).filter(({ kind }) => kind === 'video');
+    queueMocks.mediaJobEvents.emit('completed', { id: 'job-2', kind: 'video', params: job.params, result: { generationId: 'landscape-loop' } });
+
+    // The batch is over only when the scene has the clip, because the page reads both then.
+    expect(await loopsWhenDone).toEqual(['landscape-loop', 'other-loop']);
+    expect(node.playbackAssets.audioOccupancy).toEqual({});
+    expect(await hold()).toMatchObject({ existingAssetId: 'landscape-loop', status: 'already_rendered' });
+  });
+
+  it('starts each clip of a draft or unbound scene from the image the same batch made', async () => {
+    const loom = structuredClone(sampleLoom);
+    loom.episodes[0].nodes[0].visualCanon = { mode: 'draft', characterAppearances: [], placeId: null, objectIds: [] };
+    records.getLoom.mockResolvedValue(loom);
+    const actual = await vi.importActual('./visualConditioning.js');
+    visualConditioningMocks.compileFableLoomVisualRequest.mockImplementation(actual.compileFableLoomVisualRequest);
+    visualConditioningMocks.fableLoomImageCapabilities.mockImplementation(actual.fableLoomImageCapabilities);
+    visualConditioningMocks.fableLoomVideoCapabilities.mockImplementation(actual.fableLoomVideoCapabilities);
+    await Promise.all(['node-1.png', 'node-2.png'].map((name) => writeFile(join(imagesDir, name), name)));
+
+    const run = await startEpisodeProductionBatch('loom-1', 'ep-1');
+    await finishBatch(run);
+
+    const clips = queueMocks.enqueueJob.mock.calls.map(([job]) => job).filter(({ kind }) => kind === 'video');
+    expect(clips.map(({ params }) => [params.fableLoom.nodeId, params.sourceImagePath]).sort()).toEqual([
+      ['node-1', join(imagesDir, 'node-1.png')], ['node-2', join(imagesDir, 'node-2.png')],
+    ]);
+    for (const { params } of clips) {
+      expect(params.visualConditioning).toMatchObject({ status: 'degraded', warnings: expect.arrayContaining(['Storyboard image is not approved']) });
+    }
+  });
+
   it('performs episodic continuity review returning structured findings', async () => {
     const review = await reviewEpisodeContinuity('loom-1', 'ep-1');
     expect(review.passed).toBe(true);
@@ -1044,11 +1012,11 @@ describe('fableLoom production service', () => {
 
   it('plans and reviews an episode after its linked universe was deleted', async () => {
     universeBuilder.getUniverse.mockRejectedValue(universeError('Universe not found: univ-1', ERR_NOT_FOUND));
-    await expect(planEpisodeProduction('loom-1', 'ep-1', { mode: 'current_canon' })).resolves.toHaveProperty('planningIssues');
+    await expect(planEpisodeProduction('loom-1', 'ep-1')).resolves.toHaveProperty('planningIssues');
     await expect(reviewEpisodeContinuity('loom-1', 'ep-1')).resolves.toHaveProperty('findings');
 
     universeBuilder.getUniverse.mockRejectedValue(Object.assign(new Error('down'), { status: 503 }));
-    await expect(planEpisodeProduction('loom-1', 'ep-1', { mode: 'current_canon' })).rejects.toMatchObject({ status: 503 });
+    await expect(planEpisodeProduction('loom-1', 'ep-1')).rejects.toMatchObject({ status: 503 });
     await expect(reviewEpisodeContinuity('loom-1', 'ep-1')).rejects.toMatchObject({ status: 503 });
   });
 });

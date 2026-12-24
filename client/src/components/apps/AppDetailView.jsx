@@ -25,6 +25,7 @@ import { PORTOS_APP_ID } from '../../services/apiCore.js';
 import { getLaunchUrls } from '../../services/appUrls';
 import { useSocketResource } from '../../hooks/useSocketResource';
 import { APP_DETAIL_TABS, getAppTypeLabel, isAppFeatureEnabled, isNonPm2App, resolveLaunchPanelProcess } from './constants';
+import { createAppStatusFrameFilter } from './appStatusFrames';
 import { useProcessSnapshot } from '../../hooks/useProcessSnapshot.js';
 import { useInstanceFeatures } from '../../hooks/useInstanceFeatures.js';
 import DesktopLaunchProgress from './DesktopLaunchProgress';
@@ -73,7 +74,7 @@ export const APP_DETAIL_TAB_ICONS = {
   update: RefreshCw,
 };
 
-const APP_EVENTS = ['apps:changed'];
+const APP_EVENTS = ['apps:changed', 'processes:changed'];
 
 export default function AppDetailView() {
   const { appId } = useParams();
@@ -104,9 +105,14 @@ function AppDetail() {
 
   // The route key remounts per app, so appId is stable for this resource. A 404
   // is "no such app" (null), distinct from a failed read (error).
-  const readApp = useCallback(() => getApp(appId, { includeQuality: true, silent: true })
+  const readApp = useCallback(() => getApp(appId, { silent: true })
     .catch(error => { if (error.status === 404) return null; throw error; }), [appId]);
-  const matchesAppEvent = useCallback((change) => {
+  const [changesStatus] = useState(createAppStatusFrameFilter);
+  const matchesAppEvent = (change, event) => {
+    // A crash, or a stop from a terminal, reaches the page only as a process frame.
+    if (event === 'processes:changed') {
+      return change?.appIds?.includes(appId) && changesStatus(change, app && [app]);
+    }
     // Unscoped events invalidate the fleet; scoped events affect only one app.
     if (change?.appId != null && change.appId !== appId) return false;
     // The delete event reaches this mounted detail view before the DELETE
@@ -117,9 +123,9 @@ function AppDetail() {
       return false;
     }
     return true;
-  }, [appId, navigate]);
+  };
   const { data: app, loading, error: loadError, refetch } = useSocketResource(readApp, {
-    events: APP_EVENTS, matchesEvent: matchesAppEvent, resourceKey: appId,
+    namespace: 'processes', events: APP_EVENTS, matchesEvent: matchesAppEvent, resourceKey: appId,
   });
   const notFound = !loading && !loadError && !app;
   useRecordTitle(app?.name);
@@ -335,7 +341,7 @@ function AppDetail() {
           ? <p className="text-sm text-port-text-muted">View process logs in this app’s own service manager.</p>
           : <ProcessesTab appId={app.id} pm2ProcessNames={app.pm2ProcessNames} />;
       case 'quality':
-        return <QualityTab app={app} onRefresh={refetch} />;
+        return <QualityTab app={app} />;
       case 'references':
         return <ReferencesTab appId={appId} appName={app.name} />;
       case 'submodules':

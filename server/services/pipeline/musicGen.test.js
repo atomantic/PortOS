@@ -914,6 +914,15 @@ describe('generateMusic venv-health gate', () => {
     expect(spawnCalls).toHaveLength(0);
   });
 
+  it('re-probes after a failed render so a runtime that broke since can be offered for install', async () => {
+    expect(await isEngineHealthy('musicgen')).toBe(true);
+    h.mockExitCode = 1;
+    await expect(generateMusic({ prompt: 'a calm piano bed', engine: 'musicgen' }))
+      .rejects.toMatchObject({ code: 'PIPELINE_MUSIC_GEN_FAILED' });
+    h.probeOk = false;
+    expect(await isEngineHealthy('musicgen')).toBe(false);
+  });
+
   it('still generates when the venv is healthy', async () => {
     const res = await generateMusic({ prompt: 'a calm piano bed', engine: 'musicgen' });
     expect(res.filename).toMatch(/^music-gen-.*\.wav$/);
