@@ -224,9 +224,8 @@ async function exportAsLegacyPortrait(docs) {
   const goals = goalsData?.goals || [];
   if (goals.length > 0) {
     sections.push('---\n\n## Life Goals\n');
-    const activeGoals = goals.filter(g => g.status !== 'abandoned');
-    for (const goal of activeGoals) {
-      const status = goal.status === 'completed' ? ' [completed]' : goal.progress ? ` (${goal.progress}%)` : '';
+    for (const goal of goals) {
+      const status = ['completed', 'abandoned'].includes(goal.status) ? ` [${goal.status}]` : goal.progress ? ` (${goal.progress}%)` : '';
       sections.push(`- **${goal.title}**${status}${goal.description ? `: ${goal.description}` : ''}`);
     }
   }

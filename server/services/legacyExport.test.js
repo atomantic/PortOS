@@ -360,6 +360,13 @@ describe('personas and social accounts (#26827)', () => {
   });
 });
 
+it('lists each goal that it counts, also an abandoned one', () => {
+  const goals = [{ id: 'g1', title: 'Write a book', status: 'active', progress: 30 }, { id: 'g2', title: 'Learn the harp', status: 'abandoned', progress: 10 }];
+  const text = buildBundleFiles({ ...sampleData(), goals }).files.find((f) => f.name === 'goals/goals.md').data.toString();
+  expect(text).toContain('2 goals');
+  expect(text).toContain('## Learn the harp [abandoned]');
+});
+
 describe('buildManifest', () => {
   it('hashes every file with a SHA-256 and stamps kind/schemaVersion', () => {
     const { files, sections } = buildBundleFiles(sampleData());
