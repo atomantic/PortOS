@@ -5,15 +5,17 @@
  */
 
 import { useEffect, useState } from 'react';
-import { Link } from '../lib/router/index.js';
+import { Link, useLocation } from '../lib/router/index.js';
 import toast from './ui/Toast';
 import { updateInstanceFeature } from '../services/apiAppShell.js';
 import { claimReviewQueueDelivery } from '../services/apiReview.js';
 import { useActionQueue } from '../hooks/useActionQueue';
 import { actionSelectionLink } from '../lib/actionQueueMeta';
+import { buildPostLauncherLink } from '../lib/returnPath.js';
 import { INSTANCE_FEATURES_CHANGED } from '../constants/events.js';
 
 function ReminderToast({ t, action }) {
+  const { pathname, search } = useLocation();
   const [disabling, setDisabling] = useState(false);
   const canDisable = typeof action.featureId === 'string' && action.featureId.length > 0;
 
@@ -44,7 +46,9 @@ function ReminderToast({ t, action }) {
       <p className="text-xs text-port-text-muted">{action.reason || action.summary}</p>
       <div className="flex items-center gap-2 pt-1 border-t border-port-border/30">
         <Link
-          to={action.id === 'product:daily-post' ? '/post/launcher?start=one&from=reminder' : actionSelectionLink(action.id)}
+          to={action.id === 'product:daily-post'
+            ? buildPostLauncherLink({ from: 'reminder', returnTo: `${pathname}${search}` })
+            : actionSelectionLink(action.id)}
           onClick={() => toast.dismiss(t.id)}
           className="inline-flex items-center justify-center min-h-[44px] px-3 rounded bg-port-accent/20 text-port-accent hover:bg-port-accent/30 text-xs font-medium"
         >

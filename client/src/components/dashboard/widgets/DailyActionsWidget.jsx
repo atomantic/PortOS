@@ -7,6 +7,7 @@ export default function DailyActionsWidget() {
   return <ActionQueuePreview
     title="Daily recommendations"
     sources={['product']}
+    surface="dashboard"
     summary
   />;
 }
