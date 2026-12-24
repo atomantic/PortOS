@@ -32,6 +32,8 @@ function renderLibrary({ tab = 'audio' } = {}) {
         library={{
           libraryTab,
           setLibraryTab,
+          collections: [],
+          collectionId: '',
           addBed,
           addClip,
           musicTracks: tracks,
@@ -164,7 +166,7 @@ describe('Timeline audio library', () => {
     const renderStills = (stills) => render(
       <VideoTimelineLibrary
         library={{
-          libraryTab: 'stills', setLibraryTab: vi.fn(), addBed: vi.fn(), musicTracks: [],
+          libraryTab: 'stills', setLibraryTab: vi.fn(), collections: [], collectionId: '', addBed: vi.fn(), musicTracks: [],
           clipQuery: '', clips: { items: [] }, imageQuery: '', stills, musicStatus: { loadFailure: null, pending: false },
         }}
         playheadRef={{ current: 0 }}

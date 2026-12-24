@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Film, Image as ImageIcon, Music } from '../icons';
 import { LibraryTile, StillTile, AudioRow } from './VideoTimelineLanes';
+import CollectionFilterSelect from './CollectionFilterSelect';
 import TabPills, { tabButtonId, tabPanelId } from '../ui/TabPills';
 import toast from '../ui/Toast';
 import { assetUrl } from '../../lib/videoTimelineModel';
 import ListLoadError from '../ui/ListLoadError';
+import { UNSORTED_ID } from '../../lib/unsorted';
 import useMounted from '../../hooks/useMounted';
 import readAudioDuration from '../../lib/readAudioDuration';
 
@@ -20,7 +22,7 @@ const LIBRARY_TABS = [
 export default function VideoTimelineLibrary({ library, playheadRef, playersRef, total }) {
   const tabPrefix = useId();
   const {
-    libraryTab, setLibraryTab, clipQuery, setClipQuery, clips, imageQuery, setImageQuery, stills,
+    libraryTab, setLibraryTab, collections, collectionId, setCollectionId, clipQuery, setClipQuery, clips, imageQuery, setImageQuery, stills,
     usedClipIds, musicTracks, musicStatus, retryMusic,
     addClip, addStill, addOverlay, addBed,
   } = library;
@@ -111,6 +113,24 @@ export default function VideoTimelineLibrary({ library, playheadRef, playersRef,
     if (mounted.current) addBed(durationSec ? { ...track, durationSec } : track, playhead, total);
   }, [addBed, mounted, playheadRef, stopAudition, total]);
 
+  const collectionRef = useRef(null);
+  const chooseCollection = (id) => {
+    stopAudition();
+    setCollectionId(id);
+  };
+  const emptyCollection = (what, query) => (
+    <>
+      No {what}{query.trim() ? ' match your search' : ''} in “{collectionId === UNSORTED_ID ? 'Unsorted' : collections.find((c) => c.id === collectionId)?.name}”.
+      <button
+        type="button"
+        onClick={() => { collectionRef.current?.focus(); chooseCollection(''); }}
+        className="block min-h-[44px] text-port-accent"
+      >
+        All media
+      </button>
+    </>
+  );
+
   const catalogNotice = ({ loadFailure, pending, retry }) => {
     if (!loadFailure) return null;
     return (
@@ -146,6 +166,9 @@ export default function VideoTimelineLibrary({ library, playheadRef, playersRef,
       />
 
       <div role="tabpanel" id={tabPanelId(tabPrefix, libraryTab)} aria-labelledby={tabButtonId(tabPrefix, libraryTab)}>
+        {libraryTab !== 'audio' && (
+          <CollectionFilterSelect ref={collectionRef} collections={collections} value={collectionId} onChange={chooseCollection} className="mb-2" />
+        )}
         {libraryTab === 'clips' && (
           <>
             <label htmlFor="timeline-clip-search" className="sr-only">Search clips</label>
@@ -173,7 +196,7 @@ export default function VideoTimelineLibrary({ library, playheadRef, playersRef,
               </div>
             ) : !clips.error && (
               <div className="text-xs text-gray-500 px-1 py-4">
-                {clips.loading ? 'Loading clips…' : clipQuery.trim() ? 'No clips match your search.' : 'No clips. Generate some on the Video page.'}
+                {clips.loading ? 'Loading clips…' : collectionId ? emptyCollection('clips', clipQuery) : clipQuery.trim() ? 'No clips match your search.' : 'No clips. Generate some on the Video page.'}
               </div>
             )}
             {clips.hasMore && !clips.error && (
@@ -199,7 +222,7 @@ export default function VideoTimelineLibrary({ library, playheadRef, playersRef,
               </div>
             ) : !stills.error && (
               <div className="text-xs text-gray-500 px-1 py-4">
-                {stills.loading ? 'Loading images…' : imageQuery.trim() ? 'No images match your search.' : 'No images. Generate some on the Image page.'}
+                {stills.loading ? 'Loading images…' : collectionId ? emptyCollection('images', imageQuery) : imageQuery.trim() ? 'No images match your search.' : 'No images. Generate some on the Image page.'}
               </div>
             )}
             {stills.hasMore && !stills.error && <button type="button" onClick={stills.loadMore} disabled={stills.loading} className="mt-2 min-h-[44px] w-full rounded-md border border-port-border px-3 text-sm text-port-accent hover:bg-port-card disabled:opacity-50">Show more ({stills.total - stills.items.length} remaining)</button>}

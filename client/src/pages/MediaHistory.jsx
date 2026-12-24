@@ -13,6 +13,7 @@ import { useState, useId, useCallback, useEffect, useMemo, useRef } from 'react'
 import { Link, useNavigate } from '../lib/router/index.js';
 import { CheckSquare, Combine, ShieldCheck, HardDrive, LayoutGrid, Upload, RefreshCw, Columns, History as HistoryIcon } from '../components/icons';
 import MediaBatchImport from '../components/media/MediaBatchImport';
+import CollectionFilterSelect from '../components/media/CollectionFilterSelect';
 import MediaCompareDialog from '../components/media/MediaCompareDialog';
 import { comparablePair } from '../lib/mediaSettingsDiff';
 import FilePickerButton from '../components/ui/FilePickerButton';
@@ -34,8 +35,7 @@ import BatchVerificationBar from '../components/media/BatchVerificationBar';
 import CollectionSelectToolbar from '../components/media/CollectionSelectToolbar';
 import useCollectionBulkActions from '../components/media/useCollectionBulkActions';
 import CollectionPrimaryControl, { SHARED_MEDIA_ID } from '../components/media/CollectionPrimaryControl';
-import useListResource from '../hooks/useListResource';
-import useCoalescedRead from '../hooks/useCoalescedRead';
+import useMediaCollectionList from '../hooks/useMediaCollectionList';
 import useBatchImageVerification from '../hooks/useBatchImageVerification';
 import { DEFAULT_VERIFICATION_PROFILE } from '../lib/imageVerificationProfiles';
 import { normalizeMediaRow } from '../components/media/normalize';
@@ -52,7 +52,7 @@ import { useStickyTopOffset } from '../hooks/useStickyTopOffset';
 import { plural } from '../lib/formatters';
 import { UNSORTED_ID } from '../lib/unsorted';
 import { getMediaJob } from '../services/apiMediaJobs';
-import { stitchVideos, listMediaCollectionSummaries, uploadGalleryImage } from '../services/apiImageVideo.js';
+import { stitchVideos, uploadGalleryImage } from '../services/apiImageVideo.js';
 import { safeReadStorage, safeWriteStorage } from '../lib/safeStorage';
 
 const HISTORY_GALLERY_KEY = 'portos:mediaHistoryGalleryView';
@@ -63,8 +63,6 @@ const DENSITIES = [
   { id: 'medium', label: 'M', title: 'Medium tiles', gridClassName: 'grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6', gap: 8 },
   { id: 'large', label: 'L', title: 'Large tiles', gridClassName: 'grid-cols-2 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4', gap: 10 },
 ];
-
-const loadCollections = () => listMediaCollectionSummaries({}, { silent: true });
 
 function readInitialDensity() {
   const saved = safeReadStorage(DENSITY_STORAGE_KEY);
@@ -140,16 +138,8 @@ export default function MediaHistory() {
     setDensityId(id);
     safeWriteStorage(DENSITY_STORAGE_KEY, id);
   }, []);
-  const collectionsResource = useListResource(loadCollections);
-  const collections = useMemo(
-    () => [...collectionsResource.items].sort((a, b) => (a.name || '').localeCompare(b.name || '')),
-    [collectionsResource.items],
-  );
-  const { setItems: setCollections } = collectionsResource;
-  const rereadCollections = useCoalescedRead(useCallback(async () => {
-    const rows = await loadCollections().catch(() => null);
-    if (Array.isArray(rows)) setCollections(rows);
-  }, [setCollections]));
+  const collectionList = useMediaCollectionList();
+  const { collections } = collectionList;
   // History-only tools are shown in Timeline mode and hidden in full-bleed Grid mode.
   const showTools = !galleryView;
   const [showFiltersAndTools, setShowFiltersAndTools] = useState(false);
@@ -208,10 +198,9 @@ export default function MediaHistory() {
   useMediaCompletionRefresh({ onImageCompleted: refresh, onVideoCompleted: refresh, refreshOnHolderChange: localOnly });
 
   useSocketEvent('media-collection:changed', (event) => {
-    rereadCollections();
     // Unsorted holds what no collection has, so any change applies to it.
     if (collectionId && (collectionId === UNSORTED_ID || event?.id === collectionId)) refresh();
-  }, { reconcile: rereadCollections });
+  });
 
   const toggleComparePick = useCallback((item) => {
     setComparePickedItems((picks) => picks.some((pick) => pick.key === item.key) ? picks.filter((pick) => pick.key !== item.key) : [...picks, item]);
@@ -421,20 +410,12 @@ export default function MediaHistory() {
             placeholder="Search prompt, model, character, place…"
             className="min-w-0 sm:flex-1 sm:max-w-md"
           />
-          {(collections.length > 0 || collectionId === UNSORTED_ID) && (
-            <select
-              aria-label="Filter by collection"
-              value={collectionId}
-              onChange={(e) => setFilters({ collection: e.target.value })}
-              className="min-h-[44px] pointer-fine:sm:min-h-0 w-full sm:w-auto sm:max-w-[220px] rounded-lg border border-port-border bg-port-card px-2.5 py-1 text-xs text-port-text truncate"
-            >
-              <option value="">All media</option>
-              <option value={UNSORTED_ID}>Unsorted</option>
-              {collections.map((c) => (
-                <option key={c.id} value={c.id}>{c.name}</option>
-              ))}
-            </select>
-          )}
+          <CollectionFilterSelect
+            collections={collections}
+            value={collectionId}
+            onChange={(id) => setFilters({ collection: id })}
+            className="sm:w-auto sm:max-w-[220px]"
+          />
         </div>
         <div className="flex items-center gap-1 flex-wrap text-xs">
           {FILTERS.map((f) => (
@@ -702,9 +683,9 @@ export default function MediaHistory() {
           selectedItems={bulkItems}
           pickerMode={pickerMode}
           setPickerMode={setPickerMode}
-          collections={collectionsResource.state === 'ready' ? collections : null}
-          collectionsError={collectionsResource.error}
-          retryCollections={collectionsResource.retry}
+          collections={collectionList.state === 'ready' ? collections : null}
+          collectionsError={collectionList.error}
+          retryCollections={collectionList.retry}
           bulkBusy={bulkBusy}
           {...bulkActions}
           exitSelectMode={() => { selectToggleRef.current?.focus({ preventScroll: true }); exitSelect(); }}

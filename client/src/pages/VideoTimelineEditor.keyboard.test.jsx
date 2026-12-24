@@ -36,6 +36,7 @@ vi.mock('../services/apiTracks.js', () => ({
 
 vi.mock('../services/apiImageVideo', () => ({
   listImageGalleryPage: async () => ({ items: [], total: 0, offset: 0, limit: 24 }),
+  listMediaCollectionSummaries: async () => [],
   getTimelineProject: async () => api.project,
   listMediaGalleryPage: async () => ({ items: [], total: 0, offset: 0, limit: 60 }),
   getVideoHistoryByIds: async () => [],

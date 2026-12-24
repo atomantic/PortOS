@@ -4,11 +4,13 @@ import { getGalleryImages, getTimelineProject, getVideoHistoryByIds, updateTimel
 import { listMusicLibrary } from '../services/apiTracks.js';
 import { showBoardUndoToast } from '../components/ui/BoardUndoToast.jsx';
 import toast from '../components/ui/Toast';
+import { MemoryRouter } from '../lib/router/index.js';
 import { useTimelineProjectData } from './useTimelineProjectData';
 
 vi.mock('../services/apiSystem.js', () => ({ getSettings: vi.fn(async () => ({ videoAudioTrackLimit: 20 })) }));
 vi.mock('../services/apiImageVideo.js', () => ({
   getGalleryImages: vi.fn(), getTimelineProject: vi.fn(), getVideoHistoryByIds: vi.fn(), updateTimelineProject: vi.fn(),
+  listMediaCollectionSummaries: async () => [],
 }));
 vi.mock('../services/apiTracks.js', () => ({ listMusicLibrary: vi.fn() }));
 vi.mock('../hooks/useGalleryPage', () => {
@@ -61,7 +63,7 @@ function startAbandonedSave(result) {
 }
 
 async function mountProject() {
-  const hook = renderHook(() => useTimelineProjectData(project.id));
+  const hook = renderHook(() => useTimelineProjectData(project.id), { wrapper: MemoryRouter });
   await waitFor(() => expect(hook.result.current.loading).toBe(false));
   return hook;
 }

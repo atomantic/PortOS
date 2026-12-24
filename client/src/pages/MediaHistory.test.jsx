@@ -43,7 +43,11 @@ vi.mock('../services/apiImageVideo', () => ({
   setMediaCollectionPrimary: primaryApi.setMediaCollectionPrimary,
 }));
 vi.mock('../services/apiInstances.js', () => ({ getInstances: deleteApi.getInstances }));
-vi.mock('../services/socket', () => ({ default: { on: (event, fn) => socketHandlers.set(event, fn), off: (event) => socketHandlers.delete(event) } }));
+vi.mock('../services/socket', () => ({ default: {
+  on: (event, fn) => socketHandlers.set(event, [...(socketHandlers.get(event) ?? []), fn]),
+  off: (event, fn) => socketHandlers.set(event, socketHandlers.get(event).filter((handler) => handler !== fn)),
+} }));
+const emit = (event, payload) => act(async () => socketHandlers.get(event).forEach((handler) => handler(payload)));
 vi.mock('../components/ui/Toast', () => ({ default: toast }));
 vi.mock('../hooks/useMediaCompletionRefresh', () => ({ useMediaCompletionRefresh: () => {} }));
 vi.mock('../hooks/useMediaAnnotations', () => ({ useMediaAnnotations: () => ({ annotations: bulkApi.annotations, updateAnnotation: saveAnnotation, updateAnnotationsBulk: bulkApi.updateAnnotationsBulk, getCardProps: () => ({}) }) }));
@@ -586,11 +590,11 @@ describe('stitch job', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Pick a.mp4' }));
     fireEvent.click(screen.getByRole('button', { name: 'Pick b.mp4' }));
     fireEvent.click(screen.getByRole('button', { name: 'Stitch 2' }));
-    await act(async () => socketHandlers.get('video-gen:completed')({ generationId: 'fast-job' }));
+    await emit('video-gen:completed', { generationId: 'fast-job' });
     expect(toast.success).not.toHaveBeenCalled();
     await act(async () => { acknowledge({ job: { jobId: 'fast-job', status: 'queued' } }); });
     await waitFor(() => expect(toast.success).toHaveBeenCalledTimes(1));
-    await act(async () => socketHandlers.get('video-gen:completed')({ generationId: 'fast-job' }));
+    await emit('video-gen:completed', { generationId: 'fast-job' });
     expect(toast.success).toHaveBeenCalledTimes(1);
 
     stitchVideos.mockResolvedValueOnce({ job: { jobId: 'unknown-job', status: 'queued' } });
@@ -600,9 +604,9 @@ describe('stitch job', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Pick b.mp4' }));
     fireEvent.click(screen.getByRole('button', { name: 'Stitch 2' }));
     await waitFor(() => expect(toast).toHaveBeenCalledWith('Stitch status unknown — check media history'));
-    await act(async () => socketHandlers.get('video-gen:completed')({ generationId: 'unknown-job' }));
+    await emit('video-gen:completed', { generationId: 'unknown-job' });
     expect(toast.success).toHaveBeenCalledTimes(2);
-    await act(async () => socketHandlers.get('video-gen:completed')({ generationId: 'unknown-job' }));
+    await emit('video-gen:completed', { generationId: 'unknown-job' });
     expect(toast.success).toHaveBeenCalledTimes(2);
   });
 
@@ -620,14 +624,14 @@ describe('stitch job', () => {
     await waitFor(() => expect(toast).toHaveBeenCalled());
     expect(toast).toHaveBeenCalledWith('Stitch status unknown — check media history');
     expect(toast.success).not.toHaveBeenCalled();
-    await act(async () => socketHandlers.get('video-gen:completed')({ generationId: 'unrelated-job' }));
+    await emit('video-gen:completed', { generationId: 'unrelated-job' });
     expect(toast.success).not.toHaveBeenCalled();
-    await act(async () => socketHandlers.get('video-gen:failed')(undefined));
+    await emit('video-gen:failed');
     expect(toast.error).not.toHaveBeenCalled();
     jobsApi.getMediaJob.mockResolvedValueOnce({ status: 'completed' });
-    await act(async () => socketHandlers.get('connect')());
+    await emit('connect');
     await waitFor(() => expect(toast.success).toHaveBeenCalledTimes(1));
-    await act(async () => socketHandlers.get('video-gen:completed')({ generationId: 'job-1' }));
+    await emit('video-gen:completed', { generationId: 'job-1' });
     await waitFor(() => expect(toast.success).toHaveBeenCalledTimes(1));
     render(toast.success.mock.calls[0][0]({ id: 'stitched' }));
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Open' })); });
@@ -837,7 +841,7 @@ describe('Library Grid and Timeline views', () => {
     open();
     await screen.findByRole('option', { name: 'Test Collection' });
     primaryApi.listMediaCollectionSummaries.mockResolvedValue([{ id: 'col-1', name: 'Test Collection' }, { id: 'col-2', name: 'Added Elsewhere' }]);
-    await act(async () => socketHandlers.get('media-collection:changed')({ id: 'col-2' }));
+    await emit('media-collection:changed', { id: 'col-2' });
     expect(await screen.findByRole('option', { name: 'Added Elsewhere' })).toBeInTheDocument();
   });
 
@@ -1033,7 +1037,7 @@ describe('select many (#26670)', () => {
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Picture 0' })).toBeNull());
     // An item filed from its own menu, or on another machine, reaches the page as an event for the other collection.
     rows = rows.filter(row => row.data.filename !== '1.png');
-    await act(async () => socketHandlers.get('media-collection:changed')({ id: 'col-1' }));
+    await emit('media-collection:changed', { id: 'col-1' });
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Picture 1' })).toBeNull());
   });
 
