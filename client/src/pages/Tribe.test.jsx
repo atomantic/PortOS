@@ -289,6 +289,80 @@ describe('Tribe person deep link (#98 part C)', () => {
     expect(updateTribePerson.mock.calls[1][1]).toMatchObject({ lastContact: '2020-01-02' });
   });
 
+  describe('when the person changes elsewhere', () => {
+    const opened = { ...PEOPLE[1], notes: 'Old note', phones: ['+15555550100'], nextMove: '' };
+    const changedElsewhere = { ...opened, notes: 'New note', phones: ['+15555550100', '+15555550101'], relationship: 'Neighbor' };
+    const people = (person) => ({ people: [PEOPLE[0], person, PEOPLE[2]] });
+    const type = (label, value) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
+    const save = () => fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+    beforeEach(async () => {
+      updateTribePerson.mockReset();
+      socket.on.mockClear();
+      getTribePeople.mockResolvedValue(people(opened));
+      renderAt('/tribe?person=p2');
+      await waitFor(() => expect(screen.getByLabelText('Notes')).toHaveValue('Old note'));
+    });
+
+    const reload = async () => {
+      getTribePeople.mockResolvedValue(people(changedElsewhere));
+      const handler = socket.on.mock.calls.find(([event]) => event === 'tribe:changed')[1];
+      await act(async () => { handler(); });
+    };
+
+    it('shows the new values in a form without unsaved changes', async () => {
+      await reload();
+      await waitFor(() => expect(screen.getByLabelText('Notes')).toHaveValue('New note'));
+      expect(screen.getByLabelText('Phone numbers')).toHaveValue('+15555550100, +15555550101');
+      fireEvent.click(screen.getByText('Example Person'));
+      expect(screen.queryByText('Discard unsaved relationship changes?')).toBeNull();
+      expect(screen.getByLabelText('Name')).toHaveValue('Example Person');
+      await act(async () => {});
+    });
+
+    it('sends only the edited field, also before the change has arrived', async () => {
+      updateTribePerson.mockResolvedValue({ ...changedElsewhere, nextMove: 'Call' });
+      type('Next Move', 'Call');
+      save();
+      await waitFor(() => expect(updateTribePerson).toHaveBeenCalledWith('p2', { nextMove: 'Call' }, { silent: true }));
+      await waitFor(() => expect(screen.getByLabelText('Notes')).toHaveValue('New note'));
+    });
+
+    it('keeps the unsaved text and saves only that', async () => {
+      type('Notes', 'My own note');
+      await reload();
+      await waitFor(() => expect(screen.getByLabelText('Relationship')).toHaveValue('Neighbor'));
+      expect(screen.getByLabelText('Notes')).toHaveValue('My own note');
+      updateTribePerson.mockResolvedValue({ ...changedElsewhere, notes: 'My own note' });
+      save();
+      await waitFor(() => expect(updateTribePerson).toHaveBeenCalledWith('p2', { notes: 'My own note' }, { silent: true }));
+    });
+
+    it('still clears the notes and the phone numbers, and drops the question that the save settled', async () => {
+      updateTribePerson.mockResolvedValue({ ...opened, notes: '', phones: [] });
+      type('Notes', '');
+      type('Phone numbers', '');
+      fireEvent.click(screen.getByText('Example Person'));
+      expect(screen.getByText('Discard unsaved relationship changes?')).toBeInTheDocument();
+      save();
+      await waitFor(() => expect(updateTribePerson).toHaveBeenCalledWith('p2', { notes: '', phones: [] }, { silent: true }));
+      await waitFor(() => expect(screen.queryByText('Discard unsaved relationship changes?')).toBeNull());
+    });
+
+    it('keeps what is typed while a save runs', async () => {
+      let answer;
+      updateTribePerson.mockReturnValueOnce(new Promise((resolve) => { answer = resolve; }));
+      type('Notes', 'First part');
+      save();
+      type('Notes', 'First part and more');
+      await act(async () => { answer({ ...changedElsewhere, notes: 'First part' }); });
+      expect(screen.getByLabelText('Notes')).toHaveValue('First part and more');
+      updateTribePerson.mockResolvedValue({ ...changedElsewhere, notes: 'First part and more' });
+      save();
+      await waitFor(() => expect(updateTribePerson).toHaveBeenLastCalledWith('p2', { notes: 'First part and more' }, { silent: true }));
+    });
+  });
+
   it('scrolls the matching card into view', async () => {
     const scrollSpy = vi.spyOn(Element.prototype, 'scrollIntoView').mockImplementation(() => {});
     renderAt('/tribe?person=p2');
