@@ -9,7 +9,7 @@ import { DefaultModelRunsOn } from '../../models/DefaultModelWidget';
 import useAsyncAction from '../../../hooks/useAsyncAction';
 import useProviderList from '../../../hooks/useProviderList';
 import { supportsStrictToolFreeOneShot } from '../../../lib/providers/providerSelection';
-import { providerModelList } from '../../../lib/providers/providerModels.js';
+import { providerModelOptions, startingModelFor } from '../../../lib/providers/providerModels.js';
 import { providerModelLabel } from '../../../lib/providers/providerAssignments';
 import { describeRecurrence } from '../../../lib/cronHelpers';
 import { patchSettingsSlice } from '../../../services/apiSystem.js';
@@ -24,6 +24,7 @@ function LearningSettings({ settings, onSaved }) {
   });
   const usable = providers.items.filter(supportsStrictToolFreeOneShot);
   const chosen = usable.find(({ id }) => id === draft.providerId);
+  const models = chosen ? providerModelOptions(chosen) : [];
   return (
     <div className="max-w-xl space-y-4">
       <label className="flex min-h-[44px] items-center gap-3 text-sm text-port-text">
@@ -35,8 +36,9 @@ function LearningSettings({ settings, onSaved }) {
         ? <ListLoadError what="AI providers" error={providers.error} onRetry={providers.retry} />
         : (
           <ProviderModelSelector label="Model for learning" providers={usable} loading={providers.state === 'loading'} emptyProviderOption="Default model" compose={false}
-            selectedProviderId={draft.providerId || ''} selectedModel={draft.model || ''} availableModels={providerModelList(chosen || {}).filter(Boolean)}
-            onProviderChange={(providerId) => change({ providerId: providerId || null, model: usable.find(({ id }) => id === providerId)?.defaultModel || null })}
+            selectedProviderId={draft.providerId || ''} selectedModel={draft.model || ''} availableModels={models.filter(Boolean)}
+            emptyModelOption={models.includes(null) ? 'Provider default' : undefined} alwaysShowModel={models.includes(null)}
+            onProviderChange={(providerId) => change({ providerId: providerId || null, model: startingModelFor(usable.find(({ id }) => id === providerId)) || null })}
             onModelChange={(model) => change({ model: model || null })} />
         )}
       <p className="text-xs leading-relaxed text-port-text-muted">

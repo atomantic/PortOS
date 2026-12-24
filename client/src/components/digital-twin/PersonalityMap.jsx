@@ -4,6 +4,7 @@ import { Brain, RefreshCw, AlertCircle } from '../icons';
 import { analyzeDigitalTwinTraits } from '../../services/apiDigitalTwin.js';
 import toast from '../ui/Toast';
 import TwinProviderPicker from './TwinProviderPicker';
+import { startingSelection } from '../../lib/providers/providerModels.js';
 import TwinContextChip from './TwinContextChip';
 import { formatDateNumeric } from '../../lib/formatters';
 import { rankedValues } from '../../../../server/lib/digitalTwin/identityPortraitMarkdown.js';
@@ -29,8 +30,7 @@ export default function PersonalityMap({ traits, confidence, providers, onAnalyz
   // Providers load asynchronously in the parent, so the default is derived each
   // render; only an explicit user pick is stored.
   const [pickedProvider, setSelectedProvider] = useState(null);
-  const selectedProvider = pickedProvider
-    ?? (providers?.[0] ? { providerId: providers[0].id, model: providers[0].defaultModel } : null);
+  const selectedProvider = pickedProvider ?? startingSelection(providers);
   const [showDetails, setShowDetails] = useState(false);
   const [analysisContext, setAnalysisContext] = useState(null);
 

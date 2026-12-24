@@ -23,6 +23,7 @@ import {
 } from '../../../services/apiDigitalTwin.js';
 import toast from '../../ui/Toast';
 import TwinProviderPicker from '../TwinProviderPicker.jsx';
+import { startingSelection } from '../../../lib/providers/providerModels.js';
 import { formatBytes } from '../../../lib/formatters';
 import FilePickerButton from '../../ui/FilePickerButton';
 import { pluralize } from '../../../lib/textUtils';
@@ -61,9 +62,8 @@ export default function ImportTab() {
   const [importingSpotifyBrowser, setImportingSpotifyBrowser] = useState(false);
 
   useEffect(() => {
-    if (providersState !== 'ready' || providers.length === 0) return;
-    setSelectedProvider((prev) => prev ?? { providerId: providers[0].id, model: providers[0].defaultModel });
-  }, [providersState, providers]);
+    setSelectedProvider((prev) => prev ?? startingSelection(providers));
+  }, [providers]);
 
   const handleFileUpload = (e) => {
     const file = e.target.files?.[0];

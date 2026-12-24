@@ -28,6 +28,7 @@ import ListLoadError from '../../ui/ListLoadError';
 import useProviderList from '../../../hooks/useProviderList';
 import { FormField } from '../../ui/FormField';
 import TwinProviderPicker from '../TwinProviderPicker.jsx';
+import { modelOrProviderDefault, startingSelection } from '../../../lib/providers/providerModels.js';
 
 import {
   DOCUMENT_CATEGORIES,
@@ -66,8 +67,7 @@ export default function OverviewTab({ status, settings, onRefresh, onSettingsCha
   const providers = useMemo(() => providerList.items.filter(p => p.enabled), [providerList.items]);
   // Until the user picks one, default to the first enabled provider.
   const [pickedProvider, setSelectedProvider] = useState(null);
-  const selectedProvider = pickedProvider
-    ?? (providers[0] ? { providerId: providers[0].id, model: providers[0].defaultModel } : null);
+  const selectedProvider = pickedProvider ?? startingSelection(providers);
   const [showWizard, setShowWizard] = useState(false);
   // Undefined until read, so nothing below takes "not loaded" for "never measured" or "no gaps".
   const [traits, setTraits] = useState();
@@ -679,7 +679,7 @@ export default function OverviewTab({ status, settings, onRefresh, onSettingsCha
                   {status.lastTestRun.passed}/{status.lastTestRun.total} tests passed
                 </div>
                 <div className="text-xs sm:text-sm text-gray-500">
-                  Model: {status.lastTestRun.model} • {timeAgo(status.lastTestRun.timestamp)}
+                  Model: {modelOrProviderDefault(status.lastTestRun.model)} • {timeAgo(status.lastTestRun.timestamp)}
                 </div>
               </div>
             </div>

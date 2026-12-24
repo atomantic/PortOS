@@ -14,6 +14,7 @@ import BrailleSpinner from '../../BrailleSpinner';
 import PersonaBadge from '../PersonaBadge';
 import { scoreToColor } from '../constants';
 import { timeAgo } from '../../../lib/formatters';
+import { modelOrProviderDefault } from '../../../lib/providers/providerModels.js';
 import { useTwinEvaluationSuite } from './useTwinEvaluationSuite';
 
 /**
@@ -40,7 +41,7 @@ export function SuiteModelResponses({ item, results, resultIcon, resultLabel, la
     return (
       <div key={`${r.providerId}-${r.model}-resp`}>
         <h3 className="text-sm font-medium text-gray-400 mb-1 flex items-center gap-2">
-          {r.model} {label} {resultIcon(tr.result)}
+          {modelOrProviderDefault(r.model)} {label} {resultIcon(tr.result)}
           <span>{resultLabel(tr.result)}</span>
         </h3>
         {body(tr)}
@@ -197,7 +198,7 @@ export default function TwinEvaluationSuitePanel({
                     <th scope="col" className="px-4 py-3 text-left text-sm font-medium text-gray-400">{itemLabel}</th>
                     {results.map(r => (
                       <th key={`${r.providerId}-${r.model}`} scope="col" className="px-4 py-3 text-left text-sm font-medium text-gray-400">
-                        {r.model}
+                        {modelOrProviderDefault(r.model)}
                       </th>
                     ))}
                   </tr>
@@ -291,7 +292,7 @@ export default function TwinEvaluationSuitePanel({
                       </span>
                       <div>
                         <div className="text-sm text-white flex items-center gap-2">
-                          {entry.model}
+                          {modelOrProviderDefault(entry.model)}
                           <PersonaBadge name={entry.personaName} />
                         </div>
                         <div className="text-xs text-gray-500">

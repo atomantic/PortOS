@@ -1,7 +1,7 @@
 // Zod request schemas for the import routes.
 
 import { z } from './schema/index.js';
-import { documentFilenameSchema } from './digitalTwinValidation.js';
+import { documentFilenameSchema, optionalModelSchema } from './digitalTwinValidation.js';
 
 export const importSaveSchema = z.object({
   source: z.string().min(1),
@@ -15,5 +15,5 @@ export const importSaveSchema = z.object({
 
 export const spotifyBrowserImportSchema = z.object({
   providerId: z.string().min(1),
-  model: z.string().min(1),
+  model: optionalModelSchema,
 });
