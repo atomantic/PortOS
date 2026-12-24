@@ -1,3 +1,4 @@
+import { PROVIDERS_PAGE_BREADCRUMB } from '../../../../server/lib/navManifest.js';
 import { useEffect, useState } from 'react';
 import { Link } from '../../lib/router/index.js';
 import { Gauge, RefreshCw, ExternalLink, Save, Square, Download, Terminal } from '../icons';
@@ -90,13 +91,13 @@ export default function MtplxServerCard({
             <RefreshCw size={13} className={loading ? 'animate-spin' : ''} />
           </button>
           <Link to="/ai" className="text-xs text-port-accent hover:underline flex items-center gap-1">
-            MTPLX presets in AI Providers <ExternalLink size={11} />
+            MTPLX presets in {PROVIDERS_PAGE_BREADCRUMB} <ExternalLink size={11} />
           </Link>
         </div>
       </div>
 
       <p className="text-xs text-gray-400 leading-relaxed">
-        MTPLX runs Qwen and Inkling checkpoints with native multi-token-prediction decoding on Apple Silicon and serves them over an OpenAI-compatible loopback API. PortOS manages it as a PM2 process, exactly like <code className="text-gray-300">llama-server</code> — start it here, then pick an <strong className="text-white">MTPLX</strong> preset in AI Providers. Search for and download MTP checkpoints below — PortOS never fetches weights on its own, but every download, removal, and launch happens here.
+        MTPLX runs Qwen and Inkling checkpoints with native multi-token-prediction decoding on Apple Silicon and serves them over an OpenAI-compatible loopback API. PortOS manages it as a PM2 process, exactly like <code className="text-gray-300">llama-server</code> — start it here, then pick an <strong className="text-white">MTPLX</strong> preset in {PROVIDERS_PAGE_BREADCRUMB}. Search for and download MTP checkpoints below — PortOS never fetches weights on its own, but every download, removal, and launch happens here.
       </p>
 
       {status?.runtimeOutdated && (

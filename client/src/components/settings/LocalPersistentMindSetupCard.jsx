@@ -12,7 +12,7 @@ import {
   Wand2,
 } from '../icons';
 import { LOCAL_RUNTIME_MANAGE_URLS } from '../../../../server/lib/modelPinMembership.js';
-import { getNavPageForPath } from '../../../../server/lib/navManifest.js';
+import { getNavPageForPath, PROVIDERS_PAGE_BREADCRUMB } from '../../../../server/lib/navManifest.js';
 import Banner from '../ui/Banner';
 import BrailleSpinner from '../BrailleSpinner';
 import toast from '../ui/Toast';
@@ -299,7 +299,7 @@ export default function LocalPersistentMindSetupCard({
         {ready
           ? <span className="text-port-success inline-flex items-center gap-1"><CheckCircle2 size={12} /> Required setup steps are complete</span>
           : !isSplash && <span className="text-gray-500">Complete install / start / pull, then enable the provider.</span>}
-        <Link to="/ai" className="text-port-accent hover:underline">AI Providers</Link>
+        <Link to="/ai" className="text-port-accent hover:underline">{PROVIDERS_PAGE_BREADCRUMB}</Link>
         <Link to="/cos/mind" className="text-port-accent hover:underline">Persistent Mind</Link>
         <Link to={isSplash ? LOCAL_RUNTIME_MANAGE_URLS.splash : CATALOG_PAGE.to} className="text-port-accent hover:underline">{isSplash ? 'Splash runtime' : CATALOG_PAGE.label}</Link>
       </div>

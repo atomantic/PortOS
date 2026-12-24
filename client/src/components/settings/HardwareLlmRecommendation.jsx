@@ -1,3 +1,4 @@
+import { PROVIDERS_PAGE_BREADCRUMB } from '../../../../server/lib/navManifest.js';
 import { useEffect, useState } from 'react';
 import { Link } from '../../lib/router/index.js';
 import { CheckCircle2, Cpu, Gauge, Sparkles } from '../icons';
@@ -160,7 +161,7 @@ function RecommendationBody({ profile }) {
       </div>
 
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs">
-        <Link to="/ai" className="text-port-accent hover:underline">Configure the harness in AI Providers</Link>
+        <Link to="/ai" className="text-port-accent hover:underline">Configure the harness in {PROVIDERS_PAGE_BREADCRUMB}</Link>
         <Link to="/models/performance" className="inline-flex items-center gap-1 text-port-accent hover:underline"><Gauge size={12} /> Validate with a local task check</Link>
       </div>
     </>

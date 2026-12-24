@@ -1,3 +1,4 @@
+import { PROVIDERS_PAGE_BREADCRUMB } from '../../../../server/lib/navManifest.js';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link } from '../../lib/router/index.js';
 import { ChevronDown, ChevronUp, Download, ExternalLink, Power, PowerOff, RefreshCw, Zap } from '../icons';
@@ -452,7 +453,7 @@ export default function LlamaServerCard({
             to="/ai"
             className="text-xs text-port-accent hover:underline flex items-center gap-1"
           >
-            OpenCode llama TUI in AI Providers <ExternalLink size={11} />
+            OpenCode llama TUI in {PROVIDERS_PAGE_BREADCRUMB} <ExternalLink size={11} />
           </Link>
         </div>
       </div>
