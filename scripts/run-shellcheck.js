@@ -67,7 +67,7 @@ function main() {
   }
   if (parseErrors.length > 0) {
     for (const message of parseErrors) {
-      console.error(`❌ ${message}`);
+      console.error(`❌ shellcheck: ${message}`);
     }
     process.exit(1);
   }
