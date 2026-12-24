@@ -75,7 +75,9 @@ export default function IngredientHeader({ heading, title, record, name, backPat
               buttonText="Thread"
               className="inline-flex items-center gap-1.5 min-h-[40px] px-3 py-2 rounded-lg text-sm border border-port-border text-gray-300 hover:text-white hover:border-port-accent/40 transition-colors"
             />
-            {record.type === 'idea' && <DevelopAsMenu source={{ kind: 'catalog.ingredient', id: record.id }} />}
+            {record.type === 'idea' && (
+              <DevelopAsMenu source={{ kind: 'catalog.ingredient', id: record.id }} unsaved={isDirty} showLabel triggerClassName="port-btn port-btn-secondary min-h-[40px]" />
+            )}
             {armedDelete ? (
               <ConfirmButtonPair
                 prompt="Delete?"
