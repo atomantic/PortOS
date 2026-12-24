@@ -6,6 +6,47 @@ The download control streams a STORE ZIP64 archive after taking a private, bound
 
 On PostgreSQL, the archive hash and local installation identity determine an import identity. Retrying an already committed archive returns the existing session; new artist, album and track records and the session commit together, without replacing a conflicting record or file. Imported music records notify the local UI without automatically subscribing them to peers. Interrupted imports can leave content-addressed media or private scratch directories; do not remove shared media solely because an import failed. The unsupported file backend does not create missing artists or albums and does not have these recovery guarantees. Imported Synth and SuperCollider source remains inert text and is not executed by the imported session.
 
-The 65 MiB disposable browser fixture verifies streaming through the export and import endpoints, cancellation, failure during publication, recovery, and MIDI preservation. The version 5 fixture also passed with 4,097 MiB of sparse fictional audio over streamed HTTP, crossing the 4 GiB ZIP64 boundary. PostgreSQL fixtures verify existing artist and album reuse without overwriting, artwork conflict refusal, retained sidecar provenance, and rollback and retry when creating missing artists, self-contained albums and their tracks. `node scripts/test-bundle-crash.js daw` kills a disposable test worker after its session insert and restarts the import in a fresh worker: the database rolls back, already published media is reused, and repeated import does not duplicate records. The killed runner reports expected temporary staging leaks and removes its own test root; automatic production cleanup and ambiguous commits remain unverified. Another fixture bounces real fictional audio, verifies rollback of track and session history, and imports its mix and stems with a recreated output track. Historical bounces created before sessions recorded their origin cannot be identified reliably. Real disk exhaustion and native browser error reporting for failed downloads remain to be verified. See [Film bundle implementation status](./film-bundle-work-in-progress.md) for related Film coverage and remaining fidelity gaps.
+The 65 MiB disposable browser fixture verifies streaming through the export and import endpoints, cancellation, failure during publication, recovery, and MIDI preservation. The version 5 fixture also passed with 4,097 MiB of sparse fictional audio over streamed HTTP, crossing the 4 GiB ZIP64 boundary. PostgreSQL fixtures verify existing artist and album reuse without overwriting, artwork conflict refusal, retained sidecar provenance, and rollback and retry when creating missing artists, self-contained albums and their tracks. `node scripts/test-bundle-crash.js daw` kills a disposable test worker after its session insert and restarts the import in a fresh worker: the database rolls back, already published media is reused, and repeated import does not duplicate records. The killed runner reports expected temporary staging leaks and removes its own test root; automatic production cleanup and ambiguous commits remain unverified. Another fixture bounces real fictional audio, verifies rollback of track and session history, and imports its mix and stems with a recreated output track. Historical bounces created before sessions recorded their origin cannot be identified reliably. Real disk exhaustion and native browser error reporting for failed downloads remain to be verified.
 
 OpenTimelineIO is a separate editorial interchange format, not the native bundle manifest. PortOS already exports a Music Video rough cut as an OTIO package; it is useful for clips, timing and linked media in an editor, but its documented export omits several effects and project-specific state. It cannot substitute for the native DAW arrangement, source, track history, MIDI, voice or Catalog data. DAW OTIO export/import has not been implemented.
+
+## What a bundle carries and leaves out
+
+A project bundle is a ZIP that moves one project to another install. It is a
+preview, not a full backup, so keep using [backups](../BACKUP.md) for recovery.
+Import checks every file first and never replaces an existing record or file. Where a Catalog item already exists, yours
+is kept and the differences are reported. Imported code stays inert until you
+trust it.
+
+| Bundle | Carries | Leaves out or refuses |
+| --- | --- | --- |
+| Film (Writers Room) | The work, its versions and bibles, soundtrack, takes, linked Catalog items and collections with their media | Voice recordings and models, Development files, continuity facts, shot test records and spend totals. External links arrive inactive. A missing referenced file stops the export. |
+| DAW | Sessions, tracks and take histories, audio, MIDI, recorded bounces, artists and albums with local artwork | External artwork, and older bounces with no session link |
+| Standalone production film | The whole workspace, soundtrack, reference and history videos, Catalog links | Dependencies the workspace does not declare. Export is refused while a job runs. |
+| Music Video | Footage, code-drawn and document projects with their song, media, takes and Catalog items | See below |
+
+Music Video export refuses a Blender film, an Eidoverse scene, a code-driven
+shot, and a project with a render or run still in progress. It carries audio
+layers, the sound bed, an uploaded vocal stem, development files and the Publish
+kit's text and cover. It leaves out what the other install can rebuild or what
+belongs to this one:
+
+- draft excerpts, DCP exports, and the Publish kit's posts and built files
+- a stem separated from the song, and the MIDI transcription
+- finished or stopped runs, song revisions, and the production proof with its
+  approval
+- links to a universe, character style, Mood Board or source film
+
+The page lists what stays behind, and the size, before the download starts. The
+imported project shows the list again. The song gets a new file name there, so
+some approvals and take checks ask for a new review. An older install refuses a
+newer bundle until you update it.
+
+A bundle holds your original clips unchanged, including the place a phone
+recorded in them. For a bundle that goes to someone else, choose **Leave out
+filming locations** in the Film or Music Video export (`?locations=omit`). The
+other bundles have no such choice.
+
+Very large transfers, a full disk and recovery from a killed process are not
+fully tested. An interrupted import can leave media or scratch folders behind.
+Do not delete shared media only because an import failed.

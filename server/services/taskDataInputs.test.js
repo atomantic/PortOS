@@ -172,7 +172,7 @@ describe('taskDataInputs', () => {
     expect(empty[0].content).toContain('No open issues match');
   });
 
-  it('names the gh login remedy when the forge host has no gh credential', async () => {
+  it('names the sign-in remedy when the forge host has no gh credential', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const exec = vi.fn().mockResolvedValue({
       code: -1, stdout: '',
@@ -185,7 +185,7 @@ describe('taskDataInputs', () => {
         listIssues: (options) => listForgeOpenIssues({ ...options, exec }),
       },
     });
-    expect(section.content).toContain('gh auth login --hostname ghes.example.com');
+    expect(section.content).toContain('Sign in to ghes.example.com');
     expect(section.content).toContain('Do not interpret this as an empty source');
     expect(section.content).not.toContain('source read failed');
     expect(warn).toHaveBeenCalledTimes(1);

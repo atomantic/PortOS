@@ -22,6 +22,7 @@ describe('FilmLibraryPage', () => {
     api.undevelopIdea.mockResolvedValue({ unlinked: true });
     api.deleteWritersRoomWork.mockResolvedValue({ ok: true });
     render(<MemoryRouter><FilmLibraryPage /><Toaster /></MemoryRouter>);
+    fireEvent.click(screen.getByRole('button', { name: 'New screenplay' }));
     fireEvent.click(screen.getByRole('button', { name: 'Pick' }));
     await waitFor(() => expect(navigate).toHaveBeenCalledExactlyOnceWith('/film/w1'));
     fireEvent.click(await screen.findByRole('button', { name: 'Undo' }));

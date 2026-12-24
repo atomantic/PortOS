@@ -74,7 +74,9 @@ export async function buildImprovementTaskDescription({ promptTemplate, app, pro
   // merged (global → per-app override) + value-constrained by
   // sanitizeTaskMetadata, so read it from `metadata`. Empty for non-issue
   // trackers and when swarm is off.
-  const swarmBlock = resolveSwarmBlock(promptTaskType, metadata.swarmCount, { leaveOpen: prStaysOpen({ metadata }) });
+  const swarmBlock = resolveSwarmBlock(promptTaskType, metadata.swarmCount, {
+    leaveOpen: prStaysOpen({ metadata }), singlePr: metadata.swarmSinglePr === true,
+  });
   // Persist what the prompt just named, so `resolveReviewerConfig(task.metadata, …)`
   // at spawn time reads back THIS list instead of re-deriving the install-wide
   // Code Review Defaults — that is what lets the reviewer pin be emitted once,

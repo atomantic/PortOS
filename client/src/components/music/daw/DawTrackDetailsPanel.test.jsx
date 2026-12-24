@@ -2,9 +2,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from '../../../lib/router/index.js';
 import DawTrackDetailsPanel from './DawTrackDetailsPanel.jsx';
-import { deleteTrack, getTrack, getTrackUsage } from '../../../services/apiTracks.js';
+import { deleteTrack, getTrack, getTrackUsage, updateTrackRender } from '../../../services/apiTracks.js';
 
 vi.mock('../../../hooks/useSocketEvent', () => ({ useSocketEvent: vi.fn() }));
+vi.mock('../../../hooks/useMediaAnnotations', () => ({ useAnnotationMap: () => ({ annotations: {}, updateAnnotation: vi.fn() }) }));
 vi.mock('../../../services/apiAlbums.js', () => ({ listAlbums: vi.fn(async () => []) }));
 vi.mock('../../../services/apiArtists.js', () => ({ listArtists: vi.fn(async () => []) }));
 vi.mock('../../../services/apiMusicVideo.js', () => ({ listMusicVideoMidiSources: vi.fn(async () => []) }));
@@ -14,6 +15,8 @@ vi.mock('../../../services/apiTracks.js', async (importOriginal) => ({
   getTrackUsage: vi.fn(),
   deleteTrack: vi.fn(async (id) => ({ id })),
   listMusicLibrary: vi.fn(async () => ({ tracks: [] })),
+  listTrackSummaries: vi.fn(async () => [{ id: 'track-1', title: 'Example Song' }, { id: 'track-2', title: 'Kept Song' }]),
+  updateTrackRender: vi.fn(),
 }));
 vi.mock('../../ui/Toast');
 vi.mock('../MusicGenPanel', () => ({ default: () => null }));
@@ -81,5 +84,33 @@ describe('DawTrackDetailsPanel track usage', () => {
     fireEvent.click(await screen.findByRole('button', { name: /^Delete$/ }));
     expect(await screen.findByText('Delete track? PortOS could not check which Music Videos or games use it.')).toBeInTheDocument();
     expect(screen.queryByText('Used in:')).toBeNull();
+  });
+});
+
+describe('DawTrackDetailsPanel takes of one idea', () => {
+  it('saves a thumb on a take and shows the stored result', async () => {
+    const take = { id: 'r1', audioFilename: 'one.mp3' };
+    getTrack.mockResolvedValue({ ...track, renders: [take] });
+    getTrackUsage.mockResolvedValue(noUsage);
+    updateTrackRender.mockResolvedValue({ track: { ...track, renders: [{ ...take, rating: 'up' }] } });
+    renderPanel();
+    fireEvent.click(await screen.findByRole('button', { name: 'Thumbs up' }));
+    expect(updateTrackRender).toHaveBeenCalledWith('track-1', 'r1', { rating: 'up' }, { silent: true });
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Thumbs up' })).toHaveAttribute('aria-pressed', 'true'));
+  });
+
+  it('merges into a chosen track and shows why a merge was refused', async () => {
+    getTrackUsage.mockResolvedValue(noUsage);
+    const onMergeTrack = vi.fn().mockRejectedValueOnce(new Error('"Example Song" is used by Music Video "Night Drive".')).mockResolvedValue({});
+    renderPanel({ onMergeTrack });
+    fireEvent.click(await screen.findByRole('button', { name: 'Merge into another track' }));
+    const into = await screen.findByLabelText(/Move every take/);
+    expect(screen.queryByRole('option', { name: 'Example Song' })).toBeNull();
+    fireEvent.change(into, { target: { value: 'track-2' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Merge' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Music Video "Night Drive"');
+    fireEvent.click(screen.getByRole('button', { name: 'Merge' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Merge into another track' })).toBeInTheDocument());
+    expect(onMergeTrack).toHaveBeenLastCalledWith('track-1', 'track-2');
   });
 });

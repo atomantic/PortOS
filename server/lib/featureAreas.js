@@ -722,6 +722,7 @@ export const FEATURE_AREAS = Object.freeze([
       'server/lib/{backup,database,pg,settings,credential,security,secret,update,ports,instance}*',
       'server/lib/backup/**',
       'server/lib/databaseMaintenance/**',
+      'server/lib/settings/**',
       'server/lib/db/extensions.js',
       'server/lib/db/schema/{core,index,syncFeed}.*',
       'server/services/auth!(ors*)',

@@ -33,7 +33,7 @@ export function creativeDirectorVideoConfiguration(project) {
     return { label: 'Requested video backend', value, summary: `${value} (requested)` };
   }
   const value = (mode === 'local' ? normalizeRenderPinValue(pin?.modelId) : null) || project.modelId;
-  return { label: 'Local video model', value, summary: value ? `Local model: ${value}` : null };
+  return { label: 'Local video model', value };
 }
 
 const sceneProgress = (project) => {

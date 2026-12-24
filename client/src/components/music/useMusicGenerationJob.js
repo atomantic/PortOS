@@ -15,7 +15,7 @@ import { getTrack } from '../../services/apiTracks.js';
 
 const MUSIC_QUEUE_EVENTS = ['media-jobs:changed'];
 
-export default function useMusicGenerationJob({ track, onGenerated, onDiscoveredInstrumental, deferredTrack = false }) {
+export default function useMusicGenerationJob({ track, onGenerated, onDiscoveredInstrumental, onFailed, deferredTrack = false }) {
   const [generating, setGenerating] = useState(false);
   const [activeJob, setActiveJob] = useState(null);
   const [activeJobId, setActiveJobId] = useState(null);
@@ -89,7 +89,10 @@ export default function useMusicGenerationJob({ track, onGenerated, onDiscovered
     setGenerating(false);
     setActiveJob(null);
     setActiveJobId(null);
-    if (progress.status === 'failed') toast.error(progress.error || 'Music generation failed');
+    if (progress.status === 'failed') {
+      toast.error(progress.error || 'Music generation failed');
+      onFailed?.();
+    }
   }, [activeJobId, progress.status, progress.error]);
 
   useEffect(() => {

@@ -21,6 +21,7 @@ it('pins every managed GitHub merge attempt and delegates cleanup without checko
     ...['plan-task', 'plan-task-claim', 'claim-issue'].map(key => DEFAULT_TASK_PROMPTS[key]),
     driveToMerge('42'),
     resolveSwarmBlock('claim-issue', 2),
+    resolveSwarmBlock('claim-issue', 2, { singlePr: true }),
   ];
   for (const text of rendered) {
     const commands = text.match(/gh pr merge[^\n`]+/g);

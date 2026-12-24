@@ -37,6 +37,8 @@ import { listUniverseNames } from '../services/apiUniverseBuilder.js';
 import { MUSIC_VIDEO_PAGE_ID, MUSIC_VIDEO_SCROLL_ID } from '../components/musicVideo/MusicVideoLayout.jsx';
 import { distinctMusicVideoLabels, groupMusicVideoProjects, musicVideoVersionLabels } from '../lib/musicVideoProjectList.js';
 import ProjectIndex from '../components/musicVideo/ProjectIndex.jsx';
+import LibraryToolbar from '../components/ui/LibraryToolbar.jsx';
+import useSortParam from '../hooks/useSortParam.js';
 import useMusicVideoJobSlots from '../components/musicVideo/hooks/useMusicVideoJobSlots.js';
 import useOpenMusicVideoProject from './useOpenMusicVideoProject.js';
 import useProjectSummarySync from '../components/musicVideo/useProjectSummarySync.js';
@@ -155,13 +157,7 @@ export default function MusicVideo() {
     return next;
   }, { replace: true });
   // The sort lives in the URL (?sort=) too; absent means last updated, the library's default.
-  const requestedSort = searchParams.get('sort');
-  const sort = MUSIC_VIDEO_SORTS.some(([value]) => value === requestedSort) ? requestedSort : 'updated';
-  const setSort = (value) => setSearchParams((prev) => {
-    const next = new URLSearchParams(prev);
-    if (value === 'updated') next.delete('sort'); else next.set('sort', value);
-    return next;
-  }, { replace: true });
+  const [sort, setSort] = useSortParam(MUSIC_VIDEO_SORTS);
   // The name query is searched server-side before paging; typing debounces so each keystroke is not a request.
   const nameQuery = searchParams.get('q') || '';
   const trimmedQuery = nameQuery.trim();
@@ -633,7 +629,7 @@ export default function MusicVideo() {
         }}
       />
 
-      <div id={MUSIC_VIDEO_SCROLL_ID} className="min-h-0 flex-1 p-4 max-md:flex-none md:overflow-auto md:p-6">
+      <div id={MUSIC_VIDEO_SCROLL_ID} className={`min-h-0 flex-1 max-md:flex-none md:overflow-auto md:p-6 ${selected ? 'p-4' : 'px-3 py-2'}`}>
         {!selected && bundleImportError && <Banner tone="error" size="md" title="Bundle not imported" className="mb-4">
           <p>{bundleImportError}</p>
           <p>{BUNDLE_SUPPORT_NOTE}</p>
@@ -666,24 +662,17 @@ export default function MusicVideo() {
           </p>
         )}
         {!selected && (loading || !routeProjectId || !!stageOnlyParam) && (
-          <div className="space-y-6">
-            <div className="flex flex-wrap items-center gap-2">
+          <div className="space-y-2 sm:space-y-3">
+            <LibraryToolbar searchLabel="Filter projects by name" placeholder="Filter by name…" query={nameQuery} onQueryChange={setNameQuery} sorts={MUSIC_VIDEO_SORTS} sort={sort} onSortChange={setSort}>
               <div role="group" aria-label="Filter projects by status" className="flex flex-wrap gap-2">
                 {MUSIC_VIDEO_STATUS_FILTERS.map(([value, label]) => (
                   <button key={value} type="button" aria-pressed={statusFilter === value} onClick={() => setStatusFilter(value)}
-                    className={`min-h-[44px] rounded border px-3 py-1.5 text-sm ${statusFilter === value ? 'border-port-accent bg-port-accent text-port-on-accent' : 'border-port-border hover:bg-port-card'}`}>
+                    className={`min-h-[44px] rounded border px-3 py-1.5 text-sm ${statusFilter === value ? 'border-port-accent bg-port-accent/15 text-port-accent' : 'border-port-border hover:bg-port-card'}`}>
                     {label}
                   </button>
                 ))}
               </div>
-              <label className="ml-auto flex items-center gap-2 text-sm text-port-text-muted" htmlFor="mv-project-sort">
-                Sort
-                <select id="mv-project-sort" value={sort} onChange={(e) => setSort(e.target.value)}
-                  className="min-h-[44px] rounded border border-port-border bg-port-bg px-2 py-1.5 text-sm text-port-text">
-                  {MUSIC_VIDEO_SORTS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-                </select>
-              </label>
-            </div>
+            </LibraryToolbar>
 
             {loading && (stageOnlyParam || !indexShown.current) ? (
               <div className="text-center py-8 text-sm text-port-text-muted">
@@ -694,7 +683,6 @@ export default function MusicVideo() {
                 projects={indexSummaries.items.filter((project) => matchesMusicVideoLibraryFilter(project, statusFilter))}
                 statusFilter={statusFilter}
                 nameQuery={nameQuery}
-                onNameQueryChange={setNameQuery}
                 summaries={indexSummaries}
                 catalogSync={catalogSync}
                 pickedVersion={pickedVersion}

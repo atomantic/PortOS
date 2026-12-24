@@ -40,6 +40,12 @@ import DailyLogSettingsPanel from './DailyLogSettingsPanel';
 const AUTOSAVE_DEBOUNCE_MS = 1500;
 const AUTOSAVE_MAX_WAIT_MS = 10000;
 
+// Why a draft has no AI narrative although a provider is set, by the server's `narrativeSkipped`.
+const NARRATIVE_SKIPPED = {
+  'provider-not-tool-free': 'the selected provider cannot run tool-free. Pick an API provider.',
+  'google-only': 'this day has only Google Calendar and Gmail events, which stay out of AI features.',
+};
+
 // Slim shape kept in the sidebar history list — full `content`/`segments`
 // would accumulate as the log grows and the sidebar never renders them.
 const toHistorySummary = (entry) => ({
@@ -687,9 +693,10 @@ export default function DailyLogTab() {
     if (!res) return;
     const applied = res.entry ? applyEntry(res.entry, requestDate) : true;
     if (res.drafted) {
-      if (res.narrativeSkipped === 'provider-not-tool-free') {
+      const skippedBecause = NARRATIVE_SKIPPED[res.narrativeSkipped];
+      if (skippedBecause) {
         const saved = applied ? 'Drafted from your timeline' : `Draft saved to ${formatDateFull(requestDate) || requestDate}`;
-        toast(`${saved} without an AI narrative: the selected provider cannot run tool-free. Pick an API provider.`, { icon: '🗓️' });
+        toast(`${saved} without an AI narrative: ${skippedBecause}`, { icon: '🗓️' });
       } else if (applied) {
         toast.success(res.usedLlm ? 'Drafted with AI narrative' : 'Drafted from your timeline');
       } else {

@@ -101,7 +101,7 @@ export default function GlobalConfigControls({ taskType, config, onUpdate, onTri
   const countOverrides = (...fields) => fields.filter((field) => activeFields.has(field)).length;
   const countMetadata = (...fields) => countOverrides(...fields.map((field) => `taskMetadata.${field}`));
   const dispatchFields = [
-    ...(SWARM_TASK_TYPES.has(taskType) ? ['swarmCount'] : []),
+    ...(SWARM_TASK_TYPES.has(taskType) ? ['swarmCount', 'swarmSinglePr'] : []),
     ...(BRANCHES_PER_AGENT_TASK_TYPES.has(taskType) ? ['branchesPerAgent'] : []),
     ...(LOG_TRIAGE_TASK_TYPES.has(taskType) ? LOG_TRIAGE_CAPS.map(({ field }) => field) : []),
     ...(DEPFREE_MODE_TASK_TYPES.has(taskType) ? ['depfreeMode'] : []),

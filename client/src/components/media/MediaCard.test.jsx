@@ -248,6 +248,21 @@ describe('MediaCard', () => {
     expect(onRemix).toHaveBeenCalledWith(videoItem);
   });
 
+  it('omits Remix for a video that no model made from a prompt, and keeps Continue', () => {
+    render(
+      <MediaCard
+        item={{ ...imageItem, kind: 'video', key: 'video:cut', id: 'cut', filename: 'cut.mp4', prompt: 'Timeline: Example', modelId: 'timeline' }}
+        onRemix={vi.fn()}
+        onContinue={vi.fn()}
+        showCollectionMenu={false}
+        showMoodBoardMenu={false}
+      />
+    );
+    expect(screen.getByRole('button', { name: /Continue/ })).toBeInTheDocument();
+    openMoreMenu();
+    expect(screen.queryByRole('menuitem', { name: /Remix/i })).toBeNull();
+  });
+
   it('omits Remix when no handler is provided — including for videos', () => {
     render(
       <MediaCard

@@ -450,7 +450,10 @@ export const mediaSketchSaveSchema = z.object({
 // GET /api/media/annotations accepts one key or a repeated keys query param.
 const annotationKeySchema = z.string().refine(isValidAnnotationKey, 'Invalid annotation key');
 export const mediaAnnotationsQuerySchema = z.object({
-  kind: z.enum(ANNOTATION_KINDS).optional(),
+  kind: z.union([
+    z.enum(ANNOTATION_KINDS).transform(kind => [kind]),
+    z.array(z.enum(ANNOTATION_KINDS)).min(1).max(ANNOTATION_KINDS.length),
+  ]).optional(),
   keys: z.union([
     annotationKeySchema.transform(key => [key]),
     z.array(annotationKeySchema).min(1).max(100),

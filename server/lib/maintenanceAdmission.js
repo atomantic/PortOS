@@ -40,6 +40,8 @@ export const maintenanceJournalSchema = z.object({
 export const maintenanceBeginSchema = z.object({ reason: z.string().trim().min(1).max(500) }).strict();
 export const maintenanceResumeSchema = z.object({ id: z.string().uuid(), revision: z.number().int().positive() }).strict();
 export const isMaintenanceHold = err => ['MAINTENANCE_HELD', 'MAINTENANCE_UNAVAILABLE'].includes(err?.code);
+// The same error codes also refuse for other reasons (low disk); only a hold is worth waiting out.
+export const refusedByHold = (admission, err) => isMaintenanceHold(err) && admission.held();
 const AGENT_DISK_HEADROOM_BYTES = 1024 ** 3;
 // Well past a writer's own lock patience (~500 ms of retries), so an older lock
 // is a crashed or wedged writer rather than one mid-publication.
