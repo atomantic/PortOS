@@ -22,6 +22,7 @@ vi.mock('./writersRoom/filmTakeUsage.js', async () => ({ ...await vi.importActua
 vi.mock('./mediaAssetIndex/db.js', () => ({ listGalleryImageRefs: async () => state.images }));
 vi.mock('./musicVideo/projects/projects.js', () => ({
   listProjects: async () => (state.tables.music_video_projects || []).map(({ data }) => data),
+  listProjectNames: async () => (state.tables.music_video_projects || []).map(({ id, title }) => ({ id, name: title })),
   mutateProjectRecord: async () => {}, withProjectMediaMutation: (fn) => fn({}),
 }));
 vi.mock('./musicVideo/requireProject.js', () => ({ requireProject: async () => ({}) }));
@@ -121,6 +122,23 @@ describe('unused media', () => {
       projects: [{ id: 'music-video:mv-1', label: 'Music video', title: 'Example Song', count: 2 }],
     });
     expect((await summarizeUnusedMedia()).unlinked.count).toBe(2);
+  });
+
+  it('names the project an unplaced render was made for, and links to it while it exists', async () => {
+    state.images = ['filed.png', 'of-deleted.png', 'of-film.png', 'stray.png'];
+    state.tables.music_video_projects = [musicVideo({ scenes: [] })];
+    state.works = [{ id: 'wr-1', title: 'Example Film', mediaCollectionId: 'col-film' }];
+    state.collections = [
+      { id: 'mvc-mv-1', name: 'Music video: Example Song', items: [{ kind: 'image', ref: 'filed.png' }] },
+      { id: 'mvc-mv-gone', name: 'Music video: Deleted Song', items: [{ kind: 'image', ref: 'of-deleted.png' }] },
+      { id: 'col-film', name: 'Example Film', source: 'auto', items: [{ kind: 'image', ref: 'of-film.png' }] },
+    ];
+    const { describe: note } = await unusedMediaScope({ use: 'unlinked' });
+    const filed = { role: null, state: 'filed', by: null };
+    expect(note('image:filed.png')).toEqual([{ ...filed, label: 'Music video', title: 'Example Song', href: '/music-video/mv-1/assets' }]);
+    expect(note('image:of-deleted.png')).toEqual([{ ...filed, label: 'Music video', title: 'Deleted Song', href: null }]);
+    expect(note('image:of-film.png')).toEqual([{ ...filed, label: 'Film', title: 'Example Film', href: '/film/wr-1' }]);
+    expect(note('image:stray.png')).toEqual([]);
   });
 });
 

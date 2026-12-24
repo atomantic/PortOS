@@ -3,9 +3,10 @@
  *
  * Built on the usage index (mediaUsage.js). `replaced` is media a project still lists as an earlier or
  * rejected take (mediaUsageCandidates.js) while nothing uses it; `unlinked` is media no record names at
- * all; `unused` is both. A finished film, timeline or stitched video is an output, so it is never listed,
- * and neither is media an undecided shot may still pick, a queued job reads or the user filed in their own
- * collection (or as a voice avatar).
+ * all, though the project it was rendered for may have it in its own collection; `unused` is both. A
+ * finished film, timeline or stitched video is an output, so it is never listed, and neither is media an
+ * undecided shot may still pick, a queued job reads or the user filed in their own collection (or as a
+ * voice avatar).
  *
  * `project` is `<source>:<id>` (`music-video:<id>`, `film:<id>`, `catalog:<id>`…) and keeps the takes of that
  * record plus the unlinked media in its own collection.
@@ -74,23 +75,20 @@ export async function isStillUnused(key, unused) {
   return !held.includes(key);
 }
 
-/** The keys in the collection that belongs to `project`, for the media a render filed there but no shot kept. */
-async function projectCollectionKeys(project, collections) {
-  const owned = await collectionProjects(collections);
-  return owned.filter((row) => row.project === project).flatMap((row) => row.keys);
-}
-
-/** `[{ project, label, title, keys }]` for each music video and film collection. */
+/** `[{ project, label, title, href, keys }]` for each music video and film collection. A deleted music video keeps its collection, with no page to link to. */
 async function collectionProjects(collections) {
-  const { writersRoomStore } = await import('./writersRoom/store.js');
-  const works = new Map((await writersRoomStore().listWorks()).filter((work) => work.mediaCollectionId).map((work) => [work.mediaCollectionId, work]));
+  const [{ writersRoomStore }, { listProjectNames }] = await Promise.all([import('./writersRoom/store.js'), import('./musicVideo/projects/projects.js')]);
+  const [allWorks, musicVideos] = await Promise.all([writersRoomStore().listWorks(), listProjectNames()]);
+  const works = new Map(allWorks.filter((work) => work.mediaCollectionId).map((work) => [work.mediaCollectionId, work]));
+  const live = new Set(musicVideos.map(({ id }) => id));
   return collections.flatMap((collection) => {
     const musicVideo = MUSIC_VIDEO_COLLECTION.exec(collection.id)?.[1];
     const work = works.get(collection.id);
     if (!musicVideo && !work) return [];
-    return [{ keys: collectionKeys(collection),
-      ...(musicVideo ? { project: `music-video:${musicVideo}`, label: 'Music video', title: collection.name.replace(/^Music video: /, '') }
-        : { project: `film:${work.id}`, label: 'Film', title: work.title || null }) }];
+    return [{ keys: new Set(collectionKeys(collection)),
+      ...(musicVideo ? { project: `music-video:${musicVideo}`, label: 'Music video', title: collection.name.replace(/^Music video: /, ''),
+        href: live.has(musicVideo) ? `/music-video/${encodeURIComponent(musicVideo)}/assets` : null }
+        : { project: `film:${work.id}`, label: 'Film', title: work.title || null, href: `/film/${encodeURIComponent(work.id)}` }) }];
   });
 }
 
@@ -98,10 +96,11 @@ async function collectionProjects(collections) {
 export async function unusedMediaScope({ use, project }) {
   const unused = await readUnusedMedia();
   if (!unused) return { mediaKeys: new Set(), describe: () => null };
-  const describe = (key) => describeUnused(unused, key);
+  const owners = await collectionProjects(unused.collections);
+  const describe = (key) => describeUnused(unused, owners, key);
   if (project) {
     const replaced = use === 'unlinked' ? [] : unused.replacedKeys.filter((key) => unused.places(key).some((place) => projectKey(place) === project));
-    const unlinked = use === 'replaced' ? [] : (await projectCollectionKeys(project, unused.collections)).filter(unused.isUnlinked);
+    const unlinked = use === 'replaced' ? [] : owners.filter((owner) => owner.project === project).flatMap(({ keys }) => [...keys]).filter(unused.isUnlinked);
     return { mediaKeys: new Set([...replaced, ...unlinked]), describe };
   }
   if (use === 'replaced') return { mediaKeys: new Set(unused.replacedKeys), describe };
@@ -110,8 +109,11 @@ export async function unusedMediaScope({ use, project }) {
 
 const videoRow = (videos, key) => videos.find((row) => `video:${row.id}` === key);
 
-/** What a card says about an unused file: where it was a take, and the picture or clip used there now. */
-function describeUnused(unused, key) {
+/** What a card says about an unused file: where it was a take and the picture or clip used there now, or else the project it was rendered for. */
+function describeUnused(unused, owners, key) {
+  if (unused.isUnlinked(key)) {
+    return owners.filter(({ keys }) => keys.has(key)).map(({ label, title, href }) => ({ label, title, role: null, href, state: 'filed', by: null }));
+  }
   return unused.places(key).filter((place) => place.state !== 'kept').map(({ label, title, role, href, state, by }) => {
     const thumbnail = by?.startsWith('video:') ? videoRow(unused.videos, by)?.thumbnail : null;
     return { label, title, role, href, state, by: by && by !== key ? {

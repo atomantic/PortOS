@@ -8,7 +8,7 @@ import { useStickyTopOffset } from '../../../hooks/useStickyTopOffset';
 const GROUPS = [
   { id: 'unused', label: 'All unused', of: ({ replaced, unlinked }) => ({ count: replaced.count + unlinked.count, bytes: replaced.bytes + unlinked.bytes }) },
   { id: 'replaced', label: 'Other takes', title: 'Takes of a shot, panel or sheet that now uses another one', of: ({ replaced }) => replaced },
-  { id: 'unlinked', label: 'In no project', title: 'Files that no project, storyboard, catalog item or collection of yours holds', of: ({ unlinked }) => unlinked },
+  { id: 'unlinked', label: 'Never placed', title: 'Files that no shot, panel, sheet or collection of yours holds. Each card names the project the file was made for', of: ({ unlinked }) => unlinked },
 ];
 
 /** Media History's cleanup bar: which unused files to list, for which project, and deleting the picked ones. `cleanup` is `useUnusedMedia()`. */
