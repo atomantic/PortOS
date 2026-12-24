@@ -23,6 +23,7 @@ vi.mock('../../services/apiGoals.js', () => ({
   updateGoal: vi.fn(() => Promise.resolve({})),
   completeGoalMilestone: vi.fn(),
   updateGoalTodo: vi.fn(),
+  updateMilestoneTask: vi.fn(),
   linkGoalActivity: vi.fn(),
   updateGoalMilestone: vi.fn(),
   deleteGoalMilestone: vi.fn(),
@@ -43,7 +44,7 @@ vi.mock('../../services/apiAppShell.js', async (importOriginal) => ({
 }));
 
 import toast from '../ui/Toast';
-import { addGoalMilestone, checkInGoal, completeGoalMilestone, deleteGoal, deleteGoalMilestone, updateGoalMilestone, updateGoalTodo, linkGoalActivity, scheduleGoalTimeBlocks, updateGoal, generateGoalPhases, decomposeGoal } from '../../services/apiGoals.js';
+import { addGoalMilestone, checkInGoal, completeGoalMilestone, deleteGoal, deleteGoalMilestone, updateGoalMilestone, updateGoalTodo, updateMilestoneTask, linkGoalActivity, scheduleGoalTimeBlocks, updateGoal, generateGoalPhases, decomposeGoal } from '../../services/apiGoals.js';
 import { getActivities } from '../../services/apiMeatspace.js';
 import { getCalendarAccounts } from '../../services/apiCalendar.js';
 import { __resetInstanceFeatureCache } from '../../hooks/useInstanceFeatures.js';
@@ -782,4 +783,25 @@ describe('GoalDetailPanel unsaved edits guard (#24350)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Discard' }));
     expect(screen.queryByRole('button', { name: 'Save' })).not.toBeInTheDocument();
   });
+});
+
+it('corrects a task of a milestone in place, with the keyboard going to the form and back', async () => {
+  const task = { id: 't1', title: 'Mesure', status: 'pending', priority: 'low', estimateMinutes: 30 };
+  const milestone = { id: 'm1', title: 'Prepare', tasks: [task] };
+  const goal = { ...baseGoal, updatedAt: '2026-01-01T00:00:00.000Z', milestones: [milestone] };
+  updateMilestoneTask.mockImplementation(async (_goal, _milestone, _task, data) => ({
+    ...goal, updatedAt: '2026-01-02T00:00:00.000Z', milestones: [{ ...milestone, tasks: [{ ...task, ...data }] }],
+  }));
+  const user = userEvent.setup();
+  await renderPanel(goal);
+  await pressControl(user, screen.getByRole('button', { name: 'Edit task Mesure' }));
+  const title = screen.getByLabelText('Title');
+  expect(title).toHaveFocus();
+  await user.clear(title);
+  await user.type(title, 'Measure');
+  await user.selectOptions(screen.getByLabelText('Priority'), 'high');
+  await user.clear(screen.getByLabelText('Estimate (minutes)'));
+  await pressControl(user, screen.getByRole('button', { name: 'Save' }));
+  expect(updateMilestoneTask).toHaveBeenCalledExactlyOnceWith('g-1', 'm1', 't1', { title: 'Measure', priority: 'high', estimateMinutes: null });
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Edit task Measure' })).toHaveFocus());
 });

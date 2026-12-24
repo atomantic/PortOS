@@ -220,6 +220,9 @@ export const updateTodoInputSchema = z.object({
   estimateMinutes: z.number().int().min(1).max(14400).nullable().optional()
 });
 
+/** The state of a milestone task has its own route. */
+export const updateMilestoneTaskInputSchema = updateTodoInputSchema.omit({ status: true });
+
 // --- Goal Progress Percentage Schema ---
 
 export const updateProgressSchema = z.object({

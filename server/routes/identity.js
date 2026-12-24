@@ -9,6 +9,7 @@ import {
   updateGoalInputSchema,
   addMilestoneInputSchema,
   updateMilestoneInputSchema,
+  updateMilestoneTaskInputSchema,
   addProgressEntrySchema,
   linkActivityInputSchema,
   linkCalendarInputSchema,
@@ -320,6 +321,16 @@ router.post('/goals/:id/decompose', asyncHandler(async (req, res) => {
 router.post('/goals/:id/accept-decomposition', asyncHandler(async (req, res) => {
   const data = validateRequest(acceptDecompositionInputSchema, req.body);
   const goal = await identityService.acceptGoalDecomposition(req.params.id, data.milestones);
+  res.json(goal);
+}));
+
+// PUT /api/digital-twin/identity/goals/:id/milestones/:milestoneId/tasks/:taskId — Change a task's title, priority or estimate
+router.put('/goals/:id/milestones/:milestoneId/tasks/:taskId', asyncHandler(async (req, res) => {
+  const data = validateRequest(updateMilestoneTaskInputSchema, req.body);
+  const goal = await identityService.updateMilestoneTask(req.params.id, req.params.milestoneId, req.params.taskId, data);
+  if (!goal) {
+    throw new ServerError('Goal, milestone, or task not found', { status: 404, code: 'NOT_FOUND' });
+  }
   res.json(goal);
 }));
 

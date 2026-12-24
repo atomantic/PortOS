@@ -26,6 +26,7 @@ vi.mock('../services/identity.js', async (importOriginal) => ({
   updateTodo: vi.fn(),
   deleteTodo: vi.fn(),
   completeMilestoneTask: vi.fn(),
+  updateMilestoneTask: vi.fn(),
   checkInGoal: vi.fn(),
 }));
 vi.mock('../services/tracks/index.js', () => ({ listTrackSummaries: async () => [{ id: 't1', title: 'Example track', audioFilename: 't1.mp3', createdAt: '2026-02-01T10:00:00.000Z' }] }));
@@ -61,6 +62,7 @@ describe('/api/digital-twin/identity goals', () => {
     { method: 'addTodo', request: () => request(app).post(`${BASE}/goals/g1/todos`).send({ title: 'Task' }), invalid: () => request(app).post(`${BASE}/goals/g1/todos`).send({ title: '' }), status: 201 },
     { method: 'updateTodo', request: () => request(app).put(`${BASE}/goals/g1/todos/t1`).send({ status: 'done' }), invalid: () => request(app).put(`${BASE}/goals/g1/todos/t1`).send({ status: 'invalid' }), status: 200 },
     { method: 'deleteTodo', request: () => request(app).delete(`${BASE}/goals/g1/todos/t1`), status: 200 },
+    { method: 'updateMilestoneTask', request: () => request(app).put(`${BASE}/goals/g1/milestones/m1/tasks/t1`).send({ title: 'Measure', priority: 'high', estimateMinutes: null }), invalid: () => request(app).put(`${BASE}/goals/g1/milestones/m1/tasks/t1`).send({ title: '' }), status: 200 },
     { method: 'completeMilestoneTask', request: () => request(app).put(`${BASE}/goals/g1/milestones/m1/tasks/t1/complete`), status: 200 },
   ];
 

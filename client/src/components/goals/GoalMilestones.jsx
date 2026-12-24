@@ -4,6 +4,7 @@ import LimitedTextarea, { isTextOverLimit } from '../ui/LimitedTextarea.jsx';
 import InlineConfirmRow from '../ui/InlineConfirmRow';
 import { useConfirmDelete } from '../../hooks/useConfirmDelete';
 import useSwapFocus from '../../hooks/useSwapFocus.js';
+import GoalTaskForm from './GoalTaskForm';
 import { PRIORITY_BADGE } from './goalConstants';
 import { formatDateNumeric, plural } from '../../lib/formatters';
 
@@ -44,12 +45,15 @@ function MilestoneForm({ milestone, saving, titleRef, onSave, onCancel }) {
 }
 
 export default function GoalMilestones({
-  goal, newMilestone, setNewMilestone, handleAddMilestone, handleUpdateMilestone, handleDeleteMilestone, handleCompleteMilestone,
+  goal, newMilestone, setNewMilestone, handleAddMilestone, handleUpdateMilestone, handleUpdateMilestoneTask, handleDeleteMilestone, handleCompleteMilestone,
   handleCompleteMilestoneTask, milestoneSubmitting, milestoneActions, pendingActions
 }) {
   const [editingId, setEditingId] = useState(null);
   const [lastEditedId, setLastEditedId] = useState(null);
   const editRef = useSwapFocus(editingId);
+  const [editingTaskId, setEditingTaskId] = useState(null);
+  const [lastEditedTaskId, setLastEditedTaskId] = useState(null);
+  const taskRef = useSwapFocus(editingTaskId);
   const newTitleRef = useSwapFocus(goal.milestones?.length ?? 0);
   const { isConfirming, requestDelete, cancelDelete, confirmDelete } = useConfirmDelete();
 
@@ -147,6 +151,17 @@ export default function GoalMilestones({
                 <div className="pl-6 space-y-0.5">
                   {ms.tasks.map(task => {
                     const done = task.status === 'done';
+                    if (editingTaskId === task.id) return (
+                      <GoalTaskForm
+                        key={task.id}
+                        task={task}
+                        label={`Edit task ${task.title}`}
+                        titleRef={taskRef}
+                        saving={pendingActions?.has(`edit-task:${task.id}`)}
+                        onSave={async (data) => { if (await handleUpdateMilestoneTask(ms.id, task.id, data)) setEditingTaskId(null); }}
+                        onCancel={() => setEditingTaskId(null)}
+                      />
+                    );
                     return (
                       <div key={task.id} className="flex items-center gap-1.5 text-[11px]">
                         <button
@@ -162,7 +177,7 @@ export default function GoalMilestones({
                         >
                           {done && <Check className="w-2.5 h-2.5" />}
                         </button>
-                        <span className={`flex-1 min-w-0 truncate text-port-text-muted ${done ? 'line-through' : ''}`}>
+                        <span className={`flex-1 min-w-0 wrap-anywhere text-port-text-muted ${done ? 'line-through' : ''}`}>
                           {task.title}
                         </span>
                         {task.estimateMinutes != null && (
@@ -171,6 +186,16 @@ export default function GoalMilestones({
                         <span className={`shrink-0 px-1 rounded ${PRIORITY_BADGE[task.priority] || PRIORITY_BADGE.medium}`}>
                           {task.priority || 'medium'}
                         </span>
+                        <button
+                          ref={task.id === lastEditedTaskId ? taskRef : undefined}
+                          type="button"
+                          onClick={() => { setEditingTaskId(task.id); setLastEditedTaskId(task.id); }}
+                          aria-label={`Edit task ${task.title}`}
+                          title="Edit"
+                          className={`${ICON_BUTTON} hover:text-port-text`}
+                        >
+                          <Pencil className="w-3 h-3" />
+                        </button>
                       </div>
                     );
                   })}

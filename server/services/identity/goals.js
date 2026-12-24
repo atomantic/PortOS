@@ -921,6 +921,20 @@ export async function acceptGoalDecomposition(goalId, milestones) {
   });
 }
 
+/** Change the title, priority or estimate of a milestone task. Resolves the goal, or null when any of the three is gone. */
+export async function updateMilestoneTask(goalId, milestoneId, taskId, updates) {
+  return editGoals(goals => {
+    const goal = goals.goals.find(g => g.id === goalId);
+    const task = goal?.milestones?.find(m => m.id === milestoneId)?.tasks?.find(t => t.id === taskId);
+    if (!task) return null;
+    for (const key of ['title', 'priority', 'estimateMinutes']) {
+      if (updates[key] !== undefined) task[key] = updates[key];
+    }
+    goal.updatedAt = goals.updatedAt = new Date().toISOString();
+    return goal;
+  });
+}
+
 // Toggles a milestone task's done state (mirrors updateTodo's done/pending flip).
 export async function completeMilestoneTask(goalId, milestoneId, taskId) {
   return editGoals(goals => {
