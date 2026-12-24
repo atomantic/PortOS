@@ -519,6 +519,9 @@ export async function analyzeTraits(providerId, model, forceReanalyze = false) {
   if (parsedTraits.error) {
     return parsedTraits;
   }
+  // Without one usable section, a write would only put a new date on the old
+  // traits (federation merges newer-wins on that stamp).
+  if (Object.keys(mergeTraits({}, parsedTraits)).length === 0) return { error: UNREADABLE_REPLY };
 
   // Save to meta, keeping stored sections the answer omitted or got wrong
   let traits;
