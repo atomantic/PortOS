@@ -210,6 +210,8 @@ export default function MediaHistory() {
     && !use && !hiddenOnly && !query && !collectionId && !favoritesOnly && !ratingFilter && !videoSizeOverBytes;
   const page = useGalleryPage(galleryFilters, { media: true, preserveLoadedOnRefresh: true, revision: annotationRevision, paused: (favoritesOnly || !!ratingFilter) && annotationSaves > 0 });
   const { loading, counts, refresh } = page;
+  // For an empty list only.
+  const onlyHiddenMatch = !use && !hiddenOnly && page.hiddenTotal > 0;
   const items = useMemo(() => page.items.map(normalizeMediaRow), [page.items]);
   const dropPick = useCallback((item) => {
     setComparePickedItems((picks) => picks.filter((pick) => pick.key !== item.key));
@@ -750,7 +752,9 @@ export default function MediaHistory() {
         <ListLoadError what={pageLabel} error={{ message: page.error }} onRetry={page.retry} />
       ) : items.length === 0 ? (
         <div className="bg-port-card border border-port-border rounded-xl p-8 text-center text-gray-500 text-sm">
-          {query.trim()
+          {onlyHiddenMatch
+            ? 'Everything that matches is hidden.'
+            : query.trim()
             ? <>No matches for <span className="text-gray-300">"{query}"</span>.</>
             : use
               ? 'No unused files here.'
@@ -771,6 +775,11 @@ export default function MediaHistory() {
               : filter === 'image'
                 ? <>No images yet. <Link to="/media/image" className="text-port-accent hover:underline">Generate one →</Link></>
                 : <>Nothing here yet. Try <Link to="/media/image" className="text-port-accent hover:underline">Image</Link> or <Link to="/media/video" className="text-port-accent hover:underline">Video</Link>.</>}
+          {onlyHiddenMatch && (
+            <button type="button" onClick={() => setFilters({ hidden: '1' })} className="block mx-auto mt-3 port-btn port-btn-secondary">
+              Show hidden ({page.hiddenTotal})
+            </button>
+          )}
           {hasFilters && (
             <button
               type="button"

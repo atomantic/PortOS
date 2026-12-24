@@ -314,6 +314,14 @@ describe('hidden media (#26846)', () => {
     await waitFor(() => expect(filterChip()).toBeNull());
   });
 
+  it('says that only hidden items match a search, and shows them', async () => {
+    openTracked('/media/history?q=Picture+2');
+    expect(await screen.findByText('Everything that matches is hidden.')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Show hidden (1)' }));
+    expect(await screen.findByRole('button', { name: 'Picture 2' })).toBeInTheDocument();
+    expect(currentLocation().searchParams.get('q')).toBe('Picture 2');
+  });
+
   it('counts within the search, and is not offered in the Unused list', async () => {
     openTracked('/media/history?q=Picture+1&hidden=1');
     await waitFor(() => expect(filterChip()).toHaveTextContent('Hidden (0)'));
