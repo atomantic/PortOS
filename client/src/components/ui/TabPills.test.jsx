@@ -236,6 +236,7 @@ describe('TabPills — mobileCompact icon row', () => {
     const rightArrow = screen.getByRole('button', { name: 'Scroll tabs right' });
     expect(rightArrow).toHaveClass('min-w-[44px]', 'min-h-[44px]');
     expect(rightArrow).not.toHaveClass('sm:hidden');
+    expect(rightArrow).toHaveAttribute('tabindex', '-1');
     await user.click(rightArrow);
     expect(scrollBy).toHaveBeenCalledWith({ left: 240, behavior });
 

@@ -1,6 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { useState } from 'react';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { compileSongSynth } from '../../../../../server/lib/songSynth/songSynthLanguage.js';
 import { readStudio, writeStudio } from '../../../../../server/lib/songSynth/songSynthStudio.js';
 import { busValue } from '../../../../../server/lib/songSynth/songSynthEngine.js';
@@ -156,4 +157,16 @@ it('performs, records and resets mix-group linked controls', () => {
   expect(next.groups[0].automation.buslpf.points[0][1]).toBe(3500);
   click('Discard / reset');
   expect(controls.setGroupRemix).toHaveBeenLastCalledWith(0, null);
+});
+
+it('hands the keyboard on when a linked control or its last target goes away', async () => {
+  const user = userEvent.setup();
+  setup();
+  click('Add linked control');
+  click('Link target');
+  const press = async (button) => { act(() => button.focus()); await user.keyboard('{Enter}'); };
+  await press(screen.getAllByText('Unlink')[1]);
+  expect(screen.getByText('Link target')).toHaveFocus();
+  await press(screen.getByText('Remove control'));
+  expect(screen.getByText('Add linked control')).toHaveFocus();
 });

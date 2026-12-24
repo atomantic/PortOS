@@ -5,6 +5,7 @@ import { automationValue } from '../../../../../server/lib/songSynth/songSynthEn
 import { FIELD_CLASS, GHOST_BTN } from '../designerStyles';
 import { barIndex, barTime } from './scoreLanes';
 import DraftNumber from '../../ui/DraftNumber';
+import StudioButton from './StudioButton';
 import { defaultValue } from './SynthControls';
 
 export function playheadBar(score, controls) {
@@ -114,10 +115,10 @@ export default function MotionEditor({ data = {}, onChange, score, playing, cont
       {lane.shape === 'bezier' && number('Handle', tension, 0, 1, (v) => put(at, value, true, v))}
     </div>
     <div className="flex flex-wrap items-center gap-2">
-      <button type="button" className={GHOST_BTN} disabled={!index} onClick={() => select(index - 1)}>Previous point</button>
+      <StudioButton off={!index} onClick={() => select(index - 1)}>Previous point</StudioButton>
       {index + 1} / {points.length}
-      <button type="button" className={GHOST_BTN} disabled={index + 1 >= points.length} onClick={() => select(index + 1)}>Next point</button>
-      <button type="button" className={GHOST_BTN} disabled={points.length <= 1} onClick={() => update({ points: points.filter((_, i) => i !== index) })}>Delete point</button>
+      <StudioButton off={index + 1 >= points.length} onClick={() => select(index + 1)}>Next point</StudioButton>
+      <StudioButton off={points.length <= 1} onClick={() => update({ points: points.filter((_, i) => i !== index) })}>Delete point</StudioButton>
       <button type="button" className={GHOST_BTN} onClick={() => { const next = { ...data }; delete next[name]; onChange(next); }}>Clear {name}</button>
     </div>
     {!expression && <div>

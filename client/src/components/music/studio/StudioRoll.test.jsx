@@ -242,3 +242,40 @@ it('keeps the keyboard on Add lane and opens the new lane once the song has it',
   expect(screen.getByLabelText('Edit lane')).toHaveValue('Keys');
   expect(add).toHaveFocus();
 });
+
+it('keeps the keyboard in the studio when the pressed button removes itself or has nothing left to do', async () => {
+  const user = userEvent.setup();
+  const source = 'export default song({ bpm:120, bars:1 }, { lead:note("c4") });';
+  const score = validateSynthScore({ score: compileSongSynth(source) }, source).engineScore;
+  const { container } = render(<StudioRoll source={source} score={score} focusLane="lead" onChange={vi.fn()} />);
+  container.querySelectorAll('details').forEach((details) => { details.open = true; });
+  const press = async (button) => { act(() => button.focus()); await user.keyboard('{Enter}'); };
+  const named = (name) => screen.getAllByRole('button', { name })[0];
+
+  fireEvent.change(screen.getByLabelText('attack'), { target: { value: '0.2' } });
+  await press(named('Reset attack'));
+  expect(screen.getByLabelText('attack')).toHaveFocus();
+
+  const typed = screen.getByLabelText('attack value');
+  await user.clear(typed);
+  await user.type(typed, '0.3{Enter}');
+  expect(typed).toHaveFocus();
+  expect(screen.getByLabelText('attack')).toHaveValue('0.3');
+
+  await press(named('Add route'));
+  await press(named('Remove route'));
+  expect(named('Add route')).toHaveFocus();
+
+  await user.type(screen.getByLabelText('Instrument name'), 'Example');
+  await press(named('Save instrument locally'));
+  expect(named('Save instrument locally')).toHaveFocus();
+
+  await press(named('Delete point'));
+  expect(named('Delete point')).toHaveFocus();
+  expect(named('Delete point')).toHaveAttribute('aria-disabled', 'true');
+
+  await press(named('Use Chimera voice'));
+  expect(screen.getByLabelText(/^Lyrics/)).toHaveFocus();
+  await press(named('Detach sample'));
+  expect(named('Use Chimera voice')).toHaveFocus();
+});

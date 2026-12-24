@@ -2,9 +2,9 @@
 
 import { GHOST_BTN, PRIMARY_BTN } from '../designerStyles';
 
-export default function StudioButton({ off = false, primary = false, onClick, children }) {
+export default function StudioButton({ ref, off = false, primary = false, onClick, children }) {
   return (
-    <button type="button" aria-disabled={off || undefined} className={primary ? PRIMARY_BTN : GHOST_BTN} onClick={off ? undefined : onClick}>
+    <button ref={ref} type="button" aria-disabled={off || undefined} className={primary ? PRIMARY_BTN : GHOST_BTN} onClick={off ? undefined : onClick}>
       {children}
     </button>
   );

@@ -3,6 +3,7 @@ import { SONG_SYNTH_WAVES, SONG_SYNTH_DRUMS, SONG_SYNTH_VOICE_CONTROLS, SONG_SYN
 import { readStudio, writeStudio, STUDIO_CURVE_NAMES } from '../../../../../server/lib/songSynth/songSynthStudio.js';
 import { vocalNotes } from '../../../../../server/lib/songSynth/songSynthVocal.js';
 import { midiNoteName } from '../../../lib/pianoKeyboard';
+import useSwapFocus from '../../../hooks/useSwapFocus';
 import DraftNumber from '../../ui/DraftNumber';
 import { FIELD_CLASS, GHOST_BTN } from '../designerStyles';
 import MotionEditor from './MotionEditor';
@@ -68,6 +69,7 @@ function LayerEditor({ source, score, performed, layer, patch, settings, apply, 
   const [phrase, focus] = useState(null);
   const [grid, snap] = useState(4);
   const [ghost, show] = useState('');
+  const saveRef = useSwapFocus(draft.punches?.length);
   const discard = () => { setDraft(patch); changeGlobal({}); pick(null); };
   const setWritten = useStudioSource(source, (own) => { if (!own) { discard(); focus(null); } });
   const commit = (next, carrier) => { setDraft(next); setWritten(apply(next, global, carrier)); };
@@ -244,7 +246,7 @@ function LayerEditor({ source, score, performed, layer, patch, settings, apply, 
       <div className="sticky bottom-0 z-10 flex flex-wrap items-center gap-2 bg-port-bg py-2">
         {invalidSlice && <p role="alert">Move the sample end after its start.</p>}
         {vocalError && <p role="alert">{vocalError}</p>}
-        <StudioButton primary off={blocked || !dirty || !!vocalError || invalidSlice} onClick={() => commit(draft)}>Apply to song</StudioButton>
+        <StudioButton ref={saveRef} primary off={blocked || !dirty || !!vocalError || invalidSlice} onClick={() => commit(draft)}>Apply to song</StudioButton>
         {dirty && <span>Apply before switching layers or revising.</span>}
         <StudioButton off={!dirty} onClick={discard}>Discard draft</StudioButton>
         <StudioButton off={blocked} onClick={() => { discard(); apply(null); }}>Reset layer edits</StudioButton>

@@ -263,7 +263,7 @@ export default function DawSunoDrawer({ open, onClose, session, live, flush, onE
   );
 
   return (
-    <Drawer open={open} onClose={busy ? () => setCloseRefused((times) => times + 1) : onClose} title="Suno" subtitle={session.title} size="md">
+    <Drawer open={open} onClose={busy ? () => setCloseRefused((times) => times + 1) : onClose} closeLabel="Close Suno" title="Suno" subtitle={session.title} size="md">
       <div className="space-y-5 text-sm text-gray-300">
         {!besideImport && status}
 

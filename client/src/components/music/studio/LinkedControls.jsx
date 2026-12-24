@@ -1,6 +1,8 @@
 import { useState } from 'react';
 import { GROUP_CONTROLS, LIVE_EFFECTS } from '../../../../../server/lib/songSynth/songSynthPerformance.js';
+import useSwapFocus from '../../../hooks/useSwapFocus';
 import { FIELD_CLASS, GHOST_BTN } from '../designerStyles';
+import StudioButton from './StudioButton';
 
 const partIndex = (parts, target) => parts.findIndex((p) => p.name === target.track && p.layer === target.layer);
 const field = FIELD_CLASS + ' min-w-0 max-w-full';
@@ -14,6 +16,8 @@ export function EffectChoice({ value, onChange, label, specs = LIVE_EFFECTS }) {
 export default function LinkedControls({ parts, groups = [], index, macros, change, move, disabled, editing }) {
   const [opened, open] = useState(-1);
   const [positions, setPositions] = useState({});
+  const linkRef = useSwapFocus(macros[opened]?.targets.length);
+  const addRef = useSwapFocus(macros.length);
   const layerTarget = (i, key) => ({ track: parts[i].name, layer: parts[i].layer, key, low: LIVE_EFFECTS[key].min, high: LIVE_EFFECTS[key].max });
   const groupTarget = (g, key) => {
     const safeKey = Object.hasOwn(GROUP_CONTROLS, key) ? key : 'buslpf';
@@ -61,23 +65,22 @@ export default function LinkedControls({ parts, groups = [], index, macros, chan
                   <input type="number" className={field} step="any" {...{ min, max }} value={t[end]}
                     onChange={(e) => edit(k, { [end]: e.target.value === '' ? '' : Number(e.target.value) })} />
                 </label>)}
-                <button className={GHOST_BTN} type="button" disabled={targets.length === 1}
-                  onClick={() => replace(i, { targets: targets.filter((_, j) => j !== k) })}>Unlink</button>
+                <StudioButton off={targets.length === 1} onClick={() => replace(i, { targets: targets.filter((_, j) => j !== k) })}>Unlink</StudioButton>
               </div>;
             })}
             <div className="flex flex-wrap gap-2">
-              <button type="button" className={GHOST_BTN} disabled={targets.length >= 16}
-                onClick={() => replace(i, { targets: [...targets, layerTarget(index, 'width')] })}>Link target</button>
+              <StudioButton ref={opened === i ? linkRef : undefined} off={targets.length >= 16}
+                onClick={() => replace(i, { targets: [...targets, layerTarget(index, 'width')] })}>Link target</StudioButton>
               <button type="button" className={GHOST_BTN} onClick={() => change(macros.filter((_, j) => i !== j))}>Remove control</button>
             </div>
           </fieldset>
         </details>
       </div>;
     })}
-    <button type="button" className={GHOST_BTN} disabled={!editing || macros.length >= 16}
+    <StudioButton ref={addRef} off={!editing || macros.length >= 16}
       onClick={() => {
         open(macros.length);
         change([...macros, { name: 'Sweep ' + (macros.length + 1), targets: [layerTarget(index, 'buslpf')] }]);
-      }}>Add linked control</button>
+      }}>Add linked control</StudioButton>
   </div>;
 }
