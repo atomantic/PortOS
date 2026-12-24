@@ -54,7 +54,10 @@ const expectLaunch = (id) => supervised
   : expect(launch).toHaveBeenCalledWith(id, { action: 'install' });
 afterAll(async () => {
   const { rmSync } = await import('node:fs');
-  if (fixture.root) rmSync(fixture.root, { recursive: true, force: true });
+  if (!fixture.root) return;
+  // An install answers before it gives its slot back, and that write would create the folder again.
+  await vi.waitFor(() => expect(fixture.admission.status()).toMatchObject({ state: 'normal', blockers: [] }));
+  rmSync(fixture.root, { recursive: true, force: true });
 });
 
 const app = () => {
