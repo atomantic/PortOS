@@ -77,6 +77,8 @@ describe('VideoRetryForm', () => {
 
     const refused = setup(localJob({ modelId: 'example-fixed', numFrames: 97, fps: 30 }));
     await screen.findByRole('combobox', { name: 'Model' });
+    // The list renders first, and an effect then fits the draft to the model.
+    await screen.findByRole('option', { name: /^107 .* @ 24fps/ });
     submit();
     expect(refused.onSubmit).toHaveBeenCalledWith({ numFrames: 107, fps: 24 });
   });
