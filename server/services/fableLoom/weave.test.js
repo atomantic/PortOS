@@ -790,7 +790,9 @@ describe('reviewEpisode', () => {
       runId: 'run-4',
     });
 
+    getUniverseMock.mockResolvedValue({ characters: [{ name: 'Mara', description: 'a courier who fears command' }] });
     const result = await reviewEpisode(loomId, episodeId, {});
+    expect(runStagedLLM.mock.calls[0][1].canonDigest).toContain('Mara');
     expect(result.structural.stats.errorCount).toBeGreaterThan(0);
     expect(result.review.summary).toBe('Thin.');
     expect(result.review.findings).toEqual([

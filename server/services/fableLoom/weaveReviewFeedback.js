@@ -18,12 +18,14 @@ const REVIEW_SEVERITIES = new Set(['high', 'medium', 'low']);
 export async function reviewEpisode(loomId, episodeId, { providerId, model, effort, operationId } = {}) {
   const loom = await requireLoom(loomId);
   const episode = findEpisode(loom, episodeId);
+  const canonDigest = await buildCanonDigest(loom);
   const structural = analyzeEpisodeGraph(episode, {
     participationMode: loom.participationMode,
     requireAudienceIntroduction: requiresAudienceIntroduction(loom, episode),
   });
   const { content, runId } = await runLoomAi('fableloom-review', {
     storyContext: storyContext(loom, episode),
+    canonDigest: canonDigest || '(none)',
     graphDigest: describeGraphForPrompt(episode, { proseLimit: Infinity, participationMode: loom.participationMode }),
     structuralDigest: structural.issues.length
       ? structural.issues.map((i) => `- [${i.severity}] ${i.message}`).join('\n')

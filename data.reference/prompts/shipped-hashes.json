@@ -323,9 +323,10 @@
     ]
   },
   "stages/fableloom-review.md": {
-    "current": "c26a641f6d0530caef7d1186c3b09937",
+    "current": "84dd789febbb8947674f619fe8bc253a",
     "retired": [
-      "2802f269f246e00ec5a8937637d42de6"
+      "2802f269f246e00ec5a8937637d42de6",
+      "c26a641f6d0530caef7d1186c3b09937"
     ]
   },
   "stages/fableloom-weave-episode.md": {
