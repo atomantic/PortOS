@@ -1,7 +1,7 @@
 /** Cut admission refuses a second concurrent cut, cut ids never collide within the same millisecond, and a cut names the shots it is missing. */
 import { afterAll, beforeEach, expect, it, vi } from 'vitest';
 import { join } from 'node:path';
-import { writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../../lib/mockPathsDataRoot.js';
 import { normalizeBlenderRecord } from '../../lib/musicVideo/musicVideoBlender.js';
 import { createFakeBlender, exampleManifest } from '../musicVideo/blender/__blenderFixture.js';
@@ -13,7 +13,7 @@ import { getBlenderState } from './state.js';
 import { listBlenderJobs, __resetBlenderJobsForTests } from './jobs.js';
 
 function ROOT() { return lazyTempDataRoot('film-cuts-test-'); }
-const runtime = vi.hoisted(() => ({ blender: null, ffmpeg: [], assembling: null }));
+const runtime = vi.hoisted(() => ({ blender: null, ffmpeg: [], assembling: null, failure: null }));
 vi.mock('../../lib/paths.js', async (load) => makePathsProxy(await load(), { dataRoot: ROOT }));
 vi.mock('../codeAnimation/execution.js', () => ({
   getCodeAnimationExecution: (...args) => runtime.blender.getCodeAnimationExecution(...args),
@@ -25,6 +25,7 @@ vi.mock('../../lib/ffmpeg.js', async (load) => ({
     runtime.ffmpeg.push(args);
     // Only a cut waits: a shot's own video and poster are encoded beside it.
     if (!/[\\/]preview[\\/]/.test(args.at(-1))) await runtime.assembling;
+    if (runtime.failure) throw new Error(runtime.failure);
     writeFileSync(args.at(-1), 'video');
     return { ok: true };
   }),
@@ -34,6 +35,7 @@ beforeEach(() => {
   __resetBlenderJobsForTests(); cleanupTempDataRoots();
   runtime.ffmpeg.length = 0;
   runtime.assembling = null;
+  runtime.failure = null;
   runtime.blender = createFakeBlender();
   runtime.blender.control.manifest = exampleManifest();
 });
@@ -113,4 +115,17 @@ it('names a shot whose render finished while the cut was assembled, until a new 
 
   await settled(owner, [(await startBlenderCut(owner, { quality: 'preview' })).job.id]);
   expect((await getBlenderState(owner)).cuts[0]).toMatchObject({ missing: ['s030'], rerendered: [] });
+});
+
+it('ends the log of a failed cut with the reason in the job list', async () => {
+  const owner = await syncedOwner();
+  runtime.failure = 'The video of s010 is damaged';
+  const { job } = await startBlenderCut(owner, { quality: 'preview' });
+  const failed = await vi.waitFor(() => {
+    const listed = listBlenderJobs(owner).find((entry) => entry.id === job.id);
+    expect(listed.status).toBe('error');
+    return listed;
+  });
+  expect(failed.error).toContain('The video of s010 is damaged');
+  expect(readFileSync(join(owner.workspaceDir, 'renders', failed.logFile), 'utf8').trim().split('\n').at(-1)).toBe(`PortOS: ${failed.error}`);
 });
