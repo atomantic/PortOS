@@ -27,6 +27,7 @@ const {
   updateNode, updateNodeTransition, getLoom,
 } = await import('./records.js');
 const { _resetFableLoomBackend } = await import('./store.js');
+const { EVOLUTION_STAGES } = await import('../../lib/characterEvolution.js');
 const { aiStatusEvents } = await import('../aiStatusEvents.js');
 const {
   branchNode, buildCanonDigest, feedbackEpisode, feedbackSeriesPlan, generateEpisodeOutline, generateSeriesPlan,
@@ -547,6 +548,55 @@ describe('the outline of an expanded episode', () => {
       Rescue: 'Everyone gets home.',
       Shortcut: 'The door opens.',
     });
+  });
+
+  it('keeps the character evolution stages on their beats through expansion and replacement', async () => {
+    const { loomId, episodeId } = await setup();
+    const second = (await addEpisode(loomId, { title: 'Second' })).episodes[1];
+    for (const id of [episodeId, second.id]) {
+      const outline = generatedOutline();
+      if (id === episodeId) {
+        // A key that only the first episode uses.
+        outline.scenes[3].key = 'only-here';
+        outline.scenes[1].transitions[1].targetKey = 'only-here';
+      }
+      runStagedLLM.mockResolvedValueOnce({ content: outline });
+      await generateEpisodeOutline(loomId, id, {});
+      await validateEpisodeOutline(loomId, id);
+    }
+    const stage = (stageId, evidence) => ({ stageId, evidence });
+    await updateLoom(loomId, { seriesPlan: { storyArc: '', plotPoints: [], sideQuests: [], characterEvolutions: [{
+      characterId: 'chr-lead',
+      evolution: { stages: [
+        stage(EVOLUTION_STAGES[0], { episodeId, sceneKey: 's1' }),
+        stage(EVOLUTION_STAGES[1], { sceneKey: 'only-here' }),
+        stage(EVOLUTION_STAGES[2], { episodeId: second.id, sceneKey: 's1' }),
+        stage(EVOLUTION_STAGES[3], { sceneKey: 's2' }),
+      ] },
+    }] } });
+    const evidenceKeys = ({ seriesPlan }) => seriesPlan.characterEvolutions[0].evolution.stages.map((item) => item.evidence.sceneKey);
+
+    const graph = generatedGraphFromOutline();
+    graph.nodes[3].key = 'only-here';
+    graph.nodes[1].transitions[1].targetKey = 'only-here';
+    runStagedLLM.mockResolvedValueOnce({ content: graph });
+    let { loom } = await weaveEpisode(loomId, episodeId, { expandFromOutline: true });
+    let { nodes } = loom.episodes[0];
+    expect(evidenceKeys(loom)).toEqual([nodes[0].id, nodes[3].id, 's1', 's2']);
+
+    const { storyOutline } = loom.episodes[0];
+    await updateEpisode(loomId, episodeId, { storyOutline: {
+      ...storyOutline, scenes: storyOutline.scenes.map((beat, index) => (index ? beat : { ...beat, title: 'Revised signal' })),
+    } });
+    await validateEpisodeOutline(loomId, episodeId);
+    runStagedLLM.mockResolvedValueOnce({ content: {
+      startKey: storyOutline.startKey, nodes: storyOutline.scenes.map((beat) => ({ ...beat, prose: beat.summary })),
+    } });
+    const replaced = nodes[0].id;
+    ({ loom } = await weaveEpisode(loomId, episodeId, { expandFromOutline: true, replace: true }));
+    ({ nodes } = loom.episodes[0]);
+    expect(nodes[0].id).not.toBe(replaced);
+    expect(evidenceKeys(loom)).toEqual([nodes[0].id, nodes[3].id, 's1', 's2']);
   });
 
   it('is repaired in a story that an earlier version left behind its scenes', async () => {
