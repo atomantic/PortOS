@@ -8,8 +8,8 @@ import BrailleSpinner from '../../BrailleSpinner';
 import { getSubmodules, updateSubmodule } from '../../../services/apiGit.js';
 import { parseRepoUrl, repoBrowseUrl } from '../../../lib/repoUrl';
 
-/** On the newest remote commit, but the repo still points at an older one: a commit is missing, not an update. (`behind` is null when the remote could not be checked.) */
-const isUncommitted = (sub) => sub.outOfSync && sub.behind === 0 && sub.initialized && !sub.conflicted;
+/** On the newest remote commit, but the repo points at another one: a commit is missing, not an update. (`behind` is null when the remote could not be checked. A checkout with commits of its own is not behind either, but committing it here would first move it to the remote commit.) */
+const isUncommitted = (sub) => sub.outOfSync && sub.behind === 0 && sub.currentCommit === sub.latestCommit && sub.initialized && !sub.conflicted;
 
 /** Whether a submodule's checkout differs from what its remote default branch has. */
 const needsUpdate = (sub) => !isUncommitted(sub) && (sub.behind > 0 || sub.outOfSync || !sub.initialized || sub.conflicted);
@@ -105,12 +105,9 @@ export default function SubmodulesTab({ repoPath }) {
       if (!committing) toast.success(`Updated ${subPath} to ${result.newCommit}${result.commitNote ? ` — ${result.commitNote}` : ''}`);
       else if (result.commitSkipped === 'not-on-default-branch') toast.error(`${subPath}: ${result.commitNote}`);
       else toast.success(`${subPath}: ${result.commitNote}`);
-      // Without a commit the repo keeps its old pointer, unless the submodule already was on the newest commit.
-      const pointerCommitted = result.committed || result.commitSkipped === 'no-changes'
-        || (!sub.outOfSync && !sub.conflicted && result.newCommit === sub.currentCommit);
       setSubmodules(prev => prev.map(s =>
         s.path === subPath
-          ? { ...s, currentCommit: result.newCommit, behind: 0, fetched: true, outOfSync: !pointerCommitted, initialized: true, conflicted: false }
+          ? { ...s, currentCommit: result.newCommit, latestCommit: result.newCommit, behind: 0, fetched: true, outOfSync: result.outOfSync, initialized: true, conflicted: false }
           : s
       ));
     }
