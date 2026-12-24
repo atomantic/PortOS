@@ -208,7 +208,7 @@ function TabletopIndex() {
         ) : games.length ? (
           <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
             {games.map((game) => {
-              const done = tabletopCompletion(game);
+              const done = game.completion ?? tabletopCompletion(game);
               return (
                 <li key={game.id} className="min-w-0">
                   <Link
