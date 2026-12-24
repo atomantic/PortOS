@@ -703,6 +703,7 @@ describe('LoomPlayPanel', () => {
       id: 'ep-prod', number: 1, title: 'Production Pilot', startNodeId: 'node-prod',
       nodes: [{
         id: 'node-prod',
+        audienceConnection: 'connected',
         title: 'Courtyard',
         prose: 'You arrive at the courtyard.',
         playbackAssets: {
@@ -915,6 +916,7 @@ describe('LoomPlayPanel', () => {
       ...episode,
       nodes: [{
         ...episode.nodes[0],
+        audienceConnection: 'connected',
         playbackAssets: {
           entryVideoHistoryId: 'missing-entry',
           holdLoopVideoHistoryIds: ['hold-video'],
@@ -936,6 +938,20 @@ describe('LoomPlayPanel', () => {
     expect(screen.getByLabelText('The Gate')).toHaveAttribute('src', expect.stringContaining('hold-video'));
     expect(screen.getByText('Off-screen voice window open')).toBeInTheDocument();
     expect(playLoomTurn).not.toHaveBeenCalled();
+  });
+
+  // The badge had its own rule and said open where hosted play refuses an answer (#26705).
+  it.each([
+    ['open for a scene that takes live answers', 'helper', {}, true],
+    ['closed while the protagonist is on screen', 'helper', { interactionWindow: { enabled: true, protagonistPresence: 'onscreen' } }, false],
+    ['closed when live answers are off and the viewer is the protagonist', 'protagonist', { audienceConnection: 'disconnected' }, false],
+  ])('shows the voice window as %s', (_label, participationMode, changes, open) => {
+    const scene = {
+      ...episode.nodes[0], playbackMode: 'decision', audienceConnection: 'connected',
+      interactionWindow: { enabled: true, protagonistPresence: 'offscreen' }, ...changes,
+    };
+    render(<LoomPlayPanel loom={{ ...loom, participationMode }} episode={{ ...episode, nodes: [scene, episode.nodes[1]] }} />);
+    expect(screen.queryAllByText('Off-screen voice window open')).toHaveLength(open ? 1 : 0);
   });
 
   // The audience could never answer without the video whose end opened the scene (#26704).

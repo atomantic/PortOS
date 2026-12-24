@@ -25,7 +25,7 @@ export default function LoomPlayPanel({ loom, episode: initialEpisode, onClose }
       <audio ref={hosted.hostAudioPlayerRef} className="hidden" />
       <LoomPlayHeader loom={loom} onClose={onClose} series={series} rehearsal={rehearsal} hosted={hosted} />
       <div className="flex min-h-0 flex-1 flex-col lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(20rem,32rem)]">
-        <LoomPlayStage playback={playback} />
+        <LoomPlayStage loom={loom} playback={playback} />
         <LoomPlayScript
           loom={loom}
           series={series}
