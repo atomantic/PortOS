@@ -11,6 +11,7 @@
 
 import { useEffect, useState, useCallback } from 'react';
 
+import { Link } from '../../lib/router/index.js';
 import { listUniverseDuplicates, listSeriesDuplicates } from '../../services/apiSyncReview.js';
 import { useRecordMerge } from '../../hooks/useRecordMerge';
 import LoadFailedState from '../ui/LoadFailedState';
@@ -68,8 +69,13 @@ export default function DuplicatesTab() {
       {nothing && !failed && (
         <div className="text-sm text-gray-500 py-8 text-center border border-port-border rounded-lg">
           ✓ No duplicates found.
-          {orphanCount > 0 && <div className="mt-1 text-xs text-port-warning">{orphanCount} orphan series (no universe) — they’ll be adopted on next migration.</div>}
         </div>
+      )}
+      {orphanCount > 0 && (
+        <p className="text-xs text-port-warning">
+          {orphanCount} series {orphanCount === 1 ? 'has no universe, so it' : 'have no universe, so they'} cannot be merged. Choose the Linked Universe on the series page.{' '}
+          <Link to="/pipeline" className="underline">Open the series</Link>
+        </p>
       )}
 
       {visibleUniverse.map((g) => (
