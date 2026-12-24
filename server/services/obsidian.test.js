@@ -5,7 +5,7 @@
 
 import { describe, it, expect, vi, beforeEach, afterAll } from 'vitest';
 import { homedir } from 'os';
-import { mkdirSync, rmSync, writeFileSync, readFileSync, readdirSync, existsSync, linkSync, symlinkSync, utimesSync } from 'fs';
+import { mkdirSync, rmSync, writeFileSync, readFileSync, readdirSync, existsSync, linkSync, statSync, symlinkSync, utimesSync } from 'fs';
 import { join, isAbsolute } from 'path';
 import { createTempDataRoot, makePathsProxy } from '../lib/mockPathsDataRoot.js';
 
@@ -62,6 +62,25 @@ describe('obsidian.addVault', () => {
 
     expect(duplicate).toMatchObject({ error: 'DUPLICATE_PATH' });
     expect((await getVaults()).map(({ path }) => path)).toEqual([VAULT_DIR, second, third]);
+  });
+});
+
+describe('the dates of a note that PortOS writes', () => {
+  it.runIf(process.platform === 'darwin').each([
+    ['updateNote', () => updateNote(vaultId, 'note.md', 'After')],
+    ['editNote', () => editNote(vaultId, 'note.md', () => 'After')],
+  ])('%s keeps the creation date and moves the modification date', async (_name, write) => {
+    const file = join(VAULT_DIR, 'note.md');
+    writeFileSync(file, 'Before');
+    const created = new Date('2020-01-02T03:04:05.000Z');
+    utimesSync(file, created, created);
+    expect(statSync(file).birthtimeMs).toBe(created.getTime());
+
+    await write();
+
+    expect(readFileSync(file, 'utf8')).toBe('After');
+    expect(statSync(file).birthtimeMs).toBe(created.getTime());
+    expect(Date.now() - statSync(file).mtimeMs).toBeLessThan(60_000);
   });
 });
 
