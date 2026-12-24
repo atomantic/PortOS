@@ -12,7 +12,7 @@ import usePopoverPosition, { VIEWPORT_PADDING } from '../../hooks/usePopoverPosi
 const ITEM_SELECTOR = '[role="menuitem"]';
 const MENU_WIDTH = 224;
 
-function GroupMenu({ group, activeTab, open, onOpenChange }) {
+function GroupMenu({ group, activeTab, open, onOpenChange, onPick }) {
   const wrapperRef = useRef(null);
   const focusLastOnOpen = useRef(false);
   const { triggerRef, popoverRef, style } = usePopoverPosition({
@@ -121,7 +121,7 @@ function GroupMenu({ group, activeTab, open, onOpenChange }) {
               to={to}
               role="menuitem"
               aria-current={id === activeTab ? 'page' : undefined}
-              onClick={() => onOpenChange(false)}
+              onClick={() => { onPick(id); onOpenChange(false); }}
               className="flex min-h-[44px] w-full items-center gap-2 px-3 py-2 text-left text-[13px] text-port-text transition-colors hover:bg-port-border/60 focus:bg-port-border/70 focus:outline-hidden aria-[current=page]:bg-port-accent/20 aria-[current=page]:text-port-accent-text pointer-fine:sm:min-h-9"
             >
               {Icon && <Icon size={14} aria-hidden="true" className="shrink-0" />}
@@ -147,9 +147,17 @@ export default function GroupedRouteTabsHeader({ groups, activeTab, ariaLabel, c
   const instanceId = useId();
   const navigate = useNavigate();
   const [openGroup, setOpenGroup] = useState(null);
+  const navRef = useRef(null);
+  const pickedTab = useRef(null);
 
+  // Picking a tab from a menu removes both the menu and its button, because that
+  // group moves into the row. Keep the keyboard user's place on the picked tab.
   useEffect(() => {
     setOpenGroup(null);
+    if (pickedTab.current === activeTab && document.activeElement === document.body) {
+      navRef.current?.querySelector('a[aria-current="page"]')?.focus();
+    }
+    pickedTab.current = null;
   }, [activeTab]);
 
   // Close any open desktop group menu portal when crossing below the `sm` breakpoint
@@ -176,7 +184,7 @@ export default function GroupedRouteTabsHeader({ groups, activeTab, ariaLabel, c
   const selectId = `${instanceId}-select`;
 
   return (
-    <nav aria-label={ariaLabel} className={`w-full min-w-0 shrink-0 ${className}`.trim()}>
+    <nav ref={navRef} aria-label={ariaLabel} className={`w-full min-w-0 shrink-0 ${className}`.trim()}>
       <div className="sm:hidden border-b border-port-border px-3 py-2">
         <label htmlFor={selectId} className="sr-only">{ariaLabel}</label>
         <select
@@ -230,6 +238,7 @@ export default function GroupedRouteTabsHeader({ groups, activeTab, ariaLabel, c
                 activeTab={activeTab}
                 open={openGroup === group.label}
                 onOpenChange={(next) => setOpenGroup(next ? group.label : null)}
+                onPick={(id) => { pickedTab.current = id; }}
               />
             </div>
           );
