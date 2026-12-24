@@ -282,13 +282,12 @@ const applyScenePatch = (loom, episode, scene, rawScene) => {
 };
 
 const applyContinuitySourcePatch = (scene, sourceId, incomingScenes) => {
+  // Only the author binds a scene to canon. A source alone would lock it to an empty cast.
+  if (!scene.visualCanon) return;
   if (sourceId !== null && !incomingScenes.some(({ id }) => id === sourceId)) {
     throw aiShapeError(`The model selected an invalid continuity predecessor for scene ${scene.id}`);
   }
-  scene.visualCanon = {
-    ...(scene.visualCanon || {}),
-    continuitySourceNodeId: sourceId,
-  };
+  scene.visualCanon = { ...scene.visualCanon, continuitySourceNodeId: sourceId };
 };
 
 /**

@@ -74,6 +74,13 @@ const makeLoom = () => sanitizeLoom({
   }],
 });
 
+/** The same story with every scene bound to Universe canon. */
+const makeBoundLoom = () => {
+  const loom = makeLoom();
+  loom.episodes[0].nodes = loom.episodes[0].nodes.map((node) => ({ ...node, visualCanon: { mode: 'locked' } }));
+  return sanitizeLoom(loom);
+};
+
 const makeHighVariationLoom = () => {
   const depth = 7;
   const nodes = [];
@@ -248,7 +255,7 @@ describe('editorial prompt graph contract', () => {
 
 describe('applyFableLoomEditorialPatch', () => {
   it('repairs a missing outline and selects a valid convergence source without changing membership', () => {
-    const loom = makeLoom();
+    const loom = makeBoundLoom();
     const originalNodeIds = loom.episodes[0].nodes.map((node) => node.id);
     const originalTransitionIds = loom.episodes[0].nodes.flatMap((node) => (
       node.transitions.map((item) => item.id)
@@ -274,7 +281,7 @@ describe('applyFableLoomEditorialPatch', () => {
   });
 
   it('validates continuity sources against transition rewires in the same patch', () => {
-    const result = applyFableLoomEditorialPatch(makeLoom(), {
+    const result = applyFableLoomEditorialPatch(makeBoundLoom(), {
       episodes: [{
         id: 'episode-example',
         scenes: [
@@ -293,8 +300,33 @@ describe('applyFableLoomEditorialPatch', () => {
       .visualCanon.continuitySourceNodeId).toBe('left');
   });
 
+  it.each(['left', null])('leaves a scene that the author did not bind to canon unbound (source %s)', (continuitySourceNodeId) => {
+    const { loom, changed } = applyFableLoomEditorialPatch(makeLoom(), {
+      episodes: [{ id: 'episode-example', scenes: [{ id: 'ending', visualCanon: { continuitySourceNodeId } }] }],
+    });
+    expect(changed).toBe(false);
+    expect(loom.episodes[0].nodes.find((node) => node.id === 'ending').visualCanon).toBeNull();
+  });
+
+  it('asks for a continuity source only where production needs one', async () => {
+    const diagnose = (loom) => collectFableLoomEditorialDiagnostics(loom, { universe: {}, voiceProfiles: [] });
+    const convergenceProblems = (diagnostics) => __testing.compactEditorialDiagnostics(diagnostics).findings
+      .filter(({ problem }) => /incoming paths/.test(problem));
+    const outlined = { episodes: [{ id: 'episode-example', storyOutline: completeOutline() }] };
+
+    const unbound = await diagnose(applyFableLoomEditorialPatch(makeLoom(), outlined).loom);
+    expect(unbound.stats.convergenceIssues).toBe(0);
+    expect(convergenceProblems(unbound)).toEqual([]);
+    expect(unbound.passed).toBe(true);
+
+    const locked = await diagnose(applyFableLoomEditorialPatch(makeBoundLoom(), outlined).loom);
+    expect(locked.stats.convergenceIssues).toBe(1);
+    expect(convergenceProblems(locked)).toMatchObject([{ severity: 'high', nodeId: 'ending' }]);
+    expect(locked.passed).toBe(false);
+  });
+
   it('rejects a continuity source that is not a direct incoming predecessor', () => {
-    expect(() => applyFableLoomEditorialPatch(makeLoom(), {
+    expect(() => applyFableLoomEditorialPatch(makeBoundLoom(), {
       episodes: [{
         id: 'episode-example',
         scenes: [{ id: 'ending', visualCanon: { continuitySourceNodeId: 'opening' } }],

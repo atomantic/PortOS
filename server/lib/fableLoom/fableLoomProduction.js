@@ -103,7 +103,7 @@ export const FABLELOOM_ASSET_TYPES = Object.freeze([
   'dialogue',
 ]);
 
-const isLockedCanon = (node) => Boolean(node?.visualCanon && node.visualCanon.mode !== 'draft');
+export const isLockedCanon = (node) => Boolean(node?.visualCanon && node.visualCanon.mode !== 'draft');
 
 /**
  * Compute the topological ordering of reachable nodes in an episode graph,

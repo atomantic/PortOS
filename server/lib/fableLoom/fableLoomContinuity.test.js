@@ -205,7 +205,7 @@ describe('fableLoomContinuity', () => {
     const edge = (id, targetNodeId) => ({ id, targetNodeId, intent: 'Go' });
 
     it('flags unreachable scenes and ambiguous convergence by explicit-source validity', () => {
-      const build = (continuitySourceNodeId) => analyzeEpisodeContinuity({
+      const build = (visualCanon) => analyzeEpisodeContinuity({
         episode: {
           id: 'ep-1',
           startNodeId: 'a',
@@ -213,27 +213,32 @@ describe('fableLoomContinuity', () => {
             { id: 'a', title: 'A', transitions: [edge('t1', 'b'), edge('t2', 'c')] },
             { id: 'b', title: 'B', transitions: [edge('t3', 'd')] },
             { id: 'c', title: 'C', transitions: [edge('t4', 'd')] },
-            { id: 'd', title: 'D', visualCanon: { continuitySourceNodeId }, transitions: [] },
+            { id: 'd', title: 'D', visualCanon, transitions: [] },
             { id: 'orphan', title: 'Orphan', transitions: [] },
           ],
         },
         universe: graphUniverse,
       });
 
-      const missing = build(undefined);
+      const missing = build(null);
       expect(missing.findings.map((f) => [f.code, f.severity, f.nodeId])).toEqual([
         [CONTINUITY_CODES.UNREACHABLE_SCENE_CONTINUITY, 'warning', 'orphan'],
         [CONTINUITY_CODES.AMBIGUOUS_CONVERGENCE, 'info', 'd'],
       ]);
       expect(missing.passed).toBe(true);
+      expect(build({ mode: 'draft' }).passed).toBe(true);
 
-      const invalid = build('orphan');
+      const locked = build({ mode: 'locked' });
+      expect(locked.findings.at(-1)).toMatchObject({ code: CONTINUITY_CODES.AMBIGUOUS_CONVERGENCE, severity: 'error', nodeId: 'd' });
+      expect(locked.passed).toBe(false);
+
+      const invalid = build({ continuitySourceNodeId: 'orphan' });
       const ambiguous = invalid.findings.find((f) => f.code === CONTINUITY_CODES.AMBIGUOUS_CONVERGENCE);
       expect(ambiguous.severity).toBe('error');
       expect(ambiguous.message).toContain('does not lead into it');
       expect(invalid.passed).toBe(false);
 
-      expect(build('b').findings.map((f) => f.code))
+      expect(build({ continuitySourceNodeId: 'b' }).findings.map((f) => f.code))
         .not.toContain(CONTINUITY_CODES.AMBIGUOUS_CONVERGENCE);
     });
 

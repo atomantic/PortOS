@@ -46,7 +46,7 @@ export async function collectFableLoomEditorialDiagnostics(
   const continuityErrors = episodes.reduce((total, episode) => total + episode.continuity.summary.errors, 0);
   const continuityWarnings = episodes.reduce((total, episode) => total + episode.continuity.summary.warnings, 0);
   const convergenceIssues = episodes.reduce((total, episode) => total + episode.continuity.findings.filter((finding) => (
-    finding.code === CONTINUITY_CODES.AMBIGUOUS_CONVERGENCE
+    finding.severity === 'error' && finding.code === CONTINUITY_CODES.AMBIGUOUS_CONVERGENCE
   )).length, 0);
   const playthroughErrors = episodes.reduce((total, episode) => (
     total + (episode.playtest?.stats.errorCount || 0)
@@ -88,7 +88,6 @@ export async function collectFableLoomEditorialDiagnostics(
     passed: outline.stats.ready
       && graphErrors === 0
       && continuityErrors === 0
-      && convergenceIssues === 0
       && playthrough.passed,
     outline,
     playthrough,
@@ -161,10 +160,9 @@ export const compactEditorialDiagnostics = (diagnostics) => {
         suggestion: 'Repair the episode graph contract before another playthrough review.',
       }))),
     ...diagnostics.episodes.flatMap((episode) => episode.continuity.findings
-      .filter((finding) => finding.severity === 'error'
-        || finding.code === CONTINUITY_CODES.AMBIGUOUS_CONVERGENCE)
+      .filter((finding) => finding.severity === 'error')
       .map((finding) => ({
-        severity: finding.severity === 'error' ? 'high' : 'medium',
+        severity: 'high',
         category: 'continuity',
         episodeId: episode.episodeId,
         nodeId: finding.nodeId || null,
@@ -240,8 +238,7 @@ export const continuityBlockers = (loom, { universe = null, voiceProfiles = [] }
     universe,
     localVoiceProfiles: voiceProfiles,
   }).findings
-    .filter((finding) => finding.severity === 'error'
-      || finding.code === CONTINUITY_CODES.AMBIGUOUS_CONVERGENCE)
+    .filter((finding) => finding.severity === 'error')
     .map((finding) => ({ episodeId: episode.id, ...finding })))
 );
 
