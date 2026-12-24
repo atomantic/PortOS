@@ -39,7 +39,7 @@ export default function GitHubAccountSwitch({ host = 'github.com', onSwitched })
   }
   const others = logins.filter((entry) => !entry.active);
   if (others.length === 0) {
-    return <p className="px-3 py-2 text-xs text-port-text-muted">No other account is signed in. Add one above.</p>;
+    return <p className="px-3 py-2 text-xs text-port-text-muted">No other account is signed in on {host}. Add one under GitHub › Accounts.</p>;
   }
   return (
     <div role="group" aria-label="Switch GitHub account">
