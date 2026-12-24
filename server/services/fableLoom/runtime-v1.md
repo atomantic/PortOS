@@ -25,8 +25,9 @@ clip only. Missing playback mode defaults to `decision`.
 Admit only active sessions at a connected, non-ending decision in `hold`,
 with an offscreen or unspecified protagonist. An enabled window's explicit
 presence overrides the node. Reject occupied holds with character dialogue,
-blocking effects, clipping or explicit `safeForLiveVoice: false`. Occupancy
-intervals are half-open milliseconds. Evaluate the active asset anew.
+blocking effects, clipping or explicit `safeForLiveVoice: false`. Occupancy is
+optional: admit a hold without it. Its intervals are half-open milliseconds.
+Evaluate the active asset anew.
 
 Reserve one turn through `idle → listening → thinking → speaking`. Accept
 input only while listening. Recheck session, episode, scene, turn and edge after
