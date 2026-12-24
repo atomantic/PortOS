@@ -436,6 +436,7 @@ describe('inspectNodeProductionReadiness & inspectEpisodeProductionReadiness', (
     ['clean sound in the main clip', { entryVideoHistoryId: 'main' }, 'main', { music: [{ startMs: 0, endMs: 900 }] }],
   ])('answers as hosted play and the exported player do for %s', (_label, clips, clipId, occupancy) => {
     const loom = { participationMode: 'protagonist', protagonistCharacterId: 'char-1' };
+    const universe = { id: 'universe-1', characters: [{ id: 'char-1', name: 'Maya', voiceId: 'kokoro:example' }] };
     const node = {
       id: 'talk', playbackMode: 'decision', audienceConnection: 'connected', transitions: [],
       interactionWindow: { enabled: true, protagonistPresence: 'offscreen' },
@@ -444,7 +445,8 @@ describe('inspectNodeProductionReadiness & inspectEpisodeProductionReadiness', (
     const asset = resolvePlaybackPhaseAsset({ node, phase: 'hold' });
     const { allowed } = evaluateFableLoomLiveInput({ node, phase: 'hold', asset, participationMode: 'protagonist' });
     expect(liveInputAllowed(node, 'hold', asset, 'protagonist').allowed).toBe(allowed);
-    expect(inspectNodeProductionReadiness(node, { loom }).ready).toBe(allowed);
+    expect(inspectNodeProductionReadiness(node, { loom, universe }).ready).toBe(allowed);
+    expect(analyzeEpisodeContinuity({ loom, universe, episode: { id: 'ep', startNodeId: 'talk', nodes: [node] } }).passed).toBe(allowed);
   });
 
   it('validates sound production scene with ready: true', () => {

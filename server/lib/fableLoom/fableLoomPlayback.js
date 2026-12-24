@@ -582,6 +582,24 @@ export function resolvePlaybackPhaseAsset({
 }
 
 /**
+ * The clips that repeat while a scene waits for an answer, each with what its sound would talk over. Without a
+ * hold loop, a live scene waits on its main clip (`isMain`). A clip without a sound record has nothing to report.
+ */
+export function inspectWaitingClips(node) {
+  const { entry, holds } = resolveSceneClips(node);
+  const isMain = !holds.length && Boolean(node.interactionWindow?.enabled && sceneTakesChoice(node) && entry);
+  return (isMain ? [entry] : holds).flatMap((clipId) => {
+    const occupancy = node.playbackAssets?.audioOccupancy?.[clipId];
+    if (!occupancy) return [];
+    const { characterDialogue, effects, clipping, peakDb } = validateAudioOccupancy(occupancy);
+    return [{
+      clipId, isMain, peakDb, isClipped: clipping,
+      hasSpeech: characterDialogue.length > 0, hasBlockingEffects: effects.some((effect) => effect.blocking),
+    }];
+  });
+}
+
+/**
  * Inspect a scene node for production readiness and live voice safety.
  * Pure deterministic preflight check — NO AI / provider calls!
  */
@@ -598,40 +616,34 @@ export function inspectNodeProductionReadiness(node, { universe = null, loom = n
   const { entry, holds, exits } = resolveSceneClips(node);
   const interaction = node.interactionWindow;
 
-  // Check audio occupancy safety on hold loops. Without one, play repeats the main clip while it waits.
-  const waitsOnMainClip = !holds.length && Boolean(interaction?.enabled && sceneTakesChoice(node) && entry);
-  const clip = waitsOnMainClip ? 'Main clip' : 'Hold loop';
-  for (const holdId of waitsOnMainClip ? [entry] : holds) {
-    const occ = node.playbackAssets?.audioOccupancy?.[holdId];
-    if (occ) {
-      const validated = validateAudioOccupancy(occ);
-      if (validated.characterDialogue.length > 0) {
-        push(
-          'HOLD_ASSET_HAS_DIALOGUE',
-          'error',
-          `${clip} "${holdId}" contains rendered character dialogue and cannot open a live voice window.`,
-          waitsOnMainClip ? 'Render a hold loop for this scene.' : 'Render dialogue separately or remove speech lane from hold loop.',
-          { assetId: holdId },
-        );
-      }
-      if (validated.effects.some((e) => e.blocking)) {
-        push(
-          'HOLD_ASSET_HAS_BLOCKING_EFFECTS',
-          interaction?.enabled ? 'error' : 'warning',
-          `${clip} "${holdId}" contains author-marked voice-blocking sound effects.`,
-          'Adjust effect intervals or unmark blocking flag.',
-          { assetId: holdId },
-        );
-      }
-      if (validated.clipping) {
-        push(
-          'HOLD_ASSET_HAS_CLIPPING',
-          'error',
-          `${clip} "${holdId}" contains clipped audio and cannot open a live voice window.`,
-          'Remaster the clip below digital full scale.',
-          { assetId: holdId },
-        );
-      }
+  for (const { clipId, isMain, hasSpeech, hasBlockingEffects, isClipped } of inspectWaitingClips(node)) {
+    const clip = isMain ? 'Main clip' : 'Hold loop';
+    if (hasSpeech) {
+      push(
+        'HOLD_ASSET_HAS_DIALOGUE',
+        'error',
+        `${clip} "${clipId}" contains rendered character dialogue and cannot open a live voice window.`,
+        isMain ? 'Render a hold loop for this scene.' : 'Render dialogue separately or remove speech lane from hold loop.',
+        { assetId: clipId },
+      );
+    }
+    if (hasBlockingEffects) {
+      push(
+        'HOLD_ASSET_HAS_BLOCKING_EFFECTS',
+        interaction?.enabled ? 'error' : 'warning',
+        `${clip} "${clipId}" contains author-marked voice-blocking sound effects.`,
+        'Adjust effect intervals or unmark blocking flag.',
+        { assetId: clipId },
+      );
+    }
+    if (isClipped) {
+      push(
+        'HOLD_ASSET_HAS_CLIPPING',
+        'error',
+        `${clip} "${clipId}" contains clipped audio and cannot open a live voice window.`,
+        'Remaster the clip below digital full scale.',
+        { assetId: clipId },
+      );
     }
   }
 
