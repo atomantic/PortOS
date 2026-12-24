@@ -96,6 +96,7 @@ import { HTML_STORY_BASELINE, HTML_STORY_BASELINE_V1, HTML_STORY_BASELINE_V2, HT
 import { createHtmlStoryTask, deleteHtmlPageRun, deleteHtmlStoryTask, getHtmlPageFilePath, getHtmlPageRun, listHtmlPageModels, listHtmlPageRuns, resumeHtmlPageRun, startHtmlPageRuns, updateHtmlStoryTask } from '../services/apiHtmlPages.js';
 import { copyToClipboard } from '../lib/clipboard.js';
 import { listMediaAnnotations, setMediaAnnotation } from '../services/apiImageVideo.js';
+import { htmlPageAnnotationKey } from '../lib/creativeAnnotationKeys.js';
 
 const CATALOG = {
   models: [
@@ -279,22 +280,25 @@ describe('HtmlPages', () => {
     expect(within(comparison).getAllByText(/Stopped at the token limit/).length).toBeGreaterThan(0);
   });
 
-  it('rates a gallery page good or bad with a note, and filters the gallery by rating', async () => {
+  it('rates a gallery page good or bad with a note, filters by rating, and leaves a retried page unrated', async () => {
     vi.stubGlobal('IntersectionObserver', class {
       constructor(cb) { this.cb = cb; }
       observe() { this.cb([{ isIntersecting: true }]); }
       disconnect() {}
     });
-    const page = (theme) => ({ theme, passed: 6, total: 6, elapsedMs: 1000, bytes: 100, checks: [] });
-    listHtmlPageRuns.mockResolvedValue([run('r1', 'example-a:7b', { pages: [page('One'), page('Two')] })]);
+    const page = (theme, finishedAt) => ({ theme, passed: 6, total: 6, elapsedMs: 1000, bytes: 100, checks: [], finishedAt });
+    const first = page('One', '2026-11-22T11:40:00Z');
+    const failed = { ...page('Two', '2026-11-22T11:41:00Z'), passed: 3 };
+    listHtmlPageRuns.mockResolvedValue([run('r1', 'example-a:7b', { pages: [first, failed] })]);
+    const firstKey = htmlPageAnnotationKey('r1', 0, first);
     listMediaAnnotations.mockResolvedValue({ annotations: {
-      'html-page:r1~1': { own: { authorName: '', starred: false, rating: 'bad', note: 'Too busy', updatedAt: '2026-11-22T11:00:00Z' }, others: [] },
+      [htmlPageAnnotationKey('r1', 1, failed)]: { own: { authorName: '', starred: false, rating: 'bad', note: 'Broken layout', updatedAt: '2026-11-22T11:50:00Z' }, others: [] },
     } });
     renderPage('/html-pages/gallery');
 
     const label = 'example-a:7b — page 1';
     fireEvent.click(await screen.findByRole('button', { name: `Good, ${label}` }));
-    await waitFor(() => expect(setMediaAnnotation).toHaveBeenCalledWith('html-page:r1~0', { rating: 'good' }, { silent: true }));
+    await waitFor(() => expect(setMediaAnnotation).toHaveBeenCalledWith(firstKey, { rating: 'good' }, { silent: true }));
     expect(screen.getByRole('button', { name: `Good, ${label}` })).toHaveAttribute('aria-pressed', 'true');
     expect(listMediaAnnotations).toHaveBeenCalledWith(expect.objectContaining({ kinds: ['html-page'] }));
 
@@ -302,13 +306,22 @@ describe('HtmlPages', () => {
     const note = screen.getByRole('textbox', { name: `Note, ${label}` });
     fireEvent.change(note, { target: { value: 'Lovely motion' } });
     fireEvent.blur(note);
-    await waitFor(() => expect(setMediaAnnotation).toHaveBeenCalledWith('html-page:r1~0', { note: 'Lovely motion' }, { silent: true }));
+    await waitFor(() => expect(setMediaAnnotation).toHaveBeenCalledWith(firstKey, { note: 'Lovely motion' }, { silent: true }));
 
     // The second page was rated bad on another visit.
     expect(screen.getByRole('button', { name: 'Bad, example-a:7b — page 2' })).toHaveAttribute('aria-pressed', 'true');
-    fireEvent.click(within(screen.getByRole('group', { name: 'Filter by rating' })).getByRole('button', { name: /Bad/ }));
+    const filters = within(screen.getByRole('group', { name: 'Filter by rating' }));
+    fireEvent.click(filters.getByRole('button', { name: /Bad/ }));
     expect(screen.getAllByRole('listitem')).toHaveLength(1);
     expect(screen.getByText('1 page')).toBeInTheDocument();
+    fireEvent.click(filters.getByRole('button', { name: /Bad/ }));
+
+    // A retry regenerates the failed page in the same slot: the new page starts unrated, its sibling keeps its rating.
+    listHtmlPageRuns.mockResolvedValue([run('r1', 'example-a:7b', { pages: [first, page('Two', '2026-11-22T12:10:00Z')] })]);
+    await emitRun({ id: 'r1' });
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Bad, example-a:7b — page 2' })).toHaveAttribute('aria-pressed', 'false'));
+    expect(screen.getByRole('button', { name: `Good, ${label}` })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('button', { name: 'Add note, example-a:7b — page 2' })).toBeInTheDocument();
   });
 
   it('shows every stored page in a gallery, newest first, with its model, time, tok/s and tokens, and filters by model', async () => {

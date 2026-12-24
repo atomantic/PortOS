@@ -8,7 +8,7 @@
  * those items still count and the rest of the evidence is unaffected. An item
  * its store no longer holds gives no subject.
  */
-import { ANNOTATION_REF_SEPARATOR as SEP, CREATIVE_ANNOTATION_KINDS as K } from '../lib/mediaItemKey.js';
+import { ANNOTATION_REF_SEPARATOR as SEP, CREATIVE_ANNOTATION_KINDS as K, htmlPageAnnotationRef } from '../lib/mediaItemKey.js';
 import { trimTo } from '../lib/textUtils.js';
 
 const SUBJECT_MAX = 600;
@@ -74,19 +74,24 @@ async function dawSubjects(refs) {
   }));
 }
 
+// A ref names one generation of a page slot (htmlPageAnnotationRef). When a
+// retry has since replaced it, the rating stays evidence about that run's theme
+// and model, but it gets no link: the page there now is a different output.
 async function htmlPageSubjects(refs) {
   const { getRun } = await import('./htmlPages/db.js');
   const ids = [...new Set(refs.map((ref) => splitRef(ref)[0]))];
   const runs = new Map(await Promise.all(ids.map(async (id) => [id, await getRun(id).catch(missingAsNull)])));
   return refs.map((ref) => {
-    const [runId, indexText] = splitRef(ref);
-    const index = Number(indexText);
+    const [runId, rest] = splitRef(ref);
+    const index = Number(splitRef(rest)[0]);
     const run = runs.get(runId);
-    if (!run || !Number.isInteger(index) || !run.pages?.[index]) return [ref, null];
+    const page = Number.isInteger(index) ? run?.pages?.[index] : null;
+    if (!page) return [ref, null];
+    const current = htmlPageAnnotationRef(runId, index, page) === ref;
     const theme = run.themes?.[index] ?? run.storyTask?.label ?? run.storyChallenge?.title;
     return [ref, {
-      subject: joined([typeof theme === 'string' ? theme : '', `Model: ${run.modelId}`]),
-      link: `/html-pages/gallery/${encodeURIComponent(runId)}/${index + 1}`,
+      subject: joined([typeof theme === 'string' ? theme : '', `Model: ${run.modelId}`, current ? '' : 'An earlier attempt, since regenerated']),
+      link: current ? `/html-pages/gallery/${encodeURIComponent(runId)}/${index + 1}` : null,
     }];
   });
 }

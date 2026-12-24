@@ -96,7 +96,7 @@ function PlayerBody({ run, page, index, link }) {
           </section>
         )}
         <div className="flex flex-wrap items-center gap-2">
-          <CreativeRating annotationKey={htmlPageAnnotationKey(run.id, index)} annotations={ratings.annotations}
+          <CreativeRating annotationKey={htmlPageAnnotationKey(run.id, index, page)} annotations={ratings.annotations}
             onUpdate={ratings.updateAnnotation} label={label} />
           <PageFileActions runId={run.id} index={index} label={label} />
           <button

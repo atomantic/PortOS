@@ -76,6 +76,8 @@ describe('readTasteReactions', () => {
       'track-take:t-1~r-2': rated('bad', 'Too busy in the drums'),
       'daw-project:s-1': rated('good'),
       'html-page:htmlpages-1~1': rated('bad'),
+      // Page 1 was rated, then regenerated: the rating stays evidence but no longer links to the new page.
+      'html-page:htmlpages-1~0~old': rated('bad'),
       'code-animation:job-1': rated('good'),
       'track:gone': rated('good'),
     });
@@ -83,7 +85,7 @@ describe('readTasteReactions', () => {
       ? { id, title: 'Night drive', prompt: 'warm synth pop', engine: 'suno', renders: [{ id: 'r-2', prompt: 'faster take', codeProvenance: { language: 'synth' } }] }
       : null));
     creative.getDawSession.mockResolvedValue({ id: 's-1', title: 'Sketch', lanes: [{ name: 'Bass' }] });
-    creative.getRun.mockResolvedValue({ id: 'htmlpages-1', modelId: 'm-1', themes: ['a', 'a pricing page'], pages: [{}, {}] });
+    creative.getRun.mockResolvedValue({ id: 'htmlpages-1', modelId: 'm-1', themes: ['a', 'a pricing page'], pages: [{ finishedAt: '2026-12-01T00:00:00Z' }, {}] });
     creative.getCodeAnimationJobRecord.mockResolvedValue({ id: 'job-1', title: 'Orbit', input: { concept: 'planets circle a lamp' } });
     const { reactions } = await readTasteReactions();
     const rows = Object.fromEntries(reactions.map((row) => [row.key, [row.verdict, row.domain, row.subject, row.link]]));
@@ -92,6 +94,7 @@ describe('readTasteReactions', () => {
       'track-take:t-1~r-2': ['dislike', 'music', 'Night drive. faster take. Engine: synth', '/music/tracks/t-1'],
       'daw-project:s-1': ['like', 'music', 'Sketch. Lanes: Bass', '/music/daw/s-1'],
       'html-page:htmlpages-1~1': ['dislike', 'image', 'a pricing page. Model: m-1', '/html-pages/gallery/htmlpages-1/2'],
+      'html-page:htmlpages-1~0~old': ['dislike', 'image', 'a. Model: m-1. An earlier attempt, since regenerated', null],
       'code-animation:job-1': ['like', 'video', 'Orbit. planets circle a lamp', '/code-animation/job-1'],
     });
     expect(byKey(reactions, 'track-take:t-1~r-2').note).toBe('Too busy in the drums');

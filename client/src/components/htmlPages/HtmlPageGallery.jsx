@@ -84,7 +84,7 @@ function GalleryCard({ entry, loadRun, inComparison, compareFull, onCompare, pag
       {full && <PagePrompts run={full.run} page={full.page} index={index} label={title} />}
       <div className="mt-auto flex flex-wrap items-center justify-between gap-2">
         {hasHtml && (
-          <CreativeRating annotationKey={htmlPageAnnotationKey(run.id, index)} annotations={ratings.annotations}
+          <CreativeRating annotationKey={htmlPageAnnotationKey(run.id, index, page)} annotations={ratings.annotations}
             onUpdate={ratings.updateAnnotation} label={title} />
         )}
         <span className={`text-[11px] ${page.passed === page.total ? 'text-port-success' : 'text-port-warning'}`}>{page.passed}/{page.total} checks</span>
@@ -134,8 +134,8 @@ export default function HtmlPageGallery({ runs, compareIds, compareFull, onCompa
     for (const { run } of entries) if (!seen.has(modelKey(run))) seen.set(modelKey(run), `${run.modelId} (${sourceLabel(run)})`);
     return [...seen.entries()].sort((a, b) => a[1].localeCompare(b[1]));
   }, [entries]);
-  const filtered = entries.filter(({ run, index }) => (!model || modelKey(run) === model)
-    && (!rating || ratings.annotations[htmlPageAnnotationKey(run.id, index)]?.rating === rating));
+  const filtered = entries.filter(({ run, page, index }) => (!model || modelKey(run) === model)
+    && (!rating || ratings.annotations[htmlPageAnnotationKey(run.id, index, page)]?.rating === rating));
 
   if (entries.length === 0) return <p className="text-xs text-port-text-muted">No pages yet. Finished pages from every run land here.</p>;
   return (
