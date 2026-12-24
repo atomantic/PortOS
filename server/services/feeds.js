@@ -308,15 +308,20 @@ export async function refreshFeed(id) {
     const feed = data.feeds.find(f => f.id === id);
     if (!feed) return data; // removed between fetch and apply
     const bucket = [];
-    const otherItems = [];
     for (const item of data.items) {
       if (item.feedId === id) bucket.push(item);
-      else otherItems.push(item);
     }
-    const { newCount, trimmed } = mergeParsedFeedIntoBucket(feed, bucket, parsed);
-    if (newCount > 0 || trimmed) {
-      for (const item of bucket) otherItems.push(item);
-      data.items = otherItems;
+    const { newCount, trimmed, retained, survivingNewItems } = mergeParsedFeedIntoBucket(feed, bucket, parsed);
+    if (trimmed) {
+      const mergedItems = [];
+      for (const item of data.items) {
+        if (item.feedId !== id || retained.has(item)) mergedItems.push(item);
+      }
+      for (const item of survivingNewItems) mergedItems.push(item);
+      data.items = mergedItems;
+      sortItemsNewestFirst(data.items);
+    } else if (newCount > 0) {
+      for (const item of survivingNewItems) data.items.push(item);
       sortItemsNewestFirst(data.items);
     } else if (!_itemsSorted) {
       sortItemsNewestFirst(data.items);
@@ -344,7 +349,8 @@ async function fetchAndParseFeed(feed) {
 }
 
 // Merge a parsed feed result into its own item bucket (no I/O — safe to call serially).
-// Mutates `bucket` and `feedRecord` in place and returns { newCount, trimmed }.
+// Mutates `bucket` and `feedRecord` in place and returns
+// { newCount, trimmed, retained, survivingNewItems }.
 function mergeParsedFeedIntoBucket(feedRecord, bucket, parsed) {
   const parsedByLink = new Map(dedupeByLink(parsed.items).map(item => [item.link, item]));
   const existingLinks = new Set();
@@ -385,17 +391,21 @@ function mergeParsedFeedIntoBucket(feedRecord, bucket, parsed) {
 
   // Trim to MAX_ITEMS_PER_FEED per feed (keep newest)
   let trimmed = false;
+  let retained = null;
+  let survivingNewItems = newItems;
   if (bucket.length > MAX_ITEMS_PER_FEED) {
     sortByKeyNewestFirst(bucket);
     bucket.length = MAX_ITEMS_PER_FEED;
     trimmed = true;
+    retained = new Set(bucket);
+    survivingNewItems = newItems.filter(item => retained.has(item));
   }
 
   feedRecord.lastFetched = new Date().toISOString();
   feedRecord.itemCount = bucket.length;
   if (parsed.title) feedRecord.title = parsed.title;
 
-  return { newCount: newItems.length, trimmed };
+  return { newCount: newItems.length, trimmed, retained, survivingNewItems };
 }
 
 // refreshAllFeeds partitions data.items into per-feed buckets once and defers
@@ -444,7 +454,8 @@ export async function refreshAllFeeds() {
       bucket.push(item);
     }
 
-    let anyTrimmed = false;
+    const retainedByFeed = new Map();
+    const addedItems = [];
     for (const { feed, parsed } of parsedResults) {
       const feedRecord = feedById.get(feed.id);
       if (!feedRecord) continue; // removed between fetch and apply
@@ -453,18 +464,24 @@ export async function refreshAllFeeds() {
         bucket = [];
         buckets.set(feed.id, bucket);
       }
-      const { newCount, trimmed } = mergeParsedFeedIntoBucket(feedRecord, bucket, parsed);
+      const { newCount, trimmed, retained, survivingNewItems } = mergeParsedFeedIntoBucket(feedRecord, bucket, parsed);
       console.log(`🔄 Feed refreshed: ${feed.id} (+${newCount} new)`);
       totalNew += newCount;
-      if (trimmed) anyTrimmed = true;
+      if (trimmed) retainedByFeed.set(feed.id, retained);
+      for (const item of survivingNewItems) addedItems.push(item);
     }
 
-    if (totalNew > 0 || anyTrimmed) {
+    if (retainedByFeed.size > 0) {
       const mergedItems = [];
-      for (const bucket of buckets.values()) {
-        for (const item of bucket) mergedItems.push(item);
+      for (const item of data.items) {
+        const retained = retainedByFeed.get(item.feedId);
+        if (!retained || retained.has(item)) mergedItems.push(item);
       }
+      for (const item of addedItems) mergedItems.push(item);
       data.items = mergedItems;
+      sortItemsNewestFirst(data.items);
+    } else if (totalNew > 0) {
+      for (const item of addedItems) data.items.push(item);
       sortItemsNewestFirst(data.items);
     }
     feedCount = data.feeds.length;

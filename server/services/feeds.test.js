@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach, beforeAll, afterAll } from 'vitest';
-import { mkdtempSync, rmSync } from 'fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { makePathsProxy } from '../lib/mockPathsDataRoot.js';
@@ -457,6 +457,93 @@ describe('refreshFeed', () => {
     fetchMock.mockResolvedValueOnce(null);
     expect(await feeds.refreshFeed(feed.id)).toEqual({ error: 'Could not fetch feed', code: 'FEED_FETCH_FAILED' });
   });
+
+  it('preserves global order of equal-timestamp items across feeds during single-feed refresh', async () => {
+    const T = 'Mon, 18 May 2026 12:00:00 GMT';
+    const nowIso = '2026-05-18T12:00:00.000Z';
+    const makeRss = (title, items) =>
+      `<rss version="2.0"><channel><title>${title}</title>${items.map(i => `<item><title>${i.title}</title><link>${i.link}</link><pubDate>${i.pubDate}</pubDate></item>`).join('')}</channel></rss>`;
+
+    // Existing global order A1, B1, A2 all at timestamp T
+    writeFileSync(join(tmpRoot, 'feeds.json'), JSON.stringify({
+      feeds: [
+        { id: 'feed-a', url: 'https://example.com/a', title: 'Feed A', addedAt: nowIso, lastFetched: nowIso, itemCount: 2 },
+        { id: 'feed-b', url: 'https://example.com/b', title: 'Feed B', addedAt: nowIso, lastFetched: nowIso, itemCount: 1 },
+      ],
+      items: [
+        { id: 'a1', feedId: 'feed-a', title: 'A1', link: 'https://example.com/a/1', description: '', pubDate: T, author: '', read: false, fetchedAt: nowIso },
+        { id: 'b1', feedId: 'feed-b', title: 'B1', link: 'https://example.com/b/1', description: '', pubDate: T, author: '', read: false, fetchedAt: nowIso },
+        { id: 'a2', feedId: 'feed-a', title: 'A2', link: 'https://example.com/a/2', description: '', pubDate: T, author: '', read: false, fetchedAt: nowIso },
+      ],
+    }));
+
+    fetchMock.mockResolvedValueOnce(makeResponse({
+      body: makeRss('Feed A', [
+        { title: 'A1', link: 'https://example.com/a/1', pubDate: T },
+        { title: 'A2', link: 'https://example.com/a/2', pubDate: T },
+        { title: 'A3', link: 'https://example.com/a/3', pubDate: T },
+      ]),
+    }));
+
+    const res = await feeds.refreshFeed('feed-a');
+    expect(res.newCount).toBe(1);
+    expect((await feeds.getItems({})).map(i => i.title)).toEqual(['A1', 'B1', 'A2', 'A3']);
+  });
+
+  it('preserves global order of equal-timestamp items across feeds during single-feed refresh with trimming', async () => {
+    const T = 'Mon, 18 May 2026 12:00:00 GMT';
+    const T_OLD = 'Sun, 17 May 2026 12:00:00 GMT';
+    const nowIso = '2026-05-18T12:00:00.000Z';
+    const makeRss = (title, items) =>
+      `<rss version="2.0"><channel><title>${title}</title>${items.map(i => `<item><title>${i.title}</title><link>${i.link}</link><pubDate>${i.pubDate}</pubDate></item>`).join('')}</channel></rss>`;
+
+    // Feed A at cap (98 items at T + 2 older items at T_OLD) interleaved with Feed B at T.
+    // Adding 3 equal-date items (A_new_1, A_new_2, A_new_3) trims both older items and A_new_3.
+    const seededItems = [];
+    for (let i = 0; i < 3; i++) {
+      seededItems.push(
+        { id: `a-${i}`, feedId: 'feed-a', title: `A${i}`, link: `https://example.com/a/${i}`, description: '', pubDate: T, author: '', read: false, fetchedAt: nowIso },
+        { id: `b-${i}`, feedId: 'feed-b', title: `B${i}`, link: `https://example.com/b/${i}`, description: '', pubDate: T, author: '', read: false, fetchedAt: nowIso },
+      );
+    }
+    for (let i = 3; i < 98; i++) {
+      seededItems.push(
+        { id: `a-${i}`, feedId: 'feed-a', title: `A${i}`, link: `https://example.com/a/${i}`, description: '', pubDate: T, author: '', read: false, fetchedAt: nowIso },
+      );
+    }
+    seededItems.push(
+      { id: 'a-old-1', feedId: 'feed-a', title: 'A_old_1', link: 'https://example.com/a/old-1', description: '', pubDate: T_OLD, author: '', read: false, fetchedAt: nowIso },
+      { id: 'a-old-2', feedId: 'feed-a', title: 'A_old_2', link: 'https://example.com/a/old-2', description: '', pubDate: T_OLD, author: '', read: false, fetchedAt: nowIso },
+    );
+
+    writeFileSync(join(tmpRoot, 'feeds.json'), JSON.stringify({
+      feeds: [
+        { id: 'feed-a', url: 'https://example.com/a', title: 'Feed A', addedAt: nowIso, lastFetched: nowIso, itemCount: 100 },
+        { id: 'feed-b', url: 'https://example.com/b', title: 'Feed B', addedAt: nowIso, lastFetched: nowIso, itemCount: 3 },
+      ],
+      items: seededItems,
+    }));
+
+    const existingFeedAItems = seededItems.filter(i => i.feedId === 'feed-a');
+    fetchMock.mockResolvedValueOnce(makeResponse({
+      body: makeRss('Feed A', [
+        ...existingFeedAItems,
+        { title: 'A_new_1', link: 'https://example.com/a/new-1', pubDate: T },
+        { title: 'A_new_2', link: 'https://example.com/a/new-2', pubDate: T },
+        { title: 'A_new_3', link: 'https://example.com/a/new-3', pubDate: T },
+      ]),
+    }));
+
+    const res = await feeds.refreshFeed('feed-a');
+    expect(res.feed.itemCount).toBe(100);
+    const titles = (await feeds.getItems({})).map(i => i.title);
+    expect(titles).toHaveLength(103);
+    expect(titles.slice(0, 6)).toEqual(['A0', 'B0', 'A1', 'B1', 'A2', 'B2']);
+    expect(titles.slice(-2)).toEqual(['A_new_1', 'A_new_2']);
+    expect(titles).not.toContain('A_old_1');
+    expect(titles).not.toContain('A_old_2');
+    expect(titles).not.toContain('A_new_3');
+  });
 });
 
 describe('refreshAllFeeds', () => {
@@ -728,6 +815,115 @@ describe('refreshAllFeeds', () => {
     for (let i = 1; i < keys.length; i++) {
       expect(keys[i - 1]).toBeGreaterThanOrEqual(keys[i]);
     }
+  });
+
+  it('preserves global order of equal-timestamp items across feeds during bulk refresh', async () => {
+    const T = 'Mon, 18 May 2026 12:00:00 GMT';
+    const nowIso = '2026-05-18T12:00:00.000Z';
+    const makeRss = (title, items) =>
+      `<rss version="2.0"><channel><title>${title}</title>${items.map(i => `<item><title>${i.title}</title><link>${i.link}</link><pubDate>${i.pubDate}</pubDate></item>`).join('')}</channel></rss>`;
+
+    // Existing global order A1, B1, A2 all sharing the same timestamp T
+    writeFileSync(join(tmpRoot, 'feeds.json'), JSON.stringify({
+      feeds: [
+        { id: 'feed-a', url: 'https://example.com/a', title: 'Feed A', addedAt: nowIso, lastFetched: nowIso, itemCount: 2 },
+        { id: 'feed-b', url: 'https://example.com/b', title: 'Feed B', addedAt: nowIso, lastFetched: nowIso, itemCount: 1 },
+      ],
+      items: [
+        { id: 'a1', feedId: 'feed-a', title: 'A1', link: 'https://example.com/a/1', description: '', pubDate: T, author: '', read: false, fetchedAt: nowIso },
+        { id: 'b1', feedId: 'feed-b', title: 'B1', link: 'https://example.com/b/1', description: '', pubDate: T, author: '', read: false, fetchedAt: nowIso },
+        { id: 'a2', feedId: 'feed-a', title: 'A2', link: 'https://example.com/a/2', description: '', pubDate: T, author: '', read: false, fetchedAt: nowIso },
+      ],
+    }));
+
+    fetchMock.mockImplementation(async (url) => {
+      if (url.endsWith('/a')) {
+        return makeResponse({
+          body: makeRss('Feed A', [
+            { title: 'A1', link: 'https://example.com/a/1', pubDate: T },
+            { title: 'A2', link: 'https://example.com/a/2', pubDate: T },
+            { title: 'A3', link: 'https://example.com/a/3', pubDate: T },
+            { title: 'A4', link: 'https://example.com/a/4', pubDate: T },
+          ]),
+        });
+      }
+      return makeResponse({
+        body: makeRss('Feed B', [
+          { title: 'B1', link: 'https://example.com/b/1', pubDate: T },
+          { title: 'B2', link: 'https://example.com/b/2', pubDate: T },
+        ]),
+      });
+    });
+
+    const res = await feeds.refreshAllFeeds();
+    expect(res).toEqual({ refreshed: 2, newItems: 3, failures: 0 });
+    expect((await feeds.getItems({})).map(i => i.title)).toEqual(['A1', 'B1', 'A2', 'A3', 'A4', 'B2']);
+  });
+
+  it('preserves global order of equal-timestamp items across feeds during bulk refresh with trimming', async () => {
+    const T = 'Mon, 18 May 2026 12:00:00 GMT';
+    const T_OLD = 'Sun, 17 May 2026 12:00:00 GMT';
+    const nowIso = '2026-05-18T12:00:00.000Z';
+    const makeRss = (title, items) =>
+      `<rss version="2.0"><channel><title>${title}</title>${items.map(i => `<item><title>${i.title}</title><link>${i.link}</link><pubDate>${i.pubDate}</pubDate></item>`).join('')}</channel></rss>`;
+
+    // Feed A at cap (98 items at T + 2 older items at T_OLD) interleaved with Feed B at T.
+    // Feed A adds 3 equal-date items (trims both older items and A_new_3); Feed B adds B_new_1 at T.
+    const seededItems = [];
+    for (let i = 0; i < 3; i++) {
+      seededItems.push(
+        { id: `a-${i}`, feedId: 'feed-a', title: `A${i}`, link: `https://example.com/a/${i}`, description: '', pubDate: T, author: '', read: false, fetchedAt: nowIso },
+        { id: `b-${i}`, feedId: 'feed-b', title: `B${i}`, link: `https://example.com/b/${i}`, description: '', pubDate: T, author: '', read: false, fetchedAt: nowIso },
+      );
+    }
+    for (let i = 3; i < 98; i++) {
+      seededItems.push(
+        { id: `a-${i}`, feedId: 'feed-a', title: `A${i}`, link: `https://example.com/a/${i}`, description: '', pubDate: T, author: '', read: false, fetchedAt: nowIso },
+      );
+    }
+    seededItems.push(
+      { id: 'a-old-1', feedId: 'feed-a', title: 'A_old_1', link: 'https://example.com/a/old-1', description: '', pubDate: T_OLD, author: '', read: false, fetchedAt: nowIso },
+      { id: 'a-old-2', feedId: 'feed-a', title: 'A_old_2', link: 'https://example.com/a/old-2', description: '', pubDate: T_OLD, author: '', read: false, fetchedAt: nowIso },
+    );
+
+    writeFileSync(join(tmpRoot, 'feeds.json'), JSON.stringify({
+      feeds: [
+        { id: 'feed-a', url: 'https://example.com/a', title: 'Feed A', addedAt: nowIso, lastFetched: nowIso, itemCount: 100 },
+        { id: 'feed-b', url: 'https://example.com/b', title: 'Feed B', addedAt: nowIso, lastFetched: nowIso, itemCount: 3 },
+      ],
+      items: seededItems,
+    }));
+
+    const existingFeedAItems = seededItems.filter(i => i.feedId === 'feed-a');
+    const existingFeedBItems = seededItems.filter(i => i.feedId === 'feed-b');
+    fetchMock.mockImplementation(async (url) => {
+      if (url.endsWith('/a')) {
+        return makeResponse({
+          body: makeRss('Feed A', [
+            ...existingFeedAItems,
+            { title: 'A_new_1', link: 'https://example.com/a/new-1', pubDate: T },
+            { title: 'A_new_2', link: 'https://example.com/a/new-2', pubDate: T },
+            { title: 'A_new_3', link: 'https://example.com/a/new-3', pubDate: T },
+          ]),
+        });
+      }
+      return makeResponse({
+        body: makeRss('Feed B', [
+          ...existingFeedBItems,
+          { title: 'B_new_1', link: 'https://example.com/b/new-1', pubDate: T },
+        ]),
+      });
+    });
+
+    const res = await feeds.refreshAllFeeds();
+    expect(res).toEqual({ refreshed: 2, newItems: 4, failures: 0 });
+    const titles = (await feeds.getItems({})).map(i => i.title);
+    expect(titles).toHaveLength(104);
+    expect(titles.slice(0, 6)).toEqual(['A0', 'B0', 'A1', 'B1', 'A2', 'B2']);
+    expect(titles.slice(-3)).toEqual(['A_new_1', 'A_new_2', 'B_new_1']);
+    expect(titles).not.toContain('A_old_1');
+    expect(titles).not.toContain('A_old_2');
+    expect(titles).not.toContain('A_new_3');
   });
 });
 
