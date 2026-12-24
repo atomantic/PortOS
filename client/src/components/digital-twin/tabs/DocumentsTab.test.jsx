@@ -552,3 +552,29 @@ it('changes the category of a document, which moves it in the list', async () =>
   await waitFor(() => expect(category).toHaveValue('creative'));
   expect(toast.success).toHaveBeenCalledWith('Category saved');
 });
+
+it('asks before a half-typed title is dropped by another document or by a navigation (#26827)', async () => {
+  getDigitalTwinDocuments.mockResolvedValue([DOC, { ...DOC, id: 'doc-2', title: 'Other Doc' }]);
+  getDigitalTwinDocument.mockResolvedValue(DOC);
+  const user = userEvent.setup();
+  render(
+    <MemoryRouter initialEntries={['/digital-twin/documents?doc=doc-1']}>
+      <Link to="/other">Leave</Link>
+      <Routes>
+        <Route path="/digital-twin/documents" element={<DocumentsTab onRefresh={vi.fn()} />} />
+        <Route path="/other" element={<p>Other page</p>} />
+      </Routes>
+    </MemoryRouter>,
+  );
+  await user.click(await screen.findByRole('button', { name: 'Change title' }));
+  const title = screen.getByLabelText('Document title');
+  await user.type(title, ' and more');
+  for (const leave of [screen.getByRole('button', { name: /Other Doc/ }), screen.getByText('Leave')]) {
+    await user.click(leave);
+    await user.click(screen.getByRole('button', { name: 'Keep editing' }));
+    expect(title).toHaveValue('Core Values and more');
+  }
+  await user.click(screen.getByText('Leave'));
+  await user.click(screen.getByRole('button', { name: 'Discard' }));
+  expect(await screen.findByText('Other page')).toBeInTheDocument();
+});
