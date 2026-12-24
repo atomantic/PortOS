@@ -531,6 +531,18 @@ describe('recordMerge — mergeSeries (integration)', () => {
     expect(await schedules()).toEqual([other, { seriesId: survivor.id, enabled: true, cron: '0 2 * * *' }]);
   });
 
+  it('gives the canon that the folded series introduced to the kept one', async () => {
+    const u = await universeSvc.createUniverse({ name: 'U' });
+    const survivor = await seriesSvc.createSeries({ name: 'Twin', universeId: u.id });
+    const loser = await seriesSvc.createSeries({ name: 'Twin', universeId: u.id });
+    await universeSvc.updateUniverse(u.id, () => ({
+      characters: [{ id: 'chr-1', name: 'Ada', sourceSeriesId: loser.id }, { id: 'chr-2', name: 'Bly', sourceSeriesId: 'ser-other' }], places: [{ id: 'plc-1', name: 'Quay', sourceSeriesId: loser.id }],
+    }));
+    await merge.mergeSeries(survivor.id, loser.id, {});
+    const { characters, places } = await universeSvc.getUniverse(u.id);
+    expect([...characters, ...places].map(({ sourceSeriesId }) => sourceSeriesId)).toEqual([survivor.id, 'ser-other', survivor.id]);
+  });
+
   it('preserves issue→season grouping by number across the merge', async () => {
     const u = await universeSvc.createUniverse({ name: 'U' });
     const survivor = await seriesSvc.createSeries({ name: 'Twin', universeId: u.id });
