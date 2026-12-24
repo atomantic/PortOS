@@ -734,6 +734,7 @@ describe('Integration: getIdentityStatus', () => {
       getGenomeSummary: vi.fn(async () => ({
         uploaded: true,
         markerCount: 3,
+        statusCounts: { not_found: 2 },
         uploadedAt: '2025-01-01T00:00:00.000Z',
         savedMarkers: {}
       }))
@@ -787,7 +788,7 @@ describe('Integration: getIdentityStatus', () => {
     const mod = await import('./identity.js');
     const result = await mod.getIdentityStatus();
 
-    expect(result.sections.genome.status).toBe('active');
+    expect(result.sections.genome).toMatchObject({ status: 'active', markerCount: 1 });
   });
 
   it('should show aesthetics as unavailable when no taste data', async () => {

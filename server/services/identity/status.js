@@ -19,7 +19,8 @@ export async function getIdentityStatus() {
   // Check genome status
   const genomeSummary = await getGenomeSummary();
   if (genomeSummary?.uploaded) {
-    const markerCount = genomeSummary.markerCount || 0;
+    // A scan also saves the curated markers that the file does not contain.
+    const markerCount = (genomeSummary.markerCount ?? 0) - (genomeSummary.statusCounts?.not_found ?? 0);
     identity.sections.genome = {
       status: markerCount > 0 ? 'active' : 'pending',
       label: 'Genome',

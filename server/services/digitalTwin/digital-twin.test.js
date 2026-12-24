@@ -106,6 +106,7 @@ import { buildPrompt } from '../promptService.js';
 import { safeJSONParse, atomicWrite, tryReadFileStrict } from '../../lib/fileUtils.js';
 import { runPromptThroughProvider } from '../promptRunner.js';
 
+import { getGenomeSummary } from '../genome.js';
 import { digitalTwinEvents, loadMeta, updateSettings, getDocuments, getDocumentById, createDocument, updateDocument, deleteDocument, parseTestSuite, getTestHistory, parseValuesAlignmentSuite, getValuesAlignmentHistory, parseAdversarialSuite, getAdversarialTestHistory, parseMultiTurnSuite, getMultiTurnTestHistory, getPersonas, createPersona, updatePersona, deletePersona, setActivePersona, getActivePersona,generateEnrichmentQuestion, processEnrichmentAnswer, getEnrichmentProgress, analyzeEnrichmentList, saveEnrichmentListDocument, getEnrichmentListItems, getExportFormats, exportDigitalTwin, getDigitalTwinForPrompt, getDigitalTwinStatus, validateCompleteness, getTraits, updateTraits, getConfidence, getGapRecommendations, getImportSources, analyzeImportedData, saveImportAsDocument } from './digital-twin.js';
 import { ENRICHMENT_CATEGORIES, SCALE_QUESTIONS } from './digital-twin-constants.js';
 import { saveMeta, updateMeta } from './digital-twin-meta.js';
@@ -1312,6 +1313,16 @@ Forgets the budget and recommends lodging that exceeds it.
       vi.useFakeTimers({ now: new Date('2026-12-02T07:30:00Z') });
       const result = await exportDigitalTwin('legacy_portrait').finally(() => vi.useRealTimers());
       expect(result.content).toContain('*Exported December 1, 2026*');
+    });
+
+    it('counts the genome markers the file contains in the Legacy Portrait, with the major concerns', async () => {
+      await setupExportMeta();
+      getGenomeSummary.mockResolvedValueOnce({
+        uploaded: true, snpCount: 600000, markerCount: 10,
+        statusCounts: { beneficial: 1, typical: 2, concern: 1, major_concern: 2, not_found: 4 },
+      });
+      const { content } = await exportDigitalTwin('legacy_portrait');
+      expect(content).toContain('- **Markers found**: 6\n- Beneficial: 1 | Typical: 2 | Concern: 1 | Major concern: 2');
     });
 
     it('should export as individual files', async () => {
