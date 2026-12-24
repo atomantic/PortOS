@@ -10,7 +10,6 @@ const fakeRuntime = vi.hoisted(() => ({
   isRuntimeReady: vi.fn(async () => true),
   install: vi.fn(async () => ({ ok: true })),
   cancelInstall: vi.fn(),
-  invalidateCache: vi.fn(),
   markRuntimeVerified: vi.fn(),
   isInstallInFlight: () => false,
   getRuntimeIssue: () => null,

@@ -158,6 +158,7 @@ describe('generateCatalogSurfaceMap local depth', () => {
     expect(world.errors.map((e) => e.code)).toEqual(['DEPTH_MAP_FAILED', 'DEPTH_MAP_FAILED']);
     expect(world.errors[0].message).toContain('the runner refused the image');
     expect(world.errors[1].message).toContain('runner crashed');
+    expect(world.probes).toBe(1);
     expect(world.sidecarMaxActive).toBe(1);
   });
 
