@@ -6,6 +6,7 @@ import useFieldDraft from '../../hooks/useFieldDraft.js';
 import { CLIP_SPEED_FPS_RANGE, CLIP_TIMING_FPS, clipSpeedRate } from '../../lib/musicVideoLayers.js';
 import { Minus, Plus, RotateCcw, Scissors } from '../icons';
 import ScreenTravelSelect from '../media/ScreenTravelSelect.jsx';
+import ShotLengthControl from './ShotLengthControl.jsx';
 import { commitOnEnterToGroup } from '../../lib/a11yKeyboard.js';
 
 const roundSec = (value) => Math.round(value * 100) / 100;
@@ -31,17 +32,21 @@ const cutSource = ({ startSec, inSec, shotSec, rate }) => {
  * With `offsetFromEnd` (a reversed Music Video shot) it counts back from the file's last frame, so
  * the window is drawn and dragged mirrored on the file's timeline.
  * `onPreviewStartSec(offsetSec, fileSec)` also gets the file time of the frame the cut opens on.
+ * `onChangeShotSec(seconds)`, for a page whose shots may change length, adds a handle on the window's end; a drag
+ * stays within `minShotSec` and `maxShotSec` and stops where the footage runs out.
  * A drag never deepens a lead hold; `minStartSec` below zero lets an existing one survive it.
  */
 export function CutWindowScrubber({
   clipSec, shotSec, startSec, rate, fps, playheadSec, disabled, onPreviewStartSec, onChangeStartSec,
-  inSec = 0, offsetFromEnd = false, minStartSec = 0,
+  inSec = 0, offsetFromEnd = false, minStartSec = 0, minShotSec = 0, maxShotSec = Infinity, onChangeShotSec = null,
 }) {
   const trackRef = useRef(null);
   const dragRef = useRef(null);
   const [draggingSec, setDraggingSec] = useState(null);
+  const endDragRef = useRef(null);
+  const [draggingShotSec, setDraggingShotSec] = useState(null);
   const activeStart = draggingSec ?? startSec;
-  const source = cutSource({ startSec: activeStart, inSec, shotSec, rate });
+  const source = cutSource({ startSec: activeStart, inSec, shotSec: draggingShotSec ?? shotSec, rate });
   const sourceTo = Math.max(source.to, source.from + 0.05);
   // The window on the file's own timeline.
   const windowStart = offsetFromEnd ? clipSec - sourceTo : source.from;
@@ -115,6 +120,36 @@ export function CutWindowScrubber({
     commit(draggedSec(drag, event.clientX, rect.width), drag.originStart);
   };
 
+  const draggedShotSec = (drag, clientX) => {
+    const width = trackRef.current?.getBoundingClientRect().width;
+    if (!width) return shotSec;
+    const covered = Math.floor(((clipSec - source.from) / rate) * fps + 1e-6) / fps;
+    const longest = Math.min(maxShotSec, Math.max(shotSec, covered));
+    const next = shotSec + (((clientX - drag.originX) / width) * drag.trackTotal) / rate;
+    return clamp(Math.round(next * fps) / fps, minShotSec, longest);
+  };
+
+  const onEndPointerDown = (event) => {
+    if (disabled) return;
+    event.stopPropagation();
+    event.currentTarget.setPointerCapture?.(event.pointerId);
+    endDragRef.current = { pointerId: event.pointerId, originX: event.clientX, trackTotal };
+  };
+
+  const onEndPointerMove = (event) => {
+    const drag = endDragRef.current;
+    if (drag?.pointerId === event.pointerId) setDraggingShotSec(draggedShotSec(drag, event.clientX));
+  };
+
+  const onEndPointerUp = (event) => {
+    const drag = endDragRef.current;
+    if (drag?.pointerId !== event.pointerId) return;
+    endDragRef.current = null;
+    setDraggingShotSec(null);
+    // A press without a drag keeps a length that sits between frames.
+    if (event.clientX !== drag.originX) onChangeShotSec(draggedShotSec(drag, event.clientX));
+  };
+
   const onTrackPointerDown = (event) => {
     if (disabled) return;
     commit(startFromClientX(event.clientX));
@@ -162,6 +197,18 @@ export function CutWindowScrubber({
             style={{ left: `${pct(overhang.from)}%`, right: `${100 - pct(overhang.to)}%` }}
           />
         )}
+        {onChangeShotSec && !offsetFromEnd && (
+          <div
+            data-testid="clip-window-end"
+            title="Drag to change the shot length"
+            onPointerDown={onEndPointerDown}
+            onPointerMove={onEndPointerMove}
+            onPointerUp={onEndPointerUp}
+            onPointerCancel={() => { endDragRef.current = null; setDraggingShotSec(null); }}
+            className={`touch-none absolute inset-y-0.5 w-2 rounded-r-sm bg-port-accent pointer-coarse:w-6 ${disabled ? '' : 'cursor-ew-resize'}`}
+            style={{ right: `${100 - pct(windowEnd)}%` }}
+          />
+        )}
         {/* Current preview playhead needle */}
         {playheadPct != null && (
           <div
@@ -176,7 +223,7 @@ export function CutWindowScrubber({
 }
 
 /**
- * Unified clip timing & finishing strip: visual cut-window scrubber, frame-stepped In point,
+ * Unified clip timing & finishing strip: visual cut-window scrubber, shot length (with `shotLength`), frame-stepped In point,
  * Set In here, Speed (±fps around 24fps), Clip sound, Hold last frame, Mirror, Reverse, and Screen travel.
  */
 export default function ShotClipTimingBar({
@@ -206,7 +253,8 @@ export default function ShotClipTimingBar({
   onPreviewVolume = null,
   onSettleVolume = null,
   onScreenTravelChange = null,
-  onShortenShot = null,
+  shotLength = null,
+  offerFit = true,
 }) {
   const rate = clipSpeedRate({ speedFps });
   const shortSource = clipSec != null ? cutSource({ startSec, inSec, shotSec, rate }).to - clipSec : 0;
@@ -248,6 +296,10 @@ export default function ShotClipTimingBar({
     if (clamped !== speedFps) onChangeSpeedFps(clamped);
   };
 
+  // Ends the shot after the frame on screen, at the clip's speed. A reversed cut ends on its start frame, which the length does not move.
+  const endHereSec = playheadSec == null || reverse ? null
+    : ((Math.floor(playheadSec * fps + 0.01) + 1) / fps - inSec - startSec) / rate;
+
   const field = 'min-h-7 rounded border border-port-border bg-port-bg px-1.5 text-xs tabular-nums pointer-coarse:min-h-11';
   const stepBtn = 'port-studio-btn px-1.5 pointer-coarse:min-h-11 pointer-coarse:min-w-11';
 
@@ -267,6 +319,20 @@ export default function ShotClipTimingBar({
           inSec={inSec}
           offsetFromEnd={offsetFromEnd}
           minStartSec={minStartSec}
+          minShotSec={shotLength?.minSec}
+          maxShotSec={shotLength?.maxSec}
+          onChangeShotSec={shotLength && !shotLength.blocked ? shotLength.onChange : null}
+        />
+      )}
+
+      {shotLength && (
+        <ShotLengthControl
+          idPrefix={idPrefix}
+          shotSec={shotSec}
+          shotLength={shotLength}
+          fps={fps}
+          endHereSec={endHereSec}
+          disabled={disabled}
         />
       )}
 
@@ -443,9 +509,9 @@ export default function ShotClipTimingBar({
             ? `The clip ends ${shortBy} s before the shot does; its last frame holds for ${shortBy} s.`
             : `Starting at ${roundSec(startSec)} s, the clip runs out ${shortBy} s before the shot ends (clip ${roundSec(clipSec)} s, shot ${roundSec(shotSec)} s). Prepare cut will refuse it: tick Hold last frame, start the clip earlier or shorten the shot.`}
         </p>
-        {onShortenShot && !holdLastFrame && fitSec >= 0.1 && (
-          <button type="button" className="port-studio-btn self-start" disabled={disabled} onClick={() => onShortenShot(fitSec)}
-            title="Make the shot as long as the clip. Later shots move up, so the film gets shorter.">
+        {shotLength && !shotLength.blocked && offerFit && !holdLastFrame && fitSec >= shotLength.minSec && (
+          <button type="button" className="port-studio-btn self-start" disabled={disabled} onClick={() => shotLength.onChange(fitSec)}
+            title={shotLength.scope === 'next' ? 'Make the shot as long as the clip. The next shot starts earlier.' : 'Make the shot as long as the clip. Later shots move up, so the film gets shorter.'}>
             Shorten shot to {roundSec(fitSec)} s
           </button>
         )}

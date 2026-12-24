@@ -26,6 +26,7 @@ The [Film page](../../pages/Film.jsx) hosts the script-driven Film suite.
 | `FilmPrevizView.jsx`, `useFilmPreviz.js`, `useFilmPrevizCatalog.js` | 3D blocking view and its state and catalog. |
 | `useFilmFinishing.js`, `useFilmSoundtrack.js`, `useFilmPromptCast.js` | Finishing, soundtrack and prompt cast state. |
 | `useDraftSlotSave.js`, `useFilmWorkSync.js` | Draft slot saves and work change events. |
+| `useFilmShotLength.js` | The open shot's length edit: change the film's length, or let the next shot make up the difference. |
 | `useFilmPlayback.js`, `useFilmShotJobs.js` | Preview clock and render job state. |
 
 Shared screenplay helpers are exposed through [filmScript.js](../../lib/filmScript.js).

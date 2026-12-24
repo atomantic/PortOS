@@ -356,8 +356,8 @@ export function removeFilmChapter(body, chapterId) {
   return body.slice(0, line.start) + body.slice(end);
 }
 
-const FILM_MIN_SHOT_SEC = 0.1;
-const FILM_MAX_SHOT_SEC = 3600;
+export const FILM_MIN_SHOT_SEC = 0.1;
+export const FILM_MAX_SHOT_SEC = 3600;
 const roundMs = (value) => Math.round(value * 1000) / 1000;
 const validFilmShotLength = (sec) => Number.isFinite(sec) && sec >= FILM_MIN_SHOT_SEC && sec <= FILM_MAX_SHOT_SEC;
 

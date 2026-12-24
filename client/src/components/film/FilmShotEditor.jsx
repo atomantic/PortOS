@@ -22,6 +22,7 @@ import ShotContinuityLedger from '../continuity/ShotContinuityLedger.jsx';
 import { FilmCompareCutStatus, FilmCompareTransport, FilmCompareVideo, useFilmCompareClock } from './compare/FilmCompareTransport.jsx';
 import ShotTakeBin from '../shotStudio/ShotTakeBin.jsx';
 import ShotClipTimingBar from '../shotStudio/ShotClipTimingBar.jsx';
+import ShotLengthControl from '../shotStudio/ShotLengthControl.jsx';
 import ShotPreviewPlayer from '../shotStudio/ShotPreviewPlayer.jsx';
 import FilmStoryboardPicks from './FilmStoryboardPicks.jsx';
 import FilmGalleryPick from './links/FilmGalleryPick.jsx';
@@ -220,7 +221,7 @@ function continuityBlock({ stable }, dirty) {
 
 export default function FilmShotEditor({
   workId = null, shot, scenes, choices, shortfalls, travel = null, onSelect, onClose, onChoose, onKeep, onReview, onRemove, onDelete = null, onRefine = null, onTryFiles, onEditText, onSave, dirty, busy, frameAspect,
-  continuity = null, onShortenShot = null,
+  continuity = null, shotLength = null,
   repairOwner = null, finishingShots = {},
   onPatchFinishing = null, onPreviewFinishing = null, onSettleFinishing = null,
   onTrimTake = null, onStoryboardTake = null, moodBoardId = null, startFromPrevious = null,
@@ -294,7 +295,7 @@ export default function FilmShotEditor({
       <div className="flex min-w-0 items-center gap-2">
         <h2 className="min-w-0 truncate text-sm font-semibold">Shot editor · {shot.sceneId}</h2>
         <span className="shrink-0 font-mono text-[11px] tabular-nums text-port-text-muted">
-          {formatDurationSec(shot.startSec)}–{formatDurationSec(shot.endSec)} ({formatDurationSec(shotSec)})
+          {formatDurationSec(shot.startSec)}–{formatDurationSec(shot.endSec)} ({Math.round(shotSec * 100) / 100} s)
         </span>
       </div>
       <ShotStepper scenes={scenes} time={shot.startSec} onSeek={skip} disabled={busy} keys />
@@ -386,8 +387,13 @@ export default function FilmShotEditor({
                 onPreviewVolume={onPreviewFinishing ? (clipVolume) => onPreviewFinishing(shot.sceneId, { clipVolume }) : null}
                 onSettleVolume={onSettleFinishing}
                 onScreenTravelChange={(screenTravel) => onPatchFinishing(shot.sceneId, { screenTravel })}
-                onShortenShot={onShortenShot && !isPreviewingAlternate ? (seconds) => onShortenShot(shot.sceneId, seconds) : null}
+                shotLength={shotLength}
+                offerFit={!isPreviewingAlternate}
               />
+            )}
+
+            {shotLength && !(preview?.video && onPatchFinishing) && (
+              <ShotLengthControl key={shot.sceneId} idPrefix="film-studio" shotSec={shotSec} shotLength={shotLength} disabled={busy} />
             )}
 
             {!preview?.video && onPatchFinishing && (

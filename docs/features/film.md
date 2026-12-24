@@ -56,9 +56,14 @@ and clips become alternate takes here. **Remove shot** deletes a shot, its takes
 and its text; the files stay in the gallery. Undo reverses both, and **Save
 script** keeps them.
 
+To change how long a shot plays, use **Shot length** under the clip in the shot
+editor: type it, step it by a frame, drag the end of the cut window, or pause on
+a frame and press **Set Out here**. **Change film length** moves the later shots
+with the cut. **Keep film length** makes the next shot longer or shorter by the
+same amount. Undo reverses it, and **Save draft** keeps it.
+
 When a shot's clip runs out before the shot ends, **Shorten shot to …** under
-the clip timing makes the shot as long as the clip. Later shots move up, so the
-film gets shorter; the next shot keeps its length.
+the clip timing makes the shot as long as the clip, with the same choice.
 
 The videos rendered from a film's cuts go to one media collection. The
 collections that older cuts had stay. Deleting one deletes it on your other
