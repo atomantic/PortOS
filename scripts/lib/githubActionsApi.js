@@ -163,37 +163,6 @@ const RUN_JOBS_PER_PAGE = 100;
 export const CI_GATE_NAMES = new Set(['CI Gate', 'Full CI Gate']);
 
 /**
- * Best-effort: the run's jobs that carry a failed STEP, named and sanitized.
- *
- * `null` means "could not be read", distinct from `[]`: callers turn `[]` into a
- * verdict ("nothing failed, this was a cancel") a failed lookup must never produce.
- * Names are sanitized HERE because they come from a workflow file and reach
- * stdout, where Actions parses a leading `::` as a command.
- *
- * Single-page and NOT attempt-scoped: both callers are diagnostics inside the run
- * they describe, where an incomplete answer beats a slow one.
- *
- * @param {{repoPath: string, runId: string, token: string, timeoutMs?: number}} [target]
- * @returns {Promise<Array<{name: string, steps: string[]}>|null>}
- */
-export async function fetchJobsWithFailedSteps(fetchImpl, target) {
-  const { repoPath, runId, token, timeoutMs } = target || {};
-  if (typeof fetchImpl !== 'function' || !repoPath || !/^\d+$/.test(String(runId)) || !token) return null;
-  const url = `${repoPath}/actions/runs/${runId}/jobs?per_page=${RUN_JOBS_PER_PAGE}`;
-  const body = await githubJson(fetchImpl, url, token, { timeoutMs });
-  if (!Array.isArray(body?.jobs)) return null;
-  return body.jobs.flatMap((job) => {
-    const failed = failedSteps(job);
-    return failed.length
-      ? [{
-        name: safeWorkflowText(job?.name, 'unnamed job'),
-        steps: failed.map((step) => safeWorkflowText(step?.name, 'unnamed step')),
-      }]
-      : [];
-  });
-}
-
-/**
  * Best-effort verdict on every job of a finished run, for callers that must tell
  * "something broke" from "GitHub never ran a job".
  *
