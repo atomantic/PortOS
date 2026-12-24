@@ -684,7 +684,7 @@ K:  o - - - - - o -`;
       expect(screen.getByLabelText('Loop from bar').value).toBe('2');
     });
 
-    it('keeps an unknown stored instrument/format selectable and preserves it on save', async () => {
+    it('keeps an unknown stored instrument/format selectable and leaves it out of a save', async () => {
       // A song synced from a NEWER peer carrying values this client doesn't list.
       api.getSong.mockResolvedValue(song({
         instrument: 'hurdy-gurdy',
@@ -695,11 +695,10 @@ K:  o - - - - - o -`;
       const instrument = await screen.findByLabelText('Instrument');
       expect(instrument.value).toBe('hurdy-gurdy');
       expect(screen.getByLabelText('Format').value).toBe('futureformat');
+      fireEvent.change(screen.getByLabelText('Title'), { target: { value: 'Renamed Song' } });
       fireEvent.click(screen.getByRole('button', { name: 'Save' }));
       await waitFor(() => expect(api.updateSong).toHaveBeenCalled());
-      const [, patch] = api.updateSong.mock.calls[0];
-      expect(patch.instrument).toBe('hurdy-gurdy');
-      expect(patch.content.format).toBe('futureformat');
+      expect(api.updateSong.mock.calls[0][1]).toEqual({ title: 'Renamed Song' });
     });
 
     it('switching a blank song to Drums defaults its format to drum', async () => {
@@ -720,20 +719,27 @@ K:  o - - - - - o -`;
     });
   });
 
-  it('renders the edit form in ?mode=edit and saves the whole content object', async () => {
-    api.updateSong.mockImplementation((_id, patch) => Promise.resolve(song({ ...patch })));
+  it('saves only the edited fields, keeps text typed meanwhile and shows changes made elsewhere', async () => {
+    let finish;
+    api.updateSong.mockImplementation((_id, patch) => new Promise((resolve) => {
+      finish = () => resolve(song({ notes: 'Written in the other tab', ...patch, content: { format: 'tab', text: SHEET } }));
+    }));
     await renderEditPage();
     const titleInput = await screen.findByLabelText('Title');
     expect(titleInput.value).toBe('Example Song');
     fireEvent.change(titleInput, { target: { value: 'Renamed Song' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(api.updateSong).toHaveBeenCalled());
-    const [, patch] = api.updateSong.mock.calls[0];
-    expect(patch.title).toBe('Renamed Song');
-    // The WHOLE content object goes in the PATCH (format would otherwise reset).
-    expect(patch.content).toEqual({ format: 'tab', text: SHEET });
-    // attachments is server-managed — never sent.
-    expect('attachments' in patch).toBe(false);
+    expect(api.updateSong.mock.calls[0][1]).toEqual({ title: 'Renamed Song' });
+    fireEvent.change(screen.getByLabelText('Content'), { target: { value: 'Typed during the save' } });
+    await act(async () => { finish(); });
+    expect(screen.getByLabelText('Content').value).toBe('Typed during the save');
+    expect(screen.getByDisplayValue('Written in the other tab')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(api.updateSong).toHaveBeenCalledTimes(2));
+    expect(api.updateSong.mock.calls[1][1]).toEqual({ content: { text: 'Typed during the save' } });
+    await act(async () => { finish(); });
   });
 
   // Cross-links to the other music record kinds — Rounds and music Tracks.
