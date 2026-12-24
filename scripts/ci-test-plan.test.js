@@ -157,7 +157,10 @@ it('recognizes a release only when a commit changes the root version', () => {
   }));
   const detectPushVersion = () => {
     writeFileSync(output, '');
-    execFileSync(process.execPath, [detect], { cwd: root, env: { ...process.env, GITHUB_OUTPUT: output } });
+    // Pin the push path: on workflow_dispatch the script reports the current version without a diff.
+    execFileSync(process.execPath, [detect], {
+      cwd: root, env: { ...process.env, GITHUB_EVENT_NAME: 'push', GITHUB_OUTPUT: output },
+    });
     return readFileSync(output, 'utf8').trim();
   };
   try {
