@@ -4,7 +4,8 @@ import { useLayoutEffect, useRef } from 'react';
 import { shouldIgnoreGlobalKey } from '../a11yKeyboard.js';
 
 const MAX_ENTRIES = 100;
-const RESTORE_WINDOW_MS = 2000;
+const RESTORE_WINDOW_MS = 2000; // counted from the last growth towards a place not reached yet
+const RESTORE_LIMIT_MS = 15000;
 const STABLE_HEIGHT_MS = 250;
 const DOCUMENT_PATH = Symbol('document');
 const SCROLL_KEYS = new Set(['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' ']);
@@ -156,12 +157,13 @@ export function useScrollRestoration(router, { location, historyAction, preserve
     }
 
     const started = performance.now();
+    let progressed = started;
     function restore(now) {
       if (router.state.location !== location) {
         stop();
         return;
       }
-      if (now - started >= RESTORE_WINDOW_MS) {
+      if (now - progressed >= RESTORE_WINDOW_MS || now - started >= RESTORE_LIMIT_MS) {
         cancelRestore();
         return;
       }
@@ -175,10 +177,12 @@ export function useScrollRestoration(router, { location, historyAction, preserve
         elements.set(element, path);
         const height = element.scrollHeight;
         const clientHeight = element.clientHeight;
+        const top = Math.min(target.top, Math.max(0, height - clientHeight));
+        // A list that loads on scroll grows page by page.
+        if (top < target.top && height > target.height) progressed = now;
         if (element !== target.element || height !== target.height || clientHeight !== target.clientHeight) {
           Object.assign(target, { element, height, clientHeight, stableSince: now });
         }
-        const top = Math.min(target.top, Math.max(0, height - clientHeight));
         if (element.scrollTop > top || Math.abs(element.scrollTop - top) >= 1) element.scrollTop = top;
         target.appliedTop = element.scrollTop;
         // Reaching the offset once is insufficient: subsequent layout can
