@@ -157,8 +157,11 @@ export default function MediaAnnotate() {
   // Re-render (issue #2036 phase 2). `regenInfo` is the same local-FLUX
   // img2img availability the lightbox uses — it names the exact model a
   // re-render would run, so the user sees the provider/model before any AI
-  // call (no cold-bootstrap). null until fetched; `available:false` gates it.
-  const [regenInfo, setRegenInfo] = useState(null);
+  // call (no cold-bootstrap). `info` is null while the check is pending and after
+  // it `failed`; only `available: false` in it means that no model can run.
+  const [regen, setRegen] = useState({ info: null, failed: false });
+  const regenInfo = regen.info;
+  const [regenNonce, setRegenNonce] = useState(0);
   const [rerenderOpen, setRerenderOpen] = useState(false);
   const [rerenderPrompt, setRerenderPrompt] = useState('');
   const [rerenderStrength, setRerenderStrength] = useState(DEFAULT_ANNOTATED_STRENGTH);
@@ -167,17 +170,17 @@ export default function MediaAnnotate() {
     if (!isImage) return;
     let active = true;
     // Clear synchronously on every image change: the router reuses this page
-    // across :mediaKey changes, so a leftover regenInfo would otherwise disclose
+    // across :mediaKey changes, so a leftover answer would otherwise disclose
     // the PREVIOUS image's model/bounds until the new (possibly slow) probe
     // resolves — letting the dialog open on stale availability.
-    setRegenInfo(null);
+    setRegen({ info: null, failed: false });
     // Pass the source filename so the reported model is the exact one a regen of
     // THIS image would run (multi-model installs), keeping the dialog honest.
     getRegenAvailability(parsed?.ref)
-      .then((r) => { if (active) setRegenInfo(r || null); })
-      .catch(() => { if (active) setRegenInfo(null); });
+      .then((info) => { if (active) setRegen({ info, failed: !info }); })
+      .catch(() => { if (active) setRegen({ info: null, failed: true }); });
     return () => { active = false; };
-  }, [isImage, parsed?.ref]);
+  }, [isImage, parsed?.ref, regenNonce]);
 
   // Load any previously-saved strokes for this media key. The router reuses
   // this component instance across :mediaKey changes (no remount), so reset
@@ -288,13 +291,15 @@ export default function MediaAnnotate() {
   const rerenderPreview = useModelInputPreview(previewRerender, { prompt: typedRerenderPrompt, annotated: true }, {
     enabled: rerenderOpen && regenAvailable && isImage && typedRerenderPrompt.length > 0,
   });
+  // The dialog can open before the check names the model's bounds.
+  const strength = clamp(rerenderStrength, strengthMin, strengthMax);
   const regenModelLabel = regenInfo?.modelId || 'local FLUX img2img';
 
   const openRerender = useCallback(() => {
-    setRerenderStrength(clamp(DEFAULT_ANNOTATED_STRENGTH, strengthMin, strengthMax));
+    setRerenderStrength(DEFAULT_ANNOTATED_STRENGTH);
     setRerenderPrompt(typeof continuityNote === 'string' ? continuityNote : '');
     setRerenderOpen(true);
-  }, [continuityNote, strengthMin, strengthMax]);
+  }, [continuityNote]);
 
   // Persist the annotation (writes the flattened PNG sidecar the server uses as
   // the img2img init image), then enqueue the re-render. Both API calls are
@@ -307,7 +312,7 @@ export default function MediaAnnotate() {
     await saveMediaSketch(mediaKey, { width: dims.w, height: dims.h, strokes, png }, { silent: true });
     setSavedStrokes(strokes);
     return rerenderWithAnnotations(parsed.ref, {
-      strength: rerenderStrength,
+      strength,
       prompt: rerenderPrompt.trim() || undefined,
     });
   }, { errorMessage: 'Failed to start re-render' });
@@ -316,9 +321,18 @@ export default function MediaAnnotate() {
     const res = await rerender();
     if (!res) return;
     setRerenderOpen(false);
-    toast.success('Re-rendering with your annotations — it’ll appear in Media History');
-    navigate('/media/history');
-  }, [rerender, navigate]);
+    const message = 'Re-rendering with your annotations. The result will appear in Media History';
+    if (backLabel === 'Media History') toast.success(message);
+    else {
+      toast.success(({ id }) => (
+        <span>
+          Re-rendering with your annotations. The result will appear in{' '}
+          <Link to="/media/history" onClick={() => toast.dismiss(id)} className="inline-flex items-center text-port-accent underline pointer-coarse:min-h-11">Media History</Link>
+        </span>
+      ), { duration: 10000, label: message });
+    }
+    navigate(backPath);
+  }, [rerender, navigate, backPath, backLabel]);
 
   if (!isSupported) {
     const showEmpty = recentSketches.loaded && recentSketches.items.length === 0;
@@ -578,14 +592,20 @@ export default function MediaAnnotate() {
         </p>
 
         {/* Provider/model visible before any AI call runs (no cold-bootstrap). */}
-        <div className="mt-3 rounded-lg bg-port-bg border border-port-border px-3 py-2 text-xs">
-          <span className="text-gray-500">Renders locally via </span>
-          <span className="text-gray-200 font-mono">{regenModelLabel}</span>
-        </div>
+        {regenInfo && (
+          <div className="mt-3 rounded-lg bg-port-bg border border-port-border px-3 py-2 text-xs">
+            <span className="text-gray-500">Renders locally via </span>
+            <span className="text-gray-200 font-mono">{regenModelLabel}</span>
+          </div>
+        )}
 
-        {!regenAvailable ? (
+        {regen.failed ? (
+          <ListLoadError verb="check" what="the local model" onRetry={() => setRegenNonce((n) => n + 1)} className="mt-3" />
+        ) : !regenInfo ? (
+          <p role="status" className="mt-3 text-xs text-port-text-muted">Checking the local model…</p>
+        ) : !regenAvailable ? (
           <div className="mt-3 text-xs text-port-warning">
-            {regenInfo?.reason || 'Local img2img isn’t available on this install. A local FLUX runner is required to re-render.'}{' '}
+            {regenInfo.reason || 'Local img2img isn’t available on this install. A local FLUX runner is required to re-render.'}{' '}
             <Link to="/models/media" className="ml-1 inline-flex min-h-11 items-center text-port-accent underline">Set up a model</Link>
           </div>
         ) : (
@@ -608,7 +628,7 @@ export default function MediaAnnotate() {
             <div className="mt-3">
               <label htmlFor="rerender-strength" className="flex items-center justify-between text-xs text-gray-400 mb-1">
                 <span>Strength <span className="text-gray-600">(how much to change)</span></span>
-                <span className="text-gray-300 tabular-nums">{rerenderStrength.toFixed(2)}</span>
+                <span className="text-gray-300 tabular-nums">{strength.toFixed(2)}</span>
               </label>
               <input
                 id="rerender-strength"
@@ -616,8 +636,8 @@ export default function MediaAnnotate() {
                 min={strengthMin}
                 max={strengthMax}
                 step={0.01}
-                value={rerenderStrength}
-                onChange={(e) => setRerenderStrength(clamp(parseFloat(e.target.value), strengthMin, strengthMax))}
+                value={strength}
+                onChange={(e) => setRerenderStrength(parseFloat(e.target.value))}
                 className="w-full accent-port-accent"
               />
             </div>

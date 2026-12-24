@@ -64,9 +64,9 @@ function MemoryRouter({ initialEntries, children }) {
   return <RouterProvider router={router} />;
 }
 
-const renderPage = async () => {
+const renderPage = async (search = '') => {
   const result = render(
-    <MemoryRouter initialEntries={['/media/annotate/image:foo.png']}>
+    <MemoryRouter initialEntries={[`/media/annotate/image:foo.png${search}`]}>
       <Routes>
         <Route path="/media/annotate/:mediaKey" element={<MediaAnnotate />} />
       </Routes>
@@ -108,6 +108,42 @@ describe('MediaAnnotate re-render with annotations', () => {
     expect(rerenderWithAnnotations).toHaveBeenCalledWith('foo.png', { strength: 0.5, prompt: undefined });
     expect(toastSuccess).toHaveBeenCalled();
     expect(navigate).toHaveBeenCalledWith('/media/history');
+  });
+
+  it('names no missing model while the check runs or after it failed, and can check again', async () => {
+    let fail;
+    getRegenAvailability.mockReturnValueOnce(new Promise((_resolve, reject) => { fail = reject; }));
+    await renderPage();
+    fireEvent.click(await awaitEnabled(() => screen.getByTitle('Re-render this image guided by your annotations')));
+    const dialog = within(screen.getByRole('dialog'));
+    expect(dialog.getByText('Checking the local model…')).toBeInTheDocument();
+    expect(dialog.queryByRole('link', { name: 'Set up a model' })).toBeNull();
+    expect(dialog.getByRole('button', { name: 'Re-render' })).toBeDisabled();
+
+    await act(async () => fail(new Error('503')));
+    expect(dialog.getByRole('alert')).toHaveTextContent('Could not check the local model');
+    expect(dialog.queryByRole('link', { name: 'Set up a model' })).toBeNull();
+    getRegenAvailability.mockResolvedValueOnce({ available: true, modelId: 'flux-dev', strengthMin: 0.02, strengthMax: 0.4 });
+    fireEvent.click(dialog.getByRole('button', { name: 'Retry' }));
+    expect(await dialog.findByText('flux-dev')).toBeInTheDocument();
+    fireEvent.click(dialog.getByRole('button', { name: 'Re-render' }));
+    // The strength stays inside the bounds that arrived after the dialog opened.
+    await waitFor(() => expect(rerenderWithAnnotations).toHaveBeenCalledWith('foo.png', { strength: 0.4, prompt: undefined }));
+  });
+
+  it.each([
+    ['/media/history?q=pier', null],
+    ['/films/f1/continuity', '/media/history'],
+  ])('goes back to %s after a re-render', async (returnTo, historyLink) => {
+    await renderPage(`?returnTo=${encodeURIComponent(returnTo)}`);
+    fireEvent.click(await awaitEnabled(() => screen.getByTitle('Re-render this image guided by your annotations')));
+    fireEvent.click(await awaitEnabled(() => within(screen.getByRole('dialog')).getByRole('button', { name: 'Re-render' })));
+    await waitFor(() => expect(navigate).toHaveBeenCalledExactlyOnceWith(returnTo));
+    const message = toastSuccess.mock.lastCall[0];
+    if (historyLink) {
+      render(<MemoryRouter initialEntries={['/']}>{message({ id: 't' })}</MemoryRouter>);
+      expect(screen.getByRole('link', { name: 'Media History' })).toHaveAttribute('href', historyLink);
+    } else expect(message).toMatch(/Media History$/);
   });
 
   it('opens with the whole picture in view and can switch to the full width', async () => {

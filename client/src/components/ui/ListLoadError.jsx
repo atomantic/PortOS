@@ -1,4 +1,4 @@
-// Shows an inline list fetch error with what, error, onRetry, and retrying.
+// Shows an inline fetch error with what, verb (default load), error, onRetry, and retrying.
 
 import { AlertTriangle } from '../icons';
 import useKeepFocusPlace from '../../hooks/useKeepFocusPlace.js';
@@ -10,13 +10,13 @@ import useKeepFocusPlace from '../../hooks/useKeepFocusPlace.js';
  * empty-list copy only on `state === 'ready'`. `LoadFailedState` is the
  * page-sized version of the same contract.
  */
-export default function ListLoadError({ what, error = null, onRetry, retrying = false, className = '' }) {
+export default function ListLoadError({ what, verb = 'load', error = null, onRetry, retrying = false, className = '' }) {
   const ref = useKeepFocusPlace();
   return (
     <div ref={ref} role="alert" className={`flex flex-wrap items-center gap-2 rounded-lg border border-port-error/30 bg-port-error/5 px-3 py-2 text-xs text-port-error ${className}`}>
       <AlertTriangle size={14} className="shrink-0" aria-hidden="true" />
       <span className="min-w-0">
-        Could not load {what}{error?.message ? ` — ${error.message}` : ''}
+        Could not {verb} {what}{error?.message ? ` — ${error.message}` : ''}
       </span>
       {onRetry && (
         <button

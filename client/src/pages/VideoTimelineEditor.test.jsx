@@ -1459,7 +1459,11 @@ describe('paged Clips library', () => {
   });
 
   it('narrows clips and stills to one collection, keeps the choice in the address, and offers all media when it is empty', async () => {
-    api.collections = [{ id: 'col-b', name: 'Second film' }, { id: 'col-a', name: 'First film' }];
+    api.collections = [
+      { id: 'col-b', name: 'Second film', counts: { image: 4, video: 2 } },
+      { id: 'col-a', name: 'First film', counts: { image: 0, video: 3 } },
+      { id: 'col-c', name: 'Drawings', counts: { image: 5, video: 0 } },
+    ];
     const view = renderEditorRoute();
     await awaitPageLoaded('Loading timeline project');
     const library = within(document.getElementById('timeline-library'));
@@ -1474,6 +1478,9 @@ describe('paged Clips library', () => {
 
     fireEvent.click(library.getByRole('tab', { name: 'Stills' }));
     await waitFor(() => expect(api.listImages).toHaveBeenLastCalledWith(expect.objectContaining({ collectionId: 'col-a' }), { silent: true }));
+    // Collections without a still are left out; the chosen one stays.
+    expect([...library.getByRole('combobox', { name: 'Filter by collection' }).options].map((option) => option.text))
+      .toEqual(['All media', 'Unsorted', 'Drawings', 'First film', 'Second film']);
     fireEvent.click(library.getByRole('tab', { name: 'Audio' }));
     expect(library.queryByRole('combobox', { name: 'Filter by collection' })).toBeNull();
 
@@ -1491,7 +1498,7 @@ describe('paged Clips library', () => {
   });
 
   it('opens on the collection in the address, and on all media when that one was deleted', async () => {
-    api.collections = [{ id: 'col-a', name: 'First film' }];
+    api.collections = [{ id: 'col-a', name: 'First film', counts: { image: 0, video: 0 } }];
     const { unmount } = renderEditorRoute({ search: '?collection=col-a' });
     await awaitPageLoaded('Loading timeline project');
     await waitFor(() => expect(screen.getByRole('combobox', { name: 'Filter by collection' })).toHaveValue('col-a'));

@@ -1,7 +1,10 @@
 import { UNSORTED_ID } from '../../lib/unsorted';
 
-/** Narrows a media list to one collection. `value` is a collection id, `UNSORTED_ID` or '' for all media. */
-export default function CollectionFilterSelect({ ref, collections, value, onChange, className = '' }) {
+/**
+ * Narrows a media list to one collection. `value` is a collection id, `UNSORTED_ID` or '' for all media.
+ * `offers(collection)` leaves out collections with nothing for this list; the chosen one always stays.
+ */
+export default function CollectionFilterSelect({ ref, collections, value, onChange, offers = () => true, className = '' }) {
   if (collections.length === 0 && value !== UNSORTED_ID) return null;
   return (
     <select
@@ -13,7 +16,7 @@ export default function CollectionFilterSelect({ ref, collections, value, onChan
     >
       <option value="">All media</option>
       <option value={UNSORTED_ID}>Unsorted</option>
-      {collections.map((c) => (
+      {collections.filter((c) => c.id === value || offers(c)).map((c) => (
         <option key={c.id} value={c.id}>{c.name}</option>
       ))}
     </select>

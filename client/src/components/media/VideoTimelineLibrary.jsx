@@ -167,7 +167,14 @@ export default function VideoTimelineLibrary({ library, playheadRef, playersRef,
 
       <div role="tabpanel" id={tabPanelId(tabPrefix, libraryTab)} aria-labelledby={tabButtonId(tabPrefix, libraryTab)}>
         {libraryTab !== 'audio' && (
-          <CollectionFilterSelect ref={collectionRef} collections={collections} value={collectionId} onChange={chooseCollection} className="mb-2" />
+          <CollectionFilterSelect
+            ref={collectionRef}
+            collections={collections}
+            offers={({ counts }) => counts[libraryTab === 'clips' ? 'video' : 'image'] > 0}
+            value={collectionId}
+            onChange={chooseCollection}
+            className="mb-2"
+          />
         )}
         {libraryTab === 'clips' && (
           <>
