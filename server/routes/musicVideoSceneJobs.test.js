@@ -3,6 +3,8 @@ import express from '../lib/http/index.js';
 import { request } from '../lib/testHelper.js';
 import { errorMiddleware } from '../lib/errorHandler.js';
 import { captureTakeDependencies } from '../lib/musicVideo/musicVideoDependencies.js';
+import { FAL_LIPSYNC_VIDEO_MODEL, FAL_MUSIC_VIDEO_DEFAULT_MODEL, buildFalVideoRequest } from '../lib/falVideoModels.js';
+import { buildRunwayVideoRequest } from '../lib/runwayVideoModels.js';
 
 // The Music Video board's project-scoped render list and bulk actions (#24583)
 // through the real router, the real sceneJobs/sceneJobBatch services and the
@@ -203,6 +205,28 @@ describe('what Retry failed costs (#26763)', () => {
     const { low, high, edit } = await costs();
     expect(high).toBeGreaterThan(low);
     expect(edit).toBeNull();
+  });
+
+  it('is the price of the request the render sends, and unknown when fal bills an input apart', async () => {
+    const hears = (durationSec) => ({ audioFilePath: '/example/song.wav', shotInstruction: { audioWindow: { startSec: 0, durationSec } } });
+    const start = { sourceImagePath: '/example/start.png' };
+    clip('lipSync', 's1', { modelId: FAL_LIPSYNC_VIDEO_MODEL, duration: 6, ...start, ...hears(12) });
+    clip('hearsSong', 's2', { modelId: FAL_MUSIC_VIDEO_DEFAULT_MODEL, duration: undefined, ...hears(9) });
+    clip('references', 's3', { modelId: FAL_MUSIC_VIDEO_DEFAULT_MODEL, referenceImagePaths: ['/example/singer.png'] });
+    clip('extension', 's4', { extension: { sourceId: 'clip-1', direction: 'after' } });
+    clip('runwayReference', 's5', { mode: 'runway', modelId: 'hailuo3', duration: 10, ...start, referenceImagePaths: ['/example/singer.png'] });
+    clip('runwayDefault', 's6', { mode: 'runway', modelId: undefined, duration: 5, ...start });
+
+    const prompt = 'a lantern';
+    const imageUri = 'https://example.com/start.png';
+    expect(await costs()).toEqual({
+      lipSync: buildFalVideoRequest({ modelId: FAL_LIPSYNC_VIDEO_MODEL, imageUrl: imageUri, audioUrl: 'https://example.com/song.wav', audioSec: 12 }).estimatedCostUsd,
+      hearsSong: buildFalVideoRequest({ modelId: FAL_MUSIC_VIDEO_DEFAULT_MODEL, prompt, seconds: 9, referenceAudioUrls: ['https://example.com/song.wav'] }).estimatedCostUsd,
+      references: null,
+      extension: null,
+      runwayReference: buildRunwayVideoRequest({ modelId: 'hailuo3', prompt, seconds: 10, imageUri, referenceImageUris: ['https://example.com/singer.png'] }).estimatedCostUsd,
+      runwayDefault: buildRunwayVideoRequest({ prompt, seconds: 5, imageUri }).estimatedCostUsd,
+    });
   });
 
   it('is counted once for each slot, and not for a slot that the retry leaves alone', async () => {

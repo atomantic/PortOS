@@ -292,7 +292,8 @@ describe('videoGen/fal — generateVideo', () => {
     });
     vi.stubGlobal('fetch', fetchMock);
 
-    const job = await fal.generateVideo({ apiKey: 'test-key', modelId: 'fal-ai/x', prompt: 'a fox running' });
+    const lookAround = { ingredientId: 'cat-example-pier', motion: 'full-turn', sourceMediaKey: 'image:pier.png' };
+    const job = await fal.generateVideo({ apiKey: 'test-key', modelId: 'fal-ai/x', prompt: 'a fox running', lookAround });
     expect(job.mode).toBe('fal');
     expect(job.status).toBe('running');
     expect(job.filename).toMatch(/^[0-9a-f-]{36}\.mp4$/);
@@ -308,6 +309,8 @@ describe('videoGen/fal — generateVideo', () => {
     expect(history[0].modelId).toBe('fal:fal-ai/x');
     // An uncurated id keeps the legacy body and cannot be priced.
     expect(history[0].estimatedCostUsd).toBeNull();
+    // A Catalog place finds its finished look-around clips only by this field.
+    expect(history[0].lookAround).toEqual(lookAround);
   });
 
   it('deletes fal\'s copy of a published clip when the user chose to', async () => {

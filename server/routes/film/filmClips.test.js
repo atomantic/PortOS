@@ -348,6 +348,27 @@ describe('Film clips batch', () => {
     expect(Object.fromEntries(list.map((row) => [row.jobId, row.retryCostUsd]))).toEqual({ priced: 0.27, unpriced: null, changed: 0, collected: 0, local: 0 });
   });
 
+  it('collects a paid clip only for a shot of this version with nothing newer rendering, and charges nothing for a canceled one', async () => {
+    const { workId, snapshot } = await screenplay();
+    const clip = (id, status, shotId, { draftId = snapshot.draftVersionId, ...over } = {}) => videoJob(id, status, workId, snapshot, shotId, {
+      params: { mode: 'fal', modelId: 'fal-ai/minimax/hailuo-02/standard/image-to-video', duration: 6, prompt: 'a lantern', filmShot: { workId, draftId, shotId } }, ...over,
+    });
+    const paid = (id, shotId, over) => clip(id, 'failed', shotId, { completedAt: '2026-12-01T09:10:00.000Z', remoteRequest: { request: { requestId: id }, meta: {} }, ...over });
+    state.jobs = [
+      paid('paid', 'A1'), clip('replacement', 'canceled', 'A1'),
+      paid('rendering-again', 'A2'), clip('running', 'running', 'A2'),
+      clip('canceled', 'canceled', 'A5'),
+      paid('sibling', 'B1', { draftId: 'draft-of-a-sibling-version' }),
+      paid('removed-shot', 'Z9'),
+    ];
+    const { failed } = (await request(app).get(url(workId))).body;
+    expect(failed.map((row) => [row.jobId, row.collectable ?? false, row.retryCostUsd]).sort()).toEqual([
+      ['canceled', false, 0], ['paid', true, 0], ['removed-shot', false, 0], ['sibling', false, 0],
+    ]);
+    const retry = await request(app).post(url(workId, '/retry-failed'));
+    expect(retry.body).toMatchObject({ retried: 1, failed: 0, jobs: [{ shotId: 'A1', retriedFrom: 'paid' }] });
+  });
+
   describe('Retry failed after the shot changed (#24979)', () => {
     const expectedJob = (id, workId, snapshot, shotId, expected, draftId = snapshot.draftVersionId) => {
       const job = videoJob(id, 'failed', workId, snapshot, shotId);

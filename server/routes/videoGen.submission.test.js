@@ -18,6 +18,7 @@ import * as mediaJobQueue from '../services/mediaJobQueue/index.js';
 import { prepareRemoteMediaJob } from '../services/federatedMedia/remoteSubmission.js';
 import { getProject as getMusicVideoProject } from '../services/musicVideo/projects/projects.js';
 import { resolveGalleryImage } from '../lib/fileUtils.js';
+import { GEMINI_OMNI_WEB_MODEL } from '../lib/geminiWebVideo.js';
 
 describe('videoGen routes', () => {
   installVideoRouteHooks();
@@ -150,6 +151,37 @@ describe('videoGen routes', () => {
       }
       expect(unlink).not.toHaveBeenCalledWith('/mock/images/start.png');
       expect(unlink).not.toHaveBeenCalledWith('/mock/images/end.jpg');
+    });
+
+    // Each choice differs from the model's default, so a dropped one is visible.
+    it.each([
+      { backend: 'runway', input: { runwayModelId: 'hailuo3', runwayDuration: 10, runwayResolution: '2k' },
+        chosen: { modelId: 'hailuo3', duration: 10, resolution: '2k' } },
+      { backend: 'vivix', input: { vivixModelId: 'vivix-w1.2-fast', vivixDuration: 10, vivixResolution: '1080p' },
+        chosen: { modelId: 'vivix-w1.2-fast', duration: 10, resolution: '1080p' } },
+      { backend: 'gemini', input: {}, chosen: { modelId: GEMINI_OMNI_WEB_MODEL.id } },
+    ])('hands $backend the chosen clip and an uploaded end frame that the queue cleans up', async ({ backend, input, chosen }) => {
+      const { getSettings } = await import('../services/settings.js');
+      getSettings.mockResolvedValueOnce({ videoGen: { [backend]: { apiKey: 'example-key' } } });
+      setPendingUpload({ fieldname: 'lastImage', path: '/tmp/hosted-end.png', originalname: 'end.png' });
+      const r = await request(app).post('/api/video-gen/').send({ backend, prompt: 'a fox', sourceImageFile: 'start.png', ...input });
+      expect(r.status, JSON.stringify(r.body)).toBe(200);
+      const endFrame = copyFile.mock.calls[0][1];
+      expect(mediaJobQueue.enqueueJob.mock.calls[0][0].params).toMatchObject({
+        mode: backend, ...chosen, sourceImagePath: '/mock/images/start.png', lastImagePath: endFrame, uploadedTempPaths: [endFrame],
+      });
+      expect(unlink).not.toHaveBeenCalledWith(endFrame);
+    });
+
+    it('refuses a Gemini end frame without a start frame before anything is staged', async () => {
+      const { getSettings } = await import('../services/settings.js');
+      getSettings.mockResolvedValueOnce(settings);
+      setPendingUpload({ fieldname: 'lastImage', path: '/tmp/hosted-end.png', originalname: 'end.png' });
+      const r = await request(app).post('/api/video-gen/').send({ backend: 'gemini', prompt: 'a fox' });
+      expect(r.status).toBe(400);
+      expect(r.body).toMatchObject({ code: 'VALIDATION_ERROR', error: expect.stringMatching(/needs a start frame/) });
+      expect(mediaJobQueue.enqueueJob).not.toHaveBeenCalled();
+      expect(copyFile).not.toHaveBeenCalled();
     });
 
     it.each(['fal-ai/veo3.1/fast/image-to-video', 'fal-ai/uncatalogued-model'])('rejects an unsupported fal end frame for model %s before enqueueing', async (falModelId) => {
