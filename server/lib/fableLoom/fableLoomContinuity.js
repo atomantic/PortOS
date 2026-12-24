@@ -549,7 +549,7 @@ export function analyzeEpisodeContinuity({
         severity: 'error',
         code: CONTINUITY_CODES.LOCKED_CANON_WITHOUT_UNIVERSE,
         message: `Scene "${node.title || node.id}" is locked to Universe canon, but the story has no Universe.`,
-        remediation: 'Link a Universe in Story settings, or untick "Bind this shot to Universe canon".',
+        remediation: 'Untick "Bind this shot to Universe canon" in the scene, or restore the Universe of the story.',
         nodeId: node.id,
       });
     }
