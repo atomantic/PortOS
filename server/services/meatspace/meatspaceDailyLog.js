@@ -25,9 +25,6 @@ import { recordTombstone, supersedingTimestamp } from '../../lib/tombstones.js';
 export const DAILY_LOG_FILE = join(PATHS.meatspace, 'daily-log.json');
 
 export const queueDailyLogWrite = createFileWriteQueue();
-export const withLiveRestore = restore => queueDailyLogWrite(() => restore(
-  () => invalidateMeatspace(['overview', 'alcohol', 'nicotine', 'body'])
-));
 
 // Fresh object per call — callers mutate the log they get back (entry push,
 // lastEntryDate stamp) before writing it, so a shared constant would leak state.

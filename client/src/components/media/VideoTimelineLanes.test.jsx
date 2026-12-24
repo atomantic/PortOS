@@ -29,10 +29,13 @@ const clipMeta = { prompt: 'A dramatic sunrise' };
 const renderBlock = (props = {}) => {
   const onSelect = vi.fn();
   const onRemove = vi.fn();
-  render(
+  const { unmount } = render(
     <TimelineBlock
       clip={clip}
       clipMeta={clipMeta}
+      startSec={0}
+      index={0}
+      reorderControls={() => null}
       isSelected={false}
       isMissing={false}
       pxPerSec={60}
@@ -41,7 +44,7 @@ const renderBlock = (props = {}) => {
       {...props}
     />,
   );
-  return { onSelect, onRemove };
+  return { onSelect, onRemove, unmount };
 };
 
 beforeEach(() => {
@@ -60,6 +63,17 @@ describe('TimelineBlock — held last frame', () => {
     renderBlock();
     expect(screen.queryByTestId('hold-tail')).not.toBeInTheDocument();
     expect(screen.getByText('2.00s')).toBeInTheDocument();
+  });
+});
+
+describe('TimelineBlock — a clip of a few pixels', () => {
+  it('keeps its true width and place, has no controls on it, and still selects', () => {
+    const { onSelect } = renderBlock({ clip: { ...clip, outSec: 0.25 }, startSec: 10, pxPerSec: 20, reorderControls: () => <button type="button">Move</button> });
+    const buttons = screen.getAllByRole('button');
+    expect(buttons).toHaveLength(1);
+    expect(buttons[0].parentElement).toHaveStyle({ left: '200px', width: '5px' });
+    fireEvent.click(screen.getByRole('button', { name: /A dramatic sunrise 0.25s/ }));
+    expect(onSelect).toHaveBeenCalledExactlyOnceWith('clip-key');
   });
 });
 
@@ -106,17 +120,7 @@ describe('TimelineBlock — remove control', () => {
 
 describe('TimelineBlock — heterogeneous segments', () => {
   it('renders a still by its asset filename, thumbnailed from the gallery', () => {
-    render(
-      <TimelineBlock
-        clip={{ _key: 'still-key', type: 'still', assetKind: 'images', assetFile: 'plate.png', durationSec: 3 }}
-        clipMeta={null}
-        isSelected={false}
-        isMissing={false}
-        pxPerSec={60}
-        onSelect={vi.fn()}
-        onRemove={vi.fn()}
-      />,
-    );
+    renderBlock({ clip: { _key: 'still-key', type: 'still', assetKind: 'images', assetFile: 'plate.png', durationSec: 3 }, clipMeta: null });
 
     expect(screen.getByText('still · 3.00s')).toBeInTheDocument();
     expect(screen.getByText('plate.png')).toBeInTheDocument();
@@ -125,50 +129,20 @@ describe('TimelineBlock — heterogeneous segments', () => {
   });
 
   it('sizes a clip block from its TRIMMED length, not the source length', () => {
-    render(
-      <TimelineBlock
-        clip={{ _key: 'k', type: 'clip', clipId: 'c', inSec: 1, outSec: 3 }}
-        clipMeta={{ prompt: 'A dramatic sunrise' }}
-        isSelected={false}
-        isMissing={false}
-        pxPerSec={50}
-        onSelect={vi.fn()}
-        onRemove={vi.fn()}
-      />,
-    );
+    renderBlock({ clip: { _key: 'k', type: 'clip', clipId: 'c', inSec: 1, outSec: 3 }, clipMeta: { prompt: 'A dramatic sunrise' }, pxPerSec: 50 });
 
     expect(screen.getByText('2.00s')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Remove A dramatic sunrise/ }).closest('div')).toHaveStyle({ width: '100px' });
   });
 
   it('draws fade ramps proportional to the segment, and none when a fade is zero', () => {
-    const { unmount } = render(
-      <TimelineBlock
-        clip={{ _key: 'k', type: 'clip', clipId: 'c', inSec: 0, outSec: 4, fadeInSec: 1, fadeOutSec: 0 }}
-        clipMeta={{ prompt: 'p' }}
-        isSelected={false}
-        isMissing={false}
-        pxPerSec={60}
-        onSelect={vi.fn()}
-        onRemove={vi.fn()}
-      />,
-    );
+    const { unmount } = renderBlock({ clip: { _key: 'k', type: 'clip', clipId: 'c', inSec: 0, outSec: 4, fadeInSec: 1, fadeOutSec: 0 }, clipMeta: { prompt: 'p' } });
 
     expect(screen.getByTestId('fade-in-ramp')).toHaveStyle({ width: '25%' });
     expect(screen.queryByTestId('fade-out-ramp')).not.toBeInTheDocument();
     unmount();
 
-    render(
-      <TimelineBlock
-        clip={{ _key: 'k', type: 'clip', clipId: 'c', inSec: 0, outSec: 4, fadeInSec: 0, fadeOutSec: 2 }}
-        clipMeta={{ prompt: 'p' }}
-        isSelected={false}
-        isMissing={false}
-        pxPerSec={60}
-        onSelect={vi.fn()}
-        onRemove={vi.fn()}
-      />,
-    );
+    renderBlock({ clip: { _key: 'k', type: 'clip', clipId: 'c', inSec: 0, outSec: 4, fadeInSec: 0, fadeOutSec: 2 }, clipMeta: { prompt: 'p' } });
     expect(screen.getByTestId('fade-out-ramp')).toHaveStyle({ width: '50%' });
   });
 });
@@ -261,24 +235,36 @@ describe('FloatingLane', () => {
       isMissing={() => false}
       selectedKey={null}
       pxPerSec={40}
-      width={400}
-      playheadSec={2.5}
       onSelect={vi.fn()}
       onRemove={vi.fn()}
       {...props}
     />,
   );
 
-  it('places its own playhead in project-time coordinates', () => {
-    renderLane();
-    expect(screen.getByTestId('overlays-playhead')).toHaveStyle({ left: '100px' });
+  // The block's place inside its lane.
+  const top = (name) => Number.parseFloat(screen.getByRole('button', { name }).parentElement.style.top);
+
+  it('gives entries that play together a row each, and entries that only touch the same row', () => {
+    const at = (assetFile, startSec, durationSec) => overlay({ _key: assetFile, assetFile, startSec, durationSec });
+    const onSelect = vi.fn();
+    const onRemove = vi.fn();
+    renderLane({
+      entries: [at('a.png', 0, 10), at('b.png', 0, 10), at('c.png', 9.9999, 5), at('d.png', 20, 5)], onSelect, onRemove,
+    });
+    expect(top('b.png')).toBeGreaterThan(top('a.png'));
+    expect(top('c.png')).toBe(top('a.png'));
+    expect(top('d.png')).toBe(top('a.png'));
+    for (const name of ['a.png', 'b.png']) {
+      fireEvent.click(screen.getByRole('button', { name }));
+      expect(onSelect).toHaveBeenLastCalledWith(name);
+      fireEvent.click(screen.getByRole('button', { name: `Remove ${name} from timeline` }));
+      expect(onRemove).toHaveBeenLastCalledWith(name);
+    }
   });
 
-  it('gives each lane a distinct playhead testid so neither query is ambiguous', () => {
-    renderLane();
-    renderLane({ title: 'Audio' });
-    expect(screen.getByTestId('overlays-playhead')).toBeInTheDocument();
-    expect(screen.getByTestId('audio-playhead')).toBeInTheDocument();
+  it('separates two entries whose smallest targets would cover each other', () => {
+    renderLane({ entries: [overlay({ durationSec: 0.1 }), overlay({ _key: 'ov-2', assetFile: 'next.png', startSec: 1.1, durationSec: 0.1 })] });
+    expect(top('next.png')).toBeGreaterThan(top('logo.png'));
   });
 
   it('shows the empty hint instead of a bare lane', () => {
@@ -290,8 +276,9 @@ describe('FloatingLane', () => {
     renderLane({ entries: [overlay(), overlay({ _key: 'ov-2', assetFile: 'badge.png' })], selectedKey: 'ov-2' });
     // Match the selected-only fill, not `border-port-accent` — every block
     // carries that as a `hover:` variant.
-    expect(screen.getByText('badge.png').closest('div').className).toContain('bg-port-accent/20');
-    expect(screen.getByText('logo.png').closest('div').className).not.toContain('bg-port-accent/20');
+    const fill = (name) => screen.getByRole('button', { name }).firstElementChild.className;
+    expect(fill('badge.png')).toContain('bg-port-accent/20');
+    expect(fill('logo.png')).not.toContain('bg-port-accent/20');
   });
 });
 

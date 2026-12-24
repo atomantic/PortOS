@@ -26,6 +26,10 @@
  * unavailable. Cast & Sets vision outages also park `produce` after inspection
  * has used its retry.
  *
+ * A maintenance hold parks nothing: the run stays `running` with its stage's step
+ * `maintenance` and continues when the hold ends. Stop and cancel end that wait,
+ * and a restart leaves the run interrupted like any other.
+ *
  * Production is delegated: `produce` starts the server-owned production run (or
  * the code render) and finishes when that reports back over the `production`
  * event. A code-first production run renders the film itself; when that render
@@ -66,6 +70,7 @@ import { assertFootageVideoModelsCapable, loadPoolEnv } from '../production/prod
 import { PRODUCTION_RESUMABLE_STATUSES } from '../production/productionRun.js';
 import {
   AUTONOMOUS_LIVE_STATUSES,
+  AUTONOMOUS_MAINTENANCE_STEP,
   AUTONOMOUS_STAGE_IDS,
   autonomousPool,
   autonomousProductionReviewer,
@@ -78,6 +83,7 @@ import {
   SUNO_LIMITS,
 } from '../../../lib/musicVideo/musicVideoAutonomous.js';
 import { getProject } from '../projects/projects.js';
+import { isMaintenanceHold, maintenance } from '../../../lib/maintenanceAdmission.js';
 import { isPerformanceScene, performanceCapability } from '../../../lib/musicVideo/musicVideoShotTiming.js';
 import { applyProjectPatch } from '../projects/projectsLogic.js';
 import { openAttemptRevisionId } from '../production/autoReview.js';
@@ -100,6 +106,8 @@ import {
   park,
   parkReconcileFailure,
   settleChildStop,
+  resumeAfterMaintenance,
+  dropMaintenanceWait,
   presentAutonomousRun,
   presentProjectAutonomousRun,
 } from './autonomousRunStore.js';
@@ -188,6 +196,16 @@ async function advance(projectId) {
       try {
         result = await executor({ project, run, save: (patch) => patchRun(projectId, () => patch) });
       } catch (err) {
+        // A hold refused this stage's work: the run keeps its place and runs the stage again after it.
+        if (isMaintenanceHold(err) && maintenance.held()) {
+          let waiting = false;
+          await patchRun(projectId, (r) => {
+            waiting = ownsRunningRun(r, run);
+            return waiting ? stagePatch(r, stage, { status: 'running', error: null, step: AUTONOMOUS_MAINTENANCE_STEP }) : {};
+          });
+          if (waiting) resumeAfterMaintenance(projectId, () => advance(projectId));
+          return;
+        }
         // Recheck ownership inside the failure write, so an already queued stop/cancel wins.
         let failed = false;
         const out = await patchRun(projectId, (r, current) => {
@@ -757,6 +775,7 @@ export async function stopAutonomousVideo(projectId) {
   const { run } = await requireRun(projectId);
   if (!['running', 'awaiting-approval', 'needs-human'].includes(run.status)) throw runError(409, 'NOT_RUNNING', `A ${run.status} run cannot be stopped`);
   const out = await patchRun(projectId, () => ({ status: 'stopped' }));
+  dropMaintenanceWait(projectId);
   const { productionRunId, finalAutoReviewId, renderJobId } = out.run.output;
   const childStopFailures = [];
   if (renderJobId) await settleChildStop(childStopFailures, projectId, run, 'cancel render', renderJobId, () => deps.cancelRender(renderJobId));
@@ -774,6 +793,7 @@ export async function cancelAutonomousVideo(projectId) {
   const { run } = await requireRun(projectId);
   if (!(AUTONOMOUS_LIVE_STATUSES.includes(run.status) || run.status === 'failed')) throw runError(409, 'NOT_CANCELABLE', `A ${run.status} run cannot be canceled`);
   const out = await patchRun(projectId, () => ({ status: 'canceled', awaiting: null }));
+  dropMaintenanceWait(projectId);
   // Child ids come from the patched record: one stored just before the flip is missed by the earlier read.
   const { renderJobId, finalAutoReviewId, productionRunId } = out.run.output;
   const childStopFailures = [];

@@ -182,6 +182,32 @@ describe('API request lifecycle', () => {
     expect(seen).toEqual({ method: 'DELETE', body: '{"key":"value"}' });
   });
 
+  it('uploads a file as multipart with each top-level JSON key as a field', async () => {
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    let seen;
+    server = createServer((request, response) => {
+      const chunks = [];
+      request.on('data', chunk => chunks.push(chunk));
+      request.on('end', () => { seen = { url: request.url, type: request.headers['content-type'], body: Buffer.concat(chunks).toString('utf8') }; response.writeHead(204); response.end(); });
+    });
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+    const dir = await mkdtemp(join(tmpdir(), 'portos-api-upload-'));
+    try {
+      await writeFile(join(dir, 'clip.mp4'), 'example-bytes');
+      await expect(main(['upload', '/video-gen/upload', join(dir, 'clip.mp4'), '{"target":{"kind":"film"}}'], {
+        PORTOS_URL: `http://127.0.0.1:${server.address().port}`,
+        PORTOS_AGENT_KEY_FILE: join(dir, 'missing-key.json'),
+      })).resolves.toBe(0);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
+    expect(seen.url).toBe('/api/video-gen/upload');
+    expect(seen.type).toMatch(/^multipart\/form-data; boundary=/);
+    expect(seen.body).toContain('name="target"\r\n\r\n{"kind":"film"}');
+    expect(seen.body).toContain('name="file"; filename="clip.mp4"');
+    expect(seen.body).toContain('example-bytes');
+  });
+
   it('identifies a rejected injected token without falling back to a working Agent API key or printing either', async () => {
     const error = vi.spyOn(console, 'error').mockImplementation(() => {});
     const log = vi.spyOn(console, 'log').mockImplementation(() => {});

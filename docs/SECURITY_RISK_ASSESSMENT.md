@@ -10,6 +10,8 @@ PortOS is a single-owner system, not a multi-tenant service. The owner and deleg
 
 Single-owner does not mean all data or callers are trusted. Trace malicious dependencies, imported files, retrieved content, third-party APIs, model output and unauthorized LAN/tailnet callers to their actual sinks. Consider browser origins, CSRF and DNS rebinding against local services, including password-free defaults. A loopback address or private network alone does not prove browser-origin access is safe. Check any explicitly configured exposure or alternative deployment separately: report its prerequisites and impact as a conditional risk, and do not assume it is enabled or authorized. The prohibition on publicly exposing PortOS administration remains in force.
 
+Project bundles (Film, Production Film, Music Video, DAW) are the owner's own backups, also when they move to another of the owner's machines. A finding that needs a bundle made by someone else is not applicable: do not file it, and do not add checks, prompts or export choices for that case. The existing import checks and the trust step stay as they are. A bundle that fails to import, or that loses or damages data, is still a reliability or data-safety finding. Reassess when PortOS gets a way to receive projects from other people.
+
 PortOS validates the Host header even when a request carries neither Origin nor Fetch Metadata headers.
 
 ## Host-control security model

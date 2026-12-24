@@ -594,7 +594,7 @@ describe.skipIf(!runDb)('eraseEvents — user-driven source erasure (#12987)', (
     ];
     await recordEvents(rows);
 
-    expect(await eraseEvents({})).toEqual({ deleted: 0 });
+    expect(await eraseEvents({})).toMatchObject({ deleted: 0 });
     expect((await listSourceCounts()).find((s) => s.source === ERASE_SOURCE).eventCount).toBe(4);
 
     const ranged = await eraseEvents({ source: ERASE_SOURCE, kind: 'message.received', from: '2026-01-01T00:00:00Z', to: '2026-02-01T00:00:00Z' });
@@ -625,18 +625,18 @@ describe.skipIf(!runDb)('WhatsApp conversation management (#14694)', () => {
     const conversations = await listConversations({ source: 'whatsapp', q: nonce });
     expect(new Map(conversations.map((row) => [row.chatGuid, row.eventCount]))).toEqual(new Map([[JSON.stringify(['scope', scope]).replace(',', ', '), 2], [JSON.stringify(['title', title]).replace(',', ', '), 1], [JSON.stringify(['id', other]).replace(',', ', '), 1]]));
     expect(await listEvents({ source: 'whatsapp', conversationId: scope })).toHaveLength(2);
-    expect(await deleteEvents({ source: 'whatsapp', conversationId: scope })).toEqual({ deleted: 2 });
+    expect(await deleteEvents({ source: 'whatsapp', conversationId: scope })).toMatchObject({ deleted: 2 });
     expect(await listEvents({ source: 'whatsapp', conversationId: scope })).toEqual([]);
     expect(await listEvents({ source: SOURCE, conversationId: scope })).toHaveLength(1);
     expect(await listEvents({ source: 'whatsapp', conversationId: other })).toHaveLength(1);
-    expect(await deleteEvents({ source: 'whatsapp', chatGuid: JSON.stringify(['title', title]).replace(',', ', ') })).toEqual({ deleted: 1 });
+    expect(await deleteEvents({ source: 'whatsapp', chatGuid: JSON.stringify(['title', title]).replace(',', ', ') })).toMatchObject({ deleted: 1 });
     expect(await listEvents({ source: 'whatsapp', conversationId: other })).toHaveLength(1);
     await recordEvents([
       mk({ source: 'whatsapp', dedupeKey: `${nonce}-wa-collision-scope`, metadata: { chatScope: title } }),
       mk({ source: 'whatsapp', dedupeKey: `${nonce}-wa-collision-title`, metadata: { conversationId: title, chatTitle: title } }),
     ]);
-    expect(await deleteEvents({ source: 'whatsapp', conversationId: title })).toEqual({ deleted: 0 });
-    expect(await deleteEvents({ source: 'whatsapp', chatGuid: JSON.stringify(['title', title]).replace(',', ', ') })).toEqual({ deleted: 1 });
+    expect(await deleteEvents({ source: 'whatsapp', conversationId: title })).toMatchObject({ deleted: 0 });
+    expect(await deleteEvents({ source: 'whatsapp', chatGuid: JSON.stringify(['title', title]).replace(',', ', ') })).toMatchObject({ deleted: 1 });
     expect(await listEvents({ source: 'whatsapp', conversationId: title })).toHaveLength(1);
   });
   it('keeps the same WhatsApp peer separate for two linked accounts and a manual import', async () => {
@@ -657,7 +657,7 @@ describe.skipIf(!runDb)('WhatsApp conversation management (#14694)', () => {
     ]));
     expect(conversations).toHaveLength(3);
     const selected = conversations.find(row => JSON.parse(row.chatGuid)[1] === `${accounts[0]}:${chatId}`);
-    expect(await deleteEvents({ source: 'whatsapp', chatGuid: selected.chatGuid })).toEqual({ deleted: 1 });
+    expect(await deleteEvents({ source: 'whatsapp', chatGuid: selected.chatGuid })).toMatchObject({ deleted: 1 });
     for (const row of conversations.filter(row => row !== selected)) {
       expect(await listEvents({ source: 'whatsapp', chatGuid: row.chatGuid })).toHaveLength(1);
     }
@@ -688,18 +688,18 @@ describe.skipIf(!runDb)('Message thread conversation management', () => {
     expect(convMap.get(threadB)).toBe(1);
 
     // Raw conversationId does not purge account-scoped threads (#14694 follow-up)
-    expect(await deleteEvents({ source: 'gmail', conversationId: threadA })).toEqual({ deleted: 0 });
+    expect(await deleteEvents({ source: 'gmail', conversationId: threadA })).toMatchObject({ deleted: 0 });
     expect(await listEvents({ source: 'gmail', chatGuid: keyAcc1ThreadA })).toHaveLength(2);
     expect(await listEvents({ source: 'gmail', chatGuid: keyAcc2ThreadA })).toHaveLength(1);
 
-    expect(await deleteEvents({ source: 'gmail', chatGuid: keyAcc1ThreadA })).toEqual({ deleted: 2 });
+    expect(await deleteEvents({ source: 'gmail', chatGuid: keyAcc1ThreadA })).toMatchObject({ deleted: 2 });
     expect(await listEvents({ source: 'gmail', chatGuid: keyAcc1ThreadA })).toHaveLength(0);
     // Account 2 with same thread is preserved
     expect(await listEvents({ source: 'gmail', chatGuid: keyAcc2ThreadA })).toHaveLength(1);
 
     // Mbox thread without accountId is selectable and purgeable by raw threadId
     expect(await listEvents({ source: 'gmail', chatGuid: threadB })).toHaveLength(1);
-    expect(await deleteEvents({ source: 'gmail', chatGuid: threadB })).toEqual({ deleted: 1 });
+    expect(await deleteEvents({ source: 'gmail', chatGuid: threadB })).toMatchObject({ deleted: 1 });
     expect(await listEvents({ source: 'gmail', chatGuid: threadB })).toHaveLength(0);
   });
 });

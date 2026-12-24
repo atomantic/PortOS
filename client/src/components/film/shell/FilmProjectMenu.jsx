@@ -11,12 +11,14 @@ import { useNavigate } from '../../../lib/router/index.js';
 import { STATUS_LABELS } from '../../writers-room/labels.js';
 import { deleteWritersRoomWork } from '../../../services/apiWritersRoom';
 import { plural } from '../../../lib/formatters';
+import useSwapFocus from '../../../hooks/useSwapFocus.js';
 
 export default function FilmProjectMenu({ work, draft, renaming, setRenaming, busy, slotsBusy, revision, stillJobs, clipJobs, onSwitchVersion }) {
   const navigate = useNavigate();
   const mounted = useMounted();
   const [pendingSwitch, setPendingSwitch] = useState(null);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
+  const renameRef = useSwapFocus(renaming);
   const deleteFilm = async () => {
     const result = await deleteWritersRoomWork(work.id, { silent: true }).catch((err) => {
       toast.error(`Delete failed: ${err.message}`);
@@ -36,16 +38,16 @@ export default function FilmProjectMenu({ work, draft, renaming, setRenaming, bu
           await draft.commitTitle();
           setRenaming(false);
         }}>
-          <input aria-label="Film title" className="w-full rounded border border-port-border bg-port-bg px-2 text-xs" maxLength={300} value={draft.title} onChange={event => draft.setTitle(event.target.value)} />
+          <input ref={renameRef} aria-label="Film title" className="w-full rounded border border-port-border bg-port-bg px-2 text-xs" maxLength={300} value={draft.title} onChange={event => draft.setTitle(event.target.value)} />
           <button type="submit" className="port-studio-btn" disabled={!draft.title.trim()}>Rename</button>
           <button type="button" className="port-studio-btn" onClick={() => { draft.setTitle(work.title); setRenaming(false); }}>Cancel</button>
-        </form> : <button type="button" aria-label={`Rename ${work.title}`} className="port-studio-btn" disabled={busy} onClick={() => setRenaming(true)}>Rename film</button>}
+        </form> : <button ref={renameRef} type="button" aria-label={`Rename ${work.title}`} className="port-studio-btn" disabled={busy} onClick={() => setRenaming(true)}>Rename film</button>}
         <label className="flex flex-col gap-1 text-xs">Project status
           <select className="min-h-7 rounded border border-port-border bg-port-bg px-1 text-xs pointer-coarse:min-h-11" disabled={busy} value={draft.status || 'drafting'} onChange={event => draft.commitStatus(event.target.value)}>
             {Object.entries(STATUS_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
           </select>
         </label>
-        <FilmReleaseLink work={work} busy={busy} draft={draft} />
+        <FilmReleaseLink key={work.id} work={work} busy={busy} draft={draft} />
         <FilmLinks work={work} busy={busy} draft={draft} />
         <FilmSpend workId={work.id} />
         {revision && <label className="flex flex-col gap-1 text-xs">Active version

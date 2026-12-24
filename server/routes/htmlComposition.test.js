@@ -32,7 +32,11 @@ vi.mock('../services/pipeline/audioMux.js', () => ({ resolveMusicTrackPath: vi.f
 const skillState = vi.hoisted(() => ({ installed: false, existingPack: null }));
 vi.mock('../lib/motionSkills.js', async importOriginal => {
   const actual = await importOriginal();
-  return { ...actual, installMotionSkillPack: vi.fn(async () => { skillState.installed = true; }), detectMotionSkills: () => actual.MOTION_SKILL_PACKS.map(pack => ({ id: pack.id, label: pack.label, skills: [...pack.skills], found: skillState.installed || pack.id === skillState.existingPack ? [...pack.skills] : [], installed: skillState.installed || pack.id === skillState.existingPack })) };
+  const installMotionSkillPack = vi.fn(async () => { skillState.installed = true; });
+  const detectMotionSkills = () => actual.MOTION_SKILL_PACKS.map(pack => ({ id: pack.id, label: pack.label, skills: [...pack.skills], found: skillState.installed || pack.id === skillState.existingPack ? [...pack.skills] : [], installed: skillState.installed || pack.id === skillState.existingPack }));
+  // The real shared runner, driven by the mocked detector and installer.
+  const installMissingMotionSkills = () => actual.installMissingMotionSkills({ detect: detectMotionSkills, install: installMotionSkillPack });
+  return { ...actual, installMotionSkillPack, detectMotionSkills, installMissingMotionSkills };
 });
 vi.mock('../lib/beatGrid.js', () => ({ getBeatGrid: vi.fn(async () => null) }));
 

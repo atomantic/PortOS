@@ -4,8 +4,11 @@
 import { createConnection } from 'node:net';
 import { platform } from 'node:os';
 import { spawnSync } from 'node:child_process';
+import { readPortosEnvValue } from '../server/lib/portosEnv.js';
+import { ENV_SETTING_STEPS } from '../server/lib/ui/copyGlossary.js';
 
-const portValue = Number.parseInt(process.env.PORTOS_VNC_PORT ?? '5900', 10);
+// The same order as ecosystem.config.cjs, so this checks the port the server uses.
+const portValue = Number.parseInt(process.env.PORTOS_VNC_PORT || readPortosEnvValue('PORTOS_VNC_PORT') || '5900', 10);
 const port = Number.isInteger(portValue) && portValue > 0 && portValue <= 65_535 ? portValue : 5900;
 
 const probe = () => new Promise((resolve) => {
@@ -39,6 +42,6 @@ if (platform() === 'darwin') {
   }
 } else {
   console.log(`   Install and start a VNC server bound to loopback port ${port}.`);
-  console.log('   Set PORTOS_VNC_PORT if your local server uses a different port, then restart PortOS.');
+  console.log(`   If it uses a different port, set PORTOS_VNC_PORT ${ENV_SETTING_STEPS}.`);
 }
 process.exitCode = 1;

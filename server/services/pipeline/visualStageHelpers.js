@@ -25,10 +25,9 @@ import { MAX_PROMPT_LENGTH } from '../../lib/image/imageGenValidation.js';
 import { resolveCharacterLoras } from '../characterLoraResolver.js';
 import { pickCanon } from './seriesCanon.js';
 import { IMAGE_GEN_MODE } from '../imageGen/modes.js';
-import { resolveRenderTargetConfig } from '../imageGen/cloudProviderConfig.js';
+import { NO_LOCAL_IMAGE_MODEL, queueableImageParams } from '../imageGen/queueableParams.js';
 import { imageModeCandidates, pickUsableMode } from '../../lib/renderModeLadder.js';
 import { RENDER_TARGET, recordRenderPin } from '../../lib/renderTargets.js';
-import { resolveImageCleaners } from '../../lib/image/imageCleanDefaults.js';
 import { selectLocalImageModelFromSettings } from '../imageGen/prepareParams.js';
 
 const joinStyleParts = (...parts) =>
@@ -280,44 +279,16 @@ const enqueueImageJob = async ({ prompt, world, settings, options, mode, owner, 
     // skipped there so the spread stays empty).
     ...(options.loraFilenames?.length ? { loraFilenames: options.loraFilenames, loraScales: options.loraScales } : {}),
   };
-  // The queue dispatches directly to imageGen/{codex,local}.generateImage,
-  // bypassing imageGen/index.js's dispatcher that resolves cleaners for
-  // direct callers. The /api/image-gen/generate route resolves them at the
-  // route layer; pipeline renders need the same resolution here, otherwise
-  // the saved settings.imageGen[mode].{cleanC2PA,denoise} would have no
-  // effect on storyboard, comic-panel, or cover renders.
-  const { cleanC2PA, denoise } = resolveImageCleaners(undefined, settings, mode);
-  // Mode is already resolved through the ladder above; this call threads the
-  // series' persisted imageModelId pin (#3231 Phase 3), then the
-  // pipeline-visual renderDefaults imageModel, into the cloud job params —
-  // each riding only when the resolved mode is still its pinned backend.
-  const seriesPin = recordRenderPin(series);
-  const { cloud } = resolveRenderTargetConfig(settings, RENDER_TARGET.PIPELINE_VISUAL, {
+  // Mode is already resolved through the ladder above; the series' persisted
+  // imageModelId pin (#3231 Phase 3), then the pipeline-visual renderDefaults
+  // imageModel, each ride only when that mode is still their pinned backend.
+  const { params } = await queueableImageParams(settings, {
     mode,
-    recordMode: seriesPin.mode,
-    recordModel: seriesPin.modelId,
-    needsInputImages: Boolean(options.initImagePath),
-  });
-  const localModel = mode === IMAGE_GEN_MODE.LOCAL
-    ? selectedModel || selectLocalImageModelFromSettings(settings, options.modelId)
-    : null;
-  if (mode === IMAGE_GEN_MODE.LOCAL && !localModel) {
-    throw new ServerError('No local image-gen models are registered.', {
-      status: 400, code: 'IMAGE_GEN_UNKNOWN_MODEL',
-    });
-  }
-  const external = mode === IMAGE_GEN_MODE.EXTERNAL
-    ? (await import('../imageGen/external.js')).externalImageJobParams(settings, baseParams)
-    : null;
-  const params = cloud
-    ? { ...cloud.jobParams, cleanC2PA, denoise, ...baseParams }
-    : external ? { ...external, cleanC2PA, denoise } : {
-      pythonPath: settings.imageGen?.local?.pythonPath || null,
-      modelId: localModel.id,
-      cleanC2PA,
-      denoise,
-      ...baseParams,
-    };
+    pin: recordRenderPin(series),
+    target: RENDER_TARGET.PIPELINE_VISUAL,
+    pickLocalModel: () => selectedModel || selectLocalImageModelFromSettings(settings, options.modelId),
+    noLocalModel: NO_LOCAL_IMAGE_MODEL,
+  }, baseParams, { what: 'pipeline visuals', code: 'PIPELINE_IMAGE_BACKEND_UNAVAILABLE' });
   const profile = series?.stylePromptOverrideMode === 'override' && series.stylePromptOverride?.trim() ? null : world?.visualProfile;
   const { jobId } = await enqueueJob({ kind: 'image', params: applyImageVisualProfile(params, profile), owner });
   console.log(`${logLine} mode=${mode} jobId=${jobId.slice(0, 8)}`);

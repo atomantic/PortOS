@@ -248,7 +248,7 @@ async function archiveCompletedAgentFiles(agentId, agent) {
 /**
  * Commit the archive index entry under `withStateLock` after the unlocked disk
  * move completes. Re-verifies restore generation and live record identity so a
- * live restore or concurrent deletion is never overwritten by stale archival
+ * database restore or concurrent deletion is never overwritten by stale archival
  * results. Returns a newer live record snapshot if post-completion enrichment
  * landed during the unlocked move so the caller can mirror it outside the lock.
  */

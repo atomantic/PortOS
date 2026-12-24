@@ -10,11 +10,11 @@
 
 import { isPlainObject } from '../objects.js';
 import {
-  QUOTA_BURN_UNAVAILABLE,
   normalizeQuotaBurnOverrides,
   normalizeQuotaBurnParams,
   normalizeQuotaBurnTaskRef,
 } from './quotaBurnTaskRef.js';
+import { STEP_UNAVAILABLE } from '../onDemandEligibility.js';
 import { trimTo } from '../textUtils.js';
 
 /** Provider quota families a burn plan may target. Mirrors `providerUsage.js`'s card ids. */
@@ -52,7 +52,6 @@ export const QUOTA_BURN_BOUNDS = Object.freeze({
   // `min` is the smallest REAL cap; the default opts out of capping entirely.
   maxDispatchesPerWindow: { min: 1, max: 50, default: QUOTA_BURN_UNLIMITED_DISPATCHES },
   priority: { min: 0, max: 100, default: 0 },
-  maxEntries: { min: 1, max: 50, default: 10 },
   jobsPerFamily: { max: 25 },
   idLength: { max: 64 },
   labelLength: { max: 120 },
@@ -146,9 +145,9 @@ export function normalizeQuotaBurnJob(raw, index = 0) {
     // Only a legacy step keeps a `jobType`, so no reader mistakes a stale field for a reference step's identity.
     jobType: taskRef ? null : legacyType,
     overrides,
-    // Derived, never trusted from the payload; only the un-migrated legacy verdict is decidable here (catalog availability is stamped by `resolveQuotaBurnStepAvailability`).
+    // Derived, never trusted from the payload; only the un-migrated legacy verdict is decidable here (catalog availability is stamped by `resolveStepAvailability`).
     unavailable: taskRef ? null : {
-      code: QUOTA_BURN_UNAVAILABLE.LEGACY_UNMIGRATED,
+      code: STEP_UNAVAILABLE.LEGACY_UNMIGRATED,
       reason: `legacy "${legacyType}" step is waiting to be migrated to a scheduled task`,
     },
     // Opt-IN; absent reads as `false`. See `jobIsSpent`.

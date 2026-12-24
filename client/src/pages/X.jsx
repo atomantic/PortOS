@@ -34,6 +34,7 @@ import BrailleSpinner from '../components/BrailleSpinner';
 import { useValidTab } from '../hooks/useValidTab';
 import { formatCount, formatDateTime } from '../lib/formatters';
 import { useSocketEvent } from '../hooks/useSocketEvent';
+import useSwapFocus from '../hooks/useSwapFocus.js';
 
 const DRAFT_LIMIT = 4000;
 
@@ -72,6 +73,7 @@ function DraftCard({ draft, posts = [], tagSuggestions = {}, busy, onUpdate, onL
   const [editAttachments, setEditAttachments] = useState([]);
   const [editTags, setEditTags] = useState(emptyDraftTags);
   const [linking, setLinking] = useState(false);
+  const linkRef = useSwapFocus(linking);
   const [linkInput, setLinkInput] = useState('');
   const [confirming, setConfirming] = useState(false);
   const editFieldId = useId();
@@ -80,6 +82,7 @@ function DraftCard({ draft, posts = [], tagSuggestions = {}, busy, onUpdate, onL
   const deleteButtonRef = useRef(null);
   const canEdit = draft.state === 'draft' || draft.state === 'rejected';
   const editing = canEdit && editBody !== null;
+  const editRef = useSwapFocus(editing);
   const linkedPost = draft.publishedRemoteId ? posts.find((post) => post.remoteId === draft.publishedRemoteId) || null : null;
   const originalPosts = posts.filter((post) => post.kind !== 'reply');
 
@@ -137,7 +140,7 @@ function DraftCard({ draft, posts = [], tagSuggestions = {}, busy, onUpdate, onL
       {editing ? (
         <form className="mt-3 space-y-2" onSubmit={saveEdit}>
           <label htmlFor={editFieldId} className="sr-only">Edit draft text</label>
-          <LimitedTextarea id={editFieldId} className={fieldClass} rows="4" limit={DRAFT_LIMIT} disabled={busy} value={editBody} onChange={(event) => setEditBody(event.target.value)} />
+          <LimitedTextarea ref={editRef} id={editFieldId} className={fieldClass} rows="4" limit={DRAFT_LIMIT} disabled={busy} value={editBody} onChange={(event) => setEditBody(event.target.value)} />
           <XDraftTagsFields value={editTags} onChange={setEditTags} suggestions={tagSuggestions} disabled={busy} />
           <XDraftMediaEditor attachments={editAttachments} onChange={setEditAttachments} disabled={busy} />
           <div className="flex flex-wrap items-center gap-2">
@@ -190,6 +193,7 @@ function DraftCard({ draft, posts = [], tagSuggestions = {}, busy, onUpdate, onL
               <div>
                 <label htmlFor={linkInputId} className="mb-1 block text-xs text-gray-400">Published X post ID or status URL</label>
                 <input
+                  ref={linkRef}
                   id={linkInputId}
                   type="text"
                   disabled={busy}
@@ -221,11 +225,11 @@ function DraftCard({ draft, posts = [], tagSuggestions = {}, busy, onUpdate, onL
                 <button type="button" className={secondaryButton} disabled={busy} onClick={() => onReview(draft, 'pending_review')}>Re-submit for review</button>
               </> : <button type="button" className={buttonClass} disabled={busy} onClick={() => onOpen(draft)}><ExternalLink size={15} className="mr-1 inline" />Open compose in X</button>)}
               {!draft.publishedRemoteId && !linking && draft.state === 'opened' && (
-                <button type="button" className={secondaryButton} disabled={busy} onClick={startLinking}>
+                <button ref={linkRef} type="button" className={secondaryButton} disabled={busy} onClick={startLinking}>
                   <Link2 size={14} className="mr-1 inline" />Link to post
                 </button>
               )}
-              {canEdit && <button type="button" className={secondaryButton} disabled={busy} onClick={startEdit}>Edit</button>}
+              {canEdit && <button ref={editRef} type="button" className={secondaryButton} disabled={busy} onClick={startEdit}>Edit</button>}
               <button type="button" ref={deleteButtonRef} className={secondaryButton} disabled={busy} onClick={() => setConfirming(true)}>Delete</button>
             </div>
           )}

@@ -82,6 +82,7 @@ export const CATEGORIES = {
   'avatar': { label: 'Avatar', description: 'Uploaded avatar images', archivable: true, deletable: false },
   // Machine-local ownership authority must survive every generic cleanup action.
   'backup-admission': { label: 'Backup Admission', description: 'Active publication and snapshot ownership — reconcile through backup recovery', archivable: false, deletable: false },
+  'backup-restore': { label: 'File Restore', description: 'The file restore waiting for PortOS to start, and the result of the last one. Cancel or dismiss it under Backup', archivable: false, deletable: false },
   // data/backup/ also holds the backup service's state.json and .archive-* staging; the purge is archives-only.
   'backup': { label: 'Backups', description: 'Data backup archives', archivable: false, deletable: true, purgeScope: 'category', purgeFilter: name => ARCHIVE_FILENAME.test(name) },
   'blender-models': { label: 'Blender Models', description: 'Blender model workspaces — authored src/ code (the only copy) and immutable builds; records live in Postgres', archivable: false, deletable: false },

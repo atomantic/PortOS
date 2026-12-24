@@ -13,6 +13,7 @@ import { AlertTriangle, FlaskConical, Pause } from '../icons';
 import { createTabletopSimulation, TABLETOP_BOT_LABELS, TABLETOP_BOTS, TABLETOP_LIMITS, TABLETOP_SIM_LIMITS } from '../../lib/tabletop.js';
 import useMounted from '../../hooks/useMounted.js';
 import DraftNumber from '../ui/DraftNumber';
+import JobProgress from '../ui/JobProgress.jsx';
 import { pluralize } from '../../lib/textUtils.js';
 import { NoEngine, playerRange, useTabletopEngine } from './TabletopPlayPanel.jsx';
 
@@ -137,7 +138,7 @@ export default function TabletopSimulatePanel({ game, simulation }) {
             </button>
           )}
           {progress ? (
-            <span className="text-sm text-gray-400" aria-live="polite">{progress.completed} / {progress.total} matches</span>
+            <JobProgress className="text-sm text-gray-400" icon={null} label="Simulating…" detail={`${progress.completed} / ${progress.total} matches`} />
           ) : null}
         </div>
         <p className="text-xs text-gray-500">
@@ -168,7 +169,7 @@ function SimulationResult({ result, previous }) {
       )}
 
       <section className="rounded-xl border border-port-border bg-port-card p-4" aria-label="Results">
-        <p className="mb-3 text-sm text-gray-300">
+        <p role="status" className="mb-3 text-sm text-gray-300">
           {pluralize(result.matches, 'match', 'matches')} · {num(result.avgRounds)} rounds and {num(result.avgMoves)} moves on average · {pluralize(result.draws, 'draw')} · {result.stalled} stalled
           {result.errors ? ` · ${result.errors} failed` : ''}
         </p>

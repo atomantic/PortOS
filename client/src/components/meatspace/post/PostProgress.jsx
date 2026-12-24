@@ -484,7 +484,7 @@ export default function PostProgress({ subtab, onBack }) {
                     title={RETENTION_STATE_LABEL[s.state] || s.state}
                   >
                     {s.label}
-                    <span className="ml-1 opacity-70">· {RETENTION_STATE_LABEL[s.state] || s.state}</span>
+                    <span className="ml-1">· {RETENTION_STATE_LABEL[s.state] || s.state}</span>
                   </span>
                 ))}
               </div>

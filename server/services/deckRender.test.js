@@ -6,11 +6,7 @@ const getDeck = vi.fn();
 const markCardsRenderQueued = vi.fn(async () => ({}));
 const resolveLocalImageModel = vi.fn(() => ({ pythonPath: '/py', selectedModel: { id: 'flux2-klein-4b' } }));
 const assertMediaQueueRoom = vi.fn();
-vi.mock('./mediaJobQueue/index.js', async () => ({
-  enqueueJob,
-  assertMediaQueueRoom,
-  partialBatchAdmissionError: (await import('./mediaJobQueue/admission.js')).partialBatchAdmissionError,
-}));
+vi.mock('./mediaJobQueue/index.js', () => ({ enqueueJob, assertMediaQueueRoom }));
 vi.mock('./settings.js', () => ({ getSettings }));
 vi.mock('./decks.js', () => ({ getDeck, markCardsRenderQueued }));
 vi.mock('../lib/image/imageCleanDefaults.js', () => ({ resolveImageCleaners: () => ({ cleanC2PA: false, denoise: false }) }));
@@ -51,6 +47,14 @@ describe('renderDeckCards', () => {
   it('rejects an unconfigured External backend before touching the queue', async () => {
     resolveRenderTargetConfig.mockReturnValue({ mode: 'external', cloud: null });
     await expect(renderDeckCards('d1', {})).rejects.toMatchObject({ code: 'IMAGE_GEN_NOT_CONFIGURED', status: 400 });
+    expect(enqueueJob).not.toHaveBeenCalled();
+  });
+
+  it('refuses a backend that cannot queue with the deck message, a 400', async () => {
+    resolveRenderTargetConfig.mockReturnValue({ mode: 'bogus', cloud: null });
+    await expect(renderDeckCards('d1', {})).rejects.toMatchObject({
+      status: 400, code: 'DECK_EXTERNAL_UNSUPPORTED', message: expect.stringMatching(/^Deck rendering requires a queueable image backend/),
+    });
     expect(enqueueJob).not.toHaveBeenCalled();
   });
 

@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react';
 import { X, ArrowLeft, Library, Edit2, NotebookPen } from '../icons';
-import { Link } from '../../lib/router/index.js';
+import { Link, useSearchParams } from '../../lib/router/index.js';
 import { getChatgptArchive } from '../../services/apiBrain.js';
 import { listThreads } from '../../services/apiBrainThreads.js';
 import { useSocketResource } from '../../hooks/useSocketResource';
@@ -10,6 +10,7 @@ import BrailleSpinner from '../BrailleSpinner';
 import MarkdownOutput from '../cos/MarkdownOutput';
 import CopyableId from '../ui/CopyableId';
 import ConversationStoryPicker from './ConversationStoryPicker';
+import ConversationTranscript from './ConversationTranscript';
 import { timeAgo } from '../../lib/formatters';
 
 const THREAD_EVENTS = ['brain:threads:changed'];
@@ -45,6 +46,9 @@ export default function ConversationViewer({ record, onClose, onEdit, onSendToCa
   }, [record?.source, record?.sourceRef]);
 
   const messages = Array.isArray(archive?.messages) && archive.messages.length ? archive.messages : null;
+  // A search result names the message its words are in. An unknown id shows the conversation from the top.
+  const [params] = useSearchParams();
+  const focusId = messages?.find((message) => message.id === params.get('message'))?.id;
   const { data: works, loading: worksLoading } = useSocketResource(() => fetchWorks(record.id), {
     events: THREAD_EVENTS, resourceKey: record?.id, enabled: record?.source === 'chatgpt-import',
   });
@@ -165,7 +169,7 @@ export default function ConversationViewer({ record, onClose, onEdit, onSendToCa
           onCancel={() => setChoosing(null)}
         />
       ) : (
-        <div className="min-h-0 flex-1 overflow-y-auto p-4 sm:p-6 break-words space-y-4">
+        <div className="relative min-h-0 flex-1 overflow-y-auto p-4 sm:p-6 break-words space-y-4">
           {loading && (
             <div className="text-center py-12 text-port-text-muted">
               <BrailleSpinner /> Loading conversation…
@@ -176,7 +180,9 @@ export default function ConversationViewer({ record, onClose, onEdit, onSendToCa
               Couldn't load the full transcript ({error}). Showing the preview instead.
             </Banner>
           )}
-          {!loading && <MarkdownOutput content={content} />}
+          {!loading && (focusId
+            ? <ConversationTranscript messages={messages} focusId={focusId} />
+            : <MarkdownOutput content={content} />)}
         </div>
       )}
     </aside>

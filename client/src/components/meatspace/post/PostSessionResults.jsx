@@ -1,24 +1,108 @@
-import { useEffect, useRef, useState } from 'react';
-import { ArrowLeft } from '../../icons';
+import { useRef, useState } from 'react';
+import { AlertCircle, Check, Loader } from '../../icons';
 import PostSessionSummary from './PostSessionSummary';
 import PostCompletionActions from './PostCompletionActions';
+import useCompletionSave from './useCompletionSave';
+import useMounted from '../../../hooks/useMounted';
 
-// `autoSave` saves a completed run without a tap. If that fails, the Save button takes over.
-export default function PostSessionResults({ session, conditions = {}, autoSave = false, onSaved, onBack }) {
-  const { drillResults, sessionScore, state, saveSession, isTraining, sessionPlan, benchmark, savedSession } = session;
+// Non-lapsed completed sessions save in the background on mount so leaving the
+// results screen never drops finished practice. `autoNavigate` (one-tap `?start=one`
+// runs) redirects as soon as that save succeeds; standard sessions stay on the
+// results screen so the user can review scores or continue today's routine.
+export default function PostSessionResults({
+  session,
+  conditions = {},
+  autoNavigate = false,
+  onSaved,
+}) {
+  const {
+    drillResults, sessionScore, state, saveSession, isTraining, sessionPlan,
+    benchmark, savedSession, lapsed, runGeneration, isCurrentRun,
+  } = session;
 
-  async function handleSave(continueDaily) {
-    const savedSession = await saveSession(conditions);
-    if (savedSession) onSaved(savedSession, { continueDaily });
+  const [saving, setSaving] = useState(false);
+  const [hasSaved, setHasSaved] = useState(false);
+  const [manualSaveError, setManualSaveError] = useState('');
+  const mountedRef = useMounted();
+  const autoStartedRef = useRef(false);
+  const manualActionRef = useRef(false);
+  const autoNavigateRef = useRef(autoNavigate);
+  autoNavigateRef.current = autoNavigate;
+  const onSavedRef = useRef(onSaved);
+  onSavedRef.current = onSaved;
+
+  const isStaleRun = (generation) => (
+    !mountedRef.current
+    || (typeof isCurrentRun === 'function' && generation !== undefined && !isCurrentRun(generation))
+  );
+
+  async function saveOnce() {
+    const saveGeneration = runGeneration;
+    if (mountedRef.current) setSaving(true);
+    try {
+      const result = await saveSession(conditions);
+      if (isStaleRun(saveGeneration)) return null;
+      if (!result) {
+        throw new Error(
+          isTraining
+            ? 'Could not save training session. Try again below.'
+            : 'Could not save session. Try again below.',
+        );
+      }
+      setHasSaved(true);
+      if (autoNavigateRef.current && !manualActionRef.current) {
+        await onSavedRef.current?.(result, { continueDaily: false });
+      }
+      return result;
+    } finally {
+      if (mountedRef.current) setSaving(false);
+    }
   }
 
-  const autoSavedRef = useRef(false);
-  const [autoSaving, setAutoSaving] = useState(autoSave);
-  useEffect(() => {
-    if (!autoSave || autoSavedRef.current) return;
-    autoSavedRef.current = true;
-    handleSave(false).finally(() => setAutoSaving(false));
-  }, [autoSave]);
+  const canAutoSave = state === 'complete' && !lapsed;
+  const { ensureSaved, saveError: autoSaveError } = useCompletionSave(canAutoSave, () => {
+    autoStartedRef.current = true;
+    return [saveOnce];
+  });
+
+  const shownSaveError = autoSaveError || manualSaveError;
+  const isSaved = (hasSaved || state === 'saved') && !shownSaveError;
+  const isSavingInFlight = saving || state === 'saving';
+
+  async function saveManual() {
+    setManualSaveError('');
+    try {
+      return await saveOnce();
+    } catch (error) {
+      if (mountedRef.current) {
+        setManualSaveError(error?.message || 'Could not save session. Try again below.');
+      }
+      throw error;
+    }
+  }
+
+  async function handleAction(continueDaily) {
+    const actionGeneration = runGeneration;
+    manualActionRef.current = true;
+    let result;
+    if (autoStartedRef.current) {
+      const [saved] = await ensureSaved();
+      result = saved;
+    } else if (state === 'saved' && savedSession) {
+      result = savedSession;
+    } else {
+      result = await saveManual();
+    }
+    if (!result || isStaleRun(actionGeneration)) return;
+    await onSaved(result, { continueDaily });
+  }
+
+  const isFinishedState = state === 'complete' || state === 'saving' || state === 'saved';
+  const showActions = isFinishedState && !(autoNavigate && isSavingInFlight);
+  const needsManualSave = Boolean(lapsed || shownSaveError);
+  const saveLabel = needsManualSave
+    ? (isTraining ? 'Log Training' : 'Save Session')
+    : 'Done';
 
   return (
     <div className="max-w-4xl mx-auto space-y-6">
@@ -32,32 +116,55 @@ export default function PostSessionResults({ session, conditions = {}, autoSave 
       />
 
       {benchmark && (
-        <p className="text-center text-xs text-gray-500">
+        <p className="text-center text-xs text-port-text-muted">
           Fixed benchmark · form {benchmark.formId.toUpperCase()} · protocol v{benchmark.protocolVersion}
         </p>
       )}
 
-      {/* Every completed assessment offers the same explicit daily-routine fork. */}
-      {state === 'complete' && !autoSaving && (
-        <PostCompletionActions
-          saveLabel={isTraining ? 'Log Training' : 'Save Session'}
-          onSave={() => handleSave(false)}
-          onContinue={() => handleSave(true)}
-        />
-      )}
-
-      {(state === 'saving' || (state === 'complete' && autoSaving)) && (
-        <div className="text-center text-gray-400 py-3">Saving...</div>
-      )}
-
-      {state === 'saved' && (
-        <button
-          onClick={onBack}
-          className="w-full flex items-center justify-center gap-2 px-6 py-3 bg-port-card border border-port-border hover:border-port-accent text-white font-medium rounded-lg transition-colors"
+      {shownSaveError && (
+        <div
+          role="alert"
+          className="flex items-center gap-2 rounded-lg border border-port-error/40 bg-port-error/10 px-4 py-3 text-sm text-port-error"
         >
-          <ArrowLeft size={18} />
-          Back to Launcher
-        </button>
+          <AlertCircle size={16} className="shrink-0" />
+          <span>{shownSaveError}</span>
+        </div>
+      )}
+
+      {!autoNavigate && !shownSaveError && !lapsed && isFinishedState && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="flex items-center justify-center gap-2 text-xs text-port-text-muted"
+        >
+          {isSavingInFlight ? (
+            <>
+              <Loader size={14} className="animate-spin" />
+              <span>Saving results...</span>
+            </>
+          ) : isSaved ? (
+            <>
+              <Check size={14} className="text-port-success" />
+              <span>Saved to history</span>
+            </>
+          ) : null}
+        </div>
+      )}
+
+      {autoNavigate && isSavingInFlight && (
+        <div role="status" aria-live="polite" className="text-center text-port-text-muted py-3">
+          Saving...
+        </div>
+      )}
+
+      {/* Every completed assessment offers the same explicit daily-routine fork. */}
+      {showActions && (
+        <PostCompletionActions
+          saveLabel={saveLabel}
+          saved={isSaved}
+          onSave={() => handleAction(false)}
+          onContinue={() => handleAction(true)}
+        />
       )}
     </div>
   );

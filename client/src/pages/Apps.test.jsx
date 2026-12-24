@@ -444,6 +444,9 @@ describe('Apps archived filter', () => {
   });
 });
 
+// The step has its own live region beside the banner's text, so a new step does not read the whole banner again.
+const statusTexts = () => screen.getAllByRole('status').map((region) => region.textContent);
+
 describe('Apps in-flight operation banner (#3435)', () => {
   const SECOND_APP = { ...APPS[0], id: 'app-beta', name: 'Second App' };
 
@@ -477,7 +480,7 @@ describe('Apps in-flight operation banner (#3435)', () => {
     expect(screen.queryByText('Repository Path')).toBeNull();
     const banner = screen.getByRole('status', { name: 'App operation status' });
     expect(banner.textContent).toContain('Updating Example App');
-    expect(banner.textContent).toContain('Pulling latest…');
+    expect(statusTexts()).toContain('Pulling latest…');
   });
 
   it('keeps streaming steps into the banner while the row stays collapsed', async () => {
@@ -485,7 +488,7 @@ describe('Apps in-flight operation banner (#3435)', () => {
     await emitSocket('app:operations:active', activeUpdate());
     await emitSocket('app:update:step', { appId: 'app-alpha', step: 'install', status: 'running', message: 'Installing deps…' });
 
-    expect(screen.getByRole('status', { name: 'App operation status' }).textContent).toContain('Installing deps…');
+    expect(statusTexts()).toContain('Installing deps…');
   });
 
   it('clears a stale banner when the server reports no operation and none finished', async () => {
@@ -528,7 +531,8 @@ describe('Apps concurrent operations and duplicate dispatch (#3435)', () => {
     expect(text).toContain('Updating Example App');
     expect(text).toContain('Standardizing Second App');
     // The second app's steps land on the second app's banner, not the first's.
-    expect(banners()[1].textContent).toContain('Analyzing…');
+    const texts = statusTexts();
+    expect(texts.indexOf('Analyzing…')).toBeGreaterThan(texts.findIndex((line) => line.startsWith('Standardizing Second App')));
   });
 
   it('does not report a refused duplicate dispatch as the running operation failing', async () => {

@@ -95,6 +95,9 @@ export function normalizeLocalMusicOptions(raw) {
   };
 }
 
+// `stages[id].step` of a running stage whose work a maintenance hold refused; it runs when the hold ends.
+export const AUTONOMOUS_MAINTENANCE_STEP = 'maintenance';
+
 // A run in one of these states can still be resumed / approved.
 export const AUTONOMOUS_LIVE_STATUSES = Object.freeze(['running', 'awaiting-approval', 'needs-human', 'stopped']);
 

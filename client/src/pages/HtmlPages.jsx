@@ -25,6 +25,7 @@ import useProviderModels from '../hooks/useProviderModels';
 import toast from '../components/ui/Toast';
 import { deleteHtmlPageRun, getHtmlPageRun, listHtmlPageModels, listHtmlPageRuns, resumeHtmlPageRun, startHtmlPageRuns } from '../services/apiHtmlPages.js';
 import { formatCount, formatDurationMs, timeAgo } from '../lib/formatters';
+import useSwapFocus from '../hooks/useSwapFocus.js';
 
 const RUN_EVENTS = ['html-page-run:changed'];
 const CATALOG_EVENTS = ['providers:changed'];
@@ -345,6 +346,7 @@ const retryable = (run) => run.status === 'failed' || (run.status === 'complete'
 
 function RunCard({ run, selected, compareFull, onToggle, onDelete, onResume }) {
   const [confirming, setConfirming] = useState(false);
+  const deleteRef = useSwapFocus(confirming);
   const [resuming, setResuming] = useState(false);
   const resume = async () => {
     setResuming(true);
@@ -379,10 +381,10 @@ function RunCard({ run, selected, compareFull, onToggle, onDelete, onResume }) {
         {confirming ? (
           <>
             <button type="button" onClick={() => onDelete(run.id)} className="min-h-[44px] rounded border border-port-error px-3 text-xs text-port-error">Delete run</button>
-            <button type="button" onClick={() => setConfirming(false)} className="min-h-[44px] rounded border border-port-border px-3 text-xs text-gray-300">Keep</button>
+            <button ref={deleteRef} type="button" onClick={() => setConfirming(false)} className="min-h-[44px] rounded border border-port-border px-3 text-xs text-gray-300">Keep</button>
           </>
         ) : (
-          <button type="button" onClick={() => setConfirming(true)} aria-label={`Delete the ${run.modelId} run`} className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded border border-port-border text-gray-400 hover:border-port-error hover:text-port-error">
+          <button ref={deleteRef} type="button" onClick={() => setConfirming(true)} aria-label={`Delete the ${run.modelId} run`} className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded border border-port-border text-gray-400 hover:border-port-error hover:text-port-error">
             <Trash2 size={14} />
           </button>
         )}

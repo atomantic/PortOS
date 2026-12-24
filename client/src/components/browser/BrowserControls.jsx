@@ -1,7 +1,9 @@
 import { Play, RefreshCw, Square } from '../icons';
 import { launchBrowser, stopBrowser } from '../../services/apiSystem.js';
+import useSwapFocus from '../../hooks/useSwapFocus.js';
 
 export function BrowserControls({ status, isRunning, isConnected, loading, actionLoading, handleAction, reviewRestart, setShowLogs, setShowConfig }) {
+  const swapRef = useSwapFocus(isRunning);
   return (
     <div className="bg-port-card border border-port-border rounded-xl p-5">
       <h3 className="text-lg font-semibold text-white mb-4">Controls</h3>
@@ -26,6 +28,7 @@ export function BrowserControls({ status, isRunning, isConnected, loading, actio
       <div className="flex flex-wrap gap-2">
         {!isRunning ? (
           <button
+            ref={swapRef}
             onClick={() => handleAction('launch', launchBrowser)}
             disabled={loading || !status || actionLoading !== null}
             className="flex items-center gap-1.5 px-3 py-1.5 text-sm bg-port-success text-white rounded-lg hover:bg-port-success/80 transition-colors disabled:opacity-50"
@@ -39,6 +42,7 @@ export function BrowserControls({ status, isRunning, isConnected, loading, actio
         ) : (
           <>
             <button
+              ref={swapRef}
               onClick={() => handleAction('stop', stopBrowser)}
               disabled={loading || !status || actionLoading !== null}
               className="flex items-center gap-1.5 px-3 py-1.5 text-sm bg-port-error text-white rounded-lg hover:bg-port-error/80 transition-colors disabled:opacity-50"

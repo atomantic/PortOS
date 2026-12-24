@@ -28,6 +28,7 @@ import {
   attachCatalogExistingSurfaceMap, attachCatalogIngredientGeneratedImage, createCatalogIngredient, generateCatalogSurfaceMap, getCatalogImageHolders,
 } from '../../services/apiCatalog';
 import { LOCAL_SURFACE_MAP_MODE, SURFACE_MAP_LABELS } from '../../../../server/lib/catalog/catalogSurfaceMaps.js';
+import useSwapFocus from '../../hooks/useSwapFocus.js';
 
 // The menu offers depth and normals; cutout masks stay on the catalog 3D tab.
 export const MENU_MAP_TYPES = Object.freeze(['depth', 'normals']);
@@ -81,6 +82,7 @@ export default function ImageCatalogMapsDialog({ item, focus = 'catalog', onClos
   const mapOf = data?.mapOf || [];
   const [busy, setBusy] = useState(null);
   const [adding, setAdding] = useState(false);
+  const addRef = useSwapFocus(adding);
   const [usingAsMap, setUsingAsMap] = useState(null);
   const [recordId, setRecordId] = useState(null);
   const [type, setType] = useState(MENU_MAP_TYPES.includes(focus) ? focus : 'depth');
@@ -179,11 +181,11 @@ export default function ImageCatalogMapsDialog({ item, focus = 'catalog', onClos
               </div>
             ))}
             {!adding ? (
-              <button type="button" className="port-btn port-btn-secondary text-xs" onClick={() => setAdding(true)}>
+              <button ref={addRef} type="button" className="port-btn port-btn-secondary text-xs" onClick={() => setAdding(true)}>
                 {records.length ? 'Add to another catalog item' : 'Add to a catalog item'}
               </button>
             ) : (
-              <div className="rounded border border-port-border p-2 space-y-3">
+              <div ref={addRef} role="group" aria-label="Add to a catalog item" className="rounded border border-port-border p-2 space-y-3">
                 <NewCatalogItem busy={busy !== null} onCreate={createAndAdd} />
                 <p className="text-[11px] text-port-text-muted">Or pick an existing item:</p>
                 <CatalogPickerPane onPickIngredient={addTo} excludedIngredients={linkedIds} />

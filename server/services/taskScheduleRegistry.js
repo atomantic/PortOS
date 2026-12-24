@@ -400,7 +400,10 @@ export const MANAGED_AGENT_OPTIONS = {
   // claim-work delegates to one of the above prompt bodies, each of which
   // creates its own worktree + PR — so the same lock applies to the router.
   'claim-work': ['useWorktree', 'openPR', 'claimFlow'],
-  'do-release': ['useWorktree', 'openPR', 'worktreeChangesExpected', 'noChangeSuccess', 'slashdoCommand']
+  'do-release': ['useWorktree', 'openPR', 'worktreeChangesExpected', 'noChangeSuccess', 'slashdoCommand'],
+  // The private assessment is read-only by policy (see agentProviderResolution): every
+  // delivery field the policy stamps at dispatch is fixed, so the per-app switches show it.
+  [PRIVATE_SECURITY_TASK_TYPE]: Object.keys(PRIVATE_SECURITY_DELIVERY).filter((field) => field !== 'executionProfile'),
 };
 
 // Strip managed-agent fields from a per-app override map before merging on top

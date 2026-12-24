@@ -2,6 +2,7 @@
 import { z } from '../schema/index.js';
 import { MEDIA_RATINGS } from '../mediaAnnotationConstraints.js';
 import { SKETCH_SET_KINDS } from './creativeCommissionSpec.js';
+import { commissionFeedbackTagsSchema } from './creativeCommissionValidation.js';
 
 // The pieces a sketch set makes, then the Idea Workbench's text drafts.
 export const SKETCH_KINDS = Object.freeze([...SKETCH_SET_KINDS, 'story', 'visual', 'research', 'plan']);
@@ -28,6 +29,8 @@ export const creativeSketchListQuerySchema = z.object({
 export const creativeSketchRatingSchema = z.object({
   rating: z.enum(MEDIA_RATINGS).nullable().optional(),
   note: z.string().trim().max(1000).optional(),
+  // What the next run of a commission's tune should do: "more-familiar", "keep-anchors".
+  tags: commissionFeedbackTagsSchema.optional(),
 }).strict().refine((input) => Object.keys(input).length > 0, { message: 'Send a rating or a note' });
 
 export const creativeSketchDecisionSchema = z.discriminatedUnion('action', [

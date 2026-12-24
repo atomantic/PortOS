@@ -64,7 +64,7 @@ describe('stitchVideos — history provenance', () => {
     'renderInputsVersion',
   ];
 
-  const stitchHistory = async (firstChunkFields = {}, secondChunkFields = {}, historyKey = 'chainedFrom') => {
+  const stitchHistory = async (firstChunkFields = {}, secondChunkFields = {}, historyKey = 'chainedFrom', opts = {}) => {
     const { readJSONFile } = await import('../../lib/fileUtils.js');
     const chunkIds = ['chunk-a', 'chunk-b'];
     vi.mocked(readJSONFile).mockResolvedValue([
@@ -83,6 +83,7 @@ describe('stitchVideos — history provenance', () => {
       id: randomUUID(),
       filenamePrefix: 'chained',
       historyKey,
+      ...opts,
     });
   };
 
@@ -126,6 +127,19 @@ describe('stitchVideos — history provenance', () => {
     const stitched = await stitchHistory(chunkRenderConfig);
 
     expect(stitched).toMatchObject(chunkRenderConfig);
+  });
+
+  it('records the first clip\'s sent prompt and what a Grok chain added to the later clips', async () => {
+    const tool = { id: 'agent-instructions', label: 'Grok video tool instructions', text: 'Use the tool' };
+    const added = { id: 'continue-clip', label: 'Continue from the previous clip', text: 'Continue' };
+    const first = { sentPrompt: 'Use the tool: first beat', promptAdditions: [tool] };
+    const second = { sentPrompt: 'Use the tool: second beat', promptAdditions: [tool, added] };
+    expect(await stitchHistory(first, second, 'chainedFrom', { laterClipAdditions: [added] }))
+      .toMatchObject({ sentPrompt: 'Use the tool: first beat', promptAdditions: [tool, added] });
+    // Local chains and hand-stitched clips do not share one sent prompt.
+    const unrecorded = await stitchHistory(first, second, 'stitchedFrom');
+    expect(unrecorded).not.toHaveProperty('sentPrompt');
+    expect(unrecorded).not.toHaveProperty('promptAdditions');
   });
 
   it('does not stamp absent render fields onto a legacy stitched entry', async () => {

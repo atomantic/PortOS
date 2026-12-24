@@ -67,7 +67,6 @@ export default function buildMusicVideoStageActions({
   // current inputs; a production approval is given again on the current revision.
   const keepApproval = (stage) => (stage === 'castAndSets' ? castSets.reconfirm() : productionReview.approve(stage));
   const runChecklistAction = (action) => {
-    if (action.run === 'build-publish-kit') { buildPublishKit(); return; }
     if (action.run === 'start-cast-sets') { castSets.start(); return; }
     if (action.run === 'resume-cast-sets') { castSets.resume(); return; }
     if (action.run === 'prepare-art') { productionReview.prepare(); return; }

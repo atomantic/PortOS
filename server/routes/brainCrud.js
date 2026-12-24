@@ -9,6 +9,7 @@ import { Router } from '../lib/http/index.js';
 import * as brainService from '../services/brain/brain.js';
 import * as brainStorage from '../services/brain/brainStorage.js';
 import { openConversationStory } from '../services/brain/conversationStory.js';
+import { searchMemoryPage } from '../services/brain/conversationText.js';
 import { listOwnWriting } from '../services/chatgptImport.js';
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';
 import { validateRequest } from '../lib/validateRequest.js';
@@ -246,9 +247,10 @@ router.get('/memories', asyncHandler(async (req, res) => {
   if (req.query.yourWriting !== undefined) {
     const query = validateRequest(yourWritingQuerySchema, req.query);
     const words = await listOwnWriting();
-    const page = await brainStorage.getEntityPage('memories', { ...query, sourceRefs: words });
+    const page = await searchMemoryPage({ ...query, sourceRefs: words });
     return res.json({ ...page, items: page.items.map((item) => ({ ...item, longestMessageWords: words.get(item.sourceRef) })) });
   }
+  if (req.query.search !== undefined) return res.json(await searchMemoryPage(validateRequest(entityQuerySchema, req.query)));
   await handleEntityList(req, res, {
     type: 'memories',
     fetchLegacy: () => brainStorage.getMemoryEntries(),

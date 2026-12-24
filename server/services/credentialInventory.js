@@ -6,12 +6,16 @@
 // Source vocabulary (most specific first):
 //   settings  — settings.json (or a sibling store the existing tab writes)
 //   env-file  — the install's repo `.env`
+//   env-file-unread — only the repo `.env` has it, and nothing loads it from
+//                     there, so it does not count as configured
 //   env       — inherited process.env (shell / OS / PM2)
 //   cli       — a CLI login (e.g. `hf auth login`)
 //   config    — an instance/account config file that is not settings.json
 //   none      — not configured
 // Settings win over env, matching hfToken.js / loras.js. When process.env and
 // `.env` carry the same non-empty value, `.env` is the more specific origin.
+// PortOS does not load `.env` into its environment: a file-only key counts only
+// for a registry entry marked `readsEnvFile`.
 
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -22,7 +26,7 @@ import { parseEnvContents } from '../lib/portosEnv.js';
 import { getSettings } from './settings.js';
 
 export const CREDENTIAL_SOURCES = Object.freeze([
-  'settings', 'env-file', 'env', 'cli', 'config', 'none',
+  'settings', 'env-file', 'env-file-unread', 'env', 'cli', 'config', 'none',
 ]);
 
 const HEADLINE = 'Most of PortOS works with no key at all.';
@@ -48,14 +52,18 @@ const firstPresentEnvFileKey = (keys, envFile) => {
   return keys.find((key) => isPresent(envFile.get(key))) || null;
 };
 
-const classifyEnvSource = (envVars, env, envFile) => {
+const classifyEnvSource = ({ envVars, readsEnvFile }, env, envFile) => {
   const processKey = firstPresentEnvKey(envVars, env);
   const fileKey = firstPresentEnvFileKey(envVars, envFile);
   if (processKey && fileKey && env[processKey] === envFile.get(fileKey)) {
     return { configured: true, source: 'env-file' };
   }
   if (processKey) return { configured: true, source: 'env' };
-  if (fileKey) return { configured: true, source: 'env-file' };
+  if (fileKey) {
+    return readsEnvFile
+      ? { configured: true, source: 'env-file' }
+      : { configured: false, source: 'env-file-unread' };
+  }
   return { configured: false, source: 'none' };
 };
 
@@ -77,7 +85,7 @@ const detectHuggingFaceCli = async () => {
 const detectGitHubCli = async (entry, { env, envFile }) => {
   const { getGitHubAuthStatus } = await import('./github/github.js');
   const status = await getGitHubAuthStatus({ env });
-  const envResolution = classifyEnvSource(entry.envVars, env, envFile);
+  const envResolution = classifyEnvSource(entry, env, envFile);
   if (!status.authenticated) {
     if (['unreachable', 'error'].includes(status.status)) {
       return {
@@ -89,7 +97,9 @@ const detectGitHubCli = async (entry, { env, envFile }) => {
     if (status.status === 'not-installed' && envResolution.configured) {
       return { ...envResolution, verification: 'unavailable' };
     }
-    return { configured: false, source: 'none' };
+    return envResolution.source === 'env-file-unread'
+      ? envResolution
+      : { configured: false, source: 'none' };
   }
   return status.credentialSource === 'env' && envResolution.configured
     ? envResolution
@@ -142,7 +152,7 @@ const resolveFromSettingsAndEnv = (entry, { settings, env, envFile }) => {
   if (entry.settingsPath && isPresent(getPath(settings, entry.settingsPath))) {
     return { configured: true, source: 'settings' };
   }
-  return classifyEnvSource(entry.envVars, env, envFile);
+  return classifyEnvSource(entry, env, envFile);
 };
 
 const publicRow = (entry, resolution, featuresById) => {

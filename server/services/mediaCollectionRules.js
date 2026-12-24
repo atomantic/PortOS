@@ -27,7 +27,19 @@ const rules = {
     ownerId: job => job.params?.musicVideo?.projectId || job.params?.musicVideoProjectId,
     collection: project => collections.findOrCreateMusicVideoCollection({ projectId: project.id, projectName: project.name }),
   },
-  timeline: { collection: owner => collections.findOrCreateTimelineCollection(owner) },
+  timeline: {
+    collection: async (project) => {
+      if (project.source?.kind !== 'film') return collections.findOrCreateTimelineCollection(project);
+      const { workId } = project.source;
+      const { getWork } = await import('./writersRoom/workManifest.js');
+      // A deleted film leaves its cuts behind; they still share one collection, named after the first cut filed.
+      const title = await getWork(workId).then(work => work.title, (error) => {
+        if (error.status !== 404) throw error;
+        return project.name;
+      });
+      return collections.findOrCreateFilmCollection({ id: workId, title });
+    },
+  },
   sprite: {
     ownerId: job => job.params?.spriteRef?.recordId,
     collection: owner => collections.findOrCreateSpriteCollection(owner),

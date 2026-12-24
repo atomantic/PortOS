@@ -110,11 +110,11 @@ describe('resolveAlignmentTranscriber', () => {
     expect(stop).toHaveBeenCalledOnce();
   });
 
-  it('refuses with install steps, and downloads nothing, when no whisper exists at all', async () => {
+  it('refuses with the Voice setup steps, and downloads nothing, when no whisper exists at all', async () => {
     const ensureModel = vi.fn();
     await expect(resolveAlignmentTranscriber({
       which: which([]), voiceConfig, probeEndpoint: async () => false, ensureModel,
-    })).rejects.toMatchObject({ status: 503, code: 'LYRIC_ALIGN_STT_UNAVAILABLE', message: expect.stringMatching(/brew install whisper-cpp/) });
+    })).rejects.toMatchObject({ status: 503, code: 'LYRIC_ALIGN_STT_UNAVAILABLE', message: expect.stringMatching(/Settings → Voice.*Enable voice mode.*Save & Reconcile/) });
     expect(ensureModel).not.toHaveBeenCalled();
   });
 });
@@ -144,7 +144,7 @@ it('does not substitute non-DTW endpoint timing for an independent placement che
   const probeEndpoint = vi.fn(async () => true);
   await expect(resolveAlignmentTranscriber({ requireDtw: true, which: async () => null,
     voiceConfig: async () => ({ stt: { endpoint: 'http://127.0.0.1:5562' } }), probeEndpoint,
-  })).rejects.toMatchObject({ code: 'LYRIC_VERIFY_DTW_UNAVAILABLE' });
+  })).rejects.toMatchObject({ code: 'LYRIC_VERIFY_DTW_UNAVAILABLE', message: expect.stringContaining('Settings → Voice') });
   expect(probeEndpoint).not.toHaveBeenCalled();
 });
 

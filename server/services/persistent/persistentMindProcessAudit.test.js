@@ -100,23 +100,6 @@ it('files only synthetic structured findings to the authorized owner and dedupli
   expect(await restarted.recordProcessAuditOutcome(finding(other.jobs[0].receiptId), context)).toMatchObject({ outcome: 'known-issue' });
   expect(mocks.file).toHaveBeenCalledOnce();
 });
-it('holds ledger writes behind the live restore fence and warms the agent index before queueing (#24494)', async () => {
-  const release = Promise.withResolvers();
-  const entered = Promise.withResolvers();
-  const restoring = audit.withLiveRestore(async () => { entered.resolve(); await release.promise; });
-  await entered.promise;
-  mocks.atomicWrite.mockClear();
-  const batch = next();
-  // Loaded while the fence is held, i.e. outside the ledger queue: a cold load
-  // under the restore's snapshot cut would otherwise stall the fence's drain.
-  await vi.waitFor(() => expect(mocks.loadAgentIndex).toHaveBeenCalled());
-  await new Promise(resolve => setTimeout(resolve, 25));
-  expect(mocks.atomicWrite).not.toHaveBeenCalled();
-  release.resolve();
-  await restoring;
-  await expect(batch).resolves.toMatchObject({ ok: true });
-  expect(mocks.atomicWrite).toHaveBeenCalled();
-});
 it('holds an ambiguous create durably instead of publishing twice', async () => {
   const receipt = (await next()).jobs[0].receiptId;
   mocks.file.mockRejectedValueOnce(new Error('connection lost after create'));

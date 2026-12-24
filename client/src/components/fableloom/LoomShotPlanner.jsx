@@ -4,6 +4,7 @@ import { useFableLoomRun } from '../../hooks/useFableLoomRun';
 import toast from '../ui/Toast';
 import ConfirmButtonPair from '../ui/ConfirmButtonPair';
 import ListLoadError from '../ui/ListLoadError';
+import { JobStage } from '../ui/JobProgress.jsx';
 import { useAsyncAction } from '../../hooks/useAsyncAction';
 import {
   applyLoomEpisodeShots,
@@ -52,8 +53,8 @@ export default function LoomShotPlanner({ loom, episode, route, guidance, disabl
       <button type="button" disabled={busy || !episode.nodes.length} onClick={() => run(false)} className="min-h-11 rounded border border-port-border px-3 text-sm disabled:opacity-50">{running ? <Loader2 size={14} className="inline animate-spin mr-2" /> : null}Preview shot split</button>
       <button type="button" disabled={busy || !episode.nodes.length} onClick={() => setConfirmation('autopilot')} className="port-btn port-btn-primary min-h-11">Run shot autopilot</button>
     </div>
-    {shotRun && <div role="status" className="text-xs space-y-2">
-      <p>{shotRun.message}</p>
+    {shotRun && <div className="text-xs space-y-2">
+      <p><JobStage icon={null} label={shotRun.message} /></p>
       {active ? <button type="button" disabled={canceling || shotRun.status === 'canceling'} onClick={cancel} className="min-h-11 rounded border border-port-border px-3">Stop shot planning</button> : null}
       {['failed', 'canceled'].includes(shotRun.status) ? <button type="button" disabled={busy} onClick={() => run(false, true)} className="min-h-11 rounded border border-port-border px-3">Resume saved shot plan</button> : null}
     </div>}

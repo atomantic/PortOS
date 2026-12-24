@@ -7,6 +7,7 @@ Open **Digital Twin** to capture identity and calibrate how a model represents d
 - **Personality** shows trait scores and confidence. Low confidence and gap recommendations identify where to add observations or feedback. Review the underlying evidence before changing trait weights.
 - **Personas** adds named context-specific adjustments to the base profile. Only one is active at a time. Use persona-specific test runs before adopting a profile.
 - **Test** covers behavioral, multi-turn, values-alignment and adversarial-boundary suites. The run history records the selected persona and grader verdict. Compare runs with their persona and model in view.
+- Older installs kept "sounds like me" ratings from the retired feedback loop in `digital-twin/feedback.json`. Ratings no longer change the twin. Erase the excerpts under Privacy, or delete the file under Data Manager → Retired feature data.
 - Paste a transcript for interview analysis or compare spoken and written samples for qualitative style guidance. Upload an image deliberately when using image identity analysis.
 
 ## Bring in your data
