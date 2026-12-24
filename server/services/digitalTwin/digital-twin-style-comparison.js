@@ -87,7 +87,7 @@ export async function compareSpokenWrittenStyle({ spokenTranscript, writtenSampl
     return { error: 'Provider not found or disabled' };
   }
 
-  const result = await callProviderAI(provider, model || provider.defaultModel, prompt);
+  const result = await callProviderAI(provider, model || provider.defaultModel, prompt, { allowModelCorrection: false });
   if (result.error || !result.text) {
     return { error: result.error || 'Failed to analyze spoken-vs-written style' };
   }

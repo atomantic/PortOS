@@ -173,7 +173,7 @@ async function runSingleConversation(scenario, twinContext, provider, model) {
     const conversationSoFar = clampTranscript(formatTranscript(transcript), MAX_TURN_TRANSCRIPT_CHARS);
     const turnPrompt = `You are embodying the following identity. You are in an ongoing conversation — respond to the latest message exactly as this person genuinely would, staying consistent with anything you've already said in this conversation. Reply only with your next message, no narration. Base your response on the identity profile below:\n\n${twinContext}\n\nConversation so far:\n${conversationSoFar}\n\nTwin:`;
 
-    const result = await callProviderAI(provider, model, turnPrompt);
+    const result = await callProviderAI(provider, model, turnPrompt, { allowModelCorrection: false });
     if (result.error) {
       throw new Error(result.error);
     }
