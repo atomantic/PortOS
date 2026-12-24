@@ -142,7 +142,10 @@ export async function runPersonalityTest({ providerId, model, includeAlignment, 
     prompt,
     source: 'model-personality-profile',
     model: selectedModel ?? undefined,
-    responseSchema: personalityProfileResponseSchema
+    responseSchema: personalityProfileResponseSchema,
+    // As in callProviderAI: the provider the user picked and no other, with one corrected retry there.
+    allowFallback: false,
+    allowModelCorrection: true
   });
   const profile = parseSchemaText(run.text, personalityProfileResponseSchema, 'Self-profile');
 
@@ -158,9 +161,8 @@ export async function runPersonalityTest({ providerId, model, includeAlignment, 
   };
 
   if (wantAlignment) {
-    // A scorer failure (misconfigured scorer provider, runner cascade
-    // exhausted) must not discard the already-completed self-profile — the
-    // user paid for call 1. Persist the profile with the error noted instead.
+    // A scorer failure (misconfigured or unreachable scorer provider) must not
+    // discard the already-completed self-profile — the user paid for call 1. Persist the profile with the error noted instead.
     const alignmentResult = await scoreAlignment(record, settings).catch((err) => {
       console.error(`❌ Alignment scorer failed: ${err.message}`);
       return { alignmentError: err.message };
@@ -216,7 +218,9 @@ async function scoreAlignment(record, settings) {
     prompt,
     source: 'model-personality-alignment',
     model: selectedModel ?? undefined,
-    responseSchema: personalityAlignmentResponseSchema
+    responseSchema: personalityAlignmentResponseSchema,
+    allowFallback: false,
+    allowModelCorrection: true
   });
   const parsed = parseSchemaText(run.text, personalityAlignmentResponseSchema, 'Alignment');
 
