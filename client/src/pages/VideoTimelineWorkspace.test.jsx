@@ -124,6 +124,17 @@ it('scrolls the lanes to a seek, and leaves them where the user scrolls while pa
   expect(lanesOf().scrollLeft).toBe(0);
 });
 
+it('scrolls to a clip that starts at the right edge, where only its first pixels would show', () => {
+  vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(600);
+  const first = { ...still, _key: 'first', durationSec: 9.8 };
+  const next = { ...still, _key: 'next', assetFile: 'next.png', durationSec: 4 };
+  const props = { ...fixture(), playSegments: [first, next], total: 13.8 };
+  const { rerender } = render(<VideoTimelineWorkspace {...props} />);
+  // The line itself is in view, 4 px from the edge.
+  rerender(<VideoTimelineWorkspace {...props} selection={{ lane: 'segment', key: 'next', show: true }} />);
+  expect(lanesOf().scrollLeft).toBe(9.8 * 60 + 8 - 300);
+});
+
 it('zooms out to the whole cut, which stays in view when its length changes', () => {
   vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(600);
   const first = { ...still, _key: 'first', assetFile: 'first.png', durationSec: 50 };
@@ -152,7 +163,7 @@ it('shows a clip the user picks while paused, and does not jump while the film p
   seekTo(3);
   pick('clip');
   expect(playhead).toHaveValue('3');
-  // Selected by the editor (an added or restored clip, a reload), not picked.
+  // Selected by the editor (a restored clip, a reload), not picked.
   pick('still', false);
   expect(playhead).toHaveValue('3');
 
