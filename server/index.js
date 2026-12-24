@@ -109,7 +109,6 @@ const remoteDesktopRoutes = createLazyRouter(() => import('./routes/remoteDeskto
 const remoteDesktopViewerRoutes = createLazyRouter(() => import('./routes/remoteDesktopViewer.js'));
 const agentActivityRoutes = createLazyRouter(() => import('./routes/agentActivity.js'));
 const feedsRoutes = createLazyRouter(() => import('./routes/feeds.js'));
-const gsdRoutes = createLazyRouter(() => import('./routes/gsd.js'), { featureId: 'gsd' });
 const catalogRoutes = createLazyRouter(() => import('./routes/catalog.js'));
 const catalogSheetRoutes = createLazyRouter(() => import('./routes/catalogSheets.js'));
 const tribeRoutes = createLazyRouter(() => import('./routes/tribe.js'));
@@ -403,7 +402,6 @@ app.use('/api/image-clean', imageCleanRoutes);
 app.use('/api/agents/activity', agentActivityRoutes);
 // Existing running agents routes (process management)
 app.use('/api/agents', agentsRoutes);
-app.use('/api/cos/gsd', gsdRoutes);
 app.use('/api/cos', cosRoutes);
 app.use('/api/feature-agents', featureAgentsRoutes);
 app.use('/api/feeds', feedsRoutes);

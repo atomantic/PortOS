@@ -41,9 +41,9 @@ const MOBILE_MEDIA_QUERY = '(max-width: 639px)';
 // nothing at all — no picker, no error, nothing in the console.
 //
 // A toast whose bound lives INSIDE its content rather than in `duration` passes
-// `collapseAfter` to say so. `useAgentFeedbackToast` is the case: it sets
+// `collapseAfter` to say so. `useAgentCompletionToast` is the case: it sets
 // `duration: Infinity` only because the card runs its own 15s dismiss, so the
-// default 8s would fold the rating controls away for the last 7s of a life the
+// default 8s would fold the card's controls away for the last 7s of a life the
 // caller did bound. Worse, re-opening the pill does NOT restart that inner
 // timer, so a card re-expanded at 10s vanished 5s later, mid-click. Passing the
 // content's own bound lines the two up. It is a delay, never an opt-out: when
@@ -404,7 +404,7 @@ function ToastItem({ t, toastOptions, overflowCollapsed = false, onExpandOverflo
   useEffect(() => { setCollapsedDuration(null); }, [t.content, t.type, t.duration, finiteSeq]);
 
   // Collapsing HIDES the body, it does not unmount it: render-prop toasts own
-  // their lifecycle (useAgentFeedbackToast's card runs its own auto-dismiss),
+  // their lifecycle (useAgentCompletionToast's card runs its own auto-dismiss),
   // and unmounting would destroy those timers and strand the pill forever.
   // `display: none` inline beats the `flex` utility class, and takes the body
   // out of the a11y tree and out of hit-testing — which is the whole point.

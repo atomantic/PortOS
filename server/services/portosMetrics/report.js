@@ -1,7 +1,7 @@
 /**
  * PortOS Metrics report: one versioned, aggregate-only snapshot of the product
  * signals PortOS is trying to grow (daily POST use, learning progress, the
- * creative feedback loop, and user verdicts on self-improving output).
+ * creative feedback loop, agent run outcomes and user verdicts on self-improving output).
  *
  * Every consumer reads the same report: the Insights > PortOS Metrics tab, the
  * Persistent Mind `metrics.report` tool, and any optional outbound reporter.

@@ -172,10 +172,10 @@ it('drops --exclude matches from both shortlists, reports how many, and is uncha
 it('drops the files of each --exclude-area id and refuses an unknown one', () => {
   const { write, run } = fixtureRepo();
   write('src/keep.js', 'export function keep() {}');
-  const [glob] = getFeatureArea('gsd').codeGlobs.filter((entry) => !/[*{(]/.test(entry));
+  const [glob] = getFeatureArea('docker-containment').codeGlobs.filter((entry) => !/[*{(]/.test(entry));
   write(glob, 'export function dormant() {}');
 
-  const result = run('--exclude-area=gsd');
+  const result = run('--exclude-area=docker-containment');
   expect(result.status, result.stderr).toBe(0);
   expect(result.stdout).toContain('Excluded: 1 file(s)');
   expect(result.stdout).not.toContain(glob);

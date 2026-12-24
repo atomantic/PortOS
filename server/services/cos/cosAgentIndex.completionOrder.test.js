@@ -76,7 +76,7 @@ async function seedBusyDay() {
   const projections = new Map();
   for (let i = 0; i < DAY_SIZE; i += 1) {
     index[agentIdAt(i)] = DAY;
-    projections.set(agentIdAt(i), { completedAt: completedAtAt(i), completed: true, feedbackEligible: true });
+    projections.set(agentIdAt(i), { completedAt: completedAtAt(i), completed: true });
   }
   await writeFile(join(fixture, 'index.json'), JSON.stringify(index));
   await writeFile(join(fixture, 'index.order.json'), JSON.stringify(encodeCompletionOrder(projections)));

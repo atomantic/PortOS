@@ -59,7 +59,6 @@ beforeEach(() => {
     features: [
       { id: 'datadog', label: 'DataDog', enabled: true },
       { id: 'jira', label: 'JIRA', enabled: true },
-      { id: 'gsd', label: 'GSD', enabled: true },
     ],
   });
   getAppWorkTracker.mockResolvedValue({
@@ -160,17 +159,15 @@ describe('EditAppDrawer tabbed layout', () => {
 
     expect(screen.getByLabelText('DataDog availability')).toHaveValue('inherit');
     expect(screen.getByLabelText('JIRA availability')).toHaveValue('inherit');
-    expect(screen.getByLabelText('GSD availability')).toHaveValue('inherit');
 
     fireEvent.change(screen.getByLabelText('JIRA availability'), { target: { value: 'enabled' } });
-    fireEvent.change(screen.getByLabelText('GSD availability'), { target: { value: 'disabled' } });
+    fireEvent.change(screen.getByLabelText('DataDog availability'), { target: { value: 'disabled' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save Changes' }));
 
     await waitFor(() => expect(updateApp).toHaveBeenCalled());
     expect(updateApp.mock.calls[0][1].featureOverrides).toEqual({
-      datadog: null,
+      datadog: false,
       jira: true,
-      gsd: false,
     });
   });
 });

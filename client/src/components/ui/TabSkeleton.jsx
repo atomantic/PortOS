@@ -16,7 +16,7 @@ import {
   skeletonRepeat,
 } from './Skeleton';
 
-// Stacked content cards (e.g. GoalsTab, GsdTab, JobsTab, AgentToolsView).
+// Stacked content cards (e.g. GoalsTab, JobsTab, AgentToolsView).
 // Set `showHeader` when the loaded tab renders its own title/action row above
 // the card stack.
 export function StackedCardsSkeleton({

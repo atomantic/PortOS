@@ -1,11 +1,12 @@
 /**
  * Output-quality signals for the PortOS Metrics report: per source, how much was
- * produced, how much the user judged, how much they approved and how quickly.
+ * produced and how much the user judged, approved and how quickly. CoS agent runs
+ * are never rated on request, so they report how many succeeded instead.
  *
  * Aggregates only (the report can leave the machine): the items built here hold
  * timestamps and a verdict, never titles, prompts or text. A window counts the
  * items PRODUCED in it, and every other figure describes that same cohort.
- * METRICS.md defines produced / rated / approved for each source.
+ * METRICS.md defines each figure for each source.
  *
  * Derived on read; nothing is persisted. Every source reads strictly and fails
  * on its own as `unavailable`, never as zero.
@@ -13,7 +14,7 @@
 
 import { asArray } from '../../lib/arrayUtils.js';
 import { median } from '../../lib/borderKey.js';
-import { isAgentFeedbackUpdateTarget, isFeedbackRating } from '../../lib/cos/cosAgentFeedback.js';
+import { isAgentFeedbackTarget } from '../../lib/cos/cosAgentFeedback.js';
 
 const HOUR_MS = 60 * 60 * 1000;
 const DAY_MS = 24 * HOUR_MS;
@@ -26,20 +27,27 @@ const toMs = (value) => {
   return Number.isFinite(ms) ? ms : null;
 };
 
+/** Apply `figures` to the items produced within each output window. */
+function summarizeWindows(items, now, figures) {
+  const nowMs = toMs(now) ?? Date.now();
+  const windows = {};
+  for (const days of OUTPUT_WINDOW_DAYS) {
+    windows[`last${days}`] = figures(asArray(items).filter((item) => {
+      const at = toMs(item?.producedAt);
+      return at != null && at <= nowMs && nowMs - at <= days * DAY_MS;
+    }));
+  }
+  return { status: 'ok', ...windows };
+}
+
 /**
- * The shared rollup. An item is `{ producedAt, approved, feedbackAt }` where
+ * The shared rollup of user verdicts. An item is `{ producedAt, approved, feedbackAt }` where
  * `approved` is null while unrated and `feedbackAt` is null when the source did
  * not record when the verdict was given. Rates and medians with nothing to
  * divide are null, never 0.
  */
 export function summarizeOutputItems(items, now = new Date()) {
-  const nowMs = toMs(now) ?? Date.now();
-  const windows = {};
-  for (const days of OUTPUT_WINDOW_DAYS) {
-    const cohort = asArray(items).filter((item) => {
-      const at = toMs(item?.producedAt);
-      return at != null && at <= nowMs && nowMs - at <= days * DAY_MS;
-    });
+  return summarizeWindows(items, now, (cohort) => {
     const rated = cohort.filter((item) => typeof item.approved === 'boolean');
     const hours = rated
       .map((item) => {
@@ -48,7 +56,7 @@ export function summarizeOutputItems(items, now = new Date()) {
       })
       .filter((value) => value != null && value >= 0);
     const medianHours = hours.length ? median(hours) : null;
-    windows[`last${days}`] = {
+    return {
       produced: cohort.length,
       rated: rated.length,
       approvalRatePct: rated.length
@@ -56,30 +64,25 @@ export function summarizeOutputItems(items, now = new Date()) {
         : null,
       medianFeedbackHours: medianHours == null ? null : Math.round(medianHours * 10) / 10,
     };
-  }
-  return { status: 'ok', ...windows };
+  });
 }
 
 /**
- * CoS agent runs the user can rate (completed user-task runs). Live state is
- * freshest but keeps an archived rating it does not carry itself.
+ * Completed user-task CoS runs and how many of them succeeded. A handoff has no
+ * outcome of its own, so only its continuation counts. Live state is freshest.
  */
-export function summarizeCosAgentRuns({ archived = [], live = [], now }) {
+export function summarizeCosAgentRuns({ archived = [], live = [], now = new Date() }) {
   const byId = new Map();
   for (const run of asArray(archived)) if (run?.id) byId.set(run.id, run);
   for (const agent of asArray(live)) {
-    if (!agent?.id || !isAgentFeedbackUpdateTarget(agent)) continue;
-    const feedback = isFeedbackRating(agent.feedback?.rating) ? agent.feedback : byId.get(agent.id)?.feedback;
-    byId.set(agent.id, { id: agent.id, completedAt: agent.completedAt, feedback });
+    if (!agent?.id || !isAgentFeedbackTarget(agent)) continue;
+    byId.set(agent.id, { id: agent.id, completedAt: agent.completedAt, succeeded: agent.result?.success === true });
   }
-  return summarizeOutputItems([...byId.values()].map((run) => {
-    const rated = isFeedbackRating(run.feedback?.rating);
-    return {
-      producedAt: run.completedAt,
-      approved: rated ? run.feedback.rating === 'positive' : null,
-      feedbackAt: rated ? run.feedback.submittedAt : null,
-    };
-  }), now);
+  const items = [...byId.values()].map((run) => ({ producedAt: run.completedAt, succeeded: run.succeeded }));
+  return summarizeWindows(items, now, (cohort) => ({
+    produced: cohort.length,
+    succeeded: cohort.filter((item) => item.succeeded).length,
+  }));
 }
 
 /** Persistent Mind completed wakes, with the owner's thumbs, plus the Mind's sketches in the Ideas feed. */
@@ -179,7 +182,7 @@ async function readCosAgentRuns({ since, now }) {
     loadState(),
   ]);
   if (unreadable) throw new Error(`${unreadable} archived run(s) unreadable`);
-  const archived = [...byId.values()].filter((entry) => entry.date >= sinceDay && entry.ratable).map((entry) => entry.ratable);
+  const archived = [...byId.values()].filter((entry) => entry.date >= sinceDay && entry.userRun).map((entry) => entry.userRun);
   const live = Object.entries(state.agents).map(([id, agent]) => ({ ...agent, id: agent.id || id }));
   return summarizeCosAgentRuns({ archived, live, now });
 }

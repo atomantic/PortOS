@@ -128,16 +128,6 @@ export const FEATURE_AREAS = Object.freeze([
     ],
   }),
   area({
-    id: 'gsd', label: 'GSD', instanceFeatureId: 'gsd',
-    codeGlobs: [
-      'server/routes/gsd*',
-      'server/services/gsd*',
-      'client/src/components/gsd/**',
-      'client/src/components/{apps,cos}/tabs/Gsd*',
-      'client/src/services/apiGSD.js',
-    ],
-  }),
-  area({
     id: 'health', label: 'Health (MeatSpace)', instanceFeatureId: 'health',
     codeGlobs: [
       'server/lib/{meatspace,appleHealth,genome,curatedGenome}*',
@@ -572,7 +562,7 @@ export const FEATURE_AREAS = Object.freeze([
       'client/src/pages/{ChiefOfStaff,Agents,AgentsPage,FeatureAgent,Review}*',
       'client/src/components/cos/!(tabs|mind|Mind*|mindContextViews*|PersistentMind*)',
       'client/src/components/cos/dashboard/**',
-      'client/src/components/cos/tabs/!(Gsd*|Mind*)',
+      'client/src/components/cos/tabs/!(Mind*)',
       'client/src/components/cos/tabs/!(Mind*)/**',
       'client/src/components/{agents,feature-agents,review}/**',
       'client/src/lib/{cos,agent,reviewer}*',
@@ -615,7 +605,7 @@ export const FEATURE_AREAS = Object.freeze([
       'server/lib/{prDisposition,prHandbackPolicy,prReview}*',
       'client/src/pages/{Apps,AppDetail,CreateApp,GitHub,History,Loops,DataManager,Runner,Processes,Workspace,ApiExplorer,Ambient,Security}*',
       'client/src/components/apps/!(JiraConfigPanel*|tabs)',
-      'client/src/components/apps/tabs/!(Datadog*|Gsd*|Jira*)',
+      'client/src/components/apps/tabs/!(Datadog*|Jira*)',
       'client/src/components/apps/tabs/*/**',
       'client/src/components/apps/editAppTabs/**',
       'client/src/components/apps/maintenance/**',

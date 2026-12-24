@@ -29,7 +29,6 @@ const SKELETON_PRESET_TAG = /<(?:PageSkeleton|TabSkeleton|StackedCardsSkeleton|C
 const LEGACY_TAB_LOADING_GUARD_ALLOWLIST = new Set([
   'apps/tabs/AutomationTab.jsx',
   'apps/tabs/DocumentsTab.jsx',
-  'apps/tabs/GsdTab.jsx',
   'apps/tabs/IssuesTab.jsx',
   'apps/tabs/NodeRuntimePanel.jsx',
   'apps/tabs/ProcessesTab.jsx',
@@ -79,7 +78,6 @@ const LEGACY_TAB_BARE_LOADING_TEXT_ALLOWLIST = new Set([
   'cos/tabs/AgentPromptDrawer.jsx',
   'cos/tabs/AgentTranscriptPanel.jsx',
   'cos/tabs/AgentsTab.jsx',
-  'cos/tabs/GsdProjectCard.jsx',
   'cos/tabs/MemoryEditModal.jsx',
   'cos/tabs/MemoryHistory.jsx',
   'meatspace/tabs/HealthTab.jsx',
