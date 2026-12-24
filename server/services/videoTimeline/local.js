@@ -61,6 +61,7 @@ import { writersRoomEvents } from '../writersRoomEvents.js';
 import { trackedRenderMap } from '../renderActivity.js';
 import { videoTimelineEditMap } from '../../lib/video/exportReviewMap.js';
 import { timelineFinishingSchema, timelineSourceSchema } from '../../lib/video/videoTimelineValidation.js';
+import { validTimelineCanvas } from '../../lib/video/videoTimelineConstraints.js';
 import { uniqueFilmCutName } from '../../lib/video/filmCutNames.js';
 import { lastRenderOf, latestTimelineRenders, timelineCutHash } from '../../lib/video/timelineRenders.js';
 import { requireFfmpeg } from '../../lib/ffmpeg/missing.js';
@@ -75,10 +76,6 @@ const DEFAULT_CANVAS = { width: 1280, height: 720, fps: 24 };
 
 // A Film cut's finishing (Writers Room → Prepare cut): `{ filmLook, scenes }`
 // for the footage film-look pass, or null when the timeline has none.
-// A fixed canvas (a Film cut's frame) overrides the first-clip geometry; anything else is ignored.
-const validCanvas = (canvas) => Number.isInteger(canvas?.width) && Number.isInteger(canvas?.height)
-  && canvas.width >= 2 && canvas.height >= 2 && canvas.width <= 8192 && canvas.height <= 8192;
-
 const validateFinishing = (finishing) => {
   if (finishing == null) return null;
   const parsed = timelineFinishingSchema.safeParse(finishing);
@@ -197,7 +194,7 @@ async function createProjectNow(name, { segments: input, audio, finishing: finis
     audio: validateAudio(audio),
     clips: deriveLegacyClips(segments),
     ...(finishing ? { finishing } : {}),
-    ...(validCanvas(canvas) ? { canvas: { width: canvas.width, height: canvas.height } } : {}),
+    ...(validTimelineCanvas(canvas) ? { canvas: { width: canvas.width, height: canvas.height } } : {}),
     ...(source ? { source: { ...source, namedByFilm: true } } : {}),
   };
   await checkAudioTrackGrowth(0, project.audio.tracks.length);
@@ -281,7 +278,7 @@ async function updateProjectNow(id, patch, expectedUpdatedAt) {
   }
   // Service-only (not in the HTTP PATCH keys): a Film cut refreshed in place records the revisions it now matches.
   if (patch.source !== undefined) project.source = timelineSourceSchema.parse(patch.source);
-  if (validCanvas(patch.canvas)) project.canvas = { width: patch.canvas.width, height: patch.canvas.height };
+  if (validTimelineCanvas(patch.canvas)) project.canvas = { width: patch.canvas.width, height: patch.canvas.height };
   // `clips` is a derived mirror, never an input to the render — rebuild it from
   // the authoritative lane on every write so it can't drift.
   project.schemaVersion = TIMELINE_SCHEMA_VERSION;
@@ -472,8 +469,8 @@ export async function resolveTimeline(rawProject, { pictureOnly = false } = {}) 
     clipVolume: project.audio?.clipVolume ?? 1,
     // A stills-only project has no intrinsic geometry — fall back to 720p/24
     // rather than letting scale/pad inherit `undefined` and fail the graph.
-    canonW: (validCanvas(project.canvas) ? project.canvas.width : firstClip?.width) || DEFAULT_CANVAS.width,
-    canonH: (validCanvas(project.canvas) ? project.canvas.height : firstClip?.height) || DEFAULT_CANVAS.height,
+    canonW: (validTimelineCanvas(project.canvas) ? project.canvas.width : firstClip?.width) || DEFAULT_CANVAS.width,
+    canonH: (validTimelineCanvas(project.canvas) ? project.canvas.height : firstClip?.height) || DEFAULT_CANVAS.height,
     fps: firstFps?.fps || DEFAULT_CANVAS.fps,
   };
 }

@@ -326,6 +326,12 @@ describe('canvasAspectRatio — the preview must match the export canvas', () =>
     ], dimsFor)).toBeCloseTo(1080 / 1920);
   });
 
+  it('takes a film cut\'s own frame over its clips, and ignores one the server would ignore', () => {
+    const segments = [{ type: 'clip', clipId: 'c2' }];
+    expect(canvasAspectRatio(segments, dimsFor, { width: 1080, height: 1920 })).toBeCloseTo(1080 / 1920);
+    expect(canvasAspectRatio(segments, dimsFor, { width: 0, height: 1920 })).toBeCloseTo(1920 / 1080);
+  });
+
   it('falls back to the server default for a stills-only project', () => {
     expect(canvasAspectRatio([{ type: 'still', assetKind: 'images', assetFile: 'a.png', durationSec: 2 }], dimsFor))
       .toBeCloseTo(1280 / 720);

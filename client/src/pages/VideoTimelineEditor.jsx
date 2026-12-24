@@ -91,8 +91,8 @@ function TimelineProjectEditor({ projectId }) {
 
   const total = useMemo(() => timelineDuration(playSegments), [playSegments]);
   const canvasAspect = useMemo(
-    () => canvasAspectRatio(segments, metaFor),
-    [segments, metaFor],
+    () => canvasAspectRatio(segments, metaFor, project?.canvas),
+    [segments, metaFor, project?.canvas],
   );
 
   // BedAudio reports a file's measured length here. Identical reports bail out
