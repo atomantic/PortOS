@@ -484,11 +484,11 @@ export default function TestTab({ onRefresh }) {
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4 text-sm">
                   <div>
                     <div className="text-port-success text-xs mb-1">Expected Behavior</div>
-                    <div className="text-gray-400">{test.expectedBehavior}</div>
+                    <div className="text-gray-400 whitespace-pre-wrap">{test.expectedBehavior}</div>
                   </div>
                   <div>
                     <div className="text-port-error text-xs mb-1">Failure Signals</div>
-                    <div className="text-gray-400">{test.failureSignals}</div>
+                    <div className="text-gray-400 whitespace-pre-wrap">{test.failureSignals}</div>
                   </div>
                 </div>
                 {test.rationale && (

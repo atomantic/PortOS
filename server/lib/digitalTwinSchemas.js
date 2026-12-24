@@ -356,3 +356,11 @@ export const digitalTwinMetaSchema = z.object({
   confidence: confidenceSchema.optional()
 }).passthrough();
 
+// One test of the behavioral suite: the four fields its document holds.
+const suiteTestText = z.string().trim().min(1).max(4000);
+export const suiteTestSchema = z.object({
+  testName: z.string().trim().min(1).max(200),
+  prompt: suiteTestText,
+  expectedBehavior: suiteTestText,
+  failureSignals: suiteTestText
+});
