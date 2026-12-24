@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { afterEach, describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, waitFor, fireEvent } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
@@ -71,5 +71,59 @@ describe('TimeCapsuleTab failed reads stay distinct from an empty archive (#1278
 
     finish({ id: 's1', label: 'Example', createdAt: '2026-01-01T00:00:00.000Z', sizeBytes: 10, summary: {} });
     await waitFor(() => expect(toast.success).toHaveBeenCalledTimes(1));
+  });
+});
+
+describe('TimeCapsuleTab personality traits (#26132)', () => {
+  const at = '2026-01-01T00:00:00.000Z';
+  const capsule = (id, label, traits = null) => ({ id, label, createdAt: at, sizeBytes: 10, summary: { documentCount: 1, traits } });
+  const TRAITS = {
+    bigFive: { O: 0.72, N: 0.3 },
+    valuesHierarchy: [{ value: 'Family', priority: 2 }, { value: 'Honesty', priority: 1 }],
+    communicationProfile: { formality: 3, verbosity: 5, preferredTone: 'warm' },
+    lastAnalyzed: at,
+    analysisVersion: '1.0',
+  };
+  const answer = (body) => vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify(body), { headers: { 'Content-Type': 'application/json' } })));
+  afterEach(() => vi.unstubAllGlobals());
+
+  const view = async (snapshot) => {
+    const user = userEvent.setup();
+    listTimeCapsuleSnapshots.mockResolvedValue([snapshot]);
+    answer(snapshot);
+    render(<TimeCapsuleTab />);
+    await user.click(await screen.findByRole('button', { name: 'View details' }));
+    await screen.findByText('Metadata');
+  };
+
+  it('lists the traits of a snapshot by name', async () => {
+    await view(capsule('s1', 'First', TRAITS));
+    const list = screen.getByText('Personality Traits (at time of snapshot)').nextSibling;
+    expect([...list.children].map(row => row.textContent)).toEqual([
+      'Openness: 72/100', 'Neuroticism: 30/100', 'Formality: 3/10', 'Verbosity: 5/10', 'Preferred tone: warm', 'Values in order: Honesty, Family',
+    ]);
+  });
+
+  it('shows no traits heading for a snapshot without them', async () => {
+    await view(capsule('s1', 'First'));
+    expect(screen.queryByText(/Personality Traits/)).toBeNull();
+  });
+
+  it('prints each change of a comparison as text', async () => {
+    const user = userEvent.setup();
+    listTimeCapsuleSnapshots.mockResolvedValue([capsule('s1', 'First'), capsule('s2', 'Second')]);
+    answer({
+      snapshot1: capsule('s1', 'First'), snapshot2: capsule('s2', 'Second'),
+      changes: [{ field: 'Openness', before: '72/100', after: '60/100' }, { field: 'Preferred tone', before: null, after: 'warm' }, { field: 'Documents added', value: ['A.md', 'B.md'] }],
+    });
+    render(<TimeCapsuleTab />);
+    await user.click(await screen.findByRole('button', { name: 'Compare' }));
+    await user.click(screen.getByRole('checkbox', { name: 'Compare First' }));
+    await user.click(screen.getByRole('checkbox', { name: 'Compare Second' }));
+    await user.click(screen.getAllByRole('button', { name: 'Compare' }).at(-1));
+
+    expect((await screen.findByText('Openness')).parentElement).toHaveTextContent('Openness72/100 → 60/100');
+    expect(screen.getByText('Preferred tone').parentElement).toHaveTextContent('Preferred tonenot set → warm');
+    expect(screen.getByText('Documents added').parentElement).toHaveTextContent('Documents addedA.md, B.md');
   });
 });
