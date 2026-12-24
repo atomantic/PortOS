@@ -171,7 +171,7 @@ async function assertCurrentRenderApproval(projectId, preparedProject, options) 
 }
 
 async function retireOldFinals(projectId, replacementId) {
-  await import('./renderCleanup.js').then(({ cleanupSupersededFinals }) => cleanupSupersededFinals(projectId, { replacementId }))
+  await import('./renderCleanup.js').then(({ cleanupSupersededFinals }) => cleanupSupersededFinals(projectId, { replacementId, includePrevious: true }))
     .catch(err => console.warn(`⚠️ Music-video superseded render cleanup failed: ${err.message}`));
 }
 

@@ -32,10 +32,12 @@ description: Author a PortOS music video as a Blender film — Python scripts th
    Verify lyrics or mark the song instrumental, then complete the art and
    storyboard review using the authenticated session and genuine evidence.
 6. Render all current final shots, then use **Final render**
-   (`POST /api/music-video/:id/render`) to join them with the song. Resolve
-   gaps, stale shots and missing handles surfaced by readiness. Clear
-   rendered frames only when requested. Prepared drafts and final files can
-   remain local. The human handles public Suno and social publication.
+   (`POST /api/music-video/:id/render`) to join them with the song. Do not
+   assemble the final locally and upload it: that file is not attached to
+   the project. A successful final render replaces older final copies.
+   Re-rendering a shot keeps its earlier frames. Resolve gaps, stale shots
+   and missing handles surfaced by readiness. Clear rendered frames only
+   when requested. The human handles public Suno and social publication.
 
 - [Music Video Blender contract](../../../docs/features/music-video.md#blender-films)
 - [Starter film](../../../server/services/film/py/starter/film.py) and

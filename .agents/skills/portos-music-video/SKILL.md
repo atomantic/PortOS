@@ -37,9 +37,9 @@ Read the house rules first; add a rule here instead of in your own notes.
    ```
 
    A still goes to `/api/image-gen/upload`. State the prompt and model that made the file; leave out what you do not know. The answer is the saved media item with `take` and `placement`. When `placement.placed` is false the file is already saved: read `placement.error` and do not upload it again. A zip handoff still goes through `POST /api/music-video/:id/handoff/import`.
-6. **Draft excerpt.** `POST /api/music-video/:id/excerpt` renders a cheap song window to check timing and look before the full render.
+6. **Draft excerpt.** `POST /api/music-video/:id/excerpt` renders a cheap song window to check timing and look before the full render. A later excerpt of the same window, frame and fade replaces an earlier one of that cut unless it is the production proof or prototype, has review notes, or a review still names it.
 7. **Approve (unattended runs only).** A production run or autopilot needs the current approvals: `POST /api/music-video/:id/production-review/approve` after readiness is clear. Renders you start yourself need none, and approvals do not finish any step. Final public posting stays with the human.
-8. **Render.** `POST /api/music-video/:id/render` joins the clips with the song; no approval is needed for this call. `GET /api/music-video/:id/render` reports its state. To check the final against its shot actions and voice-over cues, follow [portos-review-cut](../portos-review-cut/SKILL.md).
+8. **Render.** `POST /api/music-video/:id/render` joins the clips with the song; no approval is needed for this call. `GET /api/music-video/:id/render` reports its state. To check the final against its shot actions and voice-over cues, follow [portos-review-cut](../portos-review-cut/SKILL.md). Do not concatenate the shots yourself and upload that file as the final: a gallery upload with no shot target is not attached to the project. A successful final render replaces older final copies. Re-rendering a shot keeps its earlier clips and stills.
 9. **Jobs.** `GET /api/music-video/:id/active-jobs` and `GET /api/media-jobs` list work in flight. `POST /api/media-jobs/:id/cancel` stops one.
 
 To match a reference frame's lighting and color on the video or one shot (Develop look), follow [portos-look-development](../portos-look-development/SKILL.md).

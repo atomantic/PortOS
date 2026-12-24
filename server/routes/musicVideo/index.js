@@ -46,7 +46,7 @@ import {
 import { updateProject as updateProjectEdit, previewProjectPacingRecut, recutProjectToPacing } from '../../services/musicVideo/projects/projectBoardEdits.js';
 import { listProjectCompletion, cloneProject } from '../../services/musicVideo/projects/projectFilmActions.js';
 import { requireProject } from '../../services/musicVideo/requireProject.js';
-import { resolveRenderVideoFile } from '../../services/musicVideo/render/finalRenderFile.js';
+import { associateAdoptedFinal, resolveRenderVideoFile } from '../../services/musicVideo/render/finalRenderFile.js';
 import { labelProjectReferences } from '../../services/musicVideo/referenceLabels.js';
 import { getActiveMidiTranscriptionJobId } from '../../services/audioMidiTranscription.js';
 import { getActivePublishKitBuild } from '../../services/musicVideo/publishKit.js';
@@ -226,6 +226,7 @@ router.patch('/:id', asyncHandler(async (req, res) => {
   const layersBefore = await layerEdits?.layersBeforePatch(req.params.id, data);
   const saved = await (answerEdit ? updateProjectEdit(req.params.id, data) : updateProject(req.params.id, data));
   await layerEdits?.releaseAfterPatch(req.params.id, layersBefore);
+  if (data.renderHistoryId) await associateAdoptedFinal(req.params.id, data.renderHistoryId);
   res.json(saved);
 }));
 

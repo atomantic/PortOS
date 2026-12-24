@@ -24,6 +24,7 @@
 
 import { isLipSyncScene, selectedPerformanceInstruction } from '../../../lib/musicVideo/musicVideoShotTiming.js';
 import { captureMusicVideoEvidence } from '../../../lib/musicVideo/musicVideoDependencies.js';
+import { musicVideoAspect } from '../../../lib/musicVideo/musicVideoAspect.js';
 import { randomUUID } from 'node:crypto';
 import { ServerError } from '../../../lib/errorHandler.js';
 import { isNonBlankStr, trimTo } from '../../../lib/textUtils.js';
@@ -130,6 +131,25 @@ export function removeExcerptFromProject(project, excerptId) {
     throw excerptError(409, 'EXCERPT_REGISTERED_PROOF', 'This excerpt is the registered production proof. Open proof controls in Shots and render a new proof before deleting it');
   }
   return { project: { ...project, excerpts: projectExcerpts(project).filter((e) => e.id !== excerptId) }, excerpt };
+}
+
+const excerptNamedByReview = (project, excerptId) => (project.autoReviews || []).some((run) => (run.attempts || []).some((attempt) => attempt?.excerptId === excerptId))
+  || (project.revisions || []).some((revision) => revision?.excerptId === excerptId || revision?.renderExcerptId === excerptId);
+// A missing frame is the project's own aspect, so a later draft still replaces an older draft of that window.
+const excerptFrame = (project, excerpt) => excerpt.aspect || musicVideoAspect(project);
+const sameExcerptCut = (project, excerpt, current) => excerpt.startSec === current.startSec && excerpt.endSec === current.endSec
+  && excerptFrame(project, excerpt) === excerptFrame(project, current) && (excerpt.fade === true) === (current.fade === true);
+
+/** Older completed excerpts of the same cut that a new render of that cut replaces. */
+export function supersededExcerptIds(project, excerptId) {
+  const current = projectExcerpts(project).find((excerpt) => excerpt.id === excerptId);
+  if (!current || current.status !== 'complete') return [];
+  return projectExcerpts(project).filter((excerpt) => excerpt.id !== excerptId && excerpt.status === 'complete'
+    && sameExcerptCut(project, excerpt, current)
+    && project.productionReview?.proof?.excerptId !== excerpt.id
+    && project.productionReview?.prototype?.excerptId !== excerpt.id
+    && !(excerpt.notes || []).length
+    && !excerptNamedByReview(project, excerpt.id)).map((excerpt) => excerpt.id);
 }
 
 const clampAtSec = (atSec, excerpt) => {

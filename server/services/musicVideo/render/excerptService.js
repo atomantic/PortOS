@@ -13,11 +13,12 @@
 import { unlink } from 'node:fs/promises';
 import { PATHS } from '../../../lib/fileUtils.js';
 import { safeUnder } from '../../../lib/ffmpeg.js';
-import { listProjects, mutateProjectRecord } from '../projects/projects.js';
+import { getProject, listProjects, mutateProjectRecord } from '../projects/projects.js';
 import {
   addExcerptNote,
   removeExcerptFromProject,
   removeExcerptNote,
+  supersededExcerptIds,
   updateExcerptNote,
 } from './excerpt.js';
 
@@ -45,6 +46,20 @@ export async function deleteExcerpt(id, excerptId) {
     unlinkIfUnreferenced(PATHS.videoThumbnails, excerpt.contactSheetFilename),
   ]);
   return project;
+}
+
+/** After a window renders again, drop earlier composites of that same window that nothing still names. */
+export async function retireSupersededExcerpts(projectId, excerptId) {
+  const project = await getProject(projectId);
+  if (!project) return;
+  for (const olderId of supersededExcerptIds(project, excerptId)) {
+    // Re-read so a note, proof, or review recorded while the new cut finished still keeps the earlier excerpt.
+    const latest = await getProject(projectId);
+    if (!latest || !supersededExcerptIds(latest, excerptId).includes(olderId)) continue;
+    await deleteExcerpt(projectId, olderId).catch((error) => {
+      console.error(`❌ Music-video excerpt replacement could not remove ${olderId.slice(0, 12)}: ${error.message}`);
+    });
+  }
 }
 
 /** Add a timecoded review note to an excerpt. */

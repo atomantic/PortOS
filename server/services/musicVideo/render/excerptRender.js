@@ -178,6 +178,8 @@ function driveExcerptJob({ projectId, excerptId, totalDuration, handOff, label, 
         return unsavedExcerpt(persisted);
       }
       console.log(`✅ ${Label} music-video excerpt rendered [${jobId.slice(4, 12)}]: ${filename}`);
+      await import('./excerptService.js').then(({ retireSupersededExcerpts }) => retireSupersededExcerpts(projectId, excerptId))
+        .catch((err) => console.error(`❌ Music-video excerpt replacement failed [${jobId.slice(4, 12)}]: ${err.message}`));
       return settledExcerpt({ type: 'complete', result: { excerptId, filename, path: `/data/videos/${filename}`, contactSheetFilename, contactSheetPath: contactSheetFilename ? `/data/video-thumbnails/${contactSheetFilename}` : null } },
         { projectId, excerptId, status: patch.status, persisted });
     } catch (err) {
@@ -528,6 +530,8 @@ async function launchFootageExcerpt({ projectId, stored, project, startSec, endS
             return unsavedExcerpt(persisted);
           }
           console.log(`✅ Music-video excerpt rendered [${jobId.slice(4, 12)}]: ${filename}`);
+          await import('./excerptService.js').then(({ retireSupersededExcerpts }) => retireSupersededExcerpts(projectId, excerptId))
+            .catch((err) => console.error(`❌ Music-video excerpt replacement failed [${jobId.slice(4, 12)}]: ${err.message}`));
           return settledExcerpt({ type: 'complete', result: { excerptId, filename, path: `/data/videos/${filename}`, contactSheetFilename, contactSheetPath: contactSheetFilename ? `/data/video-thumbnails/${contactSheetFilename}` : null } },
             { projectId, excerptId, status: patch.status, persisted });
         } catch (err) {
