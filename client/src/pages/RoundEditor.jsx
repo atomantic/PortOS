@@ -33,7 +33,7 @@ import RoundEditForm from '../components/songs/RoundEditForm';
 import RoundReadView from '../components/songs/RoundReadView';
 import { TEMP_ID_RE } from '../lib/roundDraft.js';
 import useUnsavedChangesGuard from '../hooks/useUnsavedChangesGuard';
-import InlineConfirmRow from '../components/ui/InlineConfirmRow';
+import UnsavedChangesConfirm from '../components/ui/UnsavedChangesConfirm';
 import { lazyWithReload } from '../lib/lazyWithReload';
 import PageHeader from '../components/PageHeader';
 import PageSkeleton from '../components/ui/PageSkeleton';
@@ -156,29 +156,23 @@ export default function RoundEditor() {
         )}
       />
 
-      {routeGuard.blocked && !saving && (
-        <InlineConfirmRow
-          className="shrink-0"
-          variant="separator"
-          tone="warning"
-          question="Save your unsaved changes to this round before leaving?"
-          confirmText="Discard"
-          onConfirm={discardAndLeave}
-          alternateAction={(
-            <button
-              type="button"
-              onClick={saveAndLeave}
-              className="port-studio-btn port-studio-btn-primary min-w-0 min-h-9 pointer-coarse:min-h-11"
-            >
-              Save
-            </button>
-          )}
-          cancelText="Stay"
-          onCancel={routeGuard.reset}
-          autoFocus
-          aria-label={`Unsaved changes to ${song.title || 'this round'}`}
-        />
-      )}
+      <UnsavedChangesConfirm
+        guard={routeGuard}
+        when={!saving}
+        question="Save your unsaved changes to this round before leaving?"
+        label={`Unsaved changes to ${song.title || 'this round'}`}
+        onDiscard={discardAndLeave}
+        alternateAction={(
+          <button
+            type="button"
+            onClick={saveAndLeave}
+            className="port-studio-btn port-studio-btn-primary min-w-0 min-h-9 pointer-coarse:min-h-11"
+          >
+            Save
+          </button>
+        )}
+        cancelText="Stay"
+      />
 
       {/* Scrollable body */}
       <div className="flex-1 overflow-y-auto p-4 md:p-6">
