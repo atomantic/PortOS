@@ -120,6 +120,10 @@ export const JSON_WRITEBACK_EXCEPTIONS = [
     "issue": "#9412"
   },
   {
+    "key": "spotifyBrowserImport.js :: REQUEST_FILE",
+    "reason": "Regenerable request time: a missing or malformed record means no request is open, and the next check starts one."
+  },
+  {
     "key": "supersededLedger.js :: ledgerPath ( cosDir )",
     "reason": "Rebuildable verdict cache: a missing or malformed ledger fails open to re-analysis of the affected branches."
   },
