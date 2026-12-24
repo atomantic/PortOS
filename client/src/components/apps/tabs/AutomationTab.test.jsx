@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, within, act } from '@testing-library/react';
 import { awaitEnabled } from '../../../test/enabledBarrier.js';
+import { PRIVATE_SECURITY_DELIVERY, PRIVATE_SECURITY_TASK_TYPE } from '../../../../../server/lib/privateSecurityPolicy.js';
 
 // ── Mock router — capture navigate calls, no real Router needed ────────────────
 const mockNavigate = vi.hoisted(() => vi.fn());
@@ -84,9 +85,9 @@ const mountTab = (entry = '/?show=all', app = {}) => render(
   </MemoryRouter>
 );
 
-const renderTab = async (overrides = {}, entry, app) => {
+const renderTab = async (overrides = {}, entry, app, schedule = SCHEDULE) => {
   api.getAppTaskTypes.mockResolvedValue({ taskTypeOverrides: overrides });
-  api.getCosSchedule.mockResolvedValue(SCHEDULE);
+  api.getCosSchedule.mockResolvedValue(schedule);
   api.getCosStatus.mockResolvedValue({ running: true, paused: false });
   api.getProviders.mockResolvedValue(PROVIDERS);
   api.getCosJobs.mockResolvedValue({ jobs: [] });
@@ -362,6 +363,32 @@ describe('AutomationTab per-app options', () => {
     fireEvent.click(iss());
     await waitFor(() => expect(iss()).toHaveAttribute('aria-pressed', 'false'));
     expect(api.updateAppTaskTypeOverride).toHaveBeenLastCalledWith('app-1', 'security', { taskMetadata: null }, { silent: true });
+  });
+});
+
+describe('AutomationTab private security assessment', () => {
+  const managedAgentOptions = Object.keys(PRIVATE_SECURITY_DELIVERY).filter((field) => field !== 'executionProfile');
+  const schedule = {
+    tasks: { [PRIVATE_SECURITY_TASK_TYPE]: { type: 'on-demand', taskMetadata: { ...PRIVATE_SECURITY_DELIVERY }, managedAgentOptions } },
+  };
+
+  it('fixes every delivery switch off over a stored override of true, and says why', async () => {
+    await renderTab(
+      { [PRIVATE_SECURITY_TASK_TYPE]: { enabled: true, taskMetadata: { useWorktree: true, openPR: true, simplify: true, fileIssues: true } } },
+      '/?show=all',
+      { defaultUseWorktree: true, defaultOpenPR: true },
+      schedule,
+    );
+    const row = within(rowFor(PRIVATE_SECURITY_TASK_TYPE));
+    for (const label of ['Worktree', 'Open PR', 'Run /simplify', 'File issues only']) {
+      const button = row.getByRole('button', { name: new RegExp(`^${label}: managed by task$`) });
+      expect(button).toBeDisabled();
+      expect(button).toHaveAttribute('aria-pressed', 'false');
+      expect(button).toHaveAccessibleDescription(expect.stringContaining('This task only reads the app'));
+    }
+    expect(row.getByText('This task only reads the app, so File issues only, Worktree, Open PR and Run /simplify are always off.')).toBeInTheDocument();
+    fireEvent.click(row.getByRole('button', { name: /^Worktree: managed by task$/ }));
+    expect(api.updateAppTaskTypeOverride).not.toHaveBeenCalled();
   });
 });
 
