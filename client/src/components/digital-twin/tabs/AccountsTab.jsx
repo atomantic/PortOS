@@ -134,7 +134,10 @@ export default function AccountsTab() {
   const orgLinks = useMemo(() => Object.fromEntries(orgLinkRows.map(l => [l.socialAccountId, l])), [orgLinkRows]);
   // Without the link list an account that IS in the registry would offer "Add to
   // org registry" and create a duplicate org, so the action waits for a good read.
+  // During a later read it stays in place, disabled.
   const orgLinksReady = orgLinksResource.state === 'ready';
+  const orgLinksRead = useRef(false);
+  if (orgLinksReady) orgLinksRead.current = true;
   const [linkingId, setLinkingId] = useState(null);
   const { isConfirming, requestDelete, cancelDelete, confirmDelete } = useConfirmDelete();
 
@@ -567,10 +570,10 @@ export default function AccountsTab() {
                           <Building2 className="w-3 h-3" />
                           In org registry
                         </span>
-                      ) : orgLinksReady && (
+                      ) : orgLinksRead.current && (
                         <button
                           onClick={() => handleAddToOrgRegistry(account)}
-                          disabled={linkingId === account.id}
+                          disabled={linkingId === account.id || !orgLinksReady}
                           className="inline-flex items-center gap-1 text-[10px] pointer-coarse:min-h-11 px-1.5 py-0.5 text-gray-400 hover:text-white border border-port-border rounded hover:bg-port-bg transition-colors disabled:opacity-50"
                           aria-label={`Add to org registry: ${accountName}`}
                           title="Track this account in the Privacy Center org registry"

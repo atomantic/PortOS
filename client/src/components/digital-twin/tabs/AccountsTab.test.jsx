@@ -32,6 +32,7 @@ import {
   deleteSocialAccount,
 } from '../../../services/apiDigitalTwin.js';
 import { createPrivacyOrg, getSocialAccountOrgLinks } from '../../../services/apiPrivacy.js';
+import useBusyControlFocus from '../../../hooks/useBusyControlFocus.js';
 import { pressControl } from '../../../test/pressControl.js';
 
 const MOCK_PLATFORMS = {
@@ -322,6 +323,27 @@ describe('AccountsTab keyboard focus', () => {
     await pressControl(user, button('Disconnect'));
     expect(screen.queryByText('The Octocat')).toBeNull();
     expect(screen.getByRole('group', { name: 'Social accounts' })).toHaveFocus();
+  });
+
+  it('keeps every Add to org registry in place, disabled, and the keyboard on it while the links are read again', async () => {
+    // `App` mounts `useBusyControlFocus` for every page.
+    const Page = () => { useBusyControlFocus(); return <AccountsTab />; };
+    render(<Page />);
+    await screen.findByText('The Octocat');
+    const add = () => screen.getAllByRole('button', { name: /^Add to org registry/ });
+    await waitFor(() => expect(add()).toHaveLength(2));
+    const pressed = add()[1];
+    act(() => pressed.focus());
+
+    let finish;
+    getSocialAccountOrgLinks.mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));
+    await act(async () => { socket.emit('digital-twin:changed', {}); });
+    expect(add()).toHaveLength(2);
+    for (const control of add()) expect(control).toBeDisabled();
+
+    await act(async () => finish([]));
+    await waitFor(() => expect(pressed).toBeEnabled());
+    expect(pressed).toHaveFocus();
   });
 
   it('leaves focus on the pressed button after a mouse click', async () => {
