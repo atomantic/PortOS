@@ -141,8 +141,8 @@ export function ghRemedy(status, { hostname = null } = {}) {
       // gh keeps one credential per host, and SSH access to a repo's git remote
       // grants no API access — so an enterprise host needs its own login.
       return hostname
-        ? `Run \`gh auth login --hostname ${hostname}\` — gh has no usable credential for ${hostname} (SSH git access does not grant API access).`
-        : 'Run `gh auth login` — PortOS can reach GitHub but has no usable credential.';
+        ? `gh has no usable credential for ${hostname} (SSH git access does not grant API access). Sign in to ${hostname} from GitHub › Accounts.`
+        : 'PortOS can reach GitHub but has no usable credential. Sign in from GitHub › Accounts.';
     case 'unreachable':
       return 'gh cannot open an outbound connection. If an outbound firewall (e.g. Little Snitch) is installed, allow the gh binary to reach api.github.com — a denied connect surfaces as "bad file descriptor".';
     case 'rate-limited':
@@ -305,7 +305,7 @@ async function probeGitHubAuthStatus(env) {
     login: null,
     credentialSource,
     remedy: credentialSource === 'env' && status === 'not-authenticated'
-      ? 'GH_TOKEN or GITHUB_TOKEN is set but GitHub rejected it. Update or remove that environment credential before using gh auth login.'
+      ? 'GH_TOKEN or GITHUB_TOKEN is set but GitHub rejected it. Update or remove that environment credential, then sign in from GitHub › Accounts.'
       : ghRemedy(status),
   };
 }

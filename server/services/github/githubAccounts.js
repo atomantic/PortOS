@@ -233,8 +233,6 @@ export function purgeIfAccountRemoved(id) {
 
 // --- Sign-in status ---------------------------------------------------------
 
-const loginCommand = (host) => `gh auth login --hostname ${host} --web --clipboard`;
-
 // `gh auth token` only reads gh's local credential store, so a non-zero exit
 // means "no credential for that login" — unless gh itself is missing or the
 // call never finished, which must not be reported as signed out.
@@ -286,13 +284,13 @@ export async function getAccountStatus(id) {
   const checkedAt = new Date().toISOString();
   const { env, status: lookupStatus } = await resolveGitHubAccountEnv(account);
   if (lookupStatus && lookupStatus !== 'not-authenticated') {
-    return { id, host, status: lookupStatus, login: null, checkedAt, remedy: ghRemedy(lookupStatus, { hostname: host }), command: null };
+    return { id, host, status: lookupStatus, login: null, checkedAt, remedy: ghRemedy(lookupStatus, { hostname: host }), canSignIn: false };
   }
   if (!env) {
     return {
       id, host, status: 'not-authenticated', login: null, checkedAt,
-      remedy: `gh has no credential for ${login} on ${host}. Run \`${loginCommand(host)}\` and sign in as ${login}.`,
-      command: loginCommand(host),
+      remedy: `gh has no credential for ${login} on ${host}. Sign in as ${login}.`,
+      canSignIn: true,
     };
   }
   const attempt = await execGh(['api', 'user', '--hostname', host, '--jq', '.login'], STATUS_TIMEOUT_MS, { env })
@@ -303,16 +301,16 @@ export async function getAccountStatus(id) {
       return {
         id, host, status: 'wrong-account', login: attempt.answer, checkedAt,
         remedy: `${host} answered as ${attempt.answer}, not ${login}. Sign in as ${login} or change this account's login.`,
-        command: loginCommand(host),
+        canSignIn: true,
       };
     }
-    return { id, host, status: 'ok', login: attempt.answer, checkedAt, remedy: null, command: null };
+    return { id, host, status: 'ok', login: attempt.answer, checkedAt, remedy: null, canSignIn: false };
   }
   const classified = classifyGhError(attempt.error);
   const status = classified.status === 'ok' ? 'error' : classified.status;
   return {
     id, host, status, login: null, checkedAt,
     remedy: ghRemedy(status, { hostname: host }),
-    command: status === 'not-authenticated' ? loginCommand(host) : null,
+    canSignIn: status === 'not-authenticated',
   };
 }

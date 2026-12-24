@@ -8,7 +8,7 @@ import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import { readFile, stat, utimes, writeFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import express from '../../lib/http/index.js';
-import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy, mockNoPeerSync, mockTestIdentity } from '../../lib/mockPathsDataRoot.js';
+import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy, mockTestIdentity } from '../../lib/mockPathsDataRoot.js';
 import { request } from '../../lib/testHelper.js';
 import { requireDbOrSkip } from '../../lib/dbTestGate.js';
 import { checkHealth, close, ensureSchema, query } from '../../lib/db.js';
@@ -19,7 +19,6 @@ vi.mock('../../lib/fileUtils.js', async (importOriginal) =>
   makePathsProxy(await importOriginal(), { dataRoot: () => lazyTempDataRoot('portos-conversation-text-') }));
 vi.mock('../../lib/pgFileFacade.js', async (importOriginal) => ({ ...await importOriginal(), isFileBackend: () => false }));
 vi.mock('../instanceIdentity.js', () => mockTestIdentity());
-vi.mock('../sharing/peerSync.js', async (importOriginal) => mockNoPeerSync(await importOriginal()));
 vi.mock('./conversationTextDb.js', async (importOriginal) => {
   const actual = await importOriginal();
   return {

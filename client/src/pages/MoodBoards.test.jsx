@@ -18,7 +18,7 @@ const renderPage = async () => {
   return result;
 };
 
-// A `GET /api/mood-boards?view=summary` row: counts, flags and previews instead of items.
+// A `GET /api/mood-boards` row: counts, flags and previews instead of items.
 const summary = (overrides = {}) => ({
   id: 'x', name: 'X', description: '', posterImageRef: '', createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z',
   itemCounts: { images: 0, videos: 0, texts: 0, total: 0 }, analysis: { analyzed: 0, media: 0 },
@@ -39,25 +39,11 @@ describe('MoodBoards index', () => {
       summary({ id: 'a', name: 'Amber' }),
     ]));
     await renderPage();
-    const deleteOrder = () => screen.getAllByRole('button', { name: /^Delete / }).map(button => button.getAttribute('aria-label'));
-    expect(deleteOrder()).toEqual(['Delete Zebra', 'Delete birch', 'Delete Amber']);
+    const cardOrder = () => screen.getAllByRole('heading', { level: 3 }).map(heading => heading.textContent);
+    expect(cardOrder()).toEqual(['Zebra', 'birch', 'Amber']);
 
     await userEvent.selectOptions(screen.getByLabelText('Sort'), 'name');
-    expect(deleteOrder()).toEqual(['Delete Amber', 'Delete birch', 'Delete Zebra']);
-  });
-
-  it('shows analysis coverage and design-reference status on each card', async () => {
-    listMoodBoards.mockResolvedValue([
-      summary({ id: 'a', name: 'Amber', hasTaste: true, itemCounts: { images: 1, videos: 1, texts: 1, total: 3 }, analysis: { analyzed: 2, media: 2 } }),
-      summary({ id: 'b', name: 'Birch', itemCounts: { images: 2, videos: 0, texts: 0, total: 2 }, analysis: { analyzed: 1, media: 2 } }),
-    ]);
-    await renderPage();
-    const [amber, birch] = screen.getAllByTestId('mood-board-status');
-    expect(amber).toHaveTextContent('All analyzed');
-    expect(amber).toHaveTextContent('Design reference');
-    expect(amber).not.toHaveTextContent('No design reference');
-    expect(birch).toHaveTextContent('1/2 analyzed');
-    expect(birch).toHaveTextContent('No design reference');
+    expect(cardOrder()).toEqual(['Amber', 'birch', 'Zebra']);
   });
 
   it('offers a call to action with an accessible name when no boards exist', async () => {
@@ -92,7 +78,6 @@ describe('MoodBoards index', () => {
     ]);
     await renderPage();
     expect(await screen.findByText('Retro Sci-Fi')).toBeInTheDocument();
-    expect(screen.getByText('Neon aesthetics and space vibes')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Create your first board' })).toBeNull();
 
     // Cover image check
@@ -109,8 +94,7 @@ describe('MoodBoards index', () => {
     // Overflow badge check: 6 visual items total, 1 cover + 4 sub-thumbnails = 1 remaining (+1 badge)
     expect(screen.getByText('+1')).toBeInTheDocument();
 
-    // Stats check: 5 images, 1 video, 1 text
-    expect(screen.getByText('7 items')).toBeInTheDocument();
+    expect(screen.getByText(/^7 items · /)).toBeInTheDocument();
   });
 
   it('uses the canonical poster as the cover and keeps the first pin in the strip', async () => {
@@ -136,8 +120,8 @@ describe('MoodBoards index', () => {
     await renderPage();
     expect(await screen.findByText('Board To Delete')).toBeInTheDocument();
 
-    const deleteBtn = screen.getByRole('button', { name: 'Delete Board To Delete' });
-    await userEvent.click(deleteBtn);
+    await userEvent.click(screen.getByRole('button', { name: 'More actions for Board To Delete' }));
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Delete' }));
 
     // Confirmation row appears
     expect(screen.getByText('Delete "Board To Delete"? This can\'t be undone.')).toBeInTheDocument();
@@ -151,7 +135,7 @@ describe('MoodBoards index', () => {
   it('gives cover-less board links an accessible name', async () => {
     listMoodBoards.mockResolvedValue([summary({ id: 'empty-1', name: 'Quiet Studies' })]);
     await renderPage();
-    expect(await screen.findByRole('link', { name: 'Open Quiet Studies' })).toHaveAttribute(
+    expect(await screen.findByRole('link', { name: 'Quiet Studies' })).toHaveAttribute(
       'href',
       '/mood-boards/empty-1',
     );
@@ -168,7 +152,7 @@ describe('MoodBoards failed list read', () => {
     expect(screen.queryByText('No mood boards yet')).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Combine boards' })).toBeDisabled();
     await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
-    expect(await screen.findByRole('button', { name: 'Delete Amber' })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'More actions for Amber' })).toBeInTheDocument();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 });

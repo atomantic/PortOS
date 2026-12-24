@@ -14,7 +14,6 @@ import { createKeyedFileWriteQueue } from '../../lib/fileWriteQueue.js';
 import { isHostShuttingDown } from '../../lib/hostShutdown.js';
 import { registerDbRestoreCacheReset } from '../backup/dbRestoreCacheResets.js';
 import { chatgptArchiveRoot, isArchiveName } from '../chatgptArchive.js';
-import { brainEvents } from './brainEvents.js';
 import { getEntityPage } from './brainStorage.js';
 import { queryTerms } from './conversationTextIndex.js';
 
@@ -147,14 +146,13 @@ export function fillConversationText({ pauseMs = FILL_PAUSE_MS } = {}) {
   return filling;
 }
 
-// A live restore replaces the archives, the table or both.
+// A live database restore empties the table: the dump holds none of its rows. Restored archives are filled at the next start.
 function refillLater() {
   setTimeout(() => {
     fillConversationText().catch((err) => console.warn(`⚠️ Full-text index refill failed: ${err.code ?? err.message}`));
   }, REFILL_DELAY_MS).unref();
 }
 registerDbRestoreCacheReset(refillLater);
-brainEvents.on('caches:invalidated', refillLater);
 
 /**
  * The archives whose whole text holds the query's words, and `locate(name)` for the first message

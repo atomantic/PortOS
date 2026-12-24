@@ -647,7 +647,7 @@ export function frameSampleTimes(durationSec, count) {
   return Array.from({ length: count }, (_, i) => ((i + 0.5) * durationSec) / count);
 }
 
-// ---- Board-card summaries (`GET /api/mood-boards?view=summary`) ----
+// ---- Board-card summaries (`GET /api/mood-boards`) ----
 
 /** Thumbnails a card can show: the cover plus four strip tiles. */
 export const SUMMARY_PREVIEW_ITEMS = 5;

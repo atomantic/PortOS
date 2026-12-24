@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter } from '../lib/router/index.js';
 
 vi.mock('../services/apiStoryboards.js', () => ({
@@ -48,9 +48,21 @@ describe('Storyboards create actions', () => {
     listStoryboards.mockResolvedValue([{ id: 'sb-1', name: 'Example Board', panelCount: 0 }]);
     renderPage();
     expect(await screen.findByText('Example Board')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Open Example Board' })).toHaveAttribute('href', '/storyboards/sb-1');
+    expect(screen.getByRole('link', { name: 'Example Board' })).toHaveAttribute('href', '/storyboards/sb-1');
     expect(screen.getByRole('button', { name: /^New$/ })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'New storyboard' })).toBeNull();
+  });
+});
+
+describe('Storyboards sort', () => {
+  it('keeps the server order by default and sorts by name from the toolbar', async () => {
+    listStoryboards.mockResolvedValue([{ id: 'sb-z', name: 'Zebra' }, { id: 'sb-a', name: 'amber' }]);
+    renderPage();
+    const titles = () => screen.getAllByRole('heading', { level: 3 }).map((heading) => heading.textContent);
+    await screen.findByRole('link', { name: 'Zebra' });
+    expect(titles()).toEqual(['Zebra', 'amber']);
+    fireEvent.change(screen.getByLabelText('Sort'), { target: { value: 'name' } });
+    expect(titles()).toEqual(['amber', 'Zebra']);
   });
 });
 

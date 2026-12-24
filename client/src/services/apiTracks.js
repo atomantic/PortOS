@@ -14,11 +14,10 @@ export const trackAudioUrl = (filename) => `/data/music/${encodeURIComponent(fil
 // a pointer (`audioFilename`) into the shared music library; the bytes are
 // uploaded/generated there. `options` lets a caller suppress request()'s
 // auto-toast with `{ silent: true }`.
-export const listTracks = (options = {}) => request('/tracks', options);
 // Picker rows only — `{ id, title, artist, durationSec, audioFilename, createdAt }`, no takes or
-// lyrics. Use for any chooser that does not read other track fields; `listTracks` is the full record.
-export const listTrackSummaries = (options = {}) => request('/tracks?view=summary', options);
-export const searchTrackSummaries = (page, options = {}) => request(`/tracks${queryString({ view: 'summary', ...page })}`, options);
+// lyrics. Use for any chooser that does not read other track fields.
+export const listTrackSummaries = (options = {}) => request('/tracks', options);
+export const searchTrackSummaries = (page, options = {}) => request(`/tracks${queryString(page)}`, options);
 export const getTrack = (id, options = {}) => request(`/tracks/${encodeURIComponent(id)}`, options);
 // What would lose its song if this track were deleted: `{ musicVideos: [{ id, name }], games: [{ id, name }] }`.
 export const getTrackUsage = (id, options = {}) => request(`/tracks/${encodeURIComponent(id)}/usage`, options);
@@ -79,16 +78,25 @@ export const uploadMusicLibraryFile = (file, options = {}) => {
 
 // --- YouTube import (#1945) — download + extract a track's audio via yt-dlp,
 // land it in the shared library, and create a Track. Kickoff returns { jobId };
-// progress streams over SSE (subscribe with useSseProgress).
-export const importTrackFromYoutube = (url, options = {}) => request('/tracks/import/youtube', {
+// progress streams over SSE (subscribe with useSseProgress). `trackId` adds the
+// song to that track as a new take instead.
+export const importTrackFromYoutube = (url, { trackId, ...options } = {}) => request('/tracks/import/youtube', {
   method: 'POST',
-  body: JSON.stringify({ url }),
+  body: JSON.stringify({ url, ...(trackId ? { trackId } : {}) }),
   ...options,
 });
 // A Suno song link: the song's audio plus the title, lyrics and style its page carries.
-export const importTrackFromSuno = (url, options = {}) => request('/tracks/import/suno', {
+export const importTrackFromSuno = (url, { trackId, ...options } = {}) => request('/tracks/import/suno', {
   method: 'POST',
-  body: JSON.stringify({ url }),
+  body: JSON.stringify({ url, ...(trackId ? { trackId } : {}) }),
+  ...options,
+});
+
+// Move a track's takes (and what references it) into `intoTrackId`, then delete it.
+// → { track, renderIds, mergedTrackId }.
+export const mergeTrack = (id, intoTrackId, options = {}) => request(`/tracks/${encodeURIComponent(id)}/merge`, {
+  method: 'POST',
+  body: JSON.stringify({ intoTrackId }),
   ...options,
 });
 
@@ -116,6 +124,12 @@ export const attachTrackAudio = (id, filename, requestOptions = {}) => request(`
 export const selectTrackRender = (id, renderId, requestOptions = {}) => request(
   `/tracks/${encodeURIComponent(id)}/renders/${encodeURIComponent(renderId)}/select`,
   { method: 'POST', ...requestOptions },
+);
+
+// The owner's thumb, note and name for one take: `{ rating?: 'up'|'down'|null, note?, title? }`.
+export const updateTrackRender = (id, renderId, changes, requestOptions = {}) => request(
+  `/tracks/${encodeURIComponent(id)}/renders/${encodeURIComponent(renderId)}`,
+  { method: 'PATCH', body: JSON.stringify(changes), ...requestOptions },
 );
 
 // Remove a render from the history (the audio bytes stay in the shared library).
@@ -194,7 +208,7 @@ export const saveSuperColliderTake = (id, body, requestOptions = {}) => request(
 });
 
 // Caps come from the server leaf so client inputs and the server sanitizer can't drift.
-export { TITLE_MAX as TRACK_TITLE_MAX, LYRICS_MAX as TRACK_LYRICS_MAX, PROMPT_MAX as TRACK_PROMPT_MAX } from '../../../server/lib/trackLimits.js';
+export { TITLE_MAX as TRACK_TITLE_MAX, LYRICS_MAX as TRACK_LYRICS_MAX, PROMPT_MAX as TRACK_PROMPT_MAX, RENDER_NOTE_MAX as TRACK_TAKE_NOTE_MAX } from '../../../server/lib/trackLimits.js';
 
 // Songs saved as code takes, newest first, for the code studio's library.
 // `{ q, language, limit, offset }` → { items: [{ trackId, renderId, title, language, tempoBpm, durationSec, savedAt }], total, limit, offset }.

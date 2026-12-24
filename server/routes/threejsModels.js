@@ -3,7 +3,7 @@ import { Router } from '../lib/http/index.js';
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';
 import { assertCancelResult } from '../lib/cancelResponse.js';
 import { validateRequest } from '../lib/validateRequest.js';
-import { modelListQuerySchema } from '../lib/queryValidation.js';
+import { listViewQuerySchema } from '../lib/queryValidation.js';
 import { THREEJS_MODEL_FAMILY_OPTIONS } from '../lib/threejs/threejsModelFamilies.js';
 import {
   listModels,
@@ -19,7 +19,7 @@ import { findProductSheetForImage } from '../services/threejsModels/productSheet
 const router = Router();
 
 router.get('/', asyncHandler(async (req, res) => {
-  const { view } = validateRequest(modelListQuerySchema, req.query);
+  const { view } = validateRequest(listViewQuerySchema, req.query);
   res.json(await listModels({ summary: view === 'summary' }));
 }));
 
