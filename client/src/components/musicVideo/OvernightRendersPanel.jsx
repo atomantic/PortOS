@@ -46,7 +46,9 @@ export default function OvernightRendersPanel({ project, models }) {
     const scene = project.scenes?.find((entry) => entry.sceneId === sceneId);
     return scene?.label || (numbers.get(sceneId) ? `Shot ${numbers.get(sceneId)}` : 'Shot');
   }, [project.scenes, numbers]);
-  const [sceneIds, setSceneIds] = useState([]);
+  const [picked, setSceneIds] = useState([]);
+  // A picked shot can be deleted or lose its start frame while the panel is open.
+  const sceneIds = picked.filter((id) => shots.some((scene) => scene.sceneId === id));
   const [modelIds, setModelIds] = useState([]);
   const [start, setStart] = useState('23:00');
   const [stop, setStop] = useState('07:00');

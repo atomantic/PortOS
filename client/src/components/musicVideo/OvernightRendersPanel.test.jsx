@@ -50,6 +50,18 @@ describe('overnight renders panel', () => {
     expect([body.startAt, body.stopBy]).toEqual([startAt && new Date(2026, 10, ...startAt).toISOString(), new Date(2026, 10, ...stopBy).toISOString()].map((at) => at ?? undefined));
   });
 
+  it('no longer counts or sends a picked shot that was deleted since', async () => {
+    const both = { ...project, scenes: project.scenes.map((scene) => ({ ...scene, referenceImageId: 'a.png' })) };
+    const { rerender } = render(<OvernightRendersPanel project={both} models={models} />);
+    fireEvent.click(screen.getByLabelText('Shot 1'));
+    fireEvent.click(screen.getByLabelText('Shot 2'));
+    fireEvent.click(screen.getByLabelText('LTX 2.5'));
+    expect(screen.getByRole('button', { name: 'Queue 2 renders' })).toBeEnabled();
+    rerender(<OvernightRendersPanel project={{ ...both, scenes: [both.scenes[0]] }} models={models} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Queue 1 render' }));
+    await waitFor(() => expect(api.queueOvernightRenders).toHaveBeenCalledWith(expect.objectContaining({ sceneIds: ['s1'] })));
+  });
+
   it('takes the next time a clock time comes round', () => {
     const evening = new Date(2026, 10, 8, 20, 0);
     expect(nextClockTime('23:00', evening)).toEqual(new Date(2026, 10, 8, 23, 0));

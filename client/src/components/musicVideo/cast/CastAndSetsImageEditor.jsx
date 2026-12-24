@@ -64,7 +64,7 @@ export default function CastAndSetsImageEditor({ projectId, item, image, revisio
         <p className="text-[11px] text-port-text-muted">Accept updates this card for check-in review. Approve the updated check-in to publish its references and catalog sheets.</p>
       </>}
       <div className="flex flex-wrap gap-2">
-        {ready && <button type="button" className={`port-btn port-btn-primary ${buttonClass}`} disabled={busy} onClick={() => onAccept(decision)}>Accept image edit</button>}
+        {ready && <button type="button" className="port-btn port-btn-primary" disabled={busy} onClick={() => onAccept(decision)}>Accept image edit</button>}
         <button type="button" className={buttonClass} disabled={busy} onClick={() => onDiscard(decision)}>Discard image edit</button>
       </div>
     </div>}
