@@ -175,6 +175,21 @@ it('hands the keyboard on when a linked control or its last target goes away', a
   expect(screen.getByText('Add linked control')).toHaveFocus();
 });
 
+it('renders live remix switches with the shared decorative ToggleSwitch inside each switch button', () => {
+  setup();
+  const monoBass = screen.getByRole('switch', { name: 'Mono bass' });
+  expect(monoBass).toHaveAttribute('aria-checked', 'false');
+  const track = monoBass.querySelector('.port-toggle-track');
+  expect(track).toBeTruthy();
+  expect(track).toHaveAttribute('aria-hidden', 'true');
+  expect(track).toHaveClass('port-toggle-track-off');
+  expect(track.querySelector('.port-toggle-knob')).toBeTruthy();
+
+  fireEvent.click(monoBass);
+  expect(monoBass).toHaveAttribute('aria-checked', 'true');
+  expect(track).toHaveClass('bg-port-accent');
+});
+
 it('keeps the keyboard on a dial when the song pauses, and ignores it until the song plays', () => {
   const controls = { setRemix: vi.fn(), position: vi.fn(() => 1), seek: vi.fn() };
   const show = (playing) => <LiveRemix score={load(source)} source={source} controls={controls} playing={playing} onChange={vi.fn()} />;
