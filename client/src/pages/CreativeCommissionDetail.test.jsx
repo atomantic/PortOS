@@ -566,12 +566,18 @@ describe('CreativeCommissionDetail Run now gating', () => {
   it('asks before an unsaved edit is left behind, but not after a delete', async () => {
     deleteCommission.mockResolvedValue({});
     const open = async () => {
-      const view = render(<MemoryRouter initialEntries={['/creative-commission/cc-1']}><Routes>
-        <Route path="/creative-commission/:id" element={<CreativeCommissionDetail />} />
-        <Route path="/creative-commission" element={<p>All commissions</p>} />
-      </Routes></MemoryRouter>);
+      let view;
+      // The heading can render before the effect that initializes the form and its saved snapshot.
+      await act(async () => {
+        view = render(<MemoryRouter initialEntries={['/creative-commission/cc-1']}><Routes>
+          <Route path="/creative-commission/:id" element={<CreativeCommissionDetail />} />
+          <Route path="/creative-commission" element={<p>All commissions</p>} />
+        </Routes></MemoryRouter>);
+      });
       await screen.findByRole('heading', { name: COMMISSION.name });
+      await waitFor(() => expect(screen.getByLabelText('form-intent')).toHaveTextContent('An example brief'));
       fireEvent.click(screen.getByText('edit-name'));
+      expect(screen.getByText('Save configuration changes before running')).toBeInTheDocument();
       return view;
     };
     const { unmount } = await open();
