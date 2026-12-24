@@ -240,8 +240,9 @@ async function readMusicLikes() {
 // Source reads are intentionally lazy and machine-local. The recipe receives only
 // the bounded likes and dislikes (or the stated summary) and the observed rollup;
 // raw Digital Twin answers, Spotify caches, and activity events never enter a
-// commission record or CD project. A source read failure is treated exactly like absent taste data so an
-// opted-in commission records an explicit skip instead of generating generically.
+// commission record or CD project. A source read failure is treated exactly like
+// absent taste data so an opted-in commission records an explicit skip instead of
+// generating generically.
 async function resolveMusicTasteRecipe(commission) {
   const config = commission?.targetAbility === 'music' ? commission?.brief?.musicTaste : null;
   if (!config) return null;
