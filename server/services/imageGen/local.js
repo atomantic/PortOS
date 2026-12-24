@@ -44,6 +44,7 @@ import { hardwareUnavailableReason, isHardwareCompatible } from '../../lib/syste
 import { readTriggerWordsByFilename, readLoraLicensesByFilename } from '../loras.js';
 import { rejectDegenerateFrame } from './frameGuard.js';
 import { buildArgs } from './localArgs.js';
+import { imagePage } from './imagePage.js';
 import { classifyLocalRenderFailure, createLocalOutputParser } from './localOutputParser.js';
 import { buildSidecarMeta, resolveOutputPlacement } from './localRenderMeta.js';
 
@@ -166,7 +167,7 @@ async function preflightLocalModel(params) {
     const healthy = await isFlux2VenvHealthy(model.pipelineClass).catch(() => null);
     if (healthy === false) {
       throw new ServerError(
-        `The shared torch image runtime is not installed or healthy (expected at ${FLUX2_VENV_DEFAULT}). Install it from Media Gen Settings → Local, then retry. FLUX.2, Z-Image, ERNIE, HiDream and Qwen all render through it.`,
+        `The shared torch image runtime is not installed or healthy (expected at ${FLUX2_VENV_DEFAULT}). Open ${imagePage()}, pick this model and use Install runtime or Update runtime, then retry. FLUX.2, Z-Image, ERNIE, HiDream and Qwen all render through it.`,
         // Same code buildArgs throws when the venv's python is missing outright:
         // "the shared torch runtime is not usable" is one state to a caller,
         // whether it is absent or broken.
