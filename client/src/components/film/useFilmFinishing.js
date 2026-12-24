@@ -95,16 +95,16 @@ export default function useFilmFinishing({ work, onChange, onConflict }) {
       const glitches = Array.isArray(from.glitches) ? from.glitches : [];
       const later = glitches.filter((glitch) => glitch.atSec >= firstSec)
         .map((glitch) => ({ ...glitch, atSec: Math.round((glitch.atSec - firstSec) * 1000) / 1000 }));
-      const { filmLook, clipVolume, prompt, motionMode, motionPrompt, transitionOut, wipeOut, clipStartSec, speedFps, reverse, holdLastFrame, screenTravel, mirror, camera } = from;
+      const { filmLook, clipVolume, prompt, motionMode, motionPrompt, transitionOut, wipeOut, cutEffect, clipStartSec, speedFps, reverse, holdLastFrame, screenTravel, mirror, camera } = from;
       // Forward, the second half starts after the source the first one played. Reversed, the first half plays the
       // later part of the source, so its start moves and the second half keeps the original one.
       const laterStart = (sec) => Math.round(((clipStartSec ?? 0) + sec * clipSpeedRate({ speedFps })) * 1000) / 1000;
       const shots = applyShotPatch(state.shots, fromId, {
-        transitionOut: undefined, wipeOut: undefined, glitches: glitches.filter((glitch) => glitch.atSec < firstSec),
+        transitionOut: undefined, wipeOut: undefined, cutEffect: undefined, glitches: glitches.filter((glitch) => glitch.atSec < firstSec),
         ...(video && reverse ? { clipStartSec: laterStart(lengthSec - firstSec) } : {}),
       });
       return { ...state, shots: applyShotPatch(shots, toId, {
-        filmLook, clipVolume, prompt, motionMode, motionPrompt, transitionOut, wipeOut, speedFps, reverse, holdLastFrame, screenTravel, mirror, camera, glitches: later,
+        filmLook, clipVolume, prompt, motionMode, motionPrompt, transitionOut, wipeOut, cutEffect, speedFps, reverse, holdLastFrame, screenTravel, mirror, camera, glitches: later,
         ...(video ? { clipStartSec: reverse ? clipStartSec : laterStart(firstSec) } : {}),
       }) };
     });
