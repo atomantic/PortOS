@@ -327,6 +327,12 @@ describe('CommissionConfigForm video duration controls', () => {
       ]);
     });
 
+    it('shows a chosen model that is gone from this machine, and not the default', async () => {
+      render(<StoredHarness generation={{ videoModelId: 'example-removed' }} />);
+      expect(await screen.findByRole('option', { name: 'example-removed (not on this machine)' })).toBeInTheDocument();
+      expect(screen.getByLabelText('Local video model')).toHaveDisplayValue('example-removed (not on this machine)');
+    });
+
     it('opens a longer stored length, refuses it at the save and saves the lowered one', async () => {
       render(<StoredHarness generation={{ videoModelId: 'example-listed' }} />);
       expect(await screen.findByText('Example Listed makes at most 15 seconds.')).toBeInTheDocument();
