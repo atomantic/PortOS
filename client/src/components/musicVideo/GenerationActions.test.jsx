@@ -1,7 +1,11 @@
-import { describe, it, expect, vi } from 'vitest';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { beforeEach, describe, it, expect, vi } from 'vitest';
+import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { videoBatchPreview } from '../../lib/musicVideoBatchPlan.js';
+import { priceMusicVideoFrames } from '../../services/apiMusicVideo.js';
 import { GenerationActions } from './ProjectActionGroups.jsx';
+
+vi.mock('../../services/apiMusicVideo.js', async (importOriginal) => ({ ...await importOriginal(), priceMusicVideoFrames: vi.fn() }));
+beforeEach(() => { priceMusicVideoFrames.mockReset().mockResolvedValue({ service: null, costUsd: 0, unpriced: 0 }); });
 
 const scene = (order, extra = {}) => ({ sceneId: `s${order}`, order, startSec: order * 5, endSec: order * 5 + 5, prompt: 'p', ...extra });
 const setup = ({ scenes, backend = 'fal', pending, collectable = [], renders = null, submittingRenders = 0, genScenes = {}, genVideoScenes = {} } = {}) => {
@@ -26,6 +30,30 @@ describe('GenerationActions batch confirm (#10153)', () => {
     expect(screen.getByRole('group', { name: 'Confirm clip batch' }).textContent).toMatch(/Generate 2 draft clips on fal .* est\. \$/);
     fireEvent.click(screen.getByRole('button', { name: 'Generate' }));
     expect(media.generateMissingVideos).toHaveBeenCalledTimes(1);
+  });
+
+  it('starts paid frames only after the price from the server is shown (#26829)', async () => {
+    let answer;
+    priceMusicVideoFrames.mockReturnValueOnce(new Promise((resolve) => { answer = resolve; }));
+    const media = setup({ scenes: [scene(0), scene(1), scene(2, { referenceImageId: 'c.png' })] });
+    fireEvent.click(screen.getByRole('button', { name: /^Frames 1\/3/ }));
+    expect(priceMusicVideoFrames).toHaveBeenCalledWith('p', ['s0', 's1'], { silent: true });
+    expect(screen.getByRole('button', { name: 'Generate' })).toBeDisabled();
+    answer({ service: 'fal.ai / Nano Banana 2', costUsd: 0.24, unpriced: 1 });
+    expect(await screen.findByText('Generate 2 reference frames on fal.ai / Nano Banana 2 · est. $0.24 (1 unpriced)')).toBeInTheDocument();
+    expect(media.generateMissingFrames).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Generate' }));
+    expect(media.generateMissingFrames).toHaveBeenCalledOnce();
+  });
+
+  it('says why the frames have no price and asks again on Retry', async () => {
+    priceMusicVideoFrames.mockRejectedValueOnce(new Error('fal.ai Imagegen is disabled'));
+    setup({ scenes: [scene(0)] });
+    fireEvent.click(screen.getByRole('button', { name: /^Frames/ }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('fal.ai Imagegen is disabled');
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByText('Generate 1 reference frame')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 
   it('prices only the new clips and names the paid ones it fetches (#26730)', () => {
@@ -65,10 +93,11 @@ describe('GenerationActions batch confirm (#10153)', () => {
   });
 
   // The background of the plain buttons hid the white label of the primary one in light themes.
-  it('gives the button that starts a batch one background', () => {
+  it('gives the button that starts a batch one background', async () => {
     setup({ scenes: [scene(0, { referenceImageId: 'a.png' }), scene(1)] });
     for (const batch of [/^Videos/, /^Frames/]) {
       fireEvent.click(screen.getByRole('button', { name: batch }));
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Generate' })).toBeEnabled());
       const { classList } = screen.getByRole('button', { name: 'Generate' });
       expect([...classList]).toContain('port-btn-primary');
       expect([...classList]).not.toContain('bg-port-bg');

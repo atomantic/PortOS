@@ -7,6 +7,7 @@ import { ServerError, failValidation } from '../../lib/errorHandler.js';
 import {
   buildSceneClipRequest, fillSceneClipReferenceFiles, sceneClipNeedsCastMedia, sceneClipNeedsReferenceFiles, sceneClipUsesAudioReactive,
 } from '../../lib/musicVideo/musicVideoClipRequest.js';
+import { mapWithConcurrency } from '../../lib/mapWithConcurrency.js';
 import { renderTierVideoSettings, sceneRenderTierPlan } from '../../lib/musicVideo/musicVideoRenderTier.js';
 import { loraFamilyOf, VIDEO_LORA_FAMILIES } from '../../lib/runners.js';
 import { buildSceneFrameGenerateBody } from './sceneFrameReferences.js';
@@ -19,14 +20,30 @@ function sceneOrThrow(project, sceneId) {
   return scene;
 }
 
-export async function renderSceneFrames(project, { sceneId, ...input } = {}) {
-  const scene = sceneOrThrow(project, sceneId);
-  const built = await buildSceneFrameGenerateBody(project, scene, input);
-  const { castInputs, ...body } = built;
+async function sceneFrameRequest(project, sceneId, input) {
+  const { castInputs, ...body } = await buildSceneFrameGenerateBody(project, sceneOrThrow(project, sceneId), input);
   const { generateSchema } = await import('../../lib/image/imageGenValidation.js');
-  const { executeImageGenerate } = await import('../imageGen/submitJob.js');
   const { validateRequest } = await import('../../lib/validateRequest.js');
-  const data = validateRequest(generateSchema, body);
+  return { castInputs, data: validateRequest(generateSchema, body) };
+}
+
+/**
+ * What a batch of start frames will cost: `{ service, costUsd, unpriced }`. `service` is null when the
+ * frames cost no money, and `unpriced` counts the frames whose price is unknown.
+ */
+export async function priceSceneFrames(project, sceneIds) {
+  const { priceImageRender } = await import('../imageGen/renderPrice.js');
+  const frames = await mapWithConcurrency(sceneIds, 4, async (sceneId) => priceImageRender((await sceneFrameRequest(project, sceneId, {})).data));
+  return {
+    service: frames.find((frame) => frame.service)?.service ?? null,
+    costUsd: Math.round(frames.reduce((sum, frame) => sum + (frame.costUsd ?? 0), 0) * 1e4) / 1e4,
+    unpriced: frames.filter((frame) => frame.costUsd === null).length,
+  };
+}
+
+export async function renderSceneFrames(project, { sceneId, ...input } = {}) {
+  const { castInputs, data } = await sceneFrameRequest(project, sceneId, input);
+  const { executeImageGenerate } = await import('../imageGen/submitJob.js');
   const rendered = await executeImageGenerate(data, {});
   return { sceneId, ok: true, ...rendered.body, castInputs: rendered.params?.musicVideo?.castInputs || castInputs };
 }

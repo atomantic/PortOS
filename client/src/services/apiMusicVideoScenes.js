@@ -43,6 +43,10 @@ export const addMusicVideoScene = (id, scene, options = {}) => request(`/music-v
 export const renderMusicVideoSceneFrame = (id, sceneId, body, options = {}) => request(`/music-video/${encodeURIComponent(id)}/scenes/${encodeURIComponent(sceneId)}/frame`, {
   method: 'POST', body: JSON.stringify(body), ...options,
 });
+// What these shots' start frames would cost → { service, costUsd, unpriced }; `service` is null when they cost no money.
+export const priceMusicVideoFrames = (id, sceneIds, options = {}) => request(`/music-video/${encodeURIComponent(id)}/scenes/frame-price`, {
+  method: 'POST', body: JSON.stringify({ sceneIds }), ...options,
+});
 export const renderMusicVideoSceneClip = (id, sceneId, body, options = {}) => request(`/music-video/${encodeURIComponent(id)}/scenes/${encodeURIComponent(sceneId)}/clip`, {
   method: 'POST', body: JSON.stringify(body), ...options,
 });
