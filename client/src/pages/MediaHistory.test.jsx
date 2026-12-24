@@ -311,6 +311,17 @@ describe('an empty list', () => {
   });
 });
 
+it('counts the filters that a phone folds away on the button that opens them', async () => {
+  open('/media/history?until=2025-11-02&fav=1&q=Picture');
+  await screen.findByRole('button', { name: 'Picture 0' });
+  const button = screen.getByRole('button', { name: 'Filters & tools (2)' });
+  fireEvent.click(screen.getByRole('button', { name: 'Favorites' }));
+  expect(button).toHaveTextContent('Filters & tools (1)');
+  fireEvent.change(screen.getByLabelText('Made on or before'), { target: { value: '' } });
+  expect(button).toHaveTextContent(/^Filters & tools$/);
+  await act(async () => {});
+});
+
 // The list grows as its end comes into view, so nothing below it can be reached (#26300).
 it.each([['/media/history', false], ['/media/gallery', true]])('shows upscale and erase jobs above the list on %s', async (path, galleryRoute) => {
   open(path, { galleryRoute });
