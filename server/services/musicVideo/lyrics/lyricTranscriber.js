@@ -281,7 +281,7 @@ export async function startTemporaryWhisperServer({ bin, modelPath }) {
     await new Promise((resolve) => setTimeout(resolve, 300));
   }
   await stop();
-  throw new ServerError('The temporary whisper server did not start. Check that whisper-server runs from a terminal.', { status: 503, code: 'LYRIC_ALIGN_STT_UNAVAILABLE' });
+  throw new ServerError('The temporary whisper server did not start. Update whisper.cpp (on a Mac: Settings → Software, in the Homebrew list), then try again.', { status: 503, code: 'LYRIC_ALIGN_STT_UNAVAILABLE' });
 }
 
 async function firstOnPath(names, which) {
