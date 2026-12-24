@@ -3,6 +3,7 @@
 // Items feed the shared StageChecklist: `{ id, label, done, detail?, shots?: [{ sceneId, label, text }], action? }`.
 
 import { filmShotStatus, hasUsableFilmClip } from './filmScript.js';
+import { filmShotSourceWindow } from '../../../server/lib/film/retime/shotSourceWindow.js';
 
 /** Where a shot's own length is short of the shot by less than this (seconds) is rounding, not a short clip. */
 const SHORT_CLIP_SLACK_SEC = 0.05;
@@ -18,14 +19,15 @@ export const filmCutIsStale = (cut, revision) => cut.contentHash !== revision?.c
 const shotRef = (shot, text) => ({ sceneId: shot.sceneId, label: `Shot ${shot.number ?? shot.sceneId}`, text });
 const seconds = (n) => `${Math.round(n * 100) / 100} s`;
 
-const shortClipText = (shot, shortfalls) => {
+// The cut's own rule for the shot's clip: from its start offset, at its speed, unless its last frame is held.
+const shortClipText = (shot, shortfalls, entry) => {
+  const clip = shot.takes?.find((take) => take.video && take.review !== 'rejected');
+  const delivered = shortfalls?.get(clip?.filename)?.seconds?.delivered;
+  if (!Number.isFinite(delivered) || entry?.holdLastFrame) return null;
+  const { startSec, rate } = filmShotSourceWindow(shot, entry);
   const length = shot.endSec - shot.startSec;
-  for (const take of shot.takes ?? []) {
-    if (!take.video || take.review === 'rejected') continue;
-    const delivered = shortfalls?.get(take.filename)?.seconds?.delivered;
-    if (Number.isFinite(delivered) && delivered < length - SHORT_CLIP_SLACK_SEC) return `Clip runs ${seconds(delivered)} in a ${seconds(length)} shot`;
-  }
-  return null;
+  const plays = Math.max(0, delivered - startSec) / rate;
+  return plays < length - SHORT_CLIP_SLACK_SEC ? `Clip runs ${seconds(plays)} in a ${seconds(length)} shot` : null;
 };
 
 /**
@@ -58,7 +60,7 @@ export function filmChecklist(plan, { voiceStatus, cuts = null, shortfalls, fail
   }
   item('failed', 'No failed renders', failures);
   item('short', 'No clip is shorter than its shot',
-    scenes.flatMap((shot) => { const text = shortClipText(shot, shortfalls); return text ? [shotRef(shot, text)] : []; }));
+    scenes.flatMap((shot) => { const text = shortClipText(shot, shortfalls, revision?.finishing?.shots?.[shot.sceneId]); return text ? [shotRef(shot, text)] : []; }));
   items.push({
     id: 'dialogue', label: 'Dialogue is current', done: voiceStatus !== 'stale', shots: [],
     detail: 'The script changed since the voice lines were made. Render them again.',
