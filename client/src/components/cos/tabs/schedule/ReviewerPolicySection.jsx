@@ -25,10 +25,10 @@ const PR_COMPLETION_INHERIT_HINT = `Uses the target app's "After opening PR" def
 // the reset clears the two run flags too, so gating its visibility on the subset
 // would leave a stop-mode-only override on screen with no control that removes it.
 
-// `runUpdate(patch)` saves under the parent's in-flight-save lock, so Run Now
-// and Esc-to-close stay gated while a reviewer or PR-policy change is saving.
+// `editMetadata((metadata) => next)` rewrites the owner's review metadata. Each change edits the object
+// it is given, so a change that failed to save does not travel with the next one.
 // Renders nothing when neither the PR policy nor the reviewers apply to the task.
-export default function ReviewerPolicySection({ taskType, config, updating, runUpdate }) {
+export default function ReviewerPolicySection({ taskType, config, updating, editMetadata }) {
   const reviewDefaults = useCodeReviewDefaults();
   // Resolved model lists for the reviewer table's Model column (the picker itself
   // never fetches — see its `modelOptions` prop).
@@ -68,17 +68,13 @@ export default function ReviewerPolicySection({ taskType, config, updating, runU
   // for loadSchedule to merge back underneath. The legacy `reviewLoop` bit is
   // the pre-`prCompletion` spelling of the same decision, so it goes too rather
   // than outvoting whatever the user just picked.
-  const handlePrCompletionChange = (value) => {
-    const { prCompletion: _pinned, reviewLoop: _legacy, ...rest } = config.taskMetadata || {};
-    return runUpdate({ taskMetadata: value ? { ...rest, prCompletion: value } : rest });
-  };
+  const handlePrCompletionChange = (value) => editMetadata(({ prCompletion: _pinned, reviewLoop: _legacy, ...rest }) => (
+    value ? { ...rest, prCompletion: value } : rest
+  ));
 
-  const handleResetReviewConfig = () => {
-    const taskMetadata = Object.fromEntries(
-      Object.entries(config.taskMetadata || {}).filter(([key]) => !REVIEW_CONFIG_KEYS.includes(key))
-    );
-    return runUpdate({ taskMetadata });
-  };
+  const handleResetReviewConfig = () => editMetadata((metadata) => Object.fromEntries(
+    Object.entries(metadata).filter(([key]) => !REVIEW_CONFIG_KEYS.includes(key))
+  ));
 
   if (!(opensPR || claimFlow || reviewersApply)) return null;
 
@@ -154,13 +150,12 @@ export default function ReviewerPolicySection({ taskType, config, updating, runU
               reviewerApplies: reviewDefaults.reviewerApplies,
             }}
             disabled={updating}
-            onChange={(patch) => {
+            onChange={(patch) => editMetadata(({ reviewer: _reviewer, ...rest }) => {
               // The picker emits only what differs from `defaults` above, so
               // rebuild the reviewer slice from scratch: strip every override
               // key (a key that reverted to the default must be DELETED, not
               // left pinning its old value), then re-apply what arrived.
               // Drop the legacy single `reviewer` key so storage converges on `reviewers`.
-              const { reviewer: _reviewer, ...rest } = config.taskMetadata || {};
               for (const key of REVIEW_CONFIG_KEYS) delete rest[key];
               const taskMetadata = { ...rest };
               if (patch.reviewers !== undefined) taskMetadata.reviewers = patch.reviewers;
@@ -171,8 +166,8 @@ export default function ReviewerPolicySection({ taskType, config, updating, runU
               if (patch.reviewerEfforts !== undefined) taskMetadata.reviewerEfforts = patch.reviewerEfforts;
               if (patch.stopMode !== undefined) taskMetadata.reviewStopMode = patch.stopMode;
               if (patch.reviewerApplies !== undefined) taskMetadata.reviewerApplies = patch.reviewerApplies;
-              runUpdate({ taskMetadata });
-            }}
+              return taskMetadata;
+            })}
           />
           {hasTaskReviewerListOverride && (
             <p className="mt-2 text-xs text-gray-500">

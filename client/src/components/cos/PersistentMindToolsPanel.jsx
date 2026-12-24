@@ -15,6 +15,8 @@ export default function PersistentMindTools({ accessRevision, onCapabilitiesChan
   const [error, setError] = useState(null);
   const [capabilitiesBusy, setCapabilitiesBusy] = useState(false);
   const requestVersion = useRef(0);
+  const latestCapabilities = useRef(null);
+  latestCapabilities.current = data?.capabilities;
 
   const load = useCallback(() => {
     const version = ++requestVersion.current;
@@ -128,8 +130,7 @@ export default function PersistentMindTools({ accessRevision, onCapabilitiesChan
                 <PersistentMindToolExposureControls
                   capabilities={data.capabilities}
                   disabled={capabilitiesBusy}
-                  onSaved={updateCapabilities}
-                  onSavingChange={setCapabilitiesBusy}
+                  onSaved={(patch) => updateCapabilities({ ...latestCapabilities.current, ...patch })}
                 />
               </section>
 

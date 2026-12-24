@@ -181,6 +181,20 @@ describe('scene takes routes', () => {
     expect((await mark({ mark: 'ingredient', reasons: ['extra-people'] })).status).toBe(400);
   });
 
+  it('changes one color match number at a time and keeps the others', async () => {
+    seedImage('take-1.png');
+    const { body: { take } } = await addTake(sceneA.sceneId, { kind: 'image', assetId: 'take-1.png' });
+    const patch = (body) => request(app).patch(`${base()}/scenes/${sceneA.sceneId}/takes/${take.takeId}/color-match`).send(body);
+    const full = { black: 0, white: 1, gamma: 1, balanceR: 1, balanceB: 1, saturation: 1 };
+    expect((await patch({ correction: full })).status).toBe(200);
+
+    const answers = await Promise.all([patch({ correction: { black: 0.05 } }), patch({ correction: { white: 0.95 } }), patch({ enabled: false })]);
+    expect(answers.map((answer) => answer.status)).toEqual([200, 200, 200]);
+    const stored = (await reload()).scenes.find((s) => s.sceneId === sceneA.sceneId).takes[0].colorMatch;
+    expect(stored).toMatchObject({ enabled: false, edited: true, correction: { ...full, black: 0.05, white: 0.95 } });
+    expect((await patch({ correction: {} })).status).toBe(400);
+  });
+
   it('records server-derived acknowledgement only for the current image and visible rendering defect', async () => {
     seedImage('defect.png');
     const added = await addTake(sceneA.sceneId, { kind: 'image', assetId: 'defect.png' });

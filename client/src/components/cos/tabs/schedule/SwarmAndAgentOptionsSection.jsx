@@ -5,9 +5,9 @@ import TaskOverrides from './TaskOverrides';
 import { isReadOnlyTask, taskRunOptions } from '../../appTaskOptions';
 import { fileIssuesEffective, managedAgentOptionsFor, setMetadataField } from './scheduleConstants';
 
-// `onMetadataChange(field, value)` writes one taskMetadata key and `runUpdate(patch)`
-// writes a whole patch; both hold the parent's in-flight-save lock.
-export default function SwarmAndAgentOptionsSection({ taskType, config, updating, activeCount, onMetadataChange, runUpdate }) {
+// `onMetadataChange(field, value)` writes one taskMetadata key and `editMetadata((metadata) => next)`
+// rewrites the whole object; both go through the parent's save queue.
+export default function SwarmAndAgentOptionsSection({ taskType, config, activeCount, onMetadataChange, editMetadata }) {
   // ON unless explicitly false, so it reads from the same rule the server's
   // nudge gate applies (ptyEventHandlers.js).
   const stallNudgeEnabled = config.taskMetadata?.stallNudge !== false;
@@ -26,7 +26,6 @@ export default function SwarmAndAgentOptionsSection({ taskType, config, updating
             id={`swarm-count-${taskType}`}
             value={config.taskMetadata?.swarmCount || 0}
             onChange={(e) => onMetadataChange('swarmCount', Number(e.target.value))}
-            disabled={updating}
             className="w-full bg-port-card border border-port-border rounded px-3 py-2 text-white text-sm"
           >
             {SWARM_COUNT_OPTIONS.map(opt => (
@@ -48,7 +47,7 @@ export default function SwarmAndAgentOptionsSection({ taskType, config, updating
           ? 'The orchestrator merges every finished issue branch into one branch, resolves their conflicts locally, and ships a single PR through the PR, review and merge settings below. Saves CI runs and merge conflicts between siblings.'
           : 'Select a swarm size first.'}
         enabled={singlePrEnabled}
-        disabled={updating || (!singlePrEnabled && !swarmOn)}
+        disabled={!singlePrEnabled && !swarmOn}
         ariaLabel="Ship each swarm as one PR"
         onToggle={() => onMetadataChange('swarmSinglePr', !singlePrEnabled)}
       />}
@@ -61,7 +60,7 @@ export default function SwarmAndAgentOptionsSection({ taskType, config, updating
             ? 'Custom claim prompts use the ordinary schedule. Restore the shipped prompt to overlap batches.'
             : 'Set a recurring schedule (try every 5–10 minutes), turn off Perpetual, and select a swarm size first.'}
         enabled={overlapEnabled}
-        disabled={updating || (!overlapEnabled && !canOverlap)}
+        disabled={!overlapEnabled && !canOverlap}
         ariaLabel="Overlap scheduled claim batches"
         onToggle={() => onMetadataChange('parallelClaimBatches', !overlapEnabled)}
       />}
@@ -73,7 +72,6 @@ export default function SwarmAndAgentOptionsSection({ taskType, config, updating
             id={`branches-per-agent-${taskType}`}
             value={config.taskMetadata?.branchesPerAgent || BRANCHES_PER_AGENT_DEFAULT}
             onChange={(e) => onMetadataChange('branchesPerAgent', Number(e.target.value))}
-            disabled={updating}
             className="w-full bg-port-card border border-port-border rounded px-3 py-2 text-white text-sm"
           >
             {BRANCHES_PER_AGENT_OPTIONS.map(opt => (
@@ -100,7 +98,6 @@ export default function SwarmAndAgentOptionsSection({ taskType, config, updating
                   id={`${cap.field}-${taskType}`}
                   value={value}
                   onChange={(e) => onMetadataChange(cap.field, Number(e.target.value))}
-                  disabled={updating}
                   className="w-full bg-port-card border border-port-border rounded px-3 py-2 text-white text-sm"
                 >
                   {options.map((opt) => (
@@ -121,7 +118,6 @@ export default function SwarmAndAgentOptionsSection({ taskType, config, updating
             id={`depfree-mode-${taskType}`}
             value={config.taskMetadata?.depfreeMode || DEPFREE_MODE_DEFAULT}
             onChange={(e) => onMetadataChange('depfreeMode', e.target.value)}
-            disabled={updating}
             className="w-full bg-port-card border border-port-border rounded px-3 py-2 text-white text-sm"
           >
             {DEPFREE_MODE_OPTIONS.map(opt => (
@@ -147,7 +143,6 @@ export default function SwarmAndAgentOptionsSection({ taskType, config, updating
                   label={label}
                   description={description}
                   enabled={enabled}
-                  disabled={updating}
                   ariaLabel={`${enabled ? 'Disable' : 'Enable'} ${label.toLowerCase()}`}
                   onToggle={() => onMetadataChange(field, !enabled)}
                 />
@@ -162,11 +157,8 @@ export default function SwarmAndAgentOptionsSection({ taskType, config, updating
           label="File issues only"
           description="When on, the agent reads the code and files tracker issues — it does not change source. When off, it implements the highest-value fix."
           enabled={fileIssuesEffective(config)}
-          disabled={updating}
           ariaLabel={fileIssuesEffective(config) ? 'File issues only (on)' : 'File issues only (off)'}
-          onToggle={() => runUpdate({
-            taskMetadata: { ...config.taskMetadata, fileIssues: !fileIssuesEffective(config) },
-          })}
+          onToggle={() => onMetadataChange('fileIssues', !fileIssuesEffective(config))}
         />
       )}
 
@@ -187,11 +179,10 @@ export default function SwarmAndAgentOptionsSection({ taskType, config, updating
                 badge={(managed || followsApp) && <span className="text-[10px] px-1 py-0.5 bg-gray-600/30 text-gray-400 rounded">{managed ? 'managed' : 'app default decides'}</span>}
                 description={managed ? lockedHint : description}
                 enabled={enabled}
-                disabled={updating}
                 locked={managed}
                 ariaLabel={managed ? `${label} (managed by task)` : `${enabled ? 'Disable' : 'Enable'} ${label.toLowerCase()}`}
                 title={managed ? lockedHint : undefined}
-                onToggle={() => runUpdate({ taskMetadata: setMetadataField(config.taskMetadata, field, !enabled) })}
+                onToggle={() => editMetadata((metadata) => setMetadataField(metadata, field, !enabled))}
               />
             );
           })}
@@ -199,7 +190,6 @@ export default function SwarmAndAgentOptionsSection({ taskType, config, updating
             label={STALL_NUDGE_OPTION.label}
             description={STALL_NUDGE_OPTION.description}
             enabled={stallNudgeEnabled}
-            disabled={updating}
             ariaLabel={`${stallNudgeEnabled ? 'Disable' : 'Enable'} ${STALL_NUDGE_OPTION.label.toLowerCase()}`}
             onToggle={() => onMetadataChange('stallNudge', !stallNudgeEnabled)}
           />

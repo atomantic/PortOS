@@ -5,8 +5,9 @@ import TaskOverrides from './TaskOverrides';
 const splitList = (text) => text.split(',').map((s) => s.trim()).filter(Boolean);
 
 // `onMetadataChange(field, value)` writes one taskMetadata key through the
-// parent's in-flight-save lock, so every control here gates Run Now and Esc.
-export default function IssueFilterSection({ taskType, config, updating, activeCount, onMetadataChange }) {
+// parent's save queue, so every control here gates Run Now and Esc, and a text
+// field that saves on blur does not switch off the control tapped next.
+export default function IssueFilterSection({ taskType, config, activeCount, onMetadataChange }) {
   // Comma-separated free text, committed as an array on blur.
   const excludeLabelsDraft = useFieldDraft(
     (config.taskMetadata?.issueExcludeLabels || []).join(', '),
@@ -21,7 +22,6 @@ export default function IssueFilterSection({ taskType, config, updating, activeC
           id={`issue-author-filter-${taskType}`}
           value={config.taskMetadata?.issueAuthorFilter || 'self'}
           onChange={(e) => onMetadataChange('issueAuthorFilter', e.target.value)}
-          disabled={updating}
           className="w-full bg-port-card border border-port-border rounded px-3 py-2 text-white text-sm"
         >
           {ISSUE_AUTHOR_FILTER_OPTIONS.map(opt => (
@@ -42,7 +42,6 @@ export default function IssueFilterSection({ taskType, config, updating, activeC
           value={excludeLabelsDraft.value}
           onChange={excludeLabelsDraft.onChange}
           onBlur={excludeLabelsDraft.onBlur}
-          disabled={updating}
           placeholder="good first issue, help wanted"
           className="w-full bg-port-card border border-port-border rounded px-3 py-2 text-white text-sm"
         />
@@ -58,7 +57,6 @@ export default function IssueFilterSection({ taskType, config, updating, activeC
           id={`issue-min-age-${taskType}`}
           value={config.taskMetadata?.issueMinAgeMinutes ?? ISSUE_MIN_AGE_DEFAULT}
           onChange={(e) => onMetadataChange('issueMinAgeMinutes', Number(e.target.value))}
-          disabled={updating}
           className="w-full bg-port-card border border-port-border rounded px-3 py-2 text-white text-sm"
         >
           {ISSUE_MIN_AGE_OPTIONS.map(minutes => (
