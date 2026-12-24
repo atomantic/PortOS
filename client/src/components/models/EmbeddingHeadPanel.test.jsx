@@ -49,7 +49,8 @@ it('trains only on the operator’s click, for the chosen decision, and follows 
   fireEvent.click(train);
   expect(mocks.train).toHaveBeenCalledWith('brain-destination', { silent: true });
   await act(async () => { socket.emit('jev:heads', {}); });
-  expect(await screen.findByRole('status')).toHaveTextContent('Training brain-destination: embedding premises (40 of 100).');
+  expect(await screen.findByText('(40 of 100)')).toBeVisible();
+  expect(screen.getByRole('status')).toHaveTextContent(/^Training brain-destination: embedding premises$/);
   expect(screen.getByRole('button', { name: 'Train a head' })).toBeDisabled();
 
   mocks.cancel.mockResolvedValue({ ok: true, cancelled: true });

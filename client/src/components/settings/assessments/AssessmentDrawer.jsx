@@ -1,4 +1,5 @@
 import ProgressBar from '../../ui/ProgressBar.jsx';
+import { JobStage } from '../../ui/JobProgress.jsx';
 import { useEffect, useState } from 'react';
 import { AlertTriangle, ChevronDown, ChevronUp, SlidersHorizontal } from '../../icons';
 import Drawer from '../../Drawer';
@@ -190,7 +191,7 @@ export default function AssessmentDrawer({
             multi-minute run reports which sample it is on instead of a bare spinner.
             Absent until the first frame arrives — never a fake 0%. */}
         {running && progress && (
-          <div className="space-y-1" aria-live="polite">
+          <div className="space-y-1">
             {Number.isFinite(progress.sampleCount) && progress.sampleCount > 0 && (
               <ProgressBar
                 percent={Math.round((Math.min(progress.sampleIndex ?? 0, progress.sampleCount) / progress.sampleCount) * 100)}
@@ -199,7 +200,7 @@ export default function AssessmentDrawer({
                 track="border"
               />
             )}
-            <p className="text-[11px] text-gray-400 break-words">{progress.message}</p>
+            <p className="text-[11px] text-gray-400 break-words"><JobStage icon={null} label={progress.message} /></p>
           </div>
         )}
         <div className="flex gap-3 pt-1">

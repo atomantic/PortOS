@@ -102,7 +102,8 @@ function TrackStemControls({ track, onSaved }) {
       </div>
 
       {slot.active ? (
-        <div role="status" className="flex flex-wrap items-center gap-2 text-sm text-port-text-muted">
+        <div className="flex flex-wrap items-center gap-2 text-sm text-port-text-muted">
+          <span role="status" className="sr-only">{slot.stage === 'separating' ? 'Separating stems…' : 'Preparing Demucs…'}</span>
           {slot.latest?.detail || (slot.pending ? 'Starting separation…' : 'Preparing Demucs…')}
           {slot.stage === 'separating' ? <progress aria-label="Stem separation progress" value={slot.percent} max="100" /> : null}
         </div>

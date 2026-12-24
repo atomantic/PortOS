@@ -1,5 +1,7 @@
+import { useRef } from 'react';
 import { GitBranch, RefreshCw, Upload, ArrowUpDown, Check, Trash2, GitMerge, Loader2 } from '../../../icons';
 import ListLoadError from '../../../ui/ListLoadError';
+import ConfirmButtonPair from '../../../ui/ConfirmButtonPair';
 import { iconBtnCls, touchBtnCls } from './gitButtonClasses';
 import { useRowConfirmFocus } from './useRowConfirmFocus';
 
@@ -14,11 +16,7 @@ function LocalBranchRow({ branch, actions }) {
     mergeConfirm,
     () => setMergeConfirm(null),
   );
-  const { triggerRef: deleteTriggerRef, confirmProps: deleteConfirmProps } = useRowConfirmFocus(
-    mergedDeleteConfirm === branch.name,
-    mergedDeleteConfirm,
-    () => setMergedDeleteConfirm(null),
-  );
+  const deleteTriggerRef = useRef(null);
   return (
     <div
       className={`flex flex-wrap items-center justify-between gap-y-1 py-2 px-2 rounded-lg ${branch.current ? 'bg-port-accent/10 border border-port-accent/30' : 'hover:bg-port-bg'}`}
@@ -138,27 +136,19 @@ function LocalBranchRow({ branch, actions }) {
         )}
         {branch.merged && !branch.current && !branch.isDefault && (
           mergedDeleteConfirm === branch.name ? (
-            <div
-              {...deleteConfirmProps}
-              aria-label={`Confirm delete ${branch.name}`}
-              className="flex flex-wrap items-center gap-1 focus:outline-hidden focus:ring-2 focus:ring-port-accent rounded"
-            >
-              <button
-                onClick={() => handleCleanupMerged(branch.name)}
-                disabled={!!cleaningUp}
-                title={`Deletes ${branch.name} locally and on the remote${branch.worktree ? ', with its worktree, unless it still has uncommitted or unmerged work or is in use' : ''}`}
-                className={`px-2 py-1 ${touchBtnCls} text-xs bg-port-error/20 text-port-error rounded hover:bg-port-error/30 disabled:opacity-50 inline-flex items-center gap-1`}
-              >
-                {cleaningUp === branch.name ? <Loader2 size={12} className="animate-spin" aria-hidden="true" /> : null}
-                {cleaningUp === branch.name ? 'Deleting...' : branch.worktree ? 'Delete branch + worktree' : 'Delete branch'}
-              </button>
-              <button
-                onClick={() => setMergedDeleteConfirm(null)}
-                className={`px-2 py-1 ${touchBtnCls} text-xs text-gray-400 hover:text-white`}
-              >
-                Cancel
-              </button>
-            </div>
+            <ConfirmButtonPair
+              confirmText={branch.worktree ? 'Delete branch + worktree' : 'Delete branch'}
+              busyText="Deleting..."
+              busy={cleaningUp === branch.name}
+              confirmDisabled={!!cleaningUp}
+              confirmTitle={`Deletes ${branch.name} locally and on the remote${branch.worktree ? ', with its worktree, unless it still has uncommitted or unmerged work or is in use' : ''}`}
+              ariaLabel={`Confirm delete ${branch.name}`}
+              autoFocus
+              returnFocusRef={deleteTriggerRef}
+              className="flex-wrap gap-1"
+              onConfirm={() => handleCleanupMerged(branch.name)}
+              onCancel={() => setMergedDeleteConfirm(null)}
+            />
           ) : (
             <button
               ref={deleteTriggerRef}
@@ -182,11 +172,7 @@ function LocalBranchRow({ branch, actions }) {
 // `useBranchActions` so it survives the reload spinner.
 export default function LocalBranchesPanel({ appId, branches, branchesError, loading, onRetry, actions }) {
   const { reconciling, handleReconcileBranches, cleaningUp, cleanupConfirm, setCleanupConfirm, handleCleanupMerged } = actions;
-  const { triggerRef: cleanupTriggerRef, confirmProps: cleanupConfirmProps } = useRowConfirmFocus(
-    cleanupConfirm === 'local',
-    cleanupConfirm,
-    () => setCleanupConfirm(false),
-  );
+  const cleanupTriggerRef = useRef(null);
 
   // Keep the action visible for every merged local branch so a worktree-held
   // branch does not make the cleanup affordance disappear. Cleanup now tears the
@@ -234,30 +220,19 @@ export default function LocalBranchesPanel({ appId, branches, branchesError, loa
             </span>
           )}
           {cleanupConfirm === 'local' && (
-            <div
-              {...cleanupConfirmProps}
-              aria-label="Confirm delete of all merged local branches"
-              className="flex flex-wrap items-center gap-1 focus:outline-hidden focus:ring-2 focus:ring-port-accent rounded"
-            >
-              <button
-                onClick={() => handleCleanupMerged()}
-                disabled={!!cleaningUp}
-                title={localCleanupTitle}
-                className={`px-2 py-1 ${touchBtnCls} text-xs bg-port-error/20 text-port-error rounded hover:bg-port-error/30 disabled:opacity-50`}
-              >
-                {cleaningUp === true
-                  ? 'Deleting...'
-                  : localWorktreeMergedCount > 0
-                    ? 'Delete all merged (local + remote + worktrees)'
-                    : 'Delete all merged (local + remote)'}
-              </button>
-              <button
-                onClick={() => setCleanupConfirm(false)}
-                className={`px-2 py-1 ${touchBtnCls} text-xs text-gray-400 hover:text-white`}
-              >
-                Cancel
-              </button>
-            </div>
+            <ConfirmButtonPair
+              confirmText={localWorktreeMergedCount > 0 ? 'Delete all merged (local + remote + worktrees)' : 'Delete all merged (local + remote)'}
+              busyText="Deleting..."
+              busy={cleaningUp === true}
+              confirmDisabled={!!cleaningUp}
+              confirmTitle={localCleanupTitle}
+              ariaLabel="Confirm delete of all merged local branches"
+              autoFocus
+              returnFocusRef={cleanupTriggerRef}
+              className="flex-wrap gap-1"
+              onConfirm={() => handleCleanupMerged()}
+              onCancel={() => setCleanupConfirm(false)}
+            />
           )}
         </div>
       </div>

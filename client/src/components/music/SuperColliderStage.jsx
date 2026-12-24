@@ -20,6 +20,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { Loader2, Save, Settings2, Sparkles, Square } from '../icons';
 import toast from '../ui/Toast';
+import JobProgress from '../ui/JobProgress.jsx';
 import useMounted from '../../hooks/useMounted';
 import { isTerminalSseFrame, useSseProgress } from '../../hooks/useSseProgress';
 import { FIELD_CLASS, GHOST_BTN, LABEL_CLASS, PRIMARY_BTN } from './designerStyles';
@@ -251,9 +252,9 @@ export default function SuperColliderStage({
         </div>
       )}
       {rendering && (
-        <p role="status" className="text-xs text-gray-500">
-          {queuePosition ? `Queued (position ${queuePosition})…` : progress.message || 'Rendering offline in the contained runtime…'}
-          {typeof progress.progress === 'number' && ` ${Math.round(progress.progress * 100)}%`}
+        <p className="text-xs text-gray-500">
+          <JobProgress icon={null} label={queuePosition ? `Queued (position ${queuePosition})…` : progress.message || 'Rendering offline in the contained runtime…'}
+            percent={typeof progress.progress === 'number' ? progress.progress * 100 : null} barLabel="Render progress" />
         </p>
       )}
       {renderError && (

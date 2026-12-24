@@ -16,6 +16,7 @@ import OverflowMenu from '../ui/OverflowMenu.jsx';
 import FooterAction from './FooterAction.jsx';
 import ImageUpscalePlan from './LightboxImageUpscale.jsx';
 import LightboxRegenControls from './LightboxRegenControls.jsx';
+import { isAssembledVideo } from '../../../../server/lib/video/assembledVideo.js';
 import { mediaRecordRef } from './mediaDetail';
 import { runBusyAction } from './lightboxBusy.js';
 
@@ -89,6 +90,7 @@ export default function LightboxFooter({
   const canUpscale = hasImageFile && imageUpscale && item.fileSizeBytes > 0;
   const canRegenerate = isImage && onRegenerate && regenAvailable;
   const canLightRegenerate = isImage && onRegenerate && !regenAvailable && regenBounds?.lightAvailable;
+  const canRemix = onRemix && !isAssembledVideo(item);
   const canTrim = isVideo && onTrimClip && item.id;
   const canShare = isVideo && item.id && item.previewUrl;
   const canSetPoster = isVideo && onPosterChange;
@@ -183,9 +185,9 @@ export default function LightboxFooter({
         ))}
       </div>
       <footer className="shrink-0 grid gap-1 px-2 py-[3px] border-t border-port-border">
-        {(onRemix || hasImageFile || (isImage && onSendToVideo) || (isVideo && onContinue) || moreItems.length > 0) && (
+        {(canRemix || hasImageFile || (isImage && onSendToVideo) || (isVideo && onContinue) || moreItems.length > 0) && (
           <div className="flex gap-1">
-            {onRemix && (
+            {canRemix && (
               <FooterAction tone="accent" onClick={() => closeThenRun(onRemix)}>
                 <Sparkles className="size-3.5 shrink-0" /> Remix
               </FooterAction>

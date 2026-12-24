@@ -202,7 +202,7 @@ export function applyReleaseOptions(promptTemplate, taskType, metadata) {
 }
 
 // Per-forge nouns/commands for the swarm directive. The orchestration shape is
-// forge-agnostic (partition → fan-out → serialized merge); only the PR/MR noun
+// forge-agnostic (partition → fan-out → each child merges its own); only the PR/MR noun
 // and the merge command differ between GitHub (`gh`) and GitLab (`glab`).
 //
 // `bodyCmd` deliberately passes NO identifier: both CLIs infer the PR/MR from the
@@ -227,10 +227,15 @@ const SWARM_FORGE = {
  * prompt type is not a forge issue tracker (plan-task / claim-issue-jira have no
  * swarm flow — swarm is GitHub/GitLab issues only, matching slashdo). Otherwise
  * returns a Markdown block that converts the single-issue prompt below it into a
- * partition → parallel fan-out → serialized-merge orchestration over up to
- * `count` independent issues. The block does NOT restate the per-issue phases —
- * each fan-out agent reuses the single-issue Phases 2–6 verbatim, so the swarm
- * layer stays a thin orchestration wrapper (never a divergent claim path).
+ * partition → parallel fan-out orchestration over up to `count` independent
+ * issues. The block does NOT restate the per-issue phases — each fan-out agent
+ * reuses the single-issue Phases 2–7 verbatim, so the swarm layer stays a thin
+ * orchestration wrapper (never a divergent claim path).
+ *
+ * Each child merges its own PR/MR. A merge step that waited for every sibling
+ * left finished changes open for one to four hours, in which `main` moved on and
+ * they picked up conflicts. The forge already serializes merges, and one that no
+ * longer applies is refused, so no queue is needed here.
  *
  * That verbatim-identical invariant is exactly why Phase B has to hand each agent
  * its own scratch subdirectory: N agents running identical prose independently
@@ -240,23 +245,37 @@ const SWARM_FORGE = {
  * "invent a unique filename" is not, and it covers every scratch artifact at once.
  * The trailer read-back after create/edit is the second layer, catching a wrong
  * body from any other cause — bounded at 2 rewrites plus one re-derive, because
- * Phase C blocks on every agent finishing, so an agent looping on a body it can
- * never satisfy would stall the whole batch's merge queue.
+ * the run ends only when every child has returned, so an agent looping on a body
+ * it can never satisfy would keep the whole run open.
  *
  * Phase B carries `DISPATCH_HINT_FANOUT_GUIDANCE` because the orchestrator is the
  * only actor in this flow that gets to CHOOSE how an agent runs.
+ *
+ * `singlePr` (taskMetadata.swarmSinglePr) keeps the same partition and fan-out
+ * but stops each child after its local review: the orchestrator merges the
+ * finished `claim/issue-<num>` branches into one claim branch, resolves their
+ * conflicts locally, and ships ONE PR/MR through the configured review, CI and
+ * merge (or handoff) policy. One PR means one CI run and no merge-queue races
+ * between siblings. Children are released only once the pushed combined head
+ * contains their final commit, so cleanup and handoff checks see one bound
+ * branch with one PR/MR, never children that never had one.
  */
-export function resolveSwarmBlock(promptTaskType, count, { leaveOpen = false } = {}) {
+export function resolveSwarmBlock(promptTaskType, count, { leaveOpen = false, singlePr = false } = {}) {
   const n = Number.isInteger(count) ? count : 0;
   if (n < SWARM_COUNT_MIN) return '';
   const forgeKey = promptTaskType === 'claim-issue-gitlab' ? 'glab'
     : promptTaskType === 'claim-issue' ? 'gh'
       : null;
   if (!forgeKey) return ''; // plan-task / jira have no swarm flow
-  const { pr, mergeCmd, mergePin, bodyCmd } = SWARM_FORGE[forgeKey];
+  const forge = SWARM_FORGE[forgeKey];
+  const { pr } = forge;
+  const outcome = singlePr
+    ? `integrate every finished branch into ONE combined ${pr} and ${leaveOpen ? 'verify its human handoff' : 'merge it'}`
+    : leaveOpen ? 'verify every human handoff' : `let each child merge its own ${pr} the moment it is ready`;
+  const phases = singlePr ? singlePrPhases(forgeKey, forge, { leaveOpen }) : perIssuePhases(forgeKey, forge, { leaveOpen });
   return `# ⚡ SWARM MODE — claim and ship up to ${n} independent issues in parallel
 
-**This run operates in slashdo \`/do:next --swarm=${n}\` mode.** The single-issue framing in the task body below is your PER-AGENT playbook, not the shape of the whole run: instead of claiming ONE issue, claim up to ${n} *mutually independent* open issues and run the claim, worktree, verification, implementation, and review steps concurrently, then ${leaveOpen ? 'verify every human handoff' : 'serialize the merges'}.
+**This run operates in slashdo \`/do:next --swarm=${n}\` mode.** The single-issue framing in the task body below is your PER-AGENT playbook, not the shape of the whole run: instead of claiming ONE issue, claim up to ${n} *mutually independent* open issues and run the claim, worktree, verification, implementation, and review steps concurrently, then ${outcome}.
 
 **Swarm is issues-mode only.** If the resolved work tracker is not a forge issue tracker (no claimable open issues), ignore this section entirely and run the normal single-issue flow below.
 
@@ -265,32 +284,74 @@ export function resolveSwarmBlock(promptTaskType, count, { leaveOpen = false } =
 2. From that queue pick up to ${n} issues that are **mutually independent** — no shared files/subsystems likely to collide on merge, no parent/child or dependency links; prefer issues that touch disjoint areas. **Under-fill is fine:** if fewer than ${n} independent issues exist, run a smaller swarm and say so. **If only ONE is eligible, just run the single-issue flow below and say so** — a one-agent swarm is pure overhead.
 3. **Keep each picked issue's \`model:\` / \`effort:\` labels.** Phase 1's listing already returns \`labels\` — carry them alongside the issue number, because they are what you route that issue's agent with in Phase B.
 
-## Phase B — Fan out (one subagent per picked issue)
-For EACH picked issue, spawn a subagent that runs the single-issue **Phases 2–6 below** for that one issue — claim (own \`claim/issue-<num>\` worktree + assignee + \`in-progress\` label) → verify → implement → run the LOCAL reviewers before anything is opened → changelog → open the ${pr} → run the ${pr}-side review gate ({reviewers}) — **but with NO merge and NO Phase 7 cleanup** (the orchestrator owns those; each agent opens its ${pr} the equivalent of \`--no-merge\`). ${forgeKey === 'gh' ? 'Require each worker’s successful Phase 2 marker read-back before it begins source edits. A worker that reports a yielded candidate returns the exact issue number and reason before it edits or pushes. Keep its checkout and tracker state for PortOS recovery, select a replacement from the verified eligible queue if one remains, and account for every yielded child alongside delivery outcomes. Report each retained checkout and its observed cleanup hold or pending reason in the completion summary.' : ''}
+${phases}
 
-**Dispatch each agent at ITS issue's recommended model and effort.** You are the orchestrator: choosing how each fan-out agent runs is your call, and a labeled issue already carries that answer. Name the model and effort you used for each issue in your final summary, so a mis-routed backlog is visible rather than silent.
-
-${DISPATCH_HINT_FANOUT_GUIDANCE}
-
-**Each fan-out agent gets its OWN scratch subdirectory — the scratchpad root is off-limits.** Every agent in this run shares one session scratchpad path, and every agent runs these byte-identical instructions, so left to themselves two agents pick the same obvious filename (\`pr-body.md\`) and silently clobber each other — last writer wins, the command still exits 0, and the wrong text lands on the wrong ${pr}. So: **each fan-out agent writes ALL temp files under \`<scratchpad>/issue-<num>/\` (its own issue number), and NEVER writes to the scratchpad root** (the root stays the orchestrator's). That covers ${pr} body drafts, review notes, diff dumps, test output — every scratch artifact, not just the body file. Create the directory before first use (\`mkdir -p\`). Filenames inside it may be as obvious as you like; the directory is what makes them unique. **If your environment gives you no scratchpad path at all**, use \`$(mktemp -d)/issue-<num>\` instead — never a path inside the source repo or inside your worktree, where it would show up as untracked cruft or get swept into a commit.${leaveOpen ? '' : ' After Phase 7, the orchestrator deletes the `mktemp -d` scratch root it created for this run, and only that root.'}
-
-**Verify the ${pr} body's issue trailer after create AND after every edit.** The ${pr}-body flow is create-then-edit — the file is written once, then re-read minutes later during the review loop — which is a wide window for a stale or foreign body to land. Belt to the namespacing's braces: immediately after \`create\` and after each body \`edit\`, re-read the published body with \`${bodyCmd}\` — **note it takes no number: both CLIs resolve the ${pr} from your checked-out \`claim/issue-<num>\` branch, and passing an ISSUE number where a ${pr} number belongs is how you end up reading (and then "correcting") someone else's ${pr}** — and confirm the body carries this agent's own trailer. A full-scope ship MUST carry \`Closes #<num>\` for this issue; \`Refs #<num>\` is permitted ONLY for a deliberate earlier slice whose body lists the Remaining scope; the orchestrator's Phase 7 ships the rest under the same claim. If it does not, rewrite the body from this agent's own scratch file and re-verify. **Cap this at 2 rewrites:** if the trailer still doesn't match, the scratch file itself is suspect — re-derive the body from your own branch's commits/diff for one final attempt, and if that also fails, STOP, leave the ${pr} open, and say so in the result you hand back. Never loop on it: Phase C waits for every agent to finish, so one agent stuck re-publishing blocks the whole batch's merges. And never assume a zero exit code means the right body was published.
-
-${leaveOpen ? `## Phase C — Verify open handoffs (orchestrator, after all agents finish)
-Check required CI on each exact published head in parallel. Leave every ${pr} open, report its URL, head, review and CI state, and retain the issue, claim markers, worktree and branch.` : `## Phase C — Serialize only the merge instant (orchestrator, after all agents finish)
-Check readiness and **required** CI CONCURRENTLY for each exact published head. Re-sync only for an actual conflict or an enforced up-to-date requirement. After a resync, run the repository's validation (including pregate where required), push, and wait for required CI and applicable approvals on the new head. An unresolved failure, review block or conflict leaves that ${pr} OPEN and recorded — move to the next.
-
-Only the parent merges, ONE AT A TIME. Re-read each ${pr} and confirm its head still equals the CI-verified SHA and that it remains open, ready and eligible under the forge's rules. Merge through the forge with \`${mergeCmd} ${mergePin}\`. Return that ${pr} to the parallel readiness checks if the head changed, the forge reports a conflict, or the forge requires a fresher base. A base advance by itself needs no resync. Record other refusals and leave the affected ${pr} open. Confirm the provider reports MERGED before advancing the merge queue. A pending forge queue entry is not delivery. After all merges, run Phase 7 cleanup once per merged worktree.
-
-${forgeKey === 'gh' ? MANAGED_WORKTREE_CLEANUP_CONTRACT : ''}`}
-
-**Then — orchestrator only, ALWAYS, even though swarm work ships via ${pr}s with no working-tree change — write the completion sentinel** described in the **Completion Workflow** section below (write it at the EXACT sentinel path that section gives you — the filename carries your agent id — with a short run summary of the issues claimed, their ${pr}s, and the ${leaveOpen ? 'handoff' : 'merge'} outcomes). Skip the \`/simplify\` and push/${pr} steps of that workflow (each fan-out agent already ran them), but the sentinel write is NOT optional: it is the ONLY signal that marks this CoS task complete and hands the orchestrator's summary back. A swarm run that ends without the sentinel leaves the task hanging as if it never finished.
+**Then — orchestrator only, ALWAYS, even though swarm work ships via ${pr}s with no working-tree change — write the completion sentinel** described in the **Completion Workflow** section below (write it at the EXACT sentinel path that section gives you — the filename carries your agent id — with a short run summary of the issues claimed, their ${pr}s, and the ${leaveOpen ? 'handoff' : 'merge'} outcomes). Skip the \`/simplify\` and push/${pr} steps of that workflow (${singlePr ? `the combined ${pr} already ran them` : 'each fan-out agent already ran them'}), but the sentinel write is NOT optional: it is the ONLY signal that marks this CoS task complete and hands the orchestrator's summary back. A swarm run that ends without the sentinel leaves the task hanging as if it never finished.
 
 Everything not covered above (claim mechanics, branch naming, verify/skip rules, implement conventions, ${pr} body, review loop) is exactly the single-issue flow documented below.
 
 ---
 
 `;
+}
+
+function swarmYieldRule(forgeKey) {
+  return forgeKey === 'gh' ? ' Require each worker’s successful Phase 2 marker read-back before it begins source edits. A worker that reports a yielded candidate returns the exact issue number and reason before it edits or pushes. Keep its checkout and tracker state for PortOS recovery, select a replacement from the verified eligible queue if one remains, and account for every yielded child alongside delivery outcomes. Report each retained checkout and its observed cleanup hold or pending reason in the completion summary.' : '';
+}
+
+function swarmDispatchAndScratch(pr, { leaveOpen, scratchCleanup }) {
+  return `**Dispatch each agent at ITS issue's recommended model and effort.** You are the orchestrator: choosing how each fan-out agent runs is your call, and a labeled issue already carries that answer. Name the model and effort you used for each issue in your final summary, so a mis-routed backlog is visible rather than silent.
+
+${DISPATCH_HINT_FANOUT_GUIDANCE}
+
+**Each fan-out agent gets its OWN scratch subdirectory — the scratchpad root is off-limits.** Every agent in this run shares one session scratchpad path, and every agent runs these byte-identical instructions, so left to themselves two agents pick the same obvious filename (\`pr-body.md\`) and silently clobber each other — last writer wins, the command still exits 0, and the wrong text lands on the wrong ${pr}. So: **each fan-out agent writes ALL temp files under \`<scratchpad>/issue-<num>/\` (its own issue number), and NEVER writes to the scratchpad root** (the root stays the orchestrator's). That covers ${pr} body drafts, review notes, diff dumps, test output — every scratch artifact, not just the body file. Create the directory before first use (\`mkdir -p\`). Filenames inside it may be as obvious as you like; the directory is what makes them unique. **If your environment gives you no scratchpad path at all**, use \`$(mktemp -d)/issue-<num>\` instead — never a path inside the source repo or inside your worktree, where it would show up as untracked cruft or get swept into a commit.${leaveOpen ? '' : ` ${scratchCleanup}`}`;
+}
+
+function perIssuePhases(forgeKey, { pr, mergeCmd, mergePin, bodyCmd }, { leaveOpen }) {
+  const steps = `claim (own \`claim/issue-<num>\` worktree + assignee + \`in-progress\` label) → verify → implement → run the LOCAL reviewers before anything is opened → changelog → open the ${pr} → run the ${pr}-side review gate ({reviewers})`;
+  const fanOut = leaveOpen
+    ? `**Phases 2–6 below** for that one issue — ${steps} — **but with NO merge and NO Phase 7 cleanup** (this run hands every ${pr} to a human; each agent opens its ${pr} the equivalent of \`--no-merge\`).`
+    : `**Phases 2–7 below** for that one issue — ${steps} → merge it → clean up.`;
+  const childMerge = leaveOpen ? '' : `
+
+**Each child merges its own ${pr} the moment its configured review and required CI pass on the exact published head. It never waits for a sibling or for you.** Hand every child the merge sections of this prompt (merge authority and, when present, auto-merge). It merges through Phase 6, pinned to that head (\`${mergeCmd} ${mergePin}\` plus the merge method Phase 6 names), confirms the provider reports MERGED (a pending forge queue entry is not delivery), and runs Phase 7 for its own issue and worktree. A sibling that merges first only advances the base, and a base advance by itself needs no resync, new CI run or new review. Re-sync only for an actual conflict or an enforced up-to-date requirement: run the repository's validation (including pregate where required), push, and wait for required CI and applicable approvals on the new head. A refusal, an unresolved failure or a review block leaves that ${pr} OPEN, and the child hands back the reason.`;
+  return `## Phase B — Fan out (one subagent per picked issue)
+For EACH picked issue, spawn a subagent that runs the single-issue ${fanOut}${swarmYieldRule(forgeKey)}${childMerge}
+
+${swarmDispatchAndScratch(pr, { leaveOpen, scratchCleanup: 'After Phase 7, the orchestrator deletes the `mktemp -d` scratch root it created for this run, and only that root.' })}
+
+**Verify the ${pr} body's issue trailer after create AND after every edit.** The ${pr}-body flow is create-then-edit — the file is written once, then re-read minutes later during the review loop — which is a wide window for a stale or foreign body to land. Belt to the namespacing's braces: immediately after \`create\` and after each body \`edit\`, re-read the published body with \`${bodyCmd}\` — **note it takes no number: both CLIs resolve the ${pr} from your checked-out \`claim/issue-<num>\` branch, and passing an ISSUE number where a ${pr} number belongs is how you end up reading (and then "correcting") someone else's ${pr}** — and confirm the body carries this agent's own trailer. A full-scope ship MUST carry \`Closes #<num>\` for this issue; \`Refs #<num>\` is permitted ONLY for a deliberate earlier slice whose body lists the Remaining scope; Phase 7 ships the rest under the same claim. If it does not, rewrite the body from this agent's own scratch file and re-verify. **Cap this at 2 rewrites:** if the trailer still doesn't match, the scratch file itself is suspect — re-derive the body from your own branch's commits/diff for one final attempt, and if that also fails, STOP, leave the ${pr} open, and say so in the result you hand back. Never loop on it: the run ends only when every agent has returned, so one agent stuck re-publishing keeps the whole run open. And never assume a zero exit code means the right body was published.
+
+${leaveOpen ? `## Phase C — Verify open handoffs (orchestrator, after all agents finish)
+Check required CI on each exact published head in parallel. Leave every ${pr} open, report its URL, head, review and CI state, and retain the issue, claim markers, worktree and branch.` : `## Phase C — Account for every child (orchestrator, as each one returns)
+Never ask a finished child to hold its merge for another. When a child hands back an open ${pr}, finish that one from its own claim worktree at the first unfinished step of Phases 6–7; if the blocker stays, leave the ${pr} open and record it. Once every child has returned, confirm the provider reports MERGED for each ${pr} reported as merged, and that Phase 7 ran once per merged worktree.
+
+${forgeKey === 'gh' ? MANAGED_WORKTREE_CLEANUP_CONTRACT : ''}`}`;
+}
+
+function singlePrPhases(forgeKey, { pr, mergeCmd, mergePin, bodyCmd }, { leaveOpen }) {
+  return `## Phase B — Fan out (one subagent per picked issue, local work only)
+For EACH picked issue, spawn a subagent that runs the single-issue **Phases 2–5 below** for that one issue — claim (own \`claim/issue-<num>\` worktree + assignee + \`in-progress\` label) → verify → implement → changelog → run the LOCAL reviewers — and commits every change on its \`claim/issue-<num>\` branch, **but does NOT push, open a ${pr}, run the ${pr}-side review, merge, or run Phase 7** (this run ships ONE combined ${pr}, which the orchestrator owns). A child that would release its issue in Phase 3 still does so. Each child hands back its issue number, branch, final commit SHA, the files it changed, and a two-to-four line summary for the combined ${pr} body, or the reason it stopped.${swarmYieldRule(forgeKey)}
+
+${swarmDispatchAndScratch(pr, { leaveOpen, scratchCleanup: 'After the combined merge and Phase 7, the orchestrator deletes the `mktemp -d` scratch root it created for this run, and only that root.' })}
+
+## Phase C — Integrate into one branch (orchestrator, after all agents finish)
+1. Take the children that finished with commits, in ascending issue order. Name the combined branch \`claim/batch-<num>-<num>…\` from those issue numbers. Bind it like any claim branch (the Claim ownership binding section, when present), create its own worktree from freshly fetched \`origin/<default>\` beside the children's claim worktrees, and bind again before working there. A batch with a single finished child skips the combined branch: ship that child through the single-issue Phases 6–7 from its own worktree.
+2. In the combined worktree, merge each child in order with \`git merge --no-ff --no-edit claim/issue-<num>\`. **Resolve conflicts locally:** read both issues and both diffs, keep both intents, run the affected tests, and commit the resolution. If a conflict cannot be resolved without dropping one issue's intended behavior, \`git merge --abort\` and leave that issue out of the combined branch. It stays bound and claimed, and Phase D step 5 ships it on its own. If no child ends up merged, publish nothing for the combined branch: remove its empty worktree and branch, release it, and go straight to Phase D step 5 for every child.
+3. Validate the combined HEAD per the repository docs (build, tests, pregate where required). Fix integration breaks with commits on the combined branch.
+4. **Always** run the single-issue Phase 5 local review in the combined worktree on the combined diff (\`git diff "origin/<default>...HEAD"\`), with the same budgets, status recording and publication rules, even when every merge was clean. That review receipt belongs to the combined ${pr}; the children's receipts do not carry over to it.
+
+## Phase D — Ship the one ${pr} (orchestrator)
+1. Push the combined branch and open ONE ${pr} for it. Title it for the batch. The body has one short section per included issue and one \`Closes #<num>\` line per included issue (\`Refs #<num>\` plus its Remaining scope only for a deliberate partial slice).
+2. After create AND after every body edit, read the body back from the combined worktree with \`${bodyCmd}\` (no number: the CLI resolves the ${pr} from the checked-out branch) and confirm one trailer for EVERY included issue. Cap this at 2 rewrites from your own scratch file, then re-derive the body once from the combined branch's commits; if it still fails, STOP and leave the ${pr} open.
+3. Run the single-issue Phase 6 review and CI steps for this ${pr}: the ${pr}-side review gate ({reviewers}), then required CI on the exact published head, recorded as \`CI_VERIFIED_HEAD\`. ${leaveOpen
+    ? `Leave the ${pr} open for human handoff. Report its URL, exact head, review and CI state, and retain every included issue's claim markers.`
+    : `Merge it with \`${mergeCmd} ${mergePin}\` and confirm the provider reports MERGED; a pending forge queue entry is not delivery. A refusal or unresolved block leaves the ${pr} OPEN and recorded.`}
+4. **Release the children.** Once the pushed combined head contains a child's final commit (\`git merge-base --is-ancestor <child-sha> "origin/claim/batch-…"\`), remove that child's worktree with \`git worktree remove <path>\` (never \`--force\`), delete its local branch, and release its branch with the release command from the Claim ownership binding section: its work is delivered through the combined branch, which stays bound, so this is the one exception to keeping unmerged branches bound. Never remove a child that was left out, failed, or is not contained.
+5. **Ship every child left out in Phase C on its own**, from its own worktree, through the single-issue Phases 6–7 under the same PR completion policy as the combined ${pr} (${leaveOpen ? 'left open for handoff once its configured review and CI pass' : 'merged once its configured review and CI pass'}). A child that cannot be published stays bound with its claim markers, and the completion summary reports it as unfinished.
+${leaveOpen ? '' : `6. Run Phase 7 once for the combined worktree, reconciling EVERY included issue (closed by its trailer, then unmarked).
+
+${forgeKey === 'gh' ? MANAGED_WORKTREE_CLEANUP_CONTRACT : ''}`}`;
 }
 
 /**

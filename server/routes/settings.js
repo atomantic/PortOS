@@ -8,6 +8,7 @@ import {
 } from '../lib/settingsValidation.js';
 import { settingsSlicePatchSchema, SETTINGS_SLICE_VALIDATORS, isKnownSettingsRoot, withoutRetiredSliceKeys } from '../lib/settingsSlices.js';
 import { getSettings, updateSettingsWith } from '../services/settings.js';
+import { PRIVATE_CREDENTIALS } from '../services/privateKeyStore.js';
 import { getAiAssignments, updateAiAssignment } from '../services/aiAssignments.js';
 import { assertAutofixerProvider } from '../services/provider/autofixerProvider.js';
 import { saveSubscriptionCosts } from '../services/subscriptionCosts.js';
@@ -28,10 +29,10 @@ import { ensureEidoverseHost } from '../services/eidoverse/eidoverseHost.js';
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';
 import { isAllowedPython } from '../lib/pythonSetup.js';
 import { CLOUD_IMAGE_GEN_MODES, CLOUD_VIDEO_GEN_MODES, HOSTED_MEDIA_BACKENDS, IMAGE_GEN_MODE } from '../lib/generationModes.js';
-import { isPlainObject } from '../lib/objects.js';
+import { isPlainObject, withoutPath } from '../lib/objects.js';
 import { resolveBackupConfig } from '../lib/backupConfig.js';
 import { requestHasHostControl } from '../lib/requestOrigin.js';
-import { projectVoiceClientConfig } from '../lib/voice/clientConfig.js';
+import { openSettings } from '../lib/settings/readAccess.js';
 import { storableAutoUpdateConfig, storableSoftwareAutoMaintenanceConfig } from '../lib/sharedSchemas.js';
 import { DEFAULT_UNTRUSTED_CONTENT_POLICY } from '../lib/untrustedContent.js';
 import { validateRequest } from '../lib/validateRequest.js';
@@ -102,44 +103,11 @@ const decorateBounds = (settings) => ({
   ...(settings.videoGen ? { videoGen: withParallelBounds(settings.videoGen, CLOUD_VIDEO_GEN_MODES) } : {}),
 });
 
-// Third-party API tokens that live OUTSIDE the `secrets.*` hierarchy but must
-// never be echoed to the client (#1821). The Settings UI reads only their
-// *presence* from dedicated status routes (`GET /api/image-gen/setup/hf-token-
-// status`, `GET /api/loras/auth/civitai` → `hasKey`), never the raw value here,
-// so stripping them is non-breaking. Sibling fields under each parent are
-// preserved; arrays are left untouched (a legacy/malformed `civitai: ['x']`
-// must not be spread into `{ '0': 'x' }`).
-const redactExternalTokens = (settings) => {
-  const next = { ...settings };
-  if (isPlainObject(next.imageGen)) {
-    const { hfToken, ...rest } = next.imageGen;
-    next.imageGen = rest;
-  }
-  if (isPlainObject(next.civitai)) {
-    const { apiKey, ...rest } = next.civitai;
-    next.civitai = rest;
-  }
-  if (isPlainObject(next.elevenlabs)) {
-    const { apiKey, ...rest } = next.elevenlabs;
-    next.elevenlabs = rest;
-  }
-  // fal.ai / reactor.inc video keys (#8997) — same write-only posture, but
-  // nested one level deeper (`videoGen.fal.apiKey` / `videoGen.reactor.apiKey`),
-  // since `hydratePrivateKeys` re-injects them into `settings.videoGen` on
-  // every read (privateKeyStore.js). The Settings UI reads only presence, via
-  // GET /api/settings/credentials.
-  if (isPlainObject(next.videoGen)) {
-    const videoGen = { ...next.videoGen };
-    for (const backend of VIDEO_GEN_API_KEY_BACKENDS) {
-      if (isPlainObject(videoGen[backend])) {
-        const { apiKey, ...rest } = videoGen[backend];
-        videoGen[backend] = rest;
-      }
-    }
-    next.videoGen = videoGen;
-  }
-  return next;
-};
+// Every read of the settings fills in the saved private keys (`hydratePrivateKeys`), so every response takes them out
+// again by the same registry (#1821, #8997). The client learns only whether a key is saved, from
+// GET /api/settings/credentials.
+const withoutPrivateKeys = (settings) => PRIVATE_CREDENTIALS
+  .reduce((next, { settingsPath }) => withoutPath(next, settingsPath.split('.')), settings);
 
 // Write-only tokens two levels down (`videoGen.<backend>.apiKey`, #8997) that
 // the one-level slice merge cannot keep: an incoming `videoGen.fal` object
@@ -198,64 +166,18 @@ const projectEffectiveSoftwareAutoMaintenance = (safe) => ({
 
 // Single sanitizer every settings response (GET load + PUT save) runs through,
 // so a leak can't reappear on one path after being closed on the other: strip
-// the top-level `secrets` hierarchy, redact external tokens (#1821), decorate
+// the top-level `secrets` hierarchy, remove the saved private keys, decorate
 // server-authoritative bounds, then resolve the sparse backup schedule.
 const sanitizeSettingsForResponse = (settings) => {
   // The reservation settings are read through the operator-only system route.
   const { secrets, gpuQuietHours: _ignoredGpuQuietHours, ...safe } = settings;
-  return projectEffectiveSoftwareAutoMaintenance(projectEffectiveAutoUpdate(projectEffectiveBackup(decorateBounds(redactExternalTokens(safe)))));
-};
-
-// Fields a password-free remote caller must not read (#23950): the home location,
-// the private Telegram chat, host filesystem paths (backup, skills, image-gen
-// CLIs, the local-LLM launch lines, the MortalLoom store), host commands (provider
-// credential bootstraps, the autofixer verify command), the operator's message
-// templates, the Privacy Center recheck posture, and private repo/cloud-project
-// identifiers (#24422). The operator's own UI reads them in full.
-const omitKeys = (object, keys) => Object.fromEntries(Object.entries(object).filter(([key]) => !keys.includes(key)));
-const LOCAL_LLM_LAUNCH_PATH_KEYS = ['model', 'draftModel', 'projector'];
-
-const withoutHostDetails = (safe) => {
-  const next = { ...safe };
-  delete next.location;
-  delete next.credentialBootstraps;
-  delete next.privacy;
-  if (isPlainObject(next.mortalloom)) next.mortalloom = omitKeys(next.mortalloom, ['path']);
-  if (isPlainObject(next.autofixer)) next.autofixer = omitKeys(next.autofixer, ['verifyCommand']);
-  if (isPlainObject(next.messages)) next.messages = omitKeys(next.messages, ['replyTemplate', 'forwardTemplate']);
-  if (isPlainObject(next.videoGen?.google)) next.videoGen = { ...next.videoGen, google: omitKeys(next.videoGen.google, ['projectId']) };
-  if (isPlainObject(next.instanceFeatures?.eidoverse)) {
-    next.instanceFeatures = { ...next.instanceFeatures, eidoverse: omitKeys(next.instanceFeatures.eidoverse, ['worldsRepoUrl']) };
-  }
-  if (isPlainObject(next.telegram)) next.telegram = omitKeys(next.telegram, ['chatId']);
-  if (isPlainObject(next.backup)) next.backup = omitKeys(next.backup, ['destPath', 'excludePaths']);
-  if (isPlainObject(next.skills)) next.skills = omitKeys(next.skills, ['externalDirs']);
-  if (isPlainObject(next.imageGen)) {
-    const imageGen = { ...next.imageGen };
-    if (isPlainObject(imageGen.local)) imageGen.local = omitKeys(imageGen.local, ['pythonPath']);
-    if (isPlainObject(imageGen.codex)) imageGen.codex = omitKeys(imageGen.codex, ['codexPath']);
-    if (isPlainObject(imageGen.grok)) imageGen.grok = omitKeys(imageGen.grok, ['grokPath']);
-    if (isPlainObject(imageGen.agy)) imageGen.agy = omitKeys(imageGen.agy, ['agyPath']);
-    next.imageGen = imageGen;
-  }
-  if (isPlainObject(next.localLlm)) {
-    const localLlm = { ...next.localLlm };
-    for (const runtime of ['llama', 'mtplx', 'slotstream']) {
-      if (isPlainObject(localLlm[runtime]?.launch)) {
-        localLlm[runtime] = { ...localLlm[runtime], launch: omitKeys(localLlm[runtime].launch, LOCAL_LLM_LAUNCH_PATH_KEYS) };
-      }
-    }
-    next.localLlm = localLlm;
-  }
-  if (next.voice != null) next.voice = projectVoiceClientConfig(next.voice);
-  return next;
+  return projectEffectiveSoftwareAutoMaintenance(projectEffectiveAutoUpdate(projectEffectiveBackup(decorateBounds(withoutPrivateKeys(safe)))));
 };
 
 // GET /api/settings
 router.get('/', asyncHandler(async (req, res) => {
-  let safe = sanitizeSettingsForResponse(await getSettings());
-  if (!requestHasHostControl(req)) safe = withoutHostDetails(safe);
-  res.set('Cache-Control', 'private, no-store').json(safe);
+  const safe = sanitizeSettingsForResponse(await getSettings());
+  res.set('Cache-Control', 'private, no-store').json(requestHasHostControl(req) ? safe : openSettings(safe));
 }));
 
 // GET /api/settings/media-share-candidates
@@ -350,13 +272,16 @@ async function reconcileDockerContainmentOnToggle(enabled) {
     .catch((err) => console.error(`❌ Docker containment reconcile (feature-toggle) failed: ${err.message}`));
 }
 
-// Rigging's runtime is software PortOS installs and removes itself: turning the
-// feature on starts the install job, turning it off removes the PortOS-owned runtime.
-async function reconcileRiggingOnToggle(enabled) {
-  const [{ reconcileRiggingRuntime }, { getIo }] = await Promise.all([
-    import('../services/rigging/runtimeInstall.js'), import('../services/socketIo.js'),
-  ]);
-  await reconcileRiggingRuntime({ io: getIo(), enabled });
+// Features whose software PortOS installs and removes itself: turning one on starts its
+// install job, turning it off removes what PortOS installed. Only an explicit on/off acts.
+const SOFTWARE_FEATURE_RECONCILERS = {
+  rigging: async () => (await import('../services/rigging/runtimeInstall.js')).reconcileRiggingRuntime,
+  facetime: async () => (await import('../services/voice/facetimeInstall.js')).reconcileFaceTimeSoftware,
+};
+
+async function reconcileSoftwareOnToggle(featureId, enabled) {
+  const [reconcile, { getIo }] = await Promise.all([SOFTWARE_FEATURE_RECONCILERS[featureId](), import('../services/socketIo.js')]);
+  await reconcile({ io: getIo(), enabled });
 }
 
 // PUT /api/settings/features/:featureId
@@ -370,7 +295,9 @@ router.put('/features/:featureId', asyncHandler(async (req, res) => {
   if (featureId === 'docker-containment') {
     await reconcileDockerContainmentOnToggle(result.features.find((feature) => feature.id === 'docker-containment')?.enabled === true);
   }
-  if (featureId === 'rigging') await reconcileRiggingOnToggle(result.features.find((feature) => feature.id === 'rigging')?.enabled === true);
+  if (SOFTWARE_FEATURE_RECONCILERS[featureId]) {
+    await reconcileSoftwareOnToggle(featureId, result.features.find((feature) => feature.id === featureId)?.enabled === true);
+  }
   res.json(result);
 }));
 
@@ -532,7 +459,7 @@ const saveSettingsPatch = async (body, slicePatch) => {
   // writes), which keep the `'system'` default in the operator-action ledger (#5594).
   let settingsPatch = initialSettingsPatch;
   let previousItermFeature;
-  let previousRiggingFeature;
+  let previousSoftwareFeatures = {};
   let previousDockerContainmentEnabled;
   let merged = await updateSettingsWith(async (current) => {
     // Read inside the queue, against the freshest persisted snapshot — a stale pre-image here could
@@ -548,7 +475,8 @@ const saveSettingsPatch = async (body, slicePatch) => {
       settingsPatch = { [root]: child ? { ...parent, [child]: updated } : updated };
     }
     previousItermFeature = current?.instanceFeatures?.iterm?.enabled;
-    previousRiggingFeature = current?.instanceFeatures?.rigging?.enabled;
+    previousSoftwareFeatures = Object.fromEntries(Object.keys(SOFTWARE_FEATURE_RECONCILERS)
+      .map((id) => [id, current?.instanceFeatures?.[id]?.enabled]));
     previousDockerContainmentEnabled = current?.instanceFeatures?.['docker-containment']?.enabled === true;
     const next = mergeSlices(current, settingsPatch);
     if (next.codeReview !== undefined) next.codeReview = withoutRetiredSliceKeys('codeReview', next.codeReview);
@@ -575,11 +503,11 @@ const saveSettingsPatch = async (body, slicePatch) => {
   if (nextDockerContainmentEnabled !== previousDockerContainmentEnabled) {
     await reconcileDockerContainmentOnToggle(nextDockerContainmentEnabled);
   }
-  // Rigging installs or removes its runtime only on an explicit on/off; a return to
+  // Software features install or remove only on an explicit on/off; a return to
   // "inherit" leaves the machine alone.
-  const nextRiggingFeature = merged?.instanceFeatures?.rigging?.enabled;
-  if (typeof nextRiggingFeature === 'boolean' && nextRiggingFeature !== previousRiggingFeature) {
-    await reconcileRiggingOnToggle(nextRiggingFeature);
+  for (const featureId of Object.keys(SOFTWARE_FEATURE_RECONCILERS)) {
+    const next = merged?.instanceFeatures?.[featureId]?.enabled;
+    if (typeof next === 'boolean' && next !== previousSoftwareFeatures[featureId]) await reconcileSoftwareOnToggle(featureId, next);
   }
   if (subscriptionCostsPatch !== undefined) {
     const costs = await saveSubscriptionCosts(subscriptionCostsPatch, { actor: 'user' });

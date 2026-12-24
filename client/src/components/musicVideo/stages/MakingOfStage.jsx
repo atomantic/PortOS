@@ -322,7 +322,7 @@ export default function MakingOfStage({ board }) {
                 <button key={tag} type="button" aria-pressed={active}
                   onClick={() => setTagFilter(active ? '' : tag)}
                   className={`${chipCls} ${active ? 'border-port-accent bg-port-accent/15 text-port-accent' : 'border-port-border text-port-text-muted hover:text-port-text'}`}>
-                  #{tag} <span className="opacity-70">{formatCount(count)}</span>
+                  #{tag} {formatCount(count)}
                 </button>
               );
             })}

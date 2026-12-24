@@ -51,6 +51,7 @@ const CREDENTIAL_SOURCE_COPY = {
   settings: 'Key stored on this service',
   env: 'Key read from the environment',
   'env-file': 'Key read from the install .env',
+  'env-file-unread': 'A key is in .env, but this feature does not read it from there. Save it here.',
   cli: 'Signed in through the harness',
   config: 'Supplied by a bootstrap wrapper at spawn',
   none: 'No key',
@@ -166,7 +167,7 @@ function ServiceCard({
 
           <div className="text-xs text-gray-400 flex flex-wrap items-center gap-2">
             <span>{CREDENTIAL_SOURCE_COPY[service.credentialSource] || service.credentialSource}</span>
-            {definition?.keyUrl && service.credentialSource === 'none' && (
+            {definition?.keyUrl && ['none', 'env-file-unread'].includes(service.credentialSource) && (
               <a href={definition.keyUrl} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-port-accent hover:underline">
                 Get a key <ExternalLink className="w-3 h-3" aria-hidden="true" />
               </a>

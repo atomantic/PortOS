@@ -275,7 +275,9 @@ export async function runFinalRenderJob({ projectId, project, options = {}, perm
   // partial a restart mid-encode leaves behind.
   try {
     await updateProject(projectId, {
-      status: 'rendering', renderingOn, renderAudioRevision: job.audioRevision, renderPartialFilename: filename, renderError: null, ...pipeline.mark,
+      status: 'rendering', renderingOn, renderAudioRevision: job.audioRevision, renderPartialFilename: filename, renderError: null,
+      // A new render replaces any resume still waiting; only a resumable pipeline's mark sets one.
+      renderResume: null, ...pipeline.mark,
     }).catch((err) => noteWriteFailure('rendering', err));
     console.log(`🎬 Rendering${tag} music video [${short}]: project=${projectId.slice(0, 8)} ${pipeline.summary}`);
   } catch (err) {

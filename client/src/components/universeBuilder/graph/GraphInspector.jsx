@@ -64,7 +64,7 @@ function GapsPanel({ gaps, category, onCategoryChange, counts, onPick, onClose }
                 : 'bg-transparent text-gray-400 border-port-border'
             }`}
           >
-            {c.label} <span className="opacity-70">{counts[c.id] || 0}</span>
+            {c.label} {counts[c.id] || 0}
           </button>
         ))}
       </div>

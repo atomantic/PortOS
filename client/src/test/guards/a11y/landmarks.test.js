@@ -7,6 +7,7 @@ import { join } from 'path';
 import { CLIENT_ROOT, findButtonBody, trackedJsxFiles, trackedSourceFiles, maskedSourceOf, rawSourceOf, forEachOpeningTag, lineOf } from '../../a11yScanCore.js';
 import { attributeValue, normalizedAttributeValue, maskComments } from '../../a11yScanNames.js';
 import {
+  chattyLiveRegions,
   guardExpressionBefore,
   JUSTIFIED_SILENT_ERROR_RENDERS,
   JUSTIFIED_SILENT_LOADER_RENDERS,
@@ -421,6 +422,26 @@ describe('a11y conventions: landmarks', () => {
       }
     }
     expect(offenders, `Inline <Loader2> outside a live region — use <InlineStatus> (or wrap in role="status" with aria-hidden="true" on the icon) so screen readers announce loading states (WCAG 4.1.3):\n${offenders.join('\n')}`).toEqual([]);
+  });
+
+  it('keeps moving numbers and the Cancel button of a job out of its live region (#25936)', () => {
+    const flags = (src) => [...chattyLiveRegions(src)].length > 0;
+    expect(flags('<p role="status">Separating {percent}%</p>')).toBe(true);
+    expect(flags('<InlineStatus>{`Step ${job.step} of ${job.total}`}</InlineStatus>')).toBe(true);
+    expect(flags('const line = `Loading ${percent}%`;\n<p role="status">{line}</p>')).toBe(true);
+    expect(flags('<div role="status">Recording <span>{elapsed}</span></div>')).toBe(true);
+    expect(flags('<div role="status">Working <button onClick={cancel}>Cancel</button></div>')).toBe(true);
+    expect(flags('<div><span role="status">Separating</span> {percent}% <button onClick={cancel}>Cancel</button></div>')).toBe(false);
+    expect(flags('<div role="status"><ProgressBar percent={percent} valueText={`${percent}%`} label="Bounce" /> Bouncing…</div>')).toBe(false);
+    expect(flags('<p role="status">Verified {result.verified} of {result.total}</p>')).toBe(false);
+    expect(flags('<p role="status">Could not load. <button onClick={load}>Retry</button></p>')).toBe(false);
+
+    const offenders = [];
+    for (const file of trackedJsxFiles()) {
+      const src = maskedSourceOf(file);
+      for (const node of chattyLiveRegions(src)) offenders.push(`${file}:${lineOf(src, node.index)}`);
+    }
+    expect(offenders, `A live region is read again on every change. Keep percents, step counts, elapsed times and Cancel or Stop buttons outside it: use <JobProgress> or <JobStage> from ui/JobProgress.jsx:\n${offenders.join('\n')}`).toEqual([]);
   });
 
   it('keeps interactive elements out of a CollapsibleSection label (#9165)', () => {

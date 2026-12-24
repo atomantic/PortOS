@@ -4,6 +4,7 @@ import DashboardViewMenu from '../components/dashboard/DashboardViewMenu';
 import LayoutPicker from '../components/dashboard/LayoutPicker';
 import DashboardGrid, { readingOrderIds, reconcileGrid, synthesizeGrid } from '../components/dashboard/DashboardGrid.jsx';
 import { lazyWithReload } from '../lib/lazyWithReload';
+import useSwapFocus from '../hooks/useSwapFocus.js';
 
 // Keep the layout editor modal and dock workspace out of the default grid
 // dashboard chunk until the user opens layout editing or switches to dock view.
@@ -87,6 +88,7 @@ export default function Dashboard() {
   // in-flight grid snapshot the user can Save/Cancel without touching the
   // server until they commit.
   const [editingGrid, setEditingGrid] = useState(false);
+  const arrangeRef = useSwapFocus(editingGrid);
   const [draftGrid, setDraftGrid] = useState(null);
   const [savingGrid, setSavingGrid] = useState(false);
   // Grid as it stood when Arrange began, so a drag that lands back where it
@@ -453,6 +455,7 @@ export default function Dashboard() {
               {showDock && visibleWidgets.length > 0 && <div ref={setDockMenuHost} />}
               {layoutsConfirmed && !editingGrid && !showDock && activeLayout && visibleWidgets.length > 0 && (
                 <button
+                  ref={arrangeRef}
                   type="button"
                   onClick={startGridEdit}
                   className="port-studio-btn"
@@ -465,6 +468,7 @@ export default function Dashboard() {
               {editingGrid && (
                 <>
                   <button
+                    ref={arrangeRef}
                     type="button"
                     onClick={cancelGridEdit}
                     disabled={savingGrid}

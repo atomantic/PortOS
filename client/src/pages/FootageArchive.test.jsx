@@ -93,5 +93,6 @@ it('queues a single clip for local storage instead of starting a browser downloa
   renderPage();
   await user.click(await screen.findByRole('button', { name: 'Save to archive' }));
   expect(api.startFootageSync).toHaveBeenCalledWith('video', shot.id, { silent: true });
-  expect(await screen.findByText('Saving videos: 0 / 1 checked')).toBeVisible();
+  expect(await screen.findByText('0 / 1 checked')).toBeVisible();
+  expect(screen.getByText('Saving videos…').closest('[role="status"]')).toHaveTextContent(/^Saving videos…$/);
 });

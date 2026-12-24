@@ -2,6 +2,7 @@ import { useRef, useState } from 'react';
 import { Copy, FolderInput, ShieldCheck, Star, StarOff, Trash2, X } from '../icons';
 import ShareToButton from '../sharing/ShareToButton';
 import ConfirmButtonPair from '../ui/ConfirmButtonPair';
+import JobProgress from '../ui/JobProgress.jsx';
 import BulkTargetPicker from './BulkTargetPicker';
 
 export default function CollectionSelectToolbar({
@@ -126,18 +127,9 @@ export default function CollectionSelectToolbar({
           </button>
         )}
         {verifying && (
-          <>
-            <span role="status" className="text-[11px] text-gray-400">
-              Verifying {verifyProgress.current} of {verifyProgress.total}…
-            </span>
-            <button
-              type="button"
-              onClick={cancelVerify}
-              className="px-2 py-1 text-[11px] pointer-coarse:min-h-11 border border-port-border text-gray-300 hover:text-white hover:bg-port-border/50 rounded"
-            >
-              Cancel verification
-            </button>
-          </>
+          <JobProgress className="text-[11px] text-gray-400" icon={null} label="Verifying…" detail={`${verifyProgress.current} of ${verifyProgress.total}`}
+            onCancel={cancelVerify} cancelLabel="Cancel verification"
+            cancelClassName="px-2 py-1 text-[11px] pointer-coarse:min-h-11 border border-port-border text-gray-300 hover:text-white hover:bg-port-border/50 rounded" />
         )}
         <button
           type="button"

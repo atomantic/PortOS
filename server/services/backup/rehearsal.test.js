@@ -122,7 +122,7 @@ describe('snapshot restore rehearsal', () => {
     expect(report).toMatchObject({
       snapshotId: id, status: 'passed', cleanupStatus: 'cleaned', sampledCount: 30, totalManifestFiles: 30,
       checks: { manifest: 'passed', dbReplay: 'passed', schemaSmoke: 'passed', assetSample: 'passed', rsyncDryRun: 'passed' },
-      rowCounts: { memories: 1, memory_links: 0 }, excludedTableData: ['restore_receipts', 'media_assets'],
+      rowCounts: { memories: 1, memory_links: 0 }, excludedTableData: ['restore_receipts', 'media_assets', 'conversation_text'],
       excludedDirs: expect.arrayContaining(['/browser-profile/']),
       warnings: [expect.objectContaining({ code: 'legacy_exclusions' })],
     });

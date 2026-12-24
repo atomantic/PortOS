@@ -7,6 +7,7 @@ import CodeAnimationCodeScore from './CodeAnimationCodeScore';
 import toast from '../ui/Toast';
 import ModelInputPreview from '../media/ModelInputPreview';
 import ListLoadError from '../ui/ListLoadError';
+import { JobStage } from '../ui/JobProgress.jsx';
 import useListResource from '../../hooks/useListResource';
 import useMediaJobProgress from '../../hooks/useMediaJobProgress';
 import { useModelInputPreview } from '../../hooks/useModelInputPreview';
@@ -213,9 +214,9 @@ export default function CodeAnimationSoundtrack({ job, jobId, soundtrack, audioU
         </>
       )}
       {live && (
-        <div className="space-y-1" role="status" aria-label="Soundtrack progress">
+        <div className="space-y-1">
           <ProgressBar percent={percent} label="Soundtrack rendering progress" track="border" />
-          <p className="text-xs text-gray-500">{progress.statusMsg || (progress.status === 'running' ? 'Rendering…' : 'Waiting in the audio queue…')}</p>
+          <p className="text-xs text-gray-500"><JobStage icon={null} label={progress.statusMsg || (progress.status === 'running' ? 'Rendering…' : 'Waiting in the audio queue…')} /></p>
         </div>
       )}
       {mode === 'model' && progress.status === 'failed' && (

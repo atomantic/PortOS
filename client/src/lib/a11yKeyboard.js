@@ -305,6 +305,20 @@ export const passPointerFocusProps = {
 };
 
 /**
+ * Give focus back to the control that opened a menu. After a mouse press on a `passPointerFocusProps` surface only Tab's
+ * place moves there: the page keeps Space, which would otherwise open the menu again.
+ * @param {{ focus: () => void } | null | undefined} control
+ */
+export function returnFocus(control) {
+  control?.focus();
+  const focused = document.activeElement;
+  if (!pointerSurface?.contains(focused)) return;
+  focused.blur();
+  pointerFocusSuppressed = focused;
+  pointerPassed = focused;
+}
+
+/**
  * The control a pointer press last kept focus off, if still in the document; focus restoration reads it when nothing is focused.
  * `passed` is true on a `passPointerFocusProps` surface, which wants its keys back afterwards.
  * @returns {{ control: Element | null, passed: boolean }}

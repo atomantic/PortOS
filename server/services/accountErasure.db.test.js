@@ -13,7 +13,8 @@ import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../lib/m
 import { requireDbOrSkip } from '../lib/dbTestGate.js';
 import * as humanActivity from './humanActivity.js';
 import * as tribe from './tribe.js';
-import { purgeConversation, encodeChatKey } from './imessageManage.js';
+import { deleteEvent, purgeConversation, encodeChatKey } from './imessageManage.js';
+import { createDraft, deleteErasedOutreachDrafts, listDrafts } from './messageDrafts.js';
 import { logMessageTouchpoints, recordMessageActivity } from './messageSync.js';
 
 vi.mock('../lib/fileUtils.js', async original => makePathsProxy(await original(), {
@@ -42,14 +43,15 @@ const CAL_B = `cal-b-${nonce}`;
 const CHAT_A = `chat-a;${nonce}`;
 const CHAT_B = `chat-b;${nonce}`;
 const SYNCED = `chat-${nonce}`;
-const SOURCES = [`mail-${nonce}`, `calendar-${nonce}`, SYNCED];
+const DRAFTED = `drafted-${nonce}`;
+const SOURCES = [`mail-${nonce}`, `calendar-${nonce}`, SYNCED, DRAFTED];
 const IMESSAGE = 'imessage'; // purgeConversation is scoped to the real source; chat guids carry the nonce
 const personIds = [];
 const PERSON_EMAIL = `p-${nonce}@example.com`;
 
 afterAll(async () => {
   if (!dbReady) return;
-  await query('DELETE FROM human_activity_events WHERE source = ANY($1::text[]) OR metadata->>\'chatGuid\' = ANY($2::text[])', [SOURCES, [CHAT_A, CHAT_B]]).catch(() => {});
+  await query('DELETE FROM human_activity_events WHERE source = ANY($1::text[]) OR metadata->>\'chatGuid\' = ANY($2::text[])', [SOURCES, [CHAT_A, CHAT_B, `chat-drafts;${nonce}`]]).catch(() => {});
   await query('DELETE FROM human_activity_sync_floors WHERE source = $1', [SYNCED]).catch(() => {});
   if (personIds.length) {
     await query('DELETE FROM tribe_people WHERE id = ANY($1::uuid[])', [personIds]).catch(() => {});
@@ -248,7 +250,7 @@ describe.skipIf(!runDb)('derived-data erasure (#12984)', () => {
         calendarEventIds: ['evt-legacy-off', 'evt-shared'],
       });
 
-      expect(haDeleted).toEqual({ deleted: 1 });
+      expect(haDeleted).toEqual({ deleted: 1, days: ['2026-07-04'] });
       expect(tpDeleted.touchpoints).toBe(2);
       expect(tpDeleted.auditRows).toBeGreaterThanOrEqual(2);
 
@@ -275,6 +277,43 @@ describe.skipIf(!runDb)('derived-data erasure (#12984)', () => {
     expect(await chatEvents(CHAT_A)).toBe(0);
     expect(await chatEvents(CHAT_B)).toBe(1);
     expect(await auditRows()).toBe(0);
+  });
+
+  it('deletes the outreach drafts of a conversation with its last event, and no other draft (#26121)', async () => {
+    const chat = `chat-drafts;${nonce}`;
+    const event = (key, source, metadata, accountId = null) => ({
+      source, accountId, kind: 'message.received', happenedAt: '2026-07-04T15:00:00Z', dedupeKey: `${key}-${nonce}`, title: 'Example Contact', metadata,
+    });
+    await humanActivity.recordEvents([
+      event('d1', IMESSAGE, { chatGuid: chat, handle: '+15550100001' }),
+      event('d2', IMESSAGE, { chatGuid: chat, handle: '+15550100001' }),
+      event('d3', DRAFTED, { conversationId: `convo-${nonce}` }),
+      event('d4', DRAFTED, { handle: `handle-${nonce}` }),
+      event('d5', DRAFTED, { threadId: `shared-${nonce}` }, `mail-c-${nonce}`),
+      event('d6', DRAFTED, { threadId: `shared-${nonce}` }, `mail-d-${nonce}`),
+    ]);
+    const outreach = (conversationKey) => createDraft({ generatedBy: 'tribe-outreach', conversationKey, to: ['+15550100001'], body: 'Example reply', sendVia: 'review' });
+    const threads = ['c', 'd'].map((account) => `thread:mail-${account}-${nonce}:shared-${nonce}`);
+    for (const key of [chat, `convo-${nonce}`, `handle-${nonce}`, ...threads]) await outreach(key);
+    await createDraft({ generatedBy: 'ai', to: ['contact@example.com'], body: 'Ordinary draft' });
+    await createDraft({ generatedBy: 'privacy-optout', to: ['broker@example.com'], body: 'Opt-out request' });
+    const left = async () => (await listDrafts()).map((draft) => draft.conversationKey || draft.generatedBy).sort();
+    const others = [`convo-${nonce}`, `handle-${nonce}`, 'ai', 'privacy-optout'];
+
+    const [first] = await humanActivity.listEvents({ source: IMESSAGE, chatGuid: chat });
+    expect(await deleteEvent(first.id)).toEqual({ deleted: 1 });
+    expect(await left()).toEqual([chat, ...others, ...threads].sort());
+
+    await purgeConversation(encodeChatKey(chat));
+    expect(await left()).toEqual([...others, ...threads].sort());
+
+    await humanActivity.deleteEvents({ accountId: `mail-c-${nonce}` });
+    await deleteErasedOutreachDrafts();
+    expect(await left()).toEqual([...others, threads[1]].sort());
+
+    await humanActivity.eraseEvents({ source: DRAFTED, allowResync: true });
+    await deleteErasedOutreachDrafts();
+    expect(await left()).toEqual(['ai', 'privacy-optout']);
   });
 
   it('source + date-range erasure removes matching auto-logged touchpoints and audit snapshots while keeping manual and out-of-range rows', async () => {
@@ -340,8 +379,8 @@ describe.skipIf(!runDb)('derived-data erasure (#12984)', () => {
   });
 
   it('empty selectors delete nothing', async () => {
-    expect(await humanActivity.deleteEvents({})).toEqual({ deleted: 0 });
-    expect(await humanActivity.deleteEvents({ source: SOURCES[0] })).toEqual({ deleted: 0 });
+    expect(await humanActivity.deleteEvents({})).toMatchObject({ deleted: 0 });
+    expect(await humanActivity.deleteEvents({ source: SOURCES[0] })).toMatchObject({ deleted: 0 });
     expect(await tribe.deleteAutoTouchpoints({})).toEqual({ touchpoints: 0, auditRows: 0 });
     expect(await events(MAIL_B)).toBe(1);
   });

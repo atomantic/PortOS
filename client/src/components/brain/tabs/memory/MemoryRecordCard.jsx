@@ -16,6 +16,7 @@ import { PROJECT_STATUS_COLORS, IDEA_STATUS_COLORS, ADMIN_STATUS_COLORS } from '
 import { timeAgo, formatCount, formatDateNumeric } from '../../../../lib/formatters';
 import MemoryRecordForm from './MemoryRecordForm';
 import { transcriptTeaser } from './memoryRecordApi.js';
+import { readerSearch } from './readerSearch.js';
 
 // Inline editor shared by the list card and the reader sidebar.
 export function MemoryRecordEditPanel({ type, record, edit }) {
@@ -60,6 +61,7 @@ export default function MemoryRecordCard({
   onMarkDone, onSendToCatalog, onEdit, onRequestDelete, onCancelDelete, onDelete, developedThreads, ideaMatch,
 }) {
   const navigate = useNavigate();
+  const readMemory = () => navigate(`${basePath}/memories/${encodeURIComponent(record.id)}${readerSearch(search, record.textMatch)}`);
   return (
     <div
       className={`p-4 bg-port-card rounded-lg transition-colors ${
@@ -148,7 +150,7 @@ export default function MemoryRecordCard({
           {type === 'memories' && (
             <>
               <div className="flex items-center gap-2 flex-wrap">
-                <h2 className="font-medium text-white"><button className="text-left hover:text-port-accent" onClick={() => navigate(`${basePath}/memories/${encodeURIComponent(record.id)}${search}`)}>{record.title}</button></h2>
+                <h2 className="font-medium text-white"><button className="text-left hover:text-port-accent" onClick={readMemory}>{record.title}</button></h2>
                 {record.mood && (
                   <span className="px-2 py-0.5 text-xs rounded border bg-pink-500/20 text-pink-400 border-pink-500/30">
                     {record.mood}
@@ -161,11 +163,14 @@ export default function MemoryRecordCard({
                 )}
               </div>
               <button
-                onClick={() => navigate(`${basePath}/memories/${encodeURIComponent(record.id)}${search}`)}
+                onClick={readMemory}
                 className="mt-1 w-full text-left rounded-lg focus-visible:outline focus-visible:outline-2 focus-visible:outline-port-accent"
                 aria-label={`Read ${record.title || 'memory'}`}
               >
                 <span className="text-sm text-gray-400 line-clamp-3 break-words">{transcriptTeaser(record.content)}</span>
+                {record.textMatch?.snippet && (
+                  <span className="mt-1 block text-sm text-port-text line-clamp-2 break-words">Match in the conversation: {record.textMatch.snippet}</span>
+                )}
                 <MemoryImagePreview record={record} />
                 <span className="mt-2 inline-flex min-h-[44px] items-center gap-1 text-xs text-port-accent">
                   <MessageSquareText size={13} aria-hidden="true" /> Read full entry

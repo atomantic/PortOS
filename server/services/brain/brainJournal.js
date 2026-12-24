@@ -27,7 +27,8 @@ import { atomicWrite, ensureDir, readJSONFile, PATHS } from '../../lib/fileUtils
 import { createMutex } from '../../lib/asyncMutex.js';
 import { createSettingsStore } from '../../lib/settingsStore.js';
 import { ServerError } from '../../lib/errorHandler.js';
-import { replaceMarkedSection } from '../../lib/markedSection.js';
+import { hasMarkedSection, replaceMarkedSection } from '../../lib/markedSection.js';
+import { removeDailyLogFromNote, writeDailyLogNote } from '../../lib/brain/dailyLogNote.js';
 import * as brainStorage from './brainStorage.js';
 import { brainEvents, now } from './brainStorage.js';
 import * as obsidian from '../obsidian.js';
@@ -411,6 +412,10 @@ export async function appendJournal(date, text, { source = 'text' } = {}) {
  * so a re-run replaces just the auto section and typed/dictated text stays
  * primary. Passing an empty `body` removes the section.
  *
+ * A full rewrite (setJournalContent) stores the whole day, section included, as
+ * one 'edit' segment. That copy is updated too, so removed text does not stay in
+ * the record and sync to the user's other machines.
+ *
  * Rides the same brainStorage.upsertWithId path as every other journal write
  * (via putEntry), so the edit federates + re-embeds through brainMemoryBridge.
  * Returns the updated entry, or null when there was nothing to write (no
@@ -422,13 +427,21 @@ export async function upsertAutoSection(date, body, markers) {
   const entry = await storeMutex(() => putEntry(date, (existing) => {
     const base = existing || newEntry(date);
     const nextContent = replaceMarkedSection(base.content || '', body, markers);
+    const segments = Array.isArray(base.segments) ? base.segments : [];
+    const nextSegments = segments
+      .map((segment) => (hasMarkedSection(segment?.text, markers)
+        ? { ...segment, text: replaceMarkedSection(segment.text, body, markers) }
+        : segment))
+      .filter((segment, i) => segment === segments[i] || segment.text);
+    const sameSegments = nextSegments.length === segments.length
+      && nextSegments.every((segment, i) => segment?.text === segments[i]?.text);
     // Idempotent re-run against an unchanged day: skip the write, sync-log
     // append, and Obsidian round-trip entirely.
-    if (existing && nextContent === (base.content || '')) return null;
+    if (existing && sameSegments && nextContent === (base.content || '')) return null;
     // Nothing to persist: no prior entry and the draft produced no section.
     if (!existing && !nextContent.trim()) return null;
     changed = true;
-    return { ...base, content: nextContent };
+    return { ...base, content: nextContent, ...(sameSegments ? {} : { segments: nextSegments }) };
   }));
   if (!changed) return entry;
   scheduleObsidianSync(entry);
@@ -464,21 +477,6 @@ export async function deleteJournal(date) {
 
 // ─── Obsidian mirror ───────────────────────────────────────────────────────
 
-function buildMarkdown(entry) {
-  const lines = [
-    '---',
-    `date: ${entry.date}`,
-    `tags: [daily-log, portos]`,
-    '---',
-    '',
-    `# Daily Log — ${entry.date}`,
-    '',
-    entry.content || '',
-    '',
-  ];
-  return lines.join('\n');
-}
-
 function buildObsidianNotePath(settings, date) {
   const folder = (settings.obsidianFolder || '').replace(/^\/+|\/+$/g, '');
   const filename = `${date}.md`;
@@ -486,9 +484,9 @@ function buildObsidianNotePath(settings, date) {
 }
 
 /**
- * Write the entry's markdown to the configured Obsidian vault. If the file
- * doesn't exist yet, create it; otherwise update. Records the path on the
- * entry so delete can unlink it later.
+ * Mirror the entry into its note in the configured Obsidian vault, changing only
+ * PortOS's own region (see lib/brain/dailyLogNote.js). Records the path on the
+ * entry so delete can find the note later.
  *
  * `force: true` bypasses the autoSync check — used by the manual "Re-sync
  * all entries now" action so users who turn off auto-sync can still trigger
@@ -510,10 +508,7 @@ async function mirrorJournal(date, { force, batch }, queue) {
   const vaultId = settings.obsidianVaultId;
   const notePath = buildObsidianNotePath(settings, entry.date);
 
-  // upsertNote owns the update-then-create ordering (createNote errors when the
-  // file exists) and the missing-vault-folder no-op — both properties of the
-  // Obsidian adapter, not of this caller.
-  const written = await obsidian.upsertNote(vaultId, notePath, buildMarkdown(entry));
+  const written = await obsidian.editNote(vaultId, notePath, (note) => writeDailyLogNote(note, entry));
   if (!written) return null;
 
   const location = { obsidianPath: notePath, obsidianVaultId: vaultId };
@@ -550,8 +545,8 @@ async function removeFromObsidian(entry) {
     );
     return false;
   }
-  const result = await obsidian.deleteNote(settings.obsidianVaultId, entry.obsidianPath);
-  return result === true;
+  return obsidian.editNote(settings.obsidianVaultId, entry.obsidianPath,
+    (note) => (note === null ? null : removeDailyLogFromNote(note, entry)));
 }
 
 /**
@@ -559,7 +554,7 @@ async function removeFromObsidian(entry) {
  * vault. Used when the user first points the daily log at a vault or changes
  * which vault it targets.
  */
-// Consecutive failed upserts that mean "the vault is gone", not "this entry is odd".
+// Consecutive failed mirrors that mean "the vault is gone", not "this entry is odd".
 // Sized so an ordinary transient blip cannot trip it but a systemic outage does.
 const MAX_CONSECUTIVE_RESYNC_SKIPS = 25;
 
@@ -595,12 +590,11 @@ export async function resyncAllToObsidian() {
     }
     skipped += 1;
     consecutiveSkips += 1;
-    // Circuit breaker. This is a FOREGROUND request over all entries,
-    // and an evicted note now costs up to MATERIALIZE_TIMEOUT_MS (20s) before it
-    // is refused (#3706) — so a wedged iCloud or an unplugged vault would turn
-    // "Re-sync all entries now" into a multi-hour request the user cannot cancel.
+    // Circuit breaker. This is a FOREGROUND request over all entries, so a
+    // wedged iCloud or an unplugged vault must not keep it walking every day
+    // while the user cannot cancel it.
     // A run of failures means the VAULT is unavailable, not that one entry is
-    // odd: inside this loop a null is always a failed upsert (the vault is
+    // odd: inside this loop a null is always a failed mirror (the vault is
     // configured, and force:true bypasses the autoSync check), so there is no
     // legitimate run of skips to confuse it with. Stop and report instead.
     if (consecutiveSkips >= MAX_CONSECUTIVE_RESYNC_SKIPS) {

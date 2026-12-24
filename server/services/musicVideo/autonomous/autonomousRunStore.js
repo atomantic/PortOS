@@ -23,7 +23,7 @@ import { musicVideoEvents } from '../events.js';
 import { getTrack } from '../../tracks/index.js';
 import { resolveGalleryImage } from '../../../lib/pathSafety.js';
 import { supportsSourceAudioWindow } from '../../federatedMedia/sourceAudio.js';
-import { autonomousRunHoldsIdea } from '../../../lib/musicVideo/musicVideoAutonomous.js';
+import { AUTONOMOUS_MAINTENANCE_STEP, autonomousRunHoldsIdea } from '../../../lib/musicVideo/musicVideoAutonomous.js';
 import { maintenance, maintenanceEnded } from '../../../lib/maintenanceAdmission.js';
 
 export const mutateProjectRecord = (id, transform) => mutateRecord(id, transform, { source: 'orchestrator' });
@@ -193,7 +193,7 @@ export function dropMaintenanceWait(projectId) {
 }
 
 /** Run `resume` when the hold ends, replacing any earlier wait. `resume` rechecks the run. */
-export function resumeAfterMaintenance(projectId, resume) {
+function resumeAfterMaintenance(projectId, resume) {
   dropMaintenanceWait(projectId);
   const controller = new AbortController();
   maintenanceWaits.set(projectId, controller);
@@ -203,6 +203,19 @@ export function resumeAfterMaintenance(projectId, resume) {
     maintenanceWaits.delete(projectId);
     await resume();
   }).catch((err) => parkReconcileFailure(projectId, err, 'could not continue after maintenance'));
+}
+
+/**
+ * Mark `stage` as waiting and run `resume` when the hold ends, unless `owns` says a stop or
+ * cancel released the run. `heldStep` is what the stage was doing, for the continuation.
+ */
+export async function waitForMaintenance(projectId, owns, resume, { stage = 'produce', heldStep = null } = {}) {
+  let waiting = false;
+  await patchRun(projectId, (r) => {
+    waiting = owns(r);
+    return waiting ? stagePatch(r, stage, { status: 'running', error: null, step: AUTONOMOUS_MAINTENANCE_STEP, heldStep }) : {};
+  });
+  if (waiting) resumeAfterMaintenance(projectId, resume);
 }
 
 export function logParkedRun(run, status, error) {

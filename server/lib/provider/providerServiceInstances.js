@@ -36,7 +36,7 @@ import {
  */
 
 /** Where a credential was found; `credentialInventory`'s vocabulary, so the two surfaces agree. */
-const CREDENTIAL_SOURCES = Object.freeze(['settings', 'env-file', 'env', 'cli', 'config', 'none']);
+const CREDENTIAL_SOURCES = Object.freeze(['settings', 'env-file', 'env-file-unread', 'env', 'cli', 'config', 'none']);
 
 const GATEWAY_KIND = 'gateway:';
 
@@ -238,7 +238,8 @@ export function credentialSourceFor(connection, { definition = null, env = {}, e
   const fileKey = names.find((name) => isNonBlankStr(envFile?.get?.(name)));
   if (processKey && fileKey && env[processKey] === envFile.get(fileKey)) return 'env-file';
   if (processKey) return 'env';
-  return fileKey ? 'env-file' : 'none';
+  // A key only the install `.env` holds never reaches the process.
+  return fileKey ? 'env-file-unread' : 'none';
 }
 
 // --- the sanitized service DTO ---------------------------------------------------
@@ -302,7 +303,8 @@ function serviceReadiness(connection, definition, credentialSource) {
   // A definition naming no conventional key variable (a bare OpenAI-compatible
   // endpoint) may honestly run keyless, so only a keyed vendor can be waiting on one.
   const needsKey = definition.family === 'api-key' && definition.credential.envVars.length > 0;
-  return needsKey && credentialSource === 'none' ? 'needs-credential' : 'ready';
+  const missingKey = credentialSource === 'none' || credentialSource === 'env-file-unread';
+  return needsKey && missingKey ? 'needs-credential' : 'ready';
 }
 
 /**

@@ -286,6 +286,38 @@ export function* silentLoaderRenders(src, file) {
 }
 
 
+// ─────────────────────────────────────────────────────────────────────────────
+// A live region is read again in full on every change, so what moves while a job runs (a percent, a step count, an elapsed time)
+// and the job's own Cancel or Stop button belong beside it: `ui/JobProgress.jsx`. One-time results ("Verified 12 of 12") stay allowed.
+
+const MOVING_VALUE = '\\b(?:percent|pct|progress|step|current|processed|done)\\b';
+const MOVING_NUMBER = new RegExp(
+  `\\{[^{}]*${MOVING_VALUE}[^{}]*\\}\\s*(?:%|(?:of|/)\\s*\\$?\\{)|\\b(?:elapsed(?:Sec|Seconds)?|eta)\\b|<\\w*Elapsed\\b`,
+);
+const JOB_CONTROL = /cancel|\bstop(?!Propagation)/i;
+const PROGRESS_BAR = /<(?:ProgressBar|progress)\b/;
+
+const isStatusRegion = (node) => ['InlineStatus', 'BrailleSpinner'].includes(node.name)
+  // A component's tag also holds the markup of its props; those elements are nodes of their own.
+  || (/^[a-z]/.test(node.name) && /\bstatus\b|\bpolite\b/.test(`${attributeValue(node.tag, 'role')} ${attributeValue(node.tag, 'aria-live')}`));
+
+export function* chattyLiveRegions(src) {
+  if (!/status|polite|BrailleSpinner/i.test(src)) return;
+  let nodes = null;
+  for (const node of forEachOpeningTag(src)) {
+    if (!node.name || !isStatusRegion(node)) continue;
+    nodes ??= [...forEachOpeningTag(src)];
+    const inside = nodes.filter((other) => isDescendantOf(other, node));
+    const sourceOf = (child) => src.slice(child.index, child.matchingClose?.index ?? child.contentStart);
+    // A bar states its value as an attribute, which is not text of the region.
+    const text = inside.filter((child) => PROGRESS_BAR.test(child.tag)).reduce((body, bar) => body.replace(bar.tag, ''), sourceOf(node));
+    const named = [...text.matchAll(/(?<!\$)\{(\w+)\}/g)].map(([, name]) => src.match(new RegExp(`\\bconst ${name} = ([^;]+);`))?.[1] ?? '');
+    const button = inside.find((child) => /button$/i.test(child.name ?? '') && JOB_CONTROL.test(child.name + sourceOf(child)));
+    if (button || MOVING_NUMBER.test([text, ...named].join('\n'))) yield node;
+  }
+}
+
+
 // Every rule asks the same question of every tracked file, so they share one scan per tag (two copies re-lex ~11MB and could drift on "unnamed").
 export const unnamedAnchorsByTag = new Map();
 export const unnamedControlAnchors = (tagName) => {

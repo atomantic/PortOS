@@ -7,8 +7,8 @@
 export default function MediaPendingDeleteNotice({ item, peerName = null, onCancel, className = '' }) {
   if (!item?.pendingDelete) return null;
   return (
-    <div role="status" className={`flex items-center justify-between gap-2 rounded border border-port-warning/40 bg-port-warning/10 pl-2 text-[11px] text-port-warning ${className}`}>
-      <span className="min-w-0 break-words">Delete pending on {peerName || 'the owning machine'}</span>
+    <div className={`flex items-center justify-between gap-2 rounded border border-port-warning/40 bg-port-warning/10 pl-2 text-[11px] text-port-warning ${className}`}>
+      <span role="status" className="min-w-0 break-words">Delete pending on {peerName || 'the owning machine'}</span>
       {onCancel && (
         <button
           type="button"

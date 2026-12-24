@@ -14,6 +14,7 @@ import { Link, useNavigate } from '../lib/router/index.js';
 import { Drama, Mountain, Package, Plus, Loader2, Library, Import, Clapperboard, Film, BookOpen, Wand2, UserPlus, ExternalLink, ScrollText } from '../components/icons';
 import PageHeader from '../components/PageHeader';
 import RouteTabsHeader from '../components/ui/RouteTabsHeader';
+import TabbedSectionOutlet from '../components/TabbedSectionOutlet';
 import CardCover, { PICTURE_GRID_CLASS, useCardCover } from '../components/catalog/CardCover';
 import OwnershipNote from '../components/catalog/OwnershipNote';
 import CharacterCard from '../components/catalog/CharacterCard';
@@ -268,6 +269,7 @@ export default function CreativeLibrary({ libraryId }) {
         <RouteTabsHeader tabs={CATALOG_NAV_TABS} activeTab={library.id} ariaLabel="Catalog sections" />
       </div>
       <div className="flex-1 min-h-0 flex">
+      <TabbedSectionOutlet label={library.label} resetKey={library.id}>
       <aside aria-label="Universes and stories" className="hidden lg:flex flex-col w-60 shrink-0 border-r border-port-border overflow-auto p-2 gap-0.5">
         <p className="px-2.5 pt-1 pb-1 text-[11px] uppercase tracking-wider text-gray-500">Universes</p>
         <button type="button" aria-pressed={!scope && !storyParam} onClick={() => updateParams({ scope: '', story: '' })} className={sideItemClass(!scope && !storyParam)}>
@@ -377,7 +379,7 @@ export default function CreativeLibrary({ libraryId }) {
                 const active = storyParam?.kind === item.kind && storyParam?.id === item.id;
                 return (
                   <button key={storyKey(item)} type="button" aria-pressed={active} onClick={() => updateParams({ story: storyKey(item) })} className={chipClass(active)}>
-                    <KindIcon size={12} aria-hidden="true" /> {item.name} <span className="tabular-nums opacity-70">{formatCount(item.count)}</span>
+                    <KindIcon size={12} aria-hidden="true" /> {item.name} <span className="tabular-nums">{formatCount(item.count)}</span>
                   </button>
                 );
               })}
@@ -404,6 +406,7 @@ export default function CreativeLibrary({ libraryId }) {
         )}
         <InfiniteScrollFooter hasMore={page.hasMore} loading={page.loading} error={page.error} onLoadMore={page.loadMore} />
       </div>
+      </TabbedSectionOutlet>
       </div>
       <StoryDraftDrawer
         open={drafting}

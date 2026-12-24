@@ -13,6 +13,7 @@ import CollapsibleListItem from '../../ui/CollapsibleListItem';
 import { FormField } from '../../ui/FormField';
 import useConfirmDelete from '../../../hooks/useConfirmDelete';
 import { localDateKey, shiftISODate } from '../../../lib/formatters';
+import useSwapFocus from '../../../hooks/useSwapFocus.js';
 
 const RANGES = [
   { id: '7d', label: '7d', days: 7 },
@@ -74,6 +75,7 @@ export default function HealthTab() {
   const [visibleWorkouts, setVisibleWorkouts] = useState(WORKOUT_PAGE);
   const [removingWorkoutId, setRemovingWorkoutId] = useState(null);
   const [showWorkoutForm, setShowWorkoutForm] = useState(false);
+  const workoutRef = useSwapFocus(showWorkoutForm);
   const [workoutForm, setWorkoutForm] = useState(EMPTY_WORKOUT_FORM);
   const [savingWorkout, setSavingWorkout] = useState(false);
   const [workoutFieldErrors, setWorkoutFieldErrors] = useState({});
@@ -242,6 +244,7 @@ export default function HealthTab() {
           </h2>
           {!showWorkoutForm && (
             <button
+              ref={workoutRef}
               type="button"
               onClick={openWorkoutForm}
               className="flex items-center gap-1 px-2.5 py-1 border border-port-accent/40 rounded-lg text-xs text-port-accent hover:bg-port-accent/10 transition-colors pointer-coarse:min-h-11"
@@ -255,6 +258,7 @@ export default function HealthTab() {
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-3">
               <FormField label="Date" labelClassName="text-xs text-gray-500" error={workoutFieldErrors.date} errorClassName="text-xs text-port-error mt-1">
                 <input
+                  ref={workoutRef}
                   id="workout-date"
                   type="date"
                   value={workoutForm.date}

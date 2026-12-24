@@ -100,8 +100,8 @@ export default function CosStoragePanel({ onMaintenanceComplete }) {
           <button className={button} disabled={!preview.totals.eligibleRuns || starting || active || pinning || previewing || saving || dirty || (filter.action === 'purge' && !confirmed)} onClick={runAction}>{filter.action === 'purge' ? 'Delete eligible raw recordings' : 'Compress eligible recordings'}</button>
         </div>
       )}
-      {job && <div role="status" className="text-sm border border-port-border rounded p-3">
-        {job.action}: {job.state} · {formatCount(job.processed)}/{formatCount(job.total)} processed · {formatBytes(job.reclaimedBytes)} reclaimed · {formatCount(job.skipped)} skipped · {formatCount(job.failed)} failed
+      {job && <div className="text-sm border border-port-border rounded p-3">
+        <span role="status">{job.action}: {job.state}</span> · {formatCount(job.processed)}/{formatCount(job.total)} processed · {formatBytes(job.reclaimedBytes)} reclaimed · {formatCount(job.skipped)} skipped · {formatCount(job.failed)} failed
         {job.failed > 0 && <p>Some recordings could not be processed. Their history remains; preview again to inspect remaining files.</p>}
         {active && <button className={`${button} ml-2`} disabled={cancelling} onClick={cancelAction}>Cancel maintenance</button>}
       </div>}

@@ -7,6 +7,7 @@ import BrailleSpinner from '../components/BrailleSpinner';
 import ListLoadError from '../components/ui/ListLoadError';
 import toast from '../components/ui/Toast';
 import ConfirmButtonPair from '../components/ui/ConfirmButtonPair';
+import InlineStatus from '../components/ui/InlineStatus.jsx';
 import YtDlpUpdateCard from '../components/video/YtDlpUpdateCard';
 import useVideoDownload from '../hooks/useVideoDownload.js';
 import useConfirmDelete from '../hooks/useConfirmDelete.js';
@@ -132,26 +133,22 @@ export default function VideoDownloaderPage() {
         </div>
 
         {active && (
-          <div role="status" className="flex items-center gap-3 text-[12px] text-port-accent">
-            <Loader2 size={14} aria-hidden="true" className="animate-spin shrink-0" />
-            <div className="flex-1 min-w-0">
-              <div className="flex items-center justify-between gap-2">
-                <span className="truncate">
-                  {stage ? `${stage}…` : 'Downloading…'} {percent > 0 ? `${percent}%` : ''}
-                </span>
-                <button type="button" onClick={cancel} className="text-gray-400 hover:text-white shrink-0">
-                  Cancel
-                </button>
-              </div>
-              {context && context !== url.trim() && <p className="text-[11px] text-gray-500 truncate">{context}</p>}
-              <ProgressBar
-                percent={percent}
-                label="Video download progress"
-                valueText={`${percent}%`}
-                track="border"
-                className="mt-1"
-              />
+          <div className="min-w-0 text-[12px] text-port-accent">
+            <div className="flex items-center gap-2">
+              <InlineStatus>{stage ? `${stage}…` : 'Downloading…'}</InlineStatus>
+              <span className="mr-auto">{percent > 0 ? `${percent}%` : ''}</span>
+              <button type="button" onClick={cancel} className="text-gray-400 hover:text-white shrink-0">
+                Cancel
+              </button>
             </div>
+            {context && context !== url.trim() && <p className="text-[11px] text-gray-500 truncate">{context}</p>}
+            <ProgressBar
+              percent={percent}
+              label="Video download progress"
+              valueText={`${percent}%`}
+              track="border"
+              className="mt-1"
+            />
           </div>
         )}
         <p className="text-[11px] text-gray-500">

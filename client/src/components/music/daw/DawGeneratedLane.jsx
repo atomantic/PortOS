@@ -9,8 +9,10 @@ import { useEffect, useRef, useState } from 'react';
 import { Loader2, Settings2 } from '../../icons';
 import LimitedTextarea from '../../ui/LimitedTextarea.jsx';
 import ProgressBar from '../../ui/ProgressBar';
+import { JobStage } from '../../ui/JobProgress.jsx';
 import { formatDateTime } from '../../../lib/formatters';
 import useFieldDraft from '../../../hooks/useFieldDraft';
+import useSwapFocus from '../../../hooks/useSwapFocus.js';
 import { isTerminalSseFrame, useSseProgress } from '../../../hooks/useSseProgress';
 import {
   cancelSuperColliderRender, getSuperColliderStatus, renderSuperCollider, setupSuperCollider, superColliderRenderEventsUrl,
@@ -57,6 +59,8 @@ export function TakeHistory({ trackId, currentRenderId, refreshKey, onUse, onOpe
   const [takes, setTakes] = useState(null);
   const [error, setError] = useState('');
   const [using, setUsing] = useState('');
+  // "On the lane" takes the place of the pressed "Use", so its row takes the keyboard.
+  const currentRef = useSwapFocus(currentRenderId);
   useEffect(() => {
     if (!trackId) return undefined;
     let live = true;
@@ -97,7 +101,7 @@ export function TakeHistory({ trackId, currentRenderId, refreshKey, onUse, onOpe
         {(takes ?? []).map((take) => {
           const name = `${take.engine || 'Take'} · ${take.createdAt ? formatDateTime(take.createdAt) : take.audioFilename}`;
           return (
-          <li key={take.id} className="flex items-center justify-between gap-2 rounded border border-port-border px-2 py-1 text-xs text-gray-300">
+          <li key={take.id} ref={take.id === currentRenderId ? currentRef : undefined} className="flex items-center justify-between gap-2 rounded border border-port-border px-2 py-1 text-xs text-gray-300">
             <span className="min-w-0 truncate">{name}</span>
             {take.id === currentRenderId ? <span className="text-port-success">On the lane</span> : (
               <button type="button" className={GHOST_BTN} aria-label={`Use ${name}`} disabled={!!using} onClick={() => use(take.id)}>
@@ -246,9 +250,9 @@ export function SuperColliderLanePanel({ session, lane, onChange, onApplySource,
       </p>
       {session.importedCodeInert && <p className="text-xs text-port-warning">Imported source is kept as text and cannot run in this session.</p>}
       {phase === 'rendering' && (
-        <div role="status" className="space-y-1">
+        <div className="space-y-1">
           <ProgressBar percent={typeof latest?.progress === 'number' ? Math.round(latest.progress * 100) : null} label="SuperCollider render progress" />
-          <p className="text-xs text-gray-400">{latest?.message || (latest?.type === 'queued' ? 'Waiting in the media queue…' : 'Rendering…')}</p>
+          <p className="text-xs text-gray-400"><JobStage icon={null} label={latest?.message || (latest?.type === 'queued' ? 'Waiting in the media queue…' : 'Rendering…')} /></p>
         </div>
       )}
       {phase === 'saving' && <p role="status" className="text-xs text-gray-400">Saving the take…</p>}

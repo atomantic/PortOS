@@ -5,6 +5,7 @@ import toast from '../ui/Toast';
 import TabPills, { TabPanel } from '../ui/TabPills';
 import Drawer from '../Drawer';
 import UnsavedChangesConfirm from '../ui/UnsavedChangesConfirm';
+import InlineStatus from '../ui/InlineStatus.jsx';
 import { updateWritersRoomWork } from '../../services/apiWritersRoom';
 import { safeReadStorage, safeWriteStorage } from '../../lib/safeStorage';
 import { formatDurationSec } from '../../lib/formatters';
@@ -519,16 +520,10 @@ function AnalysisRunBanner({ kind, startedAt }) {
     : 'Almost there — keep this tab open while the agent finishes.';
 
   return (
-    <div
-      role="status"
-      aria-live="polite"
-      className={`shrink-0 flex items-center gap-3 px-4 py-2 border-b text-[12px] ${tone}`}
-      data-kind={kind}
-    >
-      <Loader2 size={14} className="animate-spin shrink-0" />
-      <span className="font-semibold shrink-0">{ANALYSIS_LABELS[kind] || kind}</span>
+    <div className={`shrink-0 flex items-center gap-3 px-4 py-2 border-b text-[12px] ${tone}`} data-kind={kind}>
+      <InlineStatus className="gap-3 font-semibold shrink-0">{ANALYSIS_LABELS[kind] || kind}</InlineStatus>
       <span className="tabular-nums text-gray-300 shrink-0" aria-label="elapsed time">{timeStr}</span>
-      <span className="truncate text-gray-400">{reassurance}</span>
+      <span role="status" className="truncate text-gray-400">{reassurance}</span>
     </div>
   );
 }

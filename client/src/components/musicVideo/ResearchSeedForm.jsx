@@ -3,6 +3,7 @@ import { Search } from '../icons';
 import ProviderModelSelector from '../ProviderModelSelector.jsx';
 import SentPromptPanel from '../media/SentPromptPanel.jsx';
 import InfoTooltip from '../ui/InfoTooltip';
+import JobProgress from '../ui/JobProgress.jsx';
 import useProviderModels from '../../hooks/useProviderModels.js';
 import { subscribeSocketEvent } from '../../hooks/useSocketEvent';
 import useMusicVideoResearchRuns from '../../hooks/useMusicVideoResearchRuns.js';
@@ -102,12 +103,8 @@ export default function ResearchSeedForm({ projectId, match, start, onSaved, roo
         </span>
       )}
       {running && (
-        <p role="status" className="flex flex-wrap items-center gap-2 text-[11px] text-port-text-muted">
-          {canceling ? 'Canceling research…' : 'Searching for photos…'}
-          <button type="button" className={BUTTON} disabled={!runId || canceling} onClick={cancel}>
-            {canceling ? 'Canceling…' : 'Cancel research'}
-          </button>
-        </p>
+        <JobProgress className="text-[11px] text-port-text-muted" icon={null} label={canceling ? 'Canceling research…' : 'Searching for photos…'}
+          onCancel={cancel} cancelLabel={canceling ? 'Canceling…' : 'Cancel research'} cancelClassName={BUTTON} cancelDisabled={!runId || canceling} />
       )}
       {open && (
         <section aria-label="Research and seed settings" className="space-y-2 rounded border border-port-border p-2">

@@ -7,6 +7,7 @@ import {
 import { copyToClipboard } from '../../lib/clipboard';
 import { safeReadStorage, safeWriteStorage } from '../../lib/safeStorage.js';
 import FilmLookThumb from './FilmLookThumb.jsx';
+import useSwapFocus from '../../hooks/useSwapFocus.js';
 
 const VIEW_STORAGE_KEY = 'portos-film-look-preset-view';
 const FILTER_LABELS = {
@@ -106,6 +107,8 @@ function SavedLooks({ look, saved, matched, onApply, view, previewSrc, hoveredId
   const [naming, setNaming] = useState(false);
   const [name, setName] = useState('');
   const [confirming, setConfirming] = useState(false);
+  const deleteRef = useSwapFocus(confirming);
+  const nameRef = useSwapFocus(naming);
   const submit = (event) => {
     event.preventDefault();
     if (!name.trim()) return;
@@ -177,15 +180,15 @@ function SavedLooks({ look, saved, matched, onApply, view, previewSrc, hoveredId
           <div className="flex flex-wrap items-center gap-2">
             <span>Delete &ldquo;{matched.label}&rdquo;?</span>
             <button type="button" onClick={() => { saved.remove(matched.id); setConfirming(false); }} className="min-h-[44px] px-2 text-port-error pointer-fine:sm:min-h-0">Delete</button>
-            <button type="button" onClick={() => setConfirming(false)} className="min-h-[44px] px-2 pointer-fine:sm:min-h-0">Keep</button>
+            <button ref={deleteRef} type="button" onClick={() => setConfirming(false)} className="min-h-[44px] px-2 pointer-fine:sm:min-h-0">Keep</button>
           </div>
         ) : (
-          <button type="button" onClick={() => setConfirming(true)} className="inline-flex min-h-[44px] items-center gap-1 px-1 text-port-text-muted hover:text-port-text pointer-fine:sm:min-h-0">
+          <button ref={deleteRef} type="button" onClick={() => setConfirming(true)} className="inline-flex min-h-[44px] items-center gap-1 px-1 text-port-text-muted hover:text-port-text pointer-fine:sm:min-h-0">
             <Trash2 size={12} aria-hidden="true" /> Delete saved look
           </button>
         )
       ) : !isFilmLookNeutral(look) && (
-        <button type="button" onClick={() => { setName(''); setNaming(true); }} className="inline-flex min-h-[44px] items-center gap-1 px-1 text-port-accent pointer-fine:sm:min-h-0">
+        <button ref={nameRef} type="button" onClick={() => { setName(''); setNaming(true); }} className="inline-flex min-h-[44px] items-center gap-1 px-1 text-port-accent pointer-fine:sm:min-h-0">
           <Save size={12} aria-hidden="true" /> Save as preset
         </button>
       )}

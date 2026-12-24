@@ -3,7 +3,7 @@
  */
 
 import { z } from './schema/index.js';
-import { paginationQuerySchema } from './queryValidation.js';
+import { listViewQuerySchema, paginationQuerySchema } from './queryValidation.js';
 import { GENERATION_METADATA_LIMITS } from './pngMetadata.js';
 import { isValidKey, parseKey } from './mediaItemKey.js';
 import { MAX_IMAGE_EDGE, MAX_IMAGE_PIXELS } from './image/imageLimits.js';
@@ -19,7 +19,7 @@ import { MOOD_BOARD_REFINE_INSTRUCTIONS_MAX, MOOD_BOARD_REFINE_MAX_PINS } from '
 // Boards are db-primary, local-only records; items live inline in the board's
 // JSONB.
 
-export const moodBoardListQuerySchema = paginationQuerySchema.extend({ view: z.string().optional() });
+export const moodBoardListQuerySchema = paginationQuerySchema.extend(listViewQuerySchema.shape);
 
 // Pin menu lookup: which board item (if any) is this asset. A media key wins when
 // present; otherwise the image URL the asset was pinned under. At least one is required.

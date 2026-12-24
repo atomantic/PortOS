@@ -21,6 +21,7 @@ import TabPills, { tabButtonId } from '../components/ui/TabPills';
 import useListResource from '../hooks/useListResource.js';
 import { usePagedCollection } from '../hooks/usePagedCollection.js';
 import OperatorLedger from './OperatorLedger.jsx';
+import useSwapFocus from '../hooks/useSwapFocus.js';
 
 const HISTORY_TAB_PRESENTATION = {
   'operator-ledger': { icon: ScrollText },
@@ -87,6 +88,7 @@ function ProcessHistory() {
   const [stats, setStats] = useState(null);
   const [filter, setFilter] = useState({ action: '', success: '' });
   const [confirmingClear, setConfirmingClear] = useState(false);
+  const clearRef = useSwapFocus(confirmingClear);
   const [expandedId, setExpandedId] = useState(null);
 
   const fetchActions = useCallback(async () => {
@@ -245,6 +247,7 @@ function ProcessHistory() {
               Yes
             </button>
             <button
+              ref={clearRef}
               onClick={() => setConfirmingClear(false)}
               className="px-3 py-1.5 text-gray-400 hover:text-white"
             >
@@ -253,6 +256,7 @@ function ProcessHistory() {
           </div>
         ) : (
           <button
+            ref={clearRef}
             onClick={() => setConfirmingClear(true)}
             className="px-4 py-2 bg-port-error/20 text-port-error hover:bg-port-error/30 rounded-lg transition-colors"
           >

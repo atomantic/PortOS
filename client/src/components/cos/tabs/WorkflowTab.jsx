@@ -4,7 +4,7 @@ import { AlertTriangle, ArrowRight, Bot, CalendarDays, ChevronRight, Clock3, Git
 import { getCosWorkflow } from '../../../services/apiAgents.js';
 import { useSocketResource } from '../../../hooks/useSocketResource';
 import useMounted from '../../../hooks/useMounted';
-import useReturnFocusOnExit from '../../../hooks/useReturnFocusOnExit';
+import useSwapFocus from '../../../hooks/useSwapFocus.js';
 import { useAppOverrideActions } from '../../../hooks/useAppOverrideActions';
 import { describeCron, describeRecurrence, summarizeAppSchedules } from '../../../lib/cronHelpers';
 import ScheduleEditor from './workflow/ScheduleEditor';
@@ -377,13 +377,6 @@ export default function WorkflowTab({ apps, providers, providersLoaded }) {
     else params.delete('track');
     setSearchParams(params, { replace: true });
   }, [searchParams, setSearchParams]);
-  // The control that opened the editor, so closing it can hand focus back. Taken from the click, not
-  // document.activeElement: Safari does not focus a button on click.
-  const trackTriggerRef = useRef(null);
-  const selectTrack = useCallback((id, trigger) => {
-    trackTriggerRef.current = trigger || null;
-    setSelectedId(id);
-  }, [setSelectedId]);
   const closeEditor = useCallback(() => setSelectedId(null), [setSelectedId]);
 
   // A failed re-read keeps the last good timeline on screen beside the error banner.
@@ -465,7 +458,13 @@ export default function WorkflowTab({ apps, providers, providersLoaded }) {
   }, [graph]);
 
   const selectedNode = selectedId && graph ? graph.nodes.find(node => node.id === selectedId) : null;
-  useReturnFocusOnExit(Boolean(selectedNode), trackTriggerRef);
+  // The control that opened the editor, so closing it can hand focus back. Taken from the click, not
+  // document.activeElement: Safari does not focus a button on click.
+  const trackTriggerRef = useSwapFocus(Boolean(selectedNode));
+  const selectTrack = useCallback((id, trigger) => {
+    trackTriggerRef.current = trigger || null;
+    setSelectedId(id);
+  }, [setSelectedId, trackTriggerRef]);
 
   const unpinnedQueue = model?.flexible.length > 0 && (
     <section className="rounded-lg border border-dashed border-port-border/60 bg-port-card/20 p-3">

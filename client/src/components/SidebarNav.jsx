@@ -40,6 +40,7 @@ import SidebarFlyout from './SidebarFlyout.jsx';
 import ThemeModeToggle from './ThemeModeToggle.jsx';
 import ThemeSwitcherGate from './ThemeSwitcherGate';
 import VoiceToggleButton from './voice/VoiceToggleButton';
+import useSwapFocus from '../hooks/useSwapFocus.js';
 
 const SECTION_PRESENTATION = {
   Brain: { icon: Brain, defaultTo: SIDEBAR_WORKSPACES.brain.to },
@@ -254,6 +255,7 @@ const musicVideoRecordStatus = (record, label, fallbackIcon) => {
 export default function SidebarNav({ collapsed, setCollapsed, mobileOpen, closeMobileNav, desktopNav, onOpenVersionGuide, sidebarRef: externalSidebarRef }) {
   const location = useLocation();
   const internalSidebarRef = useRef(null);
+  const sidebarButtonRef = useSwapFocus(collapsed);
   const sidebarRef = externalSidebarRef || internalSidebarRef;
   const sidebarCollapsed = collapsed && !mobileOpen;
   const mobileNavActive = mobileOpen && !desktopNav;
@@ -876,6 +878,7 @@ export default function SidebarNav({ collapsed, setCollapsed, mobileOpen, closeM
           {/* Collapsed: just logo, clickable to expand */}
           {collapsed && (
             <button
+              ref={sidebarButtonRef}
               type="button"
               onClick={() => setCollapsed(false)}
               className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 hidden lg:block opacity-95 transition-opacity hover:opacity-80"
@@ -888,6 +891,7 @@ export default function SidebarNav({ collapsed, setCollapsed, mobileOpen, closeM
           {/* Expanded: collapse button */}
           {!collapsed && (
             <button
+              ref={sidebarButtonRef}
               type="button"
               onClick={() => setCollapsed(true)}
               className="min-h-[44px] min-w-[44px] items-center justify-center hidden lg:flex p-1 text-gray-500 hover:text-white transition-colors"

@@ -34,6 +34,7 @@ import useCoalescedRead from '../hooks/useCoalescedRead';
 import useMounted from '../hooks/useMounted';
 import { safeReadStorage, safeWriteStorage } from '../lib/safeStorage';
 import useRecordTitle from '../hooks/useRecordTitle.js';
+import useSwapFocus from '../hooks/useSwapFocus.js';
 
 const COLLECTION_GALLERY_KEY = 'portos:mediaCollectionGalleryView';
 const GALLERY_DENSITY = { gridClassName: 'grid-cols-2 sm:grid-cols-3 md:grid-cols-5 lg:grid-cols-6 xl:grid-cols-8', gap: 6 };
@@ -107,6 +108,7 @@ function MediaCollectionDetailContent() {
   } = collectionsResource;
   const [loading, setLoading] = useState(true);
   const [editingName, setEditingName] = useState(false);
+  const renameRef = useSwapFocus(editingName);
   const [nameDraft, setNameDraft] = useState('');
   // Preview state is URL-driven (`?preview=<filename>`) — see `usePreviewRoute`
   // call below, declared after `items` so the resolver can match against it.
@@ -349,7 +351,7 @@ function MediaCollectionDetailContent() {
       />
     );
     return (
-      <button type="button" onClick={() => setEditingName(true)} className="hover:text-port-accent inline-flex items-center gap-2 pointer-coarse:min-h-11">
+      <button ref={renameRef} type="button" onClick={() => setEditingName(true)} className="hover:text-port-accent inline-flex items-center gap-2 pointer-coarse:min-h-11">
         {collection.name}
         <Pencil className="w-4 h-4 text-gray-500" />
       </button>

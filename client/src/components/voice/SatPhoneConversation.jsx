@@ -1,10 +1,11 @@
+import { useMemo, useRef } from 'react';
 import { ChevronDown, ChevronUp, Trash2 } from '../icons';
+import useStickToBottom from '../../hooks/useStickToBottom';
 import SatPhoneComposer from './SatPhoneComposer';
 import VoiceTurnContent from './VoiceTurnContent';
 
 export default function SatPhoneConversation({
   history,
-  scrollRef,
   interimTranscript,
   draft,
   onDraft,
@@ -16,11 +17,15 @@ export default function SatPhoneConversation({
   inputRef,
   images,
 }) {
+  const scrollRef = useRef(null);
+  const follow = useStickToBottom(scrollRef, {
+    enabled: !collapsed, revision: useMemo(() => [history, interimTranscript], [history, interimTranscript]),
+  });
   return (
     <div className="flex flex-col gap-2">
       <div className="satphone-log-well rounded-xl border p-2.5">
         <div className="flex items-center justify-between gap-1.5 pb-1.5 border-b border-port-border/60">
-          <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.14em] opacity-80">
+          <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.14em]">
             Transmission log
           </span>
           <div className="flex items-center gap-1.5">
@@ -68,7 +73,7 @@ export default function SatPhoneConversation({
                 <p className="text-port-text-muted">Standby — press TALK or type below.</p>
               )}
               {history.map((turn, i) => (
-                <div key={i} className={turn.role === 'user' ? 'opacity-75' : ''}>
+                <div key={i}>
                   <span className="mr-1.5 text-[9px] font-bold uppercase tracking-wider text-port-accent">
                     {turn.role === 'user' ? 'TX>' : 'RX<'}
                   </span>
@@ -77,7 +82,7 @@ export default function SatPhoneConversation({
               ))}
             </div>
             {interimTranscript && (
-              <p aria-hidden="true" className="mt-1 font-mono text-[11px] italic opacity-65">
+              <p aria-hidden="true" className="mt-1 font-mono text-[11px] italic">
                 <span className="mr-1.5 text-[9px] font-bold uppercase tracking-wider text-port-accent-2">TX…</span>
                 {interimTranscript}
               </p>
@@ -86,7 +91,7 @@ export default function SatPhoneConversation({
         )}
       </div>
 
-      <SatPhoneComposer draft={draft} onDraft={onDraft} onSend={onSend} inputRef={inputRef} images={images} />
+      <SatPhoneComposer draft={draft} onDraft={onDraft} onSend={() => { follow(); onSend(); }} inputRef={inputRef} images={images} />
     </div>
   );
 }

@@ -20,6 +20,7 @@ import {
   importContactToTribe,
   clearContactsCache,
 } from '../../services/apiContacts.js';
+import useSwapFocus from '../../hooks/useSwapFocus.js';
 
 // Comms → Contacts (#2415). Opt-in read of macOS AddressBook → local cache
 // for iMessage name resolution + Tribe phone/email fill. Never writes Contacts.
@@ -37,6 +38,7 @@ export default function ContactsTab() {
   // True only after a successful load, so an empty result reads as "No suggestions" and a failure does not.
   const [suggestionsLoaded, setSuggestionsLoaded] = useState(false);
   const [confirmingClear, setConfirmingClear] = useState(false);
+  const clearRef = useSwapFocus(confirmingClear);
   const [clearing, setClearing] = useState(false);
 
   const statusRequest = useRef(0);
@@ -243,6 +245,7 @@ export default function ContactsTab() {
           <div className="mt-3 flex flex-wrap items-center gap-2 rounded border border-port-warning/40 bg-port-warning/10 px-3 py-2 text-sm text-gray-200">
             <span className="flex-1 min-w-[12rem]">Clear the cached contacts? Apple Contacts is unchanged; sync again to rebuild.</span>
             <button
+              ref={clearRef}
               type="button"
               onClick={() => setConfirmingClear(false)}
               disabled={clearing}
@@ -261,6 +264,7 @@ export default function ContactsTab() {
           </div>
         ) : (
           <button
+            ref={clearRef}
             type="button"
             onClick={() => setConfirmingClear(true)}
             disabled={!statusReady || cacheBusy}

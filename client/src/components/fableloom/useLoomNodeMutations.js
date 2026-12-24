@@ -52,7 +52,6 @@ export default function useLoomNodeMutations({
       playbackMode: node.playbackMode || 'decision',
       audienceConnection: node.audienceConnection || 'disconnected',
       protagonistPresence: node.protagonistPresence || null,
-      playbackAssets: node.playbackAssets || null,
       interactionWindow: node.interactionWindow || {
         enabled: false,
         protagonistCharacterId: null,

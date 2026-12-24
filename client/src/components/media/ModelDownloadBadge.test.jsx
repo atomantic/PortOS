@@ -81,7 +81,8 @@ describe('ModelDownloadBadge', () => {
         },
       }}
     />);
-    expect(screen.getByText('Downloading… 50%')).toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent(/^Downloading…$/);
+    expect(screen.getByText('50%')).toBeInTheDocument();
     expect(screen.getByText('24 GB / 48 GB')).toBeInTheDocument();
   });
 
@@ -114,7 +115,8 @@ describe('ModelDownloadBadge', () => {
         },
       }}
     />);
-    expect(screen.getByText('Verifying… 100%')).toBeInTheDocument();
+    expect(screen.getByText('Verifying…')).toBeInTheDocument();
+    expect(screen.getByText('100%')).toBeInTheDocument();
   });
 });
 

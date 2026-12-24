@@ -149,12 +149,13 @@ describe('Production proof render controls', () => {
     const view = render(<ProductionReviewPanel project={project} review={review} stage="proof" />);
     const button = screen.getByRole('button', { name: 'Render a new proof' });
     expect(button.disabled).toBe(true);
-    expect(screen.getByText('Connecting to review render… Production approvals are separate.').getAttribute('role')).toBe('status');
+    expect(screen.getByText('Connecting to review render…')).toHaveAttribute('role', 'status');
     fireEvent.click(button);
     expect(review.renderProof).not.toHaveBeenCalled();
     view.rerender(<ProductionReviewPanel project={project} review={{ ...review, proof: { active: true, connected: true, percent: 37 } }} stage="proof" />);
     expect(button.disabled).toBe(true);
-    expect(screen.getByText('Rendering review evidence — 37%. Production approvals are separate.').getAttribute('role')).toBe('status');
+    expect(screen.getByText('Rendering review evidence')).toHaveAttribute('role', 'status');
+    expect(screen.getByText(/37%/)).toBeInTheDocument();
   });
 });
 

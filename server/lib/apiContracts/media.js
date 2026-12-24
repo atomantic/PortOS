@@ -164,7 +164,7 @@ export const MEDIA_API_CONTRACTS = {
   },
   '/api/image-gen/gallery': {
     get: {
-      ...summarized('List gallery images', 'Legacy full array without paging keys, or a bounded page with items and total', {
+      ...summarized('List gallery images', 'A bounded page with items and total; 50 items without limit', {
         errors: validationFailure('Invalid gallery query'),
       }),
       parameters: queryParameters(galleryQuerySchema, { io: 'input' }),

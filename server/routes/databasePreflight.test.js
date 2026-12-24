@@ -381,6 +381,7 @@ describe('database cutover acceptance HTTP contract', () => {
     const journal = createDatabaseMaintenanceJournal(PATHS.data);
     let finishRow;
     const halfPublished = withBackupAssetPublication(() => new Promise(resolve => { finishRow = resolve; }));
+    await vi.waitFor(() => expect(finishRow).toBeTypeOf('function'));
     const accepting = accept().then(result => result);
     await new Promise(resolve => setTimeout(resolve, 50));
     expect(journal.read()).toBeNull();

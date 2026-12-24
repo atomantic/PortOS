@@ -196,7 +196,7 @@ class MusicGenDependencies(unittest.TestCase):
         hub = StubHub(self.root)
         runtime, t5_runtime, loads = stub_runtime(hub)
         del t5_runtime.Tokenizer
-        with self.assertRaisesRegex(RuntimeError, "INSTALL_MUSICGEN=1"):
+        with self.assertRaisesRegex(RuntimeError, "Music → Generate → Render.*Install runtime"):
             self.run_cli(hub, runtime, t5_runtime)
         self.assertEqual(loads, [])
 

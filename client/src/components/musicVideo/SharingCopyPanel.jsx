@@ -5,6 +5,8 @@ import { cancelMediaJob } from '../../services/apiMediaJobs.js';
 import useSseJobSlot from '../../hooks/useSseJobSlot.js';
 import useAsyncAction from '../../hooks/useAsyncAction.js';
 import { formatCount } from '../../lib/formatters.js';
+import { JobStage } from '../ui/JobProgress.jsx';
+import useSwapFocus from '../../hooks/useSwapFocus.js';
 
 /** Keyed by the exact selected final render in ReviewStage. */
 export default function SharingCopyPanel({ projectId }) {
@@ -24,6 +26,7 @@ export default function SharingCopyPanel({ projectId }) {
     lostConnectionMessage: 'Sharing export connection lost — use Check export to reconnect',
     canceledMessage: 'Sharing export cancelled',
   });
+  const swapRef = useSwapFocus(slot.active);
   const [check, checking] = useAsyncAction(async () => {
     const state = await getMusicVideoSharingCopy(projectId, { silent: true });
     setCopy(state.copy);
@@ -55,10 +58,10 @@ export default function SharingCopyPanel({ projectId }) {
         : <button type="button" onClick={prepare} disabled={busy || slot.active} className="min-h-[44px] inline-flex items-center gap-1 rounded border border-port-border bg-port-bg px-3 py-2 disabled:opacity-50">
           {(busy || slot.active) && <Loader2 size={14} className="animate-spin" />}{loading ? 'Checking sharing copy…' : preparing ? 'Preparing sharing copy…' : slot.active ? 'Creating sharing copy…' : 'Prepare sharing copy'}
         </button>}
-      {slot.active && <button type="button" onClick={slot.cancel} disabled={canceling} className="min-h-[44px] px-2 text-port-warning">{canceling ? 'Cancelling…' : 'Cancel export'}</button>}
-      {!slot.active && <button type="button" onClick={check} disabled={busy} className="min-h-[44px] px-2 text-port-text-muted">Check export</button>}
+      {slot.active && <button ref={swapRef} type="button" onClick={slot.cancel} disabled={canceling} className="min-h-[44px] px-2 text-port-warning">{canceling ? 'Cancelling…' : 'Cancel export'}</button>}
+      {!slot.active && <button ref={swapRef} type="button" onClick={check} disabled={busy} className="min-h-[44px] px-2 text-port-text-muted">Check export</button>}
     </div>
-    {slot.active && <p role="status" className="text-xs text-port-text-muted">{slot.latest?.message || slot.stage || 'Queued or starting sharing export…'}</p>}
+    {slot.active && <p className="text-xs text-port-text-muted"><JobStage icon={null} label={slot.latest?.message || slot.stage || 'Queued or starting sharing export…'} /></p>}
     {error && <p role="alert" className="text-xs text-port-error break-words">{error}</p>}
   </div>;
 }

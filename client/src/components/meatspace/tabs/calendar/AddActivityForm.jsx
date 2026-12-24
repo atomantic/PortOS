@@ -2,6 +2,7 @@ import { useId, useState } from 'react';
 import { Plus } from '../../../icons';
 import { ICON_MAP, IconForName } from './icons';
 import { FormField } from '../../../ui/FormField';
+import useSwapFocus from '../../../../hooks/useSwapFocus.js';
 
 // With `initial` the form edits that activity: it opens at once, `onCancel` closes it,
 // and an `onAdd` that resolves to false (a refused save) keeps the typed values.
@@ -12,6 +13,7 @@ export default function AddActivityForm({ onAdd, initial, onCancel, submitLabel 
   const [frequency, setFrequency] = useState(String(initial?.frequency ?? 1));
   const [icon, setIcon] = useState(initial?.icon ?? 'circle');
   const iconLabelId = useId();
+  const addRef = useSwapFocus(open);
 
   const close = () => (onCancel ? onCancel() : setOpen(false));
 
@@ -30,6 +32,7 @@ export default function AddActivityForm({ onAdd, initial, onCancel, submitLabel 
   if (!open) {
     return (
       <button
+        ref={addRef}
         onClick={() => setOpen(true)}
         className="flex items-center gap-1.5 px-2.5 py-1 text-xs text-gray-400 hover:text-white border border-dashed border-port-border rounded hover:border-port-accent/50 transition-colors"
       >

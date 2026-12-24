@@ -2,6 +2,7 @@ import { subscribeSocketEvent } from '../../../hooks/useSocketEvent';
 import { useState, useEffect, useCallback, useRef } from 'react';
 import toast from '../../ui/Toast';
 import StatCard from '../../ui/StatCard';
+import { JobStage } from '../../ui/JobProgress.jsx';
 import {Upload, Download, Trash2, Search, Dna, AlertTriangle, Save} from '../../icons';
 import BrailleSpinner from '../../BrailleSpinner';
 import LoadFailureNotice from '../LoadFailureNotice';
@@ -821,9 +822,9 @@ export default function GenomeTab() {
 
         {/* Sync progress */}
         {clinvarProgress && (
-          <div role="status" aria-live="polite" className="flex items-center gap-2 p-3 rounded bg-port-accent-2/10 border border-port-accent-2/20 text-sm text-port-accent-2">
-            <BrailleSpinner />
-            {clinvarProgress}
+          <div className="flex items-center gap-2 p-3 rounded bg-port-accent-2/10 border border-port-accent-2/20 text-sm text-port-accent-2">
+            <span aria-hidden="true"><BrailleSpinner /></span>
+            <JobStage icon={null} label={clinvarProgress} />
           </div>
         )}
 

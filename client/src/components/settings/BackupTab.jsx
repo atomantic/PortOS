@@ -26,7 +26,7 @@ import {
   recoverDatabaseRestore,
   deleteBackupSnapshot,
 } from '../../services/apiSystem.js';
-import { formatBytes } from '../../lib/formatters';
+import { formatBytes, formatLastSuccessfulRun } from '../../lib/formatters';
 import { describeCron } from '../../lib/cronHelpers';
 import CronSchedulePicker from '../CronSchedulePicker';
 import { isSafeExcludePattern } from '../../lib/backupExcludes';
@@ -144,6 +144,7 @@ export function BackupTab({ initialHistoryOpen = false }) {
       setDefaultExcludes(asArray(status?.defaultExcludes));
       setPgBackup(status?.pgBackup ?? null);
       setBackupStatus(status?.status ?? 'never');
+      setLastSuccessfulRun(status?.lastSuccessfulRun);
       setRestoreWarning(status?.restoreWarning ?? null);
       setRestoreRecovery(status?.restoreRecovery?.pending ? status.restoreRecovery : null);
       setFileRestore(status?.fileRestore ?? null);
@@ -162,6 +163,7 @@ export function BackupTab({ initialHistoryOpen = false }) {
   const [pgBackup, setPgBackup] = useState(null);
   const [backupStatus, setBackupStatus] = useState('never');
   const [restoreWarning, setRestoreWarning] = useState(null);
+  const [lastSuccessfulRun, setLastSuccessfulRun] = useState(undefined); // undefined = not read
   const [fileRestore, setFileRestore] = useState(null);
   const [snapshots, setSnapshots] = useState([]);
   const [snapshotState, setSnapshotState] = useState('idle');
@@ -271,6 +273,7 @@ export function BackupTab({ initialHistoryOpen = false }) {
       if (read !== statusReadRef.current) return;
       setPgBackup(status?.pgBackup ?? null);
       setBackupStatus(status?.status ?? 'never');
+      setLastSuccessfulRun(status?.lastSuccessfulRun);
       setRestoreWarning(status?.restoreWarning ?? null);
       setFileRestore(status?.fileRestore ?? null);
     }).catch((err) => { console.warn(`⚠️ Failed to refresh backup status: ${err?.message || err}`); });
@@ -309,6 +312,7 @@ export function BackupTab({ initialHistoryOpen = false }) {
     statusReadRef.current += 1; // the run's own result outranks any status read still in flight
     setPgBackup(result?.pgBackup ?? null);
     setBackupStatus(result?.status ?? 'ok');
+    if (result?.status === 'ok') setLastSuccessfulRun(result.lastRun);
     setRestoreWarning(result?.restoreWarning ?? null);
     patchLoadFailures({ status: false });
     // A completed run establishes health, but does not include the exclusion
@@ -559,6 +563,10 @@ export function BackupTab({ initialHistoryOpen = false }) {
           <div className="mt-4 space-y-1">
             <p className="text-xs uppercase tracking-wide text-gray-500">Database backup</p>
             <div className="text-sm">{renderPgStatus()}</div>
+          </div>
+          <div className="mt-3 space-y-1">
+            <p className="text-xs uppercase tracking-wide text-port-text-muted">Last successful run</p>
+            <p className="text-sm text-port-text">{formatLastSuccessfulRun(lastSuccessfulRun)}</p>
           </div>
         </div>
 

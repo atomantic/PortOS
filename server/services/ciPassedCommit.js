@@ -34,7 +34,7 @@ const unknown = (detail) => ({ state: 'unknown', detail });
 function describeGhFailure(error) {
   const { status, detail } = classifyGhError(error);
   if (status === 'error' && /HTTP 403|resource not accessible/i.test(detail)) {
-    return 'The gh account may not read GitHub Actions: give its token the Actions read permission, or run `gh auth login`.';
+    return 'The gh account may not read GitHub Actions: give its token the Actions read permission, or sign in again from GitHub › Accounts.';
   }
   return ghRemedy(status) ?? ghRemedy('error');
 }

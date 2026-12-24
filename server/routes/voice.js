@@ -46,6 +46,8 @@ import { invalidateHealthCache } from '../services/voice/health.js';
 import { readVoiceLlmResidency } from '../services/voice/llm.js';
 import { getAgentVoiceConfig } from '../services/voice/channelAgent.js';
 import * as facetimeBridge from '../services/voice/facetimeBridge.js';
+import { getFaceTimeSoftwareStatus, startCallAudioInstall, startFaceTimeHelperInstall } from '../services/voice/facetimeInstall.js';
+import { isInstanceFeatureEnabled } from '../services/instanceFeatures.js';
 import { reconcile, downloadPiperVoice, startWhisper, stopWhisper } from '../services/voice/bootstrap.js';
 import { synthesize, listVoices, listVoiceEngines, VALID_ENGINES } from '../services/voice/tts.js';
 import {
@@ -199,6 +201,31 @@ router.post('/llm/preload', asyncHandler(async (req, res) => {
 
 router.get('/facetime/status', asyncHandler(async (_req, res) => {
   res.json(await facetimeBridge.checkSetup());
+}));
+
+// FaceTime's local software installs from PortOS: the helper on the feature toggle (or this
+// retry), BlackHole call audio only from its button, since macOS asks for the Mac password.
+router.get('/facetime/software', asyncHandler(async (_req, res) => {
+  res.json(getFaceTimeSoftwareStatus());
+}));
+
+const assertFaceTimeOn = async () => {
+  // The toggle is the desired state: an install for a feature that is off would be undone.
+  if (!await isInstanceFeatureEnabled('facetime')) {
+    throw new ServerError('Turn FaceTime Audio on to install its software.', { status: 409, code: 'FACETIME_FEATURE_OFF' });
+  }
+};
+
+router.post('/facetime/software/helper', asyncHandler(async (req, res) => {
+  validateRequest(facetimeActionSchema, req.body || {});
+  await assertFaceTimeOn();
+  res.status(202).json(startFaceTimeHelperInstall({ io: req.app.get('io') }));
+}));
+
+router.post('/facetime/software/call-audio', asyncHandler(async (req, res) => {
+  validateRequest(facetimeActionSchema, req.body || {});
+  await assertFaceTimeOn();
+  res.status(202).json(startCallAudioInstall({ io: req.app.get('io') }));
 }));
 
 router.post('/facetime/probe', asyncHandler(async (req, res) => {

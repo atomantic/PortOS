@@ -361,6 +361,29 @@ describe('BackupTab', () => {
     });
   });
 
+  describe('last successful run', () => {
+    const card = () => screen.getByRole('heading', { name: 'Backup health' }).parentElement.parentElement;
+
+    it('shows the last complete snapshot after a later run failed', async () => {
+      getBackupStatus.mockResolvedValue({ status: 'error', defaultExcludes: [], pgBackup: null,
+        lastRun: new Date().toISOString(), lastSuccessfulRun: new Date(Date.now() - 26 * 3_600_000).toISOString() });
+      await renderTab({ openExclusions: false, openSnapshots: false });
+      expect(within(card()).getByText('Last successful run').parentElement).toHaveTextContent('1d ago');
+    });
+
+    it('says none yet when no run has succeeded', async () => {
+      getBackupStatus.mockResolvedValue({ status: 'error', defaultExcludes: [], pgBackup: null, lastSuccessfulRun: null });
+      await renderTab({ openExclusions: false, openSnapshots: false });
+      expect(within(card()).getByText('None yet')).toBeInTheDocument();
+    });
+
+    it('does not claim there is none when the status cannot be read', async () => {
+      getBackupStatus.mockRejectedValue(new Error('offline'));
+      await renderTab({ openExclusions: false, openSnapshots: false });
+      expect(within(card()).getByText('Unavailable')).toBeInTheDocument();
+    });
+  });
+
   describe('pgBackup conditional rendering', () => {
     it('shows legacy conversion guidance while preserving the successful dump status', async () => {
       const message = 'Historical file metadata for universes cannot restore database-primary records. Convert this backup in a disposable offline upgrade install.';

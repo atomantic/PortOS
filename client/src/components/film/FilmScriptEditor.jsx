@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { formatDurationSec as time, plural } from '../../lib/formatters.js';
 import useMounted from '../../hooks/useMounted';
 import FilePickerButton from '../ui/FilePickerButton';
+import useSwapFocus from '../../hooks/useSwapFocus.js';
 
 export function ScriptLines({ shot, manuscript = false, compact = false }) {
   return (
@@ -183,6 +184,7 @@ export default function FilmScriptEditor({ body, plan, shotId, onChange, onSave,
     return requested ? excerpt(body, requested, plan.scenes) : null;
   });
   const current = useRef(null);
+  const editRef = useSwapFocus(!!editing);
   const selected = plan.scenes.find((shot) => shot.sceneId === shotId) || plan.scenes[0];
   const ready = plan.scenes.length > 0 && !plan.issues.length;
   useEffect(() => {
@@ -249,7 +251,7 @@ export default function FilmScriptEditor({ body, plan, shotId, onChange, onSave,
                 </option>
               ))}
             </select>
-            <button type="button" className="port-studio-btn" disabled={disabled} onClick={() => setEditing({})}>
+            <button ref={editRef} type="button" className="port-studio-btn" disabled={disabled} onClick={() => setEditing({})}>
               Edit full text
             </button>
           </div>
@@ -280,6 +282,7 @@ export default function FilmScriptEditor({ body, plan, shotId, onChange, onSave,
             </label>
           </div>}
           <textarea
+            ref={editRef}
             id="film-text"
             className="min-h-48 w-full flex-1 resize-none rounded border border-port-border bg-port-bg p-3 font-mono text-xs leading-relaxed focus:border-port-accent"
             rows={shot ? 10 : 20}

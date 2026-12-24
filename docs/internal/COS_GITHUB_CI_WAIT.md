@@ -7,10 +7,10 @@ the polling window. A verified runner-capacity failure also qualifies. Keep the 
 not delivered or awaiting approval. A successful manually dispatched run does
 not replace a required PR check that GitHub does not recognize.
 
-For a swarm, continue the unaffected PRs first. Only the parent reports one
-wait containing all affected PRs. Keep merges serialized and retain every
-unfinished checkout. An ordinary test, build or review failure still follows
-the usual diagnostic and fix procedure.
+For a swarm, let the unaffected PRs merge. Only the parent reports one wait
+containing all affected PRs. Retain every unfinished checkout. An ordinary
+test, build or review failure still follows the usual diagnostic and fix
+procedure.
 
 Add this to the structured completion JSON alongside your summary and any
 existing payload. Use the actual PR URL, branch and full published head:
@@ -85,8 +85,9 @@ change. For an intentional migration:
    repository ruleset. GitHub omits bypass actors from the preview API unless
    that account has ruleset write access; PortOS refuses to guess them. Applying is off by default. An operator must export
    `PORTOS_GITHUB_RULESET_MIGRATION_REPOS` with an exact comma-separated list
-   of `owner/repo` names in the server launch environment, then restart the
-   server to pick it up. This opt-in cannot be set through the agent API.
+   of `owner/repo` names and apply it as
+   [Change a Server Setting](../TROUBLESHOOTING.md#change-a-server-setting)
+   describes for exported settings. This opt-in cannot be set through the agent API.
    No new credentials are issued to agents. The approval
    endpoint refuses agent sessions, API bearer credentials, peers and
    password-free installs. This is an application boundary, not OS isolation

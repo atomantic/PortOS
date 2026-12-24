@@ -122,6 +122,44 @@ describe('tracks logic', () => {
       expect(merged.renders[0].sunoSongId).toBe(id);
     });
 
+    it('keeps take ratings and notes an older peer omits, and applies a current peer\'s clears', () => {
+      const rated = { id: 'r-rated', audioFilename: 'rated.mp3', rating: 'up', note: 'keep this', title: 'Take one' };
+      const local = buildTrackRecord({ title: 'Local', renders: [rated] }, { id: 'track-1', now: '2026-06-01T00:00:00.000Z' });
+      const from = (render) => ({ ...local, updatedAt: '2099-01-01T00:00:00.000Z', renders: [render] });
+
+      const older = mergeTrackRecord(local, from({ id: 'r-rated', audioFilename: 'rated.mp3' })).next;
+      expect(older.renders[0]).toMatchObject({ rating: 'up', note: 'keep this', title: 'Take one' });
+
+      const current = mergeTrackRecord(local, from({ ...rated, rating: null, note: '', title: '' })).next;
+      expect(current.renders[0]).toMatchObject({ rating: null, note: '', title: '' });
+
+      // A rating arrives on a fresh peer through the same wire record.
+      expect(mergeTrackRecord(null, from(rated)).next.renders[0]).toMatchObject(rated);
+    });
+
+    it('dates a take judgement an older peer changed by its edit, and keeps the local stamp otherwise', () => {
+      const rated = { id: 'r-1', audioFilename: 'one.mp3', rating: 'up', note: 'bright', title: 'One', ratedAt: '2026-06-01T00:00:00.000Z' };
+      const fresh = { id: 'r-2', audioFilename: 'two.mp3', createdAt: '2020-01-01T00:00:00.000Z' };
+      const local = buildTrackRecord({ title: 'Local', renders: [rated, fresh] }, { id: 'track-1', now: '2026-06-01T00:00:00.000Z' });
+      const edit = '2099-01-01T00:00:00.000Z';
+      // A ≤v14 payload: no `ratedAt` key on any take.
+      const older = (one, two) => ({ ...local, updatedAt: edit, renders: [{ id: 'r-1', audioFilename: 'one.mp3', ...one }, { id: 'r-2', audioFilename: 'two.mp3', createdAt: fresh.createdAt, ...two }] });
+      const takes = (payload) => Object.fromEntries(mergeTrackRecord(local, payload).next.renders.map((take) => [take.id, take]));
+
+      const changed = takes(older({ rating: 'down', note: 'bright' }, { rating: 'up' }));
+      expect(changed['r-1']).toMatchObject({ rating: 'down', ratedAt: edit });
+      // An old take judged for the first time on the older peer is dated by that edit, not its creation.
+      expect(changed['r-2']).toMatchObject({ rating: 'up', ratedAt: edit });
+
+      const unchanged = takes(older({ rating: 'up', note: 'bright' }, {}));
+      expect(unchanged['r-1'].ratedAt).toBe(rated.ratedAt);
+      expect(unchanged['r-2']).not.toHaveProperty('ratedAt');
+      // A rename alone, or an omitted judgement, is not a new judgement.
+      expect(takes(older({ title: 'Renamed' }, {}))['r-1']).toMatchObject({ rating: 'up', title: 'Renamed', ratedAt: rated.ratedAt });
+      // A current peer's own stamp wins as sent.
+      expect(takes({ ...older({}, {}), renders: [{ ...rated, rating: null, ratedAt: '2098-01-01T00:00:00.000Z' }] })['r-1']).toMatchObject({ rating: null, ratedAt: '2098-01-01T00:00:00.000Z' });
+    });
+
     it('preserves a local concept when an older peer omits the additive field', () => {
       const authored = buildTrackRecord({ title: 'Local', concept: 'A dusk-time pulse' }, { id: 'track-1', now: '2026-06-01T00:00:00.000Z' });
       const remote = { ...authored, title: 'Remote', updatedAt: '2099-01-01T00:00:00.000Z' };

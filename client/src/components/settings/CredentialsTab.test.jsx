@@ -157,3 +157,17 @@ it('loads a downloaded key file into the write-only draft and saves its contents
   fireEvent.click(screen.getByRole('button', { name: 'Save key' }));
   await waitFor(() => expect(mock.saveCredential).toHaveBeenCalledWith('example-cloud', keyJson, { silent: true }));
 });
+
+it('says a .env-only key is not configured and where to put it', async () => {
+  const row = {
+    id: 'fal', label: 'fal.ai', unlocks: 'Video generation.', tier: 'metered', editable: true,
+    configured: false, source: 'env-file-unread', unavailableFeatures: [],
+  };
+  const other = { ...row, id: 'openai', label: 'OpenAI', editable: false };
+  mock.getCredentialInventory.mockResolvedValue({ ...PAYLOAD, credentials: [row, other] });
+  render(<MemoryRouter><CredentialsTab /></MemoryRouter>);
+
+  expect(await screen.findByText(/does not read it from there\. Save it here\./)).toBeTruthy();
+  expect(screen.getByText(/does not read it from there\. Add it on the provider instead\./)).toBeTruthy();
+  expect(screen.getAllByText('Not configured')).toHaveLength(2);
+});

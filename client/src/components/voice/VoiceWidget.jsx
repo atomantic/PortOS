@@ -156,7 +156,6 @@ export default function VoiceWidget({ config, claimHeld, consoleHost, consoleLay
   const [spectrum, setSpectrum] = useState(null);
   const [visionEnabled, setVisionEnabled] = useState(false);
   const [isVoiceOutputTab, setIsVoiceOutputTab] = useState(false);
-  const scrollRef = useRef(null);
   const inputRef = useRef(null);
   const fabRef = useRef(null);
   // Focus target restored after an expand/minimize render commits.
@@ -383,10 +382,6 @@ export default function VoiceWidget({ config, claimHeld, consoleHost, consoleLay
   const floatingFullVisible = enabled && !hidden && !consoleHost && visualMode === 'full' && (desktopHandset || expanded);
   const { data: floatingAvatarData, error: floatingAvatarError } = useAvatarRuntime(floatingFullVisible, { autoStart: true });
   const runningFloatingAvatar = Boolean(!floatingAvatarError && floatingAvatarData?.supported && floatingAvatarData.phase === 'running');
-
-  useEffect(() => {
-    if (scrollRef.current) scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
-  }, [history, interimTranscript]);
 
   const handleStart = useCallback(async () => {
     if (!enabled || disposedRef.current) return;
@@ -780,7 +775,6 @@ export default function VoiceWidget({ config, claimHeld, consoleHost, consoleLay
   const sharedSurfaceProps = {
     stage,
     history,
-    scrollRef,
     interimTranscript,
     capturing,
     handsFree: effectiveHandsFree,
@@ -887,7 +881,6 @@ export default function VoiceWidget({ config, claimHeld, consoleHost, consoleLay
           conversationId={conversationId}
           history={history}
           interimTranscript={interimTranscript}
-          scrollRef={scrollRef}
           inputRef={inputRef}
           draft={draft}
           onDraft={setDraft}

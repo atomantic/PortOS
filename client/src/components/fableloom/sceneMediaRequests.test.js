@@ -62,6 +62,7 @@ describe('FableLoom scene media request composition', () => {
     expect(buildFableLoomVideoRequest({
       loom,
       episodeId: 'ep-1',
+      backend: 'local',
       node: {
         id: 'node-1',
         prose: 'The gate opens.',
@@ -107,7 +108,7 @@ describe('FableLoom scene media request composition', () => {
     })).toMatchObject({ mode: 'codex', effort: 'high' });
   });
 
-  it('carries the saved local video model or cloud backend into a scene request', () => {
+  it('carries the saved local video model and the named backend into a scene request', () => {
     const localLoom = {
       ...loom,
       renderSettings: { formatId: 'landscape-16-9', videoMode: 'local', videoModel: 'video-model' },
@@ -115,13 +116,14 @@ describe('FableLoom scene media request composition', () => {
     expect(buildFableLoomVideoRequest({
       loom: localLoom,
       episodeId: 'ep-1',
+      backend: 'local',
       node: { id: 'node-1', videoPrompt: 'A lantern flickers.' },
     })).toMatchObject({ backend: 'local', modelId: 'video-model' });
 
-    const grokLoom = { ...loom, renderSettings: { formatId: 'landscape-16-9', videoMode: 'grok' } };
     expect(buildFableLoomVideoRequest({
-      loom: grokLoom,
+      loom,
       episodeId: 'ep-1',
+      backend: 'grok',
       node: { id: 'node-1', videoPrompt: 'A lantern flickers.' },
     })).toMatchObject({ backend: 'grok' });
   });

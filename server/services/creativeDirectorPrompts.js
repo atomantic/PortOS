@@ -31,9 +31,10 @@ import { GEMINI_OMNI_WEB_MODEL, GEMINI_WEB_ASPECTS } from '../lib/geminiWebVideo
 import { GENERATION_MODE_LABELS, VIDEO_BACKENDS_WITHOUT_NEGATIVE_PROMPT, VIDEO_GEN_MODE } from '../lib/generationModes.js';
 import { buildPrompt } from './promptService.js';
 import { PORTOS_API_URL_TOKEN } from '../lib/portosUrls.js';
-import { directorChoosesLength, hostedLengthChoices, videoShotClipOptions } from '../lib/creative/creativeDirectorVideoCompiler.js';
+import { directorChoosesLength, hostedLengthChoices } from '../lib/creative/creativeDirectorVideoCompiler.js';
 import { FRAME_OPTIONS, fpsForModel, frameOptionsForModel } from '../lib/video/videoFrameOptions.js';
 import { GENERATION_KEY_DEFS } from '../lib/creative/creativeCommissionSpec.js';
+import { videoShotClipOptions } from '../lib/hostedVideoClipOptions.js';
 
 // Shared project-block view used by both prompt stages. Defaults out
 // nullable fields to `''` so the templates' `{{#x}}`/`{{^x}}` Mustache-spec

@@ -5,20 +5,18 @@
 import { beforeAll, describe, it, expect } from 'vitest';
 // The scaffold registers the mocks, so it loads before any mocked module.
 import {
-  PROJECT_WITH_CLIP,
-  PROJECT_NO_CLIP,
-  sseState,
-  renderMV,
-  settle,
-  selectProject,
-  openStage,
-  openProject,
-  forceRerender,
-  installMusicVideoPageHooks,
+  PROJECT_WITH_CLIP, PROJECT_NO_CLIP, sseState, renderMV, settle, selectProject, openStage, openProject, forceRerender, installMusicVideoPageHooks, addButton,
+  changeTrackField, finalRenderIsOutOfDateText, finalRenderRegion, projectSwitcher, renderExcerptButton, renderFinalButton,
 } from '../../../test/musicVideoPageMocks.jsx';
 import { screen, waitFor, fireEvent, act } from '@testing-library/react';
 import toast from '../../ui/Toast';
 import { listMusicVideoProjects, renderMusicVideoProject, updateMusicVideoProject, cancelMusicVideoRender, renderMusicVideoExcerpt, deleteMusicVideoExcerpt, addMusicVideoExcerptNote, updateMusicVideoExcerptNote, deleteMusicVideoExcerptNote, getMusicVideoProject, getMusicVideoActiveRender, getMusicVideoPreviousFinal } from '../../../services/apiMusicVideo.js';
+import { locator } from '../../../test/locator.js';
+
+const cancelRenderButton = locator('Role', 'button', { name: 'Cancel render' });
+const reattachToTheFinalRenderButton = locator('Role', 'button', { name: 'Reattach to the final render' });
+const rendererStoppedText = locator('Text', 'Renderer stopped');
+const openInMediaHistoryText = locator('Text', /Open in Media History/i, undefined, finalRenderRegion);
 
 installMusicVideoPageHooks();
 beforeAll(async () => {
@@ -29,7 +27,7 @@ beforeAll(async () => {
 describe('MusicVideo render control (#1760)', () => {
   it('enables Render and kicks off the job when a scene has a clip', async () => {
     await openProject(PROJECT_WITH_CLIP, 'review');
-    const renderBtn = await screen.findByRole('button', { name: /^Render final$/ });
+    const renderBtn = await renderFinalButton.find();
     expect(renderBtn).toHaveProperty('disabled', false);
 
     fireEvent.click(renderBtn);
@@ -51,18 +49,18 @@ describe('MusicVideo render control (#1760)', () => {
     let currentProject = staleProject;
     getMusicVideoProject.mockImplementation(async (id) => (id === staleProject.id ? currentProject : null));
     await openProject(staleProject, 'review');
-    expect(screen.getAllByText(/Final render is out of date/i).length).toBeGreaterThan(0);
+    expect(finalRenderIsOutOfDateText.getAll().length).toBeGreaterThan(0);
 
     sseState.latest = null;
     currentProject = freshProject;
-    fireEvent.click(screen.getByRole('button', { name: /^Render final$/ }));
-    await screen.findAllByRole('button', { name: 'Cancel render' });
+    renderFinalButton.click();
+    await cancelRenderButton.findAll();
 
     sseState.latest = { type: 'complete', result: { id: 'rh-new' } };
     forceRerender();
     await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Music video rendered'));
     await waitFor(() => expect(getMusicVideoProject).toHaveBeenCalledWith(staleProject.id, { silent: true }));
-    await waitFor(() => expect(screen.queryAllByText(/Final render is out of date/i)).toHaveLength(0));
+    await waitFor(() => expect(finalRenderIsOutOfDateText.queryAll()).toHaveLength(0));
   });
 
   it('reserves preparation across project navigation and applies completion to the captured project', async () => {
@@ -74,13 +72,13 @@ describe('MusicVideo render control (#1760)', () => {
     await selectProject(PROJECT_WITH_CLIP.id);
     await openStage('review');
 
-    fireEvent.click(screen.getByRole('button', { name: /^Render final$/ }));
+    renderFinalButton.click();
     expect(screen.getByText('Preparing render…')).toBeInTheDocument();
     // No job id yet, so there is nothing to stop.
-    expect(screen.queryByRole('button', { name: 'Cancel render' })).not.toBeInTheDocument();
+    expect(cancelRenderButton.query()).not.toBeInTheDocument();
     await openStage('setup');
-    expect(screen.getByLabelText('Change track')).toBeDisabled();
-    fireEvent.change(screen.getByLabelText('Change track'), { target: { value: 'other-track' } });
+    expect(changeTrackField.get()).toBeDisabled();
+    fireEvent.change(changeTrackField.get(), { target: { value: 'other-track' } });
     expect(updateMusicVideoProject).not.toHaveBeenCalled();
 
     await selectProject(other.id);
@@ -89,25 +87,25 @@ describe('MusicVideo render control (#1760)', () => {
     expect(otherRender).toBeDisabled();
     fireEvent.click(otherRender);
     expect(renderMusicVideoProject).toHaveBeenCalledTimes(1);
-    expect(screen.queryByRole('button', { name: 'Cancel render' })).not.toBeInTheDocument();
+    expect(cancelRenderButton.query()).not.toBeInTheDocument();
     await openStage('setup');
-    expect(screen.getByLabelText('Change track')).not.toBeDisabled();
+    expect(changeTrackField.get()).not.toBeDisabled();
 
     await act(async () => { resolveKickoff({ jobId: 'render-first' }); });
     sseState.latest = { type: 'progress', progress: 0.375 };
     await selectProject(PROJECT_WITH_CLIP.id);
     await openStage('review');
-    expect(screen.getByText('Rendering 38%')).toBeInTheDocument();
+    expect(screen.getByText('38%')).toBeInTheDocument();
     // The header offers no second render while this one is in flight — it shows the progress.
     expect(screen.getByRole('button', { name: 'Rendering… 38%' })).toBeDisabled();
     await openStage('setup');
-    expect(screen.getByLabelText('Change track')).toBeDisabled();
+    expect(changeTrackField.get()).toBeDisabled();
 
     // A metadata frame omits progress; the final-render adapter keeps 38%.
     sseState.latest = { type: 'status', message: 'Finishing output' };
     forceRerender();
     await openStage('review');
-    expect(screen.getByText('Rendering 38%')).toBeInTheDocument();
+    expect(screen.getByText('38%')).toBeInTheDocument();
     await selectProject(other.id);
     sseState.latest = { type: 'complete', result: { id: 'rh-9' } };
     // The server persists the render result before it emits the terminal
@@ -116,10 +114,10 @@ describe('MusicVideo render control (#1760)', () => {
     forceRerender();
     await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Music video rendered'));
     await openStage('review');
-    expect(screen.queryByText(/Open in Media History/i)).not.toBeInTheDocument();
+    expect(openInMediaHistoryText.query()).not.toBeInTheDocument();
     await selectProject(PROJECT_WITH_CLIP.id);
     await openStage('review');
-    expect(screen.getByText(/Open in Media History/i).closest('a')).toHaveAttribute('href', expect.stringContaining('preview=video%3Arh-9'));
+    expect(openInMediaHistoryText.get().closest('a')).toHaveAttribute('href', expect.stringContaining('preview=video%3Arh-9'));
   });
 
   it('recovers from a preparing 409 and attaches/cancels an existing render with a job id', async () => {
@@ -127,16 +125,16 @@ describe('MusicVideo render control (#1760)', () => {
       .mockRejectedValueOnce(Object.assign(new Error('Render is still preparing'), { status: 409, context: { jobId: null } }))
       .mockRejectedValueOnce(Object.assign(new Error('Render already exists'), { status: 409, context: { jobId: 'existing-render' } }));
     await openProject(PROJECT_WITH_CLIP, 'review');
-    fireEvent.click(screen.getByRole('button', { name: /^Render final$/ }));
+    renderFinalButton.click();
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Render is still preparing'));
-    expect(screen.getByRole('button', { name: /^Render final$/ })).toBeEnabled();
+    expect(renderFinalButton.get()).toBeEnabled();
     await openStage('setup');
-    expect(screen.getByLabelText('Change track')).toBeEnabled();
+    expect(changeTrackField.get()).toBeEnabled();
     await openStage('review');
 
-    fireEvent.click(screen.getByRole('button', { name: /^Render final$/ }));
+    renderFinalButton.click();
     // Stopping discards the partial render, so the first tap only asks.
-    fireEvent.click((await screen.findAllByRole('button', { name: 'Cancel render' }))[0]);
+    fireEvent.click((await cancelRenderButton.findAll())[0]);
     expect(cancelMusicVideoRender).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: 'Stop the render' }));
     expect(cancelMusicVideoRender).toHaveBeenCalledWith('existing-render', { silent: true });
@@ -144,10 +142,11 @@ describe('MusicVideo render control (#1760)', () => {
     expect(toast.error).toHaveBeenCalledTimes(1);
     sseState.latest = { type: 'canceled' };
     forceRerender();
-    expect(toast.info).toHaveBeenCalledWith('Render cancelled');
+    // The toast comes from the effect that reads the new SSE state, which can land after this tick on a busy runner.
+    await waitFor(() => expect(toast.info).toHaveBeenCalledWith('Render cancelled'));
     // A cancelled render says nothing about the project's status: the page asks the server (#9940).
     await waitFor(() => expect(getMusicVideoProject).toHaveBeenCalledWith('mv-1', { silent: true }));
-    expect(screen.getByRole('button', { name: /^Render final$/ })).toBeEnabled();
+    expect(renderFinalButton.get()).toBeEnabled();
   });
 
   it('attributes a render failure after navigation and releases the slot after a dropped stream', async () => {
@@ -156,67 +155,66 @@ describe('MusicVideo render control (#1760)', () => {
     renderMV();
     await selectProject(PROJECT_WITH_CLIP.id);
     await openStage('review');
-    fireEvent.click(screen.getByRole('button', { name: /^Render final$/ }));
-    await screen.findAllByRole('button', { name: 'Cancel render' });
+    renderFinalButton.click();
+    await cancelRenderButton.findAll();
     await selectProject(other.id);
     await openStage('review');
     sseState.latest = { type: 'error', error: 'Renderer stopped' };
     forceRerender();
     expect(toast.error).toHaveBeenCalledWith('Renderer stopped');
     // The picker shows only the project name: no status word or shot counts. The failure stays on mv-1.
-    const picker = screen.getByLabelText('Project');
+    const picker = projectSwitcher.get();
     expect(picker.querySelector('option[value="mv-1"]').textContent).toBe(PROJECT_WITH_CLIP.name);
     expect(picker.querySelector('option[value="mv-other"]').textContent).toBe(other.name);
-    expect(screen.queryByText('Renderer stopped')).not.toBeInTheDocument();
+    expect(rendererStoppedText.query()).not.toBeInTheDocument();
     await selectProject(PROJECT_WITH_CLIP.id);
     await openStage('review');
-    expect(screen.getByText('Renderer stopped')).toBeInTheDocument();
+    expect(rendererStoppedText.get()).toBeInTheDocument();
     await openStage('compose');
-    expect(screen.getByText('Renderer stopped')).toBeInTheDocument();
+    expect(rendererStoppedText.get()).toBeInTheDocument();
     await selectProject(other.id);
     await openStage('review');
 
-
     sseState.latest = null;
-    fireEvent.click(screen.getByRole('button', { name: /^Render final$/ }));
-    await screen.findAllByRole('button', { name: 'Cancel render' });
+    renderFinalButton.click();
+    await cancelRenderButton.findAll();
     sseState.latest = { type: 'progress', progress: 0.4 };
     forceRerender();
     sseState.closed = true;
     forceRerender();
     expect(toast.info).toHaveBeenCalledWith('Lost connection to the render — check Media History for the result');
     await waitFor(() => expect(getMusicVideoProject).toHaveBeenCalledWith('mv-other', { silent: true }));
-    expect(screen.getByRole('button', { name: /^Render final$/ })).toBeEnabled();
+    expect(renderFinalButton.get()).toBeEnabled();
   });
 
   it('re-attaches a live final render on load without a Render click (#9940)', async () => {
     getMusicVideoActiveRender.mockResolvedValue({ jobId: 'render-live' });
     sseState.latest = { type: 'progress', progress: 0.5 };
     await openProject({ ...PROJECT_WITH_CLIP, status: 'rendering' }, 'review');
-    await screen.findAllByRole('button', { name: 'Cancel render' });
-    await waitFor(() => expect(screen.getByText('Rendering 50%')).toBeInTheDocument());
+    await cancelRenderButton.findAll();
+    await waitFor(() => expect(screen.getByText('50%')).toBeInTheDocument());
     expect(getMusicVideoActiveRender).toHaveBeenCalledWith('mv-1', { silent: true });
     // A page load only READS the render — it never starts one.
     expect(renderMusicVideoProject).not.toHaveBeenCalled();
     // It is on screen, so the header does not flag it as an unwatched render.
-    expect(screen.queryByRole('button', { name: 'Reattach to the final render' })).not.toBeInTheDocument();
+    expect(reattachToTheFinalRenderButton.query()).not.toBeInTheDocument();
   });
 
   it('flags a rendering project nobody is watching and reattaches on request (#9940)', async () => {
     getMusicVideoActiveRender.mockResolvedValueOnce({ jobId: null }).mockResolvedValueOnce({ jobId: 'render-late' });
     sseState.latest = { type: 'progress', progress: 0.25 };
     await openProject({ ...PROJECT_WITH_CLIP, status: 'rendering' }, 'review');
-    const reattach = await screen.findByRole('button', { name: 'Reattach to the final render' });
+    const reattach = await reattachToTheFinalRenderButton.find();
     fireEvent.click(reattach);
-    await screen.findAllByRole('button', { name: 'Cancel render' });
-    await waitFor(() => expect(screen.getByText('Rendering 25%')).toBeInTheDocument());
+    await cancelRenderButton.findAll();
+    await waitFor(() => expect(screen.getByText('25%')).toBeInTheDocument());
     expect(renderMusicVideoProject).not.toHaveBeenCalled();
-    await waitFor(() => expect(screen.queryByRole('button', { name: 'Reattach to the final render' })).not.toBeInTheDocument());
+    await waitFor(() => expect(reattachToTheFinalRenderButton.query()).not.toBeInTheDocument());
   });
 
   it('disables Render when no scene has a generated clip', async () => {
     await openProject(PROJECT_NO_CLIP, 'review');
-    const renderBtn = await screen.findByRole('button', { name: /^Render final$/ });
+    const renderBtn = await renderFinalButton.find();
     expect(renderBtn).toHaveProperty('disabled', true);
   });
 
@@ -228,7 +226,7 @@ describe('MusicVideo render control (#1760)', () => {
     expect(section).toHaveAccessibleName('Final render');
     expect(section).toContainElement(sharing);
     expect(sharing).toHaveClass('min-h-[44px]');
-    const link = await screen.findByText(/Open in Media History/i);
+    const link = await openInMediaHistoryText.find();
     // Media History matches video items by their `video:<id>` key via ?preview=.
     expect(link.closest('a').getAttribute('href')).toContain('preview=video%3Arh-9');
   });
@@ -246,7 +244,7 @@ describe('MusicVideo draft excerpt render (#8986)', () => {
     await openProject(PROJECT_WITH_CLIP, 'review');
     fireEvent.change(screen.getByLabelText('Start (sec)'), { target: { value: '10' } });
     fireEvent.change(screen.getByLabelText('End (sec)'), { target: { value: '20' } });
-    fireEvent.click(screen.getByRole('button', { name: /Render excerpt/i }));
+    renderExcerptButton.click();
     await waitFor(() => expect(renderMusicVideoExcerpt).toHaveBeenCalledWith('mv-1', { startSec: 10, endSec: 20 }, { silent: true }));
     await settle(); // let the resolved kickoff's jobId land before feeding the SSE frame
 
@@ -269,7 +267,7 @@ describe('MusicVideo draft excerpt render (#8986)', () => {
       }],
     });
     await openProject(PROJECT_WITH_CLIP, 'review');
-    fireEvent.click(screen.getByRole('button', { name: /Render excerpt/i }));
+    renderExcerptButton.click();
     await waitFor(() => expect(renderMusicVideoExcerpt).toHaveBeenCalled());
     await settle();
     sseState.latest = { type: 'complete', result: { excerptId: 'mve-1', filename: 'excerpt-1.mp4' } };
@@ -298,7 +296,7 @@ describe('MusicVideo draft excerpt render (#8986)', () => {
     await openProject(project, 'review');
 
     fireEvent.change(screen.getByLabelText('New review note'), { target: { value: 'looks great' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Add' }));
+    addButton.click();
     await waitFor(() => expect(addMusicVideoExcerptNote).toHaveBeenCalledWith('mv-1', 'mve-1', { atSec: 0, note: 'looks great' }, { silent: true }));
     await screen.findByText('looks great');
 

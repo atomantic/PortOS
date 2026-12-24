@@ -342,12 +342,12 @@ describe('UsagePage historical reconciliation', () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     api.getUsageBackfillStatus.mockResolvedValue({ status: 'running', processed: 1, total: 5 });
     render(<MemoryRouter><UsagePage /></MemoryRouter>);
-    expect(await screen.findByText('Processing 1 of 5 runs…')).toBeInTheDocument();
+    expect(await screen.findByText('1 of 5 runs')).toBeInTheDocument();
     await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
     expect(api.getUsageBackfillStatus).toHaveBeenCalledTimes(1);
     api.getUsageBackfillStatus.mockResolvedValue({ status: 'running', processed: 3, total: 5 });
     await act(async () => { socket.emit('usage-backfill:updated', {}); });
-    expect(await screen.findByText('Processing 3 of 5 runs…')).toBeInTheDocument();
+    expect(await screen.findByText('3 of 5 runs')).toBeInTheDocument();
     expect(api.getUsageBackfillStatus).toHaveBeenCalledTimes(2);
     const usageReads = api.getUsage.mock.calls.length;
     api.getUsageBackfillStatus.mockResolvedValue({ status: 'complete', corrected: 4 });

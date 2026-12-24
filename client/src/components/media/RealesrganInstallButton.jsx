@@ -5,8 +5,8 @@
  * SHA-256 check, a per-weight GPU check) and reports progress inline.
  */
 import { useEffect, useState } from 'react';
-import { Loader2 } from '../icons';
 import toast from '../ui/Toast';
+import JobProgress from '../ui/JobProgress.jsx';
 import { formatBytes } from '../../lib/formatters';
 import { useSseProgress } from '../../hooks/useSseProgress';
 import { realesrganInstallUrl } from '../../services/apiImageVideo';
@@ -28,12 +28,9 @@ export default function RealesrganInstallButton({ installTarget, onInstalled, la
   }, [running, stream.closed, frame, onInstalled]);
 
   if (running) {
-    const percent = frame?.type === 'progress' && typeof frame.progress === 'number' ? Math.round(frame.progress * 100) : null;
     return (
-      <span role="status" className="inline-flex items-center gap-1 text-gray-400">
-        <Loader2 className="w-3 h-3 animate-spin" aria-hidden="true" />
-        {frame?.type === 'progress' ? `Downloading${percent != null ? ` ${percent}%` : ''}…` : frame?.message || 'Starting install…'}
-      </span>
+      <JobProgress className="text-gray-400" label={frame?.type === 'progress' ? 'Downloading…' : frame?.message || 'Starting install…'}
+        percent={frame?.type === 'progress' && typeof frame.progress === 'number' ? frame.progress * 100 : null} barLabel="Install progress" />
     );
   }
   return (

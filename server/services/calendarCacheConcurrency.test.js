@@ -15,7 +15,8 @@ vi.mock('./calendarAccounts.js', () => ({
 vi.mock('./calendarApiSync.js', () => ({ syncOutlookCalendarApi: vi.fn() }));
 vi.mock('../lib/db.js', () => ({}));
 vi.mock('./humanActivity.js', async importOriginal => ({
-  ...await importOriginal(), recordEvents: vi.fn(), deleteEvents: vi.fn(),
+  ...await importOriginal(), recordEvents: vi.fn(),
+  deleteEvents: vi.fn(async () => ({ deleted: 0, days: [] })),
 }));
 vi.mock('./tribe.js', () => ({ autoLogTouchpoints: vi.fn(), deleteAutoTouchpoints: vi.fn() }));
 vi.mock('./identity.js', () => ({
@@ -322,7 +323,7 @@ describe.each(['Google', 'Outlook'])('%s derived calendar records', provider => 
     deleteEvents.mockImplementation(async ({ accountId, subcalendarIds, calendarEventIds }) => {
       if (!subcalendarIds && !calendarEventIds) {
         for (const [k, v] of timeline) if (v.accountId === accountId) timeline.delete(k);
-        return;
+        return { deleted: 1, days: [] };
       }
       const subs = new Set(subcalendarIds || []);
       const evts = new Set(calendarEventIds || []);
@@ -331,6 +332,7 @@ describe.each(['Google', 'Outlook'])('%s derived calendar records', provider => 
           timeline.delete(k);
         }
       }
+      return { deleted: 1, days: [] };
     });
     deleteAutoTouchpoints.mockImplementation(async ({ accountId, subcalendarIds, calendarEventIds }) => {
       if (!subcalendarIds && !calendarEventIds) {

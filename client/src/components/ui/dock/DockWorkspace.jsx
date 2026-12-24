@@ -5,7 +5,7 @@
 // Below `mobileBreakpoint` px container width it switches automatically to a
 // single-column tabbed view to preserve PortOS's narrow-container contract.
 
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   DOCK_GAP_PX,
@@ -39,6 +39,7 @@ export default function DockWorkspace({
   mobileBreakpoint = 768,
   mobileOverride = null,
   panelRequest = null,
+  initialMobilePanel = null,
   interactivePanelId = null,
   gap = DOCK_GAP_PX,
   headerSize = DOCK_HEADER_PX,
@@ -49,8 +50,9 @@ export default function DockWorkspace({
   const idPrefix = useId();
   const canvasRef = useRef(null);
   const tabStripNodes = useRef(new Map());
+  const tabStripPlaces = useRef(new Map()); // paneId -> { scrollLeft, focusedId }
   const [measured, setMeasured] = useState({ width: 0, height: 0 });
-  const [selectedMobilePanel, setMobilePanelId] = useState(() => panels[0]?.id ?? '');
+  const [selectedMobilePanel, setMobilePanelId] = useState(() => initialMobilePanel ?? panels[0]?.id ?? '');
   const mobilePanelId = mobileOverride ?? selectedMobilePanel;
   // Where focus goes after a keyboard action has removed the control it was on:
   // applied once the new layout is on the page. A pointer never moves it to a control.
@@ -126,24 +128,16 @@ export default function DockWorkspace({
     [layout, effectiveSize, gap, headerSize, railSize],
   );
 
-  // Map each panelId to its current visible body rect (null if inactive tab or collapsed/folded).
-  const panelRectById = useMemo(() => {
-    const map = new Map();
-    for (const rect of rects.panes.values()) {
-      if (!rect.folded && rect.pane.activeTab) {
-        map.set(rect.pane.activeTab, rect);
-      }
-    }
-    return map;
-  }, [rects]);
+  // Map each selected panelId to its pane's rect (none for an inactive tab or a collapsed rail; a folded pane shows no body).
+  const paneRectByPanel = useMemo(() => new Map([...rects.panes.values()].map((rect) => [rect.pane.activeTab, rect])), [rects]);
 
   useEffect(() => {
     const newlyVisible = [];
     if (isMobile) {
       if (mobilePanelId && !visitedIds.has(mobilePanelId)) newlyVisible.push(mobilePanelId);
     } else {
-      for (const id of panelRectById.keys()) {
-        if (!visitedIds.has(id)) newlyVisible.push(id);
+      for (const [id, { folded }] of paneRectByPanel) {
+        if (!folded && !visitedIds.has(id)) newlyVisible.push(id);
       }
     }
     if (newlyVisible.length === 0) return;
@@ -152,11 +146,23 @@ export default function DockWorkspace({
       for (const id of newlyVisible) next.add(id);
       return next;
     });
-  }, [isMobile, mobilePanelId, panelRectById, visitedIds]);
+  }, [isMobile, mobilePanelId, paneRectByPanel, visitedIds]);
 
+  // Selecting a tab mounts the pane's frame again beside the new panel: the strip keeps its scroll position and focus.
   const registerTabStrip = useCallback((paneId, el) => {
-    if (el) tabStripNodes.current.set(paneId, el);
-    else tabStripNodes.current.delete(paneId);
+    if (!el) {
+      const strip = tabStripNodes.current.get(paneId);
+      const focused = document.activeElement;
+      tabStripPlaces.current.set(paneId, { scrollLeft: strip.scrollLeft, focusedId: strip.contains(focused) ? focused.id : null });
+      tabStripNodes.current.delete(paneId);
+      return;
+    }
+    tabStripNodes.current.set(paneId, el);
+    const place = tabStripPlaces.current.get(paneId);
+    if (!place) return;
+    el.scrollLeft = place.scrollLeft;
+    const tab = document.getElementById(place.focusedId);
+    if (el.contains(tab) && document.activeElement === document.body) tab.focus({ preventScroll: true });
   }, []);
 
   const readTabStripRects = useCallback(() => {
@@ -351,7 +357,8 @@ export default function DockWorkspace({
                   aria-labelledby={tabButtonId(mobileIdPrefix, panel.id)}
                   hidden={!active}
                   inert={(locked && panel.id !== interactivePanelId) || undefined}
-                  className={panel.padless ? 'min-h-full' : 'p-2.5'}
+                  // A grid row has a definite height, which a panel that fills its pane (`h-full`) needs: the Film picture is 0px high without one.
+                  className={panel.padless ? `grid min-h-full grid-cols-[minmax(0,1fr)] ${panel.headerActions && active ? 'grid-rows-[auto_1fr]' : ''}` : 'p-2.5'}
                 >
                   {panel.headerActions && active && (
                     <div className="mb-2 flex flex-wrap items-center justify-end gap-1.5 border-b border-port-border/60 pb-2">
@@ -366,27 +373,8 @@ export default function DockWorkspace({
         </>
       ) : (
         <>
+          {/* 1) Collapsed left/right side rails */}
           <div className="contents" inert={locked || undefined}>
-          {/* 1) Pane chrome frames (tabs + fold/collapse/arrange actions) */}
-          {[...rects.panes.values()].map((rect) => (
-            <DockPaneChrome
-              key={rect.pane.id}
-              rect={rect}
-              panelMap={panelMap}
-              allPanes={allPanes}
-              idPrefix={idPrefix}
-              draggingPanelId={activeDrag?.panelId ?? null}
-              dropTarget={dropTarget}
-              registerTabStrip={registerTabStrip}
-              onSelectTab={handleSelectTab}
-              onTabPointerDown={onTabPointerDown}
-              onMoveTab={handleMoveTab}
-              onToggleFold={handleToggleFold}
-              onToggleCollapse={handleToggleCollapse}
-            />
-          ))}
-
-          {/* 2) Collapsed left/right side rails */}
           {rects.rails.map((rail) => (
             <div
               key={rail.nodeId}
@@ -415,16 +403,36 @@ export default function DockWorkspace({
               })}
             </div>
           ))}
-
           </div>
-          {/* 3) Flat non-unmounting panel layers positioned over their active pane's body */}
+
+          {/* 2) Flat non-unmounting panel layers positioned over their active pane's body. Tab follows the DOM order, so each pane's
+              frame (tabs + fold/collapse/arrange actions) comes just before the panel it shows. Only the frame changes place:
+              a layer that moves in the DOM would reload its iframes and stop its players. */}
           {panels.map((panel) => {
-            const rect = panelRectById.get(panel.id);
-            const visible = !!rect;
+            const rect = paneRectByPanel.get(panel.id);
+            const visible = !!rect && !rect.folded;
             const mounted = Boolean(panel.eager) || visible || visitedIds.has(panel.id);
             return (
+              <Fragment key={panel.id}>
+              {rect && (
+                <DockPaneChrome
+                  key={rect.pane.id}
+                  rect={rect}
+                  inert={locked || undefined}
+                  panelMap={panelMap}
+                  allPanes={allPanes}
+                  idPrefix={idPrefix}
+                  draggingPanelId={activeDrag?.panelId ?? null}
+                  dropTarget={dropTarget}
+                  registerTabStrip={registerTabStrip}
+                  onSelectTab={handleSelectTab}
+                  onTabPointerDown={onTabPointerDown}
+                  onMoveTab={handleMoveTab}
+                  onToggleFold={handleToggleFold}
+                  onToggleCollapse={handleToggleCollapse}
+                />
+              )}
               <div
-                key={panel.id}
                 role="tabpanel"
                 id={tabPanelId(idPrefix, panel.id)}
                 aria-labelledby={tabButtonId(idPrefix, panel.id)}
@@ -442,10 +450,11 @@ export default function DockWorkspace({
                   {mounted ? panel.content : null}
                 </div>
               </div>
+              </Fragment>
             );
           })}
 
-          {/* 4) Resize splitters inside gaps */}
+          {/* 3) Resize splitters inside gaps */}
           <div className="contents" inert={locked || undefined}>
           {rects.splitters.map((splitter) => (
             <DockSplitter
@@ -458,7 +467,7 @@ export default function DockWorkspace({
           ))}
 
           </div>
-          {/* 5) Live drop preview overlay */}
+          {/* 4) Live drop preview overlay */}
           {dropTarget && dropTarget.kind !== 'tab' && dropTarget.previewRect && (
             <div
               aria-hidden="true"

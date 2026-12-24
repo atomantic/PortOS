@@ -64,7 +64,7 @@ export default function ShellSessionTabs({ sessions, activeSessionId, onSwitch, 
                   <span className="sr-only">Live</span>
                 </>
               )}
-              <span className="text-[10px] opacity-60 shrink-0">{age}</span>
+              <span className="text-[10px] shrink-0">{age}</span>
             </button>
             <button
               type="button"

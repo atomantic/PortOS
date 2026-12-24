@@ -86,11 +86,25 @@ describe('credentialInventory', () => {
       detectors: {},
     });
 
-    expect(byId(credentials, 'civitai')).toMatchObject({ configured: true, source: 'env-file' });
+    expect(byId(credentials, 'civitai')).toMatchObject({ configured: false, source: 'env-file-unread' });
     expect(byId(credentials, 'anthropic')).toMatchObject({ configured: true, source: 'env-file' });
     expect(byId(credentials, 'openai')).toMatchObject({ configured: true, source: 'env' });
     expect(JSON.stringify({ credentials })).not.toContain('from-dot-env');
     expect(JSON.stringify({ credentials })).not.toContain('shell-only');
+  });
+
+  it('counts a .env-only key only for a consumer that reads the file', async () => {
+    const { credentials } = await getCredentialInventory({
+      settings: {},
+      env: {},
+      envFile: new Map([['FAL_KEY', 'from-dot-env'], ['STITCH_API_KEY', 'from-dot-env'], ['GH_TOKEN', 'from-dot-env']]),
+      detectors: { stitch: async () => null },
+    });
+
+    expect(byId(credentials, 'fal')).toMatchObject({ configured: false, source: 'env-file-unread' });
+    expect(byId(credentials, 'stitch')).toMatchObject({ configured: true, source: 'env-file' });
+    expect(byId(credentials, 'github')).toMatchObject({ configured: false, source: 'env-file-unread' });
+    expect(JSON.stringify({ credentials })).not.toContain('from-dot-env');
   });
 
   it('uses the huggingface CLI source when that is the only place a token exists', async () => {

@@ -4,13 +4,17 @@ import { Terminal, RefreshCw } from '../icons';
 import { agentPath } from '../cos/crossLinks.js';
 import { getFeatureAgentOutput } from '../../services/apiAgents.js';
 import { subscribeSocketEvent } from '../../hooks/useSocketEvent';
+import useStickToBottom from '../../hooks/useStickToBottom';
+import { entryKey } from '../../lib/entryKey';
 
 const MAX_LIVE_LINES = 500;
+const NO_LINES = [];
+const toLines = output => (output ? output.replace(/\n$/, '').split('\n').map(text => ({ text })) : NO_LINES);
 
 export default function OutputTab({ agent }) {
-  const [output, setOutput] = useState('');
+  const [lines, setLines] = useState(NO_LINES);
   const [agentId, setAgentId] = useState(null);
-  const bottomRef = useRef(null);
+  const outputRef = useRef(null);
   // Monotonic request counter: only the most recently issued fetch may write
   // state. An effect-local `cancelled` flag can't cover this, because the
   // refresh button fires outside the effect — and comparing agent ids alone
@@ -23,7 +27,7 @@ export default function OutputTab({ agent }) {
     const seq = ++requestSeqRef.current;
     getFeatureAgentOutput(id, { silent: true }).then(data => {
       if (seq !== requestSeqRef.current || !data) return;
-      setOutput(data.output || '');
+      setLines(toLines(data.output));
       setAgentId(data.agentId);
     }).catch(() => {});
   }, []);
@@ -33,7 +37,7 @@ export default function OutputTab({ agent }) {
   // newly selected agent had already produced it. Keyed on `agent.id` alone so
   // a run starting (`currentAgentId` change) doesn't wipe streamed output.
   useEffect(() => {
-    setOutput('');
+    setLines(NO_LINES);
     setAgentId(null);
   }, [agent.id]);
 
@@ -42,16 +46,7 @@ export default function OutputTab({ agent }) {
 
     const handler = (data) => {
       if (data.agentId === agent.currentAgentId && data.line) {
-        setOutput(prev => {
-          // The fetched snapshot may not end in a newline; keep the first
-          // streamed line from gluing onto its last line.
-          const sep = prev && !prev.endsWith('\n') ? '\n' : '';
-          const next = `${prev}${sep}${data.line}\n`;
-          // Keep the last MAX_LIVE_LINES lines (the trailing newline leaves one
-          // empty entry after the split) so a long run can't grow unbounded.
-          const lines = next.split('\n');
-          return lines.length > MAX_LIVE_LINES + 1 ? lines.slice(-(MAX_LIVE_LINES + 1)).join('\n') : next;
-        });
+        setLines(prev => [...prev, { text: data.line }].slice(-MAX_LIVE_LINES));
       }
     };
     const stopAgentOutput = subscribeSocketEvent('cos:agent:output', handler);
@@ -61,11 +56,10 @@ export default function OutputTab({ agent }) {
     };
   }, [agent.id, agent.currentAgentId, loadOutput]);
 
-  useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [output]);
+  const shown = Boolean(agent.currentAgentId) || lines.length > 0;
+  useStickToBottom(outputRef, { enabled: shown && agent.id, revision: lines });
 
-  if (!agent.currentAgentId && !output) {
+  if (!shown) {
     return (
       <div className="text-center py-16">
         <Terminal size={48} className="mx-auto text-gray-600 mb-4" />
@@ -93,9 +87,10 @@ export default function OutputTab({ agent }) {
           <RefreshCw size={14} />
         </button>
       </div>
-      <div className="bg-port-bg border border-port-border rounded-lg p-4 font-mono text-xs text-gray-300 max-h-[600px] overflow-auto whitespace-pre-wrap">
-        {output || 'No output yet...'}
-        <div ref={bottomRef} />
+      <div ref={outputRef} data-scroll-restore="off" className="bg-port-bg border border-port-border rounded-lg p-4 font-mono text-xs text-gray-300 max-h-[600px] overflow-auto whitespace-pre-wrap">
+        {lines.length === 0 && 'No output yet...'}
+        {/* The newline keeps the height of a blank line. */}
+        {lines.map(line => <div key={entryKey(line)}>{`${line.text}\n`}</div>)}
       </div>
     </div>
   );

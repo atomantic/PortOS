@@ -243,6 +243,7 @@ export const runBootSequence = ({ io, httpServer, localHttpServer, httpsEnabled,
           .then(({ initImageOriginStamping }) => initImageOriginStamping())
           .catch((err) => logBootstrapFailure('❌ Image origin stamping init failed', err));
       },
+      fillConversationText: async () => (await import('./brain/conversationText.js')).fillConversationText(),
       // Workbench drafts and Catalog idea reviews can call an AI provider, so these
       // checks arm only once the server is listening; each acts only when it is on.
       startBrainScheduler: () => {

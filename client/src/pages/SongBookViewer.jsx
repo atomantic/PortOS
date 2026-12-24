@@ -109,6 +109,7 @@ import {
   songAttachmentUrl,
 } from '../services/apiSongbook.js';
 import useRecordTitle from '../hooks/useRecordTitle.js';
+import useSwapFocus from '../hooks/useSwapFocus.js';
 
 const TRANSPOSE_MIN = -11;
 const TRANSPOSE_MAX = 11;
@@ -162,6 +163,7 @@ export default function SongBookViewer() {
   const navigate = useNavigate();
   // URL-backed mode (default 'play' omitted from the URL, replace-history writes).
   const [mode, setMode] = useDrawerTab('mode', 'play', ['play', 'edit']);
+  const modeRef = useSwapFocus(mode);
   const editing = mode === 'edit';
 
   const [song, setSong] = useState(null);
@@ -607,6 +609,7 @@ export default function SongBookViewer() {
                   {saving ? 'Saving…' : 'Save'}
                 </button>
                 <button
+                  ref={modeRef}
                   type="button"
                   onClick={() => requestExit(() => setMode('play'))}
                   className={btnClass}
@@ -617,6 +620,7 @@ export default function SongBookViewer() {
               </>
             ) : (
               <button
+                ref={modeRef}
                 type="button"
                 // Explicitly stop autoscroll before the play-mode scroll node
                 // unmounts (the detached-element bottom check would also stop

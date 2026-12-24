@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from '../lib/router/index.js';
-import { ArrowLeft, Boxes, AlertTriangle, Loader2, RefreshCw, Trash2, ChevronDown } from '../components/icons';
+import { ArrowLeft, Boxes, AlertTriangle, RefreshCw, Trash2, ChevronDown } from '../components/icons';
 import {
   getImageTo3dModel,
   generateImageTo3dModel,
@@ -26,6 +26,7 @@ import {
 import { imageTo3dStatusMeta } from '../components/media/imageTo3dStatus';
 import toast from '../components/ui/Toast';
 import PageSkeleton from '../components/ui/PageSkeleton';
+import JobProgress from '../components/ui/JobProgress.jsx';
 import useRecordTitle from '../hooks/useRecordTitle.js';
 
 // Per-record detail view for an image-to-3D model (`/3d/:id`). The record
@@ -282,8 +283,8 @@ function Media3DDetailContent({ id }) {
           ) : (
             <div className="flex aspect-square items-center justify-center rounded-xl border border-dashed border-port-border bg-port-bg text-center text-sm text-gray-500">
               {isGenerating ? (
-                <span role="status" className="inline-flex items-center gap-2 text-port-accent">
-                  <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" /> Rendering{percent !== null ? ` ${percent}%` : '…'}
+                <span className="inline-flex flex-wrap items-center justify-center gap-2 text-port-accent">
+                  <JobProgress label="Rendering…" percent={percent} barLabel="Mesh render progress" />
                   <StopRunButton onStop={() => cancelImageTo3dModel(id, { silent: true })} />
                 </span>
               ) : (

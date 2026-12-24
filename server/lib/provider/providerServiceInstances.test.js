@@ -136,7 +136,7 @@ describe('credentialSourceFor', () => {
     expect(from('cli-login')).toBe('cli');
     expect(from('bootstrap')).toBe('config');
     expect(from('env', { env: { NVIDIA_API_KEY: 'example' } })).toBe('env');
-    expect(from('env', { env: {}, envFile: new Map([['NVIDIA_API_KEY', 'example']]) })).toBe('env-file');
+    expect(from('env', { env: {}, envFile: new Map([['NVIDIA_API_KEY', 'example']]) })).toBe('env-file-unread');
     expect(from('env', { env: { NVIDIA_API_KEY: '' } })).toBe('none');
     // The same precedence as the credential inventory: a process value that
     // matches the install file is reported as the file; one that differs is
@@ -182,6 +182,8 @@ describe('toServiceDto', () => {
     expect(bootstrap).toMatchObject({ hasCredentials: false, credentialVia: 'bootstrap', enabled: true, readiness: 'ready' });
 
     expect(toServiceDto(row({ kind: 'api', definitionId: 'openai', plan: 'paid', credentials: {} }), { credentialSource: 'none' }).readiness)
+      .toBe('needs-credential');
+    expect(toServiceDto(row({ kind: 'api', definitionId: 'openai', plan: 'paid', credentials: {} }), { credentialSource: 'env-file-unread' }).readiness)
       .toBe('needs-credential');
     expect(toServiceDto(row({ kind: 'ollama', definitionId: 'ollama', plan: 'local', transports: {} })).readiness).toBe('needs-endpoint');
     expect(toServiceDto(row({ kind: 'ollama', definitionId: 'ollama', plan: 'local', enabled: false })).readiness).toBe('disabled');

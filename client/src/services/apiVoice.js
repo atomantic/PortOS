@@ -77,6 +77,10 @@ export const testTts = (text, voice, engine) => {
 // Memory-management
 export const controlWhisper = (action, options) => api.post('/voice/whisper', { action }, options);
 export const getFaceTimeStatus = (options) => api.get('/voice/facetime/status', options);
+export const getFaceTimeSoftware = (options) => api.get('/voice/facetime/software', options);
+// The helper installs on the FaceTime toggle; these are the retry and the call-audio install.
+export const installFaceTimeHelper = (options) => api.post('/voice/facetime/software/helper', {}, options);
+export const installFaceTimeCallAudio = (options) => api.post('/voice/facetime/software/call-audio', {}, options);
 export const controlFaceTime = (action, options) => api.post(`/voice/facetime/${encodeURIComponent(action)}`, {}, options);
 
 // Voice Studio: local reusable character voices and explicit runtime setup.

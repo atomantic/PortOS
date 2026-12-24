@@ -43,7 +43,7 @@ function StatChip({ label, count, tone }) {
   return (
     <div className={`flex items-center gap-2 px-3 py-2 rounded-lg border ${tone || 'border-port-border'}`}>
       <span className="text-lg font-bold leading-none">{count}</span>
-      <span className="text-[11px] uppercase tracking-wide opacity-80">{label}</span>
+      <span className="text-[11px] uppercase tracking-wide">{label}</span>
     </div>
   );
 }

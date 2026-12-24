@@ -4,6 +4,7 @@ import { getVideoHistoryItem } from '../../services/apiImageVideo.js';
 import {
   HANDHELD_CONTROLS, HANDHELD_DEFAULTS, HANDHELD_SEED_MAX, handheldCssTransform, handheldTerms, handheldZoom, normalizeHandheld,
 } from '../../../../server/lib/handheldCamera.js';
+import useSwapFocus from '../../hooks/useSwapFocus.js';
 
 const randomSeed = () => 1 + Math.floor(Math.random() * HANDHELD_SEED_MAX);
 const buttonClass = 'min-h-[44px] flex items-center gap-1.5 px-2 rounded bg-port-border text-sm text-port-text disabled:opacity-50';
@@ -17,6 +18,7 @@ const buttonClass = 'min-h-[44px] flex items-center gap-1.5 px-2 rounded bg-port
 // settings as the starting point, so shakes never stack.
 export default function HandheldCameraControl({ clipId, onApply, disabled = false }) {
   const [open, setOpen] = useState(false);
+  const openRef = useSwapFocus(open);
   const [settings, setSettings] = useState(() => ({ ...HANDHELD_DEFAULTS, seed: randomSeed() }));
   const [source, setSource] = useState(null);
   const [saving, setSaving] = useState(false);
@@ -79,14 +81,14 @@ export default function HandheldCameraControl({ clipId, onApply, disabled = fals
 
   if (!open) {
     return (
-      <button type="button" disabled={disabled} onClick={() => setOpen(true)} className={buttonClass}
+      <button ref={openRef} type="button" disabled={disabled} onClick={() => setOpen(true)} className={buttonClass}
         title="Re-shoot this clip as if a person were holding the camera">
         <Video className="w-3.5 h-3.5" /> Handheld camera…
       </button>
     );
   }
   return (
-    <div className="w-full space-y-2 rounded border border-port-border p-2">
+    <div ref={openRef} role="group" aria-label="Handheld camera" className="w-full space-y-2 rounded border border-port-border p-2">
       {/* The width follows a 60vh height cap, so a tall clip keeps its own shape instead of being cropped. */}
       <div className="relative mx-auto max-w-full overflow-hidden rounded bg-black" style={{ aspectRatio: aspect, width: `min(100%, calc(60vh * ${aspect}))` }}>
         {source

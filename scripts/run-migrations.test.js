@@ -116,6 +116,24 @@ export default {
     expect(existsSync(join(dataDir, 'fixture-marker.txt'))).toBe(false);
   });
 
+  it('runs a migration that arrives later with a number this install already applied', async () => {
+    await runMigrations({ rootDir, migrationsDir });
+    writeFileSync(join(migrationsDir, '001-another-pull-request.js'), `
+import { writeFileSync } from 'fs';
+import { join } from 'path';
+export default {
+  async up({ rootDir }) {
+    writeFileSync(join(rootDir, 'data', 'second-marker.txt'), 'ran');
+  }
+};
+`);
+
+    await runMigrations({ rootDir, migrationsDir });
+
+    expect(existsSync(join(dataDir, 'second-marker.txt'))).toBe(true);
+    expect(JSON.parse(readFileSync(appliedFile, 'utf-8')).sort()).toEqual(['001-another-pull-request.js', '001-fixture.js']);
+  });
+
   it('runs cleanly when the applied file is missing entirely', async () => {
     expect(existsSync(appliedFile)).toBe(false);
 

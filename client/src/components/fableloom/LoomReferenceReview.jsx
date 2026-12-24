@@ -1,4 +1,5 @@
 import MediaImage from '../MediaImage';
+import { computeIncomingScenes } from '../../../../server/lib/fableLoom/fableLoomGraph.js';
 
 function ReferenceFrame({ node, label, onSelectNode, paired = false }) {
   return <figure className={paired ? "min-w-0 grid gap-2 sm:row-span-4 sm:grid-rows-subgrid" : "min-w-0 space-y-2"}>
@@ -18,8 +19,7 @@ function ReferenceFrame({ node, label, onSelectNode, paired = false }) {
 
 /** Compare actual incoming graph shots, including every path at a branch merge. */
 export default function LoomReferenceReview({ episode, node, onSelectNode }) {
-  const predecessors = (episode.nodes || []).filter((candidate) => candidate.id !== node.id
-    && !candidate.isEnding && candidate.transitions?.some((transition) => transition.targetNodeId === node.id));
+  const predecessors = computeIncomingScenes(episode).get(node.id) || [];
   const preferred = node.visualCanon?.continuitySourceNodeId;
   return <section className="rounded border border-port-accent/30 p-3 space-y-3" aria-label={`Reference image review: ${node.title || 'Untitled shot'}`}>
     <h4 className="text-sm font-semibold">Review images before video</h4>

@@ -269,7 +269,10 @@ async function captureUrlAsLink(url, capturedText, { repoIntake = null, note } =
     capturedText,
     source: 'brain_ui',
     status: 'filed',
-    filed: { destination: 'links', destinationId: link.id }
+    // `created` records whether THIS capture saved the bookmark. Only a link this
+    // capture created may be deleted when the entry is corrected; a re-paste
+    // (created: false) reuses the user's existing bookmark and must keep it.
+    filed: { destination: 'links', destinationId: link.id, created: !existing }
   });
 
   console.log(`🔗 Captured URL filed to links: ${link.id}${existing ? ' (existing)' : ''} via ${inboxEntry.id}`);
@@ -631,7 +634,11 @@ export async function fixClassification(inboxLogId, newDestination, updatedField
 
       // Mark old record as archived (soft delete by adding archived flag)
       if (previousId && previousDestination) {
-        await archiveRecord(previousDestination, previousId);
+        if (previousDestination !== 'links') {
+          await archiveRecord(previousDestination, previousId);
+        } else if (await mayDeleteCapturedLink(inboxLog, previousId)) {
+          await archiveRecord(previousDestination, previousId);
+        }
       }
 
       return {
@@ -656,12 +663,26 @@ export async function fixClassification(inboxLogId, newDestination, updatedField
 }
 
 /**
- * Archive a record (soft delete)
+ * A link is deleted on correction only when this inbox entry's capture created
+ * it (`filed.created === true`, exactly) and no other inbox entry still points
+ * at it. Anything else keeps the bookmark: the user may have saved it before
+ * the paste, and entries from before the flag existed carry no `created`.
+ */
+async function mayDeleteCapturedLink(inboxLog, linkId) {
+  if (inboxLog.filed?.created !== true) return false;
+  const entries = await storage.listInboxEntries();
+  return !entries.some(other => other.id !== inboxLog.id
+    && other.filed?.destination === 'links'
+    && other.filed?.destinationId === linkId);
+}
+
+/**
+ * Archive a record (soft delete). Links are only removed through the guard in
+ * fixClassification (mayDeleteCapturedLink), never on the archive path alone.
  */
 async function archiveRecord(destination, id) {
   // A bookmark has no archived state — the Links tab renders every record — so
-  // correcting a bare-URL capture into a real destination removes the link it
-  // auto-created, rather than leaving it behind in Links.
+  // deleting it is the only way to take it out of Links.
   if (destination === 'links') {
     await storage.deleteLink(id);
     return;

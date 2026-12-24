@@ -2,9 +2,11 @@ import { useState } from 'react';
 import { Plus, Loader2 } from '../../icons';
 import toast from '../../ui/Toast';
 import { createPipelineSeason } from '../../../services/apiPipeline.js';
+import useSwapFocus from '../../../hooks/useSwapFocus.js';
 
 export default function AddSeasonRow({ series, onSeriesUpdate }) {
   const [adding, setAdding] = useState(false);
+  const addRef = useSwapFocus(adding);
   const [title, setTitle] = useState('');
   const [saving, setSaving] = useState(false);
 
@@ -31,6 +33,7 @@ export default function AddSeasonRow({ series, onSeriesUpdate }) {
   if (!adding) {
     return (
       <button
+        ref={addRef}
         type="button"
         onClick={() => setAdding(true)}
         className="inline-flex items-center gap-1 px-3 py-2 rounded border border-dashed border-port-border bg-port-bg text-sm text-gray-400 hover:text-white hover:border-port-accent/40"

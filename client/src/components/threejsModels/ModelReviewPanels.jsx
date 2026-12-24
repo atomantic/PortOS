@@ -49,7 +49,7 @@ function GatePanel({ title, findings, cleanLabel, footer, children = null, onSho
               key={`${finding.code}-${index}`}
               className={`rounded-lg border px-3 py-2 text-xs leading-relaxed ${SEVERITY_STYLE[finding.severity] || SEVERITY_STYLE.note}`}
             >
-              <span className="mr-2 text-[9px] uppercase tracking-wide opacity-80">{finding.severity}</span>
+              <span className="mr-2 text-[9px] uppercase tracking-wide">{finding.severity}</span>
               {finding.message}
               {onShowFinding && isReplayable(finding) && (
                 <button

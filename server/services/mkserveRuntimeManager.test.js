@@ -1,4 +1,9 @@
-import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
+import { statSync } from 'node:fs';
+import { join } from 'node:path';
+import { beforeEach, afterAll, afterEach, describe, expect, it, vi } from 'vitest';
+
+const { tempRoot, makeProxy, cleanup } = await vi.hoisted(async () => (await import('../lib/mockPathsDataRoot.js')).mockPathsDataRoot());
+vi.mock('../lib/paths.js', async (importOriginal) => makeProxy(await importOriginal()));
 
 vi.mock('node:os', async (importOriginal) => ({
   ...await importOriginal(),
@@ -11,6 +16,11 @@ vi.mock('../lib/platform.js', () => ({ isPortInUse: vi.fn() }));
 vi.mock('./mkserveEngineCacheRepair.js', async (importOriginal) => ({
   ...await importOriginal(), restorePinnedMkserveEngineCache: vi.fn(),
 }));
+// The real key store, wrapped so a fake-timer case can skip its disk write.
+vi.mock('../lib/localServerKeys.js', async (importOriginal) => {
+  const actual = await importOriginal();
+  return { ...actual, publishLocalServerKey: vi.fn(actual.publishLocalServerKey) };
+});
 vi.mock('./pm2.js', () => ({ clearJlistCache: vi.fn(), execPm2: vi.fn(), getAppStatusStrict: vi.fn() }));
 vi.mock('./mkserveRuntimeInstall.js', async (importOriginal) => ({
   ...await importOriginal(),
@@ -21,6 +31,8 @@ vi.mock('./mkserveRuntimeInstall.js', async (importOriginal) => ({
 }));
 
 import { isPortInUse } from '../lib/platform.js';
+import { composeProviderEnv } from '../lib/cliChildEnv.js';
+import { installLocalServerKeyFetch, publishLocalServerKey } from '../lib/localServerKeys.js';
 import { restorePinnedMkserveEngineCache } from './mkserveEngineCacheRepair.js';
 import { execPm2, getAppStatusStrict } from './pm2.js';
 import { installPinnedMkserve, mkserveInstallPaths, mkserveLaunchEnvironment, readMkserveInstall, rebuildMkserveEngine, removeMkserveRelease, MKSERVE_BUNDLE, MKSERVE_VERSION } from './mkserveRuntimeInstall.js';
@@ -48,6 +60,8 @@ beforeEach(() => {
   isPortInUse.mockResolvedValue(false);
   readMkserveInstall.mockResolvedValue(null);
 });
+
+afterAll(cleanup);
 
 afterEach(() => {
   vi.useRealTimers();
@@ -118,6 +132,7 @@ describe('managed mkserve lifecycle', () => {
     { failure: 'readiness timeout', crashed: false, elapsed: 180_000, code: 'MKSERVE_START_TIMEOUT' },
   ])('reports $failure after launch and releases the operation slot', async ({ crashed, elapsed, code }) => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+    publishLocalServerKey.mockResolvedValueOnce(); // Real file I/O does not advance with the fake clock.
     readMkserveInstall.mockResolvedValue(installed);
     let managedApp;
     execPm2.mockImplementation(async ([verb, ...args]) => {
@@ -231,19 +246,73 @@ describe('managed mkserve lifecycle', () => {
 });
 
 
+describe('managed mkserve key', () => {
+  const keyPath = join(tempRoot, 'cache', 'local-server-keys', 'mkserve');
+  const opencode = (baseURL) => ({
+    command: 'opencode', mkserveBacked: true, models: [MKSERVE_MODEL],
+    envVars: { OPENCODE_CONFIG_CONTENT: JSON.stringify({ provider: { mkserve: { options: { baseURL } } } }) },
+  });
+  const childKey = (baseURL) => JSON.parse(composeProviderEnv({ provider: opencode(baseURL) }).OPENCODE_CONFIG_CONTENT)
+    .provider.mkserve.options.apiKey;
+
+  it('launches with a key, sends it from fetch and child CLIs to that server only, and forgets it on stop', async () => {
+    readMkserveInstall.mockResolvedValue(installed);
+    let launched = null;
+    getAppStatusStrict.mockImplementation(async () => launched
+      ? { status: 'online', pm_id: 3, script: '/usr/bin/env', args: launched } : missingApp);
+    execPm2.mockImplementation(async (args) => {
+      if (args[0] === 'start') launched = args.slice(args.indexOf('--') + 1);
+      if (args[0] === 'delete') launched = null;
+      return {};
+    });
+    const seen = [];
+    // Behaves as pinned mkserve does: `/health` is open, `/v1/*` needs the Bearer key it was launched with.
+    fetch.mockImplementation(async (url, init) => {
+      const sent = new Headers(init?.headers).get('authorization');
+      seen.push([url, sent]);
+      if (!launched) throw new Error('not listening');
+      if (url.endsWith('/health')) return Response.json({ status: 'ok', engine: 'offline-c', max_context: 32768 });
+      const key = launched[launched.indexOf('--api-key') + 1];
+      return sent === `Bearer ${key}`
+        ? Response.json({ data: [{ id: MKSERVE_MODEL, engine: 'offline-c', owned_by: 'mkserve' }] })
+        : new Response('{}', { status: 401 });
+    });
+    installLocalServerKeyFetch();
+
+    await expect(startMkserveServer()).resolves.toMatchObject({ message: 'mkserve started' });
+    const key = launched[launched.indexOf('--api-key') + 1];
+    expect(key).toMatch(/^portos-local-[0-9a-f]{48}$/);
+    if (process.platform !== 'win32') expect(statSync(keyPath).mode & 0o777).toBe(0o600);
+    expect(JSON.stringify(await getMkserveRuntimeStatus())).not.toContain(key);
+    expect(childKey('http://127.0.0.1:8002/v1')).toBe(key);
+    expect(childKey('http://192.0.2.1:8002/v1')).toBeUndefined();
+    // A provider's placeholder is replaced for this server, and nothing is added for any other address.
+    await fetch('http://localhost:8002/v1/models', { headers: { Authorization: 'Bearer placeholder', 'x-api-key': 'placeholder' } });
+    expect(seen.at(-1)[1]).toBe(`Bearer ${key}`);
+    await fetch('http://127.0.0.1:8999/v1/models').catch(() => null);
+    expect(seen.at(-1)[1]).toBeNull();
+
+    await expect(stopMkserveServer()).resolves.toMatchObject({ message: 'mkserve stopped' });
+    expect(() => statSync(keyPath)).toThrow();
+    expect(childKey('http://127.0.0.1:8002/v1')).toBeUndefined();
+  });
+});
+
 describe('bounded mkserve cache repair', () => {
   const stopped = { status: 'stopped', pm_id: 7, script: '/usr/bin/env',
     args: [...mkserveLaunchEnvironment(), installed.python, '-m', 'mkserve', 'serve', MKSERVE_MODEL,
       '--card', 'm5max', '--engine', 'offline-c', '--mode', 'native', '--prefill', 'fast', '--max-context', '32768',
       '--max-batch', '1', '--host', '127.0.0.1', '--port', '8002', '--model-dir', installed.weights, '--workdir', installed.build] };
 
-  it('checks the pin, stopped owned process, and free port again under the manager lock', async () => {
+  // A launch from before the key, and one that carries it, are both PortOS's own.
+  it.each([[[]], [['--api-key', 'portos-local-example']]])('checks the pin, stopped owned process, and free port again under the manager lock (%#)', async (keyArgs) => {
     readMkserveInstall.mockResolvedValue(installed);
-    getAppStatusStrict.mockResolvedValue(stopped);
+    const owned = { ...stopped, args: [...stopped.args, ...keyArgs] };
+    getAppStatusStrict.mockResolvedValue(owned);
     restorePinnedMkserveEngineCache.mockImplementation(async ({ authorize }) => {
       await authorize();
       expect(() => installMkserve({ repair: true })).toThrow(expect.objectContaining({ code: 'MKSERVE_BUSY' }));
-      getAppStatusStrict.mockResolvedValueOnce({ ...stopped, status: 'online' });
+      getAppStatusStrict.mockResolvedValueOnce({ ...owned, status: 'online' });
       await expect(authorize()).rejects.toMatchObject({ code: 'MKSERVE_REPAIR_NOT_OWNED' });
       return { changed: false };
     });

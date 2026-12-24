@@ -13,7 +13,7 @@ import {
   getBrowserUpdatePreflight,
   getSoftwareHistory,
   getSoftwareInventory,
-  installFfmpeg,
+  installFfmpeg, installGhCli,
   installManagedBlender,
   repairPm2BootPrivacy,
   restartBrowser,
@@ -56,6 +56,7 @@ const ACTIONS = {
   'ytdlp-update': (_action, { silent, signal }) => updateYtDlp({ silent, ...(signal ? { signal } : {}) }),
   'ytdlp-install': (_action, { silent, signal }) => installYtDlp({ silent, ...(signal ? { signal } : {}) }),
   'ffmpeg-install': (_action, { silent, signal }) => installFfmpeg({ silent, ...(signal ? { signal } : {}) }),
+  'gh-install': (_action, { silent, signal }) => installGhCli({ silent, ...(signal ? { signal } : {}) }),
   'harness-update': (action, opts) => runHarnessAction(action.runtime, 'update', opts),
   'restart-browser': (_action, opts) => restartManagedBrowser(opts),
   'ollama-upgrade': (_action, { silent, signal, acknowledgeBusy }) => upgradeLocalLlmBackend('ollama', {
@@ -75,6 +76,7 @@ const BACKGROUND_JOBS = {
   'ytdlp-update': backgroundJob('ytdlp:update', 'ytdlp-update', 'yt-dlp'),
   'ytdlp-install': backgroundJob('ytdlp:update', 'ytdlp-install', 'yt-dlp'),
   'ffmpeg-install': backgroundJob('software:ffmpeg', 'ffmpeg-install', 'ffmpeg'),
+  'gh-install': backgroundJob('software:gh', 'gh-install', 'gh'),
   'blender-install': backgroundJob('software:blender', 'blender-install', 'blender'),
 };
 const JOB_SPECS = Object.values(BACKGROUND_JOBS);
@@ -474,8 +476,9 @@ export default function SoftwareTab() {
         <p className="text-xs text-gray-400">Update all safe skips {restartingUpdates.map((row) => row.name).join(', ')} because those updates restart PortOS.</p>
       )}
       {batch && (
-        <p className="flex flex-wrap items-center gap-2 rounded border border-port-accent/30 bg-port-accent/10 px-3 py-2 text-xs text-port-accent" aria-live="polite">
-          <BrailleSpinner /> {batch.stopping ? `Stopping after ${batch.name} finishes…` : `Updating ${batch.index} of ${batch.total}: ${batch.name}…`}
+        <p className="flex flex-wrap items-center gap-2 rounded border border-port-accent/30 bg-port-accent/10 px-3 py-2 text-xs text-port-accent">
+          <span aria-hidden="true"><BrailleSpinner /></span>
+          <span role="status">{batch.stopping ? `Stopping after ${batch.name} finishes…` : `Updating ${batch.index} of ${batch.total}: ${batch.name}…`}</span>
           <button type="button" onClick={cancelBatch} disabled={batch.stopping} className="min-h-[32px] rounded border border-port-accent/40 px-2 text-gray-200 hover:text-white disabled:opacity-50">Cancel</button>
         </p>
       )}

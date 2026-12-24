@@ -47,7 +47,7 @@ export function buildXSavedTriagePrompt({ accountId, handle, remoteIds }) {
     '',
     '## The checklist, for every post',
     `1. Video worth keeping or learning from? Run \`download-video\`. If its look, editing or music is worth studying, also run \`study-video-style\`, which queues a separate agent to describe the style and music, distill a prompt and render an original test clip for the owner to review.`,
-    '2. Images that fit a mood board? Run `add-to-mood-board` with the `boardId` of a fitting board (list them with `GET /api/mood-boards?view=summary`), or with a short `boardName` to start a new board when none fits.',
+    '2. Images that fit a mood board? Run `add-to-mood-board` with the `boardId` of a fitting board (list them with `GET /api/mood-boards`), or with a short `boardName` to start a new board when none fits.',
     '3. Software, a model, a tool or a code repository that PortOS could use or learn from? Run `research-software`, which queues a separate agent to research it against PortOS and file issues.',
     '4. Nothing to act on (a joke, news, a nice moment)? Run `just-liked`.',
     'Choose at most one investigation per post: study-video-style or research-software. Choose the primary reason the owner saved the post, and require concrete software evidence before choosing software research for a video. Downloads and mood-board saves are separate.',

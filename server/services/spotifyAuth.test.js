@@ -38,6 +38,7 @@ vi.mock('../lib/fetchWithTimeout.js', () => ({
   fetchWithTimeout: (...args) => mocks.fetchWithTimeout(...args),
 }));
 
+vi.mock('./activityDigest.js', () => ({ refreshDigestsAfterErase: vi.fn(async () => {}) }));
 vi.mock('./humanActivity.js', () => ({ eraseEvents: (...args) => mocks.eraseEvents(...args) }));
 vi.mock('./twinEnrichment.js', () => ({ aggregateTwinEvidence: (...args) => mocks.aggregateTwinEvidence(...args) }));
 
@@ -49,6 +50,7 @@ vi.mock('../lib/httpsState.js', () => ({
   getHttpsEnabledAtBoot: (...args) => mocks.getHttpsEnabledAtBoot(...args),
 }));
 
+import { refreshDigestsAfterErase } from './activityDigest.js';
 import { isTokenExpired, withExpiry, getRedirectUri, getAuthStatus, getAccessToken, getAuthUrl, handleCallback, clearAuth, saveCredentials, SPOTIFY_SCOPES } from './spotifyAuth.js';
 
 describe('clearAuth', () => {
@@ -63,6 +65,21 @@ describe('clearAuth', () => {
     expect(mocks.rm.mock.calls).toEqual([...files, ...files]);
     expect(mocks.rmdir).toHaveBeenCalledWith('/tmp/spotify/cache');
     expect(mocks.eraseEvents.mock.calls).toEqual(Array.from({ length: 2 }, () => [{ source: 'spotify', allowResync: false }]));
+  });
+
+  it('refreshes the digests of the days that lost plays', async () => {
+    mocks.eraseEvents.mockResolvedValueOnce({ deleted: 1, days: ['2026-07-04'] });
+    await expect(clearAuth()).resolves.toEqual({ cleared: true, deleted: 1 });
+    expect(refreshDigestsAfterErase).toHaveBeenCalledExactlyOnceWith(['2026-07-04']);
+    expect(mocks.aggregateTwinEvidence).toHaveBeenLastCalledWith({ erased: true, deleted: 1 });
+  });
+
+  it('refreshes the taste evidence also when the digest cleanup fails, and reports that failure', async () => {
+    mocks.eraseEvents.mockResolvedValueOnce({ deleted: 1, days: ['2026-07-04'] });
+    refreshDigestsAfterErase.mockRejectedValueOnce(new Error('Storage unavailable'));
+    mocks.aggregateTwinEvidence.mockClear();
+    await expect(clearAuth()).rejects.toThrow('Storage unavailable');
+    expect(mocks.aggregateTwinEvidence).toHaveBeenCalledExactlyOnceWith({ erased: true, deleted: 1 });
   });
 
   it.each([

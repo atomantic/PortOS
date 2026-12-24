@@ -1,12 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes, useLocation } from '../../../lib/router/index.js';
 import { encodeMidiFile } from '../../../../../server/lib/midiFile.js';
 import { readStudio } from '../../../../../server/lib/songSynth/songSynthStudio.js';
 import {
   analyzeTrack, checkTrackMix, getTrack, getTrackIntel, getTrackLyricCues, listTrackStems, saveTrackLyricCues, separateTrackStems, startTrackLyricAlign,
 } from '../../../services/apiTracks.js';
-import { fetchTrackMidiBytes, getTrackMidi } from '../../../services/apiTrackMidi.js';
+import { fetchTrackMidiBytes, getTrackMidi, transcribeTrackMidi } from '../../../services/apiTrackMidi.js';
 import { createMusicVideoFromTrack } from '../../../services/apiMusicVideoProjects.js';
 import { intelTargetOf } from './dawIntel.js';
 import DawIntelPanel from './DawIntelPanel';
@@ -25,7 +26,9 @@ vi.mock('../../../services/apiMusicVideoProjects.js', () => ({ createMusicVideoF
 // Frames the test pushes for a job's event URL; everything else stays idle.
 const frames = vi.hoisted(() => ({}));
 vi.mock('../../../hooks/useSseProgress', () => ({
-  useSseProgress: vi.fn((url) => (url && frames[url] ? { latest: frames[url], latestUrl: url, closed: true, isOpen: false } : { latest: null, closed: false, isOpen: false })),
+  useSseProgress: vi.fn((url) => (url && frames[url]
+    ? { latest: frames[url], latestUrl: url, closed: frames[url].type !== 'progress', isOpen: frames[url].type === 'progress' }
+    : { latest: null, closed: false, isOpen: false })),
   isTerminalSseFrame: (frame) => ['complete', 'error', 'canceled'].includes(frame?.type),
 }));
 
@@ -143,6 +146,73 @@ describe('DawIntelPanel', () => {
     const next = applied(edit, await importTake());
     expect(next.lanes[0].muted).toBe(true);
     expect(next.lanes[1].clips[0]).toMatchObject({ startSec: 2, durationSec: 20, outSec: 20 });
+  });
+
+  it.each([
+    ['Split into Stems', 'Cancel stem separation', '/api/tracks/stems/separate/job-1/events'],
+    ['Transcribe to MIDI', 'Cancel midi transcription', '/api/tracks/transcribe-midi/job-1/events'],
+    ['Align Lyrics', 'Cancel lyric alignment', '/api/tracks/lyrics/align/job-1/events'],
+  ])('keeps the keyboard on %s, its Cancel and back, and takes no focus from anywhere else (#25938)', async (start, cancel, events) => {
+    const user = userEvent.setup();
+    mockTrack({ withCache: false });
+    for (const begin of [separateTrackStems, transcribeTrackMidi, startTrackLyricAlign]) begin.mockResolvedValue({ jobId: 'job-1' });
+    const view = render(<Harness />);
+    const startButton = () => screen.findByRole('button', { name: start });
+    const cancelButton = () => screen.findByRole('button', { name: cancel });
+    const end = async () => {
+      frames[events] = { type: 'error', error: 'Stopped' };
+      view.rerender(<Harness />);
+      await startButton();
+      delete frames[events];
+    };
+
+    (await startButton()).focus();
+    await user.keyboard('{Enter}');
+    expect(await cancelButton()).toHaveFocus();
+    await end();
+    expect(await startButton()).toHaveFocus();
+
+    await user.keyboard('{Enter}');
+    await cancelButton();
+    screen.getByRole('button', { name: 'Create Music Video' }).focus();
+    const elsewhere = document.activeElement;
+    await end();
+    expect(elsewhere).toHaveFocus();
+
+    await user.click(await startButton());
+    await cancelButton();
+    expect(document.body).toHaveFocus();
+    await end();
+    expect(document.body).toHaveFocus();
+  });
+
+  it('announces each stage of a job once while its percent moves on a named bar (#25936)', async () => {
+    mockTrack({ withCache: false });
+    startTrackLyricAlign.mockResolvedValue({ jobId: 'job-a' });
+    const view = render(<Harness />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Align Lyrics' }));
+    await screen.findByRole('button', { name: 'Cancel lyric alignment' });
+    const push = (stage, percent) => {
+      frames['/api/tracks/lyrics/align/job-a/events'] = { type: 'progress', stage, percent };
+      view.rerender(<Harness />);
+    };
+    push('separating', 1);
+    const region = screen.getByRole('status');
+    let changes = 0;
+    const observer = new MutationObserver((records) => { changes += records.length; });
+    observer.observe(region, { childList: true, characterData: true, subtree: true, attributes: true });
+    for (let percent = 2; percent <= 40; percent += 1) push('separating', percent);
+    changes += observer.takeRecords().length;
+    expect(changes).toBe(0);
+    expect(region).toHaveTextContent(/^Separating$/);
+    expect(region.querySelector('button')).toBeNull();
+    expect(screen.getByText('40%')).toBeVisible();
+    expect(screen.getByRole('progressbar', { name: 'Lyric alignment progress' })).toHaveAttribute('aria-valuenow', '40');
+
+    push('transcribing', 41);
+    expect(observer.takeRecords()).toHaveLength(1);
+    expect(region).toHaveTextContent(/^Transcribing$/);
+    observer.disconnect();
   });
 
   it('re-adds a cached split without separating again', async () => {

@@ -109,6 +109,21 @@ behavior and browser checks for geometry. See
 [WCAG 2.2](https://www.w3.org/TR/WCAG22/) and
 [W3C reflow guidance](https://www.w3.org/WAI/WCAG22/Understanding/reflow.html).
 
+## Running jobs for keyboard and screen reader users
+
+Announce a stage change and the end, never each percent, count or second:
+`JobProgress` (or its `JobStage` alone in a special layout) keeps the stage in
+the live region and the number, the bar and Cancel beside it.
+
+A button or field may disable itself while it works. `useBusyControlFocus`,
+mounted once in `App`, gives it keyboard focus back when it is enabled again,
+so a component needs no code for that.
+
+When a control is replaced by another (Start by Cancel, Edit by a form, Delete
+by a confirm), put the ref from `useSwapFocus(state)` on what each state shows.
+Keyboard focus follows the swap. A mouse press leaves nothing focused, and
+focus the user moved elsewhere stays there.
+
 ## List deletion and reading position
 
 Keep the populated list and scroll container mounted. After server

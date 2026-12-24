@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from '../lib/router/index.js';
 
 vi.mock('../services/socket', async () => {
@@ -11,6 +12,7 @@ vi.mock('../services/socket', async () => {
 vi.mock('../services/apiDashboard.js', () => ({
   getDashboardLayouts: vi.fn(),
   setActiveDashboardLayout: vi.fn(() => Promise.resolve({})),
+  saveDashboardLayout: vi.fn(),
 }));
 vi.mock('../services/apiApps.js', () => ({ getApps: vi.fn(() => Promise.resolve([])) }));
 vi.mock('../services/apiSystem.js', () => ({
@@ -287,6 +289,21 @@ describe('Dashboard Arrange unsaved-changes guard', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(screen.queryByText('Discard your unsaved widget arrangement?')).not.toBeInTheDocument();
     expect(screen.getByTitle('Reorder, move and resize widgets')).toBeInTheDocument();
+  });
+
+  it('keeps the keyboard between Arrange, Cancel and Save layout (#25938)', async () => {
+    const user = userEvent.setup();
+    api.saveDashboardLayout.mockResolvedValue({ layouts: [GRID_LAYOUT], activeLayoutId: 'mine' });
+    renderPage();
+    (await screen.findByRole('button', { name: 'Arrange' })).focus();
+    await user.keyboard('{Enter}');
+    expect(screen.getByRole('button', { name: 'Cancel' })).toHaveFocus();
+    await user.keyboard('{Enter}');
+    expect(screen.getByRole('button', { name: 'Arrange' })).toHaveFocus();
+    await user.keyboard('{Enter}');
+    screen.getByRole('button', { name: 'Save layout' }).focus();
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Arrange' })).toHaveFocus());
   });
 
   it('asks before Cancel and a router exit discard a moved widget', async () => {

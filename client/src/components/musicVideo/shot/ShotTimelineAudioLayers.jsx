@@ -7,6 +7,7 @@ import { clipReversed, clipSpeedRate } from '../../../lib/musicVideoLayers.js';
 import { AUDIO_LAYER_MIN_SPAN_SEC, audioLayerTrim } from '../../../../../server/lib/musicVideo/musicVideoAudioLayerTrim.js';
 import { MUSIC_VIDEO_AUDIO_LAYER_MAX_VOLUME } from '../../../../../server/lib/musicVideo/musicVideoLimits.js';
 import { voiceoverDbToGain } from '../../../../../server/lib/musicVideo/musicVideoVoiceover.js';
+import useSwapFocus from '../../../hooks/useSwapFocus.js';
 
 // A dragged layer is pulled onto a beat, lyric line or the song's start within this many pixels.
 const SNAP_PX = 6;
@@ -188,6 +189,7 @@ export function TimelineAudioLayerPanel({ layer, playheadSec, onChange, onRemove
   const controls = useRef(null);
   useEffect(() => { controls.current?.scrollIntoView?.({ block: 'nearest' }); }, []);
   const [confirmRemove, setConfirmRemove] = useState(false);
+  const removeRef = useSwapFocus(confirmRemove);
   const id = `mv-audio-layer-${layer.id}`;
   const trim = audioLayerTrim(layer);
   const trimmed = trim.inSec > 0 || trim.outSec != null;
@@ -260,12 +262,13 @@ export function TimelineAudioLayerPanel({ layer, playheadSec, onChange, onRemove
               <Undo2 size={13} aria-hidden="true" /> Use original
             </button>
           ) : (
-            <button type="button" className={buttonCls} disabled={isolating || otherJobRunning} aria-live="polite" onClick={() => tools.onIsolate(layer.id)}
+            <button type="button" className={buttonCls} disabled={isolating || otherJobRunning} onClick={() => tools.onIsolate(layer.id)}
               title="Separate the voice from the music and noise under it with demucs. The first run installs it (a few minutes).">
               <Mic size={13} aria-hidden="true" />
               {isolating ? `${isolation.stageLabel || 'Isolating the voice…'}${isolation.stage === 'separating' && isolation.percent ? ` ${isolation.percent}%` : ''}` : 'Isolate voice'}
             </button>
           )}
+          <span role="status" className="sr-only">{isolating ? isolation.stageLabel || 'Isolating the voice…' : ''}</span>
           {isolating && isolation.jobId && (
             <button type="button" className={buttonCls} onClick={isolation.cancel}>Cancel</button>
           )}
@@ -284,10 +287,10 @@ export function TimelineAudioLayerPanel({ layer, playheadSec, onChange, onRemove
           <button type="button" className={`${buttonCls} border-port-error text-port-error`} onClick={onRemove}>
             <Trash2 size={13} aria-hidden="true" /> Remove layer
           </button>
-          <button type="button" className={buttonCls} onClick={() => setConfirmRemove(false)}>Keep</button>
+          <button ref={removeRef} type="button" className={buttonCls} onClick={() => setConfirmRemove(false)}>Keep</button>
         </span>
       ) : (
-        <button type="button" className={buttonCls} onClick={() => setConfirmRemove(true)}>
+        <button ref={removeRef} type="button" className={buttonCls} onClick={() => setConfirmRemove(true)}>
           <Trash2 size={13} aria-hidden="true" /> Remove
         </button>
       )}

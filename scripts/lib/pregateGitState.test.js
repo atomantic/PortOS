@@ -75,7 +75,7 @@ await linkWorktreeDependencies(process.argv[2], process.argv[3]);\n`);
           appendFileSync('.cache/stages', '${name}\\n');
           if (process.env.CI_TEST_MODE) console.log('fixture-tests', process.env.CI_TEST_MODE, process.env.CI_TEST_FILES);`);
       }
-      const result = run();
+      const result = run('--tests');
       const stagesPath = join(fixture.root, '.cache/stages');
       if (state === 'matching' || state === 'stale' || autoLinks) {
         expect(result.status, result.stderr).toBe(0);
@@ -184,7 +184,7 @@ await linkWorktreeDependencies(process.argv[2], process.argv[3]);\n`);
       '': {}, 'node_modules/vitest': { version: '5.0.4', dev: true },
     } }));
     write('scripts/run-ci-tests.js', 'throw new Error("unexpected test stage");');
-    const result = run();
+    const result = run('--tests');
     expect(result.status).toBe(1);
     expect(result.stderr).toContain('node_modules/vitest: missing package.json');
     expect(result.stderr).toContain('pregate requires development dependencies (--include=dev)');
@@ -194,7 +194,7 @@ await linkWorktreeDependencies(process.argv[2], process.argv[3]);\n`);
   it('refuses missing and unreadable lock evidence rather than calling it a match', () => {
     rmSync(join(fixture.root, 'client', 'package-lock.json'));
     write('server/package-lock.json', '{invalid');
-    const result = run();
+    const result = run('--tests');
     expect(result.status).toBe(1);
     expect(result.stderr).toContain('client (owned node_modules)');
     expect(result.stderr).toContain('package-lock.json missing (ENOENT)');

@@ -152,7 +152,13 @@ router.delete('/accounts/:id', asyncHandler(async (req, res) => {
     import('../services/decisionExamples.js'),
     import('../services/messageTriageRules.js'),
   ]);
-  await humanActivity.deleteEvents({ accountId: req.params.id });
+  const { days } = await humanActivity.deleteEvents({ accountId: req.params.id });
+  // First, because a retry of this delete no longer knows the days; the later steps can be repeated.
+  if (days?.length) {
+    const { refreshDigestsAfterErase } = await import('../services/activityDigest.js');
+    await refreshDigestsAfterErase(days);
+  }
+  await messageDrafts.deleteErasedOutreachDrafts();
   await deleteAutoTouchpoints({ accountId: req.params.id });
   const remainingAccounts = ((await messageAccounts.listAccounts()) ?? [])
     .filter((account) => account.id !== req.params.id);

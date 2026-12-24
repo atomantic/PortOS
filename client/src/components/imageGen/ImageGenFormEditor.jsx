@@ -204,7 +204,7 @@ function ImageGenActionBar({ form, generation, styleComparison }) {
         className="port-btn port-btn-primary flex min-h-[44px] gap-2"
       >
         <Sparkles className="w-4 h-4" /> {generating ? 'Queue' : 'Generate'}
-        {fields.batchCount > 1 && <span className="text-xs opacity-80">× {fields.batchCount}</span>}
+        {fields.batchCount > 1 && <span className="text-xs">× {fields.batchCount}</span>}
       </button>
       {derived.comparisonEligible && styleComparison && (
         <button

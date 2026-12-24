@@ -11,6 +11,7 @@
  */
 
 import { isNonBlankStr } from './textUtils';
+import { sceneClipSlots } from '../../../server/lib/fableLoom/fableLoomClips.js';
 const asArray = (value) => (Array.isArray(value) ? value : []);
 
 const reachableNodes = (episode) => {
@@ -39,15 +40,7 @@ const reachableNodes = (episode) => {
 const playableChallenge = (item) => item?.kind === 'challenge'
   || (item?.kind == null && /^challenge\s*(?:[-—:]|$)/i.test(item?.title?.trim() || ''));
 
-const nodeHasMotionDelivery = (node) => {
-  const assets = node?.playbackAssets || {};
-  const hasEntry = isNonBlankStr(node?.videoHistoryId) || isNonBlankStr(assets.entryVideoHistoryId);
-  if (!hasEntry) return false;
-  if (node?.playbackMode !== 'decision' || node?.isEnding) return true;
-  const exits = assets.exitByTransition || {};
-  return asArray(assets.holdLoopVideoHistoryIds).length > 0
-    && asArray(node.transitions).every((transition) => isNonBlankStr(exits[transition.id]));
-};
+const nodeHasMotionDelivery = (node) => sceneClipSlots(node).every((slot) => slot.videoHistoryId);
 
 const deliveryHandoffsReady = (loom) => {
   const episodes = asArray(loom?.episodes);

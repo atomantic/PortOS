@@ -29,6 +29,7 @@ import { createShowcaseFilm } from '../services/apiCodeAnimation.js';
 import toast from '../components/ui/Toast';
 import { BLENDER_MODEL_TABS, blenderModelAgentBrief, blenderModelBuilds, blenderModelStatusMeta, shownBlenderModelBuild } from '../lib/blenderModels.js';
 import { copyToClipboard } from '../lib/clipboard.js';
+import useSwapFocus from '../hooks/useSwapFocus.js';
 
 const TABS = [
   { id: 'model', label: 'Model', icon: Box },
@@ -60,6 +61,7 @@ function BlenderModelPage({ id }) {
   const [makingFilm, setMakingFilm] = useState(false);
   const model = useBlenderModel(id);
   const { state, pending, buildBlocker } = model;
+  const swapRef = useSwapFocus(state?.status === 'building' && blenderModelBuilds(state).some((entry) => entry.status === 'running'));
   useRecordTitle(state?.id === id ? state.name : undefined);
   // Source drafts live in this page's state so they survive tab switches; leaving the model (or the browser tab) would drop them.
   const unsavedPaths = Object.keys(model.fileDrafts);
@@ -118,12 +120,12 @@ function BlenderModelPage({ id }) {
         </button>
       )}
       {building && runningBuild ? (
-        <button type="button" className={buttonCls} disabled={!!pending[`cancel:${runningBuild.id}`]} onClick={() => model.cancelBuild(runningBuild.id)}>
+        <button ref={swapRef} type="button" className={buttonCls} disabled={!!pending[`cancel:${runningBuild.id}`]} onClick={() => model.cancelBuild(runningBuild.id)}>
           <Square size={14} aria-hidden="true" /> {pending[`cancel:${runningBuild.id}`] ? 'Canceling…' : 'Cancel build'}
         </button>
       ) : (
         <>
-          <button type="button" className={primaryCls} disabled={!!buildBlocker} onClick={() => model.build('draft')}>
+          <button ref={swapRef} type="button" className={primaryCls} disabled={!!buildBlocker} onClick={() => model.build('draft')}>
             <Hammer size={14} aria-hidden="true" /> {pending.build ? 'Starting…' : 'Build draft'}
           </button>
           <button type="button" className={buttonCls} disabled={!!buildBlocker} onClick={() => model.build('full')}>Build full</button>
@@ -138,6 +140,7 @@ function BlenderModelPage({ id }) {
         header={<PageHeader icon={Boxes} title={state.name} subtitle={state.description || 'Blender model'} actions={actions} />}
         navigation={<TabPills tabs={TABS} activeTab={tab} onChange={(next) => openTab(next)} mobileCompact ariaLabel="Blender model" controlsIdPrefix="blender-model-panel" runningKind={building ? 'builds' : null} />}
         bodyClassName="overflow-auto space-y-3 p-4 md:p-6"
+        isolateBody={false}
       >
         <Link to="/3d" className={buttonCls}><ArrowLeft size={14} aria-hidden="true" /> Back to 3D</Link>
         <UnsavedChangesConfirm guard={routeGuard} when={!Object.keys(pending).some((key) => key.startsWith('file:'))}

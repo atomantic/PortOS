@@ -5,6 +5,7 @@ import useListResource from '../../hooks/useListResource.js';
 import useAsyncAction from '../../hooks/useAsyncAction.js';
 import { annotateContinuityFrame, getContinuityReport } from '../../services/apiContinuity.js';
 import { continuityButton } from './ContinuityEntityEditor.jsx';
+import useSwapFocus from '../../hooks/useSwapFocus.js';
 
 const silent = { silent: true };
 const colors = {
@@ -29,22 +30,23 @@ function ReportForAsset({ assetId }) {
     if (report?.assetId === assetId) setItems([{ report, factsChanged: false }]);
   }, { reconcile: opened ? retry : undefined });
   const current = items[0];
-  if (current) return <ReportDetails report={current.report} factsChanged={current.factsChanged} />;
-  if (!opened) return <button type="button" className={continuityButton} onClick={() => setOpened(true)}>Continuity report</button>;
-  if (state === 'error') return <button type="button" className={continuityButton} onClick={retry}>Retry continuity report</button>;
-  return <p className="text-sm text-port-text-muted" role="status">
+  const reportRef = useSwapFocus(current ? 'report' : opened ? state : 'closed');
+  if (current) return <ReportDetails ref={reportRef} report={current.report} factsChanged={current.factsChanged} />;
+  if (!opened) return <button ref={reportRef} type="button" className={continuityButton} onClick={() => setOpened(true)}>Continuity report</button>;
+  if (state === 'error') return <button ref={reportRef} type="button" className={continuityButton} onClick={retry}>Retry continuity report</button>;
+  return <p ref={reportRef} className="text-sm text-port-text-muted" role="status">
     {state === 'loading' ? 'Checking for a continuity report…' : 'No continuity report for this clip.'}
   </p>;
 }
 
-function ReportDetails({ report, factsChanged }) {
+function ReportDetails({ report, factsChanged, ref }) {
   const navigate = useNavigate();
   const [annotate, annotating] = useAsyncAction(async (filename) => {
     const result = await annotateContinuityFrame(report.jobId, filename, silent);
     navigate(`/media/annotate/${encodeURIComponent(`image:${result.filename}`)}`, { state: { continuityNote: result.note } });
   });
   return <details className="space-y-2 text-sm">
-    <summary className={`inline-block cursor-pointer rounded border px-2 py-1 ${colors[report.status]}`}>Continuity {report.status}</summary>
+    <summary ref={ref} className={`inline-block cursor-pointer rounded border px-2 py-1 ${colors[report.status]}`}>Continuity {report.status}</summary>
     {factsChanged && <p role="status" className="text-port-warning">The shot's continuity facts changed after this audit, so its verdict no longer covers them. Render the shot again to audit the current facts.</p>}
     {report.error && <p role="status">{report.error}</p>}
     {report.frames.filter(frame => frame.findings.length).map(frame => <div key={frame.filename} className="space-y-1">

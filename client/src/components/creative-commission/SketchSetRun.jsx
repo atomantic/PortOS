@@ -13,6 +13,7 @@ import CollapsibleText from '../ui/CollapsibleText';
 import { mediaRef, sketchReaction } from '../ideas/ideaRows';
 import { RunFeedback } from './RunFeedback.jsx';
 import SketchSeed from './SketchSeed.jsx';
+import useSwapFocus from '../../hooks/useSwapFocus.js';
 
 const KIND_LABEL = { image: 'Image', clip: 'Clip', synth: 'Synth tune', text: 'Text' };
 const WAITING = { queued: 'Waiting to render…', running: 'Making it…' };
@@ -78,12 +79,13 @@ function SketchTile({ sketch, onOpen, onRate }) {
 /** `sketches` is undefined for a run older than the page's list, which loads on request. */
 export default function SketchSetRun({ run, sketches, onRateSketch, onSketchesLoaded }) {
   const [preview, setPreview] = useState(null);
+  const sketchesRef = useSwapFocus(!!sketches);
   const [load, loading] = useAsyncAction(
     async () => onSketchesLoaded(await listSketches({ source: 'commission', runId: run.id, limit: 100 }, { silent: true })),
     { errorMessage: 'The sketches could not be loaded' },
   );
   if (!sketches) {
-    return <button type="button" disabled={loading} onClick={load} className="port-btn port-btn-secondary self-start">Show {run.sketchIds.length} sketches</button>;
+    return <button ref={sketchesRef} type="button" disabled={loading} onClick={load} className="port-btn port-btn-secondary self-start">Show {run.sketchIds.length} sketches</button>;
   }
   // The set's own order, not the order the renders finished in. A finished project's pictures were saved together, in order.
   const byId = new Map(sketches.map((sketch) => [sketch.id, sketch]));
@@ -93,7 +95,7 @@ export default function SketchSetRun({ run, sketches, onRateSketch, onSketchesLo
   return (
     <>
       {run.status === 'completed' && run.reason && <p className="text-xs text-port-warning">{run.reason}</p>}
-      <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+      <ul ref={sketchesRef} aria-label="Sketches" className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         {ordered.map((sketch) => (
           <SketchTile key={sketch.id} sketch={sketch} onRate={onRateSketch} onOpen={(filename) => setPreview(images.find((item) => item.filename === filename))} />
         ))}

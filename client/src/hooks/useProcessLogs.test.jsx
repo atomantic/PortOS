@@ -172,6 +172,26 @@ describe('useProcessLogs', () => {
     expect(renders - rendersAfterMount).toBe(1);
   });
 
+  it('holds as many lines as were asked for, and stops there, while another reader keeps 1000 (#26054)', () => {
+    const wide = renderHook(() => useProcessLogs('game', { lines: 2000 }));
+    const narrow = renderHook(() => useProcessLogs('game', { lines: 200 }));
+    act(() => {
+      for (let i = 0; i < 2100; i++) handlers.get('logs:line')?.forEach(fn => fn({ processName: 'game', line: `l${i}`, type: 'stdout', timestamp: i }));
+    });
+    flushLines();
+    expect(wide.result.current.logs).toHaveLength(2000);
+    expect(wide.result.current.logs[0].line).toBe('l100');
+    expect(narrow.result.current.logs).toHaveLength(1000);
+
+    // A reader that joins later gets the same depth from the shared buffer.
+    const late = renderHook(() => useProcessLogs('game', { lines: 2000 }));
+    expect(late.result.current.logs).toHaveLength(2000);
+    expect(emitsOf('logs:subscribe')).toHaveLength(1);
+    wide.unmount();
+    narrow.unmount();
+    late.unmount();
+  });
+
   it('drops the pending batch when the process switches mid-window', () => {
     const { result, rerender } = renderHook(({ name }) => useProcessLogs(name), {
       initialProps: { name: 'game' },

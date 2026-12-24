@@ -14,7 +14,7 @@ const PREVIEW_COUNT = 3;
  * save. With `withTitle` it creates a deck; without, it adds cards to one.
  * `onSubmit({ title, cards })` rejects to keep the text and show the reason.
  */
-export default function LearnCardForm({ withTitle = false, submitLabel, onSubmit, onCancel }) {
+export default function LearnCardForm({ withTitle = false, submitLabel, onSubmit, onCancel, ref }) {
   const [title, setTitle] = useState('');
   const [text, setText] = useState('');
   const [saving, setSaving] = useState(false);
@@ -57,6 +57,7 @@ export default function LearnCardForm({ withTitle = false, submitLabel, onSubmit
       {withTitle && (
         <FormField label="Deck name">
           <input
+            ref={ref}
             type="text"
             value={title}
             onChange={(event) => setTitle(event.target.value)}
@@ -68,6 +69,7 @@ export default function LearnCardForm({ withTitle = false, submitLabel, onSubmit
       )}
       <FormField label="Cards" hint="One card per line: the prompt, then a | and the answer. Two columns copied from a spreadsheet also work. Add a third part such as #008080 to show a color with the prompt." error={error}>
         <textarea
+          ref={withTitle ? undefined : ref}
           value={text}
           onChange={(event) => setText(event.target.value)}
           rows={7}

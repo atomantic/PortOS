@@ -6,6 +6,7 @@ import GalleryImagePicker from '../imageGen/GalleryImagePicker';
 import VisionProviderPicker from '../universe/VisionProviderPicker';
 import StyleDiffPreview from '../universeBuilder/StyleDiffPreview';
 import { addDeckSample, analyzeDeckSample } from '../../services/apiDecks.js';
+import useSwapFocus from '../../hooks/useSwapFocus.js';
 
 const TITLE_MAX = 120;
 
@@ -21,6 +22,7 @@ export default function DeckSampleModal({ deck, open, onClose, onSaved }) {
   const [title, setTitle] = useState('');
   const [vision, setVision] = useState({ providerId: '', model: '' });
   const [analysis, setAnalysis] = useState(null);
+  const swapRef = useSwapFocus(!!analysis);
   const [analyzing, setAnalyzing] = useState(false);
   const [persisting, setPersisting] = useState(false);
 
@@ -131,13 +133,13 @@ export default function DeckSampleModal({ deck, open, onClose, onSaved }) {
           <div className="flex items-center justify-end gap-2 flex-wrap">
             <button type="button" onClick={close} disabled={analyzing || persisting} className="min-h-[38px] px-3 text-sm text-gray-400 hover:text-white disabled:opacity-50">Cancel</button>
             {!analysis ? (
-              <button type="button" onClick={analyze} disabled={analyzing || !image?.filename || !vision.model} className="port-btn port-btn-primary min-h-[38px] gap-2">
+              <button ref={swapRef} type="button" onClick={analyze} disabled={analyzing || !image?.filename || !vision.model} className="port-btn port-btn-primary min-h-[38px] gap-2">
                 {analyzing ? <Loader2 size={14} className="animate-spin" /> : <Sparkles size={14} />}
                 {analyzing ? 'Analyzing…' : 'Analyze sample'}
               </button>
             ) : (
               <>
-                <button type="button" onClick={() => persist(false)} disabled={persisting || !title.trim()} className="min-h-[38px] rounded border border-port-border px-3 py-2 text-sm text-gray-200 hover:bg-white/5 disabled:opacity-50">
+                <button ref={swapRef} type="button" onClick={() => persist(false)} disabled={persisting || !title.trim()} className="min-h-[38px] rounded border border-port-border px-3 py-2 text-sm text-gray-200 hover:bg-white/5 disabled:opacity-50">
                   Add sample only
                 </button>
                 <button type="button" onClick={() => persist(true)} disabled={persisting || !title.trim()} className="port-btn port-btn-primary min-h-[38px] gap-2">

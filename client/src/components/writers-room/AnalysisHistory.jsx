@@ -153,7 +153,7 @@ function EvaluateResult({ result }) {
           <ul className="space-y-1 mt-0.5">
             {result.issues.map((iss, i) => (
               <li key={i} className={`pl-2 border-l-2 ${SEVERITY_COLOR[iss.severity] || SEVERITY_COLOR.minor}`}>
-                <div className="text-[10px] uppercase tracking-wide opacity-80">{iss.severity || 'minor'} · {iss.category || 'note'}</div>
+                <div className="text-[10px] uppercase tracking-wide">{iss.severity || 'minor'} · {iss.category || 'note'}</div>
                 <div>{iss.note}</div>
                 {iss.excerpt && <div className="italic mt-0.5 text-gray-500">"{iss.excerpt}"</div>}
               </li>
@@ -167,7 +167,7 @@ function EvaluateResult({ result }) {
           <ul className="space-y-1 mt-0.5">
             {result.suggestions.map((s, i) => (
               <li key={i} className="pl-2 border-l-2 border-port-accent/40">
-                <div className="text-[10px] uppercase tracking-wide opacity-80 text-port-accent">{s.target}</div>
+                <div className="text-[10px] uppercase tracking-wide text-port-accent">{s.target}</div>
                 <div>{s.recommendation}</div>
               </li>
             ))}

@@ -46,6 +46,25 @@ describe('FableLoomHostedJoin', () => {
     expect(screen.getByText('Audience Microphone UI')).toBeInTheDocument();
   });
 
+  it('opens its own connection while the app socket on this page stays closed', async () => {
+    const { io: realIo } = await vi.importActual('../../../server/lib/realtime/client.js');
+    const { io } = await import('../../../server/lib/realtime/client.js');
+    const opened = [];
+    vi.stubGlobal('WebSocket', class {
+      constructor(url) { opened.push(url); }
+      close() {}
+    });
+    // services/socket.js runs before this page and does not connect on a guest route.
+    realIo({ path: '/socket.io', autoConnect: false });
+    io.mockImplementationOnce(realIo);
+    window.location.hash = '#session=sess-123&token=tok-abc';
+
+    const { unmount } = render(<FableLoomHostedJoin />);
+    expect(opened).toEqual([expect.stringContaining('/socket.io/')]);
+    unmount();
+    vi.unstubAllGlobals();
+  });
+
   const socketHandler = (event) => mockSocket.on.mock.calls.find(([name]) => name === event)?.[1];
 
   const renderConnectedJoin = () => {
@@ -127,6 +146,27 @@ describe('FableLoomHostedJoin', () => {
     expect(header.nextElementSibling).toBe(main);
     expect(screen.getByText('Story is playing on computer screen').closest('[role="status"]')).toHaveClass('shrink-0');
     expect(screen.getByPlaceholderText('Or type a message…').closest('form').parentElement).toHaveClass('shrink-0');
+  });
+
+  it('leaves a guest who scrolled back in the transcript where they are, until they send a message (#26052)', () => {
+    renderConnectedJoin();
+    const log = screen.getByRole('log', { name: 'Conversation transcript' });
+    // The test DOM has no layout: every turn is 100px high in a 200px pane.
+    Object.defineProperty(log, 'clientHeight', { value: 200 });
+    Object.defineProperty(log, 'scrollHeight', { get: () => log.childElementCount * 100 });
+    let turns = 0;
+    const say = (role) => act(() => socketHandler('hosted:turn:transcript')({ id: `t${turns += 1}`, role, text: `turn ${turns}` }));
+    for (let i = 0; i < 5; i += 1) say('protagonist');
+    expect(log.scrollTop).toBe(500);
+    log.scrollTop = 50;
+    fireEvent.scroll(log);
+    say('protagonist');
+    expect(log.scrollTop).toBe(50);
+
+    fireEvent.change(screen.getByRole('textbox', { name: 'Message protagonist' }), { target: { value: 'Look around' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Send message' }));
+    say('audience');
+    expect(log.scrollTop).toBe(700);
   });
 
   it('exposes live regions for connection, turn phase and transcript', () => {

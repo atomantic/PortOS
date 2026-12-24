@@ -23,6 +23,7 @@ import {
   BIG_FIVE_DELTA_MAX,
   EMOJI_USAGE_VALUES
 } from '../../../lib/personaTraitBlend.js';
+import useSwapFocus from '../../../hooks/useSwapFocus.js';
 
 const PERSONA_INSTRUCTIONS_LIMIT = 5000;
 
@@ -99,6 +100,7 @@ export default function PersonasTab({ onRefresh }) {
   const [busy, setBusy] = useState(false);
 
   const [showCreate, setShowCreate] = useState(false);
+  const createRef = useSwapFocus(showCreate);
   const [createForm, setCreateForm] = useState(makeEmptyForm());
 
   const [editingId, setEditingId] = useState(null);
@@ -222,6 +224,7 @@ export default function PersonasTab({ onRefresh }) {
         </div>
         {!showCreate && (
           <button
+            ref={createRef}
             onClick={() => { setShowCreate(true); setCreateForm(makeEmptyForm()); }}
             className="port-btn port-btn-primary flex gap-2 min-h-[44px] shrink-0"
           >
@@ -235,7 +238,7 @@ export default function PersonasTab({ onRefresh }) {
       {showCreate && (
         <div className="bg-port-card rounded-lg border border-port-accent/30 p-4 space-y-3">
           <h3 className="font-semibold text-white">New Persona</h3>
-          <PersonaForm form={createForm} setForm={setCreateForm} idPrefix="persona-create" />
+          <PersonaForm ref={createRef} form={createForm} setForm={setCreateForm} idPrefix="persona-create" />
           <div className="flex gap-2">
             <button
               onClick={createPersona}
@@ -378,12 +381,13 @@ export default function PersonasTab({ onRefresh }) {
   );
 }
 
-function PersonaForm({ form, setForm, idPrefix }) {
+function PersonaForm({ form, setForm, idPrefix, ref }) {
   return (
     <div className="space-y-3">
       <div>
         <label htmlFor={`${idPrefix}-name`} className="block text-sm text-gray-400 mb-1">Name</label>
         <input
+          ref={ref}
           id={`${idPrefix}-name`}
           type="text"
           value={form.name}

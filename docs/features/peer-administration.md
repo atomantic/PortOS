@@ -26,7 +26,9 @@ URLs, force flags, scripts, import recipes, or license-acceptance flags:
   Script identities are verified; no unrelated applications are restarted.
 - `catalog.install`: only supported, receiver-reviewed single-file LM Studio
   GGUF catalog artifacts. Configure `LM_STUDIO_MODELS_DIR` locally to the actual
-  LM Studio model folder; the adapter refuses a guessed default. A local review binds the catalog key, immutable source
+  LM Studio model folder (see
+  [Change a Server Setting](../TROUBLESHOOTING.md#change-a-server-setting));
+  the adapter refuses a guessed default. A local review binds the catalog key, immutable source
   revision, filename, SHA-256, exact size, license, installed runtime,
   destination, and runtime memory requirement. Source repositories and actual
   destinations are derived by the receiver. Unknown, gated, unreviewed, changed,

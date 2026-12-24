@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { ServerError } from '../../lib/errorHandler.js';
+import { hostedVideoConditioningModel } from '../../lib/generationModes.js';
 import {
   compileFableLoomVisualRequest,
   fableLoomImageCapabilities,
@@ -40,7 +41,7 @@ const loomWith = (visualCanon, { convergence = false } = {}) => ({
   episodes: [{
     id: 'episode-1', startNodeId: 'opening',
     nodes: [
-      { id: 'opening', image: 'opening.png', transitions: [{ targetNodeId: 'shot' }] },
+      { id: 'opening', image: 'opening.png', transitions: ['shot', ...(convergence ? ['alternate'] : [])].map((targetNodeId) => ({ targetNodeId })) },
       ...(convergence ? [{ id: 'alternate', image: 'alternate.png', transitions: [{ targetNodeId: 'shot' }] }] : []),
       {
         id: 'shot', title: 'Aria enters the Atrium with the Compass', imagePrompt: 'A cautious arrival',
@@ -187,6 +188,31 @@ describe('FableLoom visual conditioning compiler', () => {
     expect(changed.prompt).toContain('intentional scene change');
   });
 
+  it('tells the video model the length of the clip it makes, not of the planned shot', async () => {
+    const loom = loomWith(lockedBinding);
+    loom.episodes[0].nodes[1].shot = { dramaticSceneId: 'opening', durationSeconds: 10 };
+    const compile = (clipSeconds) => compileFableLoomVisualRequest({
+      tag: { loomId: loom.id, episodeId: 'episode-1', nodeId: 'shot' }, kind: 'video', clipSeconds,
+      sourceImagePath: '/approved/storyboard.png',
+      capability: fableLoomVideoCapabilities({ backend: 'google', model: { supportedModes: ['image'] } }), ...deps(loom),
+    });
+    expect((await compile(8)).prompt).toContain('Shot duration: 8 seconds.');
+    expect((await compile(121 / 24)).prompt).toContain('Shot duration: 5 seconds.');
+    expect((await compile(null)).prompt).toContain('Shot duration: 10 seconds.');
+  });
+
+  it('keeps canon exclusions in the prompt for a local video model that refuses a negative prompt', async () => {
+    const loom = loomWith(lockedBinding);
+    const compile = (supportsNegativePrompt) => compileFableLoomVisualRequest({
+      tag: { loomId: loom.id, episodeId: 'episode-1', nodeId: 'shot' }, kind: 'video', sourceImagePath: '/approved/storyboard.png',
+      capability: fableLoomVideoCapabilities({ backend: 'local', model: { supportedModes: ['image'], supportsNegativePrompt } }), ...deps(loom),
+    });
+    const refusing = await compile(false);
+    expect(refusing.negativePrompt).toBe('');
+    expect(refusing.prompt).toContain('Avoid: subtitles');
+    expect((await compile(undefined)).negativePrompt).toContain('subtitles');
+  });
+
   it('preserves complete Reactor dialogue and rejects oversize shots before rendering', async () => {
     const loom = loomWith(lockedBinding);
     const current = loom.episodes[0].nodes[1];
@@ -213,7 +239,10 @@ describe('FableLoom visual conditioning compiler', () => {
     expect(result.visualConditioning.compiledNegativePrompt).toBe('');
     await expect(compile('  fog  ')).rejects.toMatchObject({ status: 400, code: 'VIDEO_BACKEND_INPUT_UNSUPPORTED' });
     current.visualCanon = { ...lockedBinding, mode: 'draft', storyboardImageApproved: false };
+    expect((await compile()).sourceImagePath).toBe('/approved/storyboard.png');
+    current.image = null;
     await expect(compile()).rejects.toMatchObject({ code: 'FABLELOOM_REACTOR_REFERENCE_REQUIRED' });
+    current.image = 'storyboard.png';
     current.visualCanon = lockedBinding;
     current.prose = 'x'.repeat(801);
     await expect(compile()).rejects.toMatchObject({ code: 'FABLELOOM_REACTOR_PROMPT_TOO_LONG' });
@@ -440,13 +469,38 @@ describe('FableLoom visual conditioning compiler', () => {
       kind: 'video', capability, sourceImagePath: '/approved/storyboard.png', ...deps(loom),
     })).rejects.toBeInstanceOf(ServerError);
 
-    loom.episodes[0].nodes.at(-1).visualCanon.mode = 'draft';
-    const draft = await compileFableLoomVisualRequest({
-      tag: { loomId: loom.id, episodeId: 'episode-1', nodeId: 'shot' },
-      kind: 'video', capability, sourceImagePath: '/approved/storyboard.png', ...deps(loom),
+    // A draft scene, and a scene without canon settings, start from their image and record that it is not approved.
+    const node = loom.episodes[0].nodes.at(-1);
+    for (const visualCanon of [{ ...node.visualCanon, mode: 'draft' }, null]) {
+      node.visualCanon = visualCanon;
+      const draft = await compileFableLoomVisualRequest({
+        tag: { loomId: loom.id, episodeId: 'episode-1', nodeId: 'shot' },
+        kind: 'video', capability, sourceImagePath: '/approved/storyboard.png', ...deps(loom),
+      });
+      expect(draft.sourceImagePath).toBe('/approved/storyboard.png');
+      expect(draft.visualConditioning.status).toBe('degraded');
+      expect(draft.visualConditioning.warnings).toContain('Storyboard image is not approved');
+
+      const stale = await compileFableLoomVisualRequest({
+        tag: { loomId: loom.id, episodeId: 'episode-1', nodeId: 'shot' },
+        kind: 'video', capability, sourceImagePath: '/approved/replaced.png', ...deps(loom),
+      });
+      expect(stale.sourceImagePath).toBeNull();
+    }
+  });
+
+  it('puts the canon exclusions in a Gemini clip prompt, because Gemini takes no negative prompt', async () => {
+    const loom = loomWith({ ...lockedBinding, mode: 'draft' });
+    const clip = await compileFableLoomVisualRequest({
+      tag: { loomId: loom.id, episodeId: 'episode-1', nodeId: 'shot' }, kind: 'video', authoredPrompt: 'Aria turns.',
+      capability: fableLoomVideoCapabilities({ backend: 'gemini', model: hostedVideoConditioningModel('gemini') }),
+      sourceImagePath: '/approved/storyboard.png', ...deps(loom),
     });
-    expect(draft.visualConditioning.status).toBe('degraded');
-    expect(draft.referenceImagePaths).toEqual([]);
+    expect(clip.negativePrompt).toBe('');
+    const exclusions = clip.promptAdditions.find(({ id }) => id === 'canon-avoid');
+    expect(exclusions.label).toBe('Visual exclusions');
+    expect(exclusions.text).toContain('wrong aria face');
+    expect(clip.prompt).toContain(exclusions.text);
   });
 
   it('uses an explicit incoming source at convergence and rejects a non-incoming override', async () => {
@@ -468,6 +522,24 @@ describe('FableLoom visual conditioning compiler', () => {
     await expect(compileFableLoomVisualRequest({
       tag: { loomId: loom.id, episodeId: 'episode-1', nodeId: 'shot' }, kind: 'image', capability, ...deps(loom),
     })).rejects.toMatchObject({ code: 'FABLELOOM_CANON_CONDITIONING_UNAVAILABLE' });
+  });
+
+  it('refuses a locked source that itself follows from the scene, and continues a draft without it', async () => {
+    const loom = loomWith({ ...lockedBinding, continuitySourceNodeId: 'alternate' }, { convergence: true });
+    const [opening, , shot] = loom.episodes[0].nodes;
+    opening.transitions = [{ targetNodeId: 'shot' }];
+    shot.transitions = [{ targetNodeId: 'alternate' }];
+    const compile = () => compileFableLoomVisualRequest({
+      tag: { loomId: loom.id, episodeId: 'episode-1', nodeId: 'shot' }, kind: 'image',
+      capability: fableLoomImageCapabilities({ mode: 'local', model: { id: 'flux2-klein', runner: 'flux2' }, inputBudget: 8 }), ...deps(loom),
+    });
+    await expect(compile()).rejects.toMatchObject({
+      code: 'FABLELOOM_CANON_CONDITIONING_UNAVAILABLE', message: expect.stringContaining('itself follows from this scene'),
+    });
+    shot.visualCanon.mode = 'draft';
+    const { visualConditioning } = await compile();
+    expect(visualConditioning.temporalSourceNodeId).toBeNull();
+    expect(visualConditioning.omitted).toContainEqual({ role: 'temporal-predecessor', bindingId: null, reason: 'circular-source' });
   });
 
   it('records every compatible adapter that exceeds the backend budget and blocks locked output', async () => {

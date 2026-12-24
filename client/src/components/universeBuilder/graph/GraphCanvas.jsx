@@ -626,8 +626,8 @@ export default function GraphCanvas({
             <span className="inline-block w-2 h-2 rounded-full" style={{ background: kindDef(tipNode.kind).color }} />
             {tipNode.name}
           </div>
-          <div className="text-[11px] opacity-80 mt-0.5">{tipNode.role}</div>
-          <div className="text-[11px] opacity-60 mt-1">
+          <div className="text-[11px] mt-0.5">{tipNode.role}</div>
+          <div className="text-[11px] mt-1">
             {kindDef(tipNode.kind).singular} · {visible.degree.get(tipNode.id) || 0} visible links
           </div>
         </div>

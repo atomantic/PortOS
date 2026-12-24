@@ -150,7 +150,105 @@ function installTestHooks() {
   });
 }
 
+// The launcher presets (and their weights' on-disk state) come from the server
+// on the llama-server status response — the component holds no copy.
+const specPresets = ({ baseExists = true, draftExists = true, projectorExists = false } = {}) => ([
+  {
+    id: 'qwen3.8-27b-dspark',
+    label: 'Qwen 3.8 27B + DSpark Drafter (Recommended — stock llama.cpp)',
+    specType: 'draft-dspark',
+    model: {
+      role: 'model',
+      path: 'models/Qwen3.8-27B-Instruct-Q4_K_M.gguf',
+      exists: baseExists,
+      sizeBytes: baseExists ? 17_000_000_000 : null,
+      repo: 'unsloth/Qwen3.8-27B-GGUF',
+      repoUrl: 'https://huggingface.co/unsloth/Qwen3.8-27B-GGUF',
+      downloadable: true,
+      downloading: false,
+    },
+    draftModel: {
+      role: 'draftModel',
+      path: 'models/Qwen3.8-27B-DSpark-bf16.gguf',
+      exists: draftExists,
+      sizeBytes: draftExists ? 1_200_000_000 : null,
+      repo: 'magnitudedev/Qwen3.8-27B-DSpark-GGUF',
+      repoUrl: 'https://huggingface.co/magnitudedev/Qwen3.8-27B-DSpark-GGUF',
+      downloadable: true,
+      downloading: false,
+    },
+  },
+  {
+    id: 'qwen3-8b-dspark',
+    label: 'Qwen 3 8B + DSpark Drafter (small target)',
+    specType: 'draft-dspark',
+    model: {
+      role: 'model',
+      path: 'models/Qwen3-8B-Instruct-Q4_K_M.gguf',
+      exists: true,
+      sizeBytes: 5_000_000_000,
+      repo: 'Qwen/Qwen3-8B-Instruct-GGUF',
+      repoUrl: 'https://huggingface.co/Qwen/Qwen3-8B-Instruct-GGUF',
+      downloadable: true,
+      downloading: false,
+    },
+    // The 8B DSpark block ships as a tokenizer-less checkpoint that has to be
+    // converted against its target — no single-file GGUF to fetch, so this row
+    // has to link out instead of offering a button.
+    draftModel: {
+      role: 'draftModel',
+      path: 'models/dspark_qwen3_8b_block7-bf16.gguf',
+      exists: false,
+      sizeBytes: null,
+      repo: null,
+      repoUrl: 'https://huggingface.co/models?search=dspark_qwen3_8b_block7-bf16',
+      downloadable: false,
+      downloading: false,
+    },
+  },
+  // A multimodal preset: one language pack plus a `--mmproj` vision sidecar and
+  // no drafter at all. The mixed shape the other two fixtures cannot stand in
+  // for, and what the projector rows below are rendered from (#7611).
+  {
+    id: 'vision-preset',
+    label: 'Example Vision 27B — no drafter',
+    specType: 'none',
+    model: {
+      role: 'model',
+      path: 'models/Example-Vision-27B-Q4_K_M.gguf',
+      exists: true,
+      sizeBytes: 6_700_000_000,
+      repo: 'example-org/Example-Vision-27B-GGUF',
+      repoUrl: 'https://huggingface.co/example-org/Example-Vision-27B-GGUF',
+      downloadable: true,
+      downloading: false,
+    },
+    draftModel: null,
+    projector: {
+      role: 'projector',
+      path: 'models/Example-Vision-27B-mmproj-Q8_0.gguf',
+      exists: projectorExists,
+      sizeBytes: projectorExists ? 629_000_000 : null,
+      repo: 'example-org/Example-Vision-27B-GGUF',
+      repoUrl: 'https://huggingface.co/example-org/Example-Vision-27B-GGUF',
+      downloadable: true,
+      downloading: false,
+    },
+  },
+  { id: 'custom', label: 'Custom GGUF / Manual Paths', specType: 'draft-dspark', model: null, draftModel: null, projector: null },
+]);
+
+const llamaReady = (overrides = {}) => ({
+  installed: true,
+  running: false,
+  managed: false,
+  presets: specPresets(),
+  ...overrides,
+});
+
 export {
   installTestHooks,
   renderRuntimes,
+  specPresets,
+  llamaReady,
 };

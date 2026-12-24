@@ -30,7 +30,8 @@ describe('RealesrganInstallButton', () => {
 
     stream.latest = { type: 'progress', progress: 0.42 };
     view.rerender(<RealesrganInstallButton installTarget={{ sizeBytes: 51_817_124 }} onInstalled={onInstalled} />);
-    expect(screen.getByRole('status').textContent).toContain('Downloading 42%');
+    expect(screen.getByRole('status').textContent).toBe('Downloading…');
+    expect(screen.getByText('42%')).toBeVisible();
 
     Object.assign(stream, { latest: { type: 'complete', message: 'Real-ESRGAN (ncnn Vulkan) ready on Example GPU' }, closed: true });
     view.rerender(<RealesrganInstallButton installTarget={{ sizeBytes: 51_817_124 }} onInstalled={onInstalled} />);

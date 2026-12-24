@@ -62,9 +62,8 @@ export default function BlenderSyncControl({ blender, showProblems = true }) {
         </button>
         {running && (
           <>
-            <span role="status" className="inline-flex flex-wrap items-center gap-x-1.5">
-              {job.status === 'queued' ? 'Waiting to start' : 'Blender is reading the film'} <SyncElapsed job={job} />
-            </span>
+            <span role="status">{job.status === 'queued' ? 'Waiting to start' : 'Blender is reading the film'}</span>
+            <SyncElapsed job={job} />
             <button type="button" className={buttonCls} disabled={!!pending[`cancel:${job.id}`]} onClick={() => blender.cancelJob(job.id)}>
               <Square size={14} aria-hidden="true" /> {pending[`cancel:${job.id}`] ? 'Canceling…' : 'Cancel sync'}
             </button>
