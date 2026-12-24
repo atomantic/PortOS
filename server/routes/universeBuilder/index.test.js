@@ -13,6 +13,8 @@ const fileStore = new Map();
 const resolveGalleryImageMock = vi.fn((filename) => (
   typeof filename === 'string' && !filename.includes('missing') ? `/mock/data/images/${filename}` : null
 ));
+// The merge re-points Writers Room works; this suite has none.
+vi.mock('../../services/writersRoom/local.js', () => ({ listWorks: vi.fn(async () => []), updateWork: vi.fn() }));
 vi.mock('../../lib/fileUtils.js', () => ({
 sleep: vi.fn().mockResolvedValue(undefined),
 tryReadFile: vi.fn().mockResolvedValue(null),
