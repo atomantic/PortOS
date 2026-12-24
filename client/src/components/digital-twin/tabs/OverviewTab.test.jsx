@@ -21,7 +21,7 @@ vi.mock('../../../services/socket', async () => {
 import socket from '../../../services/socket';
 vi.mock('../SoulWizard', () => ({ default: () => null }));
 vi.mock('../PersonalityMap', () => ({ default: ({ traits }) => <div data-testid="map">{traits ? 'traits' : 'no-traits'}</div> }));
-vi.mock('../ConfidenceGauge', () => ({ default: () => null }));
+vi.mock('../ConfidenceGauge', () => ({ default: () => <div data-testid="gauge" /> }));
 vi.mock('../GapRecommendations', () => ({ default: ({ gaps }) => <div data-testid="gaps">{gaps.length}</div> }));
 vi.mock('../NextActionBanner', () => ({ default: () => <div data-testid="banner" /> }));
 vi.mock('../TwinProviderPicker.jsx', () => ({
@@ -105,15 +105,19 @@ describe('OverviewTab failed reads', () => {
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
-  it('does not report traits as never analyzed when they could not be read', async () => {
-    getDigitalTwinTraits.mockRejectedValueOnce(new Error('traits offline'));
+  it.each([
+    ['traits', getDigitalTwinTraits, 'map', 'gauge'],
+    ['confidence', getDigitalTwinConfidence, 'gauge', 'map'],
+  ])('does not report %s as never measured when it could not be read', async (_, read, card, otherCard) => {
+    read.mockRejectedValueOnce(new Error('read offline'));
     renderTab();
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('traits offline');
-    expect(screen.queryByTestId('map')).toBeNull();
+    expect(await screen.findByRole('alert')).toHaveTextContent('read offline');
+    expect(screen.queryByTestId(card)).toBeNull();
+    expect(screen.getByTestId(otherCard)).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
-    expect(await screen.findByTestId('map')).toHaveTextContent('traits');
+    expect(await screen.findByTestId(card)).toBeInTheDocument();
   });
 
   it('shows an error with Retry for a failed provider list instead of an empty picker', async () => {
