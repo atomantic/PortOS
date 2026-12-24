@@ -25,15 +25,13 @@ vi.mock('../mediaJobQueue/index.js', () => ({
     Object.assign(world.jobs.find((job) => job.id === id), { status: 'running', error: undefined });
     return { jobId: id, status: 'queued' };
   },
+  enqueueJob: async ({ kind, params, owner }) => world.enqueue({ kind, params, owner }),
+  removeArchivedJob: () => true,
   cancelJob: vi.fn(async (id) => { world.jobs.find((job) => job.id === id).status = 'canceled'; }),
 }));
 vi.mock('../federatedMedia/defaultRouting.js', () => ({
   hasConfiguredMediaRoute: async () => false,
-  enqueueUnattendedMediaJob: vi.fn(async ({ kind, params, owner }) => {
-    const job = { id: jobId(world.jobs.length + 1), kind, params, owner, status: 'running', queuedAt: new Date().toISOString() };
-    world.jobs.push(job);
-    return { jobId: job.id };
-  }),
+  enqueueUnattendedMediaJob: vi.fn(async ({ kind, params, owner }) => world.enqueue({ kind, params, owner })),
 }));
 vi.mock('./local.js', () => ({
   getProject: async () => structuredClone(world.project),
@@ -82,6 +80,11 @@ const rejectClip = (index, verdict = {}) => applySceneVerdict(structuredClone(wo
 beforeEach(() => {
   vi.clearAllMocks();
   Object.assign(world, {
+    enqueue: (entry) => {
+      const job = { id: jobId(world.jobs.length + 1), ...entry, status: 'running', queuedAt: new Date().toISOString() };
+      world.jobs.push(job);
+      return { jobId: job.id };
+    },
     jobs: [], events: new EventEmitter(), history: null, updates: [],
     settings: { videoGen: { fal: { apiKey: 'example-test-key' } }, imageGen: { local: { pythonPath: '/usr/bin/python3' } } },
   });
@@ -160,6 +163,23 @@ describe('an accepted render that Retry in the Render Queue checks again', () =>
     await vi.waitFor(() => expect(world.project).toMatchObject({ status: 'paused', failureReason: expect.stringContaining('HTTP 401') }));
     expect(sceneAt(0)).toMatchObject({ status: 'failed', renderHold: { kind: 'uncertain', jobId: jobId(1), reason: expect.stringContaining('HTTP 401') } });
     expect(submits()).toBe(1);
+  });
+
+  it('gives the scene the new render when the provider no longer has the clip', async () => {
+    setup();
+    await advanceAfterSceneSettled('cd-1');
+    settle(0, 'failed', { error: 'fal.ai no longer has this clip', remoteSubmittedAt: accepted.remoteSubmittedAt });
+    await vi.waitFor(() => expect(world.project.status).toBe('paused'));
+    await retryMediaJob({ ...world.jobs[0] }, {});
+    expect(sceneAt(0)).toMatchObject({ status: 'rendering', renderHold: null });
+    expect(submits()).toBe(2);
+
+    // A restart keeps waiting for the new render.
+    world.events.removeAllListeners();
+    await recoverInFlightProjects();
+    settle(1, 'completed');
+    await vi.waitFor(() => expect(sceneAt(0)).toMatchObject({ status: 'evaluating', renderedJobId: jobId(2) }));
+    expect(submits()).toBe(2);
   });
 
   it('keeps the clip for Resume in a project that the user paused', async () => {

@@ -591,8 +591,8 @@ describe('advanceAfterPlanStepSettled — executor', () => {
     await vi.waitFor(() => expect(read()).toMatchObject({ status: 'paused', plan: { steps: [{ status: 'blocked' }] } }));
 
     mockListJobs.mockReturnValue([{ ...job, status: 'completed' }]);
-    const { returnCheckedRender } = await import('./collectedRender.js');
-    await returnCheckedRender(job);
+    const { returnRetriedRender } = await import('./collectedRender.js');
+    await returnRetriedRender(job, job.id);
     await vi.waitFor(() => expect(read()).toMatchObject({
       status: 'complete', finalVideoId: 'job-1', failureReason: null, plan: { steps: [{ status: 'done', result: { jobId: 'job-1' } }] },
       runs: [{ status: 'completed', failureReason: null }],
