@@ -205,7 +205,20 @@ async function cachedModelDir() {
  * Estimate depth for `imagePath` on this machine and write `outPath`.
  * Installs the local runtime first when it is missing (the first enabled use).
  */
-export async function estimateDepthLocal({ imagePath, outPath, signal, onStage, onEvent } = {}) {
+export async function estimateDepthLocal(options = {}) {
+  let ok = false;
+  try {
+    const result = await estimateDepthOnce(options);
+    ok = result?.ok === true;
+    return result;
+  } finally {
+    // A failed run leaves the runtime unproven, so the next estimate probes it again.
+    if (ok) runtime.markRuntimeVerified();
+    else runtime.invalidateCache();
+  }
+}
+
+async function estimateDepthOnce({ imagePath, outPath, signal, onStage, onEvent }) {
   if (!usesInstallSidecars()) return failure('depth-map-unavailable', { reason: ISOLATED_SIDECARS_REASON });
   let pythonPath = runtime.availablePython();
   let modelDir = await cachedModelDir();
