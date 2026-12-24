@@ -58,6 +58,7 @@ function PreviewStatus({ preview, audioError, failed, unsupported, project, draf
   return (
     <>
       {failed && <p className="text-xs text-port-error" role="alert">{audioError || preview.reason || 'Preview unavailable'}</p>}
+      {!failed && preview.pageError && <p className="text-xs text-port-error break-words" role="alert">{preview.pageError}</p>}
       {preview.playbackReason && <p className="text-xs text-port-text-muted" role="status">{preview.playbackReason}</p>}
       {preview.ready && preview.playbackFallback && (
         <div className="flex flex-wrap items-center gap-2 text-xs text-port-text-muted" role="status">
@@ -87,14 +88,14 @@ function PlaybackControls({ playback, preview, audioUrl, request, failed, scrubI
   const { retryPreview, playing, preparing, togglePlay, duration, fps, t, stopPlayback } = playback;
   return (
     <div data-preview-scrub className="flex flex-wrap items-center gap-2">
-      {request && (preview.status === 'idle' || failed) && <button type="button" className={buttonCls} onClick={retryPreview}>{failed ? 'Retry preview' : 'Resume preview'}</button>}
+      {request && (preview.status === 'idle' || failed || preview.pageError) && <button type="button" className={buttonCls} onClick={retryPreview}>{failed ? 'Retry preview' : preview.pageError ? 'Reload preview' : 'Resume preview'}</button>}
       <button type="button" className={buttonCls} onClick={togglePlay} disabled={!preview.ready || !audioUrl || (failed && !playing)}>
         {playing || preparing ? <Pause size={14} /> : <Play size={14} />} {playing || preparing ? 'Pause' : 'Play'}
       </button>
       <label htmlFor={scrubId} className="sr-only">{lyrics ? 'Scrub the lyric playthrough' : draft ? 'Scrub the composition candidate' : 'Scrub the composition preview'}</label>
       <input disabled={!preview.ready || failed} id={scrubId} type="range" min={0} max={duration || 0} step={1 / fps} value={Math.min(t, duration || 0)}
         onChange={(e) => stopPlayback(Number(e.target.value))}
-        className="min-w-0 flex-1" />
+        className="min-w-32 flex-1" />
       <span className="text-xs text-port-text-muted tabular-nums">{timeLabel}</span>
       {lookAvailable && <PreviewFilmLook enabled={lookOn} onToggle={toggleLook} />}
     </div>

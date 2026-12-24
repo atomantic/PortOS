@@ -159,6 +159,19 @@ describe('CompositionPreviewPlayer', () => {
     expect(opens()).toHaveLength(1);
   });
 
+  it('names what broke in the document while the preview keeps playing, and reloads it on request', async () => {
+    render(<CompositionPreviewPlayer project={project} audioUrl='/song.mp3' />);
+    const { requestId } = opens()[0][1];
+    act(() => {
+      for (const fn of socket.__handlers.get('generated-preview:event')) fn({ requestId, type: 'error', message: 'A Three.js shader did not compile' });
+    });
+    expect(screen.getByRole('alert')).toHaveTextContent('A Three.js shader did not compile');
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Play' })).toBeEnabled());
+    fireEvent.click(screen.getByRole('button', { name: 'Reload preview' }));
+    expect(opens()).toHaveLength(2);
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
   it('keeps simultaneous active and candidate previews in sync', async () => {
     const look = { version: 1, preset: 'custom', grain: 0.4 };
     const both = { ...project, filmLook: look, composition: { ...project.composition,

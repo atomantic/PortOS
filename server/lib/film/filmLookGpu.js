@@ -874,6 +874,8 @@ void main() {
     run('present', null, (u, bind) => bind('a', output.texture));
     for (const [, entry] of results) entry.target.busy = false;
     results.clear();
+    // The WebCodecs pass reads this canvas without the page host's check. encode.js page recovery matches these words.
+    if (gl.isContextLost()) throw new Error('The page lost its graphics context while it drew the film look');
     return { primitives: last };
   };
   const readPixels = () => {
