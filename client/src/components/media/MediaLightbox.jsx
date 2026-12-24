@@ -14,6 +14,7 @@ import { useSwipeNav } from './useSwipeNav';
 import { onActivateKeyDown, shouldIgnoreGlobalKey } from '../../lib/a11yKeyboard';
 import useFocusTrap, { FocusTrapParent } from '../../hooks/useFocusTrap.js';
 import { useEscLayer } from '../../hooks/useEscLayer.js';
+import useKeyCapture from '../../hooks/useKeyCapture.js';
 import { copyToClipboard } from '../../lib/clipboard';
 import SentPromptPanel from './SentPromptPanel';
 import ContinuationDetails from '../videoGen/ContinuationDetails';
@@ -142,7 +143,8 @@ export default function MediaLightbox({
   const videoRef = useRef(null);
   const overlayRef = useRef(null);
   const cardRef = useRef(null);
-  useFocusTrap(!!item, overlayRef, { isolateBackground: true });
+  // The card, not the first button: that is Previous or Next, where Space would step on instead of pausing the video.
+  useFocusTrap(!!item, overlayRef, { initialFocusRef: cardRef, isolateBackground: true });
   useEscLayer(!!item, () => {
     if (refineOpen) { setRefineOpen(false); return; }
     if (promptFromOpen) { setPromptFromOpen(false); return; }
@@ -195,6 +197,20 @@ export default function MediaLightbox({
     sound.autoplayBlocked = false;
     sound.muted = muted;
   };
+  useKeyCapture({
+    enabled: item?.kind === 'video',
+    enabledInDialog: true,
+    onKeyDown: (event) => {
+      if (event.code !== 'Space' || event.metaKey || event.ctrlKey || event.altKey || refineOpen || promptFromOpen
+        || !(event.target instanceof Node) || !overlayRef.current?.contains(event.target)) return false;
+      const video = videoRef.current;
+      if (!video) return false;
+      if (event.repeat) return true;
+      if (video.paused) Promise.resolve(video.play()).catch(() => {});
+      else video.pause();
+      return true;
+    },
+  });
   useEffect(() => {
     if (!item) return;
     const onKey = (e) => {
@@ -267,7 +283,12 @@ export default function MediaLightbox({
       <button
         key={`${direction}-${placement}`}
         type="button"
-        onClick={(e) => { e.stopPropagation(); handler?.(); }}
+        onClick={(e) => {
+          e.stopPropagation();
+          // After a mouse or touch press Space belongs to the video again. A press by key keeps the button, to step on.
+          if (e.detail > 0) cardRef.current?.focus({ preventScroll: true });
+          handler?.();
+        }}
         className={`absolute ${position} ${placement === 'mobile' ? 'top-1/2 -translate-y-1/2 md:hidden' : placement === 'wide' ? `hidden md:block ${chevronPositionClass}` : 'bottom-4'} z-30 p-2.5 text-white/80 hover:text-white bg-black/40 hover:bg-black/60 backdrop-blur-sm focus:outline-none focus:ring-2 focus:ring-port-accent rounded-full`}
         aria-label={label}
         aria-busy={!previous && nextLoading ? true : undefined}
