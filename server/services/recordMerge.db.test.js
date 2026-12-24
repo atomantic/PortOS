@@ -80,6 +80,36 @@ describe.skipIf(!runDb)('mergeUniverses catalog links', () => {
     expect((await getUniverse(survivorId)).characters.map((entry) => entry.name)).toEqual(['Example Heroine']);
   });
 
+  it('moves the decks, worlds and continuity entries of the folded universe, and their shot bindings survive', async () => {
+    const { survivorId, loserId } = await twins();
+    const { createDeck, getDeck } = await import('./decks.js');
+    const { createWorldProject, getWorldProject, mutateWorldProject } = await import('./worldBuilder/store.js');
+    const deck = await createDeck({ name: 'Example deck', kind: 'playing', universeId: loserId });
+    const world = await createWorldProject({ name: 'Example world' });
+    const entryId = randomUUID();
+    const projectId = `example-${randomUUID()}`;
+    try {
+      await mutateWorldProject(world.id, (current) => ({ ...current, style: { ...current.style, universeId: loserId } }));
+      await query("INSERT INTO continuity_entities (id, scope_kind, scope_id, data) VALUES ($1, 'universe', $2, '{\"name\":\"Red coat\"}')", [entryId, loserId]);
+      await query("INSERT INTO shot_continuity_bindings (project_kind, project_id, shot_id, entity_id, data) VALUES ('music-video', $1, 'shot-1', $2, '{}')", [projectId, entryId]);
+
+      const { cascade } = await mergeUniverses(survivorId, loserId);
+
+      expect(cascade.linkedRecords).toEqual([
+        { label: 'card deck', count: 1 }, { label: 'world project', count: 1 }, { label: 'continuity entry', plural: 'continuity entries', count: 1 },
+      ]);
+      expect((await getDeck(deck.id)).universeId).toBe(survivorId);
+      expect((await getWorldProject(world.id)).style.universeId).toBe(survivorId);
+      expect((await query('SELECT scope_id FROM continuity_entities WHERE id = $1', [entryId])).rows).toEqual([{ scope_id: survivorId }]);
+      expect((await query('SELECT shot_id FROM shot_continuity_bindings WHERE entity_id = $1', [entryId])).rows).toEqual([{ shot_id: 'shot-1' }]);
+    } finally {
+      await query('DELETE FROM continuity_entities WHERE id = $1', [entryId]);
+      await query('DELETE FROM world_projects WHERE id = $1', [world.id]);
+      await query('DELETE FROM deck_cards WHERE deck_id = $1', [deck.id]);
+      await query('DELETE FROM decks WHERE id = $1', [deck.id]);
+    }
+  });
+
   it('changes nothing while a story still uses the folded universe, and finishes once it does not', async () => {
     const { survivorId, loserId } = await twins();
     await linked('character', 'Example Guest', [[loserId, 'owner']]);

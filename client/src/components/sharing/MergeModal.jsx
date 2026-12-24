@@ -28,6 +28,8 @@ export default function MergeModal({ merge, setMerge, onExecute, onRepreview, on
   const { kind, records, survivorId, loserId, preview, choices, overrides = {}, busy, aiBusy } = merge;
   const conflicts = preview?.conflicts || [];
   const cascade = preview?.cascade || {};
+  const linked = (cascade.linkedRecords || [])
+    .map(({ label, plural, count }) => ` · ${pluralize(count, label, plural)} re-pointed`).join('');
   // List-shaped fields (style/negative prompt chips, categories, canon, etc.)
   // are unioned rather than conflict-resolved — show what's being combined so
   // the no-data-loss fold isn't invisible. Only rows where the folded copy
@@ -157,7 +159,7 @@ export default function MergeModal({ merge, setMerge, onExecute, onRepreview, on
       {preview && (
         <div className="text-xs text-gray-400 border-t border-port-border pt-3">
           Cascade: {kind === 'universe'
-            ? `${cascade.seriesToRepoint?.length || 0} child series re-pointed · ${pluralize(cascade.loserCollectionItemCount || 0, 'media item')} folded`
+            ? `${cascade.seriesToRepoint?.length || 0} child series re-pointed${linked} · ${pluralize(cascade.loserCollectionItemCount || 0, 'media item')} folded`
             : `${pluralize(cascade.issuesToRepoint || 0, 'issue')} re-pointed · ${pluralize(cascade.loserCollectionItemCount || 0, 'media item')} folded`}
         </div>
       )}
