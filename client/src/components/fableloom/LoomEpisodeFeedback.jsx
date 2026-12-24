@@ -10,6 +10,16 @@ import { feedbackLoomEpisode } from '../../services/apiFableLoom.js';
 import { fieldClass, labelClass } from './fieldStyles';
 import LoomAiRunStatus from './LoomAiRunStatus';
 
+const feedbackMessage = ({ changedScenes, appliedEdits, skippedEdits }) => {
+  const summary = changedScenes
+    ? `Episode updated — ${changedScenes} scene${changedScenes === 1 ? '' : 's'} changed`
+    : appliedEdits === 0 ? 'No edits applied' : 'Episode updated';
+  return [
+    summary,
+    skippedEdits ? `${skippedEdits} edit${skippedEdits === 1 ? ' was' : 's were'} left out because the text had changed` : '',
+  ].filter(Boolean).join('. ');
+};
+
 /**
  * Conversational editor for one episode. The route selection is deliberately
  * per submission rather than persisted on the loom: feedback is an explicit
@@ -48,9 +58,7 @@ export default function LoomEpisodeFeedback({
     });
     onLoomUpdate(result.loom);
     setFeedback('');
-    toast.success(result.changedScenes
-      ? `Episode updated — ${result.changedScenes} scene${result.changedScenes === 1 ? '' : 's'} changed`
-      : 'Episode updated');
+    toast.success(feedbackMessage(result));
   }, { errorMessage: 'Episode feedback failed' });
 
   useEffect(() => {

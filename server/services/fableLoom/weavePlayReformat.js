@@ -207,6 +207,7 @@ export async function reformatEpisodeScenes(loomId, episodeId, { format, provide
     { action: 'reformat-scenes', label: 'Reformatting scenes' },
   );
   let rewritten = 0;
+  let returned = 0;
   let chunks = 0;
 
   for (let i = 0; i < nodes.length && chunks < REFORMAT_CHUNKS_MAX; i += REFORMAT_CHUNK) {
@@ -237,11 +238,18 @@ export async function reformatEpisodeScenes(loomId, episodeId, { format, provide
         && isStr(sc.prose) && sc.prose.trim())
       .map((sc) => [sc.id, sc]));
     if (!byId.size) continue;
+    returned += byId.size;
+    const readById = new Map(batch.map((n) => [n.id, n]));
     await mutateLoom(loomId, (current) => {
       const ep = findEpisode(current, episode.id);
       for (const sceneNode of ep.nodes) {
         const rewrite = byId.get(sceneNode.id);
         if (!rewrite) continue;
+        // Saved while the model was working: the rewrite is of the older text,
+        // so the scene stays unconverted and is offered again.
+        const read = readById.get(sceneNode.id);
+        if (sceneNode.prose !== read.prose || sceneNode.title !== read.title) continue;
+        rewritten += 1;
         sceneNode.prose = rewrite.prose;
         sceneNode.format = target;
         if (isStr(rewrite.title) && rewrite.title.trim()) sceneNode.title = rewrite.title;
@@ -249,7 +257,6 @@ export async function reformatEpisodeScenes(loomId, episodeId, { format, provide
       ep.updatedAt = new Date().toISOString();
       return current;
     });
-    rewritten += byId.size;
   }
 
   status?.complete('AI response ready', { runId: runIds.at(-1), shellReady: false });
@@ -257,7 +264,7 @@ export async function reformatEpisodeScenes(loomId, episodeId, { format, provide
   // An episode with nothing to rewrite is a no-op, not a failure — the client
   // walks every episode, and the pin below is still the point. Only an episode
   // that HAD scenes and got none back is a bad response.
-  if (nodes.length && !rewritten) throw aiShapeError('The model returned no rewritten scenes');
+  if (nodes.length && !returned) throw aiShapeError('The model returned no rewritten scenes');
 
   // Counted off the RECORD rather than accumulated in the loop, because scenes
   // go unconverted for two unrelated reasons: the per-request ceiling stopped
@@ -269,10 +276,9 @@ export async function reformatEpisodeScenes(loomId, episodeId, { format, provide
   const remaining = unconvertedSceneCount(after, target);
   // `capped` separates the two reasons an episode can come back unfinished: this
   // run hit its ceiling with scenes it never SENT (ask again and it continues
-  // from there), or the model dropped scenes it was given (asking again just
-  // re-sends them, and a second refusal is an error, not progress). Only the
-  // first earns an automatic follow-up request — and since a capped run always
-  // rewrote at least one scene, following it up strictly makes progress.
+  // from there), or scenes it sent were left as they were (dropped by the
+  // model, or saved meanwhile). Only the first earns an automatic follow-up
+  // request, which re-sends whatever is still unconverted.
   const capped = nodes.length > chunks * REFORMAT_CHUNK;
   // Only a fully-converted loom gets the pin.
   const updated = remaining

@@ -1962,3 +1962,53 @@ describe('an AI result and a save made while the model is working', () => {
     },
   );
 });
+
+describe('an AI edit and a save made while the model is working', () => {
+  const story = async () => {
+    const { loomId, episodeId } = await setup();
+    let loom = await addNode(loomId, episodeId, { title: 'Gate', prose: 'You wait.' });
+    const gateId = loom.episodes[0].nodes[0].id;
+    loom = await addNode(loomId, episodeId, { title: 'Hall', prose: 'Torchlight.', fromNodeId: gateId, fromIntent: 'enter' });
+    return { loomId, episodeId, gateId, hallId: loom.episodes[0].nodes[1].id };
+  };
+
+  it('feedback keeps the saved fields and applies the rest', async () => {
+    const { loomId, episodeId, gateId, hallId } = await story();
+    runStagedLLM.mockImplementationOnce(async () => {
+      await updateEpisode(loomId, episodeId, { synopsis: 'My synopsis.' });
+      await updateNode(loomId, episodeId, gateId, { prose: 'My words.' });
+      return {
+        content: {
+          title: 'Model title',
+          synopsis: 'Model synopsis.',
+          scenes: [{ id: gateId, prose: 'Model words.' }, { id: hallId, prose: 'A cold hall.' }],
+        },
+        runId: 'run-example',
+      };
+    });
+
+    const result = await feedbackEpisode(loomId, episodeId, { feedback: 'Make it colder.' });
+
+    expect(result).toMatchObject({ changedScenes: 1, appliedEdits: 2, skippedEdits: 2 });
+    const [episode] = (await getLoom(loomId)).episodes;
+    expect(episode).toMatchObject({ title: 'Model title', synopsis: 'My synopsis.' });
+    expect(episode.nodes.map((node) => node.prose)).toEqual(['My words.', 'A cold hall.']);
+  });
+
+  it('a format rewrite leaves a saved scene still to convert', async () => {
+    const { loomId, episodeId, gateId } = await story();
+    runStagedLLM.mockImplementationOnce(async (_stage, variables) => {
+      await updateNode(loomId, episodeId, gateId, { prose: 'My words.' });
+      return {
+        content: { scenes: JSON.parse(variables.scenesJson).map(({ id }) => ({ id, prose: 'INT. GATE - NIGHT' })) },
+        runId: 'run-example',
+      };
+    });
+
+    const result = await reformatEpisodeScenes(loomId, episodeId, { format: 'teleplay' });
+
+    expect(result).toMatchObject({ rewritten: 1, remaining: 1 });
+    expect(result.loom.format).toBe('prose');
+    expect(result.loom.episodes[0].nodes.map((node) => node.prose)).toEqual(['My words.', 'INT. GATE - NIGHT']);
+  });
+});
