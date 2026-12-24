@@ -1,5 +1,8 @@
 import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
+import userEvent from '@testing-library/user-event';
+import { useState } from 'react';
+import { pressControl } from '../../test/pressControl.js';
 import { MemoryRouter } from '../../lib/router/index.js';
 import CatalogCard from './CatalogCard';
 
@@ -47,5 +50,21 @@ describe('CatalogCard', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Delete Example Hero' }));
     expect(onToggleSelect).toHaveBeenCalledTimes(1);
     expect(onArm).toHaveBeenCalledWith('example-1');
+  });
+
+  it('moves the keyboard to the delete question, and back to Delete on Cancel', async () => {
+    const user = userEvent.setup();
+    function Card() {
+      const [armed, setArmed] = useState(false);
+      return <CatalogCard ingredient={{ id: 'example-1', name: 'Example Hero', type: 'idea', payload: {} }} getType={getType}
+        selected={false} armed={armed} onArm={() => setArmed(true)} onCancelArm={() => setArmed(false)} />;
+    }
+    render(<MemoryRouter><ul><Card /></ul></MemoryRouter>);
+    await pressControl(user, screen.getByRole('button', { name: 'Delete Example Hero' }));
+    expect(screen.getByRole('group', { name: 'Delete "Example Hero"?' })).toHaveFocus();
+    await user.tab();
+    await user.tab();
+    await user.keyboard('{Enter}');
+    expect(screen.getByRole('button', { name: 'Delete Example Hero' })).toHaveFocus();
   });
 });

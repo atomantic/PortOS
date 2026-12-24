@@ -4,6 +4,8 @@ import { StrictMode, useState } from 'react';
 import userEvent from '@testing-library/user-event';
 
 import InlineConfirmRow from './InlineConfirmRow';
+import useBusyControlFocus from '../../hooks/useBusyControlFocus.js';
+import { pressControl } from '../../test/pressControl.js';
 
 describe('InlineConfirmRow', () => {
   it('renders the question with default Delete/Cancel labels and error tone', () => {
@@ -112,10 +114,8 @@ describe('InlineConfirmRow', () => {
     expect(screen.getByRole('button', { name: 'Cancel' }).className).toContain('hover:text-white');
   });
 
-  it('is not focusable by default', () => {
+  it('takes no focus when no key was pressed', () => {
     render(<InlineConfirmRow question="x" />);
-    const wrapper = screen.getByText('x').closest('div');
-    expect(wrapper.hasAttribute('tabindex')).toBe(false);
     expect(document.activeElement).toBe(document.body);
   });
 
@@ -127,31 +127,64 @@ describe('InlineConfirmRow', () => {
     expect(document.activeElement).not.toBe(screen.getByRole('button', { name: 'Delete' }));
   });
 
-  it.each([true, false])('restores focus to the opener on Cancel (autoFocus %s)', async (autoFocus) => {
-    const user = userEvent.setup();
-    function Actions() {
+  describe('opened from another control', () => {
+    function Actions({ autoFocus, onConfirm }) {
+      // `App` mounts this for every page.
+      useBusyControlFocus();
       const [armed, setArmed] = useState(false);
       return (
         <>
           <button type="button" onClick={() => setArmed(true)}>Delete note</button>
+          <input aria-label="Title" onKeyDown={(event) => { if (event.key === 'Enter') setArmed(true); }} />
           {armed && (
-            <InlineConfirmRow question="Delete this note?" autoFocus={autoFocus} onCancel={() => setArmed(false)} />
+            <InlineConfirmRow question="Delete this note?" autoFocus={autoFocus} onConfirm={onConfirm} onCancel={() => setArmed(false)} />
           )}
         </>
       );
     }
+    const trigger = () => screen.getByRole('button', { name: 'Delete note' });
+    const question = () => screen.getByRole('group', { name: 'Delete this note?' });
 
-    render(<StrictMode><Actions /></StrictMode>);
-    const trigger = screen.getByRole('button', { name: 'Delete note' });
-    trigger.focus();
-    await user.keyboard('{Enter}');
-    expect(autoFocus ? screen.getByRole('group', { name: 'Delete this note?' }) : trigger).toHaveFocus();
-    await user.tab();
-    expect(screen.getByRole('button', { name: 'Delete' })).toHaveFocus();
-    await user.tab();
-    expect(screen.getByRole('button', { name: 'Cancel' })).toHaveFocus();
-    await user.keyboard('{Enter}');
-    expect(trigger).toHaveFocus();
+    it.each(['{Enter}', ' '])('takes focus after the key "%s", and Cancel gives it back', async (key) => {
+      const user = userEvent.setup();
+      render(<StrictMode><Actions /></StrictMode>);
+      await pressControl(user, trigger(), key);
+      expect(question()).toHaveFocus();
+      await user.tab();
+      expect(screen.getByRole('button', { name: 'Delete' })).toHaveFocus();
+      await user.tab();
+      await user.keyboard('{Enter}');
+      expect(trigger()).toHaveFocus();
+    });
+
+    it('leaves focus where it is after a mouse press, unless autoFocus is set', async () => {
+      const user = userEvent.setup();
+      const view = render(<Actions />);
+      await user.click(trigger());
+      expect(question()).toBeInTheDocument();
+      expect(trigger()).toHaveFocus();
+      await user.click(screen.getByRole('button', { name: 'Cancel' }));
+      view.rerender(<Actions autoFocus />);
+      await user.click(trigger());
+      expect(question()).toHaveFocus();
+    });
+
+    it('does not take focus from a text field', async () => {
+      const user = userEvent.setup();
+      render(<Actions />);
+      await user.type(screen.getByLabelText('Title'), 'a{Enter}');
+      expect(question()).toBeInTheDocument();
+      expect(screen.getByLabelText('Title')).toHaveFocus();
+    });
+
+    it('is not confirmed by an Enter key that is still held down', async () => {
+      const onConfirm = vi.fn();
+      const user = userEvent.setup();
+      render(<Actions onConfirm={onConfirm} />);
+      await pressControl(user, trigger(), '{Enter>5/}');
+      expect(question()).toHaveFocus();
+      expect(onConfirm).not.toHaveBeenCalled();
+    });
   });
 
   it('falls back to the box variant for an unknown variant value', () => {

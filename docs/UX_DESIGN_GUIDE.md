@@ -124,6 +124,10 @@ by a confirm), put the ref from `useSwapFocus(state)` on what each state shows.
 Keyboard focus follows the swap. A mouse press leaves nothing focused, and
 focus the user moved elsewhere stays there.
 
+`InlineConfirmRow` and `ConfirmButtonPair` take focus by themselves when they
+open from the keyboard, so a screen reader says the question. Focus does not
+move after a mouse press or while the user types in a field.
+
 When a link or Back opens another route and the pressed control leaves with the
 old page, `Layout` moves focus to `#main-content`. A page that focuses its own
 field when it opens keeps that focus.
