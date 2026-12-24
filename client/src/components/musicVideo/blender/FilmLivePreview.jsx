@@ -4,8 +4,9 @@ import { formatTimecode } from '../../../lib/formatters.js';
 import { buttonCls } from './blenderStyles.js';
 
 /** A timeline clock also works for silent films; missing shots deliberately show black.
- * `durationSec` is the song. A lead-in shot starts below 0 and plays first, in silence, then the song. */
-export default function FilmLivePreview({ state, durationSec, audioUrl, mediaUrl }) {
+ * `durationSec` is the song. A lead-in shot starts below 0 and plays first, in silence, then the song.
+ * A page that says itself what plays here passes no `heading`. */
+export default function FilmLivePreview({ state, durationSec, audioUrl, mediaUrl, heading = 'Film (live)' }) {
   const [time, setTime] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [starting, setStarting] = useState(false);
@@ -118,7 +119,7 @@ export default function FilmLivePreview({ state, durationSec, audioUrl, mediaUrl
     }).finally(() => { if (isCurrent()) setStarting(false); });
   };
   return <section aria-label="Film live preview" className="space-y-2 rounded-lg border border-port-border p-3">
-    <h3 className="text-sm font-medium">Film (live)</h3>
+    {heading && <h3 className="text-sm font-medium">{heading}</h3>}
     <div className="flex max-h-[45dvh] w-full items-center justify-center rounded bg-black" style={{ aspectRatio: `${state?.settings?.width || 16} / ${state?.settings?.height || 9}` }}>
       {source ? <video ref={video} key={source} src={source} muted playsInline preload="auto" className="h-full max-h-[45dvh] w-full object-contain"
         onLoadedMetadata={() => { if (video.current && shot) video.current.currentTime = Math.max(0, clock.current - leadSec - shot.start); }} />

@@ -1,5 +1,5 @@
-/** Pictures of the scene film for whoever checks the scene: stills of the film itself, and looks from cameras of their own. */
-import { sceneStillsAt } from './sceneAssembly.js';
+/** Renders of the scene: its film, stills of that film, and looks from cameras of their own for whoever checks it. */
+import { readWorldScene, sceneStillsAt } from './sceneAssembly.js';
 
 const TERMINAL = new Set(['done', 'error', 'canceled']);
 
@@ -31,19 +31,46 @@ async function waitForFilmJob(filmId, owner, jobId, signal) {
   if (settled.status !== 'done') throw new Error(settled.error || `The scene ${settled.kind} was ${settled.status === 'canceled' ? 'canceled' : 'not finished'}.`);
 }
 
-/**
- * Bring the film up to date with the scene and render a still of each of its shots, for the Scene page. With `times`
- * (song seconds) it renders those moments instead, in whichever shot holds each, and returns `sceneStillsAt` for them.
- */
-export async function renderSceneStills(filmId, owner, signal, times = null) {
+/** Whether something is at work on the scene's film, which a person can also render from the film's own page. */
+export async function isSceneFilmRendering(projectId) {
+  const [{ owner }, { activeBlenderJobs }] = await Promise.all([readWorldScene(projectId), import('../film/jobs.js')]);
+  return activeBlenderJobs(owner).length > 0;
+}
+
+/** Bring the film up to date with the scene and render its shots. When one fails, the rest still finish before this throws. */
+async function renderFilmShots(filmId, owner, signal, options) {
   const [{ startBlenderSync }, { enqueueBlenderRenders }] = await Promise.all([import('../film/sync.js'), import('../film/queue.js')]);
   signal.throwIfAborted();
   const sync = await startBlenderSync(owner);
   await waitForFilmJob(filmId, owner, sync.job.id, signal);
   signal.throwIfAborted();
-  const { jobs } = await enqueueBlenderRenders(owner, { quality: 'still', ...(times ? { times } : {}) });
-  await Promise.all(jobs.map((job) => waitForFilmJob(filmId, owner, job.id, signal)));
+  const { jobs } = await enqueueBlenderRenders(owner, options);
+  const failed = (await Promise.allSettled(jobs.map((job) => waitForFilmJob(filmId, owner, job.id, signal)))).find(({ status }) => status === 'rejected');
+  if (failed) throw failed.reason;
+}
+
+/**
+ * A still of each of the film's shots, for the Scene page. With `times` (song seconds) it renders those moments
+ * instead, in whichever shot holds each, and returns `sceneStillsAt` for them.
+ */
+export async function renderSceneStills(filmId, owner, signal, times = null) {
+  await renderFilmShots(filmId, owner, signal, { quality: 'still', ...(times ? { times } : {}) });
   return times && sceneStillsAt(owner, times);
+}
+
+/**
+ * The scene's film: a preview of every shot that has none or has changed. `final` renders them in full quality
+ * instead and joins them into one video, which Media History keeps.
+ */
+export async function renderSceneFilm(projectId, { final = false, signal }) {
+  const { project, owner } = await readWorldScene(projectId);
+  const { filmId } = project.scene;
+  await renderFilmShots(filmId, owner, signal, { quality: final ? 'final' : 'preview' });
+  if (!final) return;
+  const { startFilmCut } = await import('../codeAnimation/filmCut.js');
+  signal.throwIfAborted();
+  const { job } = await startFilmCut(owner, { quality: 'final' });
+  await waitForFilmJob(filmId, owner, job.id, signal);
 }
 
 /**

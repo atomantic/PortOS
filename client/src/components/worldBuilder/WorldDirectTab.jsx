@@ -148,7 +148,7 @@ export default function WorldDirectTab({ project, draft, setDraft, brief, setBri
           label="How should it be filmed and lit?" example={`Warm light at dusk. Start wide, then move in slowly${star ? ` on ${star.name}` : ''}.`} button="Set camera and light"
           hold={dirty ? 'Save or undo your changes below first. This starts from what is saved.' : null} />
         <p className="text-xs text-port-text-muted">
-          Or set it yourself below. <Link to={sceneFilmPath(filmId)} className="text-port-accent hover:underline">Render the scene</Link> to see the result.
+          Or set it yourself below. Watch the result on <Link to={worldProjectPath(project.id, 'scene')} className="text-port-accent hover:underline">the Scene page</Link>.
         </p>
       </SceneSection>
 

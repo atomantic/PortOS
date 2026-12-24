@@ -10,7 +10,7 @@ import { z } from '../schema/index.js';
 import { IMAGE_GEN_MODE, IMAGE_GEN_MODES } from '../generationModes.js';
 import { LOCAL_SURFACE_MAP_MODE, VIEW_SLOTS } from '../catalog/catalogSurfaceMaps.js';
 import { STARTABLE_RUN_KINDS, WORLD_CONCEPT_TYPES, sizeEstimateSchema } from './worldBuilderRuns.js';
-import { ROLE_FOR_RUN_KIND, WORLD_ROLES } from './worldRoles.js';
+import { WORLD_ROLES } from './worldRoles.js';
 import { directionSchema } from './sceneDirection.js';
 
 export { WORLD_CONCEPT_TYPES };
@@ -103,7 +103,7 @@ const runTarget = z.looseObject({ type: z.literal('concept'), catalogId: id });
 
 const run = z.looseObject({
   id,
-  kind: z.enum(Object.keys(ROLE_FOR_RUN_KIND)),
+  kind: z.enum(STARTABLE_RUN_KINDS),
   status: z.enum(['queued', 'running', 'complete', 'failed', 'canceled']),
   agent: agent.nullable(),
   startedAt: z.string().nullable(),
@@ -190,13 +190,15 @@ const animateRunInput = z.object({
   brief,
   agent: agentInput.optional(),
 }).strict();
+// A film run renders the scene's film as a quick preview, or in full quality as one video. No AI works on it.
+const filmRunInput = z.object({ kind: z.literal('film'), final: z.boolean().optional() }).strict();
 const target = z.object({ type: z.literal('concept'), catalogId: id }).strict();
 const prepareInput = z.object({
   kind: z.literal('prepare'), target, agent: agentInput.optional(),
   rebuild: z.boolean().optional(), redraw: z.enum(VIEW_SLOTS).optional(),
 }).strict();
 const targetRunInput = z.object({
-  kind: z.enum(STARTABLE_RUN_KINDS.filter((kind) => !['prepare', 'concept', 'assemble', 'animate', 'direct'].includes(kind))),
+  kind: z.enum(STARTABLE_RUN_KINDS.filter((kind) => !['prepare', 'concept', 'assemble', 'animate', 'direct', 'film'].includes(kind))),
   target,
   agent: agentInput.optional(),
   // What a build should change about the model there is. Without it, a build starts over from the pictures.
@@ -205,7 +207,10 @@ const targetRunInput = z.object({
   parentRunId: id.optional(),
 }).strict().refine((input) => input.kind !== 'improve' || input.parentRunId, { path: ['parentRunId'], message: 'Choose the check to improve from' })
   .refine((input) => !input.brief || input.kind === 'build', { path: ['brief'], message: 'Only a model can be changed in your own words' });
-export const startWorldRunSchema = z.union([conceptRunInput, assembleRunInput, animateRunInput, targetRunInput, prepareInput]);
+const agentRunInputs = [conceptRunInput, assembleRunInput, animateRunInput, targetRunInput, prepareInput];
+export const startWorldRunSchema = z.union([...agentRunInputs, filmRunInput]);
+/** The runs that send a prompt, for a preview of it. */
+export const composeWorldRunSchema = z.union(agentRunInputs);
 
 /** Build every concept that has no up-to-date model and is not left out; `agent` overrides the modeler for these runs. */
 export const buildAllWorldConceptsSchema = z.object({ kind: z.literal('prepare').optional(), agent: agentInput.optional() }).strict();

@@ -18,7 +18,7 @@ import { MAX_ROOM_OPENINGS, MAX_SCENE_ANCHORS, MAX_SCENE_PLACEMENTS, anchorSchem
 export const WORLD_CONCEPT_TYPES = Object.freeze(['character', 'object', 'place']);
 
 /** The kinds a person can start today; the others arrive with their stages. */
-export const STARTABLE_RUN_KINDS = Object.freeze(['concept', 'prepare', 'build', 'rig', 'assemble', 'animate', 'direct', 'review', 'improve']);
+export const STARTABLE_RUN_KINDS = Object.freeze(['concept', 'prepare', 'build', 'rig', 'assemble', 'animate', 'direct', 'film', 'review', 'improve']);
 
 // Runs kept on a project, newest last. A queued or running one is never dropped: its record is how it starts, stops and reports.
 export const MAX_WORLD_RUNS = 40;

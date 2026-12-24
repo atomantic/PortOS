@@ -13,7 +13,13 @@ const JOBS = {
   assemble: { doing: 'Arranging the scene', done: 'Arranged' },
   animate: { doing: 'Animating the scene', done: 'Animated' },
   direct: { doing: 'Setting camera and light', done: 'Set' },
+  film: { doing: 'Making the film' },
 };
+
+/** The run at work on the scene, if any. */
+export const activeSceneRun = (project) => (project.runs || []).find((run) => SCENE_RUN_KINDS.has(run.kind) && isRunActive(run));
+/** Why nothing else can start on the scene while `run` works. */
+export const waitText = (run) => `${JOBS[run.kind].doing} now. You can start this when it is done.`;
 
 export function SceneSection({ id, title, children }) {
   return (
@@ -55,9 +61,9 @@ export function SceneRunStatus({ project, kind }) {
  */
 export function SceneAsk({ project, scene, kind, label, example, button, icon: Icon, tone = 'secondary', optional = false, hold = null, brief, setBrief, onSaved }) {
   const [act, busy] = useAsyncAction(async (call) => onSaved(await call()), { errorMessage: 'Could not do that' });
-  const active = (project.runs || []).find((run) => SCENE_RUN_KINDS.has(run.kind) && isRunActive(run));
+  const active = activeSceneRun(project);
   const roleProblem = runRoleProblem(project, kind);
-  const wait = active ? active.kind !== kind && `${JOBS[active.kind].doing} now. You can start this when it is done.` : sceneRunBlocker(project, scene) || hold;
+  const wait = active ? active.kind !== kind && waitText(active) : sceneRunBlocker(project, scene) || hold;
   const words = brief.trim();
   const last = lastRun(project, kind);
   // What the last run left to go on with: its check's suggestions, or the words of one that did not finish.

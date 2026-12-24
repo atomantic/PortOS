@@ -13,7 +13,7 @@ import express from '../../lib/http/index.js';
 import { errorMiddleware } from '../../lib/errorHandler.js';
 import { request } from '../../lib/testHelper.js';
 
-const world = vi.hoisted(() => ({ rows: new Map(), items: {}, media: {}, models: {}, root: null, films: [], deletedFilms: [], prompt: null, renders: 0, blenderReady: true, holdRead: null, held: false, onRender: null, keepTime: null }));
+const world = vi.hoisted(() => ({ rows: new Map(), items: {}, media: {}, models: {}, root: null, films: [], deletedFilms: [], prompt: null, renders: 0, jobs: {}, blenderReady: true, holdRead: null, held: false, onRender: null, keepTime: null }));
 
 vi.mock('../../services/modelStore.js', async () => {
   const { ServerError: Refusal } = await import('../../lib/errorHandler.js');
@@ -106,12 +106,13 @@ vi.mock('../../services/film/driver.js', async (original) => ({
     throw new Refusal('Blender needs Trusted local mode.', { status: 409, code: 'CODE_ANIMATION_BLENDER_NOT_READY' });
   }),
 }));
-// The scene film's sync and still renders: each job is done at once, and a still render leaves one still per shot.
+// The scene film's sync and renders: each job is done at once unless `jobs` says otherwise, and a still render leaves one still per shot.
 const SCENE_SHOTS = [{ id: 's010', label: 'Wide', start: 0, end: 3600 }, { id: 's020', label: 'Plan', start: 3600, end: 3601 }, { id: 's030', label: 'Hero', start: 3601, end: 3602 }];
 vi.mock('../../services/film/sync.js', async (original) => ({ ...await original(), startBlenderSync: vi.fn(async () => ({ job: { id: 'sync-job' } })) }));
 vi.mock('../../services/film/jobs.js', async (original) => ({
-  ...await original(), blenderJobEntry: vi.fn((_owner, id) => ({ job: { id, kind: 'render', status: 'done' } })),
+  ...await original(), blenderJobEntry: vi.fn((_owner, id) => ({ job: { id, kind: 'render', status: world.jobs[id] ?? 'done' } })),
 }));
+vi.mock('../../services/codeAnimation/filmCut.js', () => ({ startFilmCut: vi.fn(async () => ({ job: { id: 'cut-job' } })) }));
 vi.mock('../../services/film/manifest.js', async (original) => ({ ...await original(), readBlenderManifest: vi.fn(async () => ({ fps: 24, shots: SCENE_SHOTS })) }));
 vi.mock('../../services/film/queue.js', async (original) => ({
   ...await original(),
@@ -170,6 +171,11 @@ vi.mock('../../services/film/sources.js', async (original) => {
 const { default: routes } = await import('./projects.js');
 const { __testing: orchestratorState } = await import('../../services/worldBuilder/orchestrator.js');
 const { getWorldScene, saveWorldBeats, showModelInScene } = await import('../../services/worldBuilder/sceneAssembly.js');
+const { codeAnimationEvents } = await import('../../services/codeAnimation/events.js');
+const { startFilmCut } = await import('../../services/codeAnimation/filmCut.js');
+const { createBlenderJob, updateBlenderJob } = await import('../../services/film/jobs.js');
+const { cancelBlenderJob, enqueueBlenderRenders } = await import('../../services/film/queue.js');
+const { startBlenderSync } = await import('../../services/film/sync.js');
 
 const app = express();
 app.use(express.json());
@@ -193,6 +199,7 @@ beforeEach(async () => {
   world.deletedFilms = [];
   world.models = {};
   world.renders = 0;
+  world.jobs = {};
   world.prompt = null;
   world.blenderReady = true;
   world.holdRead = null;
@@ -602,6 +609,63 @@ describe('World Builder scene', () => {
     expect(world.renders).toBe(0);
   });
 
+  describe('its film', () => {
+    beforeEach(() => request(app).post(`${BASE}/scene`).send({}));
+    const start = (input) => request(app).post(`${BASE}/runs`).send({ kind: 'film', ...input });
+    /** A film run whose two shots are still rendering. */
+    const rendering = async () => {
+      world.jobs = { a: 'running', b: 'running' };
+      enqueueBlenderRenders.mockResolvedValueOnce({ jobs: [{ id: 'a' }, { id: 'b' }], skipped: [] });
+      expect((await start()).status).toBe(200);
+      await until(() => expect(codeAnimationEvents.listenerCount('film')).toBe(2));
+    };
+    const end = (id, status, error) => codeAnimationEvents.emit('film', { projectId: 'film-1', kind: 'job', job: { id, kind: 'render', status, error } });
+
+    it('is a preview of its shots, or their final renders joined into the video to keep, without any AI', async () => {
+      for (const [input, quality] of [[{}, 'preview'], [{ final: true }, 'final']]) {
+        vi.clearAllMocks();
+        const res = await start(input);
+        expect(res.status, JSON.stringify(res.body)).toBe(200);
+        expect(res.body.runs.at(-1)).toMatchObject({ kind: 'film', status: 'running', agent: null, ...input });
+        await runsSettled();
+        expect(project().runs.at(-1)).toMatchObject({ status: 'complete', error: null });
+        expect(startBlenderSync).toHaveBeenCalledOnce();
+        expect(enqueueBlenderRenders.mock.calls.map(([owner, options]) => [owner.id, options])).toEqual([['film-1', { quality }]]);
+        expect(startFilmCut.mock.calls.map(([owner, options]) => [owner.id, options])).toEqual(input.final ? [['film-1', { quality: 'final' }]] : []);
+      }
+      expect((await request(app).post(`${BASE}/runs/compose`).send({ kind: 'film' })).status).toBe(400);
+    });
+
+    it('waits for every shot before it names the one that failed, and stops them all on Stop', async () => {
+      await rendering();
+      expect((await start()).body.code).toBe('WORLD_ASSEMBLE_RUNNING');
+      end('a', 'error', 'Blender ran out of memory.');
+      await new Promise(setImmediate);
+      expect(project().runs.at(-1).status).toBe('running');
+      end('b', 'done');
+      await runsSettled();
+      expect(project().runs.at(-1)).toMatchObject({ status: 'failed', error: 'Blender ran out of memory.' });
+
+      await rendering();
+      await request(app).post(`${BASE}/runs/${project().runs.at(-1).id}/cancel`).send({});
+      await runsSettled();
+      expect(project().runs.at(-1)).toMatchObject({ status: 'canceled', error: null });
+      expect(cancelBlenderJob.mock.calls.map(([, id]) => id)).toEqual(['a', 'b']);
+    });
+
+    it('holds work on the scene back while the film renders from its own page', async () => {
+      const api = { providerId: 'api', model: null, effort: null };
+      project().roles = { assembler: api, reviewer: api };
+      world.prompt = vi.fn();
+      const job = createBlenderJob({ kind: 'code-animation', id: 'film-1', emit() {} }, { kind: 'render', shotId: 's010', quality: 'preview' });
+      for (const kind of ['assemble', 'film']) expect((await start({ kind })).body, kind).toMatchObject({ code: 'WORLD_SCENE_RENDERING' });
+      expect(world.prompt).not.toHaveBeenCalled();
+      updateBlenderJob(job, { status: 'done' });
+      expect((await start()).status).toBe(200);
+      await runsSettled();
+    });
+  });
+
   describe('while the scene changes under an assembly', () => {
     const api = { providerId: 'api', model: null, effort: null };
     const layout = (anchors = []) => ({ text: JSON.stringify({
@@ -708,6 +772,9 @@ describe('World Builder scene', () => {
     expect(refused.body.code).toBe('WORLD_SCENE_STARTER_EDITED');
     expect(world.prompt).not.toHaveBeenCalled();
     expect(orchestratorState.sceneRuns.size).toBe(0);
+    // The film shows the scene with that edit in it.
+    expect((await request(app).post(`${BASE}/runs`).send({ kind: 'film' })).status).toBe(200);
+    await runsSettled();
 
     const refreshed = await request(app).post(`${BASE}/scene/starter`).send({});
     expect(refreshed.status).toBe(200);

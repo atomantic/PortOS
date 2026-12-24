@@ -32,6 +32,7 @@ import { buildDirectorPrompt, directorContext, runSceneDirection } from './scene
 import { preparationItem, prepareItem } from './prepare.js';
 import { waitForProvider } from './providerPause.js';
 import { resolveRoleAgent, seesPictures } from './roles.js';
+import { isSceneFilmRendering, renderSceneFilm } from './sceneRenders.js';
 import { getWorldProject, mutateWorldProject } from './store.js';
 
 const active = admittedRenderMap('world-builder', {
@@ -127,6 +128,7 @@ async function prepareRun(project, input) {
   const { kind, target, agent: override, parentRunId } = input;
   if (SCENE_RUN_KINDS.has(kind)) requireSceneForAssembly(project);
   else if (kind !== 'concept') requireLinkedConcept(project, target);
+  if (kind === 'film') return { agent: null, screenshots: [] };
   if (kind === 'prepare') {
     const item = await preparationItem(project, input);
     if (input.redraw) return { agent: null, screenshots: [], source: project.depthProvider };
@@ -159,7 +161,7 @@ export async function startWorldRun(projectId, input) {
   const prepared = await prepareRun(project, input);
   if (prepared.done) return project;
   if (BLENDER_RUN_KINDS.has(input.kind) && !input.redraw && !prepared.copy) await refuseBuild(project, input.target);
-  if (SCENE_RUN_KINDS.has(input.kind)) await refuseSceneRun(project);
+  if (SCENE_RUN_KINDS.has(input.kind)) await refuseSceneRun(project, input.kind);
   const runId = `run-${randomUUID()}`;
   // From here to the reservation nothing awaits: the checks and the reservation see the same state.
   let queued = false;
@@ -192,6 +194,7 @@ export async function startWorldRun(projectId, input) {
           id: runId,
           kind: input.kind,
           ...(input.redraw ? { redraw: input.redraw } : {}),
+          ...(input.final ? { final: true } : {}),
           status: queued ? 'queued' : 'running',
           agent: prepared.agent,
           ...(prepared.reviewer ? { reviewer: prepared.reviewer.agent } : {}),
@@ -317,20 +320,24 @@ async function refuseBuild(project, target) {
   await requireBlenderModelTool();
 }
 
-// Runs that write the scene's world.json and render its film: one at a time per world.
-const SCENE_RUN_KINDS = new Set(['assemble', 'animate', 'direct']);
+// Runs that write the scene's world.json or render its film: one at a time per world.
+const SCENE_RUN_KINDS = new Set(['assemble', 'animate', 'direct', 'film']);
 // projectId of every scene run admitted and not finished.
 const sceneRuns = new Set();
-const sceneBusy = () => new ServerError('This scene is already being assembled, animated or directed. Stop it or wait for it to finish.', { status: 409, code: 'WORLD_ASSEMBLE_RUNNING' });
+const sceneBusy = () => new ServerError('This scene is already being assembled, animated, directed or rendered. Stop it or wait for it to finish.', { status: 409, code: 'WORLD_ASSEMBLE_RUNNING' });
 
 /** A scene run renders the scene film, so it needs Trusted local Blender, and one runs per world at a time. */
-async function refuseSceneRun(project) {
+async function refuseSceneRun(project, kind) {
   const running = settleOrphanedRuns(project.runs).some((run) => SCENE_RUN_KINDS.has(run.kind) && run.status === 'running');
   if (running || sceneRuns.has(project.id)) throw sceneBusy();
   const [{ requireBlenderFilmTool }, { readySceneStarter }] = await Promise.all([import('../film/driver.js'), import('./sceneAssembly.js')]);
   await requireBlenderFilmTool();
+  if (await isSceneFilmRendering(project.id)) {
+    throw new ServerError('The scene\'s film is still rendering. Wait until it is done, or stop it on the film\'s own page.', { status: 409, code: 'WORLD_SCENE_RENDERING' });
+  }
   const edited = await readySceneStarter(project.id);
-  if (edited.length) {
+  // A film run changes nothing, so it renders the person's own code too.
+  if (edited.length && kind !== 'film') {
     throw new ServerError(`The scene film's own code was edited (${edited.join(', ')}), so it may leave out parts of the scene. Choose PortOS's version on the Scene tab first.`,
       { status: 409, code: 'WORLD_SCENE_STARTER_EDITED' });
   }
@@ -512,6 +519,9 @@ async function executeRun(projectId, runId, input, prepared, signal) {
       await executeAnimate(projectId, runId, prepared, signal);
     } else if (input.kind === 'direct') {
       await executeDirect(projectId, runId, prepared, signal);
+    } else if (input.kind === 'film') {
+      await renderSceneFilm(projectId, { final: input.final, signal });
+      await finishRun(projectId, runId, { status: 'complete' });
     } else if (prepared.copy) {
       // Publication succeeded before the catalog copy failed. Retain the original views and never pay for another model.
       const project = await requireProject(projectId);

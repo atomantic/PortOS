@@ -15,16 +15,17 @@ export const WORLD_BUILDER_TABS = [
   { id: 'settings', label: 'Settings' },
 ];
 
-// Runs that rewrite the scene's world.json and render its film: the server runs one at a time per world.
-export const SCENE_RUN_KINDS = new Set(['assemble', 'animate', 'direct']);
+// Runs that rewrite the scene's world.json or render its film: the server runs one at a time per world.
+export const SCENE_RUN_KINDS = new Set(['assemble', 'animate', 'direct', 'film']);
 export const isRunActive = (run) => run.status === 'running' || run.status === 'queued';
-/** Whether a run is assembling, animating or directing the world's scene. */
+/** Whether a run is assembling, animating, directing or rendering the world's scene. */
 export const isSceneBusy = (project) => (project.runs || []).some((run) => SCENE_RUN_KINDS.has(run.kind) && isRunActive(run));
 
+export const BLENDER_NOT_READY = 'Blender is not ready on this machine.';
 /** Why Assemble, Animate and Direct cannot start on this scene whatever else runs, or null. */
 export const sceneRunBlocker = (project, scene) => {
-  if (!project.tool?.ready) return 'Blender is not ready on this machine.';
-  return scene?.starter?.edited?.length ? 'Someone edited the scene\'s own code. Choose PortOS\'s version on the Scene tab first.' : null;
+  if (!project.tool?.ready) return BLENDER_NOT_READY;
+  return scene?.starter?.edited?.length ? 'Someone edited the scene\'s own code. Choose "Use PortOS\'s version" at the top of the Scene page first.' : null;
 };
 
 /** The scene film's page: its renders, player and files. */
@@ -38,7 +39,11 @@ export const LIGHT_MOODS = [
 export const worldProjectPath = (id, tab) => `/world-builder/${encodeURIComponent(id)}${tab ? `/${tab}` : ''}`;
 
 /** The job a run did, such as "Modeling". */
-export const runJob = (run) => run.redraw ? `Drawing the ${run.redraw} view` : WORLD_ROLES[ROLE_FOR_RUN_KIND[run.kind]].label;
+export function runJob(run) {
+  if (run.redraw) return `Drawing the ${run.redraw} view`;
+  if (run.kind === 'film') return run.final ? 'Final video' : 'Preview';
+  return WORLD_ROLES[ROLE_FOR_RUN_KIND[run.kind]].label;
+}
 
 /** A picked AI as the server takes it, or null for none. A blank model or effort is the provider's default. */
 export const agentBody = (picked) => (picked?.providerId
