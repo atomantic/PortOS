@@ -749,7 +749,7 @@ export default function FableLoomStory({ view = 'graph' }) {
         </div>
       </div>
 
-      <TabPanel prefix="loom-episode-panel" tabId={seriesPlanOpen ? 'plan' : episodeId} className="contents">
+      <TabPanel prefix="loom-episode-panel" tabId={seriesPlanOpen ? 'plan' : episodeId} isolate={seriesPlanOpen || !episode} className="contents">
       {seriesPlanOpen ? (
         <Suspense fallback={<PageSkeleton label="Loading series plan" sidebar={false} />}><LoomSeriesPlan loom={loom} universe={linkedUniverse} onLoomUpdate={applyLoomUpdate} /></Suspense>
       ) : !episode ? (
@@ -769,7 +769,7 @@ export default function FableLoomStory({ view = 'graph' }) {
           </div>
         </div>
       ) : (
-      <TabPanel prefix="loom-view-panel" tabId={outlineOpen ? 'outline' : boardOpen ? 'board' : 'graph'} className="contents">
+      <TabPanel prefix="loom-view-panel" tabId={outlineOpen ? 'outline' : boardOpen ? 'board' : 'graph'} resetKey={`${episode.id}:${outlineOpen ? 'outline' : boardOpen ? 'board' : 'graph'}`} className="contents">
       {boardOpen ? (
         <LoomBoard
           loomId={loomId}

@@ -7,7 +7,8 @@ import {
 } from '../components/icons';
 import PageHeader from '../components/PageHeader';
 import RouteTabsHeader from '../components/ui/RouteTabsHeader';
-import BrailleSpinner from '../components/BrailleSpinner';
+import TabbedSectionOutlet from '../components/TabbedSectionOutlet';
+import { CardGridSkeleton, StackedCardsSkeleton } from '../components/ui/TabSkeleton';
 import { copyToClipboard } from '../lib/clipboard';
 import {
   getApiCatalog,
@@ -103,7 +104,18 @@ function CatalogView({ catalog, error }) {
   const { visible, remaining, showMore } = usePagedList(filtered, PAGE_SIZE, `${coverage}|${domain}|${method}|${query}`);
 
   if (error) return <div className="p-6 text-port-error">API catalog unavailable: {error}</div>;
-  if (!catalog) return <div className="p-6"><BrailleSpinner text="Loading API catalog" /></div>;
+  if (!catalog) {
+    return (
+      <CardGridSkeleton
+        label="Loading API catalog"
+        stats={5}
+        statsColsClass="grid-cols-2 md:grid-cols-5"
+        cards={4}
+        gridColsClass="grid-cols-1"
+        className="p-3 sm:p-4 max-w-[1500px] mx-auto"
+      />
+    );
+  }
 
   return (
     <div className="p-3 sm:p-4 space-y-4 max-w-[1500px] mx-auto">
@@ -255,7 +267,16 @@ function RestReferenceView({ catalog, catalogError }) {
       </div>
       <div className="min-h-0 flex-1 overflow-auto bg-port-bg">
         {error && <div role="status" className="p-6 text-port-error">{isInternal ? 'API catalog unavailable' : 'OpenAPI spec unavailable'}: {error}</div>}
-        {!error && !loaded && <div className="p-6"><BrailleSpinner text="Loading REST reference" /></div>}
+        {!error && !loaded && (
+          <CardGridSkeleton
+            label="Loading REST reference"
+            stats={3}
+            statsColsClass="grid-cols-2 md:grid-cols-3"
+            cards={4}
+            gridColsClass="grid-cols-1"
+            className="p-3 sm:p-4 max-w-[1500px] mx-auto"
+          />
+        )}
         {!error && loaded && (
           <div className="p-3 sm:p-4 space-y-4 max-w-[1500px] mx-auto">
             <div className="grid grid-cols-2 md:grid-cols-3 gap-2">
@@ -357,7 +378,18 @@ function EventCatalogView() {
   );
 
   if (error) return <div className="p-6 text-port-error">Event catalog unavailable: {error}</div>;
-  if (!catalog) return <div className="p-6"><BrailleSpinner text="Loading event catalog" /></div>;
+  if (!catalog) {
+    return (
+      <CardGridSkeleton
+        label="Loading event catalog"
+        stats={5}
+        statsColsClass="grid-cols-2 md:grid-cols-5"
+        cards={4}
+        gridColsClass="grid-cols-1"
+        className="p-3 sm:p-4 max-w-[1500px] mx-auto"
+      />
+    );
+  }
 
   return (
     <div className="p-3 sm:p-4 space-y-4 max-w-[1500px] mx-auto">
@@ -455,7 +487,15 @@ function AgentToolsView() {
   }, []);
 
   if (error) return <div className="p-6 text-port-error">Agent tool catalog unavailable: {error}</div>;
-  if (!data) return <div className="p-6"><BrailleSpinner text="Loading agent tools" /></div>;
+  if (!data) {
+    return (
+      <StackedCardsSkeleton
+        label="Loading agent tools"
+        cards={4}
+        className="p-3 sm:p-4 max-w-5xl mx-auto"
+      />
+    );
+  }
 
   const { catalog, agentCatalog, authority, agentContext } = data;
   const agentToolsByName = new Map(agentCatalog.tools.map((tool) => [tool.name, tool]));
@@ -574,10 +614,12 @@ export default function ApiExplorer() {
       <RouteTabsHeader tabs={TABS} activeTab={tab} ariaLabel="API Explorer sections" />
       <div role="tabpanel" aria-labelledby="api-explorer-panel-heading" className="min-h-0 flex-1 overflow-auto">
         <h2 id="api-explorer-panel-heading" className="sr-only">{activeTabLabel}</h2>
-        {tab === 'catalog' && <CatalogView catalog={apiCatalog} error={apiCatalogError} />}
-        {tab === 'rest' && <RestReferenceView catalog={apiCatalog} catalogError={apiCatalogError} />}
-        {tab === 'events' && <EventCatalogView />}
-        {tab === 'tools' && <AgentToolsView />}
+        <TabbedSectionOutlet label={activeTabLabel || tab} resetKey={tab}>
+          {tab === 'catalog' && <CatalogView catalog={apiCatalog} error={apiCatalogError} />}
+          {tab === 'rest' && <RestReferenceView catalog={apiCatalog} catalogError={apiCatalogError} />}
+          {tab === 'events' && <EventCatalogView />}
+          {tab === 'tools' && <AgentToolsView />}
+        </TabbedSectionOutlet>
       </div>
     </div>
   );

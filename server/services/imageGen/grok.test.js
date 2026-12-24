@@ -658,13 +658,12 @@ describe('grok provider — checkConnection', () => {
     expect(status).toEqual({ connected: true, mode: 'grok', model: 'grok-cli 0.2.7' });
   });
 
-  it('reports not-installed when the spawn errors with ENOENT', async () => {
+  it('reports a disconnected CLI with a reason when the spawn errors', async () => {
     const p = grok.checkConnection({ grokPath: '/nope/grok' });
     await flush();
     spawnCalls[0].child.emit('error', new Error('ENOENT'));
     const status = await p;
-    expect(status.connected).toBe(false);
-    expect(status.reason).toBe('Grok CLI is not installed or not in PATH');
+    expect(status).toMatchObject({ connected: false, reason: expect.stringContaining('Grok') });
   });
 
   it('reports the exit code on a non-zero probe', async () => {

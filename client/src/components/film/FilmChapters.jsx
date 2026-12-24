@@ -11,7 +11,7 @@ import { removeFilmChapter, renameFilmChapter } from '../../lib/filmScript.js';
 import { copyToClipboard } from '../../lib/clipboard.js';
 import { filmChapterText } from '../../../../server/lib/primitives/filmChapterText.js';
 import { filmCutIsStale } from '../../lib/filmChecklist.js';
-import { formatDateShort, formatDurationSec, plural } from '../../lib/formatters.js';
+import { formatDateTime, formatDurationSec, plural } from '../../lib/formatters.js';
 import ExportReviewButton from '../exportReview/ExportReviewButton.jsx';
 
 const CUT_EVENTS = ['writers-room:film-cuts'];
@@ -179,10 +179,10 @@ export default function FilmChapters({ workId, workTitle, body, plan, disabled, 
                   return (
                     <li key={item.projectId} className="flex flex-wrap items-center justify-between gap-1 text-xs">
                       <span className="min-w-0 break-words">
-                        {item.name} <span className="text-port-text-muted">{formatDateShort(item.createdAt)}</span>
+                        {item.name} <span className="text-port-text-muted">{formatDateTime(item.createdAt)}</span>
                         {stale && <span className="ml-1 rounded border border-port-warning px-1 text-port-warning" title="The script, soundtrack, or finishing changed since this cut was prepared.">Stale</span>}
                       </span>
-                      <span className="flex gap-1">
+                      <span className="flex flex-wrap gap-1">
                         {stale && <button type="button" className="port-studio-btn" disabled={cutBlocked} aria-label={`Update ${item.name}`} onClick={() => updateCut(item)}>Update cut</button>}
                         <Link className="port-studio-btn" aria-label={`Open ${item.name}`} to={`/media/timeline/${encodeURIComponent(item.projectId)}`}>Open</Link>
                         {item.lastRender && <Link className="port-studio-btn" aria-label={`Open render of ${item.name}`} to={item.lastRender.historyId ? `/media/history?preview=${encodeURIComponent(`video:${item.lastRender.historyId}`)}` : `/media/history?kind=video&q=${encodeURIComponent(`Timeline: ${item.name}`)}`}>Open render</Link>}

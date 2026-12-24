@@ -4,6 +4,7 @@
 
 import { useCallback } from 'react';
 import toast from '../components/ui/Toast';
+import { toastDeleteRefused } from '../components/media/deleteRefusedToast';
 import { mediaDeleteOutcome } from '../lib/mediaDeleteOutcome';
 import {
   cancelImagePendingDelete,
@@ -25,7 +26,11 @@ export function useMediaDelete({ rows, onPending, onRemoved, notifyOnDelete = fa
     const result = await remove(ref, { silent: true, force }).catch((error) => {
       // Usage changed after the card loaded. Show the current references before a force delete.
       if (error?.code === 'MEDIA_IN_USE') void refreshMediaUsages();
-      if (!error?.toasted) toast.error(error?.message || 'Delete failed');
+      // A refusal that names no usage (a synced script still on its way) has nothing for the
+      // card to list, so the refusal itself offers Delete anyway.
+      if (error?.code === 'MEDIA_IN_USE' && error.context?.usages?.length === 0) {
+        toastDeleteRefused({ id: `media-delete-refused:${ref}`, message: error.message, onForce: () => deleteItem(item, { force: true }) });
+      } else if (!error?.toasted) toast.error(error?.message || 'Delete failed');
       return null;
     });
     if (!result) return;

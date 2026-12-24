@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Link } from '../../lib/router/index.js';
 import { Check, MoreHorizontal } from '../icons';
+import { returnFocus } from '../../lib/a11yKeyboard.js';
 import useClickOutside from '../../hooks/useClickOutside';
 import useEscapeKey from '../../hooks/useEscapeKey';
 import { useFocusTrapPortalRef } from '../../hooks/useFocusTrap.js';
@@ -85,7 +86,7 @@ export default function OverflowMenu({
 
   const close = useCallback((refocus) => {
     setOpen(false);
-    if (refocus) triggerRef.current?.focus();
+    if (refocus) returnFocus(triggerRef.current);
   }, [setOpen]);
 
   useClickOutside([wrapperRef, popoverRef], open, () => setOpen(false));
