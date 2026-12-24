@@ -36,6 +36,8 @@ const storyboardsSvc = await import('./storyboards/index.js');
 const storyBuilderSvc = await import('./storyBuilder/crud.js');
 const directorSvc = await import('./creativeDirector/local.js');
 const scheduleSvc = await import('./taskSchedule.js');
+const loomSvc = await import('./fableLoom/records.js');
+const settingsSvc = await import('./settings.js');
 
 afterAll(() => rmSync(TEST_DATA_ROOT, { recursive: true, force: true }));
 
@@ -422,6 +424,45 @@ describe('recordMerge — mergeSeries (integration)', () => {
 
     // Loser tombstoned.
     await expect(seriesSvc.getSeries(loser.id)).rejects.toMatchObject({ code: seriesSvc.ERR_NOT_FOUND });
+  });
+
+  it('moves every other record that names the loser, and the schedule of a survivor stays', async () => {
+    const u = await universeSvc.createUniverse({ name: 'U' });
+    const survivor = await seriesSvc.createSeries({ name: 'Twin', universeId: u.id });
+    const loser = await seriesSvc.createSeries({ name: 'Twin', universeId: u.id });
+    const issue = await issuesSvc.createIssue({ seriesId: loser.id, title: 'One' });
+    const work = await worksSvc.createWork({ title: 'Chapter one' });
+    await worksSvc.linkToPipeline(work.id, { seriesId: loser.id, issueId: issue.id });
+    const loom = await loomSvc.createLoom({ name: 'Loom', seriesId: loser.id });
+    const session = await storyBuilderSvc.createStorySession({ title: 'Session', intakeMode: 'import', universeId: u.id, seriesId: loser.id });
+    const film = await directorSvc.createProject({
+      name: 'Film', aspectRatio: '16:9', quality: 'draft', modelId: 'example', targetDurationSeconds: 10,
+      directive: { goal: 'A teaser', deliverables: [], constraints: { seriesId: loser.id } },
+    });
+    const commission = await commissionsSvc.createCommission({
+      name: 'Nightly', enabled: false, targetAbility: 'series', brief: { intent: 'Go on', constraints: { seriesId: loser.id } }, schedule: { kind: 'DAILY', atLocalTime: '08:00' },
+    });
+    const other = { seriesId: 'ser-other', enabled: true, cron: '0 1 * * *' };
+    await settingsSvc.updateSettings({ seriesAutopilot: { schedules: [other, { seriesId: loser.id, enabled: true, cron: '0 2 * * *' }] } });
+
+    const { cascade } = await merge.mergeSeries(survivor.id, loser.id, {});
+
+    expect(cascade.linkedRecords).toEqual([
+      { label: 'Writers Room work', count: 1 }, { label: 'FableLoom story', plural: 'FableLoom stories', count: 1 }, { label: 'creative commission', count: 1 },
+      { label: 'Story Builder session', count: 1 }, { label: 'Creative Director project', count: 1 }, { label: 'Autopilot schedule', count: 1 },
+    ]);
+    expect(await worksSvc.getWork(work.id)).toMatchObject({ pipelineSeriesId: survivor.id, pipelineIssueId: issue.id });
+    expect((await loomSvc.getLoom(loom.id)).seriesId).toBe(survivor.id);
+    expect((await storyBuilderSvc.getStorySession(session.id)).seriesId).toBe(survivor.id);
+    expect((await directorSvc.getProject(film.id)).directive.constraints.seriesId).toBe(survivor.id);
+    expect((await commissionsSvc.getCommission(commission.id)).brief.constraints.seriesId).toBe(survivor.id);
+    const schedules = async () => (await settingsSvc.getSettings()).seriesAutopilot.schedules;
+    expect(await schedules()).toEqual([other, { seriesId: survivor.id, enabled: true, cron: '0 2 * * *' }]);
+
+    const third = await seriesSvc.createSeries({ name: 'Twin', universeId: u.id });
+    await settingsSvc.updateSettings({ seriesAutopilot: { schedules: [...await schedules(), { seriesId: third.id, enabled: true, cron: '0 3 * * *' }] } });
+    await merge.mergeSeries(survivor.id, third.id, {});
+    expect(await schedules()).toEqual([other, { seriesId: survivor.id, enabled: true, cron: '0 2 * * *' }]);
   });
 
   it('preserves issue→season grouping by number across the merge', async () => {

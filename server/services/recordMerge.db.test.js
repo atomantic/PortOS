@@ -58,6 +58,24 @@ async function twins() {
 const linksOf = async (universeId) => (await query(`SELECT ingredient_id, role, deleted FROM catalog_ingredient_refs
   WHERE ref_kind = 'universe' AND ref_id = $1 ORDER BY ingredient_id, role`, [universeId])).rows;
 
+describe.skipIf(!runDb)('mergeSeries catalog links', () => {
+  it('moves the cast of the folded series to the kept one', async () => {
+    const { createSeries } = await import('./pipeline/series.js');
+    const { mergeSeries } = await import('./recordMerge.js');
+    const { survivorId: universeId } = await twins();
+    const [kept, folded] = [await createSeries({ name: 'Example Series', universeId, ephemeral: true }), await createSeries({ name: 'Example Series', universeId, ephemeral: true })];
+    try {
+      const hero = await linked('character', 'Example Lead', []);
+      await catalogDB.linkIngredientToRef(hero.id, 'series', folded.id, 'cast');
+      expect((await mergeSeries(kept.id, folded.id)).cascade.linkedRecords).toEqual([{ label: 'Catalog link', count: 1 }]);
+      expect((await catalogDB.listIngredientsForRef('series', kept.id)).map(({ ingredient, role }) => [ingredient.id, role])).toEqual([[hero.id, 'cast']]);
+      expect(await catalogDB.listIngredientsForRef('series', folded.id)).toEqual([]);
+    } finally {
+      await query('DELETE FROM pipeline_series WHERE id = ANY($1)', [[kept.id, folded.id]]);
+    }
+  });
+});
+
 describe.skipIf(!runDb)('mergeUniverses catalog links', () => {
   it('moves every link, ownership included, and a later Catalog edit reaches the kept universe', async () => {
     const { survivorId, loserId } = await twins();

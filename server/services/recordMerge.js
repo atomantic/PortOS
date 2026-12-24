@@ -478,8 +478,8 @@ export async function mergeUniverses(survivorId, loserId, fieldChoices = {}, { d
 /**
  * Merge two duplicate series (must be in the same universe — the caller scopes
  * candidates that way). `dryRun` returns a preview without writing. On execute:
- * writes the unioned survivor, re-points the loser's issues + media collection,
- * then tombstones the loser.
+ * writes the unioned survivor, re-points the loser's issues, the other records
+ * that name it (recordMergeLinks.js) + media collection, then tombstones the loser.
  */
 export async function mergeSeries(survivorId, loserId, fieldChoices = {}, { dryRun = false, fieldOverrides = {} } = {}) {
   if (!survivorId || !loserId || survivorId === loserId) {
@@ -506,8 +506,10 @@ export async function mergeSeries(survivorId, loserId, fieldChoices = {}, { dryR
   // the loser's season maps to a survivor season of the same number; count for
   // the preview.
   const loserIssues = await listIssues({ seriesId: loserId });
+  const links = await findLinks('series', loserId);
   const cascade = {
     issuesToRepoint: loserIssues.length,
+    linkedRecords: countLinks(links),
     loserCollectionItemCount: loserCollection ? (loserCollection.items || []).length : 0,
   };
 
@@ -564,6 +566,10 @@ export async function mergeSeries(survivorId, loserId, fieldChoices = {}, { dryR
   //      and closes that resumability gap.
   await recomputeIssueNumbersForSeries(survivorId);
 
+  // 2.6. The other records that name the series: a link to the tombstone would be lost.
+  const repointFailed = await moveLinks(links, survivorId);
+  if (repointFailed.length > 0) throw cascadeError('Series', survivorId, loserId, repointFailed);
+
   // 3. Fold the loser's series-collection into the survivor's, then tombstone it.
   if (loserCollection && (loserCollection.items || []).length > 0) {
     const survivorCollection = await findOrCreateSeriesCollection({ seriesId: survivorId, seriesName: record.name || survivor.name });
@@ -580,6 +586,6 @@ export async function mergeSeries(survivorId, loserId, fieldChoices = {}, { dryR
   // 4. Tombstone the loser.
   await deleteSeries(loserId);
 
-  console.log(`🧬 mergeSeries: folded ${loserId} into ${survivorId} (${cascade.issuesToRepoint} issues re-pointed, ${cascade.loserCollectionItemCount} collection items)`);
+  console.log(`🧬 mergeSeries: folded ${loserId} into ${survivorId} (${cascade.issuesToRepoint} issues and ${links.length} other records re-pointed, ${cascade.loserCollectionItemCount} collection items)`);
   return { survivorId, loserId, merged: true, cascade };
 }
