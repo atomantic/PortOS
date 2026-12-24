@@ -1,8 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from '../../../lib/router/index.js';
 import DawTrackDetailsPanel from './DawTrackDetailsPanel.jsx';
-import { deleteTrack, getTrack, getTrackUsage, listMusicLibrary, updateTrackRender } from '../../../services/apiTracks.js';
+import {
+  deleteTrack, deleteTrackRender, getTrack, getTrackUsage, listMusicLibrary, updateTrackRender,
+} from '../../../services/apiTracks.js';
 import { formatDateTime } from '../../../lib/formatters';
 
 vi.mock('../../../hooks/useSocketEvent', () => ({ useSocketEvent: vi.fn() }));
@@ -18,6 +21,7 @@ vi.mock('../../../services/apiTracks.js', async (importOriginal) => ({
   listMusicLibrary: vi.fn(async () => ({ tracks: [] })),
   listTrackSummaries: vi.fn(async () => [{ id: 'track-1', title: 'Example Song' }, { id: 'track-2', title: 'Kept Song' }]),
   updateTrackRender: vi.fn(),
+  deleteTrackRender: vi.fn(),
 }));
 vi.mock('../../ui/Toast');
 vi.mock('../MusicGenPanel', () => ({ default: () => null }));
@@ -137,5 +141,45 @@ describe('DawTrackDetailsPanel takes of one idea', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Merge' }));
     await waitFor(() => expect(screen.getByRole('button', { name: 'Merge into another track' })).toBeInTheDocument());
     expect(onMergeTrack).toHaveBeenLastCalledWith('track-1', 'track-2');
+  });
+});
+
+describe('DawTrackDetailsPanel keyboard focus', () => {
+  const take = { id: 'r1', audioFilename: 'one.mp3' };
+  const withAudio = { ...track, audioFilename: 'one.mp3', renders: [take] };
+  const renderInTab = () => render(
+    <MemoryRouter><div role="tabpanel" aria-label="Track"><DawTrackDetailsPanel trackId="track-1" /></div></MemoryRouter>,
+  );
+
+  beforeEach(() => {
+    getTrack.mockResolvedValue(withAudio);
+    getTrackUsage.mockResolvedValue(noUsage);
+  });
+
+  it('asks before the take details dialog deletes a take, then focuses the Track panel', async () => {
+    const user = userEvent.setup();
+    deleteTrackRender.mockResolvedValue({ track: { ...withAudio, renders: [] } });
+    renderInTab();
+    await user.click(await screen.findByRole('button', { name: 'Details' }));
+    const dialog = within(screen.getByRole('dialog'));
+    const ask = () => dialog.getByRole('button', { name: 'Delete' }).focus();
+
+    ask();
+    await user.keyboard('{Enter}');
+    expect(dialog.getByRole('group', { name: 'Delete this render?' })).toHaveFocus();
+    expect(deleteTrackRender).not.toHaveBeenCalled();
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(dialog.getByRole('button', { name: 'Delete' })).toHaveFocus());
+
+    await user.keyboard('{Enter}');
+    await user.click(dialog.getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(dialog.getByRole('button', { name: 'Delete' })).toHaveFocus());
+    expect(deleteTrackRender).not.toHaveBeenCalled();
+
+    await user.keyboard('{Enter}');
+    await user.click(dialog.getByRole('button', { name: 'Delete' }));
+    expect(deleteTrackRender).toHaveBeenCalledWith('track-1', 'r1', { silent: true });
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(screen.getByRole('tabpanel')).toHaveFocus();
   });
 });
