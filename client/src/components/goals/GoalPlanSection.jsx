@@ -6,6 +6,18 @@ import InlineConfirmRow from '../ui/InlineConfirmRow';
 import { useConfirmDelete } from '../../hooks/useConfirmDelete';
 import { PRIORITY_BADGE } from './goalConstants';
 import { DefaultModelRunsOn } from '../models/DefaultModelWidget';
+import { plural } from '../../lib/formatters';
+
+// What accepting a proposal does to the goal's current milestones (the server
+// keeps completed ones and replaces the rest). Empty when there are none.
+function replacementNotice(milestones = []) {
+  const done = milestones.filter(m => m.completedAt).length;
+  const open = milestones.length - done;
+  const stay = done === 1 ? 'stays' : 'stay';
+  if (!open) return done ? `Your ${plural(done, 'completed milestone')} ${stay}.` : '';
+  const replaces = `Replaces ${plural(open, 'open milestone')}.`;
+  return done ? `${replaces} Your ${plural(done, 'completed one')} ${stay}.` : replaces;
+}
 
 export default function GoalPlanSection({
   goal, pendingActions, planOpen, setPlanOpen, generatingPhases, handleGeneratePhases,
@@ -15,6 +27,7 @@ export default function GoalPlanSection({
   schedulingBusy, handleSchedule, handleReschedule, handleRemoveSchedule
 }) {
   const { isConfirming, requestDelete, cancelDelete, confirmDelete } = useConfirmDelete();
+  const notice = replacementNotice(goal.milestones);
   return (
     <div>
       <button
@@ -44,6 +57,7 @@ export default function GoalPlanSection({
           {proposedPhases && (
             <div className="space-y-1.5">
               <p className="text-[10px] text-gray-500">{proposedPhases.length} phases proposed</p>
+              {notice && <p className="text-[10px] text-port-warning">{notice}</p>}
               {proposedPhases.map((phase, idx) => (
                 <div key={phase._key ?? idx} className="p-2 rounded bg-port-bg border border-port-border space-y-1">
                   <div className="space-y-1">
@@ -158,6 +172,7 @@ export default function GoalPlanSection({
           {proposedDecomposition && (
             <div className="space-y-1.5">
               <p className="text-[10px] text-gray-500">{proposedDecomposition.length} milestones proposed</p>
+              {notice && <p className="text-[10px] text-port-warning">{notice}</p>}
               {proposedDecomposition.map((ms, idx) => (
                 <div key={ms._key ?? idx} className="p-2 rounded bg-port-bg border border-port-border space-y-1.5">
                   <div className="flex items-start gap-2">

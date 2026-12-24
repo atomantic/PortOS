@@ -733,13 +733,24 @@ Respond with a JSON array only (no markdown fences, no explanation). Each elemen
   return validated.data;
 }
 
+// Accepting a proposal replaces only the open milestones. Completed ones are the
+// record of work done: they stay first, in their stored (displayed) order, which
+// also covers manually added ones that carry no `order`. `order` is then
+// renumbered across the whole list because the calendar scheduler sorts by it.
+function replaceOpenMilestones(existing = [], proposed) {
+  return [
+    ...existing.filter(m => m.completedAt),
+    ...[...proposed].sort((a, b) => a.order - b.order)
+  ].map((milestone, order) => ({ ...milestone, order }));
+}
+
 export async function acceptGoalPhases(goalId, phases) {
   return editGoals(goals => {
     const goal = goals.goals.find(g => g.id === goalId);
     if (!goal) throw new ServerError('Goal not found', { status: 404, code: 'NOT_FOUND' });
     assertNoScheduledEvents(goal);
 
-    goal.milestones = phases.map((phase, idx) => ({
+    goal.milestones = replaceOpenMilestones(goal.milestones, phases.map((phase, idx) => ({
       id: `ms-${uuidv4()}`,
       title: phase.title,
       description: phase.description || '',
@@ -748,7 +759,7 @@ export async function acceptGoalPhases(goalId, phases) {
       completedAt: null,
       tasks: [],
       createdAt: new Date().toISOString()
-    }));
+    })));
 
     goal.updatedAt = new Date().toISOString();
     goals.updatedAt = new Date().toISOString();
@@ -821,8 +832,8 @@ ${goal.targetDate ? '- "targetDate": string (YYYY-MM-DD format)\n' : ''}- "order
 }
 
 // Persists a reviewed decomposition proposal, normalizing each milestone's
-// tasks into the stored shape (mirrors acceptGoalPhases). Overwrites
-// goal.milestones — the proposal is the new plan.
+// tasks into the stored shape (mirrors acceptGoalPhases). Replaces the open
+// milestones — the proposal is the new plan.
 export async function acceptGoalDecomposition(goalId, milestones) {
   return editGoals(goals => {
     const goal = goals.goals.find(g => g.id === goalId);
@@ -830,7 +841,7 @@ export async function acceptGoalDecomposition(goalId, milestones) {
     assertNoScheduledEvents(goal);
 
     const now = new Date().toISOString();
-    goal.milestones = milestones.map((ms, idx) => ({
+    goal.milestones = replaceOpenMilestones(goal.milestones, milestones.map((ms, idx) => ({
       id: `ms-${uuidv4()}`,
       title: ms.title,
       description: ms.description || '',
@@ -847,12 +858,12 @@ export async function acceptGoalDecomposition(goalId, milestones) {
         createdAt: now
       })),
       createdAt: now
-    }));
+    })));
 
     goal.updatedAt = now;
     goals.updatedAt = now;
-    const taskCount = goal.milestones.reduce((sum, ms) => sum + ms.tasks.length, 0);
-    console.log(`🧩 Accepted decomposition for goal ${goal.id}: ${goal.milestones.length} milestones / ${taskCount} tasks`);
+    const taskCount = milestones.reduce((sum, ms) => sum + (ms.tasks?.length ?? 0), 0);
+    console.log(`🧩 Accepted decomposition for goal ${goal.id}: ${milestones.length} milestones / ${taskCount} tasks`);
     return goal;
   });
 }
