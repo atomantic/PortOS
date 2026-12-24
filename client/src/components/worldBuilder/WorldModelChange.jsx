@@ -8,9 +8,10 @@ import { runRoleProblem, worldProjectPath } from '../../lib/worldBuilder.js';
 import { startWorldRun } from '../../services/apiWorldBuilder.js';
 
 const CHANGE_LIMIT = 2000;
+const EXAMPLES = { character: 'Make the legs longer and the hat red', object: 'Make the handle shorter and the paint more worn', place: 'Make the water wider and add two rocks' };
 
 export default function WorldModelChange({ project, subject, act, locked, tone }) {
-  const { catalogId, item: { model } } = subject;
+  const { catalogId, type, item: { model } } = subject;
   const last = (project.runs || []).findLast((run) => run.brief && run.target?.catalogId === catalogId);
   // A change that did not finish comes back as typed, to try again or reword.
   const [text, setText] = useState(last && last.status !== 'complete' ? last.brief : '');
@@ -22,7 +23,7 @@ export default function WorldModelChange({ project, subject, act, locked, tone }
       act(() => startWorldRun(project.id, { kind: 'build', target: { type: 'concept', catalogId }, brief: text.trim() }, { silent: true }));
     }}>
       <FormField label="What should change?" labelClassName={labelCls}>
-        <LimitedTextarea value={text} limit={CHANGE_LIMIT} rows={2} disabled={locked} placeholder="Make the legs longer and the hat red"
+        <LimitedTextarea value={text} limit={CHANGE_LIMIT} rows={2} disabled={locked} placeholder={EXAMPLES[type]}
           className={`${inputCls} pointer-coarse:text-base`} onChange={(event) => setText(event.target.value)} />
       </FormField>
       <div className="flex flex-wrap items-center gap-2">
