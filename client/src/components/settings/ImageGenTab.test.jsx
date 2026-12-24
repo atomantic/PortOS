@@ -423,6 +423,25 @@ describe('ImageGenTab grouped tabs', () => {
     await waitFor(() => expect(screen.getByText(/Could not verify — Could not verify the configured Python runtime/)).toBeTruthy());
   });
 
+  it('lets the user open the cause of a failed test, outside the announced text', async () => {
+    getImageGenStatus.mockResolvedValue({
+      connected: false, mode: 'codex', reason: 'Codex reported an error during the readiness check.', technicalDetail: 'codex --version exited with code 2: bad flag',
+    });
+    await renderTab();
+    fireEvent.click(screen.getByRole('tab', { name: /Codex/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Test Connection/i }));
+
+    const cause = await screen.findByText('codex --version exited with code 2: bad flag');
+    expect(cause.closest('details').open).toBe(false);
+    expect(screen.getByRole('alert')).toHaveTextContent('Unavailable — Codex reported an error during the readiness check.');
+    expect(screen.getByRole('alert')).not.toContainElement(cause);
+
+    getImageGenStatus.mockResolvedValue({ connected: false, mode: 'codex', reason: 'Codex Imagegen is off' });
+    fireEvent.click(screen.getByRole('button', { name: /Test Connection/i }));
+    await screen.findByText(/Codex Imagegen is off/);
+    expect(screen.queryByText('Technical details')).toBeNull();
+  });
+
   it('never shows an in-flight probe result under the tab the user switched to', async () => {
     // Probe started on Grok, answered only after the user moved to Agy — the
     // late response must not surface as if it described Agy.
