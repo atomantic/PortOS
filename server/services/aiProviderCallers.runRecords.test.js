@@ -200,6 +200,7 @@ describe('callers of callProviderAISimple leave one run and one usage session pe
       expect(await run()).toEqual(result);
 
       expect(globalThis.fetch.mock.calls[0][1].body).toContain('lighthouse');
+      if (source === 'insights-narrative') expect(globalThis.fetch.mock.calls[0][1].body).toContain('- Music: A lighthouse foghorn.');
       await expectTrackedRuns({ source });
       expect(await storedText()).not.toContain('lighthouse');
     });
@@ -236,6 +237,17 @@ describe('callers of callProviderAISimple leave one run and one usage session pe
       expect(await records()).toMatchObject([{ providerId: 'example-cli', success: false }]);
       expect(globalThis.fetch).not.toHaveBeenCalled();
       expect(await storedText()).not.toContain('lighthouse');
+    });
+
+    it('keeps the saved narrative when a command-line provider answers nothing', async () => {
+      const { refreshCrossDomainNarrative, getCrossDomainNarrative } = await import('./insightsService.js');
+      vi.stubGlobal('fetch', vi.fn(async () => reply('A saved narrative.')));
+      await refreshCrossDomainNarrative();
+      shared.provider = cli('');
+
+      expect(await refreshCrossDomainNarrative()).toEqual({ available: false, reason: 'Example CLI failed: Provider returned an empty completion' });
+
+      expect((await getCrossDomainNarrative()).text).toBe('A saved narrative.');
     });
 
     it('sends the picked effort on an API provider', async () => {
