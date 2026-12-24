@@ -67,7 +67,6 @@ vi.mock('../services/cos/cosAgentArchive.js', () => ({}));
 vi.mock('../services/cos/cosAgentIndex.js', () => ({}));
 vi.mock('../services/cos/cosAgentFeedback.js', () => ({}));
 vi.mock('../services/agent/agentOrchestrator.js', () => ({}));
-vi.mock('../services/weeklyDigest.js', () => ({}));
 vi.mock('../services/cos/cosState.js', () => ({}));
 vi.mock('../services/userActionScheduleLog.js', () => ({}));
 vi.mock('../services/maintenanceRun.js', () => ({}));

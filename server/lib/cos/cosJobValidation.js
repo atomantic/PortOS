@@ -161,15 +161,6 @@ export const triggerCosJobSchema = z.object({
 });
 
 // =============================================================================
-// COS DIGEST SCHEMAS
-// =============================================================================
-
-// weekId becomes the digest filename (`<weekId>.json`), so it must be exactly an ISO week id.
-export const generateWeeklyDigestSchema = z.object({
-  weekId: z.string().regex(/^\d{4}-W\d{2}$/, 'Invalid weekId format. Use YYYY-WXX (e.g., 2026-W02)').nullable().optional(),
-});
-
-// =============================================================================
 // QUICK TASK TEMPLATE SCHEMAS (#3089)
 // =============================================================================
 

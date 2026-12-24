@@ -141,6 +141,14 @@ export const RETIRED_FEATURES = Object.freeze([
     ]),
     tables: Object.freeze([]),
   }),
+  Object.freeze({
+    id: 'weekly-digest',
+    label: 'Weekly Digest',
+    retiredIn: 'v11.0.0',
+    description: 'Saved weekly Chief of Staff task summaries generated from past agent runs.',
+    dataDirs: Object.freeze(['cos/digests']),
+    tables: Object.freeze([]),
+  }),
 ]);
 
 export const RETIRED_FEATURE_IDS = Object.freeze(RETIRED_FEATURES.map(({ id }) => id));

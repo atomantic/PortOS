@@ -161,7 +161,6 @@ export const NAV_PRESENTATION = {
   '/cos/agents': { icon: Cpu },
   '/cos/dashboard': { icon: Gauge },
   '/cos/config': { icon: Settings },
-  '/cos/digest': { icon: Calendar },
   '/feature-agents': { icon: Wand2 },
   '/cos/learning': { icon: GraduationCap },
   '/cos/memory': { icon: Brain },

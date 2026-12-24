@@ -309,11 +309,20 @@ const RETIRED_POSTGRES_MIGRATIONS = [
   '483-merge-decision-classifier-usage.js',
 ];
 
+// Migrations whose target stores were all retired. 224 re-keyed
+// `data/cos/productivity.json` (removed by migration 393) and
+// `data/cos/digests/` (retired with the Weekly Digest feature), and was the
+// only remaining caller of `server/lib/isoWeek.js`.
+const RETIRED_FEATURE_MIGRATIONS = [
+  '224-iso-week-numbering-year-ids.js',
+];
+
 const RETIRED_MIGRATIONS = new Set([
   ...RETIRED_LOG_ONLY_STUBS,
   ...RETIRED_PROMPT_REPLACE_MIGRATIONS,
   ...RETIRED_SEED_AND_BUMP_MIGRATIONS,
   ...RETIRED_POSTGRES_MIGRATIONS,
+  ...RETIRED_FEATURE_MIGRATIONS,
 ]);
 
 // DB migrations deliberately retired from `server/scripts/db-migrations/`.

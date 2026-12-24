@@ -53,7 +53,6 @@ See [GOALS.md](./GOALS.md#core-goals) for the core goals and objectives.
 | FR-7 | The system MUST isolate each spawned agent's file writes in a per-agent worktree. | Must | Two concurrently running agents never write to the same working tree; `data/cos/worktrees/<agentId>` exists per agent. |
 | FR-8 | The system MUST learn provider/model-tier routing from task outcomes over time (self-tuning). | Must | Provider success-rate data observably shifts routing weight after a run of successes/failures for a given task type. |
 | FR-9 | The system MUST gate scheduled/autonomous jobs on user-configured pre-run conditions before executing. | Must | A job with a gate condition that evaluates false does not spawn an agent or fire an LLM call. |
-| FR-10 | The system SHOULD surface a weekly digest of CoS learning/insight trends. | Should | A digest artifact is generated on a recurring schedule summarizing task outcomes and recommendations. |
 
 ### Personal Knowledge Management (Brain & Memory)
 

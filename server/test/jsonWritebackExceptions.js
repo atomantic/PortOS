@@ -142,9 +142,5 @@ export const JSON_WRITEBACK_EXCEPTIONS = [
   {
     "key": "usage/usageReconciler.js :: metadataPath",
     "reason": "No failed-read write-back: null metadata skips marker persistence; accounting is owned by the usage ledger."
-  },
-  {
-    "key": "weeklyDigest.js :: path",
-    "reason": "Authoritative rebuild: generation replaces the target week from agent records; reads display or compare a previous week, not a write-back base."
   }
 ];

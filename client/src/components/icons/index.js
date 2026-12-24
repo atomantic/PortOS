@@ -34,7 +34,6 @@ export const AudioLines = createIcon(nodes.AudioLines);
 export const AudioWaveform = createIcon(nodes.AudioWaveform);
 export const BadgeCheck = createIcon(nodes.BadgeCheck);
 export const Ban = createIcon(nodes.Ban);
-export const BarChart2 = createIcon(nodes.ChartNoAxesColumn);
 export const BarChart3 = createIcon(nodes.ChartColumn);
 export const Beer = createIcon(nodes.Beer);
 export const Bell = createIcon(nodes.Bell);

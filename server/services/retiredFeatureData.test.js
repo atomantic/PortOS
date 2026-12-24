@@ -99,6 +99,24 @@ describe('retired feature data', () => {
     expect(db.query).not.toHaveBeenCalled();
   });
 
+  it('lists and removes saved Weekly Digest files without touching sibling CoS data', async () => {
+    writeData('cos/digests/2026-W14.json', '{"weekId":"2026-W14"}');
+    writeData('cos/state.json', '{}');
+    const db = fakeDb();
+
+    const { features } = await listRetiredFeatureData({ db });
+    expect(features.find(({ id }) => id === 'weekly-digest')).toMatchObject({
+      present: true,
+      dirs: [expect.objectContaining({ path: 'data/cos/digests', fileCount: 1 })],
+    });
+
+    expect(await removeRetiredFeatureData('weekly-digest', { db })).toEqual({
+      featureId: 'weekly-digest', dirsRemoved: 1, tablesDropped: 0, auditRowsRemoved: 0,
+    });
+    expect(existsSync(join(PATHS.data, 'cos/digests'))).toBe(false);
+    expect(existsSync(join(PATHS.data, 'cos/state.json'))).toBe(true);
+  });
+
   it('refuses an unknown feature id', async () => {
     await expect(removeRetiredFeatureData('settings', { db: fakeDb() })).rejects.toMatchObject({ status: 404 });
   });
