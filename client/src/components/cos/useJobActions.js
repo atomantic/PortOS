@@ -42,7 +42,8 @@ export function useJobActions({ applyMutation, refresh, noun = 'Job' }) {
       toast.dismiss(toastId);
       // Leave the ID unset so the shared toast layer can deduplicate socket errors.
       if (!err.toasted) toast.error(err.message);
-      if (err.code === 'JOB_EXECUTION_FAILED') refresh();
+      // Both changed what the page shows: a failed run is recorded, and a refused one stays queued.
+      if (err.code === 'JOB_EXECUTION_FAILED' || err.code === 'JOB_SPAWN_REFUSED') refresh();
     } finally {
       // Clear only this job's entry; others may still be in flight.
       inFlight.current.delete(jobId);

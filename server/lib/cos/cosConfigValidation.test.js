@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { cosConfigSchema } from './cosConfigValidation.js';
+import { mergeResourceGuard, normalizeResourceGuard } from './resourceGuardConfig.js';
 import { AVATAR_STYLE_IDS } from '../avatarStyles.js';
 
 describe('cosConfigSchema avatarStyle', () => {
@@ -17,5 +18,20 @@ describe('cosConfigSchema avatarStyle', () => {
     expect(cosConfigSchema.safeParse({ avatarStyle: 'not-a-style' }).success).toBe(false);
     expect(cosConfigSchema.safeParse({ avatarStyle: 'rigged-../secret' }).success).toBe(false);
     expect(cosConfigSchema.safeParse({ avatarStyle: 'rigged-' }).success).toBe(false);
+  });
+});
+
+describe('cosConfigSchema resourceGuard', () => {
+  it('accepts a partial change and rejects unknown fields and out-of-range limits', () => {
+    expect(cosConfigSchema.parse({ resourceGuard: { autoClearCaches: true } })).toEqual({ resourceGuard: { autoClearCaches: true } });
+    for (const resourceGuard of [{ minFreeGb: 0 }, { minFreeGb: 1.5 }, { paths: ['/example'] }]) {
+      expect(cosConfigSchema.safeParse({ resourceGuard }).success).toBe(false);
+    }
+  });
+
+  it('keeps clearing off for a missing or damaged setting, and merges one field at a time', () => {
+    expect(normalizeResourceGuard(undefined).autoClearCaches).toBe(false);
+    expect(normalizeResourceGuard({ autoClearCaches: 'yes', minFreeGb: 50 })).toMatchObject({ autoClearCaches: false, minFreeGb: 50 });
+    expect(mergeResourceGuard({ minFreeGb: 50 }, { autoClearCaches: true })).toEqual({ enabled: true, minFreeGb: 50, performanceAlerts: true, autoClearCaches: true });
   });
 });

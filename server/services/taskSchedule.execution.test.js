@@ -1321,7 +1321,7 @@ describe('taskSchedule', () => {
         // A burn that cleared the park would re-run a converged drain every time
         // its window opened, which is the opposite of "invoke this once".
         mockSchedule(parked())
-        expect(await applyOnDemandRunResets({ taskType: 'branch-reconcile', origin: ON_DEMAND_ORIGINS.QUOTA_BURN }, 'app-1')).toBe(false)
+        expect(await applyOnDemandRunResets({ taskType: 'branch-reconcile', origin: ON_DEMAND_ORIGINS.SCHEDULED_STEP }, 'app-1')).toBe(false)
         expect(writeFile).not.toHaveBeenCalled()
       })
 
@@ -1340,12 +1340,12 @@ describe('taskSchedule', () => {
       // `fileIssues` there, and the generator has to see it BEFORE it renders the
       // prompt (#6381).
       const burn = { family: 'grok', stepId: 'step-1', limitingResetAt: 1700000000000, overrides: { providerId: 'grok-tui', model: null, effort: null, params: { fileIssues: true } } }
-      const trigger = (options) => triggerOnDemandTask('security', null, { emit: false, origin: ON_DEMAND_ORIGINS.QUOTA_BURN, ...options })
+      const trigger = (options) => triggerOnDemandTask('security', null, { emit: false, origin: ON_DEMAND_ORIGINS.SCHEDULED_STEP, ...options })
 
       it('persists the burn provenance on the queued request', async () => {
         mockSchedule({ tasks: { security: { type: 'on-demand', enabled: true } } })
         const request = await trigger({ burn })
-        expect(request.origin).toBe(ON_DEMAND_ORIGINS.QUOTA_BURN)
+        expect(request.origin).toBe(ON_DEMAND_ORIGINS.SCHEDULED_STEP)
         expect(request.burn).toEqual(burn)
         // And it survives the write, so an engine draining it after a restart
         // still knows which family and step to credit.
@@ -1369,7 +1369,7 @@ describe('taskSchedule', () => {
         mockSchedule({ tasks: { security: { type: 'on-demand', enabled: false } } })
         expect((await trigger({ burn })).error).toMatch(/disabled/i)
         mockSchedule({ tasks: { security: { type: 'on-demand', enabled: true } } })
-        expect((await triggerOnDemandTask('not-a-task', null, { emit: false, origin: ON_DEMAND_ORIGINS.QUOTA_BURN, burn })).error)
+        expect((await triggerOnDemandTask('not-a-task', null, { emit: false, origin: ON_DEMAND_ORIGINS.SCHEDULED_STEP, burn })).error)
           .toMatch(/Unknown task type/)
       })
 
@@ -1381,7 +1381,7 @@ describe('taskSchedule', () => {
         })
         afterEach(() => vi.mocked(getTaskTypeInvocation).mockReset())
 
-        it.each([ON_DEMAND_ORIGINS.USER, ON_DEMAND_ORIGINS.QUOTA_BURN])(
+        it.each([ON_DEMAND_ORIGINS.USER, ON_DEMAND_ORIGINS.SCHEDULED_STEP])(
           'refuses a %s request for a task another automation owns',
           async (origin) => {
             mockSchedule({ tasks: { security: { type: 'on-demand', enabled: true } } })

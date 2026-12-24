@@ -17,7 +17,7 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals());
 
 function mountRenderJob(overrides = {}) {
-  const options = { projectId: 'timeline-1', hasSegments: true, flushForRender: vi.fn().mockResolvedValue(true), navigate: vi.fn(), ...overrides };
+  const options = { projectId: 'timeline-1', project: { id: 'timeline-1' }, hasSegments: true, flushForRender: vi.fn().mockResolvedValue(true), ...overrides };
   return { ...renderHook(() => useTimelineRenderJob(options)), ...options };
 }
 
@@ -41,9 +41,10 @@ it('names an effect the render played as a plain cut when it completes', async (
   expect(toast).toHaveBeenCalledWith('Segment 1: the dissolve into segment 2 plays as a cut.', { duration: 10000 });
 });
 
-it('tracks progress, navigates on completion, and accepts a second render after a terminal frame', async () => {
+it('tracks progress, offers the finished video, and accepts a second render after a terminal frame', async () => {
   renderTimelineProject.mockResolvedValueOnce({ jobId: 'job-1' }).mockResolvedValueOnce({ jobId: 'job-2' });
-  const { result, navigate } = mountRenderJob();
+  const { result } = mountRenderJob();
+  expect(result.current.lastRender).toBeNull();
 
   await act(() => result.current.handleRender());
   const first = lastEventSource();
@@ -54,14 +55,53 @@ it('tracks progress, navigates on completion, and accepts a second render after 
   expect(first.closed).toBe(true);
   expect(result.current.renderJobId).toBeNull();
   expect(result.current.renderProgress).toBe(0);
-  expect(navigate).toHaveBeenCalledExactlyOnceWith('/media/history?preview=' + encodeURIComponent('video:new-clip'));
+  expect(result.current.lastRender).toEqual({ historyId: 'new-clip', at: expect.any(String) });
 
   await act(() => result.current.handleRender());
   expect(result.current.renderJobId).toBe('job-2');
-  expect(navigate).toHaveBeenCalledOnce();
   act(() => lastEventSource().fail());
   expect(result.current.renderJobId).toBeNull();
   expect(toast.error).toHaveBeenCalledWith('Lost connection to render — check Media History');
+});
+
+it('picks up the running render when the user returns, and the last one when it ended meanwhile', async () => {
+  const lastRender = { historyId: 'earlier', at: '2026-01-01T00:00:00.000Z' };
+  const returned = mountRenderJob({ project: { id: 'timeline-1', activeRenderJobId: 'running', lastRender } });
+  expect(returned.result.current.renderJobId).toBe('running');
+  expect(lastEventSource().url).toBe('/api/video-timeline/running/events');
+  act(() => lastEventSource().emit({ type: 'progress', progress: 0.7 }));
+  expect(returned.result.current.renderProgress).toBe(0.7);
+  await act(() => returned.result.current.handleCancel());
+  expect(cancelTimelineRender).toHaveBeenCalledWith('running', expect.anything());
+  expect(renderTimelineProject).not.toHaveBeenCalled();
+
+  MockEventSource.reset();
+  const late = mountRenderJob({ project: { id: 'timeline-1', lastRender } });
+  expect(late.result.current).toMatchObject({ renderJobId: null, lastRender });
+  expect(MockEventSource.instances).toHaveLength(0);
+});
+
+it('asks before it renders an unchanged cut again', async () => {
+  const lastRender = { historyId: 'done', at: '2026-01-01T00:00:00.000Z' };
+  renderTimelineProject.mockRejectedValueOnce(Object.assign(new Error('Unchanged'), { code: 'RENDER_UNCHANGED', context: { lastRender } }))
+    .mockResolvedValueOnce({ jobId: 'job-2' });
+  const { result } = mountRenderJob();
+  await act(() => result.current.handleRender());
+  expect(result.current).toMatchObject({ unchanged: true, lastRender, renderJobId: null });
+  expect(toast.error).not.toHaveBeenCalled();
+  await act(() => result.current.handleRender({ again: true }));
+  expect(renderTimelineProject.mock.calls.map(([, body]) => body)).toEqual([{ again: false }, { again: true }]);
+  expect(result.current).toMatchObject({ unchanged: false, renderJobId: 'job-2' });
+});
+
+it('drops the question about an unchanged cut when an edit is saved', async () => {
+  renderTimelineProject.mockRejectedValueOnce(Object.assign(new Error('Unchanged'), { code: 'RENDER_UNCHANGED', context: { lastRender: { historyId: 'done', at: '2026-01-01T00:00:00.000Z' } } }));
+  const options = { projectId: 'timeline-1', project: { id: 'timeline-1', updatedAt: 'one' }, hasSegments: true, flushForRender: async () => true };
+  const { result, rerender } = renderHook((props) => useTimelineRenderJob(props), { initialProps: options });
+  await act(() => result.current.handleRender());
+  expect(result.current.unchanged).toBe(true);
+  rerender({ ...options, project: { id: 'timeline-1', updatedAt: 'two' } });
+  expect(result.current.unchanged).toBe(false);
 });
 
 it('reattaches to an existing render and lets the stream settle a cancel race', async () => {
@@ -69,7 +109,7 @@ it('reattaches to an existing render and lets the stream settle a cancel race', 
     code: 'RENDER_IN_PROGRESS', context: { jobId: 'existing' },
   }));
   cancelTimelineRender.mockRejectedValue(Object.assign(new Error('Finished'), { code: 'ALREADY_TERMINAL' }));
-  const { result, navigate } = mountRenderJob();
+  const { result } = mountRenderJob();
   await act(() => result.current.handleRender());
   expect(result.current.renderJobId).toBe('existing');
 
@@ -85,7 +125,6 @@ it('reattaches to an existing render and lets the stream settle a cancel race', 
   expect(result.current.renderJobId).toBeNull();
   expect(result.current.canceling).toBe(false);
   expect(toast).toHaveBeenCalledWith('Render cancelled');
-  expect(navigate).not.toHaveBeenCalled();
 });
 
 it('reports missing clips and assets without opening a stream', async () => {

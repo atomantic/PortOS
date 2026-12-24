@@ -221,7 +221,7 @@ describe('useTimelineProjectData', () => {
     expect(getTimelineProject).toHaveBeenCalledTimes(1);
 
     const [message, undo] = showBoardUndoToast.mock.lastCall;
-    expect(message).toBe('Block removed');
+    expect(message).toBe('Clip removed');
     await act(async () => { expect(await undo()).toBe(true); });
     expect(result.current.selected._key).toBe(key);
     // Render stays refused while the conflict is unresolved; Retry resends the restored lanes.

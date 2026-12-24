@@ -46,6 +46,7 @@ vi.mock('./completionHook.js', () => ({
 // loads that module's whole real dependency graph on the first test that
 // reaches the orphan-cancel path — ~8s here in isolation, and past the 30s
 // timeout once the full suite is competing for CPU.
+vi.mock('../videoGen/history.js', () => ({ getHistoryItem: async (id) => ({ id, numFrames: 362, fps: 24 }) }));
 vi.mock('./planAdvance.js', () => ({
   advanceAfterPlanStepSettled: (...args) => mockAdvancePlanStep(...args),
 }));
@@ -299,7 +300,7 @@ describe('recoverInFlightProjects', () => {
 
   it.each([
     ['blocks a plan step whose paid render was interrupted', { status: 'failed', error: 'interrupted by restart', params: { mode: 'fal' } }, { status: 'blocked' }],
-    ['finishes a plan step whose paid render completed', { status: 'completed', params: { mode: 'fal' } }, { status: 'done', result: { jobId: 'job-1' } }],
+    ['finishes a plan step whose paid render completed', { kind: 'video', status: 'completed', params: { mode: 'fal' } }, { status: 'done', result: { jobId: 'job-1', durationSeconds: 362 / 24 } }],
     ['runs a plan step again when its render was local', { status: 'failed', error: 'interrupted by restart', params: { mode: 'text' } }, { status: 'pending' }],
   ])('%s (#25880)', async (_label, job, patch) => {
     mockListProjects.mockResolvedValue([

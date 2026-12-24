@@ -13,8 +13,7 @@ import { MUSIC_VIDEO_AUTOMATION_TOOLS, automationDraftFrom, automationFromDraft 
 import { PRODUCTION_MEDIUM_OPTIONS, normalizeProductionMedium } from '../../../../server/lib/musicVideo/musicVideoProductionMedium.js';
 import { musicVideoMediaMode } from '../../../../server/lib/musicVideo/musicVideoMediaPolicy.js';
 import { formatUsd } from '../../lib/formatters.js';
-import { finishedOutsideBlocker } from '../../../../server/lib/musicVideo/musicVideoFinishedOutside.js';
-import { setMusicVideoCompletion, setMusicVideoFinishedOutside, setMusicVideoLibraryArchive } from '../../services/apiMusicVideo.js';
+import { setMusicVideoCompletion, setMusicVideoLibraryArchive } from '../../services/apiMusicVideo.js';
 import { musicVideoCompletionBlocker, musicVideoCompletionMark } from '../../../../server/lib/musicVideo/musicVideoCompletion.js';
 import { isMusicVideoCompleted } from '../../../../server/lib/musicVideo/musicVideoSummary.js';
 
@@ -29,28 +28,13 @@ const headCls = 'pt-1.5 text-xs font-medium text-port-text-muted';
  * the media the design may use (code / images / video), the render style, the
  * image and video services, and, for an autopilot project, the tools the
  * autopilot may spend on and its Cast & Sets check-in. Every change saves to the
- * project through the same paths the Shots step's controls use. A project made
- * elsewhere can be marked finished outside PortOS, so Song through Shots stop
- * asking for approvals that were never given here (`onProjectUpdated` gets the
- * saved record). The director can also call the video complete, or put it back in
- * progress, whatever its final render's evidence says.
+ * project through the same paths the Shots step's controls use. The director can
+ * also call the video complete, or put it back in progress, whatever its final
+ * render's evidence says (`onProjectUpdated` gets the saved record).
  */
 export default function ProjectOptionsPanel({
   project, videoSettings, generatingVideos = false, onMediaMode, onRenderStyle, onProductionMedium, onSaveAutomation, onSavePolicy, onProjectUpdated,
 }) {
-  // The stored marker, even while it does not count (no final render yet), so it can still be cleared.
-  const external = project.finishedOutside?.markedAt ? project.finishedOutside : null;
-  const outsideBlocker = external ? null : finishedOutsideBlocker(project);
-  const [outsideNote, setOutsideNote] = useState('');
-  const [outsideSaving, setOutsideSaving] = useState(false);
-  const toggleFinishedOutside = () => {
-    if (outsideSaving) return;
-    setOutsideSaving(true);
-    setMusicVideoFinishedOutside(project.id, { finished: !external, note: outsideNote.trim() || undefined })
-      .then((next) => { setOutsideNote(''); onProjectUpdated?.(next); })
-      .catch(() => {}) // request() already toasted
-      .finally(() => setOutsideSaving(false));
-  };
   const completionMark = musicVideoCompletionMark(project);
   const completionValue = completionMark?.state || 'auto';
   // What the final render's evidence says on its own, for the Automatic choice.
@@ -225,34 +209,6 @@ export default function ProjectOptionsPanel({
         <div className="flex min-w-0 flex-wrap items-center gap-2">
           <PlateReviewerSetting project={project} onProjectUpdated={onProjectUpdated} />
           <span className="text-xs text-port-text-muted">The vision model a frame take's Check button uses.</span>
-        </div>
-      </div>
-      <div className={rowCls}>
-        <span className={headCls}>Finished outside PortOS</span>
-        <div className="flex min-w-0 flex-wrap items-center gap-2">
-          {!outsideBlocker && <ToggleChip
-            id="mv-setup-finished-outside"
-            label={external ? 'Marked finished' : 'Mark finished'}
-            hint="Song, Look, Storyboard and Shots count as done; Final render and Publish still need the real render and posts"
-            checked={!!external}
-            onToggle={toggleFinishedOutside}
-          />}
-          {!external && !outsideBlocker && (
-            <input
-              type="text"
-              aria-label="Where it was made (optional)"
-              placeholder="Where it was made (optional)"
-              maxLength={500}
-              value={outsideNote}
-              onChange={(e) => setOutsideNote(e.target.value)}
-              className="min-h-[44px] min-w-0 flex-1 rounded border border-port-border bg-port-bg px-2 py-1.5 text-sm pointer-fine:sm:min-h-0"
-            />
-          )}
-          <p className="w-full text-xs text-port-text-muted">
-            {outsideBlocker || (external
-              ? `Marked ${new Date(external.markedAt).toLocaleDateString()}${external.note ? `: ${external.note}` : ''}. No approval is recorded; unmark to bring the step checks back.`
-              : 'For a video made elsewhere: Song through Shots count as done without recording approvals. Final render and Publish still need the real render and posts.')}
-          </p>
         </div>
       </div>
       {automation && (

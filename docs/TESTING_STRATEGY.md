@@ -35,6 +35,7 @@ Accordingly, PortOS optimizes for:
    - Do **not** block PRs on stylistic/organizational ratchets (such as `flatDirectorySprawl` or class-string UI/a11y conventions) or on ephemeral CI `test temp leak guard` exits in throwaway containers; enforce those on `schedule` or via `npm run audit:health`.
 5. **No re-escalation of ordinary feature PRs or client-only edits to full-repo CI.**
    - Colocated test files do not count toward `MAX_CHANGED_CODE_FILES`, and no application source runs every test, however many files import it. That includes `client/src/App.jsx`, `server/index.js` and `server/lib/schemaVersions.js`.
+   - A file known only by name (Python under `scripts/` or `server/`, a `.sh`, `.ps1` or `.cmd` script, a `.githooks/` file, `.env.example`) runs the tests that name it, and the full suite only when none does. Gate-tooling suites do not count, because they name paths as planner fixtures. `docker/` and `scripts/ci-*.sh` are not covered by this rule.
    - A manifest, build, lint or test configuration change runs only its own workspace's suite when the whole pull request is inside that workspace. An edit in `server/lib/` still runs both suites, because the client imports those files.
    - Weekly Dependabot npm updates are grouped per workspace in `.github/dependabot.yml` to avoid repeated back-to-back lockfile cache and test-memo invalidations.
 6. **Retire low-value / brittle tests rather than preserving test count.**

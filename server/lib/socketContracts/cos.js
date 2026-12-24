@@ -266,6 +266,14 @@ export const COS_SOCKET_CONTRACTS = {
       properties: { metrics: { type: 'object' }, issues: { type: 'array', items: { type: 'object' } } },
     },
   },
+  'cos:space-recovery:changed': {
+    direction: 'server-to-client',
+    summary: 'The free-space level or the list of recoverable storage changed; reread space recovery.',
+    payloadSchema: {
+      type: 'object', required: ['level'],
+      properties: { level: { type: ['string', 'null'], enum: ['ok', 'low', 'critical', null] } },
+    },
+  },
   'cos:feature-agent:status': {
     direction: 'server-to-client',
     summary: 'A feature agent was created, updated, activated, paused, stopped or deleted.',

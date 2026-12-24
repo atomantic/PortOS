@@ -6,7 +6,7 @@ import useMounted from '../../hooks/useMounted';
 import { useSingleFlight } from '../../hooks/useSingleFlight';
 import useVideoAudioTrackLimit from '../../hooks/useVideoAudioTrackLimit.js';
 import { audioTrackLimitMessage } from '../../../../server/lib/video/videoTimelineConstraints.js';
-import { keepTrackTake, removeTrackTake, selectTrackTake, soundtrackTrackKey, takeLimitReason } from '../../lib/filmScript.js';
+import { keepTrackTake, removeTrackTake, selectTrackTake, soundtrackTrackKey, splitFollowPiece, takeLimitReason } from '../../lib/filmScript.js';
 import { renderFilmVoiceLines, saveWritersRoomSoundtrack } from '../../services/apiFilm';
 import { uploadMusicLibraryFile } from '../../services/apiTracks';
 import toast from '../ui/Toast';
@@ -247,6 +247,12 @@ export default function useFilmSoundtrack({ work, plan, onChange, onConflict, on
     clearOverrun,
     // `key` is a track's role, or a cue's id.
     patch: (key, fields) => update((tracks) => tracks.map((track) => (soundtrackTrackKey(track) === key ? { ...track, ...fields } : track))),
+    // `shot` and `entry` are the split shot and its finishing as they were; a track that follows shots keeps sounding across the new cut.
+    splitShot: (shot, entry, split) => {
+      if (tracks.some((track) => track.followShots)) {
+        update((list) => list.map((track) => (track.followShots ? { ...track, followShots: splitFollowPiece(track.followShots, shot, entry, split) } : track)));
+      }
+    },
     remove: (key) => update((tracks) => tracks.filter((track) => soundtrackTrackKey(track) !== key)),
     canAddCue: !limitReason && !tracks.some((track) => track.role === 'master'),
   };
