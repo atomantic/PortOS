@@ -17,7 +17,6 @@ import { inputImageCap, localModelSupportsReferences, referenceImageCap, selectL
 import { applyImageVisualProfile, imageVisualProfileRevision } from './visualProfile.js';
 import { captureCanonImages, captureRequestImage } from '../fableLoom/requestInputs.js';
 
-const DEFAULT_CANON_REFERENCE_BUDGET = 4;
 export const fableLoomMultipartUnsupported = () => new ServerError(
   'FableLoom scene renders accept gallery images, not file uploads. Upload the image to the gallery first.',
   { status: 400, code: 'FABLELOOM_MULTIPART_UNSUPPORTED' },
@@ -47,6 +46,27 @@ async function prepareFableLoomScene(params) {
   }
 }
 
+/**
+ * What one image backend takes for a FableLoom scene: the only place that works out how many canon pictures
+ * fit. That is the provider's or model's own limit, less the init image and the references that the request
+ * brings itself. The scene button, the batch and the production plan all ask here.
+ */
+export function fableLoomImageBackend({
+  mode, localModel = null, cloudModel = null, peerRouted = false, initCount = 0, requestReferenceCount = 0,
+}) {
+  const model = localModel
+    ? { ...localModel, loraCompatKey: loraCompatKey(localModel) }
+    : (cloudModel ? { id: cloudModel } : null);
+  const providerMode = peerRouted ? 'federated' : mode;
+  const referenceLimit = referenceImageCap({ peerRouted, mode, localModel, fableLoom: true, cloudModel });
+  const inputLimit = inputImageCap({ peerRouted, mode, localModel, cloudModel });
+  const inputBudget = Math.max(0, Math.min(referenceLimit, inputLimit ?? referenceLimit) - initCount - requestReferenceCount);
+  return {
+    model, providerMode,
+    capability: fableLoomImageCapabilities({ mode: providerMode, model, inputBudget }),
+  };
+}
+
 function resolveFableLoomBackend(params, mode, settings) {
   const peerRouted = Boolean(params.mediaProviderPeerId);
   const selected = !peerRouted && mode === IMAGE_GEN_MODE.LOCAL
@@ -63,19 +83,13 @@ function resolveFableLoomBackend(params, mode, settings) {
   const cloud = selected ? null : resolveCloudProviderConfig(settings, mode, {
     model: params.cloudModel, modelIsShippedDefault: params.cloudModelIsShippedDefault,
   });
-  const model = selected
-    ? { ...selected, loraCompatKey: loraCompatKey(selected) }
-    : (cloud ? { id: cloud.modelId } : null);
-  const providerMode = peerRouted ? 'federated' : mode;
-  const referenceLimit = referenceImageCap({ peerRouted, mode, localModel: selected, fableLoom: true, cloudModel: cloud?.modelId });
-  const inputLimit = inputImageCap({ peerRouted, mode, localModel: selected, cloudModel: cloud?.modelId });
-  const initCount = Number(Boolean(params.initImagePath));
-  // Cloud providers get the default canon budget. Local canon can use the
-  // selected runner's expanded capacity, subject to any combined input cap.
-  const canonLimit = selected ? referenceLimit : Math.min(DEFAULT_CANON_REFERENCE_BUDGET, referenceLimit);
-  const inputBudget = Math.max(0, Math.min(canonLimit, inputLimit ?? canonLimit) - initCount);
-  const capability = fableLoomImageCapabilities({ mode: providerMode, model, inputBudget });
-  return { selected, model, providerMode, referenceLimit, inputLimit, initCount, capability };
+  return {
+    selected,
+    ...fableLoomImageBackend({
+      mode, localModel: selected, cloudModel: cloud?.modelId, peerRouted,
+      initCount: Number(Boolean(params.initImagePath)), requestReferenceCount: params.referenceImagePaths?.length || 0,
+    }),
+  };
 }
 
 function validateFableLoomAdapters(params, compiled, capability) {
@@ -126,13 +140,10 @@ async function captureFableLoomAdapters(compiled, { requestFilenames, requestPat
   };
 }
 
-function validateFableLoomBackendInputs(params, compiled, { selected, providerMode, referenceLimit, inputLimit, initCount }, adapterCount) {
+function validateFableLoomBackendInputs(params, compiled, { selected, providerMode }, adapterCount) {
   const requestReferences = params.referenceImagePaths || [];
   const requestStrengths = params.referenceImageStrengths || [];
   const referenceCount = compiled.referenceImagePaths.length + requestReferences.length;
-  if (referenceCount > referenceLimit || (inputLimit != null && referenceCount + initCount > inputLimit)) {
-    throw new ServerError(`FableLoom canon and the request need ${referenceCount} reference images${params.initImagePath ? ' plus an init image' : ''}, exceeding this backend's limit. Remove a reference or choose another backend.`, { status: 400, code: 'FABLELOOM_INPUT_BUDGET_EXCEEDED' });
-  }
   if (requestStrengths.some(strength => strength !== 1) && (providerMode !== IMAGE_GEN_MODE.LOCAL || !isFlux2(selected))) {
     throw new ServerError('This backend cannot apply per-reference strengths. Use full strength or choose FLUX.2.', { status: 400, code: 'FABLELOOM_REFERENCE_STRENGTH_UNSUPPORTED' });
   }

@@ -205,7 +205,8 @@ describe('Image Gen Routes', () => {
       expect(preview.body.promptAdditions).toContainEqual(expect.objectContaining({ label: 'Visual exclusions', text: expect.stringContaining('wrong face') }));
       expect(params.prompt).toContain('wrong face');
       expect(params.visualConditioning.compiledNegativePrompt).toBe('');
-      expect(params.visualConditioning.capability.referenceBudget).toBe(referenceCap);
+      // The request's own references take their places first.
+      expect(params.visualConditioning.capability.referenceBudget).toBe(referenceCap - body.referenceImageFiles.length);
 
       const { assertFlux3Inputs } = await import('../services/imageGen/flux3Runtime.js');
       const { assertMinimaxH3ImageInputs } = await import('../services/imageGen/minimaxH3ImageRuntime.js');
@@ -214,12 +215,14 @@ describe('Image Gen Routes', () => {
 
       getSettings.mockResolvedValueOnce(settings);
       const overflow = await request(app).post('/api/image-gen/generate').send({ ...body, referenceImageFiles: references });
-      expect([overflow.status, overflow.body.code]).toEqual([400, 'FABLELOOM_INPUT_BUDGET_EXCEEDED']);
+      expect(overflow.status).toBe(200);
+      expect(mediaJobQueue.enqueueJob.mock.calls.at(-1)[0].params.referenceImagePaths.map(path => basename(path)))
+        .toEqual([...canonNames.slice(0, -1), ...references]);
 
       getSettings.mockResolvedValueOnce(settings);
       const negative = await request(app).post('/api/image-gen/prompt-preview').send({ ...body, negativePrompt: 'blur' });
       expect([negative.status, negative.body.code]).toEqual([400, inputError]);
-      expect(mediaJobQueue.enqueueJob).toHaveBeenCalledOnce();
+      expect(mediaJobQueue.enqueueJob).toHaveBeenCalledTimes(2);
     });
 
     it('validates final scene dimensions and compiled inputs on both HTTP entry points', async () => {
@@ -264,7 +267,7 @@ describe('Image Gen Routes', () => {
     });
 
     it.each([
-      ['reference budget', 'agy', { referenceImageFiles: ['example-hall.png'] }, 'FABLELOOM_INPUT_BUDGET_EXCEEDED'],
+      ['request references that leave no room for the character', 'agy', { referenceImageFiles: Array(3).fill('example-hall.png') }, 'FABLELOOM_CANON_CONDITIONING_UNAVAILABLE', 409],
       ['unsupported adapter', 'codex', { loraFilenames: ['example.safetensors'] }, 'FABLELOOM_LORA_UNSUPPORTED'],
       ['quantized adapter and references', 'local', { modelId: 'flux2-klein-9b', loraFilenames: ['example.safetensors'] }, 'FABLELOOM_INPUTS_INCOMPATIBLE'],
       ['adapter budget', 'local', { modelId: 'flux2-klein-9b-bf16', loraFilenames: Array.from({ length: 8 }, (_, i) => `example-${i}.safetensors`), loraPaths: ['/example/other.safetensors'] }, 'FABLELOOM_LORA_BUDGET_EXCEEDED'],
@@ -273,7 +276,7 @@ describe('Image Gen Routes', () => {
       ['orphan adapter scale', 'local', { modelId: 'flux2-klein-9b-bf16', loraScales: [0.5] }, 'FABLELOOM_LORA_SCALE_MISMATCH'],
       ['unsupported reference strength', 'codex', { referenceImageFiles: ['example-hall.png'], referenceStrengths: [0.4] }, 'FABLELOOM_REFERENCE_STRENGTH_UNSUPPORTED'],
       ['orphan reference strength', 'codex', { referenceStrengths: [0.4] }, 'FABLELOOM_REFERENCE_STRENGTH_MISMATCH'],
-    ])('refuses %s in both preview and submission without queueing', async (_label, mode, extra, code) => {
+    ])('refuses %s in both preview and submission without queueing', async (_label, mode, extra, code, status = 400) => {
       await fileUtils.ensureDir(fileUtils.PATHS.loras);
       await writeFile(pathJoin(fileUtils.PATHS.loras, 'example.safetensors'), 'synthetic adapter');
       if (_label === 'duplicate adapter') canonLoras = [{ filename: 'example.safetensors', scale: 0.75, character: { entryId: 'example-character' } }];
@@ -286,7 +289,7 @@ describe('Image Gen Routes', () => {
       getSettings.mockResolvedValueOnce(settings);
       const submit = await request(app).post('/api/image-gen/generate').send(body);
       expect([preview.status, preview.body.code, preview.body.error]).toEqual([submit.status, submit.body.code, submit.body.error]);
-      expect(preview.status).toBe(400);
+      expect(preview.status).toBe(status);
       expect(preview.body.code).toBe(code);
       expect(mediaJobQueue.enqueueJob).not.toHaveBeenCalled();
     });

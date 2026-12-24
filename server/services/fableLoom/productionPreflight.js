@@ -4,6 +4,7 @@ import { ServerError } from '../../lib/errorHandler.js';
 import { GENERATION_MODE_LABELS } from '../../lib/generationModes.js';
 import { getImageModels } from '../../lib/mediaModels.js';
 import { selectLocalImageModelFromSettings } from '../imageGen/prepareParams.js';
+import { fableLoomImageBackend } from '../imageGen/fableLoomParams.js';
 import { readImageSidecar } from '../imageGen/local.js';
 import { IMAGE_GEN_MODE } from '../imageGen/modes.js';
 import { resolveRenderTargetConfig } from '../imageGen/cloudProviderConfig.js';
@@ -29,7 +30,6 @@ import { analyzeSeriesStoryOutlines } from '../../lib/fableLoom/fableLoomOutline
 import { findLoomUniverse } from './linkedRecords.js';
 import { listVoiceProfiles } from '../voice/profiles.js';
 import { getLoom, findEpisode } from './records.js';
-import { fableLoomImageCapabilities } from './visualConditioning.js';
 import {
   RENDER_NEEDS_INPUT_IMAGES,
   finishedRendersSaved,
@@ -148,15 +148,20 @@ function imageEnvironmentIssues(render, settings) {
   return issues;
 }
 
-/** The name of the run's image provider when it cannot keep several characters of a locked scene apart, or null. */
-function soloImageProvider(render, settings) {
+/** The run's image provider as `{ name, capability }`, or null when no local model is there to ask. */
+function imageProvider(render, settings) {
   const mode = resolveImageBackend(settings, render);
-  const model = mode === IMAGE_GEN_MODE.LOCAL
+  const localModel = mode === IMAGE_GEN_MODE.LOCAL
     ? selectLocalImageModelFromSettings(settings, render.imageModel || undefined)
     : null;
-  if (mode === IMAGE_GEN_MODE.LOCAL && !model) return null;
-  if (fableLoomImageCapabilities({ mode, model }).multiCharacterPreservation) return null;
-  return model?.name || GENERATION_MODE_LABELS[mode] || mode;
+  if (mode === IMAGE_GEN_MODE.LOCAL && !localModel) return null;
+  const { cloud } = resolveRenderTargetConfig(settings, RENDER_TARGET.FABLELOOM_PRODUCTION, {
+    mode, needsInputImages: RENDER_NEEDS_INPUT_IMAGES,
+  });
+  return {
+    name: localModel?.name || GENERATION_MODE_LABELS[mode] || mode,
+    capability: fableLoomImageBackend({ mode, localModel, cloudModel: cloud?.modelId }).capability,
+  };
 }
 
 /** Why the plan's video backend or local model cannot run here. Only a batch that renders video is blocked by these. */
@@ -213,7 +218,7 @@ export async function planEpisodeProduction(loomId, episodeId, options = {}) {
   // A format change can ask for new images, so both rules run again.
   blockUnrenderableImages(plan.plannedAssets, {
     loom, nodes: episode.nodes || [], universe,
-    soloProvider: imageIssues.length ? null : soloImageProvider(render, settings),
+    provider: imageIssues.length ? null : imageProvider(render, settings),
   });
   holdClipsForApproval(plan.plannedAssets, episode.nodes || []);
   for (const asset of plan.plannedAssets) {
