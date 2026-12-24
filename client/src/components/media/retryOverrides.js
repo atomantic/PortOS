@@ -3,7 +3,7 @@
 // model-compatibility reconciliation the video form applies when its model
 // (or the async model catalog) changes. Kept free of React so the diffing is
 // unit-testable without rendering the form.
-import { IMAGE_GEN_MODE, supportsCloudModelOverride } from '../../lib/imageGenBackends';
+import { IMAGE_GEN_MODE, isCloudCliMode, supportsCloudModelOverride } from '../../lib/imageGenBackends';
 import { isConfiguredDefaultModel } from '../../lib/providers/providerModels';
 import { isDefaultA2vLoraStages } from '../../lib/videoLoraStages';
 import {
@@ -160,13 +160,13 @@ export function buildVideoRetryOverrides(draft, p, context) {
 export const EFFORT_DEFAULT_OPTION = 'default';
 
 // Which wire key the image retry editor's model control writes, or null when the
-// backend has none (Grok runs on a fixed xAI backend). Codex, Agy and every other
+// backend has none (Grok, Gemini and an External server). Codex, Agy and every other
 // CLI/cloud backend that takes a model carry it on `params.model`; a local job
 // carries a registry id on `params.modelId`. Editing the wrong key would change a
 // field the backend never reads and leave its real model unchangeable.
 export function imageRetryModelKey(mode) {
   if (supportsCloudModelOverride(mode)) return 'model';
-  if (mode === IMAGE_GEN_MODE.GROK) return null;
+  if (isCloudCliMode(mode) || mode === IMAGE_GEN_MODE.EXTERNAL) return null;
   return 'modelId';
 }
 

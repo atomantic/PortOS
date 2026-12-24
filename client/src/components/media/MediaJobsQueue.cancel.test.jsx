@@ -584,6 +584,16 @@ describe('MediaJobsQueue — video render lanes', () => {
     expect(screen.queryByText(/local \//)).not.toBeInTheDocument();
   });
 
+  it('badges an External render as external', async () => {
+    listQueueMediaJobs.mockResolvedValue([{
+      id: 'external00001', kind: 'image', status: 'running', executionLane: 'cloud', queuedAt: '2026-06-19T10:00:00Z',
+      params: { prompt: 'an invented still', mode: 'external' },
+    }]);
+    render(<MediaJobsQueue kind="image" />);
+    const row = (await screen.findByText('external')).parentElement;
+    expect(row).toHaveTextContent('· image · External');
+  });
+
   it('derives the lane from mode + renderer when the response predates executionLane', async () => {
     // A rebuilt bundle can be served briefly by a server process that has not
     // restarted onto the new projection yet; the queue must not fall back to
