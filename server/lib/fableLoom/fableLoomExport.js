@@ -59,10 +59,7 @@ export function inspectFableLoomExport(loom, episodes, universe) {
       }
       ids.add(node.id);
     }
-    const reachable = computeGraphLayers(episode).depthById;
-    const ready = inspectEpisodeProductionReadiness({
-      ...episode, nodes: episode.nodes.filter(n => reachable.has(n.id)),
-    }, { loom, universe });
+    const ready = inspectEpisodeProductionReadiness(episode, { loom, universe });
     for (const [nodeId, result] of Object.entries(ready.nodeResults)) {
       findings.push(...result.findings.map(issue => ({ ...issue, gate: 'production', episodeId: episode.id, nodeId })));
     }

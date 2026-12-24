@@ -388,6 +388,9 @@ describe('inspectNodeProductionReadiness & inspectEpisodeProductionReadiness', (
       ],
     };
 
+    // No path leads to this scene, so nobody will hear its missing character.
+    episode.startNodeId = 'node-1';
+    episode.nodes.push({ id: 'cut-off', interactionWindow: { enabled: true } });
     const epRes = inspectEpisodeProductionReadiness(episode, { universe });
     expect(epRes.ready).toBe(true);
     expect(epRes.totalErrors).toBe(0);
