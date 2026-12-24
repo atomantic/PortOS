@@ -11,7 +11,7 @@ export default function FilmTakeDelete({ take, workId, shotId, inUse, onDelete, 
   const busy = deleting === take.filename;
   const remove = (options) => {
     setDeleting(take.filename);
-    Promise.resolve(onDelete(take, options)).finally(() => setDeleting(null));
+    options.then((settled) => onDelete(take, settled)).finally(() => setDeleting(null));
   };
   return (
     <>

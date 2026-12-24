@@ -7,8 +7,8 @@ import MediaDeleteConfirm from './MediaDeleteConfirm.jsx';
 /**
  * The question behind a shot take's Delete, for Film and Music Video. It reads where the file is used when it opens, and
  * warns without blocking: `inUse` says this shot uses the take now, and any other place is listed. `isOwnUse(usage)`
- * leaves out the shot's own listing. `onDelete({ force })` gets `force` only when the person saw a use, or that the uses
- * could not be read, so a use added since still stops the delete.
+ * leaves out the shot's own listing. `onDelete(options)` gets a promise for `{ force }`: the uses are read again on the
+ * click, and `force` holds only while the person has seen every one, so a use added since still stops the delete.
  */
 export default function TakeDeleteConfirm({ kind, assetId, name, inUse = false, isOwnUse, onDelete, onCancel }) {
   const [found, setFound] = useState(null);
@@ -23,6 +23,12 @@ export default function TakeDeleteConfirm({ kind, assetId, name, inUse = false, 
       .then((usages) => { if (active) setFound(usages); });
     return () => { active = false; };
   }, [key]);
+  const forceSeenUses = async () => {
+    if (!found.length) return { force: false };
+    const seen = new Set(found.map((usage) => JSON.stringify(usage)));
+    const now = await lookupMediaUsages([key], { silent: true }).then(({ items }) => items[key] ?? []).catch(() => null);
+    return { force: now !== null && now.every((usage) => seen.has(JSON.stringify(usage))) };
+  };
   // A long strip of takes can leave the question below the fold.
   useEffect(() => { ref.current.scrollIntoView?.({ block: 'nearest' }); }, [found]);
   return (
@@ -31,10 +37,10 @@ export default function TakeDeleteConfirm({ kind, assetId, name, inUse = false, 
       {found === null ? <InlineStatus className="text-port-text-muted">Checking where it is used…</InlineStatus>
         : found === 'unread' ? (
           <InlineConfirmRow question="PortOS could not check where else this file is used. Delete it anyway?" confirmText="Delete anyway"
-            onConfirm={() => { onCancel(); onDelete({ force: true }); }} onCancel={onCancel} />
+            onConfirm={() => { onCancel(); onDelete(Promise.resolve({ force: true })); }} onCancel={onCancel} />
         ) : (
           <MediaDeleteConfirm item={{ kind }} usages={found.filter((usage) => !isOwnUse(usage))}
-            onDelete={() => onDelete({ force: found.length > 0 })} onCancel={onCancel} />
+            onDelete={() => onDelete(forceSeenUses())} onCancel={onCancel} />
         )}
     </div>
   );

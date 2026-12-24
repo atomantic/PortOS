@@ -31,7 +31,7 @@ const KIND_LABEL = { image: 'Frame takes', video: 'Clip takes', endImage: 'End f
  * each shows it is saving and stays disabled until the reply, so a slow reply is not pressed twice.
  * `onMove(take, toSceneId)` moves a take the shot is not using to another shot of `project`, to organize takes
  * (a rejected or bad one included); it keeps its status and note there.
- * `onDelete(take, { force })` deletes a take's file from the media library, after a question under the takes.
+ * `onDelete(take, options)` (a promise for `{ force }`) deletes a take's file from the media library, after a question under the takes.
  * `travel` (`{ onMirror, onTrim(take, range) }`, clip takes only) turns on the #25030 screen-travel badges for a
  * shot with a Screen travel setting: a take filed before the measure existed is measured when the shot opens.
  */

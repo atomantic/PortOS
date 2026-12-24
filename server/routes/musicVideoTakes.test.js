@@ -1175,6 +1175,34 @@ describe('deleting one take from its shot', () => {
     seedVideoHistory([]);
     expect((await remove(take.takeId)).body).toMatchObject({ status: 'deleted', scene: { videoHistoryId: null, takes: [] } });
   });
+
+  // Uniquely catches another shot picking the file while it is deleted, the shot that uses it blocking edits meanwhile,
+  // and a deleted file staying listed because its shot went away.
+  it('lets no other shot pick the file while it is deleted, and cleans up when the shot is gone', async () => {
+    seedImage('used.png');
+    const { body: { take } } = await addTake(sceneA.sceneId, { kind: 'image', assetId: 'used.png', source: 'generated' });
+    const gate = {};
+    const reached = new Promise((resolve) => { gate.reached = resolve; });
+    const open = new Promise((resolve) => { gate.open = resolve; });
+    race.beforeDelete = () => { gate.reached(); return open; };
+    const deletion = remove(take.takeId, '?force=1').then((res) => res);
+    try {
+      await reached;
+      expect(await addTake(sceneB.sceneId, { kind: 'image', assetId: 'used.png' })).toMatchObject({ status: 409, body: { code: 'POOL_ASSET_IN_USE' } });
+      await projects.updateProject(project.id, { name: 'Renamed meanwhile' });
+      expect((await request(app).delete(`${base()}/scenes/${sceneA.sceneId}`)).status).toBeLessThan(300);
+    } finally {
+      gate.open();
+    }
+    const done = await deletion;
+    expect(done).toMatchObject({ status: 200, body: { status: 'deleted' } });
+    expect(done.body.scene).toBeUndefined();
+    const saved = await reload();
+    expect(saved.name).toBe('Renamed meanwhile');
+    expect(JSON.stringify(saved.scenes)).not.toContain('used.png');
+    const { getCollection, musicVideoCollectionId } = await import('../services/mediaCollections.js');
+    expect((await getCollection(musicVideoCollectionId(project.id))).items.map((item) => item.ref)).not.toContain('used.png');
+  });
 });
 
 describe('deleting a peer-owned pool asset', () => {

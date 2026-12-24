@@ -346,8 +346,10 @@ export default function useMusicVideoTakes({ project, applyScenePatch, patchProj
   );
 
   // Delete a take's file from the media library. Without `scene` in the reply the file waits for its owner, so the take stays.
-  const deleteTake = (scene, take, { force = false } = {}) => runTakeOp(
-    (projectId) => deleteMusicVideoSceneTake(projectId, scene.sceneId, take.takeId, { force, ...own() })
+  // `options` may be a promise for `{ force }`.
+  const deleteTake = (scene, take, options) => runTakeOp(
+    (projectId) => Promise.resolve(options)
+      .then(({ force = false } = {}) => deleteMusicVideoSceneTake(projectId, scene.sceneId, take.takeId, { force, ...own() }))
       .then(({ scene: saved, edit, ...result }) => {
         const { notice, tone } = mediaDeleteOutcome(result, take.kind === 'video' ? 'video' : 'image');
         if (tone === 'success') toast.success(notice);

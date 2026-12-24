@@ -1,6 +1,6 @@
 import { plateReviewEvidence, plateRequirements } from '../../../../../server/lib/musicVideo/musicVideoPlateEvidence.js';
 import { describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import SceneTakeStrip from './SceneTakeStrip.jsx';
 
@@ -307,18 +307,28 @@ it('shows a visible chip for each delivery shortfall and none for a clean take o
 });
 
 // Uniquely catches Delete acting without its question, or on another take than the one pressed.
-it('asks before deleting a take, and forces only when a use was shown', async () => {
+it('asks before deleting a take, and forces only while every use was shown', async () => {
   const onDelete = vi.fn();
   const project = { id: 'mv-1', scenes: [scene] };
-  lookup.mockResolvedValueOnce({ items: {} })
-    .mockResolvedValueOnce({ items: { 'image:a.png': [{ source: 'music-video', id: 'mv-1', label: 'Music video', role: 'Shot 1', href: '/music-video/mv-1/scene/s1' }] } });
+  const shot = (number) => ({ source: 'music-video', id: 'mv-1', label: 'Music video', role: `Shot ${number}`, href: `/music-video/mv-1/scene/s${number}` });
+  const uses = (...numbers) => lookup.mockResolvedValueOnce({ items: { 'image:a.png': numbers.map(shot) } });
   render(<SceneTakeStrip scene={scene} project={project} kind="image" onDelete={onDelete} />);
   const [first, second] = screen.getAllByRole('button', { name: 'Delete' });
+  lookup.mockResolvedValueOnce({ items: {} });
   fireEvent.click(second);
   fireEvent.click(await within(screen.getByRole('group', { name: 'Delete Take 2' })).findByRole('button', { name: 'Delete' }));
-  expect(onDelete.mock.calls).toEqual([[scene.takes[1], { force: false }]]);
-  fireEvent.click(first);
-  const question = within(screen.getByRole('group', { name: 'Delete Take 1' }));
-  fireEvent.click(await question.findByRole('button', { name: 'Delete' }));
-  expect(onDelete).toHaveBeenLastCalledWith(scene.takes[0], { force: true });
+  expect(onDelete.mock.calls[0][0]).toBe(scene.takes[1]);
+  expect(await onDelete.mock.calls[0][1]).toEqual({ force: false });
+  const removeUsed = async () => {
+    fireEvent.click(first);
+    const question = within(screen.getByRole('group', { name: 'Delete Take 1' }));
+    const confirm = await question.findByRole('button', { name: 'Delete' });
+    await act(async () => { fireEvent.click(confirm); });
+    return onDelete.mock.lastCall[1];
+  };
+  uses(1); uses(1);
+  expect(await removeUsed()).toEqual({ force: true });
+  // Another shot picks the file while the question is open.
+  uses(1); uses(1, 2);
+  expect(await removeUsed()).toEqual({ force: false });
 });
