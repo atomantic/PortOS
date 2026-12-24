@@ -96,6 +96,20 @@ const TONAL_TEXT_PAIRS = [
 
 const TONAL_ALPHA_STEPS = [0.05, 0.08, 0.1, 0.15, 0.2, 0.25, 0.3];
 
+const INTERACTIVE_SURFACE_TOKENS = [
+  '--port-control-bg',
+  '--port-control-bg-hover',
+  '--port-active-bg',
+  '--port-hover-bg',
+];
+
+const INTERACTIVE_TEXT_TOKENS = [
+  '--port-text',
+  '--port-text-muted',
+  '--port-text-subtle',
+  '--port-accent-text',
+];
+
 // Linear alpha blend of a foreground color over a background color, both
 // as [r, g, b] arrays — the shared math behind every "what does this
 // translucent layer actually render as" surface below.
@@ -106,6 +120,34 @@ const minimumCardSurface = (theme) => {
   const card = parseRgb(theme.colors['--port-card']);
   const floor = Number(theme.tokens['--port-card-min-alpha']);
   return blendOver(card, floor, bg);
+};
+
+// Expand `var(--port-*)` references against a theme's colors and tokens, then
+// extract every `rgb(r g b [/ alpha])` color stop (covering both solid fills
+// and multi-stop `linear-gradient(...)` interactive surfaces).
+const resolveCssColorStops = (theme, tokenName) => {
+  const raw = theme.tokens[tokenName];
+  expect(raw, `${tokenName} missing in ${theme.id}`).toBeTruthy();
+  let expanded = raw;
+  for (let pass = 0; pass < 4 && expanded.includes('var('); pass += 1) {
+    expanded = expanded.replace(
+      /var\((--port-[a-z0-9-]+)\)/g,
+      (_match, ref) => theme.colors[ref] ?? theme.tokens[ref] ?? '',
+    );
+  }
+  const stops = [
+    ...expanded.matchAll(/rgb\(\s*(\d+)\s+(\d+)\s+(\d+)\s*(?:\/\s*([\d.]+)(%?))?\s*\)/g),
+  ].map((match) => {
+    const [, r, g, b, alphaText, pct] = match;
+    const alpha = alphaText === undefined
+      ? 1
+      : pct === '%'
+        ? Number(alphaText) / 100
+        : Number(alphaText);
+    return { rgb: [Number(r), Number(g), Number(b)], alpha };
+  });
+  expect(stops.length, `${tokenName} not parseable in ${theme.id}: ${raw}`).toBeGreaterThan(0);
+  return stops;
 };
 
 // `--port-input-bg` is a raw CSS color (not a bare "R G B" token like the
@@ -214,6 +256,49 @@ describe('shared twelve-theme color contract', () => {
               .toBeGreaterThanOrEqual(AA_SMALL_TEXT);
             expect(ratio, `${textToken} on ${fillToken}/${alpha} over ${surface.join(' ')}`)
               .toBeLessThanOrEqual(MAX_COMFORTABLE_TEXT_CONTRAST);
+          }
+        }
+      }
+    },
+  );
+
+  it.each(entries.map((theme) => [theme.id, theme]))(
+    '%s: preserves text luminance hierarchy (--port-text, --port-text-muted, --port-text-subtle)',
+    (_id, theme) => {
+      const textLum = relativeLuminance(parseRgb(theme.colors['--port-text']));
+      const mutedLum = relativeLuminance(parseRgb(theme.colors['--port-text-muted']));
+      const subtleLum = relativeLuminance(parseRgb(theme.colors['--port-text-subtle']));
+      if (theme.mode === 'night') {
+        expect(textLum).toBeGreaterThan(mutedLum);
+        expect(mutedLum).toBeGreaterThan(subtleLum);
+      } else {
+        expect(textLum).toBeLessThan(mutedLum);
+        expect(mutedLum).toBeLessThan(subtleLum);
+      }
+    },
+  );
+
+  it.each(entries.map((theme) => [theme.id, theme]))(
+    '%s: keeps text readable on every stop of interactive surfaces (control, active, hover)',
+    (_id, theme) => {
+      const baseSurfaces = [
+        ['page', parseRgb(theme.colors['--port-bg'])],
+        ['card', parseRgb(theme.colors['--port-card'])],
+        ['minCard', minimumCardSurface(theme)],
+      ];
+      for (const surfaceToken of INTERACTIVE_SURFACE_TOKENS) {
+        const stops = resolveCssColorStops(theme, surfaceToken);
+        for (const textToken of INTERACTIVE_TEXT_TOKENS) {
+          const ink = parseRgb(theme.colors[textToken]);
+          for (const [baseLabel, baseSurface] of baseSurfaces) {
+            for (const [stopIndex, stop] of stops.entries()) {
+              const composited = blendOver(stop.rgb, stop.alpha, baseSurface);
+              const ratio = contrastRatio(ink, composited);
+              expect(
+                ratio,
+                `${textToken} on ${surfaceToken}[${stopIndex}] over ${baseLabel} in ${theme.id}`,
+              ).toBeGreaterThanOrEqual(AA_SMALL_TEXT);
+            }
           }
         }
       }
@@ -478,6 +563,7 @@ describe('button vocabulary (.port-btn*) contrast across all themes', () => {
     expect(css).toMatch(/\.port-btn,\s*\.port-studio-btn\s*\{/);
     expect(css).toMatch(/\.port-btn-primary,\s*\.port-studio-btn-primary\s*\{[^}]*color:\s*rgb\(var\(--port-on-accent\)\)/);
     expect(css).toMatch(/\.port-btn-secondary\s*\{[^}]*color:\s*rgb\(var\(--port-text\)\)/);
+    expect(css).toMatch(/\.port-btn-secondary:hover[^{]*\{[^}]*background-color:\s*var\(--port-hover-bg\)/);
     expect(css).toMatch(/\.port-btn-tint\s*\{[^}]*color:\s*rgb\(var\(--port-accent-text\)\)/);
     expect(css).toMatch(/\.port-btn-danger\s*\{[^}]*color:\s*rgb\(var\(--port-error-text\)\)/);
     expect(css).toMatch(/@media\s*\(pointer:\s*coarse\)\s*\{\s*\.port-btn,\s*\.port-studio-btn\s*\{[^}]*min-height:\s*2\.75rem/);
@@ -512,11 +598,17 @@ describe('button vocabulary (.port-btn*) contrast across all themes', () => {
       ).toBeGreaterThanOrEqual(AA_SMALL_TEXT);
       for (const [label, surface] of surfaces) {
 
-        // Secondary: --port-text on rgb(--port-bg / 0.55) over any surface
+        // Secondary: --port-text on rgb(--port-bg / 0.55) at rest and --port-hover-bg on hover
         expect(
           contrastRatio(text, blendOver(page, 0.55, surface)),
           `secondary on ${label}`,
         ).toBeGreaterThanOrEqual(AA_SMALL_TEXT);
+        for (const [stopIndex, stop] of resolveCssColorStops(theme, '--port-hover-bg').entries()) {
+          expect(
+            contrastRatio(text, blendOver(stop.rgb, stop.alpha, surface)),
+            `secondary hover (--port-hover-bg[${stopIndex}]) on ${label}`,
+          ).toBeGreaterThanOrEqual(AA_SMALL_TEXT);
+        }
 
         // Tint: --port-accent-text on rgb(--port-accent / 0.15) and hover (0.24)
         for (const alpha of [0.15, 0.24]) {
