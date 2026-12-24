@@ -13,7 +13,7 @@ const editing = (tests) => buildCiTestPlan(tests, { trackedFiles: tests });
 
 describe('runners per suite', () => {
   it.each([
-    ['push', { server: [1, 2, 3, 4], client: [1, 2], browser: [1] }],
+    ['push', { server: [1, 2, 3, 4], client: [1, 2, 3], browser: [1] }],
     ['full', { server: [1, 2, 3, 4], client: [1, 2, 3, 4, 5, 6], browser: [1, 2, 3, 4, 5, 6, 7] }],
   ])('gives the %s tier a matrix per suite', (ciTier, shards) => {
     expect(buildCiTestPlan([], { ciTier, trackedFiles: BROWSER_SUITES }).shards).toEqual(shards);
@@ -30,8 +30,8 @@ describe('runners per suite', () => {
     expect(server.suiteReasons.server).toContain('126 selected test files exceed the 125-file cap, sharded 4 ways');
 
     const client = editing(testFiles('client/src', CLIENT_FANOUT_TEST_FILES + 1));
-    expect(client.shards).toEqual({ server: [1], client: [1, 2], browser: [1] });
-    expect(client.suiteReasons.client).toContain('401 selected test files exceed the 400-file cap, sharded 2 ways');
+    expect(client.shards).toEqual({ server: [1], client: [1, 2, 3], browser: [1] });
+    expect(client.suiteReasons.client).toContain('401 selected test files exceed the 400-file cap, sharded 3 ways');
   });
 });
 

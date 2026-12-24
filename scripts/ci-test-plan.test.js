@@ -235,7 +235,7 @@ describe('pull request check', () => {
     // A new linter version or rule can flag files the diff leaves alone, so lint covers everything.
     const client = plan('client/package.json', 'client/package-lock.json', 'client/src/pages/Weather.jsx');
     expect(client).toMatchObject({ full: false, client: full, server: skip, lint: full, build: true, smoke: false, db: false });
-    expect(client.shards.client).toEqual([1, 2]);
+    expect(client.shards.client).toEqual([1, 2, 3]);
     expect(plan('server/package.json', 'server/package-lock.json', 'server/services/weather.js'))
       .toMatchObject({ full: false, server: full, client: skip, lint: full, build: false, smoke: true, db: false });
 

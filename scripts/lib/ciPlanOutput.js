@@ -25,9 +25,10 @@ export const CLIENT_FANOUT_TEST_FILES = 400;
 // planner emits the matrix for scoped plans too. Sizing rationale:
 // docs/internal/GITHUB_ACTIONS.md#full-suite-sharding.
 export const FULL_SUITE_SHARDS = { server: 4, client: 6, browser: FULL_BROWSER_SHARD_COUNT };
-// Outside the complete matrix the client suite fits on two shards: a pull request leaves the
-// real-Chromium suites out, and `main` runs only those whose files a merge touched (docs/TESTING_STRATEGY.md).
-const PR_CLIENT_SHARDS = 2;
+// Outside the complete matrix the client suite takes three shards: a pull request leaves the
+// real-Chromium suites out, and `main` runs only those whose files a merge touched. After an edit
+// to widely used client code that is most of them, and two shards took 4 to 5 minutes longer.
+const PR_CLIENT_SHARDS = 3;
 
 /** Matrix values of `count` runners. */
 export const shardIndexes = (count) => Array.from({ length: count }, (_, index) => index + 1);
