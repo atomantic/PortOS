@@ -9,7 +9,8 @@ const names = (roles) => roles.map((role) => role.label).join(', ');
 export default function WorldAllRolesAgent({ busy, onApply }) {
   const { presets } = useProviderCatalog(true);
   const [agent, setAgent] = useState(null);
-  const provider = presets.find((p) => p.id === agent?.providerId);
+  // A provider turned off since it was picked is no longer offered, so it fills nothing.
+  const provider = presets.find((p) => p.id === agent?.providerId && p.enabled);
   const can = provider ? WORLD_ROLES.filter((role) => canRunAgent(provider, role.capability)) : [];
   const cannot = provider ? WORLD_ROLES.filter((role) => !canRunAgent(provider, role.capability)) : [];
   const apply = () => {
