@@ -22,7 +22,9 @@ import {
 } from '../../../services/apiDigitalTwin.js';
 import toast from '../../ui/Toast';
 import { subscribeSocketEvent } from '../../../hooks/useSocketEvent';
+import useDraftExit from '../../../hooks/useDraftExit.js';
 import useSwapFocus from '../../../hooks/useSwapFocus.js';
+import UnsavedChangesConfirm from '../../ui/UnsavedChangesConfirm';
 import { uuidv4 } from '../../../lib/uuid';
 
 import ValuesAlignmentPanel from './ValuesAlignmentPanel';
@@ -272,6 +274,7 @@ export default function TestTab({ onRefresh }) {
   const [lastAdded, setLastAdded] = useState(null);
   const addedRef = useSwapFocus(lastAdded);
   const unsavedTests = generatedTests.filter(test => !test.suiteTestId);
+  const draft = useDraftExit(unsavedTests.length > 0);
   const atModelLimit = selectedProviders.length >= MAX_MODELS_PER_TEST_RUN;
 
   if (loading) {
@@ -404,7 +407,7 @@ export default function TestTab({ onRefresh }) {
         </button>
 
         <button
-          onClick={generateTests}
+          onClick={() => draft.leave(generateTests)}
           disabled={generating || selectedProviders.length === 0}
           className="flex items-center justify-center gap-2 px-4 py-3 min-h-[48px] bg-port-accent-2 text-port-on-accent-2 rounded-lg font-medium hover:bg-port-accent-2/80 disabled:opacity-50 disabled:cursor-not-allowed"
         >
@@ -427,6 +430,15 @@ export default function TestTab({ onRefresh }) {
           </span>
         )}
       </div>
+
+      <UnsavedChangesConfirm
+        guard={draft.exit}
+        question="Discard the generated tests that are not in the suite?"
+        cancelText="Keep them"
+        label="Discard the generated tests"
+        onDiscard={draft.discard}
+        variant="box"
+      />
 
       {/* Generated Tests */}
       {generatedTests.length > 0 && (
