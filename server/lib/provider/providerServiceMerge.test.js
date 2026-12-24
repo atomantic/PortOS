@@ -110,6 +110,29 @@ describe('planServiceInstanceMerges refusals', () => {
     expect(plan(twoRows(a, b), [])).toEqual([]);
   });
 
+  it('keeps two keys apart when they are stored under different names, and folds them when they agree', () => {
+    expect(plan(twoRows({ credentials: { apiKey: 'key-one' } }, { credentials: { OPENAI_API_KEY: 'key-one' } }), [])).toHaveLength(1);
+    expect(plan(twoRows({ credentials: { apiKey: 'key-one' } }, { credentials: { OPENAI_API_KEY: 'key-two' } }), [])).toEqual([]);
+  });
+
+  it('sits out a row whose route is still pending, where the same route with nothing pending folds', () => {
+    const providers = [{ id: 'example', type: 'api', endpoint: NIM_URL }];
+    const graph = twoRows();
+    graph.routes = [{ providerId: 'example', bindingId: 'b-nim-b', mode: 'cli', modelMap: {}, projected: {}, pending: null }];
+    expect(plan(graph, providers)).toMatchObject([{ absorbedIds: ['nim-b'] }]);
+    graph.routes[0].pending = { mode: 'cli' };
+    expect(plan(graph, providers)).toEqual([]);
+  });
+
+  it('leaves a service alone when a legacy route on it points to another address', () => {
+    const providers = [{ id: 'example', type: 'api', endpoint: 'https://example.com/v1' }];
+    const graph = twoRows();
+    graph.routes = [{ providerId: 'example', bindingId: 'b-nim-b', mode: 'cli', modelMap: {}, projected: {}, pending: null }];
+    expect(plan(graph, providers)).toEqual([]);
+    providers[0].endpoint = NIM_URL;
+    expect(plan(graph, providers)).toMatchObject([{ absorbedIds: ['nim-b'] }]);
+  });
+
   it('never folds away a service no harness is bound to yet', () => {
     const graph = twoRows();
     graph.bindings = [bound('nim-a')];
