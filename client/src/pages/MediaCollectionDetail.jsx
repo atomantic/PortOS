@@ -119,6 +119,7 @@ function MediaCollectionDetailContent() {
   // Preview state is URL-driven (`?preview=<filename>`) — see `usePreviewRoute`
   // call below, declared after `items` so the resolver can match against it.
   const [selectMode, setSelectMode] = useState(false);
+  const selectRef = useSwapFocus(selectMode);
   const [selected, setSelected] = useState(new Map());
   const [galleryView, setGalleryView] = useState(() => safeReadStorage(COLLECTION_GALLERY_KEY) === '1');
   const [storageOpen, setStorageOpen] = useState(false);
@@ -432,6 +433,7 @@ function MediaCollectionDetailContent() {
                   <LayoutGrid className="w-3.5 h-3.5" /> Gallery
                 </button>
                 <button
+                  ref={selectRef}
                   type="button"
                   onClick={() => setSelectMode(true)}
                   className="min-h-[44px] pointer-fine:sm:min-h-0 px-2.5 py-1 text-xs bg-port-border hover:bg-port-border/70 text-white rounded flex items-center gap-1.5"
@@ -472,6 +474,7 @@ function MediaCollectionDetailContent() {
 
       {selectMode && (
         <CollectionSelectToolbar
+          ref={selectRef}
           items={items}
           hasMore={page.hasMore}
           selected={selected}
