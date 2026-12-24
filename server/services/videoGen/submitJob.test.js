@@ -298,6 +298,16 @@ describe('submitVideoGenJob', () => {
     }
   });
 
+  it('renders a local clip with the settings chosen on the form', async () => {
+    const referenceVideoPaths = ['/example/videos/motion.mp4'];
+    mocks.prepareVideoGenParams.mockResolvedValue(localPrepared({ referenceVideoPaths }));
+
+    await submitVideoGenJob({ prompt: 'Example shot', tiling: 'spatial', textEncoderId: 'encoder-example',
+      displaySleep: 'false', i2vReferenceMode: 'inspire' }, {});
+    expect(mocks.enqueueJob.mock.calls[0][0].params).toMatchObject({ tiling: 'spatial', textEncoderId: 'encoder-example',
+      displaySleep: false, i2vReferenceMode: 'inspire', referenceVideoPaths });
+  });
+
   it('persists Mind provenance only from the internal submission option', async () => {
     mocks.prepareVideoGenParams.mockResolvedValue(localPrepared());
 
@@ -357,6 +367,41 @@ describe('submitVideoGenJob', () => {
       expect(mocks.cleanupMultipartTemp).toHaveBeenCalledWith(uploads);
       expect(mocks.prepareSourceAudioWindow).not.toHaveBeenCalled();
       expect(mocks.enqueueJob).not.toHaveBeenCalled();
+    });
+
+    it('gives a local LTX cutaway its song slice from the start of the slice', async () => {
+      const recording = 'example recording';
+      mkdirSync(PATHS.music, { recursive: true });
+      writeFileSync(join(PATHS.music, 'song.wav'), recording);
+      const song = { ...project, uploadedAudioFilename: 'song.wav' };
+      const slice = '/example/uploads/mv-source-audio.wav';
+      const songInterval = { startSec: 2, endSec: 3 };
+      const audioConditioning = { sourceSha256: createHash('sha256').update(recording).digest('hex'), startSample: 96000 };
+      mocks.resolveVideoModelSelection.mockResolvedValue({ model: ltx, modelId: ltx.id });
+      mocks.prepareVideoGenParams.mockResolvedValue(localPrepared({ effectiveModel: ltx, mode: 'a2v', sourceImagePath: '/example/uploads/frame.png' }));
+      mocks.getMusicVideoProject.mockResolvedValue(song);
+      mocks.prepareSourceAudioWindow.mockResolvedValue({ audioFilePath: slice, songInterval, audioConditioning,
+        audioDependencies: captureMusicVideoEvidence(song, { sceneIds: [], composition: false }) });
+
+      await submitVideoGenJob({ prompt: 'skyline', backend: 'local', modelId: ltx.id, mode: 'a2v', fps: 24, audioStartSec: 2,
+        _suppliedAudio: true, musicVideo: { projectId: 'mv-1', sceneId: 'mvs-1' } }, {});
+      expect(mocks.enqueueJob.mock.calls[0][0].params).toMatchObject({ audioFilePath: slice, audioStartSec: 0, audioConditioning,
+        shotInstruction: { shotMode: 'cutaway', songInterval, audioConditioning } });
+    });
+
+    it('starts a local performance shot as an image render with its own song window', async () => {
+      const slice = '/example/uploads/mv-performance-3.wav';
+      const shotInstruction = { version: 2, shotMode: 'performance', audioWindow: { startSec: 2, endSec: 3, durationSec: 1 }, edit: { inSec: 0, outSec: 1, targetSec: 1 } };
+      mocks.resolveVideoModelSelection.mockResolvedValue({ model: ltx, modelId: ltx.id });
+      mocks.prepareVideoGenParams.mockResolvedValue(localPrepared({ effectiveModel: ltx, mode: 'image', sourceImagePath: '/example/uploads/frame.png' }));
+      mocks.getMusicVideoProject.mockResolvedValue({ ...project, scenes: [{ ...project.scenes[0], shotMode: 'performance' }] });
+      mocks.preparePerformanceShot.mockResolvedValue({ audioFilePath: slice, shotInstruction, modelId: null, resolution: null, enableTranscription: false });
+
+      await submitVideoGenJob({ prompt: 'singer', backend: 'local', modelId: ltx.id, mode: 'a2v', fps: 24,
+        _suppliedAudio: true, musicVideo: { projectId: 'mv-1', sceneId: 'mvs-1' } }, {});
+      expect(mocks.prepareVideoGenParams.mock.calls[0][0].body).toMatchObject({ mode: 'image', _suppliedAudio: false });
+      expect(mocks.prepareSourceAudioWindow).not.toHaveBeenCalled();
+      expect(mocks.enqueueJob.mock.calls[0][0].params).toMatchObject({ mode: 'a2v', audioFilePath: slice, shotInstruction });
     });
 
     // Uniquely catches a supplied-audio project refusing a local model that cannot hear the song.
@@ -439,6 +484,17 @@ describe('submitVideoGenJob', () => {
     expect(mocks.fableLoomVideoCapabilities).toHaveBeenCalledWith({ backend, model });
     const { visualConditioning } = mocks.enqueueJob.mock.calls.at(-1)[0].params;
     expect(visualConditioning.render).toMatchObject({ provider: backend, modelId: model.id, modelRevision: model.revision ?? null });
+  });
+
+  it('renders a FableLoom scene from the compiled prompts and lists what PortOS added', async () => {
+    const promptAdditions = [{ id: 'look', label: 'Look', text: 'Ink and wash.' }];
+    mocks.prepareVideoGenParams.mockResolvedValue(localPrepared());
+    mocks.compileFableLoomVisualRequest.mockResolvedValue({ prompt: 'Typed shot. Ink and wash.', negativePrompt: 'photo, text',
+      promptAdditions, sourceImagePath: null, visualConditioning: null });
+
+    await submitVideoGenJob({ prompt: 'Typed shot', negativePrompt: 'text', fableLoom: { loomId: 'loom-example', sceneId: 'scene-example' } }, {});
+    expect(mocks.enqueueJob.mock.calls[0][0].params)
+      .toMatchObject({ prompt: 'Typed shot. Ink and wash.', negativePrompt: 'photo, text', promptAdditions });
   });
 
   it.each([
