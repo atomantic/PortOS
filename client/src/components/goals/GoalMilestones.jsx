@@ -77,7 +77,7 @@ export default function GoalMilestones({
           ))}
         </div>
       )}
-      <div className="flex gap-1">
+      <div className="flex flex-wrap gap-1">
         <input
           type="text"
           value={newMilestone.title}
@@ -85,7 +85,14 @@ export default function GoalMilestones({
           onKeyDown={e => e.key === 'Enter' && handleAddMilestone()}
           placeholder="Add milestone..."
           aria-label="New milestone title"
-          className="flex-1 bg-port-bg border border-port-border rounded px-2 py-1 text-xs text-white"
+          className="flex-1 min-w-32 bg-port-bg border border-port-border rounded px-2 py-1 text-xs text-white"
+        />
+        <input
+          type="date"
+          value={newMilestone.targetDate}
+          onChange={e => setNewMilestone({ ...newMilestone, targetDate: e.target.value })}
+          aria-label="New milestone target date"
+          className="bg-port-bg border border-port-border rounded px-2 py-1 text-xs text-white"
         />
         <button
           onClick={handleAddMilestone}
