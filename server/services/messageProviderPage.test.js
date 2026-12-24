@@ -62,16 +62,18 @@ const teams = { id: 'example-teams', type: 'teams' };
 const outlook = { id: 'example-outlook', type: 'outlook' };
 const realImmediate = setImmediate;
 
-/** Move the fake clock until `work` settles; file reads still need real event-loop turns. */
+/**
+ * Run `work` to its end, moving the fake clock only to a timer that is already set.
+ * File reads and imports take real time, so they must not use up the simulated wait.
+ */
 async function finish(work) {
   let settled = false;
   const tracked = Promise.resolve(work).finally(() => { settled = true; });
   tracked.catch(() => {});
-  for (let turn = 0; turn < 2000 && !settled; turn++) {
+  while (!settled) {
     await new Promise(resolve => { realImmediate(resolve); });
-    await vi.advanceTimersByTimeAsync(50);
+    if (!settled && vi.getTimerCount()) await vi.advanceTimersToNextTimerAsync();
   }
-  expect(settled).toBe(true);
   return tracked;
 }
 
