@@ -368,7 +368,8 @@ it('names in the README the sections that could not be read, and the preview mar
   expect(readme).toMatch(/- \*\*Brain & Memories\*\*: could not be read\n/);
   expect(readme).toMatch(/- \*\*Life Stories\*\*: no data found\n/);
   expect(sections.brain).toMatchObject({ present: false, unread: true });
-  expect(sections.autobiography).not.toHaveProperty('unread');
+  // Without any data, nothing else is reported as unreadable.
+  expect(Object.keys(sections).filter((key) => sections[key].unread)).toEqual(['brain', 'decisions']);
 });
 
 it('lists each goal that it counts, also an abandoned one', () => {

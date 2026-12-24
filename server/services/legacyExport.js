@@ -152,7 +152,7 @@ export async function gatherLegacyData({ wholeMemories = true } = {}) {
   // A section whose data could not be read is named in the bundle, not passed off as empty.
   const unread = new Set();
   const read = (section, promise, fallback) => promise.catch((err) => {
-    console.error(`❌ Legacy export could not read ${section}: ${err.message}`);
+    console.error(`❌ Legacy export could not read ${section}: ${err.code || err.name}`);
     unread.add(section);
     return fallback;
   });
