@@ -139,12 +139,14 @@ services:
       - "--mamba-full-memory-ratio"
       - "1.201"
       - "--host"
-      - "127.0.0.1"
+      - "0.0.0.0"
       - "--port"
       - "18021"
 ```
 
-Pull and download once in the project directory. For gated models, set `HF_TOKEN` in the host shell that runs `hf download`. The serving container uses the mounted cache in Hugging Face offline mode. If you already have an SGLang Compose file, update its pull policy and environment to match the example.
+The server listens on `0.0.0.0` inside the container so that the published port can reach it. It stays private to this machine because Docker publishes that port on `127.0.0.1` only.
+
+Pull and download once in the project directory. For gated models, set `HF_TOKEN` in the host shell that runs `hf download`. The serving container uses the mounted cache in Hugging Face offline mode. If you already have an SGLang Compose file, update its pull policy and environment to match the example, and change its `--host` value to `0.0.0.0`.
 
 ```bash
 docker pull lmsysorg/sglang:qwen38-27b

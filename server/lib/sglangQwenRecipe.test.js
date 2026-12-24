@@ -48,10 +48,10 @@ describe('documented SGLang Compose recipe', () => {
   const command = yaml?.split('    command:\n')[1];
   const flags = [...(command ?? '').matchAll(/^ {6}- "([^"]*)"$/gm)].map((match) => match[1]);
 
-  it('publishes and serves on the configured loopback port', () => {
+  it('publishes on loopback only and listens on every container interface', () => {
     expect(yaml).toContain(`- "127.0.0.1:${PORTS.SGLANG_QWEN}:${PORTS.SGLANG_QWEN}"`);
     expect(yaml).not.toContain('network_mode: host');
-    expect(flags[flags.indexOf('--host') + 1]).toBe('127.0.0.1');
+    expect(flags[flags.indexOf('--host') + 1]).toBe('0.0.0.0');
     expect(flags[flags.indexOf('--port') + 1]).toBe(String(PORTS.SGLANG_QWEN));
   });
 
@@ -81,7 +81,7 @@ describe('documented SGLang Compose recipe', () => {
       '--mamba-radix-cache-strategy', 'extra_buffer',
       '--mamba-ssm-dtype', 'float32',
       '--mamba-full-memory-ratio', '1.201',
-      '--host', '127.0.0.1',
+      '--host', '0.0.0.0',
       '--port', String(PORTS.SGLANG_QWEN),
     ]);
   });
