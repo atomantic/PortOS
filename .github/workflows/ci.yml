@@ -385,6 +385,11 @@ jobs:
           PORTOS_CI_TIMINGS_FILE: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && fromJSON(needs.impact.outputs.plan).server_mode == 'full' && format('{0}/server-test-timings-{1}of{2}.json', runner.temp, matrix.shard, strategy.job-total) || '' }}
         run: node scripts/run-ci-tests.js server
 
+      # A mark for main health (`FLAKY_STEP` in scripts/lib/flakyTestRecorder.js).
+      - name: Some tests passed only when run again
+        if: steps.server-tests.outputs.flaky == 'true'
+        run: echo "The Flaky test warning names them."
+
       - name: Upload server test timings
         if: steps.server-tests.outcome == 'success' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && fromJSON(needs.impact.outputs.plan).server_mode == 'full'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -472,6 +477,10 @@ jobs:
           # Record per-file durations on complete (non-skipped-browser) main runs so client shard owners reflect full 6-shard timings (#24829).
           PORTOS_CI_TIMINGS_FILE: ${{ github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && fromJSON(needs.impact.outputs.plan).client_mode == 'full' && !fromJSON(needs.impact.outputs.plan).skip_client_browser && format('{0}/client-test-timings-{1}of{2}.json', runner.temp, matrix.shard, strategy.job-total) || '' }}
         run: node scripts/run-ci-tests.js client
+
+      - name: Some tests passed only when run again
+        if: steps.client-tests.outputs.flaky == 'true'
+        run: echo "The Flaky test warning names them."
 
       - name: Upload client test timings
         if: steps.client-tests.outcome == 'success' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && fromJSON(needs.impact.outputs.plan).client_mode == 'full' && !fromJSON(needs.impact.outputs.plan).skip_client_browser
@@ -722,6 +731,10 @@ jobs:
           PORTOS_CI_TEST_DEADLINE_MINUTES: 15
         run: node scripts/run-ci-tests.js db
 
+      - name: Some tests passed only when run again
+        if: steps.db-tests.outputs.flaky == 'true'
+        run: echo "The Flaky test warning names them."
+
       - name: Save the test memo
         if: steps.db-tests.outcome == 'success' && steps.db-tests.outputs.memo-written == 'true'
         uses: ./.github/actions/save-test-memo
@@ -844,6 +857,10 @@ jobs:
           PORTOS_CI_PREPLANNED_RUN: ${{ runner.temp }}/portos-browser-run.json
         run: node scripts/watch-ci-tests.js server
 
+      - name: Some tests passed only when run again
+        if: steps.browser-tests.outputs.flaky == 'true'
+        run: echo "The Flaky test warning names them."
+
       - name: Save the test memo
         if: steps.browser-tests.outcome == 'success' && steps.browser-tests.outputs.memo-written == 'true' && env.PORTOS_TEST_MEMO != 'off'
         uses: ./.github/actions/save-test-memo
@@ -959,6 +976,10 @@ jobs:
           # The launcher ends its own test tree and prints the log at this wall-clock deadline (#18636), below the outer limit.
           PORTOS_CI_TEST_DEADLINE_MINUTES: 20
         run: node scripts/watch-ci-tests.js server
+
+      - name: Some tests passed only when run again
+        if: steps.windows-tests.outputs.flaky == 'true'
+        run: echo "The Flaky test warning names them."
 
       - name: Save the test memo
         if: steps.windows-tests.outcome == 'success' && steps.windows-tests.outputs.memo-written == 'true'

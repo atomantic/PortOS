@@ -22,10 +22,10 @@
  * Writer side: scripts/ci-nightly-report.js (`MAIN_RED_TITLE`,
  * `mainHealthRecoveryLine`) run by .github/workflows/main-health.yml.
  */
+import { MAIN_RED_TITLE } from '../lib/cos/githubActionsIssueAuthor.js';
 import { safeJSONParse } from '../lib/fileUtils.js';
 
 const ACTIONS_BOT = 'github-actions';
-const MAIN_RED_TITLE = 'main is red';
 const CI_WORKFLOW = '.github/workflows/ci.yml';
 const MONITOR_WORKFLOW = '.github/workflows/main-health.yml';
 const MONITOR_JOB = 'Update the main-is-red issue';

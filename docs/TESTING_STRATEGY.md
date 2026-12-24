@@ -51,8 +51,10 @@ Accordingly, PortOS optimizes for:
    - Replayed on 146 pull requests from December 23, 2026: each fits one runner per suite, where 53 needed four, and the server tests take 25 s instead of 51 s (median). Replayed on 130 failed pull requests from December 2 to 23, the check stops 2.8 a day. The one before it stopped 6.1, and running every test that reaches a changed source stopped 9.4. Of the 13 real bugs, 5 still fail on the pull request, 5 on `main`, and 3 need the complete matrix.
 
 9. **A pull request answers only for its own failures.**
-   - A server or client test that also fails on the base commit with the same message does not count against the pull request (`scripts/lib/inheritedFailures.js`). A red `main` therefore blocks nobody, and only the agent repairing `main` spends time on it.
+   - A server or client test that also fails on the base commit with the same message does not count against the pull request (`scripts/lib/ownFailures.js`). A red `main` therefore blocks nobody, and only the agent repairing `main` spends time on it.
    - In the first eight hours of the light gate, about 26 of 58 failed pull request runs failed on something `main` had broken, and three agents each wrote a fix for the same broken rule.
+   - A test that fails and then passes in a second run in the same job does not count either, on a pull request or on `main`. On `main` it is filed as `Flaky on main: <file>`. A test file that the pull request changes has to pass the first time.
+   - A red `main` is reported at its first red run and claimed before every other issue. Fix it, or revert the merge that broke it when the cause is not clear after a few minutes.
 
 ## How a Test Earns Its Place
 
@@ -66,7 +68,7 @@ End the commit that fixes a CI failure with one line per cause. Name a failing t
 CI-Failure: stale-test client/src/pages/Film.test.jsx
 ```
 
-On `main`, add a line for each failing file, because other pull requests' commits land beside the fix. A failure that passes on a re-run of the same commit needs no line. The report lists it apart with its cause unknown, because a race in the code does that as well as a flaky test or the runner: of the 14 flaky tests `main` reported from December 2 to 23, 2026, one had found a real race (#23628).
+On `main`, add a line for each failing file, because other pull requests' commits land beside the fix. A failure that passes when the same commit runs it again needs no line. CI files it on `main` as `Flaky on main: <file>`, and the report lists a run that a re-run turned green apart, with its cause unknown. A race in the code does that as well as a flaky test or the runner: of the 14 flaky tests `main` reported from December 2 to 23, 2026, one had found a real race (#23628).
 
 | Label | What the failure was | What follows |
 | --- | --- | --- |

@@ -32,7 +32,7 @@ import { parsePlanItems, extractAllIds, findInProgressIds, pickFirstAvailable } 
 import { getOriginInfo, readOriginRemoteUrl } from '../lib/gitRemote.js';
 import { withGlabJson } from '../lib/glabArgs.js';
 import { githubApiHost, githubRepoSpec, hostFromOriginUrl } from '../lib/workTracker.js';
-import { GITHUB_ACTIONS_ISSUE_LOGIN, isPortosActionsClaimRepo, matchesGithubActionsIssueLogin } from '../lib/cos/githubActionsIssueAuthor.js';
+import { GITHUB_ACTIONS_ISSUE_LOGIN, isMainRedIssue, isPortosActionsClaimRepo, matchesGithubActionsIssueLogin } from '../lib/cos/githubActionsIssueAuthor.js';
 import { listedTrustedIssueLogins } from '../lib/prReviewerAuthors.js';
 import { scrubSecretTokens } from '../lib/secretText.js';
 import { redactPii } from '../lib/piiRedactionPatterns.js';
@@ -284,8 +284,9 @@ function issueSkipCause(issue, inFlight = new Set(), excludeLabels = null, creat
   const assignees = Array.isArray(issue.assignees) ? issue.assignees : [];
   if (assignees.length > 0) return 'assigned';
   // An unparseable timestamp is not a reason to hold an issue forever; the
-  // claim agent re-applies the same grace from the live listing.
-  if (createdBeforeMs !== null && Date.parse(issue.createdAt) > createdBeforeMs) return 'too-new';
+  // claim agent re-applies the same grace from the live listing. No agent filed
+  // the "main is red" issue to claim it itself, so that one never waits.
+  if (createdBeforeMs !== null && Date.parse(issue.createdAt) > createdBeforeMs && !isMainRedIssue(issue)) return 'too-new';
   const labels = (Array.isArray(issue.labels) ? issue.labels : [])
     .map((l) => (typeof l === 'string' ? l : l?.name) || '')
     .map((s) => s.toLowerCase());
@@ -846,19 +847,21 @@ async function detectForgeIssues(forgeKey, app, { issueAuthorFilter = 'self', is
     }
   }
   // Match CLAIM_QUEUE_ORDER's two-pass walk: oldest-first atomic issues first,
-  // then oldest-first undecomposed epics. Carrying these candidates out lets
-  // non-swarm scheduled claims pre-pin and server-provision the top target
-  // instead of re-running Phase 1's 500-issue scan from scratch.
+  // then oldest-first undecomposed epics. A red `main` goes before both. Carrying
+  // these candidates out lets non-swarm scheduled claims pre-pin and
+  // server-provision the top target instead of re-running Phase 1's 500-issue
+  // scan from scratch.
   const isActionableEpic = (issue) => {
     const labels = (Array.isArray(issue.labels) ? issue.labels : [])
       .map((l) => (typeof l === 'string' ? l : l?.name) || '')
       .map((s) => s.toLowerCase());
     return isEpicIssue(issue.title, labels);
   };
-  const orderedActionable = [
-    ...actionable.filter((i) => !isActionableEpic(i)),
-    ...actionable.filter((i) => isActionableEpic(i)),
-  ];
+  const pass = (issue) => {
+    if (isMainRedIssue(issue)) return 0;
+    return isActionableEpic(issue) ? 2 : 1;
+  };
+  const orderedActionable = actionable.toSorted((a, b) => pass(a) - pass(b));
   return {
     actionable: actionable.length > 0,
     count: actionable.length,

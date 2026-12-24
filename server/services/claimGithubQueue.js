@@ -97,6 +97,6 @@ export async function readGithubClaimQueue({ target, run, source, metadata }) {
   const createdBefore = issueCreatedBeforeMs(metadata?.issueMinAgeMinutes);
   const candidates = rows.filter(row => row.pull_request == null && authorMatches(row));
   return { candidateCount: candidates.length, inFlight,
-    hasEligibleIssue: () => candidates.some(({ number, title, labels, assignees, created_at }) =>
-      isActionableIssue({ number, title, labels, assignees, createdAt: created_at }, inFlight, excludeLabels, createdBefore)) };
+    hasEligibleIssue: () => candidates.some(({ number, title, labels, assignees, user, created_at }) =>
+      isActionableIssue({ number, title, labels, assignees, authorLogin: user?.login, createdAt: created_at }, inFlight, excludeLabels, createdBefore)) };
 }

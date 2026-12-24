@@ -772,7 +772,8 @@ describe('GitHub picker queue completion', () => {
     ['github.com', 'atomantic/PortOS', 'collaborators', 'User', false],
   ])('checks Actions issue eligibility in the queue proof (%s/%s, %s, %s)', async (apiHost, fullName, issueAuthorFilter, type, eligible) => {
     const { readGithubClaimQueue } = await import('./claimGithubQueue.js');
-    pages = [[issue(42, { user: { login: 'github-actions[bot]', type } })]];
+    // The red-main issue is claimable from the minute it is filed.
+    pages = [[issue(42, { title: 'main is red', created_at: new Date().toISOString(), user: { login: 'github-actions[bot]', type } })]];
     const queue = await readGithubClaimQueue({ target: { ...target, apiHost, fullName },
       source: '/example/project', run: execGh, metadata: { issueAuthorFilter } });
     expect(queue.hasEligibleIssue()).toBe(eligible);

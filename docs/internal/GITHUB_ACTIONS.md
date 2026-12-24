@@ -52,12 +52,17 @@ paths also select the live restore probe against `portos_test`.
 
 The push to `main` runs every test in both primary suites.
 
-When server or client tests fail on a PR, the job runs those files again on the
-PR's base commit, in a temporary worktree (`scripts/lib/inheritedFailures.js`). A
-test that fails there with the same message does not count. The job ends by naming
-the failures the PR caused, or passes with a warning when there are none. Every
-failure counts when a run crashed, when the PR changes the failing test file or a
-dependency manifest (every release does), and in the DB, browser and Windows jobs.
+When tests fail, the job runs those files a second time (`scripts/lib/ownFailures.js`).
+A failure that does not come back is flaky and does not count. The job then passes
+with a warning and a step named `Some tests passed only when run again`. A test file
+that the PR changes gets no second run.
+
+On a PR, the server and client jobs also run what still fails on the PR's base
+commit, in a temporary worktree. A test that fails there with the same message does
+not count. The job ends by naming the failures the PR caused, or passes with a
+warning when there are none. Every failure counts when a run crashed, when the PR
+changes the failing test file or a dependency manifest (every release does), and in
+the DB, browser and Windows jobs.
 
 The impact job emits a JSON plan, shard matrices and the DB image. Jobs read
 selection from that plan. `scripts/run-ci-tests.js` resolves exact workspace paths
@@ -237,14 +242,21 @@ Dispatch the hosted enforcement pass with
    use workflow dispatch on the intended ref. `[skip ci]` applies to pushes.
    PR checks still run.
 
-`main-health.yml` requests a failed-job rerun on the first red attempt and
-records the failures in the step summary. A failed rerun request or another
-red attempt opens an alert with failing jobs, a run link and the merge range
-since the nearest recorded green run. A red attempt updates any existing
-alert immediately. A conclusive green run closes the alert. A green rerun
-with no open alert names the first-attempt failures in its summary.
-Cancellation leaves the alert unchanged. Bisect the reported range with the
-failing suite if several merges are candidates.
+`main-health.yml` reads every finished run on `main`. A red run opens or updates the
+`main is red` issue at once, with the failed jobs and tests, a run link and the merge
+range since the nearest recorded green run. The test jobs have already run their
+failed tests twice, so the report does not wait for a rerun. It used to, and a newer
+push cancelled the rerun: 33 of the 73 red runs from December 19 to 24, 2026 had no
+issue for that reason. Agents claim this issue before all others, whatever its age
+(`isMainRedIssue` in `server/lib/cos/githubActionsIssueAuthor.js`).
+
+- A run that fails outside the tests, like an install, gets one failed-job rerun
+  first, unless the run before it was red too. A green rerun with no open alert names
+  the first-attempt failures in its summary.
+- A red run that was queued before a fix merged files nothing, because a newer run
+  has the fix.
+- A conclusive green run closes the alert. Cancellation leaves it unchanged.
+- Tests that passed only in the second run are filed as `Flaky on main: <file>`.
 
 When the only blocking jobs were cancelled before GitHub assigned a runner,
 CI Gate names those jobs and remains red. `main-health.yml` requests a
