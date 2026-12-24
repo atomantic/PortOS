@@ -8,6 +8,7 @@
  *   node scripts/portos-api.js post /api/image-gen/generate '{"prompt":"a lighthouse at dusk"}'
  *   node scripts/portos-api.js post /api/music-video/autonomous @brief.json
  *   node scripts/portos-api.js upload /api/video-gen/upload clip.mp4 @fields.json
+ *   node scripts/portos-api.js upload /api/tracks/library/upload voice.wav --file-field track
  *   echo '{"description":"…"}' | node scripts/portos-api.js post /api/cos/tasks -
  *   node scripts/portos-api.js notepad set <job-id> last-pr 12345
  *   node scripts/portos-api.js task "Fix the flaky upload test" --app portos --priority HIGH
@@ -56,7 +57,7 @@ const PRIORITIES = new Set(['LOW', 'MEDIUM', 'HIGH', 'CRITICAL']);
 export const USAGE = `Usage:
   portos-api whoami [--timeout <seconds>]
   portos-api <get|post|put|patch|delete> <path> [json | @file | -] [--timeout <seconds>]
-  portos-api upload <path> <file> [json | @file | -] [--timeout <seconds>]   (multipart: the file as "file", each top-level JSON key as a field)
+  portos-api upload <path> <file> [json | @file | -] [--file-field <name>] [--timeout <seconds>]   (multipart: file as --file-field or "file", each top-level JSON key as a field; e.g. upload /api/tracks/library/upload voice.wav --file-field track)
   portos-api fableloom-export <preflight|start|status|watch|download> <loom-id> [job-id] [--episodes id1,id2] [--player true|false] [--characters true|false] [--voice true|false] [--allow-draft true|false] [--profile source|web-720p|web-1080p] [--webm true|false] [--output file.zip] [--timeout seconds]
   portos-api notepad <list|get|set|delete|clear> <job-id> [key] [value | @file | -] [--timeout <seconds>]
   portos-api task "<description>" [--app <id>] [--priority LOW|MEDIUM|HIGH|CRITICAL] [--context "<note>"] [--timeout <seconds>]
@@ -226,14 +227,21 @@ const parseTimeout = (value) => {
   return { timeoutMs: seconds * 1000 };
 };
 
-const parseUploadArgs = ({ rest }) => {
+const parseUploadArgs = ({ flags, rest }) => {
+  const allowed = new Set(['timeout', 'file-field']);
+  if (Object.keys(flags).some(key => !allowed.has(key))) throw new Error('Unknown upload flag');
   const [path, file, payload, ...extra] = rest;
   if (!path || !file || extra.length) throw new Error('upload needs a path, a file and optionally its JSON fields');
+  let fileField = 'file';
+  if (flags['file-field'] !== undefined) {
+    fileField = flags['file-field'].trim();
+    if (!fileField || fileField.startsWith('--')) throw new Error('--file-field must be a non-empty field name');
+  }
   let fields = null;
   if (payload === '-') fields = { stdin: true };
   else if (payload?.startsWith('@')) fields = { file: payload.slice(1) };
   else if (payload !== undefined) fields = payload;
-  return { method: 'POST', path: normalizePath(path), body: { upload: file, fields } };
+  return { method: 'POST', path: normalizePath(path), body: { upload: file, fileField, fields } };
 };
 
 const SUBCOMMAND_PARSERS = new Map([
@@ -289,11 +297,11 @@ const resolveBody = async (body) => {
 };
 
 /** `{ bytes, contentType }` for one file plus its text fields. */
-const multipartBody = async ({ upload, fields }) => {
+const multipartBody = async ({ upload, fileField = 'file', fields }) => {
   const form = new FormData();
   const values = fields === null ? {} : JSON.parse(await resolveBody(fields));
   for (const [name, value] of Object.entries(values)) form.append(name, typeof value === 'string' ? value : JSON.stringify(value));
-  form.append('file', new Blob([await readFile(upload)]), basename(upload));
+  form.append(fileField, new Blob([await readFile(upload)]), basename(upload));
   const encoded = new Response(form);
   return { bytes: Buffer.from(await encoded.arrayBuffer()), contentType: encoded.headers.get('content-type') };
 };

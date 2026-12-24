@@ -100,6 +100,20 @@ describe('parseArgs', () => {
     for (const timeout of ['0', '-1', 'NaN', 'Infinity', '2147484']) {
       expect(() => parseArgs(['get', '/api/x', '--timeout', timeout])).toThrow(/--timeout/);
     }
+    expect(() => parseArgs(['upload', '/api/tracks/library/upload', 'voice.wav', '--file-field'])).toThrow(/--file-field needs a value/);
+    for (const value of ['', '   ', '--timeout']) {
+      expect(() => parseArgs(['upload', '/api/tracks/library/upload', 'voice.wav', '--file-field', value])).toThrow(/--file-field must be a non-empty field name/);
+    }
+    expect(() => parseArgs(['upload', '/api/tracks/library/upload', 'voice.wav', '--bogus', 'x'])).toThrow(/Unknown upload flag/);
+  });
+
+  it('parses upload --file-field and defaults the multipart field name to file', () => {
+    expect(parseArgs(['upload', '/api/video-gen/upload', 'clip.mp4'])).toEqual({
+      method: 'POST', path: '/api/video-gen/upload', body: { upload: 'clip.mp4', fileField: 'file', fields: null },
+    });
+    expect(parseArgs(['upload', '/api/tracks/library/upload', 'voice.wav', '--file-field', 'track'])).toEqual({
+      method: 'POST', path: '/api/tracks/library/upload', body: { upload: 'voice.wav', fileField: 'track', fields: null },
+    });
   });
 
   it('accepts a seconds deadline for every command without putting it into the task body', () => {
@@ -182,30 +196,41 @@ describe('API request lifecycle', () => {
     expect(seen).toEqual({ method: 'DELETE', body: '{"key":"value"}' });
   });
 
-  it('uploads a file as multipart with each top-level JSON key as a field', async () => {
+  it('uploads a file as multipart with default or custom --file-field and each top-level JSON key as a field', async () => {
     vi.spyOn(console, 'log').mockImplementation(() => {});
-    let seen;
+    const seen = [];
     server = createServer((request, response) => {
       const chunks = [];
       request.on('data', chunk => chunks.push(chunk));
-      request.on('end', () => { seen = { url: request.url, type: request.headers['content-type'], body: Buffer.concat(chunks).toString('utf8') }; response.writeHead(204); response.end(); });
+      request.on('end', () => {
+        seen.push({ url: request.url, type: request.headers['content-type'], body: Buffer.concat(chunks).toString('utf8') });
+        response.writeHead(204);
+        response.end();
+      });
     });
     await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
     const dir = await mkdtemp(join(tmpdir(), 'portos-api-upload-'));
+    const env = {
+      PORTOS_URL: `http://127.0.0.1:${server.address().port}`,
+      PORTOS_AGENT_KEY_FILE: join(dir, 'missing-key.json'),
+    };
     try {
       await writeFile(join(dir, 'clip.mp4'), 'example-bytes');
-      await expect(main(['upload', '/video-gen/upload', join(dir, 'clip.mp4'), '{"target":{"kind":"film"}}'], {
-        PORTOS_URL: `http://127.0.0.1:${server.address().port}`,
-        PORTOS_AGENT_KEY_FILE: join(dir, 'missing-key.json'),
-      })).resolves.toBe(0);
+      await writeFile(join(dir, 'voice.wav'), 'audio-bytes');
+      await expect(main(['upload', '/video-gen/upload', join(dir, 'clip.mp4'), '{"target":{"kind":"film"}}'], env)).resolves.toBe(0);
+      await expect(main(['upload', '/api/tracks/library/upload', join(dir, 'voice.wav'), '--file-field', 'track'], env)).resolves.toBe(0);
     } finally {
       await rm(dir, { recursive: true, force: true });
     }
-    expect(seen.url).toBe('/api/video-gen/upload');
-    expect(seen.type).toMatch(/^multipart\/form-data; boundary=/);
-    expect(seen.body).toContain('name="target"\r\n\r\n{"kind":"film"}');
-    expect(seen.body).toContain('name="file"; filename="clip.mp4"');
-    expect(seen.body).toContain('example-bytes');
+    expect(seen[0].url).toBe('/api/video-gen/upload');
+    expect(seen[0].type).toMatch(/^multipart\/form-data; boundary=/);
+    expect(seen[0].body).toContain('name="target"\r\n\r\n{"kind":"film"}');
+    expect(seen[0].body).toContain('name="file"; filename="clip.mp4"');
+    expect(seen[0].body).toContain('example-bytes');
+    expect(seen[1].url).toBe('/api/tracks/library/upload');
+    expect(seen[1].type).toMatch(/^multipart\/form-data; boundary=/);
+    expect(seen[1].body).toContain('name="track"; filename="voice.wav"');
+    expect(seen[1].body).toContain('audio-bytes');
   });
 
   it('identifies a rejected injected token without falling back to a working Agent API key or printing either', async () => {
