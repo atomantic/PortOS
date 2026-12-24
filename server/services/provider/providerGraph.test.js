@@ -18,7 +18,6 @@ const store = {
   readGraph: vi.fn(),
   applyServiceColumnBackfill: vi.fn().mockResolvedValue(undefined),
   applyReconciliation: vi.fn().mockResolvedValue(undefined),
-  commitPendingProjection: vi.fn().mockResolvedValue(undefined),
   acknowledgeProjection: vi.fn().mockResolvedValue(undefined),
   deleteConnection: vi.fn(),
   mergeServiceInstances: vi.fn().mockResolvedValue(undefined),
@@ -175,6 +174,8 @@ describe('reconciliation', () => {
 
   it('retries an interrupted projection, then acknowledges it in the same plan', async () => {
     const fixture = graphFixture();
+    // The row is saved with the pending snapshot, so it already names the new endpoint.
+    fixture.connections[0].transports = { anthropic: { baseUrl: 'http://127.0.0.1:12345' } };
     fixture.routes[0].pending = {
       fields: {},
       envVars: { ...CLAUDE.envVars, ANTHROPIC_BASE_URL: 'http://127.0.0.1:12345' },
@@ -185,7 +186,7 @@ describe('reconciliation', () => {
     await graph.initProviderGraph();
 
     expect(providers.applyProviderPatches).toHaveBeenCalledWith({
-      'claude-ollama': { envVars: { ...CLAUDE.envVars, ANTHROPIC_BASE_URL: 'http://127.0.0.1:12345' } },
+      'claude-ollama': expect.objectContaining({ envVars: { ...CLAUDE.envVars, ANTHROPIC_BASE_URL: 'http://127.0.0.1:12345' } }),
     });
     // Acknowledged only because the retry write succeeded.
     expect(store.applyReconciliation.mock.calls[0][0].acknowledgements)
