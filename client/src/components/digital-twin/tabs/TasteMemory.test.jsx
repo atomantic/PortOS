@@ -29,7 +29,7 @@ const settings = { enabled: false, recurrence: { frequency: 'weekly', interval: 
 const memory = (over) => ({ entries: [], learnedAt: null, evidenceThrough: null, learning: false, settings, lastRun: null, ...over });
 const show = async (over) => {
   getTasteMemory.mockResolvedValue(memory(over));
-  render(<MemoryRouter><TasteMemory /></MemoryRouter>);
+  render(<MemoryRouter><TasteMemory changedTexts={[]} onTextChanged={vi.fn()} /></MemoryRouter>);
   await screen.findByRole('button', { name: 'Learn now' });
 };
 

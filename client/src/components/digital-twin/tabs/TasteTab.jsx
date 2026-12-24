@@ -108,13 +108,13 @@ export default function TasteTab({ onRefresh }) {
   else if (activeSection) view = loadingQuestion || loadingPersonalized ? 'loading' : currentQuestion?.questionId ?? 'done';
   const viewRef = useSwapFocus(view);
 
-  // The questions whose answer has an open, changed edit in the review.
-  const [changedAnswers, setChangedAnswers] = useState([]);
-  const handleAnswerChanged = useCallback((questionId, changed) => {
-    setChangedAnswers(prev => changed ? [...prev, questionId] : prev.filter(id => id !== questionId));
+  // The answers in the review, or the entries of the taste memory, whose open editor holds changed text.
+  const [changedTexts, setChangedTexts] = useState([]);
+  const handleTextChanged = useCallback((textId, changed) => {
+    setChangedTexts(prev => changed ? [...prev, textId] : prev.filter(id => id !== textId));
   }, []);
 
-  const draft = useDraftExit(changedAnswers.length > 0 || (!!activeSection && !submitting && answer.trim() !== ''));
+  const draft = useDraftExit(changedTexts.length > 0 || (!!activeSection && !submitting && answer.trim() !== ''));
 
   const loadProfile = useCallback(async () => {
     setProfileError(null);
@@ -344,6 +344,8 @@ export default function TasteTab({ onRefresh }) {
   // A review keeps the typed answer, so leaving the tab from there asks too.
   const exitConfirm = <UnsavedChangesConfirm guard={draft.exit} question="Discard the answer you typed?" label="Discard the typed answer" onDiscard={draft.discard} className="mt-4" variant="box" />;
 
+  const memoryExitConfirm = <UnsavedChangesConfirm guard={draft.exit} question="Discard the text you typed?" label="Discard the typed text" onDiscard={draft.discard} className="mt-4" variant="box" />;
+
   if (reviewSection) {
     const section = profile?.sections?.find(s => s.id === reviewSection);
     return (
@@ -355,9 +357,9 @@ export default function TasteTab({ onRefresh }) {
         loadingReview={loadingReview}
         reviewError={reviewError}
         // A typed answer to the session's question is still there after Back; an open edit is not.
-        onBack={() => changedAnswers.length > 0 ? draft.leave(exitReview) : exitReview()}
+        onBack={() => changedTexts.length > 0 ? draft.leave(exitReview) : exitReview()}
         onSaveAnswer={saveReviewAnswer}
-        onAnswerChanged={handleAnswerChanged}
+        onAnswerChanged={handleTextChanged}
         onRetry={() => handleReviewSection(reviewSection)}
         providersResource={providersResource}
         selectedProvider={selectedProvider}
@@ -418,8 +420,12 @@ export default function TasteTab({ onRefresh }) {
       expandedSummary={expandedSummary}
       onToggleSummary={(sectionId) => setExpandedSummary(prev => prev === sectionId ? null : sectionId)}
       onRetry={loadProfile}
-      onStartSection={startSection}
-      onReviewSection={handleReviewSection}
+      onStartSection={(sectionId) => draft.leave(() => startSection(sectionId))}
+      onReviewSection={(sectionId) => draft.leave(() => handleReviewSection(sectionId))}
+      changedTexts={changedTexts}
+      onTextChanged={handleTextChanged}
+      onLeave={draft.leave}
+      exitConfirm={memoryExitConfirm}
       onProviderChange={setSelectedProvider}
     />
   );

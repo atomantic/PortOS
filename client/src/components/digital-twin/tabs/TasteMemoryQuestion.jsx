@@ -11,7 +11,7 @@ import { KINDS, TasteEntryEditor, TasteEvidence } from './TasteMemoryEntry';
 
 const TEXT_BUTTON = 'min-h-[44px] text-sm disabled:opacity-50';
 
-export default function TasteMemoryQuestion({ question, about, onAnswer, onDismiss, onRemoveAbout }) {
+export default function TasteMemoryQuestion({ question, about, onTextChanged, onAnswer, onDismiss, onRemoveAbout }) {
   const [writing, setWriting] = useState(false);
   const writeRef = useSwapFocus(writing);
   const [answer, answering] = useAsyncAction(({ kind, text }) => onAnswer({ kind, text }));
@@ -39,7 +39,7 @@ export default function TasteMemoryQuestion({ question, about, onAnswer, onDismi
           </div>
         )}
         {writing ? (
-          <TasteEntryEditor autoFocus entry={about || { kind: 'like', domain: question.domain, text: '' }} onSave={onAnswer} onCancel={() => setWriting(false)} />
+          <TasteEntryEditor autoFocus entry={about || { kind: 'like', domain: question.domain, text: '' }} textId={question.id} onTextChanged={onTextChanged} onSave={onAnswer} onCancel={() => setWriting(false)} />
         ) : (
           <div className="flex flex-wrap gap-x-5">
             {about && <button type="button" className={`${TEXT_BUTTON} text-port-accent hover:underline`} onClick={dismiss} disabled={busy}>Keep it as it is</button>}

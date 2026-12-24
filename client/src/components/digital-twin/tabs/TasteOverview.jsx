@@ -15,10 +15,11 @@ export default function TasteOverview({
   profile, profileError, providersResource, providers, selectedProvider,
   expandedSummary, onToggleSummary, onRetry, onStartSection, onReviewSection,
   onProviderChange, lastSection, cardRef, reviewButtonRef,
+  changedTexts, onTextChanged, onLeave, exitConfirm,
 }) {
   return (
     <div className="space-y-6">
-      <TasteMemory onChanged={onRetry} />
+      <TasteMemory onChanged={onRetry} changedTexts={changedTexts} onTextChanged={onTextChanged} onLeave={onLeave} exitConfirm={exitConfirm} />
 
       {/* What the user chose, beside what the user listens to and watches */}
       <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-2">

@@ -36,11 +36,17 @@ function describeRun({ learning, lastRun }) {
   return { text: `Learned on ${formatDateShort(lastRun.at)} from ${plural(lastRun.newReactions, 'new choice')}: ${changes.join(', ') || 'nothing new'}.` };
 }
 
-export default function TasteMemory({ onChanged }) {
+export default function TasteMemory({ onChanged, changedTexts, onTextChanged, onLeave, exitConfirm }) {
   const { data, error, loading, refetch, updateData } = useSocketResource(readMemory, { events: EVENTS });
   const [adding, setAdding] = useState(false);
   const addRef = useSwapFocus(adding);
   const [openId, setOpenId] = useState(null);
+  // One entry is open at a time, so this closes the open one. Its typed text is dropped only after a question.
+  const toggleEntry = (id) => {
+    const toggle = () => setOpenId(openId === id ? null : id);
+    if (changedTexts.includes(openId)) onLeave(toggle);
+    else toggle();
+  };
   const selection = defaultModelSelection(useDefaultModel());
   const [learn, starting] = useAsyncAction(async () => {
     await learnTasteMemory(pickedSelection(selection), silent);
@@ -98,6 +104,8 @@ export default function TasteMemory({ onChanged }) {
         )}
       </div>
 
+      {exitConfirm}
+
       {loading && !data && <BrailleSpinner text="Reading your taste" />}
       {error && !data && <ListLoadError className="mt-3" what="your taste" error={error} onRetry={refetch} />}
 
@@ -105,14 +113,14 @@ export default function TasteMemory({ onChanged }) {
         <>
           {adding && (
             <div className="mt-4">
-              <TasteEntryEditor autoFocus saveLabel="Add" onSave={add} onCancel={() => setAdding(false)} />
+              <TasteEntryEditor autoFocus saveLabel="Add" textId="new" onTextChanged={onTextChanged} onSave={add} onCancel={() => setAdding(false)} />
             </div>
           )}
           {questions.length > 0 && (
             <div ref={questionsRef} role="group" aria-label="Open questions" className="mt-5 space-y-3">
               {questions.map((question) => (
                 <TasteMemoryQuestion key={question.id} question={question} about={stated.find(({ id }) => id === question.about)}
-                  onAnswer={(answer) => save(question.id, answer)} onDismiss={() => remove(question.id)} onRemoveAbout={() => remove(question.about)} />
+                  onTextChanged={onTextChanged} onAnswer={(answer) => save(question.id, answer)} onDismiss={() => remove(question.id)} onRemoveAbout={() => remove(question.about)} />
               ))}
             </div>
           )}
@@ -124,7 +132,7 @@ export default function TasteMemory({ onChanged }) {
                   <ul>
                     {group.entries.map((entry) => (
                       <TasteEntryRow key={entry.id} entry={entry} open={openId === entry.id}
-                        onToggle={() => setOpenId(openId === entry.id ? null : entry.id)}
+                        onToggle={() => toggleEntry(entry.id)} onClose={() => setOpenId(null)} onTextChanged={onTextChanged}
                         onSave={(patch) => save(entry.id, patch)} onDelete={() => remove(entry.id)} />
                     ))}
                   </ul>
