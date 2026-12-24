@@ -312,6 +312,12 @@ describe('sanitizeGeneration — fills defaults and preserves only the type keys
     expect(getAbilityAdapter('image').sanitizeGeneration({ imageCount: 4 }).imageCount).toBe(4);
   });
 
+  it('a stored music video loses the retired image pin and keeps the rest', () => {
+    expect(getAbilityAdapter('music-video').sanitizeGeneration({ quality: 'high', videoMode: 'grok', imageMode: 'codex', imageModelId: 'old' })).toEqual({
+      model: null, quality: 'high', aspectRatio: '16:9', targetDurationSeconds: 10, durationMode: 'manual', videoMode: 'grok', videoModelId: null,
+    });
+  });
+
   it('music keeps only model + lengthSeconds', () => {
     expect(getAbilityAdapter('music').sanitizeGeneration({ lengthSeconds: 60, aspectRatio: '16:9' })).toEqual({ model: null, lengthSeconds: 60 });
   });
@@ -395,12 +401,6 @@ describe('buildRenderBackendPin — per-commission render backend (#3135)', () =
   it('carries a cloud pin with a null model id (cloud CLIs pick their own model)', () => {
     expect(buildRenderBackendPin({ generation: { imageMode: 'grok', imageModelId: null } }))
       .toEqual({ image: { mode: 'grok', modelId: null } });
-  });
-
-  it('carries both kinds for a music-video commission', () => {
-    expect(buildRenderBackendPin({
-      generation: { videoMode: 'grok', videoModelId: null, imageMode: 'codex', imageModelId: null },
-    })).toEqual({ video: { mode: 'grok', modelId: null }, image: { mode: 'codex', modelId: null } });
   });
 
   it('is reflected in buildProjectParams only when pinned', () => {

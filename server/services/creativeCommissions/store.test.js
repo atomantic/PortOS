@@ -868,18 +868,18 @@ describe('commission BRIEF federation (#2686)', () => {
       expect(current.generation).toMatchObject({ imageCount: 4, imageMode: 'auto', imageModelId: null });
     });
 
-    it.each([{}, { imageMode: 'auto' }])('keeps a Google pin across a v8 brief edit (%j) and applies a v9 clear', (generation) => {
+    it.each([{}, { videoMode: 'auto' }])('keeps a Google pin across a v8 brief edit (%j) and applies a v9 clear', (generation) => {
       const local = localRecord({
         targetAbility: 'music-video',
-        generation: { imageMode: 'google', imageModelId: 'still-a', videoMode: 'grok', videoModelId: 'clip-a' },
+        generation: { videoMode: 'google', videoModelId: 'clip-a' },
       });
-      const remote = { targetAbility: 'music-video', generation: { ...generation, videoMode: 'auto' } };
+      const remote = { targetAbility: 'music-video', generation };
       expect(merge(local, remote, 8).next).toMatchObject({
         name: 'Renamed on peer',
-        generation: { imageMode: 'google', imageModelId: 'still-a', videoMode: 'auto', videoModelId: null },
+        generation: { videoMode: 'google', videoModelId: 'clip-a' },
       });
-      expect(merge(local, { ...remote, generation: { imageMode: 'auto' } }, 9).next.generation)
-        .toMatchObject({ imageMode: 'auto', imageModelId: null });
+      expect(merge(local, { ...remote, generation: { videoMode: 'auto' } }, 9).next.generation)
+        .toMatchObject({ videoMode: 'auto', videoModelId: null });
     });
   });
 

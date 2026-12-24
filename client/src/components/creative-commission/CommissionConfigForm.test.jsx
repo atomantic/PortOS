@@ -388,10 +388,11 @@ describe('CommissionConfigForm backends that are not set up', () => {
     expect(screen.queryByText(missing)).not.toBeInTheDocument();
   });
 
-  it('warns about a video backend without a key, also when it makes images', async () => {
+  it('warns about a video backend without a key on a music video, which offers no image backend', async () => {
     api.getSettings.mockResolvedValue({ imageGen: { fal: { enabled: true } } });
     renderForm({ targetAbility: 'music-video', generation: { videoMode: 'fal', imageMode: 'fal' } });
     expect(await screen.findByText(missing)).toBeInTheDocument();
+    expect(screen.queryByLabelText('Image backend')).not.toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Media Gen Settings' })).toHaveAttribute('href', '/media/image?settings=1');
   });
 
@@ -416,14 +417,13 @@ describe('CommissionConfigForm quality', () => {
   it.each([
     ['image', { imageMode: 'codex' }, false],
     ['video', { videoMode: 'grok' }, false],
-    ['music-video', { videoMode: 'grok', imageMode: 'codex' }, false],
+    ['music-video', { videoMode: 'grok' }, false],
     ['image', { imageMode: 'local' }, true],
     ['image', { imageMode: 'external' }, true],
     ['image', { imageMode: 'auto' }, true, IGNORED],
     ['video', { videoMode: 'local' }, true],
     ['video', { videoMode: 'auto' }, true, IGNORED],
-    ['music-video', { videoMode: 'grok', imageMode: 'external' }, true, IGNORED],
-    ['music-video', { videoMode: 'local', imageMode: 'codex' }, true, IGNORED],
+    ['music-video', { videoMode: 'local' }, true],
   ])('for %s on %j is shown: %s', async (targetAbility, generation, shown, note) => {
     render(<QualityHarness targetAbility={targetAbility} generation={generation} />);
     await waitFor(() => expect(api.getSettings).toHaveBeenCalled());
