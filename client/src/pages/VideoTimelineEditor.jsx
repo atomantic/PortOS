@@ -15,6 +15,7 @@ import VideoTimelineWorkspace from './VideoTimelineWorkspace';
 import { useTimelineProjectData } from './useTimelineProjectData';
 import { useTimelineRenderJob } from './useTimelineRenderJob';
 import useRecordTitle from '../hooks/useRecordTitle.js';
+import useSwapFocus from '../hooks/useSwapFocus.js';
 
 const desktopTimelineLayout = () => (
   typeof window === 'undefined' || window.matchMedia('(min-width: 64rem)').matches
@@ -53,7 +54,7 @@ function TimelineProjectEditor({ projectId }) {
   });
   const [showLibrary, setShowLibrary] = useState(desktopTimelineLayout);
   const inspectorRef = useRef(null);
-  const renderButtonRef = useRef(null);
+  const renderButtonRef = useSwapFocus(unchanged || !!renderJobId);
 
   // Placement callbacks in the library read the live playhead without
   // subscribing the whole editor to the preview's animation-frame state.
@@ -242,7 +243,7 @@ function TimelineProjectEditor({ projectId }) {
                   {showLibrary ? 'Hide library' : 'Show library'}
                 </button>
                 <button
-                  ref={renderButtonRef}
+                  ref={renderJobId ? undefined : renderButtonRef}
                   type="button"
                   onClick={() => handleRender()}
                   disabled={segments.length === 0 || !!renderJobId || starting}
@@ -253,6 +254,7 @@ function TimelineProjectEditor({ projectId }) {
                 </button>
                 {renderJobId && (
                   <button
+                    ref={renderButtonRef}
                     type="button"
                     onClick={handleCancel}
                     disabled={canceling}
@@ -275,7 +277,6 @@ function TimelineProjectEditor({ projectId }) {
               <InlineConfirmRow
                 autoFocus
                 dismissOnEscape
-                returnFocusRef={renderButtonRef}
                 question="This cut has not changed since its last render."
                 confirmText="Render again"
                 tone="warning"
