@@ -418,7 +418,7 @@ function GenerationSection({ ability, generation, limits, warning, patchForm }) 
                 />
               )}
               {limit && <p id={`${id}-limit`} role="status" className={`mt-1 text-xs ${tooLong ? 'text-port-error' : 'text-port-text-muted'}`}>{limit.text}</p>}
-              {field.key === 'quality' && quality.partly && <p className="text-xs text-gray-500 mt-1">Cloud backends ignore Quality.</p>}
+              {field.key === 'quality' && quality.partly && <p className="mt-1 text-xs text-port-text-muted">Cloud backends ignore Quality.</p>}
               {field.key === 'aspectRatio' && formatIssue && <p role="status" className="mt-1 text-xs text-port-warning">{formatIssue}</p>}
               {field.key === 'durationMode' && value === 'auto' && (
                 <p className="text-xs text-gray-500 mt-1">The length fits the brief, at most {HOSTED_CHOSEN_SECONDS_MAX} seconds on a cloud backend.</p>

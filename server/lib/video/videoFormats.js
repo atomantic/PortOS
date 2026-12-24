@@ -31,7 +31,7 @@ export const limitedVideoFormats = (mode) => BACKEND_FORMATS[mode] ?? null;
 
 /**
  * Why a backend cannot render an output format such as '1:1', or null when it can. `textOnly` is for a clip that
- * has no start frame, on `modelId` or the backend's default model.
+ * never gets a start frame, on `modelId` or the backend's default model.
  */
 export function videoFormatIssue(mode, aspectRatio, { textOnly = false, modelId = null } = {}) {
   const limited = limitedVideoFormats(mode);
@@ -40,8 +40,3 @@ export function videoFormatIssue(mode, aspectRatio, { textOnly = false, modelId 
   const offered = ASPECT_RATIOS.filter((format) => offers(formats, format)).join(' or ');
   return `${GENERATION_MODE_LABELS[mode]} ${limited ? `renders ${offered} video only` : `makes only ${offered} clips from text`}, not ${aspectRatio}. Change the aspect ratio or choose another video backend.`;
 }
-
-/** The same for a Creative Director production, which starts from text unless it has a start frame. */
-export const productionFormatIssue = (project, { mode, modelId }) => videoFormatIssue(mode, project.aspectRatio, {
-  modelId, textOnly: !project.startingImageFile && !project.treatment?.scenes?.some(({ sourceImageFile }) => sourceImageFile),
-});

@@ -8,7 +8,7 @@ import { isUncertainRenderError } from '../../lib/provider/remoteMediaJobPoll.js
 import { assertVideoOwner } from '../../lib/creative/creativeDirectorVideoReview.js';
 import { FAL_DEFAULT_IMAGE_VIDEO_MODEL, FAL_DEFAULT_TEXT_VIDEO_MODEL, coerceFalVideoSeconds, estimateFalVideoCostUsd, getFalVideoModel } from '../../lib/falVideoModels.js';
 import { GEMINI_OMNI_WEB_MODEL } from '../../lib/geminiWebVideo.js';
-import { productionFormatIssue } from '../../lib/video/videoFormats.js';
+import { videoFormatIssue } from '../../lib/video/videoFormats.js';
 
 const ACTIVE = new Set(['planning', 'rendering', 'stitching']);
 const isMediaAttempt = attempt => ['clip', 'audio'].includes(attempt.kind);
@@ -64,8 +64,8 @@ function estimateFalProjectCostUsd(project, video) {
 
 async function resolveVideoChoice(project, settings, pin) {
   const video = { mode: pin.mode, modelId: pin.modelId || (pin.mode === 'local' ? project.modelId : null) || null };
-  // The clips would be refused at enqueue, or come out in another shape, so say it before Start.
-  const formatIssue = productionFormatIssue(project, video);
+  // Every clip of the run would be refused at enqueue or come out in another shape, so say it before Start.
+  const formatIssue = videoFormatIssue(pin.mode, project.aspectRatio);
   if (formatIssue) throw new ServerError(formatIssue, { status: 409, code: 'VIDEO_BACKEND_INPUT_UNSUPPORTED' });
   if (pin.mode === 'reactor') {
     const { REACTOR_MODEL_ID } = await import('../videoGen/reactor.js');
