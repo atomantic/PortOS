@@ -98,7 +98,7 @@ function SideActions({ item, starred, onToggleStar, onRemix, onOpen }) {
 
 function ImageStage({ item, label, shared }) {
   return (
-    <div className="absolute inset-0 touch-none overflow-hidden" {...shared.stageProps}>
+    <div className={`absolute inset-0 overflow-hidden ${shared.view.scale > MIN_SCALE ? 'touch-none' : ''}`} {...shared.stageProps}>
       <img src={item.previewUrl} alt={`${label} image`} draggable={false} style={shared.style} className="h-full w-full select-none object-contain" />
     </div>
   );
@@ -106,7 +106,7 @@ function ImageStage({ item, label, shared }) {
 
 function SwipeStage({ a, b, shared, split }) {
   return (
-    <div className="absolute inset-0 touch-none overflow-hidden" {...shared.stageProps}>
+    <div className={`absolute inset-0 overflow-hidden ${shared.view.scale > MIN_SCALE ? 'touch-none' : ''}`} {...shared.stageProps}>
       <img src={a.previewUrl} alt="A image" draggable={false} style={shared.style} className="absolute inset-0 h-full w-full select-none object-contain" />
       <div className="absolute inset-0" style={{ clipPath: `inset(0 0 0 ${split}%)` }}>
         <img src={b.previewUrl} alt="B image" draggable={false} style={shared.style} className="h-full w-full select-none object-contain" />
