@@ -336,12 +336,13 @@ describe('LoomProductionPanel', () => {
   });
 
   it('plans and starts with no choice after Auto replaces the providers saved with the story (#26701)', async () => {
-    const saved = { imageMode: 'gemini', videoMode: 'runway', effort: 'high' };
+    const saved = { imageMode: 'gemini', videoMode: 'runway', effort: 'xhigh' };
     render(<LoomProductionPanel loom={{ ...sampleLoom, renderSettings: saved }} episode={sampleEpisode} onSelectNode={vi.fn()} />);
     fireEvent.change(await screen.findByLabelText('Production target:'), { target: { value: 'all' } });
     for (const name of ['Image provider', 'Video provider']) {
       fireEvent.click(within(await screen.findByRole('group', { name })).getByRole('button', { name: 'Auto' }));
     }
+    expect(await screen.findByLabelText('Effort')).toHaveValue('xhigh');
     fireEvent.change(await screen.findByLabelText('Effort'), { target: { value: '' } });
     await waitFor(() => expect(planLoomEpisodeProduction).toHaveBeenLastCalledWith('loom-1', 'ep-1', noChoice, { silent: true }));
 

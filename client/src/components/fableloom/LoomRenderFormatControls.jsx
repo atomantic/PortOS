@@ -5,6 +5,7 @@ import { modelOptions } from './loomModelOptions';
 import useLoomImageBackends from './useLoomImageBackends';
 import useLoomVideoBackends from './useLoomVideoBackends';
 import { FABLELOOM_RENDER_FORMATS } from '../../../../server/lib/fableLoom/fableLoomProduction.js';
+import { CODEX_EFFORT_LEVELS } from '../../lib/providers/providerModels';
 import { GENERATION_MODE_LABELS } from '../../../../server/lib/generationModes.js';
 
 export default function LoomRenderFormatControls({
@@ -132,9 +133,9 @@ export default function LoomRenderFormatControls({
             className="text-[11px] bg-port-bg border border-port-border rounded px-1.5 py-1 text-port-text"
           >
             <option value="">Provider default</option>
-            <option value="low">Low</option>
-            <option value="medium">Medium</option>
-            <option value="high">High</option>
+            {CODEX_EFFORT_LEVELS.map((level) => (
+              <option key={level} value={level}>{level[0].toUpperCase() + level.slice(1)}</option>
+            ))}
           </select>
           <span className="text-[10px] text-port-text-muted">Used when the selected provider supports it.</span>
         </div>
