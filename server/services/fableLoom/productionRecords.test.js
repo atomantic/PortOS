@@ -40,6 +40,7 @@ Object.assign(PATHS, { data: dir, images: dir });
 const records = await import('./records.js');
 const { _resetFableLoomBackend } = await import('./store.js');
 const production = await import('./production.js');
+const { preflightFableLoomExport } = await import('./exports.js');
 const { initFableLoomSceneImageHook } = await import('../fableLoomSceneImageHook.js');
 const { initFableLoomSceneVideoHook } = await import('../fableLoomSceneVideoHook.js');
 initFableLoomSceneImageHook();
@@ -279,5 +280,68 @@ describe('fableLoom production batches on real stories', () => {
       expect(queue.jobs.map(slot).filter((name) => /exit|home|entry/.test(name)).sort())
         .toEqual(['cave entry', 'gate entry', 'gate exit enter', 'road entry']);
     });
+  });
+});
+
+describe('the render records an export reads', () => {
+  const locked = { mode: 'locked', characterAppearances: [], placeId: null, objectIds: [], storyboardImageApproved: true };
+  const record = (kind, modelId, extra = {}) => ({
+    version: 1, compilerVersion: 'visual-v1', status: 'locked', capability: { kind, backend: 'local', modelId },
+    bindings: { inferred: false, characterAppearances: [] }, assets: [], adapters: [], omitted: [], warnings: [], ...extra,
+  });
+  const image = (loomId, filename, extra) => records.attachNodeImage(loomId, 'ep-1', 'gate', {
+    filename, jobId: filename, visualConditioning: record('image', filename, extra),
+  });
+  const clip = (loomId, videoHistoryId) => records.attachNodeVideo(loomId, 'ep-1', 'gate', {
+    videoHistoryId, visualConditioning: record('video', videoHistoryId),
+  });
+  const approve = (loomId) => records.updateNode(loomId, 'ep-1', 'gate', { visualCanon: locked });
+  /** The assets of the scene that the export calls a draft. The delivery is approved, so only a lost record can do it. */
+  const drafts = async (loomId) => {
+    await records.mutateLoom(loomId, (loom) => {
+      loom.productionStatus = { ...loom.productionStatus, deliveryApprovedAt: new Date().toISOString() };
+      return loom;
+    });
+    const { findings } = await preflightFableLoomExport(loomId);
+    return findings.filter(({ code, nodeId }) => code === 'EXPORT_ASSET_DRAFT' && nodeId === 'gate')
+      .map(({ message }) => message.split(' ')[1]);
+  };
+  const filed = async (loomId) => Object.fromEntries(Object.entries((await sceneOf(loomId, 'gate')).playbackAssets?.visualConditioningByAsset || {})
+    .map(([key, { capability }]) => [key, capability.modelId]));
+
+  it.each([
+    ['a rendered clip', (loomId) => clip(loomId, 'clip-1'), []],
+    ['a clip without a record, as from fal.ai', (loomId) => records.attachNodeVideo(loomId, 'ep-1', 'gate', { videoHistoryId: 'clip-1' }), ['entry']],
+    ['a clip picked from the gallery', (loomId) => records.updateNode(loomId, 'ep-1', 'gate', { videoHistoryId: 'clip-1' }), ['entry']],
+  ])('keeps the record of a scene-button image when the scene gets %s', async (_label, attach, expected) => {
+    const loomId = await twoScenes({ visualCanon: locked });
+    await image(loomId, 'one.png');
+    await approve(loomId);
+    expect(await drafts(loomId)).not.toContain('still');
+    await attach(loomId);
+    expect(await drafts(loomId)).toEqual(expected);
+  });
+
+  it('keeps one record per image and per clip the scene still has', async () => {
+    const loomId = await twoScenes({ visualCanon: locked });
+    await image(loomId, 'one.png');
+    await clip(loomId, 'clip-1');
+    await image(loomId, 'two.png');
+    await approve(loomId);
+    expect(await drafts(loomId)).toEqual([]);
+    expect(await filed(loomId)).toEqual({ 'clip-1': 'clip-1' });
+
+    await clip(loomId, 'clip-2');
+    expect(await drafts(loomId)).toEqual([]);
+    expect(await filed(loomId)).toEqual({ 'asset-gate-still': 'two.png' });
+  });
+
+  it('does not take the record of a batch hold loop for the main clip', async () => {
+    const loomId = await twoScenes({ visualCanon: locked, playbackMode: 'decision', videoHistoryId: 'gallery-clip' });
+    await records.attachNodePlaybackAsset(loomId, 'ep-1', 'gate', {
+      role: 'hold', videoHistoryId: 'loop', visualConditioning: record('video', 'loop', { assetId: 'asset-gate-video-hold-0' }),
+    });
+    await image(loomId, 'one.png');
+    expect(await filed(loomId)).toEqual({ loop: 'loop' });
   });
 });

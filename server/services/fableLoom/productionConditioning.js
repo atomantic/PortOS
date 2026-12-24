@@ -10,7 +10,7 @@ import { VIDEO_GEN_MODE, VIDEO_GEN_MODES, defaultVideoMode } from '../videoGen/m
 import { listQueueJobs } from '../mediaJobQueue/index.js';
 import { fableLoomSceneImagesAttached } from '../fableLoomSceneImageHook.js';
 import { fableLoomSceneVideosAttached } from '../fableLoomSceneVideoHook.js';
-import { productionAssetId } from '../../lib/fableLoom/fableLoomProduction.js';
+import { productionAssetId } from '../../lib/fableLoom/fableLoomClips.js';
 import { compileFableLoomVisualRequest } from './visualConditioning.js';
 import { getLoom } from './records.js';
 

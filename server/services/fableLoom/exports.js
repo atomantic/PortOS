@@ -149,8 +149,8 @@ async function prune() {
 function assetProvenance(loom, node, request) {
   const assets = node.playbackAssets;
   const perAsset = assets?.visualConditioningByAsset || {};
-  // Rendering a video replaces the node's latest manifest. Image attachment
-  // preserves exactly the current still's manifest in the per-asset map.
+  // Each render replaces the node's latest manifest and leaves the previous one
+  // in the per-asset map, which holds one image manifest: the current still's.
   const imageConditioning = node.visualConditioning?.capability?.kind === 'image'
     ? node.visualConditioning : Object.values(perAsset).find(m => m?.capability?.kind === 'image');
   const typedVideo = perAsset[request.sourceId]?.capability?.kind === 'video'

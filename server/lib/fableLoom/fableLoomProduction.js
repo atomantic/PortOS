@@ -10,7 +10,7 @@ import { analyzeEpisodeShots } from './fableLoomShots.js';
 import { computeGraphLayers, computeIncomingScenes, resolveContinuitySources } from './fableLoomGraph.js';
 import { EFFORT_LEVELS } from '../provider/providerModels.js';
 import { isAssetSafeForLiveVoice } from './fableLoomPlayback.js';
-import { resolveSceneClips, sceneClipSlots } from './fableLoomClips.js';
+import { productionAssetId, resolveSceneClips, sceneClipSlots } from './fableLoomClips.js';
 import { composeFableLoomPrompt } from './fableLoomPromptAdditions.js';
 import { QUEUEABLE_IMAGE_MODES, VIDEO_GEN_MODES } from '../generationModes.js';
 import { isNonBlankStr } from '../textUtils.js';
@@ -254,13 +254,6 @@ export function holdClipsForApproval(plannedAssets, nodes) {
     clip.awaitsApproval = newImages.has(node.id) && !others.length;
   }
 }
-
-const ASSET_ID_SUFFIX = Object.freeze({ image: 'still', entry: 'video-entry', hold: 'video-hold-0', exit: 'video-exit' });
-
-/** The plan's id for one image or clip of a scene. A media job that makes it gives the same id from its tag. */
-export const productionAssetId = ({ nodeId, role, transitionId = null }) => (
-  `asset-${nodeId}-${ASSET_ID_SUFFIX[role]}${transitionId ? `-${transitionId}` : ''}`
-);
 
 // Episode-invariant: the Universe lookup table and the canonical protagonist /
 // wardrobe blockers are identical for every node, so resolve them once.
