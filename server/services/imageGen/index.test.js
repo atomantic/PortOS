@@ -21,7 +21,7 @@ vi.mock('./fal.js', async (importOriginal) => ({ ...(await importOriginal()), ge
 const runwayMock = vi.hoisted(() => ({ activeJobs: [] }));
 vi.mock('./runway.js', async importOriginal => ({ ...await importOriginal(), getActiveJob: () => runwayMock.activeJobs.at(-1) || null, getActiveJobs: () => runwayMock.activeJobs }));
 vi.mock('./setup.js', () => ({ getSetupCheck: vi.fn() }));
-vi.mock('../../lib/pythonSetup.js', () => ({ isFlux2VenvHealthy: vi.fn(), FLUX2_VENV_DEFAULT: '/test/venv-flux2/bin/python3' }));
+vi.mock('../../lib/pythonSetup.js', () => ({ isFlux2VenvHealthy: vi.fn(), FLUX2_KV_PIPELINE_CLASS: 'Flux2KleinKVPipeline', FLUX2_VENV_DEFAULT: '/test/venv-flux2/bin/python3' }));
 
 import { checkConnection, getActiveJob, getActiveJobs } from './index.js';
 import { getSetupCheck } from './setup.js';

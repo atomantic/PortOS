@@ -1,12 +1,17 @@
-import { describe, expect, it, vi } from 'vitest';
+import { join } from 'node:path';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 // Contract of the shared hosted job lifecycle (#16098), driven through a minimal
 // adapter shaped like every hosted one (prepare → start → track → submit → poll → publish).
-const m = vi.hoisted(() => ({ atomicWrite: vi.fn(async () => {}), unlink: vi.fn(async () => {}) }));
+const m = vi.hoisted(() => ({
+  atomicWrite: vi.fn(async () => {}), unlink: vi.fn(async () => {}),
+  rejectDegenerateFrame: vi.fn(async () => null), autoClean: vi.fn(async () => {}),
+}));
 vi.mock('../../lib/fileUtils.js', async (load) => ({ ...await load(), atomicWrite: m.atomicWrite, unlinkGuarded: m.unlink }));
-vi.mock('./frameGuard.js', () => ({ rejectDegenerateFrame: async () => null }));
-vi.mock('../../lib/image/imageClean.js', () => ({ autoCleanGeneratedImage: async () => {} }));
+vi.mock('./frameGuard.js', () => ({ rejectDegenerateFrame: m.rejectDegenerateFrame }));
+vi.mock('../../lib/image/imageClean.js', () => ({ autoCleanGeneratedImage: m.autoClean }));
 
+import { PATHS } from '../../lib/fileUtils.js';
 import { imageGenEvents } from '../imageGenEvents.js';
 import { createHostedImageJobRunner } from './hostedJobRunner.js';
 
@@ -142,5 +147,39 @@ describe('hosted image job runner contract', () => {
     expect(runner.attachSseClient(jobId, client)).toBe(true);
     expect(client.frames).toEqual([{ type: 'complete', result: { filename: `${jobId}.png`, path: `/data/images/${jobId}.png` } }]);
     expect(cancelRemote).not.toHaveBeenCalled();
+  });
+
+  describe('a finished render that must not reach the gallery', () => {
+    beforeEach(() => vi.clearAllMocks());
+
+    it.each([
+      ['a blank picture', 'Example returned a blank picture', ['png'],
+        () => m.rejectDegenerateFrame.mockResolvedValueOnce('Example returned a blank picture')],
+      ['a cancel while the picture is written', 'Canceled', ['png'],
+        (cancel) => m.atomicWrite.mockImplementationOnce(async () => { cancel(); })],
+      ['a cancel while the picture is cleaned', 'Canceled', ['png', 'metadata.json'],
+        (cancel) => m.autoClean.mockImplementationOnce(async () => { cancel(); })],
+      ['a details file that cannot be saved', 'Example image generation failed: disk full', ['png', 'metadata.json'],
+        () => m.atomicWrite.mockResolvedValueOnce().mockRejectedValueOnce(new Error('disk full'))],
+    ])('fails and removes its files after %s', async (_label, error, removed, arrange) => {
+      const { runner, gates, generate } = exampleProvider();
+      const jobId = 'not-published';
+      const completed = vi.fn();
+      imageGenEvents.on('completed', completed);
+      arrange(() => expect(runner.cancel(jobId)).toBe(true));
+      const terminal = terminalEvent(jobId);
+      gates.prepare.resolve();
+      gates.submit.resolve();
+      gates.poll.resolve({ outcome: 'completed' });
+      try {
+        await generate({ jobId });
+        expect(await terminal).toMatchObject({ type: 'failed', error });
+      } finally {
+        imageGenEvents.off('completed', completed);
+      }
+      expect(completed).not.toHaveBeenCalled();
+      expect(m.unlink.mock.calls.map(([path]) => path)).toEqual(removed.map((extension) => join(PATHS.images, `${jobId}.${extension}`)));
+      expect(runner.getActiveJobs()).toEqual([]);
+    });
   });
 });

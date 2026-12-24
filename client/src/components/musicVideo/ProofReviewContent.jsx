@@ -1,4 +1,5 @@
 import LimitedTextarea from '../ui/LimitedTextarea.jsx';
+import JobProgress from '../ui/JobProgress.jsx';
 import { PROOF_NOTES_LIMIT } from './hooks/useMusicVideoProofReview.js';
 import { reviewButtonClass as buttonClass } from './controlClasses.js';
 const fieldClass = 'mt-1 w-full rounded border border-port-border bg-port-bg p-2 text-sm';
@@ -32,7 +33,8 @@ export default function ProofReviewContent({ proof, fieldId, jump, saved, review
       </details>
       {!proofNeedsRender && renderControls}
       {review.proof.occupied && !review.proof.active && <p role="status">Review evidence is rendering in another project. Wait for it to finish before starting another.</p>}
-      {review.proof.active && <p role="status">{review.proof.connected === false ? 'Connecting to review render…' : `Rendering review evidence — ${review.proof.percent ?? 0}%.`} Production approvals are separate.</p>}
+      {review.proof.active && <p><JobProgress icon={null} label={review.proof.connected === false ? 'Connecting to review render…' : 'Rendering review evidence'}
+        percent={review.proof.connected === false ? null : review.proof.percent ?? 0} barLabel="Review render progress" /> Production approvals are separate.</p>}
       {excerpt?.status === 'complete'  && excerpt.filename && <video key={proofIdentity} controls className="mt-2 w-full rounded" aria-label="Animated proof with master audio" src={`/data/videos/${encodeURIComponent(excerpt.filename)}`}
         onLoadedData={() => setProofMedia({ identity: proofIdentity, ready: true })}
         onError={() => setProofMedia({ identity: proofIdentity, ready: false, error: true })} />}

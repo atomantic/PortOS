@@ -350,8 +350,6 @@ export function cloneProjectRecord(source, {
     // Festival lines carry over; their renders and published links belong to the source's final.
     ...(source.festivalVariants ? { festivalVariants: normalizeFestivalVariants(source.festivalVariants).map((variant) => ({ ...variant, render: null, published: {} })) } : {}),
     ...(source.dcpExports ? { dcpExports: [] } : {}),
-    // Finished outside PortOS describes the source's video; the new version is made here.
-    ...(source.finishedOutside ? { finishedOutside: null } : {}),
     // The director's completion mark judged the source's video.
     ...(source.completion ? { completion: null } : {}),
     ...(source.libraryArchived === true ? { libraryArchived: false } : {}),
@@ -726,6 +724,8 @@ export function mergeProjectRecord(local, remoteRaw) {
   if (Object.hasOwn(local, 'castAndSets')) remote.castAndSets = local.castAndSets;
   if (Object.hasOwn(local, 'autonomousRun')) remote.autonomousRun = local.autonomousRun;
   if (Object.hasOwn(local, 'renderError')) remote.renderError = local.renderError;
+  // A pending resume survives a peer edit, but not another install's render taking or clearing the mark.
+  if (local.renderResume && remote.renderingOn === local.renderingOn) remote.renderResume = local.renderResume;
   // A peer's trust decision never replaces this installation's imported-source boundary.
   if (local.bundleImport?.requiresCodeTrust === true) {
     remote.bundleImport = local.bundleImport;

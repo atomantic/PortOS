@@ -9,6 +9,7 @@ import { requireProject } from '../requireProject.js';
 import { mutateProjectRecord } from '../projects/projects.js';
 import { findProductionRun, assertProductionActive, reserveProductionReview } from '../production/productionRun.js';
 import { matchesCastAndSetsStage } from './castAndSets.js';
+import { maintenance, refusedByHold } from '../../../lib/maintenanceAdmission.js';
 
 const MAX_ATTEMPTS = 2;
 export { reviewRenderedImage as reviewCastSetsImage } from '../../imageRenderInspection.js';
@@ -87,6 +88,8 @@ async function checkLookalikes(projectId, { owned, resolveReviewer, reviewLookal
     console.log(`👥 Cast & Sets look-alike check compared ${faces.length} faces and found ${pairs.length} pairs`);
     await settle(pairs, { at, prompt, comparedKeys, notCompared, maxFaces: MAX_LOOKALIKE_FACES, providerId, model, providerRunId, pairs: pairs.length });
   } catch (error) {
+    // Inside the check-in the whole step waits; an operator's re-check reports the refusal.
+    if (chargeRun && refusedByHold(maintenance, error)) throw error;
     const reason = String(error?.message || error).replace(/\s+/g, ' ').slice(0, 300);
     console.log(`🚫 Cast & Sets look-alike check skipped (provider: ${reviewer?.provider?.id || 'unresolved'}): ${reason}`);
     const out = await mutateProjectRecord(projectId, (current) => owned(current)
@@ -121,6 +124,7 @@ export async function inspectCastAndSetsImages(projectId, { stage, resolveReview
       const runId = project.castAndSets.productionRunId;
       const run = runId ? findProductionRun(project, runId) : null;
       let reviewer;
+      let held = null;
       const outcome = await (async () => {
         reviewer = await resolveReviewer(run?.reviewer || {});
         let charged = false;
@@ -138,13 +142,20 @@ export async function inspectCastAndSetsImages(projectId, { stage, resolveReview
           });
         };
         return reviewImage({ inputs, reviewer, beforeExecute });
-      })().catch((error) => unavailableOutcome(error, reviewer, run));
+      })().catch((error) => {
+        if (!refusedByHold(maintenance, error)) return unavailableOutcome(error, reviewer, run);
+        held = error;
+        return null;
+      });
       const settled = await mutateProjectRecord(projectId, (current) => {
         const image = current.castAndSets?.images?.[key];
         if (!owned(current) || image?.inspection?.id !== id || !sameCastSetsInspectionInputs(inputs, castSetsInspectionInputs(current.castAndSets, key))) return { project: current, changed: false };
         return { project: { ...current, castAndSets: { ...current.castAndSets, images: { ...current.castAndSets.images,
-          [key]: { ...image, inspection: { ...image.inspection, ...outcome, inspectedAt: new Date().toISOString() } } } } }, changed: true };
+          // A review a hold refused never happened: the verdict and attempt count stay as they were.
+          [key]: { ...image, inspection: held ? project.castAndSets.images[key].inspection ?? null
+            : { ...image.inspection, ...outcome, inspectedAt: new Date().toISOString() } } } } }, changed: true };
       });
+      if (held) throw held;
       if (!settled.changed) return;
       publish(projectId, settled.project);
       const checks = outcome.checks || [];

@@ -1040,6 +1040,37 @@ describe('creativeDirector routes', () => {
     });
   });
 
+  describe('a scene that waits for a decision (#25880)', () => {
+    const paidProject = (scene, over = {}) => ({
+      id: 'cd-1', status: 'paused', renderBackend: { video: { mode: 'fal' } },
+      treatment: { scenes: [{ sceneId: 's1', order: 0, ...scene }] }, ...over,
+    });
+    const held = { status: 'failed', renderHold: { kind: 'uncertain', reason: 'Scene 1 may already be billed.' } };
+
+    it('refuses a Resume that could only pause again, and an agent patch that would render it', async () => {
+      cdService.getProject.mockResolvedValue(paidProject(held));
+      const resumed = await request(app).post('/api/creative-director/cd-1/resume');
+      expect(resumed.status).toBe(409);
+      expect(resumed.body).toMatchObject({ code: 'SCENE_NEEDS_DECISION', error: expect.stringContaining('may already be billed') });
+      expect(hook.startCreativeDirectorProject).not.toHaveBeenCalled();
+      expect((await request(app).patch('/api/creative-director/cd-1/scene/s1').send({ status: 'pending' })).status).toBe(409);
+      expect(cdService.updateScene).not.toHaveBeenCalled();
+    });
+
+    it('keeps a held scene when Start restarts a failed project', async () => {
+      cdService.getProject.mockResolvedValue(paidProject(held, { status: 'failed' }));
+      expect((await request(app).post('/api/creative-director/cd-1/start')).status).toBe(200);
+      expect(cdService.updateScene).not.toHaveBeenCalled();
+    });
+
+    it('applies the answer, and accepts only the known ones', async () => {
+      cdService.getProject.mockResolvedValue(paidProject(held));
+      expect((await request(app).post('/api/creative-director/cd-1/scene/s1/action').send({ action: 'retry' })).status).toBe(400);
+      expect((await request(app).post('/api/creative-director/cd-1/scene/s1/action').send({ action: 'render-again' })).status).toBe(200);
+      expect(cdService.updateScene).toHaveBeenCalledExactlyOnceWith('cd-1', 's1', { status: 'pending', retryCount: 0, renderHold: null });
+    });
+  });
+
   describe('POST /:id/plan/step/:stepId', () => {
     const projectWithStep = (status = 'rendering') => ({
       id: 'cd-1', status, directive: { goal: 'x' },

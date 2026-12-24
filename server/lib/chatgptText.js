@@ -3,10 +3,14 @@
  * Markdown and asset links.
  *
  * `OWN_WRITING_MIN_WORDS`: a longer message of the user counts as their own writing.
+ *
+ * `CHATGPT_ROLE_LABELS`: the speaker names of an imported transcript, by message role.
  */
 
 /** A question to ChatGPT is shorter; a message above this many words is a text of the user's own. */
 export const OWN_WRITING_MIN_WORDS = 200;
+
+export const CHATGPT_ROLE_LABELS = Object.freeze({ user: 'You', assistant: 'ChatGPT', system: 'System', tool: 'Tool' });
 
 /** Remove ChatGPT's opaque citation markup without changing ordinary Markdown. */
 export function stripChatgptCitations(text) {

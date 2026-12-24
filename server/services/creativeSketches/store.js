@@ -139,6 +139,20 @@ export async function listSketchVerdicts({ source, since }) {
   return rows;
 }
 
+/** How many sketches one maker started in the day `day`. A failed one counts, so a broken renderer is not tried all day. */
+export async function countSketches({ source, sourceId, day: { startDate, endDate } }) {
+  const { rows: [{ count }] } = await query(`SELECT COUNT(*)::int AS count FROM creative_sketches
+    WHERE instance_id = $1 AND source = $2 AND source_id = $3 AND created_at BETWEEN $4 AND $5`, [await owner(), source, sourceId, startDate, endDate]);
+  return count;
+}
+
+/** The user's last ratings of any sketch, with their notes, newest first. */
+export async function listLatestRatings(limit) {
+  const { rows } = await query(`SELECT title, request->>'premise' AS premise, rating, note, rated_at FROM creative_sketches
+    WHERE instance_id = $1 AND rating IS NOT NULL ORDER BY rated_at DESC, id LIMIT $2`, [await owner(), limit]);
+  return rows;
+}
+
 /** What one commission made before and what the user said about it, newest first: about ten days of a daily set of four. */
 export async function listEarlierSketches(commissionId) {
   const { rows } = await query(`SELECT title, request->>'premise' AS premise, rating, note, rated_at FROM creative_sketches
@@ -215,7 +229,7 @@ export async function requeueSketch(id) {
 const inOrder = createKeyCachedQueue();
 
 /** Save the user's reaction, then copy it to each store that already learns from one. */
-export const rateSketch = (id, input) => inOrder(id, async () => {
+export const rateSketch = (id, { tags, ...input }) => inOrder(id, async () => {
   const instanceId = await owner();
   const { sketch, before } = await withTransaction(async client => {
     const { rows: [current] } = await client.query('SELECT rating, note FROM creative_sketches WHERE id = $1 AND instance_id = $2 FOR UPDATE', [id, instanceId]);
@@ -230,15 +244,15 @@ export const rateSketch = (id, input) => inOrder(id, async () => {
     const { setAnnotation } = await import('../mediaAnnotations.js');
     await setAnnotation(sketch.media_key, input);
   }
-  if (sketch.source === 'commission' && sketch.run_id) await rateCommissionRun(sketch);
+  if (sketch.source === 'commission' && sketch.run_id) await rateCommissionRun(sketch, tags);
   if (sketch.source === 'mind' && (sketch.rating || sketch.note || before.rating || before.note)) await tellMind(sketch);
   return sketch;
 });
 
-async function rateCommissionRun({ id: sketchId, source_id: commissionId, run_id: runId, rating, note }) {
+async function rateCommissionRun({ id: sketchId, source_id: commissionId, run_id: runId, rating, note }, tags) {
   const { submitCommissionFeedback, clearCommissionFeedback, ERR_NOT_FOUND, ERR_VALIDATION } = await import('../creativeCommissions/store.js');
   const write = rating
-    ? submitCommissionFeedback(commissionId, { runId, sketchId, rating: rating === 'good' ? 'up' : 'down', note: note ?? '' })
+    ? submitCommissionFeedback(commissionId, { runId, sketchId, rating: rating === 'good' ? 'up' : 'down', note: note ?? '', tags })
     : clearCommissionFeedback(commissionId, sketchId);
   // A deleted commission, or a run its history no longer holds, has nothing left to steer.
   await write.catch(err => { if (![ERR_NOT_FOUND, ERR_VALIDATION].includes(err?.code)) throw err; });

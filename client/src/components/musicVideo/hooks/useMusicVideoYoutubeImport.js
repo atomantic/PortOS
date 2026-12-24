@@ -49,7 +49,10 @@ export default function useMusicVideoYoutubeImport({
   // / ⌘K can't strand that slot's UI against another project.
   const [editProjectId, setEditProjectId] = useState(null);
 
+  // Both slots outlive the form or step that shows the reason, so a failure is also a short toast.
+  const onError = () => toast.error('The song import did not finish. The reason is below its link.');
   const createJob = useYoutubeTrackImport({
+    onError,
     onComplete: (track) => {
       onTrackImported?.(track);
       onCreateComplete?.(track);
@@ -57,6 +60,7 @@ export default function useMusicVideoYoutubeImport({
     },
   });
   const editJob = useYoutubeTrackImport({
+    onError,
     onComplete: (track, projectId) => {
       onTrackImported?.(track);
       updateMusicVideoProject(projectId, { trackId: track.id }, { silent: true })

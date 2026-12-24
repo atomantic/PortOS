@@ -30,7 +30,7 @@ import { MOTION_SKILL_PACKS, detectMotionSkills, installMotionSkillPack } from '
 import { whichFirstSync } from '../server/lib/processEnv.js';
 import { findFfmpeg } from '../server/lib/ffmpeg.js';
 import { isDirectlyInvoked } from './lib/directInvocation.js';
-import { linuxFfmpegPlan } from './ensure-ffmpeg.js';
+import { WINGET_FFMPEG_INSTALL, linuxFfmpegPlan } from './ensure-ffmpeg.js';
 
 export function parseMotionSetupArgs(argv) {
   const options = { yes: false, status: false, json: false, skills: [] };
@@ -56,7 +56,7 @@ export function parseMotionSetupArgs(argv) {
  */
 export function ffmpegInstallCommands(platform, has, { isRoot, nonInteractive = false, canSudoNonInteractive } = {}) {
   if (platform === 'darwin' && has('brew')) return [['brew', 'install', 'ffmpeg']];
-  if (platform === 'win32' && has('winget')) return [['winget', 'install', '--id', 'Gyan.FFmpeg', '-e', '--accept-source-agreements', '--accept-package-agreements']];
+  if (platform === 'win32' && has('winget')) return [[...WINGET_FFMPEG_INSTALL]];
   if (platform === 'linux') return linuxFfmpegPlan({ isRoot, has, nonInteractive, canSudoNonInteractive }).commands ?? null;
   return null;
 }

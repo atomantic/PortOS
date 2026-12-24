@@ -1,16 +1,17 @@
 /**
  * Lifecycle hook for a BYO-runtime install log stream: stage/log/complete/error frames, capped log
- * accumulation, connection-lost handling and auto-scroll.
+ * accumulation, connection-lost handling and a log view that follows its tail.
  *
  * BYO-runtime install-log stream lifecycle: `stage`/`log`/`complete`/`error` frame dispatch, capped +
  * optionally-debounced log accumulation, "connection lost" handling, ref-stashed `onComplete`,
- * auto-scroll. `method: 'GET'` uses EventSource; `method: 'POST'` reads one fetch stream for a
+ * `logsRef` for the scrolling log. `method: 'GET'` uses EventSource; `method: 'POST'` reads one fetch stream for a
  * non-idempotent install. Use when: A streamed install/setup modal that shows live SSE log lines
  * (FLUX.2, video runtimes, OpenCode). Don't re-roll the teardown/onComplete-ref dance.
  */
 
 import { useEffect, useRef, useState } from 'react';
 import { safeParseJSON } from '../lib/genUtils';
+import useStickToBottom from './useStickToBottom';
 import { openStreamResponse, readStreamFrames } from '../services/apiCore.js';
 
 /**
@@ -28,7 +29,7 @@ import { openStreamResponse, readStreamFrames } from '../services/apiCore.js';
  * Deliberately NOT built on `useSseProgress`: this needs kind-tagged log
  * accumulation with a cap + optional debounced flush, stage tracking, a
  * `streamStarted` signal, `doneRef`-gated connection-lost suppression, an
- * `onComplete` callback, and auto-scroll — all beyond what `useSseProgress`
+ * `onComplete` callback, and the log view's scroll — all beyond what `useSseProgress`
  * exposes. Wrapping it would add indirection without removing code.
  *
  * `flushMs` controls log batching. A positive value buffers chatty pip/git
@@ -42,7 +43,8 @@ import { openStreamResponse, readStreamFrames } from '../services/apiCore.js';
  * @param {number} [opts.flushMs=0] - 0 = per-line flush; >0 = debounce window.
  * @param {'GET'|'POST'} [opts.method='GET'] - GET uses EventSource; POST uses
  *   a single fetch-read SSE response for a non-idempotent install.
- * @returns {{ logs, currentStage, done, error, streamStarted, logsEndRef, close }}
+ * @returns {{ logs, currentStage, done, error, streamStarted, logsRef, close }}
+ *   `logsRef` goes on the element that scrolls; key its rows with `entryKey`.
  */
 
 const DEFAULT_MAX_LOG_LINES = 500;
@@ -60,7 +62,7 @@ export function useInstallStream(url, {
   const [done, setDone] = useState(false);
   const [error, setError] = useState(null);
   const [streamStarted, setStreamStarted] = useState(false);
-  const logsEndRef = useRef(null);
+  const logsRef = useRef(null);
   const esRef = useRef(null);
   const abortRef = useRef(null);
   // Mirror `done` into a ref so es.onerror reads the latest value — the effect
@@ -233,18 +235,12 @@ export function useInstallStream(url, {
     // onComplete intentionally excluded — it lives in onCompleteRef.
   }, [url, enabled, maxLogLines, flushMs, method]);
 
-  // Auto-scroll on every new line. behavior:'auto' (instant) avoids queueing
-  // hundreds of smooth-scroll animations during a chatty install.
-  useEffect(() => {
-    if (logsEndRef.current) {
-      logsEndRef.current.scrollIntoView({ behavior: 'auto', block: 'end' });
-    }
-  }, [logs]);
+  useStickToBottom(logsRef, { enabled: logs.length > 0, revision: logs });
 
   const close = () => {
     if (esRef.current) { esRef.current.close(); esRef.current = null; }
     if (abortRef.current) { abortRef.current.abort(); abortRef.current = null; }
   };
 
-  return { logs, currentStage, done, error, streamStarted, logsEndRef, close };
+  return { logs, currentStage, done, error, streamStarted, logsRef, close };
 }

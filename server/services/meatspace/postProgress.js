@@ -89,9 +89,12 @@ export async function getAppliedNumeracyProgress(history) {
   let idx = 0;
   while (idx < levels.length - 1 && levels[idx].mastered) idx += 1;
   const current = levels[idx];
+  const reachedIndices = levels.map((rung, i) => (rung.samples > 0 ? i : -1)).filter(i => i >= 0);
+  const floorLevel = reachedIndices.length ? Math.max(...reachedIndices) : 0;
   return {
     type: APPLIED_NUMERACY_DRILL_TYPE,
     level: idx,
+    floorLevel,
     difficulty: current.level,
     label: `Level ${current.level}`,
     atHardest: idx >= levels.length - 1,
@@ -421,11 +424,14 @@ export async function getPostProgress({ days = 90, history } = {}) {
   const sessionMs = sessions.reduce((sum, s) => sum + (s.durationMs || 0), 0);
   const trainingMs = training.reduce((sum, e) => sum + (e.totalMs || 0), 0);
 
-  // Mastery block: multiplication + cognitive ladder evidence and per-item
-  // memory mastery/due. Cognitive entries retain every exact-rung measure used
-  // to promote or hold so the Progress UI can explain the decision.
-  const [mulProgress, cognitiveProgress, memoryItems, dueItems, reviews, newMaterial] = await Promise.all([
+  // Mastery block: multiplication, powers, applied numeracy, and cognitive ladder
+  // evidence plus per-item memory mastery/due. Sub-stores (memory, review
+  // schedule, Learn decks) degrade to null when unreadable rather than crashing
+  // the rest of the progress snapshot.
+  const [mulProgress, powersProgress, appliedNumeracyProgress, cognitiveProgress, memoryItems, dueItems, reviews, newMaterial] = await Promise.all([
     getMultiplicationProgress(postHistory),
+    getPowersProgress(postHistory),
+    getAppliedNumeracyProgress(postHistory),
     getCognitiveProgress(postHistory),
     // Null, not zeros, when a sub-store cannot be read; the rest of the page still loads.
     getMemoryItems().catch((error) => {
@@ -482,6 +488,17 @@ export async function getPostProgress({ days = 90, history } = {}) {
         description: mulProgress.label,
         floorLevel: mulProgress.floorLevel,
       },
+      powers: {
+        level: powersProgress.level,
+        description: powersProgress.label,
+        floorLevel: powersProgress.floorLevel,
+      },
+      appliedNumeracy: {
+        level: appliedNumeracyProgress.level,
+        floorLevel: appliedNumeracyProgress.floorLevel,
+        difficulty: appliedNumeracyProgress.difficulty,
+        levels: appliedNumeracyProgress.levels,
+      },
       cognitive: cognitiveProgress,
       memoryItems: memoryAvailable
         ? memoryItems.map(it => ({
@@ -493,7 +510,8 @@ export async function getPostProgress({ days = 90, history } = {}) {
         }))
         : null,
       reviews,
-      delayedRecall: memoryAvailable ? summarizeDelayedRecall(memoryItems, atDate) : null,
+      delayedRecall: memoryAvailable ? summarizeDelayedRecall(memoryItems, atDate, 30) : null,
+      delayedRecall90: memoryAvailable ? summarizeDelayedRecall(memoryItems, atDate, 90) : null,
       newMaterial,
     },
   };

@@ -248,7 +248,7 @@ describe.skipIf(!runDb)('derived-data erasure (#12984)', () => {
         calendarEventIds: ['evt-legacy-off', 'evt-shared'],
       });
 
-      expect(haDeleted).toEqual({ deleted: 1 });
+      expect(haDeleted).toEqual({ deleted: 1, days: ['2026-07-04'] });
       expect(tpDeleted.touchpoints).toBe(2);
       expect(tpDeleted.auditRows).toBeGreaterThanOrEqual(2);
 
@@ -340,8 +340,8 @@ describe.skipIf(!runDb)('derived-data erasure (#12984)', () => {
   });
 
   it('empty selectors delete nothing', async () => {
-    expect(await humanActivity.deleteEvents({})).toEqual({ deleted: 0 });
-    expect(await humanActivity.deleteEvents({ source: SOURCES[0] })).toEqual({ deleted: 0 });
+    expect(await humanActivity.deleteEvents({})).toMatchObject({ deleted: 0 });
+    expect(await humanActivity.deleteEvents({ source: SOURCES[0] })).toMatchObject({ deleted: 0 });
     expect(await tribe.deleteAutoTouchpoints({})).toEqual({ touchpoints: 0, auditRows: 0 });
     expect(await events(MAIL_B)).toBe(1);
   });

@@ -171,6 +171,7 @@ export const RELEASE_OPTION_KEYS = ['finishInFlight', 'mergeDependencyUpdates', 
 // Boolean-only keys: `prCompletion` is a string enum (ENUM_METADATA_RULES), so it is deliberately absent.
 const ALLOWED_BOOLEAN_METADATA_KEYS = [
   'parallelClaimBatches',
+  'swarmSinglePr',
   ...PIPELINE_BEHAVIOR_FLAGS.filter((key) => key !== 'prCompletion'), 'reviewerApplies', 'readOnly', 'claimFlow',
   'cleanupMerged', 'reapSuperseded', 'openPr', 'resolveConflicts', 'autoMerge', 'finishAbandoned', 'autoClose',
   ...REPO_SYNC_ACTION_KEYS,
@@ -188,7 +189,7 @@ const ALLOWED_BOOLEAN_METADATA_KEYS = [
 
 const BIBLE_HANDLER_SCOPES = ['all', 'characters', 'places', 'objects', 'variations', 'canon', 'sheets'];
 const BIBLE_HANDLER_DEPTHS = ['core', 'full'];
-// Mirrors QUOTA_BURN_BOUNDS.maxEntries in lib/quota/quotaBurnConfig.js, which
+// Mirrors ENTRY_BOUNDS in services/scheduledHandlers/universeBacklog.js, which
 // the universe backlog handlers clamp to. Both bound the same batch.
 const BIBLE_HANDLER_MAX_ENTRIES = { min: 1, max: 50 };
 const UNIVERSE_ID_PATTERN = /^[A-Za-z0-9_-]{1,128}$/;

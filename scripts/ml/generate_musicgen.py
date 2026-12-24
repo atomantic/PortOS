@@ -61,9 +61,8 @@ def _import_musicgen(runtime_dir):
         return MusicGen
     except ImportError as exc:
         raise ImportError(
-            "Could not import MusicGen from the MLX runtime. Run "
-            "`INSTALL_MUSICGEN=1 bash scripts/setup-image-video.sh` to clone "
-            f"ml-explore/mlx-examples and build the venv (looked in: {runtime_dir})."
+            "Could not import MusicGen from the MLX runtime. Open Music → Generate → Render, "
+            f"pick MusicGen and use Install runtime (looked in: {runtime_dir})."
         ) from exc
 
 

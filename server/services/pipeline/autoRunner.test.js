@@ -1,4 +1,5 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterAll } from 'vitest';
+import { rm } from 'node:fs/promises';
 import { mockNoPeerSync, mockNoPeers } from '../../lib/mockPathsDataRoot.js';
 
 const fileStore = new Map();
@@ -49,6 +50,22 @@ vi.mock('./episodeVideo.js', () => ({
     return { cdProjectId: `cd-mock-${issueId.slice(0, 6)}`, scenes: 2, reused: false };
   }),
 }));
+
+// The real journal, in a temporary folder.
+const gate = vi.hoisted(() => ({ root: null, admission: null }));
+vi.mock('../../lib/maintenanceAdmission.js', async (load) => {
+  const actual = await load();
+  const { mkdtempSync } = await import('node:fs');
+  const { join } = await import('node:path');
+  const { tmpdir } = await import('node:os');
+  gate.root = mkdtempSync(join(tmpdir(), 'portos-auto-runner-maintenance-'));
+  // This file replaces `crypto.randomUUID`; the journal requires real ids.
+  let id = 0;
+  gate.admission = actual.createMaintenanceAdmission(gate.root, { makeId: () => `00000000-0000-4000-8000-${String(++id).padStart(12, '0')}` });
+  return { ...actual, maintenance: gate.admission };
+});
+
+afterAll(() => rm(gate.root, { recursive: true, force: true }));
 
 const seriesSvc = await import('./series.js');
 const issuesSvc = await import('./issues.js');
@@ -252,6 +269,56 @@ describe('pipeline auto-runner', () => {
     it('returns 0 when no issues are stuck (idempotent — safe to call on every boot)', async () => {
       const count = await autoRunner.recoverStuckAutoRuns();
       expect(count).toBe(0);
+    });
+  });
+
+  describe('during a maintenance hold', () => {
+    const beginHold = () => gate.admission.begin({ reason: 'Fixture update', owner: 'Fixture' });
+    const endHold = () => {
+      const { hold } = gate.admission.status();
+      if (hold) gate.admission.resume({ id: hold.id, revision: hold.revision });
+    };
+    const finished = (issueId) => !autoRunner.isAutoRunActive(issueId);
+
+    // Refuse like the provider call does while the hold is on.
+    async function refuseWhileHeld() {
+      const { generateStage } = await import('./textStages.js');
+      const impl = generateStage.getMockImplementation();
+      generateStage.mockImplementation(async (...args) => { gate.admission.assertOpen(); return impl(...args); });
+      return () => generateStage.mockImplementation(impl);
+    }
+
+    async function startWaiting(options) {
+      const restore = await refuseWhileHeld();
+      const { issue } = await seed();
+      beginHold();
+      await autoRunner.startAutoRunTextStages(issue.id, options);
+      await waitFor(() => autoRunner.__testing.runs.get(issue.id)?.lastPayload?.type === 'stage:waiting');
+      return { issue, restore };
+    }
+
+    it('waits, then runs every stage once when the hold ends', async () => {
+      const { issue, restore } = await startWaiting();
+      expect(generated).toEqual([]);
+      endHold();
+      await waitFor(() => finished(issue.id));
+      expect([...generated].sort()).toEqual(['comicScript', 'idea', 'prose', 'teleplay']);
+      expect(gate.admission.events.listenerCount('changed')).toBe(0);
+      restore();
+    });
+
+    it.each([
+      ['the run is canceled', {}, (id) => autoRunner.cancelAutoRun(id)],
+      ['the delegating autopilot was canceled', { isCanceled: () => true }, () => {}],
+    ])('starts no stage when %s during the wait', async (_label, options, act) => {
+      const { issue, restore } = await startWaiting(options);
+      act(issue.id);
+      endHold();
+      await waitFor(() => finished(issue.id));
+      expect(generated).toEqual([]);
+      expect(autoRunner.__testing.runs.get(issue.id).lastPayload.type).toBe('canceled');
+      expect(gate.admission.events.listenerCount('changed')).toBe(0);
+      restore();
     });
   });
 });

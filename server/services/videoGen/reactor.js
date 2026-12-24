@@ -331,7 +331,7 @@ async function runReactorVideo(job, jobId, {
     // Durable publication owns the output from this point until it settles.
     // No await may separate the last cancellation check from this boundary.
     entry.finalizing = true;
-    await finalizeGeneratedVideo({ job, jobId, outputPath: join(PATHS.videos, filename), stagedPath: outputPath, filename, meta: { ...meta, aspect: frame.aspect, width: frame.canvas.width, height: frame.canvas.height, clipId: result.clipId, seconds: result.seconds }, actualSeed: seed ?? null, mutateHistory: mutateVideoHistory, publication: entry });
+    await finalizeGeneratedVideo({ job, jobId, outputPath: join(PATHS.videos, filename), stagedPath: outputPath, filename, meta: { ...meta, aspect: frame.aspect, width: frame.canvas.width, height: frame.canvas.height, clipId: result.clipId, seconds: result.seconds, durationSec: result.seconds }, actualSeed: seed ?? null, mutateHistory: mutateVideoHistory, publication: entry });
     closeJobAfterDelay(jobs, jobId);
   } catch (err) {
     if (stage && !entry.committed) await rm(stage.path, { force: true }).catch((cleanupError) => { console.log(`⚠️ Reactor cleanup: could not remove failed output ${basename(stage.path)} (${cleanupError.code})`); });

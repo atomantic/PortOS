@@ -7,6 +7,7 @@ import { hasUnsavedDefaultTake } from '../filmTakes.js';
 import { FILM_LAYOUT_PRESETS } from '../filmDockLayout.js';
 import FilmProjectMenu from './FilmProjectMenu.jsx';
 import FilmBundleMenu from './FilmBundleMenu.jsx';
+import FilmVersionChanges from '../versions/FilmVersionChanges.jsx';
 import ProjectReviewButton from '../../projectReview/ProjectReviewButton.jsx';
 import { downloadBlob } from '../../../lib/downloadBlob.js';
 import {
@@ -33,7 +34,7 @@ const FILM_PANEL_META = [
 export default function FilmDraftActions({
   work, workId, draft, rename, setRename, busy, slotsBusy, revision, script, ready, selected, plan, playingShotRef, shotId,
   takes, castLoaded, soundtrack, finishing, stillJobs, clipJobs, developmentCount, dock,
-  onView, onOpenCast, onFocusPanel, onSwitchVersion, onReplaceBody,
+  onView, onOpenCast, onFocusPanel, onSwitchVersion, onReplaceBody, onChangeRequest,
 }) {
   const { title } = work;
   return (
@@ -50,6 +51,9 @@ export default function FilmDraftActions({
       </span>
       <FilmProjectMenu work={work} draft={draft} renaming={rename} setRenaming={setRename} busy={busy} slotsBusy={slotsBusy}
         revision={revision} stillJobs={stillJobs} clipJobs={clipJobs} onSwitchVersion={onSwitchVersion} />
+      {revision && <FilmVersionChanges key={`changes:${revision.id}`} workId={workId} draftId={revision.id} drafts={work.drafts}
+        onPlay={(shotIds) => onChangeRequest({ type: 'play', shotIds })}
+        onCompare={(change) => onChangeRequest({ type: 'compare', shotId: change.shotId, before: change.before, after: change.after })} />}
       {script ? (
         <button
           type="button"

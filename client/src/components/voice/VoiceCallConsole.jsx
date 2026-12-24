@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { AudioLines, Brain, ChevronDown, ChevronUp, Radio, ScanFace, Timer, Trash2, Video } from '../icons';
 import AvatarChannelsPanel from './AvatarChannelsPanel';
 import AvatarRuntimeSettings from './AvatarRuntimeSettings';
@@ -9,6 +9,7 @@ import ChannelBrainPicker from './ChannelBrainPicker';
 import { useAvatarRuntime } from './useAvatarRuntime';
 import { activeChannelOf, channelLlm, formatChannelLlmLabel, useAvatarLibrary } from './useAvatarLibrary';
 import { safeReadStorage, safeWriteStorage } from '../../lib/safeStorage';
+import useStickToBottom from '../../hooks/useStickToBottom';
 import useVoiceLlmResidency from '../../hooks/useVoiceLlmResidency';
 import { voiceLlmResidencyBadge } from './voiceLlmResidencyBadge';
 import { mergeTimingLines, useVoiceTimingLog } from './useVoiceTimingLog';
@@ -97,7 +98,7 @@ function StationTabs({ tab, onSelectTab, tuneRequest, runningAvatar, llmProvider
 }
 
 export default function VoiceCallConsole({
-  stage, history, scrollRef, interimTranscript, capturing, handsFree, canChangeMicMode,
+  stage, history, interimTranscript, capturing, handsFree, canChangeMicMode,
   hotkey, draft, onDraft, onSend, onMic, onMode, onInterrupt, onEnd, onClear, avatarIdlePaused,
   agentName, voiceLabel, llmProvider, llmModel, onLlmSaved, agentDefaults, volume = 0.85, muted = false, onVolumeChange, onToggleMute,
   ttsRate = 1, onTtsRateChange, ttsRateDisabledReason, signalLevel = 0, signalSpectrum = null, visionEnabled = false, onToggleVision, images,
@@ -130,11 +131,11 @@ export default function VoiceCallConsole({
   const timing = useVoiceTimingLog();
   const rows = mergeTimingLines(history, timing.enabled ? timing.lines : []);
   const hasRows = rows.length > 0;
-  // The widget scrolls on new turns; timing lines arrive between them.
-  const timingCount = timing.lines.length;
-  useEffect(() => {
-    if (timingCount && scrollRef?.current) scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
-  }, [timingCount, scrollRef]);
+  const scrollRef = useRef(null);
+  const follow = useStickToBottom(scrollRef, {
+    enabled: layout,
+    revision: useMemo(() => [history, interimTranscript, timing.lines], [history, interimTranscript, timing.lines]),
+  });
   const clearLog = () => {
     timing.clear();
     if (history.length) onClear?.();
@@ -150,7 +151,7 @@ export default function VoiceCallConsole({
       hotkey={hotkey}
       draft={draft}
       onDraft={onDraft}
-      onSend={onSend}
+      onSend={() => { follow(); onSend(); }}
       onMic={onMic}
       onMode={onMode}
       onInterrupt={onInterrupt}
@@ -252,7 +253,7 @@ export default function VoiceCallConsole({
               {line.label}
             </p>
           ) : (
-            <div key={i} className={turn.role === 'user' ? 'opacity-80' : ''}>
+            <div key={i}>
               <span
                 className={`mr-2 inline-block rounded px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider ${
                   turn.role === 'user'
@@ -267,7 +268,7 @@ export default function VoiceCallConsole({
           )))}
         </div>
         {interimTranscript && (
-          <p aria-hidden="true" className="mt-2 font-mono text-xs italic opacity-70">
+          <p aria-hidden="true" className="mt-2 font-mono text-xs italic">
             <span className="mr-2 rounded bg-port-accent-2/15 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-port-accent-2-text">
               You…
             </span>

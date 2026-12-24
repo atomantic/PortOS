@@ -49,7 +49,8 @@ export default function DocumentsTab({ onRefresh }) {
   // Selection target parked behind the discard confirm: { id } (id null = back to the list).
   const [pendingSelect, setPendingSelect] = useState(null);
   const [mutating, setMutating] = useState(false);
-  const [weightDraft, setWeightDraft] = useState(5);
+  // The weight being dragged or saved, tagged with its document: { id, weight }.
+  const [weightEdit, setWeightEdit] = useState(null);
   const dirty = !!selectedDoc && editContent !== selectedDoc.content;
   // The open document's server copy moved (another device, a sync) while edits are unsaved.
   const [changedElsewhere, setChangedElsewhere] = useState(false);
@@ -98,7 +99,9 @@ export default function DocumentsTab({ onRefresh }) {
   useEffect(() => { if (!dirty) { setPendingSelect(null); setChangedElsewhere(false); } }, [dirty]);
 
   const selectedWeight = selectedDoc?.weight ?? 5;
-  useEffect(() => { setWeightDraft(selectedWeight); }, [selectedDoc?.id, selectedWeight]);
+  const editingWeight = !!weightEdit && weightEdit.id === selectedDoc?.id;
+  const shownWeight = editingWeight ? weightEdit.weight : selectedWeight;
+  const clearWeightEdit = (id) => setWeightEdit((edit) => (edit?.id === id ? null : edit));
 
   // ?doc=<id> is the source of truth for the selection; the body is fetched once per id.
   useEffect(() => {
@@ -161,23 +164,26 @@ export default function DocumentsTab({ onRefresh }) {
 
   const handleWeightChange = (doc, weight) => runMutation(async () => {
     const saved = await updateDigitalTwinDocument(doc.id, { weight })
-      .catch((err) => { setWeightDraft(doc.weight ?? 5); throw err; });
+      .catch((err) => { clearWeightEdit(doc.id); throw err; });
     toast.success(`Weight set to ${weight}`);
     applyUpdated(doc, saved?.id ? saved : { weight });
+    clearWeightEdit(doc.id);
     onRefresh();
   });
 
   // The slider only updates the local draft while dragging; one PUT fires on release/blur/key-up.
   const commitWeight = () => {
-    if (selectedDoc && weightDraft !== selectedWeight) handleWeightChange(selectedDoc, weightDraft);
+    if (!editingWeight) return;
+    if (weightEdit.weight === selectedWeight) clearWeightEdit(selectedDoc.id);
+    else handleWeightChange(selectedDoc, weightEdit.weight);
   };
   const weightInputProps = {
     type: 'range',
     min: '1',
     max: '10',
-    value: weightDraft,
+    value: shownWeight,
     disabled: mutating,
-    onChange: (e) => setWeightDraft(parseInt(e.target.value, 10)),
+    onChange: (e) => setWeightEdit({ id: selectedDoc.id, weight: parseInt(e.target.value, 10) }),
     onPointerUp: commitWeight,
     onKeyUp: commitWeight,
     onBlur: commitWeight,
@@ -336,7 +342,7 @@ export default function DocumentsTab({ onRefresh }) {
                       aria-label="Document weight"
                       className="w-16 h-1 accent-port-accent"
                     />
-                    <span className="text-xs text-gray-400 w-4">{weightDraft}</span>
+                    <span className="text-xs text-gray-400 w-4">{shownWeight}</span>
                   </div>
                   <button
                     onClick={() => handleToggleEnabled(selectedDoc, !selectedDoc.enabled)}
@@ -394,7 +400,7 @@ export default function DocumentsTab({ onRefresh }) {
                   {...weightInputProps}
                   className="flex-1 h-1 accent-port-accent"
                 />
-                <span className="text-xs text-gray-400 w-4">{weightDraft}</span>
+                <span className="text-xs text-gray-400 w-4">{shownWeight}</span>
               </div>
             </div>
 

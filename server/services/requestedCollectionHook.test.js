@@ -88,6 +88,13 @@ describe('requested collection hook', () => {
     ]);
   });
 
+  it('files a creative-play render in Research and leaves its waiting idea to the sketch hook', async () => {
+    mediaJobEvents.emit('completed', { kind: 'image', id: 'play', params: { mindResearch: true, prompt: 'A kiln.', creativeSketch: { sketchId: 'sketch-1' } }, result: { filename: 'play.png' } });
+    await __testing.drain();
+    expect(collections[0].items).toEqual([{ kind: 'image', ref: 'play.png' }]);
+    expect(feed.insertFinishedSketches).not.toHaveBeenCalled();
+  });
+
   it('still reaches the Ideas feed when filing the render in Research fails', async () => {
     collectionStore.addItem.mockRejectedValueOnce(new Error('unwritable'));
     mediaJobEvents.emit('completed', {

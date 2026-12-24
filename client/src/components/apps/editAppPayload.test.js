@@ -45,3 +45,8 @@ describe('buildAppSavePayload description', () => {
     expect(save(app, {})).not.toHaveProperty('description');
   });
 });
+
+it('keeps the DataDog settings when DataDog is turned off (#26049)', () => {
+  const datadog = { enabled: true, instanceId: 'dd-1', serviceName: 'web', environment: 'prod' };
+  expect(save({ ...BASE_APP, datadog }, { datadogEnabled: false })).toEqual({ datadog: { ...datadog, enabled: false } });
+});

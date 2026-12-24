@@ -18,12 +18,15 @@
 import { join, basename } from 'path';
 import { readFile, stat } from 'fs/promises';
 import { existsSync } from 'fs';
+import { isDeepStrictEqual } from 'util';
 import { PATHS, ensureDir, atomicWrite, readJSONFile, sha256File, copyFileGuarded } from '../../lib/fileUtils.js';
-import { createKeyCachedQueue } from '../../lib/createKeyCachedQueue.js';
-import { getOrComputeImageSha256, stripImageSidecarLocalBytes } from '../../lib/assetHash.js';
-import { isPlainObject } from '../../lib/objects.js';
-import { getBucket, ensureBucketLayout, bucketBlobsDir, bucketBlobPath, bucketBlobSidecarPath, bucketBlobIndexPath, bucketRecordsDir, bucketRecordPath, imageSidecarName, isHexHash } from './buckets.js';
+import { getOrComputeImageSha256, stripImageSidecarLocalFields } from '../../lib/assetHash.js';
+import { safeJSONParse } from '../../lib/jsonIo.js';
+import { getBucket, ensureBucketLayout, bucketBlobsDir, bucketBlobPath, bucketBlobSidecarPath, bucketRecordsDir, bucketRecordPath, imageSidecarName, isHexHash } from './buckets.js';
 import { buildManifest, writeManifest, pruneBucketManifests } from './manifest.js';
+import { withAssetIndex } from './bucketAssetIndex.js';
+import { readBucketFile } from './bucketRead.js';
+import { SIDECAR_MAX_BYTES } from './assetLimits.js';
 import { getSeries } from '../pipeline/series.js';
 import { listIssuesForSeries } from '../pipeline/issues.js';
 import { getReview } from '../pipeline/manuscriptReview.js';
@@ -31,6 +34,7 @@ import { getStoredOutline } from '../pipeline/reverseOutline.js';
 import { getUniverse } from '../universeBuilder.js';
 import { findCollectionByUniverseId, findCollectionBySeriesId } from '../mediaCollections.js';
 import { getJob } from '../mediaJobQueue/index.js';
+import { PARAM_ALLOWLIST } from '../mediaJobQueue/sanitizeJob.js';
 import { getInstanceId } from '../instanceIdentity.js';
 import { getSettings } from '../settings.js';
 import { getProducedByVersion } from './version.js';
@@ -41,6 +45,7 @@ import { isStr } from '../../lib/textUtils.js';
 import { isSafeRecordId } from '../../lib/zodCompat.js';
 import { createSharedCopyDir, removeSharedCopyDir } from '../../lib/sharing/sharedCopies.js';
 import { withoutLocation } from '../../lib/sharing/withoutLocation.js';
+import { withoutLocalPaths } from '../../lib/sharing/withoutLocalPaths.js';
 
 /**
  * Best-effort cap on the bucket's manifest directory after each export.
@@ -53,6 +58,8 @@ async function pruneAfterExport(bucket, senderInstanceId) {
     console.log(`⚠️ sharing.exporter: pruneBucketManifests failed for bucket=${bucket.id}: ${err.code || 'unknown'}`);
   });
 }
+
+const writeRecord = (bucketPath, type, id, record) => atomicWrite(bucketRecordPath(bucketPath, type, id), withoutLocalPaths(record));
 
 async function resolveSourceBio(bucket) {
   if (bucket.bioOverride) return bucket.bioOverride;
@@ -83,51 +90,10 @@ const ASSET_SOURCE_DIRS = Object.freeze({
 });
 
 /**
- * Per-bucket sidecar mapping `<sourcePath>:<mtimeMs>:<size> → <hash>` so a
- * re-export of an unchanged asset skips both `sha256File` (multi-GB stream
- * read) and the redundant `copyFile`. mtime change invalidates because it's
- * part of the key. The cache lives next to the blobs so it shares lifetime
- * with the bucket. See `[sharing-exporter-cache-sourcefile-hash-by-mtime]`.
- *
- * `withAssetHashCache` owns the load/mutate/save lifetime: it loads once,
- * runs the body, and only writes when entries were added. Pre-write, it
- * re-reads from disk and merges so a sibling exporter (e.g. `exportByKind`
- * fanning out parallel `exportSeries` against the same bucket) doesn't get
- * its accumulated entries clobbered — same-key collisions converge to the
- * same hash since the hash derives from bytes and the key embeds mtime+size.
- */
-async function loadAssetHashCache(bucketPath) {
-  // Rebuildable cache only: a miss hashes/copies the authoritative source bytes;
-  // the index owns no records, memberships, or deletion history.
-  const raw = await readJSONFile(bucketBlobIndexPath(bucketPath), {}, { logError: false });
-  return isPlainObject(raw) ? raw : {};
-}
-
-// Per-bucket cache-write queue — serializes the re-load → merge → atomicWrite
-// step so two concurrent exporters (e.g. `exportByKind` fanning out parallel
-// `exportSeries`) accumulate entries instead of clobbering. The shared queue
-// also recovers after a rejected write so one transient bucket failure does not
-// poison every later export for the process lifetime.
-const cacheWriteQueue = createKeyCachedQueue();
-
-async function withAssetHashCache(bucketPath, fn) {
-  const cache = await loadAssetHashCache(bucketPath);
-  const initialKeys = Object.keys(cache).length;
-  const result = await fn(cache);
-  if (Object.keys(cache).length !== initialKeys) {
-    await cacheWriteQueue(bucketPath, async () => {
-      const onDisk = await loadAssetHashCache(bucketPath);
-      await atomicWrite(bucketBlobIndexPath(bucketPath), { ...onDisk, ...cache });
-    });
-  }
-  return result;
-}
-
-/**
  * Copy a picture or video into the bucket without the place it was taken: people outside this install read the bucket.
  * Returns the blob's hash, or null when the file cannot be checked, which leaves it out.
  */
-async function copyBlobWithoutLocation(sourcePath, kind, bucketPath) {
+export async function copyBlobWithoutLocation(sourcePath, kind, bucketPath) {
   const dir = await createSharedCopyDir();
   try {
     const sharedPath = await withoutLocation(sourcePath, join(dir, basename(sourcePath)), { kind: kind === 'video' ? 'video' : 'image' }).catch((err) => {
@@ -140,11 +106,24 @@ async function copyBlobWithoutLocation(sourcePath, kind, bucketPath) {
     const known = kind === 'image' && sharedPath === sourcePath ? await getOrComputeImageSha256(sourcePath) : null;
     const hash = known?.hash || await sha256File(sharedPath);
     const blobPath = bucketBlobPath(bucketPath, hash);
-    if (!existsSync(blobPath)) await copyFileGuarded(sharedPath, blobPath);
+    // A full disk or a restart can have cut an earlier copy short.
+    if (await sha256File(blobPath).catch(() => null) !== hash) await copyFileGuarded(sharedPath, blobPath);
     return hash;
   } finally {
     await removeSharedCopyDir(dir);
   }
+}
+
+/**
+ * Write a picture's sidecar next to its blob. The first writer wins. This machine's own fields (hide, pending delete,
+ * supplier) and folders stay here; a sidecar from an earlier version can still name folders and is written again.
+ */
+export async function writeSharedSidecar(bucketPath, hash, own) {
+  const path = bucketBlobSidecarPath(bucketPath, hash);
+  const present = await readBucketFile(bucketPath, path, SIDECAR_MAX_BYTES).catch(() => null);
+  const sidecar = safeJSONParse(String(present ?? own), null);
+  const shared = withoutLocalPaths(stripImageSidecarLocalFields(sidecar));
+  if (sidecar && (!present || !isDeepStrictEqual(shared, sidecar))) await atomicWrite(path, shared);
 }
 
 async function copyAssetIfPresent(filename, kind, bucketPath, cache) {
@@ -159,8 +138,8 @@ async function copyAssetIfPresent(filename, kind, bucketPath, cache) {
     console.log(`⚠️ sharing.exporter: asset not found locally, skipping: kind=${kind}`);
     return null;
   }
-  // Blobs written before shared files lost their location keep the plain key, so each file is checked again.
-  const cacheKey = `${sourcePath}:${info.mtimeMs}:${info.size}:no-location`;
+  // Blobs from before a clip's XMP was checked too have an older key, so each file is checked again.
+  const cacheKey = `${sourcePath}:${info.mtimeMs}:${info.size}:no-location-2`;
   let hash = cache && isHexHash(cache[cacheKey]) ? cache[cacheKey] : null;
   if (!hash || !existsSync(bucketBlobPath(bucketPath, hash))) {
     hash = await copyBlobWithoutLocation(sourcePath, kind, bucketPath);
@@ -168,17 +147,8 @@ async function copyAssetIfPresent(filename, kind, bucketPath, cache) {
     if (cache) cache[cacheKey] = hash;
   }
   if (kind === 'image') {
-    const sidecarSource = join(sourceDir, imageSidecarName(base));
-    if (existsSync(sidecarSource)) {
-      const sidecarTarget = bucketBlobSidecarPath(bucketPath, hash);
-      if (!existsSync(sidecarTarget)) {
-        // This machine's own sidecar fields (hide, pending delete, supplier) stay here.
-        const raw = await readFile(sidecarSource);
-        const shared = stripImageSidecarLocalBytes(raw);
-        if (shared === raw) await copyFileGuarded(sidecarSource, sidecarTarget);
-        else await atomicWrite(sidecarTarget, shared);
-      }
-    }
+    const own = await readFile(join(sourceDir, imageSidecarName(base))).catch(() => null);
+    if (own) await writeSharedSidecar(bucketPath, hash, own);
   }
   return { kind, ref: base, hash };
 }
@@ -246,18 +216,18 @@ async function exportMediaJobAndAsset(jobId, bucketPath, cache) {
     console.log(`⚠️ sharing.exporter: imageJobId ${jobId} not found in live queue, archive, or sidecar`);
     return [];
   }
-  // Trim transient/runtime fields — keep enough to re-render with full fidelity.
+  // Trim transient/runtime fields and worker paths: the importer keeps the same params (mediaJobQueue/importedJob.js).
   const exported = {
     id: job.id,
     kind: job.kind,
     owner: job.owner,
     status: job.status,
     completedAt: job.completedAt,
-    params: job.params,
+    params: Object.fromEntries(Object.entries(job.params ?? {}).filter(([key]) => PARAM_ALLOWLIST.has(key))),
     result: job.result,
   };
   await ensureDir(bucketRecordsDir(bucketPath, 'media'));
-  await atomicWrite(bucketRecordPath(bucketPath, 'media', job.id), exported);
+  await writeRecord(bucketPath, 'media', job.id, exported);
   // Copy the produced asset(s).
   const assetKind = job.kind === 'video' ? 'video' : 'image';
   const refs = [];
@@ -446,7 +416,7 @@ export async function exportSeries(seriesId, bucketId, opts = {}) {
   // Write records.
   const recordIds = [series.id];
   const stampedSeries = stampOrigin(series, { bucket, source, sourceBio, manifestId });
-  await atomicWrite(bucketRecordPath(bucket.path, 'series', series.id), stampedSeries);
+  await writeRecord(bucket.path, 'series', series.id, stampedSeries);
 
   // Bundle the manuscript-review sibling doc (the "Finish the draft" comment
   // set) so it travels with the series. It's keyed by seriesId — not a record
@@ -457,7 +427,7 @@ export async function exportSeries(seriesId, bucketId, opts = {}) {
   const review = await getReview(series.id).catch(() => null);
   const reviewRefs = [];
   if (review && Array.isArray(review.comments) && review.comments.length > 0) {
-    await atomicWrite(bucketRecordPath(bucket.path, 'reviews', series.id), review);
+    await writeRecord(bucket.path, 'reviews', series.id, review);
     reviewRefs.push(series.id);
   }
 
@@ -468,20 +438,20 @@ export async function exportSeries(seriesId, bucketId, opts = {}) {
   const outline = await getStoredOutline(series.id).catch(() => null);
   const outlineRefs = [];
   if (outline && outline.status === 'complete') {
-    await atomicWrite(bucketRecordPath(bucket.path, 'outlines', series.id), outline);
+    await writeRecord(bucket.path, 'outlines', series.id, outline);
     outlineRefs.push(series.id);
   }
 
   for (const issue of issues) {
     recordIds.push(issue.id);
     const stamped = stampOrigin(issue, { bucket, source, sourceBio, manifestId });
-    await atomicWrite(bucketRecordPath(bucket.path, 'issues', issue.id), stamped);
+    await writeRecord(bucket.path, 'issues', issue.id, stamped);
   }
 
   if (universe) {
     recordIds.push(universe.id);
     const stampedUni = stampOrigin(universe, { bucket, source, sourceBio, manifestId });
-    await atomicWrite(bucketRecordPath(bucket.path, 'universes', universe.id), stampedUni);
+    await writeRecord(bucket.path, 'universes', universe.id, stampedUni);
   }
 
   // Gather asset refs across every record, plus the universe's linked
@@ -507,7 +477,7 @@ export async function exportSeries(seriesId, bucketId, opts = {}) {
   }
 
   // Copy media-job records + their assets — run all four groups in parallel.
-  const assetRefs = await withAssetHashCache(bucket.path, async (cache) => {
+  const assetRefs = await withAssetIndex(bucket, async (cache) => {
     const [jobRefGroups, imageRefs, videoRefs, imageRefRefs] = await Promise.all([
       Promise.all([...allJobIds].map((jobId) => exportMediaJobAndAsset(jobId, bucket.path, cache))),
       Promise.all([...allImageFiles].map((f) => copyAssetIfPresent(f, 'image', bucket.path, cache))),
@@ -554,7 +524,7 @@ export async function exportUniverse(universeId, bucketId, opts = {}) {
   const manifestId = manifestStub.id;
 
   const stamped = stampOrigin(universe, { bucket, source, sourceBio, manifestId });
-  await atomicWrite(bucketRecordPath(bucket.path, 'universes', universe.id), stamped);
+  await writeRecord(bucket.path, 'universes', universe.id, stamped);
 
   // Combine universe-record asset refs with the linked collection's assets
   // so a single export pass pulls everything the universe needs.
@@ -570,7 +540,7 @@ export async function exportUniverse(universeId, bucketId, opts = {}) {
   );
   const allImageRefFiles = new Set(universeRefs.directImageRefFilenames);
 
-  const assetRefs = await withAssetHashCache(bucket.path, async (cache) => {
+  const assetRefs = await withAssetIndex(bucket, async (cache) => {
     const [jobRefGroups, imageRefs, videoRefs, imageRefRefs] = await Promise.all([
       Promise.all([...allJobIds].map((jobId) => exportMediaJobAndAsset(jobId, bucket.path, cache))),
       Promise.all([...allImageFiles].map((f) => copyAssetIfPresent(f, 'image', bucket.path, cache))),
@@ -627,7 +597,7 @@ export async function exportMedia(items, bucketId) {
     return [{ ref, kind, job: getJob(baseId) }];
   });
   const recordIds = resolved.filter((r) => r.job).map((r) => r.job.id);
-  const assetRefs = await withAssetHashCache(bucket.path, async (cache) => {
+  const assetRefs = await withAssetIndex(bucket, async (cache) => {
     const results = await Promise.all(resolved.map(async (r) => {
       if (r.job) return exportMediaJobAndAsset(r.job.id, bucket.path, cache);
       const copied = await copyAssetIfPresent(r.ref, r.kind, bucket.path, cache);

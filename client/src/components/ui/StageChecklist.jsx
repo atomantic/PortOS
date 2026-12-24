@@ -23,7 +23,8 @@ export default function StageChecklist({ items, onAction, onRevert, headerAnchor
   if (!items?.length) return null;
   const required = items.filter((item) => !item.optional);
   const done = required.filter((item) => item.done).length;
-  if (done === required.length) return null;
+  // A stale approval keeps its row even on a finished step, so it can be kept or reverted here.
+  if (done === required.length && !items.some((item) => item.stale && !item.done)) return null;
   return (
     <section aria-label={title} className="min-w-0 rounded-lg border border-port-border bg-port-card p-3">
       <div className="flex items-center gap-2">

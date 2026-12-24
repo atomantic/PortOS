@@ -269,10 +269,10 @@ async function persistAndEmitTask({ id, runId, record }, project, kind, sceneId,
 // The backend this project's clips render on, so the writer is told what it cannot take
 // (the enqueue boundary refuses those inputs either way). A started Video production
 // already carries its frozen, resolved choice (effectiveVideoProject).
-async function plannedVideoBackend(project) {
-  if (project.workspace === 'video') return project.renderBackend?.video?.mode || null;
+async function plannedVideoPin(project) {
+  if (project.workspace === 'video') return project.renderBackend?.video ?? {};
   const { resolveVideoBackendPin } = await import('../videoGen/backendPin.js');
-  return resolveVideoBackendPin(project, await getSettings()).mode;
+  return resolveVideoBackendPin(project, await getSettings());
 }
 
 export async function enqueueTreatmentTask(project) {
@@ -282,7 +282,8 @@ export async function enqueueTreatmentTask(project) {
     const { effectiveVideoProject } = await import('./videoExecution.js');
     project = effectiveVideoProject(project);
   }
-  const context = await buildTreatmentPrompt(project, { videoBackend: await plannedVideoBackend(project) });
+  const { mode: videoBackend = null } = await plannedVideoPin(project);
+  const context = await buildTreatmentPrompt(project, { videoBackend });
   const built = await buildTaskRecord(project, 'treatment', null, context);
   return built ? persistAndEmit(built, project, 'treatment', null) : null;
 }
@@ -302,7 +303,8 @@ export async function enqueuePlanTask(project) {
   }
   const targetAbility = project?.directive?.constraints?.targetAbility || null;
   const { getToolSpecs } = await loadLateBoundService('creativeToolRegistry');
-  const context = await buildPlanPrompt(project, { videoBackend: await plannedVideoBackend(project), toolSpecs: getToolSpecs({ targetAbility }).filter(tool => project.workspace !== 'video' || tool.function?.name === 'media_enqueueVideoJob').map(tool => project.workspace === 'video' ? { ...tool, function: { ...tool.function, description: `${tool.function.description} Each step renders exactly one clip; set params.durationSeconds between 1 and 10. Match the saved timed shot plan. Do not batch or chain clips.` } } : tool) });
+  const { mode: videoBackend = null, modelId: videoModelId = null } = await plannedVideoPin(project);
+  const context = await buildPlanPrompt(project, { videoBackend, videoModelId, toolSpecs: getToolSpecs({ targetAbility }).filter(tool => project.workspace !== 'video' || tool.function?.name === 'media_enqueueVideoJob').map(tool => project.workspace === 'video' ? { ...tool, function: { ...tool.function, description: `${tool.function.description} Each step renders exactly one clip; set params.durationSeconds between 1 and 10. Match the saved timed shot plan. Do not batch or chain clips.` } } : tool) });
   const built = await buildTaskRecord(project, 'plan', null, context);
   return built ? persistAndEmit(built, project, 'plan', null) : null;
 }

@@ -38,9 +38,26 @@ const PG_PASSWORD = databaseSettings.password;
 const PG_HOST = databaseSettings.host;
 // Express bind for portos-server only: nonempty exported HOST → .env → all interfaces (#10946).
 const SERVER_HOST = process.env.HOST || envValue('HOST') || '0.0.0.0';
-// Optional delimiter-separated trusted binary directories for portos-cos (and
-// portos-server so GET /api/providers reflects the same allowlist verdict).
-const COS_TRUSTED_BIN_DIRS = process.env.PORTOS_COS_TRUSTED_BIN_DIRS || envValue('PORTOS_COS_TRUSTED_BIN_DIRS') || '';
+// Optional settings people add to .env on a running install: exported value first, then .env.
+// An unset one is passed as '' (every reader treats that as unset) because PM2 merges env on
+// a restart: with the key left out, a value deleted from .env would stay in force.
+const optionalSetting = (key) => process.env[key] || envValue(key) || '';
+// Spelled out key by key, so the app port editor can see that none of them is a port.
+const SERVER_OPTIONAL_SETTINGS = {
+  PORTOS_ALLOWED_HOSTS: optionalSetting('PORTOS_ALLOWED_HOSTS'),
+  PORTOS_COS_TRUSTED_BIN_DIRS: optionalSetting('PORTOS_COS_TRUSTED_BIN_DIRS'), // GET /api/providers reports the same verdict as portos-cos
+  PORTOS_PGDUMP: optionalSetting('PORTOS_PGDUMP'),
+  PORTOS_PSQL: optionalSetting('PORTOS_PSQL'),
+  PORTOS_VNC_PORT: optionalSetting('PORTOS_VNC_PORT'),
+  PORTOS_WORKSPACE_ROOTS: optionalSetting('PORTOS_WORKSPACE_ROOTS'),
+  FFLF_LTX2_PIXEL_BUDGET: optionalSetting('FFLF_LTX2_PIXEL_BUDGET'),
+  LM_STUDIO_MODELS_DIR: optionalSetting('LM_STUDIO_MODELS_DIR'),
+  PORTOS_SHELL: optionalSetting('PORTOS_SHELL'),
+  SLOTSTREAM_MODEL_DIR: optionalSetting('SLOTSTREAM_MODEL_DIR'),
+  VLLM_QWEN_WEIGHTS_DIR: optionalSetting('VLLM_QWEN_WEIGHTS_DIR'),
+  SGLANG_QWEN_WEIGHTS_DIR: optionalSetting('SGLANG_QWEN_WEIGHTS_DIR'),
+  PUBLIC_HOST: optionalSetting('PUBLIC_HOST')
+};
 
 // The Node binary every PortOS app runs on. A bare 'node' is resolved against
 // the pm2 DAEMON's PATH, which is how an install ends up running an older
@@ -241,8 +258,7 @@ module.exports = {
         PGUSER: PG_USER,
         PGDATABASE: PG_DATABASE,
         PGPASSWORD: PG_PASSWORD,
-        PORTOS_PSQL: process.env.PORTOS_PSQL || envValue('PORTOS_PSQL') || '',
-        ...(COS_TRUSTED_BIN_DIRS ? { PORTOS_COS_TRUSTED_BIN_DIRS: COS_TRUSTED_BIN_DIRS } : {}),
+        ...SERVER_OPTIONAL_SETTINGS,
         ...(pgMode === 'file' ? { MEMORY_BACKEND: 'file' } : {}),
         PATH: process.env.PATH // Inherit PATH for git/node access in child processes
       },
@@ -318,7 +334,7 @@ module.exports = {
         PGUSER: PG_USER,
         PGDATABASE: PG_DATABASE,
         PGPASSWORD: PG_PASSWORD,
-        ...(COS_TRUSTED_BIN_DIRS ? { PORTOS_COS_TRUSTED_BIN_DIRS: COS_TRUSTED_BIN_DIRS } : {}),
+        PORTOS_COS_TRUSTED_BIN_DIRS: SERVER_OPTIONAL_SETTINGS.PORTOS_COS_TRUSTED_BIN_DIRS,
         PATH: process.env.PATH // Inherit PATH so the runner finds claude/node/git under a launchd/systemd PM2 daemon
       },
       watch: false,
@@ -375,6 +391,8 @@ module.exports = {
       env: {
         ...BASE_ENV,
         PORT: PORTS.AUTOFIXER_UI,
+        // The sidebar opens this app on the host name in use, so it accepts the same names as portos-server.
+        PORTOS_ALLOWED_HOSTS: SERVER_OPTIONAL_SETTINGS.PORTOS_ALLOWED_HOSTS,
         PATH: process.env.PATH // Inherit PATH for nvm/node access in child processes
       },
       watch: false,

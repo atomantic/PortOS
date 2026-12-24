@@ -144,6 +144,29 @@ describe('POST /api/meatspace/post/drill', () => {
       );
     });
 
+    it('forwards dueOnly for composed sessions and returns 409 MEMORY_NO_DUE_ITEMS when none are due', async () => {
+      const drill = { type: 'memory-sequence', memoryItemId: 'song-1', questions: [] };
+      const savedConfig = { sessionModules: ['mental-math', 'memory'], memory: { enabled: true } };
+      generateMemoryDrill.mockResolvedValueOnce(drill).mockResolvedValueOnce(null);
+      getPostConfig.mockResolvedValue(savedConfig);
+
+      const ok = await request(app).post('/api/meatspace/post/drill')
+        .send({ type: 'memory-sequence', config: { count: 3, memoryItemId: 'song-1', dueOnly: true } });
+
+      expect(ok.status).toBe(200);
+      expect(generateMemoryDrill).toHaveBeenNthCalledWith(
+        1,
+        { mode: 'sequence', count: 3, memoryItemId: 'song-1', dueOnly: true },
+        savedConfig,
+      );
+
+      const stale = await request(app).post('/api/meatspace/post/drill')
+        .send({ type: 'memory-sequence', config: { count: 3, memoryItemId: 'song-1', dueOnly: true } });
+
+      expect(stale.status).toBe(409);
+      expect(stale.body.code).toBe('MEMORY_NO_DUE_ITEMS');
+    });
+
     it('throws MEMORY_DRILL_FAILED when no drill can be generated', async () => {
       generateMemoryDrill.mockResolvedValue(null);
       getPostConfig.mockResolvedValue({});

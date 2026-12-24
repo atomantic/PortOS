@@ -6,17 +6,20 @@ import toast from '../../ui/Toast';
 import FilmReleaseLink from '../FilmReleaseLink.jsx';
 import FilmLinks from '../links/FilmLinks.jsx';
 import FilmSpend from '../spend/FilmSpend.jsx';
+import FilmVersionList from '../versions/FilmVersionList.jsx';
 import useMounted from '../../../hooks/useMounted';
 import { useNavigate } from '../../../lib/router/index.js';
 import { STATUS_LABELS } from '../../writers-room/labels.js';
 import { deleteWritersRoomWork } from '../../../services/apiWritersRoom';
 import { plural } from '../../../lib/formatters';
+import useSwapFocus from '../../../hooks/useSwapFocus.js';
 
 export default function FilmProjectMenu({ work, draft, renaming, setRenaming, busy, slotsBusy, revision, stillJobs, clipJobs, onSwitchVersion }) {
   const navigate = useNavigate();
   const mounted = useMounted();
   const [pendingSwitch, setPendingSwitch] = useState(null);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
+  const renameRef = useSwapFocus(renaming);
   const deleteFilm = async () => {
     const result = await deleteWritersRoomWork(work.id, { silent: true }).catch((err) => {
       toast.error(`Delete failed: ${err.message}`);
@@ -36,28 +39,23 @@ export default function FilmProjectMenu({ work, draft, renaming, setRenaming, bu
           await draft.commitTitle();
           setRenaming(false);
         }}>
-          <input aria-label="Film title" className="w-full rounded border border-port-border bg-port-bg px-2 text-xs" maxLength={300} value={draft.title} onChange={event => draft.setTitle(event.target.value)} />
+          <input ref={renameRef} aria-label="Film title" className="w-full rounded border border-port-border bg-port-bg px-2 text-xs" maxLength={300} value={draft.title} onChange={event => draft.setTitle(event.target.value)} />
           <button type="submit" className="port-studio-btn" disabled={!draft.title.trim()}>Rename</button>
           <button type="button" className="port-studio-btn" onClick={() => { draft.setTitle(work.title); setRenaming(false); }}>Cancel</button>
-        </form> : <button type="button" aria-label={`Rename ${work.title}`} className="port-studio-btn" disabled={busy} onClick={() => setRenaming(true)}>Rename film</button>}
+        </form> : <button ref={renameRef} type="button" aria-label={`Rename ${work.title}`} className="port-studio-btn" disabled={busy} onClick={() => setRenaming(true)}>Rename film</button>}
         <label className="flex flex-col gap-1 text-xs">Project status
           <select className="min-h-7 rounded border border-port-border bg-port-bg px-1 text-xs pointer-coarse:min-h-11" disabled={busy} value={draft.status || 'drafting'} onChange={event => draft.commitStatus(event.target.value)}>
             {Object.entries(STATUS_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
           </select>
         </label>
-        <FilmReleaseLink work={work} busy={busy} draft={draft} />
+        <FilmReleaseLink key={work.id} work={work} busy={busy} draft={draft} />
         <FilmLinks work={work} busy={busy} draft={draft} />
         <FilmSpend workId={work.id} />
-        {revision && <label className="flex flex-col gap-1 text-xs">Active version
-          <select className="min-h-7 rounded border border-port-border bg-port-bg px-1 text-xs pointer-coarse:min-h-11" value={revision.id} disabled={slotsBusy} onChange={event => {
-            const target = event.target.value;
-            const stranded = stillJobs.strandedBy(target) + clipJobs.strandedBy(target);
-            if (stranded) setPendingSwitch({ id: target, stranded });
-            else onSwitchVersion(target);
-          }}>
-            {work.drafts.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
-          </select>
-        </label>}
+        {revision && <FilmVersionList workId={work.id} drafts={work.drafts} activeId={revision.id} disabled={slotsBusy} onPick={(target) => {
+          const stranded = stillJobs.strandedBy(target) + clipJobs.strandedBy(target);
+          if (stranded) setPendingSwitch({ id: target, stranded });
+          else onSwitchVersion(target);
+        }} />}
         {pendingSwitch && (
           <div role="alertdialog" aria-label="Switch version with renders in flight" className="space-y-1 rounded border border-port-warning/40 bg-port-warning/10 p-2 text-xs">
             <p>{plural(pendingSwitch.stranded, 'render')} in flight {pendingSwitch.stranded === 1 ? 'was' : 'were'} started for a version this one is not made from, so {pendingSwitch.stranded === 1 ? 'it' : 'they'} will stay in Media History instead of joining the film.</p>

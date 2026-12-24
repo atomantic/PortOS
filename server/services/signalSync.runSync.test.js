@@ -97,6 +97,15 @@ function createFixture(type = 'incoming', conversationId = 'fixture-chat', addLi
 
 const encrypt = (plain) => encryptFixtureDatabase(plain, KEY);
 
+// Edit the encrypted fixture in place, as Signal Desktop does between two syncs.
+function editFixtureDb(edit) {
+  const path = join(mocks.root, 'edit.sqlite');
+  writeFileSync(path, decryptFixtureUnverified(readFileSync(process.env.SIGNAL_DB_PATH), KEY));
+  const db = new DatabaseSync(path);
+  try { edit(db); } finally { db.close(); }
+  writeFileSync(process.env.SIGNAL_DB_PATH, encrypt(readFileSync(path)));
+}
+
 beforeAll(async () => {
   // Stage the test dependency before watching for plaintext snapshot writes.
   const { loadOptionalNpmRuntime } = await import('./optionalRuntimes/npmRuntime.js');
@@ -194,8 +203,56 @@ describe('Signal authenticated snapshot ingestion', () => {
 
     expect(await runSync()).toMatchObject({ ok: true, ephemeralPurged: true });
     expect(mocks.deleteByKey).toHaveBeenLastCalledWith('signal', ['signal:flagged-0', 'signal:flagged-1', 'signal:flagged-2']);
+    // After the one-time cleanup only erased rows are revisited: flagged-2 is erased in the fixture.
     expect(await runSync()).toMatchObject({ ok: true, ephemeralPurged: true });
+    expect(mocks.deleteByKey).toHaveBeenCalledTimes(3);
+    expect(mocks.deleteByKey).toHaveBeenLastCalledWith('signal', ['signal:flagged-2']);
+  });
+
+  it('deletes the Timeline copy of a message erased after the one-time cleanup, on a later sync', async () => {
+    writeFileSync(process.env.SIGNAL_DB_PATH, encrypt(createFixture('incoming', 'fixture-chat', false, ACI, { ephemeral: true })));
+    expect(await runSync()).toMatchObject({ ok: true, recorded: 1, cursorRowid: 22, ephemeralPurged: true });
+    expect(mocks.recordEvents.mock.calls[0][0].map(event => event.dedupeKey)).toEqual(['signal:fixture-message']);
+    mocks.deleteByKey.mockClear();
+
+    // The sender deletes the message for everyone: its row stays below the cursor, marked erased.
+    editFixtureDb(db => db.prepare('UPDATE messages SET isErased = 1 WHERE id = ?').run('fixture-message'));
+    expect(await runSync()).toMatchObject({ ok: true, scanned: 0, recorded: 0, cursorRowid: 22, ephemeralPurged: true });
+    expect(mocks.deleteByKey).toHaveBeenCalledTimes(1);
+    // Only erased rows are listed: the unflagged-looking expireTimer and view-once rows are not.
+    expect([...mocks.deleteByKey.mock.calls[0][1]].sort()).toEqual(['signal:fixture-message', 'signal:flagged-2']);
+    expect(mocks.deleteByKey.mock.calls[0][0]).toBe('signal');
+  });
+
+  it('retries a failed erased-message delete on the next sync while recording new messages', async () => {
+    writeFileSync(process.env.SIGNAL_DB_PATH, encrypt(createFixture('incoming', 'fixture-chat', false, ACI, { ephemeral: true })));
+    expect(await runSync()).toMatchObject({ ok: true, ephemeralPurged: true });
+    mocks.deleteByKey.mockClear();
+    editFixtureDb((db) => {
+      db.prepare('UPDATE messages SET isErased = 1 WHERE id = ?').run('fixture-message');
+      db.prepare('INSERT INTO messages(rowid, id, conversationId, type, sent_at, body) VALUES (?,?,?,?,?,?)')
+        .run(30, 'later-message', 'fixture-chat', 'incoming', Date.UTC(2024, 5, 4, 12), 'Later text');
+    });
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    mocks.deleteByKey.mockRejectedValueOnce(new Error('database down'));
+
+    // The failed delete does not block the new message, and it does not clear the purged flag.
+    expect(await runSync()).toMatchObject({ ok: true, scanned: 1, recorded: 1, cursorRowid: 30, ephemeralPurged: true });
+    expect(mocks.recordEvents.mock.calls.at(-1)[0].map(event => event.dedupeKey)).toEqual(['signal:later-message']);
+
+    expect(await runSync()).toMatchObject({ ok: true, scanned: 0, recorded: 0, ephemeralPurged: true });
     expect(mocks.deleteByKey).toHaveBeenCalledTimes(2);
+    expect([...mocks.deleteByKey.mock.calls[1][1]].sort()).toEqual(['signal:fixture-message', 'signal:flagged-2']);
+  });
+
+  it('syncs a schema without the isErased column and still cleans the other flags', async () => {
+    writeFileSync(process.env.SIGNAL_DB_PATH, encrypt(createFixture('incoming', 'fixture-chat', false, ACI, { ephemeral: true })));
+    editFixtureDb(db => db.exec('ALTER TABLE messages DROP COLUMN isErased'));
+
+    expect(await runSync()).toMatchObject({ ok: true, recorded: 2, cursorRowid: 22, ephemeralPurged: true });
+    expect(mocks.deleteByKey).toHaveBeenCalledWith('signal', ['signal:flagged-0', 'signal:flagged-1']);
+    expect(await runSync()).toMatchObject({ ok: true, recorded: 0, ephemeralPurged: true });
+    expect(mocks.deleteByKey).toHaveBeenCalledTimes(1);
   });
 
   it('imports pre-pairing Desktop history and records the live delivery only from the linked device', async () => {

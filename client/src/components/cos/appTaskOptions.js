@@ -27,6 +27,8 @@ export function appTaskOptions(config, overrideMetadata, app) {
   const inherited = taskRunOptions(config, mode, app);
   const scheduled = taskRunOptions(config, mode);
   const managed = managedAgentOptionsFor(config, overrideMetadata);
+  // A task-managed "File issues only" ignores the app's override, as the server does.
+  const fileIssuesLocked = managed.includes('fileIssues');
   const describe = ({ on, own, locked = false, fromApp = false, note = '' }) => ({
     on,
     own,
@@ -36,8 +38,9 @@ export function appTaskOptions(config, overrideMetadata, app) {
   });
   return {
     fileIssues: describe({
-      on: fileIssuesEffective(config, overrideMetadata),
-      own: overrideMetadata?.fileIssues !== undefined,
+      on: fileIssuesLocked ? fileIssuesEffective(config) : fileIssuesEffective(config, overrideMetadata),
+      own: !fileIssuesLocked && overrideMetadata?.fileIssues !== undefined,
+      locked: fileIssuesLocked,
     }),
     ...Object.fromEntries(AGENT_OPTIONS.map(({ field }) => {
       const on = run[field] === true;
@@ -51,6 +54,28 @@ export function appTaskOptions(config, overrideMetadata, app) {
       })];
     })),
   };
+}
+
+/**
+ * A task whose run only reads the app. The server stamps its delivery off, so the
+ * switches it fixes say why. Read from the managed list and the stored flag, not a task name.
+ */
+export const isReadOnlyTask = (config) =>
+  config?.managedAgentOptions?.includes('readOnly') === true && config.taskMetadata?.readOnly === true;
+
+/**
+ * The visible reason a read-only task's switches are off, for the per-app row. Null for
+ * every other task, including one that only fixes some switches.
+ */
+export function readOnlyManagedNote(config, options) {
+  if (!isReadOnlyTask(config)) return null;
+  const labels = [
+    ...(options.fileIssues.managed ? ['File issues only'] : []),
+    ...AGENT_OPTIONS.filter(({ field }) => options[field].managed).map(({ label }) => label),
+  ];
+  if (labels.length === 0) return null;
+  const list = labels.length > 1 ? `${labels.slice(0, -1).join(', ')} and ${labels.at(-1)}` : labels[0];
+  return `This task only reads the app, so ${list} ${labels.length > 1 ? 'are' : 'is'} always off.`;
 }
 
 /** Flip what the app's next run does for one option. Returns null when nothing is overridden. */
