@@ -90,6 +90,9 @@ const RUN_PARAM = 'run';
 // saves and still knows `?returnTo=`.
 const isOneDrillRun = (search) => new URLSearchParams(search).get('start') === 'one';
 
+// States that carry an in-progress or unsaved run in sessionStorage (`post.activeRun`).
+const RESTORABLE_RUN_STATES = new Set(['drilling', 'between-drills', 'complete']);
+
 export default function PostTab({ tab = 'launcher', subtab, mode }) {
   const navigate = useNavigate();
   const location = useLocation();
@@ -199,7 +202,19 @@ export default function PostTab({ tab = 'launcher', subtab, mode }) {
     else reportPostFunnelStep('started');
   }
 
-  async function handleStart(options) {
+  const hasRestorableRun = RESTORABLE_RUN_STATES.has(session.state);
+  const activeRun = hasRestorableRun ? {
+    state: session.state,
+    completedCount: session.drillResults?.length ?? 0,
+    totalCount: Math.max(session.drillCount ?? session.drills?.length ?? 0, session.drillResults?.length ?? 0),
+    runType: session.benchmark ? 'Benchmark' : (session.isTraining ? 'Training' : 'Scored'),
+  } : null;
+
+  async function handleStart(options, { confirmedOverwrite = false } = {}) {
+    if (hasRestorableRun && !confirmedOverwrite) {
+      if (location.pathname !== '/post/launcher') navigate('/post/launcher');
+      return;
+    }
     const { started } = await startRun(options);
     if (!started) return;
     reportStarted();
@@ -207,7 +222,11 @@ export default function PostTab({ tab = 'launcher', subtab, mode }) {
   }
 
   // Replaces the start link in history, so Back leaves POST instead of starting another drill.
-  async function handleStartOne(drill) {
+  async function handleStartOne(drill, { confirmedOverwrite = false } = {}) {
+    if (hasRestorableRun && !confirmedOverwrite) {
+      if (location.pathname !== '/post/launcher') navigate('/post/launcher', { replace: true });
+      return;
+    }
     const { started, left } = drill ? await startRun({ drills: [drill] }) : {};
     if (left) return;
     if (!started) {
@@ -369,6 +388,8 @@ export default function PostTab({ tab = 'launcher', subtab, mode }) {
               drillCount={session.drillCount}
               completedResults={session.drillResults}
               onContinue={session.nextDrill}
+              onFinishEarly={session.finishEarly}
+              isBenchmark={Boolean(session.benchmark)}
               error={session.drillError}
             />
           );
@@ -583,6 +604,9 @@ export default function PostTab({ tab = 'launcher', subtab, mode }) {
               recentSessions={recentSessions}
               stats={stats}
               statsWeek={statsWeek}
+              activeRun={activeRun}
+              onResumeRun={() => navigate('/post/session/run')}
+              onDiscardRun={() => session.reset()}
               onStart={handleStart}
               startOne={isOneDrillRun(location.search)}
               onStartOne={handleStartOne}

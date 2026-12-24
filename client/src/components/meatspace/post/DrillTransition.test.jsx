@@ -173,4 +173,62 @@ describe('DrillTransition', () => {
       unmount();
     }
   });
+
+  it('renders "Finish & save completed drills" for non-benchmark runs with completed drills and calls onFinishEarly', () => {
+    const onContinue = vi.fn();
+    const onFinishEarly = vi.fn();
+    render(
+      <DrillTransition
+        {...baseProps}
+        onContinue={onContinue}
+        onFinishEarly={onFinishEarly}
+        isBenchmark={false}
+      />,
+    );
+    const finishButton = screen.getByRole('button', { name: 'Finish & save completed drills' });
+    fireEvent.click(finishButton);
+    expect(onFinishEarly).toHaveBeenCalledTimes(1);
+    expect(onContinue).not.toHaveBeenCalled();
+  });
+
+  it('hides the early-save button for fixed benchmark runs', () => {
+    render(
+      <DrillTransition
+        {...baseProps}
+        onContinue={vi.fn()}
+        onFinishEarly={vi.fn()}
+        isBenchmark={true}
+      />,
+    );
+    expect(screen.queryByRole('button', { name: 'Finish & save completed drills' })).toBeNull();
+  });
+
+  it('hides the early-save button when no drills have been completed yet', () => {
+    render(
+      <DrillTransition
+        {...baseProps}
+        completedResults={[]}
+        onContinue={vi.fn()}
+        onFinishEarly={vi.fn()}
+        isBenchmark={false}
+      />,
+    );
+    expect(screen.queryByRole('button', { name: 'Finish & save completed drills' })).toBeNull();
+  });
+
+  it('pauses the auto-advance countdown while interacting with the early-save button', async () => {
+    const onContinue = vi.fn();
+    render(
+      <DrillTransition
+        {...baseProps}
+        onContinue={onContinue}
+        onFinishEarly={vi.fn()}
+        isBenchmark={false}
+      />,
+    );
+    const finishButton = screen.getByRole('button', { name: 'Finish & save completed drills' });
+    fireEvent.pointerDown(finishButton);
+    await tickSeconds(5);
+    expect(onContinue).not.toHaveBeenCalled();
+  });
 });
