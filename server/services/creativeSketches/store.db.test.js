@@ -4,7 +4,7 @@ import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { checkHealth, close, ensureSchema, query } from '../../lib/db.js';
 import { requireDbOrSkip } from '../../lib/dbTestGate.js';
 import {
-  claimNightlyDraft, decideSketch, failInterruptedSketches, insertFinishedSketches, insertSketches, listLatestRatings, listSeedHistory, listSketches, listSketchVerdicts, markExpiredDrafts, queueIdeaDraft, rateSketch,
+  claimNightlyDraft, decideSketch, failInterruptedSketches, insertFinishedSketches, insertSketches, listEarlierSketches, listLatestRatings, listSeedHistory, listSketches, listSketchVerdicts, markExpiredDrafts, queueIdeaDraft, rateSketch,
   readNewSketches, readSketch, requeueSketch, setSketchJob, settleSketch, updateRunningPrompt,
 } from './store.js';
 
@@ -46,6 +46,24 @@ describe.runIf(runDb)('machine-local draft workbench', () => {
       expect.objectContaining({ seed, rating: 'good', ratedAt: expect.any(Date), createdAt: expect.any(Date) }),
       expect.objectContaining({ seed: { type: 'idea', refs: [{ kind: 'brain.idea', id: idea.id }] }, rating: null }),
     ]));
+  });
+
+  it('keeps the last reactions of a commission beside its last 40 sketches, however old they are', async () => {
+    const day = (n) => new Date(Date.UTC(2026, 0, n)).toISOString();
+    const base = { kind: 'image', source: 'commission', sourceId: 'commission-1', status: 'ready' };
+    const made = await insertSketches(Array.from({ length: 45 }, (_, i) => ({ ...base, title: `S${i}`, runId: `run-${i >> 1}` })));
+    for (const [i, { id }] of made.entries()) await query('UPDATE creative_sketches SET created_at = $2 WHERE id = $1', [id, day(i + 1)]);
+    // S0 to S4 are older than the last 40.
+    for (const [i, words] of [[0, { rating: 'bad' }], [1, { rating: 'good' }], [3, { note: 'More fog.' }], [30, { rating: 'good' }]]) await rateSketch(made[i].id, words);
+    for (const [i, at] of [[0, 50], [1, 51], [3, 52], [30, 53]]) await query('UPDATE creative_sketches SET rated_at = $2 WHERE id = $1', [made[i].id, day(at)]);
+
+    const titles = async (window) => (await listEarlierSketches('commission-1', window)).map(({ title }) => title);
+    const last40 = Array.from({ length: 40 }, (_, i) => `S${44 - i}`);
+    expect(await titles(0)).toEqual(last40);
+    expect(await titles(3)).toEqual([...last40, 'S3', 'S1']);
+    expect(await titles(50)).toEqual([...last40, 'S3', 'S1', 'S0']);
+    // S3 came with S2, which is not in the list.
+    expect((await listEarlierSketches('commission-1', 3)).find(({ title }) => title === 'S3')).toMatchObject({ note: 'More fog.', run_size: 2 });
   });
 
   it('retains exact source, only claims one draft per day and revises without overwriting', async () => {
