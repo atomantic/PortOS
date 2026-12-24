@@ -84,7 +84,7 @@ export function createGhDeviceFlowJobs({ label, ghArgs, completeFrame, expiredMe
     });
     child.stdout.on('data', () => {});
     child.on('error', (err) => {
-      console.error(`❌ ${label} could not start gh: ${err.message}`);
+      console.error(`❌ gh device flow (${label}) could not start gh: ${err.message}`);
       finish(job, { type: 'error', error: `Could not run gh: ${err.message}` });
     });
     child.on('close', (code) => {
@@ -102,7 +102,7 @@ export function createGhDeviceFlowJobs({ label, ghArgs, completeFrame, expiredMe
     job.timer = setTimeout(() => {
       job.timedOut = true;
       try { stop(job); }
-      catch (err) { console.error(`❌ ${label}: failed to stop timed-out gh: ${err.message}`); }
+      catch (err) { console.error(`❌ gh device flow (${label}): failed to stop timed-out gh: ${err.message}`); }
     }, timeoutMs);
     job.timer.unref?.();
   }
@@ -131,7 +131,7 @@ export function createGhDeviceFlowJobs({ label, ghArgs, completeFrame, expiredMe
         if (job.child) stop(job);
         else finish(job, { type: 'canceled' });
       } catch (err) {
-        console.error(`❌ ${label}: failed to stop gh: ${err.message}`);
+        console.error(`❌ gh device flow (${label}): failed to stop gh: ${err.message}`);
         finish(job, { type: 'canceled' });
       }
       return { ok: true, canceled: true };
@@ -145,7 +145,7 @@ export function createGhDeviceFlowJobs({ label, ghArgs, completeFrame, expiredMe
           continue;
         }
         try { stop(job); }
-        catch (err) { console.error(`❌ ${label}: failed to stop gh during shutdown: ${err.message}`); }
+        catch (err) { console.error(`❌ gh device flow (${label}): failed to stop gh during shutdown: ${err.message}`); }
       }
     },
   };
