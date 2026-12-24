@@ -43,7 +43,11 @@ export function describeCleanedLineage(item) {
 }
 
 export function describeImageExecution(item) {
-  const execution = item.executionProvenance || item.raw?.result?.executionProvenance;
+  // Gallery records keep the sidecar's `executionProvenance` at the top level,
+  // and normalizeImage() parks the record under `raw`, so a normalized gallery
+  // image carries it as `raw.executionProvenance`. Media-job rows nest it under
+  // `result` instead.
+  const execution = item.executionProvenance || item.raw?.executionProvenance || item.raw?.result?.executionProvenance;
   if (!execution) return item.kind === 'image' ? 'Unknown (legacy runner)' : null;
   if (execution.state === 'malformed') return 'Unknown (invalid runner marker)';
   if (execution.state === 'confirmed') return `Confirmed · ${execution.effectiveDevice}${execution.placement !== execution.effectiveDevice ? ` (${execution.placement})` : ''}`;
