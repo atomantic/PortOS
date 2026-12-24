@@ -147,6 +147,41 @@ describe('reading the import analysis reply', () => {
     expect(await run()).toEqual({ error: expect.stringMatching(/could not be read/) });
   });
 
+  const doc = { filename: 'A.md', title: 'A', category: 'entertainment', content: '# A' };
+  const readReply = async (reply) => {
+    callProviderAI.mockResolvedValue({ text: JSON.stringify(reply) });
+    return run();
+  };
+
+  it.each(['patterns', 'preferences', 'values', 'interests'])('keeps only the text in %s', async (key) => {
+    const nested = key === 'values' || key === 'interests';
+    const wrap = (value) => (nested ? { personalityInferences: { [key]: value } } : { [key]: value });
+    const read = (result) => (nested ? result.insights.personalityInferences?.[key] : result.insights[key]) ?? [];
+
+    const mixed = await readReply({ insights: wrap(['Long books', { [key]: 'x', evidence: 'y' }, ' ', 3]), suggestedDocuments: [doc] });
+    expect(read(mixed)).toEqual(['Long books']);
+    expect(mixed.suggestedDocuments).toEqual([doc]);
+
+    const text = await readReply({ insights: wrap('Long books'), suggestedDocuments: [doc] });
+    expect(read(text)).toEqual([]);
+    expect(text.suggestedDocuments).toEqual([doc]);
+  });
+
+  it('keeps only the Big Five traits scored from 0 to 1', async () => {
+    const result = await readReply({ insights: { personalityInferences: { bigFive: { O: 0, C: 1, E: 'high', A: 1.5, N: -0.1, X: 0.5 } } } });
+    expect(result.insights.personalityInferences.bigFive).toEqual({ O: 0, C: 1 });
+  });
+
+  it('is an error when no entry is usable', async () => {
+    const result = await readReply({ insights: { patterns: [{ pattern: 'x' }], values: 'x', personalityInferences: { bigFive: { O: 'high' } } } });
+    expect(result).toEqual({ error: expect.stringMatching(/could not be read/) });
+  });
+
+  it('drops a document label that is not text', async () => {
+    const result = await readReply({ suggestedDocuments: [{ ...doc, title: { text: 'A' }, category: ['x'] }] });
+    expect(result.suggestedDocuments).toEqual([{ filename: 'A.md', content: '# A' }]);
+  });
+
   it('answers with the error of a failed call', async () => {
     callProviderAI.mockResolvedValue({ error: 'Provider timeout' });
     expect(await run()).toEqual({ error: 'Provider timeout' });

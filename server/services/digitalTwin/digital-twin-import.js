@@ -304,6 +304,36 @@ function hasContent(value) {
   return typeof value === 'number';
 }
 
+// The Import tab renders these as React children and percentages, so a model's
+// other shapes (objects, text for a list, words for a score) must not reach it.
+const textList = (value) => (Array.isArray(value) ? value : [])
+  .filter((item) => typeof item === 'string' && item.trim());
+
+function readInsights(raw) {
+  const insights = isPlainObject(raw) ? raw : {};
+  const inferred = isPlainObject(insights.personalityInferences) ? insights.personalityInferences : {};
+  const bigFive = Object.fromEntries(Object.entries(isPlainObject(inferred.bigFive) ? inferred.bigFive : {})
+    .filter(([trait, score]) => ['O', 'C', 'E', 'A', 'N'].includes(trait)
+      && typeof score === 'number' && score >= 0 && score <= 1));
+  const personalityInferences = {
+    ...(Object.keys(bigFive).length > 0 && { bigFive }),
+    values: textList(inferred.values),
+    interests: textList(inferred.interests),
+  };
+  return {
+    patterns: textList(insights.patterns),
+    preferences: textList(insights.preferences),
+    // The tab draws the section heading for any object here, so omit an empty one.
+    ...(hasContent(personalityInferences) && { personalityInferences }),
+  };
+}
+
+// A non-text label would crash the tab the same way, and the save route refuses it.
+function readSuggestedDocument(doc) {
+  const unusable = ['filename', 'title', 'category'].filter((key) => typeof doc[key] !== 'string');
+  return Object.fromEntries(Object.entries(doc).filter(([key]) => !unusable.includes(key)));
+}
+
 /**
  * Parse AI response for import analysis. `null` when the reply holds no
  * insights, documents or summary: that is no result, not an empty one.
@@ -322,9 +352,10 @@ function parseImportAnalysisResponse(response, source, parsedData, promptToStrip
       && ('insights' in value || 'suggestedDocuments' in value || 'rawSummary' in value),
   });
 
-  const insights = isPlainObject(parsed?.insights) ? parsed.insights : {};
+  const insights = readInsights(parsed?.insights);
   const suggestedDocuments = (Array.isArray(parsed?.suggestedDocuments) ? parsed.suggestedDocuments : [])
-    .filter((doc) => typeof doc?.content === 'string' && doc.content.trim());
+    .filter((doc) => typeof doc?.content === 'string' && doc.content.trim())
+    .map(readSuggestedDocument);
   const rawSummary = typeof parsed?.rawSummary === 'string' ? parsed.rawSummary : '';
   if (![insights, suggestedDocuments, rawSummary].some(hasContent)) return null;
 
