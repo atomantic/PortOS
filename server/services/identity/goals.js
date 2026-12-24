@@ -45,6 +45,9 @@ async function refreshGoalHorizons(goals) {
   return dropped;
 }
 
+/** One text field of a model reply. The page renders it as it is, so any other type is left out. */
+const replyText = (value, maxChars = Infinity) => (typeof value === 'string' ? value.trim().slice(0, maxChars) : '');
+
 // === Pure Functions (exported for testing) ===
 
 const WEEKS_PER_MONTH = 4.35;
@@ -908,9 +911,6 @@ export async function completeMilestoneTask(goalId, milestoneId, taskId) {
 
 const MAX_SUGGESTED_PILLARS = 3;
 
-/** One text field of a model reply. The page renders it as it is, so any other type is left out. */
-const replyText = (value, maxChars = Infinity) => (typeof value === 'string' ? value.trim().slice(0, maxChars) : '');
-
 /** The reply with only what the page can show and Apply can save, so that Apply cannot stop halfway. */
 function readOrganization({ apexGoal, organization, suggestedSubApex, analysis }, activeGoals) {
   const goalsById = new Map(activeGoals.map(goal => [goal.id, goal]));
@@ -1137,17 +1137,20 @@ Respond with JSON only (no markdown fences). The response must be an object with
     throw new ServerError(`AI returned invalid check-in data: ${e.message}`, { status: 502, code: 'AI_PARSE_ERROR' });
   }
 
-  const validStatuses = ['on-track', 'behind', 'at-risk'];
+  const status = replyText(parsed.status).toLowerCase().replace(/[\s_]+/g, '-');
+  if (!['on-track', 'behind', 'at-risk'].includes(status)) {
+    throw new ServerError('AI returned a check-in without a status', { status: 502, code: 'AI_PARSE_ERROR' });
+  }
   const checkIn = {
     id: `ci-${uuidv4()}`,
     date: today,
-    status: validStatuses.includes(parsed.status) ? parsed.status : 'behind',
+    status,
     actualProgress: goal.progress,
     expectedProgress,
     attendanceRate,
-    assessment: parsed.assessment || '',
-    recommendations: Array.isArray(parsed.recommendations) ? parsed.recommendations.slice(0, 5) : [],
-    encouragement: parsed.encouragement || '',
+    assessment: replyText(parsed.assessment),
+    recommendations: (Array.isArray(parsed.recommendations) ? parsed.recommendations : []).map(item => replyText(item)).filter(Boolean).slice(0, 5),
+    encouragement: replyText(parsed.encouragement),
     createdAt: new Date().toISOString()
   };
 

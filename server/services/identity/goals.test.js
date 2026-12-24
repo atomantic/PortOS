@@ -144,9 +144,18 @@ describe('goal check-in', () => {
     expect(checkIn.attendanceRate).toBe(attendanceRate);
   });
 
+  it('stores only text the panel can show, and reads a status however it is written', async () => {
+    h.goalsData = { goals: [{ id: 'goal-1', title: 'Example goal' }] };
+    h.aiText = JSON.stringify({
+      status: 'At Risk', assessment: { summary: 'nested' }, recommendations: ['Walk', { step: 'Run' }, '', 7], encouragement: ['a'],
+    });
+    expect(await checkInGoal('goal-1')).toMatchObject({ status: 'at-risk', assessment: '', recommendations: ['Walk'], encouragement: '' });
+  });
+
   it.each([
     [{ text: 'not JSON' }, 'AI_PARSE_ERROR'],
     [{ text: '[]' }, 'AI_PARSE_ERROR'],
+    [{ text: '{"assessment":"No verdict."}' }, 'AI_PARSE_ERROR'],
     [{ error: 'Example provider failure' }, 'AI_ERROR'],
   ])('saves nothing when the model answers %j', async (reply, code) => {
     h.goalsData = { goals: [{ id: 'goal-1', title: 'Example goal' }] };
