@@ -220,7 +220,7 @@ describe.each(PIPELINES)('final render job lifecycle: $name pipeline', (pipeline
   it('mixes placed project dialogue into the encoded file before publication', async () => {
     const { mixProjectVoices } = await import('../../pipeline/projectVoiceOver.js');
     const voiceOverLines = [{ id: 'line', text: 'Example.', voice: 'piper:example', startSec: 1 }];
-    const jobId = await start({ voiceOverLines });
+    const jobId = await start({ voiceOverLines: [...voiceOverLines, { ...voiceOverLines[0], id: 'after-the-end', startSec: 2 }] });
     pipeline.succeed();
     await ended(jobId);
     expect(mixProjectVoices).toHaveBeenCalledWith(outputPath(), voiceOverLines, expect.objectContaining({ durationSec: 2, leadSec: 0 }));
@@ -232,7 +232,6 @@ describe.each(PIPELINES)('final render job lifecycle: $name pipeline', (pipeline
     prepareProjectVoices.mockRejectedValueOnce(new Error('A voice-over line has no voice.'));
     const voiceOverLines = [{ id: 'line', text: 'Example.', voice: 'piper:gone', startSec: 1 }];
     await expect(start({ voiceOverLines })).rejects.toThrow('A voice-over line has no voice.');
-    // The film ends with its two-second song, so a line after that never blocks it.
     expect(prepareProjectVoices).toHaveBeenCalledWith(voiceOverLines, { endSec: 2 });
     expect([h.procs.length, h.segments, h.seeked]).toEqual([0, null, null]);
     expect(rows.get(pid).status).toBe('ready');

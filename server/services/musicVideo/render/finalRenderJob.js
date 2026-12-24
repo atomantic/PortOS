@@ -221,11 +221,14 @@ export async function runFinalRenderJob({ projectId, project, options = {}, perm
   let pipeline;
   let renderingOn;
   let staged;
+  // The lines this film speaks, fixed before the encode: rounding of its length must not add one that has no voice.
+  let voiceLines = [];
   try {
     pipeline = await prepare({ jobId, outputPath });
-    if (project.voiceOverLines?.length) {
+    voiceLines = (project.voiceOverLines || []).filter((line) => line.startSec < pipeline.endSec);
+    if (voiceLines.length) {
       const { prepareProjectVoices } = await import('../../pipeline/projectVoiceOver.js');
-      await prepareProjectVoices(project.voiceOverLines, { endSec: pipeline.endSec });
+      await prepareProjectVoices(voiceLines, { endSec: pipeline.endSec });
     }
     await ensureDir(PATHS.videos);
     await ensureDir(PATHS.videoThumbnails);
@@ -410,9 +413,9 @@ export async function runFinalRenderJob({ projectId, project, options = {}, perm
         checkApproval: () => assertCurrentRenderApproval(projectId, project, options),
         staged,
       });
-      if (project.voiceOverLines?.length) {
+      if (voiceLines.length) {
         const { mixProjectVoices } = await import('../../pipeline/projectVoiceOver.js');
-        await mixProjectVoices(outputPath, project.voiceOverLines, { durationSec: encoded.durationSec, leadSec: encoded.leadSec, signal });
+        await mixProjectVoices(outputPath, voiceLines, { durationSec: encoded.durationSec, leadSec: encoded.leadSec, signal });
       }
       // A cancel that was accepted while the encode finished still wins: nothing is published after it.
       if (isMusicVideoRenderCancelPending(job)) throw renderCanceled();
