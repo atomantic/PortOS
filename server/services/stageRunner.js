@@ -32,6 +32,7 @@ import { clampToRuntimeContextWindow, withModelNumCtx } from '../lib/aiToolkit/i
 import { withOllamaRuntimeContextWindow } from '../lib/ollamaContext.js';
 import { canonicalStageModelTier, isStageModelTier } from '../lib/stageModelTiers.js';
 import { resolveProviderModelTier, MIN_TIMEOUT as STAGE_TIMEOUT_MIN_MS, MAX_TIMEOUT as STAGE_TIMEOUT_MAX_MS } from '../lib/aiToolkit/constants.js';
+import { PROVIDERS_PAGE_BREADCRUMB } from '../lib/navManifest.js';
 
 // Every stage-config field that names a ROUTE. `withStagePinsIgnored` (lib/stagePinPolicy.js)
 // strips exactly these, so a run told to use ONE provider/model does. Enumerated once here:
@@ -247,7 +248,7 @@ export async function resolveProviderForStage(stage, { providerOverride, provide
     const picked = await resolvePickedProvider(providerDefault);
     if (picked) return permitted(picked);
     throw new ServerError(
-      `Provider "${providerDefault}" is missing or turned off — turn it on in AI Providers, or pick another one for this run or series`,
+      `Provider "${providerDefault}" is missing or turned off — turn it on in ${PROVIDERS_PAGE_BREADCRUMB}, or pick another one for this run or series`,
       { status: 503, code: 'RUN_PROVIDER_UNAVAILABLE' }
     );
   }

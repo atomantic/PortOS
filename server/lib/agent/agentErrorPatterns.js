@@ -8,7 +8,7 @@ import { scrubSecretTokens } from '../secretText.js';
 import { redactPii } from '../piiRedactionPatterns.js';
 import { describeOllamaContextOverflow, parseOllamaContextOverflow } from '../ollamaContext.js';
 import { isPortosSuppliedConfigKey } from '../provider/providerModels.js';
-import { getNavPageForPath } from '../navManifest.js';
+import { getNavPageForPath, PROVIDERS_PAGE_BREADCRUMB } from '../navManifest.js';
 
 // Longest redacted failure snippet folded into a human-facing investigation body.
 const SNIPPET_MAX_CHARS = 240;
@@ -350,7 +350,7 @@ export const ERROR_PATTERNS = [
     category: 'ollama-context-window',
     actionable: true,
     origin: 'provider',
-    escalation: 'Approve raising the Ollama-backed provider\'s "Local num_ctx" (AI Providers → the provider → Context Window) so PortOS reloads the daemon at a larger window, then retry.',
+    escalation: `Approve raising the Ollama-backed provider's "Local num_ctx" (${PROVIDERS_PAGE_BREADCRUMB} → the provider → Context Window) so PortOS reloads the daemon at a larger window, then retry.`,
     extract: (match, output, task, model) => {
       const overflow = parseOllamaContextOverflow(output) || {};
       return {
@@ -396,7 +396,7 @@ export const ERROR_PATTERNS = [
       return {
         message: `Model "${affected}" does not support ${capability}`,
         suggestedFix: forTools
-          ? `"${affected}" cannot emit native tool calls, and an agent run is nothing but tool calls — every retry dies identically no matter how the prompt is written. Point this task's provider at a tool-capable model (AI Providers → the provider → Model; ${MODEL_LIBRARY_PAGE} marks these "Tool use") and retry.`
+          ? `"${affected}" cannot emit native tool calls, and an agent run is nothing but tool calls — every retry dies identically no matter how the prompt is written. Point this task's provider at a tool-capable model (${PROVIDERS_PAGE_BREADCRUMB} → the provider → Model; ${MODEL_LIBRARY_PAGE} marks these "Tool use") and retry.`
           : `The backend serving "${affected}" reports no "${capability}" capability, so this request can never succeed against it. Pick a model that declares it, or route this task to a provider that does.`,
         affectedModel: affected,
         affectedCapability: capability,

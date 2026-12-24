@@ -5,6 +5,7 @@
 
 import { getVoiceConfig } from '../config.js';
 import { isCallerModeEligible } from '../../../lib/callerModePolicy.js';
+import { PROVIDERS_PAGE_BREADCRUMB } from '../../../lib/navManifest.js';
 
 // Code-agent delegation — software-engineering requests and explicit
 // "have <agent> …" phrasing. The ambiguous verbs (implement/debug/rewrite/
@@ -112,7 +113,7 @@ export const CODE_TOOLS = [
           return {
             ok: false,
             error: 'no code-capable provider',
-            summary: "Your AI provider can't run a coding agent. Enable a CLI provider like Claude Code, Codex, or Antigravity under Settings, AI Providers, then try again.",
+            summary: `Your AI provider can't run a coding agent. Enable a CLI provider like Claude Code, Codex, or Antigravity under ${PROVIDERS_PAGE_BREADCRUMB}, then try again.`,
           };
         }
         resolvedProvider = codeProvider.id;

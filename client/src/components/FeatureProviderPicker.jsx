@@ -6,6 +6,7 @@ import ProviderModelSelector from './ProviderModelSelector';
 import ListLoadError from './ui/ListLoadError';
 import { getProviders } from '../services/apiProviders.js';
 import { filterSelectableModels } from '../lib/providers/providerModels';
+import { PROVIDERS_PAGE_BREADCRUMB } from '../../../server/lib/navManifest.js';
 
 // The saved provider pin resolved against the offered providers. The Autofixer
 // never shows a provider it will not run: an ineligible pin stays unselected, and
@@ -79,7 +80,7 @@ export default function FeatureProviderPicker({ featureKey, fallbackId = 'claude
       <div className="text-sm text-port-warning">
         {autofixer ? 'No enabled Claude Code or Codex CLI providers configured.' : 'No enabled CLI providers configured.'}
         {' '}Add one under{' '}
-        <Link className="text-port-accent underline" to="/ai/presets">AI Providers</Link>.
+        <Link className="text-port-accent underline" to="/ai/presets">{PROVIDERS_PAGE_BREADCRUMB}</Link>.
       </div>
     );
   }

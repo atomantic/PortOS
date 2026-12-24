@@ -28,6 +28,7 @@ import { useSlackOAuthReturn } from './slackOAuth.js';
 import { BRIDGE_ACCOUNT_TYPES } from '../../../../server/lib/messageTransport.js';
 import { DEFAULT_REPLY_TEMPLATE } from '../../../../server/lib/messages/messageReplyDefaults.js';
 import BridgePairingPanel from './BridgePairingPanel';
+import { PROVIDERS_PAGE_BREADCRUMB } from '../../../../server/lib/navManifest.js';
 
 const TYPE_ICONS = { gmail: Mail, outlook: Globe, teams: MessageSquare, telegram: Send, slack: MessageSquare, signal: MessageSquare, whatsapp: MessageSquare, imessage: MessageSquare };
 const TYPE_LABELS = { gmail: 'Gmail (API)', outlook: 'Outlook (Browser)', teams: 'Teams (Browser)', telegram: 'Telegram', slack: 'Slack', signal: 'Signal', whatsapp: 'WhatsApp', imessage: 'iMessage' };
@@ -276,7 +277,7 @@ export default function ConfigTab({ accounts, setAccounts, accountsUnavailable =
       ) : hook.error && hook.providers.length === 0 ? (
         <ListLoadError what="AI providers" error={hook.error} onRetry={hook.retry} />
       ) : hook.providers.length === 0 ? (
-        <p className="text-sm text-gray-500">No AI providers configured. Add one in AI Providers.</p>
+        <p className="text-sm text-gray-500">No AI providers configured. Add one in {PROVIDERS_PAGE_BREADCRUMB}.</p>
       ) : (
         <ProviderModelSelector
           providers={hook.providers}

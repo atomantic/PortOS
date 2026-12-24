@@ -5,6 +5,7 @@ import { addCosTask } from '../../../services/apiAgents.js';
 import { useAsyncAction } from '../../../hooks/useAsyncAction';
 import AgentJobProviderFields, { hasRunnableAgentProvider } from '../../cos/AgentJobProviderFields';
 import Modal from '../../ui/Modal';
+import { PROVIDERS_PAGE_BREADCRUMB } from '../../../../../server/lib/navManifest.js';
 
 export default function GitRecoveryAction({ appId, appName, disabled }) {
   const [open, setOpen] = useState(false);
@@ -20,7 +21,7 @@ export default function GitRecoveryAction({ appId, appName, disabled }) {
       if (cancelled) return;
       setProviders(data?.providers || []);
       setActiveProviderId(data?.activeProvider || '');
-      setError(data?.providers?.length ? '' : 'No agent providers are configured. Add a coding agent provider in AI Providers.');
+      setError(data?.providers?.length ? '' : `No agent providers are configured. Add a coding agent provider in ${PROVIDERS_PAGE_BREADCRUMB}.`);
     }).catch(() => { if (!cancelled) setError('Could not load providers. Close and retry.'); });
     return () => { cancelled = true; };
   }, [open]);

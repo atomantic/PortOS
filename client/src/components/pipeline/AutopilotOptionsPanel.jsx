@@ -1,6 +1,7 @@
 import { Link } from '../../lib/router/index.js';
 import { providerDisplayName, providerModelLabel } from '../../lib/providers/providerAssignments';
 import ProviderModelSelector from '../ProviderModelSelector';
+import { PROVIDERS_PAGE_BREADCRUMB } from '../../../../server/lib/navManifest.js';
 
 /**
  * The Options popover: which AI a run uses (run default + optional separate
@@ -41,7 +42,7 @@ export default function AutopilotOptionsPanel({
           {opt.overrideStagePins ? 'are overridden for this run' : 'keep their own provider/model/effort'}
           {effectiveEffort ? '.' : (
             <>; reasoning effort comes from the provider&apos;s config on{' '}
-              <Link to="/ai" className="text-port-accent hover:underline">AI Providers</Link>.
+              <Link to="/ai" className="text-port-accent hover:underline">{PROVIDERS_PAGE_BREADCRUMB}</Link>.
             </>
           )}
         </p>

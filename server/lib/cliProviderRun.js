@@ -36,6 +36,7 @@ import { isPublicReviewNoToolProfile } from './agent/agentExecutionProfiles.js';
 import { resolveCliModel, stripProviderPinArgs } from './provider/providerModels.js';
 import { GROK_STREAMING_JSON_FORMAT, extractGrokFinalMessage, grokReviewFinishReason, grokReviewProgress, grokToolsEscapingNoToolPosture } from './grok.js';
 import { resolveCliSpawn, needsProcessGroup, trackDetachedGroup } from './credentialBootstrap.js';
+import { PROVIDERS_PAGE_BREADCRUMB } from './navManifest.js';
 
 // How much stderr to hand back to callers. Enough to carry a rate-limit banner
 // or a stack's first frames, short enough to embed in an error message or a
@@ -75,7 +76,7 @@ export function pickCliProvider(providers, config = {}) {
   // callerModePolicy.js. Same rule the fallback chain and the pickers apply.
   const cli = filterCallerModeEligible(list.filter((p) => p?.enabled !== false), 'cli-harness');
   if (cli.length === 0) {
-    return { error: 'No enabled CLI provider is configured — add one under AI Providers.' };
+    return { error: `No enabled CLI provider is configured — add one under ${PROVIDERS_PAGE_BREADCRUMB}.` };
   }
 
   const provider =

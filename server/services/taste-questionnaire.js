@@ -31,13 +31,14 @@ import { loadMeta, withMetaLock } from './digitalTwin/digital-twin-meta.js';
 import {
   addMissingAestheticsAnswers, answerBlocks, appendToAestheticsDoc, removeAestheticsAnswers, writeAestheticsMemory,
 } from './tasteAestheticsDoc.js';
+import { PROVIDERS_PAGE_BREADCRUMB } from '../lib/navManifest.js';
 
 // Existing importers read the section catalog from this module.
 export { TASTE_SECTIONS };
 
 const DIGITAL_TWIN_DIR = PATHS.digitalTwin;
 const TASTE_PROFILE_FILE = join(DIGITAL_TWIN_DIR, 'taste-profile.json');
-const NO_API_PROVIDER_HINT = 'No API-based AI provider is configured. Open AI Providers (e.g. LM Studio, OpenAI, Anthropic) and add one — CLI providers like Claude Code can\'t run this analysis.';
+const NO_API_PROVIDER_HINT = `No API-based AI provider is configured. Open ${PROVIDERS_PAGE_BREADCRUMB} (e.g. LM Studio, OpenAI, Anthropic) and add one — CLI providers like Claude Code can't run this analysis.`;
 
 function now() {
   return new Date().toISOString();

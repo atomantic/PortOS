@@ -18,6 +18,10 @@ import {
 const { OK, WARN, ERROR, UNCONFIGURED } = CAPABILITY_STATUS;
 
 describe('providersRow', () => {
+  it('labels the row with the short page name, like its neighbours', () => {
+    expect(providersRow([]).label).toBe('Providers');
+  });
+
   it('is unconfigured with no enabled providers', () => {
     expect(providersRow([]).status).toBe(UNCONFIGURED);
     expect(providersRow([{ id: 'a', enabled: false }]).status).toBe(UNCONFIGURED);
