@@ -1033,8 +1033,8 @@ function DeleteAfterDownloadToggle({ label, detail, checked, onChange }) {
 
 // Per-provider post-render cleaner toggles. Both must run before the SSE
 // complete event fires so subscribers see the cleaned bytes on first fetch —
-// enforced by the provider success paths, not here. A future "Clean SynthID"
-// diffusion option will join this group when ready.
+// enforced by the provider success paths, not here. The SynthID disruption
+// option lives on the Image Cleaner page, not in this group.
 //   - cleanC2PA (default ON): byte-level strip of the gpt-image `caBX`
 //     provenance chunk. Lossless — pixels untouched.
 //   - denoise   (default OFF): median(3) + sharpen pass for AI-artifact
@@ -1072,7 +1072,7 @@ function CleanersToggles({ mode, form }) {
         </span>
       </label>
       <p className="text-[11px] text-gray-500 italic mt-1">
-        Neither option defeats SynthID — gpt-image / Imagen renders stay detectable by their vendor watermark checkers. A "Clean SynthID" diffusion option is planned separately.
+        Neither option defeats SynthID — gpt-image / Imagen renders stay detectable by their vendor watermark checkers. The Disrupt SynthID option (resize-squeeze / diffusion) is on <Link to="/devtools/image-clean" className="text-port-accent hover:underline">{getNavPageForPath('/devtools/image-clean')?.breadcrumb || 'the Image Cleaner page'}</Link>. It can disrupt SynthID but does not guarantee removal.
       </p>
     </div>
   );

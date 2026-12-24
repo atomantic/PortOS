@@ -45,7 +45,7 @@ I used to count the carriages.
 4. **Make stills**, one for each shot. See [Review and generate](#review-and-generate).
 5. **Make clips** from the stills you approve.
 6. **Add sound.** Voices, music, effects and recordings.
-7. **Cut.** Prepare a chapter or the whole film in **Media → Video Timeline**
+7. **Cut.** Prepare a chapter or the whole film in **Create → Media Timeline**
    and render an MP4 there.
 8. **Check the export.** See [Review an exported cut](#review-an-exported-cut).
 

@@ -55,7 +55,7 @@ export function AutofixerTab() {
         <p className="text-sm text-gray-400 mb-4">
           When a monitored process crashes, the Autofixer runs this AI provider to read the logs,
           propose a fix in an isolated checkout. Fixes are staged for review by default; apply or discard
-          them in the Autofixer History tab. Automatic application and restart require the toggle below.
+          them in the History tab of Dev Tools → Autofixer. Automatic application and restart require the toggle below.
           Repairs run only on a Claude Code or Codex CLI provider. Claude uses file-editing tools;
           Codex runs commands in a sandbox with network access disabled.
         </p>
