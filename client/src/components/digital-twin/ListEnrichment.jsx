@@ -73,7 +73,9 @@ export default function ListEnrichment({
   const [savedList, setSavedList] = useState('[]');
   const [savedDocument, setSavedDocument] = useState('');
   const [savingList, setSavingList] = useState(false);
-  const listDirty = JSON.stringify(savable(items)) !== savedList;
+  // Only an entry with a title can be stored, so notes without one stay unsaved.
+  const untitled = items.findIndex(({ title, note }) => !title.trim() && note.trim());
+  const listDirty = untitled !== -1 || JSON.stringify(savable(items)) !== savedList;
   const documentDirty = documentContent.trim() !== '' && documentContent !== savedDocument;
   const draft = useDraftExit(listDirty || documentDirty);
 
@@ -124,6 +126,10 @@ export default function ListEnrichment({
   // The list on its own: no model runs and the document stays as it is.
   const saveList = async () => {
     if (!listDirty || savingList) return;
+    if (untitled !== -1) {
+      toast.error(`${config.itemLabel} ${untitled + 1} has notes but no title. Add the title first.`);
+      return;
+    }
     const list = getValidItems();
     setSavingList(true);
     const result = await saveEnrichmentList(categoryId, undefined, list, { silent: true }).catch(e => ({ error: e.message }));

@@ -11,6 +11,7 @@ vi.mock('../../services/apiDigitalTwin.js', () => ({
 vi.mock('../ui/Toast');
 
 import { getEnrichmentListItems, analyzeEnrichmentList, saveEnrichmentList } from '../../services/apiDigitalTwin.js';
+import toast from '../ui/Toast';
 import ListEnrichment from './ListEnrichment';
 import { pressControl } from '../../test/pressControl.js';
 import { MemoryRouter } from '../../lib/router/index.js';
@@ -233,4 +234,26 @@ it('saves the list without a model, and asks before Back drops what is not saved
   await waitFor(() => expect(screen.getByRole('button', { name: 'Save list' })).toHaveAttribute('aria-disabled', 'true'));
   await user.click(back);
   expect(onBack).toHaveBeenCalledTimes(1);
+});
+
+it('does not say "List saved" while notes have no title, and asks before Back drops them', async () => {
+  vi.clearAllMocks();
+  getEnrichmentListItems.mockResolvedValue([{ title: 'Example Book', note: '' }]);
+  saveEnrichmentList.mockResolvedValue({ targetDoc: null });
+  const onBack = vi.fn();
+  const user = userEvent.setup();
+  render(<ListEnrichment categoryId="favorite_books" onBack={onBack} onRefresh={() => {}} providers={[]} selectedProvider={null} setSelectedProvider={() => {}} />);
+  await user.type(await screen.findByLabelText(/ 1$/), ' Two');
+  await user.click(screen.getByRole('button', { name: /^Add/ }));
+  await user.type(screen.getAllByLabelText('Notes (optional)')[1], 'It changed how I plan');
+  await user.click(screen.getByRole('button', { name: 'Save list' }));
+  expect(toast.success).not.toHaveBeenCalled();
+  expect(toast.error).toHaveBeenCalledWith(expect.stringMatching(/ 2 has notes but no title/));
+  expect(saveEnrichmentList).not.toHaveBeenCalled();
+  await user.click(screen.getByRole('button', { name: 'Back to categories' }));
+  expect(onBack).not.toHaveBeenCalled();
+  await user.click(screen.getByRole('button', { name: 'Keep editing' }));
+  await user.type(screen.getByLabelText(/ 2$/, { selector: 'input' }), 'Another Book');
+  await user.click(screen.getByRole('button', { name: 'Save list' }));
+  expect(saveEnrichmentList.mock.lastCall[2]).toEqual([{ title: 'Example Book Two', note: '' }, { title: 'Another Book', note: 'It changed how I plan' }]);
 });
