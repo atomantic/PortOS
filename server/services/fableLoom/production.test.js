@@ -9,6 +9,7 @@ import { withPlaybackClip } from '../../lib/fableLoom/fableLoomClips.js';
 import { HOLD_LOOP_ADDITION } from '../../lib/fableLoom/fableLoomVisualPrompts.js';
 import { fableLoomRunEvents } from './runEvents.js';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
+import { resolveImageCleaners } from '../../lib/image/imageCleanDefaults.js';
 import { CLOUD_IMAGE_GEN_MODES, VIDEO_GEN_MODES } from '../../lib/generationModes.js';
 import { RUNWAY_IMAGE_MODEL_IDS } from '../../lib/runwayImageModels.js';
 import { FAL_IMAGE_MODEL_IDS } from '../../lib/falImageModels.js';
@@ -555,6 +556,19 @@ describe('fableLoom production service', () => {
       await vi.waitFor(() => expect(queueMocks.enqueueJob).toHaveBeenCalledOnce());
       expect(queueMocks.enqueueJob.mock.calls[0][0].params.referenceImagePaths).toHaveLength(3);
     });
+  });
+
+  it.each([
+    ['codex', { enabled: true, cleanC2PA: false, denoise: true }],
+    ['grok', { enabled: true, denoise: true }],
+    ['codex', { enabled: true }],
+  ])('gives a %s frame of a batch the cleaner settings that one frame gets (%j)', async (mode, saved) => {
+    const settings = { imageGen: { local: {}, mode, [mode]: saved } };
+    settingsMocks.getSettings.mockResolvedValue(settings);
+    await startEpisodeProductionBatch('loom-1', 'ep-1', { imageMode: mode, assetTypes: ['image'], nodeIds: ['node-1'] });
+    await vi.waitFor(() => expect(queueMocks.enqueueJob).toHaveBeenCalled());
+    const { cleanC2PA, denoise } = queueMocks.enqueueJob.mock.calls[0][0].params;
+    expect({ cleanC2PA, denoise }).toEqual(resolveImageCleaners({}, settings, mode));
   });
 
   describe('video backend choice', () => {

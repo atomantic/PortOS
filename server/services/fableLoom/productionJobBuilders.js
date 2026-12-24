@@ -52,8 +52,6 @@ async function prepareImageJob(run, asset) {
     pickLocalModel: () => selectLocalImageModelFromSettings(settings, requestedModel, getImageModels()),
     localModelId: requestedModel,
     noLocalModel: { message: 'No compatible local image model is available.', status: 409, code: 'IMAGE_GEN_UNKNOWN_MODEL' },
-    // A production frame is sent without cleaner flags.
-    savedCleaners: false,
   }, { what: 'FableLoom frames', status: 400, code: 'IMAGE_PROVIDER_DISABLED' });
   const { cloud, localModel } = target;
   const { capability } = fableLoomImageBackend({ mode, localModel, cloudModel: cloud?.modelId });
