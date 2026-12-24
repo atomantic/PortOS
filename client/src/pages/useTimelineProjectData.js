@@ -424,13 +424,20 @@ export function useTimelineProjectData(projectId) {
     const selected = selectionRef.current;
     const after = lane === 'segment' && selected.lane === 'segment' ? entries[selected.index] : null;
     const next = entries.toSpliced(after ? selected.index + 1 : entries.length, 0, entry);
-    updateLanes((prev) => withLaneEntries(prev, lane, next), `adding ${name}`, {
+    const id = updateLanes((prev) => withLaneEntries(prev, lane, next), `adding ${name}`, {
       // Undo goes back to the clip it was added after, so the next add lands there too.
       select: after ? { lane, key: after._key, show: true, inPlace: true } : undefined,
     });
-    setSelection({ lane, key: entry._key, show: true });
+    // `inPlace`: the add is pressed in the library, so the page stays where the user is. The lanes and the preview still follow `show`.
+    setSelection({ lane, key: entry._key, show: true, inPlace: true });
+    // Same confirmation a removal gets, so the add is visible without the inspector scrolling into view.
+    showBoardUndoToast(`${LANE_ENTRY[lane]} added`, async () => {
+      if (undo(id)) return true;
+      toast("This is no longer the last change, so it can't be undone here.");
+      return false;
+    });
     return true;
-  }, [audioLimit, updateLanes, entryName]);
+  }, [audioLimit, updateLanes, entryName, undo]);
 
   const removeFromLane = useCallback((lane, key) => {
     const removed = laneEntries(lanesRef.current, lane).find((entry) => entry._key === key);

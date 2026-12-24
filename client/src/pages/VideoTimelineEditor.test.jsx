@@ -8,9 +8,9 @@ import { MockEventSource, lastEventSource } from '../test/mockEventSource';
 import { BedAudio } from '../components/media/VideoTimelineLanes';
 import socket from '../services/socket';
 
-const undoToastState = vi.hoisted(() => ({ onUndo: null }));
+const undoToastState = vi.hoisted(() => ({ message: null, onUndo: null }));
 vi.mock('../components/ui/BoardUndoToast.jsx', () => ({
-  showBoardUndoToast: (_message, onUndo) => { undoToastState.onUndo = onUndo; },
+  showBoardUndoToast: (message, onUndo) => { undoToastState.message = message; undoToastState.onUndo = onUndo; },
 }));
 
 // The editor's pure rules live in lib/videoTimelineModel.js and its blocks in
@@ -895,6 +895,24 @@ describe('workspace layout', () => {
     inspectorRect.mockReturnValue({ top: 250 });
     fireEvent.click(clip);
     expect(reveal).not.toHaveBeenCalled();
+  });
+
+  it('keeps the page on the library after an add on a phone, confirms it, and still reveals the inspector on a lane tap', async () => {
+    api.project = project({ segments: [clipSegment] });
+    await renderEditor();
+
+    const inspector = screen.getByRole('region', { name: 'Inspector' });
+    vi.spyOn(inspector.parentElement, 'getBoundingClientRect').mockReturnValue({ top: 250 });
+    vi.spyOn(inspector, 'getBoundingClientRect').mockReturnValue({ top: 900 });
+    const reveal = vi.spyOn(inspector, 'scrollIntoView');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Add to timeline' }));
+    await waitFor(() => expect(api.updateTimelineProject).toHaveBeenCalled());
+    expect(undoToastState.message).toBe('Clip added');
+    expect(reveal).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getAllByRole('button', { name: /^A dramatic sunrise/ })[0]);
+    expect(reveal).toHaveBeenCalledWith(expect.objectContaining({ block: 'nearest' }));
   });
 
   it('starts with the library hidden and keeps the workspace before it when opened', async () => {

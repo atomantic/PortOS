@@ -105,7 +105,7 @@ function TimelineProjectEditor({ projectId }) {
   }, [audio.tracks]);
 
   const clipIndex = selection?.lane === 'segment' ? segments.findIndex((segment) => segment._key === selection.key) : -1;
-  // `inPlace`: pressed in the inspector, so its buttons stay under the finger.
+  // `inPlace`: changed from a control the user is already on (an inspector button, or an add in the library), so the page stays put.
   const stepClip = (delta) => setSelection({ lane: 'segment', key: segments[clipIndex + delta]._key, show: true, inPlace: true });
   const moveClip = (delta, held) => {
     // The preview and the lanes follow the clip to its new place, and back.
@@ -118,6 +118,7 @@ function TimelineProjectEditor({ projectId }) {
   useBoardUndoShortcut({ locked: !ready || settingsOpen, boardUndo: undoList, undoing: false, onUndo: undoList.undo });
   useEffect(() => {
     const inspector = inspectorRef.current;
+    // Only a tap on a clip in the lanes (no `inPlace`) brings the inspector into view.
     if (!ready || !selection || selection.inPlace || !inspector) return;
 
     // A stacked inspector starts below the grid's first row. Let the browser
