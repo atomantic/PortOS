@@ -596,4 +596,58 @@ describe('TabPills — automatic mobileCompact default', () => {
     expect(within(placesBtn).getByText('Places')).not.toHaveClass('max-sm:sr-only');
     expect(placesBtn).not.toHaveClass('max-sm:min-w-[44px]');
   });
+
+  it('stays stably compacted after 3 overflowing icon tabs shrink to fit, and uncompacts when widened past the uncompressed width', () => {
+    const resize = [];
+    vi.stubGlobal('ResizeObserver', class {
+      constructor(cb) { resize.push(cb); }
+      observe() {}
+      disconnect() {}
+    });
+    const { container } = render(<TabPills tabs={sampleTabs} activeTab="cast" onChange={() => {}} />);
+    const strip = container.querySelector('[role="tablist"]');
+    const placesLabel = within(screen.getByRole('tab', { name: /Places/ })).getByText('Places');
+
+    // Uncompressed strip overflows 300px container (scrollWidth 600 > 300) -> compacts to icon row
+    Object.defineProperty(strip, 'scrollWidth', { configurable: true, value: 600 });
+    Object.defineProperty(strip, 'clientWidth', { configurable: true, value: 300 });
+    act(() => { for (const cb of resize) cb(); });
+    expect(placesLabel).toHaveClass('max-sm:sr-only');
+
+    // Compacted icon row now fits (scrollWidth 200 <= 300) -> chevrons disappear, compaction stays latched
+    Object.defineProperty(strip, 'scrollWidth', { configurable: true, value: 200 });
+    Object.defineProperty(strip, 'clientWidth', { configurable: true, value: 300 });
+    act(() => { for (const cb of resize) cb(); });
+    expect(placesLabel).toHaveClass('max-sm:sr-only');
+    expect(screen.queryByRole('button', { name: 'Scroll tabs right' })).toBeNull();
+
+    // Widening container past latched uncompressed width (640 >= 600) -> uncompacts cleanly
+    Object.defineProperty(strip, 'clientWidth', { configurable: true, value: 640 });
+    act(() => { for (const cb of resize) cb(); });
+    expect(placesLabel).not.toHaveClass('max-sm:sr-only');
+    vi.unstubAllGlobals();
+  });
+
+  it('preserves disabled semantics on mobile select options and blocks selecting disabled tabs', () => {
+    const onChange = vi.fn();
+    const tabsWithDisabled = [
+      { id: 'a', label: 'Alpha' },
+      { id: 'b', label: 'Beta', disabled: true },
+      { id: 'c', label: 'Gamma' },
+      { id: 'd', label: 'Delta' },
+    ];
+    render(<TabPills ariaLabel="Stages" tabs={tabsWithDisabled} activeTab="a" onChange={onChange} />);
+    const select = screen.getByRole('combobox', { name: 'Stages' });
+    const betaOption = within(select).getByRole('option', { name: 'Beta' });
+    const gammaOption = within(select).getByRole('option', { name: 'Gamma' });
+    expect(betaOption).toBeDisabled();
+    expect(gammaOption).not.toBeDisabled();
+
+    fireEvent.change(select, { target: { value: 'b' } });
+    expect(onChange).not.toHaveBeenCalled();
+
+    fireEvent.change(select, { target: { value: 'c' } });
+    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(onChange).toHaveBeenCalledWith('c');
+  });
 });

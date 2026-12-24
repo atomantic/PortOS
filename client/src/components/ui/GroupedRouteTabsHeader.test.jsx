@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
-import { render, screen, within } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from '../../lib/router/index.js';
 import { buildPageNavGroups } from '../../lib/pageNavTabs.js';
@@ -116,5 +116,39 @@ describe('buildPageNavGroups & GroupedRouteTabsHeader', () => {
     await user.keyboard('{Escape}');
     expect(screen.queryByRole('menu', { name: 'Ops' })).toBeNull();
     expect(document.activeElement).toBe(opsTrigger);
+  });
+
+  afterEach(() => vi.restoreAllMocks());
+
+  it('closes an open desktop group menu when resizing below the sm breakpoint', async () => {
+    const media = new EventTarget();
+    media.matches = true;
+    vi.spyOn(window, 'matchMedia').mockReturnValue(media);
+
+    const user = userEvent.setup();
+    const groups = buildPageNavGroups(sampleTabs, (feature) => feature !== 'secret-feature');
+    render(
+      <MemoryRouter initialEntries={['/hub/overview']}>
+        <GroupedRouteTabsHeader ariaLabel="Hub sections" groups={groups} activeTab="overview" />
+      </MemoryRouter>,
+    );
+
+    const opsTrigger = screen.getByRole('button', { name: 'Ops' });
+    await user.click(opsTrigger);
+    const menu = screen.getByRole('menu', { name: 'Ops' });
+    expect(menu).toHaveClass('hidden', 'sm:block');
+    expect(opsTrigger).toHaveAttribute('aria-expanded', 'true');
+
+    // Crossing below `sm` closes the portal and resets the trigger state
+    act(() => {
+      media.matches = false;
+      const changeEvent = new Event('change');
+      Object.defineProperty(changeEvent, 'matches', { value: false });
+      media.dispatchEvent(changeEvent);
+    });
+
+    expect(screen.queryByRole('menu', { name: 'Ops' })).toBeNull();
+    expect(opsTrigger).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.getByRole('combobox', { name: 'Hub sections' })).toBeInTheDocument();
   });
 });

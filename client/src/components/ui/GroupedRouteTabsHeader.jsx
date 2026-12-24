@@ -106,7 +106,7 @@ function GroupMenu({ group, activeTab, open, onOpenChange }) {
           role="menu"
           aria-label={group.label}
           onKeyDown={handleMenuKeyDown}
-          className="fixed z-[100] max-w-[calc(100vw-1rem)] overflow-y-auto rounded-lg border border-port-border bg-port-card port-opaque-surface py-1 shadow-lg"
+          className="fixed z-[100] hidden sm:block max-w-[calc(100vw-1rem)] overflow-y-auto rounded-lg border border-port-border bg-port-card port-opaque-surface py-1 shadow-lg"
           style={{
             left: style?.left ?? `${VIEWPORT_PADDING}px`,
             top: style?.top ?? `${VIEWPORT_PADDING}px`,
@@ -151,6 +151,18 @@ export default function GroupedRouteTabsHeader({ groups, activeTab, ariaLabel, c
   useEffect(() => {
     setOpenGroup(null);
   }, [activeTab]);
+
+  // Close any open desktop group menu portal when crossing below the `sm` breakpoint
+  // so it never lingers over the mobile grouped `<select>`.
+  useEffect(() => {
+    if (!openGroup || typeof window === 'undefined' || typeof window.matchMedia !== 'function') return undefined;
+    const media = window.matchMedia('(min-width: 40rem)');
+    const onMediaChange = (event) => {
+      if (!event.matches) setOpenGroup(null);
+    };
+    media.addEventListener?.('change', onMediaChange);
+    return () => media.removeEventListener?.('change', onMediaChange);
+  }, [openGroup]);
 
   if (!groups || groups.length === 0) return null;
 
