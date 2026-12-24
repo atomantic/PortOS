@@ -263,7 +263,8 @@ export default function LoomValidationPanel({
               <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5 mb-2">
                 <h3 className="text-sm font-semibold">Production readiness</h3>
                 <span className="text-xs text-port-text-muted">
-                  {structural.productionReadiness.ready ? 'Ready for live voice' : `${structural.productionReadiness.totalErrors} blocking error(s)`}
+                  {!structural.productionReadiness.ready ? `${structural.productionReadiness.totalErrors} blocking error(s)`
+                    : structural.productionReadiness.liveSceneCount ? 'Ready for live voice' : 'No live conversation in this episode'}
                 </span>
               </div>
               {structural.productionReadiness.findings.length ? (

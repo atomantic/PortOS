@@ -606,8 +606,9 @@ export function inspectWaitingClips(node) {
 /**
  * Inspect a scene node for production readiness and live voice safety.
  * Pure deterministic preflight check — NO AI / provider calls!
+ * `voiceProfiles` null means that the caller has not read them, so the check says nothing about the voice.
  */
-export function inspectNodeProductionReadiness(node, { universe = null, loom = null } = {}) {
+export function inspectNodeProductionReadiness(node, { universe = null, loom = null, voiceProfiles = null } = {}) {
   const findings = [];
   const push = (code, severity, message, remediation, extra = {}) => {
     findings.push({ code, severity, message, remediation, ...extra });
@@ -689,8 +690,25 @@ export function inspectNodeProductionReadiness(node, { universe = null, loom = n
         'Select a protagonist character in scene settings.',
       );
     } else if (universe && Array.isArray(universe.characters)) {
-      const found = universe.characters.some((c) => c.id === characterId);
-      if (!found) {
+      const character = universe.characters.find((c) => c.id === characterId);
+      const voice = character && voiceProfiles
+        && selectLiveVoice(voiceProfiles, { characterId, universeId: universe.id, voiceId: character.voiceId }).status;
+      if (voice === 'missing') {
+        push(
+          'LIVE_VOICE_MISSING',
+          'error',
+          `${character.name || characterId} has no approved voice for the live conversation.`,
+          'Create and approve a voice for this character in Voice Lab.',
+        );
+      } else if (voice === 'live-use-off') {
+        push(
+          'LIVE_VOICE_USE_OFF',
+          'error',
+          `${character.name || characterId} has an approved voice, but live use is off for it.`,
+          'Qualify its interactive route in Voice Lab on the character sheet.',
+        );
+      }
+      if (!character) {
         push(
           'PROTAGONIST_NOT_IN_UNIVERSE',
           'error',
@@ -756,8 +774,11 @@ export function inspectNodeProductionReadiness(node, { universe = null, loom = n
   };
 }
 
-/** Inspect the scenes of an episode that a viewer can reach for production readiness. `findings` lists every scene's findings in scene order. */
-export function inspectEpisodeProductionReadiness(episode, { universe = null, loom = null } = {}) {
+/**
+ * Inspect the scenes of an episode that a viewer can reach for production readiness. `findings` lists every
+ * scene's findings in scene order, and `liveSceneCount` is how many of the scenes have live conversation on.
+ */
+export function inspectEpisodeProductionReadiness(episode, { universe = null, loom = null, voiceProfiles = null } = {}) {
   const { depthById } = computeGraphLayers(episode);
   const nodes = (episode?.nodes || []).filter(({ id }) => depthById.has(id));
   const nodeResults = {};
@@ -766,7 +787,7 @@ export function inspectEpisodeProductionReadiness(episode, { universe = null, lo
   let totalWarnings = 0;
 
   for (const node of nodes) {
-    const res = inspectNodeProductionReadiness(node, { universe, loom });
+    const res = inspectNodeProductionReadiness(node, { universe, loom, voiceProfiles });
     nodeResults[node.id] = res;
     findings.push(...res.findings.map((finding) => ({ ...finding, nodeId: node.id })));
     totalErrors += res.errorCount;
@@ -777,6 +798,7 @@ export function inspectEpisodeProductionReadiness(episode, { universe = null, lo
     ready: totalErrors === 0,
     totalErrors,
     totalWarnings,
+    liveSceneCount: nodes.filter(({ interactionWindow }) => interactionWindow?.enabled).length,
     findings,
     nodeResults,
   };
