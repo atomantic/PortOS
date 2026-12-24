@@ -260,6 +260,26 @@ it('records what a plain render was made with, so the gallery can show and remix
   });
 });
 
+it('stops the render on the SD server when it is canceled', async () => {
+  const jobId = '33333333-3333-4333-8333-333333333333';
+  let submitted;
+  const started = new Promise((resolve) => { submitted = resolve; });
+  fetchWithTimeout.mockImplementation((url, init) => {
+    if (url.endsWith('/txt2img')) {
+      submitted();
+      return new Promise((_, reject) => init.signal.addEventListener('abort', () => reject(new Error('aborted'))));
+    }
+    return Promise.resolve(response(url.endsWith('/internal/progress')
+      ? { active: JSON.parse(init.body).id_task === jobId } : { sd_model_checkpoint: 'example-model' }));
+  });
+  const pending = generateImage({ sdapiUrl: 'http://example.test', prompt: 'a test image', jobId });
+  const settled = expect(pending).rejects.toThrow('aborted');
+  await started;
+  expect(cancel(jobId)).toBe(true);
+  await settled;
+  expect(fetchWithTimeout.mock.calls.some(([url, init]) => url === 'http://example.test/sdapi/v1/interrupt' && init.method === 'POST')).toBe(true);
+});
+
 it('fails a solid-fill render with DEGENERATE_FRAME and leaves no PNG behind', async () => {
   const solid = await sharp({ create: { width: 64, height: 64, channels: 3, background: { r: 0, g: 0, b: 0 } } }).png().toBuffer();
   fetchWithTimeout.mockImplementation(async url => response(url.endsWith('/txt2img') ? { images: [solid.toString('base64')] } : { sd_model_checkpoint: 'example-model' }));

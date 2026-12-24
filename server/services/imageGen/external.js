@@ -143,6 +143,21 @@ const renderedSeed = (data, requested) => {
   return Number.isSafeInteger(seed) && seed >= 0 ? seed : requested;
 };
 
+// Closing the request does not stop the server's render. The interrupt endpoint stops
+// whatever runs, so it is called only while the server reports this task as active.
+async function interruptRender(baseUrl, generationId) {
+  const post = (path, body) => fetchWithTimeout(`${baseUrl}${path}`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+  }, 5000);
+  try {
+    const res = await post('/internal/progress', { id_task: generationId, live_preview: false });
+    const task = res?.ok ? await res.json() : null;
+    if (task?.active === true) await post('/sdapi/v1/interrupt', {});
+  } catch (err) {
+    console.log(`⚠️ External image [${generationId.slice(0, 8)}] could not be interrupted: ${err.message}`);
+  }
+}
+
 const requests = new Map();
 
 export function cancel(jobId) {
@@ -205,7 +220,11 @@ async function render({ prompt, negativePrompt, width, height, steps, cfgScale, 
       `${baseUrl}/sdapi/v1/txt2img`,
       { method: 'POST', signal, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload) },
       300000
-    );
+    ).catch(async (err) => {
+      // Canceled, timed out or dropped: the next render must not queue behind this one.
+      await interruptRender(baseUrl, generationId);
+      throw err;
+    });
     stopPolling();
     if (!res.ok) {
       const errBody = await res.text().catch(() => '');
