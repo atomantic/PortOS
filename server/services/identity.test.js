@@ -1597,7 +1597,7 @@ describe('Integration: organizeGoals', () => {
     await createGoal({ title: 'Goal B' });
     const { callProviderAISimple } = await import('./aiProvider.js');
     const organize = async (suggestedSubApex) => {
-      callProviderAISimple.mockResolvedValue({ text: JSON.stringify({ apexGoal: {}, organization: [], suggestedSubApex }) });
+      callProviderAISimple.mockResolvedValue({ text: JSON.stringify({ apexGoal: { suggestedTitle: 'Live fully' }, organization: [], suggestedSubApex }) });
       return (await organizeGoals()).suggestedSubApex;
     };
 
@@ -1615,6 +1615,37 @@ describe('Integration: organizeGoals', () => {
     ]);
     expect(await organize(undefined)).toEqual([]);
     expect(callProviderAISimple.mock.calls[0].join(' ')).toContain('"creative"|"family"|"health"|"financial"|"legacy"|"mastery"');
+  });
+
+  it('returns only moves that Apply can save, and refuses a reply without a main goal', async () => {
+    const [first, second] = [await createGoal({ title: 'Goal A' }), await createGoal({ title: 'Goal B', goalType: 'sub-apex' })];
+    const { callProviderAISimple } = await import('./aiProvider.js');
+    const { applyOrganizationInputSchema } = await import('../lib/identityValidation.js');
+    const organize = (apexGoal) => {
+      callProviderAISimple.mockResolvedValue({ text: JSON.stringify({
+        apexGoal,
+        organization: [
+          { id: first.id, goalType: 'sub_apex', suggestedParentId: 'goal-made-up', reasoning: ['a', 'b'] },
+          { id: second.id, goalType: 'pillar', suggestedParentId: '__new_apex__', reasoning: 'Fits.' },
+          null,
+        ],
+        analysis: { summary: 'nested' },
+      }) });
+      return organizeGoals();
+    };
+
+    const result = await organize({ existingId: 'goal-made-up', suggestedTitle: 't'.repeat(300), suggestedDescription: 7 });
+    expect(result).toEqual({
+      apexGoal: { existingId: null, suggestedTitle: 't'.repeat(200), suggestedDescription: '' },
+      organization: [
+        { id: first.id, goalType: 'standard', reasoning: '' },
+        { id: second.id, goalType: 'sub-apex', suggestedParentId: '__new_apex__', reasoning: 'Fits.' },
+      ],
+      suggestedSubApex: [],
+      analysis: '',
+    });
+    expect(applyOrganizationInputSchema.safeParse(result).success).toBe(true);
+    await expect(organize({ existingId: 'goal-made-up' })).rejects.toMatchObject({ code: 'AI_PARSE_ERROR' });
   });
 
   it('should throw when fewer than 2 active goals', async () => {

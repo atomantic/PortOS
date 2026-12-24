@@ -178,7 +178,7 @@ describe('callers of callProviderAISimple leave one run and one usage session pe
         async (selection) => (await goals()).generateGoalPhases('g1', selection), [expect.objectContaining({ title: 'Example phase' })]],
       ['task breakdown', 'goal-decomposition', '[{"title":"Example phase","order":0,"tasks":[{"title":"Example task","priority":"low","estimateMinutes":30}]}]',
         async (selection) => (await goals()).decomposeGoal('g1', selection), [expect.objectContaining({ title: 'Example phase' })]],
-      ['Organize', 'goal-organization', '{"organization":[],"apexGoal":{"title":"Example apex"},"analysis":"ok"}',
+      ['Organize', 'goal-organization', '{"organization":[],"apexGoal":{"suggestedTitle":"Example apex"},"analysis":"ok"}',
         async (selection) => (await goals()).organizeGoals(selection), expect.objectContaining({ analysis: 'ok' })],
       ['check-in', 'goal-check-in', '{"status":"on-track","assessment":"ok","recommendations":["keep going"]}',
         async (selection) => (await goals()).checkInGoal('g1', selection), expect.objectContaining({ assessment: 'ok' })],
