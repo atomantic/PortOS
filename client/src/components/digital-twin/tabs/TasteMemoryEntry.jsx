@@ -92,7 +92,7 @@ const origin = (entry) => {
   return 'Learned from these choices:';
 };
 
-export function TasteEntryRow({ entry, open, onToggle, onClose, onTextChanged, onSave, onDelete }) {
+export function TasteEntryRow({ entry, unused = false, open, onToggle, onClose, onTextChanged, onSave, onDelete }) {
   const { Icon, label, tone } = KINDS[entry.kind] || KINDS.like;
   const panelId = useId();
   const deleteRef = useRef(null);
@@ -108,6 +108,7 @@ export function TasteEntryRow({ entry, open, onToggle, onClose, onTextChanged, o
         <Icon size={15} className={`mt-0.5 shrink-0 ${tone}`} aria-label={label} />
         <span className="min-w-0 flex-1 break-words leading-relaxed">{entry.text}</span>
         {entry.confidence === 1 && entry.source !== 'owner' && <span className="mt-0.5 shrink-0 text-xs text-port-text-muted">guess</span>}
+        {unused && <span className="mt-0.5 shrink-0 text-xs text-port-warning">Not used: no room</span>}
         {entry.pinned && <Pin size={13} className="mt-1 shrink-0 text-port-text-muted" aria-label="Pinned" />}
       </button>
       {open && (

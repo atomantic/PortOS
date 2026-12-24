@@ -180,21 +180,30 @@ export const renderedLines = (memories) => new Set(memories.flatMap((memory) => 
 
 export const MEMORY_HEADINGS = { like: '## What I like', dislike: '## What I avoid' };
 
+/** The lines of the likes and dislikes that fit in `maxChars`, strongest first, each with its entry's `id`. */
+function fittingLines(memory, maxChars, headings) {
+  let left = maxChars - Object.values(headings).reduce((sum, heading) => sum + heading.length + 4, 0);
+  return liveEntries(memory).filter(({ kind }) => kind in MEMORY_HEADINGS).sort(strongestFirst).flatMap((entry) => {
+    const line = entryLine(entry) + (entry.confidence === 1 && !isKeptByOwner(entry) ? GUESS : '');
+    if (line.length + 1 > left) return [];
+    left -= line.length + 1;
+    return [{ id: entry.id, kind: entry.kind, line, domain: TASTE_MEMORY_DOMAINS.indexOf(entry.domain) }];
+  });
+}
+
+/** The ids of the entries that `renderTasteMemory` writes into the user's Aesthetic Preferences. */
+export const usedTasteEntryIds = (memory) =>
+  new Set(fittingLines(memory, MAX_RENDERED_MEMORY_CHARS, MEMORY_HEADINGS).map(({ id }) => id));
+
 /**
  * The likes and dislikes as Markdown, strongest first within `maxChars`; '' when there are none.
  * `own` holds lines the user wrote into either list by hand; they stay below the learned ones.
  * `headings` names the user from outside, for a reader who also says "I".
  */
 export function renderTasteMemory(memory, { maxChars = MAX_RENDERED_MEMORY_CHARS, own = {}, headings = MEMORY_HEADINGS } = {}) {
-  const lists = { like: [], dislike: [] };
-  let left = maxChars - Object.values(headings).reduce((sum, heading) => sum + heading.length + 4, 0);
-  for (const entry of liveEntries(memory).filter(({ kind }) => lists[kind]).sort(strongestFirst)) {
-    const line = entryLine(entry) + (entry.confidence === 1 && !isKeptByOwner(entry) ? GUESS : '');
-    if (line.length + 1 > left) continue;
-    left -= line.length + 1;
-    lists[entry.kind].push({ line, domain: TASTE_MEMORY_DOMAINS.indexOf(entry.domain) });
-  }
-  return Object.entries(lists).map(([kind, lines]) => {
+  const fitting = fittingLines(memory, maxChars, headings);
+  return Object.keys(MEMORY_HEADINGS).map((kind) => {
+    const lines = fitting.filter((line) => line.kind === kind);
     const all = [...lines.sort((a, b) => a.domain - b.domain).map(({ line }) => line), ...(own[kind] || [])];
     return all.length ? `${headings[kind]}\n\n${all.join('\n')}` : '';
   }).filter(Boolean).join('\n\n');

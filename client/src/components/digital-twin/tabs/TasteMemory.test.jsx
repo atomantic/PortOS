@@ -56,6 +56,12 @@ describe('TasteMemory', () => {
     expect(await screen.findByRole('button', { name: /Low, warm side light/ })).toHaveAttribute('aria-expanded', 'false');
   });
 
+  it('marks an entry that found no room (#26794)', async () => {
+    await show({ entries: [entry('a'), entry('b')], unusedIds: ['b'] });
+    expect(screen.getByRole('button', { name: /Entry b.*Not used: no room/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Entry a/ })).not.toHaveTextContent('Not used');
+  });
+
   it('keeps the open draft when a save fails', async () => {
     updateTasteEntry.mockRejectedValue(new Error('disk is full'));
     await show({ entries: [entry('a')] });

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { applyMemoryOperations, emptyTasteMemory, MAX_MEMORY_ENTRIES, MAX_OPEN_QUESTIONS, MAX_RENDERED_MEMORY_CHARS, renderTasteMemory } from './tasteMemory.js';
+import { applyMemoryOperations, emptyTasteMemory, MAX_MEMORY_ENTRIES, MAX_OPEN_QUESTIONS, MAX_RENDERED_MEMORY_CHARS, renderTasteMemory, usedTasteEntryIds } from './tasteMemory.js';
 import { buildTasteMemoryPrompt, chooseReactions, MAX_SENT_PER_PLACE } from './tasteMemoryPrompt.js';
 import { mergeTaste } from './syncMerge.js';
 
@@ -132,6 +132,14 @@ describe('renderTasteMemory', () => {
     expect(text.length).toBeLessThanOrEqual(MAX_RENDERED_MEMORY_CHARS);
     expect(text).toContain('- Images: My own line.');
     expect(text.split('\n').filter((line) => line.startsWith('- ')).every((line) => line.endsWith('.'))).toBe(true);
+  });
+
+  it('names the entries it writes (#26794)', () => {
+    const entries = Array.from({ length: 40 }, (_, i) => entry(`${i}`, { text: `${'word '.repeat(30)}${i}.`, confidence: 3 }));
+    const text = renderTasteMemory({ entries });
+    const used = usedTasteEntryIds({ entries });
+    expect(used.size).toBeLessThan(40);
+    expect(entries.filter((item) => text.includes(item.text)).map(({ id }) => id)).toEqual(entries.filter(({ id }) => used.has(id)).map(({ id }) => id));
   });
 });
 
