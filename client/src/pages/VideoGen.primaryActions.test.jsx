@@ -167,7 +167,7 @@ describe('VideoGen primary actions', () => {
     expect(disclosure).toHaveTextContent(/6s/);
     expect(disclosure).toHaveTextContent(/4k/);
     expect(disclosure).toHaveTextContent(/Audio on/);
-    expect(disclosure).toHaveTextContent(/Est\. \$2\.10 list price/);
+    expect(disclosure).toHaveTextContent(/Est\. \$2\.10\/clip list price/);
     expect(disclosure).toHaveTextContent(/Counts against your fal\.ai balance/);
     expect(screen.getByTestId('media-options-summary')).toHaveTextContent(/Veo 3\.1 Fast/i);
     expect(screen.getByTestId('media-options-summary')).toHaveTextContent(/6s · 4k · Audio on/);

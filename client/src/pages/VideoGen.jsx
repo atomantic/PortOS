@@ -310,6 +310,7 @@ export default function VideoGen() {
     mode,
     width: sampler.width,
     height: sampler.height,
+    batchSize: gates.effectiveBatchSize,
     grok,
     fal,
     runway,

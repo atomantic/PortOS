@@ -49,11 +49,21 @@ function buildClipOverride({ rawDuration, rawResolution, generateAudio, options,
   return parts.length ? parts.join(' · ') : null;
 }
 
+function formatListPriceEstimate(estimate, batchSize) {
+  if (estimate == null) return 'Cost unknown';
+  const count = Number.isInteger(batchSize) && batchSize > 1 ? batchSize : 1;
+  if (count > 1) {
+    return `Est. ${formatUsd(estimate * count)} total (${count} × ${formatUsd(estimate)}/clip list price)`;
+  }
+  return `Est. ${formatUsd(estimate)}/clip list price`;
+}
+
 export function buildHostedVideoDisclosure({
   lane,
   mode,
   width,
   height,
+  batchSize = 1,
   grok,
   fal,
   runway,
@@ -86,7 +96,7 @@ export function buildHostedVideoDisclosure({
       generateAudio: clip.generateAudio,
     });
     const costUnknown = estimate == null;
-    const costLabel = costUnknown ? 'Cost unknown' : `Est. ${formatUsd(estimate)} list price`;
+    const costLabel = formatListPriceEstimate(estimate, batchSize);
     return {
       providerLabel: 'fal.ai',
       modelLabel,
@@ -120,7 +130,7 @@ export function buildHostedVideoDisclosure({
       resolution: clip.resolution,
     });
     const costUnknown = estimate == null;
-    const costLabel = costUnknown ? 'Cost unknown' : `Est. ${formatUsd(estimate)} list price`;
+    const costLabel = formatListPriceEstimate(estimate, batchSize);
     return {
       providerLabel: 'Runway',
       modelLabel,

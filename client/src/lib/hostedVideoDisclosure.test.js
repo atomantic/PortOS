@@ -29,7 +29,7 @@ describe('buildHostedVideoDisclosure', () => {
     expect(disclosure.providerLabel).toBe('fal.ai');
     expect(disclosure.modelLabel).toMatch(/Veo 3\.1 Fast/i);
     expect(disclosure.specItems).toEqual(['6s', '4k', 'Audio on']);
-    expect(disclosure.costLabel).toBe('Est. $2.10 list price');
+    expect(disclosure.costLabel).toBe('Est. $2.10/clip list price');
     expect(disclosure.costUnknown).toBe(false);
     expect(disclosure.billingNote).toBe('Counts against your fal.ai balance');
     expect(disclosure.modelOverride).toBe(disclosure.modelLabel);
@@ -70,7 +70,7 @@ describe('buildHostedVideoDisclosure', () => {
       },
     });
     expect(priced.providerLabel).toBe('Runway');
-    expect(priced.costLabel).toBe('Est. $0.60 list price');
+    expect(priced.costLabel).toBe('Est. $0.60/clip list price');
     expect(priced.costUnknown).toBe(false);
     expect(priced.billingNote).toBe('Counts against your Runway credits');
 
@@ -86,6 +86,37 @@ describe('buildHostedVideoDisclosure', () => {
     expect(unknown.costLabel).toBe('Cost unknown');
     expect(unknown.costUnknown).toBe(true);
     expect(unknown.billingNote).toBe('Counts against your Runway credits');
+  });
+
+  it('shows the batch total alongside per-clip price when multiple paid clips are queued', () => {
+    const falBatch = buildHostedVideoDisclosure({
+      lane: { hostedLane: 'fal' },
+      mode: 'image',
+      width: 768,
+      height: 512,
+      batchSize: 3,
+      fal: {
+        falClip: {
+          modelId: 'fal-ai/veo3.1/fast/image-to-video',
+          duration: '6',
+          resolution: '4k',
+          generateAudio: true,
+        },
+      },
+    });
+    expect(falBatch.costLabel).toBe('Est. $6.30 total (3 × $2.10/clip list price)');
+
+    const runwayBatch = buildHostedVideoDisclosure({
+      lane: { hostedLane: 'runway' },
+      mode: 'text',
+      batchSize: 2,
+      runway: {
+        runwayModel: getRunwayVideoModel('gen4.5'),
+        runwaySpecial: false,
+        runwayClip: { modelId: 'gen4.5', duration: '', resolution: '' },
+      },
+    });
+    expect(runwayBatch.costLabel).toBe('Est. $1.20 total (2 × $0.60/clip list price)');
   });
 
   it('preserves credit and quota wording for Grok, Gemini, Reactor, Higgsfield, Google Veo, and Vivix', () => {
