@@ -80,11 +80,11 @@ export function ItemStatus({ item, inDrawer }) {
     <>
       <p role="status" className="break-words text-sm text-port-text">{item.path.status}</p>
       {item.estimated && <p className="text-xs text-port-text-muted">AI estimated the size{item.dimensions?.heightM ? ` at ${item.dimensions.heightM} m tall` : ''}. {inDrawer ? 'You can change it below.' : 'Open the item to correct it.'}</p>}
-      <ol className="grid grid-cols-5 gap-1" aria-label="Model progress">
+      <ol className="flex gap-1" aria-label="Model progress">
         {Object.entries(steps).map(([key, label]) => {
           const done = item.path.steps[key];
           return (
-            <li key={key} className={`flex min-w-0 flex-col items-center gap-1 text-xs ${done ? 'text-port-success' : 'text-port-text-muted'}`}>
+            <li key={key} className={`flex min-w-0 flex-1 flex-col items-center gap-1 text-xs ${done ? 'text-port-success' : 'text-port-text-muted'}`}>
               <span className={`grid h-4 w-4 place-items-center rounded-full border ${done ? 'border-port-success' : 'border-port-border'}`}>{done && <Check size={11} aria-hidden="true" />}</span>
               <span>{label}<span className="sr-only">{done ? ' complete' : ' pending'}</span></span>
             </li>

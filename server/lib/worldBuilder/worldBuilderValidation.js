@@ -200,7 +200,7 @@ const targetRunInput = z.object({
   // An improve run acts on this review's findings.
   parentRunId: id.optional(),
 }).strict().refine((input) => input.kind !== 'improve' || input.parentRunId, { path: ['parentRunId'], message: 'Choose the check to improve from' });
-export const startWorldRunSchema = z.discriminatedUnion('kind', [conceptRunInput, assembleRunInput, animateRunInput, targetRunInput, prepareInput]);
+export const startWorldRunSchema = z.union([conceptRunInput, assembleRunInput, animateRunInput, targetRunInput, prepareInput]);
 
 /** Build every concept that has no up-to-date model and is not left out; `agent` overrides the modeler for these runs. */
 export const buildAllWorldConceptsSchema = z.object({ kind: z.literal('prepare').optional(), agent: agentInput.optional() }).strict();

@@ -35,6 +35,8 @@ const FOCUS_RING = 'peer-focus-visible:outline-none peer-focus-visible:ring-2 pe
  *   reading "Browse Files" is not, and strands voice-control users.
  * @param {string} [props.id] - explicit input id (defaults to a generated one)
  * @param {string} [props.name] - input name
+ * @param {string} [props.aria-describedby] - ids of the text that describes the input, such as an error
+ * @param {boolean|string} [props.aria-invalid] - marks the input as refused
  */
 function FilePickerButton({
   onChange,
@@ -47,6 +49,8 @@ function FilePickerButton({
   id,
   name,
   ref,
+  'aria-describedby': describedBy,
+  'aria-invalid': invalid,
   ...labelProps
 }) {
   const generatedId = useId();
@@ -76,6 +80,8 @@ function FilePickerButton({
         disabled={disabled}
         onChange={handleChange}
         aria-label={ariaLabel}
+        aria-describedby={describedBy}
+        aria-invalid={invalid}
         className="sr-only peer"
       />
       <label

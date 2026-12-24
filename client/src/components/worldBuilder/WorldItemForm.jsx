@@ -93,7 +93,7 @@ export function AddCard({ project, type, hint, draft, setDraft, linked, onSaved 
   };
   if (!draft) return (
     <button type="button" aria-label={type === 'character' ? 'Add cast member' : `Add ${type}`} onClick={() => setDraft({})}
-      className="flex min-h-28 w-full flex-col items-center justify-center gap-1.5 rounded-xl border border-dashed border-port-accent/50 bg-port-accent/5 p-4 text-center hover:border-port-accent hover:bg-port-accent/10">
+      className="flex min-h-28 w-full flex-col items-center justify-center gap-1.5 rounded-xl border border-dashed border-port-accent/50 bg-port-card/50 p-4 text-center hover:border-port-accent">
       <span className="flex items-center gap-1 font-medium text-port-accent"><Plus size={18} aria-hidden="true" /> Add</span>
       <span className="text-sm text-port-text-muted">{hint}</span>
     </button>
@@ -115,13 +115,14 @@ export function AddCard({ project, type, hint, draft, setDraft, linked, onSaved 
           <LimitedTextarea className={field} value={description} rows={3} limit={2000} readOnly={busy} placeholder="One or two sentences"
             onChange={(e) => edit({ description: e.target.value })} />
         </FormField>
-        <FilePickerButton accept={UPLOAD_IMAGE_ACCEPT} disabled={busy} onChange={(e) => choose(e.target.files[0])}
-          onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); choose(e.dataTransfer.files[0]); }}
-          className="flex min-h-20 flex-wrap items-center justify-center gap-2 rounded-lg border border-dashed border-port-border p-2 text-center text-port-text-muted hover:border-port-accent">
-          {preview ? <img src={preview} alt="" className="h-24 max-w-full object-contain" /> : <ImagePlus size={18} aria-hidden="true" />}
-          <span>{file ? 'Change picture' : 'Drop, paste or choose a picture (optional)'}</span>
-        </FilePickerButton>
-        {error && <p className="text-port-error" role="alert">{error}</p>}
+        <FormField label="Picture (optional)" labelClassName={labelCls} error={error}>
+          <FilePickerButton accept={UPLOAD_IMAGE_ACCEPT} disabled={busy} onChange={(e) => choose(e.target.files[0])}
+            onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); choose(e.dataTransfer.files[0]); }}
+            className="flex min-h-20 flex-wrap items-center justify-center gap-2 rounded-lg border border-dashed border-port-border p-2 text-center text-port-text-muted hover:border-port-accent">
+            {preview ? <img src={preview} alt="" className="h-24 max-w-full object-contain" /> : <ImagePlus size={18} aria-hidden="true" />}
+            <span>{file ? 'Change picture' : 'Drop, paste or choose a picture'}</span>
+          </FilePickerButton>
+        </FormField>
         {(file || error) && <button type="button" disabled={busy} className="text-port-accent" onClick={() => { edit({ file: null }); setError(''); }}>Remove picture</button>}
         <details>
           <summary className="cursor-pointer py-2 text-port-text-muted">Real size in meters (optional)</summary>

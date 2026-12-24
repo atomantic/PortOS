@@ -31,7 +31,7 @@ const conceptPath = (id, catalogId) => `/world-builder/projects/${encodeURICompo
 export const addWorldConcept = (id, input, options) => request(conceptPath(id), { ...json('POST', input), ...options });
 
 export const editWorldItem = (id, catalogId, patch, options) =>
-  request(`${conceptPath(id, catalogId)}/details`, { ...json('PATCH', patch), ...options });
+  request(`/world-builder/projects/${encodeURIComponent(id)}/concepts/${encodeURIComponent(catalogId)}/details`, { ...json('PATCH', patch), ...options });
 
 export const updateWorldConcept = (id, catalogId, patch, options) => request(conceptPath(id, catalogId), { ...json('PATCH', patch), ...options });
 
