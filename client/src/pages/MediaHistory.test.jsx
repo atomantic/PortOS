@@ -18,7 +18,7 @@ import { render, screen, fireEvent, waitFor, act, within } from '@testing-librar
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, useLocation, useNavigate } from '../lib/router/index.js';
 
-const { fetchPage, deleteImage, saveAnnotation, getGalleryImages, getVideoHistoryItem, listImageVariants, stitchVideos, uploadGalleryImage, toast, socketHandlers } = vi.hoisted(() => ({ stitchVideos: vi.fn(), uploadGalleryImage: vi.fn(), toast: Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn(), dismiss: vi.fn() }), socketHandlers: new Map(), fetchPage: vi.fn(), deleteImage: vi.fn(), saveAnnotation: vi.fn(), getGalleryImages: vi.fn(), getVideoHistoryItem: vi.fn(), listImageVariants: vi.fn() }));
+const { fetchPage, deleteImage, saveAnnotation, getGalleryImages, getVideoHistoryItem, listImageVariants, setImageHidden, stitchVideos, uploadGalleryImage, toast, socketHandlers } = vi.hoisted(() => ({ setImageHidden: vi.fn(), stitchVideos: vi.fn(), uploadGalleryImage: vi.fn(), toast: Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn(), dismiss: vi.fn() }), socketHandlers: new Map(), fetchPage: vi.fn(), deleteImage: vi.fn(), saveAnnotation: vi.fn(), getGalleryImages: vi.fn(), getVideoHistoryItem: vi.fn(), listImageVariants: vi.fn() }));
 const primaryApi = vi.hoisted(() => ({ listMediaCollectionSummaries: vi.fn(), getMediaCollectionPrimary: vi.fn(), setMediaCollectionPrimary: vi.fn() }));
 const deleteApi = vi.hoisted(() => ({ deleteVideoHistoryItem: vi.fn(), cancelVideoPendingDelete: vi.fn(), cancelImagePendingDelete: vi.fn(), getInstances: vi.fn() }));
 const bulkApi = vi.hoisted(() => ({ annotations: {}, updateAnnotationsBulk: vi.fn(), bulkUpdateMediaCollectionItems: vi.fn(), exportToShareBucket: vi.fn() }));
@@ -35,6 +35,7 @@ vi.mock('../services/apiImageVideo', () => ({
   getVideoHistoryItem,
   listImageVariants,
   deleteImage,
+  setImageHidden,
   stitchVideos,
   uploadGalleryImage,
   deleteVideoHistoryItem: deleteApi.deleteVideoHistoryItem,
@@ -56,7 +57,7 @@ vi.mock('../hooks/useMediaPreviewActions', () => ({ default: () => ({}) }));
 vi.mock('../components/media/VideoUpscaleDrawer', () => ({ default: () => null }));
 vi.mock('../components/media/MediaJobsQueue', () => ({ default: ({ kind, hideWhenEmpty, allowClearFailed }) => <div data-testid="queue">{JSON.stringify({ kind, hideWhenEmpty, allowClearFailed })}</div> }));
 vi.mock('../components/media/MediaPreview', () => ({ default: ({ preview, onDelete }) => preview ? <div role="dialog">{preview.prompt}{preview.detailError && ' [details unavailable]'}<button type="button" onClick={() => onDelete(preview)}>Delete from preview</button></div> : null }));
-vi.mock('../components/media/MediaCard', () => ({ default: ({ item, onDelete, onToggleStar, onPreview, onClick, onAnnotate, onCancelPendingDelete, pendingPeerName }) => <div>{onClick && <button type="button" onClick={() => onClick(item)}>Pick {item.filename}</button>}<button type="button" onClick={() => onPreview(item)}>{item.prompt}</button><button type="button" onClick={() => onToggleStar(item)}>Favorite {item.filename}</button><button type="button" onClick={() => onDelete(item)}>Delete {item.filename}</button><button type="button" onClick={() => onAnnotate?.(item)}>Annotate {item.filename}</button>{item.pendingDelete && <button type="button" onClick={() => onCancelPendingDelete(item)}>Cancel {item.filename} pending on {pendingPeerName}</button>}</div> }));
+vi.mock('../components/media/MediaCard', () => ({ default: ({ item, onDelete, onToggleHidden, onToggleStar, onPreview, onClick, onAnnotate, onCancelPendingDelete, pendingPeerName }) => <div>{onClick && <button type="button" onClick={() => onClick(item)}>Pick {item.filename}</button>}<button type="button" onClick={() => onPreview(item)}>{item.prompt}</button><button type="button" onClick={() => onToggleStar(item)}>Favorite {item.filename}</button><button type="button" onClick={() => onDelete(item)}>Delete {item.filename}</button><button type="button" onClick={() => onToggleHidden?.(item)}>Hide or unhide {item.filename}</button><button type="button" onClick={() => onAnnotate?.(item)}>Annotate {item.filename}</button>{item.pendingDelete && <button type="button" onClick={() => onCancelPendingDelete(item)}>Cancel {item.filename} pending on {pendingPeerName}</button>}</div> }));
 vi.mock('../components/media/MediaHistoryGrid', () => ({ default: ({ items, gap, estimateExtra, children }) => <div data-testid="grid" data-gap={gap} data-estimate-extra={estimateExtra}>{items.map(children)}</div> }));
 import MediaHistory from './MediaHistory';
 
@@ -265,6 +266,62 @@ describe('a link to one item', () => {
     await screen.findByRole('button', { name: 'Picture 0' });
     await act(async () => {});
     expect(screen.queryByText(GONE)).not.toBeInTheDocument();
+  });
+});
+
+describe('hidden media (#26846)', () => {
+  beforeEach(() => {
+    rows = rows.slice(0, 4);
+    rows[2].data.hidden = true;
+    fetchPage.mockImplementation(async ({ offset = 0, q = '', hidden }) => {
+      const matches = rows.filter(row => row.data.prompt.includes(q));
+      const listed = matches.filter(row => Boolean(row.data.hidden) === hidden);
+      return { items: listed, total: listed.length, hiddenTotal: matches.filter(row => row.data.hidden).length, offset, counts: { all: listed.length, image: listed.length, video: 0 } };
+    });
+    setImageHidden.mockImplementation(async (filename, hidden) => {
+      rows = rows.map(row => row.data.filename === filename ? { ...row, data: { ...row.data, hidden } } : row);
+      return { ok: true, hidden };
+    });
+  });
+  const filterChip = () => screen.queryByRole('button', { name: /^Hidden \(/ });
+  const undo = async () => {
+    const message = render(toast.mock.lastCall[0]({ id: 't' }));
+    await act(async () => fireEvent.click(message.getByRole('button', { name: 'Undo' })));
+    message.unmount();
+  };
+
+  it('hides a card with Undo, which puts it back, and counts it', async () => {
+    open();
+    fireEvent.click(await screen.findByRole('button', { name: 'Hide or unhide 1.png' }));
+    await waitFor(() => expect(filterChip()).toHaveTextContent('Hidden (2)'));
+    expect(screen.queryByRole('button', { name: 'Picture 1' })).toBeNull();
+    await undo();
+    expect(await screen.findByRole('button', { name: 'Picture 1' })).toBeInTheDocument();
+    expect(filterChip()).toHaveTextContent('Hidden (1)');
+  });
+
+  it('opens the hidden items from the address, and Unhide takes one off the list', async () => {
+    openTracked('/media/history?hidden=1&q=Picture');
+    expect(await screen.findByRole('button', { name: 'Picture 2' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Picture 1' })).toBeNull();
+    expect(filterChip()).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(screen.getByRole('button', { name: 'Hide or unhide 2.png' }));
+    expect(await screen.findByRole('button', { name: 'Clear filters' })).toBeInTheDocument();
+    expect(filterChip()).toHaveTextContent('Hidden (0)');
+    fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
+    expect(currentLocation().search).toBe('');
+    expect(await screen.findByRole('button', { name: 'Picture 2' })).toBeInTheDocument();
+    await waitFor(() => expect(filterChip()).toBeNull());
+  });
+
+  it('counts within the search, and is not offered in the Unused list', async () => {
+    openTracked('/media/history?q=Picture+1&hidden=1');
+    await waitFor(() => expect(filterChip()).toHaveTextContent('Hidden (0)'));
+    unusedApi.getUnusedMediaSummary.mockResolvedValue({ replaced: { count: 0, bytes: 0 }, unlinked: { count: 0, bytes: 0 }, projects: [] });
+    fireEvent.click(screen.getByRole('button', { name: 'Unused' }));
+    expect(filterChip()).toBeNull();
+    expect(currentLocation().searchParams.get('hidden')).toBeNull();
+    expect(await screen.findByRole('button', { name: 'Picture 1' })).toBeInTheDocument();
   });
 });
 

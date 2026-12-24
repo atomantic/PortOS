@@ -2,6 +2,7 @@ import { memo, useId } from 'react';
 import { Film, Image as ImageIcon, Star } from '../icons';
 import MediaImage from '../MediaImage';
 import MediaPendingDeleteNotice from './MediaPendingDeleteNotice';
+import HiddenMark from './HiddenMark';
 import { tileAriaLabel } from './tileAriaLabel';
 
 /**
@@ -22,6 +23,7 @@ function MediaGalleryTile({
   // control, because the tile hides the card row that normally carries it.
   onCancelPendingDelete,
   pendingPeerName = null,
+  marksHidden = false,
   aspectClass = 'aspect-square',
 }) {
   const { kind, prompt, previewUrl, thumbnailUrl, downloadUrl } = item;
@@ -81,14 +83,17 @@ function MediaGalleryTile({
         </div>
       )}
 
-      {isVideo && (
-        <span
-          className="absolute bottom-1.5 right-1.5 px-1.5 py-0.5 rounded port-media-overlay port-media-overlay-item text-[10px] font-medium inline-flex items-center gap-1 pointer-events-none"
-          aria-hidden="true"
-        >
-          <Film className="w-3 h-3" />
-        </span>
-      )}
+      <div className="absolute bottom-1.5 right-1.5 flex items-center gap-1 pointer-events-none">
+        {marksHidden && item.hidden && <HiddenMark />}
+        {isVideo && (
+          <span
+            className="px-1.5 py-0.5 rounded port-media-overlay port-media-overlay-item text-[10px] font-medium inline-flex items-center gap-1"
+            aria-hidden="true"
+          >
+            <Film className="w-3 h-3" />
+          </span>
+        )}
+      </div>
 
       {onToggleStar && (
         <div

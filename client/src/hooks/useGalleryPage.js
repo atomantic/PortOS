@@ -29,6 +29,8 @@ export function useGalleryPage(filters = {}, { enabled = true, media = false, re
   const [items, setItems] = useState([]);
   const [total, setTotal] = useState(null);
   const [counts, setCounts] = useState(null);
+  // Kept through a change of filters until the next answer, so a control that shows it stays in place.
+  const [hiddenTotal, setHiddenTotal] = useState(null);
   const [loading, setLoading] = useState(enabled);
   const [error, setError] = useState(null);
   const [refreshKey, setRefreshKey] = useState(0);
@@ -89,6 +91,7 @@ export function useGalleryPage(filters = {}, { enabled = true, media = false, re
       });
       setTotal(page.total);
       setCounts(page.counts ?? null);
+      setHiddenTotal(page.hiddenTotal ?? null);
       const next = page.offset + page.items.length;
       setNextOffset(page.items.length && next < page.total ? next : null);
     }).catch(err => { if (!cancelled) setError(err.message || 'Could not load gallery'); })
@@ -98,7 +101,7 @@ export function useGalleryPage(filters = {}, { enabled = true, media = false, re
   const loadMore = useCallback(() => {
     if (!loading && !paused && nextOffset !== null) setOffset(nextOffset);
   }, [loading, paused, nextOffset]);
-  return useMemo(() => ({ items, setItems, total, setTotal, counts, loading, error,
+  return useMemo(() => ({ items, setItems, total, setTotal, counts, hiddenTotal, loading, error,
     hasMore: nextOffset !== null, loadMore, refresh, retry }),
-  [items, total, counts, loading, error, nextOffset, loadMore, refresh, retry]);
+  [items, total, counts, hiddenTotal, loading, error, nextOffset, loadMore, refresh, retry]);
 }

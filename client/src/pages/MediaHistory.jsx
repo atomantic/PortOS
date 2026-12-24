@@ -11,7 +11,7 @@
 
 import { useState, useId, useCallback, useEffect, useMemo, useRef } from 'react';
 import { Link, useNavigate } from '../lib/router/index.js';
-import { CheckSquare, Combine, ShieldCheck, HardDrive, LayoutGrid, Upload, RefreshCw, Columns, History as HistoryIcon } from '../components/icons';
+import { CheckSquare, Combine, EyeOff, ShieldCheck, HardDrive, LayoutGrid, Upload, RefreshCw, Columns, History as HistoryIcon } from '../components/icons';
 import MediaBatchImport from '../components/media/MediaBatchImport';
 import CollectionFilterSelect from '../components/media/CollectionFilterSelect';
 import MediaCompareDialog from '../components/media/MediaCompareDialog';
@@ -46,6 +46,7 @@ import useHydratedPreviewRoute from '../hooks/useHydratedPreviewRoute';
 import ListLoadError from '../components/ui/ListLoadError';
 import { useGalleryPage } from '../hooks/useGalleryPage';
 import { subscribeSocketEvent, subscribeSocketReconcile, useSocketEvent } from '../hooks/useSocketEvent';
+import useKeepFocusPlace from '../hooks/useKeepFocusPlace';
 import useMounted from '../hooks/useMounted';
 import useRangePick from '../hooks/useRangePick';
 import useUnusedMedia from '../hooks/useUnusedMedia';
@@ -95,6 +96,27 @@ function announceCleanup({ deleted, elsewhere, skipped, failed, stopped }) {
   if (notes.length) (failed ? toast.error : toast)(`${notes.join('; ')}.`);
 }
 
+// Leaves the bar when it is turned off with nothing hidden, so the keyboard has to keep its place there.
+function HiddenFilterChip({ active, total, onToggle }) {
+  const ref = useKeepFocusPlace();
+  return (
+    <button
+      ref={ref}
+      type="button"
+      aria-pressed={active}
+      title="Show only what Hide took out of this page"
+      onClick={onToggle}
+      className={`flex items-center gap-1 min-h-[44px] pointer-fine:sm:min-h-0 px-2.5 py-1 rounded-full border ${
+        active
+          ? 'bg-port-accent/20 border-port-accent text-port-accent'
+          : 'border-port-border text-port-text-muted hover:text-port-text hover:bg-port-border/50'
+      }`}
+    >
+      <EyeOff className="w-3 h-3" aria-hidden="true" /> Hidden ({total ?? '—'})
+    </button>
+  );
+}
+
 export default function MediaHistory() {
   const stitchBarRef = useStickyTopOffset();
   const compareBarRef = useStickyTopOffset();
@@ -117,7 +139,9 @@ export default function MediaHistory() {
   const useParam = searchParams.get('use');
   const use = UNUSED.includes(useParam) ? useParam : undefined;
   const project = (use && searchParams.get('project')) || undefined;
-  const hasFilters = filter !== 'all' || Boolean(use || query || collectionId || favoritesOnly || localOnly || ratingFilter || videoSizeOverBytes);
+  // The cleanup list holds visible files only.
+  const hiddenOnly = !use && searchParams.get('hidden') === '1';
+  const hasFilters = filter !== 'all' || Boolean(use || hiddenOnly || query || collectionId || favoritesOnly || localOnly || ratingFilter || videoSizeOverBytes);
   const setFilters = patch => updateParams(patch, { replace: true });
   const setQuery = value => setFilters({ q: value });
   const [stitchMode, setStitchMode] = useState(false);
@@ -179,8 +203,11 @@ export default function MediaHistory() {
   const galleryFilters = {
     kind: filter, q: query, collectionId: collectionId || undefined, starred: favoritesOnly, localOnly: localOnly || undefined,
     rating: ratingFilter || undefined, videoSizeOverBytes: videoSizeOverBytes ? Number(videoSizeOverBytes) : undefined,
-    summary: true, hidden: false, compact: true, use, project,
+    summary: true, hidden: hiddenOnly, compact: true, use, project,
   };
+  // A new file joins the list on screen only when no filter could leave it out.
+  const listsNew = newKind => (filter === 'all' || filter === newKind)
+    && !use && !hiddenOnly && !query && !collectionId && !favoritesOnly && !ratingFilter && !videoSizeOverBytes;
   const page = useGalleryPage(galleryFilters, { media: true, preserveLoadedOnRefresh: true, revision: annotationRevision, paused: (favoritesOnly || !!ratingFilter) && annotationSaves > 0 });
   const { loading, counts, refresh } = page;
   const items = useMemo(() => page.items.map(normalizeMediaRow), [page.items]);
@@ -188,9 +215,8 @@ export default function MediaHistory() {
     setComparePickedItems((picks) => picks.filter((pick) => pick.key !== item.key));
     setBulkSelected((picks) => new Map([...picks].filter(([key]) => key !== item.key)));
   }, []);
-  // This page lists visible items only, so a hidden one leaves the list; a new
-  // image copy cannot match a video-size filter.
-  const actions = useMediaLibraryActions({ page, items, listsVisibleOnly: true, prependDerived: !videoSizeOverBytes && !use, onRemoved: dropPick });
+  // A new image copy cannot match a video-size filter, and it is neither unused nor hidden.
+  const actions = useMediaLibraryActions({ page, items, listsHidden: hiddenOnly, prependDerived: !videoSizeOverBytes && !use && !hiddenOnly, onRemoved: dropPick });
   const cleanup = useUnusedMedia({ filters: galleryFilters, page, annotations, onDeleted: announceCleanup });
   const [preview, setPreview, previewMissing] = useHydratedPreviewRoute(items);
   const [reveal, setReveal] = useState(null);
@@ -376,7 +402,7 @@ export default function MediaHistory() {
       if (saved?.filename) {
         uploadedCount += 1;
         const row = { kind: 'image', data: { ...saved, filename: saved.filename, path: saved.path } };
-        if ((filter === 'all' || filter === 'image') && !use && !query && !collectionId && !favoritesOnly && !ratingFilter && !videoSizeOverBytes) {
+        if (listsNew('image')) {
           page.setItems((previous) => [row, ...previous.filter((it) => !(it.kind === 'image' && it.data.filename === saved.filename))]);
         }
       }
@@ -443,6 +469,9 @@ export default function MediaHistory() {
         </button>
         <div id={filtersAndToolsId} className={`${showFiltersAndTools ? 'flex' : 'hidden'} flex-wrap items-center gap-1 text-xs sm:flex`}>
           <FavoritesFilterChip active={favoritesOnly} onToggle={() => setFilters({ fav: favoritesOnly ? null : '1' })} size="md" />
+          {!use && (hiddenOnly || page.hiddenTotal > 0) && (
+            <HiddenFilterChip active={hiddenOnly} total={page.hiddenTotal} onToggle={() => setFilters({ hidden: hiddenOnly ? null : '1' })} />
+          )}
           <button
             type="button"
             aria-pressed={localOnly}
@@ -459,7 +488,7 @@ export default function MediaHistory() {
             type="button"
             aria-pressed={Boolean(use)}
             title="Files no project uses, such as earlier takes, to look through and delete"
-            onClick={() => setFilters({ use: use ? null : 'unused', project: null })}
+            onClick={() => setFilters({ use: use ? null : 'unused', project: null, hidden: null })}
             className={`min-h-[44px] pointer-fine:sm:min-h-0 px-2.5 py-1 rounded-full border ${
               use
                 ? 'bg-port-accent/20 border-port-accent text-port-accent'
@@ -706,7 +735,7 @@ export default function MediaHistory() {
       )}
 
       {showTools && <MediaBatchImport onImported={item => {
-        if ((filter === 'all' || filter === item.kind) && !use && !query && !collectionId && !favoritesOnly && !ratingFilter && !videoSizeOverBytes) {
+        if (listsNew(item.kind)) {
           page.setItems(previous => [item, ...previous.filter(row => !(row.kind === item.kind && row.data.filename === item.data.filename))]);
         }
         refresh();
@@ -725,6 +754,8 @@ export default function MediaHistory() {
             ? <>No matches for <span className="text-gray-300">"{query}"</span>.</>
             : use
               ? 'No unused files here.'
+            : hiddenOnly
+              ? 'No matching hidden media.'
             : collectionId === UNSORTED_ID
               ? 'No matching unsorted media.'
             : collectionId
@@ -743,7 +774,7 @@ export default function MediaHistory() {
           {hasFilters && (
             <button
               type="button"
-              onClick={() => setFilters({ q: null, kind: null, collection: null, fav: null, local: null, rating: null, minBytes: null, use: null, project: null })}
+              onClick={() => setFilters({ q: null, kind: null, collection: null, fav: null, hidden: null, local: null, rating: null, minBytes: null, use: null, project: null })}
               className="block mx-auto mt-3 port-btn port-btn-secondary"
             >
               Clear filters

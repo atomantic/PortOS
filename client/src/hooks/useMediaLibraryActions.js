@@ -21,14 +21,14 @@ import useMediaPreviewActions from './useMediaPreviewActions';
  * @param {object} options
  * @param {object} options.page - the `useGalleryPage` result whose rows the grid shows
  * @param {object[]} options.items - the normalized rows on screen
- * @param {boolean} [options.listsVisibleOnly] - the page lists unhidden media only, so hiding drops the row
+ * @param {boolean} [options.listsHidden] - `false`: the page lists unhidden media only, `true`: hidden media only, undefined: both
  * @param {boolean} [options.notifyOnDelete] - toast a plain success after a delete
  * @param {boolean} [options.prependDerived=true] - a new copy matches the page's filters and joins the top
  * @param {(row: object) => void} [options.onDerived] - page bookkeeping for a new copy (collection membership)
  * @param {(item: object, pendingDelete: object|null) => void} [options.onPending] - extra pending-delete bookkeeping
  * @param {(item: object) => void} [options.onRemoved] - extra bookkeeping for a deleted item
  */
-export default function useMediaLibraryActions({ page, items, listsVisibleOnly = false, notifyOnDelete = false, prependDerived = true, onDerived, onPending, onRemoved }) {
+export default function useMediaLibraryActions({ page, items, listsHidden, notifyOnDelete = false, prependDerived = true, onDerived, onPending, onRemoved }) {
   const navigate = useNavigate();
   const { items: rows, setItems: setRows, setTotal, refresh } = page;
   const updateRow = useCallback((item, update) => setRows(current => current.map(row => galleryRowKey(row) === item.key
@@ -62,9 +62,11 @@ export default function useMediaLibraryActions({ page, items, listsVisibleOnly =
   });
 
   const toggleHidden = useMediaHideToggle(useCallback((item, hidden) => {
-    if (listsVisibleOnly && hidden) removeRow(item);
-    else updateRow(item, data => ({ ...data, hidden }));
-  }, [listsVisibleOnly, removeRow, updateRow]));
+    if (listsHidden === undefined) updateRow(item, data => ({ ...data, hidden }));
+    else if (hidden !== listsHidden) removeRow(item);
+    // An undone change brings back a row that this list had dropped.
+    else refresh();
+  }, [listsHidden, removeRow, updateRow, refresh]));
 
   const preview = useMediaPreviewActions({ onCleanComplete: useCallback(variant => addDerived('image', variant), [addDerived]) });
 

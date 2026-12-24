@@ -42,6 +42,16 @@ beforeEach(() => {
   socketHandlers.clear();
 });
 
+it.each([['card', MediaCard], ['gallery tile', MediaGalleryTile]])('marks a hidden item on a %s of a list that shows both', (_name, Tile) => {
+  const view = (props) => <Tile item={{ ...imageItem, hidden: true }} showCollectionMenu={false} showMoodBoardMenu={false} {...props} />;
+  const { rerender } = render(view({ marksHidden: true }));
+  expect(screen.getByRole('img', { name: 'Hidden from Media History' })).toBeInTheDocument();
+  rerender(view({ marksHidden: true, item: imageItem }));
+  expect(screen.queryByRole('img', { name: 'Hidden from Media History' })).toBeNull();
+  rerender(view());
+  expect(screen.queryByRole('img', { name: 'Hidden from Media History' })).toBeNull();
+});
+
 it.each([['card', MediaCard], ['gallery tile', MediaGalleryTile]])('exposes selection and order on a media %s', (_name, Tile) => {
   const onClick = vi.fn();
   const onPreview = vi.fn();

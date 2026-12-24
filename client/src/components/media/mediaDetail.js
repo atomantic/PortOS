@@ -100,7 +100,8 @@ export function fetchMediaRecord(kind, ref) {
 /**
  * Merge a fetched record over the host's item. The record wins on every field
  * it carries; the host's `key` is kept outright, since prev/next nav and the
- * annotation lookup match on it.
+ * annotation lookup match on it. So is a listed `hidden`: Hide updates the row,
+ * not the record read when the item was opened.
  */
 export function mergeMediaRecord(item, record) {
   const normalize = item.kind === 'video' ? normalizeVideo : normalizeImage;
@@ -111,6 +112,7 @@ export function mergeMediaRecord(item, record) {
   return {
     ...merged,
     key: item.key,
+    hidden: item.hidden ?? merged.hidden,
     negativePrompt: merged.negativePrompt || (item.compact ? null : item.negativePrompt) || null,
     // A host may point at a file the normalizer can't address from the record
     // alone — a video-history entry with no thumbnail still has the host's

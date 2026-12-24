@@ -520,6 +520,7 @@ function MediaCollectionDetailContent() {
             return {
               onClick: selectMode ? toggleSelect : undefined,
               selected: selected.has(item.key),
+              marksHidden: true,
               ...(hostName ? { pendingPeerName: hostName } : {}),
             };
           }}
