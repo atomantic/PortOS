@@ -134,7 +134,7 @@ describe('BackupTab', () => {
       patchSettingsSlice.mockResolvedValue({});
       await renderTab();
 
-      fireEvent.change(screen.getByLabelText(/Schedule \(cron\)/i), { target: { value: '30 3 * * *' } });
+      fireEvent.change(screen.getByLabelText(/Backup schedule/i), { target: { value: '30 3 * * *' } });
       expect(screen.getByRole('button', { name: /Run Backup Now/i }).disabled).toBe(true);
 
       await act(async () => {

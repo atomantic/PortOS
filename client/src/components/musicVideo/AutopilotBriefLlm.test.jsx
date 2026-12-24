@@ -66,7 +66,7 @@ describe('AutopilotPanel direction LLM (#9545)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Edit brief' }));
     const provider = await providerSelect();
     await waitFor(() => expect(provider).toHaveValue(''));
-    expect(screen.getByRole('option', { name: /Auto — a TUI provider/ })).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: /Auto — an interactive provider/ })).toBeInTheDocument();
 
     fireEvent.change(provider, { target: { value: 'claude-tui' } });
     fireEvent.change(await (await picker()).findByLabelText('Model'), { target: { value: 'sonnet' } });

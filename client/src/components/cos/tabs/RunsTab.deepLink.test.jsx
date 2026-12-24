@@ -215,7 +215,7 @@ describe('RunsTab ?run= deep link', () => {
 
     api.getRuns.mockImplementationOnce(() => new Promise((resolve) => { resolveAll = resolve; }));
     await act(async () => { socket.fire('connect'); });
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'CoS' })); });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Agent Ops' })); });
     expect(await screen.findByText('Showing the newest 1 of 5 runs')).toBeInTheDocument();
 
     await act(async () => { resolveAll({ runs: RUNS, total: 999 }); });
@@ -231,7 +231,7 @@ describe('RunsTab ?run= deep link', () => {
     api.getRuns.mockImplementationOnce(() => new Promise((resolve) => { resolveStale = resolve; }));
     await act(async () => { socket.fire('connect'); });
     api.getRuns.mockResolvedValue({ runs: [RUNS[0]], total: 200 });
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'CoS' })); });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Agent Ops' })); });
     api.getRuns.mockResolvedValue({ runs: RUNS, total: 251 });
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'All' })); });
     expect(await screen.findByText('Showing the newest 2 of 251 runs')).toBeInTheDocument();

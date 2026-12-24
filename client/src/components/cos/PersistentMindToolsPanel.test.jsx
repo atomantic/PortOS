@@ -111,7 +111,7 @@ describe('PersistentMindTools', () => {
       }));
     renderPage();
 
-    const toggle = await screen.findByRole('checkbox', { name: 'Allow mind to queue CoS agent tasks' });
+    const toggle = await screen.findByRole('checkbox', { name: 'Allow mind to queue Agent Ops agent tasks' });
     await user.click(toggle);
 
     await waitFor(() => expect(api.updateCosConfig).toHaveBeenCalledWith(
@@ -241,7 +241,7 @@ describe('PersistentMindTools', () => {
       }));
     renderPage();
 
-    const toggle = await screen.findByRole('checkbox', { name: 'Allow mind to queue CoS agent tasks' });
+    const toggle = await screen.findByRole('checkbox', { name: 'Allow mind to queue Agent Ops agent tasks' });
     await user.click(toggle);
     await waitFor(() => expect(api.getPersistentMindTools).toHaveBeenCalledTimes(2));
     await waitFor(() => expect(toggle).toBeChecked());

@@ -230,7 +230,7 @@ describe('approval affordances', () => {
     );
     await waitFor(() => expect(getCreativeToolCatalog).toHaveBeenCalled());
     expect(screen.getByText(/Budget cap: 0 actions\/day/i)).toBeTruthy();
-    expect(screen.getByLabelText(/stricter of project cap and shared CoS daily cap applies/i)).toBeTruthy();
+    expect(screen.getByLabelText(/stricter of project cap and shared Agent Ops daily cap applies/i)).toBeTruthy();
   });
 
   it('renders an Approve button for a destructive step', async () => {
