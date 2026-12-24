@@ -6,19 +6,11 @@
  */
 
 import { useEffect, useState } from 'react';
-import { barIndex } from '../studio/scoreLanes';
+import { loopBars } from '../studio/scoreLanes';
 import { checkRevision, composerGuidance } from '../studio/composer';
 import useDawSynthCompiler from './useDawSynthCompiler.js';
 
 const NO_DIRECTION = { pass: '', values: {}, locked: [], target: '', scopeLoop: false };
-
-// A Synth lane plays from bar 1, so the timeline loop's seconds are the song's own.
-function loopBars(score, loopRange) {
-  if (!score || !loopRange || loopRange.startSec >= score.seconds) return null;
-  // The loop's edges are computed bar lines, so look just inside them.
-  const at = (seconds) => barIndex(score.barTimes, score.barSeconds, seconds);
-  return [at(loopRange.startSec + 0.001), Math.min(score.bars, at(loopRange.endSec - 0.001) + 1)];
-}
 
 export default function useSynthComposer({ source, loopRange }) {
   const { frameProps, compile } = useDawSynthCompiler();

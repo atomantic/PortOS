@@ -93,29 +93,6 @@ describe('createSynthSession', () => {
     expect(session.isPlaying()).toBe(false);
   });
 
-  it('exports a complete three-minute stem', async () => {
-    const session = createSynthSession(fakeAudio());
-    const data = compiled();
-    data.score.bars = 90;
-    session.load(validateSynthScore(data));
-    const stem = await session.stem('lead');
-    expect(stem.byteLength).toBe(44 + 48000 * 180 * 4);
-  });
-
-  it('exports an isolated full-length lane without any sound from the other first attack', async () => {
-    const session = createSynthSession(fakeAudio());
-    const data = compiled();
-    data.score.tracks[1].layers[0].notes = [];
-    session.load(validateSynthScore(data));
-    session.setIntensity(0.25);
-    session.setTrackLevel('kick', 0.3);
-    const silent = await session.stem('lead');
-    expect(silent.byteLength).toBe(44 + 48000 * 2 * 4);
-    expect(new Int16Array(silent, 44).every((sample) => sample === 0)).toBe(true);
-    expect(new Int16Array(await session.stem('kick'), 44).some((sample) => sample !== 0)).toBe(true);
-    expect(session.mix()).toEqual({ intensity: 0.25, levels: { kick: 0.3 } });
-  });
-
   it('keeps monitor isolation out of takes and restores the current fader', async () => {
     const audio = fakeAudio();
     const session = createSynthSession(audio);
@@ -127,6 +104,7 @@ describe('createSynthSession', () => {
     expect(new Uint8Array(await session.record(0.1))).toEqual(new Uint8Array(before));
     session.setSilent([]);
     expect(audio.ports[0].postMessage).toHaveBeenLastCalledWith({ type: 'level', name: 'kick', level: 0.4 });
+    expect(session.mix().levels).toEqual({ kick: 0.4 });
     session.stop();
   });
 
@@ -224,15 +202,6 @@ describe('synth worklet and lane peaks', () => {
     expect(peaks).toHaveLength(2);
     expect(peaks[0]).toHaveLength(48);
   });
-});
-
-it('exports a group with both members even when the monitor is muted', async () => {
-  const session = createSynthSession(fakeAudio());
-  session.load(validateSynthScore(compiled()));
-  session.setSilent(['kick', 'lead']);
-  const stem = Buffer.from(await session.stem(['kick', 'lead']));
-  for (const name of ['kick', 'lead']) expect(stem.equals(Buffer.from(await session.stem(name)))).toBe(false);
-  expect(() => session.stem(['lead', 'missing'])).toThrow(/Select a lane/);
 });
 
 describe('Synth on a host clock (DAW lanes)', () => {

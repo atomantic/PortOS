@@ -1,9 +1,9 @@
 /**
  * DawMixerDrawer — the console below the timeline: the master strip (level,
  * 3-band EQ, true-peak limiter and a loudness target for bounces) and the mix
- * group buses lanes can route into, and the loudness, true-peak and masking
- * comparison (`TakeComparison`) of the session's output track: the track it
- * was opened from or last bounced to. Lane strips live in the lane headers and
+ * group buses lanes can route into, and the loudness and true-peak comparison
+ * (`TakeComparison`) of the session's output track: the track it was opened
+ * from or last bounced to. Lane strips live in the lane headers and
  * the lane inspector; this drawer holds what is shared between lanes.
  */
 
@@ -84,17 +84,17 @@ export default function DawMixerDrawer({ session, onEdit, controls = null, playi
     <section aria-label="Mixer" className={flush ? '@container' : 'rounded-lg border border-port-border bg-port-card'}>
       {!flush && (
         <button type="button" aria-expanded={open} onClick={() => setOpen(!open)}
-          className="flex min-h-10 w-full items-center justify-between px-3 text-left text-xs font-semibold uppercase tracking-wider text-gray-400 hover:text-white">
+          className="flex min-h-10 w-full items-center justify-between px-3 text-left text-xs font-semibold uppercase tracking-wider text-port-text-muted hover:text-port-text">
           Mixer <span aria-hidden="true">{open ? '−' : '+'}</span>
         </button>
       )}
       {bodyVisible && (
         <div className={flush ? 'grid gap-3 @2xl:grid-cols-2' : 'grid gap-3 border-t border-port-border p-3 @3xl:grid-cols-2'}>
           <div className="space-y-2">
-            <h2 className="text-xs font-semibold text-gray-300">Master</h2>
+            <h2 className="text-xs font-semibold text-port-text">Master</h2>
             <CommitSlider label="Master level" value={master.gainDb} min={-24} max={12} step={0.5} format={signedDb} onCommit={(gainDb) => setMaster({ gainDb })} />
             <EqBands name="Master" eq={master.eq} onCommit={(eq) => setMaster({ eq })} />
-            <div className="flex flex-wrap items-center gap-3 text-xs text-gray-300">
+            <div className="flex flex-wrap items-center gap-3 text-xs text-port-text">
               <label className="flex min-h-9 items-center gap-1.5">
                 <input type="checkbox" checked={master.limiterTruePeak} onChange={(event) => setMaster({ limiterTruePeak: event.target.checked })} />
                 True-peak limiter
@@ -115,11 +115,11 @@ export default function DawMixerDrawer({ session, onEdit, controls = null, playi
                 </label>
               )}
             </div>
-            <p className="text-[11px] text-gray-500">The loudness target is applied when you bounce; playback here is not normalized.</p>
+            <p className="text-[11px] text-port-text-muted">The loudness target is applied when you bounce; playback here is not normalized.</p>
           </div>
           <div className="space-y-2">
             <div className="flex items-center justify-between gap-2">
-              <h2 className="text-xs font-semibold text-gray-300">Mix buses</h2>
+              <h2 className="text-xs font-semibold text-port-text">Mix buses</h2>
               <button type="button" className={GHOST_BTN} disabled={groups.length >= MAX_GROUPS} onClick={addGroup}><Plus className="h-4 w-4" /> Bus</button>
             </div>
             {groups.length ? (
@@ -128,13 +128,13 @@ export default function DawMixerDrawer({ session, onEdit, controls = null, playi
                   <GroupStrip key={group.id} group={group} onChange={(fields) => setGroup(group.id, fields)} onRemove={() => removeGroup(group.id)} />
                 ))}
               </ul>
-            ) : <p className="text-xs text-gray-500">No buses. Add one, then route lanes to it from their headers.</p>}
+            ) : <p className="text-xs text-port-text-muted">No buses. Add one, then route lanes to it from their headers.</p>}
           </div>
           <div className="space-y-2 @3xl:col-span-2">
-            <h2 className="text-xs font-semibold text-gray-300">Output track</h2>
+            <h2 className="text-xs font-semibold text-port-text">Output track</h2>
             {session.trackId ? (
               <TakeComparison key={session.trackId} trackId={session.trackId} controls={controls} transportPlaying={playing} />
-            ) : <p className="text-xs text-gray-500">Bounce to a track to compare its takes here at matched loudness.</p>}
+            ) : <p className="text-xs text-port-text-muted">Bounce to a track to compare its takes here at matched loudness.</p>}
           </div>
         </div>
       )}

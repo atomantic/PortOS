@@ -183,7 +183,7 @@ function LaneInspector({ session, lane, synthTrack, live, studio, onEdit, onPlac
           </label>
           <select
             id={`daw-lane-${lane.id}-duck`}
-            className="w-full rounded border border-port-border bg-port-bg px-2 py-1 text-xs text-white"
+            className="w-full rounded border border-port-border bg-port-bg px-2 py-1 text-xs text-port-text"
             value={lane.duckByLaneId ?? ''}
             onChange={(event) => change(event.target.value ? { duckByLaneId: event.target.value, duckAmount: lane.duckAmount || 0.5 } : { duckByLaneId: null, duckAmount: 0 })}
           >
@@ -209,6 +209,7 @@ function LaneInspector({ session, lane, synthTrack, live, studio, onEdit, onPlac
           lane={lane}
           live={live}
           focusTrack={synthTrack}
+          loopRange={session.loopRange}
           maxLength={DAW_SYNTH_SOURCE_MAX}
           onChange={(synthSource) => change({ synthSource })}
           {...studio}
@@ -437,7 +438,7 @@ export default function DawWorkspace({ sessionId, initialPanel = null }) {
     id: 'synth',
     label: 'PortOS Synth',
     render: ({ busy, add }) => (
-      <div className="space-y-2 text-sm text-gray-300">
+      <div className="space-y-2 text-sm text-port-text">
         <p>A PortOS Synth song written as code, expanded into all its tracks on the session clock at {session?.bpm ?? 120} BPM.</p>
         <button
           type="button"
@@ -453,7 +454,7 @@ export default function DawWorkspace({ sessionId, initialPanel = null }) {
     id: 'tonejs',
     label: 'Tone.js',
     render: ({ busy, add }) => (
-      <div className="space-y-2 text-sm text-gray-300">
+      <div className="space-y-2 text-sm text-port-text">
         <p>Tone.js Web Audio code edited, auditioned, and recorded to the timeline inside the DAW Code panel.</p>
         <button
           type="button"
@@ -469,7 +470,7 @@ export default function DawWorkspace({ sessionId, initialPanel = null }) {
     id: 'supercollider',
     label: 'SuperCollider',
     render: ({ busy, add }) => (
-      <div className="space-y-2 text-sm text-gray-300">
+      <div className="space-y-2 text-sm text-port-text">
         <p>SuperCollider code rendered in the contained runtime at the session tempo.</p>
         <button
           type="button"
@@ -485,7 +486,7 @@ export default function DawWorkspace({ sessionId, initialPanel = null }) {
     id: 'strudel',
     label: 'Strudel',
     render: ({ busy, add }) => (
-      <div className="space-y-2 text-sm text-gray-300">
+      <div className="space-y-2 text-sm text-port-text">
         <p>Strudel live-coding patterns edited, auditioned, and recorded to the timeline inside the DAW Code panel.</p>
         <button
           type="button"
@@ -501,7 +502,7 @@ export default function DawWorkspace({ sessionId, initialPanel = null }) {
     id: 'ai',
     label: 'AI generator',
     render: ({ busy, add }) => (
-      <div className="space-y-2 text-sm text-gray-300">
+      <div className="space-y-2 text-sm text-port-text">
         <p>Generate audio with a local music model; every generation is kept as a swappable take.</p>
         <button
           type="button"
@@ -556,7 +557,7 @@ export default function DawWorkspace({ sessionId, initialPanel = null }) {
 
   if (daw.load.status === 'missing') {
     return (
-      <div className="p-6 text-sm text-gray-300">
+      <div className="p-6 text-sm text-port-text">
         This DAW project no longer exists.{' '}
         <button type="button" className="text-port-accent hover:underline" onClick={() => navigate('/music/daw')}>
           Back to DAW
@@ -567,7 +568,7 @@ export default function DawWorkspace({ sessionId, initialPanel = null }) {
   if (daw.load.status === 'error') {
     return <LoadFailedState title="Could not load the DAW project" hint={daw.load.error} onRetry={daw.reload} />;
   }
-  if (!session) return <p role="status" className="p-6 text-sm text-gray-400">Loading project…</p>;
+  if (!session) return <p role="status" className="p-6 text-sm text-port-text-muted">Loading project…</p>;
 
   const setField = (fields) => edit((current) => ({ ...current, ...fields }));
   const prefix = `daw-${session.id}`;
@@ -753,7 +754,7 @@ export default function DawWorkspace({ sessionId, initialPanel = null }) {
           <span className="pb-1 text-xs text-port-text-muted">/</span>
           <div className="w-12">
             <label htmlFor={`${prefix}-unit`} className="sr-only">Beat unit</label>
-            <select id={`${prefix}-unit`} className="w-full rounded border border-port-border bg-port-bg px-1 py-1 text-xs text-white" value={session.timeSignature[1]}
+            <select id={`${prefix}-unit`} className="w-full rounded border border-port-border bg-port-bg px-1 py-1 text-xs text-port-text" value={session.timeSignature[1]}
               onChange={(event) => setField({ timeSignature: [session.timeSignature[0], Number(event.target.value)] })}>
               {DENOMINATORS.map((unit) => <option key={unit} value={unit}>{unit}</option>)}
             </select>
@@ -763,7 +764,7 @@ export default function DawWorkspace({ sessionId, initialPanel = null }) {
         <CommitNumber id={`${prefix}-bars`} label="Bars" integer value={session.bars} min={1} max={2048} onCommit={(bars) => setField({ bars })} className="w-14" />
         <div className="w-24">
           <label htmlFor={`${prefix}-snap`} className="mb-0.5 block text-[10px] uppercase tracking-wider text-port-text-muted">Snap</label>
-          <select id={`${prefix}-snap`} className="w-full rounded border border-port-border bg-port-bg px-1.5 py-1 text-xs text-white" value={snap} onChange={(event) => setSnap(event.target.value)}>
+          <select id={`${prefix}-snap`} className="w-full rounded border border-port-border bg-port-bg px-1.5 py-1 text-xs text-port-text" value={snap} onChange={(event) => setSnap(event.target.value)}>
             {SNAP_MODES.map((mode) => <option key={mode.id} value={mode.id}>{mode.label}</option>)}
           </select>
         </div>

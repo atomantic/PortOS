@@ -16,7 +16,7 @@ let lastId = 0;
 const row = (section) => ({ ...section, id: ++lastId });
 const plain = ({ id: _, ...section }) => section;
 
-export default function SectionEditor({ source, original, score, loop, onChange, disabled, blocked = false }) {
+export default function SectionEditor({ source, original, score, loop, onChange, blocked = false }) {
   const data = readStudio(source);
   const create = (from, to, name) => ({ name, from, to, bpm: original.bpm, endBpm: original.bpm, beats: original.beats });
   const stored = () => (data.sections ?? [create(0, original.bars, 'Theme')]).map(row);
@@ -61,7 +61,7 @@ export default function SectionEditor({ source, original, score, loop, onChange,
   return (
     <details className="rounded border border-port-border p-2 text-xs">
       <summary className="cursor-pointer">Sections · {score.bars} bars · tempo and meter</summary>
-      <fieldset disabled={disabled} className="mt-2 min-w-0 space-y-2">
+      <fieldset className="mt-2 min-w-0 space-y-2">
         <p>Use source bars 1–{original.bars}. Each section plays its note starts, stretches the pattern to the new meter and changes tempo once per bar.</p>
         {sections.map((section, index) => (
           <div key={section.id} role="group" aria-label={`Section ${index + 1}: ${section.name}`} className="space-y-2 border-t border-port-border pt-2">
