@@ -297,5 +297,7 @@ export function renderMusicTasteRecipePrompt(recipe) {
     ? `${anchor.name}${anchor.artist ? ` by ${anchor.artist}` : ''}`
     : anchor.name).join(', ');
   const context = safe.statedContext ? ` Stated music preference signal: ${safe.statedContext}` : '';
-  return `Digital Twin music recipe (source ${safe.sourceVersion}, hash ${safe.sourceHash}): use these liked listening anchors as high-level inspiration only: ${anchors || 'none'}. Exploration level: ${safe.explorationPercent}% (${safe.explorationDirection}).${context} Create an original work; do not reproduce source tracks, lyrics, melodies, or impersonate named artists.`;
+  // The last entry of a list must not run into the next sentence.
+  const gap = /\n- [^\n]*$/.test(context) ? '\n\n' : ' ';
+  return `Digital Twin music recipe (source ${safe.sourceVersion}, hash ${safe.sourceHash}): use these liked listening anchors as high-level inspiration only: ${anchors || 'none'}. Exploration level: ${safe.explorationPercent}% (${safe.explorationDirection}).${context}${gap}Create an original work; do not reproduce source tracks, lyrics, melodies, or impersonate named artists.`;
 }
