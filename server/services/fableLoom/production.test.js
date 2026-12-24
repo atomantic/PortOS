@@ -40,7 +40,7 @@ const queueMocks = vi.hoisted(() => {
       for (const handler of listeners.get(event) || []) handler(payload);
     },
   };
-  return { enqueueJob: vi.fn(), cancelJob: vi.fn(), mediaJobEvents };
+  return { enqueueJob: vi.fn(), cancelJob: vi.fn(), listJobs: () => [], mediaJobEvents };
 });
 const settingsMocks = vi.hoisted(() => ({ getSettings: vi.fn() }));
 const mediaModelMocks = vi.hoisted(() => ({

@@ -7,6 +7,10 @@ import { RENDER_TARGET } from '../../lib/renderTargets.js';
 import { assertVideoBackendUsable } from '../videoGen/backendPin.js';
 import { defaultVideoModelId } from '../videoGen/local.js';
 import { VIDEO_GEN_MODE, VIDEO_GEN_MODES, defaultVideoMode } from '../videoGen/modes.js';
+import { listJobs } from '../mediaJobQueue/index.js';
+import { fableLoomSceneImagesAttached } from '../fableLoomSceneImageHook.js';
+import { fableLoomSceneVideosAttached } from '../fableLoomSceneVideoHook.js';
+import { productionAssetId } from '../../lib/fableLoom/fableLoomProduction.js';
 import { compileFableLoomVisualRequest } from './visualConditioning.js';
 import { getLoom } from './records.js';
 
@@ -80,8 +84,24 @@ export function productionTag(run, asset) {
   return tag;
 }
 
+/**
+ * The images and clips of an episode that a queued or running media job already makes, as
+ * `Map(asset id → job id)`. The queue outlives a restart and the batch records do not, and scene buttons
+ * use the same queue, so this is the only full list of what must not be queued again.
+ */
+export const liveProductionJobs = ({ loomId, episodeId }) => new Map(listJobs()
+  .filter(({ kind, status, params }) => ['image', 'video'].includes(kind) && ['queued', 'running'].includes(status)
+    && params?.fableLoom?.loomId === loomId && params.fableLoom.episodeId === episodeId)
+  .map(({ id, kind, params: { fableLoom: tag } }) => [
+    productionAssetId({ ...tag, role: kind === 'image' ? 'image' : tag.role || 'entry' }), id,
+  ]));
+
+/** Resolves once every finished render is on its scene, so a story read next has them all. */
+export const finishedRendersSaved = () => Promise.all([fableLoomSceneImagesAttached(), fableLoomSceneVideosAttached()]);
+
 /** The story as it is now. An image this run made stands in only where the scene still has none. */
 export async function loadRunLoom(run) {
+  await finishedRendersSaved();
   const loom = await getLoom(run.loomId);
   if (!loom) throw new ServerError('Loom not found', { status: 404, code: 'NOT_FOUND' });
   const outputByNode = new Map(run.assets
