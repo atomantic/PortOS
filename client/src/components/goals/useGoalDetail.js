@@ -45,6 +45,7 @@ import useUserTimezone from '../../hooks/useUserTimezone.js';
 import toast from '../ui/Toast';
 import { plural } from '../../lib/formatters';
 import { todayKeyInTimezone } from '../../lib/timezone.js';
+import { toUserDayKey } from '../../../../server/lib/activeDays.js';
 import { comingTimeBlocks } from '../../../../server/lib/digitalTwin/goalTimeBlocks.js';
 import { CHECK_IN_STATUS_CONFIG, MAX_TAGS, MAX_TAG_LENGTH } from './goalConstants';
 import useDefaultModel, { defaultModelSelection } from '../../hooks/useDefaultModel';
@@ -246,7 +247,8 @@ export function useGoalDetail({ goal: treeGoal, allGoals, onClose, onRefresh }) 
       // Stamp a stable client key so the reorderable/editable proposal list keys
       // on identity, not array index (index keys mis-associate controlled-input
       // state across a swap). `_key` is stripped by the accept Zod schema.
-      setProposedDecomposition(milestones.map((m, i) => ({ ...m, _key: `prop-${i}` })));
+      // A date the model wrote wrong shows as an empty field, so it is saved as what the field shows: no date.
+      setProposedDecomposition(milestones.map((m, i) => ({ ...m, targetDate: toUserDayKey(m.targetDate, 'UTC') ?? '', _key: `prop-${i}` })));
       setResultStatus(`${plural(milestones.length, 'milestone')} proposed`);
     } catch {
       // Deliberately swallowed — see the single-layer note above.
@@ -257,7 +259,9 @@ export function useGoalDetail({ goal: treeGoal, allGoals, onClose, onRefresh }) 
 
   const handleAcceptDecomposition = async () => {
     if (!proposedDecomposition?.length) return;
-    const ok = await runGoalUpdate('accept-decomposition', () => acceptGoalDecomposition(goal.id, proposedDecomposition));
+    const ok = await runGoalUpdate('accept-decomposition', () => acceptGoalDecomposition(
+      goal.id, proposedDecomposition.map(m => ({ ...m, targetDate: m.targetDate || null }))
+    ));
     if (!ok) return;
     setProposedDecomposition(null);
   };

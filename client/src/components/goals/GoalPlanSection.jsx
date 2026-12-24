@@ -233,6 +233,17 @@ export default function GoalPlanSection({
                         aria-label={`Milestone ${idx + 1} description`}
                         className="w-full bg-port-card border border-port-border rounded px-2 py-0.5 text-xs text-gray-400 mt-0.5"
                       />
+                      <input
+                        type="date"
+                        value={ms.targetDate}
+                        onChange={e => {
+                          const next = [...proposedDecomposition];
+                          next[idx] = { ...next[idx], targetDate: e.target.value };
+                          setProposedDecomposition(next);
+                        }}
+                        aria-label={`Milestone ${idx + 1} target date`}
+                        className="min-w-0 max-w-full bg-port-card border border-port-border rounded px-1 py-0.5 text-[10px] text-port-text mt-1"
+                      />
                     </div>
                     <button
                       onClick={() => setProposedDecomposition(proposedDecomposition.filter((_, i) => i !== idx).map((m, i) => ({ ...m, order: i })))}

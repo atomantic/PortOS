@@ -494,7 +494,7 @@ describe('useGoalDetail handleDecompose', () => {
     await act(async () => { await result.current.handleDecompose(); });
 
     expect(decomposeGoal).toHaveBeenCalledWith(GOAL.id, {});
-    expect(result.current.proposedDecomposition).toEqual([{ title: 'Milestone 1', order: 0, _key: 'prop-0' }]);
+    expect(result.current.proposedDecomposition).toEqual([{ title: 'Milestone 1', order: 0, targetDate: '', _key: 'prop-0' }]);
     expect(result.current.decomposing).toBe(false);
   });
 
