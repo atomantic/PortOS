@@ -24,7 +24,7 @@ vi.mock('../../../services/apiDaw.js', () => ({
   listDawSessions: vi.fn(async () => []),
   listDawProjects: vi.fn(async () => ({ sessions: await listDawSessions(), library: [] })),
   openDawTrackProject: vi.fn(), getDawSession: vi.fn(), createDawSession: vi.fn(), patchDawSession: vi.fn(),
-  deleteDawSession: vi.fn(), exportDawBundle: vi.fn(), importDawBundle: vi.fn(), importDawTrack: vi.fn(), bounceDawSession: vi.fn(), cancelDawBounce: vi.fn(),
+  deleteDawSession: vi.fn(), importDawBundle: vi.fn(), importDawTrack: vi.fn(), bounceDawSession: vi.fn(), cancelDawBounce: vi.fn(),
   dawBounceEventsUrl: (jobId) => `/api/daw/bounces/${jobId}/events`,
 }));
 vi.mock('../../../lib/downloadBlob.js', () => ({ downloadBlob: vi.fn() }));

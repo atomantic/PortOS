@@ -255,6 +255,17 @@ describe('Made on or before (#26668)', () => {
     await waitFor(() => expect(lastFilters()).toMatchObject({ before }));
   });
 
+  it('takes a typed date when it is complete', async () => {
+    openTracked('/media/history?until=2025-11-02');
+    await screen.findByRole('button', { name: 'Picture 0' });
+    fireEvent.change(field(), { target: { value: '0002-11-20' } });
+    expect(field()).toHaveValue('0002-11-20');
+    expect(currentLocation().searchParams.get('until')).toBe('2025-11-02');
+    fireEvent.change(field(), { target: { value: '2026-11-20' } });
+    expect(currentLocation().searchParams.get('until')).toBe('2026-11-20');
+    await waitFor(() => expect(lastFilters()).toMatchObject({ before: new Date(2026, 10, 21).toISOString() }));
+  });
+
   it.each(['2026-02-31', 'yesterday', '0202-01-01x'])('ignores %s, which is no day', async (until) => {
     open(`/media/history?until=${until}`);
     await screen.findByRole('button', { name: 'Picture 0' });

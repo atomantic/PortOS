@@ -88,8 +88,21 @@ describe('ReviewTab', () => {
     await waitFor(() => expect(screen.getByLabelText('Review date').value).toBe('2026-01-05'));
     expect(screen.getByTestId('location-search').textContent).toBe('?reviewDate=2026-01-05');
 
+    // A typed date replaces the one in the address when it is complete, so Back skips the days on the way to it.
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    const field = screen.getByLabelText('Review date');
+    fireEvent.change(field, { target: { value: '0002-11-20' } });
+    expect(field.value).toBe('0002-11-20');
+    expect(screen.getByTestId('location-search').textContent).toBe('?reviewDate=2026-01-06');
+    fireEvent.change(field, { target: { value: '2025-11-20' } });
+    await waitFor(() => expect(screen.getByTestId('location-search').textContent).toBe('?reviewDate=2025-11-20'));
+    fireEvent.blur(field);
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+    await waitFor(() => expect(field.value).toBe('2026-01-05'));
+
     // Clearing the native date input falls back to today without requesting /calendar/review/ or breaking Previous/Next.
-    fireEvent.change(screen.getByLabelText('Review date'), { target: { value: '' } });
+    fireEvent.change(field, { target: { value: '' } });
+    fireEvent.blur(field);
     await waitFor(() => expect(screen.getByLabelText('Review date').value).toBe('2026-01-10'));
     expect(screen.getByTestId('location-search').textContent).toBe('');
     expect(getDailyReview).not.toHaveBeenCalledWith('', expect.anything(), expect.anything());

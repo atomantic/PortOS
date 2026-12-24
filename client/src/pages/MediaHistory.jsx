@@ -19,6 +19,7 @@ import { comparablePair } from '../lib/mediaSettingsDiff';
 import FilePickerButton from '../components/ui/FilePickerButton';
 import Banner from '../components/ui/Banner';
 import SearchField from '../components/ui/SearchField';
+import UrlDateInput from '../components/ui/UrlDateInput';
 import useUrlParams from '../hooks/useUrlParams';
 import { UPLOAD_IMAGE_ACCEPT, validateImageFile } from '../lib/fileUpload';
 import PageSkeleton from '../components/ui/PageSkeleton';
@@ -535,11 +536,10 @@ export default function MediaHistory() {
           </select>
           <label htmlFor={untilId} className="flex min-h-[44px] pointer-fine:sm:min-h-0 items-center gap-1.5 text-port-text-muted">
             Made on or before
-            <input
+            <UrlDateInput
               id={untilId}
-              type="date"
               value={until}
-              onChange={event => setFilters({ until: event.target.value })}
+              onCommit={value => setFilters({ until: value })}
               className="min-h-[44px] pointer-fine:sm:min-h-0 rounded-lg border border-port-border bg-port-card px-2.5 py-1 text-port-text"
             />
           </label>

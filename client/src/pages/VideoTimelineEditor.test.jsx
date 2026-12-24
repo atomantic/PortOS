@@ -1486,7 +1486,7 @@ describe('paged Clips library', () => {
 
     api.catalog = [];
     fireEvent.click(library.getByRole('tab', { name: 'Clips' }));
-    expect(await library.findByText('No clips in “First film”.')).toBeInTheDocument();
+    expect(await library.findByText(/“First film” holds only finished cuts or hidden videos/)).toBeInTheDocument();
     fireEvent.change(library.getByRole('textbox', { name: 'Search clips' }), { target: { value: 'Ocean' } });
     expect(await library.findByText('No clips match your search in “First film”.')).toBeInTheDocument();
     api.catalog = null;

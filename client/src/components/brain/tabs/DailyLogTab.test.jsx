@@ -228,6 +228,17 @@ describe('DailyLogTab deep linking', () => {
     expect(editor().value).toBe('old day');
   });
 
+  it('opens a typed day when its date is complete', async () => {
+    await renderTab();
+    const field = screen.getByLabelText('Log date');
+    fireEvent.change(field, { target: { value: '0002-07-16' } });
+    expect(field).toHaveValue('0002-07-16');
+    expect(api.getDailyLog).not.toHaveBeenCalledWith('0002-07-16', expect.anything());
+    expect(editor().value).toBe('existing');
+    await act(async () => { fireEvent.change(field, { target: { value: YESTERDAY } }); });
+    expect(editor().value).toBe('old day');
+  });
+
   it('ignores a malformed ?date= param and falls back to today', async () => {
     await renderTab(['/?date=not-a-date']);
     expect(editor().value).toBe('existing');

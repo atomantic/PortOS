@@ -3,6 +3,7 @@ import { useParams, useNavigate, useSearchParams } from '../lib/router/index.js'
 import { CalendarClock, ChevronLeft, ChevronRight, Download } from '../components/icons';
 import PageSkeleton from '../components/ui/PageSkeleton';
 import LoadFailedState from '../components/ui/LoadFailedState';
+import UrlDateInput from '../components/ui/UrlDateInput';
 import PageHeader from '../components/PageHeader';
 import TimelineImportPanels, { IMPORT_SOURCE_COUNT } from '../components/timeline/TimelineImportPanels';
 import TimelineEventRow from '../components/timeline/TimelineEventRow';
@@ -146,9 +147,9 @@ export default function Timeline() {
   // reconnect and tab-show catch up on events missed while away.
   const refreshToday = () => { if (date === today) void mergeFirst(); };
   useSocketEvent('timeline:changed', refreshToday, { reconcile: refreshToday });
-  const goto = (target) => {
+  const goto = (target, options) => {
     const query = searchParams.toString();
-    navigate(`${target === today ? '/timeline' : `/timeline/${target}`}${query ? `?${query}` : ''}`);
+    navigate(`${target === today ? '/timeline' : `/timeline/${target}`}${query ? `?${query}` : ''}`, options);
   };
 
   const counts = day?.counts || { total: 0, bySource: {} };
@@ -180,11 +181,10 @@ export default function Timeline() {
               >
                 <ChevronLeft size={16} />
               </button>
-              <input
-                type="date"
+              <UrlDateInput
                 value={date}
                 max={today}
-                onChange={(e) => e.target.value && goto(e.target.value)}
+                onCommit={(value) => value && goto(value, { replace: true })}
                 className="rounded border border-port-border bg-port-card px-2 py-1.5 text-sm text-gray-100"
                 aria-label="Select day"
               />

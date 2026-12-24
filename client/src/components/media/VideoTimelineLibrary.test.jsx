@@ -17,7 +17,7 @@ const takes = [
   { id: 'take-2', filename: 'take-2.mp4', prompt: 'A ferry leaves', thumbnail: 'take-2.jpg', createdAt: '2026-01-02T03:09:00.000Z' },
 ];
 
-function renderLibrary({ tab = 'audio' } = {}) {
+function renderLibrary({ tab = 'audio', items = tab === 'clips' ? takes : [], collections = [], collectionId = '' } = {}) {
   const addBed = vi.fn();
   const addClip = vi.fn();
   const playersRef = { current: { stopCut: vi.fn() } };
@@ -32,15 +32,15 @@ function renderLibrary({ tab = 'audio' } = {}) {
         library={{
           libraryTab,
           setLibraryTab,
-          collections: [],
-          collectionId: '',
+          collections,
+          collectionId,
           addBed,
           addClip,
           musicTracks: tracks,
           usedClipIds: new Set(),
           clipQuery,
           setClipQuery,
-          clips: { items: tab === 'clips' ? takes.map((data) => ({ kind: 'video', data })) : [] },
+          clips: { items: items.map((data) => ({ kind: 'video', data })) },
           imageQuery: '',
           stills: { items: [] },
           musicStatus: { loadFailure: null, pending: false },
@@ -160,6 +160,14 @@ describe('Timeline audio library', () => {
 
     fireEvent.change(screen.getByLabelText('Search audio'), { target: { value: 'nothing-here' } });
     expect(screen.getByText('No audio matches your search.')).toBeVisible();
+  });
+
+  it('says why a collection with videos lists no clips', () => {
+    const counts = { video: 1, image: 0 };
+    renderLibrary({ tab: 'clips', items: [], collections: [{ id: 'cuts', name: 'Harbor film', counts }], collectionId: 'cuts' });
+    expect(screen.getByText(/“Harbor film” holds only finished cuts or hidden videos/)).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Search clips'), { target: { value: 'ferry' } });
+    expect(screen.getByText(/No clips match your search in “Harbor film”/)).toBeInTheDocument();
   });
 
   it('never shows the empty-gallery copy while stills load or fail', () => {
