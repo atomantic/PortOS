@@ -4,6 +4,7 @@ import { subscribeSocketEvent, subscribeSocketReconcile } from '../hooks/useSock
 import toast from '../components/ui/Toast';
 import socket from '../services/socket';
 import { getMusicVideoProject } from '../services/apiMusicVideo.js';
+import { keepTypedFields } from '../components/musicVideo/typedProjectFields.js';
 import { applyMusicVideoEdit } from '../../../server/lib/musicVideo/musicVideoEditResult.js';
 
 // Shot fields typed locally and not yet saved keep their text over an incoming scene list.
@@ -73,7 +74,7 @@ export default function useOpenMusicVideoProject({ selectedId, selectedProject, 
     const withSpend = (prev) => (next.renderSpend || !prev?.renderSpend ? next : { ...next, renderSpend: prev.renderSpend });
     setSelectedProject((prev) => {
       if (prev?.id !== next.id || !acceptIncoming(next, 'push', prev)) return prev;
-      const merged = withSpend(prev);
+      const merged = keepTypedFields(prev, withSpend(prev));
       if (!merged.scenes) return merged;
       return { ...merged, scenes: preserveUnsavedScenes(prev, merged, unsavedSceneFields.current).scenes };
     });
@@ -93,7 +94,7 @@ export default function useOpenMusicVideoProject({ selectedId, selectedProject, 
       }
       const merged = preserveUnsavedScenes(prev, fresh, unsavedSceneFields.current);
       if (merged.conflict) conflict = true;
-      return { ...fresh, scenes: merged.scenes };
+      return { ...keepTypedFields(prev, fresh), scenes: merged.scenes };
     }));
     if (stale) return null;
     noteApplied(fresh.id, fresh.updatedAt);
@@ -128,7 +129,7 @@ export default function useOpenMusicVideoProject({ selectedId, selectedProject, 
       if (prev?.id !== projectId) return prev;
       const next = applyMusicVideoEdit(prev, edit, { keep: unsavedSceneFields.current });
       if (!next) refused = true;
-      return next || prev;
+      return next ? keepTypedFields(prev, next) : prev;
     }));
     if (refused) { void reloadOpenProject(projectId); return; }
     if (edit.updatedAt) summaries.setItems((prev) => prev.map((p) => (p.id === projectId ? { ...p, updatedAt: edit.updatedAt } : p)));

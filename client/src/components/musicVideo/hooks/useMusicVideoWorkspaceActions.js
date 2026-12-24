@@ -1,6 +1,7 @@
 import { useState, useRef } from 'react';
 import toast from '../../ui/Toast';
 import { updateMusicVideoProject } from '../../../services/apiMusicVideo.js';
+import { settleTypedFields, typeProjectFields } from '../typedProjectFields.js';
 import { ownWrite } from '../../../services/socketWriteOrigin.js';
 
 export default function useMusicVideoWorkspaceActions({
@@ -12,7 +13,7 @@ export default function useMusicVideoWorkspaceActions({
   // older snapshot of the list overwrite a newer one. Several steps edit these fields.
   const [compositionSavePending, setCompositionSavePending] = useState(0);
   const timedTextSaveChain = useRef(Promise.resolve());
-  const editProjectLocal = (patch) => patchProject(selected.id, patch);
+  const editProjectLocal = (patch) => patchProject(selected.id, (project) => typeProjectFields(project, patch));
   // One project save from this tab, sent with its origin and asking for the edit result (`send(options)` gets
   // both): a reply with one patches the board and its own change broadcast is skipped, so the
   // save costs one request. A reply with `edit: null` wrote nothing. A take decision that started
@@ -33,7 +34,10 @@ export default function useMusicVideoWorkspaceActions({
     const projectId = selected.id;
     setCompositionSavePending((count) => count + 1);
     timedTextSaveChain.current = timedTextSaveChain.current
-      .then(() => saveOwnEdit(projectId, (options) => updateMusicVideoProject(projectId, patch, options)))
+      .then(() => saveOwnEdit(projectId, (options) => updateMusicVideoProject(projectId, patch, options).then((reply) => {
+        patchProject(projectId, (project) => settleTypedFields(project, patch));
+        return reply;
+      })))
       .catch((err) => { toast.error(err?.message || 'Failed to save changes'); return false; })
       .finally(() => setCompositionSavePending((count) => count - 1));
     return timedTextSaveChain.current;
