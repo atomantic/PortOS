@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import useRecordForm from './useRecordForm';
 import toast from '../ui/Toast';
 import { useAsyncAction } from '../../hooks/useAsyncAction';
 import { useConfirmDelete } from '../../hooks/useConfirmDelete';
@@ -19,52 +20,45 @@ const rowToPatch = ({ targetNodeId, intent, triggersText, description }) => ({
   description: description || '',
 });
 
+const toForm = (node) => ({
+  title: node.title || '',
+  shot: node.shot || null,
+  prose: node.prose || '',
+  imagePrompt: node.imagePrompt || '',
+  videoPrompt: node.videoPrompt || '',
+  cameraMovement: node.cameraMovement || '',
+  visualCanon: node.visualCanon ? {
+    ...node.visualCanon,
+    characterAppearances: [...(node.visualCanon.characterAppearances || [])],
+    objectIds: [...(node.visualCanon.objectIds || [])],
+  } : null,
+  playbackMode: node.playbackMode || 'decision',
+  audienceConnection: node.audienceConnection || 'disconnected',
+  protagonistPresence: node.protagonistPresence || null,
+  interactionWindow: node.interactionWindow || {
+    enabled: false,
+    protagonistCharacterId: null,
+    protagonistPresence: 'offscreen',
+    audioTarget: 'host',
+    ambientDuckDb: -8,
+    holdLoopRotation: 'deterministic',
+  },
+  isEnding: !!node.isEnding,
+  endingLabel: node.endingLabel || '',
+  transitions: (node.transitions || []).map(toRow),
+});
+
 export default function useLoomNodeMutations({
   loom, episode, node, onLoomUpdate, onClearSelection, onGenerateImage, onGenerateVideo,
   onAutomateFalVideo,
 }) {
-  const [form, setForm] = useState(null);
+  const [form, setForm, settle] = useRecordForm(node.id, toForm(node));
   const [referenceCharacterId, setReferenceCharacterId] = useState(null);
   // In-flight blur-saves; the AI buttons (which read server-side state) stay
   // disabled until every pending save settles.
   const [pendingSaves, setPendingSaves] = useState(0);
   const [addingPath, setAddingPath] = useState(false);
   const del = useConfirmDelete();
-
-  // Sync from the record on scene switch ONLY (the parent keys this component
-  // by node.id, so this is effectively the mount). Re-syncing on every server
-  // echo would clobber typing in a sibling field while a blur-save round-trips.
-  // Server-side additions that arrive mid-edit (AI branch) are folded in
-  // explicitly where they happen.
-  useEffect(() => {
-    setForm({
-      title: node.title || '',
-      shot: node.shot || null,
-      prose: node.prose || '',
-      imagePrompt: node.imagePrompt || '',
-      videoPrompt: node.videoPrompt || '',
-      cameraMovement: node.cameraMovement || '',
-      visualCanon: node.visualCanon ? {
-        ...node.visualCanon,
-        characterAppearances: [...(node.visualCanon.characterAppearances || [])],
-        objectIds: [...(node.visualCanon.objectIds || [])],
-      } : null,
-      playbackMode: node.playbackMode || 'decision',
-      audienceConnection: node.audienceConnection || 'disconnected',
-      protagonistPresence: node.protagonistPresence || null,
-      interactionWindow: node.interactionWindow || {
-        enabled: false,
-        protagonistCharacterId: null,
-        protagonistPresence: 'offscreen',
-        audioTarget: 'host',
-        ambientDuckDb: -8,
-        holdLoopRotation: 'deterministic',
-      },
-      isEnding: !!node.isEnding,
-      endingLabel: node.endingLabel || '',
-      transitions: (node.transitions || []).map(toRow),
-    });
-  }, [node.id]);
 
   // A replacement still invalidates approval even when the scene stays selected.
   const storyboardImageApproved = node.visualCanon?.storyboardImageApproved === true;
@@ -94,9 +88,17 @@ export default function useLoomNodeMutations({
     return result;
   };
 
+  const settleFrom = (sent, updated) => {
+    const saved = updated?.episodes?.find((e) => e.id === episode.id)?.nodes?.find((n) => n.id === node.id);
+    if (saved) settle(sent, toForm(saved));
+  };
+
   const patchNode = async (patch) => {
     const updated = await runSave(() => updateLoomNode(loom.id, episode.id, node.id, patch, { silent: true }));
-    if (updated) onLoomUpdate(updated);
+    if (updated) {
+      settleFrom(patch, updated);
+      onLoomUpdate(updated);
+    }
     return updated;
   };
 
@@ -121,11 +123,18 @@ export default function useLoomNodeMutations({
     const patch = rowToPatch(row);
     // No record row to compare against means the panel is ahead of the loom in
     // state, NOT that nothing changed — save rather than silently drop the edit.
-    if (saved && JSON.stringify(patch) === JSON.stringify(rowToPatch(toRow(saved)))) return;
+    if (saved && JSON.stringify(patch) === JSON.stringify(rowToPatch(toRow(saved)))) {
+      // Same path, typed differently: show the stored text so the row follows the record again.
+      settle({ transitions: [row] }, toForm(node));
+      return;
+    }
     const updated = await runSave(
       () => updateLoomTransition(loom.id, episode.id, node.id, row.id, patch, { silent: true }),
     );
-    if (updated) onLoomUpdate(updated);
+    if (updated) {
+      settleFrom({ transitions: [row] }, updated);
+      onLoomUpdate(updated);
+    }
   };
 
   // The save fires OUTSIDE the setState updater — StrictMode runs updaters
@@ -161,24 +170,16 @@ export default function useLoomNodeMutations({
     );
     setAddingPath(false);
     if (!result?.transition) return;
-    setForm((prev) => ({ ...prev, transitions: [...prev.transitions, toRow(result.transition)] }));
+    // The form may already hold the row if another save's response carried it here first.
+    setForm((prev) => (prev.transitions.some((t) => t.id === result.transition.id)
+      ? prev
+      : { ...prev, transitions: [...prev.transitions, toRow(result.transition)] }));
     onLoomUpdate(result.loom);
   };
 
   const [runBranch, branching] = useAsyncAction(async () => {
     const result = await branchLoomNode(loom.id, episode.id, node.id, { branchCount: 2 }, { silent: true });
     onLoomUpdate(result.loom);
-    // The AI writes new paths straight onto the record; this panel is keyed by
-    // node.id so it never remounts to pick them up.
-    const wovenNode = result.loom?.episodes.find((e) => e.id === episode.id)
-      ?.nodes.find((n) => n.id === node.id);
-    if (wovenNode) {
-      setForm((prev) => ({
-        ...prev,
-        playbackMode: wovenNode.playbackMode || 'decision',
-        transitions: (wovenNode.transitions || []).map(toRow),
-      }));
-    }
     toast.success('New branches woven');
   }, { errorMessage: 'Branching failed' });
 

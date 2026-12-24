@@ -11,6 +11,7 @@ import { voiceOverPreviewSchema } from '../lib/projectVoiceOver.js';
 import { Router } from '../lib/http/index.js';
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';
 import { resolveGalleryImage } from '../lib/fileUtils.js';
+import { requestHasHostControl } from '../lib/requestOrigin.js';
 import { logFailureWithStack } from '../lib/failureLogging.js';
 import { validateRequest } from '../lib/validateRequest.js';
 import { creativeDirectorCompositionGenerateSchema, creativeDirectorCompositionVersionSchema, creativeDirectorProjectCreateSchema, creativeDirectorProjectUpdateSchema, creativeDirectorTreatmentSchema, creativeDirectorVideoReviewActionSchema, creativeDirectorVideoStartSchema, creativeDirectorPlanSchema, creativeDirectorPlanStepActionSchema, creativeDirectorDirectiveSchema, creativeDirectorSceneActionSchema, creativeDirectorSceneUpdateSchema, creativeDirectorAutoCastApplySchema, creativeDirectorProjectQuerySchema, creativeDirectorProjectSlimQuerySchema, creativeDirectorToolsQuerySchema } from '../lib/creative/creativeDirectorValidation.js';
@@ -54,6 +55,26 @@ function assertVideoDispatchAvailable(project) {
   }
 }
 
+// A commission's directive can quote Digital Twin taste and listening history, and the
+// planner can repeat it in step args. Every project is stripped, not only those with a
+// commissionId: sync drops that field, so a paired machine's copy has none.
+const withoutStepArgs = (plan) => ({
+  ...plan,
+  ...(plan.steps && { steps: plan.steps.map(({ args: _args, ...step }) => step) }),
+  ...(plan.history && { history: plan.history.map(withoutStepArgs) }),
+});
+
+function presentProject(req, project) {
+  if (requestHasHostControl(req)) return project;
+  const { directive, plan } = project;
+  const { goal: _goal, ...openDirective } = directive || {};
+  return {
+    ...project,
+    ...(directive && { directive: openDirective }),
+    ...(plan && { plan: withoutStepArgs(plan) }),
+  };
+}
+
 // Backward-compatible by default: returns the full projects array. When a client
 // passes `limit`/`offset`, the response becomes the bounded
 // `{ items, total, limit, offset }` envelope every paginated PortOS list shares.
@@ -70,13 +91,16 @@ router.get('/', asyncHandler(async (req, res) => {
   // A caller naming ids gets those records in full unless it asks for cards.
   const summary = view ? view === 'summary' : !ids;
   const paginated = isPaginationRequested(query);
+  const present = (project) => presentProject(req, project);
   if (paginated && !ids) {
     // No id filter: slice in storage so only this page's projects are hydrated.
-    return res.json(await listProjectPage({ ...parsePagination(query, { defaultLimit: 50, maxLimit: 500 }), summary }));
+    const page = await listProjectPage({ ...parsePagination(query, { defaultLimit: 50, maxLimit: 500 }), summary });
+    return res.json({ ...page, items: page.items.map(present) });
   }
-  const projects = summary
+  const found = summary
     ? await listProjectSummaries(ids)
     : await (ids ? getProjectsByIds(ids) : listProjects());
+  const projects = found.map(present);
   res.json(paginated ? paginateArray(projects, query, { defaultLimit: 50, maxLimit: 500 }) : projects);
 }));
 
@@ -143,7 +167,7 @@ router.get('/:id', asyncHandler(async (req, res) => {
   const { slim, view } = validateRequest(creativeDirectorProjectSlimQuerySchema, req.query);
   const p = await getProject(req.params.id);
   if (!p) throw new ServerError('Project not found', { status: 404, code: 'NOT_FOUND' });
-  res.json((view ? view === 'summary' : slim === '1') ? slimProject(p) : p);
+  res.json((view ? view === 'summary' : slim === '1') ? slimProject(p) : presentProject(req, p));
 }));
 
 router.post('/:id/voice-over/preview', asyncHandler(async (req, res) => {

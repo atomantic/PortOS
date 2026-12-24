@@ -36,7 +36,10 @@ export default function PlanTab({ project, onProjectUpdate }) {
   const [busyStep, setBusyStep] = useState(null); // `${stepId}:${action}` while a triage call is in flight
   const [replanning, setReplanning] = useState(false);
   const [searchParams, setSearchParams] = useSearchParams();
-  const composerOpen = searchParams.get('directive') === 'edit';
+  // The server leaves the goal out for a device without host control. No editor then,
+  // so a blank goal is never saved over the real one.
+  const goalHidden = Boolean(project.directive) && !project.directive.goal;
+  const composerOpen = !goalHidden && searchParams.get('directive') === 'edit';
 
   // Composer state hoisted above the Drawer body (Drawer state-hoisting rule).
   const [draft, setDraft] = useState(EMPTY_DIRECTIVE);
@@ -189,7 +192,9 @@ export default function PlanTab({ project, onProjectUpdate }) {
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
             <div className="text-xs uppercase tracking-wide text-port-text-muted mb-1">Directive</div>
-            <div className="text-sm text-port-text whitespace-pre-wrap break-words">{project.directive.goal}</div>
+            {goalHidden
+              ? <p className="text-sm text-port-text-muted">The goal is shown on the PortOS computer or after you sign in.</p>
+              : <div className="text-sm text-port-text whitespace-pre-wrap break-words">{project.directive.goal}</div>}
             {Array.isArray(project.directive.deliverables) && project.directive.deliverables.length > 0 && (
               <div className="flex flex-wrap gap-1.5 mt-2">
                 {project.directive.deliverables.map((d) => (
@@ -210,7 +215,7 @@ export default function PlanTab({ project, onProjectUpdate }) {
             )}
           </div>
           <div className="flex gap-1 shrink-0">
-            <button onClick={openComposer} className="px-2 py-1 rounded text-xs bg-port-bg border border-port-border">Edit</button>
+            {!goalHidden && <button onClick={openComposer} className="px-2 py-1 rounded text-xs bg-port-bg border border-port-border">Edit</button>}
             <button onClick={handleReplan} disabled={replanning} className="flex items-center gap-1 px-2 py-1 rounded text-xs bg-port-bg border border-port-border disabled:opacity-50">
               <RefreshCw className="w-3 h-3" /> {replanning ? 'Re-planning…' : 'Re-plan'}
             </button>

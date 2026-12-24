@@ -23,7 +23,7 @@ const getSeriesMock = vi.hoisted(() => vi.fn(async () => null));
 vi.mock('../pipeline/series.js', () => ({ getSeries: getSeriesMock }));
 
 const {
-  createLoom, addEpisode, addNode, addNodeTransition, deleteNode, mutateLoom, sanitizeLoom, updateEpisode, updateLoom,
+  createLoom, addEpisode, addNode, addNodeTransition, attachNodeImage, deleteNode, mutateLoom, sanitizeLoom, updateEpisode, updateLoom,
   updateNode, updateNodeTransition, getLoom,
 } = await import('./records.js');
 const { _resetFableLoomBackend } = await import('./store.js');
@@ -1881,4 +1881,84 @@ describe('series plan AI', () => {
     expect(runStagedLLM.mock.calls[0][1].storyContext)
       .toContain('never make a standalone comms device the subject');
   });
+});
+
+describe('an AI result and a save made while the model is working', () => {
+  // Episode 1 holds the scenes the author and the renderer work on; the AI step targets episode 2.
+  const twoEpisodes = async () => {
+    const { loomId, episodeId } = await setup();
+    let loom = await addEpisode(loomId, { title: 'Second' });
+    const targetId = loom.episodes[1].id;
+    loom = await addNode(loomId, episodeId, { title: 'Gate', prose: 'You wait.' });
+    const [gate] = loom.episodes[0].nodes;
+    loom = await addNode(loomId, episodeId, { title: 'Hall', isEnding: true, fromNodeId: gate.id, fromIntent: 'enter' });
+    return { loomId, episodeId, targetId, gate: loom.episodes[0].nodes[0] };
+  };
+  const steps = [
+    ['an outline draft', generateEpisodeOutline, generatedOutline, (episode) => episode.storyOutline?.scenes],
+    ['an expansion', weaveEpisode, generatedGraph, (episode) => episode.nodes],
+  ];
+  const answerAfter = (content, save) => runStagedLLM.mockImplementationOnce(async () => {
+    await save();
+    return { content, runId: 'run-example' };
+  });
+
+  it.each(steps)('keeps %s for a story whose main-clip fields disagree', async (_label, step, content, written) => {
+    const { loomId, targetId } = await twoEpisodes();
+    await mutateLoom(loomId, (loom) => {
+      Object.assign(loom.episodes[0].nodes[0], { videoHistoryId: 'newer', playbackAssets: { entryVideoHistoryId: 'batch' } });
+      return loom;
+    });
+    runStagedLLM.mockResolvedValueOnce({ content: content(), runId: 'run-example' });
+
+    const { loom } = await step(loomId, targetId);
+
+    expect(written(loom.episodes[1]).length).toBeGreaterThan(0);
+  });
+
+  it.each(steps)('keeps %s when an image lands and a scene moves', async (_label, step, content, written) => {
+    const { loomId, episodeId, targetId, gate } = await twoEpisodes();
+    answerAfter(content(), async () => {
+      await attachNodeImage(loomId, episodeId, gate.id, { filename: 'gate.png', jobId: 'job-example' });
+      await updateNode(loomId, episodeId, gate.id, { pos: { x: 40, y: 80 } });
+    });
+
+    const { loom } = await step(loomId, targetId);
+
+    expect(written(loom.episodes[1]).length).toBeGreaterThan(0);
+    expect(loom.episodes[0].nodes[0]).toMatchObject({ image: 'gate.png', pos: { x: 40, y: 80 } });
+  });
+
+  it('keeps a series plan draft when an outline is validated meanwhile', async () => {
+    const { loomId, episodeId } = await setup();
+    runStagedLLM.mockResolvedValueOnce({ content: generatedOutline(), runId: 'run-outline' });
+    await generateEpisodeOutline(loomId, episodeId);
+    answerAfter({
+      storyArc: 'An example arc.',
+      plotPoints: [{ title: 'Example beat', description: 'It happens.' }],
+      sideQuests: [{ title: 'Example thread', description: 'It runs.' }],
+    }, () => validateEpisodeOutline(loomId, episodeId));
+
+    await generateSeriesPlan(loomId);
+
+    const loom = await getLoom(loomId);
+    expect(loom.seriesPlan.storyArc).toBe('An example arc.');
+    expect(loom.episodes[0].storyOutline.validation.status).toBe('valid');
+  });
+
+  const edits = [
+    ['scene text', ({ loomId, episodeId, gate }) => updateNode(loomId, episodeId, gate.id, { prose: 'You leave.' })],
+    ['a path', ({ loomId, episodeId, gate }) => updateNodeTransition(loomId, episodeId, gate.id, gate.transitions[0].id, { intent: 'flee' })],
+    ['the series plan', ({ loomId }) => updateLoom(loomId, { seriesPlan: { storyArc: 'A new arc.' } })],
+  ];
+  it.each(steps.flatMap(([label, step, content, written]) => edits.map(([edit, save]) => [label, edit, step, content, written, save])))(
+    'refuses %s after an edit to %s',
+    async (_label, _edit, step, content, written, save) => {
+      const story = await twoEpisodes();
+      answerAfter(content(), () => save(story));
+
+      await expect(step(story.loomId, story.targetId)).rejects.toMatchObject({ status: 409, code: 'LOOM_CHANGED_DURING_GENERATION' });
+      expect(written((await getLoom(story.loomId)).episodes[1]) || []).toHaveLength(0);
+    },
+  );
 });

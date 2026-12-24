@@ -1,15 +1,36 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 
+import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../../lib/mockPathsDataRoot.js';
 import { analyzeLoomPlaythroughs } from '../../lib/fableLoom/fableLoomPlaytest.js';
 import {
   applyFableLoomEditorialPatch,
   collectFableLoomEditorialDiagnostics,
+  evaluateAndRemediateFableLoom,
   __testing,
 } from './editorial.js';
-import { sanitizeLoom } from './records.js';
+import { addEpisode, addNode, createLoom, mutateLoom, sanitizeLoom } from './records.js';
 import * as pipelineSeries from '../pipeline/series.js';
 
+vi.mock('../../lib/fileUtils.js', async (importOriginal) => makePathsProxy(await importOriginal(), {
+  dataRoot: () => lazyTempDataRoot('fableloom-editorial-test-'),
+}));
+const runStageScopedInlineLLM = vi.hoisted(() => vi.fn());
+vi.mock('../stageRunner.js', () => ({
+  runStagedLLM: vi.fn(),
+  runStageScopedInlineLLM,
+  resolveStageContext: vi.fn(async () => ({ contextWindow: 128_000 })),
+}));
+vi.mock('../voice/profiles.js', async (importOriginal) => ({
+  ...(await importOriginal()),
+  listVoiceProfiles: vi.fn(async () => []),
+}));
+vi.mock('../promptService.js', async (importOriginal) => ({
+  ...(await importOriginal()),
+  buildPrompt: vi.fn(async () => 'Example editorial prompt'),
+}));
+
 afterEach(() => vi.restoreAllMocks());
+afterAll(cleanupTempDataRoots);
 
 const transition = (id, targetNodeId, intent) => ({ id, targetNodeId, intent, triggers: [] });
 
@@ -650,6 +671,21 @@ describe('applyFableLoomEditorialPatch', () => {
 });
 
 describe('editorial generation guards', () => {
+  it('keeps a repair for a story whose main-clip fields disagree', async () => {
+    let loom = await createLoom({ name: 'Example Story' });
+    loom = await addEpisode(loom.id, { title: 'Pilot' });
+    await addNode(loom.id, loom.episodes[0].id, { title: 'Gate', prose: 'You wait.', isEnding: true });
+    await mutateLoom(loom.id, (current) => {
+      Object.assign(current.episodes[0].nodes[0], { videoHistoryId: 'newer', playbackAssets: { entryVideoHistoryId: 'batch' } });
+      return current;
+    });
+    runStageScopedInlineLLM.mockResolvedValueOnce({
+      content: { summary: 'A clear spine.', seriesPlan: { storyArc: 'Both routes reveal one source.' } }, runId: 'run-example',
+    });
+
+    await expect(evaluateAndRemediateFableLoom(loom.id)).resolves.toMatchObject({ changed: true });
+  });
+
   it('uses the requested complete playthrough report throughout diagnostics', async () => {
     const loom = makeHighVariationLoom();
     const deterministic = analyzeLoomPlaythroughs(loom, { maxPaths: 128 });

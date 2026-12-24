@@ -1359,6 +1359,21 @@ describe('machine-local link fields (peer records)', () => {
     });
   });
 
+  it('a peer URL change drops the local state of the old repository but keeps the requested intake', async () => {
+    await brainStorage.upsertWithId('links', 'peer-link-moved', {
+      ...peerLink({ updatedAt: ISO('2026-06-09T00:00:00Z') }),
+      localPath: '/local/clone', cloneStatus: 'cloned', cloneAttempt: 'attempt', repoIntake: { malwareScan: true },
+      malwareScan: { status: 'completed', verdict: 'CLEAN' }, repoStudy: { taskId: 't' },
+    });
+    await brainStorage.applyRemoteRecord(
+      'links', 'peer-link-moved', peerLink({ url: 'https://github.com/example-org/other-repo', updatedAt: ISO('2099-01-01T00:00:00Z') }), 'update',
+    );
+    brainStorage.invalidateAllCaches();
+    expect(await brainStorage.getById('links', 'peer-link-moved')).toMatchObject({
+      localPath: null, cloneStatus: 'none', cloneAttempt: null, malwareScan: null, repoStudy: null, repoIntake: { malwareScan: true },
+    });
+  });
+
   it('never ships them: delta log reads strip legacy entries that carry them', async () => {
     const before = brainSyncLog.getCurrentSeq();
     await brainSyncLog.appendChange('create', 'links', 'peer-link-log', peerLink(hostile), 'peer-x');

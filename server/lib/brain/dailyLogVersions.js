@@ -152,13 +152,18 @@ function mergeSection(a, b, name) {
 }
 
 /**
- * One day with what is new in `a` and in `b`, or null when one of them includes the other and the later one can simply
- * win. The result depends only on the two versions, not on their order, so both machines store the same record.
+ * One day with what is new in `a` and in `b`, or null when the later `updatedAt` can simply win: both include each
+ * other, or the one that includes the other is also strictly later. A fuller day with an earlier or equal stamp is
+ * merged too, so that it gets a stamp later than both and every machine accepts it. The result depends only on the two
+ * versions, not on their order, so both machines store the same record.
  */
 export function mergeDailyLogVersions(a, b) {
   const left = readVersion(a);
   const right = readVersion(b);
-  if (includes(left.seen, right.seen) || includes(right.seen, left.seen)) return null;
+  const aHasAll = includes(left.seen, right.seen);
+  const bHasAll = includes(right.seen, left.seen);
+  if ((aHasAll && (bHasAll || compareNewerWins(a.updatedAt, b.updatedAt)))
+    || (bHasAll && compareNewerWins(b.updatedAt, a.updatedAt))) return null;
 
   const segments = mergeSegments(left, right);
   let content = joinSegments(segments);
@@ -170,8 +175,11 @@ export function mergeDailyLogVersions(a, b) {
     sections[name] = section.write;
   }
 
-  const seen = { ...left.seen };
-  for (const [by, at] of Object.entries(right.seen)) if (!hasSeen(seen, { by, at })) seen[by] = at;
+  // A time that cannot be read is left out: no version can have seen it, so the day would be merged again forever.
+  const seen = {};
+  for (const [by, at] of [...Object.entries(left.seen), ...Object.entries(right.seen)]) {
+    if (parseTsMs(at) !== null && !hasSeen(seen, { by, at })) seen[by] = at;
+  }
   // Later than both, so that it also replaces either of them on a machine without this module.
   const updatedAt = new Date(Math.max(parseTsMs(a.updatedAt) ?? 0, parseTsMs(b.updatedAt) ?? 0) + 1).toISOString();
   const [first] = [a, b].sort((x, y) => byText(x.createdAt ?? updatedAt, y.createdAt ?? updatedAt)

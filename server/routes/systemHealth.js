@@ -6,6 +6,7 @@ import { getSelf } from '../services/instanceIdentity.js';
 
 import { getCurrentVersion } from '../services/updateChecker.js';
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';
+import { requestHasHostControl } from '../lib/requestOrigin.js';
 
 import { validateRequest } from '../lib/validateRequest.js';
 import { getSettingsWithStatus, updateSettingsWith } from '../services/settings.js';
@@ -39,7 +40,7 @@ const router = Router();
 
 router.get('/processing', asyncHandler(async (req, res) => {
   const { getActiveProcessing } = await import('../services/activeProcessing.js');
-  res.json(await getActiveProcessing());
+  res.json(await getActiveProcessing({ includePrivateJobDetails: requestHasHostControl(req) }));
 }));
 
 /**

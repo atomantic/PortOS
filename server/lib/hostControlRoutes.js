@@ -97,8 +97,9 @@ export const READ_ACCESS_BY_MOUNT = Object.freeze({
   '/api/continuity': 'open',
   '/api/continuous-video': 'open',
   '/api/cos': 'open',
-  // Planning documents read from managed host repositories (#19495).
-  '/api/creative-commission': 'open',
+  // Music runs quote Digital Twin taste and listening history, and feedback holds the user's own notes (#26473).
+  '/api/creative-commission': 'operator',
+  // Cards stay open; the handler leaves a directive's goal and plan step args out (#26473).
   '/api/creative-director': 'open',
   // Sketches quote private notes, boards and the user's own reactions.
   '/api/creative-sketches': 'operator',

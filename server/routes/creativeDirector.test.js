@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import express from '../lib/http/index.js';
 import { request } from '../lib/testHelper.js';
+import { expectHostDetailsHidden } from '../test/helpers/hostControlTestHarness.js';
 
 vi.mock('../services/universeBuilder/crud.js', () => ({ getUniverse: vi.fn(async () => ({ id: 'example-universe', name: 'Example universe' })) }));
 vi.mock('../services/pipeline/series.js', () => ({ getSeries: vi.fn(async () => ({ id: 'example-series' })) }));
@@ -98,6 +99,35 @@ describe('creativeDirector routes', () => {
     app.use(express.json());
     app.use('/api/creative-director', creativeDirectorRoutes);
     vi.clearAllMocks();
+  });
+
+  it('leaves the directive goal and plan step args out of every project read for another device (#26473)', async () => {
+    // No commissionId: sync strips it, so a paired machine's copy must be covered too.
+    const project = {
+      id: 'cd-taste', name: 'Example', status: 'rendering',
+      directive: { goal: 'Likes example-taste by Example Artist', deliverables: ['One track'], constraints: { targetAbility: 'music' } },
+      plan: {
+        steps: [{ stepId: 'track', toolName: 'media_enqueueAudioJob', status: 'done', args: { params: { prompt: 'example-taste' } }, result: { jobId: 'job-example' } }],
+        history: [{ steps: [{ stepId: 'old', args: { note: 'Example Artist' } }] }],
+      },
+    };
+    const secret = /example-taste|Example Artist/;
+    const mount = ['/api/creative-director', creativeDirectorRoutes];
+    cdService.getProject.mockResolvedValue(project);
+    cdService.listProjectPage.mockResolvedValue({ items: [project], total: 1, limit: 1, offset: 0 });
+    cdService.listProjects.mockResolvedValue([project]);
+    cdService.getProjectsByIds.mockResolvedValue([project]);
+    listStoredProjects.mockResolvedValue([project]);
+
+    for (const path of ['', '?view=full', '?ids=cd-taste', '?ids=cd-taste&view=summary', '?limit=1', '?view=full&ids=cd-taste&limit=1', '/cd-taste']) {
+      const { device } = await expectHostDetailsHidden(mount, path, secret);
+      const card = Array.isArray(device) ? device[0] : device.items?.[0] ?? device;
+      expect(card.directive, path).toEqual({ deliverables: ['One track'], constraints: { targetAbility: 'music' } });
+    }
+    const { device } = await expectHostDetailsHidden(mount, '/cd-taste', secret);
+    expect(device.plan.steps).toEqual([{ stepId: 'track', toolName: 'media_enqueueAudioJob', status: 'done', result: { jobId: 'job-example' } }]);
+    cdService.listProjects.mockResolvedValue([{ id: 'cd-1', name: 'A' }]);
+    cdService.getProjectsByIds.mockResolvedValue([]);
   });
 
   it('saves voice-over on a standalone project and rejects duplicate line IDs', async () => {
