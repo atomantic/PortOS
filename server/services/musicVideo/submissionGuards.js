@@ -271,6 +271,8 @@ export async function applyMusicVideoSubmissionGuards({ body, params, prepared, 
   if (greybox && !body.sourceImageFile && !params.referenceImagePaths?.some((p) => basename(p) === greybox.reference.imageId)) {
     refuse(409, 'MUSIC_VIDEO_GREYBOX_CHANGED', 'The greybox capture changed while the shot was prepared. Submit again.');
   }
+  // The shot's own text, so a later Resume can tell whether this clip is still the one it asks for.
+  params.musicVideoAuthoredPrompt = body.prompt;
   const composedAdditions = await composeShotPrompt({ body, params, project, scene, prepared, performance, backend, greybox });
   if (referencePromptPrefix) params.prompt = referencePromptPrefix + params.prompt;
   assertShotTiming({ params, scene, performance, prepared });

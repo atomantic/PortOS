@@ -35,7 +35,7 @@ const h = vi.hoisted(() => {
     procs.push(p);
     return p;
   };
-  return { procs, spawn, jobs: [], enqueueJob: vi.fn(), cancelJob: vi.fn(async () => {}) };
+  return { procs, spawn, jobs: [], enqueueJob: vi.fn(), cancelJob: vi.fn(async () => {}), checkRemoteRequestAgain: vi.fn() };
 });
 
 vi.mock('../lib/childProcess.js', async (importOriginal) => ({ ...(await importOriginal()), spawn: h.spawn }));
@@ -53,6 +53,8 @@ vi.mock('../services/mediaJobQueue/index.js', () => ({
   listJobs: vi.fn(({ kind } = {}) => h.jobs.filter((j) => !kind || j.kind === kind)),
   enqueueJob: h.enqueueJob,
   cancelJob: h.cancelJob,
+  canCheckAgain: (job) => job.status === 'failed' && Boolean(job.remoteRequest),
+  checkRemoteRequestAgain: h.checkRemoteRequestAgain,
 }));
 // Three 10s sections: footage s1, footage s2, still s3 (a composed render).
 const CLIPS = [
@@ -197,6 +199,23 @@ describe('selective section revision (#8987)', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it.each([
+    ['is unchanged', {}, []],
+    ['has another prompt now', { prompt: 'a calmer shot' }, [{ sceneId: 's2', kind: 'video' }]],
+  ])('checks an accepted clip again instead of offering it for a second payment while the shot %s', async (_case, edit, needsGeneration) => {
+    const project = await reviewedProject();
+    const { body: { revision } } = await request(app).post(`${base(project.id)}/excerpt/mve-draft/revisions`).send({});
+    h.jobs.push({ id: 'job-paid', kind: 'video', status: 'failed', remoteRequest: { request: {}, meta: {} }, params: {
+      mode: 'fal', musicVideoAuthoredPrompt: 'shot s2', musicVideo: { projectId: project.id, sceneId: 's2', revisionId: revision.id } } });
+    const saved = await projects.getProject(project.id);
+    await projects.updateProject(project.id, { videoSettings: { ...saved.videoSettings, backend: 'fal' },
+      scenes: saved.scenes.map((s) => (s.sceneId === 's2' ? { ...s, ...edit } : s)) });
+    const resumed = await request(app).post(`${base(project.id)}/revisions/${revision.id}/resume`);
+    expect(resumed.body.needsGeneration).toEqual(needsGeneration);
+    expect(resumed.body.generating).toEqual(needsGeneration.length ? [] : [{ sceneId: 's2', kind: 'video' }]);
+    expect(h.checkRemoteRequestAgain.mock.calls).toEqual(needsGeneration.length ? [] : [['job-paid']]);
   });
 
   it('retries a failed render without re-submitting any generation, then completes', async () => {
