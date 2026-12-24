@@ -38,7 +38,7 @@ const DEFAULT_WORKER_BUDGET = 4;
 const SHARED_SETUP_HOOK_TIMEOUT_MS = 180000;
 const SHARED_SETUP_DEADLINE_MS = 165000;
 const SHARED_SETUP_DRAIN_MS = 10000;
-// A Windows slot holder is one fixture of the other suite's shared setup, whose
+// A Windows slot holder is one fixture of another suite's shared setup, whose
 // hook timeout bounds it, so a waiter outside that setup needs the same budget.
 export const WINDOWS_FIXTURE_SLOT_WAIT_MS = SHARED_SETUP_HOOK_TIMEOUT_MS;
 
@@ -127,7 +127,7 @@ async function populateSandbox(sandbox, {
   failAfterDelete = true, npmShim = 'ok',
   forceClean = false, pm2OnPath = false, withoutPathPm2 = false, healthy = true, stallDelete = false, nodeVersion = null, originAhead = false, peerTarget = false, aheadRefusesInCheckout = false, unknownPrevious = false, withoutDeps = false, pm2StartFailure = false,
   lockfileOnly = false, pendingLockfiles = null, verified = false, configOnly = false,
-  privacyDrift = false, omitAfterRestart = false, browserStatus = 'online', buildFails = false, checkoutMoves = false, endAfterPull = false,
+  privacyDrift = false, omitAfterRestart = false, browserStatus = 'online', buildFails = false, checkoutMoves = false,
 }, setupContext = {}) {
   const { onStage, signal } = setupContext;
   if (signal?.aborted) throw abortError('Updater fixture setup aborted');
@@ -234,8 +234,6 @@ if (${pm2StartFailure} && args.startsWith('start') && !fs.existsSync(${JSON.stri
       `import { appendFileSync } from 'node:fs'; appendFileSync(${JSON.stringify(optionalCalls)}, ${JSON.stringify(stub + '\n')}); process.exit(1);\n`
       : 'process.exit(0);\n'));
   }
-  // Fails the first step after the pull, for cases that only ask which commit was installed.
-  if (endAfterPull) writeFileSync(join(repo, 'scripts', 'setup-browser.js'), 'process.exit(1);\n');
   if (checkoutMoves) {
     writeFileSync(join(repo, 'scripts', 'setup-browser.js'), `${mark('setup-browser.js')}
       import { execFileSync } from 'node:child_process';
@@ -709,8 +707,8 @@ export const timelineOf = (sandbox) =>
 export const pm2Calls = (sandbox) =>
   (existsSync(sandbox.calls) ? readFileSync(sandbox.calls, 'utf8') : '').split(/\r?\n/).filter(Boolean);
 
-// The two Windows suites run in separate workers. Share the existing host
-// cap within the Vitest run so an idle worker's slot can serve the other suite.
+// The three suites run in separate Windows workers. Share the existing host
+// cap within the Vitest run so an idle worker's slot can serve another suite.
 // A crashed worker's claim remains until run teardown. The setup deadline
 // bounds waiters, and no process can reclaim the slot while children may live.
 export async function withWindowsFixtureSlot(run, signal, root = tmpdir()) {
@@ -741,9 +739,9 @@ export function registerUpdateFixtures(cases) {
 
   beforeAll(async () => {
     const entries = Object.entries(cases);
-    // POSIX budgets are split evenly between the two suites. Windows workers
+    // POSIX budgets are split evenly between the three suites. Windows workers
     // instead borrow from the same two run-scoped slots.
-    const concurrency = WINDOWS ? WINDOWS_FIXTURE_CONCURRENCY_CAP : Math.floor(resolveFixtureConcurrency() / 2);
+    const concurrency = WINDOWS ? WINDOWS_FIXTURE_CONCURRENCY_CAP : Math.floor(resolveFixtureConcurrency() / 3);
     let setupFinished = false;
     try {
       await runFixtureSetup(entries, async (name, { automatic = false, interrupt = false, applyPm2Privacy = false, prepare, ...options }, { setStage, signal }) => {
