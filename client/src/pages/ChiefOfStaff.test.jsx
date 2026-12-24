@@ -15,6 +15,7 @@ import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, screen, waitFor, fireEvent, act, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Routes, Route, useLocation, useNavigate } from '../lib/router/index.js';
+import { openGroupedTab, readGroupedTabs } from '../test/groupedTabs.js';
 
 installChiefOfStaffHooks();
 
@@ -160,21 +161,17 @@ describe('ChiefOfStaff Schedule app targets', () => {
 });
 
 describe('ChiefOfStaff grouped tab navigation', () => {
-  it('renders labeled desktop link groups and a grouped select on phones', async () => {
+  it('shows the active group in the row, the others as menus, and a grouped select on phones', async () => {
     await renderSettledAt('tasks');
 
     const nav = screen.getByRole('navigation', { name: 'Chief of Staff sections' });
     const navQueries = within(nav);
     expect(navQueries.queryByRole('tablist')).toBeNull();
-    const groups = [...nav.querySelectorAll('[role="group"]')];
-    expect(groups).toHaveLength(4);
-    expect(groups[0]).toHaveAccessibleName('Operations');
-    expect(groups[1]).toHaveAccessibleName('Diagnostics');
-    expect(groups[2]).toHaveAccessibleName('Planning');
-    expect(groups[3]).toHaveAccessibleName('Intelligence');
+    expect(readGroupedTabs(nav).map(([name]) => name)).toEqual(['Operations', 'Diagnostics', 'Planning', 'Intelligence']);
     const tasksLink = navQueries.getByRole('link', { name: 'Tasks', current: 'page' });
     expect(tasksLink).toHaveAttribute('href', '/cos/tasks');
     expect(navQueries.getAllByRole('link', { current: 'page' })).toEqual([tasksLink]);
+    expect(tasksLink.closest('[role="group"]')).toHaveAccessibleName('Operations');
     const select = screen.getByRole('combobox', { name: 'Chief of Staff sections' });
     expect(select).toHaveClass('min-h-[44px]');
     expect([...select.querySelectorAll('optgroup')].map((group) => group.label)).toEqual([
@@ -185,15 +182,14 @@ describe('ChiefOfStaff grouped tab navigation', () => {
 
   it.each(['tasks', 'config'])('shows every available section while visiting %s', async (page) => {
     api.getInstanceFeatures.mockResolvedValue({ features: [] });
-    await renderSettledAt(page);
+    await (page === 'config' ? renderSettledConfigTab() : renderSettledAt(page));
 
     const nav = screen.getByRole('navigation', { name: 'Chief of Staff sections' });
-    expect(await within(nav).findByRole('link', { name: 'Config' })).toBeInTheDocument();
-    expect(within(nav).getAllByRole('link').map(link => link.textContent)).toEqual([
-      'Dashboard', 'Briefing', 'Tasks', 'Agents', 'System Tasks',
-      'Runs', 'Run Events', 'Config',
-      'Schedule', 'Timeline', 'Digest',
-      'Learning', 'Memory', 'Mind',
+    expect(readGroupedTabs(nav)).toEqual([
+      ['Operations', ['Dashboard', 'Briefing', 'Tasks', 'Agents', 'System Tasks']],
+      ['Diagnostics', ['Runs', 'Run Events', 'Config']],
+      ['Planning', ['Schedule', 'Timeline', 'Digest']],
+      ['Intelligence', ['Learning', 'Memory', 'Mind']],
     ]);
   });
 
@@ -215,7 +211,8 @@ describe('ChiefOfStaff grouped tab navigation', () => {
     );
     await waitForPageShell();
     const nav = screen.getByRole('navigation', { name: 'Chief of Staff sections' });
-    await act(async () => fireEvent.click(within(nav).getByRole('link', { name: label })));
+    const tab = openGroupedTab(nav, label);
+    await act(async () => fireEvent.click(tab));
     expect(screen.getByTestId('cos-route-path')).toHaveTextContent(`/cos/${path}`);
     expect(within(nav).getByRole('link', { name: label })).toHaveAttribute('aria-current', 'page');
     const content = container.querySelector('.overflow-y-auto.overflow-x-hidden');
@@ -263,7 +260,8 @@ describe('ChiefOfStaff grouped tab navigation', () => {
       ['Timeline', 'schedule/timeline', 'Timeline'],
       ['Digest', 'briefing/digest', 'Complete some tasks and generate a digest'],
     ]) {
-      await act(async () => fireEvent.click(within(nav).getByRole('link', { name: label })));
+      const tab = openGroupedTab(nav, label);
+      await act(async () => fireEvent.click(tab));
       expect(within(nav).getByRole('link', { name: label })).toHaveAttribute('aria-current', 'page');
       expect(screen.getByTestId('cos-route-path')).toHaveTextContent(`/cos/${path}`);
       await within(content).findByText(new RegExp(marker));
@@ -681,7 +679,7 @@ describe('ChiefOfStaff route-scoped data', () => {
     await renderSettledAt('mind');
     expect(api.getCosAgents).not.toHaveBeenCalled();
     const nav = screen.getByRole('navigation', { name: 'Chief of Staff sections' });
-    fireEvent.click(within(nav).getByRole('link', { name: 'Agents' }));
+    fireEvent.click(openGroupedTab(nav, 'Agents'));
     await waitFor(() => expect(api.getCosAgents).toHaveBeenCalledWith(expect.objectContaining({ active: true })));
     expect(api.getCosTasks).not.toHaveBeenCalled();
   });
