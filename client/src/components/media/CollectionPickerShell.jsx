@@ -42,6 +42,12 @@ import { sortByLabel } from '../../lib/sortByLabel.js';
 //
 // `excludeId` is a single-item allow-list filter so BulkTargetPicker can hide
 // the current collection from its move/copy target list.
+//
+// `listFirst(record)` lists the rows it accepts above the rest, each part in
+// the usual order. The split is taken once per load, so a row the user ticks
+// keeps its place. A record created after the load is judged by `listFirst`
+// as it stands, so a new one that the caller ticks shows at the top. It has no
+// effect on a list the parent passes as `collections`.
 
 const DEFAULT_MENU_WIDTH = 260;
 const MENU_GAP = 6;
@@ -49,6 +55,12 @@ const SEARCH_THRESHOLD = 6;
 
 const loadCollectionSummaries = (options) => listMediaCollectionSummaries({}, options);
 const collectionTitle = (record) => splitCollectionName(record.name).title;
+
+// The ids of a loaded list, and which of them `listFirst` put first. Ids not in `known` came after the load.
+const leadSnapshot = (records, listFirst) => ({
+  known: new Set(records.map((r) => r.id)),
+  lead: new Set(records.filter((r) => listFirst(r)).map((r) => r.id)),
+});
 
 export default function CollectionPickerShell({
   anchorRef,
@@ -84,6 +96,7 @@ export default function CollectionPickerShell({
   // provenance and would misread a board that merely looks like one.
   getSortLabel = collectionTitle,
   searchPlaceholder = 'Search collections…',
+  listFirst = null,
 }) {
   const [collectionsState, setCollectionsState] = useState(collectionsProp ?? null);
   // A rejected uncontrolled read keeps `collectionsState` null and lands here, so the panel shows
@@ -93,6 +106,8 @@ export default function CollectionPickerShell({
   const [query, setQuery] = useState('');
   const [creating, setCreating] = useState(false);
   const [newName, setNewName] = useState('');
+  // Taken from each loaded list as it arrives, so it never describes the list of an earlier item.
+  const [leads, setLeads] = useState(null);
   const {
     triggerRef,
     popoverRef: menuRef,
@@ -147,6 +162,7 @@ export default function CollectionPickerShell({
         if (cancelled) return;
         const list = Array.isArray(data) ? data : [];
         setCollectionsState(list);
+        if (listFirst) setLeads(leadSnapshot(list, listFirst));
         onCollectionsLoaded?.(list);
       },
       (err) => {
@@ -166,8 +182,11 @@ export default function CollectionPickerShell({
     const matches = base.filter((record) => (
       matchHaystack(`${record.name || ''} ${record.description || ''}`.toLowerCase(), tokens)
     ));
-    return sortByLabel(matches, getSortLabel);
-  }, [collectionsState, query, excludeId, getSortLabel]);
+    const sorted = sortByLabel(matches, getSortLabel);
+    if (!listFirst || !leads) return sorted;
+    const leadRow = (record) => (leads.known.has(record.id) ? leads.lead.has(record.id) : listFirst(record));
+    return [...sorted.filter(leadRow), ...sorted.filter((record) => !leadRow(record))];
+  }, [collectionsState, query, excludeId, getSortLabel, listFirst, leads]);
 
   const updateCollections = useCallback((updater) => {
     setCollectionsState((prev) => {

@@ -7,7 +7,7 @@ import {
   RefreshCw,
   BarChart3,
   ArrowRight,
-  AlertCircle,
+  CheckCircle,
   Target,
   Sparkles
 } from '../../icons';
@@ -246,9 +246,9 @@ export default function InterviewTab({ onRefresh }) {
 
         {gapsState === 'ready' && sortedGaps.length === 0 && (
           <div className="bg-port-card rounded-lg border border-port-border p-4 flex items-center gap-3">
-            <AlertCircle size={18} className="text-gray-500" />
+            <CheckCircle size={18} className="text-port-success" />
             <span className="text-sm text-gray-400">
-              No gap data available yet. Analyze an assessment or run confidence calculation to see gaps.
+              No weak areas. Your digital twin has strong confidence across all dimensions.
             </span>
           </div>
         )}

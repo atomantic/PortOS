@@ -119,6 +119,9 @@ export default function MediaAnnotate() {
   const [strokes, setStrokes] = useState([]);
   // The strokes the server holds; a different array means unsaved drawing.
   const [savedStrokes, setSavedStrokes] = useState(strokes);
+  // The strokes the last Clear removed, so Undo can restore them. Any other stroke
+  // change, a discard or a new media key forgets them. null = nothing to restore.
+  const [clearedStrokes, setClearedStrokes] = useState(null);
   const [dims, setDims] = useState(null);
   const [color, setColor] = useState(DEFAULT_COLOR);
   const [size, setSize] = useState(DEFAULT_SIZE);
@@ -135,6 +138,7 @@ export default function MediaAnnotate() {
   if (seenKey !== mediaKey) {
     setSeenKey(mediaKey);
     setLoadResult({ key: null, status: 'pending' });
+    setClearedStrokes(null);
   }
   const loadStatus = loadResult.key === mediaKey ? loadResult.status : 'pending';
   const loaded = loadStatus === 'loaded';
@@ -179,6 +183,7 @@ export default function MediaAnnotate() {
       const blank = [];
       setStrokes(blank);
       setSavedStrokes(blank);
+      setClearedStrokes(null);
       // In image mode dims come from the <img> onLoad, which re-fires when the src
       // changes — so reset to null and let it re-report. In blank mode dims derive
       // from the (stable-per-key) URL size params; the child's dims effect won't
@@ -193,6 +198,7 @@ export default function MediaAnnotate() {
         const restored = Array.isArray(res?.sketch?.strokes) ? res.sketch.strokes : [];
         setStrokes(restored);
         setSavedStrokes(restored);
+        setClearedStrokes(null);
         setLoadResult({ key: mediaKey, status: 'loaded' });
         if (restored.length > 0) toast.success(`Restored ${restored.length} stroke${restored.length === 1 ? '' : 's'}`);
       })
@@ -202,11 +208,28 @@ export default function MediaAnnotate() {
 
   const tool = useMemo(() => ({ color, size, mode }), [color, size, mode]);
 
-  const handleUndo = useCallback(() => setStrokes((prev) => undoStrokes(prev)), []);
-  const handleClear = useCallback(() => setStrokes([]), []);
+  const canRestoreClear = strokes.length === 0 && clearedStrokes !== null;
+  // Restoring hands back the exact array Clear removed, so a clean drawing stays
+  // identical to savedStrokes and the page reads as clean again.
+  const handleUndo = useCallback(() => {
+    if (canRestoreClear) {
+      setStrokes(clearedStrokes);
+      setClearedStrokes(null);
+      return;
+    }
+    setStrokes((prev) => undoStrokes(prev));
+  }, [canRestoreClear, clearedStrokes]);
+  const handleClear = useCallback(() => {
+    setClearedStrokes(strokes);
+    setStrokes([]);
+  }, [strokes]);
   // The canvas stays mounted (it reports dims) but accepts no edits until the saved
   // strokes are known; otherwise a save would replace them unseen.
-  const handleStrokesChange = useCallback((next) => { if (loaded) setStrokes(next); }, [loaded]);
+  const handleStrokesChange = useCallback((next) => {
+    if (!loaded) return;
+    setStrokes(next);
+    setClearedStrokes(null);
+  }, [loaded]);
   const retryLoad = useCallback(() => {
     setLoadResult({ key: mediaKey, status: 'pending' });
     setLoadNonce((n) => n + 1);
@@ -230,6 +253,7 @@ export default function MediaAnnotate() {
   const routeGuard = useUnsavedChangesGuard(dirty);
   const discardAndLeave = useCallback(() => {
     setStrokes(savedStrokes);
+    setClearedStrokes(null);
     routeGuard.proceed();
   }, [savedStrokes, routeGuard]);
 
@@ -433,9 +457,9 @@ export default function MediaAnnotate() {
           <button
             type="button"
             onClick={handleUndo}
-            disabled={!loaded || strokes.length === 0}
+            disabled={!loaded || (strokes.length === 0 && clearedStrokes === null)}
             className="px-2 py-1.5 text-xs bg-port-card border border-port-border rounded hover:bg-port-border disabled:opacity-40 inline-flex items-center justify-center gap-1 pointer-coarse:min-h-11 pointer-coarse:min-w-11"
-            title="Undo last stroke"
+            title={canRestoreClear ? 'Undo clear' : 'Undo last stroke'}
           >
             <Undo2 className="w-3.5 h-3.5" /> <span className="max-sm:sr-only">Undo</span>
           </button>

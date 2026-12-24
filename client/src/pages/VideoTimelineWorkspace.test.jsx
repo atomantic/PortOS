@@ -19,7 +19,7 @@ function fixture() {
   return {
     visible: true, lanes: { segments: [still, clip], overlays: [overlay], audio: { clipVolume: 0.8, tracks: [bed] } },
     playSegments: [still, clip], playTracks: [bed], total: 4, canvasAspect: 0.75, playheadRef: { current: 0 },
-    reportBedDuration: vi.fn(), metaFor: () => meta, selection: null, setSelection: vi.fn(),
+    reportBedDuration: vi.fn(), metaFor: () => meta, imageFor: (filename) => ({ filename }), selection: null, setSelection: vi.fn(),
     removeFromLane: vi.fn(), updateLanes: vi.fn(), isSegmentMissing: present, isOverlayMissing: present, isBedMissing: present, bedName: (track) => track.assetFile,
   };
 }

@@ -557,6 +557,27 @@ describe('where an added entry starts (playhead at the end of the cut)', () => {
   });
 });
 
+describe('picture names', () => {
+  it('names a still and an overlay by the prompt on the block, in the inspector and on the remove button', async () => {
+    api.gallery = [
+      { filename: 'plate.png', prompt: 'A lighthouse on a cliff in a storm, painted in heavy oil' },
+      { filename: 'logo.png', prompt: 'A small gold compass' },
+    ];
+    api.project = project({ segments: [stillSegment], overlays: [overlayEntry] });
+    await renderEditor();
+
+    const overlay = screen.getByRole('button', { name: 'A small gold compass' });
+    expect(overlay).toHaveAttribute('title', 'A small gold compass · logo.png');
+    fireEvent.click(overlay);
+    expect(within(screen.getByRole('region', { name: 'Inspector' })).getByText('A small gold compass'))
+      .toHaveAttribute('title', 'A small gold compass · logo.png');
+    expect(screen.getByRole('button', { name: 'Remove A small gold compass from timeline' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Remove A lighthouse on a cliff in a storm,… from timeline' })).toBeInTheDocument();
+    expect(screen.queryByText('plate.png')).toBeNull();
+    expect(screen.queryByText('logo.png')).toBeNull();
+  });
+});
+
 describe('audio track names', () => {
   it('shows a track by its own name, then its library title, then its file, and names an added track', async () => {
     const track = (over) => ({ ...bedEntry, ...over });

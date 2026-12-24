@@ -31,7 +31,7 @@ import { PeerNotes, MadeFrom, UsedIn, NegativePrompt, VariantSwitch, VideoSource
 // The side pane stacks under the media on phones and sits beside it from md up.
 // Film look gets a wider pane (two slider columns) and more of a phone screen.
 const ASIDE_CLASSES = 'port-themed-surface shrink-0 flex flex-col border-t md:border-t-0 md:border-l border-port-border min-h-0 max-h-dvh-cap md:[--dvh-cap:92vh] md:[--dvh-cap-dynamic:92dvh] [--dvh-inset:2rem]';
-const DETAILS_ASIDE_SIZE = 'md:w-80 lg:w-96 [--dvh-cap:40vh] [--dvh-cap-dynamic:40dvh]';
+const DETAILS_ASIDE_SIZE = 'md:w-80 lg:w-96 [--dvh-cap:60vh] [--dvh-cap-dynamic:60dvh]';
 // The live-look image is a plain <img> inside a wrapper, so it cannot shrink
 // to the flex row the way MediaImage does; cap it to what the pane leaves.
 const FILM_LOOK_IMG_MAX = 'max-w-full max-h-[calc(42dvh-2rem)] md:max-h-[calc(92dvh-2rem)]';
@@ -267,7 +267,9 @@ export default function MediaLightbox({
         style={{ '--port-card-alpha': 1, '--port-border-alpha': 1 }}
       >
         <div
-          className="flex-1 bg-black flex items-center justify-center min-h-0 relative"
+          // Stacked under md, a column lets the picture shrink to the height the
+          // pane leaves. The live-look wrapper caps its own image instead.
+          className={`flex-1 bg-black flex items-center justify-center min-h-0 relative ${fullScreen || filmLookShown ? '' : 'max-md:flex-col'}`}
           onTouchStart={onTouchStart}
           onTouchEnd={onTouchEnd}
           onTouchCancel={onTouchCancel}
@@ -316,14 +318,14 @@ export default function MediaLightbox({
               muted
               playsInline
               preload="metadata"
-              className={imgMax}
+              className={`${imgMax} min-h-0`}
             />
           ) : filmLookShown ? (
             filmLook.waiting
               ? <p className="p-4 text-sm text-gray-400" role={filmLook.sourceError ? 'alert' : 'status'}>{filmLook.sourceError || 'Loading ungraded source…'}</p>
               : <FilmLookPreview src={filmLook.src} alt={item.prompt} look={filmLook.activeLook} previewLabel={filmLook.previewLabel} showControls className="flex min-h-0 items-center justify-center" imgClassName={fullScreen ? imgMax : FILM_LOOK_IMG_MAX} />
           ) : (
-            <MediaImage src={item.previewUrl} fallbackSrc={item.fallbackUrl} alt={item.label || item.prompt} className={`${imgMax} object-contain`} placeholderClassName="w-full h-full" />
+            <MediaImage src={item.previewUrl} fallbackSrc={item.fallbackUrl} alt={item.label || item.prompt} className={`${imgMax} min-h-0 object-contain`} placeholderClassName="w-full h-full" />
           )}
           {/* Touch video already has native fullscreen. Keep the lightbox
               toggle for images and mouse users, including narrow desktops. */}

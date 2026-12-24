@@ -14,6 +14,9 @@ import { addMediaCollectionItem, listMediaCollectionSummaries, removeMediaCollec
 //
 // The shell is now shared with BulkTargetPicker (see CollectionPickerShell.jsx).
 
+// A collection that holds the item is listed first, so the tick is in view when the menu opens.
+const listFirst = (collection) => collection.hasMember === true;
+
 // Only the trigger button varies by size — popover styling is fixed.
 const SIZES = {
   sm: { button: 'shrink-0 min-h-[44px] min-w-[44px] px-1.5 py-1 text-[10px]', icon: 'w-3 h-3' },
@@ -132,6 +135,7 @@ export default function AddToCollectionMenu({ item, size = 'sm', open: openProp,
         newCollectionPlaceholder="New collection name"
         createTitle="Create and add"
         loadItems={loadItems}
+        listFirst={listFirst}
         renderItem={renderItem}
         onCreated={handleCreated}
       />

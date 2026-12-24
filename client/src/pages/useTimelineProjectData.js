@@ -11,7 +11,7 @@ import useUndoStack from '../hooks/useUndoStack.js';
 import useUnsavedChangesGuard from '../hooks/useUnsavedChangesGuard';
 import { arrayMove } from '../lib/dnd/sortable.js';
 import { libraryAudioName } from '../lib/formatters';
-import { historySourceDuration, laneKey, segmentLabel, timelinePatch, withKeys } from '../lib/videoTimelineModel';
+import { historySourceDuration, imageLabel, laneKey, segmentName, shortName, timelinePatch, withKeys } from '../lib/videoTimelineModel';
 import { showBoardUndoToast } from '../components/ui/BoardUndoToast.jsx';
 
 const EMPTY_LANES = { segments: [], overlays: [], audio: { clipVolume: 1, tracks: [] } };
@@ -221,6 +221,8 @@ export function useTimelineProjectData(projectId) {
 
   const imageNames = useMemo(() => new Set([...images, ...stills.items].map((i) => i.filename)), [images, stills.items]);
   const musicTitles = useMemo(() => new Map(musicTracks.map((m) => [m.filename, libraryAudioName(m)])), [musicTracks]);
+  const imageRecords = useMemo(() => new Map([...images, ...stills.items].map((i) => [i.filename, i])), [images, stills.items]);
+  const imageFor = useCallback((filename) => imageRecords.get(filename), [imageRecords]);
 
   // A lane entry is "missing" when its source is gone from the catalogue it
   // came from — the render would 404, so the editor flags it up front.
@@ -401,10 +403,12 @@ export function useTimelineProjectData(projectId) {
     return held ? null : recordUndo(label, { lanes: before, select });
   }, [showLanes, queueSave, recordUndo]);
 
+  // Names in messages (Undo, Remove) are cut at a word; the timeline blocks keep the full text.
   const entryName = useCallback((lane, entry) => {
-    if (lane === 'segment') return segmentLabel(entry, metaFor(entry.clipId));
+    if (lane === 'segment') return segmentName(entry, metaFor(entry.clipId), entry.type === 'still' ? imageFor(entry.assetFile) : null);
+    if (lane === 'overlay') return shortName(imageLabel(imageFor(entry.assetFile), entry.assetFile));
     return lane === 'audio' ? bedName(entry) : entry.assetFile;
-  }, [metaFor, bedName]);
+  }, [metaFor, bedName, imageFor]);
 
   // One patcher for every lane — `patch(entry)` returns the fields to merge, `what` names the edit.
   const patchLane = useCallback((lane, key, patch, what) => {
@@ -477,7 +481,7 @@ export function useTimelineProjectData(projectId) {
       fadeInSec: 0,
       fadeOutSec: 0,
       volume: 1,
-    }, segmentLabel({ type: 'clip' }, clip));
+    }, segmentName({ type: 'clip' }, clip));
     // Keep the metadata for placed clips across searches and tab changes.
     if (added) setClipMetadata(previous => previous.has(clip.id) ? previous : new Map(previous).set(clip.id, clip));
   }, [addToLane]);
@@ -492,7 +496,7 @@ export function useTimelineProjectData(projectId) {
       durationSec: DEFAULT_STILL_SEC,
       fadeInSec: 0,
       fadeOutSec: 0,
-    });
+    }, shortName(imageLabel(image)));
   }, [addToLane]);
 
   // Free-lane entries land where the editor is currently parked.
@@ -511,7 +515,7 @@ export function useTimelineProjectData(projectId) {
       opacity: 1,
       fadeInSec: 0,
       fadeOutSec: 0,
-    });
+    }, shortName(imageLabel(image)));
   }, [addToLane]);
 
   const addBed = useCallback((track, playhead, total) => {
@@ -608,6 +612,7 @@ export function useTimelineProjectData(projectId) {
     renameProject,
     removeFinishing,
     metaFor,
+    imageFor,
     isSegmentMissing,
     isOverlayMissing,
     isBedMissing,
