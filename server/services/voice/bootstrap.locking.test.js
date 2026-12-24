@@ -1,0 +1,316 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { join } from 'path';
+
+vi.mock('fs', () => ({ existsSync: vi.fn(() => false) }));
+const assetState = vi.hoisted(() => ({ override: null }));
+vi.mock('../../lib/voice/modelAssets.js', async (importOriginal) => {
+  const { existsSync: exists } = await import('fs');
+  return {
+    ...(await importOriginal()),
+    inspectVoiceAsset: (kind, path) => {
+      if (assetState.override) return assetState.override(kind, path);
+      return exists(path) ? { state: 'verified', reason: '' } : { state: 'missing', reason: '' };
+    },
+  };
+});
+vi.mock('../../lib/processEnv.js', () => ({ whichFirst: vi.fn(async () => null) }));
+vi.mock('../pm2.js', () => ({
+  clearJlistCache: vi.fn(),
+  execPm2: vi.fn(async () => ({})),
+  getAppStatusStrict: vi.fn(async () => ({ status: 'online' })),
+}));
+vi.mock('../../lib/fetchWithTimeout.js', () => ({ fetchWithTimeout: vi.fn(async () => ({})) }));
+vi.mock('net', () => ({
+  createServer: () => {
+    const handlers = {};
+    return {
+      once: (event, callback) => { handlers[event] = callback; },
+      listen: () => { handlers.listening(); },
+      close: (callback) => { callback?.(); },
+    };
+  },
+}));
+vi.mock('../../lib/voice/whisperRequestPath.js', () => ({ whisperRequestPathArgs: vi.fn(async () => []) }));
+vi.mock('../../lib/localServerKeys.js', () => ({
+  readLocalServerKey: () => '', publishLocalServerKey: vi.fn(async () => {}), clearLocalServerKey: vi.fn(async () => {}),
+}));
+vi.mock('./llm.js', () => ({ isToolCapable: vi.fn(), isReasoningModel: vi.fn() }));
+vi.mock('./modelProvisioners.js', async (importOriginal) => ({ ...(await importOriginal()), getVoiceProvisioner: vi.fn() }));
+vi.mock('../provider/providers.js', () => ({ getProviderById: vi.fn() }));
+vi.mock('../../lib/childProcess.js', () => ({ execFile: vi.fn() }));
+vi.mock('./realtimeRuntime.js', () => ({ stopRealtimeSidecar: vi.fn(async () => {}) }));
+vi.mock('../settings.js', () => ({ getSettings: vi.fn(), updateSettings: vi.fn() }));
+
+import { existsSync } from 'fs';
+const { whichFirst } = await import('../../lib/processEnv.js');
+const { execPm2 } = await import('../pm2.js');
+const { execFile } = await import('../../lib/childProcess.js');
+const { VOICE_DEFAULTS, expandPath, piperVoiceTildePath, voiceHome, PIPER_BIN_NAME } = await import('./config.js');
+const { downloadPiperVoice, reconcile, startWhisper, stopWhisper } = await import('./bootstrap.js');
+
+const VOICE_A = 'en_US-lessac-medium';
+const VOICE_B = 'en_GB-alba-medium';
+const PIPER_BIN_PATH = join(voiceHome(), 'piper', PIPER_BIN_NAME);
+
+const voiceCfg = (overrides = {}) => ({
+  ...VOICE_DEFAULTS,
+  enabled: true,
+  stt: { ...VOICE_DEFAULTS.stt, engine: 'whisper' },
+  tts: { engine: 'piper', piper: { voicePath: piperVoiceTildePath(VOICE_A) } },
+  llm: { ...VOICE_DEFAULTS.llm, model: 'explicit' },
+  ...overrides,
+});
+
+describe('voice provisioning and PM2 process lock separation', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    assetState.override = null;
+    existsSync.mockReturnValue(false);
+    whichFirst.mockResolvedValue(null);
+  });
+
+  it('lets stopWhisper, startWhisper, and disable reconcile complete while downloadPiperVoice is blocked in setup', async () => {
+    const voiceAPath = expandPath(piperVoiceTildePath(VOICE_A));
+    const modelPath = expandPath(VOICE_DEFAULTS.stt.modelPath);
+    let voiceADownloaded = false;
+    existsSync.mockImplementation((p) => p === modelPath || (voiceADownloaded && p === voiceAPath));
+    whichFirst.mockImplementation(async (bin) => (bin === 'whisper-server' ? '/usr/bin/whisper-server' : null));
+
+    const setupStarted = Promise.withResolvers();
+    const finishSetup = Promise.withResolvers();
+    execFile.mockImplementationOnce((_cmd, _args, _opts, done) => {
+      setupStarted.resolve();
+      finishSetup.promise.then(() => {
+        voiceADownloaded = true;
+        done(null, { stdout: '', stderr: '' });
+      });
+    });
+
+    const cfg = voiceCfg();
+    const download = downloadPiperVoice(VOICE_A, cfg);
+    await setupStarted.promise;
+
+    // All PM2 process lifecycle operations must resolve while the download is still blocked.
+    await expect(stopWhisper()).resolves.toEqual({ stopped: true });
+    await expect(startWhisper(cfg)).resolves.toMatchObject({ name: 'portos-whisper' });
+    await expect(reconcile({ ...cfg, enabled: false }, { allowSetup: false, provisionMissing: false }))
+      .resolves.toEqual({ stopped: true });
+
+    finishSetup.resolve();
+    await expect(download).resolves.toEqual({ downloaded: true, voicePath: piperVoiceTildePath(VOICE_A) });
+  });
+
+  it('lets disable reconcile complete immediately during a reconcile download and skips restarting Whisper when superseded', async () => {
+    const setupStarted = Promise.withResolvers();
+    const finishSetup = Promise.withResolvers();
+    execFile.mockImplementationOnce((_cmd, _args, _opts, done) => {
+      setupStarted.resolve();
+      finishSetup.promise.then(() => {
+        existsSync.mockReturnValue(true);
+        whichFirst.mockResolvedValue('/usr/bin/whisper-server');
+        done(null, { stdout: '', stderr: '' });
+      });
+    });
+
+    const cfg = voiceCfg();
+    const provisioningReconcile = reconcile(cfg);
+    await setupStarted.promise;
+
+    // Disabling voice must stop Whisper right away without waiting for setup-voice.
+    await expect(reconcile({ ...cfg, enabled: false }, { allowSetup: false, provisionMissing: false }))
+      .resolves.toEqual({ stopped: true });
+    expect(execPm2).toHaveBeenCalledExactlyOnceWith(['delete', 'portos-whisper']);
+
+    // Once the earlier setup script exits, it sees the superseded generation and leaves Whisper stopped.
+    finishSetup.resolve();
+    await expect(provisioningReconcile).resolves.toEqual({ skipped: 'superseded' });
+    expect(execPm2).toHaveBeenCalledTimes(1);
+  });
+
+  it('skips starting Whisper when stopWhisper supersedes an in-flight reconcile download', async () => {
+    const setupStarted = Promise.withResolvers();
+    const finishSetup = Promise.withResolvers();
+    execFile.mockImplementationOnce((_cmd, _args, _opts, done) => {
+      setupStarted.resolve();
+      finishSetup.promise.then(() => {
+        existsSync.mockReturnValue(true);
+        whichFirst.mockResolvedValue('/usr/bin/whisper-server');
+        done(null, { stdout: '', stderr: '' });
+      });
+    });
+
+    const provisioningReconcile = reconcile(voiceCfg());
+    await setupStarted.promise;
+
+    await expect(stopWhisper()).resolves.toEqual({ stopped: true });
+    expect(execPm2).toHaveBeenCalledExactlyOnceWith(['delete', 'portos-whisper']);
+
+    finishSetup.resolve();
+    await expect(provisioningReconcile).resolves.toEqual({ skipped: 'superseded' });
+    expect(execPm2).toHaveBeenCalledTimes(1);
+  });
+
+  it('releases the process lock during receipt adoption in reconcile and respects superseding stopWhisper', async () => {
+    existsSync.mockReturnValue(true);
+    whichFirst.mockResolvedValue('/usr/bin/whisper-server');
+    assetState.override = () => ({ state: 'unverified', reason: '' });
+
+    const setupStarted = Promise.withResolvers();
+    const finishSetup = Promise.withResolvers();
+    execFile.mockImplementationOnce((_cmd, _args, _opts, done) => {
+      setupStarted.resolve();
+      finishSetup.promise.then(() => {
+        assetState.override = () => ({ state: 'verified', reason: '' });
+        done(null, { stdout: '', stderr: '' });
+      });
+    });
+
+    const adoptingReconcile = reconcile(voiceCfg());
+    await setupStarted.promise;
+
+    await expect(stopWhisper()).resolves.toEqual({ stopped: true });
+
+    finishSetup.resolve();
+    await expect(adoptingReconcile).resolves.toEqual({ skipped: 'superseded' });
+    expect(execPm2).toHaveBeenCalledExactlyOnceWith(['delete', 'portos-whisper']);
+  });
+
+  it('allows concurrent downloads of different Piper voices when the Piper binary is already installed', async () => {
+    const voiceAPath = expandPath(piperVoiceTildePath(VOICE_A));
+    const voiceBPath = expandPath(piperVoiceTildePath(VOICE_B));
+    const readyFiles = new Set([PIPER_BIN_PATH]);
+    existsSync.mockImplementation((p) => readyFiles.has(p));
+
+    const startedA = Promise.withResolvers();
+    const startedB = Promise.withResolvers();
+    const finishA = Promise.withResolvers();
+    const finishB = Promise.withResolvers();
+
+    execFile.mockImplementation((_cmd, _args, opts, done) => {
+      if (opts.env.VOICE_NAME === VOICE_A) {
+        startedA.resolve();
+        finishA.promise.then(() => {
+          readyFiles.add(voiceAPath);
+          done(null, { stdout: '', stderr: '' });
+        });
+      } else {
+        startedB.resolve();
+        finishB.promise.then(() => {
+          readyFiles.add(voiceBPath);
+          done(null, { stdout: '', stderr: '' });
+        });
+      }
+    });
+
+    const cfg = voiceCfg();
+    const dlA = downloadPiperVoice(VOICE_A, cfg);
+    const dlB = downloadPiperVoice(VOICE_B, cfg);
+
+    // Both setup scripts enter concurrently because Piper binary is already installed.
+    await Promise.all([startedA.promise, startedB.promise]);
+    expect(execFile).toHaveBeenCalledTimes(2);
+
+    finishA.resolve();
+    finishB.resolve();
+    await expect(Promise.all([dlA, dlB])).resolves.toEqual([
+      { downloaded: true, voicePath: piperVoiceTildePath(VOICE_A) },
+      { downloaded: true, voicePath: piperVoiceTildePath(VOICE_B) },
+    ]);
+  });
+
+  it('serializes concurrent downloads of different Piper voices when the shared Piper binary is missing', async () => {
+    const voiceAPath = expandPath(piperVoiceTildePath(VOICE_A));
+    const voiceBPath = expandPath(piperVoiceTildePath(VOICE_B));
+    const readyFiles = new Set();
+    existsSync.mockImplementation((p) => readyFiles.has(p));
+
+    const startedA = Promise.withResolvers();
+    const finishA = Promise.withResolvers();
+    const startedB = Promise.withResolvers();
+    const finishB = Promise.withResolvers();
+
+    execFile.mockImplementation((_cmd, _args, opts, done) => {
+      if (opts.env.VOICE_NAME === VOICE_A) {
+        startedA.resolve();
+        finishA.promise.then(() => {
+          readyFiles.add(PIPER_BIN_PATH);
+          readyFiles.add(voiceAPath);
+          done(null, { stdout: '', stderr: '' });
+        });
+      } else {
+        startedB.resolve();
+        finishB.promise.then(() => {
+          readyFiles.add(voiceBPath);
+          done(null, { stdout: '', stderr: '' });
+        });
+      }
+    });
+
+    const cfg = voiceCfg();
+    const dlA = downloadPiperVoice(VOICE_A, cfg);
+    const dlB = downloadPiperVoice(VOICE_B, cfg);
+
+    await startedA.promise;
+    await new Promise(setImmediate);
+    // Second download must wait on the shared binary lock so setup-voice scripts don't race on PIPER_DIR.
+    expect(execFile).toHaveBeenCalledTimes(1);
+
+    finishA.resolve();
+    await startedB.promise;
+    expect(execFile).toHaveBeenCalledTimes(2);
+
+    finishB.resolve();
+    await expect(Promise.all([dlA, dlB])).resolves.toEqual([
+      { downloaded: true, voicePath: piperVoiceTildePath(VOICE_A) },
+      { downloaded: true, voicePath: piperVoiceTildePath(VOICE_B) },
+    ]);
+  });
+
+  it('serializes binary-installing reconcile and downloadPiperVoice while keeping stopWhisper unblocked', async () => {
+    const voiceAPath = expandPath(piperVoiceTildePath(VOICE_A));
+    const readyFiles = new Set();
+    existsSync.mockImplementation((p) => readyFiles.has(p));
+
+    const firstStarted = Promise.withResolvers();
+    const firstFinish = Promise.withResolvers();
+    const secondStarted = Promise.withResolvers();
+    const secondFinish = Promise.withResolvers();
+
+    execFile
+      .mockImplementationOnce((_cmd, _args, _opts, done) => {
+        firstStarted.resolve();
+        firstFinish.promise.then(() => {
+          readyFiles.add(PIPER_BIN_PATH);
+          readyFiles.add(expandPath(VOICE_DEFAULTS.stt.modelPath));
+          whichFirst.mockResolvedValue('/usr/bin/whisper-server');
+          done(null, { stdout: '', stderr: '' });
+        });
+      })
+      .mockImplementationOnce((_cmd, _args, _opts, done) => {
+        secondStarted.resolve();
+        secondFinish.promise.then(() => {
+          readyFiles.add(voiceAPath);
+          done(null, { stdout: '', stderr: '' });
+        });
+      });
+
+    const cfg = voiceCfg({ tts: { engine: 'qwen3-tts', piper: { voicePath: piperVoiceTildePath(VOICE_A) } } });
+    const rec = reconcile(cfg);
+    await firstStarted.promise;
+
+    const dl = downloadPiperVoice(VOICE_A, voiceCfg());
+    await new Promise(setImmediate);
+    expect(execFile).toHaveBeenCalledTimes(1);
+
+    // Process control stays responsive even while both provisioning callers are queued on the binary lock.
+    await expect(stopWhisper()).resolves.toEqual({ stopped: true });
+
+    firstFinish.resolve();
+    await secondStarted.promise;
+    expect(execFile).toHaveBeenCalledTimes(2);
+
+    secondFinish.resolve();
+    await expect(rec).resolves.toEqual({ skipped: 'superseded' });
+    await expect(dl).resolves.toEqual({ downloaded: true, voicePath: piperVoiceTildePath(VOICE_A) });
+  });
+});
