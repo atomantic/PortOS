@@ -53,12 +53,13 @@ const settle = () => act(async () => { await new Promise((resolve) => setTimeout
 function PostShell() {
   const { tab, subtab } = useParams();
   const navigate = useNavigate();
-  const { pathname } = useLocation();
+  const { pathname, search } = useLocation();
   return (
     <>
       <button type="button" onClick={() => navigate('/post/launcher')}>Go to launcher</button>
+      <button type="button" onClick={() => navigate('/post/launcher?start=one')}>Open one-drill link</button>
       <PostTab tab={tab} subtab={subtab} />
-      <div data-testid="loc">{pathname}</div>
+      <div data-testid="loc">{pathname}{search}</div>
     </>
   );
 }
@@ -141,5 +142,98 @@ describe('PostTab launcher resume banner and early-save transition', () => {
     expect(api.submitPostSession.mock.calls[0][0].tasks).toHaveLength(1);
     expect(api.submitPostSession.mock.calls[0][0].tasks[0].type).toBe('multiplication');
     expect(await screen.findByText('Saved to history')).toBeInTheDocument();
+  });
+
+  it('holds ?start=one and preserves completed results when leaving while next-drill generation is deferred', async () => {
+    let resolveNextDrill;
+    api.generatePostDrill
+      .mockResolvedValueOnce({
+        type: 'multiplication',
+        config: { count: 1, timeLimitSec: 60 },
+        questions: [{ prompt: '6 × 7', expected: 42 }],
+      })
+      .mockImplementationOnce((type, config) => new Promise((resolve) => {
+        resolveNextDrill = () => resolve({
+          type,
+          config,
+          questions: [{ prompt: '2^5', expected: 32 }],
+        });
+      }));
+
+    await openLauncher();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Full POST' }));
+    await waitFor(() => expect(screen.getByText('6 × 7')).toBeInTheDocument());
+
+    // Complete drill 1 to reach between-drills.
+    fireEvent.change(screen.getByLabelText('Your answer'), { target: { value: '42' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Enter' }));
+    const continueBtn = await screen.findByRole('button', { name: /Continue/i });
+
+    // Start generating drill 2 (enters transient `loading` state while keeping drill 1 results).
+    fireEvent.click(continueBtn);
+    await waitFor(() => expect(api.generatePostDrill).toHaveBeenCalledTimes(2));
+
+    // Leave during deferred next-drill generation and open a one-drill link.
+    fireEvent.click(screen.getByRole('button', { name: 'Open one-drill link' }));
+    await waitFor(() => expect(screen.getByTestId('loc').textContent).toBe('/post/launcher?start=one'));
+    await settle();
+
+    // Auto-starter must be held behind confirmation; existing results stay intact.
+    expect(api.generatePostDrill).toHaveBeenCalledTimes(2);
+    const banner = screen.getByRole('region', { name: 'In-progress session' });
+    expect(banner.textContent).toMatch(/Loading next drill/);
+    expect(banner.textContent).toMatch(/1 of 2 drills completed/);
+    expect(screen.getByRole('alert').textContent).toMatch(/replace your saved Scored run/i);
+    expect(JSON.parse(sessionStorage.getItem('post.activeRun')).drillResults).toHaveLength(1);
+
+    // Resolve drill 2 generation while still on the launcher, cancel overwrite, and resume.
+    await act(async () => { resolveNextDrill(); });
+    await settle();
+    expect(api.generatePostDrill).toHaveBeenCalledTimes(2);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.getByTestId('loc').textContent).toBe('/post/launcher'));
+    expect(screen.queryByRole('alert')).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Resume' }));
+    await waitFor(() => expect(screen.getByTestId('loc').textContent).toBe('/post/session/run'));
+    expect(screen.getByText('2^5')).toBeInTheDocument();
+    expect(JSON.parse(sessionStorage.getItem('post.activeRun')).drillResults).toHaveLength(1);
+  });
+
+  it('distinguishes a pending save and holds ?start=one until confirmed or the save finishes', async () => {
+    let resolveSave;
+    api.submitPostSession.mockImplementationOnce((body) => new Promise((resolve) => {
+      resolveSave = () => resolve({ ...body, id: 'saved-pending', score: 95 });
+    }));
+
+    await openLauncher();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Full POST' }));
+    await waitFor(() => expect(screen.getByText('6 × 7')).toBeInTheDocument());
+
+    // Finish drill 1 and trigger early save so the run enters `saving`.
+    fireEvent.change(screen.getByLabelText('Your answer'), { target: { value: '42' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Enter' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Finish & save completed drills' }));
+    await waitFor(() => expect(api.submitPostSession).toHaveBeenCalledTimes(1));
+
+    // Open ?start=one while the save is still in flight.
+    fireEvent.click(screen.getByRole('button', { name: 'Open one-drill link' }));
+    await waitFor(() => expect(screen.getByTestId('loc').textContent).toBe('/post/launcher?start=one'));
+    await settle();
+
+    // Must not silently overwrite the saving run; banner distinguishes pending save.
+    expect(api.generatePostDrill).toHaveBeenCalledTimes(1);
+    const banner = screen.getByRole('region', { name: 'In-progress session' });
+    expect(banner.textContent).toMatch(/Saving Scored run/);
+    expect(banner.textContent).toMatch(/Save in progress/);
+    expect(screen.getByRole('alert').textContent).toMatch(/currently saving/i);
+
+    // Once the pending save finishes, the held ?start=one proceeds cleanly.
+    await act(async () => { resolveSave(); });
+    await waitFor(() => expect(api.generatePostDrill).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(screen.getByTestId('loc').textContent).toBe('/post/session/run?start=one'));
   });
 });

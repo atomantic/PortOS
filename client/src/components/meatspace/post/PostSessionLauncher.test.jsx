@@ -1448,4 +1448,37 @@ describe('PostSessionLauncher — resume banner and overwrite guard', () => {
     expect(onStartOne).toHaveBeenCalledTimes(1);
     expect(onStartOne.mock.calls[0][1]).toEqual({ confirmedOverwrite: true });
   });
+
+  it('distinguishes a pending save from a saved run and holds ?start=one behind confirmation', async () => {
+    const onStartOne = vi.fn();
+    renderLauncher({
+      activeRun: { state: 'saving', completedCount: 2, totalCount: 2, runType: 'Scored' },
+      startOne: true,
+      onStartOne,
+    });
+
+    const banner = await screen.findByRole('region', { name: 'In-progress session' });
+    expect(banner.textContent).toMatch(/Saving Scored run/);
+    expect(banner.textContent).toMatch(/Save in progress/);
+    expect(banner.textContent).toMatch(/2 of 2 drills completed/);
+
+    const alert = screen.getByRole('alert');
+    expect(alert.textContent).toMatch(/currently saving/i);
+    expect(onStartOne).not.toHaveBeenCalled();
+  });
+
+  it('shows Loading next drill and holds ?start=one when a mid-run next-drill request is in flight', async () => {
+    const onStartOne = vi.fn();
+    renderLauncher({
+      activeRun: { state: 'loading', completedCount: 1, totalCount: 3, runType: 'Scored' },
+      startOne: true,
+      onStartOne,
+    });
+
+    const banner = await screen.findByRole('region', { name: 'In-progress session' });
+    expect(banner.textContent).toMatch(/Loading next drill/);
+    expect(banner.textContent).toMatch(/1 of 3 drills completed/);
+    expect(screen.getByRole('alert').textContent).toMatch(/replace your saved Scored run/i);
+    expect(onStartOne).not.toHaveBeenCalled();
+  });
 });

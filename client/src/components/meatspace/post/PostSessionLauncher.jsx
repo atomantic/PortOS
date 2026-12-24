@@ -100,8 +100,10 @@ export default function PostSessionLauncher({
     if (!activeRun) {
       setPendingStart(null);
       setDismissedStartOne(false);
+    } else if (!startOne) {
+      setDismissedStartOne(false);
     }
-  }, [activeRun]);
+  }, [activeRun, startOne]);
 
   if (startOne && !(config && drillSourcesSettled)) return STARTING_ONE;
   if (!config) {
@@ -326,11 +328,20 @@ export default function PostSessionLauncher({
     );
   }
 
-  const activeRunStateLabel = activeRun?.state === 'complete'
-    ? 'Ready to review & save'
-    : activeRun?.state === 'between-drills'
-      ? 'Between drills'
-      : 'In progress';
+  const isSavingRun = activeRun?.state === 'saving';
+  const isLoadingNextDrill = activeRun?.state === 'loading';
+  const activeRunStateLabel = isSavingRun
+    ? 'Save in progress'
+    : isLoadingNextDrill
+      ? 'Loading next drill…'
+      : activeRun?.state === 'complete'
+        ? 'Ready to review & save'
+        : activeRun?.state === 'between-drills'
+          ? 'Between drills'
+          : 'In progress';
+  const activeRunHeading = activeRun
+    ? (isSavingRun ? `Saving ${activeRun.runType} run` : `Saved ${activeRun.runType} run`)
+    : '';
   const activeRunDrillWord = activeRun?.totalCount === 1 ? 'drill' : 'drills';
 
   return (
@@ -347,7 +358,7 @@ export default function PostSessionLauncher({
                   {activeRun.runType}
                 </span>
                 <span className="text-sm font-medium text-port-text">
-                  Saved {activeRun.runType} run
+                  {activeRunHeading}
                 </span>
                 <span className="text-xs text-port-text-muted">
                   · {activeRunStateLabel}
@@ -391,7 +402,9 @@ export default function PostSessionLauncher({
               <div className="flex items-start gap-2 text-port-warning min-w-0">
                 <AlertTriangle size={16} className="mt-0.5 shrink-0" />
                 <span>
-                  Starting a new session will replace your saved {activeRun.runType} run ({activeRun.completedCount} of {activeRun.totalCount} {activeRunDrillWord} completed).
+                  {isSavingRun
+                    ? `A ${activeRun.runType} run is currently saving (${activeRun.completedCount} of ${activeRun.totalCount} ${activeRunDrillWord} completed). Starting a new session now will detach from that pending save.`
+                    : `Starting a new session will replace your saved ${activeRun.runType} run (${activeRun.completedCount} of ${activeRun.totalCount} ${activeRunDrillWord} completed).`}
                 </span>
               </div>
               <div className="flex items-center gap-2 shrink-0">

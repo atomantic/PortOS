@@ -90,8 +90,10 @@ const RUN_PARAM = 'run';
 // saves and still knows `?returnTo=`.
 const isOneDrillRun = (search) => new URLSearchParams(search).get('start') === 'one';
 
-// States that carry an in-progress or unsaved run in sessionStorage (`post.activeRun`).
-const RESTORABLE_RUN_STATES = new Set(['drilling', 'between-drills', 'complete']);
+// States that carry an in-progress, saving, or unsaved run in sessionStorage (`post.activeRun`).
+// `saving` is restored to `complete` by `loadRunSnapshot()`, and `loading` during `nextDrill`
+// retains completed results (`drillResults.length > 0`) and the prior between-drills snapshot.
+const RESTORABLE_RUN_STATES = new Set(['drilling', 'between-drills', 'complete', 'saving']);
 
 export default function PostTab({ tab = 'launcher', subtab, mode }) {
   const navigate = useNavigate();
@@ -202,7 +204,8 @@ export default function PostTab({ tab = 'launcher', subtab, mode }) {
     else reportPostFunnelStep('started');
   }
 
-  const hasRestorableRun = RESTORABLE_RUN_STATES.has(session.state);
+  const hasRestorableRun = RESTORABLE_RUN_STATES.has(session.state)
+    || (session.state === 'loading' && (session.drillResults?.length ?? 0) > 0);
   const activeRun = hasRestorableRun ? {
     state: session.state,
     completedCount: session.drillResults?.length ?? 0,
@@ -396,11 +399,14 @@ export default function PostTab({ tab = 'launcher', subtab, mode }) {
         }
       }
 
-      if (session.state === 'loading' && (isLlmDrill || isCognitiveDrill)) {
+      if (session.state === 'loading') {
+        const label = (isLlmDrill || isCognitiveDrill)
+          ? `Processing ${currentDrillConfig?.type ? currentDrillConfig.type.replace(/-/g, ' ') : 'drill'}...`
+          : 'Loading next drill...';
         return (
           <div className="flex flex-col items-center justify-center h-64 gap-3">
             <Loader size={32} className="text-port-accent-2 animate-spin" />
-            <div className="text-gray-400">Processing {currentDrillConfig?.type ? currentDrillConfig.type.replace(/-/g, ' ') : 'drill'}...</div>
+            <div className="text-gray-400">{label}</div>
           </div>
         );
       }
