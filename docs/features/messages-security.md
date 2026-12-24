@@ -4,14 +4,14 @@ PortOS screens complete input before model analysis, bounds that analysis to the
 
 ## Configure an install
 
-Review **Abuse Guard** in Settings, the selected analysis providers in CoS Schedule, and the source-specific settings for Messages or Stacker News. Install or repair the dedicated Prompt Guard classifier from its setup surface. Invalid configuration, unavailable required stages, and input the classifier cannot fully cover stop processing. Review the resulting notification or stage status before retrying.
+Review **Models → Abuse Guard**, the selected analysis providers in CoS Schedule, and the source-specific settings for Messages or Stacker News. Install or repair the dedicated Prompt Guard classifier from its setup surface. Invalid configuration, unavailable required stages, and input the classifier cannot fully cover stop processing. Review the resulting notification or stage status before retrying.
 
 The optional [Jev decision service](../JEV_SETUP.md) handles certain closed-set decisions after screening. Start in shadow mode to compare outcomes without letting it decide. In **prefer** mode it can abstain and fall through to text analysis. In **only** mode an abstention skips the item and records a reason. Stacker News uses it for escalation, while routine handling still needs the configured text and vision stages.
 
 ## Forge roles and actions
 
 - **Issue Reconcile** handles issue text from the repository owner or a verified write collaborator after screening accepted evidence and outside discussion.
-- **PR Reviewer** handles outside PR intake in stages. Configure the exact providers under **CoS → Schedule → PR Reviewer**. The automated screening and analysis stages do not execute contributor code. A pull request it cannot read in full (GitHub refuses the diff, or it is too large), or whose screening ends as uncertain, is named in Review Hub once per revision, and the run goes on with the next one. It stays unreviewed and a later run tries it again. A run you start for one pull request ends with that reason instead.
+- **PR Reviewer** handles outside PR intake in stages. Configure the exact providers under **Chief of Staff → Schedule → PR Reviewer**. The automated screening and analysis stages do not execute contributor code. A pull request it cannot read in full (GitHub refuses the diff, or it is too large), or whose screening ends as uncertain, is named in Review Hub once per revision, and the run goes on with the next one. It stays unreviewed and a later run tries it again. A run you start for one pull request ends with that reason instead.
 - Outside issues and comments stay in the GitHub notifications inbox. Claim an issue from its app's **Issues** tab to start work on it.
 - Merge on green holds a queued pull request to its bound head and current CI before merging. Labels and comments alone grant no authority.
 - Eligible GitHub PR notifications expose **Merge**, **Do:Review** and **Untrusted:Review**. Merge reads current checks and readiness, binds to the checked head and records success after GitHub confirms. The manual **Also run Untrusted:Review on the Run with provider** option overrides the eligibility stage for that run. The final review keeps its own configured provider.
