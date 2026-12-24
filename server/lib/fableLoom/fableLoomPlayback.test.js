@@ -46,6 +46,10 @@ describe('FableLoom playback modes and vocabulary', () => {
     expect(resolveFableLoomProtagonistPresence({
       playbackMode: 'decision', audienceConnection: 'connected', protagonistPresence: 'onscreen',
     }, loom)).toBe('onscreen');
+    // An ending waits for nobody, whatever mode it was saved with.
+    expect(resolveFableLoomProtagonistPresence({
+      playbackMode: 'decision', audienceConnection: 'connected', isEnding: true,
+    }, loom)).toBe('onscreen');
   });
 });
 
