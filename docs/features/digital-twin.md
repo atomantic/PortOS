@@ -14,7 +14,7 @@ A goal or an open milestone with a target date gives one notification on the mor
 
 ## Bring in your data
 
-The Import tab accepts Goodreads CSV, Spotify extended history, Letterboxd exports and iCal files. PortOS reads the file itself and sends a summary of it to the provider you choose; the tab names what the summary holds for each source. Review the analysis before saving it. The Spotify browser workflow uses the managed browser's existing sign-in and opens Spotify's Account Privacy page. If the package is pending or needs confirmation, retry when available, or upload the Spotify JSON manually. Completed downloaded files are cleaned from the browser cache after processing.
+The Import tab accepts Goodreads CSV, Spotify extended history, Letterboxd exports and iCal files. PortOS reads the file itself and sends a summary of it to the provider you choose; the tab names what the summary holds for each source. Review the analysis before saving it. The Spotify browser workflow uses the managed browser's existing sign-in and opens Spotify's Account Privacy page. If the package is pending or needs confirmation, finish the download in the managed browser and check again, or upload the Spotify JSON manually. A check imports the newest history file that was downloaded since the first unfinished check; older files in the folder are left alone. A downloaded file is removed after it is analyzed, and kept if the analysis fails.
 
 When a model you chose gives no reply PortOS can read, the action reports a failure and keeps your input. It does not show an empty result or a local estimate in its place.
 
