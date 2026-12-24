@@ -6,6 +6,10 @@ You are a story editor reviewing ONE episode of an interactive branching narrati
 
 {{storyContext}}
 
+## World canon
+
+{{canonDigest}}
+
 ## Episode graph
 
 {{graphDigest}}
