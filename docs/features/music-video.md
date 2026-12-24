@@ -104,7 +104,7 @@ A composition is the code or layered document that draws the video over your
 footage. Importing or regenerating one makes a new version and leaves the current
 one in place until you accept it. Finishing applies the grade, film look, timed
 effects and titles. Draft excerpts may hold or skip missing shots. A later excerpt
-of the same cut replaces an earlier one unless review still names it. A final render
+of the same cut replaces an earlier one unless it is the production proof or prototype, has review notes, or a review still names it. A final render
 refuses a clip shorter than its shot.
 
 See [HTML compositions](../HTML_COMPOSITIONS.md).

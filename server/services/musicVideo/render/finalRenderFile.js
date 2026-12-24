@@ -22,12 +22,20 @@ export async function resolveRenderVideoFile(renderHistoryId) {
 /** Tag a video the project adopted as its final, and file it in the project's collection. */
 export async function associateAdoptedFinal(projectId, renderHistoryId) {
   if (!projectId || !renderHistoryId) return;
+  let owned = false;
   await mutateVideoHistory((history) => {
     const entry = history.find((item) => item.id === renderHistoryId);
-    if (!entry || entry.musicVideoProjectId === projectId) return HISTORY_UNCHANGED;
+    if (!entry) return HISTORY_UNCHANGED;
+    // A final that already belongs to another project stays there, and is not filed here.
     if (entry.musicVideoProjectId && entry.musicVideoProjectId !== projectId) return HISTORY_UNCHANGED;
+    owned = true;
+    if (entry.musicVideoProjectId === projectId) return HISTORY_UNCHANGED;
     return history.map((item) => (item.id === renderHistoryId ? { ...item, musicVideoProjectId: projectId } : item));
   });
+  if (!owned) return;
+  const { getProject } = await import('../projects/projects.js');
+  const project = await getProject(projectId);
+  if (!project) return;
   const { fileOwnedMediaBestEffort, videoItem } = await import('../../mediaCollectionRules.js');
-  await fileOwnedMediaBestEffort('musicVideo', { id: projectId }, [videoItem(renderHistoryId)]);
+  await fileOwnedMediaBestEffort('musicVideo', project, [videoItem(renderHistoryId)]);
 }

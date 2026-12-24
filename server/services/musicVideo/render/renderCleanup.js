@@ -43,6 +43,8 @@ const retirementEntries = (history, pending) => {
   return [...pending, ...history.filter(entry => !pendingIds.has(entry.id))];
 };
 export const FINAL_MODELS = new Set(['music-video', ...SEEKED_FINAL_MODEL_IDS]);
+// An upload adopted as the project final is tagged here; shot clips keep their own model ids.
+const isFinalRender = (entry) => FINAL_MODELS.has(entry.modelId) || entry.source === 'upload';
 const identityConflict = (entry, history, pending) => {
   // Also refuse filename aliases on the supported case-insensitive filesystems.
   const sharesIdentity = other => other.id === entry.id || other.filename?.toLowerCase() === entry.filename?.toLowerCase();
@@ -110,7 +112,7 @@ async function inspectFinalFiles(project, history, pending) {
   const files = new Map();
   for (const entry of retirementEntries(history, pending)) {
     if (entry.musicVideoProjectId !== project.id || files.has(entry.id)) continue;
-    if (entry.upscaledFrom ? !pendingIds.has(entry.id) : !FINAL_MODELS.has(entry.modelId) || entry.id === project.renderHistoryId) continue;
+    if (entry.upscaledFrom ? !pendingIds.has(entry.id) : !isFinalRender(entry) || entry.id === project.renderHistoryId) continue;
     files.set(entry.id, { entry, inventory: await finalFileInventory(entry),
       ...(entry.upscaledFrom && { upscaleReason: await upscaleFileReason(entry) }) });
   }
@@ -130,7 +132,7 @@ const isUsedElsewhere = async (entry) => {
 // already decided, and festival variants are not masters, so neither ever holds the slot.
 function previousFinalId(project, history, pending, files) {
   const pendingIds = new Set(pending.map(entry => entry.id));
-  return history.find(entry => entry.musicVideoProjectId === project.id && FINAL_MODELS.has(entry.modelId)
+  return history.find(entry => entry.musicVideoProjectId === project.id && isFinalRender(entry)
     && !entry.upscaledFrom && !entry.festivalVariantId && entry.id !== project.renderHistoryId && !pendingIds.has(entry.id)
     && files.get(entry.id)?.inventory.videoStatus === 'present')?.id ?? null;
 }
@@ -185,7 +187,7 @@ async function finalInventory(project, history, pending, observed, boardOwners =
       continue;
     }
     // Only the full-render pipeline owns this tag. Source clips use musicVideo.projectId.
-    if (entry.musicVideoProjectId !== projectId || !FINAL_MODELS.has(entry.modelId) || entry.id === project.renderHistoryId) continue;
+    if (entry.musicVideoProjectId !== projectId || !isFinalRender(entry) || entry.id === project.renderHistoryId) continue;
     const ids = new Set([entry.id, `video:${entry.filename}`]);
     for (const path of renderFiles(entry)) {
       const name = basename(path);

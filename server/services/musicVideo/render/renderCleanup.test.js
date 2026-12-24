@@ -629,6 +629,15 @@ describe('previous final retention', () => {
     expect(bulkUpdateCollectionItems).toHaveBeenCalledWith('mvc-example-project', { remove: ['video:own'] });
   });
 
+  it('retires an adopted upload after a later final replaces it', async () => {
+    await seed([entry('current'), entry('adopted', { modelId: undefined, source: 'upload' }), entry('clip', { modelId: 'video-model' })]);
+    expect((await getRenderCleanup('example-project')).finals.map(item => item.id)).toEqual(['adopted']);
+    expect(await renderCleanup.cleanupSupersededFinals('example-project', { replacementId: 'current' })).toBe(1);
+    expect(await finalIds()).toEqual(['current', 'clip']);
+    expect(onDisk('adopted')).toBe(false);
+    expect(onDisk('clip')).toBe(true);
+  });
+
   it('retires a final filed only in a deleted project collection', async () => {
     await seed([entry('current'), entry('orphan')]);
     state.collections = [

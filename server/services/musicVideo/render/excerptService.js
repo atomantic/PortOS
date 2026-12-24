@@ -53,6 +53,9 @@ export async function retireSupersededExcerpts(projectId, excerptId) {
   const project = await getProject(projectId);
   if (!project) return;
   for (const olderId of supersededExcerptIds(project, excerptId)) {
+    // Re-read so a note, proof, or review recorded while the new cut finished still keeps the earlier excerpt.
+    const latest = await getProject(projectId);
+    if (!latest || !supersededExcerptIds(latest, excerptId).includes(olderId)) continue;
     await deleteExcerpt(projectId, olderId).catch((error) => {
       console.error(`❌ Music-video excerpt replacement could not remove ${olderId.slice(0, 12)}: ${error.message}`);
     });
