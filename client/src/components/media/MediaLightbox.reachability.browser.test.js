@@ -161,6 +161,15 @@ describe.skipIf(!chrome)('MediaLightbox reachability across themes and viewports
         expect(picture.y, `${label} picture top`).toBeGreaterThanOrEqual(space.y - 1);
         expect(picture.y + picture.height, `${label} picture bottom`).toBeLessThanOrEqual(space.y + space.height + 1);
 
+        // Each detail's label and value share a line (#26628).
+        const details = await aside.locator('dl dt').evaluateAll(labels => labels.map(dt => {
+          const [name, value] = [dt, dt.nextElementSibling].map(el => el.getBoundingClientRect());
+          return value.left >= name.right && value.top < name.bottom;
+        }));
+        // The fixture's video has no details to list.
+        if (opener === '#gallery') expect(details.length, `${label} details`).toBeGreaterThan(0);
+        expect(details, `${label} details on one line`).not.toContain(false);
+
         const rows = aside.locator('footer > div');
         await expect.poll(() => rows.count(), { message: `${label} action rows` }).toBe(2);
         const close = aside.getByRole('button', { name: 'Close', exact: true });
