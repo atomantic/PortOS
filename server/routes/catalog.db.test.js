@@ -645,6 +645,338 @@ describe.skipIf(!runDb)('catalog export identity round trip', () => {
     expect((await send([{ id: row.id, type: 'idea', name: 'Deleted' }])).status).toBe(409);
     expect(await catalogDB.getIngredient(row.id)).toBeNull();
   });
+
+  it('keeps SQL query count constant and <= 20 across 20-entry and 200-entry imports and re-imports', async () => {
+    const countTxQueries = async (operation) => {
+      const original = pg.Client.prototype.query;
+      let inTx = false;
+      let count = 0;
+      const spy = vi.spyOn(pg.Client.prototype, 'query').mockImplementation(function (sql, ...args) {
+        const text = typeof sql === 'string' ? sql.trim() : sql?.text?.trim() || '';
+        if (/^BEGIN\b/i.test(text)) {
+          inTx = true;
+          count = 0;
+        } else if (/^(COMMIT|ROLLBACK)\b/i.test(text)) {
+          inTx = false;
+        } else if (inTx) {
+          count++;
+        }
+        return original.call(this, sql, ...args);
+      });
+      try {
+        const result = await operation();
+        return { result, count };
+      } finally {
+        spy.mockRestore();
+      }
+    };
+
+    const universeId = `bulk-batch-univ-${NONCE}`;
+    await query('INSERT INTO universes (id, name) VALUES ($1, $2)', [universeId, 'Bulk Batch Test Universe']);
+    const makeBundle = (prefix, size) => ({
+      version: 1,
+      ref: { kind: 'series', id: `series-${prefix}-${NONCE}` },
+      ingredients: Array.from({ length: size }, (_, i) => ({
+        id: `cat-chr-${prefix}-${NONCE}-${String(i).padStart(4, '0')}`,
+        type: 'character',
+        name: `Batch Char ${prefix} ${i}`,
+        payload: { physicalDescription: `Desc ${i}`, aliases: [`Alias ${i}`] },
+        tags: [`batch-tag-${prefix}-${NONCE}`, `grp-${prefix}-${NONCE}-${i % 5}`],
+        media: [
+          { mediaKey: `${prefix}-${NONCE}-p-${i}.png`, kind: 'portrait', caption: `P ${i}`, metadata: { prompt: `Prompt ${i}` } },
+          { mediaKey: `${prefix}-${NONCE}-r-${i}.png`, kind: 'reference', role: 'sheet:front', caption: `R ${i}` },
+        ],
+        scraps: [
+          { id: `cat-scrap-${prefix}-${NONCE}-${String(i).padStart(4, '0')}`, rawText: `Explicit ${prefix} ${i}`, sourceKind: 'import' },
+          { rawText: `Idless ${prefix} ${i}`, sourceKind: 'paste' },
+        ],
+        roleForExportedRef: 'cast',
+      })),
+    });
+
+    const bundle20 = makeBundle('b20', 20);
+    const bundle200 = makeBundle('b200', 200);
+    const allIds = [...bundle20.ingredients, ...bundle200.ingredients].map((e) => e.id);
+    const allExplicitScrapIds = [...bundle20.ingredients, ...bundle200.ingredients].map((e) => e.scraps[0].id);
+    const postWithUniverse = (bundle) => request(makeApp()).post('/api/catalog/bulk-import')
+      .send({ format: 'json', payload: JSON.stringify(bundle), defaults: { universeRef: universeId } });
+
+    try {
+      const fresh20 = await countTxQueries(() => postWithUniverse(bundle20));
+      expect(fresh20.result.status).toBe(201);
+      expect(fresh20.result.body.count).toBe(20);
+      expect(fresh20.result.body.scrapsCreated).toBe(40);
+      expect(fresh20.count).toBeLessThanOrEqual(20);
+
+      const fresh200 = await countTxQueries(() => postWithUniverse(bundle200));
+      expect(fresh200.result.status).toBe(201);
+      expect(fresh200.result.body.count).toBe(200);
+      expect(fresh200.result.body.scrapsCreated).toBe(400);
+      expect(fresh200.count).toBeLessThanOrEqual(20);
+      expect(fresh200.count).toBe(fresh20.count);
+
+      const reimport200 = await countTxQueries(() => postWithUniverse(bundle200));
+      expect(reimport200.result.status).toBe(201);
+      expect(reimport200.result.body.count).toBe(200);
+      expect(reimport200.result.body.scrapsCreated).toBe(0);
+      expect(reimport200.count).toBeLessThanOrEqual(20);
+
+      // Verify all 6 tables landed exact counts for the 200-entry bundle.
+      const ids200 = bundle200.ingredients.map((e) => e.id);
+      const { rows: [counts] } = await query(
+        `SELECT
+           (SELECT COUNT(*)::int FROM catalog_ingredients WHERE id = ANY($1::text[]) AND deleted = false) AS ingredients,
+           (SELECT COUNT(*)::int FROM catalog_ingredient_revisions WHERE ingredient_id = ANY($1::text[])) AS revisions,
+           (SELECT COUNT(*)::int FROM catalog_ingredient_refs WHERE ingredient_id = ANY($1::text[]) AND deleted = false) AS refs,
+           (SELECT COUNT(*)::int FROM catalog_ingredient_media WHERE ingredient_id = ANY($1::text[]) AND deleted = false) AS media,
+           (SELECT COUNT(*)::int FROM catalog_ingredient_sources WHERE ingredient_id = ANY($1::text[])) AS sources`,
+        [ids200],
+      );
+      expect(counts).toEqual({
+        ingredients: 200,
+        revisions: 400, // 200 seed + 200 re-import updates
+        refs: 400, // 200 owner + 200 universe role
+        media: 400, // 200 portrait + 200 reference
+        sources: 400, // 200 explicit + 200 id-less (0 duplicates on re-import)
+      });
+    } finally {
+      const { rows: srcRows } = await query(
+        'SELECT DISTINCT scrap_id FROM catalog_ingredient_sources WHERE ingredient_id = ANY($1::text[])',
+        [allIds],
+      );
+      const scrapIdsToDelete = [...new Set([...allExplicitScrapIds, ...srcRows.map((r) => r.scrap_id)])];
+      await query('DELETE FROM catalog_ingredients WHERE id = ANY($1::text[])', [allIds]);
+      if (scrapIdsToDelete.length) await query('DELETE FROM catalog_scraps WHERE id = ANY($1::text[])', [scrapIdsToDelete]);
+      await query('DELETE FROM catalog_tags WHERE id LIKE $1 OR id LIKE $2', [`cat-tag-batch-tag-%${NONCE}%`, `cat-tag-grp-%${NONCE}%`]);
+      await query('DELETE FROM universes WHERE id = $1', [universeId]);
+    }
+  });
+
+  it('handles repeated explicit IDs with portrait replacement, metadata preservation, ID-less scraps, and deleted scrap 409', async () => {
+    const id = `cat-chr-dup-media-${NONCE}`;
+    const deletedScrap = await catalogDB.createScrap({ rawText: `Deleted scrap ${NONCE}` });
+    createdIngredientIds.add(id);
+    createdScrapIds.add(deletedScrap.id);
+    await catalogDB.deleteScrap(deletedScrap.id);
+
+    // Deleted scrap ID rejects the entire batch atomically with 409.
+    const rejected = await send([
+      { id, type: 'character', name: 'Should Rollback', scraps: [{ id: deletedScrap.id, rawText: deletedScrap.rawText }] },
+    ]);
+    expect(rejected.status).toBe(409);
+    expect(await catalogDB.getIngredient(id)).toBeNull();
+
+    // Repeated explicit ID with two portraits, repeated reference key (second omits metadata),
+    // and repeated ID-less scrap on the same identified ingredient.
+    const bundle = {
+      version: 1,
+      ref: { kind: 'series', id: `dup-media-${NONCE}` },
+      ingredients: [
+        {
+          id,
+          type: 'character',
+          name: 'First Pass',
+          media: [
+            { mediaKey: 'p1.png', kind: 'portrait', caption: 'First portrait' },
+            { mediaKey: 'ref1.png', kind: 'reference', caption: 'Cap 1', metadata: { prompt: 'Keep prompt' } },
+          ],
+          scraps: [{ rawText: `Repeated idless ${NONCE}`, sourceKind: 'import' }],
+        },
+        {
+          id,
+          type: 'character',
+          name: 'Second Pass',
+          media: [
+            { mediaKey: 'p2.png', kind: 'portrait', caption: 'Second portrait' },
+            { mediaKey: 'ref1.png', kind: 'reference', caption: 'Cap 2' },
+          ],
+          scraps: [{ rawText: `Repeated idless ${NONCE}`, sourceKind: 'import' }],
+        },
+      ],
+    };
+    const res = await send(bundle);
+    expect(res.status).toBe(201);
+    expect(res.body.scrapsCreated).toBe(1);
+    expect(res.body.created.map((e) => e.name)).toEqual(['First Pass', 'Second Pass']);
+
+    const sources = await catalogDB.listSourcesForIngredient(id);
+    expect(sources).toHaveLength(1);
+    createdScrapIds.add(sources[0].scrapId);
+
+    const media = await catalogDB.listMediaForIngredient(id);
+    expect(media.map((m) => [m.mediaKey, m.kind]).sort()).toEqual([['p2.png', 'portrait'], ['ref1.png', 'reference']]);
+    const refMedia = media.find((m) => m.mediaKey === 'ref1.png');
+    expect(refMedia.caption).toBe('Cap 2');
+    expect(refMedia.metadata).toEqual({ prompt: 'Keep prompt' });
+
+    const { rows: allMediaRows } = await query(
+      'SELECT media_key, kind, deleted FROM catalog_ingredient_media WHERE ingredient_id = $1 ORDER BY media_key',
+      [id],
+    );
+    expect(allMediaRows).toEqual([
+      { media_key: 'p1.png', kind: 'portrait', deleted: true },
+      { media_key: 'p2.png', kind: 'portrait', deleted: false },
+      { media_key: 'ref1.png', kind: 'reference', deleted: false },
+    ]);
+
+    const revisions = (await catalogDB.listIngredientRevisions(id)).items;
+    expect(revisions).toHaveLength(2);
+    expect(revisions.map((r) => r.name).sort()).toEqual(['First Pass', 'Second Pass']);
+  });
+
+  it('reuses an earlier explicit scrap for a later ID-less scrap on the same identified ingredient and 409s on differing metadata', async () => {
+    const idNewExplicit = `cat-chr-exp-idless-new-${NONCE}`;
+    const scrapNewId = `cat-scrap-exp-idless-new-${NONCE}`;
+    createdIngredientIds.add(idNewExplicit);
+    createdScrapIds.add(scrapNewId);
+
+    // 1. Newly planned explicit scrap followed by an ID-less scrap with matching
+    // text/source/metadata on the same identified ingredient reuses the explicit scrap.
+    const matchedNew = await send([
+      {
+        id: idNewExplicit,
+        type: 'character',
+        name: 'Explicit Then Idless New',
+        scraps: [
+          { id: scrapNewId, rawText: `Shared provenance ${NONCE}`, sourceKind: 'import', title: 'Origin', metadata: { chapter: 1 } },
+          { rawText: `Shared provenance ${NONCE}`, sourceKind: 'import', title: 'Origin', metadata: { chapter: 1 } },
+        ],
+      },
+    ]);
+    expect(matchedNew.status).toBe(201);
+    expect(matchedNew.body.scrapsCreated).toBe(1);
+    const newSources = await catalogDB.listSourcesForIngredient(idNewExplicit);
+    expect(newSources).toHaveLength(1);
+    expect(newSources[0].scrapId).toBe(scrapNewId);
+
+    // 2. Pre-existing explicit scrap linked first, followed by an ID-less scrap
+    // with matching text/source/metadata on another identified ingredient reuses it.
+    const preExistingScrap = await catalogDB.createScrap({
+      rawText: `Pre-existing provenance ${NONCE}`,
+      sourceKind: 'paste',
+      title: 'Archive',
+      metadata: { page: 7 },
+    });
+    createdScrapIds.add(preExistingScrap.id);
+    const idExistingExplicit = `cat-chr-exp-idless-pre-${NONCE}`;
+    createdIngredientIds.add(idExistingExplicit);
+
+    const matchedPre = await send([
+      {
+        id: idExistingExplicit,
+        type: 'character',
+        name: 'Explicit Then Idless Existing',
+        scraps: [
+          { id: preExistingScrap.id, rawText: preExistingScrap.rawText },
+          { rawText: preExistingScrap.rawText, sourceKind: 'paste', title: 'Archive', metadata: { page: 7 } },
+        ],
+      },
+    ]);
+    expect(matchedPre.status).toBe(201);
+    expect(matchedPre.body.scrapsCreated).toBe(0);
+    const preSources = await catalogDB.listSourcesForIngredient(idExistingExplicit);
+    expect(preSources).toHaveLength(1);
+    expect(preSources[0].scrapId).toBe(preExistingScrap.id);
+
+    // 3. Explicit scrap followed by an ID-less scrap with differing metadata
+    // rejects atomically with 409 (both for newly planned and pre-existing explicit scraps).
+    const idConflictNew = `cat-chr-exp-idless-conflict-new-${NONCE}`;
+    const scrapConflictId = `cat-scrap-exp-idless-conflict-${NONCE}`;
+    createdIngredientIds.add(idConflictNew);
+    createdScrapIds.add(scrapConflictId);
+
+    const conflictNew = await send([
+      {
+        id: idConflictNew,
+        type: 'character',
+        name: 'Conflict New Explicit',
+        scraps: [
+          { id: scrapConflictId, rawText: `Conflict provenance ${NONCE}`, sourceKind: 'import', metadata: { chapter: 1 } },
+          { rawText: `Conflict provenance ${NONCE}`, sourceKind: 'import', metadata: { chapter: 2 } },
+        ],
+      },
+    ]);
+    expect(conflictNew.status).toBe(409);
+    expect(await catalogDB.getIngredient(idConflictNew)).toBeNull();
+
+    const idConflictPre = `cat-chr-exp-idless-conflict-pre-${NONCE}`;
+    createdIngredientIds.add(idConflictPre);
+    const conflictPre = await send([
+      {
+        id: idConflictPre,
+        type: 'character',
+        name: 'Conflict Existing Explicit',
+        scraps: [
+          { id: preExistingScrap.id, rawText: preExistingScrap.rawText },
+          { rawText: preExistingScrap.rawText, sourceKind: 'paste', metadata: { page: 99 } },
+        ],
+      },
+    ]);
+    expect(conflictPre.status).toBe(409);
+    expect(await catalogDB.getIngredient(idConflictPre)).toBeNull();
+  });
+
+  it('preserves input order and entry-to-media/scrap associations when INSERT RETURNING rows arrive out of order', async () => {
+    const original = pg.Client.prototype.query;
+    const spy = vi.spyOn(pg.Client.prototype, 'query').mockImplementation(async function (sql, ...args) {
+      const res = await original.call(this, sql, ...args);
+      const text = typeof sql === 'string' ? sql : sql?.text || '';
+      if (/INSERT INTO catalog_(ingredients|scraps)\b/i.test(text) && Array.isArray(res?.rows) && res.rows.length > 1) {
+        return { ...res, rows: [...res.rows].reverse() };
+      }
+      return res;
+    });
+
+    let res;
+    try {
+      res = await send([
+        {
+          type: 'character',
+          name: `Order Alpha ${NONCE}`,
+          media: [{ mediaKey: `ord-alpha-${NONCE}.png`, kind: 'portrait' }],
+          scraps: [{ rawText: `Alpha source ${NONCE}`, sourceKind: 'import' }],
+        },
+        {
+          type: 'place',
+          name: `Order Beta ${NONCE}`,
+          media: [{ mediaKey: `ord-beta-${NONCE}.png`, kind: 'portrait' }],
+          scraps: [{ rawText: `Beta source ${NONCE}`, sourceKind: 'import' }],
+        },
+        {
+          type: 'object',
+          name: `Order Gamma ${NONCE}`,
+          media: [{ mediaKey: `ord-gamma-${NONCE}.png`, kind: 'portrait' }],
+          scraps: [{ rawText: `Gamma source ${NONCE}`, sourceKind: 'import' }],
+        },
+      ]);
+    } finally {
+      spy.mockRestore();
+    }
+
+    expect(res.status).toBe(201);
+    expect(res.body.created.map((e) => e.name)).toEqual([
+      `Order Alpha ${NONCE}`,
+      `Order Beta ${NONCE}`,
+      `Order Gamma ${NONCE}`,
+    ]);
+    for (const row of res.body.created) createdIngredientIds.add(row.id);
+
+    const expected = [
+      { key: `ord-alpha-${NONCE}.png`, text: `Alpha source ${NONCE}` },
+      { key: `ord-beta-${NONCE}.png`, text: `Beta source ${NONCE}` },
+      { key: `ord-gamma-${NONCE}.png`, text: `Gamma source ${NONCE}` },
+    ];
+    for (let i = 0; i < expected.length; i++) {
+      const ingId = res.body.created[i].id;
+      const media = await catalogDB.listMediaForIngredient(ingId);
+      expect(media.map((m) => m.mediaKey)).toEqual([expected[i].key]);
+      const sources = await catalogDB.listSourcesForIngredient(ingId);
+      expect(sources).toHaveLength(1);
+      createdScrapIds.add(sources[0].scrapId);
+      const scrap = await catalogDB.getScrap(sources[0].scrapId);
+      expect(scrap.rawText).toBe(expected[i].text);
+    }
+  });
 });
 
 // Inject a real SQL error at the pg transport, retaining its promise/callback
