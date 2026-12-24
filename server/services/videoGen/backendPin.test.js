@@ -297,6 +297,22 @@ describe('videoBackendJobParams hosted attachments', () => {
   });
 });
 
+// fal.ai takes none of the local-only controls below. Each one is refused by name, where the
+// caller can see it, instead of being dropped and rendered as something the user did not ask for.
+describe('videoBackendJobParams fal limits', () => {
+  it.each([
+    ['per-stage user LoRA strengths', { a2vLoraStageStrengths: [0.5, 1] }],
+    ['mode fflf', { mode: 'fflf' }],
+    ['chained chunks', { chunks: 3 }],
+    ['inspire reference mode', { i2vReferenceMode: 'inspire' }],
+    ['Reactor clip continuation', { continueFromClipId: 'clip-1' }],
+  ])('refuses %s with VIDEO_BACKEND_INPUT_UNSUPPORTED', (phrase, input) => {
+    const err = refusal(() => videoBackendJobParams({}, { mode: VIDEO_GEN_MODE.FAL }, { prompt: 'x', ...input }));
+    expect(err?.code).toBe('VIDEO_BACKEND_INPUT_UNSUPPORTED');
+    expect(err.message).toContain(phrase);
+  });
+});
+
 // Gemini's composer has two canvases and no negative-prompt field. A request for anything
 // else is refused here, where the caller can see it, instead of being changed by the worker.
 describe('videoBackendJobParams Gemini limits', () => {
