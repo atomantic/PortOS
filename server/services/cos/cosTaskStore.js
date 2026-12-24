@@ -896,4 +896,4 @@ export async function reorderTasks(taskIds) {
   }, 'reorderTasks');
 }
 
-export const { challengeTask, resolveTaskChallenge, resolveTaskChallengeWithRecheck } = createTaskChallenges({ addTask, writeTaskUpdateLocked });
+export const { challengeTask, resolveTaskChallenge, resolveTaskChallengeWithRecheck, queueChallengeInvestigation } = createTaskChallenges({ addTask, writeTaskUpdateLocked });

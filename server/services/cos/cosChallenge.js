@@ -78,13 +78,14 @@ export function buildChallengePatch(metadata, { reason, evidence, reviewer, now 
  * Build the metadata patch that RESOLVES a dispute; `null` for an unknown outcome so the caller can reject it.
  * The caller maps the outcome to the next status (`upheld` -> pending, `escalated` -> blocked + user surface).
  */
-export function buildChallengeResolutionPatch({ outcome, note, resolvedBy, now = Date.now() } = {}) {
+export function buildChallengeResolutionPatch({ outcome, note, resolvedBy, findings, now = Date.now() } = {}) {
   if (!CHALLENGE_OUTCOMES.includes(outcome)) return null;
   const resolution = {
     outcome,
     resolvedAt: new Date(now).toISOString(),
   };
   if (typeof note === 'string' && note.trim()) resolution.note = note.trim();
+  if (typeof findings === 'string' && findings.trim()) resolution.findings = findings.trim();
   if (typeof resolvedBy === 'string' && resolvedBy.trim()) resolution.resolvedBy = resolvedBy.trim();
   return { challengeResolution: resolution };
 }

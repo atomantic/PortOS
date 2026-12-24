@@ -224,6 +224,11 @@ export const resolveCosTaskChallenge = (id, body, options = {}) => request(`/cos
   body: JSON.stringify(body),
   ...options
 });
+export const investigateCosTaskChallenge = (id, body, options = {}) => request(`/cos/tasks/${enc(id)}/challenge/investigate`, {
+  method: 'POST',
+  body: JSON.stringify(body),
+  ...options
+});
 export const forceCosEvaluate = (options = {}) => request('/cos/evaluate', { method: 'POST', ...options });
 export const forceSpawnTask = (taskId, options = {}) => request(`/cos/tasks/${enc(taskId)}/spawn`, { method: 'POST', ...options });
 export const resetSpawnBudgetAndRun = (taskId, options = {}) => request(`/cos/tasks/${enc(taskId)}/spawn`, {

@@ -3,7 +3,8 @@ import { AlertTriangle, Play, Target, Trash2 } from '../../icons';
 import { getPostReviewReps, getPostBenchmarkProtocol, updatePostConfig } from '../../../services/apiMeatspace.js';
 import ListLoadError from '../../ui/ListLoadError';
 import toast from '../../ui/Toast';
-import { DOMAINS, DRILL_TO_DOMAIN } from './constants';
+import { DOMAINS, DRILL_TO_DOMAIN, EXECUTIVE_CONTROL_TYPES } from './constants';
+import useMounted from '../../../hooks/useMounted.js';
 import {
   CognitiveDrillTutorialPreview, hasDrillTutorial, hasSeenDrillTutorial, markDrillTutorialSeen,
 } from './CognitiveDrillTutorial';
@@ -67,6 +68,7 @@ function StartOneDrill({ pick, onReady }) {
 
 export default function PostSessionLauncher({
   config,
+  onConfigChange,
   recentSessions,
   stats,
   statsWeek,
@@ -93,11 +95,12 @@ export default function PostSessionLauncher({
   // `conditions` lives above it, so collapsing never discards typed values.
   const [showConditions, setShowConditions] = useState(false);
   const [mode, setMode] = useState('test'); // 'test' | 'train'
+  const mountedRef = useMounted();
   const [quickDurationSaveState, setQuickDurationSaveState] = useState('idle');
+  const [enablingExecutiveControl, setEnablingExecutiveControl] = useState(false);
   const [benchmarkState, setBenchmarkState] = useState('idle');
   const [benchmarkError, setBenchmarkError] = useState(null);
   const benchmarkLoadingRef = useRef(false);
-  const mountedRef = useRef(true);
   const launchIntentRef = useRef(0);
   // Drill TYPE whose how-to card is open, or null (issue #4732) — same shape as
   // PostDrillConfig, with the payload derived at render so the card can never
@@ -111,17 +114,13 @@ export default function PostSessionLauncher({
   const [dismissedStartBenchmark, setDismissedStartBenchmark] = useState(false);
   const {
     quickDurationMin, setQuickDurationMin, providers, reviewReps, reviewRepsError, loadReviewReps,
-    recommendations, recommendationsLoaded, recentPractice, morseWpm, todayMinutesTotal,
+    recommendations, recommendationsLoaded, loadRecommendations, recentPractice, morseWpm, todayMinutesTotal,
     memoryItemsState, learnDecksState, cognitiveProgress, drillSourcesSettled,
   } = usePostLauncherData(config, timezone);
 
-  useEffect(() => {
-    mountedRef.current = true;
-    return () => {
-      mountedRef.current = false;
-      launchIntentRef.current += 1;
-      benchmarkLoadingRef.current = false;
-    };
+  useEffect(() => () => {
+    launchIntentRef.current += 1;
+    benchmarkLoadingRef.current = false;
   }, []);
 
   useEffect(() => {
@@ -129,14 +128,11 @@ export default function PostSessionLauncher({
       setPendingStart(null);
       setDismissedStartOne(false);
       setDismissedStartBenchmark(false);
+    } else {
+      if (!startOne) setDismissedStartOne(false);
+      if (!startBenchmark) setDismissedStartBenchmark(false);
     }
-  }, [activeRun]);
-
-  useEffect(() => {
-    if (!startBenchmark) {
-      setDismissedStartBenchmark(false);
-    }
-  }, [startBenchmark]);
+  }, [activeRun, startOne, startBenchmark]);
 
   if (startOne && !(config && drillSourcesSettled)) return STARTING_ONE;
   if (!config) {
@@ -217,6 +213,25 @@ export default function PostSessionLauncher({
     invalidatePendingBenchmark();
     const drillConfigs = buildFullSessionDrills({ ...drillCatalog, allowedReviewReps });
     requestStart({ drills: drillConfigs, conditions: buildCleanConditions(conditions), training: mode === 'train' });
+  }
+
+  function handleEnableExecutiveControlPack() {
+    if (enablingExecutiveControl) return;
+    setEnablingExecutiveControl(true);
+    const drillTypes = Object.fromEntries(EXECUTIVE_CONTROL_TYPES.map(type => [type, { enabled: true }]));
+    updatePostConfig({ cognitive: { drillTypes } }, { silent: true })
+      .then((updated) => {
+        if (!mountedRef.current) return;
+        if (updated) onConfigChange?.(updated);
+        loadRecommendations();
+      })
+      .catch((error) => {
+        if (!mountedRef.current) return;
+        toast.error(`Could not enable executive-control drills: ${error.message || 'Unknown error'}`);
+      })
+      .finally(() => {
+        if (mountedRef.current) setEnablingExecutiveControl(false);
+      });
   }
 
   function handleQuickDurationChange(event) {
@@ -416,15 +431,20 @@ export default function PostSessionLauncher({
     );
   }
 
-  const activeRunStateLabel = activeRun?.state === 'complete'
-    ? 'Ready to review & save'
-    : activeRun?.state === 'saving'
-      ? 'Saving results'
-      : activeRun?.state === 'loading'
-        ? 'Loading next drill'
+  const isSavingRun = activeRun?.state === 'saving';
+  const isLoadingNextDrill = activeRun?.state === 'loading';
+  const activeRunStateLabel = isSavingRun
+    ? 'Save in progress'
+    : isLoadingNextDrill
+      ? 'Loading next drill…'
+      : activeRun?.state === 'complete'
+        ? 'Ready to review & save'
         : activeRun?.state === 'between-drills'
           ? 'Between drills'
           : 'In progress';
+  const activeRunHeading = activeRun
+    ? (isSavingRun ? `Saving ${activeRun.runType} run` : `Saved ${activeRun.runType} run`)
+    : '';
   const activeRunDrillWord = activeRun?.totalCount === 1 ? 'drill' : 'drills';
 
   return (
@@ -441,7 +461,7 @@ export default function PostSessionLauncher({
                   {activeRun.runType}
                 </span>
                 <span className="text-sm font-medium text-port-text">
-                  Saved {activeRun.runType} run
+                  {activeRunHeading}
                 </span>
                 <span className="text-xs text-port-text-muted">
                   · {activeRunStateLabel}
@@ -487,7 +507,9 @@ export default function PostSessionLauncher({
               <div className="flex items-start gap-2 text-port-warning min-w-0">
                 <AlertTriangle size={16} className="mt-0.5 shrink-0" />
                 <span>
-                  Starting a new session will replace your saved {activeRun.runType} run ({activeRun.completedCount} of {activeRun.totalCount} {activeRunDrillWord} completed).
+                  {isSavingRun
+                    ? `A ${activeRun.runType} run is currently saving (${activeRun.completedCount} of ${activeRun.totalCount} ${activeRunDrillWord} completed). Starting a new session now will detach from that pending save.`
+                    : `Starting a new session will replace your saved ${activeRun.runType} run (${activeRun.completedCount} of ${activeRun.totalCount} ${activeRunDrillWord} completed).`}
                 </span>
               </div>
               <div className="flex items-center gap-2 shrink-0">
@@ -510,6 +532,7 @@ export default function PostSessionLauncher({
           )}
         </section>
       )}
+
       {reviewRepsError && (
         <ListLoadError what="due skill reviews" error={reviewRepsError} onRetry={loadReviewReps} />
       )}
@@ -577,6 +600,8 @@ export default function PostSessionLauncher({
           providers={providers}
           recentSessions={recentSessions}
           setHowItWorksType={setHowItWorksType}
+          onEnableExecutiveControlPack={handleEnableExecutiveControlPack}
+          enablingExecutiveControl={enablingExecutiveControl}
         />
       </div>
 

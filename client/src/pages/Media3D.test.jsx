@@ -12,8 +12,25 @@ const emitModel = async (event, payload) => act(async () => {
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act, render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { MemoryRouter, useLocation } from '../lib/router/index.js';
+import { __resetInstanceFeatureCache } from '../hooks/useInstanceFeatures.js';
 import { imageTo3dTarget } from '../test/imageTo3dTargetFixture';
 import Media3D from './Media3D';
+
+const postMock = vi.hoisted(() => ({
+  getInstanceFeatures: vi.fn(),
+  getPostStats: vi.fn(),
+  reportPostFunnelStep: vi.fn(),
+}));
+vi.mock('../services/apiAppShell.js', async (importOriginal) => ({
+  ...(await importOriginal()),
+  getInstanceFeatures: (...a) => postMock.getInstanceFeatures(...a),
+}));
+vi.mock('../services/apiMeatspace.js', () => ({
+  getPostStats: (...a) => postMock.getPostStats(...a),
+}));
+vi.mock('../services/apiPostFunnel.js', () => ({
+  reportPostFunnelStep: (...a) => postMock.reportPostFunnelStep(...a),
+}));
 
 const getImageTo3dTargets = vi.fn();
 const createImageTo3dModel = vi.fn();
@@ -38,6 +55,11 @@ const getWorldModelUses = vi.fn();
 vi.mock('../services/apiWorldBuilder.js', () => ({ getWorldModelUses: (...a) => getWorldModelUses(...a) }));
 const READY = { ready: true, reason: null, executionMode: 'trusted-local', version: '5.3.0' };
 beforeEach(() => {
+  localStorage.clear();
+  __resetInstanceFeatureCache();
+  postMock.getInstanceFeatures.mockReset().mockResolvedValue({ features: [{ id: 'post', enabled: false }] });
+  postMock.getPostStats.mockReset().mockResolvedValue({ completedToday: false });
+  postMock.reportPostFunnelStep.mockReset();
   listBlenderModelSummaries.mockReset().mockResolvedValue({ models: [], tool: READY });
   getWorldModelUses.mockReset().mockResolvedValue({});
 });
@@ -501,5 +523,53 @@ describe('Media3D — Blender models', () => {
     renderAt();
     expect(await screen.findByText(/Could not load your Blender models/)).toBeInTheDocument();
     expect(screen.queryByText('No 3D models yet')).toBeNull();
+  });
+});
+
+describe('Media3D — RenderPracticeOffer', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    localStorage.clear();
+    __resetInstanceFeatureCache();
+    window.matchMedia = vi.fn(() => ({
+      matches: false,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    }));
+    listImageTo3dModelSummaries.mockResolvedValue([]);
+    getImageTo3dTargets.mockResolvedValue({ targets: [target({ installed: true })] });
+    getHfTokenStatus.mockResolvedValue({ hfTokenPresent: false, source: 'none' });
+    postMock.getInstanceFeatures.mockResolvedValue({ features: [{ id: 'post', enabled: true }] });
+    postMock.getPostStats.mockResolvedValue({ completedToday: false });
+  });
+
+  it('shows RenderPracticeOffer while generating on-device and hides it when idle', async () => {
+    createImageTo3dModel.mockResolvedValue({ id: 'm-active', status: 'generating', progress: 0.25 });
+    renderAt('/3d?image=example-robot.png');
+    const generateBtn = await screen.findByRole('button', { name: /generate 3d/i });
+    await act(async () => { await Promise.resolve(); });
+    expect(screen.queryByRole('link', { name: 'One-minute drill' })).toBeNull();
+
+    fireEvent.click(generateBtn);
+    const link = await screen.findByRole('link', { name: 'One-minute drill' });
+    const url = new URL(link.getAttribute('href'), 'http://localhost');
+    expect(url.pathname).toBe('/post/launcher');
+    expect(Object.fromEntries(url.searchParams)).toEqual({ start: 'one', from: 'render', returnTo: '/3d?image=example-robot.png&target=trellis2' });
+    expect(postMock.reportPostFunnelStep).toHaveBeenCalledWith('shown', 'render');
+
+    getImageTo3dModel.mockResolvedValue({ id: 'm-active', status: 'ready' });
+    await emitModel('image-to-3d:changed', { id: 'm-active', status: 'ready' });
+    await waitFor(() => expect(screen.queryByRole('link', { name: 'One-minute drill' })).toBeNull());
+  });
+
+  it('hides RenderPracticeOffer for the day when dismissed', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date(2026, 11, 23, 10) });
+    createImageTo3dModel.mockResolvedValue({ id: 'm-active', status: 'generating', progress: 0.25 });
+    renderAt('/3d?image=example-robot.png');
+    fireEvent.click(await screen.findByRole('button', { name: /generate 3d/i }));
+    await screen.findByRole('link', { name: 'One-minute drill' });
+    fireEvent.click(screen.getByRole('button', { name: 'Hide the one-minute drill for today' }));
+    expect(screen.queryByRole('link', { name: 'One-minute drill' })).toBeNull();
+    expect(localStorage.getItem('portos.post.renderOfferHidden')).toBe(new Date(2026, 11, 23, 10).toDateString());
   });
 });
