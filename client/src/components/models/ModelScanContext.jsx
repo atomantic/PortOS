@@ -55,7 +55,7 @@ export function ModelScanProvider({ children }) {
   }, [updateData]);
 
   const value = useMemo(() => ({ scans: data || {}, pending, scan }), [data, pending, scan]);
-  return <ModelScanContext.Provider value={value}>{children}</ModelScanContext.Provider>;
+  return <ModelScanContext value={value}>{children}</ModelScanContext>;
 }
 
 /** The scan state for badges; null outside a provider, so a badge there renders nothing. */

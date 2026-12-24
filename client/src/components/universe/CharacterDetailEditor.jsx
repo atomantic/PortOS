@@ -211,7 +211,7 @@ const SHEET_PAGES = [
 const SHEET_PAGE_IDS = SHEET_PAGES.map((page) => page.id);
 
 export default function CharacterDetailEditor({ draftMode = 'blur', ...props }) {
-  return <DraftCommitMode.Provider value={draftMode}><CharacterDetailForm {...props} /></DraftCommitMode.Provider>;
+  return <DraftCommitMode value={draftMode}><CharacterDetailForm {...props} /></DraftCommitMode>;
 }
 
 function CharacterDetailForm({ entry, universeId = null, onPatch, onExpand, expanding = false, disabled = false, actionsDisabled = false,

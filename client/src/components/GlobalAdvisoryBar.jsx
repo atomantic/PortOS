@@ -71,9 +71,9 @@ export function GlobalAdvisoryProvider({ children }) {
   const storeRef = useRef(null);
   if (!storeRef.current) storeRef.current = createAdvisoryStore();
   return (
-    <GlobalAdvisoryContext.Provider value={storeRef.current}>
+    <GlobalAdvisoryContext value={storeRef.current}>
       {children}
-    </GlobalAdvisoryContext.Provider>
+    </GlobalAdvisoryContext>
   );
 }
 

@@ -135,11 +135,11 @@ export function DndContext({ children, sensors = [], collisionDetection = rectIn
 
   // Every draggable reads this. A caller that keeps its `sensors` array re-renders only the items that changed.
   const state = useMemo(() => ({ registry, sensors, begin, view, instructions }), [registry, sensors, begin, view, instructions]);
-  return <DragState.Provider value={state}>
+  return <DragState value={state}>
     {children}
     <span id={instructions} hidden>{accessibility?.screenReaderInstructions?.draggable ?? 'Press Space or Enter to pick up, use the arrow keys to move, then Space or Enter to drop or Escape to cancel.'}</span>
     <div data-dnd-announcement className="sr-only" role="status" aria-live="assertive" aria-atomic="true">{message}</div>
-  </DragState.Provider>;
+  </DragState>;
 }
 
 export function DragOverlay({ children }) {

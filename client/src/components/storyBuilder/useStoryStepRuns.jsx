@@ -226,7 +226,7 @@ export function StoryStepRunProvider({ sessionId, children }) {
   }, [ownRuns, clear, adopt]);
 
   return (
-    <StoryStepRunContext.Provider value={{ runs: ownRuns, start, adoptActive, callbacksRef }}>
+    <StoryStepRunContext value={{ runs: ownRuns, start, adoptActive, callbacksRef }}>
       {Object.entries(ownRuns).map(([stepId, run]) => (run.runId ? (
         <StepRunStream
           key={`${stepId}:${run.runId}`}
@@ -238,7 +238,7 @@ export function StoryStepRunProvider({ sessionId, children }) {
         />
       ) : null))}
       {children}
-    </StoryStepRunContext.Provider>
+    </StoryStepRunContext>
   );
 }
 

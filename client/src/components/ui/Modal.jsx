@@ -163,7 +163,7 @@ export default function Modal({
         // Let Escape and Tab reach their stack-aware document listeners.
         onKeyDown={(e) => { if (e.key !== 'Escape' && e.key !== 'Tab') e.stopPropagation(); }}
       >
-        <FocusTrapParent.Provider value={dialogRef}>{children}</FocusTrapParent.Provider>
+        <FocusTrapParent value={dialogRef}>{children}</FocusTrapParent>
       </div>
     </div>
   );
