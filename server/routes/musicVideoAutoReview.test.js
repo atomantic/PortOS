@@ -192,7 +192,8 @@ async function finishDraft(projectId, renders) {
     // terminal event confirms the slot is released for the next draft.
     await settled(projectId, (p) => {
       expect(completion).toMatchObject({ projectId, excerptId, status: 'complete' });
-      expect(p.excerpts.filter((e) => e.status === 'complete')).toHaveLength(renders);
+      // A later draft of the same window replaces an earlier one that nothing still names.
+      expect(p.excerpts.find((e) => e.id === excerptId)).toMatchObject({ status: 'complete' });
     });
   } finally {
     musicVideoEvents.off('excerpt-render', onRender);
