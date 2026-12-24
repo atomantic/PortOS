@@ -19,13 +19,19 @@ Keep the mind free and local. Do **not** point coding agents at a CPU-bound 27B/
 
 ## Setup UI
 
-PortOS surfaces a **Free local Persistent Mind** card when the host fits this path (CPU-only / no usable NVIDIA GPU, or low RAM / modest Apple Silicon without a curated 48 GB+ coding preset):
+PortOS shows a setup card for the Persistent Mind here:
 
-- **AI Providers** (`/ai/presets`)
 - **Models → Runtimes** (`/models/llms-runtimes`)
-- **Chief of Staff → Persistent Mind → Settings** (AI profile drawer)
+- **Chief of Staff → Mind → Settings** (AI profile drawer), until a provider or model is chosen
 
-The card:
+The card has two versions:
+
+- **Free local Persistent Mind** appears on hosts with no usable NVIDIA GPU that are not Apple Silicon Macs, on hosts with 20 GB of RAM or less, and on Apple Silicon Macs with less than 32 GB.
+- **Recommended: Ollama + Inkling 2 Mini** appears on every Apple Silicon Mac with 32 GB or more, without warnings. It reads **Recommended: Splash + Inkling 2 Mini** instead when Splash is already installed, or is already serving Inkling 2 Mini.
+
+A Windows PC with an RTX 3090 (24 GB) gets neither, and nor does another NVIDIA host with more than 20 GB of RAM.
+
+The **Free local Persistent Mind** card:
 
 1. Detects whether Ollama is installed and answering.
 2. Offers **Install Ollama** / **Start Ollama** / **Pull Qwen2.5 7B Instruct** via the existing local-LLM APIs.
@@ -39,7 +45,7 @@ Applying the card never downloads weights; installing, starting and pulling are 
 ## Guardrails
 
 - **No GPU / low RAM:** the recommendation includes explicit warnings; expect slower CPU inference.
-- **Heavy presets suppressed:** hosts on this path should not be steered to Qwen3.8-27B, vLLM, or SGLang as the default. Curated GPU coding hosts keep the Hardware LLM recommendation card instead and do not get this card.
+- **Heavy presets suppressed:** hosts on this path should not be steered to Qwen3.8-27B, vLLM, or SGLang as the default. A Windows PC with an RTX 3090 keeps the **Recommended coding-agent setup** card instead and gets no Persistent Mind card.
 - Hardware gates on catalog entries (e.g. 27B `minMemoryGb: 32`, vLLM `requiresNvidiaGpu`) still hide unavailable options in the library.
 
 ## Related
