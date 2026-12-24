@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from '../../lib/router/index.js';
+import { normalizeImage } from './normalize';
 import MediaLightbox from './MediaLightbox';
 import Modal from '../ui/Modal';
 
@@ -159,6 +160,16 @@ it('exposes creative, advanced and file actions for an eligible image', async ()
   expect(screen.queryByRole('menu')).toBeNull();
   expect(onClean).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ filename: 'frame.png' }));
   await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+});
+
+describe('MediaLightbox made from', () => {
+  it('links each source an upload was made from to Media History', () => {
+    render(<MemoryRouter><MediaLightbox onClose={() => {}} item={normalizeImage({ filename: 'b.png', source: 'upload', sourceIds: ['a.png', 'clip-1', 'video:clip-2'] })} /></MemoryRouter>);
+    expect(screen.getByText('Made from')).toBeInTheDocument();
+    for (const [name, key] of [['a.png', 'image:a.png'], ['clip-1', 'video:clip-1'], ['clip-2', 'video:clip-2']]) {
+      expect(screen.getByRole('link', { name })).toHaveAttribute('href', `/media/history?preview=${encodeURIComponent(key)}`);
+    }
+  });
 });
 
 describe('MediaLightbox used in', () => {

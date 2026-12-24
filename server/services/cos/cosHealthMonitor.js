@@ -12,6 +12,7 @@ import { getMemoryStats } from '../../lib/memoryStats.js';
 import { loadState, saveState, withStateLock, isDaemonRunning } from './cosState.js';
 import { cosEvents, emitLog } from './cosEvents.js';
 import { annotateExpectedExit } from '../appProcessStatus.js';
+import { checkHostResources } from '../spaceRecovery/spaceRecovery.js';
 
 // A restart that PM2 accepted proves the command ran, not that the process
 // stayed up. Verification is bounded: a few fresh reads, waiting only while PM2
@@ -206,6 +207,15 @@ export async function runHealthCheck() {
 
   // Keep memory telemetry without treating expected occupancy as a failure.
   metrics.memory = await getMemoryStats();
+
+  // Free space and real slowdown. Any cleanup this starts continues in the background.
+  const host = await checkHostResources({ config: state.config }).catch((error) => {
+    console.error(`❌ Host resource check failed: ${error.message}`);
+    return { issues: [{ type: 'warning', category: 'disk', message: 'Host resources could not be checked.' }], disk: null, performance: null };
+  });
+  issues.push(...host.issues);
+  metrics.disk = host.disk;
+  metrics.performance = host.performance;
 
   // Store health check result with lock to prevent race conditions
   await withStateLock(async () => {

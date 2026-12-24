@@ -12,11 +12,12 @@ import os from 'os';
 import { scanModelDuplicates } from './modelDeduplication.js';
 import { statfs } from 'fs/promises';
 import { parseFilesystemStats } from '../lib/fileCore.js';
-import { join } from 'path';
+import { dirname, join } from 'path';
 import { z } from '../lib/schema/index.js';
 import { query } from '../lib/db.js';
 import { PATHS, dirSize } from '../lib/fileUtils.js';
 import { ServerError } from '../lib/errorHandler.js';
+import { resolveHostCaches } from '../lib/hostCaches.js';
 import { assertProvider, resolveProviderAndModel, runPromptThroughProvider } from './promptRunner.js';
 import { getDataOverview } from './dataManager.js';
 import { listHfModelStorage, listLoraStorage } from './mediaModelStorage.js';
@@ -163,9 +164,10 @@ export function modelCleanupCandidates(downloaded) {
  * @param {Array<Object>} options.categories Data categories from dataManager
  * @param {Array<Object>} options.downloadedModels Model inventory objects
  * @param {number|null} options.npmCacheBytes Size of npm cache in bytes
+ * @param {boolean} [options.npmCacheClearable] Whether the cache is at the location PortOS may clear
  * @returns {Array<Object>} Sorted cleanup candidates by estimated size descending
  */
-export function buildCleanupCandidates({ categories, downloadedModels, npmCacheBytes }) {
+export function buildCleanupCandidates({ categories, downloadedModels, npmCacheBytes, npmCacheClearable = false }) {
   const candidates = [
     ...dataCleanupCandidates(categories),
     ...modelCleanupCandidates(downloadedModels),
@@ -177,12 +179,14 @@ export function buildCleanupCandidates({ categories, downloadedModels, npmCacheB
       kind: 'cache',
       estimatedBytes: npmCacheBytes,
       risk: 'low',
-      reason: 'Package tarballs are re-downloadable. PortOS reports this cache but does not delete global package-manager state in-app.',
+      reason: npmCacheClearable
+        ? 'npm downloads packages again on the next install.'
+        : 'Package tarballs are re-downloadable. This cache is in a custom location, so clear it with npm.',
       loaded: false,
       busy: false,
-      manualOnly: true,
+      manualOnly: !npmCacheClearable,
       managePath: null,
-      action: null,
+      action: npmCacheClearable ? { type: 'space-recovery', id: 'cache:npm' } : null,
     });
   }
   return candidates.sort((a, b) => (b.estimatedBytes || 0) - (a.estimatedBytes || 0));
@@ -524,6 +528,8 @@ export async function buildSystemResourceReport() {
     categories,
     downloadedModels,
     npmCacheBytes,
+    npmCacheClearable: resolveHostCaches({ home: os.homedir() })
+      .some((cache) => cache.id === 'cache:npm' && dirname(cache.path) === npmCachePath),
   });
   const capacity = getQueueCapacity();
   const mediaQueue = {
@@ -590,7 +596,7 @@ export async function buildSystemResourceReport() {
       id: 'npm-cache', label: 'npm cache', kind: 'cache',
       sizeBytes: finiteOrNull(npmCacheBytes), status: backendState(npmCacheBytes),
       managePath: null, protected: false,
-      note: 'Global package download cache; reported only, never deleted in-app.',
+      note: 'Global package download cache. npm downloads packages again when it needs them.',
     },
     {
       id: 'dependencies', label: 'PortOS dependencies', kind: 'runtime',

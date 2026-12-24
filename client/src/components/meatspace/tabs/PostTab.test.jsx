@@ -118,9 +118,11 @@ describe('PostTab saved-run routing (#4441)', () => {
         </Routes>
       </MemoryRouter>,
     );
-    const logTraining = await screen.findByText('Log Training');
-    await act(async () => { fireEvent.click(logTraining); });
+    const doneButton = await screen.findByRole('button', { name: 'Done' });
+    expect(POST_SESSION_OVERRIDE.current.saveSession).toHaveBeenCalledTimes(1);
+    await act(async () => { fireEvent.click(doneButton); });
 
+    expect(POST_SESSION_OVERRIDE.current.saveSession).toHaveBeenCalledTimes(1);
     expect(screen.getByTestId('loc').textContent).toBe('/post/launcher');
     expect(POST_SESSION_OVERRIDE.current.reset).toHaveBeenCalledOnce();
   });

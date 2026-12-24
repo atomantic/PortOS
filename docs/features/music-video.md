@@ -4,6 +4,21 @@ Music Video Studio (`/music-video`) takes a song from setup and analysis through
 art direction, storyboard, proofs, final render and release assets. Start with
 a library track or use **Autonomous** to turn a brief into a song and video.
 
+## Project header and steps
+
+An open project has one header: the project picker, the version, spend, and the
+next action. **Project actions** (the overflow menu) holds **Rename**, **Project
+settings**, **Request review**, **Export project bundle** and, while it is idle,
+**Autopilot**. A running or parked autopilot keeps its own header button.
+
+In the step list a finished step is one line, its check mark and name. Steps that
+are active, waiting or changed since approval also show their state and a fact.
+The docked preview plays the final render; **Final render** keeps its download,
+review export and previous-final controls. On **Publish**, build the kit from the
+header or the **Release assets** card, which also holds **Copy loudness**. On
+**Storyboard**, a video that has shots but no linked board shows a folded **No
+storyboard for this video** section, with link and create inside.
+
 ## Organize the project library
 
 The library sorts by **Sort**: **Last updated** (the default), **Name** or **Created**. The choice is kept in the page address as `?sort=`; Last updated is left out of it. Each project is one card: a fork collapses under its root with a version switcher, and the card shows the version edited last until you step to another one. Click the picture or the title to open the project (middle-click opens it in a new tab). Under the title, one line gives the version, stage, song, shot and clip counts and spend. The card's **More actions** menu holds Rename, **Review draft** or **Review video** (when there is a draft or final to review), **Open song**, **Open universe**, Fork and Add to thread.
@@ -530,6 +545,10 @@ untick **People in frame** under **Sent to the model** to leave it out of one
 render. A sequence take carries the addition once for the whole take. This
 changes the composer only; no shipped prompt template or integrity snapshot
 changes.
+
+## Bring in outside footage
+
+One gallery upload files a clip or still on a shot: send `target: { kind: "music-video", projectId, sceneId, use }` to `POST /api/video-gen/upload` or `POST /api/image-gen/upload`, with `origin: { prompt, model, provider, sourceIds, note }` to record what made it. `use` also selects the take. The upload is kept when placing fails, and `placement.error` says why. Media History shows **Made from** with a link to each source. Zip handoffs still import through `handoff/import`.
 
 ## Refine a clip
 

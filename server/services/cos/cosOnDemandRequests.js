@@ -1,6 +1,6 @@
 /** Programmatic on-demand request dispatch and empty-result handling, including preflight, parking and escalation. */
 
-import { isManualOnDemandRequest } from '../../lib/quota/quotaBurnOrigin.js';
+import { isManualOnDemandRequest } from '../../lib/scheduledStepOrigin.js';
 import { ABUSE_GUARD_PAGE_BREADCRUMB } from '../../lib/navManifest.js';
 import { isImprovementEnabled } from './cosState.js';
 import { cosEvents, emitLog } from './cosEvents.js';
@@ -46,7 +46,7 @@ export async function drainProgrammaticOnDemandRequests({ taskScheduleMod, reque
     const taskConfig = schedule?.tasks?.[request.taskType];
     handled.add(request.id);
     if (!isImprovementEnabled(state)) {
-      emitLog('warn', `On-demand request dropped — improvement is disabled (Config → Improve)`, { requestId: request.id, taskType: request.taskType });
+      emitLog('warn', `On-demand request dropped — improvement is disabled (Chief of Staff → Config → Improvement tasks)`, { requestId: request.id, taskType: request.taskType });
       await taskScheduleMod.clearOnDemandRequest(request.id);
       continue;
     }

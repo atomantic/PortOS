@@ -18,7 +18,7 @@
  * holds, and a second run is just a second record.
  *
  * What it shares with a burn is the INVOCATION: every step is dispatched through
- * `quotaBurnInvoke.invokeQuotaBurnStep`. Manual runs bypass schedule switches;
+ * `scheduledStepInvoke.invokeScheduledStep`. Manual runs bypass schedule switches;
  * master Improve, target scope and duplicate-request guards still apply, each
  * handler is pinned to the provider the user named, and the task carries the
  * provenance that makes it cooldown-exempt. When that provider belongs to a
@@ -58,14 +58,14 @@ import { createFileWriteQueue } from '../lib/fileWriteQueue.js';
 import { createKeyCachedQueue } from '../lib/createKeyCachedQueue.js';
 import { buildMaintenanceSteps, MAINTENANCE_TASK_ORDER } from '../lib/maintenanceSequence.js';
 import { familyForProvider } from '../lib/provider/providerFamilies.js';
-import { quotaBurnProvenance } from '../lib/quota/quotaBurnOrigin.js';
-import { QUOTA_BURN_UNAVAILABLE } from '../lib/quota/quotaBurnTaskRef.js';
+import { stepProvenance } from '../lib/scheduledStepOrigin.js';
+import { STEP_UNAVAILABLE } from '../lib/onDemandEligibility.js';
 import { pluralize } from '../lib/textUtils.js';
 import { isQueuedContinuation } from '../lib/agent/agentOutcome.js';
 import { cosEvents } from './cos/cosEvents.js';
 import { getOnDemandHandoffs } from './onDemandHandoff.js';
-import { getQuotaBurnTaskCatalog, invokeQuotaBurnStep } from './quotaBurnInvoke.js';
-import { ACTIVE_TASK_STATUSES, probeSequenceDrain, sequenceStepShapeReason } from './quotaBurnSequence.js';
+import { getScheduledStepCatalog, invokeScheduledStep } from './scheduledStepInvoke.js';
+import { ACTIVE_TASK_STATUSES, probeSequenceDrain, sequenceStepShapeReason } from './scheduledStepDrain.js';
 
 const runsFile = () => join(PATHS.cos, 'maintenance-runs.json');
 
@@ -264,7 +264,7 @@ export function setMaintenanceRunArchived(id, { appId, archived }) {
       const queued = (await getOnDemandRequests()).some(request => request?.burn?.maintenanceRunId === id);
       const preparing = Object.values(await getOnDemandHandoffs()).some(claim => claim.request.burn?.maintenanceRunId === id && claim.status === 'preparing');
       const { user, cos } = await getAllTasks();
-      const outstanding = [...(user?.tasks || []), ...(cos?.tasks || [])].some(task => quotaBurnProvenance(task.metadata).maintenanceRunId === id && ACTIVE_TASK_STATUSES.has(task.status));
+      const outstanding = [...(user?.tasks || []), ...(cos?.tasks || [])].some(task => stepProvenance(task.metadata).maintenanceRunId === id && ACTIVE_TASK_STATUSES.has(task.status));
       if (queued || preparing || outstanding) throw new ServerError('Wait for this run’s outstanding work to finish before archiving', { status: 409, code: 'MAINTENANCE_RUN_ACTIVE' });
     }
     if (Boolean(run.archivedAt) === archived) return run;
@@ -360,7 +360,7 @@ async function holdForOutstandingWork(id, run, ignoreTaskId) {
   const { user, cos } = await getAllTasks();
   const ownTask = [...(user?.tasks || []), ...(cos?.tasks || [])].find((task) => task.id !== ignoreTaskId
     && !(task.status === 'blocked' && run.deepCheckpointTaskIds?.includes(task.id))
-    && quotaBurnProvenance(task.metadata).maintenanceRunId === id && ACTIVE_TASK_STATUSES.has(task.status));
+    && stepProvenance(task.metadata).maintenanceRunId === id && ACTIVE_TASK_STATUSES.has(task.status));
   if (ownTask) {
     const { loadState } = await import('./cos/cosState.js');
     const state = await loadState();
@@ -433,11 +433,11 @@ async function advanceCompletedOrDrainedStep(step, { completed, catalog, ignoreT
 
 /** Dispatch one applicable step, recording skips or the queued active step. */
 async function dispatchApplicableStep(id, run, step, { completed, skipped, catalog }) {
-  const result = await invokeQuotaBurnStep({ step, family: stepBurnFamily(step, run), catalog, maintenanceRunId: id });
+  const result = await invokeScheduledStep({ step, family: stepBurnFamily(step, run), catalog, maintenanceRunId: id });
   // An audit this repository cannot have findings for is COMPLETED as
   // skipped: holding on it would leave the step pending forever, since the
   // verdict will not change on the next evaluation.
-  if (result.code === QUOTA_BURN_UNAVAILABLE.NOT_APPLICABLE) {
+  if (result.code === STEP_UNAVAILABLE.NOT_APPLICABLE) {
     completed[step.id] = new Date().toISOString();
     skipped[step.id] = result.reason;
     console.log(`⏭️ Maintenance run ${id}: skipped ${step.taskRef.taskType} (${step.id}) — ${result.reason}`);
@@ -481,7 +481,7 @@ async function evaluate(id, { ignoreTaskId }) {
   const outstanding = await holdForOutstandingWork(id, run, ignoreTaskId);
   if (outstanding) return outstanding;
 
-  const catalog = await getQuotaBurnTaskCatalog({ manual: true });
+  const catalog = await getScheduledStepCatalog({ manual: true });
   const completed = { ...run.completed };
   // Persist advances already made in this pass if a later step holds, while
   // an unchanged hold costs no write or broadcast.

@@ -4,6 +4,7 @@ import { mergePersistentMindMaintainer } from '../../lib/persistent/persistentMi
 import { logCosScheduleUpdate } from '../userActionScheduleLog.js';
 import { normalizeDomainAutonomy, getDomainMode } from '../../lib/domainAutonomy.js';
 import { normalizeDomainBudgets } from '../../lib/domainBudgets.js';
+import { mergeResourceGuard } from '../../lib/cos/resourceGuardConfig.js';
 import { mergePersistentMindCapabilities } from '../../lib/persistent/persistentMindCapabilities.js';
 import { hasPersistentMindRoute, mergePersistentMindProfile, normalizePersistentMindProfile, persistentMindToolFreeRefusal } from '../../lib/persistent/persistentMindProfile.js';
 import { mergePersistentMindPrompt } from '../../lib/persistent/persistentMindPrompt.js';
@@ -128,6 +129,9 @@ export async function updateConfig(updates, { requireUnconfiguredMind = false } 
         updates.persistentMindWakeSignals,
       );
     }
+    if (updates.resourceGuard !== undefined) {
+      next.resourceGuard = mergeResourceGuard(current.resourceGuard, updates.resourceGuard);
+    }
     // A PATCH names one approval field at a time. Spreading `updates` would
     // replace the whole gate and drop the siblings the client did not send.
     if (updates.safetyKindApproval !== undefined) {
@@ -152,6 +156,11 @@ export async function updateConfig(updates, { requireUnconfiguredMind = false } 
     source: { service: 'cos', fn: 'updateConfig' },
   });
   cosEvents.emit('config:changed', config);
+  if (updates.resourceGuard !== undefined && isDaemonRunning()) {
+    // Apply a changed limit, grant or off switch now, not at the next interval.
+    void import('./cosHealthMonitor.js').then(({ runHealthCheck }) => runHealthCheck())
+      .catch((error) => console.error(`❌ Resource guard check failed after a settings change: ${error.message}`));
+  }
   if (persistentMindWakeCadenceChanged) {
     await refreshPersistentMindWakeCadence();
   }

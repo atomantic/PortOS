@@ -20,6 +20,7 @@
  */
 
 import {
+  CD_MAX_SCENE_RETRIES,
   resolveAspectDimensions,
   QUALITY_PRESETS,
   presetToRenderParams,
@@ -266,11 +267,6 @@ export async function buildEvaluatePrompt(project, scene) {
   const view = buildEvaluateView(project, scene);
   return buildPrompt('cd-evaluate', view);
 }
-
-// Max render attempts before a scene is given up on. Mirrors the "max 3" the
-// cd-evaluate agent template enforces — the server-side vision evaluator must
-// make the same accept/retry/fail decision the agent would.
-export const CD_MAX_SCENE_RETRIES = 3;
 
 /**
  * Structured-JSON evaluation prompt for the SERVER-SIDE vision path.

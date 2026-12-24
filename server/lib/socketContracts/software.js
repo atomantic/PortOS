@@ -35,6 +35,7 @@ export const SOFTWARE_SOCKET_CONTRACTS = {
     ...softwareStepProperties, version: { type: 'string' },
   }, ['step', 'status', 'version']),
   'software:ffmpeg': softwareProgress('FFmpeg installation output.'),
+  'software:rigging': softwareProgress('Character rigging runtime install and removal output.'),
   'software:homebrew': softwareProgress('Homebrew upgrade and repair output.', {
     ...softwareStepProperties, name: { type: ['string', 'null'] },
   }, ['step', 'status', 'name']),

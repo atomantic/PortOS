@@ -72,6 +72,9 @@ import {
   uploadImageSchema,
 } from '../lib/image/imageGenValidation.js';
 import { enqueueLoggedImage, executeImageGenerate, queuedImageResponse, submitObservedImage } from '../services/imageGen/submitJob.js';
+import { originFields } from '../services/mediaPlacement/originFields.js';
+import { placeUpload } from '../services/mediaPlacement/placeUpload.js';
+import { mediaUploadFieldsSchema } from '../lib/mediaUploadValidation.js';
 const router = Router();
 
 router.get('/runway-models', asyncHandler(async (_req, res) => {
@@ -243,6 +246,11 @@ router.post('/avatar', asyncHandler(async (req, res) => {
   res.status(202).json({ jobId });
 }));
 
+const placeUploadedImage = (saved, target, originalName) => placeUpload(saved, target, {
+  kind: 'image', assetId: saved.filename, filename: saved.filename, originalName,
+  prompt: saved.metadata?.prompt, model: saved.metadata?.modelId ?? saved.metadata?.model, provider: saved.metadata?.provider,
+});
+
 // Save an uploaded image into the gallery dir so callers (e.g. author
 // headshots) get a `/data/images/<f>` URL that the peer-sync `image` asset
 // path can transfer — unlike `/api/uploads/<f>`, which is not a pullable
@@ -250,13 +258,19 @@ router.post('/avatar', asyncHandler(async (req, res) => {
 router.post('/upload', optionalUpload('file'), asyncHandler(async (req, res) => {
   if (req.file) {
     try {
-      return res.json(await local.saveUploadedGalleryImage(null, req.file.path));
+      const { origin, target } = validateRequest(mediaUploadFieldsSchema, req.body ?? {});
+      const originalName = basename(req.file.originalname || '').slice(0, 200);
+      const saved = await local.saveUploadedGalleryImage(null, req.file.path, undefined, { ...(originalName ? { originalName } : {}), ...originFields(origin) });
+      return res.json(await placeUploadedImage(saved, target, originalName));
     } finally {
       await unlinkGuarded(req.file.path).catch(() => {});
     }
   }
-  const { data } = validateRequest(uploadImageSchema, req.body);
-  res.json(await local.saveUploadedGalleryImage(data));
+  const { data, origin, target } = validateRequest(uploadImageSchema, req.body);
+  const saved = origin
+    ? await local.saveUploadedGalleryImage(data, undefined, undefined, originFields(origin))
+    : await local.saveUploadedGalleryImage(data);
+  res.json(await placeUploadedImage(saved, target));
 }));
 
 // Local-only: list image models and LoRAs the local backend can use.
