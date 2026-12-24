@@ -81,6 +81,26 @@ describe('spliceExtendSource', () => {
     expect(existsSync(`${output}.splice.mp4`)).toBe(false);
   });
 
+  it.each([
+    { silent: 'source', sound: true },
+    { silent: 'render', sound: false },
+  ])('extends a clip when the $silent has no sound', async ({ silent, sound }) => {
+    if (!ffmpeg) return;
+    const source = await makeClip(`silent-${silent}-source.mp4`, { color: 'black', frames: 17, tone: 440 });
+    const output = await makeClip(`silent-${silent}-render.mp4`, { color: 'white', frames: 33, tone: 880 });
+    if (!source || !output) return;
+    const clip = silent === 'source' ? source : output;
+    const muted = `${clip}.muted.mp4`;
+    const stripped = await runFfmpegProcess({ bin: ffmpeg, args: ['-i', clip, '-c:v', 'copy', '-an', '-y', muted], stderrTailBytes: 0 });
+    expect(stripped.ok).toBe(true);
+    renameSync(muted, clip);
+
+    const result = await spliceExtendSource({ runtime: 'ltx2', sourcePath: source, outputPath: output, extendLatents: 2 });
+
+    expect(result).toMatchObject({ applied: true, keptFrames: 17 });
+    expect(await hasAudioStream(output)).toBe(sound);
+  });
+
   it('keeps the render byte-for-byte when the frame layout does not match', async () => {
     if (!ffmpeg) return;
     // 40 source frames against a render that only echoes 17: the model truncated

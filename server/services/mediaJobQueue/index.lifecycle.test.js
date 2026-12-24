@@ -301,6 +301,17 @@ describe('mediaJobQueue', () => {
     expect(saved.submitRefused).toBe(submitRefused);
   });
 
+  it('does not call an accepted render refused when it fails later with a 4xx answer', async () => {
+    stubs.generateVideo.mockImplementation(() => new Promise(() => {}));
+    const { jobId } = await mediaJobQueue.enqueueJob({ kind: 'video', params: {} });
+    await waitFor(() => stubs.generateVideo.mock.calls.length === 1);
+    videoGenEvents.emit('submitted', { generationId: jobId, remoteSubmittedAt: '2026-11-16T00:00:00.000Z' });
+    videoGenEvents.emit('failed', { generationId: jobId, error: 'Render failed', upstreamStatus: 422 });
+    await waitFor(() => mediaJobQueue.getJob(jobId).status === 'failed');
+    expect(mediaJobQueue.getJob(jobId)).toMatchObject({ remoteSubmittedAt: '2026-11-16T00:00:00.000Z' });
+    expect(mediaJobQueue.getJob(jobId)).not.toHaveProperty('submitRefused');
+  });
+
   it('cancelQueuedJobs({ match }) cancels only the jobs the predicate selects', async () => {
     let resolveBlocker;
     stubs.generateVideo.mockImplementation(() => new Promise((r) => { resolveBlocker = r; }));
@@ -518,6 +529,17 @@ describe('mediaJobQueue', () => {
     expect(mediaJobQueue.listJobs()).toHaveLength(3);
   });
 
+  it('makes no second image when the check passes', async () => {
+    stubs.generateImage.mockResolvedValue({});
+    stubs.verifyImage.mockResolvedValue({ verdict: 'pass' });
+    const { jobId } = await mediaJobQueue.enqueueJob({ kind: 'image', params: { prompt: 'A hand', verifyImage: true } });
+    await waitFor(() => stubs.generateImage.mock.calls.length === 1);
+    imageGenEvents.emit('completed', { generationId: jobId, filename: 'good.png' });
+    await waitFor(() => mediaJobQueue.getJob(jobId).status === 'completed');
+    expect(mediaJobQueue.getJob(jobId).result.verification).toEqual({ verdict: 'pass' });
+    expect(mediaJobQueue.listJobs().map((job) => job.id)).toEqual([jobId]);
+  });
+
   it('rerolls a render that named no seed with a seed every backend accepts', async () => {
     stubs.generateImage.mockResolvedValue({});
     stubs.verifyImage.mockResolvedValueOnce({ verdict: 'fail', summary: 'Extra fingers' }).mockResolvedValue({ verdict: 'pass' });
@@ -564,6 +586,20 @@ describe('mediaJobQueue', () => {
     expect(seen.aborted).toBe(true);
     await waitFor(() => mediaJobQueue.getJob(jobId).status === 'completed');
     expect(mediaJobQueue.getJob(jobId).result.filename).toBe('cancel.png');
+  });
+
+  it('makes no second image when a canceled check still reports a failure', async () => {
+    stubs.generateImage.mockResolvedValue({});
+    const verdict = Promise.withResolvers();
+    stubs.verifyImage.mockReturnValue(verdict.promise);
+    const { jobId } = await mediaJobQueue.enqueueJob({ kind: 'image', params: { prompt: 'A hand', verifyImage: true } });
+    await waitFor(() => stubs.generateImage.mock.calls.length === 1);
+    imageGenEvents.emit('completed', { generationId: jobId, filename: 'late.png' });
+    await waitFor(() => stubs.verifyImage.mock.calls.length === 1);
+    expect(await mediaJobQueue.cancelJob(jobId)).toMatchObject({ ok: true });
+    verdict.resolve({ verdict: 'fail', summary: 'Extra fingers' });
+    await waitFor(() => mediaJobQueue.getJob(jobId).status === 'completed');
+    expect(mediaJobQueue.listJobs().map((job) => job.id)).toEqual([jobId]);
   });
 
   it('completes a finished profiled image when cancel aborts its verification', async () => {

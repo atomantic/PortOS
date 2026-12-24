@@ -41,6 +41,7 @@ export {
   weakestSkillsFromStats,
   stalledProgressions,
   memoryPracticeDeepLink,
+  memoryDrillType,
   memoryItemIdFromReview,
   practicedTodayFromActivity,
   RECENT_PRACTICE_WINDOW_DAYS,

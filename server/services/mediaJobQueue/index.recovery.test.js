@@ -345,6 +345,16 @@ describe('mediaJobQueue', () => {
     expect(settleVideoAttempt).toHaveBeenCalledWith('example-project', 'example-attempt', { jobId, status: 'uncertain' });
   });
 
+  it('settles a Creative Director clip that the provider refused as failed', async () => {
+    const { jobId } = await mediaJobQueue.enqueueJob({ kind: 'video', params: { mode: 'grok', prompt: 'refused clip', videoProduction: { projectId: 'example-project', attemptId: 'example-attempt' } } });
+    await waitFor(() => stubs.generateVideoGrok.mock.calls.length === 1);
+    const { settleVideoAttempt } = await import('../creativeDirector/videoExecution.js');
+    settleVideoAttempt.mockClear();
+    videoGenEvents.emit('failed', { generationId: jobId, error: 'The prompt was refused' });
+    await waitFor(() => settleVideoAttempt.mock.calls.length === 1);
+    expect(settleVideoAttempt).toHaveBeenCalledWith('example-project', 'example-attempt', { jobId, status: 'failed' });
+  });
+
   it('refuses cancellation when completion starts during provider resolution', async () => {
     const job = await mediaJobQueue.enqueueJob({ kind: 'video', params: { prompt: 'import race' } });
     await waitFor(() => stubs.generateVideo.mock.calls.length === 1);
@@ -627,6 +637,24 @@ describe('mediaJobQueue', () => {
       expect(existsSync(detached)).toBe(true);
       expect(stubs.generateVideo).not.toHaveBeenCalled();
     } finally { maintenance.resume({ id: hold.id, revision: hold.revision }); }
+  });
+
+  it('boot recovery: a waiting job stays in the queue under a deferred update hold and starts when the hold ends', async () => {
+    const id = '00000000-0000-4000-8000-000000000104';
+    writeFileSync(join(tempDataDir, 'media-jobs.json'), JSON.stringify({ jobs: [{
+      id, kind: 'video', status: 'queued', queuedAt: '2026-04-30T10:00:00.000Z', params: { prompt: 'waiting render' },
+    }] }));
+    const { maintenance } = await import('../../lib/maintenanceAdmission.js');
+    const { hold } = maintenance.begin({ reason: 'Update restart', owner: 'deferred-update' });
+    try {
+      await importFresh();
+      await mediaJobQueue.initMediaJobQueue();
+      await flush();
+      expect(mediaJobQueue.listQueueJobs().map((job) => job.id)).toEqual([id]);
+      expect(stubs.generateVideo).not.toHaveBeenCalled();
+    } finally { maintenance.resume({ id: hold.id, revision: hold.revision }); }
+    await waitFor(() => stubs.generateVideo.mock.calls.length === 1);
+    expect(stubs.generateVideo).toHaveBeenCalledWith(expect.objectContaining({ jobId: id, prompt: 'waiting render' }));
   });
 
   it.each([
