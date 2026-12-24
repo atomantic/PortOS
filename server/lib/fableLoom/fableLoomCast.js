@@ -2,9 +2,10 @@
  * The cast of a scene: one answer for the production plan, the continuity review and the render.
  *
  * `resolveSceneCast` applies the story's protagonist, outfit and on-screen rules to the characters that a
- * scene names.
+ * scene names, and `castWithoutIdentity` lists the ones a canon-locked image cannot be made with.
  */
 
+import { characterIdentityPackReadiness } from '../story/storyBibleIdentityPack.js';
 import { resolveFableLoomProtagonistPresence } from './fableLoomPlayback.js';
 
 const text = (value) => (typeof value === 'string' ? value.trim() : '');
@@ -42,3 +43,8 @@ export function resolveSceneCast(named, { node, loom, characterById }) {
     offscreenAppearances: cast.filter(isOffscreen),
   };
 }
+
+/** The characters in the picture whose approved identity images are not complete. */
+export const castWithoutIdentity = (appearances, characterById) => appearances
+  .map(({ characterId }) => characterById.get(characterId))
+  .filter((character) => character && characterIdentityPackReadiness(character).status !== 'ready');

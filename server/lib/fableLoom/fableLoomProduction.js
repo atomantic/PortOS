@@ -9,7 +9,7 @@
 import { analyzeEpisodeShots } from './fableLoomShots.js';
 import { computeGraphLayers, computeIncomingScenes, resolveContinuitySources } from './fableLoomGraph.js';
 import { EFFORT_LEVELS } from '../provider/providerModels.js';
-import { resolveSceneCast } from './fableLoomCast.js';
+import { castWithoutIdentity, resolveSceneCast } from './fableLoomCast.js';
 import { isAssetSafeForLiveVoice, liveCharacterId, selectLiveVoice } from './fableLoomPlayback.js';
 import { productionAssetId, resolveSceneClips, sceneClipSlots } from './fableLoomClips.js';
 import { composeFableLoomPrompt } from './fableLoomPromptAdditions.js';
@@ -253,6 +253,26 @@ export function holdClipsForApproval(plannedAssets, nodes) {
     clip.status = 'blocked';
     clip.readiness = { ready: false, reasons: [...others, LOCKED_STORYBOARD_APPROVAL_BLOCKER] };
     clip.awaitsApproval = newImages.has(node.id) && !others.length;
+  }
+}
+
+/**
+ * Blocks each new image of a locked scene that the render would refuse, because a character in the picture has
+ * no complete identity images. An image that exists stays usable.
+ */
+export function blockUnrenderableImages(plannedAssets, { loom, nodes, universe }) {
+  const nodeById = new Map(nodes.map((node) => [node.id, node]));
+  const characterById = new Map((universe?.characters || []).map((character) => [character.id, character]));
+  for (const image of plannedAssets) {
+    const node = nodeById.get(image.nodeId);
+    if (image.type !== 'image' || image.status !== 'ready' || !isLockedCanon(node)) continue;
+    const { appearances } = resolveSceneCast(node.visualCanon.characterAppearances || [], { node, loom, characterById });
+    const reasons = castWithoutIdentity(appearances, characterById).map((character) => (
+      `${character.name || character.id} needs one approved neutral, profile and full-body image in the Universe before a locked scene can show them.`
+    ));
+    if (!reasons.length) continue;
+    image.status = 'blocked';
+    image.readiness = { ready: false, reasons };
   }
 }
 
@@ -576,6 +596,7 @@ export function buildEpisodeProductionPlan({
       nodeBlockers,
     }));
   }
+  blockUnrenderableImages(plannedAssets, { loom, nodes: orderedNodes, universe });
   holdClipsForApproval(plannedAssets, orderedNodes);
 
   const executionStages = buildExecutionStages(plannedAssets);

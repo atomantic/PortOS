@@ -296,7 +296,10 @@ describe('fableLoomContinuity', () => {
       ['LIVE_CHARACTER_NOT_CHOSEN', live(null), linked, []],
       ['LIVE_CHARACTER_UNRESOLVED', live('char-gone'), linked, []],
       ['MISSING_WARDROBE_REFERENCE', {
-        visualCanon: { mode: 'locked', characterAppearances: [{ characterId: 'char-elena', wardrobeId: 'gone' }] },
+        visualCanon: { mode: 'draft', characterAppearances: [{ characterId: 'char-elena', wardrobeId: 'gone' }] },
+      }, linked, []],
+      ['CAST_IDENTITY_PACK_NOT_READY', {
+        visualCanon: { mode: 'locked', characterAppearances: [{ characterId: 'char-elena' }] },
       }, linked, []],
       ['LOCKED_CANON_WITHOUT_UNIVERSE', { visualCanon: { mode: 'locked' } }, null, []],
     ])('fails the review with %s where the production plan blocks the scene', (code, scene, universe, localVoiceProfiles) => {
@@ -351,6 +354,7 @@ describe('fableLoomContinuity', () => {
             {
               id: 'a',
               title: 'Temple gate',
+              image: 'gate.png',
               prose: 'They reach the Sunken Temple.',
               visualCanon: {
                 characterAppearances: [{ characterId: 'char-elena', wardrobeId: 'wardrobe-explorer' }],
@@ -360,6 +364,7 @@ describe('fableLoomContinuity', () => {
             {
               id: 'b',
               title: 'Temple depths',
+              image: 'depths.png',
               isEnding: true,
               audienceConnection: 'disconnected',
               interactionWindow: { enabled: true, protagonistCharacterId: 'char-elena' },

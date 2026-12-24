@@ -17,6 +17,7 @@ import { VIDEO_GEN_MODE } from '../videoGen/modes.js';
 import {
   asFableLoomRenderPreferences,
   asFableLoomRenderSettings,
+  blockUnrenderableImages,
   buildEpisodeProductionPlan,
   countAssetsByStatus,
   holdClipsForApproval,
@@ -194,6 +195,8 @@ export async function planEpisodeProduction(loomId, episodeId, options = {}) {
   // Named here, not at each clip, so a changed default cannot move a started batch to another provider.
   render.videoMode = requestedVideoBackend(settings, render);
   await flagRenderFormatMismatches(plan, episode, render);
+  // A format change can ask for new images, so both rules run again.
+  blockUnrenderableImages(plan.plannedAssets, { loom, nodes: episode.nodes || [], universe });
   holdClipsForApproval(plan.plannedAssets, episode.nodes || []);
   for (const asset of plan.plannedAssets) {
     if (asset.status === 'ready' && liveJobs.has(asset.id)) asset.status = 'queued';
