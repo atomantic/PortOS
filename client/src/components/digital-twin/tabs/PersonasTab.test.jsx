@@ -167,3 +167,26 @@ describe('PersonasTab unsaved text', () => {
     expect(await screen.findByText('Other page')).toBeInTheDocument();
   });
 });
+
+it('keeps the open editor, and asks before it is dropped, when a later read fails', async () => {
+  const user = userEvent.setup();
+  renderView(
+    <MemoryRouter initialEntries={['/digital-twin/personas']}>
+      <Link to="/other">Leave</Link>
+      <Routes>
+        <Route path="/digital-twin/personas" element={<PersonasTab />} />
+        <Route path="/other" element={<p>Other page</p>} />
+      </Routes>
+    </MemoryRouter>,
+  );
+  await user.click(await screen.findByRole('button', { name: 'Edit persona Example Persona' }));
+  await user.type(screen.getByLabelText('Instructions'), ' Lead with the answer.');
+  getDigitalTwinPersonas.mockRejectedValueOnce(new Error('offline'));
+  await act(async () => { socket.emit('digital-twin:changed', {}); });
+
+  expect(await screen.findByRole('alert')).toHaveTextContent('Could not load personas — offline');
+  expect(screen.getByLabelText('Instructions')).toHaveValue('Be brief. Lead with the answer.');
+  await user.click(screen.getByRole('link', { name: 'Leave' }));
+  await user.click(await screen.findByRole('button', { name: 'Discard' }));
+  expect(await screen.findByText('Other page')).toBeInTheDocument();
+});

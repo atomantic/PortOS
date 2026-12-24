@@ -84,18 +84,14 @@ export default function PersonasTab({ onRefresh }) {
   const personasResource = useListResource(fetchPersonas, { retainOnRetry: true });
   const activeResource = useListResource(fetchActivePersona, { retainOnRetry: true });
   const { items: personas, setItems: setPersonas } = personasResource;
-  // `undefined` = follow the server's pointer; a local activate/deactivate/delete overrides it.
-  const [activeOverride, setActiveId] = useState(undefined);
-  const activeId = activeOverride !== undefined ? activeOverride : (activeResource.items[0]?.id ?? null);
-  // Only the first read blanks the tab; a change-event re-read keeps the list (and any open editor) in place.
-  const settled = useRef(false);
-  if (personasResource.state !== 'loading' && activeResource.state !== 'loading') settled.current = true;
-  const loading = !settled.current && (personasResource.state === 'loading' || activeResource.state === 'loading');
+  const activeId = activeResource.items[0]?.id ?? null;
+  const setActiveId = (id) => activeResource.setItems(id ? [{ id }] : []);
+  // Only the first read blanks the tab; a later one, also a failed one, keeps the list and any open editor in place.
+  const loaded = useRef(false);
+  if (personasResource.state === 'ready' && activeResource.state === 'ready') loaded.current = true;
 
-  // A sync or another device changed the personas or the active pointer: re-read both
-  // and follow the server's pointer again instead of a stale local override.
+  // A sync or another device changed the personas or the active pointer.
   const handleChanged = () => {
-    setActiveId(undefined);
     personasResource.retry();
     activeResource.retry();
   };
@@ -200,23 +196,18 @@ export default function PersonasTab({ onRefresh }) {
     onRefresh?.();
   };
 
-  // Both reads gate the tab: an empty default for either would show "No personas
+  // Both first reads gate the tab: an empty default for either would show "No personas
   // yet" for a failed list, or let a toggle activate an already-active persona.
   const failed = [
     { what: 'personas', resource: personasResource },
     { what: 'the active persona', resource: activeResource },
   ].filter(({ resource }) => resource.state === 'error');
-  if (failed.length > 0) {
-    return (
-      <div className="space-y-3">
-        {failed.map(({ what, resource }) => (
-          <ListLoadError key={what} what={what} error={resource.error} onRetry={resource.retry} />
-        ))}
-      </div>
-    );
-  }
+  const loadErrors = failed.map(({ what, resource }) => (
+    <ListLoadError key={what} what={what} error={resource.error} onRetry={resource.retry} />
+  ));
+  if (!loaded.current && failed.length > 0) return <div className="space-y-3">{loadErrors}</div>;
 
-  if (loading) {
+  if (!loaded.current) {
     return (
       <div className="flex items-center justify-center h-64">
         <BrailleSpinner text="Loading personas" />
@@ -226,6 +217,7 @@ export default function PersonasTab({ onRefresh }) {
 
   return (
     <div className="space-y-6">
+      {loadErrors}
       <UnsavedChangesConfirm guard={draft.exit} when={!busy} question="Discard your unsaved persona changes?" label="Discard unsaved persona changes" onDiscard={draft.discard} />
       <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3">
         <div>
