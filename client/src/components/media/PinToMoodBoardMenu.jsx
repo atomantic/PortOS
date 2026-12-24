@@ -167,6 +167,7 @@ export default function PinToMoodBoardMenu({ item, size = 'sm', open: openProp, 
         newCollectionPlaceholder="New board name"
         createTitle="Create and pin"
         searchPlaceholder="Search boards…"
+        noun="mood board"
         renderItem={renderItem}
         onCreated={handleCreated}
         loadItems={loadBoardPins}
