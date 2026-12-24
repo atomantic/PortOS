@@ -160,6 +160,13 @@ export async function runNpm(scope, script, extraArgs, { env = process.env, sign
   }
 }
 
+/** The Vitest entry script that `workspaceDir` resolves. */
+export function vitestEntry(workspaceDir) {
+  const require = createRequire(join(workspaceDir, 'package.json'));
+  const manifest = require.resolve('vitest/package.json');
+  return join(dirname(manifest), require(manifest).bin.vitest);
+}
+
 // Direct launch is opt-in for Windows CI. Read the npm script as the source of
 // truth for flags. Keep npm for lifecycle hooks or any command that needs a shell.
 function directVitestLaunch(scope, script) {
@@ -169,10 +176,7 @@ function directVitestLaunch(scope, script) {
   const configured = scripts?.[script];
   if (!/^vitest run(?: [\w=:./-]+)*$/.test(configured ?? '')
     || scripts[`pre${script}`] || scripts[`post${script}`]) return null;
-  const require = createRequire(manifest);
-  const vitestManifest = require.resolve('vitest/package.json');
-  const entry = join(dirname(vitestManifest), require(vitestManifest).bin.vitest);
-  return { cwd, command: process.execPath, args: [entry, ...configured.split(' ').slice(1)] };
+  return { cwd, command: process.execPath, args: [vitestEntry(cwd), ...configured.split(' ').slice(1)] };
 }
 
 function runNpmWithReport(scope, script, extraArgs, reportPath, env, abortSignal, cancellationTimeoutMs) {

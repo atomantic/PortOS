@@ -50,6 +50,10 @@ Accordingly, PortOS optimizes for:
    - The owner's reason (December 2026): a bug that appears on `main` and is fixed quickly costs less than every pull request waiting, because waiting pull requests conflict with each other and keep their agents busy.
    - Replayed on 146 pull requests from December 23, 2026: each fits one runner per suite, where 53 needed four, and the server tests take 25 s instead of 51 s (median). Replayed on 130 failed pull requests from December 2 to 23, the check stops 2.8 a day. The one before it stopped 6.1, and running every test that reaches a changed source stopped 9.4. Of the 13 real bugs, 5 still fail on the pull request, 5 on `main`, and 3 need the complete matrix.
 
+9. **A pull request answers only for its own failures.**
+   - A server or client test that also fails on the base commit with the same message does not count against the pull request (`scripts/lib/inheritedFailures.js`). A red `main` therefore blocks nobody, and only the agent repairing `main` spends time on it.
+   - In the first eight hours of the light gate, about 26 of 58 failed pull request runs failed on something `main` had broken, and three agents each wrote a fix for the same broken rule.
+
 ## How a Test Earns Its Place
 
 A test is worth its upkeep when it fails on a bug that the author and the reviewer both missed. CI outcomes show which tests do that, so test maintenance starts from them and not from missing coverage.

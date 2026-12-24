@@ -26,7 +26,7 @@ export function writeSelectionFile({ scope, include, exclude }) {
 }
 
 /**
- * Per-file outcomes from Vitest's JSON report, including the names of skipped cases.
+ * Per-file outcomes from Vitest's JSON report, including the names of skipped cases and what each failure says.
  * Any read or schema problem yields an empty list — nothing gets memoized.
  */
 export function fileResultsFromReport(reportPath) {
@@ -38,12 +38,16 @@ export function fileResultsFromReport(reportPath) {
       // Summed test time per top-level describe: a structural guard runner's checks (#16996).
       const checks = {};
       const skipped = [];
+      // The file's own message is the one of a failure outside its cases, such as an import that does not resolve.
+      const failures = suite.message ? [{ name: '', message: String(suite.message) }] : [];
       let passed = 0;
       let failed = 0;
-      for (const { ancestorTitles, duration, status, title, fullName } of assertions) {
+      for (const { ancestorTitles, duration, status, title, fullName, failureMessages } of assertions) {
         if (status === 'passed') passed++;
-        else if (status === 'failed') failed++;
-        else {
+        else if (status === 'failed') {
+          failed++;
+          failures.push({ name: String(fullName ?? title), message: [failureMessages].flat().join('\n') });
+        } else {
           // The JSON fullName joins titles with spaces. Vitest's pattern
           // matches the same titles joined by " > ".
           const name = typeof fullName === 'string' && fullName.length > 0
@@ -56,7 +60,7 @@ export function fileResultsFromReport(reportPath) {
           checks[ancestorTitles[0]] = (checks[ancestorTitles[0]] ?? 0) + duration;
         }
       }
-      return { file: String(suite.name ?? ''), status: suite.status, durationMs: Number.isFinite(suite.endTime - suite.startTime) ? suite.endTime - suite.startTime : null, checks, passed, failed, skipped };
+      return { file: String(suite.name ?? ''), status: suite.status, durationMs: Number.isFinite(suite.endTime - suite.startTime) ? suite.endTime - suite.startTime : null, checks, passed, failed, skipped, failures };
     }).filter((result) => result.file);
   } catch {
     return [];
