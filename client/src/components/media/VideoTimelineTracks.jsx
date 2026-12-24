@@ -3,7 +3,7 @@ import {
   DndContext, KeyboardSensor, MouseSensor, TouchSensor, useSensor, useSensors,
   closestCenter, SortableContext, horizontalListSortingStrategy, sortableKeyboardCoordinates,
 } from '../../lib/dnd/index.js';
-import { imageLabel, segmentStarts } from '../../lib/videoTimelineModel';
+import { imageLabel, segmentStarts, snapStart } from '../../lib/videoTimelineModel';
 import { rulerStepSec, rulerTicks } from '../../lib/musicVideoTimeline.js';
 import { clamp, formatTimecode } from '../../lib/formatters';
 import ReorderControls, { ReorderLiveRegion, useReorderFeedback } from '../ui/ReorderControls.jsx';
@@ -130,6 +130,9 @@ const SortableVideoLane = memo(function SortableVideoLane({
 // The lanes' padding: where project time 0 is drawn inside the scroll area.
 const LANES_PAD_PX = 8;
 
+// How close a dragged overlay or audio track has to come to the playhead, a clip's start or 0 to stick to it.
+const SNAP_PX = 6;
+
 // Memoized apart from the ruler, which renders on every move of the playhead.
 const RulerLabels = memo(function RulerLabels({ total, pxPerSec }) {
   const step = rulerStepSec(pxPerSec);
@@ -211,7 +214,7 @@ function useLaneScroll({ laneRef, scrubRef, playheadSec, playing, pxPerSec, acti
 }
 
 export default function VideoTimelineTracks({
-  playSegments, overlays, playTracks, selection, setSelection, removeFromLane, moveSegment,
+  playSegments, overlays, playTracks, selection, setSelection, patchLane, removeFromLane, moveSegment, playheadRef,
   metaFor, imageFor, isSegmentMissing, isOverlayMissing, isBedMissing, bedName, total, pxPerSec, playheadSec, playing, activeStartSec, activeDurationSec, laneRef, fps, seek,
 }) {
   // Stable, so the overlay blocks do not re-render while the playhead moves.
@@ -223,6 +226,18 @@ export default function VideoTimelineTracks({
   const removeOverlay = useCallback((key) => removeFromLane('overlay', key), [removeFromLane]);
   const selectBed = useCallback((key) => setSelection({ lane: 'audio', key }), [setSelection]);
   const removeBed = useCallback((key) => removeFromLane('audio', key), [removeFromLane]);
+
+  // `inPlace`: the page stays where the drag ended.
+  const moveEntry = useCallback((lane, key, startSec) => {
+    patchLane(lane, key, () => ({ startSec }), 'start change');
+    setSelection({ lane, key, inPlace: true });
+  }, [patchLane, setSelection]);
+  const moveOverlay = useCallback((key, startSec) => moveEntry('overlay', key, startSec), [moveEntry]);
+  const moveBed = useCallback((key, startSec) => moveEntry('audio', key, startSec), [moveEntry]);
+  const snap = useCallback(
+    (sec, scale) => snapStart(sec, [0, playheadRef.current, ...segmentStarts(playSegments)], SNAP_PX / scale, fps),
+    [playSegments, playheadRef, fps],
+  );
 
   const scrubRef = useRef(null);
   const laneScroll = useLaneScroll({ laneRef, scrubRef, playheadSec, playing, pxPerSec, activeStartSec, activeDurationSec });
@@ -278,7 +293,9 @@ export default function VideoTimelineTracks({
             isMissing={isOverlayMissing}
             selectedKey={selection?.lane === 'overlay' ? selection.key : null}
             pxPerSec={pxPerSec}
+            snap={snap}
             onSelect={selectOverlay}
+            onMove={moveOverlay}
             onRemove={removeOverlay}
           />
 
@@ -291,7 +308,9 @@ export default function VideoTimelineTracks({
             isMissing={isBedMissing}
             selectedKey={selection?.lane === 'audio' ? selection.key : null}
             pxPerSec={pxPerSec}
+            snap={snap}
             onSelect={selectBed}
+            onMove={moveBed}
             onRemove={removeBed}
           />
           <div

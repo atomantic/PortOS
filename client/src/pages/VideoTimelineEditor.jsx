@@ -337,6 +337,7 @@ function TimelineProjectEditor({ projectId }) {
             metaFor={metaFor}
             selection={selection}
             setSelection={setSelection}
+            patchLane={patchLane}
             removeFromLane={removeFromLane}
             moveSegment={moveSegment}
             cutSegment={cutSegment}
@@ -360,6 +361,7 @@ function TimelineProjectEditor({ projectId }) {
               imageFor={imageFor}
               bedName={bedName}
               isSegmentMissing={isSegmentMissing}
+              playheadRef={playheadRef}
               patchLane={patchLane}
               removeFromLane={removeFromLane}
               updateLanes={updateLanes}

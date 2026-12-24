@@ -23,6 +23,7 @@ vi.mock('../../lib/dnd/index.js', async () => {
 
 import { TimelineBlock, LaneBlock, FloatingLane, BedAudio, AudioRow } from './VideoTimelineLanes';
 import { formatDateTime } from '../../lib/formatters';
+import { snapStart } from '../../lib/videoTimelineModel';
 
 const clip = { _key: 'clip-key', clipId: 'clip-1', inSec: 0, outSec: 2 };
 const clipMeta = { prompt: 'A dramatic sunrise' };
@@ -234,6 +235,75 @@ describe('LaneBlock — free-floating overlay/bed placement', () => {
 
     expect(onSelect).toHaveBeenCalledWith('ov-1');
     expect(onRemove).not.toHaveBeenCalled();
+  });
+});
+
+describe('LaneBlock — dragging', () => {
+  const setup = (props = {}) => {
+    const onMove = vi.fn();
+    const onSelect = vi.fn();
+    render(
+      <LaneBlock
+        entry={{ _key: 'ov-1', startSec: 2, durationSec: 3 }} label="logo.png" tone="" isSelected={false} isMissing={false} pxPerSec={100}
+        snap={(sec, scale) => snapStart(sec, [0, 4], 6 / scale, 24)} onSelect={onSelect} onMove={onMove} onRemove={vi.fn()} {...props}
+      />,
+    );
+    const button = screen.getByRole('button', { name: 'logo.png' });
+    const drag = (dx, init = {}) => {
+      fireEvent.pointerDown(button, { pointerId: 1, button: 0, clientX: 300, clientY: 10, ...init });
+      fireEvent.pointerMove(button, { pointerId: 1, clientX: 300 + dx, clientY: 10, ...init });
+    };
+    const release = () => {
+      fireEvent.pointerUp(button, { pointerId: 1 });
+      fireEvent.click(button, { detail: 1 });
+    };
+    return { onMove, onSelect, button, drag, release };
+  };
+
+  it('moves the start by the dragged distance, to a frame, with one call on release and no click', () => {
+    const { onMove, onSelect, button, drag, release } = setup();
+    drag(52);
+    expect(button.parentElement.style.left).toBe('250px');
+    expect(onMove).not.toHaveBeenCalled();
+    release();
+    expect(onMove).toHaveBeenCalledExactlyOnceWith('ov-1', 2.5);
+    expect(onSelect).not.toHaveBeenCalled();
+  });
+
+  it('snaps within 6 px and never starts before 0', () => {
+    const { onMove, drag, release } = setup();
+    drag(195);
+    release();
+    expect(onMove).toHaveBeenLastCalledWith('ov-1', 4);
+    drag(-900);
+    release();
+    expect(onMove).toHaveBeenLastCalledWith('ov-1', 0);
+  });
+
+  it('selects on a click that moved less than 4 px', () => {
+    const { onMove, onSelect, drag, release } = setup();
+    drag(3);
+    release();
+    expect(onMove).not.toHaveBeenCalled();
+    expect(onSelect).toHaveBeenCalledExactlyOnceWith('ov-1');
+  });
+
+  it('puts the block back on Escape', () => {
+    const { onMove, onSelect, button, drag, release } = setup();
+    drag(52);
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(button.parentElement.style.left).toBe('200px');
+    release();
+    expect(onMove).not.toHaveBeenCalled();
+    expect(onSelect).not.toHaveBeenCalled();
+  });
+
+  it('leaves a swipe over a block that is not selected to the lanes', () => {
+    const { onMove, drag, release, button } = setup();
+    drag(52, { pointerType: 'touch' });
+    release();
+    expect(onMove).not.toHaveBeenCalled();
+    expect(button).not.toHaveClass('touch-none');
   });
 });
 
