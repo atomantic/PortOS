@@ -124,6 +124,24 @@ it('scrolls the lanes to a seek, and leaves them where the user scrolls while pa
   expect(lanesOf().scrollLeft).toBe(0);
 });
 
+it('zooms out to the whole cut, which stays in view when its length changes', () => {
+  vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(600);
+  const first = { ...still, _key: 'first', assetFile: 'first.png', durationSec: 50 };
+  const last = { ...still, _key: 'last', assetFile: 'last.png', durationSec: 150 };
+  const props = { ...fixture(), playSegments: [first, last], total: 200 };
+  const { rerender } = render(<VideoTimelineWorkspace {...props} />);
+  expect(block(/^last\.png/)).toHaveStyle({ left: '3000px', width: '9000px' });
+
+  const zoom = screen.getByLabelText('zoom');
+  fireEvent.change(zoom, { target: { value: zoom.min } });
+  expect(block(/^last\.png/)).toHaveStyle({ left: '150px', width: '450px' });
+  seekTo(100);
+  expect(screen.getByTestId('playhead')).toHaveStyle({ transform: 'translateX(300px)' });
+
+  rerender(<VideoTimelineWorkspace {...props} playSegments={[first, { ...last, durationSec: 250 }]} total={300} />);
+  expect(block(/^last\.png/)).toHaveStyle({ left: '100px', width: '500px' });
+});
+
 it('shows a clip the user picks while paused, and does not jump while the film plays', () => {
   const props = fixture();
   const { rerender } = render(<VideoTimelineWorkspace {...props} />);

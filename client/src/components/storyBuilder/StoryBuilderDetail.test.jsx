@@ -2,6 +2,11 @@ import { describe, it, expect, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import { MemoryRouter } from '../../lib/router/index.js';
 
+// Ratings stay unloaded (a pending read) unless a test sets them.
+vi.mock('../../services/apiImageVideo.js', async (importOriginal) => ({
+  ...await importOriginal(),
+  listMediaAnnotations: vi.fn(() => new Promise(() => {})),
+}));
 vi.mock('./useStorySessionDetail', () => ({
   RUN_OP_LABEL: {},
   default: () => ({
