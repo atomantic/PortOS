@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from '../../../lib/router/index.js';
 import MemoryTab from './MemoryTab';
@@ -209,6 +209,54 @@ describe('Brain memory reader', () => {
     fireEvent.click(within(reader).getByRole('button', { name: 'Close entry reader' }));
     expect(screen.queryByRole('complementary')).toBeNull();
     expect(screen.getByTestId('location').textContent).toBe('/brain/memory');
+  });
+
+  describe('a search match in a large conversation, which arrives as words', () => {
+    const memory = { id: 'import-1', title: 'Example import', source: 'chatgpt-import', sourceRef: 'example.json', content: 'Short preview' };
+    const messages = [
+      { id: 'm1', role: 'user', text: 'A light in the window' },
+      { id: 'm2', role: 'assistant', text: 'The lighthouse stands above the café & harbor' },
+      { id: 'm3', role: 'user', text: 'The lighthouse again, above the café' },
+    ];
+    beforeEach(() => {
+      api.getChatgptArchive.mockImplementation((_ref, options) => Promise.resolve(options?.preview ? { images: [] } : { transcript: 'All of it', messages }));
+    });
+    const current = async () => {
+      const reader = await screen.findByRole('complementary', { name: 'Preview: Example import' });
+      await within(reader).findByText('A light in the window', { exact: false });
+      return reader.querySelector('[aria-current="location"]');
+    };
+
+    it('opens at the first message holding the words and drops them on close', async () => {
+      api.getBrainMemories.mockResolvedValue({ items: [{ ...memory, textMatch: { find: 'café & lightho' } }], total: 1 });
+      mount();
+      fireEvent.click(await screen.findByRole('button', { name: 'Read Example import' }));
+      expect(screen.queryByText(/Match in the conversation/)).toBeNull();
+      expect(screen.getByTestId('location').textContent).toContain('?find=');
+
+      expect(await current()).toHaveTextContent('The lighthouse stands above');
+
+      fireEvent.click(screen.getByRole('button', { name: 'Close entry reader' }));
+      expect(screen.getByTestId('location').textContent).toBe('/brain/memory');
+    });
+
+    it.each([
+      ['a named message wins over the words', 'message=m3&find=harbor', 'The lighthouse again'],
+      ['an unknown message id leaves the words', 'message=gone&find=harbor', 'The lighthouse stands'],
+      ['words that no one message holds together open where one of them is', 'find=window+harbor', 'A light in the window'],
+      ['words that no message holds show the conversation from the top', 'find=volcano', null],
+      ['text with no word shows the conversation from the top', 'find=%21%21', null],
+    ])('%s', async (_name, query, opened) => {
+      api.getBrainMemories.mockResolvedValue([memory]);
+      mount(`/brain/memory/memories/import-1?${query}`);
+      if (opened) {
+        expect(await current()).toHaveTextContent(opened);
+      } else {
+        const reader = await screen.findByRole('complementary', { name: 'Preview: Example import' });
+        expect(await within(reader).findByText('All of it')).toBeTruthy();
+        expect(reader.querySelector('[aria-current]')).toBeNull();
+      }
+    });
   });
 
   it('says when the full text of imported conversations could not be searched', async () => {

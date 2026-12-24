@@ -6,7 +6,7 @@ import {
   fullScreenplay, importPicker, keepTakeButton, kodakTile, motionClip, motionTake, newVersionButton, open, openChapters, openFilm, openPanel,
   openProjectMenu, openPromptTools, openShotEditor, pickMotionTake, promptTools, rehearseButton, removeFromShot, removeNarrationButton,
   saveDraftButton, savedStatus, savedWork, saveScript, saveScriptButton, screenplay, shotEditor, shotList, shotTakes, shotTakesRegion, shotText,
-  staleBadges, stepShot, switchVersion, timeline, tryClip, visualPrompt,
+  staleBadges, stepShot, switchVersion, timeline, tryClip, visualPrompt, compareSide,
 } from '../test/filmPageMocks.jsx';
 import { deleteWritersRoomWork, getWritersRoomWork, listWritersRoomWorks, saveWritersRoomDraft, snapshotWritersRoomDraft, createWritersRoomWork, importFilmBundle, updateWritersRoomWork, setWritersRoomActiveDraft } from '../services/apiWritersRoom.js';
 import { saveWritersRoomFinishing, createFilmChapterCut, exportFilmOtio, listFilmCuts, updateFilmCut, listFilmStills } from '../services/apiFilm.js';
@@ -162,9 +162,9 @@ describe('Film', () => {
       if (source === 'dialog') {
         const dialog = openShotEditor();
         fireEvent.click(dialog.getByRole('button', { name: 'Compare' }));
-        removeFromShot(within(dialog.getByRole('region', { name: 'Right take' })));
+        removeFromShot(compareSide(dialog, 'Right'));
         expect(dialog.getByRole('button', { name: 'Compare' })).toBeDisabled();
-        expect(dialog.queryByRole('region', { name: 'Right take' })).not.toBeInTheDocument();
+        expect(dialog.queryByRole('region', { name: /^Right/ })).not.toBeInTheDocument();
         closeShotEditor();
       } else {
         pickMotionTake();

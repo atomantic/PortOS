@@ -48,6 +48,12 @@ describe('MediaCompareDialog', () => {
     expect(screen.getAllByRole('img')[1].style.clipPath).toContain('inset(0 0 0 50%)');
   });
 
+  it('offers Remix only on the side a model made from a prompt', async () => {
+    render(<MediaCompareDialog items={[video('a', { modelId: 'timeline' }), video('b', { modelId: 'ltx' })]} {...handlers()} />);
+    expect(within(await screen.findByRole('region', { name: 'Item A' })).queryByRole('button', { name: 'Remix' })).toBeNull();
+    expect(within(screen.getByRole('region', { name: 'Item B' })).getByRole('button', { name: 'Remix' })).toBeInTheDocument();
+  });
+
   it('offers Favorite, Remix and Open per side, never Delete', async () => {
     const props = handlers();
     render(<MediaCompareDialog items={[image('a.png'), image('b.png')]} {...props} />);

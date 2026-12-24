@@ -10,7 +10,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { fitCanvas } from '../studio/studioCanvas';
 import {
-  clipPassSeconds, clipPlaySeconds, mapClip, moveClip, setClipFades, snapSeconds, trimClipEnd, trimClipStart,
+  barNumberAt, clipPassSeconds, clipPlaySeconds, mapClip, moveClip, setClipFades, snapSeconds, trimClipEnd, trimClipStart,
 } from './dawArrangement.js';
 import { synthBufferKey, synthClip } from './dawAudioEngine.js';
 
@@ -156,7 +156,7 @@ export default function DawClipTrack({ lane, color, session, sources, width, pxP
               <>
                 <button
                   type="button"
-                  aria-label={`Clip ${clip.label}`}
+                  aria-label={`Clip ${clip.label}, bar ${barNumberAt(clip.startSec, session)}`}
                   aria-pressed={selected}
                   aria-describedby={source?.status === 'loading' || source?.status === 'error' ? `${statusId}-${clip.id}` : undefined}
                   className="absolute inset-0 cursor-grab touch-pan-y text-left active:cursor-grabbing"

@@ -1,7 +1,9 @@
 /**
  * Words of an imported conversation: the rows it is indexed as and the message a match opens.
+ *
  * The index, the query and the message lookup share one word rule, so a message found here
- * holds what PostgreSQL matched. Pure.
+ * holds what PostgreSQL matched. The browser imports it too, to find that message in a
+ * conversation too large for the server to read during a search. Pure.
  */
 
 // Punctuation separates words, so PostgreSQL never reads `and/or` or `end.Next` as one path or host.

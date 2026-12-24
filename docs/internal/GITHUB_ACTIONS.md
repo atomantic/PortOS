@@ -155,7 +155,8 @@ stand-ins. Broad functional coverage stays on the primary jobs.
 
 macOS runs `MACOS_NATIVE_TESTS` on `macos-latest` and first probes a real
 launchd job with `darwinAgentSupervisor.py --probe`. For a local reproduction
-on macOS, pregate runs the same live probe and test file when selected.
+on macOS, `npm run pregate -- --tests` runs the same live probe and test file
+when selected.
 The native job is limited to changes to the supervision path, native
 dependencies, test harness and CI configuration. Server manifest/lockfile
 diffs proven platform-neutral by the dependency classifier do not queue a

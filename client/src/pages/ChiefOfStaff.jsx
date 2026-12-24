@@ -146,6 +146,7 @@ export default function ChiefOfStaff() {
       <PageLayout className="@container/cos" bodyClassName="overflow-hidden"
         header={<PageHeader icon={Crown} title={WORKSPACES.chiefOfStaff.label} />}
         navigation={navigation}
+        isolateBody={false}
       >
         <PageSkeleton
           layout="split"
@@ -178,6 +179,7 @@ export default function ChiefOfStaff() {
     <PageLayout className="@container/cos" bodyClassName="overflow-hidden"
       header={<PageHeader icon={Crown} title={WORKSPACES.chiefOfStaff.label} />}
       navigation={navigation}
+      isolateBody={false}
     >
     <div className={`relative flex flex-col cos-wide:grid ${railCols} h-full overflow-hidden transition-[grid-template-columns] duration-200`}>
       {dashboard ? (
