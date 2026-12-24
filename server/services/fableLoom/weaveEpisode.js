@@ -14,7 +14,8 @@ import {
   outlineFromScenes,
   sanitizeStoryOutline,
 } from '../../lib/fableLoom/fableLoomOutline.js';
-import { audienceCanParticipate } from '../../lib/fableLoom/fableLoomParticipation.js';
+import { audienceCanParticipate, openDraftedAnswers, opensLiveAnswers } from '../../lib/fableLoom/fableLoomParticipation.js';
+import { sceneTakesChoice } from '../../lib/fableLoom/fableLoomClips.js';
 import { LOOM_LIMITS, findEpisode, findNode, mutateLoom } from './records.js';
 import { editorialContentSignature } from './sanitize.js';
 import { asLoomFormat, sceneFormatContract } from '../../lib/fableLoom/fableLoomFormats.js';
@@ -147,7 +148,8 @@ export async function generateEpisodeOutline(loomId, episodeId, {
   });
 
   const { participationMode } = loom;
-  const drafted = sanitizeStoryOutline(content, { participationMode });
+  const sanitized = sanitizeStoryOutline(content, { participationMode });
+  const drafted = sanitized && openDraftedAnswers(loom, sanitized);
   const sceneIds = new Set(episode.nodes.map((node) => node.id));
   if (!drafted?.scenes.some(({ key }) => !sceneIds.size || sceneIds.has(key))) {
     throw aiShapeError('The model returned no usable episode outline beats');
@@ -407,7 +409,9 @@ export async function branchNode(loomId, episodeId, nodeId, {
     const source = findNode(ep, nodeId);
     // Asking for branches turns the source into an interactive choice point.
     // This prevents an automatic cut from retaining ambiguous outgoing paths.
+    const tookChoice = sceneTakesChoice(source);
     source.playbackMode = 'decision';
+    if (opensLiveAnswers(current, source, {}, tookChoice)) source.audienceConnection = 'connected';
     for (const branch of branches) {
       if (ep.nodes.length >= LOOM_LIMITS.NODES_MAX) break;
       const newNode = {

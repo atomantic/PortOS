@@ -19,7 +19,7 @@ import { isValidLoomId, listRaw, listSummaries, queueLoomWrite, readRaw, writeRa
 import { LOOM_LIMITS } from './limits.js';
 import { isSafeVideoHistoryId } from '../../lib/fableLoom/fableLoomPlayback.js';
 import { resolveSceneClips, sceneRenderChanged, sceneTakesChoice, withFiledRenderRecord, withMainClip, withPlaybackClip, withSettledMainClip } from '../../lib/fableLoom/fableLoomClips.js';
-import { FABLELOOM_LEGACY_PARTICIPATION_MODE, asFableLoomAudienceConnection, asFableLoomParticipationMode } from '../../lib/fableLoom/fableLoomParticipation.js';
+import { FABLELOOM_LEGACY_PARTICIPATION_MODE, asFableLoomAudienceConnection, asFableLoomParticipationMode, opensLiveAnswers } from '../../lib/fableLoom/fableLoomParticipation.js';
 import { matchingOutlines } from '../../lib/fableLoom/fableLoomOutline.js';
 import { mergeFableLoomRenderSettings } from '../../lib/fableLoom/fableLoomProduction.js';
 import { isStr, trimTo } from '../../lib/textUtils.js';
@@ -340,13 +340,6 @@ const NODE_PATCH_FIELDS = [
   'isEnding', 'endingLabel', 'pos', 'transitions',
 ];
 
-/**
- * True when a scene of a protagonist story became a decision scene and the request did not say whether it
- * takes live answers. It then does: hosted play and the exported player accept them only on `connected` scenes.
- */
-const opensLiveAnswers = (loom, node, request) => asFableLoomParticipationMode(loom.participationMode) === 'protagonist'
-  && sceneTakesChoice(node) && request.audienceConnection === undefined;
-
 export function addNode(loomId, episodeId, fields = {}) {
   return mutateLoom(loomId, (loom) => {
     const episode = findEpisode(loom, episodeId);
@@ -384,7 +377,7 @@ export function updateNode(loomId, episodeId, nodeId, patch = {}) {
     for (const key of NODE_PATCH_FIELDS) {
       if (key in patch) node[key] = patch[key];
     }
-    if (!tookChoice && opensLiveAnswers(loom, node, patch)) node.audienceConnection = 'connected';
+    if (opensLiveAnswers(loom, node, patch, tookChoice)) node.audienceConnection = 'connected';
     const clip = patch.playbackAssets?.entryVideoHistoryId || patch.videoHistoryId;
     if (clip !== undefined && clip !== previousClip) Object.assign(node, withMainClip(node, clip));
     episode.updatedAt = new Date().toISOString();

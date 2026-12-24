@@ -8,6 +8,8 @@ import {
   normalizeFableLoomCameraMovement,
 } from '../../lib/fableLoom/fableLoomCameraMovements.js';
 import { isFableLoomPlaybackMode } from '../../lib/fableLoom/fableLoomPlayback.js';
+import { sceneTakesChoice } from '../../lib/fableLoom/fableLoomClips.js';
+import { opensLiveAnswers } from '../../lib/fableLoom/fableLoomParticipation.js';
 import { LOOM_LIMITS, findEpisode, mutateLoom, setEpisodeHeading } from './records.js';
 import { isStr, trimTo } from '../../lib/textUtils.js';
 import { aiShapeError, requireLoom, runLoomAi } from './weaveShared.js';
@@ -193,7 +195,9 @@ export async function feedbackEpisode(loomId, episodeId, {
       if (!node) continue;
       const readNode = episode.nodes.find((candidate) => candidate.id === scenePatch.id);
       const appliedBefore = tally.applied;
+      const tookChoice = sceneTakesChoice(node);
       applyUnsavedFields(node, readNode, scenePatch, FEEDBACK_NODE_FIELDS, tally);
+      if (opensLiveAnswers(current, node, scenePatch, tookChoice)) node.audienceConnection = 'connected';
       for (const transitionPatch of scenePatch.transitions || []) {
         const transition = (node.transitions || []).find((candidate) => candidate.id === transitionPatch.id);
         if (!transition) continue;

@@ -262,6 +262,7 @@ describe('static reference player runtime', () => {
 
   it('refuses live text for an onscreen protagonist or occupied hold audio', async () => {
     const onscreen = story();
+    onscreen.loom.participationMode = 'helper';
     gateOf(onscreen).protagonistPresence = 'onscreen';
     const present = atGate(onscreen);
     expect(present.snapshot().choices).toHaveLength(2);

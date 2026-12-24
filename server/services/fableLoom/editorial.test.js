@@ -486,6 +486,27 @@ describe('applyFableLoomEditorialPatch', () => {
     })).toThrow(/without returning its storyOutline/i);
   });
 
+  it('opens live answers on a scene or beat that it turns into a decision, unless the author turned them off', () => {
+    const loom = makeLoom();
+    const [episode] = loom.episodes;
+    episode.nodes[1].transitions.push(transition('left-right', 'right', 'Drop to the wire'));
+    const patched = (fields) => applyFableLoomEditorialPatch(loom, { episodes: [{ id: 'episode-example', ...fields }] }).loom.episodes[0];
+    const scene = (fields) => patched({ scenes: [{ id: 'left', ...fields }] }).nodes[1].audienceConnection;
+    expect(scene({ playbackMode: 'decision' })).toBe('connected');
+    expect(scene({ playbackMode: 'decision', audienceConnection: 'disconnected' })).toBe('disconnected');
+    Object.assign(episode.nodes[1], { playbackMode: 'decision', audienceConnection: 'disconnected' });
+    expect(scene({ playbackMode: 'decision', title: 'The Glass' })).toBe('disconnected');
+
+    episode.nodes = [];
+    const outline = completeOutline();
+    delete outline.scenes[0].audienceConnection;
+    const beat = () => patched({ storyOutline: outline }).storyOutline.scenes[0].audienceConnection;
+    expect(beat()).toBe('connected');
+    episode.storyOutline = { ...completeOutline(), validation: { status: 'valid', issues: [] } };
+    episode.storyOutline.scenes[0].audienceConnection = 'disconnected';
+    expect(beat()).toBe('disconnected');
+  });
+
   it('requires explicit intent before clearing populated series-plan collections', () => {
     const loom = makeLoom();
     loom.seriesPlan.sideQuests = [{

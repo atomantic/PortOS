@@ -288,10 +288,12 @@ describe('fableLoom hostedSession', () => {
       expect(revalidateLiveConversationGate({ session, node }).allowed).toBe(false);
     });
 
-    it('rejects if protagonist is onscreen', () => {
+    it('rejects an onscreen protagonist in a helper story only', () => {
       const session = { status: 'active', playbackPhase: 'hold' };
       const node = { audienceConnection: 'connected', playbackMode: 'decision', protagonistPresence: 'onscreen' };
-      expect(revalidateLiveConversationGate({ session, node }).allowed).toBe(false);
+      const gate = (participationMode) => revalidateLiveConversationGate({ session, node, participationMode });
+      expect(gate('helper')).toEqual({ allowed: false, reason: 'PROTAGONIST_ONSCREEN' });
+      expect(gate('protagonist')).toEqual({ allowed: true });
     });
 
     it('rejects if hold asset has blocking character dialogue', () => {

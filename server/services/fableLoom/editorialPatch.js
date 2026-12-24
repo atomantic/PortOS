@@ -5,6 +5,8 @@
 
 import { asArray } from '../../lib/arrayUtils.js';
 import { FABLELOOM_CHALLENGE_PHASES, analyzeEpisodeOutline, analyzeSeriesStoryOutlines, matchingOutlines, outlineFromScenes, sanitizeStoryOutline, writtenLogLines } from '../../lib/fableLoom/fableLoomOutline.js';
+import { sceneTakesChoice } from '../../lib/fableLoom/fableLoomClips.js';
+import { openDraftedAnswers, opensLiveAnswers } from '../../lib/fableLoom/fableLoomParticipation.js';
 import { computeIncomingScenes } from '../../lib/fableLoom/fableLoomGraph.js';
 import { analyzeLoomPlaythroughs } from '../../lib/fableLoom/fableLoomPlaytest.js';
 import { isFableLoomPlaybackMode, FABLELOOM_PROTAGONIST_PRESENCE } from '../../lib/fableLoom/fableLoomPlayback.js';
@@ -199,7 +201,7 @@ const patchedOutline = (loom, episode, raw, logLines) => {
   if (!drafted) throw aiShapeError(`The model returned an unusable outline for episode ${episode.id}`);
   const outline = episode.nodes.length
     ? outlineFromScenes(episode, { participationMode, logLines, drafted })
-    : drafted;
+    : openDraftedAnswers(loom, drafted, episode.storyOutline);
   const { issues, stats } = analyzeEpisodeOutline(loom, episode, outline);
   if (stats.errorCount && !episode.nodes.length) {
     throw aiShapeError(`The model returned an invalid outline for episode ${episode.id}: ${issues.find((issue) => issue.severity === 'error').message}`);
@@ -207,7 +209,9 @@ const patchedOutline = (loom, episode, raw, logLines) => {
   return { ...outline, validation: { status: 'valid', issues, validatedAt: new Date().toISOString() } };
 };
 
-const applyScenePatch = (episode, scene, rawScene, plotPoints) => {
+const applyScenePatch = (loom, episode, scene, rawScene) => {
+  const plotPoints = asArray(loom.seriesPlan.plotPoints);
+  const tookChoice = sceneTakesChoice(scene);
   if (hasOwn(rawScene, 'plotPointId')) {
     if (rawScene.plotPointId !== null && !plotPoints.some(({ id }) => id === rawScene.plotPointId)) {
       throw aiShapeError(`The model returned an unknown plot point for scene ${scene.id}`);
@@ -237,6 +241,7 @@ const applyScenePatch = (episode, scene, rawScene, plotPoints) => {
     }
     if (key === 'isEnding' && typeof value === 'boolean') scene.isEnding = value;
   }
+  if (opensLiveAnswers(loom, scene, rawScene, tookChoice)) scene.audienceConnection = 'connected';
 
   const transitionsById = new Map(asArray(scene.transitions).map((transition) => [transition.id, transition]));
   const nodeIds = new Set(episode.nodes.map((node) => node.id));
@@ -363,7 +368,7 @@ export function applyFableLoomEditorialPatch(
         throw aiShapeError(`The model returned duplicate scene id ${scene.id}`);
       }
       returnedSceneIds.add(scene.id);
-      applyScenePatch(episode, scene, rawScene, asArray(candidate.seriesPlan.plotPoints));
+      applyScenePatch(candidate, episode, scene, rawScene);
       if (rawScene.visualCanon && typeof rawScene.visualCanon === 'object'
         && hasOwn(rawScene.visualCanon, 'continuitySourceNodeId')) {
         continuitySourcePatches.push({

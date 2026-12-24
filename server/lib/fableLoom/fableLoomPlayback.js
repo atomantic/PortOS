@@ -368,8 +368,12 @@ export function isAssetSafeForLiveVoice(manifest) {
  * Transport-neutral live-input admission for runtime v1. A missing playback
  * mode retains the persisted legacy decision default; an explicit cut never
  * opens a conversation even if a stale player reports the hold phase.
+ *
+ * A scene's `protagonistPresence` says who is in the picture. It refuses input only in a helper story, where
+ * the viewer talks to that person. An enabled live window that says `onscreen` refuses in every story.
+ * `liveInputAllowed` in the exported player must give the same answers.
  */
-export function evaluateFableLoomLiveInput({ node, phase, asset } = {}) {
+export function evaluateFableLoomLiveInput({ node, phase, asset, participationMode } = {}) {
   if (!node) return { allowed: false, reason: 'NODE_NOT_FOUND' };
   if (node.isEnding) return { allowed: false, reason: 'STORY_ENDED' };
   if (node.audienceConnection !== 'connected') {
@@ -381,7 +385,8 @@ export function evaluateFableLoomLiveInput({ node, phase, asset } = {}) {
   if (phase !== 'hold') {
     return { allowed: false, reason: 'PLAYBACK_NOT_IN_HOLD_PHASE' };
   }
-  if (resolveFableLoomProtagonistPresence(node) === 'onscreen') {
+  const presenceSource = participationMode === 'helper' ? node : { interactionWindow: node.interactionWindow };
+  if (resolveFableLoomProtagonistPresence(presenceSource) === 'onscreen') {
     return { allowed: false, reason: 'PROTAGONIST_ONSCREEN' };
   }
   if (asset) {
