@@ -8,7 +8,7 @@ import { CLOUD_IMAGE_GEN_MODES, IMAGE_GEN_MODE, METERED_IMAGE_GEN_MODES } from '
 import { isEditCapableMode } from '../../lib/image/imageGenCapabilities.js';
 import { queueableImageParams } from './queueableParams.js';
 
-const { LOCAL, EXTERNAL, CODEX, FAL } = IMAGE_GEN_MODE;
+const { LOCAL, EXTERNAL, CODEX, GEMINI, FAL, GOOGLE } = IMAGE_GEN_MODE;
 const NONE = 'refused';
 const sd = { external: { sdapiUrl: 'http://192.0.2.10:7860' } };
 const python = { local: { pythonPath: '/opt/example/bin/python3' } };
@@ -40,18 +40,27 @@ const ROWS = [
   ['SD URL plus fal', { ...sd, ...on(FAL) }, EXTERNAL, FAL, EXTERNAL, NONE, EXTERNAL, LOCAL],
   ['python path plus fal', { ...python, ...on(FAL) }, LOCAL, LOCAL, LOCAL, LOCAL, LOCAL, LOCAL],
   ['fal plus codex, no SD URL', on(FAL, CODEX), CODEX, CODEX, CODEX, CODEX, CODEX, CODEX],
+  ['SD URL, python path plus fal', { ...sd, ...python, ...on(FAL) }, EXTERNAL, LOCAL, EXTERNAL, NONE, EXTERNAL, LOCAL],
+  ['fal plus gemini', on(FAL, GEMINI), GEMINI, GEMINI, NONE, NONE, LOCAL, LOCAL],
   ['saved local', { mode: LOCAL, ...python }, LOCAL, LOCAL, LOCAL, LOCAL, LOCAL, LOCAL],
   ['saved external with a URL', { mode: EXTERNAL, ...sd }, EXTERNAL, NONE, EXTERNAL, NONE, EXTERNAL, NONE],
   ...CLOUD_IMAGE_GEN_MODES.map((mode) => [`saved ${mode}`, { mode, ...on(mode) }, ...Array(6).fill(mode)]),
   ['saved codex, codex disabled', { mode: CODEX, codex: { enabled: false } }, LOCAL, LOCAL, NONE, NONE, NONE, NONE],
+  ['saved codex, codex disabled, python path plus fal', { mode: CODEX, codex: { enabled: false }, ...python, ...on(FAL) }, LOCAL, LOCAL, NONE, NONE, NONE, NONE],
+  ['saved codex, codex disabled, SD URL, python path plus fal', { mode: CODEX, codex: { enabled: false }, ...sd, ...python, ...on(FAL) }, EXTERNAL, LOCAL, NONE, NONE, NONE, NONE],
+  ['saved codex, codex disabled, only fal enabled (paid)', { mode: CODEX, codex: { enabled: false }, ...on(FAL) }, FAL, FAL, NONE, NONE, NONE, NONE],
+  ['saved fal, fal disabled, python path plus google', { mode: FAL, fal: { enabled: false }, ...python, ...on(GOOGLE) }, LOCAL, LOCAL, NONE, NONE, NONE, NONE],
   ['saved external, URL removed', { mode: EXTERNAL }, ...Array(6).fill(NONE)],
 ];
 const COLUMNS = Object.keys(SURFACES).flatMap((surface) => Object.keys(REQUESTS).map((request) => ({ surface, request })));
 
 // The paid providers these settings allow: the saved one, or an enabled one when nothing free can run the request.
+// A saved provider that is switched off is not a choice.
 function paidChoices(imageGen, request) {
-  if (imageGen.mode) return METERED_IMAGE_GEN_MODES.filter((mode) => mode === imageGen.mode);
-  const free = imageGen.local || imageGen.codex?.enabled || (request === 'text' && imageGen.external);
+  const { mode: saved } = imageGen;
+  if (saved && (!CLOUD_IMAGE_GEN_MODES.includes(saved) || imageGen[saved]?.enabled)) return METERED_IMAGE_GEN_MODES.filter((mode) => mode === saved);
+  const free = imageGen.local || (request === 'text' && imageGen.external)
+    || CLOUD_IMAGE_GEN_MODES.some((mode) => !METERED_IMAGE_GEN_MODES.includes(mode) && imageGen[mode]?.enabled);
   return free ? [] : METERED_IMAGE_GEN_MODES.filter((mode) => imageGen[mode]?.enabled);
 }
 

@@ -148,7 +148,7 @@ function inheritProviderPins(sourceMeta) {
  * `dispatch` decides WHO starts the task:
  *   `'queue'`     (default) — the autonomous lane. The task is persisted and the
  *                 ordinary `tasks:changed` dequeue picks it up, which is correct
- *                 for a follow-up spawned by cleanup/prWatcher: the run that
+ *                 for a follow-up spawned by cleanup or the merge queue: the run that
  *                 produced the PR was itself autonomous, so its continuation
  *                 belongs under the CoS auto-run gate and daily action budget.
  *   `'immediate'` — an explicit human action (the app PR page's "Resolve &

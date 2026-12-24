@@ -11,6 +11,7 @@ import {
   musicVideoAudioLayerUploadQuerySchema,
   musicVideoAudioTimingApplySchema,
   musicVideoAudioTimingPreviewSchema,
+  musicVideoAudioTimingRemoveRangeSchema,
   musicVideoLyricsAlignSchema,
   musicVideoLyricsImportSchema,
   musicVideoLyricsImportTrackSchema,
@@ -101,6 +102,11 @@ router.post('/:id/audio-timing/apply', asyncHandler(async (req, res) => {
   const input = validateRequest(musicVideoAudioTimingApplySchema, req.body);
   const { applyAudioTiming } = await import('../../services/musicVideo/audioTiming.js');
   res.json(await applyAudioTiming(req.params.id, input));
+}));
+router.post('/:id/audio-timing/remove-range', asyncHandler(async (req, res) => {
+  const input = validateRequest(musicVideoAudioTimingRemoveRangeSchema, req.body);
+  const { removeSongRange } = await import('../../services/musicVideo/audioTiming.js');
+  res.json(await removeSongRange(req.params.id, input));
 }));
 
 // Optional vocal stem (#8977) and timeline audio layers.

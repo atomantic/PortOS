@@ -12,7 +12,7 @@ import { screenedPullRequestFingerprintMatches } from '../../lib/prReviewContent
 import { classifyChecks } from '../../lib/pullRequestReadiness.js';
 import { sameLogin, isOpenIssue, runGh, runJson, apiArgs, readPullRequest, readDiff, readBehindBy, updatePullRequestBranch } from './forgeClient.js';
 import { readState, persistState, approvalEntries, approvalStatePatch } from './state.js';
-import { createHandbackTracker, handbackStatePatch, applyPullRequestHandback } from './handbackAndVolunteers.js';
+import { createHandbackTracker, handbackStatePatch, applyPullRequestHandback } from './handback.js';
 
 export const MAX_DIFF_CHARS = MODEL_ABUSE_GUARD_MAX_INPUT_CHARS;
 
@@ -48,7 +48,7 @@ async function approveHeldWorkflowRuns(ctx, pr) {
       .catch(() => false);
     if (ok) approved += 1;
   }
-  if (approved > 0) console.log(`✅ issue-watcher: approved ${approved} held workflow run(s) for PR #${pr.number}`);
+  if (approved > 0) console.log(`✅ pr-reviewer: approved ${approved} held workflow run(s) for PR #${pr.number}`);
   return approved;
 }
 
@@ -235,13 +235,13 @@ export async function notifyPendingApproval(app, approval, description) {
   return replaceByMetadata('issueWatcherPrNumber', approval.number, {
     type: NOTIFICATION_TYPES.AGENT_WARNING,
     priority: PRIORITY_LEVELS.HIGH,
-    title: `Issue Watcher PR #${approval.number} needs attention`,
+    title: `PR Reviewer: PR #${approval.number} needs attention`,
     description,
     link: approval.url,
     metadata: { appId: app.id, issueWatcherPrNumber: approval.number },
   }, (notification) => notification.metadata?.appId === app.id
     && notification.metadata?.issueWatcherPrNumber === approval.number).catch((err) => {
-    console.error(`❌ issue-watcher: failed to notify about PR #${approval.number}: ${err.message}`);
+    console.error(`❌ pr-reviewer: failed to notify about PR #${approval.number}: ${err.message}`);
     return null;
   });
 }
@@ -360,7 +360,7 @@ export function createDropLog() {
     dropped,
     record(number, reason) {
       dropped.push({ number, reason });
-      console.warn(`⚠️ issue-watcher: no action on PR #${number} — ${reason}`);
+      console.warn(`⚠️ pr-reviewer: no action on PR #${number} — ${reason}`);
     },
   };
 }

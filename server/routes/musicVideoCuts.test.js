@@ -16,7 +16,7 @@ vi.mock('../lib/audioAnalysis.js', async (original) => ({ ...(await original()),
 const { default: routes } = await import('./musicVideo/index.js');
 const store = await import('../services/musicVideo/projects/projects.js');
 const songs = await import('../services/musicVideo/songRevision.js');
-const { listCutEdits } = await import('../services/musicVideo/cuts/cutStore.js');
+const { getCut, insertCut, listCutEdits, removeCut } = await import('../services/musicVideo/cuts/cutStore.js');
 const { productionReviewBasis } = await import('../services/musicVideo/productionReview.js');
 const { saveHistory } = await import('../services/videoGen/history.js');
 const { getTrackUsage } = await import('../services/tracks/usage.js');
@@ -123,8 +123,9 @@ describe('Music Video cuts', () => {
     const { project, before, analysisError } = await restore(id, revised.cut.id);
     expect(project).toMatchObject({ trackId: null, uploadedAudioFilename: 'song-a.m4a', status: 'analyzed', songRevision: null });
     expect(analysisError).toBeNull();
-    expect(analyzeAudioFile).toHaveBeenCalledWith(expect.stringContaining('song-a.m4a'));
-    expect(project.audioAnalysis.durationSec).toBe(30);
+    // The song map comes back as it was set, not from a new analysis.
+    expect(analyzeAudioFile).not.toHaveBeenCalled();
+    expect(project.audioAnalysis).toEqual(original.audioAnalysis);
     expect(project.lyricCues).toEqual(original.lyricCues);
     const stored = await store.getProject(id);
     expect(stored.productionReview).toEqual(original.productionReview);
@@ -136,9 +137,17 @@ describe('Music Video cuts', () => {
     expect(forward.project).toMatchObject({ trackId: 'track-b', songRevision: { trackId: 'track-b', status: 'selected' } });
   });
 
-  it('keeps the restored edit when its song cannot be analyzed, and says so', async () => {
+  it('analyzes the song of a cut saved before cuts kept the analysis, and says so when it cannot', async () => {
     const { id } = await seed();
     const cut = await save(id, 'Song A');
+    const saved = await getCut(id, cut.id);
+    const { audioAnalysis: _analysis, audioTimingRevisions: _revisions, ...data } = saved.data;
+    await removeCut(id, cut.id);
+    await insertCut({ ...saved, data });
+    await store.updateProject(id, { uploadedAudioFilename: 'song-b.m4a' });
+    expect((await restore(id, cut.id)).project.audioAnalysis.durationSec).toBe(30);
+    expect(analyzeAudioFile).toHaveBeenCalledWith(expect.stringContaining('song-a.m4a'));
+
     await store.updateProject(id, { uploadedAudioFilename: 'song-b.m4a' });
     analyzeAudioFile.mockResolvedValue(null);
     const { project, analysisError } = await restore(id, cut.id);

@@ -100,10 +100,12 @@ vi.mock('../persistent/persistentMindSupervisor.js', async (importOriginal) => (
   handlePersistentMindGlobalResume: vi.fn(async () => {}),
   registerPersistentMindTurnAdapter: vi.fn(async () => {}),
 }));
-// The handoff follow-up poll lives in prWatcher; the daemon arms its gate and
-// cancels it, so "armed" here is the registered gate.
+// The handoff follow-up poll lives in the merge queue; the daemon arms its gate
+// and cancels it, so "armed" here is the registered gate.
 const handoffFollowUp = vi.hoisted(() => ({ gate: null }));
-vi.mock('../prWatcher.js', () => ({
+const sweepPendingApprovals = vi.hoisted(() => vi.fn(async () => {}));
+vi.mock('../prReviewer/approvalSweep.js', () => ({ sweepPendingApprovals }));
+vi.mock('../mergeQueue.js', () => ({
   PENDING_MERGE_SWEEP_INTERVAL_MS: 1800000,
   sweepPendingMergePrs: vi.fn(async () => null),
   setHandoffFollowUpGate: (gate) => { handoffFollowUp.gate = gate; },
@@ -296,8 +298,13 @@ describe('CoS daemon start/stop lifecycle (#11860)', () => {
     releaseRecovery();
     await starting;
     expect(await handoffFollowUp.gate()).toBe(null);
+    // The reviewer's waiting approvals drain on the same timer and gate.
+    await handlers.get('cos-pending-merge-sweep')();
+    expect(sweepPendingApprovals).toHaveBeenCalledTimes(1);
     persisted = { ...persisted, paused: true };
     expect(await handoffFollowUp.gate()).toBe('daemon paused');
+    await handlers.get('cos-pending-merge-sweep')();
+    expect(sweepPendingApprovals).toHaveBeenCalledTimes(1);
 
     await stop();
     expect(handoffFollowUp.gate).toBe(null);

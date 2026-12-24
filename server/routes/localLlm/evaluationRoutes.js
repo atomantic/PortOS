@@ -1,6 +1,8 @@
 import { emitToOperatorsOn } from '../../services/socketIo.js'
 import { Router } from '../../lib/http/index.js'
 import { asyncHandler, ServerError } from '../../lib/errorHandler.js'
+import { withoutPaths } from '../../lib/objects.js'
+import { requestHasHostControl } from '../../lib/requestOrigin.js'
 import { validateRequest } from '../../lib/validateRequest.js'
 import {
   localLlmAssessmentRunSchema,
@@ -162,10 +164,22 @@ router.post('/assessments/delete', asyncHandler(async (req, res) => {
 // There is deliberately no sweep and no scheduled entry point here — a
 // capability run is a manual act.
 
+// A repair run works in a folder under the data folder, and its transcript quotes that path. Only an operator reads it.
+const withoutSandboxPath = (result) => {
+  const path = result?.detail?.sandboxPath
+  if (!path) return result
+  const cut = (text) => (typeof text === 'string' ? text.replaceAll(path, 'sandbox') : text)
+  return { ...withoutPaths(result, 'detail.sandboxPath'), output: cut(result.output), transcript: cut(result.transcript) }
+}
+
 // GET /api/local-llm/capability-tests — what each installed model claims, which
 // tests apply, and what each one proved last time. Zero LLM calls.
-router.get('/capability-tests', asyncHandler(async (_req, res) => {
-  res.json(await getCapabilityTestReport())
+router.get('/capability-tests', asyncHandler(async (req, res) => {
+  const report = await getCapabilityTestReport()
+  res.json(requestHasHostControl(req) ? report : {
+    ...report,
+    models: report.models.map((model) => ({ ...model, tests: model.tests.map((test) => ({ ...test, result: withoutSandboxPath(test.result) })) })),
+  })
 }))
 
 // POST /api/local-llm/capability-tests/run — run ONE test against ONE model.
@@ -195,7 +209,7 @@ router.get('/capability-tests/result', asyncHandler(async (req, res) => {
   const { backend, modelId, testId } = validateRequest(localLlmCapabilityTestSchema, req.query)
   const result = await getCapabilityTestResult(backend, modelId, testId)
   if (!result) throw new ServerError('No capability test result recorded for that model', { status: 404, context: { backend, modelId, testId } })
-  res.json(result)
+  res.json(requestHasHostControl(req) ? result : withoutSandboxPath(result))
 }))
 
 // POST /api/local-llm/capability-tests/delete — drop one recorded result.

@@ -243,7 +243,7 @@ describe('MindTab', () => {
     const user = userEvent.setup();
     renderTab('/cos/mind?panel=tools');
 
-    const taskAccess = await screen.findByRole('checkbox', { name: 'Allow mind to queue CoS agent tasks' });
+    const taskAccess = await screen.findByRole('checkbox', { name: 'Allow mind to queue Agent Ops agent tasks' });
     expect(taskAccess).not.toBeChecked();
     await user.click(taskAccess);
 

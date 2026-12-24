@@ -141,11 +141,14 @@ function timelineEffectRows({ effectLanes, pxPerSec, shotName, effectsShot, sele
  * controls under the timeline. `audioLayerTools` (`{ onSplit, onDuplicate, onIsolate, onUseOriginal, isolation }`,
  * each taking the layer id, plus the song time for a split or duplicate) adds split, duplicate and voice isolation there.
  *
+ * With `onRangeChange` an In/Out range is set at the playhead or from its shots; `rangeRemoval`
+ * (`{ disabled, onRemoved(result, preview) }`) lets that range be cut out of the song and the edit.
+ *
  * With `libraryEl` (a side panel the page gives) an effects library fills it,
  * whose styles add at the playhead, and a selected effect's controls take its
  * place there until closed; without it the controls show under the timeline.
  */
-export default function ShotTimeline({ project, activeSceneId, songClock, onSeek, onOpenShot, onNavigateShot = null, shotName, posters, playheadPicture = null, onMoveCut, onReorder, effectOptions, onEditShot, onOpenEffects = null, onPreview, onSplitShot, libraryEl, onAddAudioLayer, onEditAudioLayers, audioLayerTools = null, boardUndo = null, onUndoBoardEdit = null, undoingBoard = false, range, onRangeChange, excerpts, draftUnavailable, sections = project.audioAnalysis?.sections || [], sectionLabel = 'Sections', cueTracks = [], fitLabel, flush = false, soundtrack = false, monitorRows = [] }) {
+export default function ShotTimeline({ project, activeSceneId, songClock, onSeek, onOpenShot, onNavigateShot = null, shotName, posters, playheadPicture = null, onMoveCut, onReorder, effectOptions, onEditShot, onOpenEffects = null, onPreview, onSplitShot, libraryEl, onAddAudioLayer, onEditAudioLayers, audioLayerTools = null, boardUndo = null, onUndoBoardEdit = null, undoingBoard = false, range, onRangeChange, rangeRemoval = null, excerpts, draftUnavailable, sections = project.audioAnalysis?.sections || [], sectionLabel = 'Sections', cueTracks = [], fitLabel, flush = false, soundtrack = false, monitorRows = [] }) {
   // Stepping prev/next on the timeline moves the playhead instead of auto-opening a shot editor drawer.
   const navigateShot = onNavigateShot ?? (onSeek ? (scene) => onSeek(scene.startSec) : onOpenShot);
   const editor = useEditorAudio();
@@ -157,6 +160,14 @@ export default function ShotTimeline({ project, activeSceneId, songClock, onSeek
   const { leadSec, endingSec, totalSec } = bands;
   const hasBands = leadSec > 0 || endingSec > 0;
   const { validRange, rangeLimit, rangeMessage } = timelineRange(project, savedShots, range);
+  // The shot at the playhead becomes the range, or joins it where the two touch, so a run of shots can be selected.
+  const selectShotRange = () => {
+    const shot = savedShots.find(({ startSec, endSec }) => startSec <= timeRef.current && timeRef.current < endSec);
+    if (!shot) return;
+    const [start, end] = [roundMs(shot.startSec), Math.min(rangeLimit, roundMs(shot.endSec))];
+    const joins = validRange && start <= range.end + 0.01 && end >= range.start - 0.01;
+    onRangeChange({ ...range, start: joins ? Math.min(range.start, start) : start, end: joins ? Math.max(range.end, end) : end });
+  };
   const setRangePoint = (edge, t) => onRangeChange({ ...range, [edge]: Math.min(rangeLimit, Math.max(0, roundMs(t))) });
   // A cut being dragged, or one let go and still saving, shows where it will land.
   const [cutDrag, setCutDrag] = useState(null);
@@ -568,6 +579,7 @@ export default function ShotTimeline({ project, activeSceneId, songClock, onSeek
         {onRangeChange && <div inert={recording || undefined}><TimelineRangeControls range={range} valid={validRange} limit={rangeLimit} rangeMessage={rangeMessage}
           previewMessage={previewMessage} pointMessage={pointMessage}
           onSetPoint={(edge) => { if (!songClock?.()?.unknownSongOffset) setRangePoint(edge, timeRef.current); }}
+          onSelectShot={() => { if (!songClock?.()?.unknownSongOffset) selectShotRange(); }} removal={rangeRemoval}
           onChange={onRangeChange} excerpts={excerpts} draftUnavailable={draftUnavailable} projectId={project.id} /></div>}
       </div>
       {tracks}

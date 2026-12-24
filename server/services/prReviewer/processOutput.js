@@ -1,19 +1,14 @@
-/** Validate issue-watcher decisions against their screened revisions, apply forge actions, and record their results. */
+/** Validate the PR reviewer's decisions against their screened revisions, apply forge actions, and record their results. */
 import { detectDeterministicModelAbuseSignals } from '../../lib/modelAbuseGuard.js';
 import { renderFinding, renderReviewBody, reviewReportText } from '../../lib/prReviewReport.js';
 import { PR_HANDBACK, PR_REVIEW_OUTCOME } from '../../lib/prHandbackPolicy.js';
 import { getAppById } from '../apps.js';
-import { addNotification, NOTIFICATION_TYPES, PRIORITY_LEVELS } from '../notifications.js';
 import { screenedPullRequestFingerprintMatches } from '../../lib/prReviewContent.js';
 import { trimTo } from '../../lib/textUtils.js';
 import { MAX_DIFF_CHARS, eligibilityFactsStillCurrent, notifyPendingApproval, advanceApprovedPullRequest, createDropLog, assessCurrentPullRequest, formatAssessmentFailureReason, withdrawClosedPullRequestWarnings } from './pullRequestApprovals.js';
-import { MAX_PENDING_ISSUE_COMMENTS, issueCommentKey, issueAbuseInput, abuseFingerprint, issueAnalysisSchema } from './issueComments.js';
 import { readState, persistState, approvalEntries, approvalStatePatch } from './state.js';
-import { resolveContext, readPullRequest, readDiff, postIssueReply, readCurrentIssueComment, submitReview, postReviewFallback } from './forgeClient.js';
-import { createHandbackTracker, handbackStatePatch, applyPullRequestHandback } from './handbackAndVolunteers.js';
-import { EXTERNAL_ISSUE_TRIAGE_SPAWN, stampExternalIssueTriage, rejectExternalIssue, spawnExternalIssueTriageFollowUp } from './externalIssueTriage.js';
-
-export const MAX_PENDING_ISSUE_COMMENT_TICKS = 12;
+import { resolveContext, readPullRequest, readDiff, submitReview, postReviewFallback } from './forgeClient.js';
+import { createHandbackTracker, handbackStatePatch, applyPullRequestHandback } from './handback.js';
 
 /** Changed RIGHT-side lines that GitHub accepts as inline review anchors. */
 export function parseAddedDiffLines(diff) {
@@ -205,19 +200,6 @@ async function verifyScreenedPullRequest(ctx, raw, expectedPullRequests, toolFre
   return { ok: true, decision, target, pr, diff, assessment };
 }
 
-/** Strict issue coverage: a schema-valid decision for every handed comment, each exactly once. */
-function coversExpectedIssueComments(payload, expectedIssueComments) {
-  if (!issueAnalysisSchema.safeParse(payload).success) return false;
-  const ids = new Set(expectedIssueComments.map(issueCommentKey));
-  const seen = new Set();
-  return payload.issueComments.length === ids.size && payload.issueComments.every((item) => {
-    const key = issueCommentKey(item);
-    if (!ids.has(key) || seen.has(key)) return false;
-    seen.add(key);
-    return true;
-  });
-}
-
 /**
  * Strict pull request coverage: no issue comments, and exactly one decision per
  * handed PR at its screened head, each of which carries a screened fingerprint.
@@ -233,52 +215,6 @@ function coversExpectedPullRequests(payload, expectedPullRequests) {
       const target = expectedPullRequests.get(decision.number);
       return Boolean(target && decision.headSha === target.headSha && target.contentFingerprint);
     });
-}
-
-/** Post the decided replies or apply screened external-issue triage actions whose content still matches what was screened. */
-async function answerIssueComments({ app, ctx, ownerLogin, expectedComments, commentDecisions }) {
-  const handledCommentKeys = new Set();
-  let replies = 0;
-  let rejected = 0;
-  let triaged = 0;
-  for (const [key, item] of expectedComments) {
-    const decision = commentDecisions.get(key);
-    if (!decision || !['reply', 'none', 'reject', 'triage-evaluate'].includes(decision.action)) continue;
-    // Comments (commentId > 0) may only reply or no-op; never close or queue issue triage from a comment.
-    if (item.commentId !== 0 && !['reply', 'none'].includes(decision.action)) continue;
-    const current = await readCurrentIssueComment(ctx, item);
-    if (!current || !item.contentFingerprint || abuseFingerprint(current, issueAbuseInput(current)) !== item.contentFingerprint) continue;
-    if (decision.action === 'reply') {
-      const posted = trimTo(decision.body, 5_000) && await postIssueReply(ctx, { ...current, body: decision.body });
-      if (!posted) continue;
-      replies += 1;
-    } else if (decision.action === 'reject') {
-      const closed = await rejectExternalIssue(ctx, { issueNumber: current.issueNumber, body: decision.body });
-      if (!closed) continue;
-      replies += 1;
-      rejected += 1;
-    } else if (decision.action === 'triage-evaluate') {
-      const stamped = await stampExternalIssueTriage(ctx, current.issueNumber, ownerLogin);
-      const spawned = await spawnExternalIssueTriageFollowUp({
-        app,
-        repoFullName: ctx.repoFullName,
-        issueNumber: current.issueNumber,
-        issueUrl: current.commentUrl,
-        issueTitle: current.issueTitle,
-        issueBody: current.issueBody,
-        authorLogin: current.commentAuthor,
-        ownerLogin,
-      });
-      if (!stamped && spawned.status === EXTERNAL_ISSUE_TRIAGE_SPAWN.FAILED) continue;
-      if (trimTo(decision.body, 5_000)) {
-        const posted = await postIssueReply(ctx, { ...current, body: decision.body });
-        if (posted) replies += 1;
-      }
-      triaged += 1;
-    }
-    handledCommentKeys.add(key);
-  }
-  return { replies, rejected, triaged, handledCommentKeys };
 }
 
 /**
@@ -345,40 +281,7 @@ async function reviewScreenedPullRequest({ app, ctx, raw, expectedPullRequests, 
   return { reviewed: true, handedBack: false, landing };
 }
 
-/** Age the still-unanswered handed comments; those past the retry budget time out. */
-function agePendingIssueComments(latestState, handledCommentKeys, expectedComments) {
-  const timedOutComments = [];
-  const pendingIssueComments = (Array.isArray(latestState.pendingIssueComments) ? latestState.pendingIssueComments : [])
-    .flatMap((item) => {
-      const key = issueCommentKey(item);
-      const expected = expectedComments.get(key);
-      if (!expected || (expected.contentFingerprint
-        && expected.contentFingerprint !== abuseFingerprint(item, issueAbuseInput(item)))) return [item];
-      if (handledCommentKeys.has(key)) return [];
-      const next = { ...item, ticks: (item.ticks || 0) + 1 };
-      if (next.ticks < MAX_PENDING_ISSUE_COMMENT_TICKS) return [next];
-      timedOutComments.push(next);
-      return [];
-    });
-  return { pendingIssueComments, timedOutComments };
-}
-
-async function notifyTimedOutIssueComments(appId, timedOutComments) {
-  if (timedOutComments.length === 0) return;
-  await addNotification({
-    type: NOTIFICATION_TYPES.AGENT_WARNING,
-    priority: PRIORITY_LEVELS.HIGH,
-    title: `${timedOutComments.length} Issue Watcher comment${timedOutComments.length === 1 ? '' : 's'} need attention`,
-    description: `PortOS stopped retrying after ${MAX_PENDING_ISSUE_COMMENT_TICKS} incomplete reasoning or reply attempts.`,
-    link: timedOutComments[0].commentUrl,
-    metadata: { appId, issueWatcherCommentCount: timedOutComments.length },
-  }).catch((err) => {
-    console.error(`❌ issue-watcher: failed to notify about timed-out issue comments: ${err.message}`);
-    return null;
-  });
-}
-
-/** Validated reply/review/rebase/merge pass run after cognition. */
+/** Validated review/rebase/merge pass run after cognition. */
 export async function processTaskOutput({ appId, success, payload, task, requireEligibilityFacts = false, toolFreeReview = false } = {}) {
   if (!appId || !success) return { action: 'no-op', reason: !success ? 'agent-failed' : 'missing-app' };
   if (!isTaskOutputPayload(payload)) return { action: 'no-op', reason: 'unparseable-response' };
@@ -392,9 +295,6 @@ export async function processTaskOutput({ appId, success, payload, task, require
   if (!expected || !Array.isArray(expected.issueComments) || !Array.isArray(expected.pullRequests)) {
     return { action: 'no-op', reason: 'missing-hook-metadata' };
   }
-  if (expected.strictIssueCoverage === true && !coversExpectedIssueComments(payload, expected.issueComments)) {
-    return { action: 'no-op', reason: 'incomplete-issue-response' };
-  }
   const expectedPullRequests = new Map(expected.pullRequests.map((item) => [item.number, item]));
   if (expected.strictPullRequestCoverage === true && !coversExpectedPullRequests(payload, expectedPullRequests)) {
     return { action: 'no-op', reason: 'incomplete-pull-request-response' };
@@ -403,14 +303,6 @@ export async function processTaskOutput({ appId, success, payload, task, require
   const ctx = app ? await resolveContext(app) : null;
   if (!app || !ctx || ctx.repoFullName !== expected.repoFullName) return { action: 'no-op', reason: 'repo-unavailable' };
   await withdrawClosedPullRequestWarnings(app, ctx);
-
-  const expectedComments = new Map(expected.issueComments.map((item) => [issueCommentKey(item), item]));
-  const commentDecisions = new Map(payload.issueComments.map((item) => [issueCommentKey(item), item]));
-  const { replies, rejected, triaged, handledCommentKeys } = await answerIssueComments({
-    app, ctx, ownerLogin: expected.ownerLogin || null, expectedComments, commentDecisions,
-  });
-  const commentsHandled = handledCommentKeys.size === expectedComments.size
-    && commentDecisions.size === expectedComments.size;
 
   const approvalChanges = new Map();
   const drops = createDropLog();
@@ -428,38 +320,20 @@ export async function processTaskOutput({ appId, success, payload, task, require
     if (step.landing) landings.push(step.landing);
   }
 
-  let timedOutComments = [];
   const handbackPatch = handbackStatePatch(handbacks);
-  await persistState(appId, (state) => {
-    const aged = agePendingIssueComments(state, handledCommentKeys, expectedComments);
-    timedOutComments = aged.timedOutComments;
-    return {
-      ...approvalStatePatch(state, approvalEntries(readState(app)), approvalChanges),
-      pendingIssueComments: aged.pendingIssueComments,
-      issueSnapshots: Object.fromEntries([
-        ...Object.entries(state.issueSnapshots || {}),
-        ...[...handledCommentKeys].filter((key) => key.endsWith(':0')).map((key) => {
-          const item = expectedComments.get(key);
-          return [String(item.issueNumber), item.contentFingerprint];
-        }),
-      ].slice(-MAX_PENDING_ISSUE_COMMENTS)),
-      lastCheckedAt: new Date().toISOString(),
-      lastError: commentsHandled ? null : 'issue-response-incomplete',
-      ...(typeof handbackPatch === 'function' ? handbackPatch(state) : handbackPatch),
-    };
-  });
-  await notifyTimedOutIssueComments(appId, timedOutComments);
+  await persistState(appId, (state) => ({
+    ...approvalStatePatch(state, approvalEntries(readState(app)), approvalChanges),
+    lastCheckedAt: new Date().toISOString(),
+    lastError: null,
+    ...(typeof handbackPatch === 'function' ? handbackPatch(state) : handbackPatch),
+  }));
   const landed = (kind) => landings.filter((outcome) => outcome.kind === kind).length;
   return {
     action: 'processed',
-    replies,
-    rejected,
-    triaged,
     reviewed,
     rebased: landed('rebased'),
     merged: landed('merged'),
     handedBack: handedBack + landings.filter((outcome) => outcome.handedBack).length,
-    commentsHandled,
     dropped: drops.dropped,
   };
 }

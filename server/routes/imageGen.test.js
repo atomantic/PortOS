@@ -19,7 +19,9 @@ import {
 import { basename, join as pathJoin } from 'path';
 import { tmpdir } from 'os';
 import { request, startLoopbackServer, closeLoopbackServer } from '../lib/testHelper.js';
+import { expectHostDetailsHidden } from '../test/helpers/hostControlTestHarness.js';
 import { repoToDirName } from '../lib/hfCache.js';
+import imageGenRoutes from './imageGen.js';
 
 describe('Image Gen Routes', () => {
   describe('pinned Hugging Face snapshots', () => {
@@ -459,6 +461,13 @@ describe('Image Gen Routes', () => {
 
       expect(response.status).toBe(200);
       expect(response.body.connected).toBe(false);
+    });
+
+    it('gives the paths of a runtime remedy to an operator only', async () => {
+      const status = { connected: false, mode: 'local', reason: 'Not installed', remedy: { kind: 'install-torch-venv', label: 'Install runtime', venvPath: '/example/HOST-venv', pythonPath: '/example/HOST-python' } };
+      imageGen.checkConnection.mockResolvedValue(status);
+      const { device } = await expectHostDetailsHidden(['/api/image-gen', imageGenRoutes], '/status', /HOST-/);
+      expect(device).toEqual({ ...status, remedy: { kind: 'install-torch-venv', label: 'Install runtime' } });
     });
 
     it('forwards a valid ?mode= query into checkConnection', async () => {

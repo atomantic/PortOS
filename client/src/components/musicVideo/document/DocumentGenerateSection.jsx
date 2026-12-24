@@ -161,7 +161,7 @@ export default function DocumentGenerateSection({ project, doc, busy, run, audio
           hint="optional medium rulebook every section follows; the approved palette and lyric readability win" noneLabel="None (treatment only)" />
         <p className="text-xs text-port-text-muted">Generate from the approved treatment, song timing and selected project assets. Missing media is reported before any provider call.</p>
         <DefaultModelRunsOn />
-        <p className="text-xs text-port-text-muted">Nothing is sent until you click. API providers and server-verified tool-free CLIs can author; TUI sessions cannot.</p>
+        <p className="text-xs text-port-text-muted">Nothing is sent until you click. API providers and supported command-line authoring providers can author; interactive terminal sessions cannot.</p>
         <VectorMarksPanel project={project} busy={busy} run={run} provider={provider} authoringValid={authoringValid} />
         <div className="flex flex-wrap items-end gap-2">
           <DirectorNoteInput label="Document director note" value={documentNote} onChange={setDocumentNote} disabled={!!busy} />

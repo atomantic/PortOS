@@ -219,7 +219,7 @@ export default function PersonasTab({ onRefresh }) {
           </h2>
           <p className="text-sm text-gray-500 mt-1 max-w-2xl">
             A persona is a named context (Professional, Casual, Family…) whose instructions are prepended to your twin.
-            The <span className="text-gray-300">active</span> persona flavors the context your CoS agents act with — building your base identity stays unaffected.
+            The <span className="text-gray-300">active</span> persona flavors the context your Agent Ops agents act with — building your base identity stays unaffected.
           </p>
         </div>
         {!showCreate && (

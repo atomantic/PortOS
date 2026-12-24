@@ -32,10 +32,12 @@ describe('useAppOverrideActions', () => {
     updateAppTaskTypeOverride.mockResolvedValue({ success: true });
     const { result, refetch } = setup();
 
+    let saved;
     await act(async () => {
-      await result.current.handleUpdateOverride('app-1', 'do-replan', { enabled: true, interval: 'daily' });
+      saved = await result.current.handleUpdateOverride('app-1', 'do-replan', { enabled: true, interval: 'daily' });
     });
 
+    expect(saved).toBe(true);
     expect(updateAppTaskTypeOverride).toHaveBeenCalledWith('app-1', 'do-replan', { enabled: true, interval: 'daily' }, { silent: true });
     expect(toastSuccess).toHaveBeenCalledWith('Updated do-replan override for Acme');
     expect(refetch).toHaveBeenCalledOnce();
@@ -70,10 +72,12 @@ describe('useAppOverrideActions', () => {
     updateAppTaskTypeOverride.mockRejectedValue(new Error('boom'));
     const { result, refetch } = setup();
 
+    let saved;
     await act(async () => {
-      await result.current.handleUpdateOverride('app-1', 'do-replan', { enabled: true });
+      saved = await result.current.handleUpdateOverride('app-1', 'do-replan', { enabled: true });
     });
 
+    expect(saved).toBe(false);
     expect(toastError).toHaveBeenCalledWith('boom');
     expect(refetch).not.toHaveBeenCalled();
   });

@@ -29,7 +29,7 @@ import {
   __resetLocalEndpointSpawnReservations,
   readEndpointCapacity,
 } from './cosLocalEndpointSlots.js';
-import { PENDING_MERGE_SWEEP_INTERVAL_MS, MAX_PENDING_MERGE_TICKS } from '../prWatcher.js';
+import { PENDING_MERGE_SWEEP_INTERVAL_MS, MAX_PENDING_MERGE_TICKS } from '../mergeQueue.js';
 import { PERSISTENT_MIND_SCHEMA_VERSION } from '../../lib/persistent/persistentMind.js';
 
 // ─── Real capacity/gate exports driven by a thin harness ───────────────────

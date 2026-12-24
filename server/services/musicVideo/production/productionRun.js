@@ -50,6 +50,7 @@ import {
   selectProductionPilots,
   stalePilotSlot,
 } from './productionPilot.js';
+import { songTakeRef } from '../../../lib/musicVideo/musicVideoSongSource.js';
 
 const PRODUCTION_LIMIT_BOUNDS = Object.freeze({
   maxGenerations: Object.freeze({ min: 1, max: 500 }),
@@ -127,6 +128,7 @@ export function productionBasisRevision(project, version = 1) {
     automation: pick(project?.automation),
     audio: {
       trackId: pick(project?.trackId),
+      ...songTakeRef(project),
       uploadedAudioFilename: pick(project?.uploadedAudioFilename),
       sections: pick(project?.audioAnalysis?.sections),
       durationSec: pick(project?.audioAnalysis?.durationSec),

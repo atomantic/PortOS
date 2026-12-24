@@ -50,7 +50,7 @@ function refuseBackend({ mode, exact }, resolvedMode, { what, message, status = 
  * @param {string|null} [route.target] - RENDER_TARGET whose saved default applies
  * @param {string|null} [route.fallbackMode] - the backend when nothing else resolves
  * @param {boolean} [route.usableInstallFallback] - when the install's saved provider is switched off, take
- *   another enabled one; false refuses instead
+ *   a free one that can run the render, else an enabled paid one; false refuses instead
  * @param {boolean} route.needsInputImages - does this render carry input images?
  * @param {string|null} [route.localModelId] - the exact local model (null = the install's). Omitted, `model`
  *   applies and then the inherited pins

@@ -15,6 +15,7 @@ import { applyProjectPatch } from './projects/projectsLogic.js';
 import { applyTreatmentPatch } from './treatment.js';
 import { requireProject } from './requireProject.js';
 import { getStoryboard, mutateStoryboard } from '../storyboards/index.js';
+import { songTakeRef } from '../../lib/musicVideo/musicVideoSongSource.js';
 
 const deps = {
   resolve: async (args) => (await import('../promptRunner.js')).resolveProviderAndModel(args),
@@ -24,7 +25,7 @@ export const __setStoryDepsForTests = (overrides) => Object.assign(deps, overrid
 const conflict = (message) => new ServerError(message, { status: 409, code: 'STORY_CHANGED' });
 const storyInputs = (project) => ({
   summary: project.storySummary || '', concept: project.concept || {}, brief: project.treatment?.brief || {},
-  treatmentRevision: project.treatment?.revision || 0, trackId: project.trackId || null,
+  treatmentRevision: project.treatment?.revision || 0, trackId: project.trackId || null, ...songTakeRef(project),
   uploadedAudioFilename: project.uploadedAudioFilename || null, lyricCues: project.lyricCues || [],
   lyricMarkers: project.lyricMarkers || [], sections: project.audioAnalysis?.sections || [], storyboardId: project.storyboardId || null,
 });

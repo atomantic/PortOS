@@ -11,6 +11,7 @@ import * as splash from '../services/splashServerManager.js';
 import * as mkserve from '../services/mkserveRuntimeManager.js';
 import * as omlx from '../services/omlxServerManager.js';
 import { hostControlRouteGate } from '../services/authGate.js';
+import { expectHostDetailsHidden } from '../test/helpers/hostControlTestHarness.js';
 import { getSplashRuntimeStatus } from '../services/splashRuntimeStatus.js';
 import { saveProcessList } from '../services/pm2.js';
 import { resetProviderReadinessCache } from '../services/provider/providerReadiness.js';
@@ -131,6 +132,31 @@ function makeApp(auth = operator, io = recordingOperatorIo()) {
     put: (path, body) => request(app).put(`${base}/${path}`).send(body),
   };
 }
+
+describe('launch files in the open status reads', () => {
+  const files = { model: '/example/HOST-model.gguf', draftModel: '/example/HOST-draft.gguf', projector: '/example/HOST-projector.gguf' };
+
+  it('gives the llama.cpp model files to an operator only', async () => {
+    llama.getLlamaServerStatus.mockResolvedValue({
+      installed: true, running: true, endpoint, config: { ...files, alias: 'example', specType: 'draft-dspark' },
+      savedLaunch: { ...files, alias: 'example', port: 9000 },
+    });
+    specDecode.getSpecDecodePresetStatus.mockResolvedValue([]);
+    const { device } = await expectHostDetailsHidden([base, localLlmRuntimes], '/llama-server/status', /HOST-/);
+    expect(device).toMatchObject({
+      installed: true, running: true, endpoint, config: { alias: 'example', specType: 'draft-dspark' }, savedLaunch: { alias: 'example', port: 9000 },
+    });
+  });
+
+  it.each([
+    ['mtplx', () => mtplx.getMtplxServerStatus],
+    ['slotstream', () => slotstream.getSlotstreamServerStatus],
+  ])('gives the %s launch model to an operator only', async (runtime, status) => {
+    status().mockResolvedValue({ installed: true, running: true, version: '1.0.0', config: { model: files.model, port: 9000 }, launch: { model: files.model, port: 9000 } });
+    const { device } = await expectHostDetailsHidden([base, localLlmRuntimes], `/${runtime}/status`, /HOST-/);
+    expect(device).toEqual({ installed: true, running: true, version: '1.0.0', config: { port: 9000 }, launch: { port: 9000 } });
+  });
+});
 
 describe('PUT /llama-server/auto-start', () => {
   it('saves the toggle, refreshes readiness after a toggle-time start, and returns fresh status', async () => {

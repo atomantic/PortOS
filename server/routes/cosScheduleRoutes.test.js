@@ -617,17 +617,17 @@ describe('CoS Schedule Routes', () => {
       [{}, null],
     ])('clears the named park scope without queueing a run', async (body, appId) => {
       taskSchedule.clearTaskTypeFailurePark.mockResolvedValue(true);
-      const response = await request(app).post('/api/cos/schedule/task/pr-watcher/unpark').send(body);
+      const response = await request(app).post('/api/cos/schedule/task/reference-watch/unpark').send(body);
       expect(response.status).toBe(200);
-      expect(response.body).toEqual({ success: true, taskType: 'pr-watcher', appId, unparked: true });
-      expect(taskSchedule.clearTaskTypeFailurePark).toHaveBeenCalledExactlyOnceWith('pr-watcher', appId);
+      expect(response.body).toEqual({ success: true, taskType: 'reference-watch', appId, unparked: true });
+      expect(taskSchedule.clearTaskTypeFailurePark).toHaveBeenCalledExactlyOnceWith('reference-watch', appId);
       expect(taskSchedule.triggerOnDemandTask).not.toHaveBeenCalled();
       expect(recordUserAction).toHaveBeenCalledOnce();
     });
 
     it('rejects unknown body fields', async () => {
       app.use(errorMiddleware);
-      const response = await request(app).post('/api/cos/schedule/task/pr-watcher/unpark').send({ appId: 'app-1', run: true });
+      const response = await request(app).post('/api/cos/schedule/task/reference-watch/unpark').send({ appId: 'app-1', run: true });
       expect(response.status).toBe(400);
       expect(taskSchedule.clearTaskTypeFailurePark).not.toHaveBeenCalled();
     });

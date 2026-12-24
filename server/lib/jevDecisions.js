@@ -73,9 +73,9 @@ export const JEV_MAX_CHOICE_WORDS = 24;
  * fails without them, and `fast` may not be declared on wording nobody measured.
  */
 export const JEV_DECISIONS = Object.freeze({
-  // Every new external issue comment costs a chat completion today, and the
-  // overwhelmingly common answer is `none`. This is the highest-volume and
-  // least destructive of the decisions, so it is the first real cutover.
+  // No automatic integration asks this one since the issue watcher was retired.
+  // It stays registered for the decide call (`decisionId`) and for the labelled
+  // examples and heads an install has already saved against it.
   'issue-comment-reply': Object.freeze({
     source: 'github-issue',
     label: 'Issue comment reply gate',

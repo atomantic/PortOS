@@ -1,11 +1,6 @@
 /**
  * Open pull-request / merge-request listing for a managed app's PR tab.
  *
- * This is deliberately separate from `prWatcher.js`: the watcher only needs a
- * small GitHub-shaped row to decide whether to dispatch a scheduled task, while
- * the app UI needs the review, merge, and check state the user sees before
- * asking an agent to resolve a change request.
- *
  * Read-only. The resolve action is owned by the app route and queues the shared
  * review-loop follow-up; this service never changes a forge or calls an LLM.
  */

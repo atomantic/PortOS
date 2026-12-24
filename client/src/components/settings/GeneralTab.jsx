@@ -155,7 +155,7 @@ export function GeneralTab() {
           Timezone
         </h3>
         <p className="text-sm text-gray-400 mb-4">
-          Used for job scheduling (cron expressions & scheduled times) and briefing dates.
+          Used for recurring schedules, scheduled times, and briefing dates.
         </p>
         <FormField
           label="Timezone (IANA)"

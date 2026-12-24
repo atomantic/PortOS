@@ -187,7 +187,7 @@ const CLEARED_SCAN = { completed: true, status: 'passed', safePrCount: 1 };
 
 /**
  * A cleared eligibility gate, so an actions-stage case can reach a gate PAST
- * it. The gate demands COVERAGE — every PR the issue watcher saw must appear in
+ * it. The gate demands COVERAGE — every PR the reviewer saw must appear in
  * `eligibleNumbers` — so both halves have to name the same numbers.
  */
 const CLEARED_ELIGIBILITY_PR = 7;

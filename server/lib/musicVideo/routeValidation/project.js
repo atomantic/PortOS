@@ -808,6 +808,14 @@ export const musicVideoAudioTimingApplySchema = musicVideoAudioTimingPreviewSche
   basis: z.string().regex(/^[a-f0-9]{32}$/),
 });
 
+// Remove a range of the song and close the gap; an `endSec` at (or past) the song's end trims the tail.
+export const musicVideoAudioTimingRemoveRangeSchema = z.object({
+  startSec: z.number().finite().min(0).max(36000),
+  endSec: z.number().finite().min(0).max(36000),
+  preview: z.boolean().optional(),
+  basis: z.string().regex(/^[a-f0-9]{32}$/).optional(),
+}).strict().refine(({ startSec, endSec }) => endSec > startSec, { message: 'endSec must be after startSec', path: ['endSec'] });
+
 // Act on the shots a song revision flagged (songRevision.js resolveSongRevisionScenes).
 export const musicVideoSongSceneActionSchema = musicVideoCastAndSetsStartSchema.extend({
   revisionId: z.string().min(1).max(128),

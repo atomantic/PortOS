@@ -10,7 +10,8 @@ import {
   projectActionsMenu, projectSettingsItem,
 } from '../../../test/musicVideoPageMocks.jsx';
 import { screen, fireEvent, within, act, waitFor } from '@testing-library/react';
-import { getMusicVideoProject, listMusicVideoProjects, renderMusicVideoExcerpt, splitMusicVideoAudioLayer, undoMusicVideoBoardEdit, updateMusicVideoProject, updateMusicVideoScene, uploadMusicVideoAudioLayer } from '../../../services/apiMusicVideo.js';
+import { getMusicVideoProject, listMusicVideoProjects, removeMusicVideoSongRange, renderMusicVideoExcerpt, splitMusicVideoAudioLayer, undoMusicVideoBoardEdit, updateMusicVideoProject, updateMusicVideoScene, uploadMusicVideoAudioLayer } from '../../../services/apiMusicVideo.js';
+import toast from '../../ui/Toast';
 import { filmLookPreset } from '../../../lib/filmLook.js';
 import { locator } from '../../../test/locator.js';
 
@@ -232,6 +233,45 @@ describe('MusicVideo editor page', () => {
     expect(screen.getByRole('button', { name: 'Clear Range' })).toBeDisabled();
     expect(screen.queryByRole('slider', { name: 'In point' })).not.toBeInTheDocument();
     expect(renderMusicVideoExcerpt).toHaveBeenCalledTimes(1);
+  });
+
+  it('removes the selected shots from the song after saying what goes and what moves', async () => {
+    listMusicVideoProjects.mockResolvedValue([PROJECT]);
+    removeMusicVideoSongRange
+      .mockResolvedValueOnce({ basis: 'basis-1', removedSec: 4, canApply: true, blockers: [], newTakes: [],
+        shots: [{ sceneId: 's1', change: 'removed' }, { sceneId: 's2', change: 'moved' }, { sceneId: 's3', change: 'moved' }],
+        lines: { removed: 1, trimmed: 0 }, layers: { moved: 6, removed: 0, split: 0 } })
+      .mockResolvedValueOnce({ project: { ...PROJECT, trackRenderId: 'render-1', scenes: PROJECT.scenes.slice(0, 1) }, cut: { label: 'Before removing 0:00.0 to 0:04.0' } });
+    renderMV('/music-video/mv-1/editor');
+    const group = await screen.findByRole('group', { name: 'In/out range' });
+    const remove = () => within(group).getByRole('button', { name: 'Remove and close the gap' });
+    expect(remove()).toBeDisabled();
+    fireEvent.click(within(group).getByRole('button', { name: 'Select Shot' }));
+    const [startSec, endSec] = [0, 4];
+    fireEvent.click(remove());
+    expect(await within(group).findByText('Removes 1 shot, 1 lyric line, 4.0 s. 2 shots and 6 sound layers move.')).toBeInTheDocument();
+    expect(removeMusicVideoSongRange).toHaveBeenLastCalledWith('mv-1', { startSec, endSec, preview: true }, { silent: true });
+    fireEvent.click(within(group).getByRole('button', { name: 'Remove' }));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Removed 4.0 s. The previous edit is saved as the cut “Before removing 0:00.0 to 0:04.0”.'));
+    expect(removeMusicVideoSongRange).toHaveBeenLastCalledWith('mv-1', { startSec, endSec, basis: 'basis-1' }, { silent: true });
+    expect(within(group).getByText('In — · Out —')).toBeInTheDocument();
+  });
+
+  it('says why a range cannot be removed', async () => {
+    listMusicVideoProjects.mockResolvedValue([PROJECT]);
+    removeMusicVideoSongRange.mockResolvedValue({ basis: 'basis-1', canApply: false, blockers: ['Wait for active production to finish.'] });
+    renderMV('/music-video/mv-1/editor');
+    const group = await screen.findByRole('group', { name: 'In/out range' });
+    fireEvent.click(within(group).getByRole('button', { name: 'Select Shot' }));
+    fireEvent.click(within(group).getByRole('button', { name: 'Remove and close the gap' }));
+    expect(await within(group).findByRole('alert')).toHaveTextContent('Wait for active production to finish.');
+    expect(within(group).queryByRole('button', { name: 'Remove' })).not.toBeInTheDocument();
+    // The next shot touches the range, so selecting it adds it and drops what was said of the shorter range.
+    fireEvent.click(nextShotButton.get());
+    await waitFor(() => expect(screen.getByLabelText('Playhead time')).toHaveTextContent('0:04.00'));
+    fireEvent.click(within(group).getByRole('button', { name: 'Select Shot' }));
+    expect(within(group).getByText('In 0:00.000 · Out 0:12.000 · 12.000s')).toBeInTheDocument();
+    expect(within(group).queryByRole('alert')).not.toBeInTheDocument();
   });
 
   it('edits whole-video and playhead-shot Film Look on the full editor with live playhead frame previews', async () => {

@@ -617,9 +617,9 @@ export async function generateSelfImprovementTaskForType(taskType, state, option
   // Programmatic pre-agent input hook (taskTypeHooks.js) — the install-wide
   // lane mirrors the per-app one so a hook-gated type (user-action-review's
   // empty-ledger check) can skip here too, without burning an agent. Gated to
-  // INSTALL-WIDE types: the per-app hooks (issue-watcher)
+  // INSTALL-WIDE types: a per-app hook may
   // guard on `!app`, and the synthetic `{ id: null }` row below is truthy — an
-  // ungated call would march issue-watcher into resolving the PortOS repo as
+  // ungated call would march a per-app hook into resolving the PortOS repo as
   // its app via getOriginInfo's cwd default. The synthetic row only labels the
   // skip log / execution record; provider pins from a hook are a per-app
   // concept and are not applied in this lane.
@@ -667,7 +667,7 @@ export async function generateSelfImprovementTaskForType(taskType, state, option
     // Function form — the report embeds branch names, git error text, and stash
     // subjects, any of which may contain a dollar-sign backreference token that a
     // replacement STRING would expand instead of inserting literally (same reason
-    // as {referenceData}/{prData}).
+    // as {referenceData}).
     description = description.replace(/\{repoSyncReport\}/g, () => repoSync.block);
   }
 
@@ -792,11 +792,9 @@ async function generateManagedAppImprovementTask(app, state, { ignoreTaskId = nu
     }
 
     // Delegate the actual task build to the per-type generator so the dynamic
-    // blocks run on the idle-review path too: pr-watcher's PR poll +
-    // {prData}/{repoFullName}/{defaultBranch} injection, and reference-watch's
-    // {referenceData} injection. Without delegation this path replaced only the
-    // generic placeholders, so a watcher type selected here would spawn a prompt
-    // with the literal {prData}/{referenceData} markers and never poll. The
+    // blocks run on the idle-review path too: reference-watch's {referenceData}
+    // injection, for one. Without delegation this path replaces only the generic
+    // placeholders, so that type would spawn with the literal marker. The
     // preparer owns skip cadence and success activity/logging; this caller
     // records execution only when preparation produces a task.
     const prepared = await prepareManagedAppImprovementTask(nextType, app, state, {

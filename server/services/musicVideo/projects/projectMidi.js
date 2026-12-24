@@ -13,6 +13,7 @@ import { emitRecordInvalidated } from '../../sharing/recordEvents.js';
 import { resolveProjectAudioPath } from './projectAudio.js';
 import { mutateProjectRecord } from './projects.js';
 import { setMidiTranscription } from './projectsLogic.js';
+import { sameSongSource } from '../../../lib/musicVideo/musicVideoSongSource.js';
 
 function savedFailure({ code, error }) {
   if (['MIDI_RUNTIME_VERSION_MISMATCH', 'FFMPEG_MISSING', 'MIDI_AUDIO_DECODE_FAILED'].includes(code)) return error;
@@ -32,8 +33,7 @@ export async function startProjectMidiTranscription(project, { model, onSettled 
   // Compare inside the write so a track change cannot interleave between
   // validation and persistence. The revision also catches A → B → A swaps.
   const writeForSource = (transform) => mutateProjectRecord(projectId, (current) => {
-    const sameSource = (current.trackId ?? null) === (project.trackId ?? null)
-      && (current.uploadedAudioFilename ?? null) === (project.uploadedAudioFilename ?? null)
+    const sameSource = sameSongSource(current, project)
       && audioRevisionOf(current) === audioRevisionOf(project);
     if (!sameSource) return { project: current, discarded: true, skipPersist: true };
     return { project: transform(current) };

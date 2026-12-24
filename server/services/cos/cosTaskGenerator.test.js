@@ -766,7 +766,7 @@ describe('buildImprovementDedupSets (#2614 — failure-blocked tasks occupy thei
     expect(sets.appsWithBlockedImprovement.has('app-1')).toBe(false);
   });
 
-  it.each(['pr-watcher', 'branch-cleanup'])('a blocked %s keeps only its type slot', analysisType => {
+  it.each(['stash-cleanup', 'branch-cleanup'])('a blocked %s keeps only its type slot', analysisType => {
     const sets = buildImprovementDedupSets([
       systemTask({ status: 'blocked' }, { analysisType, blockedCategory: 'max-retries', blockedAt })
     ], { now: beforeRelease });

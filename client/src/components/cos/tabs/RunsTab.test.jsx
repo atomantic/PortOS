@@ -206,7 +206,7 @@ describe('RunsTab accessibility', () => {
     renderTab('/cos/runs?source=cos-agent&status=failed&run=failed-0');
 
     expect(await screen.findByTestId('run-row-failed-0')).toBeVisible();
-    expect(screen.getByRole('button', { name: 'CoS', pressed: true })).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Agent Ops', pressed: true })).toBeVisible();
     expect(screen.getByRole('button', { name: 'Failed', pressed: true })).toBeVisible();
     expect(getRuns).toHaveBeenLastCalledWith(100, 0, 'cos-agent', expect.objectContaining({ status: 'failed' }));
     await user.click(screen.getByRole('button', { name: 'Load older runs' }));
@@ -226,7 +226,7 @@ describe('RunsTab accessibility', () => {
     renderTab();
     const source = within(await screen.findByRole('group', { name: 'Filter runs by source' }));
     const status = within(screen.getByRole('group', { name: 'Filter runs by status' }));
-    const sourceButtons = ['All', 'DevTools', 'CoS'];
+    const sourceButtons = ['All', 'DevTools', 'Agent Ops'];
     const statusButtons = ['All Status', 'Success', 'Running', 'Failed'];
     const expectPressed = (group, names, active) => {
       for (const name of names) {
@@ -236,10 +236,10 @@ describe('RunsTab accessibility', () => {
 
     expectPressed(source, sourceButtons, 'All');
     expectPressed(status, statusButtons, 'All Status');
-    await user.click(source.getByRole('button', { name: 'CoS' }));
+    await user.click(source.getByRole('button', { name: 'Agent Ops' }));
     await user.click(await screen.findByRole('button', { name: 'Failed', pressed: false }));
 
-    expectPressed(within(screen.getByRole('group', { name: 'Filter runs by source' })), sourceButtons, 'CoS');
+    expectPressed(within(screen.getByRole('group', { name: 'Filter runs by source' })), sourceButtons, 'Agent Ops');
     expectPressed(within(screen.getByRole('group', { name: 'Filter runs by status' })), statusButtons, 'Failed');
     expect(screen.getByTestId('run-row-failed-example')).toBeVisible();
     expect(screen.queryByTestId('run-row-running-example')).not.toBeInTheDocument();

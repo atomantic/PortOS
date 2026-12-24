@@ -204,7 +204,7 @@ export default function AutomationTab({ app }) {
     }).finally(() => toast.dismiss(toastId));
     if (result?.success) {
       const queued = `Queued ${taskType} request for ${appName}`;
-      if (cosStopped) toast.error(`${queued} — but the CoS daemon is stopped, so it will not run until you start it`);
+      if (cosStopped) toast.error(`${queued} — but the Agent Ops daemon is stopped, so it will not run until you start it`);
       else toast.success(`${queued} — checks and available capacity determine when an agent appears`);
     }
     return result?.success ? result : null;
@@ -292,7 +292,7 @@ export default function AutomationTab({ app }) {
           <div className="min-w-0">
             <h2 className="text-lg font-semibold text-white">Scheduled Task Options</h2>
             <p className="text-sm text-gray-500 max-w-3xl">
-              Each toggle turns that CoS scheduled task on or off for this app. The controls beside it are optional —
+              Each toggle turns that Agent Ops scheduled task on or off for this app. The controls beside it are optional —
               leave one on <em>Inherit</em> and it follows the global schedule defaults.
             </p>
           </div>
@@ -395,7 +395,7 @@ export default function AutomationTab({ app }) {
             const isEnabled = override.enabled === true;
             const overrideInterval = override.interval || null;
             const effectiveLabel = isCronExpression(overrideInterval)
-              ? describeCron(overrideInterval) || 'cron'
+              ? describeCron(overrideInterval) || 'scheduled'
               : overrideInterval || (globalConfig.type || 'rotation');
             const intervalSuffix = !overrideInterval && globalConfig.intervalMs ? ` (${Math.round(globalConfig.intervalMs / 3600000)}h)` : '';
             const isExpanded = expandedTaskType === taskType;

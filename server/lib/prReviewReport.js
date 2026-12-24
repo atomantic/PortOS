@@ -11,10 +11,8 @@
  * keeps rendering (and its length budget) on the trusted side of the boundary.
  *
  * The field spec lives here as `PR_REVIEW_DECISION_CONTRACT` rather than in
- * either prompt, because two producers ask for this envelope — the pr-reviewer
- * stage-3 body and the issue-watcher reasoning pass — and both feed this one
- * normalizer. Adding a field to the prompt of only one of them would silently
- * degrade the other's reviews with nothing failing.
+ * the prompt, so the field spec the pr-reviewer stage-3 body asks for and this
+ * normalizer stay in one module.
  *
  * Every field is optional and a plain-string `summary` still renders, so an
  * older stage body — or a model that ignores the structured shape — degrades to

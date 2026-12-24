@@ -47,13 +47,15 @@ export default function ProductionContainment({ rendererKind = null, inline = fa
     : <p role="status" className="text-sm text-gray-400">Checking Blender setup…</p>;
   const { mechanism, lanes, probe: result } = execution;
   const shown = open || blocking;
-  const busy = locked || saving || probing;
+  const readOnly = isReadOnly(execution);
+  const busy = locked || saving || probing || readOnly;
   const effectiveReady = lanes.blender.ready && !dirty && !saving && !probing;
   const checkedEngine = execution.tools.blender.engine === 'BLENDER_EEVEE_NEXT' ? 'EEVEE GPU' : 'Cycles CPU';
   const status = executionStatus({ saving, probing, dirty, blender: lanes.blender, checkedEngine });
   return <details id="blender-execution" ref={sectionRef} open={shown} onToggle={event => { if (blocking) { event.currentTarget.open = true; return; } setOpen(event.currentTarget.open); }} className="space-y-3 rounded-xl border border-port-border bg-port-card p-4">
     <summary ref={summaryRef} className="cursor-pointer text-base font-semibold">Blender setup <span className={effectiveReady ? 'text-sm font-normal text-gray-400' : 'text-sm font-normal text-port-warning'}>{status}</span></summary>
-    {inline && !effectiveReady && <p className="text-sm text-gray-300">{setupInstruction({ saving, probing, dirty, savedPath, mode, mechanism })}</p>}
+    {readOnly && <p className="text-sm text-gray-300">Changing Blender setup needs an operator session, or a local connection when no password is set.</p>}
+    {inline && !effectiveReady && !readOnly && <p className="text-sm text-gray-300">{setupInstruction({ saving, probing, dirty, savedPath, mode, mechanism })}</p>}
     {locked && <p role="status" className="text-sm text-gray-400">Waiting for the current request before changing Blender settings.</p>}
     {!inline && <p className="text-sm text-gray-400">Contained mode refuses execution when its sandbox cannot run Blender.</p>}
     {!inline && <div className="grid grid-cols-1 gap-2 text-sm md:grid-cols-3">
@@ -61,7 +63,7 @@ export default function ProductionContainment({ rendererKind = null, inline = fa
       <p>Browser lane: {lanes.browser.mechanism}</p>
       <p>Blender lane: {lanes.blender.ready ? 'Ready for production rendering' : <span className="text-port-warning">Not ready</span>}</p>
     </div>}
-    {!savedPath && execution.platform === 'darwin' && (
+    {!readOnly && !savedPath && execution.platform === 'darwin' && (
       <BlenderCandidatePicker
         candidates={candidates}
         finding={finding}
@@ -71,12 +73,12 @@ export default function ProductionContainment({ rendererKind = null, inline = fa
         onSelect={updateBlenderPath}
       />
     )}
-    <div className="min-w-0">
+    {!readOnly && <div className="min-w-0">
       <label htmlFor="cap-blender-path" className="mb-1 block text-sm">{inline ? 'Blender executable' : 'Blender executable (operator-owned)'}</label>
       <input id="cap-blender-path" disabled={busy} value={blenderPath} onChange={event => updateBlenderPath(event.target.value)} placeholder="Enter the Blender executable path" aria-describedby="cap-blender-path-help" className="w-full min-w-0 rounded border border-port-border bg-port-bg px-3 py-2 text-sm" />
       <p id="cap-blender-path-help" className="mt-1 text-xs text-gray-400">{execution.platform === 'darwin' ? 'macOS example: /Applications/Blender.app/Contents/MacOS/Blender' : 'Enter the absolute path to the Blender executable on the computer running PortOS.'}</p>
-    </div>
-    {!savedPath && (execution.platform !== 'darwin' || candidates?.length === 0) && <div className="flex flex-wrap items-center gap-2 text-sm text-gray-300">
+    </div>}
+    {!readOnly && !savedPath && (execution.platform !== 'darwin' || candidates?.length === 0) && <div className="flex flex-wrap items-center gap-2 text-sm text-gray-300">
       <span>If Blender is not installed, install it on the computer running PortOS, then {execution.platform === 'darwin' ? 'find it again or enter its executable path' : 'enter its executable path'}.</span>
       <a href="https://www.blender.org/download/" target="_blank" rel="noopener noreferrer" className={buttonClass}>Download Blender</a>
     </div>}
@@ -101,11 +103,14 @@ export default function ProductionContainment({ rendererKind = null, inline = fa
       <button type="button" className={actionClass} disabled={!dirty || busy} onClick={save}>{saving ? 'Saving…' : inline ? 'Save Blender' : 'Save tool'}</button>
       <button type="button" className={actionClass} disabled={!savedPath || dirty || busy || (mode === 'contained' && !mechanism.supported)} onClick={probe}>{probing ? 'Checking execution…' : inline ? 'Check Blender' : 'Run execution check'}</button>
     </div>
-    {!savedPath && <p className="text-sm text-port-warning">{execution.tools.blender.problem ? `${execution.tools.blender.problem} ` : ''}Enter a Blender executable path and select {inline ? 'Save Blender' : 'Save tool'} before running the execution check.</p>}
+    {!readOnly && !savedPath && <p className="text-sm text-port-warning">{execution.tools.blender.problem ? `${execution.tools.blender.problem} ` : ''}Enter a Blender executable path and select {inline ? 'Save Blender' : 'Save tool'} before running the execution check.</p>}
     {setupError && <p role="alert" className="text-sm text-port-error">{setupError}</p>}
     {result && <ExecutionProbeResult result={result} />}
   </details>;
 }
+
+// PortOS leaves the executable out for a caller who cannot change it; "not configured" is null.
+const isReadOnly = (execution) => execution.tools.blender.executable === undefined;
 
 function useBlenderExecutionState(refreshKey, onExecutionChange) {
   const onExecutionChangeRef = useRef(onExecutionChange);
@@ -141,7 +146,7 @@ function useBlenderExecutionState(refreshKey, onExecutionChange) {
     });
     return () => { active = false; };
   }, [refreshKey, reload]);
-  const canFind = execution?.platform === 'darwin' && !execution?.tools?.blender?.executable;
+  const canFind = execution?.platform === 'darwin' && !isReadOnly(execution) && !execution.tools.blender.executable;
   useEffect(() => {
     if (!canFind) return;
     let active = true;

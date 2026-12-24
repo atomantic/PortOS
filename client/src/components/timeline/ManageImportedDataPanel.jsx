@@ -175,7 +175,8 @@ export default function ManageImportedDataPanel({ reloadKey, onChanged }) {
                   onCancel={() => cancel(true)}
                 />
                 <p className="w-full text-gray-400">
-                  Sync will not bring these events back. {NEW_ACTIVITY[s.source] ?? `If ${s.source} is still connected, new activity will be added.`}
+                  Sync will not bring these events back. {NEW_ACTIVITY[s.source] ?? `If ${s.source} is still connected, new activity will be added.`}{' '}
+                  Ask conversations saved on your other computers can still quote these events until they expire or you delete them.
                 </p>
               </div>
             )}

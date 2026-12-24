@@ -13,6 +13,8 @@
  */
 import { Router } from '../lib/http/index.js';
 import { asyncHandler } from '../lib/errorHandler.js';
+import { withoutPaths } from '../lib/objects.js';
+import { requestHasHostControl } from '../lib/requestOrigin.js';
 import { validateRequest } from '../lib/validateRequest.js';
 import { codeAnimationExecutionToolsSchema } from '../lib/codeAnimation/containment.js';
 import {
@@ -21,8 +23,12 @@ import {
 
 const router = Router();
 
-router.get('/', asyncHandler(async (_req, res) => {
-  res.json(await getCodeAnimationExecution());
+// Readiness is open. The executable's path and fingerprint are the operator's, as in Settings.
+const OPERATOR_FIELDS = ['executable', 'fingerprint'].flatMap((field) => [`tools.blender.${field}`, `probe.tools.blender.${field}`]);
+
+router.get('/', asyncHandler(async (req, res) => {
+  const execution = await getCodeAnimationExecution();
+  res.json(requestHasHostControl(req) ? execution : withoutPaths(execution, ...OPERATOR_FIELDS));
 }));
 
 router.get('/blender-candidates', asyncHandler(async (_req, res) => {

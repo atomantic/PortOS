@@ -67,7 +67,6 @@ A domain with five or more cohesive modules lives in its own named subdirectory 
 | `imageTo3d/` | Image-to-3D backends, materials, installation state, and persistence. |
 | `importer/` | Import analysis, comic splitting, session state, and commit. |
 | `instances/` | Peer records, pairing, reachability checks, and reciprocal sync. |
-| `issueWatcher/` | Issue watcher input gathering, forge actions, handback, and PR approvals. |
 | `lmStudio/` | LM Studio HTTP access, model storage, and local process control. |
 | `localLlm/` | Checkpoint transfers, progress, cancellation, and removal for local language models. |
 | `mediaAssetIndex/` | Media asset indexing, gallery queries, and persistence. |
@@ -76,6 +75,7 @@ A domain with five or more cohesive modules lives in its own named subdirectory 
 | `mediaJobRetry/` | Shared retry planning and target validation for preview and submission. |
 | `mediaPlacement/` | Files an uploaded still or clip onto a Music Video or Film shot. |
 | `mediaPrompt/` | Provider transport for manual prompt analysis of a full video clip. |
+| `mergeQueue/` | Pull requests queued to merge on green, and bounded handoff follow-up polls. |
 | `moodBoard/` | Mood board analysis, collages, composites, and image generation. |
 | `mortalLoom/` | MortalLoom iCloud materialization and change watcher, domain record helpers, and status/PortOS importer. |
 | `ollama/` | Ollama daemon, model discovery, pulls, imports, and cache management. |
@@ -83,8 +83,7 @@ A domain with five or more cohesive modules lives in its own named subdirectory 
 | `portosMetrics/` | The aggregate PortOS Metrics report and its optional Stitch Loop reporting. |
 | `projectReview/` | Request review on Film and Music Video projects: queues the reviewing or acting agent, takes its report, applies accepted edits. |
 | `promptRunner/` | Prompt execution, fallback policy, local budgets, and schema repair. |
-| `prReviewer/` | Security scan results and handoff to the PR eligibility stage. |
-| `prWatcher/` | Trusted PR discovery, pending merge and retirement, and bounded handoff follow-up polls. |
+| `prReviewer/` | Security scan results, review output processing, approvals and handback. |
 | `promptSections/` | Prompt sections for agent context, claims, and completion. |
 | `rigging/` | Model skinning, rigging jobs, and animation clip library. |
 | `runwayCreative/`, `sunoMcp/` | Runway and Suno integrations, authentication, and media operations. |

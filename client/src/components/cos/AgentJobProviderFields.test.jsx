@@ -157,7 +157,7 @@ describe('AgentJobProviderFields', () => {
     );
     await act(async () => {});
 
-    expect(screen.getByRole('option', { name: 'Select a CLI/TUI provider' })).toBeInTheDocument();
-    expect(screen.getByRole('alert')).toHaveTextContent('Select a CLI/TUI provider before saving');
+    expect(screen.getByRole('option', { name: 'Select a coding agent provider' })).toBeInTheDocument();
+    expect(screen.getByRole('alert')).toHaveTextContent('Select a coding agent provider before saving');
   });
 });

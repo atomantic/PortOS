@@ -13,7 +13,8 @@
  * `memory_versions` history (cascading FK; a row trigger snapshots semantic-field changes
  * only) stays machine-local too: memory sync keeps current-row last-writer-wins, a sender
  * includes its version only for a receiver requesting `PORTOS_SCHEMA_VERSIONS.memoryHistory`,
- * and received counters never replace local ones.
+ * and received counters never replace local ones. The versions of a Daily Log mirror hold no
+ * Activity Digest, so an erased Timeline event does not stay in them (#26184).
  */
 
 import { ServerError } from '../../lib/errorHandler.js';
@@ -41,6 +42,7 @@ import {
   rowToMemory,
 } from './memoryDBShared.js';
 import { peekMemory } from './memoryReadDB.js';
+import { removeDigestFromHistory } from './dailyLogMemoriesDB.js';
 
 export {
   countMemories,
@@ -65,6 +67,7 @@ export {
   invalidateCaches,
   selectMindMemoryForReview,
 } from './memoryMaintenanceDB.js';
+export { listDailyLogDigestMemories, removeDigestFromHistory } from './dailyLogMemoriesDB.js';
 
 // =============================================================================
 // Write & Lifecycle CRUD Operations
@@ -212,7 +215,7 @@ export async function upsertBrainMemory(key, data, embedding = null, legacyId = 
       'SELECT memory_id FROM brain_memory_links WHERE bridge_key = $1 FOR UPDATE', [key]
     );
     const id = link.rows[0].memory_id;
-    let memory = await updateMemoryWithClient(client, id, { ...data, status: 'active' });
+    let memory = await updateMemoryWithClient(client, id, { status: 'active', ...data });
     const created = !memory;
     if (created) {
       memory = await insertMemory(client, data, embedding);
@@ -224,6 +227,8 @@ export async function upsertBrainMemory(key, data, embedding = null, legacyId = 
       memory.embedding = columns.value ? embedding : null;
       memory.embeddingModel = columns.model;
     }
+    // The update has just saved the replaced text as a version.
+    if (key.startsWith('journals:')) await removeDigestFromHistory(memory.id, client);
     return { memory, created };
   });
   const { memory, created } = result;

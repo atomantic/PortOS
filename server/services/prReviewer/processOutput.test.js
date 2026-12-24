@@ -2,22 +2,22 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const execGhMock = vi.fn();
 const ensureForgeReachableMock = vi.fn();
-vi.mock('./github/github.js', () => ({
+vi.mock('../github/github.js', () => ({
   execGh: (...args) => execGhMock(...args),
   ensureForgeReachable: (...args) => ensureForgeReachableMock(...args),
 }));
 
 const mergePrMock = vi.fn();
 const resolveForgeForRepoMock = vi.fn();
-vi.mock('./git/prs.js', () => ({
+vi.mock('../git/prs.js', () => ({
   mergePR: (...args) => mergePrMock(...args),
 }));
-vi.mock('./forgeAuth.js', () => ({
+vi.mock('../forgeAuth.js', () => ({
   resolveForgeForRepo: (...args) => resolveForgeForRepoMock(...args),
 }));
 
 const getOriginInfoMock = vi.fn();
-vi.mock('../lib/gitRemote.js', () => ({
+vi.mock('../../lib/gitRemote.js', () => ({
   getOriginInfo: (...args) => getOriginInfoMock(...args),
 }));
 
@@ -25,7 +25,7 @@ const addNotificationMock = vi.fn();
 const replaceByMetadataMock = vi.fn();
 const getNotificationsMock = vi.fn();
 const removeNotificationMock = vi.fn();
-vi.mock('./notifications.js', () => ({
+vi.mock('../notifications.js', () => ({
   addNotification: (...args) => addNotificationMock(...args),
   replaceByMetadata: (...args) => {
     replaceByMetadataMock(...args);
@@ -38,18 +38,12 @@ vi.mock('./notifications.js', () => ({
 }));
 
 const runModelAbuseScanMock = vi.fn();
-vi.mock('./modelAbuseGuard.js', async (importOriginal) => ({
+vi.mock('../modelAbuseGuard.js', async (importOriginal) => ({
   ...(await importOriginal()),
   runModelAbuseScan: (...args) => runModelAbuseScanMock(...args),
 }));
 
-const runUntrustedContentAnalysisMock = vi.fn();
-// The jev reply gate stubs to "feature off", which is the shipped default, so
-// every assertion below still describes the chat-completion path unchanged.
-const jevBatchGateMock = vi.fn();
-vi.mock('./untrustedContent.js', () => ({
-  runUntrustedContentAnalysis: (...args) => runUntrustedContentAnalysisMock(...args),
-  jevBatchGate: (...args) => jevBatchGateMock(...args),
+vi.mock('../untrustedContent.js', () => ({
   screenUntrustedContent: async ({ content }) => {
     const screening = await runModelAbuseScanMock({ content });
     return {
@@ -63,21 +57,14 @@ vi.mock('./untrustedContent.js', () => ({
 
 const spawnPrRemediationFollowUpMock = vi.fn();
 const PR_REMEDIATION_SPAWN = { QUEUED: 'queued', ALREADY_QUEUED: 'already-queued', FAILED: 'failed' };
-vi.mock('./prRemediationFollowUp.js', () => ({
+vi.mock('../prRemediationFollowUp.js', () => ({
   PR_REMEDIATION_SPAWN,
   spawnPrRemediationFollowUp: (...args) => spawnPrRemediationFollowUpMock(...args),
 }));
 
-const addCosTaskMock = vi.fn();
-vi.mock('./cos/cosTaskStore.js', () => ({
-  addTask: (...args) => addCosTaskMock(...args),
-}));
-vi.mock('./cos/cosEvents.js', () => ({
-  emitLog: vi.fn(),
-}));
-
 const apps = new Map();
-vi.mock('./apps.js', () => ({
+vi.mock('../apps.js', () => ({
+  getActiveApps: vi.fn(async () => [...apps.values()]),
   getAppById: vi.fn(async (id) => apps.get(id) || null),
   updateApp: vi.fn(async (id, patch) => {
     const next = { ...apps.get(id), ...patch };
@@ -86,21 +73,12 @@ vi.mock('./apps.js', () => ({
   }),
 }));
 
-import {
-  gatherIssueWatcherInput as buildTaskInput,
-  buildTaskInput as runScheduledIssueIntake,
-  isIssueClaimRequest,
-  isTaskOutputPayload,
-  parseAddedDiffLines,
-  processTaskOutput,
-  MAX_PENDING_APPROVAL_TICKS,
-  MAX_PENDING_ISSUE_COMMENT_TICKS,
-} from './issueWatcher.js';
-import { advanceApprovedPullRequest, eligibilityFactsStillCurrent, MAX_DIFF_CHARS, notifyPendingApproval, withdrawClosedPullRequestWarnings } from './issueWatcher/pullRequestApprovals.js';
-import { linkedIssueIntentFingerprint } from '../lib/modelAbuseGuard.js';
-import { screenedPullRequestFingerprint } from '../lib/prReviewContent.js';
-import { MAX_PR_REMEDIATION_ATTEMPTS } from '../lib/prHandbackPolicy.js';
-import { IN_PROGRESS_LABEL, dispatchLabelSpec } from '../lib/dispatchLabels.js';
+import { sweepPendingApprovals } from './approvalSweep.js';
+import { parseAddedDiffLines, isTaskOutputPayload, processTaskOutput } from './processOutput.js';
+import { MAX_DIFF_CHARS, MAX_PENDING_APPROVAL_TICKS, advanceApprovedPullRequest, eligibilityFactsStillCurrent, notifyPendingApproval, withdrawClosedPullRequestWarnings } from './pullRequestApprovals.js';
+import { linkedIssueIntentFingerprint } from '../../lib/modelAbuseGuard.js';
+import { screenedPullRequestFingerprint } from '../../lib/prReviewContent.js';
+import { MAX_PR_REMEDIATION_ATTEMPTS } from '../../lib/prHandbackPolicy.js';
 
 const APP = { id: 'app-1', name: 'Example App', repoPath: '/repos/example' };
 const DIFF = [
@@ -141,7 +119,7 @@ function pullRequest(overrides = {}) {
 }
 
 function installDefaultGhMock({
-  pr = pullRequest(), issueRows = [[]], commentRows = [[]], reviews = [[]], issueDetails = {}, heldRuns = [], autoMergeError = false,
+  pr = pullRequest(), reviews = [[]], issueDetails = {}, heldRuns = [], autoMergeError = false,
 } = {}) {
   execGhMock.mockImplementation(async (args) => {
     if (args.includes('graphql')) return JSON.stringify(autoMergeError ? { errors: [{ message: 'Not permitted' }] } : { data: { enablePullRequestAutoMerge: { pullRequest: { headRefOid: pr.headRefOid, autoMergeRequest: { enabledAt: '2026-09-11T18:00:00Z' } } } } });
@@ -152,33 +130,15 @@ function installDefaultGhMock({
       && !args.some((arg) => String(arg).includes('/pulls/')) && !args.some((arg) => String(arg).includes('/compare/'))) {
       return JSON.stringify({ owner: { login: 'owner', type: 'User' }, default_branch: 'main' });
     }
-    if (args[0] === 'api' && args.some((arg) => String(arg).endsWith('/issues'))) return JSON.stringify(issueRows);
-    if (args[0] === 'api' && args.some((arg) => /^repos\/o\/r\/issues\/comments\/\d+$/.test(String(arg)))) {
-      const id = Number(String(args.find((arg) => /^repos\/o\/r\/issues\/comments\/\d+$/.test(String(arg)))).split('/').at(-1));
-      return JSON.stringify(commentRows.flat().find((comment) => comment.id === id) || {});
-    }
-    if (args[0] === 'api' && args.some((arg) => String(arg).includes('/comments'))) return JSON.stringify(commentRows);
     const issueDetail = args
       .map((arg) => String(arg))
       .map((arg) => arg.match(/^repos\/o\/r\/issues\/(\d+)$/))
       .find(Boolean);
-    if (args[0] === 'api' && issueDetail) return JSON.stringify(
-      issueDetails[issueDetail[1]] || (() => {
-        const found = issueRows.flat().find((item) => item.number === Number(issueDetail[1]));
-        return found ? { state: 'open', ...found } : {};
-      })(),
-    );
-    // `pr: null` = no open external PRs, so a test can exercise the issue side
-    // alone without hand-rolling a replacement mock.
-    if (args[0] === 'pr' && args[1] === 'list') {
-      if (!pr) return '[]';
-      return JSON.stringify([{ number: pr.number, title: pr.title, author: pr.author, url: pr.url, isDraft: false, headRefOid: pr.headRefOid, updatedAt: '2026-08-30T01:00:00Z' }]);
-    }
-    if (args[0] === 'api' && pr && args.some((arg) => String(arg).endsWith(`/pulls/${pr.number}/reviews`))) return JSON.stringify(reviews);
+    if (args[0] === 'api' && issueDetail) return JSON.stringify(issueDetails[issueDetail[1]] || {});
+    if (args[0] === 'api' && args.some((arg) => String(arg).endsWith(`/pulls/${pr.number}/reviews`))) return JSON.stringify(reviews);
     if (args[0] === 'pr' && args[1] === 'view') return JSON.stringify(pr);
     if (args[0] === 'api' && args.some((arg) => String(arg).includes('/compare/'))) return JSON.stringify({ behind_by: 2 });
     if (args[0] === 'pr' && args[1] === 'diff') return DIFF;
-    if (args[0] === 'issue' && args[1] === 'edit') return '';
     return '{}';
   });
 }
@@ -201,13 +161,6 @@ beforeEach(() => {
   getNotificationsMock.mockReset();
   getNotificationsMock.mockResolvedValue([]);
   removeNotificationMock.mockReset();
-  runUntrustedContentAnalysisMock.mockReset();
-  jevBatchGateMock.mockReset();
-  // The shipped default: feature off, nothing decided, everything still the
-  // chat model's to answer.
-  jevBatchGateMock.mockImplementation(async ({ items }) => (
-    { decided: new Map(), pending: items, skipped: [], measure: async () => null }
-  ));
   runModelAbuseScanMock.mockReset();
   runModelAbuseScanMock.mockResolvedValue({
     ok: true,
@@ -224,26 +177,7 @@ beforeEach(() => {
   });
 });
 
-describe('issue-watcher pure contracts', () => {
-  it.each([
-    'I can take this issue',
-    "I'd like to work on it",
-    'Can you assign this to me?',
-    "I'd like to work on this — could you assign it to me?",
-  ])('recognizes an explicit volunteer request: %s', (body) => {
-    expect(isIssueClaimRequest(body)).toBe(true);
-  });
-
-  it.each([
-    "I can't take this issue",
-    'I can take a look at the logs',
-    'This looks good to me',
-    '> I can take this issue',
-    '```text\nAssign this to me\n```',
-  ])('does not infer ownership from: %s', (body) => {
-    expect(isIssueClaimRequest(body)).toBe(false);
-  });
-
+describe('reviewer output contracts', () => {
   it('extracts only added RIGHT-side inline anchors', () => {
     const anchors = parseAddedDiffLines(DIFF);
     expect(anchors.has('src/example.js\u0000RIGHT\u00002')).toBe(true);
@@ -254,264 +188,6 @@ describe('issue-watcher pure contracts', () => {
     expect(isTaskOutputPayload({ issueComments: [], pullRequests: [] })).toBe(true);
     expect(isTaskOutputPayload({ pullRequests: [] })).toBe(false);
     expect(isTaskOutputPayload([])).toBe(false);
-  });
-});
-
-describe('buildTaskInput', () => {
-  /** Recorded `gh` argv lists whose leading arguments match `prefix`. */
-  const ghCalls = (...prefix) => execGhMock.mock.calls
-    .map(([args]) => args)
-    .filter((args) => prefix.every((value, index) => args[index] === value));
-
-  /** One unassigned issue carrying one volunteer comment, and no open PRs. */
-  function installVolunteerGhMock({ body = 'I can take this issue' } = {}) {
-    apps.set(APP.id, { ...APP, issueWatcherState: { cursor: '2026-08-29T00:00:00.000Z' } });
-    installDefaultGhMock({
-      pr: null,
-      issueRows: [[{ number: 12, title: 'Small task', body: 'Please help', assignees: [] }]],
-      commentRows: [[{
-        id: 99,
-        body,
-        created_at: '2026-08-30T00:00:00.000Z',
-        html_url: 'https://github.com/o/r/issues/12#issuecomment-99',
-        user: { login: 'alice' },
-      }]],
-    });
-  }
-
-  /**
-   * Layer a failure-injecting handler over the installed mock. Returning
-   * `undefined` falls through to it, so a test names only the calls it breaks.
-   */
-  function interceptGh(handler) {
-    const base = execGhMock.getMockImplementation();
-    execGhMock.mockImplementation(async (...args) => {
-      const injected = await handler(args[0]);
-      return injected === undefined ? base(...args) : injected;
-    });
-  }
-
-  it('leaves existing external PR review to pr-reviewer', async () => {
-    installDefaultGhMock();
-    const result = await buildTaskInput({ app: APP });
-    expect(result).toEqual({ skip: { reason: 'baselined' } });
-    expect(ghCalls('pr', 'list')).toEqual([]);
-    expect(runModelAbuseScanMock).not.toHaveBeenCalled();
-  });
-
-  it('assigns an explicit volunteer without spending a cognition run', async () => {
-    installVolunteerGhMock();
-
-    const result = await buildTaskInput({ app: apps.get(APP.id) });
-
-    expect(result).toEqual({ skip: { reason: 'no-cognitive-activity' } });
-    // The volunteer-claim policy in full (lib/dispatchLabels.js#volunteerClaimLabels):
-    // assignee + `in-progress` in one edit, then the contributor invitations
-    // retired one at a time — the issue is taken, so it must stop advertising
-    // itself, and the claim prompt's handoff leaves exactly this state too.
-    expect(ghCalls('issue', 'edit')).toEqual([
-      ['issue', 'edit', '12', '--repo', 'github.com/o/r', '--add-assignee', 'alice', '--add-label', 'in-progress'],
-      ['issue', 'edit', '12', '--repo', 'github.com/o/r', '--remove-label', 'good first issue'],
-      ['issue', 'edit', '12', '--repo', 'github.com/o/r', '--remove-label', 'help wanted'],
-    ]);
-    expect(apps.get(APP.id).issueWatcherState.cursor).toMatch(/^2026-/);
-  });
-
-  it('recognizes a volunteer request phrased as a question and still claims the issue', async () => {
-    // Verbatim phrasing of a real volunteer comment — an em dash and a trailing
-    // request, neither of which the claim regex may be thrown off by.
-    installVolunteerGhMock({ body: "I'd like to work on this — could you assign it to me?" });
-
-    const result = await buildTaskInput({ app: apps.get(APP.id) });
-
-    expect(result).toEqual({ skip: { reason: 'no-cognitive-activity' } });
-    expect(ghCalls('issue', 'edit')).toHaveLength(3);
-  });
-
-  it('creates the in-progress label and retries when the repo has never defined it', async () => {
-    installVolunteerGhMock();
-    let labelExists = false;
-    interceptGh((args) => {
-      if (args[0] === 'label' && args[1] === 'create') {
-        labelExists = true;
-        return '';
-      }
-      if (args[0] === 'issue' && args[1] === 'edit' && args.includes('--add-label') && !labelExists) {
-        throw new Error("HTTP 422: 'in-progress' not found");
-      }
-      return undefined;
-    });
-
-    const result = await buildTaskInput({ app: apps.get(APP.id) });
-
-    expect(result).toEqual({ skip: { reason: 'no-cognitive-activity' } });
-    // Asserted against the shared spec, not literals: the color/description are
-    // dispatchLabels.js's contract, covered by its own suite.
-    expect(ghCalls('label', 'create')[0]).toEqual([
-      'label', 'create', IN_PROGRESS_LABEL, '--repo', 'github.com/o/r',
-      '--color', dispatchLabelSpec(IN_PROGRESS_LABEL).color,
-      '--description', dispatchLabelSpec(IN_PROGRESS_LABEL).description,
-    ]);
-    // Combined edit (rejected) → assignee alone → label alone → invitations.
-    expect(ghCalls('issue', 'edit')).toEqual([
-      ['issue', 'edit', '12', '--repo', 'github.com/o/r', '--add-assignee', 'alice', '--add-label', 'in-progress'],
-      ['issue', 'edit', '12', '--repo', 'github.com/o/r', '--add-assignee', 'alice'],
-      ['issue', 'edit', '12', '--repo', 'github.com/o/r', '--add-label', 'in-progress'],
-      ['issue', 'edit', '12', '--repo', 'github.com/o/r', '--remove-label', 'good first issue'],
-      ['issue', 'edit', '12', '--repo', 'github.com/o/r', '--remove-label', 'help wanted'],
-    ]);
-  });
-
-  // `--remove-label` errors when the named label is absent, and an issue
-  // carrying neither invitation is the COMMON case — that must never take the
-  // assignment down with it, or cost a cognition run.
-  it('keeps a volunteer assignment when neither contributor label is present to release', async () => {
-    installVolunteerGhMock();
-    interceptGh((args) => {
-      if (args[0] === 'issue' && args[1] === 'edit' && args.includes('--remove-label')) {
-        throw new Error("HTTP 422: 'good first issue' not found");
-      }
-      return undefined;
-    });
-
-    const result = await buildTaskInput({ app: apps.get(APP.id) });
-
-    expect(result).toEqual({ skip: { reason: 'no-cognitive-activity' } });
-    expect(apps.get(APP.id).issueWatcherState.pendingIssueComments).toEqual([]);
-    expect(ghCalls('issue', 'edit').filter((c) => c.includes('--remove-label'))).toHaveLength(2);
-  });
-
-  it('keeps a volunteer assignment that succeeded when the in-progress label cannot be applied', async () => {
-    installVolunteerGhMock();
-    interceptGh((args) => {
-      if (args[0] === 'label' && args[1] === 'create') throw new Error('HTTP 403');
-      if (args[0] === 'issue' && args[1] === 'edit' && args.includes('--add-label')) throw new Error('HTTP 422');
-      return undefined;
-    });
-
-    const result = await buildTaskInput({ app: apps.get(APP.id) });
-
-    // The assignment landed, so the comment is retired rather than handed to
-    // the reasoning agent — a lost label must not re-spend a cognition run.
-    expect(result).toEqual({ skip: { reason: 'no-cognitive-activity' } });
-    expect(apps.get(APP.id).issueWatcherState.pendingIssueComments).toEqual([]);
-  });
-
-  // A carried-over pending comment is the only way an issue that is no longer
-  // open reaches the reasoning agent: the gather query is state=open, but the
-  // pending queue is only drained by a decision. The output pass refuses to act
-  // on a closed issue, so such an entry could only be re-prompted every run
-  // until it timed out and raised a false "needs attention" alarm.
-  it('drops a carried-over comment whose issue has closed since it was gathered', async () => {
-    apps.set(APP.id, {
-      ...APP,
-      issueWatcherState: {
-        cursor: '2026-08-29T00:00:00.000Z',
-        pendingIssueComments: [{
-          issueNumber: 6072,
-          issueTitle: 'Already resolved',
-          issueBody: 'done',
-          commentId: 4242,
-          commentAuthor: 'alice',
-          commentBody: 'What do you think?',
-          commentUrl: 'https://github.com/o/r/issues/6072#issuecomment-4242',
-          claimRequest: false,
-          claimAssignable: false,
-        }],
-      },
-    });
-    installDefaultGhMock({ pr: null, issueDetails: { 6072: { number: 6072, state: 'closed', title: 'Already resolved' } } });
-
-    const result = await buildTaskInput({ app: apps.get(APP.id) });
-
-    expect(result).toEqual({ skip: { reason: 'no-cognitive-activity' } });
-    expect(apps.get(APP.id).issueWatcherState.pendingIssueComments).toEqual([]);
-  });
-
-  // An unreachable forge is not evidence that an issue closed — losing the
-  // comment would silently drop a real question from a contributor.
-  it('keeps a carried-over comment when the issue re-read fails', async () => {
-    const pending = {
-      issueNumber: 6072,
-      issueTitle: 'Still open',
-      issueBody: 'body',
-      commentId: 4242,
-      commentAuthor: 'alice',
-      commentBody: 'What do you think?',
-      commentUrl: 'https://github.com/o/r/issues/6072#issuecomment-4242',
-      claimRequest: false,
-      claimAssignable: false,
-    };
-    apps.set(APP.id, { ...APP, issueWatcherState: { cursor: '2026-08-29T00:00:00.000Z', pendingIssueComments: [pending] } });
-    installDefaultGhMock({ pr: null });
-    interceptGh((args) => {
-      if (args[0] === 'api' && args.includes('repos/o/r/issues/6072')) throw new Error('HTTP 503');
-      return undefined;
-    });
-
-    const result = await buildTaskInput({ app: apps.get(APP.id) });
-
-    expect(JSON.parse(result.analysisContent).issueComments).toEqual([expect.objectContaining({ issueNumber: 6072, issueTitle: 'Still open' })]);
-    expect(apps.get(APP.id).issueWatcherState.pendingIssueComments).toEqual([{ ...pending, ticks: 0 }]);
-  });
-
-  it('preserves peer changes during the approval poll, comment gather and screening', async () => {
-    const old = { number: 7, headSha: 'a'.repeat(40) };
-    const replacement = { ...old, headSha: 'b'.repeat(40) };
-    const peer = { number: 8, headSha: 'c'.repeat(40) };
-    const carried = { issueNumber: 20, commentId: 3, ticks: 1 };
-    const gathered = { issueNumber: 21, commentId: 4, ticks: 2 };
-    const later = { issueNumber: 22, commentId: 5, ticks: 0 };
-    const updatePeer = (patch) => {
-      const app = apps.get(APP.id);
-      apps.set(APP.id, { ...app, issueWatcherState: { ...app.issueWatcherState, ...patch } });
-    };
-    installVolunteerGhMock();
-    updatePeer({ approvedPullRequests: [old], pendingIssueComments: [carried] });
-    interceptGh((args) => {
-      if (args[0] === 'pr' && args[1] === 'view') {
-        updatePeer({ approvedPullRequests: [replacement, peer] });
-        return JSON.stringify(pullRequest({ state: 'CLOSED' }));
-      }
-      if (args.includes('repos/o/r/issues/20')) {
-        updatePeer({ pendingIssueComments: [gathered] });
-        return JSON.stringify({ state: 'open' });
-      }
-      return undefined;
-    });
-    const screen = runModelAbuseScanMock.getMockImplementation();
-    let atScreen;
-    runModelAbuseScanMock.mockImplementationOnce(async (...args) => {
-      atScreen = apps.get(APP.id).issueWatcherState.pendingIssueComments;
-      updatePeer({ pendingIssueComments: [...atScreen, later] });
-      return screen(...args);
-    });
-
-    await buildTaskInput({ app: apps.get(APP.id) });
-
-    expect(atScreen.map((item) => item.commentId)).toEqual([4, 99]);
-    expect(apps.get(APP.id).issueWatcherState).toMatchObject({
-      approvedPullRequests: [replacement, peer],
-      pendingIssueComments: [gathered, later],
-    });
-  });
-
-  it('continues to cognition when an explicit volunteer cannot be assigned', async () => {
-    installVolunteerGhMock();
-    interceptGh((args) => {
-      if (args[0] === 'issue' && args[1] === 'edit') throw new Error('HTTP 422');
-      return undefined;
-    });
-
-    const result = await buildTaskInput({ app: apps.get(APP.id) });
-
-    expect(JSON.parse(result.analysisContent).issueComments).toEqual([expect.objectContaining({ issueNumber: 12, issueTitle: 'Small task' })]);
-    expect(result.hookMetadata.issueWatcher.issueComments).toEqual([{
-      issueNumber: 12,
-      commentId: 99,
-      contentFingerprint: expect.any(String),
-    }]);
-    expect(apps.get(APP.id).issueWatcherState.cursor).toMatch(/^2026-/);
   });
 });
 
@@ -970,12 +646,12 @@ describe('processTaskOutput', () => {
       authorLogin: 'contributor', eligibilityFacts, ciPolicy: 'required', rebaseRequired: false, ticks: 0,
     }] } });
 
-    await buildTaskInput({ app: apps.get(APP.id) });
+    await sweepPendingApprovals();
 
     expect(mergePrMock).not.toHaveBeenCalled();
     expect(apps.get(APP.id).issueWatcherState.approvedPullRequests).toEqual([]);
     expect(replaceByMetadataMock).toHaveBeenCalledWith('issueWatcherPrNumber', 7, expect.objectContaining({
-      title: 'Issue Watcher PR #7 needs attention',
+      title: 'PR Reviewer: PR #7 needs attention',
       description: 'The linked issue state or assignee changed, so the previous approval was discarded.',
       link: 'https://github.com/o/r/pull/7',
     }), expect.any(Function));
@@ -1184,7 +860,7 @@ describe('processTaskOutput', () => {
     apps.set(APP.id, { ...APP, issueWatcherState: { approvedPullRequests: [{
       number: 7, headSha: 'a'.repeat(40), contentFingerprint: screenedPullRequestFingerprint(pullRequest(), DIFF), ciPolicy: 'required', rebaseRequired: true, autoMergeEnabled: true,
     }] } });
-    await buildTaskInput({ app: apps.get(APP.id) });
+    await sweepPendingApprovals();
     expect(mergePrMock).not.toHaveBeenCalled();
     expect(execGhMock.mock.calls.some(([args]) => args.includes('repos/o/r/pulls/7/reviews') && args.includes('--input'))).toBe(false);
     expect(execGhMock.mock.calls.some(([args]) => args.includes('update-branch'))).toBe(false);
@@ -1214,7 +890,7 @@ describe('processTaskOutput', () => {
       apps.set(APP.id, { ...APP, issueWatcherState: { approvedPullRequests: [{
         ...target, ciPolicy: 'required', ticks: 0,
       }] } });
-      await buildTaskInput({ app: apps.get(APP.id) });
+      await sweepPendingApprovals();
       expect(apps.get(APP.id).issueWatcherState.approvedPullRequests).toHaveLength(1);
     }
     expect(runModelAbuseScanMock).toHaveBeenCalledWith(expect.objectContaining({
@@ -1255,7 +931,7 @@ describe('processTaskOutput', () => {
       number: 7, headSha: 'a'.repeat(40), contentFingerprint: screenedPullRequestFingerprint(pullRequest(), DIFF),
       ciPolicy: 'required', autoMergeEnabled: true, ticks: MAX_PENDING_APPROVAL_TICKS,
     }] } });
-    await buildTaskInput({ app: apps.get(APP.id) });
+    await sweepPendingApprovals();
     expect(apps.get(APP.id).issueWatcherState.approvedPullRequests).toEqual([
       expect.objectContaining({ number: 7, autoMergeEnabled: true, autoMergeRevocationFailed: true }),
     ]);
@@ -1295,7 +971,7 @@ describe('processTaskOutput', () => {
       }],
     } });
     mergePrMock.mockResolvedValue({ success: true });
-    await buildTaskInput({ app: apps.get(APP.id) });
+    await sweepPendingApprovals();
     expect(resolveForgeForRepoMock).toHaveBeenCalledWith(APP.repoPath, { forgeAccount: 'example-maintainer' });
     expect(mergePrMock).toHaveBeenCalledWith(APP.repoPath, 7, {
       expectedHeadSha: 'a'.repeat(40), forgeAccount: 'example-maintainer',
@@ -1325,9 +1001,8 @@ describe('processTaskOutput', () => {
       pr: pullRequest({ statusCheckRollup: [] }),
       reviews: [[{ user: { login: 'owner' }, commit_id: 'a'.repeat(40), state: 'APPROVED' }]],
     });
-    const followUp = await buildTaskInput({ app: apps.get(APP.id) });
+    await sweepPendingApprovals();
 
-    expect(followUp).toEqual({ skip: { reason: 'baselined' } });
     expect(mergePrMock).toHaveBeenCalledWith(APP.repoPath, 7, { expectedHeadSha: 'a'.repeat(40), forgeAccount: null });
     expect(apps.get(APP.id).issueWatcherState.approvedPullRequests).toEqual([]);
   });
@@ -1360,7 +1035,7 @@ describe('processTaskOutput', () => {
       pr: pullRequest({ statusCheckRollup: [{ conclusion: 'SUCCESS' }] }),
       reviews: [[{ user: { login: 'owner' }, commit_id: 'a'.repeat(40), state: 'APPROVED' }]],
     });
-    await buildTaskInput({ app: apps.get(APP.id) });
+    await sweepPendingApprovals();
     expect(mergePrMock).toHaveBeenCalledWith(APP.repoPath, 7, { expectedHeadSha: 'a'.repeat(40), forgeAccount: null });
   });
 
@@ -1433,7 +1108,7 @@ describe('processTaskOutput', () => {
     expect(mergePrMock).not.toHaveBeenCalled();
     expect(apps.get(APP.id).issueWatcherState.approvedPullRequests).toEqual([]);
     expect(addNotificationMock).toHaveBeenCalledWith(expect.objectContaining({
-      title: 'Issue Watcher PR #7 needs attention',
+      title: 'PR Reviewer: PR #7 needs attention',
       link: 'https://github.com/o/r/pull/7',
     }));
   });
@@ -1468,7 +1143,7 @@ describe('processTaskOutput', () => {
       reviews: [[{ user: { login: 'owner' }, commit_id: 'a'.repeat(40), state: 'APPROVED' }]],
     });
 
-    await buildTaskInput({ app: apps.get(APP.id) });
+    await sweepPendingApprovals();
 
     expect(mergePrMock).toHaveBeenCalledWith(APP.repoPath, 7, { expectedHeadSha: 'a'.repeat(40), forgeAccount: null });
     expect(apps.get(APP.id).issueWatcherState.approvedPullRequests).toEqual([]);
@@ -1488,7 +1163,7 @@ describe('processTaskOutput', () => {
   };
   const queuedApprovals = () => apps.get(APP.id).issueWatcherState.approvedPullRequests;
 
-  it('keeps an approval whose diff could not be read, and merges it at a later run', async () => {
+  it('keeps an approval whose diff could not be read, and merges it at a later sweep', async () => {
     let readable = false;
     queueApproval(queuedApproval(), () => {
       if (!readable) throw new Error('connection reset');
@@ -1496,12 +1171,12 @@ describe('processTaskOutput', () => {
     });
     mergePrMock.mockResolvedValue({ success: true });
 
-    await buildTaskInput({ app: apps.get(APP.id) });
+    await sweepPendingApprovals();
     expect(queuedApprovals()).toEqual([expect.objectContaining({ number: 7, ticks: 1 })]);
     expect(mergePrMock).not.toHaveBeenCalled();
 
     readable = true;
-    await buildTaskInput({ app: apps.get(APP.id) });
+    await sweepPendingApprovals();
     expect(mergePrMock).toHaveBeenCalledTimes(1);
     expect(queuedApprovals()).toEqual([]);
   });
@@ -1509,7 +1184,7 @@ describe('processTaskOutput', () => {
   it('stops polling an unreadable diff at the budget, with that reason and no hand-back', async () => {
     queueApproval(queuedApproval({ ticks: MAX_PENDING_APPROVAL_TICKS - 1 }), () => { throw new Error('connection reset'); });
 
-    await buildTaskInput({ app: apps.get(APP.id) });
+    await sweepPendingApprovals();
 
     expect(queuedApprovals()).toEqual([]);
     expect(mergePrMock).not.toHaveBeenCalled();
@@ -1527,7 +1202,7 @@ describe('processTaskOutput', () => {
     queueApproval(queuedApproval(), () => diff);
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
 
-    await buildTaskInput({ app: apps.get(APP.id) });
+    await sweepPendingApprovals();
 
     expect(warn).toHaveBeenCalledWith(expect.stringContaining(reason));
     expect(queuedApprovals()).toEqual([]);
@@ -1551,9 +1226,8 @@ describe('processTaskOutput', () => {
       reviews: [[{ user: { login: 'owner' }, commit_id: 'a'.repeat(40), state: 'APPROVED' }]],
     });
 
-    const result = await buildTaskInput({ app: apps.get(APP.id) });
+    await sweepPendingApprovals();
 
-    expect(result).toEqual({ skip: { reason: 'baselined' } });
     expect(apps.get(APP.id).issueWatcherState.approvedPullRequests).toEqual([]);
     expect(replaceByMetadataMock).toHaveBeenCalledWith('issueWatcherPrNumber', 7, expect.objectContaining({
       type: 'agent_warning',
@@ -1595,87 +1269,11 @@ describe('processTaskOutput', () => {
     expect(matchesLegacy(warning('other-pr', APP.id, 8))).toBe(false);
   });
 
-  it('serializes incomplete output aging and notifies once after the timeout is persisted', async () => {
-    const pending = { issueNumber: 12, commentId: 99, ticks: MAX_PENDING_ISSUE_COMMENT_TICKS - 2 };
-    apps.set(APP.id, { ...APP, issueWatcherState: { pendingIssueComments: [pending] } });
-    installDefaultGhMock();
-    const run = () => processTaskOutput({
-      appId: APP.id, success: true, payload: { issueComments: [], pullRequests: [] },
-      task: { metadata: { issueWatcher: { repoFullName: 'o/r', issueComments: [pending], pullRequests: [] } } },
-    });
-    let atTimeout;
-    addNotificationMock.mockImplementation(async () => {
-      atTimeout = apps.get(APP.id).issueWatcherState.pendingIssueComments;
-    });
-
-    await Promise.all([run(), run(), run()]);
-
-    expect(addNotificationMock).toHaveBeenCalledTimes(1);
-    expect(atTimeout).toEqual([]);
-    expect(apps.get(APP.id).issueWatcherState).not.toHaveProperty('approvedPullRequests');
-  });
-
-  it('ages out a repeatedly incomplete issue-comment decision and notifies', async () => {
-    const pending = {
-      issueNumber: 12,
-      commentId: 99,
-      commentUrl: 'https://github.com/o/r/issues/12#issuecomment-99',
-      ticks: MAX_PENDING_ISSUE_COMMENT_TICKS - 1,
-    };
-    apps.set(APP.id, { ...APP, issueWatcherState: { pendingIssueComments: [pending] } });
-    installDefaultGhMock();
-    const commentMetadata = {
-      issueWatcher: {
-        ...metadata.issueWatcher,
-        issueComments: [{ issueNumber: 12, commentId: 99 }],
-        pullRequests: [],
-      },
-    };
-
-    const result = await processTaskOutput({
-      appId: APP.id,
-      success: true,
-      payload: { issueComments: [], pullRequests: [] },
-      task: { metadata: commentMetadata },
-    });
-
-    expect(result).toMatchObject({ commentsHandled: false });
-    expect(apps.get(APP.id).issueWatcherState.pendingIssueComments).toEqual([]);
-    expect(addNotificationMock).toHaveBeenCalledWith(expect.objectContaining({
-      type: 'agent_warning',
-      link: pending.commentUrl,
-      metadata: { appId: APP.id, issueWatcherCommentCount: 1 },
-    }));
-  });
-
   describe('envelope coverage (#14441)', () => {
     const forgeMustNotBeCalled = () => execGhMock.mockImplementation(async (args) => {
       throw new Error(`forge called before coverage passed: ${args.join(' ')}`);
     });
     const comment = (issueNumber, commentId, action = 'none') => ({ issueNumber, commentId, action, body: '' });
-    const issueMetadata = {
-      issueWatcher: {
-        ...metadata.issueWatcher,
-        strictIssueCoverage: true,
-        pullRequests: [],
-        issueComments: [{ issueNumber: 12, commentId: 99 }, { issueNumber: 13, commentId: 0 }],
-      },
-    };
-
-    it.each([
-      ['a missing comment', [comment(12, 99)]],
-      ['a duplicated comment', [comment(12, 99), comment(12, 99)]],
-      ['a comment it was not handed', [comment(12, 99), comment(14, 1)]],
-      ['a decision outside the schema', [comment(12, 99), comment(13, 0, 'close')]],
-    ])('refuses strict issue coverage with %s before any forge call', async (_label, issueComments) => {
-      forgeMustNotBeCalled();
-      const result = await processTaskOutput({
-        appId: APP.id, success: true, payload: { issueComments, pullRequests: [] }, task: { metadata: issueMetadata },
-      });
-      expect(result).toEqual({ action: 'no-op', reason: 'incomplete-issue-response' });
-      expect(execGhMock).not.toHaveBeenCalled();
-    });
-
     const second = { number: 8, headSha: 'c'.repeat(40), contentFingerprint: 'sha256:example' };
     const prMetadata = (pullRequests = [metadata.issueWatcher.pullRequests[0], second]) => ({
       issueWatcher: { ...metadata.issueWatcher, strictPullRequestCoverage: true, pullRequests },
@@ -1890,10 +1488,8 @@ describe('handing back a PR the coordinator could not merge', () => {
     ]);
   });
 
-  // The two hand-back writers (this pass and the merge poller) both own entries
-  // in this field and can be in flight together — the perpetual refill fires
-  // buildTaskInput on agent:completed, before the completing output hook has
-  // settled. A pass must merge its own entries onto whatever it lands on, never
+  // The two hand-back writers (this pass and the approval sweep) both own entries
+  // in this field and can be in flight together. A pass must merge its own entries onto whatever it lands on, never
   // replace the field wholesale: a lost entry drops the same-revision dedup and
   // re-spawns an agent for a PR one is already working.
   it('merges its ledger entry onto a peer pass\' write instead of replacing it', async () => {
@@ -1935,7 +1531,7 @@ describe('handing back a PR the coordinator could not merge', () => {
       reviews: [[{ user: { login: 'owner' }, commit_id: 'a'.repeat(40), state: 'APPROVED' }]],
     });
 
-    await buildTaskInput({ app: apps.get(APP.id) });
+    await sweepPendingApprovals();
 
     expect(spawnPrRemediationFollowUpMock).toHaveBeenCalledWith(expect.objectContaining({
       reason: expect.stringContaining('stopped polling'),
@@ -1943,338 +1539,65 @@ describe('handing back a PR the coordinator could not merge', () => {
   });
 });
 
+// The sweep is the only reader of approvals that are waiting on CI, including
+// ones an earlier version queued under the same stored key.
+describe('sweepPendingApprovals', () => {
+  const approval = (overrides = {}) => ({
+    number: 7, headSha: 'a'.repeat(40), contentFingerprint: screenedPullRequestFingerprint(pullRequest(), DIFF),
+    url: 'https://github.com/o/r/pull/7', ciPolicy: 'required', rebaseRequired: false, ticks: 3, ...overrides,
+  });
+  const withApprovals = (...approvedPullRequests) => apps.set(APP.id, { ...APP, issueWatcherState: { approvedPullRequests } });
+  const ledger = () => apps.get(APP.id).issueWatcherState.approvedPullRequests;
 
-describe('scheduled issue intake trust boundary', () => {
-  const externalIssue = { number: 42, state: 'open', title: 'Example bug', body: 'The example button does not save.', user: { login: 'visitor' }, assignees: [] };
-  const replies = () => execGhMock.mock.calls.filter(([args]) => args[0] === 'issue' && args[1] === 'comment');
-  const decision = { issueComments: [{ issueNumber: 42, commentId: 0, action: 'reply', body: 'Please include the expected result and reproduction steps.' }], pullRequests: [] };
+  it('keeps the waiting count while CI runs, then merges the approved head', async () => {
+    withApprovals(approval());
+    installDefaultGhMock({ pr: pullRequest({ statusCheckRollup: [{ status: 'IN_PROGRESS' }] }) });
 
-  it('triages an external issue without comments through the direct no-tools runner and deterministic output', async () => {
-    installDefaultGhMock({ issueRows: [[externalIssue]], issueDetails: { 42: externalIssue } });
-    runUntrustedContentAnalysisMock.mockResolvedValue({ ok: true, value: decision });
-    const result = await runScheduledIssueIntake({ app: APP });
-    expect(result).toEqual({ skip: { reason: 'issue-activity-processed' } });
-    const args = runUntrustedContentAnalysisMock.mock.calls[0][0];
-    expect(args.source).toBe('github-issue');
-    expect(args.prompt).not.toContain(externalIssue.body);
-    expect(JSON.parse(args.content).issueComments).toEqual([expect.objectContaining({ issueNumber: 42, commentId: 0, issueBody: externalIssue.body })]);
-    expect(replies()).toHaveLength(1);
-    expect(execGhMock.mock.calls.some(([args]) => args[0] === 'pr' && args[1] === 'list')).toBe(false);
-    expect(apps.get(APP.id).issueWatcherState.issueSnapshots[42]).toEqual(expect.any(String));
-    // A follow-up comment updates the issue timestamp without changing its body.
-    // The same issue report must not be sent back for another triage pass.
-    runUntrustedContentAnalysisMock.mockClear();
-    await runScheduledIssueIntake({ app: apps.get(APP.id) });
-    expect(runUntrustedContentAnalysisMock).not.toHaveBeenCalled();
+    await sweepPendingApprovals();
+
+    expect(ledger()).toEqual([expect.objectContaining({ number: 7, ticks: 4 })]);
+    expect(mergePrMock).not.toHaveBeenCalled();
+
+    installDefaultGhMock();
+    mergePrMock.mockResolvedValue({ success: true });
+    await sweepPendingApprovals();
+
+    expect(mergePrMock).toHaveBeenCalledWith(APP.repoPath, 7, { expectedHeadSha: 'a'.repeat(40), forgeAccount: null });
+    expect(ledger()).toEqual([]);
   });
 
-  it('routes verified collaborator issue bodies away while retaining outsider comments on them', async () => {
-    const collaboratorIssue = { ...externalIssue, user: { login: 'maintainer' } };
-    installDefaultGhMock({ issueRows: [[collaboratorIssue]], commentRows: [[
-      { id: 99, user: { login: 'visitor' }, body: 'Can you explain the expected behavior?', created_at: '2026-08-30T00:00:00Z' },
-      { id: 100, user: { login: 'maintainer' }, body: 'Trusted follow-up.', created_at: '2026-08-30T00:00:00Z' },
-    ]] });
-    const base = execGhMock.getMockImplementation();
-    execGhMock.mockImplementation((args) => args.includes('repos/o/r/collaborators/maintainer/permission')
-      ? JSON.stringify({ user: { login: 'maintainer' }, permission: 'write' }) : base(args));
-    const input = await buildTaskInput({ app: APP });
-    expect(JSON.parse(input.analysisContent).issueComments).toEqual([expect.objectContaining({ commentId: 99, commentAuthor: 'visitor' })]);
-  });
-
-  it('withholds every action on unavailable analysis, forged IDs, and issue edits after screening', async () => {
-    installDefaultGhMock({ issueRows: [[externalIssue]], issueDetails: { 42: externalIssue } });
-    runUntrustedContentAnalysisMock.mockResolvedValueOnce({ ok: false, code: 'untrusted-content-provider-unavailable' });
-    expect(await runScheduledIssueIntake({ app: APP })).toEqual({ skip: { reason: 'untrusted-content-provider-unavailable' } });
-    expect(replies()).toHaveLength(0);
-
-    runUntrustedContentAnalysisMock.mockResolvedValueOnce({ ok: true, value: { ...decision, issueComments: [{ ...decision.issueComments[0], issueNumber: 43 }] } });
-    expect(await runScheduledIssueIntake({ app: apps.get(APP.id) })).toEqual({ skip: { reason: 'incomplete-issue-response' } });
-    expect(replies()).toHaveLength(0);
-
-    runUntrustedContentAnalysisMock.mockImplementationOnce(async () => {
-      installDefaultGhMock({ issueRows: [[externalIssue]], issueDetails: { 42: { ...externalIssue, body: 'Changed after scan' } } });
-      return { ok: true, value: decision };
+  it('keeps approvals another pass wrote while it was polling', async () => {
+    const replacement = { number: 7, headSha: 'b'.repeat(40) };
+    const peer = { number: 8, headSha: 'c'.repeat(40) };
+    withApprovals(approval());
+    execGhMock.mockImplementation(async () => {
+      withApprovals(replacement, peer);
+      return JSON.stringify(pullRequest({ state: 'CLOSED' }));
     });
-    expect(await runScheduledIssueIntake({ app: apps.get(APP.id) })).toEqual({ skip: { reason: 'issue-response-incomplete' } });
-    expect(replies()).toHaveLength(0);
+
+    await sweepPendingApprovals();
+
+    expect(ledger()).toEqual([replacement, peer]);
   });
 
-  // The jev reply gate. The scorer itself is covered in
-  // `untrustedContent.jev.test.js`; here the gate is doubled so these assertions
-  // are about what the WATCHER does with each verdict.
-  // Mirrors the real gate: a verdict the caller's `accept` refuses is unsettled,
-  // so a local `reply` still lands in `pending` for the chat model.
-  const gateDecides = (value) => jevBatchGateMock.mockImplementationOnce(async ({ items, accept }) => {
-    const choices = { 'issue-comment-reply': value };
-    const taken = accept(choices) ? items : [];
-    return {
-      decided: new Map(taken.map((item) => [item.key, choices])),
-      pending: items.filter((item) => !taken.includes(item)),
-      skipped: [],
-      measure: async () => null,
-    };
+  it('spends no waiting count while the forge is unreachable', async () => {
+    withApprovals(approval());
+    ensureForgeReachableMock.mockResolvedValue({ ok: false, status: 'unreachable' });
+
+    await sweepPendingApprovals();
+
+    expect(ledger()).toEqual([expect.objectContaining({ ticks: 3 })]);
+    expect(execGhMock).not.toHaveBeenCalled();
   });
 
-  it('answers a local none without waking the chat model at all', async () => {
-    installDefaultGhMock({ issueRows: [[externalIssue]], issueDetails: { 42: externalIssue } });
-    gateDecides('none');
-    expect(await runScheduledIssueIntake({ app: APP })).toEqual({ skip: { reason: 'issue-activity-processed' } });
-    // The point of the gate: the overwhelmingly common answer costs no quota.
-    expect(runUntrustedContentAnalysisMock).not.toHaveBeenCalled();
-    expect(replies()).toHaveLength(0);
-  });
+  it('reads no forge for an app with nothing pending, and withdraws a warning left after its PR closed', async () => {
+    await sweepPendingApprovals();
+    expect(getOriginInfoMock).not.toHaveBeenCalled();
 
-  it('still calls the chat model to write the body when the scorer says reply', async () => {
-    installDefaultGhMock({ issueRows: [[externalIssue]], issueDetails: { 42: externalIssue } });
-    gateDecides('reply');
-    runUntrustedContentAnalysisMock.mockResolvedValue({ ok: true, value: decision });
-    expect(await runScheduledIssueIntake({ app: APP })).toEqual({ skip: { reason: 'issue-activity-processed' } });
-    // An entailment head cannot write prose, so a `reply` verdict only decides
-    // that the model is worth waking — the batch still carries the comment.
-    expect(JSON.parse(runUntrustedContentAnalysisMock.mock.calls[0][0].content).issueComments)
-      .toEqual([expect.objectContaining({ issueNumber: 42, commentId: 0 })]);
-    expect(replies()).toHaveLength(1);
-  });
+    getNotificationsMock.mockResolvedValue([{ id: 'closed', type: 'agent_warning', metadata: { appId: APP.id, issueWatcherPrNumber: 7 } }]);
+    installDefaultGhMock({ pr: pullRequest({ state: 'CLOSED' }) });
+    await sweepPendingApprovals();
 
-  it('leaves an unresolvable comment alone under only, instead of recording it as none', async () => {
-    installDefaultGhMock({ issueRows: [[externalIssue]], issueDetails: { 42: externalIssue } });
-    jevBatchGateMock.mockImplementationOnce(async ({ items }) => (
-      { decided: new Map(), pending: [], skipped: items, measure: async () => null }
-    ));
-    await runScheduledIssueIntake({ app: APP });
-    expect(runUntrustedContentAnalysisMock).not.toHaveBeenCalled();
-    expect(replies()).toHaveLength(0);
-    // Recorded as an abstention, not as a handled comment: a skip that read as
-    // `none` would retire the comment permanently on a zero-quota install.
-    const state = apps.get(APP.id).issueWatcherState;
-    expect(state.lastAnalysis).toMatchObject({ jevAbstained: 1 });
-    // And it stays queued, un-ticked, for the next tick to retry. Narrowing the
-    // hook metadata is what keeps it out of `expectedComments`, so the
-    // incomplete-reasoning tick counter never advances on a decision PortOS
-    // deliberately declined to make.
-    expect(state.pendingIssueComments).toEqual([
-      expect.objectContaining({ issueNumber: 42, commentId: 0, ticks: 0 }),
-    ]);
-  });
-});
-
-
-describe('issue intake progress and duplicate suppression', () => {
-  it('keeps a duplicate scheduled run out until the active direct analysis finishes', async () => {
-    const issue = { number: 42, state: 'open', title: 'Example bug', body: 'Reproduction', user: { login: 'visitor' } };
-    installDefaultGhMock({ issueRows: [[issue]], issueDetails: { 42: issue } });
-    let entered;
-    let finish;
-    const analysisStarted = new Promise((resolve) => { entered = resolve; });
-    runUntrustedContentAnalysisMock.mockImplementationOnce(() => {
-      entered();
-      return new Promise((resolve) => { finish = resolve; });
-    });
-    const first = runScheduledIssueIntake({ app: APP });
-    await analysisStarted;
-    expect(await runScheduledIssueIntake({ app: APP })).toEqual({ skip: { reason: 'issue-analysis-in-progress' } });
-    finish({ ok: true, value: { issueComments: [{ issueNumber: 42, commentId: 0, action: 'none', body: '' }], pullRequests: [] } });
-    expect(await first).toEqual({ skip: { reason: 'issue-activity-processed' } });
-    expect(runUntrustedContentAnalysisMock).toHaveBeenCalledTimes(1);
-  });
-
-  it('quarantines a bounded batch so blocked comments cannot starve later activity', async () => {
-    const pending = Array.from({ length: 26 }, (_, index) => ({
-      issueNumber: index + 1, commentId: index + 1,
-      issueTitle: 'Example issue', issueBody: '', commentAuthor: 'visitor',
-      commentBody: index < 25 ? 'withhold this test item' : 'Useful question',
-      claimRequest: false, claimAssignable: false,
-    }));
-    apps.set(APP.id, { ...APP, issueWatcherState: { cursor: '2026-08-29T00:00:00.000Z', pendingIssueComments: pending } });
-    installDefaultGhMock({ pr: null, issueDetails: Object.fromEntries(pending.map((item) => [item.issueNumber, { state: 'open' }])) });
-    runModelAbuseScanMock.mockImplementation(async ({ content }) => ({
-      ok: true, safe: !content.includes('withhold'), code: content.includes('withhold') ? 'security-guard-blocked' : 'security-guard-passed', findings: [],
-    }));
-    expect(await buildTaskInput({ app: apps.get(APP.id) })).toEqual({ skip: { reason: 'model-abuse-content-withheld' } });
-    expect(runModelAbuseScanMock).toHaveBeenCalledTimes(25);
-    expect(apps.get(APP.id).issueWatcherState.pendingIssueComments).toEqual([expect.objectContaining({ commentId: 26 })]);
-    expect(JSON.parse((await buildTaskInput({ app: apps.get(APP.id) })).analysisContent).issueComments).toEqual([expect.objectContaining({ commentId: 26 })]);
-  });
-});
-
-describe('oversized external items cannot wedge the repository', () => {
-  const pendingItem = (index, extra = {}) => ({
-    issueNumber: index, commentId: index,
-    issueTitle: 'Example issue', issueBody: '', commentAuthor: 'visitor',
-    commentBody: 'Useful question', claimRequest: false, claimAssignable: false,
-    ...extra,
-  });
-  const install = (pending, state = {}) => {
-    apps.set(APP.id, { ...APP, issueWatcherState: { cursor: '2026-08-29T00:00:00.000Z', pendingIssueComments: pending, ...state } });
-    installDefaultGhMock({ pr: null, issueDetails: Object.fromEntries(pending.map((item) => [item.issueNumber, { state: 'open' }])) });
-  };
-
-  it.each(['untrusted-content-too-large', 'security-guard-input-too-large'])('withholds only the item the guard refuses with %s', async (code) => {
-    install([pendingItem(1, { commentBody: 'oversized' }), pendingItem(2)]);
-    runModelAbuseScanMock.mockImplementation(async ({ content }) => (content.includes('oversized')
-      ? { ok: false, code }
-      : { ok: true, safe: true, code: 'security-guard-passed', findings: [] }));
-    const input = await buildTaskInput({ app: apps.get(APP.id) });
-    expect(JSON.parse(input.analysisContent).issueComments).toEqual([expect.objectContaining({ commentId: 2 })]);
-    const state = apps.get(APP.id).issueWatcherState;
-    expect(state.pendingIssueComments).toEqual([expect.objectContaining({ commentId: 2 })]);
-    expect(state.modelAbuse.blocked).toEqual([expect.objectContaining({ commentId: 1, code, safe: false })]);
-    expect(state.lastError).toBeNull();
-  });
-
-  it('withholds an item larger than the analysis budget without sending it to a model', async () => {
-    install([pendingItem(1, { commentBody: 'x'.repeat(41_000) }), pendingItem(2)]);
-    runModelAbuseScanMock.mockResolvedValue({ ok: true, safe: true, code: 'security-guard-passed', findings: [] });
-    expect(await buildTaskInput({ app: apps.get(APP.id) })).toEqual({ skip: { reason: 'model-abuse-content-withheld' } });
-    expect(runModelAbuseScanMock).not.toHaveBeenCalled();
-    expect(apps.get(APP.id).issueWatcherState.pendingIssueComments).toEqual([expect.objectContaining({ commentId: 2 })]);
-    const input = await buildTaskInput({ app: apps.get(APP.id) });
-    expect(JSON.parse(input.analysisContent).issueComments).toEqual([expect.objectContaining({ commentId: 2 })]);
-    expect(apps.get(APP.id).issueWatcherState.modelAbuse.blocked).toEqual([expect.objectContaining({ commentId: 1, code: 'issue-context-too-large' })]);
-  });
-
-  it('snapshots a withheld oversized issue body so an unedited issue is not re-enqueued', async () => {
-    install([pendingItem(7, { commentId: 0, issueBody: 'oversized', commentBody: '' })]);
-    runModelAbuseScanMock.mockResolvedValue({ ok: false, code: 'untrusted-content-too-large' });
-    expect(await buildTaskInput({ app: apps.get(APP.id) })).toEqual({ skip: { reason: 'model-abuse-content-withheld' } });
-    const state = apps.get(APP.id).issueWatcherState;
-    expect(state.pendingIssueComments).toEqual([]);
-    expect(state.issueSnapshots[7]).toEqual(expect.any(String));
-  });
-
-  it('still fails the whole batch closed on a genuine guard outage', async () => {
-    install([pendingItem(1), pendingItem(2)]);
-    runModelAbuseScanMock.mockResolvedValue({ ok: false, code: 'security-guard-unavailable' });
-    expect(await buildTaskInput({ app: apps.get(APP.id) })).toEqual({ skip: { reason: 'model-abuse-guard-unavailable' } });
-    expect(apps.get(APP.id).issueWatcherState.pendingIssueComments).toHaveLength(2);
-    expect(apps.get(APP.id).issueWatcherState.lastError).toBe('security-guard-unavailable');
-  });
-});
-
-describe('external issue triage, rejection, and trusted contributors', () => {
-  const proposal = {
-    number: 77,
-    state: 'open',
-    title: 'Add third-party runtime',
-    body: 'Proposing a new local runtime option for Apple Silicon.',
-    user: { login: 'vendor-dev' },
-    assignees: [],
-    html_url: 'https://github.com/o/r/issues/77',
-  };
-
-  beforeEach(() => {
-    addCosTaskMock.mockReset();
-  });
-
-  it('stamps triage, assigns maintainer, and queues a fenced evaluation task for triage-evaluate', async () => {
-    installDefaultGhMock({ issueRows: [[proposal]], issueDetails: { 77: proposal } });
-    addCosTaskMock.mockResolvedValueOnce({ id: 'cos-triage-77' });
-    runUntrustedContentAnalysisMock.mockResolvedValueOnce({
-      ok: true,
-      value: {
-        issueComments: [{ issueNumber: 77, commentId: 0, action: 'triage-evaluate', body: 'Thanks — queued for maintainer review.' }],
-        pullRequests: [],
-      },
-    });
-    expect(await runScheduledIssueIntake({ app: APP })).toEqual({ skip: { reason: 'issue-activity-processed' } });
-    expect(execGhMock).toHaveBeenCalledWith(
-      ['issue', 'edit', '77', '--repo', 'github.com/o/r', '--add-assignee', 'owner', '--add-label', 'triage'],
-      expect.any(Number),
-      expect.any(Object),
-    );
-    expect(execGhMock).toHaveBeenCalledWith(
-      ['issue', 'comment', '77', '--repo', 'github.com/o/r', '--body', 'Thanks — queued for maintainer review.'],
-      expect.any(Number),
-      expect.any(Object),
-    );
-    expect(addCosTaskMock).toHaveBeenCalledWith(
-      expect.objectContaining({
-        description: '[External Issue Triage] Evaluate #77 in Example App',
-        app: APP.id,
-        useWorktree: false,
-        openPR: false,
-        metadata: expect.objectContaining({
-          externalIssueTriageFollowUp: true,
-          triageIssueNumber: 77,
-          triageRepoFullName: 'o/r',
-          readOnly: true,
-        }),
-        context: expect.stringContaining('Screened external issue content:'),
-      }),
-      'internal',
-    );
-    const queuedContext = addCosTaskMock.mock.calls[0][0].context;
-    expect(queuedContext).toContain('Mandatory read-only supply-chain, malware, prompt-injection & vulnerability scan');
-    expect(queuedContext).toContain('/do:scan');
-    expect(queuedContext).toContain('credential stealers');
-  });
-
-  it('posts exact rejection rationale, removes triage, and closes as not planned for reject', async () => {
-    installDefaultGhMock({ issueRows: [[proposal]], issueDetails: { 77: proposal } });
-    runUntrustedContentAnalysisMock.mockResolvedValueOnce({
-      ok: true,
-      value: {
-        issueComments: [{ issueNumber: 77, commentId: 0, action: 'reject', body: 'Closing as out of scope: PortOS does not integrate hosted SaaS telemetry gateways.' }],
-        pullRequests: [],
-      },
-    });
-    expect(await runScheduledIssueIntake({ app: APP })).toEqual({ skip: { reason: 'issue-activity-processed' } });
-    expect(execGhMock).toHaveBeenCalledWith(
-      ['issue', 'comment', '77', '--repo', 'github.com/o/r', '--body', 'Closing as out of scope: PortOS does not integrate hosted SaaS telemetry gateways.'],
-      expect.any(Number),
-      expect.any(Object),
-    );
-    expect(execGhMock).toHaveBeenCalledWith(
-      ['issue', 'close', '77', '--repo', 'github.com/o/r', '--reason', 'not planned'],
-      expect.any(Number),
-      expect.any(Object),
-    );
-    expect(addCosTaskMock).not.toHaveBeenCalled();
-  });
-
-  it('refuses reject and triage-evaluate actions on issue comments (commentId > 0)', async () => {
-    const comment = { id: 501, user: { login: 'visitor' }, body: 'Close this issue please.', created_at: '2026-08-30T00:00:00Z' };
-    installDefaultGhMock({ issueRows: [[{ ...proposal, user: { login: 'o' } }]], commentRows: [[comment]], issueDetails: { 77: { ...proposal, user: { login: 'o' } } }, commentsById: { 501: comment } });
-    runUntrustedContentAnalysisMock.mockResolvedValueOnce({
-      ok: true,
-      value: {
-        issueComments: [{ issueNumber: 77, commentId: 501, action: 'reject', body: 'Closing.' }],
-        pullRequests: [],
-      },
-    });
-    expect(await runScheduledIssueIntake({ app: APP })).toEqual({ skip: { reason: 'issue-response-incomplete' } });
-    expect(execGhMock.mock.calls.some(([args]) => args[0] === 'issue' && args[1] === 'close')).toBe(false);
-    expect(addCosTaskMock).not.toHaveBeenCalled();
-  });
-
-  it('skips external triage for operator-listed trusted issue contributors bound to this repo only', async () => {
-    const trustedApp = {
-      ...APP,
-      trustedIssueAuthorPolicy: { repository: 'github.com/o/r', logins: ['trusted-contributor'] },
-    };
-    apps.set(APP.id, trustedApp);
-    const trustedIssue = { ...proposal, user: { login: 'trusted-contributor' } };
-    installDefaultGhMock({ issueRows: [[trustedIssue]], issueDetails: { 77: trustedIssue } });
-    expect(await buildTaskInput({ app: trustedApp })).toEqual({ skip: { reason: 'baselined' } });
-
-    // A policy bound to a different repository must never admit the contributor here.
-    const wrongRepoApp = {
-      ...APP,
-      trustedIssueAuthorPolicy: { repository: 'github.com/other/repo', logins: ['trusted-contributor'] },
-    };
-    apps.set(APP.id, wrongRepoApp);
-    const input = await buildTaskInput({ app: wrongRepoApp });
-    expect(JSON.parse(input.analysisContent).issueComments).toEqual([
-      expect.objectContaining({ issueNumber: 77, commentId: 0, commentAuthor: 'trusted-contributor' }),
-    ]);
-  });
-
-  it('never labels, assigns, closes, or queues triage when Abuse Guard withholds an external issue', async () => {
-    installDefaultGhMock({ issueRows: [[proposal]], issueDetails: { 77: proposal } });
-    runModelAbuseScanMock.mockResolvedValueOnce({ ok: true, safe: false, code: 'security-guard-blocked', findings: [{ severity: 'blocking', category: 'prompt-injection' }] });
-    expect(await runScheduledIssueIntake({ app: APP })).toEqual({ skip: { reason: 'model-abuse-content-withheld' } });
-    expect(execGhMock.mock.calls.some(([args]) => args[0] === 'issue' && ['edit', 'comment', 'close'].includes(args[1]))).toBe(false);
-    expect(addCosTaskMock).not.toHaveBeenCalled();
-    expect(runUntrustedContentAnalysisMock).not.toHaveBeenCalled();
+    expect(removeNotificationMock).toHaveBeenCalledWith('closed');
   });
 });

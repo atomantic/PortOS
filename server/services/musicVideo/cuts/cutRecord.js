@@ -1,13 +1,17 @@
 /** What a Music Video cut keeps from a project, and the project record a restore of it makes (pure). */
 import { assertMusicVideoMediaSelections } from '../../../lib/musicVideo/musicVideoMediaPolicy.js';
+import { sameSongSource, SONG_SOURCE_FIELDS } from '../../../lib/musicVideo/musicVideoSongSource.js';
 import { applyProjectPatch } from '../projects/projectRecordLogic.js';
 import { shotsLeaveBoard } from '../projects/projectRestore.js';
 import { touchProjectRecord } from '../projects/projectRecordUpdate.js';
 import { ensureSceneTakes, TAKE_SLOT } from '../takes.js';
 
-const SONG_FIELDS = ['trackId', 'uploadedAudioFilename'];
+// What was made from the song a cut plays, put back with it so a hand-set tempo, the section names and the vocal stem
+// survive a change of song. `audioTimingRevisions` is what the approvals and lip-sync takes were checked against.
+const SONG_STATE_FIELDS = ['audioAnalysis', 'midiTranscription', 'vocalStemFilename', 'vocalStemMasterFilename', 'vocalStemDerived',
+  'performanceConditioningSource', 'audioTimingRevisions'];
 // `lyricMarkers` point into `lyricCues`, and `lyricTimingMasterFilename` names the file those cues were timed on.
-const EDIT_FIELDS = [...SONG_FIELDS, 'audioLayers', 'soundBed', 'lyricCues', 'lyricMarkers', 'lyricTimingMasterFilename',
+const EDIT_FIELDS = [...SONG_SOURCE_FIELDS, 'audioLayers', 'soundBed', 'lyricCues', 'lyricMarkers', 'lyricTimingMasterFilename',
   'phrases', 'composition', 'filmLook', 'renderHistoryId'];
 // The basis names the timing `draft.timingStatus` was verified on; it matches only that timing again.
 const REVIEW_FIELDS = ['draft', 'alignmentBasis'];
@@ -19,10 +23,11 @@ const putBack = (target, source, keys) => ({ ...Object.fromEntries(Object.entrie
 
 const settled = (revision) => (revision?.status === 'selected' ? revision : null);
 
-/** The edit of `project` a cut stores: no takes, approvals, analysis or history. */
+/** The edit of `project` a cut stores: no takes, approvals or history. */
 export function cutDataOf(project) {
   return structuredClone({
-    ...pick(project, EDIT_FIELDS),
+    ...pick(project, [...EDIT_FIELDS, ...SONG_STATE_FIELDS]),
+    audioTimingRevisions: project.audioTimingRevisions ?? [],
     scenes: (project.scenes || []).map(({ takes: _takes, lastFailure: _lastFailure, ...shot }) => shot),
     productionReview: pick(project.productionReview, REVIEW_FIELDS),
     // The song's own style and the song change these shots were re-timed for. Candidates still being chosen are not part of an edit.
@@ -30,8 +35,6 @@ export function cutDataOf(project) {
     songRevision: settled(project.songRevision),
   });
 }
-
-export const cutChangesSong = (project, data) => SONG_FIELDS.some((key) => (data[key] ?? null) !== (project[key] ?? null));
 
 // A shot keeps every take it has now, plus one for each selection it no longer lists.
 function restoreShot(shot, current, now) {
@@ -61,6 +64,13 @@ function restoreSongRevision(project, saved) {
   };
 }
 
+// The project on the cut's song. A cut from before it kept what was made from its song leaves that to be made again.
+function onCutSong(project, data) {
+  const base = applyProjectPatch(project, { ...Object.fromEntries(SONG_SOURCE_FIELDS.map((key) => [key, data[key] ?? null])), soundBed: data.soundBed ?? null });
+  if (!data.audioTimingRevisions) return base;
+  return { ...putBack(base, data, SONG_STATE_FIELDS), ...(data.audioAnalysis ? { status: project.status === 'draft' ? 'analyzed' : project.status } : {}) };
+}
+
 function restoredStatus(project, base, renderHistoryId, songChanged) {
   if (renderHistoryId) return songChanged || renderHistoryId !== project.renderHistoryId ? 'complete' : base.status;
   if (base.status !== 'complete') return base.status;
@@ -73,10 +83,8 @@ function restoredStatus(project, base, renderHistoryId, songChanged) {
  */
 export function restoreCutRecord(project, data, { renderDependencies = null, now = new Date().toISOString() } = {}) {
   // Another song drops everything made from the current one first; the cut's own timing then goes on top.
-  const songChanged = cutChangesSong(project, data);
-  const base = songChanged
-    ? applyProjectPatch(project, { ...Object.fromEntries(SONG_FIELDS.map((key) => [key, data[key] ?? null])), soundBed: data.soundBed ?? null })
-    : project;
+  const songChanged = !sameSongSource(project, data);
+  const base = songChanged ? onCutSong(project, data) : project;
   const shots = new Map((project.scenes || []).map((scene) => [scene.sceneId, scene]));
   const scenes = data.scenes.map((shot) => restoreShot(shot, shots.get(shot.sceneId), now));
   const next = touchProjectRecord(putBack(base, data, EDIT_FIELDS), structuredClone({

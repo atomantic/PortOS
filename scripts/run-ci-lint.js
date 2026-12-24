@@ -31,6 +31,7 @@ export const LINT_MODES = ['files', 'full'];
 // the GritQL plugins still reject known-bad code, so a rule edit that silently
 // stops biting fails here and in pregate, not only in CI.
 export const RUNTIME_LINT_FIXTURE = 'scripts/fixtures/biome/runtime-lint.mjs';
+export const UI_COPY_CHECK = 'scripts/check-ui-copy.js';
 
 /** Narrow a repo-wide changed-file list to the client sources Biome lints. */
 export function selectClientFiles(repoFiles) {
@@ -126,7 +127,10 @@ async function main() {
   const lintServer = fullServerTree || serverFiles.length > 0;
   const lintShared = fullServerTree || sharedFiles.length > 0;
   const lintRuntimeFixtures = fullServerTree || repoFiles.includes(RUNTIME_LINT_FIXTURE);
-  if (!lintClient && !lintServer && !lintShared && !lintRuntimeFixtures) {
+  const uiCopyFiles = repoFiles.filter((file) => /^client\/src\/.*\.jsx$/i.test(file) && !/\.test\.jsx$/i.test(file));
+  const checkUiCopyFull = mode === 'full' || repoFiles.includes(UI_COPY_CHECK);
+  const checkUiCopy = checkUiCopyFull || uiCopyFiles.length > 0;
+  if (!lintClient && !lintServer && !lintShared && !lintRuntimeFixtures && !checkUiCopy) {
     console.log('No changed client, server, scripts, lib, autofixer, or browser JavaScript files require linting.');
     process.exit(0);
   }
@@ -167,6 +171,14 @@ async function main() {
     checks.push({
       heading: 'Running runtime lint fixtures.',
       result: runNode(['--test', RUNTIME_LINT_FIXTURE], repoRoot),
+    });
+  }
+
+  if (checkUiCopy) {
+    const args = checkUiCopyFull ? [UI_COPY_CHECK] : [UI_COPY_CHECK, ...uiCopyFiles];
+    checks.push({
+      heading: 'Running UI copy check.',
+      result: runNode(args, repoRoot),
     });
   }
 

@@ -187,11 +187,13 @@ async function bootDaemon(state) {
   // fires roughly once per restart, so a green merge-only PR opened while PortOS
   // runs would sit at `ticks: 0` forever (#3630). This timer is the cadence
   // `MAX_PENDING_MERGE_TICKS` is documented against, and it is deliberately NOT
-  // coupled to the `pr-watcher` task type — a disabled watcher must not strand
-  // queued merges. Same autonomy gate as the evaluateTasks call site: merging
-  // writes to a default branch, so it only runs when the user has CoS auto-run
-  // set to `execute` and the daemon is not paused.
-  // The handoff follow-up poll (prWatcher.followUpHandoffReceipt) shares the
+  // coupled to any scheduled task — a disabled task must not strand queued
+  // merges. Same autonomy gate as the evaluateTasks call site: merging writes to
+  // a default branch, so it only runs when the user has CoS auto-run set to
+  // `execute` and the daemon is not paused.
+  // The reviewer's approvals still waiting on CI drain here too, one
+  // `MAX_PENDING_APPROVAL_TICKS` tick per interval.
+  // The handoff follow-up poll (mergeQueue.followUpHandoffReceipt) shares the
   // gate and is cancelled with the daemon.
   // Existing retirement journals must recover even when branch-reconcile is
   // disabled or every agent slot is occupied. The service reuses its exact cut;
@@ -208,7 +210,7 @@ async function bootDaemon(state) {
     },
     metadata: { description: 'Resume runtime verification after a verified boot' },
   });
-  const { PENDING_MERGE_SWEEP_INTERVAL_MS, setHandoffFollowUpGate } = await import('../prWatcher.js');
+  const { PENDING_MERGE_SWEEP_INTERVAL_MS, setHandoffFollowUpGate } = await import('../mergeQueue.js');
   setHandoffFollowUpGate(pendingMergeSweepBlocked);
   scheduleEvent({
     id: 'cos-pending-merge-sweep',
@@ -216,19 +218,21 @@ async function bootDaemon(state) {
     intervalMs: PENDING_MERGE_SWEEP_INTERVAL_MS,
     handler: async () => {
       if (await pendingMergeSweepBlocked()) return;
-      const prWatcher = await import('../prWatcher.js');
-      const sweep = await prWatcher.sweepPendingMergePrs().catch((err) => {
+      const mergeQueue = await import('../mergeQueue.js');
+      const sweep = await mergeQueue.sweepPendingMergePrs().catch((err) => {
         console.warn(`⚠️ sweepPendingMergePrs failed: ${err?.message || err}`);
         return null;
       });
       if (sweep && (sweep.merged || sweep.escalated || sweep.timedOut)) {
         emitLog('info', `🤖 Pending merges: ${sweep.merged} merged, ${sweep.escalated} escalated, ${sweep.timedOut} timed out`);
       }
+      const { sweepPendingApprovals } = await import('../prReviewer/approvalSweep.js');
+      await sweepPendingApprovals().catch(err => console.warn(`⚠️ Pending review approval sweep failed: ${err.message}`));
       // A pull request can also merge elsewhere, by hand or by the forge.
       await resumeDeferredCompletions({ mergedOnly: true })
         .catch(err => console.warn(`⚠️ Completion cleanup after a merge deferred: ${err.message}`));
     },
-    metadata: { description: 'CoS pending merge-only PR drain' }
+    metadata: { description: 'CoS pending merge-only PR and approved review drain' }
   });
 
   // Register autonomous job schedules (individual timers per job)
@@ -324,7 +328,7 @@ async function teardownDaemon() {
   cancelEvent('cos-runtime-verification');
   cancelEvent('cos-pending-merge-sweep');
   cancelEvent('cos-post-startup-queue');
-  (await import('../prWatcher.js')).cancelHandoffFollowUps();
+  (await import('../mergeQueue.js')).cancelHandoffFollowUps();
   await unregisterJobSchedules();
 
   await withStateLock(async () => {

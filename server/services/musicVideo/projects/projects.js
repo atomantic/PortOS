@@ -187,6 +187,7 @@ export async function listProjectIds(options = {}) {
 import { getTrack } from '../../tracks/index.js';
 import { parseLyricCues } from '../timedText.js';
 import { setSceneLastFailure, appendSceneTakes as appendTakes, appendTakesAcrossScenes as appendTakesAcross, selectSceneTake as selectTake, attachTrimmedClipTake as attachTrimmedClip } from '../takes.js';
+import { SONG_SOURCE_FIELDS } from '../../../lib/musicVideo/musicVideoSongSource.js';
 
 async function seedVideoSettingsDefaults(input) {
   const videoSettings = input.videoSettings || {};
@@ -362,7 +363,7 @@ export async function updateProject(id, patch) {
     const next = await backend.updateProject(id, projectPatch);
     emitRecordUpdated('musicVideoProject', id);
     // The render listener compares its job's revision with the row's itself.
-    if ('trackId' in projectPatch || 'uploadedAudioFilename' in projectPatch) announceAudioChange(id, next);
+    if (SONG_SOURCE_FIELDS.some((key) => key in projectPatch)) announceAudioChange(id, next);
     return nameReferences(await withCatalogDescriptions(next), { castChanged: directCastChanged, referencesChanged: directReferencesChanged });
   }
   const { applyProjectPatch } = await import('./projectsLogic.js');

@@ -58,7 +58,7 @@ export default function QueueInvestigationButton({ task: { label, ...task }, cla
       title={queueResult === 'queued'
         ? 'Queued — track it in Agent Ops'
         : queueResult === 'duplicate'
-          ? 'A CoS task for this failure already exists — see Agent Ops'
+          ? 'An Agent Ops task for this failure already exists — see Agent Ops'
           : 'Queue a PortOS agent task to investigate this failure'}
       className={`port-btn port-btn-primary flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium disabled:opacity-50 ${className}`}
     >

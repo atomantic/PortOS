@@ -1,7 +1,8 @@
 /**
  * Postgres-backed proof that erasing Timeline events also removes them from the
  * Activity Digest in the Brain Daily Log (#26075): through the HTTP erase route,
- * and through an iMessage purge that deletes inside a transaction.
+ * and through an iMessage purge that deletes inside a transaction. The same erase
+ * cleans the memory copy of the day, its history, and what Ask cited (#26184).
  *
  * `*.db.test.js` → runs ONLY via `npm run test:db` against `portos_test`.
  * Placeholder data with a per-run nonce; the Daily Log is in a temp data root.
@@ -17,6 +18,11 @@ import { errorMiddleware } from '../lib/errorHandler.js';
 import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../lib/mockPathsDataRoot.js';
 import { request } from '../lib/testHelper.js';
 
+vi.stubEnv('MEMORY_BACKEND', 'postgres');
+vi.mock('./memory/memoryEmbeddings.js', () => ({
+  generateMemoryEmbedding: vi.fn(async () => null),
+  getActiveEmbeddingModel: vi.fn(async () => 'nomic-embed-text'),
+}));
 vi.mock('../lib/fileUtils.js', async (original) => {
   const dataRoot = () => lazyTempDataRoot('activity-digest-erase-db-');
   return makePathsProxy(await original(), {
@@ -28,12 +34,16 @@ vi.mock('../lib/fileUtils.js', async (original) => {
 vi.mock('./userTimezone.js', async (original) => ({ ...await original(), getUserTimezone: async () => 'America/Los_Angeles' }));
 afterAll(cleanupTempDataRoots);
 
+import { askSourceId } from '../lib/askConversationIds.js';
 import { PATHS } from '../lib/fileUtils.js';
 import timelineRoutes from '../routes/timeline.js';
 import { runDigestForDate } from './activityDigest.js';
+import { appendTurn, createConversation, getConversation, setPromoted } from './askConversations.js';
 import * as journal from './brain/brainJournal.js';
+import { bridgeKey, syncBrainRecord } from './brain/brainMemoryBridge.js';
 import * as humanActivity from './humanActivity.js';
 import { encodeChatKey, purgeConversation } from './imessageManage.js';
+import { generateMemoryEmbedding } from './memory/memoryEmbeddings.js';
 
 let dbReady = false;
 let skipReason = '';
@@ -58,6 +68,7 @@ const EMPTIED_DAY = '2018-03-05';
 const UNDRAFTED_DAY = '2018-03-06';
 const UNTOUCHED_DAY = '2018-03-07';
 const PURGE_DAY = '2018-03-08';
+const CITED_DAY = '2018-03-09';
 
 afterAll(async () => {
   if (!dbReady) return;
@@ -66,6 +77,9 @@ afterAll(async () => {
     [[ERASED, KEPT], CHAT],
   ).catch(() => {});
   await query('DELETE FROM human_activity_sync_floors WHERE source = $1', [ERASED]).catch(() => {});
+  const link = bridgeKey('journals', CITED_DAY);
+  await query('DELETE FROM memories WHERE id IN (SELECT memory_id FROM brain_memory_links WHERE bridge_key = $1)', [link]).catch(() => {});
+  await query('DELETE FROM brain_memory_links WHERE bridge_key = $1', [link]).catch(() => {});
   await close();
 });
 
@@ -121,6 +135,53 @@ describe.skipIf(!runDb)('Activity Digest after an erase (#26075, #26116)', () =>
     expect((await journal.getJournal(EMPTIED_DAY)).content).toBe('My own note');
     expect(await journal.getJournal(UNDRAFTED_DAY)).toEqual(undrafted);
     expect(await journal.getJournal(UNTOUCHED_DAY)).toEqual(untouched);
+  });
+
+  it('takes the erased text out of the memory copy, its history and saved Ask conversations (#26184)', async () => {
+    // Watched videos, because a calendar event never reaches the memory copy.
+    const watched = (source, title) => ({
+      source, kind: 'media.watch', happenedAt: eveningOf(CITED_DAY), dedupeKey: `${nonce}:${source}:watch`, title,
+    });
+    await humanActivity.recordEvents([watched(ERASED, 'Private film'), watched(KEPT, 'Public lecture')]);
+    await journal.setJournalContent(CITED_DAY, 'My first note');
+    const syncCopy = async () => syncBrainRecord('journals', await journal.getJournal(CITED_DAY));
+    await runDigestForDate(CITED_DAY);
+    const memoryId = await syncCopy();
+    // The user changes the entry, so the digest is in the memory and could be in an earlier version.
+    const drafted = await journal.getJournal(CITED_DAY);
+    expect(drafted.content).toContain('Private film');
+    await journal.setJournalContent(CITED_DAY, drafted.content.replace('My first note', 'My second note'));
+    expect(await syncCopy()).toBe(memoryId);
+    const memoryRow = async () => (await query('SELECT content, summary FROM memories WHERE id = $1', [memoryId])).rows[0];
+    const versions = async () => (await query(
+      'SELECT content, summary FROM memory_versions WHERE memory_id = $1 ORDER BY version', [memoryId])).rows;
+    expect((await memoryRow()).content).toContain('Private film');
+
+    const cited = { id: askSourceId('memory', memoryId), kind: 'memory', title: 'Private film', snippet: 'Private film' };
+    const other = { id: askSourceId('goal', 'example'), kind: 'goal', title: 'Example goal', snippet: 'Example snippet' };
+    const conversations = [];
+    for (const pinned of [true, false]) {
+      const { id } = await createConversation({ title: 'Example question' });
+      await appendTurn(id, { role: 'assistant', content: 'Example answer', sources: [cited, other] });
+      if (pinned) await setPromoted(id, true);
+      conversations.push(id);
+    }
+    generateMemoryEmbedding.mockClear();
+
+    expect((await request(app).delete(`/api/timeline/events?source=${ERASED}`)).status).toBe(200);
+
+    const copy = await memoryRow();
+    expect(copy.content).toContain('My second note');
+    expect(copy.content).toContain('Public lecture');
+    expect(JSON.stringify([copy, await versions()])).not.toContain('Private film');
+    expect((await versions()).map((version) => version.content)).toEqual(
+      ['first', 'second'].map((nth) => `Daily Log — ${CITED_DAY}\nMy ${nth} note`));
+    expect(generateMemoryEmbedding).not.toHaveBeenCalled();
+    for (const id of conversations) {
+      const [blanked, kept] = (await getConversation(id)).turns.at(-1).sources;
+      expect(blanked).toMatchObject({ id: cited.id, title: '', snippet: '' });
+      expect(kept).toMatchObject(other);
+    }
   });
 
   it('an iMessage purge refreshes the digest from the committed Timeline', async () => {

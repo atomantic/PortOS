@@ -1,4 +1,4 @@
-/** Resolve the configured GitHub identity and perform issue-watcher forge reads and writes. */
+/** Resolve the configured GitHub identity and perform the PR reviewer's forge reads and writes. */
 import { safeJSONParse } from '../../lib/fileUtils.js';
 import { readPullRequestDiff } from '../../lib/github/ghRawOutput.js';
 import { getOriginInfo } from '../../lib/gitRemote.js';
@@ -10,18 +10,11 @@ import { trimTo } from '../../lib/textUtils.js';
 
 const GH_TIMEOUT_MS = 60_000;
 
-export const fullText = (value) => typeof value === 'string' ? value : '';
-
 export const sameLogin = (a, b) => Boolean(a && b) && String(a).toLowerCase() === String(b).toLowerCase();
 
 // GitHub reports issue state as `open`/`closed`; normalize once so every caller
 // that gates on "still actionable" agrees, including on a missing state field.
 export const isOpenIssue = (issue) => String(issue?.state || '').toLowerCase() === 'open';
-
-function flattenPages(value) {
-  if (!Array.isArray(value)) return null;
-  return value.length > 0 && value.every(Array.isArray) ? value.flat() : value;
-}
 
 function ghOptions(ctx, input = null) {
   return { cwd: ctx.cwd, env: ctx.env, input };
@@ -52,7 +45,7 @@ export async function resolveContext(app) {
   if (!repoSpec || !host || !origin?.fullName) return null;
   const forge = await resolveForgeForRepo(app.repoPath, { forgeAccount: app.forgeAccount || null }).catch(() => null);
   if (!forge || forge.cli !== 'gh') return null;
-  const reachable = await ensureForgeReachable('issue-watcher', { hostname: host, env: forge.env });
+  const reachable = await ensureForgeReachable('pr-reviewer', { hostname: host, env: forge.env });
   if (!reachable.ok) return null;
   return {
     cwd: app.repoPath,
@@ -61,22 +54,6 @@ export async function resolveContext(app) {
     repoSpec,
     repoFullName: origin.fullName,
   };
-}
-
-export async function listPaginated(ctx, endpoint, fields = []) {
-  const parsed = await runJson(apiArgs(ctx, endpoint, { paginate: true, fields }), ctx);
-  return flattenPages(parsed);
-}
-
-export async function getRepositoryIdentity(ctx) {
-  const repo = await runJson(apiArgs(ctx, `repos/${ctx.repoFullName}`), ctx);
-  if (!repo?.owner?.login) return null;
-  let ownerLogin = repo.owner.login;
-  if (String(repo.owner.type).toLowerCase() === 'organization') {
-    const viewer = await runJson(apiArgs(ctx, 'user'), ctx);
-    ownerLogin = viewer?.login || null;
-  }
-  return ownerLogin ? { ownerLogin } : null;
 }
 
 export async function readPullRequest(ctx, number) {
@@ -101,44 +78,12 @@ export async function readBehindBy(ctx, pr) {
   return Number.isInteger(compare?.behind_by) ? compare.behind_by : null;
 }
 
-export async function postIssueReply(ctx, decision) {
-  return runGh([
-    'issue', 'comment', String(decision.issueNumber), '--repo', ctx.repoSpec, '--body', trimTo(decision.body, 5_000),
-  ], ctx).then(() => true).catch((err) => {
-    console.error(`❌ issue-watcher: issue reply failed for #${decision.issueNumber}: ${err.message}`);
-    return false;
-  });
-}
-
-export async function readCurrentIssueComment(ctx, item) {
-  const [issue, comment] = await Promise.all([
-    runJson(apiArgs(ctx, `repos/${ctx.repoFullName}/issues/${item.issueNumber}`), ctx),
-    item.commentId === 0 ? null : runJson(apiArgs(ctx, `repos/${ctx.repoFullName}/issues/comments/${item.commentId}`), ctx),
-  ]);
-  if (!isOpenIssue(issue)) return null;
-  if (item.commentId === 0) return {
-    ...item, issueTitle: fullText(issue.title), issueBody: fullText(issue.body),
-    issueAssignees: Array.isArray(issue.assignees) ? issue.assignees : [],
-    commentAuthor: issue.user?.login || item.commentAuthor, commentBody: '',
-  };
-  if (!comment || comment.id !== item.commentId) return null;
-  return {
-    ...item,
-    issueTitle: fullText(issue.title),
-    issueBody: fullText(issue.body),
-    issueAssignees: Array.isArray(issue.assignees) ? issue.assignees : [],
-    commentBody: fullText(comment.body),
-    commentAuthor: comment.user?.login || item.commentAuthor,
-    commentUrl: comment.html_url || item.commentUrl || null,
-  };
-}
-
 export async function submitReview(ctx, number, headSha, { body, event, comments = [] }) {
   const input = JSON.stringify({ commit_id: headSha, body: trimTo(body, MAX_REVIEW_BODY_CHARS), event, comments });
   return runGh([...apiArgs(ctx, `repos/${ctx.repoFullName}/pulls/${number}/reviews`, { method: 'POST' }), '--input', '-'], ctx, input)
     .then(() => true)
     .catch((err) => {
-      console.error(`❌ issue-watcher: review submit failed for PR #${number} (${event}): ${err.message}`);
+      console.error(`❌ pr-reviewer: review submit failed for PR #${number} (${event}): ${err.message}`);
       return false;
     });
 }
@@ -147,7 +92,7 @@ export async function postReviewFallback(ctx, number, body) {
   return runGh(['pr', 'comment', String(number), '--repo', ctx.repoSpec, '--body', trimTo(body, MAX_REVIEW_BODY_CHARS)], ctx)
     .then(() => true)
     .catch((err) => {
-      console.error(`❌ issue-watcher: review comment failed for PR #${number}: ${err.message}`);
+      console.error(`❌ pr-reviewer: review comment failed for PR #${number}: ${err.message}`);
       return false;
     });
 }
@@ -157,7 +102,7 @@ export async function updatePullRequestBranch(ctx, number, headSha) {
   return runGh([...apiArgs(ctx, `repos/${ctx.repoFullName}/pulls/${number}/update-branch`, { method: 'PUT' }), '--input', '-'], ctx, input)
     .then(() => true)
     .catch((err) => {
-      console.error(`❌ issue-watcher: update-branch failed for PR #${number}: ${err.message}`);
+      console.error(`❌ pr-reviewer: update-branch failed for PR #${number}: ${err.message}`);
       return false;
     });
 }

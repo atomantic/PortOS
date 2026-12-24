@@ -18,13 +18,14 @@ import { planPerformanceRepair } from '../../lib/musicVideo/musicVideoShotTiming
 import { writeLocalImageSidecarIfMissing } from '../imageGen/imageRecords.js';
 import { getProject, mutateProjectRecord } from './projects/projects.js';
 import { startRevisionOnProject } from './revision.js';
+import { songTakeRef } from '../../lib/musicVideo/musicVideoSongSource.js';
 
 const refuse = (message, code = 'PERFORMANCE_REPAIR_REVIEW_NEEDED') => new ServerError(message, { status: 409, code });
 const basis = (project) => {
   // Readers derive dependency status; older persisted rows need not store it.
   // Compare the same projection on both sides of the frame-preparation race.
   const current = presentMusicVideoDependencies(project);
-  return canonicalSnapshotChecksum({ trackId: current.trackId, uploadedAudioFilename: current.uploadedAudioFilename,
+  return canonicalSnapshotChecksum({ trackId: current.trackId, ...songTakeRef(current), uploadedAudioFilename: current.uploadedAudioFilename,
     performanceConditioningSource: current.performanceConditioningSource, vocalStemFilename: current.vocalStemFilename,
     scenes: current.scenes, videoSettings: current.videoSettings, lyricCues: current.lyricCues,
     composition: current.composition, autoReviews: current.autoReviews, productionRuns: current.productionRuns, revisions: current.revisions });

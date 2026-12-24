@@ -180,8 +180,8 @@ export function titleMarksEpic(title) {
 
 /**
  * The claim marker: 'this issue is claimed and being worked'. Written by every
- * flow that takes ownership of an issue — a CoS claim, and the issue-watcher's
- * deterministic volunteer assignment — and read as a hard skip by the claim
+ * flow that takes ownership of an issue — a CoS claim and a volunteer
+ * assignment — and read as a hard skip by the claim
  * queue (`perpetualWork.js#NON_ACTIONABLE_ISSUE_LABELS`) and by the zombie scan
  * in `issueReconcile.js`. One spelling here so an assigning flow and a
  * releasing flow can never drift apart.
@@ -190,9 +190,9 @@ export const IN_PROGRESS_LABEL = 'in-progress';
 
 /**
  * External-issue intake marker: 'untrusted external issue awaiting maintainer
- * scope/alignment/usefulness triage'. Stamped by issue-watcher when an external
- * issue clears Abuse Guard and enters triage, and read as a hard skip by the
- * claim queue (`perpetualWork.js#NON_ACTIONABLE_ISSUE_LABELS`).
+ * scope/alignment/usefulness triage'. No automation stamps it; an issue carrying
+ * it is read as a hard skip by the claim queue
+ * (`perpetualWork.js#NON_ACTIONABLE_ISSUE_LABELS`).
  */
 export const TRIAGE_LABEL = 'triage';
 
@@ -499,10 +499,8 @@ export function formatContributorLabelReleaseCommands(issueRef, { cli = 'gh' } =
 }
 
 /**
- * The forge state a VOLUNTEER claim writes — one policy, shared by both paths
- * that observe the same event (a human comment on an unassigned issue saying
- * they intend to do the work): the issue-watcher's deterministic gather pass
- * (`issueWatcher/handbackAndVolunteers.js#assignVolunteer`) and the claim agent's Phase 1 handoff.
+ * The forge state a VOLUNTEER claim writes: the claim agent's Phase 1 handoff,
+ * when a human comment on an unassigned issue says they intend to do the work.
  *
  * A volunteer claim IS a claim: assignee + `in-progress` + the contributor
  * invitations retired. `in-progress` is what the Issues tab hides on and what

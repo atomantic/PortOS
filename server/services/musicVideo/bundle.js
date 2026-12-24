@@ -39,6 +39,7 @@ import { validateMusicVideoBundle } from './bundleManifest.js';
 import { documentFileSizes, pruneDocumentAliases, remapDocumentDirectories, snapshotDocuments, validateGeneratedIndexes } from './bundles/documents.js';
 import { assertInsideWithoutSymlinks } from '../film/workspace.js';
 import { publishWorkspace } from '../film/bundleWorkspace.js';
+import { songSourceFilename } from '../../lib/musicVideo/musicVideoSongSource.js';
 
 const bad = message => new ServerError(message, { status: 400, code: 'MUSIC_VIDEO_BUNDLE_INVALID' });
 const conflict = message => new ServerError(message, { status: 409, code: 'MUSIC_VIDEO_BUNDLE_CONFLICT' });
@@ -144,7 +145,10 @@ async function planMusicVideoExport(id) {
   if (project.trackId) {
     const track = await getTrack(project.trackId);
     if (!track || track.deletedAt || !track.audioFilename) throw conflict('The linked Music Video track is unavailable');
-    audio = { filename: track.audioFilename, track };
+    // The package holds the song this video plays, so its track record names that file.
+    const filename = songSourceFilename(project, track);
+    if (!filename) throw conflict('The take this Music Video plays is no longer on its track');
+    audio = { filename, track: { ...track, audioFilename: filename } };
   } else if (project.uploadedAudioFilename) audio = { filename: project.uploadedAudioFilename, track: null };
   const references = [];
   if (audio) references.push({ area: 'music', filename: audio.filename });

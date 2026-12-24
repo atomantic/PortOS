@@ -27,7 +27,7 @@ describe('useOnDemandTaskToast — idle outcome', () => {
 
   it('toasts a generic "nothing to do" for a plain idle result', () => {
     renderHook(() => useOnDemandTaskToast());
-    fire({ taskType: 'pr-watcher', appName: 'App One', outcome: 'idle' });
+    fire({ taskType: 'reference-watch', appName: 'App One', outcome: 'idle' });
     expect(toastSpy).toHaveBeenCalledTimes(1);
     expect(toastSpy.mock.calls[0][0]).toMatch(/nothing to do right now/);
   });

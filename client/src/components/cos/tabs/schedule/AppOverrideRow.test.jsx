@@ -222,6 +222,43 @@ describe('AppOverrideRow — issue exclude labels override', () => {
   });
 });
 
+describe('AppOverrideRow — a press that leaves the labels field', () => {
+  // Holds the first save open while the second control is pressed.
+  const typeLabelThenSimplify = async () => {
+    let finishFirst;
+    const onUpdate = vi.fn().mockResolvedValue(true)
+      .mockImplementationOnce(() => new Promise((resolve) => { finishFirst = resolve; }));
+    renderRow({ taskType: 'claim-issue', override: { enabled: true, taskMetadata: { issueAuthorFilter: 'any' } }, onUpdate });
+    const labels = screen.getByLabelText('Labels to leave for humans for Acme');
+    const simplify = screen.getByRole('button', { name: /^Run \/simplify/ });
+    fireEvent.change(labels, { target: { value: 'help wanted' } });
+    await act(async () => { fireEvent.blur(labels); });
+    expect(simplify).toBeEnabled();
+    await act(async () => { fireEvent.click(simplify); });
+    expect(onUpdate).toHaveBeenCalledTimes(1);
+    expect(labels).toHaveValue('help wanted');
+    expect(simplify).toHaveAttribute('aria-pressed', 'true');
+    return { labels, sent: () => onUpdate.mock.calls.map(([, , patch]) => patch.taskMetadata), finish: (saved) => act(async () => { finishFirst(saved); }) };
+  };
+
+  it('stores the label and the option that was pressed', async () => {
+    const { labels, sent, finish } = await typeLabelThenSimplify();
+    await finish(true);
+    expect(sent()).toEqual([
+      { issueAuthorFilter: 'any', issueExcludeLabels: ['help wanted'] },
+      { issueAuthorFilter: 'any', issueExcludeLabels: ['help wanted'], simplify: true },
+    ]);
+    expect(labels).toHaveValue('help wanted');
+  });
+
+  it('stores the option without the label when the label could not be saved', async () => {
+    const { labels, sent, finish } = await typeLabelThenSimplify();
+    await finish(false);
+    expect(sent()[1]).toEqual({ issueAuthorFilter: 'any', simplify: true });
+    expect(labels).toHaveValue('');
+  });
+});
+
 describe('AppOverrideRow — file issues only', () => {
   it('shows the Iss toggle for audit-capable tasks and hides it otherwise', () => {
     renderRow({ taskType: 'feature-ideas' });

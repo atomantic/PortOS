@@ -270,7 +270,7 @@ const undecided = (rows, measure = async () => null) => ({
  * Resolve as many items of a BATCH as the local scorer can, before any provider
  * is selected.
  *
- * `evaluateMessages` and the issue watcher send N records in one completion;
+ * `evaluateMessages` sends N records in one completion;
  * jev scores one premise at a time. That difference is the feature: an item the
  * scorer settles never enters the batch, and a batch that empties completely
  * makes zero provider calls. It also removes the failure mode where one
@@ -285,10 +285,9 @@ const undecided = (rows, measure = async () => null) => ({
  *
  * - `decided` — key → `{ [decisionId]: value }` for the items jev settled.
  *
- * `accept(choices)` lets a caller refuse a verdict it cannot act on alone — the
- * issue watcher takes a local `none` but sends a local `reply` to the chat model,
- * because writing the reply body is generative work an entailment head cannot
- * do. A refused item is treated as unsettled, so it follows the same
+ * `accept(choices)` lets a caller refuse a verdict it cannot act on alone, such
+ * as one that still needs generated text, which an entailment head cannot
+ * write. A refused item is treated as unsettled, so it follows the same
  * pending-or-skipped rule as an abstention instead of needing the caller to
  * re-derive it (and to learn what `only` means).
  * - `pending` — the items the chat model still has to answer.

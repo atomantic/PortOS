@@ -80,6 +80,17 @@ node scripts/portos-api.js post /api/signal/blocklist/handles '{"handles":["+120
 
 The response includes the saved blocklist, newly `added` handles, and the counts of `purged` activity events and removed `touchpoints`. Repeating the request also checks handles already on the list.
 
+## What an erase of Timeline events removes
+
+Erasing imported events, purging a conversation, or deleting a mail or calendar account also cleans the text that PortOS made from those events:
+
+- The Activity Digest in the Daily Log is written again from the events that remain.
+- The memory copy of that day changes in the same request, and the digest is removed from its history. Your own text stays in both.
+- Saved Ask conversations on this computer lose the title and snippet that they cited from that day, also when they are pinned.
+- Saved AI runs for the digest are deleted.
+
+Your other computers clean their Daily Log, memory and memory history when the changed entry arrives. They cannot tell an erase from an edit, so conversations saved in Ask there keep the cited text until they expire after 30 days or you delete them. Pinned ones do not expire. Existing backup snapshots keep their own copies.
+
 ## Security Model & Data Flow
 
 ```mermaid

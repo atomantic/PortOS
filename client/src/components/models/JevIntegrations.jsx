@@ -11,7 +11,7 @@ const POLICY_EVENTS = ['jev:policy'];
 const loadPolicy = ({ signal }) => getJevPolicy({ silent: true, signal });
 
 const SOURCES = [
-  ['github-issue', 'Issue replies and forge maintenance'],
+  ['github-issue', 'Issue text and forge maintenance'],
   ['github-notification', 'GitHub notification Assist sorting'],
   ['email', 'Message triage action and priority'],
   ['stacker-news', 'Stacker News classification and risk'],

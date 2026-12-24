@@ -152,6 +152,7 @@ export {
   cancelMusicVideoMidiTranscription,
   previewMusicVideoAudioTiming,
   applyMusicVideoAudioTiming,
+  removeMusicVideoSongRange,
   saveMusicVideoSongRevision,
   actOnMusicVideoSongRevision,
   reviseMusicVideoSongFromTrack,

@@ -138,6 +138,7 @@ import {
   onRenderEvent,
   registerReconciliation,
 } from './autonomousReconcile.js';
+import { songTakeRef } from '../../../lib/musicVideo/musicVideoSongSource.js';
 
 export { __setAutonomousDepsForTests, presentAutonomousRun, presentProjectAutonomousRun, __autonomousProcessId } from './autonomousRunStore.js';
 export { SONG_PICK_STEP } from './autonomousStages.js';
@@ -405,7 +406,7 @@ export async function startAutonomousVideo(input, { autoApproveAuthorized = fals
     // ...as does its production policy (a project with none is legacy), so a footage project stays one,
     // also when the request names a mode that allows footage; a code-only or stills mode keeps no footage.
     ...(song && (input.mediaMode === undefined || brief.mediaMode === 'code-images-video') ? { productionPolicy: normalizeMusicVideoProductionPolicy(song.source.productionPolicy) } : {}),
-    ...(song ? { trackId: song.source.trackId || null, uploadedAudioFilename: song.source.uploadedAudioFilename || null } : {}),
+    ...(song ? { trackId: song.source.trackId || null, ...songTakeRef(song.source), uploadedAudioFilename: song.source.uploadedAudioFilename || null } : {}),
     // The style id makes createProject cast its character and attach the sheet (styleSnapshots.js).
     concept: { prompt: trimTo(brief.prompt, 8000), ...(brief.characterStyleId ? { characterStyleId: brief.characterStyleId } : {}),
       ...(song?.style ? { songStyle: song.style } : {}) },

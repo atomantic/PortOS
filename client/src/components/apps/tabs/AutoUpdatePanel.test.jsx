@@ -2,6 +2,7 @@ import { act, cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import AutoUpdatePanel from './AutoUpdatePanel';
+import toast from '../../ui/Toast';
 
 const { mockPatch, mockGetStatus } = vi.hoisted(() => ({ mockPatch: vi.fn(), mockGetStatus: vi.fn() }));
 vi.mock('../../../services/apiSystem.js', () => ({
@@ -84,7 +85,7 @@ describe('AutoUpdatePanel', () => {
     });
     render(<AutoUpdatePanel />);
     expect(await screen.findByText(/the working tree has uncommitted changes/)).toBeInTheDocument();
-    expect(screen.getByText(/A CoS agent will be queued to resolve it/)).toBeInTheDocument();
+    expect(screen.getByText(/An Agent Ops agent will be queued to resolve it/)).toBeInTheDocument();
   });
 
   it('hides the configuration while the feature is off', async () => {
@@ -144,4 +145,55 @@ it('keeps a successful save ahead of an older pending status response', async ()
   expect(screen.getByLabelText(/origin\/main/)).toBeChecked();
   await act(async () => { finishOld(status()); });
   expect(screen.getByLabelText(/origin\/main/)).toBeChecked();
+});
+
+describe('a tap that leaves the hours field and presses another setting', () => {
+  // Answers each save by hand, the way a slow server would.
+  const holdSaves = () => {
+    const held = [];
+    let stored = status().config;
+    mockGetStatus.mockImplementation(() => Promise.resolve(status({ config: stored })));
+    mockPatch.mockImplementation((_slice, sent) => new Promise((resolve, reject) => {
+      held.push({
+        accept: () => act(async () => { stored = sent; resolve({ autoUpdate: sent }); }),
+        refuse: () => act(async () => { reject(new Error('disk full')); }),
+      });
+    }));
+    return held;
+  };
+  const sent = () => mockPatch.mock.calls.map(([, { minIntervalHours, channel }]) => [minIntervalHours, channel]);
+  const editHoursThenChannel = async () => {
+    const hours = await screen.findByRole('spinbutton');
+    await userEvent.clear(hours);
+    await userEvent.type(hours, '48');
+    await userEvent.click(screen.getByLabelText(/origin\/main/));
+  };
+  const expectForm = (hours, channel) => {
+    expect(screen.getByRole('spinbutton')).toHaveValue(hours);
+    expect(screen.getByLabelText(channel)).toBeChecked();
+  };
+
+  it('saves both in order and never shows the old values in between', async () => {
+    const held = holdSaves();
+    render(<AutoUpdatePanel />);
+    await editHoursThenChannel();
+    expect(sent()).toEqual([[48, 'release']]);
+    expectForm(48, /origin\/main/);
+    await held[0].accept();
+    expect(sent()).toEqual([[48, 'release'], [48, 'main']]);
+    expectForm(48, /origin\/main/);
+    await held[1].accept();
+    expectForm(48, /origin\/main/);
+  });
+
+  it('still saves the second change, without the hours, when the first save fails', async () => {
+    const held = holdSaves();
+    render(<AutoUpdatePanel />);
+    await editHoursThenChannel();
+    await held[0].refuse();
+    expect(toast.error).toHaveBeenCalledWith('Could not save automatic updates: disk full');
+    expect(sent()).toEqual([[48, 'release'], [6, 'main']]);
+    await held[1].accept();
+    expectForm(6, /origin\/main/);
+  });
 });

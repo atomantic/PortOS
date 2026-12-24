@@ -95,7 +95,7 @@ describe('idle review forwards ignoreTaskId (#3179)', () => {
       getTaskInputHook: async () => async (args) => { seen.push(args); return { skip: { reason: 'test' } }; }
     }));
     try {
-      getNextTaskType.mockResolvedValue({ taskType: 'issue-watcher', reason: 'cron-due' });
+      getNextTaskType.mockResolvedValue({ taskType: 'reference-watch', reason: 'cron-due' });
       await generateIdleReviewTask(STATE, { ignoreTaskId: 'sys-finishing' });
       await generateIdleReviewTask(STATE);
     } finally {
@@ -103,7 +103,7 @@ describe('idle review forwards ignoreTaskId (#3179)', () => {
       getNextTaskType.mockResolvedValue(null);
     }
     expect(seen).toHaveLength(2);
-    expect(seen[0]).toMatchObject({ taskType: 'issue-watcher', ignoreTaskId: 'sys-finishing' });
+    expect(seen[0]).toMatchObject({ taskType: 'reference-watch', ignoreTaskId: 'sys-finishing' });
     expect(seen[1].ignoreTaskId).toBeNull();
   });
 

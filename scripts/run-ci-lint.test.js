@@ -35,7 +35,7 @@ describe('CI lint runner', () => {
   it('runs the workspaces concurrently and reports each result in order', () => {
     const dir = mkdtempSync(join(tmpdir(), 'biome-runner-'));
     try {
-      for (const file of ['run-ci-lint.js', 'lib/directInvocation.js', 'lib/serverLintSurface.js']) {
+      for (const file of ['run-ci-lint.js', 'check-ui-copy.js', 'lib/directInvocation.js', 'lib/serverLintSurface.js']) {
         cpSync(join(import.meta.dirname, file), join(dir, 'scripts', file));
       }
 
@@ -91,6 +91,8 @@ describe('CI lint runner', () => {
         'shared started',
         'shared finished',
         'Running runtime lint fixtures.',
+        'Running UI copy check.',
+        '✅ UI copy check passed (0 JSX file(s) checked).',
       ]);
     } finally {
       rmSync(dir, { recursive: true, force: true });
@@ -100,7 +102,7 @@ describe('CI lint runner', () => {
   it('runs the runtime lint fixture only when its file or the full server tree is selected', () => {
     const dir = mkdtempSync(join(tmpdir(), 'biome-fixture-'));
     try {
-      for (const file of ['run-ci-lint.js', 'lib/directInvocation.js', 'lib/serverLintSurface.js']) {
+      for (const file of ['run-ci-lint.js', 'check-ui-copy.js', 'lib/directInvocation.js', 'lib/serverLintSurface.js']) {
         cpSync(join(import.meta.dirname, file), join(dir, 'scripts', file));
       }
       const fakeBiome = join(dir, 'client', 'node_modules', '@biomejs', 'biome', 'bin', 'biome');
@@ -275,7 +277,7 @@ describe('CI lint runner', () => {
   it('scopes server and shared workspaces independently in files mode unless lint config changed', () => {
     const dir = mkdtempSync(join(tmpdir(), 'biome-scoped-'));
     try {
-      for (const file of ['run-ci-lint.js', 'lib/directInvocation.js', 'lib/serverLintSurface.js']) {
+      for (const file of ['run-ci-lint.js', 'check-ui-copy.js', 'lib/directInvocation.js', 'lib/serverLintSurface.js']) {
         cpSync(join(import.meta.dirname, file), join(dir, 'scripts', file));
       }
       const fakeBiome = join(dir, 'client', 'node_modules', '@biomejs', 'biome', 'bin', 'biome');
@@ -319,6 +321,35 @@ describe('CI lint runner', () => {
         `shared:${JSON.stringify(SHARED_LINT_ARGS)}`,
         'Running runtime lint fixtures.',
       ]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('fails client lint when banned internal terms are added to standard JSX text', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'biome-uicopy-'));
+    try {
+      for (const file of ['run-ci-lint.js', 'check-ui-copy.js', 'lib/directInvocation.js', 'lib/serverLintSurface.js']) {
+        cpSync(join(import.meta.dirname, file), join(dir, 'scripts', file));
+      }
+      const fakeBiome = join(dir, 'client', 'node_modules', '@biomejs', 'biome', 'bin', 'biome');
+      mkdirSync(dirname(fakeBiome), { recursive: true });
+      writeFileSync(fakeBiome, 'process.exitCode = 0;\n');
+      mkdirSync(join(dir, 'client', 'src', 'components'), { recursive: true });
+      writeFileSync(
+        join(dir, 'client', 'src', 'components', 'BadCopy.jsx'),
+        'export default function BadCopy() { return <p>Check CoS tasks</p>; }\n',
+      );
+
+      const result = spawnSync(process.execPath, [join(dir, 'scripts', 'run-ci-lint.js')], {
+        cwd: dir,
+        env: { ...process.env, CI_LINT_MODE: 'files', CI_LINT_FILES: JSON.stringify(['client/src/components/BadCopy.jsx']) },
+        encoding: 'utf8',
+        timeout: 7_000,
+      });
+
+      expect(result.status).toBe(1);
+      expect(result.stderr).toContain('BadCopy.jsx:1 [CoS]');
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

@@ -64,11 +64,14 @@ const escapeCommandProperty = (value) => escapeCommandData(value)
   .replace(/:/g, '%3A')
   .replace(/,/g, '%2C');
 
+const annotation = level => (title, message) => `::${level} title=${escapeCommandProperty(title)}::${escapeCommandData(message)}`;
+
 /**
  * An `::error::` workflow annotation line, ready to print to stdout. Annotations
  * survive the run being cancelled out from under the writing job and render at
  * the top of the PR's Checks tab, which is why fail-fast reporting uses one.
  */
-export function formatErrorAnnotation(title, message) {
-  return `::error title=${escapeCommandProperty(title)}::${escapeCommandData(message)}`;
-}
+export const formatErrorAnnotation = annotation('error');
+
+/** The same line as a `::warning::`, for what a passing job should still say. */
+export const formatWarningAnnotation = annotation('warning');

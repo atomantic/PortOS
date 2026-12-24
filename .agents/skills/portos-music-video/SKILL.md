@@ -51,6 +51,7 @@ Save a cut before a large edit; do not fork to keep a backup.
 - `POST /api/music-video/:id/cuts` with `{"label":"...","note":"..."}` (`note` optional) saves the current edit. `GET` lists saved cuts, newest first.
 - `POST /api/music-video/:id/cuts/:cutId/restore` puts one back. The edit it replaces is saved first and returned as `before`. Shots keep their ids and every take. `missing` names media deleted since the cut, and `analysisError` means the song needs `POST /api/music-video/:id/analyze`. A `409 MUSIC_VIDEO_CUT_BUSY` means production, song generation or lyric alignment is running.
 - `DELETE /api/music-video/:id/cuts/:cutId` deletes one; do it only when asked.
+- `POST /api/music-video/:id/audio-timing/remove-range` with `{"startSec":n,"endSec":n,"preview":true}` answers what removing that part of the song would change (`shots`, `lines`, `layers`, `newTakes`, `blockers`) and a `basis`. Send the same range with `basis` instead of `preview` to remove it and close the gap; an `endSec` at the song's end trims the tail. The previous edit is saved first (`cut` in the answer). Do not move the shots, lyrics or layers yourself.
 - `POST /api/music-video/:id/song-revision/track` changes the song on this project and saves a cut of the previous edit (`cut` in the answer).
 
 ## Continuity ledger

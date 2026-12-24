@@ -10,9 +10,10 @@ The optional [Jev decision service](../JEV_SETUP.md) handles certain closed-set 
 
 ## Forge roles and actions
 
-- **Issue Watcher** handles external activity. **Issue Reconcile** handles issue text from the repository owner or a verified write collaborator after screening accepted evidence and outside discussion.
+- **Issue Reconcile** handles issue text from the repository owner or a verified write collaborator after screening accepted evidence and outside discussion.
 - **PR Reviewer** handles outside PR intake in stages. Configure the exact providers under **CoS → Schedule → PR Reviewer**. The automated screening and analysis stages do not execute contributor code. A pull request it cannot read in full (GitHub refuses the diff, or it is too large), or whose screening ends as uncertain, is named in Review Hub once per revision, and the run goes on with the next one. It stays unreviewed and a later run tries it again. A run you start for one pull request ends with that reason instead.
-- **PR Watcher** tracks trusted maintenance, current heads and CI. PortOS verifies live write permission and current state before acting. Labels and comments alone grant no authority.
+- Outside issues and comments stay in the GitHub notifications inbox. Claim an issue from its app's **Issues** tab to start work on it.
+- Merge on green holds a queued pull request to its bound head and current CI before merging. Labels and comments alone grant no authority.
 - Eligible GitHub PR notifications expose **Merge**, **Do:Review** and **Untrusted:Review**. Merge reads current checks and readiness, binds to the checked head and records success after GitHub confirms. The manual **Also run Untrusted:Review on the Run with provider** option overrides the eligibility stage for that run. The final review keeps its own configured provider.
 - Automatic **Untrusted:Review** leaves same-repository GitHub Dependabot updates to **Dependency Updates** or manual handling. It skips only when GitHub confirms the official bot identity and that the PR is not from a fork. It does not approve, merge, or mark the PR safe. An explicitly targeted manual review still runs the normal security scan.
 

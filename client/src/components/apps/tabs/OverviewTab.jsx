@@ -158,8 +158,8 @@ export default function OverviewTab({ app, onRefresh }) {
     setArchiving(false);
     if (!result) return;
     toast.success(archived
-      ? `${app.name} archived — excluded from CoS tasks`
-      : `${app.name} unarchived — included in CoS tasks`);
+      ? `${app.name} archived — excluded from Agent Ops tasks`
+      : `${app.name} unarchived — included in Agent Ops tasks`);
     onRefresh();
   };
 

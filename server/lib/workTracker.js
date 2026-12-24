@@ -71,7 +71,7 @@ export function hostToWorkTracker(host) {
  * github.com-only `getOriginInfo().isGithub` gate: `isGithub` drives PortOS's
  * own fork/update flow (upstream lives on github.com), so reusing it to decide
  * whether a repo's issues/PRs live on GitHub silently excluded enterprise repos.
- * Shared by prWatcher, branchReconcile, and issueReconcile so the three stay
+ * Shared by branchReconcile and issueReconcile so they stay
  * consistent about what counts as "a GitHub repo".
  */
 export function isGithubHost(host) {
@@ -86,8 +86,8 @@ export function isGithubHost(host) {
  * repos would be silently queried against github.com — and it stays
  * deterministic on a fork+upstream checkout where gh's cwd remote-detection
  * ambiguously resolves to the parent repo. Pairs the isGithubHost gate with the
- * selector so prWatcher, branchReconcile, and issueReconcile share one
- * definition of "a resolvable GitHub repo" instead of three hand-copied ones.
+ * selector so branchReconcile and issueReconcile share one
+ * definition of "a resolvable GitHub repo" instead of hand-copied ones.
  * (No separate `hasOrigin` check: isGithubHost is true only for a real GitHub
  * host string, which getOriginInfo returns only when an origin exists.)
  *
@@ -112,7 +112,7 @@ export function githubRepoSpec(origin) {
  * `ssh.github.com` as an API host silently fails. Only `github.com` has a documented
  * `ssh.` alias, so canonicalize the exact known alias and pass every other host
  * (github.com, `ssh.github.acme.example`, and other enterprise hosts) through
- * unchanged. Callers that hand a host to a `gh` `--hostname` (e.g. prWatcher's
+ * unchanged. Callers that hand a host to a `gh` `--hostname` (e.g.
  * `getSelfLogin`) MUST canonicalize through here, or an ssh-alias origin resolves
  * the wrong API host — the same trap `githubRepoSpec` avoids for the repo selector.
  * @param {string|null|undefined} host

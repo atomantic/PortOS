@@ -49,8 +49,9 @@ vi.mock('../aiProvider.js', async (importOriginal) => {
 const {
   computeGoalVelocity, getGoals, decomposeGoal, generateGoalPhases,
   acceptGoalPhases, acceptGoalDecomposition, completeMilestoneTask, updateGoalProgress, getGoalsTree,
-  createGoal, linkActivity, linkCalendarToGoal
+  createGoal, linkActivity, linkCalendarToGoal, checkInGoal
 } = await import('./goals.js');
+const { callProviderAISimple } = await import('../aiProvider.js');
 const { setBirthDate, reconcileCalendarProgress, unlinkActivity } = await import('./goals.js');
 const { addTodo } = await import('./todos.js');
 
@@ -85,6 +86,20 @@ describe('computeGoalVelocity', () => {
         { date: '2026-02-01', value: 30 },
       ],
     })).toBeNull();
+  });
+});
+
+describe('goal check-in prompt', () => {
+  it('gives the date and duration of a reviewed calendar event without its note, and keeps a direct note (#26185)', async () => {
+    h.goalsData = { goals: [{ id: 'goal-1', title: 'Example goal', milestones: [], progressLog: [
+      { id: 'prog-1', sourceKey: 'calendar-review:2026-01-02:event-a', date: '2026-01-02', note: 'Example Google Event Title', durationMinutes: 30 },
+      { id: 'prog-2', date: '2026-01-03', note: 'Example direct note', durationMinutes: 15 },
+    ] }] };
+    h.aiText = JSON.stringify({ status: 'on-track', assessment: 'Example', recommendations: [], encouragement: 'Example' });
+    await checkInGoal('goal-1');
+    const prompt = callProviderAISimple.mock.lastCall[2];
+    expect(prompt).toContain('- 2026-01-02: Calendar event attended (30min)\n- 2026-01-03: Example direct note (15min)');
+    expect(prompt).not.toContain('Example Google Event Title');
   });
 });
 

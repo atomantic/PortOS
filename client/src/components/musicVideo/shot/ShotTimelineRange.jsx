@@ -1,11 +1,12 @@
 import { useRef } from 'react';
 import { Link } from '../../../lib/router/index.js';
 import { formatTimecode } from '../../../lib/formatters.js';
+import TimelineRemoveRange from './TimelineRemoveRange.jsx';
 
 const button = 'min-h-[44px] rounded border border-port-border px-2 text-xs hover:border-port-accent focus-visible:outline-port-accent disabled:opacity-50 pointer-fine:sm:min-h-7';
 const timecode = (sec) => formatTimecode(sec, 3);
 
-export function TimelineRangeControls({ range, valid, limit, rangeMessage, previewMessage, pointMessage, onSetPoint, onChange, excerpts, draftUnavailable, projectId }) {
+export function TimelineRangeControls({ range, valid, limit, rangeMessage, previewMessage, pointMessage, onSetPoint, onSelectShot, onChange, excerpts, draftUnavailable, removal, projectId }) {
   const loopUnavailable = pointMessage || previewMessage;
   const busy = excerpts?.occupied;
   const renderMessage = excerpts?.rendering
@@ -15,6 +16,8 @@ export function TimelineRangeControls({ range, valid, limit, rangeMessage, previ
     <div role="group" aria-label="In/out range" className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 border-t border-port-border px-2 py-1">
       <button type="button" className={button} disabled={!limit || !!pointMessage} onClick={() => onSetPoint('start')}>Set In</button>
       <button type="button" className={button} disabled={!limit || !!pointMessage} onClick={() => onSetPoint('end')}>Set Out</button>
+      <button type="button" className={button} disabled={!limit || !!pointMessage} onClick={onSelectShot}
+        title="Set the range to the shot at the playhead. A shot next to the range is added to it.">Select Shot</button>
       <span className="text-xs tabular-nums text-port-text-muted">
         In {range?.start == null ? '—' : timecode(range.start)} · Out {range?.end == null ? '—' : timecode(range.end)}
         {valid && ` · ${(range.end - range.start).toFixed(3)}s`}
@@ -25,6 +28,8 @@ export function TimelineRangeControls({ range, valid, limit, rangeMessage, previ
         onClick={() => onChange({ ...range, loop: !range.loop })}>Loop Range</button>
       <button type="button" className={`${button} text-port-accent`} disabled={!!renderMessage}
         onClick={() => excerpts.startExcerpt(range.start, range.end)}>Render Draft</button>
+      {removal && <TimelineRemoveRange key={`${projectId}:${range?.start}:${range?.end}`} projectId={projectId} range={range} valid={valid}
+        disabled={removal.disabled} onRemoved={removal.onRemoved} className={button} />}
       {(renderMessage || loopUnavailable) && <span role="status" className="text-xs text-port-text-muted">
         {[...new Set([rangeMessage, renderMessage, loopUnavailable])].filter(Boolean).join(' ')}
       </span>}

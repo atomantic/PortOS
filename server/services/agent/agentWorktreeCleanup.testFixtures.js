@@ -185,7 +185,7 @@ vi.mock('../../lib/gitForge.js', async (importOriginal) => ({
 }));
 
 const queuePendingMergeMock = vi.fn();
-vi.mock('../prWatcher.js', () => ({
+vi.mock('../mergeQueue.js', () => ({
   queuePendingMerge: (...args) => queuePendingMergeMock(...args)
 }));
 

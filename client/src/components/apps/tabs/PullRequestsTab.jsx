@@ -74,7 +74,7 @@ const ACTION_KINDS = {
     body: wholePanelBody,
     call: (appId, number, body) => resolveAppPullRequest(appId, number, body),
     title: (forgeLabel, number, appName) =>
-      `Start a CoS agent now to resolve and merge ${forgeLabel} request #${number} for ${appName}`,
+      `Start an Agent Ops agent now to resolve and merge ${forgeLabel} request #${number} for ${appName}`,
     matches: (task, appId, number) => task.metadata?.app === appId
       && Number(task.metadata?.reviewLoopPRNumber) === number,
   },

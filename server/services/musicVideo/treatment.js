@@ -57,6 +57,7 @@ import { hookKey, hookLines, cueWordOnsets } from './hookTypography.js';
 import { stillMoveForCamera } from '../../lib/cameraMovements.js';
 import { applyShotSheetMedium, sheetDirectionOverlay } from '../../lib/musicVideo/musicVideoShotSheet.js';
 import { round3 } from '../../lib/primitives/roundNumber.js';
+import { songTakeRef } from '../../lib/musicVideo/musicVideoSongSource.js';
 
 const TREATMENT_VERSION = 1;
 
@@ -299,7 +300,7 @@ export function treatmentBasis(project) {
     // Scene identity/timing has its own fingerprint. Omit ids here so a
     // media-preserving clone retains its valid plan after ids are remapped.
     media: fingerprint((project?.scenes || []).map((s) => [s.visualLayer || 'footage', s.referenceImageId || null, s.videoHistoryId || null])),
-    audio: fingerprint([project?.trackId ?? null, project?.uploadedAudioFilename ?? null]),
+    audio: fingerprint([project?.trackId ?? null, project?.uploadedAudioFilename ?? null, ...Object.values(songTakeRef(project))]),
     analysis: fingerprint(analysis
       ? [analysis.durationSec ?? null, (analysis.sections || []).map((s) => [s?.startSec ?? null, s?.endSec ?? null, s?.energy ?? null])]
       : null),

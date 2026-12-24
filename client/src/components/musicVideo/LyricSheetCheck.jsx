@@ -6,7 +6,7 @@ import { playPreviewTrackAudio } from '../../lib/previewTrackAudio.js';
 import { isHandTimedLine, mergeManualWords } from '../../../../server/lib/musicVideo/musicVideoManualWords.js';
 import JobProgress from '../ui/JobProgress.jsx';
 
-const sheetSignature = (project, cues = project.lyricCues || []) => JSON.stringify([project.id, project.trackId,
+const sheetSignature = (project, cues = project.lyricCues || []) => JSON.stringify([project.id, project.trackId, project.trackRenderId,
   project.uploadedAudioFilename, project.vocalStemFilename, project.vocalStemMasterFilename,
   cues]);
 const actionClass = 'min-h-[44px] rounded border border-port-border px-2 text-port-accent disabled:opacity-50';

@@ -231,10 +231,9 @@ describe('label specs and CLI formatting', () => {
     ]);
   });
 
-  // ONE policy for a volunteer claim, shared by the deterministic issue-watcher
-  // (which reads the labels) and the claim prompt (which renders the commands).
-  // Before this, the watcher stamped `in-progress` and kept the invitations up
-  // while the prompt did the exact opposite, so whichever path resolved a claim
+  // ONE policy for a volunteer claim, rendered into the claim prompt's commands.
+  // Two paths once disagreed on whether to stamp `in-progress` and keep the
+  // invitations up, so whichever path resolved a claim
   // comment first decided the forge state (#6112).
   it('states one volunteer-claim policy: in-progress on, invitations off', () => {
     expect(volunteerClaimLabels()).toEqual({

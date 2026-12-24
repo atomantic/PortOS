@@ -17,7 +17,7 @@ export default function TaskCadenceFields({ config, edit, updating }) {
           className="w-full bg-port-card border border-port-border rounded px-3 py-2 text-white text-sm"
         >
           <option value="on-demand">{config.perpetual && config.autoStart !== false ? ON_DEMAND_PERPETUAL_LABEL : 'On Demand (manual trigger only)'}</option>
-          <option value="cron">Scheduled (cron)</option>
+          <option value="cron">Scheduled</option>
         </select>
         {selectedType === 'on-demand' && (
           <p className="text-xs text-gray-500 mt-1">{config.perpetual && config.autoStart !== false ? ON_DEMAND_PERPETUAL_DESCRIPTION : INTERVAL_DESCRIPTIONS[selectedType]}</p>

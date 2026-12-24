@@ -136,7 +136,7 @@ export default function AppQualityRunner({ app, children }) {
     <ProviderModelSelector layout="stacked" composeMethods={['cli', 'tui']} providers={picker.providers} selectedProviderId={picker.selectedProviderId} selectedModel={picker.selectedModel}
       availableModels={picker.availableModels} onProviderChange={value => { picker.setSelectedProviderId(value); setEffort(''); }}
       onModelChange={picker.setSelectedModel} effort={effort} onEffortChange={setEffort} loading={picker.loading} disabled={busy}
-      emptyProviderOption="Select a CLI/TUI provider" emptyModelOption="Select a model" includeDefaultModel highlightToolUse />
+      emptyProviderOption="Select a coding agent provider" emptyModelOption="Select a model" includeDefaultModel highlightToolUse />
     {picker.error && !picker.loading && <p role="alert" className="text-xs text-port-error flex flex-wrap items-center gap-2">
       <span>Providers could not be loaded.</span>
       <button type="button" className={RUNNER_ACTION} onClick={picker.retry}>Retry</button>
