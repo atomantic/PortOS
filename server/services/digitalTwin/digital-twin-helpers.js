@@ -106,7 +106,10 @@ export function resolveTestPersona(personas, personaId) {
 export function ensureDocumentInMeta(meta, filename, title, category, { enabled = true, priority = 30 } = {}) {
   const deletedAt = tombstoneTimestamp(meta.deletedDocuments, filename, 'filename');
   const existing = meta.documents.find(d => d.filename === filename);
-  if (existing) existing.updatedAt = now();
+  if (existing) {
+    existing.updatedAt = now();
+    delete existing.contentUpdatedAt;
+  }
   if (existing && deletedAt === null) return;
   // An entry that already exists but is still covered by a tombstone would be
   // reaped on the next sync even though the caller just wrote the file — so

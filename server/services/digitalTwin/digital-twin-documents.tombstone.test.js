@@ -258,6 +258,30 @@ describe('newer peer document text replaces an existing file (#14160)', () => {
     expect((await localEntry()).updatedAt).toBe(updatedAt);
   });
 
+  it.each([
+    { name: 'the switch', change: { enabled: false } },
+    { name: 'the weight', change: { weight: 9 } },
+  ])('takes an earlier peer edit of the text after a change of $name here, on every machine', async ({ change }) => {
+    const created = await newDoc();
+    const stamp = at(created.createdAt, 1);
+    await new Promise((resolve) => { setTimeout(resolve, 10); });
+    await updateDocument(created.id, change);
+    const { data: ours } = await getDigitalTwinSnapshot();
+
+    await applyDigitalTwinRemote(peerEdit(stamp));
+    expect(readFileSync(docPath, 'utf-8')).toBe(EDITED);
+    expect(await localEntry()).toMatchObject(change);
+
+    // The machine that edited the text gets the old text with the newer change, and keeps its edit.
+    await applyDigitalTwinRemote(ours);
+    expect(readFileSync(docPath, 'utf-8')).toBe(EDITED);
+
+    // An edit of the text here counts from now on.
+    await updateDocument(created.id, { content: CONTENT });
+    await applyDigitalTwinRemote(peerEdit(stamp));
+    expect(readFileSync(docPath, 'utf-8')).toBe(CONTENT);
+  });
+
   it('never blanks a local file from a newer stamp with no body', async () => {
     const created = await newDoc();
     const stamp = at(created.createdAt, 60_000);
