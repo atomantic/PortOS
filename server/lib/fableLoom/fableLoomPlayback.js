@@ -609,7 +609,7 @@ export function inspectNodeProductionReadiness(node, { universe = null, loom = n
       if (validated.effects.some((e) => e.blocking)) {
         push(
           'HOLD_ASSET_HAS_BLOCKING_EFFECTS',
-          'warning',
+          interaction?.enabled ? 'error' : 'warning',
           `Hold loop "${holdId}" contains author-marked voice-blocking sound effects.`,
           'Adjust effect intervals or unmark blocking flag.',
           { assetId: holdId },

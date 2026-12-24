@@ -67,6 +67,9 @@ export const AUTHOR_ONLY_CONTINUITY_CODES = Object.freeze([
   CONTINUITY_CODES.LIVE_CHARACTER_NOT_CHOSEN,
   CONTINUITY_CODES.LIVE_CHARACTER_UNRESOLVED,
   CONTINUITY_CODES.LOCKED_CANON_WITHOUT_UNIVERSE,
+  CONTINUITY_CODES.HOLD_LOOP_HAS_DIALOGUE,
+  CONTINUITY_CODES.HOLD_LOOP_HAS_BLOCKING_EFFECTS,
+  CONTINUITY_CODES.HOLD_LOOP_HAS_CLIPPING,
 ]);
 
 /**
@@ -418,7 +421,7 @@ function evaluateNodeVoiceContinuity({
   }
 }
 
-function evaluateHoldLoopAudio({ node, assets, push }) {
+function evaluateHoldLoopAudio({ node, interaction, assets, push }) {
   for (const holdId of resolveSceneClips(node).holds) {
     const occ = assets.audioOccupancy?.[holdId];
     if (!occ) continue;
@@ -437,7 +440,7 @@ function evaluateHoldLoopAudio({ node, assets, push }) {
     if (validated.effects.some((e) => e.blocking)) {
       push({
         category: 'playback',
-        severity: 'warning',
+        severity: interaction.enabled ? 'error' : 'warning',
         code: CONTINUITY_CODES.HOLD_LOOP_HAS_BLOCKING_EFFECTS,
         message: `Hold loop "${holdId}" contains author-marked voice-blocking sound effects.`,
         remediation: 'Unmark blocking flag or adjust effect timing.',
@@ -494,7 +497,7 @@ function evaluateLiveInteractionSafety({ node, loom, interaction, push }) {
 }
 
 function evaluateNodePlaybackContinuity({ node, loom, interaction, assets, push }) {
-  evaluateHoldLoopAudio({ node, assets, push });
+  evaluateHoldLoopAudio({ node, interaction, assets, push });
   evaluateLiveInteractionSafety({ node, loom, interaction, push });
 }
 
