@@ -92,6 +92,25 @@ describe('derived Digital Twin peer sync', () => {
     }
   });
 
+  it('keeps the synced markers, or their erasure, when a machine without the genome derives again', async () => {
+    getGenomeSummary.mockResolvedValue(genome);
+    const populated = { chronotype: await deriveChronotype(), longevity: await deriveLongevity('2000-01-01') };
+
+    getGenomeSummary.mockResolvedValue({ uploaded: false });
+    const derived = { chronotype: await deriveChronotype(), longevity: await deriveLongevity('1990-01-01') };
+    expect(derived.chronotype).toMatchObject({ geneticMarkers: populated.chronotype.geneticMarkers, caffeineMarkers: populated.chronotype.caffeineMarkers });
+    expect(derived.longevity).toMatchObject({ longevityMarkers: populated.longevity.longevityMarkers, lifeExpectancy: populated.longevity.lifeExpectancy });
+
+    // Deleted here, then derived again: a machine that still has the old records must not bring them back.
+    await deriveChronotype({ withoutGenetics: true });
+    await deriveLongevity(undefined, { withoutGenetics: true });
+    await deriveChronotype();
+    await deriveLongevity('1990-01-01');
+    await applyDigitalTwinRemote(populated);
+    expect((await getChronotype()).geneticMarkers).toEqual({});
+    expect((await getLongevity()).longevityMarkers).toEqual({});
+  });
+
   it('propagates a behavioral edit wholesale using the actual instant of each derivation', async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime('2026-01-02T00:30:00.000Z');

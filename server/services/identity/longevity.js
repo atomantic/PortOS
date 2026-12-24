@@ -114,8 +114,10 @@ async function saveLongevity(birthDate, { withoutGenetics = false } = {}) {
   const genomeSummary = withoutGenetics ? null : await getGenomeSummary();
   const savedMarkers = genomeSummary?.savedMarkers || {};
 
-  const longevityMarkers = extractLongevityMarkers(savedMarkers);
-  const cardiovascularMarkers = extractCardiovascularMarkers(savedMarkers);
+  // A machine without the genome still uses the markers synced from the one that has it.
+  const synced = withoutGenetics || genomeSummary?.uploaded ? null : await loadJSON(LONGEVITY_FILE, DEFAULT_LONGEVITY, { strict: true });
+  const longevityMarkers = synced ? foundMarkers(synced.longevityMarkers) : extractLongevityMarkers(savedMarkers);
+  const cardiovascularMarkers = synced ? foundMarkers(synced.cardiovascularMarkers) : extractCardiovascularMarkers(savedMarkers);
 
   // Use the provided birthDate, else the effective one over goals.json
   const goals = await loadJSON(GOALS_FILE, DEFAULT_GOALS, { strict: true });
@@ -135,8 +137,10 @@ async function saveLongevity(birthDate, { withoutGenetics = false } = {}) {
     derivedAt: new Date().toISOString()
   };
   // Explicit erasure marker: lets a peer merge prefer this marker-free record over
-  // older populated snapshots (see signalAwareLWW in digital-twin-sync.js).
-  if (withoutGenetics) longevity.geneticsClearedAt = longevity.derivedAt;
+  // older populated snapshots (see signalAwareLWW in digital-twin-sync.js). A later
+  // derivation of the cleared record keeps it; real markers drop it.
+  const geneticsClearedAt = withoutGenetics ? longevity.derivedAt : synced?.geneticsClearedAt;
+  if (geneticsClearedAt) longevity.geneticsClearedAt = geneticsClearedAt;
 
   await saveJSON(LONGEVITY_FILE, longevity);
   const markerCount = Object.keys(longevityMarkers).length + Object.keys(cardiovascularMarkers).length;
