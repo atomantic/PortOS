@@ -22,17 +22,20 @@ vi.mock('../../services/digitalTwin/digital-twin.js', async () => ({
   ...await import('../../services/digitalTwin/digital-twin-documents.js'),
   ...await import('../../services/digitalTwin/digital-twin-analysis.js'),
   ...await import('../../services/digitalTwin/digital-twin-import.js'),
+  ...await import('../../services/digitalTwin/digital-twin-image-identity.js'),
+  ...await import('../../services/digitalTwin/digital-twin-enrichment.js'),
 }));
 
 const { default: documentRoutes } = await import('./documents.js');
 const { default: analysisRoutes } = await import('./analysis.js');
 const { default: importRoutes } = await import('./import.js');
+const { default: enrichmentRoutes } = await import('./enrichment.js');
 const { cache, loadMeta, mutateMeta } = await import('../../services/digitalTwin/digital-twin-meta.js');
 const { generateEnrichmentQuestion, getEnrichmentProgress, processEnrichmentAnswer } = await import('../../services/digitalTwin/digital-twin-enrichment.js');
 
 const app = express();
 app.use(express.json());
-app.use('/twin', documentRoutes, analysisRoutes, importRoutes);
+app.use('/twin', documentRoutes, analysisRoutes, importRoutes, enrichmentRoutes);
 
 beforeEach(async () => {
   cache.meta.data = null; cache.meta.timestamp = 0;
@@ -65,6 +68,16 @@ it('stores no estimate for an empty twin, then counts each change of a document'
   expect((await confidence()).dimensions).toEqual(estimated.dimensions);
   expect(providers.getActiveProvider).not.toHaveBeenCalled();
   expect(providers.getProviderById).not.toHaveBeenCalled();
+});
+
+it('counts a saved list and a saved appearance document', async () => {
+  await add({ ...values, category: 'social', filename: 'NOTES.md', title: 'Notes', content: 'Text.' });
+  expect((await confidence()).dimensions).toMatchObject({ openness: 0, identity: 0 });
+
+  await request(app).post('/twin/enrich/save-list').send({ category: 'favorite_books', content: '# Books\nI explore novel ideas.', items: [{ title: 'Example' }] });
+  expect((await confidence()).dimensions.openness).toBe(0.2);
+  await request(app).post('/twin/identity/image/save').send({ content: '# Appearance\nTall.' });
+  expect((await confidence()).dimensions.identity).toBe(0.2);
 });
 
 it('leaves the scores of a model alone', async () => {

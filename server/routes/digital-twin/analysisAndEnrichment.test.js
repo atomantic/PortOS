@@ -8,6 +8,7 @@ import enrichmentRoutes from './enrichment.js';
 import { MAX_ANALYSIS_INPUT_CHARS, joinWritingSamples, joinWrittenSamples } from '../../lib/digitalTwin/inputLimits.js';
 
 vi.mock('../../services/digitalTwin/digital-twin.js', () => ({
+  refreshLocalConfidence: async () => ({}),
   validateCompleteness: vi.fn(),
   detectContradictions: vi.fn(),
   analyzeWritingSamples: vi.fn(),
