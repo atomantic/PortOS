@@ -16,6 +16,7 @@ import {
 import { getPrompt, savePrompt } from '../../services/apiPrompts';
 import { getProviders } from '../../services/apiProviders';
 import { STAGE_MODEL_TIER_OPTIONS, canonicalStageModelTier } from '../../lib/stageModelTiers';
+import { commitOnEnter } from '../../lib/a11yKeyboard';
 
 /**
  * Inline picker for a prompt stage's provider+model. Mirrors the Tier/Specific
@@ -234,7 +235,7 @@ function StageTimeoutInput({ value, providerFallback, onCommit }) {
         value={draft}
         onChange={onChange}
         onBlur={hookBlur}
-        onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }}
+        onKeyDown={commitOnEnter}
         placeholder={providerFallback != null ? String(providerFallback) : ''}
         className="w-full bg-port-bg border border-port-border rounded px-2 py-1 text-[11px] text-gray-200"
       />

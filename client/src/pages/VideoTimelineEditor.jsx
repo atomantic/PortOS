@@ -10,7 +10,7 @@ import { VideoTimelineInspector } from '../components/media/VideoTimelineInspect
 import VideoTimelineLibrary from '../components/media/VideoTimelineLibrary';
 import { formatPercent, formatTimecode, plural, timeAgo } from '../lib/formatters';
 import { modKey } from '../lib/platform';
-import { passPointerFocusProps } from '../lib/a11yKeyboard';
+import { commitOnEnterToGroup, passPointerFocusProps } from '../lib/a11yKeyboard';
 import { canvasAspectRatio, bedAssetId, historySourceDuration, resolvePlaybackLanes, timelineDuration } from '../lib/videoTimelineModel';
 import { getWritersRoomWork } from '../services/apiWritersRoom.js';
 import VideoTimelineWorkspace from './VideoTimelineWorkspace';
@@ -194,15 +194,17 @@ function TimelineProjectEditor({ projectId }) {
                 >
                   <ArrowLeft className="w-4 h-4" />
                 </button>
-                <input
-                  type="text"
-                  aria-label="Project name"
-                  value={nameDraft}
-                  onChange={(e) => setNameDraft(e.target.value)}
-                  onBlur={(e) => renameProject(e.target.value)}
-                  onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }}
-                  className="flex-1 min-w-0 sm:basis-80 bg-transparent text-white font-medium text-lg focus:outline-none focus:bg-port-card focus:px-2 rounded transition-all"
-                />
+                <div role="group" aria-label="Project name" className="flex-1 min-w-0 sm:basis-80">
+                  <input
+                    type="text"
+                    aria-label="Project name"
+                    value={nameDraft}
+                    onChange={(e) => setNameDraft(e.target.value)}
+                    onBlur={(e) => renameProject(e.target.value)}
+                    onKeyDown={commitOnEnterToGroup}
+                    className="w-full bg-transparent text-white font-medium text-lg focus:outline-none focus:bg-port-card focus:px-2 rounded transition-all"
+                  />
+                </div>
                 <span className="text-xs text-gray-500 hidden sm:inline truncate">
                   {plural(segments.length, 'clip')} · {plural(overlays.length, 'overlay')} · {plural(audio.tracks.length, 'audio track')} · {formatTimecode(total)}
                 </span>

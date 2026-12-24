@@ -41,6 +41,7 @@ import { getGalleryImages } from '../services/apiImageVideo.js';
 import { listSpriteRecords } from '../services/apiSprites.js';
 import { listTrackSummaries } from '../services/apiTracks.js';
 import { timeAgo } from '../lib/formatters.js';
+import { commitOnEnter } from '../lib/a11yKeyboard.js';
 
 const silent = { silent: true };
 const GAMES_CHANGED = 'games:changed';
@@ -601,7 +602,7 @@ export default function Game() {
             value={nameDraft.value}
             onChange={nameDraft.onChange}
             onBlur={nameDraft.onBlur}
-            onKeyDown={(event) => { if (event.key === 'Enter') event.currentTarget.blur(); }}
+            onKeyDown={commitOnEnter}
             maxLength={120}
             disabled={busy === 'rename'}
             className="min-h-[44px] min-w-0 flex-1 rounded-lg border border-port-border bg-port-bg px-3 py-2 text-sm text-white"

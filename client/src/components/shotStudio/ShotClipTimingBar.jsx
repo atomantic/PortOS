@@ -6,6 +6,7 @@ import useFieldDraft from '../../hooks/useFieldDraft.js';
 import { CLIP_SPEED_FPS_RANGE, CLIP_TIMING_FPS, clipSpeedRate } from '../../lib/musicVideoLayers.js';
 import { Minus, Plus, RotateCcw, Scissors } from '../icons';
 import ScreenTravelSelect from '../media/ScreenTravelSelect.jsx';
+import { commitOnEnterToGroup } from '../../lib/a11yKeyboard.js';
 
 const roundSec = (value) => Math.round(value * 100) / 100;
 const roundFrameSec = (sec, fps) => Math.round(Math.round(sec * fps) / fps * 1000) / 1000;
@@ -283,19 +284,21 @@ export default function ShotClipTimingBar({
             >
               <Minus size={12} aria-hidden="true" />
             </button>
-            <input
-              id={`${idPrefix}-start`}
-              type="number"
-              min={minStartSec}
-              step="0.1"
-              disabled={disabled}
-              className={`${field} w-16`}
-              value={startDraft.value}
-              aria-describedby={clipSec != null ? `${idPrefix}-length` : undefined}
-              onChange={startDraft.onChange}
-              onKeyDown={(event) => { if (event.key === 'Enter') event.currentTarget.blur(); }}
-              onBlur={startDraft.onBlur}
-            />
+            <span role="group" aria-label="Start clip at" className="inline-flex">
+              <input
+                id={`${idPrefix}-start`}
+                type="number"
+                min={minStartSec}
+                step="0.1"
+                disabled={disabled}
+                className={`${field} w-16`}
+                value={startDraft.value}
+                aria-describedby={clipSec != null ? `${idPrefix}-length` : undefined}
+                onChange={startDraft.onChange}
+                onKeyDown={commitOnEnterToGroup}
+                onBlur={startDraft.onBlur}
+              />
+            </span>
             <button
               type="button"
               className={stepBtn}

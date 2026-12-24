@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { onActivateKeyDown, onRadioGroupKeyDown, clickableProps, isButtonActivation, isPressKey, isEditableTarget, shouldIgnoreGlobalKey, isPushToTalkKey, isFocusEscapeKey, noPointerFocusSurfaceProps, onRovingMenuKeyDown } from './a11yKeyboard.js';
+import { onActivateKeyDown, onRadioGroupKeyDown, clickableProps, isButtonActivation, isPressKey, isEditableTarget, shouldIgnoreGlobalKey, isPushToTalkKey, isFocusEscapeKey, noPointerFocusSurfaceProps, onRovingMenuKeyDown, commitOnEnter } from './a11yKeyboard.js';
 
 describe('onActivateKeyDown', () => {
   it('returns undefined when handler is not a function', () => {
@@ -488,5 +488,25 @@ describe('onRovingMenuKeyDown', () => {
     const chord = press(menu, 'ArrowDown', { metaKey: true });
     expect(chord.event.preventDefault).not.toHaveBeenCalled();
     expect(press(menu, 'Tab', { ctrlKey: true }).close).not.toHaveBeenCalled();
+  });
+});
+
+describe('commitOnEnter', () => {
+  afterEach(() => { document.body.replaceChildren(); });
+
+  it('saves through onBlur and returns to the field, but not while a word is composed or for another key', () => {
+    const field = document.body.appendChild(document.createElement('input'));
+    const save = vi.fn();
+    field.addEventListener('blur', save);
+    field.addEventListener('keydown', commitOnEnter);
+    field.focus();
+    const press = (init) => field.dispatchEvent(new KeyboardEvent('keydown', { cancelable: true, ...init }));
+
+    press({ key: 'Enter', isComposing: true });
+    press({ key: 'a' });
+    expect(save).not.toHaveBeenCalled();
+    press({ key: 'Enter' });
+    expect(save).toHaveBeenCalledOnce();
+    expect(document.activeElement).toBe(field);
   });
 });

@@ -1,6 +1,7 @@
 import useFieldDraft from '../../../hooks/useFieldDraft.js';
 import { CLIP_SOUND_DEFAULTS, CLIP_SOUND_FADE_RANGE, CLIP_SOUND_MUSIC_RANGE, CLIP_SOUND_VOLUME_RANGE, songClipSound } from '../../../../../server/lib/musicVideo/musicVideoClipSound.js';
 import { LevelSlider } from './ScenePreMusic.jsx';
+import { commitOnEnter } from '../../../lib/a11yKeyboard.js';
 
 /** Seconds a clip sound fades in or out over, saved when the field is left (0 or empty: no fade). */
 function FadeField({ id, label, value, disabled, onCommit }) {
@@ -15,7 +16,7 @@ function FadeField({ id, label, value, disabled, onCommit }) {
       <label htmlFor={id} className="shrink-0 text-port-text-muted">{label}</label>
       <input id={id} type="number" inputMode="decimal" min={CLIP_SOUND_FADE_RANGE.min} max={CLIP_SOUND_FADE_RANGE.max} step={0.1}
         placeholder="0" value={draft.value} disabled={disabled} onChange={draft.onChange} onBlur={draft.onBlur}
-        onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }}
+        onKeyDown={commitOnEnter}
         className="w-16 rounded border border-port-border bg-port-bg px-1.5 tabular-nums min-h-[44px] pointer-fine:sm:min-h-[28px] disabled:opacity-50" />
       <span className="text-port-text-muted">s</span>
     </span>

@@ -28,6 +28,8 @@ import PanelCorrection from './PanelCorrection';
 import PanelMakeTab from './PanelMakeTab';
 import PanelSongTiming from './PanelSongTiming';
 import { aspectClass, selectedTake, takeSrc } from './storyboardArt';
+import useSingleFlight from '../../hooks/useSingleFlight.js';
+import { commitOnEnter } from '../../lib/a11yKeyboard.js';
 
 const TABS = [
   { id: 'shot', label: 'Shot', icon: Clapperboard },
@@ -167,6 +169,7 @@ function ShotTab({ board, found, panelNumber, sketchNonce, busy, handlers, timin
   const fieldId = (name) => `panel-${panel.id}-${name}`;
   const savedSeconds = { seconds: panel.seconds ?? '' };
   const { draft: secondsForm, setDraft: setSecondsForm, save: saveSeconds } = useBaselineDraft(savedSeconds);
+  const saveSecondsOnce = useSingleFlight(saveSeconds, (_send, value) => value);
 
   const secondsDirtyRef = useRef(false);
   const commitSeconds = () => {
@@ -179,7 +182,7 @@ function ShotTab({ board, found, panelNumber, sketchNonce, busy, handlers, timin
     }
     if (next === panel.seconds) { setSecondsForm(savedSeconds); return; }
     // Holds the entry until the server answers, so the old value never flashes back.
-    saveSeconds(async () => (await handlers.onPatch({ seconds: next }) ? { seconds: next ?? '' } : null));
+    saveSecondsOnce(async () => (await handlers.onPatch({ seconds: next }) ? { seconds: next ?? '' } : null), next);
   };
   // Escape, a tab switch or a panel step unmounts the input before onBlur runs;
   // flush an edit that has not been committed yet.
@@ -237,7 +240,7 @@ function ShotTab({ board, found, panelNumber, sketchNonce, busy, handlers, timin
             <label htmlFor={fieldId('seconds')} className={labelClass}>Seconds (estimate)</label>
             <input id={fieldId('seconds')} type="number" inputMode="decimal" min="0.01" step="0.01" max={STORYBOARD_LIMITS.panelSecondsMax}
               value={secondsForm.seconds} onChange={(event) => { secondsDirtyRef.current = true; setSecondsForm({ seconds: event.target.value }); }} onBlur={commitSeconds}
-              onKeyDown={(event) => { if (event.key === 'Enter') event.currentTarget.blur(); }}
+              onKeyDown={commitOnEnter}
               className="w-full max-w-[10rem] min-h-[44px] bg-port-bg border border-port-border rounded px-2 text-sm text-white tabular-nums" />
           </div>
         ) : null}
