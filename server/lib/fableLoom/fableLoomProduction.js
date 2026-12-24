@@ -10,7 +10,7 @@ import { analyzeEpisodeShots } from './fableLoomShots.js';
 import { computeGraphLayers } from './fableLoomGraph.js';
 import { EFFORT_LEVELS } from '../provider/providerModels.js';
 import { validateAudioOccupancy } from './fableLoomPlayback.js';
-import { resolveSceneClips } from './fableLoomClips.js';
+import { resolveSceneClips, sceneClipSlots } from './fableLoomClips.js';
 import { QUEUEABLE_IMAGE_MODES, VIDEO_GEN_MODES } from '../generationModes.js';
 import { isNonBlankStr } from '../textUtils.js';
 import { isPlainObject } from '../objects.js';
@@ -255,10 +255,7 @@ const plannedMediaAssetStatus = ({ existingAssetId, reuseAllowed, ready }) => {
 
 const LOCKED_STORYBOARD_APPROVAL_BLOCKER = 'Locked canon video requires an author-approved storyboard image.';
 
-// Locked canon may only render a missing video from an author-approved storyboard.
-const needsLockedStoryboardApproval = (lockedCanon, existingAssetId, node) => (
-  lockedCanon && !existingAssetId && node.visualCanon?.storyboardImageApproved !== true
-);
+const CLIP_ID_SUFFIX = Object.freeze({ entry: 'entry', hold: 'hold-0', exit: 'exit' });
 
 // Episode-invariant: the Universe lookup table and the canonical protagonist /
 // wardrobe blockers are identical for every node, so resolve them once.
@@ -392,9 +389,7 @@ function collectLiveInteractionBlockers({
     blockers.push(`Live interaction protagonist "${interactionCharacterId || 'unknown'}" has no approved voice binding.`);
   }
 
-  const holdIds = Array.isArray(assets?.holdLoopVideoHistoryIds)
-    ? assets.holdLoopVideoHistoryIds
-    : [];
+  const holdIds = resolveSceneClips(node).holds;
   if (!holdIds.length) {
     blockers.push('Live interaction requires a dedicated hold loop asset.');
   }
@@ -408,12 +403,11 @@ function collectLiveInteractionBlockers({
 }
 
 function buildNodePlannedAssets({
-  node, depth, assets, lockedCanon, temporalSourceNodeId, nodeBlockers,
+  node, depth, lockedCanon, temporalSourceNodeId, nodeBlockers,
 }) {
   const planned = [];
   const nodeBase = { nodeId: node.id, nodeTitle: node.title || node.id };
   const existingStill = isNonBlankStr(node.image) ? node.image : null;
-  const existingEntryVideo = resolveSceneClips(node).entry;
 
   // 1. Image still asset
   const imageAssetId = `asset-${node.id}-still`;
@@ -444,103 +438,44 @@ function buildNodePlannedAssets({
     },
   });
 
-  // 2. Video entry asset
-  const videoPrompt = node.videoPrompt || node.prose || '';
-  const videoHasPrompt = Boolean(videoPrompt);
-  const videoBlockers = [...nodeBlockers];
-  if (!videoHasPrompt) videoBlockers.push('Scene has neither videoPrompt nor prose for video.');
-  if (needsLockedStoryboardApproval(lockedCanon, existingEntryVideo, node)) {
-    videoBlockers.push(LOCKED_STORYBOARD_APPROVAL_BLOCKER);
-  }
-  const videoReady = videoBlockers.length === 0;
-
-  planned.push({
-    id: `asset-${node.id}-video-entry`,
-    ...nodeBase,
-    depth,
-    type: 'video_entry',
-    role: 'entry',
-    prompt: videoPrompt,
-    cameraMovement: node.cameraMovement || null,
-    dependencies: [imageAssetId],
-    existingAssetId: existingEntryVideo,
-    status: plannedMediaAssetStatus({
-      existingAssetId: existingEntryVideo,
-      reuseAllowed: nodeBlockers.length === 0,
-      ready: videoReady,
-    }),
-    readiness: {
-      ready: videoReady,
-      reasons: videoBlockers,
-    },
-  });
-
-  // 3. Video hold loop assets (for non-cut decision / interactive scenes)
-  if (!node.isEnding && node.playbackMode !== 'cut') {
-    const holdLoops = Array.isArray(assets?.holdLoopVideoHistoryIds) ? assets.holdLoopVideoHistoryIds : [];
-    const existingHold = holdLoops[0] || null;
-    const holdBlockers = [...nodeBlockers];
-    if (needsLockedStoryboardApproval(lockedCanon, existingHold, node)) {
-      holdBlockers.push(LOCKED_STORYBOARD_APPROVAL_BLOCKER);
+  // 2. The clips this scene plays: an entry clip, and for a decision scene a hold loop and one exit per choice
+  const scenePrompt = node.videoPrompt || node.prose || '';
+  for (const { role, transition, videoHistoryId } of sceneClipSlots(node)) {
+    const prompt = transition?.description || scenePrompt;
+    const clipBlockers = [...nodeBlockers];
+    if (!prompt) {
+      clipBlockers.push(transition
+        ? 'Transition has no description or scene video prompt.'
+        : 'Scene has neither videoPrompt nor prose for video.');
     }
-
-    const holdReady = videoHasPrompt && holdBlockers.length === 0;
+    // Locked canon may only render a missing video from an author-approved storyboard.
+    if (lockedCanon && !videoHistoryId && node.visualCanon.storyboardImageApproved !== true) {
+      clipBlockers.push(LOCKED_STORYBOARD_APPROVAL_BLOCKER);
+    }
+    const clipReady = clipBlockers.length === 0;
     planned.push({
-      id: `asset-${node.id}-video-hold-0`,
+      id: `asset-${node.id}-video-${CLIP_ID_SUFFIX[role]}${transition ? `-${transition.id}` : ''}`,
       ...nodeBase,
+      ...(transition ? { transitionId: transition.id, intent: transition.intent || '' } : { cameraMovement: node.cameraMovement || null }),
       depth,
-      type: 'video_hold',
-      role: 'hold',
-      prompt: videoPrompt,
-      cameraMovement: node.cameraMovement || null,
+      type: `video_${role}`,
+      role,
+      prompt,
       dependencies: [imageAssetId],
-      existingAssetId: existingHold,
+      existingAssetId: videoHistoryId,
       status: plannedMediaAssetStatus({
-        existingAssetId: existingHold,
-        reuseAllowed: holdBlockers.length === 0,
-        ready: holdReady,
+        existingAssetId: videoHistoryId,
+        reuseAllowed: nodeBlockers.length === 0,
+        ready: clipReady,
       }),
       readiness: {
-        ready: holdReady,
-        reasons: videoHasPrompt ? holdBlockers : [...holdBlockers, 'Scene has neither videoPrompt nor prose for video.'],
+        ready: clipReady,
+        reasons: clipBlockers,
       },
     });
   }
 
-  // 4. Video exit assets for transitions
-  for (const tr of (node.transitions || [])) {
-    const existingExit = assets?.exitByTransition?.[tr.id] || null;
-    const exitHasPrompt = Boolean(tr.description || videoPrompt);
-    const exitBlockers = [...nodeBlockers];
-    if (!exitHasPrompt) exitBlockers.push('Transition has no description or scene video prompt.');
-    if (needsLockedStoryboardApproval(lockedCanon, existingExit, node)) {
-      exitBlockers.push(LOCKED_STORYBOARD_APPROVAL_BLOCKER);
-    }
-    const exitReady = exitHasPrompt && exitBlockers.length === 0;
-    planned.push({
-      id: `asset-${node.id}-video-exit-${tr.id}`,
-      ...nodeBase,
-      transitionId: tr.id,
-      intent: tr.intent || '',
-      depth,
-      type: 'video_exit',
-      role: 'exit',
-      prompt: tr.description || videoPrompt,
-      dependencies: [imageAssetId],
-      existingAssetId: existingExit,
-      status: plannedMediaAssetStatus({
-        existingAssetId: existingExit,
-        reuseAllowed: exitBlockers.length === 0,
-        ready: exitReady,
-      }),
-      readiness: {
-        ready: exitReady,
-        reasons: exitBlockers,
-      },
-    });
-  }
-
-  // 5. Dialogue assets if character interaction is configured
+  // 3. Dialogue assets if character interaction is configured
   if (node.interactionWindow?.enabled && node.interactionWindow?.protagonistCharacterId) {
     const charId = node.interactionWindow.protagonistCharacterId;
     // Protagonist and voice-binding blockers are already in nodeBlockers.
@@ -643,7 +578,6 @@ export function buildEpisodeProductionPlan({
     plannedAssets.push(...buildNodePlannedAssets({
       node,
       depth: depthById.get(node.id) ?? 0,
-      assets,
       lockedCanon,
       temporalSourceNodeId,
       nodeBlockers,

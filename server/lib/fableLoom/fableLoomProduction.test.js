@@ -168,6 +168,34 @@ describe('fableLoomProduction', () => {
     expect(videoStage.stageIndex).toBeGreaterThan(stillStage.stageIndex);
   });
 
+  it('plans one clip per cut and ending, and a hold and an exit per choice only for a decision', () => {
+    const cut = (id, target, extra = {}) => ({
+      id, prose: id, playbackMode: 'cut', transitions: [{ id: `to-${target}`, targetNodeId: target, description: '' }], ...extra,
+    });
+    const plan = buildEpisodeProductionPlan({
+      episode: {
+        id: 'ep-mixed',
+        startNodeId: 'shot-1',
+        nodes: [
+          cut('shot-1', 'shot-2'),
+          // A batch before this rule rendered an exit here. It is neither planned nor counted.
+          cut('shot-2', 'choice', { playbackAssets: { exitByTransition: { 'to-choice': 'old-exit' } } }),
+          {
+            id: 'choice', prose: 'Choose.', playbackMode: 'decision', transitions: [
+              { id: 'left', targetNodeId: 'end', description: 'Go left.' }, { id: 'right', targetNodeId: 'end', description: 'Go right.' },
+            ],
+          },
+          { id: 'end', prose: 'The end.', isEnding: true, transitions: [{ id: 'stray', targetNodeId: 'shot-1' }] },
+        ],
+      },
+    });
+    expect(plan.plannedAssets.filter(({ type }) => type.startsWith('video_')).map(({ id }) => id).sort()).toEqual([
+      'asset-choice-video-entry', 'asset-choice-video-exit-left', 'asset-choice-video-exit-right', 'asset-choice-video-hold-0',
+      'asset-end-video-entry', 'asset-shot-1-video-entry', 'asset-shot-2-video-entry',
+    ]);
+    expect(plan.assetsByType.video).toBe(7);
+  });
+
   describe('media asset status policy', () => {
     const NO_APPROVAL = 'Locked canon video requires an author-approved storyboard image.';
     const NO_VIDEO_PROMPT = 'Scene has neither videoPrompt nor prose for video.';
@@ -219,7 +247,7 @@ describe('fableLoomProduction', () => {
       expect(result.isFullyReady).toBe(true);
     });
 
-    it('keeps an existing still, entry and hold reusable without prompts but not an exit', () => {
+    it('keeps every existing asset reusable without prompts', () => {
       const result = plan(sceneEpisode({
         node: { imagePrompt: '', videoPrompt: '' },
         transition: { description: '' },
@@ -228,7 +256,7 @@ describe('fableLoomProduction', () => {
         image: ['already_rendered', false, ['Scene has neither imagePrompt nor prose.']],
         entry: ['already_rendered', false, [NO_VIDEO_PROMPT]],
         hold: ['already_rendered', false, [NO_VIDEO_PROMPT]],
-        exit: ['blocked', false, [NO_EXIT_PROMPT]],
+        exit: ['already_rendered', false, [NO_EXIT_PROMPT]],
       });
     });
 

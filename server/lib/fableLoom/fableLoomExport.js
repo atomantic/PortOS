@@ -13,7 +13,7 @@ import {
   inspectEpisodeProductionReadiness, resolveFableLoomProtagonistPresence,
   sanitizeInteractionWindow, validateAudioOccupancy,
 } from './fableLoomPlayback.js';
-import { resolveSceneClips } from './fableLoomClips.js';
+import { resolveSceneClips, sceneTakesChoice } from './fableLoomClips.js';
 import { trimTo } from '../textUtils.js';
 
 export const FABLELOOM_EXPORT_SCHEMA_VERSION = '1.0.0';
@@ -72,16 +72,15 @@ export function inspectFableLoomExport(loom, episodes, universe) {
 
 /** Explicit source references, never filenames reconstructed from a history id. */
 export function fableLoomExportAssetRequests(node) {
-  const assets = node.playbackAssets;
-  const entryId = resolveSceneClips(node).entry;
-  const holds = node.isEnding || asFableLoomPlaybackMode(node.playbackMode) === 'cut'
-    ? [] : (assets?.holdLoopVideoHistoryIds?.length ? assets.holdLoopVideoHistoryIds : [entryId]);
+  const { entry, holds, exits } = resolveSceneClips(node);
+  // A decision scene without a loop of its own waits on its main clip.
+  const loops = sceneTakesChoice(node) && !holds.length ? [entry] : holds;
   return [
     { role: 'still', kind: 'image', sourceId: node.image },
-    { role: 'entry', kind: 'video', sourceId: entryId },
-    ...holds.map((sourceId, index) => ({ role: 'hold', kind: 'video', sourceId, index })),
-    ...node.transitions.filter(t => assets?.exitByTransition?.[t.id])
-      .map(t => ({ role: 'exit', kind: 'video', sourceId: assets.exitByTransition[t.id], transitionId: t.id })),
+    { role: 'entry', kind: 'video', sourceId: entry },
+    ...loops.map((sourceId, index) => ({ role: 'hold', kind: 'video', sourceId, index })),
+    ...node.transitions.filter(t => exits[t.id])
+      .map(t => ({ role: 'exit', kind: 'video', sourceId: exits[t.id], transitionId: t.id })),
   ];
 }
 

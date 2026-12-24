@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { initialPlaybackPhase, resolveSceneClips, withMainClip } from './fableLoomClips.js';
+import { fableLoomExportAssetRequests } from './fableLoomExport.js';
 
 describe('the clips a scene plays', () => {
   it.each([
@@ -21,6 +22,19 @@ describe('the clips a scene plays', () => {
     ['a cut whose only clip came from a scene button', { videoHistoryId: 'clip', playbackMode: 'cut' }, 'entry'],
   ])('opens %s', (_label, node, phase) => {
     expect(initialPlaybackPhase(node)).toBe(phase);
+  });
+
+  it.each([
+    ['a cut', { playbackMode: 'cut' }, ['entry:clip']],
+    ['an ending', { isEnding: true }, ['entry:clip']],
+    ['a decision', { playbackMode: 'decision' }, ['entry:clip', 'hold:loop', 'exit:exit']],
+  ])('exports for %s with saved hold and exit clips only what it plays', (_label, scene, videos) => {
+    const node = {
+      image: 'still.png', videoHistoryId: 'clip', transitions: [{ id: 'go' }, { id: 'stay' }], ...scene,
+      playbackAssets: { entryVideoHistoryId: 'clip', holdLoopVideoHistoryIds: ['loop'], exitByTransition: { go: 'exit' } },
+    };
+    expect(fableLoomExportAssetRequests(node).filter(({ kind }) => kind === 'video').map(({ role, sourceId }) => `${role}:${sourceId}`))
+      .toEqual(videos);
   });
 
   it('leaves a scene without production clips on its one field', () => {
