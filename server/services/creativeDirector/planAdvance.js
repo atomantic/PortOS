@@ -53,6 +53,7 @@ const nowISO = () => new Date().toISOString();
 // `{ jobId }`, and a video history entry's id === its jobId — so the last such
 // step's jobId is the project's final video (see the `complete` branch below).
 const VIDEO_RENDER_TOOL_NAME = 'media_enqueueVideoJob';
+const AUDIO_RENDER_TOOL_NAME = 'media_enqueueAudioJob';
 
 /**
  * The jobId of the LAST done video-render step in a plan (or null). Used to
@@ -69,6 +70,25 @@ export function lastRenderedVideoJobId(plan) {
     }
   }
   return null;
+}
+
+/**
+ * A music-video plan renders its track and its clip as two jobs, so the finished clip gets the track here,
+ * in place of its own sound. Returns why it could not, or null.
+ */
+async function addMusicToFinalVideo(project, videoId) {
+  const [{ getHistoryItem }, { muxMusicBed, resolveMusicTrackPath }, { safeUnder }, { PATHS }] = await Promise.all([
+    import('../videoGen/history.js'), import('../pipeline/audioMux.js'), import('../../lib/pathContainment.js'), import('../../lib/paths.js'),
+  ]);
+  // The hook that saves `musicBed` can still be running when the track is the last step.
+  const track = project.plan.steps.findLast((step) => step.toolName === AUDIO_RENDER_TOOL_NAME && step.status === 'done');
+  const video = await getHistoryItem(videoId);
+  const { ok, reason } = await muxMusicBed(video && safeUnder(PATHS.videos, video.filename), {
+    musicPath: await resolveMusicTrackPath(track?.result?.filename ?? project.musicBed?.filename), musicGain: 1,
+  });
+  if (ok) return null;
+  console.error(`❌ CD plan ${project.id}: the final video has no music: ${reason}`);
+  return `The video was made, but its music could not be added: ${reason}`;
 }
 
 /**
@@ -401,7 +421,9 @@ export async function advanceAfterPlanStepSettled(projectId) {
       // (e.g. a comic) — which also keeps a re-entry from re-writing state.
       const videoId = project.finalVideoId ? null : lastRenderedVideoJobId(project.plan);
       if (project.status !== 'complete' || videoId) {
-        const patch = { status: 'complete', ...(videoId ? { finalVideoId: videoId } : {}) };
+        const isMusicVideo = project.directive.constraints?.targetAbility === 'music-video';
+        const failureReason = videoId && isMusicVideo ? await addMusicToFinalVideo(project, videoId) : null;
+        const patch = { status: 'complete', ...(videoId ? { finalVideoId: videoId } : {}), ...(failureReason ? { failureReason } : {}) };
         await updateProject(projectId, patch)
           .catch((e) => console.log(`⚠️ CD plan complete for ${projectId} failed: ${e.message}`));
         console.log(`✅ CD plan ${projectId} complete${videoId ? ` (final video ${videoId})` : ''}`);

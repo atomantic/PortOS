@@ -43,9 +43,9 @@ export default function useCommissionMusicEngine({ sketchSet, targetAbility, gen
   const longest = choose(Infinity).engine;
   if (!isTrack) {
     const seconds = generation.durationMode === 'auto' ? 0 : Number(generation.targetDurationSeconds);
-    const stopsEarly = longest && seconds > longest.maxDurationSec
-      ? `The music stops after ${longest.maxDurationSec} seconds. ${longest.name} makes no longer track.` : null;
-    return { catalog, engine: longest, limit: null, warning: readinessWarning(choose(seconds)) ?? stopsEarly };
+    const repeats = longest && seconds > longest.maxDurationSec
+      ? `The music repeats after ${longest.maxDurationSec} seconds. ${longest.name} makes no longer track.` : null;
+    return { catalog, engine: longest, limit: null, warning: readinessWarning(choose(seconds)) ?? repeats };
   }
   const chosen = choose(Number(generation.lengthSeconds));
   return { catalog, engine: chosen.engine, limit: lengthLimit(longest, chosen.engine), warning: readinessWarning(chosen) };

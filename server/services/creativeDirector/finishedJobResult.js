@@ -1,8 +1,9 @@
-/** What a plan step keeps of its finished media job: the job id and, for a video, how long the clip plays. */
+/** What a plan step keeps of its finished media job: the job id, how long a video plays, and the file of a track. */
 
 import { historySourceDuration } from '../../lib/video/videoTimelineSourceSpans.js';
 
-export async function finishedJobResult({ id: jobId, kind }) {
+export async function finishedJobResult({ id: jobId, kind, result }) {
+  if (kind === 'audio' && result?.filename) return { jobId, filename: result.filename };
   if (kind !== 'video') return { jobId };
   const { getHistoryItem } = await import('../videoGen/history.js');
   // The history entry has the real length, whichever backend or machine made the clip.
