@@ -9,6 +9,7 @@
 
 import { useEffect, useReducer, useRef, useState } from 'react';
 import { Code2, X } from '../../icons';
+import useSwapFocus from '../../../hooks/useSwapFocus';
 import { studioColor } from '../studio/studioCode';
 import { BAR_SLOP, barNumberAt, barSeconds, mapLane, snapSeconds, synthTrackMixOf, updateSynthTrackMix } from './dawArrangement.js';
 import { synthBufferKey } from './dawAudioEngine.js';
@@ -204,8 +205,13 @@ export default function DawTimeline({
   selection, onSelect, onOpenCode = null, onEdit, onSeek, footer = null, flush = false,
 }) {
   const width = seconds * pxPerSec;
+  // An undo can remove the lane that has the keyboard: the timeline takes over.
+  const lanesRef = useSwapFocus(session.lanes.length);
   return (
     <div
+      ref={lanesRef}
+      role="group"
+      aria-label="Timeline"
       className={flush ? 'min-w-0 min-h-full overflow-x-auto bg-transparent' : 'min-w-0 overflow-x-auto rounded-lg border border-port-border bg-port-card'}
       data-daw-timeline
       // The lane headers cover the left edge: without this, focus on a clip or lyric line below them scrolls nothing.

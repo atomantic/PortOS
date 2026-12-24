@@ -10,6 +10,7 @@
 import { useState } from 'react';
 import { Plus, Trash2 } from '../../icons';
 import ConfirmButtonPair from '../../ui/ConfirmButtonPair';
+import useSwapFocus from '../../../hooks/useSwapFocus';
 import { focusGroup } from '../../../lib/a11yKeyboard';
 import { GHOST_BTN } from '../designerStyles';
 import { newDawId } from './dawArrangement.js';
@@ -60,6 +61,8 @@ function GroupStrip({ group, onChange, onRemove }) {
 export default function DawMixerDrawer({ session, onEdit, controls = null, playing = false, flush = false }) {
   const [open, setOpen] = useState(true);
   const { master, groups } = session;
+  // An undo can remove the bus that has the keyboard: the mixer takes over.
+  const mixerRef = useSwapFocus(groups.length);
   const setMaster = (fields) => onEdit((current) => ({ ...current, master: { ...current.master, ...fields } }));
   const setGroup = (id, fields) => onEdit((current) => ({
     ...current, groups: current.groups.map((group) => (group.id === id ? { ...group, ...fields } : group)),
@@ -81,7 +84,7 @@ export default function DawMixerDrawer({ session, onEdit, controls = null, playi
   const bodyVisible = flush || open;
 
   return (
-    <section aria-label="Mixer" className={flush ? '@container' : 'rounded-lg border border-port-border bg-port-card'}>
+    <section ref={mixerRef} aria-label="Mixer" className={flush ? '@container' : 'rounded-lg border border-port-border bg-port-card'}>
       {!flush && (
         <button type="button" aria-expanded={open} onClick={() => setOpen(!open)}
           className="flex min-h-10 w-full items-center justify-between px-3 text-left text-xs font-semibold uppercase tracking-wider text-port-text-muted hover:text-port-text">

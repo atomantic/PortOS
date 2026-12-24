@@ -19,6 +19,7 @@ import {
 } from '../../icons';
 import toast from '../../ui/Toast';
 import useKeyCapture from '../../../hooks/useKeyCapture';
+import useSwapFocus from '../../../hooks/useSwapFocus';
 import { focusGroup, passPointerFocusProps } from '../../../lib/a11yKeyboard';
 import useDockLayout from '../../../hooks/useDockLayout.js';
 import LoadFailedState from '../../ui/LoadFailedState';
@@ -74,13 +75,13 @@ const DAW_PANEL_META = [
   { id: 'track', title: 'Track', icon: FileText },
 ];
 
-function ClipInspector({ lane, clip, sourceSeconds, onSplit, onDuplicate, onEdit, onSelect }) {
+function ClipInspector({ ref, lane, clip, sourceSeconds, onSplit, onDuplicate, onEdit, onSelect }) {
   const change = (next) => onEdit((session) => mapClip(session, lane.id, clip.id, () => next));
   const prefix = `daw-clip-${clip.id}`;
   // A one-shot ends with its source, as when its right edge is dragged.
   const longest = clip.loop ? undefined : (Math.max(clip.outSec, sourceSeconds ?? 0) - clip.inSec) / clip.playbackRate;
   return (
-    <section aria-label="Clip inspector" className="@container space-y-2.5">
+    <section ref={ref} aria-label="Clip inspector" className="@container space-y-2.5">
       <div className="flex flex-wrap items-center gap-1.5 border-b border-port-border/60 pb-2">
         <h2 className="mr-auto truncate text-xs font-semibold uppercase tracking-wider text-port-text-muted">
           Clip · {lane.name}
@@ -134,7 +135,7 @@ function ClipInspector({ lane, clip, sourceSeconds, onSplit, onDuplicate, onEdit
   );
 }
 
-function LaneInspector({ session, lane, synthTrack, live, studio, onEdit, onPlaceTake, onOpenCode, onOpenTrack }) {
+function LaneInspector({ ref, session, lane, synthTrack, live, studio, onEdit, onPlaceTake, onOpenCode, onOpenTrack }) {
   const { lanes } = session;
   const change = (fields) => onEdit((current) => mapLane(current, lane.id, () => fields));
   const score = live?.validated?.engineScore;
@@ -156,7 +157,7 @@ function LaneInspector({ session, lane, synthTrack, live, studio, onEdit, onPlac
     return true;
   });
   return (
-    <section aria-label="Lane inspector" className="space-y-2.5">
+    <section ref={ref} aria-label="Lane inspector" className="space-y-2.5">
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-port-border/60 pb-1">
         <h2 className="truncate text-xs font-semibold uppercase tracking-wider text-port-text-muted">
           Lane · {lane.name}{synthTrack ? ` / ${synthTrack}` : ''}
@@ -280,6 +281,8 @@ export default function DawWorkspace({ sessionId, initialPanel = null }) {
   const seconds = session ? arrangementSeconds(session, synthSeconds) : 0;
   const lane = session?.lanes.find((candidate) => candidate.id === selection?.laneId) ?? null;
   const clip = lane?.clips.find((candidate) => candidate.id === selection?.clipId) ?? null;
+  // An undo can remove the clip or lane shown in the inspector: what it shows next takes the keyboard.
+  const inspectorRef = useSwapFocus(clip?.id ?? lane?.id);
   const intelTarget = useMemo(() => intelTargetOf(session, selection), [session, selection]);
   const activeTrackId = trackOverrideId || clip?.sourceTrackId || session?.trackId || null;
   const canPlay = Boolean(session) && (Object.values(sources).some((source) => source?.status === 'ready') || Object.values(live).some((item) => item.validated));
@@ -654,9 +657,10 @@ export default function DawWorkspace({ sessionId, initialPanel = null }) {
       title: 'Inspector',
       icon: SlidersHorizontal,
       content: clip ? (
-        <ClipInspector lane={lane} clip={clip} sourceSeconds={sources[clip.audioFilename]?.seconds ?? null} onSplit={() => splitAtPlayhead({ lane, clip })} onDuplicate={() => duplicate({ lane, clip })} onEdit={edit} onSelect={setSelection} />
+        <ClipInspector ref={inspectorRef} lane={lane} clip={clip} sourceSeconds={sources[clip.audioFilename]?.seconds ?? null} onSplit={() => splitAtPlayhead({ lane, clip })} onDuplicate={() => duplicate({ lane, clip })} onEdit={edit} onSelect={setSelection} />
       ) : lane ? (
         <LaneInspector
+          ref={inspectorRef}
           session={session}
           lane={lane}
           synthTrack={selection?.synthTrack ?? null}
@@ -668,7 +672,7 @@ export default function DawWorkspace({ sessionId, initialPanel = null }) {
           onOpenTrack={openTrackPanel}
         />
       ) : (
-        <div className="flex h-full flex-col items-center justify-center gap-2 p-3 text-center text-xs text-port-text-muted">
+        <div ref={inspectorRef} role="group" aria-label="Empty inspector" className="flex h-full flex-col items-center justify-center gap-2 p-3 text-center text-xs text-port-text-muted">
           <AudioLines size={18} className="opacity-50" aria-hidden="true" />
           <p>Select a lane, Synth track, or clip on the arrangement to inspect EQ, sidechain, fades, or Synth Studio.</p>
         </div>

@@ -767,6 +767,30 @@ describe('<DawStudio>', () => {
     expect(screen.getByRole('button', { name: 'Clip Verse, bar 2' })).toBeInTheDocument();
   });
 
+  it('hands the keyboard on when an undo removes the control that has it', async () => {
+    await openSession();
+    const on = (name) => { act(() => screen.getByRole('button', { name }).focus()); };
+    const undo = () => fireEvent.keyDown(document.activeElement, { key: 'z', ctrlKey: true });
+
+    on('Clip Verse, bar 2');
+    fireEvent.keyDown(document.activeElement, { key: 'd' });
+    expect(screen.getByRole('button', { name: 'Clip Verse, bar 4' })).toHaveFocus();
+    undo();
+    expect(screen.getByRole('group', { name: 'Vocal' })).toHaveFocus();
+
+    on('Clip Verse, bar 2');
+    fireEvent.click(document.activeElement);
+    on('Duplicate (D)');
+    fireEvent.click(document.activeElement);
+    undo();
+    expect(screen.getByRole('region', { name: 'Lane inspector' })).toHaveFocus();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Bus' }));
+    on('Mute Bus 1');
+    undo();
+    expect(screen.getByRole('region', { name: 'Mixer' })).toHaveFocus();
+  });
+
   it('opens a /music/daw/new take handoff straight into a DAW session without an intermediate form', async () => {
     getTrack.mockResolvedValue({ id: 'track-1', title: 'Hook demo' });
     createDawSession.mockResolvedValue(session());
