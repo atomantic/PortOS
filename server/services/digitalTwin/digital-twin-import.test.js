@@ -313,6 +313,21 @@ describe('analyzeAssessment', () => {
     expect(analysisResult.newDimensions).toEqual(expected);
   });
 
+  it.each([
+    ['percentages', { bigFive: { O: 72 } }],
+    ['scores one level too deep', { traits: { bigFive: { O: 0.7 } } }],
+    ['empty fields', { suggestedDocuments: [], newDimensions: [' '], summary: ' ' }],
+  ])('is an error for a reply with nothing usable: %s (#26618)', async (_name, reply) => {
+    loadMeta.mockResolvedValue({ documents: [], confidence: { overall: 0.4 } });
+    getTwinContext.mockResolvedValue(twinCtx(''));
+    callProviderAI.mockResolvedValue({ text: JSON.stringify(reply) });
+
+    expect(await analyzeAssessment('Synthetic assessment', { providerId, model })).toEqual({ error: expect.stringContaining('could not be read') });
+    expect(updateTraits).not.toHaveBeenCalled();
+    expect(createDocument).not.toHaveBeenCalled();
+    expect(digitalTwinEvents.emit).not.toHaveBeenCalled();
+  });
+
   it('refuses an over-limit assessment before any provider call instead of trimming it', async () => {
     loadMeta.mockResolvedValue({ documents: [], confidence: { overall: 0.4 } });
     getTwinContext.mockResolvedValue(twinCtx('Bounded twin context'));

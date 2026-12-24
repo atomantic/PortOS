@@ -105,8 +105,30 @@ describe('analyzeTraits keeps stored traits the model answer omits or gets wrong
     expect((await analyzeTraits('example-provider', 'example-model', true)).traits.valuesHierarchy).toEqual([]);
 
     await seedMeta();
-    answer({ valuesHierarchy: [{ value: 7 }, 'x'] });
+    answer({ bigFive: { O: 0.6 }, valuesHierarchy: [{ value: 7 }, 'x'] });
     expect((await analyzeTraits('example-provider', 'example-model', true)).traits.valuesHierarchy).toEqual(STORED_TRAITS.valuesHierarchy);
+  });
+});
+
+describe('analyzeTraits with a reply that holds no usable trait (#26618)', () => {
+  it.each([
+    ['percentages', { bigFive: { O: 72, C: 55 } }],
+    ['scores one level too deep', { traits: { bigFive: { O: 0.7 } } }],
+    ['nothing', {}],
+  ])('is an error for %s and keeps the stored traits and their date', async (_name, reply) => {
+    await seedMeta();
+    answer(reply);
+    expect(await analyzeTraits('example-provider', 'example-model', true)).toEqual({ error: expect.stringContaining('could not be read') });
+    invalidateDigitalTwinCaches();
+    expect((await loadMeta()).traits).toEqual(STORED_TRAITS);
+  });
+
+  it('saves a reply with one usable value', async () => {
+    await seedMeta();
+    answer({ bigFive: { O: 72, C: 0.9 } });
+    const { traits } = await analyzeTraits('example-provider', 'example-model', true);
+    expect(traits.bigFive).toEqual({ ...STORED_TRAITS.bigFive, C: 0.9 });
+    expect(traits.lastAnalyzed).not.toBe(STORED_TRAITS.lastAnalyzed);
   });
 });
 

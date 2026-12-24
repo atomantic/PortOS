@@ -593,27 +593,19 @@ export async function analyzeAssessment(content, { providerId, model, effort } =
     return { error: parsed.error };
   }
 
-  // 4. Apply trait updates
-  const traitUpdates = {};
-  if (parsed.bigFive) traitUpdates.bigFive = parsed.bigFive;
-  if (parsed.valuesHierarchy) traitUpdates.valuesHierarchy = parsed.valuesHierarchy;
-  if (parsed.communicationProfile) traitUpdates.communicationProfile = parsed.communicationProfile;
-
-  // Report only what passed validation (updateTraits drops the rest).
-  let traitsUpdated = {};
-  if (Object.keys(traitUpdates).length > 0) {
-    await updateTraits(traitUpdates);
-    const accepted = mergeTraits({}, traitUpdates);
-    traitsUpdated = Object.fromEntries(Object.keys(traitUpdates)
-      .filter((key) => accepted[key] !== undefined)
-      .map((key) => [key, accepted[key]]));
-  }
+  // 4. Apply the traits that pass validation; a reply with nothing usable is no result
+  const traitsUpdated = mergeTraits({}, parsed);
+  const hasTraits = Object.keys(traitsUpdated).length > 0;
+  const suggestions = Array.isArray(parsed.suggestedDocuments) ? parsed.suggestedDocuments : [];
+  const newDimensions = textList([parsed.newDimensions].flat());
+  const summary = typeof parsed.summary === 'string' ? parsed.summary.trim() : '';
+  if (!hasTraits && !suggestions.length && !newDimensions.length && !summary) return { error: UNREADABLE_REPLY };
+  if (hasTraits) await updateTraits(traitsUpdated);
 
   // 5. Create new documents; hand existing ones back for the user to replace
   const docsCreated = [];
   const replacements = [];
   const documentsSkipped = [];
-  const suggestions = Array.isArray(parsed.suggestedDocuments) ? parsed.suggestedDocuments : [];
   for (const doc of suggestions) {
     const filenameResult = documentFilenameSchema.safeParse(doc?.filename);
     if (!filenameResult.success) {
@@ -666,14 +658,14 @@ export async function analyzeAssessment(content, { providerId, model, effort } =
     documentsCreated: docsCreated,
     suggestedDocuments: replacements,
     documentsSkipped,
-    newDimensions: [parsed.newDimensions].flat().filter((label) => typeof label === 'string' && label.trim()),
+    newDimensions,
     confidenceDelta: { before: confidenceBefore, after: confidenceAfter },
-    summary: parsed.summary || 'Analysis complete. Twin profile updated.',
+    summary: summary || 'Analysis complete. Twin profile updated.',
     context
   };
 
   digitalTwinEvents.emit('interview:analyzed', { analysisResult });
-  console.log(`🧪 [${now()}] Assessment complete: ${docsCreated.length} created, ${replacements.length} awaiting replace, ${documentsSkipped.length} skipped, ${Object.keys(traitUpdates).length} trait categories`);
+  console.log(`🧪 [${now()}] Assessment complete: ${docsCreated.length} created, ${replacements.length} awaiting replace, ${documentsSkipped.length} skipped, ${Object.keys(traitsUpdated).length} trait categories`);
 
   return { analysisResult, gaps };
 }
