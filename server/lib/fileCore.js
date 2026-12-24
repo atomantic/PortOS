@@ -340,7 +340,8 @@ export async function atomicWrite(filePath, data, { onStage, mode, dirMode, best
     throw err;
   });
   const writeMode = mode ?? existingMode;
-  const tmp = `${filePath}.${process.pid}.${Date.now()}.${randomUUID()}.tmp`;
+  // Only the start of a long name: with all of it the temp name could pass the 255 bytes a file system allows.
+  const tmp = join(dirname(filePath), `${basename(filePath).slice(0, 60)}.${process.pid}.${Date.now()}.${randomUUID()}.tmp`);
   const renameWithWindowsRetries = async (from, to, {
     attempts = WIN_RETRY_ATTEMPTS,
     delayMs = WIN_RETRY_DELAY_MS,
@@ -395,9 +396,7 @@ export async function atomicWrite(filePath, data, { onStage, mode, dirMode, best
  * `atomicWrite` is the primitive almost every writer should use, and it is
  * guarded. These exist for the writers that genuinely cannot: an append (which
  * replaces nothing), an exclusive `{ flag: 'wx' }` create (where the flag IS
- * the mechanism), a byte-for-byte copy, and a destination whose name is already
- * clamped to NAME_MAX (atomicWrite's `.<pid>.<ts>.<uuid>.tmp` suffix would push
- * the temp file past it).
+ * the mechanism), and a byte-for-byte copy.
  *
  * Exported as wrappers rather than left as an `assertNotRealDataWrite` call at
  * each site, so the NEXT raw writer inherits the guard instead of having to

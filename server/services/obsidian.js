@@ -6,6 +6,7 @@
  * Notes stay in their original vault directories — PortOS indexes but doesn't copy.
  */
 
+import { createHash } from 'crypto';
 import { homedir } from 'os';
 import { readdir, stat, realpath } from 'fs/promises';
 import { join, relative, resolve, basename, dirname, extname, isAbsolute, posix, sep } from 'path';
@@ -188,6 +189,15 @@ async function readNoteContent(fullPath, skipped, readOptions = {}) {
   });
 }
 
+// Names the text of a note, so a save can tell whether the file still holds what was opened. The modification time
+// cannot: iCloud changes it without a change to the text.
+const hashNoteContent = (content) => createHash('sha256').update(content, 'utf8').digest('hex');
+
+const NOTE_EVICTED = {
+  error: 'NOTE_EVICTED',
+  message: 'This note is stored in iCloud and has not been downloaded to this Mac yet. A download was requested — try again shortly.',
+};
+
 // A vault-wide reader that silently drops evicted notes would report "no results"
 // for a query whose answer is sitting in an un-downloaded note — the exact
 // absent-vs-unavailable collapse the project forbids. Each public reader below
@@ -303,9 +313,7 @@ export async function getNote(vaultId, notePath, { includeBacklinks = true } = {
   // Evicted, not missing — a distinct code so the UI can say "iCloud hasn't
   // downloaded this note yet" instead of claiming it doesn't exist. The read was
   // never issued, and a background `brctl download` is already in flight.
-  if (content === null) {
-    return { error: 'NOTE_EVICTED', message: 'This note is stored in iCloud and has not been downloaded to this Mac yet. A download was requested — try again shortly.' };
-  }
+  if (content === null) return NOTE_EVICTED;
   const stats = await stat(fullPath);
   const { frontmatter, tags, wikilinks } = parseNoteMetadata(content);
 
@@ -316,6 +324,7 @@ export async function getNote(vaultId, notePath, { includeBacklinks = true } = {
     path: notePath,
     name: noteName,
     content,
+    contentHash: hashNoteContent(content),
     frontmatter,
     tags,
     wikilinks,
@@ -336,8 +345,10 @@ export async function getNote(vaultId, notePath, { includeBacklinks = true } = {
  * @param {boolean} [options.force=false] - Bypass the iCloud dataless screen and
  *   issue the write regardless. **Only ever set from a deliberate user action**
  *   (see the escape-hatch note below); background mirrors must leave it off.
+ * @param {string} [options.ifMatch] - `contentHash` of the text this one replaces. A note that holds something else is
+ *   left as it is and answers `NOTE_CHANGED`. With `force` it counts only when the file can be read without a download.
  */
-export async function updateNote(vaultId, notePath, content, { force = false } = {}) {
+export async function updateNote(vaultId, notePath, content, { force = false, ifMatch } = {}) {
   const vault = await getVaultById(vaultId);
   if (!vault) return { error: 'VAULT_NOT_FOUND' };
 
@@ -414,12 +425,22 @@ export async function updateNote(vaultId, notePath, content, { force = false } =
         stalled,
         message: stalled
           ? 'This note looks offloaded to iCloud, but asking iCloud to download it changed nothing, so waiting will not help. If the note really is on this Mac, save it again and choose "Save anyway".'
-          : 'This note is stored in iCloud and has not been downloaded to this Mac yet. A download was requested — try again shortly.'
+          : NOTE_EVICTED.message
       };
     }
   }
 
-  await writeFileGuarded(fullPath, content, 'utf-8');
+  if (ifMatch) {
+    const current = await readNoteContent(fullPath);
+    if (current === null && !force) return NOTE_EVICTED;
+    // The same text is a save whose answer was lost, not a change.
+    if (current !== null && current !== content && hashNoteContent(current) !== ifMatch) {
+      return { error: 'NOTE_CHANGED', message: 'This note changed after it was opened, so nothing was saved.' };
+    }
+  }
+
+  // The note can hold the user's only copy of their text: never truncate it in place.
+  await atomicWrite(fullPath, content);
   vaultSearchIndex.delete(vault.id);
   console.log(`📓 Updated note in vault ${vault.id}`);
   return await getNote(vaultId, notePath, { includeBacklinks: false });

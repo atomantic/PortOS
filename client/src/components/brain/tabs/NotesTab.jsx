@@ -99,7 +99,7 @@ export default function NotesTab() {
   const [editing, setEditing] = useState(false);
   const {
     note: selectedNote, setNote: setSelectedNote, loading: loadingNote,
-    error: noteError, retry: retryNote, clear: clearNote, sequenceRef: selectSeqRef,
+    error: noteError, retry: retryNote, reload: reloadNote, clear: clearNote, sequenceRef: selectSeqRef,
   } = useVaultNote(selectedVaultId, selectedNotePath, {
     onReset: () => {
       setNoteContent('');
@@ -130,10 +130,10 @@ export default function NotesTab() {
   // Confirm delete
   const { isConfirming: isConfirmingDelete, requestDelete, cancelDelete } = useConfirmDelete();
 
-  // Owns the write plus the iCloud force-save escape hatch (#3717).
-  const { saving, save, forceOffered, dismissForce, bufferChangedSince } = useNoteSave({
+  // Owns the write, the check for a changed file and the iCloud force-save escape hatch (#3717).
+  const { saving, save, noteChanged, forceOffered, dismissForce, bufferChangedSince } = useNoteSave({
     vaultId: selectedVaultId,
-    notePath: selectedNote?.path || null,
+    note: selectedNote,
     content: noteContent
   });
 
@@ -395,6 +395,8 @@ export default function NotesTab() {
     clearSelection();
     updateParams({ note: null });
   });
+
+  const loadNewerNote = () => guardLeave(reloadNote);
 
   const cancelEdit = () => guardLeave(() => {
     setEditing(false);
@@ -780,8 +782,8 @@ export default function NotesTab() {
           onSetContent={setNoteContent} saving={saving} onSave={handleSaveNote}
           confirmingDelete={selectedNote ? isConfirmingDelete(selectedNote.path) : false}
           onRequestDelete={requestDelete} onDelete={handleDeleteNote}
-          onCancelDelete={cancelDelete} forceOffered={forceOffered}
-          dismissForce={dismissForce}
+          onCancelDelete={cancelDelete} noteChanged={noteChanged} onLoadNewer={loadNewerNote}
+          forceOffered={forceOffered} dismissForce={dismissForce}
           renderPreview={content => <MarkdownOutput content={content} linkifyText={noteLinkify(openPreviewWikilink)} />}
           renderLinks={note => (
             <>

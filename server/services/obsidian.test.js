@@ -5,7 +5,7 @@
 
 import { describe, it, expect, vi, beforeEach, afterAll } from 'vitest';
 import { homedir } from 'os';
-import { mkdirSync, rmSync, writeFileSync, readFileSync, existsSync, symlinkSync } from 'fs';
+import { mkdirSync, rmSync, writeFileSync, readFileSync, readdirSync, existsSync, linkSync, symlinkSync, utimesSync } from 'fs';
 import { join, isAbsolute } from 'path';
 import { createTempDataRoot, makePathsProxy } from '../lib/mockPathsDataRoot.js';
 
@@ -62,6 +62,53 @@ describe('obsidian.addVault', () => {
 
     expect(duplicate).toMatchObject({ error: 'DUPLICATE_PATH' });
     expect((await getVaults()).map(({ path }) => path)).toEqual([VAULT_DIR, second, third]);
+  });
+});
+
+describe('obsidian.updateNote on the version that was opened', () => {
+  const file = (path) => join(VAULT_DIR, path);
+
+  it('leaves a note alone that changed on disk after it was opened', async () => {
+    writeFileSync(file('note.md'), 'Opened');
+    const opened = await getNote(vaultId, 'note.md');
+    writeFileSync(file('note.md'), 'Opened\n\nAdded in Obsidian');
+
+    const result = await updateNote(vaultId, 'note.md', 'Opened and edited', { ifMatch: opened.contentHash });
+
+    expect(result).toMatchObject({ error: 'NOTE_CHANGED' });
+    expect(readFileSync(file('note.md'), 'utf-8')).toBe('Opened\n\nAdded in Obsidian');
+  });
+
+  it('saves again and again from the version each save returns, starting with a new note', async () => {
+    const created = await createNote(vaultId, 'note.md', 'One');
+    const second = await updateNote(vaultId, 'note.md', 'Two', { ifMatch: created.contentHash });
+    const third = await updateNote(vaultId, 'note.md', 'Three', { ifMatch: second.contentHash });
+    expect(third).toMatchObject({ content: 'Three' });
+    expect(readFileSync(file('note.md'), 'utf-8')).toBe('Three');
+  });
+
+  it('does not take a new timestamp for a change', async () => {
+    writeFileSync(file('note.md'), 'Opened');
+    const opened = await getNote(vaultId, 'note.md');
+    utimesSync(file('note.md'), new Date(), new Date(Date.now() + 60_000));
+    expect(await updateNote(vaultId, 'note.md', 'Edited', { ifMatch: opened.contentHash })).toMatchObject({ content: 'Edited' });
+  });
+
+  it('accepts the same save again when its answer was lost', async () => {
+    writeFileSync(file('note.md'), 'Opened');
+    const { contentHash: ifMatch } = await getNote(vaultId, 'note.md');
+    await updateNote(vaultId, 'note.md', 'Edited', { ifMatch });
+    expect(await updateNote(vaultId, 'note.md', 'Edited', { ifMatch })).toMatchObject({ content: 'Edited' });
+  });
+
+  it('replaces a note in one step, also one with a very long name', async () => {
+    const path = `${'long title '.repeat(21)}.md`;
+    writeFileSync(file(path), 'Before');
+    // The other link to the file still sees the old text: the note was replaced, not emptied and written again.
+    linkSync(file(path), file('link.md'));
+    expect(await updateNote(vaultId, path, 'After')).toMatchObject({ content: 'After' });
+    expect(readFileSync(file('link.md'), 'utf-8')).toBe('Before');
+    expect(readdirSync(VAULT_DIR).sort()).toEqual(['.obsidian', 'link.md', path]);
   });
 });
 
