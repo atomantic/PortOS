@@ -73,10 +73,12 @@ const quiesce = async () => {
 };
 
 const spawned = [];
-// The spawn lifecycle marks an admitted task running.
+// The spawn lifecycle admits a task once and marks it running. `quiesce` waits for that write too.
+const markRunning = f.tracked(id => updateTask(id, { status: 'in_progress' }, 'internal'));
 const onReady = task => {
+  if (spawned.includes(task.id)) return;
   spawned.push(task.id);
-  updateTask(task.id, { status: 'in_progress' }, 'internal').catch(() => {});
+  markRunning(task.id).catch(() => {});
 };
 
 const batches = async () => (await getCosTasks()).tasks;
