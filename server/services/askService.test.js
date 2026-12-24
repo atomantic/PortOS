@@ -1452,7 +1452,7 @@ describe('runAsk with an MoA preset', () => {
 
     expect(providers.getProviderById).not.toHaveBeenCalled();
     const [args] = promptRunner.runPromptThroughProvider.mock.calls[0];
-    expect(args).toMatchObject({ provider: { id: 'moa:council', type: 'moa' }, source: 'ask', signal: controller.signal, completion: { temperature: 0.4 } });
+    expect(args).toMatchObject({ provider: { id: 'moa:council', type: 'moa' }, source: 'ask', signal: controller.signal, persistContent: false, completion: { temperature: 0.4 } });
     expect(events.filter((e) => e.type === 'delta').map((e) => e.text)).toEqual(['council answer']);
     expect(events.at(-1)).toMatchObject({ type: 'done', answer: 'council answer', providerId: 'moa:council', model: 'agg-big' });
     expect(await askService.resolveAskProvider('moa:council', { hasHostControl: false })).toMatchObject({ type: 'moa' });
