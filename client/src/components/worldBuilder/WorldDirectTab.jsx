@@ -34,13 +34,17 @@ const nextShotId = (shots) => {
   while (shots.some((shot) => shot.id === `shot-${n}`)) n += 1;
   return `shot-${n}`;
 };
+/** What a shot frames, without the fields its framing does not show. */
+const framed = ({ subject, anchor, over, ...shot }) => ({
+  ...shot, ...(SUBJECT_FRAMINGS.has(shot.framing) ? { subject, anchor } : {}), ...(shot.framing === 'over_shoulder' ? { over } : {}),
+});
 // Drop fields left blank, so the saved direction holds only what was set.
 const clean = (entry) => Object.fromEntries(Object.entries(entry).filter(([, value]) => value !== undefined && value !== ''));
 
 function directionOut(lighting, shots) {
   const out = {};
   if (lighting) out.lighting = { ...clean(lighting), practicals: (lighting.practicals || []).map(clean) };
-  if (shots.length) out.shots = shots.map(clean);
+  if (shots.length) out.shots = shots.map((shot) => clean(framed(shot)));
   return Object.keys(out).length ? out : null;
 }
 
@@ -57,6 +61,11 @@ function NumberField({ label, value, onCommit, min, max, step = 0.1, placeholder
       )}
     </DraftNumber>
   );
+}
+
+/** A chosen asset or anchor that left the scene since, still shown as what it is. */
+function GoneOption({ value, ids }) {
+  return value && !ids.includes(value) ? <option value={value}>{value} (no longer in the scene)</option> : null;
 }
 
 /**
@@ -113,6 +122,7 @@ export default function WorldDirectTab({ project, draft, setDraft, brief, setBri
 
   const placed = (scene.assets || []).filter((asset) => asset.placement);
   const cast = placed.filter((asset) => asset.type === 'character');
+  const slugs = placed.map((asset) => asset.slug);
   const discard = () => { setDraft(null); setFindings([]); };
   // `change` gets the edits so far and returns the fields it sets.
   const edit = (change) => {
@@ -189,6 +199,7 @@ export default function WorldDirectTab({ project, draft, setDraft, brief, setBri
                     <FormField label="On" labelClassName={labelCls}>
                       <select value={lamp.slug} className={inputCls}
                         onChange={(event) => setLight({ practicals: practicals.map((p, i) => (i === index ? { ...p, slug: event.target.value } : p)) })}>
+                        <GoneOption value={lamp.slug} ids={slugs} />
                         {placed.map((asset) => <option key={asset.slug} value={asset.slug}>{asset.name}</option>)}
                       </select>
                     </FormField>
@@ -240,12 +251,14 @@ export default function WorldDirectTab({ project, draft, setDraft, brief, setBri
                   <FormField label="Subject" labelClassName={labelCls}>
                     <select value={shot.subject || ''} className={inputCls} onChange={(event) => setShot(index, { subject: event.target.value || undefined })}>
                       <option value="">None</option>
+                      <GoneOption value={shot.subject} ids={slugs} />
                       {placed.map((asset) => <option key={asset.slug} value={asset.slug}>{asset.name}</option>)}
                     </select>
                   </FormField>
                   <FormField label="Or an anchor" labelClassName={labelCls}>
                     <select value={shot.anchor || ''} className={inputCls} onChange={(event) => setShot(index, { anchor: event.target.value || undefined })}>
                       <option value="">None</option>
+                      <GoneOption value={shot.anchor} ids={(scene.anchors || []).map((anchor) => anchor.id)} />
                       {(scene.anchors || []).map((anchor) => <option key={anchor.id} value={anchor.id}>{anchor.label}</option>)}
                     </select>
                   </FormField>
@@ -255,6 +268,7 @@ export default function WorldDirectTab({ project, draft, setDraft, brief, setBri
                 <FormField label="Over the shoulder of" labelClassName={labelCls}>
                   <select value={shot.over || ''} className={inputCls} onChange={(event) => setShot(index, { over: event.target.value || undefined })}>
                     <option value="">Choose</option>
+                    <GoneOption value={shot.over} ids={cast.map((asset) => asset.slug)} />
                     {cast.map((asset) => <option key={asset.slug} value={asset.slug}>{asset.name}</option>)}
                   </select>
                 </FormField>
