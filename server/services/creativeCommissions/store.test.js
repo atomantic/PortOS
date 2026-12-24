@@ -1187,3 +1187,12 @@ describe('a sketch set on another machine', () => {
     expect(synced.briefUpdatedAt).not.toBe('2026-01-01T00:00:00.000Z');
   });
 });
+
+it('takes the reaction to a run back, and a new one can follow', async () => {
+  const { id } = await createCommission(validInput());
+  await recordCommissionRun(id, { id: 'run-A' });
+  await submitCommissionFeedback(id, { runId: 'run-A', rating: 'up', note: 'by mistake' });
+  expect((await submitCommissionFeedback(id, { runId: 'run-A', rating: null })).feedback).toEqual([]);
+  expect((await getCommission(id)).feedback).toEqual([]);
+  expect((await submitCommissionFeedback(id, { runId: 'run-A', rating: 'down' })).feedback).toMatchObject([{ runId: 'run-A', rating: 'down' }]);
+});
