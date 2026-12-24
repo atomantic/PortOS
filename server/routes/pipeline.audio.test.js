@@ -458,6 +458,18 @@ describe('pipeline audio and music routes', () => {
       expect(after.body.stages.audio.cues.map(cue => cue.trackFilename)).toEqual(results.map(result => result.filename));
     });
 
+    it('says how many cues were queued when the queue fills part-way', async () => {
+      const app = makeApp();
+      const iss = await seedIssueWithBeats(app);
+      const stage = `/api/pipeline/issues/${iss.id}/stages/audio`;
+      await request(app).post(`${stage}/cues/generate`).send({});
+      enqueueAudioMock.mockResolvedValueOnce({ jobId: 'job-1' })
+        .mockRejectedValueOnce(Object.assign(new Error('The media queue is full'), { status: 429, code: 'MEDIA_QUEUE_FULL' }));
+      const res = await request(app).post(`${stage}/cues/render`).send({ cues: [{ cueIdx: 0 }, { cueIdx: 1 }] });
+      expect([res.status, res.body.code, res.body.error]).toEqual([429, 'MEDIA_QUEUE_FULL', 'Queued 1 of 2 cues — The media queue is full']);
+      expect(res.body.context).toMatchObject({ admitted: 1, total: 2 });
+    });
+
     it.each(['music/generate', 'cues/0/render'])('rejects a missing issue before enqueue at %s', async (path) => {
       const response = await request(makeApp()).post(`/api/pipeline/issues/iss-missing/stages/audio/${path}`).send({ prompt: 'warm pads' });
       expect(response.status).toBe(404);

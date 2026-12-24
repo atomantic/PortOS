@@ -6,6 +6,7 @@ import InlineConfirmRow from '../../ui/InlineConfirmRow';
 import LinkChip from './LinkChip';
 import { bucketColor, BUCKET_COLORS, BUCKET_COLOR_KEYS } from './bucketColors';
 import { bucketDropId, chipSlotId, BUCKET_KIND, LINK_KIND, LINK_SLOT_KIND } from './bucketDnd';
+import useSwapFocus from '../../../hooks/useSwapFocus.js';
 
 /**
  * A single bucket (bookmark group): colored header with inline edit/delete,
@@ -35,6 +36,7 @@ export default function BucketCard({
 }) {
   const formFromBucket = () => ({ name: bucket.name, color: bucket.color, icon: bucket.icon || '' });
   const [editing, setEditing] = useState(false);
+  const editRef = useSwapFocus(editing);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [form, setForm] = useState(formFromBucket);
   const [addUrl, setAddUrl] = useState('');
@@ -163,6 +165,7 @@ export default function BucketCard({
           <span className="text-xs text-gray-500">{links.length}</span>
           {reorderControls}
           <button
+            ref={editRef}
             onClick={startEdit}
             className="shrink-0 flex items-center justify-center min-h-[44px] min-w-[44px] rounded text-gray-400 hover:text-white transition-colors"
             title="Edit bucket" aria-label="Edit bucket"

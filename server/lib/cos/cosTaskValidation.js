@@ -461,10 +461,16 @@ export const pullRequestRunSettingsSchema = pullRequestProviderOverrideSchema
 // slashdoTaskSchema is: one vocabulary and one set of preprocessors for the
 // provider/model/effort knobs, whichever form supplied them. Every field is
 // optional — the resume requeues the paused agent's OWN task, so an untouched
-// dialog is a valid "resume exactly as it was". `description` only matters on
+// dialog is a valid "resume exactly as it was". `null` clears a provider/model/
+// effort pin so the next run uses the default. `description` only matters on
 // the fallback path where the paused task is gone and a fresh one is queued.
 export const resumeCosAgentSchema = createCosTaskSchema
   .pick({ description: true, context: true, model: true, provider: true, effort: true, executionOptions: true, app: true, screenshots: true })
+  .extend({
+    provider: createCosTaskSchema.shape.provider.nullable(),
+    model: createCosTaskSchema.shape.model.nullable(),
+    effort: createCosTaskSchema.shape.effort.nullable(),
+  })
   .partial();
 
 // A relaunch is a resume aimed at a RUNNING agent: the point is swapping the

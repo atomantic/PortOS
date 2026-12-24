@@ -13,6 +13,9 @@ import JobEditForm from '../JobEditForm';
 import { useJobActions } from '../useJobActions';
 import useUserTimezone from '../../../hooks/useUserTimezone.js';
 import ListLoadError from '../../ui/ListLoadError';
+import { StackedCardsSkeleton } from '../../ui/TabSkeleton';
+import UnsavedChangesConfirm from '../../ui/UnsavedChangesConfirm';
+import useUnsavedEditors from '../../../hooks/useUnsavedEditors';
 import useListResource from '../../../hooks/useListResource';
 import { ownWrite } from '../../../services/socketWriteOrigin.js';
 import { useCosJobsResource } from '../useCosJobsResource';
@@ -28,6 +31,7 @@ export default function JobsTab() {
   const [showCreate, setShowCreate] = useState(false);
   // Held here so closing and reopening the create form keeps a half-written draft; cleared after a create.
   const [draft, setDraft] = useState(null);
+  const { guard, report } = useUnsavedEditors();
 
   // A failed read would otherwise hide every provider picker, leaving new and
   // edited agent jobs on the default provider with no sign anything went wrong.
@@ -109,20 +113,18 @@ export default function JobsTab() {
         triggering={triggering.has(job.id)}
         onDelete={remove}
         onUpdate={fetchJobs}
+        onDirtyChange={report}
       />
     </div>
   );
 
   if (loading) {
-    return (
-      <div className="flex items-center justify-center py-12 text-gray-500">
-        Loading system tasks...
-      </div>
-    );
+    return <StackedCardsSkeleton label="Loading system tasks" showHeader cards={3} />;
   }
 
   return (
     <div ref={rootRef} className="space-y-6">
+      <UnsavedChangesConfirm guard={guard} question="Discard your unsaved job?" label="Discard unsaved job" onDiscard={guard.proceed} />
       <div className="flex items-center justify-between">
         <div>
           <h2 className="text-lg font-semibold text-white">System Tasks</h2>
@@ -173,8 +175,9 @@ export default function JobsTab() {
         <div className="bg-port-card border border-port-accent/50 rounded-lg p-4">
           <JobEditForm
             mode="create"
-            initialValues={draft || undefined}
+            draft={draft}
             onDraftChange={setDraft}
+            onDirtyChange={dirty => report('new', dirty)}
             showCategory
             apps={apps}
             appPickerDisabled={appsState === 'error'}

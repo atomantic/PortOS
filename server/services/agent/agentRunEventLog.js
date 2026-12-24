@@ -716,18 +716,6 @@ function invalidateRunEventLogCache() {
   hydrationPromise = null;
 }
 
-/** Keep restored generations and their sequence checkpoint under the ledger's write fence. */
-export function withRunEventLogRestore(transfer) {
-  return withLedgerTurn(async () => {
-    try {
-      return await transfer();
-    } finally {
-      // A failed transfer can also have replaced some generations.
-      invalidateRunEventLogCache();
-    }
-  });
-}
-
 /** Simulate a restart after a test has finished all queued ledger work. */
 export function __resetRunEventLogCache() {
   invalidateRunEventLogCache();

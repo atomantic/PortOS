@@ -11,6 +11,7 @@ vi.mock('../services/videoTimeline/local.js', () => ({
   updateProject: vi.fn(),
   deleteProject: vi.fn(),
   renderProject: vi.fn(),
+  projectRenderState: vi.fn(async () => ({ activeRenderJobId: 'job-1' })),
   attachSseClient: vi.fn(() => false),
   cancelRender: vi.fn(() => true),
 }));
@@ -82,7 +83,8 @@ describe('videoTimeline routes', () => {
       svc.getProject.mockResolvedValue({ id: 'p1', name: 'A', clips: [] });
       const r = await request(app).get('/api/video-timeline/projects/p1');
       expect(r.status).toBe(200);
-      expect(r.body.name).toBe('A');
+      expect(r.body).toMatchObject({ name: 'A', activeRenderJobId: 'job-1' });
+      expect(svc.projectRenderState).toHaveBeenCalledExactlyOnceWith('p1');
     });
   });
 
@@ -163,7 +165,9 @@ describe('videoTimeline routes', () => {
       svc.renderProject.mockResolvedValue({ jobId: 'job-123' });
       const r = await request(app).post('/api/video-timeline/projects/p1/render').send({});
       expect(r.status).toBe(200);
-      expect(svc.renderProject.mock.calls[0][0]).toBe('p1');
+      expect(svc.renderProject).toHaveBeenLastCalledWith('p1', { refuseUnchanged: true });
+      await request(app).post('/api/video-timeline/projects/p1/render').send({ again: true });
+      expect(svc.renderProject).toHaveBeenLastCalledWith('p1', { refuseUnchanged: false });
     });
   });
 

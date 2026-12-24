@@ -5,8 +5,7 @@
 import { request } from './apiCore.js';
 import { fetchByIds } from './apiBatch.js';
 
-export const listCreativeDirectorProjects = ({ view, ...options } = {}) =>
-  request(view ? `/creative-director?view=${encodeURIComponent(view)}` : '/creative-director', options);
+export const listCreativeDirectorProjects = (options = {}) => request('/creative-director', options);
 export const getCreativeDirectorSources = (id, options = {}) => request(`/creative-director/${encodeURIComponent(id)}/sources`, options);
 // Pass `{ slim: true }` to receive only the fields a polling consumer needs
 // (status / per-scene status / finalVideoId / failureReason / updatedAt) —
@@ -15,7 +14,7 @@ export const getCreativeDirectorSources = (id, options = {}) => request(`/creati
 export const getCreativeDirectorProject = (id, { slim = false, ...options } = {}) =>
   request(`/creative-director/${encodeURIComponent(id)}${slim ? '?slim=1' : ''}`, options);
 // Batch fetch projects by id (#4148) — the `ids` filter rides the normal list
-// endpoint, so the response is the same full, non-slim project shape previews
+// endpoint, but `ids` returns the full, non-slim project shape previews
 // compute from. Used by surfaces that reference a known handful of projects
 // (the Creative Commission detail page's render history) instead of pulling
 // every project on the install. Server-side cap is 100 ids per batch.
@@ -34,6 +33,12 @@ export const updateCreativeDirectorProject = (id, patch, options = {}) => reques
 export const updateCreativeDirectorScene = (id, sceneId, patch, options = {}) => request(`/creative-director/${encodeURIComponent(id)}/scene/${encodeURIComponent(sceneId)}`, {
   method: 'PATCH',
   body: JSON.stringify(patch),
+  ...options,
+});
+// Answer a scene that waits for a decision: 'render-again' | 'skip' | 'use-clip'. Resolves to the project.
+export const answerCreativeDirectorScene = (id, sceneId, action, options = {}) => request(`/creative-director/${encodeURIComponent(id)}/scene/${encodeURIComponent(sceneId)}/action`, {
+  method: 'POST',
+  body: JSON.stringify({ action }),
   ...options,
 });
 export const deleteCreativeDirectorProject = (id, options = {}) => request(`/creative-director/${encodeURIComponent(id)}`, {

@@ -112,6 +112,16 @@ it('reuses image entries, invalidates changed files and sidecars, and prunes del
   expect(hashImageForManifest).toHaveBeenCalledTimes(5);
 });
 
+it('leaves out audio built here for a Film track that follows its shots', async () => {
+  const built = join(PATHS.music, 'film-follow-00.wav');
+  await mkdir(PATHS.music, { recursive: true });
+  await writeFile(built, bytes);
+  await writeFile(join(PATHS.music, 'source.wav'), bytes);
+  const music = (await buildMediaLibraryManifest()).assets.filter(asset => asset.kind === 'music').map(asset => asset.filename);
+  await Promise.all([built, join(PATHS.music, 'source.wav')].map(path => rm(path)));
+  expect(music).toEqual(['source.wav']);
+});
+
 it('prunes deleted flat assets and paths replaced by directories without evicting another media kind', async () => {
   const filename = 'cached.mp4';
   const video = join(PATHS.videos, filename);

@@ -4,7 +4,8 @@ import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { checkHealth, close, ensureSchema, query } from '../../lib/db.js';
 import { requireDbOrSkip } from '../../lib/dbTestGate.js';
 import {
-  claimNightlyDraft, decideSketch, failInterruptedSketches, insertSketches, listSeedHistory, listSketches, markExpiredDrafts, queueIdeaDraft, rateSketch, readSketch, setSketchJob, settleSketch, updateRunningPrompt,
+  claimNightlyDraft, decideSketch, failInterruptedSketches, insertFinishedSketches, insertSketches, listSeedHistory, listSketches, listSketchVerdicts, markExpiredDrafts, queueIdeaDraft, rateSketch,
+  readNewSketches, readSketch, requeueSketch, setSketchJob, settleSketch, updateRunningPrompt,
 } from './store.js';
 
 const identity = vi.hoisted(() => ({ id: 'fixture-instance' }));
@@ -71,6 +72,22 @@ describe.runIf(runDb)('machine-local draft workbench', () => {
     expect(await claimNightlyDraft('2026-01-07')).toBeNull();
   });
 
+  it('takes a keep or a park back, unless there is nothing to show or a newer draft took its place', async () => {
+    const idea = source();
+    const draft = await queueIdeaDraft(idea, config);
+    await decideSketch(draft.id, { action: 'park' });
+    await expect(decideSketch(draft.id, { action: 'restore' })).rejects.toMatchObject({ code: 'SKETCH_STATE' });
+    const second = await queueIdeaDraft(idea, config);
+    await settleSketch(second.id, { status: 'ready', output: 'A page.' });
+    for (const action of ['keep', 'park']) {
+      await decideSketch(second.id, { action });
+      expect(await decideSketch(second.id, { action: 'restore' })).toMatchObject({ status: 'ready' });
+    }
+    await decideSketch(second.id, { action: 'park' });
+    await queueIdeaDraft(idea, config);
+    await expect(decideSketch(second.id, { action: 'restore' })).rejects.toMatchObject({ code: 'IDEA_DRAFT_CONFLICT' });
+  });
+
   it('does not dispatch or expose work from a different instance', async () => {
     const draft = await queueIdeaDraft(source(), config);
     identity.id = 'other-instance';
@@ -121,6 +138,31 @@ describe.runIf(runDb)('machine-local draft workbench', () => {
       expect(await readSketch(sketch.id)).toMatchObject({ status: 'parked', media_key: null });
     });
 
+    it('sends a failed picture back once for another render and keeps what the first try ended with', async () => {
+      const [sketch, tune, minds] = await insertSketches([image(), image({ kind: 'synth', status: 'running' }), image({ source: 'mind', sourceId: null })]);
+      await expect(requeueSketch(sketch.id)).rejects.toMatchObject({ status: 409, code: 'SKETCH_STATE' });
+      await setSketchJob(sketch.id, 'job-1');
+      for (const { id } of [sketch, tune, minds]) await settleSketch(id, { status: 'failed', failureReason: 'The image model is not installed.' });
+      const presses = await Promise.allSettled([requeueSketch(sketch.id), requeueSketch(sketch.id)]);
+      expect(presses.map(({ status, reason }) => reason?.code ?? status).sort()).toEqual(['SKETCH_STATE', 'fulfilled']);
+      const firstTry = { failedAt: expect.any(String), failureReason: 'The image model is not installed.', jobId: 'job-1' };
+      expect(await readSketch(sketch.id)).toMatchObject({ status: 'queued', job_id: null, failure_reason: null, request: { prompt: 'A piano on wet sand.', attempts: [firstTry] } });
+      for (const { id } of [tune, minds]) await expect(requeueSketch(id)).rejects.toMatchObject({ code: 'SKETCH_STATE' });
+
+      await failInterruptedSketches(); // A restart before the new render is in the queue.
+      await requeueSketch(sketch.id);
+      await settleSketch(sketch.id, { status: 'ready', mediaKey: 'image:a.png' });
+      expect(await readSketch(sketch.id)).toMatchObject({ status: 'ready', failure_reason: null, request: { attempts: [firstTry, { failureReason: expect.stringMatching(/restarted/), jobId: null }] } });
+      await expect(requeueSketch(sketch.id)).rejects.toMatchObject({ code: 'SKETCH_STATE' });
+    });
+
+    it('takes a picture that arrives after its sketch failed', async () => {
+      const [sketch] = await insertSketches([image()]);
+      await settleSketch(sketch.id, { status: 'failed', failureReason: 'The render was canceled.' });
+      expect(await settleSketch(sketch.id, { status: 'failed', failureReason: 'Again.' })).toBeNull();
+      expect(await settleSketch(sketch.id, { status: 'ready', mediaKey: 'image:a.png' })).toMatchObject({ status: 'ready', media_key: 'image:a.png', failure_reason: null });
+    });
+
     it('fails what a restart ended and leaves queued jobs and idea drafts alone', async () => {
       const [tune, lost, queued] = await insertSketches([image({ kind: 'synth', status: 'running' }), image(), image({ kind: 'clip' })]);
       await setSketchJob(queued.id, 'job-1');
@@ -154,16 +196,61 @@ describe.runIf(runDb)('machine-local draft workbench', () => {
       expect((await listSketches({ unrated: true })).map(row => row.id)).toEqual(ids.slice(1).reverse());
     });
 
+    it('takes finished media in once, whatever happened to it since', async () => {
+      const { status: _status, ...finished } = image({ source: 'mind', sourceId: null, runId: null, mediaKey: 'image:mind.png' });
+      const other = { ...finished, mediaKey: 'image:other.png' };
+      const [[first]] = await Promise.all([insertFinishedSketches([finished]), insertFinishedSketches([finished])]).then(sets => sets.filter(rows => rows.length));
+      await decideSketch(first.id, { action: 'park' });
+      expect((await insertFinishedSketches([finished, other])).map(row => row.media_key)).toEqual(['image:other.png']);
+      expect((await listSketches({ source: 'mind' })).map(row => [row.media_key, row.status])).toEqual([['image:other.png', 'ready'], ['image:mind.png', 'parked']]);
+    });
+
+    it('counts as new only what is ready, not judged yet and from the last week', async () => {
+      expect(await readNewSketches()).toEqual({ count: 0, newest_at: null });
+      const media = name => image({ status: 'ready', mediaKey: `image:${name}.png`, title: name });
+      const [fresh, rated, kept, old] = await insertSketches([media('fresh'), media('rated'), media('kept'), media('old'), image()]);
+      await rateSketch(rated.id, { rating: 'bad' });
+      await decideSketch(kept.id, { action: 'keep' });
+      await query("UPDATE creative_sketches SET updated_at = NOW() - INTERVAL '8 days', created_at = NOW() - INTERVAL '8 days' WHERE id = $1", [old.id]);
+      expect(await readNewSketches()).toEqual({ count: 1, newest_at: (await readSketch(fresh.id)).updated_at });
+      expect((await listSketches({ statuses: ['ready', 'kept'] })).map(row => row.title).sort()).toEqual(['fresh', 'kept', 'old', 'rated']);
+      const verdicts = await listSketchVerdicts({ source: 'commission', since: new Date(Date.now() - 86_400_000) });
+      expect(verdicts.map(row => row.rating).sort()).toEqual(['bad', null, null, null]);
+    });
+
+    it('names the commission a sketch came from', async () => {
+      await query('DELETE FROM creative_commissions WHERE id = $1', ['commission-named']);
+      await query("INSERT INTO creative_commissions (id, name, data) VALUES ('commission-named', 'Morning studies', '{}'::jsonb)");
+      await insertSketches([image({ sourceId: 'commission-named' }), image({ source: 'mind', sourceId: null })]);
+      expect((await listSketches()).map(row => row.source_name).sort()).toEqual(['Morning studies', null]);
+      await query("UPDATE creative_commissions SET deleted = TRUE WHERE id = 'commission-named'");
+      expect((await listSketches()).map(row => row.source_name)).toEqual([null, null]);
+      await query('DELETE FROM creative_commissions WHERE id = $1', ['commission-named']);
+    });
+
     it('copies a commission rating to the media item and to the run, and takes both back', async () => {
       const [sketch] = await insertSketches([image({ status: 'ready', mediaKey: 'image:a.png' })]);
       expect(await rateSketch(sketch.id, { rating: 'good' })).toMatchObject({ rating: 'good', note: null, rated_at: expect.any(Date) });
       expect(await rateSketch(sketch.id, { note: 'The wet light.' })).toMatchObject({ rating: 'good', note: 'The wet light.' });
       expect(spread.annotate.mock.calls).toEqual([['image:a.png', { rating: 'good' }], ['image:a.png', { note: 'The wet light.' }]]);
       expect(spread.feedback).toHaveBeenLastCalledWith('commission-1', { runId: 'run-1', sketchId: sketch.id, rating: 'up', note: 'The wet light.' });
+      await rateSketch(sketch.id, { rating: 'good', tags: ['keep-anchors'] });
+      expect(spread.feedback).toHaveBeenLastCalledWith('commission-1', expect.objectContaining({ sketchId: sketch.id, tags: ['keep-anchors'] }));
+      expect(spread.annotate).toHaveBeenLastCalledWith('image:a.png', { rating: 'good' });
       expect(await rateSketch(sketch.id, { rating: null })).toMatchObject({ rating: null, rated_at: null });
       expect(spread.clear).toHaveBeenCalledExactlyOnceWith('commission-1', sketch.id);
       expect(spread.mind).not.toHaveBeenCalled();
       expect(spread.emit).toHaveBeenLastCalledWith('creative-sketch:changed', { ids: [sketch.id] });
+    });
+
+    it('ends with the last word in every store when the user changes their mind at once', async () => {
+      const [sketch] = await insertSketches([image({ status: 'ready', mediaKey: 'image:a.png' })]);
+      const told = [];
+      spread.feedback.mockImplementationOnce(async () => { await new Promise((resolve) => { setTimeout(resolve, 30); }); told.push('liked'); });
+      spread.clear.mockImplementationOnce(async () => { told.push('taken back'); });
+      await Promise.all([rateSketch(sketch.id, { rating: 'good' }), rateSketch(sketch.id, { rating: null })]);
+      expect(told).toEqual(['liked', 'taken back']);
+      expect((await readSketch(sketch.id)).rating).toBeNull();
     });
 
     it('still saves the rating when the commission or its run is gone', async () => {
@@ -174,15 +261,18 @@ describe.runIf(runDb)('machine-local draft workbench', () => {
       await expect(rateSketch(sketch.id, { rating: 'good' })).rejects.toThrow('database down');
     });
 
-    it('tells the Mind about each rating of its own sketch', async () => {
+    it('tells the Mind about each rating of its own sketch, also when the user takes it back', async () => {
       const [sketch] = await insertSketches([image({ source: 'mind', sourceId: null, runId: null, status: 'ready', mediaKey: 'video:v1' })]);
       await rateSketch(sketch.id, { rating: 'bad', note: 'Too busy.' });
       await new Promise((resolve) => { setTimeout(resolve, 5); }); // The event id carries the time of the rating in milliseconds.
       await rateSketch(sketch.id, { rating: 'good' });
+      await new Promise((resolve) => { setTimeout(resolve, 5); });
+      await rateSketch(sketch.id, { rating: null, note: '' });
       expect(spread.mind.mock.calls.map(([event]) => event.text)).toEqual([
         'Owner rated your sketch "Low tide": thumbs down. Feedback: Too busy.', 'Owner rated your sketch "Low tide": thumbs up. Feedback: Too busy.',
+        'Owner took back the rating of your sketch "Low tide".',
       ]);
-      expect(new Set(spread.mind.mock.calls.map(([event]) => event.id)).size).toBe(2);
+      expect(new Set(spread.mind.mock.calls.map(([event]) => event.id)).size).toBe(3);
       expect(spread.annotate).toHaveBeenCalledWith('video:v1', { rating: 'bad', note: 'Too busy.' });
       expect(spread.feedback).not.toHaveBeenCalled();
     });

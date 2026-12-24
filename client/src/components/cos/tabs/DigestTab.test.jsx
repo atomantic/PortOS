@@ -46,6 +46,16 @@ describe('CoS DigestTab loading', () => {
     expect(await screen.findByText('No digest data available yet.')).toBeInTheDocument();
   });
 
+  it('shows the week from Monday to Sunday whatever timezone the browser is in (#26027)', async () => {
+    api.getCosWeeklyDigest.mockResolvedValue({
+      weekId: '2026-W52', weekStart: '2026-12-21', weekEnd: '2026-12-27', summary: {}, weekOverWeek: {},
+    });
+    renderTab();
+
+    const range = [new Date(2026, 11, 21), new Date(2026, 11, 27)].map(day => day.toLocaleDateString()).join(' - ');
+    expect(await screen.findByText(new RegExp(`Week: 2026-W52.*${range}`))).toBeInTheDocument();
+  });
+
   it('keeps a loaded digest and retries the week list when only a secondary read fails', async () => {
     api.getCosWeeklyDigest.mockResolvedValue({ weekId: '2026-W40', summary: { totalTasks: 41 }, weekOverWeek: {} });
     api.listCosWeeklyDigests.mockRejectedValueOnce(new Error('offline'));

@@ -335,9 +335,11 @@ describe('World Project workspace', () => {
     expect(await screen.findByText(/Every asset is placed, grounded/)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Update model' })).toBeNull();
 
-    api.addNewWorldSceneModels.mockResolvedValue(scene);
-    await userEvent.click(screen.getByRole('button', { name: 'Add new models' }));
+    api.addNewWorldSceneModels.mockResolvedValue({ ...scene, assets: [{ ...desk, inWorld: false }] });
+    await userEvent.click(screen.getByRole('button', { name: 'Update from concepts' }));
     expect(api.addNewWorldSceneModels).toHaveBeenCalledWith(ID, { silent: true });
+    expect(await screen.findByText('· no longer in this world', { exact: false })).toBeInTheDocument();
+    expect(screen.getByText(/Update from concepts above takes assets/)).toBeInTheDocument();
 
     // Share and export: the asset pack and film bundle download, and a song sends the scene film to Music Video.
     expect(screen.getByRole('link', { name: 'Asset pack' })).toHaveAttribute('href', `/api/world-builder/projects/${ID}/scene/asset-pack`);
@@ -677,7 +679,7 @@ describe('World Project workspace', () => {
     api.getWorldScene.mockResolvedValue({ filmId: 'film-9', dataValid: true, room: null, assets: [], anchors: [], findings: [], renders: [] });
     renderAt(`/world-builder/${ID}/scene`);
     await userEvent.type(await screen.findByRole('textbox', { name: 'What happens' }), 'She sits.');
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Add new models' })).toBeEnabled());
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Update from concepts' })).toBeEnabled());
     for (const name of ['Assemble', 'Animate']) expect(screen.getByRole('button', { name })).toBeDisabled();
     await userEvent.click(screen.getByRole('tab', { name: 'Direct' }));
     await userEvent.type(await screen.findByRole('textbox', { name: 'Direction' }), 'Push in.');

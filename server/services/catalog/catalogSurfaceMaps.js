@@ -63,7 +63,7 @@ export async function generateCatalogSurfaceMap(id, { mediaKey, kind, type, mode
     return { started: true, local: true };
   }
   const dimensions = await readEditSourceDimensions(source.mediaKey);
-  const target = resolveImageTargetLimits(await getSettings(), RENDER_TARGET.UNIVERSE_CHARACTER_SHEET, { mode },
+  const target = await resolveImageTargetLimits(await getSettings(), RENDER_TARGET.UNIVERSE_CHARACTER_SHEET, { mode },
     'Choose a queueable image backend that accepts an input image');
   const additions = [promptAddition(`surface-map-${type}`, SURFACE_MAP_LABELS[type], SURFACE_MAP_INSTRUCTIONS[type])];
   const body = {
@@ -138,7 +138,7 @@ export async function generateCatalogView(id, { slot, mode }, { preview = false 
       : new ServerError('Choose or make the front view first: the side and back views are made to match it', { status: 400, code: 'VIEW_FRONT_REQUIRED' });
   }
   const dimensions = await readEditSourceDimensions(source.mediaKey);
-  const target = resolveImageTargetLimits(await getSettings(), RENDER_TARGET.UNIVERSE_CHARACTER_SHEET, { mode: mode || undefined },
+  const target = await resolveImageTargetLimits(await getSettings(), RENDER_TARGET.UNIVERSE_CHARACTER_SHEET, { mode: mode || undefined },
     'Choose a queueable image backend that accepts an input image');
   const universe = await resolveCatalogUniverse(id);
   const additions = [

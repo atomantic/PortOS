@@ -1226,3 +1226,262 @@ describe('usePostSession — Learn cards', () => {
     expect(attempt.questions.map(question => question.cardId)).toEqual(['card-1', 'card-2']);
   });
 });
+
+describe('usePostSession — stale composed dueOnly memory drills', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    sessionStorage.clear();
+  });
+
+  it('skips a stale composed memory drill during nextDrill and advances to the following drill', async () => {
+    const staleErr = Object.assign(new Error('No due memory items remain for this drill'), {
+      status: 409,
+      code: 'MEMORY_NO_DUE_ITEMS',
+    });
+    generatePostDrill
+      .mockResolvedValueOnce({
+        type: 'doubling-chain',
+        config: { startValue: 2, steps: 1 },
+        questions: [{ prompt: '2 x 2', expected: 4 }],
+      })
+      .mockRejectedValueOnce(staleErr)
+      .mockResolvedValueOnce({
+        type: 'multiplication',
+        config: { count: 1 },
+        questions: [{ prompt: '3 x 4', expected: 12 }],
+      });
+
+    const { result } = renderHook(() => usePostSession());
+    await act(async () => {
+      await result.current.startSession({
+        drills: [
+          { type: 'doubling-chain', config: { steps: 1 }, timeLimitSec: 60 },
+          { type: 'memory-sequence', config: { count: 3, memoryItemId: 'stale-item', dueOnly: true }, timeLimitSec: 90 },
+          { type: 'multiplication', config: { count: 1 }, timeLimitSec: 60 },
+        ],
+      });
+    });
+
+    act(() => { result.current.submitAnswer('4'); });
+    expect(result.current.state).toBe('between-drills');
+
+    await act(async () => { await result.current.nextDrill(); });
+    expect(result.current.state).toBe('drilling');
+    expect(result.current.currentDrill?.type).toBe('multiplication');
+    expect(result.current.drills).toHaveLength(2);
+    expect(result.current.drillError).toBeNull();
+  });
+
+  it('completes cleanly when the last remaining drill is a stale composed memory drill', async () => {
+    const staleErr = Object.assign(new Error('No due memory items remain for this drill'), {
+      status: 409,
+      code: 'MEMORY_NO_DUE_ITEMS',
+    });
+    generatePostDrill
+      .mockResolvedValueOnce({
+        type: 'doubling-chain',
+        config: { startValue: 2, steps: 1 },
+        questions: [{ prompt: '2 x 2', expected: 4 }],
+      })
+      .mockRejectedValueOnce(staleErr);
+
+    const { result } = renderHook(() => usePostSession());
+    await act(async () => {
+      await result.current.startSession({
+        drills: [
+          { type: 'doubling-chain', config: { steps: 1 }, timeLimitSec: 60 },
+          { type: 'memory-sequence', config: { count: 3, memoryItemId: 'stale-item', dueOnly: true }, timeLimitSec: 90 },
+        ],
+      });
+    });
+
+    act(() => { result.current.submitAnswer('4'); });
+    await act(async () => { await result.current.nextDrill(); });
+    expect(result.current.state).toBe('complete');
+    expect(result.current.drillResults).toHaveLength(1);
+    expect(result.current.sessionScore).toBeGreaterThan(0);
+  });
+
+  it('skips a stale leading composed memory drill in startSession and starts the next drill', async () => {
+    const staleErr = Object.assign(new Error('No due memory items remain for this drill'), {
+      status: 409,
+      code: 'MEMORY_NO_DUE_ITEMS',
+    });
+    generatePostDrill
+      .mockRejectedValueOnce(staleErr)
+      .mockResolvedValueOnce({
+        type: 'doubling-chain',
+        config: { startValue: 2, steps: 1 },
+        questions: [{ prompt: '2 x 2', expected: 4 }],
+      });
+
+    const { result } = renderHook(() => usePostSession());
+    await act(async () => {
+      await result.current.startSession({
+        drills: [
+          { type: 'memory-sequence', config: { count: 3, memoryItemId: 'stale-item', dueOnly: true }, timeLimitSec: 90 },
+          { type: 'doubling-chain', config: { steps: 1 }, timeLimitSec: 60 },
+        ],
+      });
+    });
+
+    expect(result.current.state).toBe('drilling');
+    expect(result.current.currentDrill?.type).toBe('doubling-chain');
+    expect(result.current.drills).toHaveLength(1);
+  });
+});
+
+describe('usePostSession — run-generation guard for deferred saves', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    sessionStorage.clear();
+  });
+
+  const makeMathDrill = (prompt, expected) => ({
+    type: 'multiplication',
+    config: { count: 1 },
+    questions: [{ prompt, expected }],
+  });
+
+  it.each([
+    ['resolves', (resolve) => resolve({
+      id: 'session-a',
+      score: 99,
+      tasks: [{ type: 'multiplication', module: 'mental-math', score: 99, questions: [] }],
+    })],
+    ['rejects', (_resolve, reject) => reject(new Error('network timeout'))],
+  ])('keeps session B and its snapshot intact when session A scored save %s late', async (_outcome, settleA) => {
+    generatePostDrill
+      .mockResolvedValueOnce(makeMathDrill('2 × 3', 6))
+      .mockResolvedValueOnce(makeMathDrill('9 × 9', 81));
+
+    let resolveSaveA;
+    let rejectSaveA;
+    submitPostSession.mockImplementationOnce(() => new Promise((resolve, reject) => {
+      resolveSaveA = resolve;
+      rejectSaveA = reject;
+    }));
+
+    const { result } = renderHook(() => usePostSession());
+
+    // Complete session A and start its deferred save.
+    await act(async () => {
+      await result.current.startSession({ drills: [{ type: 'multiplication', config: {}, timeLimitSec: 60 }] });
+    });
+    act(() => { result.current.submitAnswer('6'); });
+    expect(result.current.state).toBe('complete');
+
+    let savePromiseA;
+    act(() => {
+      savePromiseA = result.current.saveSession();
+    });
+    expect(result.current.state).toBe('saving');
+    expect(submitPostSession).toHaveBeenCalledTimes(1);
+
+    // Start session B before session A's save settles.
+    await act(async () => {
+      await result.current.startSession({ drills: [{ type: 'multiplication', config: {}, timeLimitSec: 60 }] });
+    });
+    const runIdB = result.current.runId;
+    expect(result.current.state).toBe('drilling');
+    expect(result.current.currentDrill.questions[0].prompt).toBe('9 × 9');
+    expect(JSON.parse(sessionStorage.getItem('post.activeRun'))).toMatchObject({
+      runId: runIdB,
+      state: 'drilling',
+    });
+
+    // Now settle session A's deferred request; session B must remain completely intact.
+    await act(async () => {
+      settleA(resolveSaveA, rejectSaveA);
+      await savePromiseA;
+    });
+
+    expect(result.current.runId).toBe(runIdB);
+    expect(result.current.state).toBe('drilling');
+    expect(result.current.drillResults).toEqual([]);
+    expect(result.current.savedSession).toBeNull();
+    expect(result.current.currentDrill.questions[0].prompt).toBe('9 × 9');
+    expect(JSON.parse(sessionStorage.getItem('post.activeRun'))).toMatchObject({
+      runId: runIdB,
+      state: 'drilling',
+    });
+  });
+
+  it.each([
+    ['resolves', (resolve) => resolve({ id: 'training-a', attempts: [] })],
+    ['rejects', (_resolve, reject) => reject(new Error('offline'))],
+  ])('keeps session B and its snapshot intact when session A training save %s late', async (_outcome, settleA) => {
+    generatePostDrill
+      .mockResolvedValueOnce(makeMathDrill('4 × 5', 20))
+      .mockResolvedValueOnce(makeMathDrill('8 × 7', 56));
+
+    let resolveSaveA;
+    let rejectSaveA;
+    submitTrainingRun.mockImplementationOnce(() => new Promise((resolve, reject) => {
+      resolveSaveA = resolve;
+      rejectSaveA = reject;
+    }));
+
+    const { result } = renderHook(() => usePostSession());
+
+    await act(async () => {
+      await result.current.startSession({ drills: [{ type: 'multiplication', config: {}, timeLimitSec: 60 }], training: true });
+    });
+    act(() => { result.current.submitAnswer('20'); });
+    act(() => { result.current.acknowledgeAnswer(); });
+    expect(result.current.state).toBe('complete');
+
+    let savePromiseA;
+    act(() => {
+      savePromiseA = result.current.saveSession();
+    });
+    expect(result.current.state).toBe('saving');
+
+    await act(async () => {
+      await result.current.startSession({ drills: [{ type: 'multiplication', config: {}, timeLimitSec: 60 }] });
+    });
+    const runIdB = result.current.runId;
+    expect(result.current.state).toBe('drilling');
+
+    await act(async () => {
+      settleA(resolveSaveA, rejectSaveA);
+      await savePromiseA;
+    });
+
+    expect(result.current.runId).toBe(runIdB);
+    expect(result.current.state).toBe('drilling');
+    expect(result.current.drillResults).toEqual([]);
+    expect(result.current.savedSession).toBeNull();
+    expect(result.current.isTraining).toBe(false);
+    expect(JSON.parse(sessionStorage.getItem('post.activeRun'))).toMatchObject({
+      runId: runIdB,
+      state: 'drilling',
+    });
+  });
+
+  it('ignores reset() when called with a stale run generation', async () => {
+    generatePostDrill
+      .mockResolvedValueOnce(makeMathDrill('2 × 2', 4))
+      .mockResolvedValueOnce(makeMathDrill('3 × 3', 9));
+
+    const { result } = renderHook(() => usePostSession());
+    await act(async () => {
+      await result.current.startSession({ drills: [{ type: 'multiplication', config: {}, timeLimitSec: 60 }] });
+    });
+    const genA = result.current.runGeneration;
+
+    await act(async () => {
+      await result.current.startSession({ drills: [{ type: 'multiplication', config: {}, timeLimitSec: 60 }] });
+    });
+    const runIdB = result.current.runId;
+
+    act(() => { result.current.reset(genA); });
+
+    expect(result.current.state).toBe('drilling');
+    expect(result.current.runId).toBe(runIdB);
+    expect(JSON.parse(sessionStorage.getItem('post.activeRun'))).toMatchObject({
+      runId: runIdB,
+      state: 'drilling',
+    });
+  });
+});

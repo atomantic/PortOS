@@ -45,9 +45,6 @@ const JOURNAL_PATH = join(PATHS.cos, 'persistent-mind-journal.json');
 const JOURNAL_STORE_SCHEMA_VERSION = 1;
 const queueJournalWrite = createFileWriteQueue();
 
-/** Live file restore fence: drains in-flight journal writes and holds new ones until the restore settles. */
-export const withLiveRestore = (restore) => queueJournalWrite(() => restore());
-
 const emptyStore = () => ({ schemaVersion: JOURNAL_STORE_SCHEMA_VERSION, events: [] });
 
 async function loadJournalStore() {

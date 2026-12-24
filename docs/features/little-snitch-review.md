@@ -1,7 +1,7 @@
 # Little Snitch review for Grok updates
 
 On macOS with Little Snitch installed, set `PORTOS_LITTLE_SNITCH_REVIEW=1` in the
-PortOS install’s `.env` and restart PortOS with its normal startup command.
+PortOS install’s `.env` and run `npm run pm2:restart` there.
 The check is off by default and only covers updates of the PortOS-managed
 Grok Unified binary through Models → Harnesses or Review Hub.
 

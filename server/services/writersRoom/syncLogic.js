@@ -20,7 +20,7 @@ import { WORK_ID_RE, DRAFT_ID_RE, FOLDER_ID_RE, EXERCISE_ID_RE } from './_shared
 import { isStr } from '../../lib/textUtils.js';
 import { isSafeHref } from '../../lib/isSafeHref.js';
 import { isFilmPosterFile } from '../../lib/writersRoomValidation.js';
-import { soundtrackWireVersion } from '../../lib/film/soundtrack/wireVersion.js';
+import { finishingWireVersion, soundtrackWireVersion } from '../../lib/film/soundtrack/wireVersion.js';
 
 // The peer-sync record kind + the asset kind its draft bodies ride. Exported so
 // peerSync.js / sync.js reference one source of truth instead of bare strings.
@@ -149,17 +149,18 @@ const WORK_KEPT_WHEN_OMITTED = { posterFile: 2, moodBoardId: 3, universeId: 3 };
 /**
  * Put back onto a winning remote what its sender could not have held: the newer
  * work keys it omitted (`raw` is the work as received) and each draft soundtrack
- * that needs a newer version than the sender's. Drafts match by id; one the
+ * or finishing that needs a newer version than the sender's. Drafts match by id; one the
  * remote lacks is added back by `combineDraftVersions`.
  */
 function keepFieldsSenderOmitted(next, raw, local, senderVersion) {
   for (const [key, clearsFrom] of Object.entries(WORK_KEPT_WHEN_OMITTED)) {
     if (senderVersion < clearsFrom && !Object.hasOwn(raw, key) && Object.hasOwn(local, key)) next[key] = local[key];
   }
-  const newer = new Map((local.drafts ?? [])
-    .filter((draft) => draft.soundtrack && soundtrackWireVersion(draft.soundtrack) > senderVersion)
-    .map((draft) => [draft.id, draft.soundtrack]));
-  next.drafts = next.drafts.map((draft) => (newer.has(draft.id) ? { ...draft, soundtrack: newer.get(draft.id) } : draft));
+  const newer = new Map((local.drafts ?? []).map((draft) => [draft.id, {
+    ...(draft.soundtrack && soundtrackWireVersion(draft.soundtrack) > senderVersion ? { soundtrack: draft.soundtrack } : {}),
+    ...(draft.finishing && finishingWireVersion(draft.finishing) > senderVersion ? { finishing: draft.finishing } : {}),
+  }]));
+  next.drafts = next.drafts.map((draft) => ({ ...draft, ...newer.get(draft.id) }));
 }
 
 /** Re-attach the receiver's local-only live-mode counters onto a winning remote. */

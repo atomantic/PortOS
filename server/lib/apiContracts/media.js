@@ -84,7 +84,7 @@ export const MEDIA_API_CONTRACTS = {
   '/api/video-gen/prompt-preview': {
     post: {
       summary: 'Preview the video render prompt and local canvas',
-      description: 'Build the prompt record without staging uploads or queueing a render. A Music Video shot sent as its card sends it (`musicVideo.compose` and `promptAsTyped`) is previewed on every renderer through the submission composer and request builder. For a direct, single-chunk local text-to-video request, canvas reports the requested and effective dimensions on the selected model’s grid.',
+      description: 'Build the prompt record without staging uploads or queueing a render. A Music Video shot whose prompt is sent as typed (`musicVideo.promptAsTyped`), from its card or from Video Gen, is previewed on every renderer through the submission composer and request builder. For a direct, single-chunk local text-to-video request, canvas reports the requested and effective dimensions on the selected model’s grid.',
       requestBody: jsonBody(promptPreviewBodySchema, { io: 'input' }),
       responses: {
         200: {
@@ -97,6 +97,7 @@ export const MEDIA_API_CONTRACTS = {
               sentPrompt: { type: 'string' },
               sentNegativePrompt: { type: 'string' },
               promptAdditions: { type: 'array', items: { type: 'object' } },
+              segmentPrompts: { type: 'array', items: { type: 'string' }, description: 'The exact prompt of every clip, when a Grok length takes more than one' },
               canvas: zodToOpenApiSchema(videoCanvasSchema),
               remote: { type: 'boolean' },
               referenceImages: { type: 'array', items: { type: 'object' }, description: 'A Music Video shot\'s clip references in send order, named by label' },
@@ -163,7 +164,7 @@ export const MEDIA_API_CONTRACTS = {
   },
   '/api/image-gen/gallery': {
     get: {
-      ...summarized('List gallery images', 'Legacy full array without paging keys, or a bounded page with items and total', {
+      ...summarized('List gallery images', 'A bounded page with items and total; 50 items without limit', {
         errors: validationFailure('Invalid gallery query'),
       }),
       parameters: queryParameters(galleryQuerySchema, { io: 'input' }),

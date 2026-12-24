@@ -6,6 +6,9 @@ const readiness = { art: { approved: true }, storyboard: { approved: true, probl
 const film = (blenderShots) => ({
   id: 'mv-test', name: 'Example Film', trackId: 'track-example', audioAnalysis: { durationSec: 6 },
   composition: { mode: 'blender' },
+  // Look done: the art direction is written and a guide chosen.
+  productionReview: { draft: { cast: 'a', environments: 'b', visualLanguage: 'c', motionLanguage: 'd', guideArtifactId: 'g' } },
+  devArtifacts: [{ id: 'g' }],
   // Mirrored Board scenes carry no clip and no frame: a footage rule would hold Shots open forever.
   scenes: [{ sceneId: 'mvs-a', startSec: 0, endSec: 6, visualLayer: 'code' }],
   ...(blenderShots ? { blenderShots } : {}),

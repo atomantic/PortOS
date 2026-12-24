@@ -46,7 +46,7 @@
     "client/src/components/musicVideo/stages/useProduceStageWiring.revision.test.jsx": 4,
     "client/src/components/musicVideo/stages/useReviewStageWiring.test.jsx": 1,
     "client/src/components/musicVideo/stages/useSetupStageWiring.test.jsx": 1,
-    "client/src/components/onboarding/GettingStarted.browser.test.js": 6,
+    "client/src/components/onboarding/FirstRunCard.browser.test.js": 6,
     "client/src/components/ui/InfoTooltip.browser.test.js": 4,
     "client/src/components/ui/dock/DockWorkspace.browser.test.js": 3,
     "client/src/lib/router/navigation.browser.test.js": 1,

@@ -13,6 +13,7 @@
 //                MeatSpace passes `text-port-error`)
 //   title      — string or ReactNode, the page name
 //   titleTooltip — optional hover text for the title (a compact string title is its own)
+//   titleBlockClassName — width floor of the title block (default `min-w-0`, which lets actions squeeze it away)
 //   subtitle   — optional descriptive tagline (hidden below `sm` to save space)
 //   actions    — optional ReactNode rendered right-aligned on the title row
 //                (counts, badges, `.port-btn` / `.port-btn-primary` /
@@ -35,6 +36,7 @@ export default function PageHeader({
   actions,
   compact = false,
   className = '',
+  titleBlockClassName = 'min-w-0',
 }) {
   const hasVerticalPadding = /(?:^|\s)(?:[a-z0-9-]+:)?p(?:y|t|b)?-/.test(className);
   const barPadding = compact
@@ -51,7 +53,7 @@ export default function PageHeader({
         <div className={`flex items-center gap-2 min-w-0 ${compact ? 'lg:flex-1' : ''}`}>
           {leading}
           {Icon && <Icon className={`${iconSize} shrink-0 ${iconColor}`} aria-hidden="true" />}
-          <div className={compact ? 'min-w-0 flex items-baseline gap-2' : 'min-w-0'}>
+          <div className={compact ? `${titleBlockClassName} flex items-baseline gap-2` : titleBlockClassName}>
             <h1 className={titleCls} title={titleTooltip ?? (typeof title === 'string' && compact ? title : undefined)}>{title}</h1>
             {subtitle && (
               <p className={compact

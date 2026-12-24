@@ -391,6 +391,33 @@ describe('taskTemplates service', () => {
       expect(popular[2].id).toBe('builtin-do-plan-task');
       expect(popular[2].useCount).toBe(3);
     });
+
+    it('returns a template the user just saved, ahead of equally unused built-ins (#26024)', async () => {
+      let stored = null;
+      readJSONFile.mockImplementation(async () => (stored ? JSON.parse(stored) : null));
+      writeFile.mockImplementation(async (_path, payload) => { stored = payload; });
+
+      const builtInsOnly = await getPopularTemplates(8);
+      expect(builtInsOnly).toHaveLength(8);
+      expect(builtInsOnly.every(t => t.isBuiltin)).toBe(true);
+
+      const saved = await createTemplate({ name: 'My Template', description: 'Custom' });
+      const popular = await getPopularTemplates(8);
+
+      expect(popular).toHaveLength(8);
+      expect(popular[0].id).toBe(saved.id);
+    });
+
+    it('returns every user template even when there are more than the limit', async () => {
+      const userTemplates = Array.from({ length: 5 }, (_, i) => (
+        { id: `user-${i}`, name: `Template ${i}`, description: 'Custom', isBuiltin: false }
+      ));
+      readJSONFile.mockResolvedValue({ userTemplates, usage: { 'builtin-do-next': 7 } });
+
+      const popular = await getPopularTemplates(3);
+
+      expect(popular.map(t => t.id).sort()).toEqual(userTemplates.map(t => t.id));
+    });
   });
 
   describe('slashdo built-ins (#3089)', () => {

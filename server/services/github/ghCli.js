@@ -8,6 +8,7 @@ import { createGhReadBudget } from './ghReadBudget.js';
 import { createSingleFlight } from '../../lib/singleFlight.js';
 import { withSpawnCwdEnv } from '../../lib/spawnCwd.js';
 import { isForgeNoAccessMessage, parseForgeMissingScopes } from '../../lib/forgeAccessErrors.js';
+import { isGhEscapeRefusal } from '../../lib/github/ghRawOutput.js';
 import { ServerError } from '../../lib/http/serverError.js';
 
 export const GITHUB_HOST = 'github.com';
@@ -410,8 +411,9 @@ function spawnGh(args, timeoutMs, { cwd, env, input, backoffKey, backoffMaxMs, r
         const retryAt = rateLimited ? armGhRateLimit(`${detail}\n${headers}`, baseEnv, context) : null;
         if (headers) observeGhHeaders(context.key, headers);
         // A rate-limit pause is the global quota window, not another
-        // exponential step on this key.
-        settle(noAccess || missingScopes.length > 0 || rateLimited ? null : false);
+        // exponential step on this key. An escape-byte refusal is about the
+        // text one call asked for, so it says nothing about GitHub either.
+        settle(noAccess || missingScopes.length > 0 || rateLimited || isGhEscapeRefusal(detail) ? null : false);
         const error = ghHttpError(detail || `gh exited with ${exitSignal ? `signal ${exitSignal}` : `code ${code}`}`, classifyGhExit({ detail, retryAt, noAccess, missingScopes }));
         error.ghExitCode = code;
         error.ghStderr = detail;

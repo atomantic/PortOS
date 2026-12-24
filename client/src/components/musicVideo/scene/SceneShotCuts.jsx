@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { Merge, Minus, Plus, Scissors } from '../../icons';
 import { formatDurationSec } from '../../../lib/formatters.js';
 import { CLIP_TIMING_FPS } from '../../../lib/musicVideoLayers.js';
+import useSwapFocus from '../../../hooks/useSwapFocus.js';
 
 const BUTTON = 'inline-flex items-center gap-1 rounded bg-port-bg border border-port-border hover:bg-port-border/40 disabled:opacity-50 px-2 py-1 text-xs min-h-[44px] pointer-fine:sm:min-h-0';
 // The shortest piece the server leaves on either side of a split or a moved cut (projectsLogic MIN_SPLIT_PIECE_SEC).
@@ -15,13 +16,14 @@ const secOf = (frame) => Math.round((frame / CLIP_TIMING_FPS) * 1000) / 1000;
 /** Cut a shot in two at a time the director picks on a slider (default: its middle). */
 function SplitAt({ sceneId, startSec, endSec, onSplit }) {
   const [open, setOpen] = useState(false);
+  const openRef = useSwapFocus(open);
   const min = Math.ceil((startSec + MIN_PIECE_SEC) * 10) / 10;
   const max = Math.floor((endSec - MIN_PIECE_SEC) * 10) / 10;
   const [atSec, setAtSec] = useState(() => tenth((startSec + endSec) / 2));
   const splitSec = Math.min(max, Math.max(min, atSec));
   if (!open) {
     return (
-      <button type="button" onClick={() => setOpen(true)} className={BUTTON} title="Cut this shot in two at a time you pick">
+      <button ref={openRef} type="button" onClick={() => setOpen(true)} className={BUTTON} title="Cut this shot in two at a time you pick">
         <Scissors size={13} /> Split shot
       </button>
     );
@@ -30,7 +32,7 @@ function SplitAt({ sceneId, startSec, endSec, onSplit }) {
   return (
     <div className="flex w-full min-w-0 flex-wrap items-center gap-2 text-xs">
       <label htmlFor={inputId} className="shrink-0">Split at</label>
-      <input id={inputId} type="range" min={min} max={max} step={0.1} value={splitSec}
+      <input ref={openRef} id={inputId} type="range" min={min} max={max} step={0.1} value={splitSec}
         onChange={(e) => setAtSec(Number(e.target.value))} className="min-w-0 flex-1 basis-32" />
       <span className="shrink-0 tabular-nums text-port-text-muted">{(splitSec - startSec).toFixed(1)}s in · {formatDurationSec(splitSec)}</span>
       <button type="button" onClick={() => { onSplit(sceneId, null, splitSec); setOpen(false); }} className={BUTTON}>

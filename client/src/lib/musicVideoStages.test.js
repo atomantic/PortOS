@@ -10,7 +10,10 @@ import {
 const APPROVED = { art: { approved: true }, storyboard: { approved: true }, proof: { approved: true }, readyForProduction: true };
 const ANALYSIS = { bpm: 120, durationSec: 30, sections: [] };
 // Setup is done only once lyrics are in and their timing is verified (or the song is instrumental).
+const ART = { cast: 'a', environments: 'b', visualLanguage: 'c', motionLanguage: 'd', guideArtifactId: 'g' };
 const LYRICS = { lyricCues: [{ id: 'l1', text: 'la la' }], productionReview: { draft: { timingStatus: 'verified' } } };
+// Look is done: the art direction is written and a guide chosen.
+const LOOKED = { productionReview: { draft: { timingStatus: 'verified', ...ART } }, devArtifacts: [{ id: 'g' }] };
 const scene = (over = {}) => ({ sceneId: 's1', order: 0, prompt: 'a', referenceImageId: 'img', videoHistoryId: 'vid', ...over });
 const run = (over = {}) => ({
   id: 'run-1', status: 'running', interrupted: false, limits: { maxGenerations: 12, spendCapUsd: 20 }, usage: { generations: 3, spentUsd: 4.5 }, ...over,
@@ -70,10 +73,11 @@ describe('deriveStages / deriveNextAction', () => {
 
     const unplanned = { ...waiting, castAndSets: { status: 'approved' }, productionReadiness: { art: { approved: true }, storyboard: { approved: false }, proof: { approved: false }, readyForProduction: false } };
     expect(deriveNextAction(unplanned)).toMatchObject({ id: 'plan' });
-    expect(deriveNextAction({ ...unplanned, scenes: [{ id: 's1' }] })).toMatchObject({ id: 'review-production', stage: 'produce', label: 'Review storyboard' });
+    // The planned board is done, so what is left is the Look's own writing, not an approval.
+    expect(deriveNextAction({ ...unplanned, scenes: [{ id: 's1' }] })).toMatchObject({ id: 'write-art-direction', stage: 'cast-sets' });
 
     const interrupted = { ...waiting, castAndSets: { status: 'imaging', interrupted: true } };
-    expect(stateOf({ ...interrupted, scenes: [scene()], productionReadiness: { art: { approved: false }, storyboard: { approved: false, problems: [] } } })['cast-sets']).toBe('blocked');
+    expect(stateOf({ ...interrupted, scenes: [scene({ referenceImageId: null, videoHistoryId: null })], productionReadiness: { art: { approved: false }, storyboard: { approved: false, problems: [] } } })['cast-sets']).toBe('blocked');
     expect(deriveNextAction(interrupted)).toMatchObject({ id: 'resume-cast-sets' });
 
     const working = { ...waiting, castAndSets: { status: 'imaging' } };
@@ -104,12 +108,12 @@ describe('deriveStages / deriveNextAction', () => {
     expect(autopilotStatus(parked)).toMatchObject({ short: 'Autopilot', tone: 'muted' });
     // A run still working keeps Shots open, and a parked run with shots left still owns the header.
     expect(stateOf({ ...finished, productionRuns: [run()] }).produce).toBe('active');
-    const unfinished = { ...parked, scenes: [scene({ videoHistoryId: null, referenceImageId: null })] };
+    const unfinished = { ...parked, renderHistoryId: null, scenes: [scene({ videoHistoryId: null, referenceImageId: null })] };
     expect(deriveNextAction(unfinished)).toMatchObject({ id: 'resume-production' });
   });
 
   it('walks Storyboard → Make → Final render, then reports a finished project', () => {
-    const planned = { productionReadiness: APPROVED, id: 'p', trackId: 't1', audioAnalysis: ANALYSIS, scenes: [scene({ referenceImageId: null, videoHistoryId: null })] };
+    const planned = { ...LOOKED, productionReadiness: APPROVED, id: 'p', trackId: 't1', audioAnalysis: ANALYSIS, scenes: [scene({ referenceImageId: null, videoHistoryId: null })] };
     expect(deriveStages(planned).current).toBe('produce');
     expect(deriveNextAction(planned)).toMatchObject({ id: 'goto-produce', kind: 'goto', stage: 'produce', anchor: 'mv-generation', label: 'Make the footage' });
 
@@ -136,7 +140,7 @@ describe('deriveStages / deriveNextAction', () => {
     expect(deriveStages(allDone).current).toBe('review');
 
     const finished = { ...ready, renderHistoryId: 'rh-1' };
-    expect(stateOf(finished)).toEqual({ setup: 'done', story: 'todo', 'cast-sets': 'done', board: 'done', previz: 'todo', produce: 'done', review: 'done', publish: 'active' });
+    expect(stateOf(finished)).toEqual({ setup: 'done', story: 'todo', 'cast-sets': 'done', board: 'done', previz: 'done', produce: 'done', review: 'done', publish: 'active' });
     // #9281: a rendered project moves on to the release.
     expect(deriveNextAction(finished)).toMatchObject({ id: 'build-publish-kit', kind: 'run', stage: 'publish', label: 'Build the publishing kit' });
     // With the kit built, the header names one platform at a time: the next one not yet posted.
@@ -193,7 +197,7 @@ describe('deriveStages / deriveNextAction', () => {
   });
 
   it('derives Make for all five render styles (#10139)', () => {
-    const bare = { productionReadiness: APPROVED, id: 'p', trackId: 't1', audioAnalysis: ANALYSIS, scenes: [scene({ referenceImageId: null, videoHistoryId: null })] };
+    const bare = { ...LOOKED, productionReadiness: APPROVED, id: 'p', trackId: 't1', audioAnalysis: ANALYSIS, scenes: [scene({ referenceImageId: null, videoHistoryId: null })] };
     const withMode = (composition) => ({ ...bare, composition });
     // Footage styles still need footage; composed also needs cues.
     expect(deriveStages(withMode({ mode: 'concat' })).current).toBe('produce');
@@ -215,7 +219,7 @@ describe('deriveStages / deriveNextAction', () => {
   });
 
   it('holds Shots open for a Blender film until every shot has a current final render', () => {
-    const film = { productionReadiness: APPROVED, id: 'p', trackId: 't1', audioAnalysis: ANALYSIS, composition: { mode: 'blender' }, scenes: [scene({ referenceImageId: null, videoHistoryId: null })] };
+    const film = { ...LOOKED, productionReadiness: APPROVED, id: 'p', trackId: 't1', audioAnalysis: ANALYSIS, composition: { mode: 'blender' }, scenes: [scene({ referenceImageId: null, videoHistoryId: null })] };
     // The shot renders are on the server's disk: a record without its count is not done, and needs no footage.
     expect(deriveStages(film).current).toBe('produce');
     expect(stageChecklist('produce', film, APPROVED).map((i) => [i.id, i.done])).toEqual([['approve-storyboard', true], ['composition', false]]);
@@ -233,21 +237,22 @@ describe('deriveStages / deriveNextAction', () => {
     expect(deriveNextAction(ready)).toMatchObject({ id: 'render-final' });
     expect(stepNotes(ready).produce).toBe('80 of 80 finals done');
 
-    // The server's count is the only reading: a final video rendered earlier does not hide shots
-    // that went out of date since, nor stand in for a count the record does not carry.
-    expect(deriveStages({ ...partial, renderHistoryId: 'rh-1' }).stages.find((s) => s.id === 'produce').state).not.toBe('done');
-    expect(deriveStages({ ...film, renderHistoryId: 'rh-1' }).stages.find((s) => s.id === 'produce').state).not.toBe('done');
+    // The server's count is the only reading: a final video that has gone out of date does not hide
+    // shots that did too, nor stand in for a count the record does not carry.
+    const old = { renderHistoryId: 'rh-1', renderDependencyState: { status: 'stale' } };
+    expect(deriveStages({ ...partial, ...old }).stages.find((s) => s.id === 'produce').state).not.toBe('done');
+    expect(deriveStages({ ...film, ...old }).stages.find((s) => s.id === 'produce').state).not.toBe('done');
   });
 
   it('treats an approved board with no scenes as missing footage, not vacuously done', () => {
-    const empty = { productionReadiness: APPROVED, id: 'p', trackId: 't1', audioAnalysis: ANALYSIS, scenes: [] };
+    const empty = { ...LOOKED, productionReadiness: APPROVED, id: 'p', trackId: 't1', audioAnalysis: ANALYSIS, scenes: [] };
     expect(deriveStages(empty).current).toBe('produce');
     expect(stageChecklist('produce', empty, APPROVED)[0]).toMatchObject({ id: 'footage', done: false });
     expect(deriveNextAction(empty)).toMatchObject({ id: 'goto-produce', label: 'Make the footage' });
   });
 
   it('does not require scene footage for code-rendered or document projects', () => {
-    const bare = { productionReadiness: APPROVED, id: 'p', trackId: 't1', audioAnalysis: ANALYSIS, scenes: [scene({ referenceImageId: null, videoHistoryId: null })] };
+    const bare = { ...LOOKED, productionReadiness: APPROVED, id: 'p', trackId: 't1', audioAnalysis: ANALYSIS, scenes: [scene({ referenceImageId: null, videoHistoryId: null })] };
     // Make lists no footage row for them; only the composition and its proof remain.
     expect(stageChecklist('produce', { ...bare, composition: { mode: 'code' } }, APPROVED).map((i) => i.id)).toEqual(['approve-storyboard', 'composition']);
     const doc = { ...bare, composition: { mode: 'document' } };
@@ -267,25 +272,25 @@ describe('deriveStages / deriveNextAction', () => {
     expect(stateOf({ ...reopened, storyboardReopenedAt: null }).board).toBe('done');
   });
 
-  it('requires art review for hands-on projects too, once the shots are planned', () => {
-    const planned = { id: 'p', trackId: 't1', audioAnalysis: ANALYSIS, ...LYRICS, scenes: [scene()] };
+  it('keeps the Look open on unwritten direction until the shots have their pictures', () => {
+    const planned = { id: 'p', trackId: 't1', audioAnalysis: ANALYSIS, ...LYRICS, scenes: [scene({ referenceImageId: null, videoHistoryId: null })] };
     expect(stateOf({ ...planned, productionReadiness: { art: { approved: false }, storyboard: { approved: false, problems: [] } } })).toMatchObject({ board: 'done', 'cast-sets': 'active' });
   });
 });
 
-it('never promotes placeholder scenes or imported schematic documents to final production', () => {
+it('sends a board with no pictures and no written direction to the Look', () => {
   const project = {
-    id: 'example', trackId: 'song', audioAnalysis: ANALYSIS, ...LYRICS, scenes: [scene()], composition: { mode: 'document', document: { directory: 'draft' } },
+    id: 'example', trackId: 'song', audioAnalysis: ANALYSIS, ...LYRICS, scenes: [scene({ referenceImageId: null, videoHistoryId: null })], composition: { mode: 'document', document: { directory: 'draft' } },
     productionReadiness: { art: { approved: false, problems: [] }, storyboard: { approved: false, problems: [] }, proof: { approved: false }, readyForProduction: false },
   };
-  expect(stateOf(project)).toMatchObject({ board: 'done', 'cast-sets': 'active', produce: 'todo' });
+  expect(stateOf(project)).toMatchObject({ board: 'done', 'cast-sets': 'active', produce: 'done' });
   // Planned shots with no art direction written: build the cast & sets that writes it, rather than "review" nothing.
   expect(deriveNextAction(project)).toMatchObject({ id: 'start-cast-sets', kind: 'run' });
   // A skipped sheet leaves the direction to the director, so the header opens its editor.
   expect(deriveNextAction({ ...project, castAndSets: { status: 'skipped' } }))
-    .toMatchObject({ id: 'review-production', stage: 'cast-sets', anchor: 'mv-art-direction-editor', label: 'Write art direction' });
+    .toMatchObject({ id: 'write-art-direction', stage: 'cast-sets', anchor: 'mv-art-direction-editor' });
   // The proof is optional: with art and storyboard approved the header moves on to rendering.
-  const planned = { ...project, productionReadiness: { ...APPROVED, proof: { approved: false }, readyForProduction: true } };
+  const planned = { ...project, ...LOOKED, productionReadiness: { ...APPROVED, proof: { approved: false }, readyForProduction: true } };
   expect(deriveNextAction(planned)).toMatchObject({ id: 'render-final' });
 });
 
@@ -305,7 +310,7 @@ describe('following the tab order', () => {
     let approvals = {};
     const steps = [
       ['setup', () => { project = { ...project, trackId: 't1', audioAnalysis: ANALYSIS, ...LYRICS }; }],
-      ['cast-sets', () => { approvals = { ...approvals, art: true }; }],
+      ['cast-sets', () => { project = { ...project, ...LOOKED }; approvals = { ...approvals, art: true }; }],
       ['board', () => { project = { ...project, scenes: [scene({ referenceImageId: null, videoHistoryId: null })] }; approvals = { ...approvals, storyboard: true }; }],
       ['produce', () => { project = { ...project, scenes: [scene()] }; }],
       ['compose', () => { project = { ...project, composition: { ...project.composition, textCues: [{ id: 'c1', text: 'Hello', startSec: 0, endSec: 2 }], grade: { contrast: 1.1 } } }; }],
@@ -328,6 +333,7 @@ describe('following the tab order', () => {
   it('a typography edit after proof approval keeps Make done and leaves the unused proof off its list', () => {
     const composition = { mode: 'composed', textCues: [{ id: 'c1', text: 'Hello', startSec: 0, endSec: 2 }] };
     const project = { id: 'p', trackId: 't1', audioAnalysis: ANALYSIS, scenes: [scene()], composition };
+    Object.assign(project, LOOKED);
     const approvals = { art: true, storyboard: true, approvedComposition: JSON.stringify(composition) };
     expect(deriveStages(project, readinessFor(project, approvals)).current).toBe('review');
 
@@ -337,7 +343,7 @@ describe('following the tab order', () => {
       .toMatchObject({ board: 'done', produce: 'done', review: 'active' });
     expect(deriveNextAction(edited, { readiness })).toMatchObject({ id: 'render-final' });
     expect(stageChecklist('produce', edited, readiness).map((i) => [i.id, i.done, !!i.optional, i.label]))
-      .toEqual([['footage', true, false, 'Footage for every shot (1 of 1)'], ['approve-storyboard', true, false, 'Timed storyboard approved'], ['composition', true, false, 'Timed typography added']]);
+      .toEqual([['footage', true, false, 'Footage for every shot (1 of 1)'], ['approve-storyboard', true, true, 'Timed storyboard approved (needed before an unattended run)'], ['composition', true, false, 'Timed typography added']]);
   });
 
   it('counts a composed render\'s own lyrics as its typography, so it asks for no text cues', () => {
@@ -592,10 +598,12 @@ describe('stageChecklist', () => {
     id: 'p', trackId: 't1', audioAnalysis: ANALYSIS, scenes: [], lyricCues: LYRICS.lyricCues,
     devArtifacts: [{ id: 'sheet', title: 'Cast sheet', mimeType: 'text/html' }, { id: 'gone', title: 'Rejected sheet', deleted: true }],
     productionReview: { draft: { cast: 'c', environments: 'e', visualLanguage: 'v', motionLanguage: 'm', guideArtifactId: 'sheet', timingStatus: 'verified' } },
+    // An autopilot brief: approvals still matter, so a changed one is named.
+    automation: {},
     ...over,
   });
 
-  it('keeps Cast & Sets open on the art approval, not on a sheet file, and says where to approve it', () => {
+  it('lists the art approval apart from a sheet file, and says where to approve it', () => {
     const items = stageChecklist('cast-sets', castProject(), NOT_APPROVED);
     expect(items.map((i) => [i.id, i.done])).toEqual([['direction', true], ['guide', true], ['approve-art', false]]);
     expect(items[1].label).toBe('Visual guide chosen: Cast sheet');
@@ -604,7 +612,7 @@ describe('stageChecklist', () => {
     expect(items[2].detail).toMatch(/Approving a sheet file does not approve the art direction/);
     expect(items[2].action).toEqual({ label: 'Review art direction', anchor: 'mv-review-art', stage: 'cast-sets' });
     // Its done answer matches the tab's own state, so the checklist and the "needs you" mark agree.
-    expect(deriveStages(castProject(), NOT_APPROVED).stages.find((s) => s.id === 'cast-sets').state).not.toBe('done');
+    expect(deriveStages(castProject(), NOT_APPROVED).stages.find((s) => s.id === 'cast-sets').state).toBe('done');
     const approved = stageChecklist('cast-sets', castProject(), APPROVED);
     expect(approved.every((i) => i.done)).toBe(true);
     expect(deriveStages(castProject(), APPROVED).stages.find((s) => s.id === 'cast-sets').state).toBe('done');
@@ -663,11 +671,11 @@ describe('stageChecklist', () => {
     expect(stageChecklist('produce', castProject({ scenes: [scene()], composition: { mode: 'composed', textCues: [] } }), APPROVED).map((i) => [i.id, i.done]))
       .toEqual([['footage', true], ['approve-storyboard', true], ['composition', false]]);
   });
-  it('asks for the storyboard review, not a board plan, when a document storyboard brings its own shots', () => {
+  it('opens the storyboard, not a board plan, when a document storyboard brings its own shots', () => {
     const project = { id: 'p', trackId: 't1', audioAnalysis: ANALYSIS, ...LYRICS, scenes: [], composition: { mode: 'document', document: { directory: 'd' } },
       productionReview: { draft: { ...LYRICS.productionReview.draft, storyboardSource: 'document', storyboard: [{ id: 'shot-1' }] } } };
     const readiness = { ...APPROVED, storyboard: withProblems({ approved: false }, [problem('manifest-stale', 'Import a shot manifest from the current authored document and master audio.')]), proof: { approved: false, problems: [] }, readyForProduction: false };
-    expect(deriveNextAction(project, { readiness })).toMatchObject({ id: 'review-production', stage: 'produce', anchor: 'mv-review-storyboard' });
+    expect(deriveNextAction(project, { readiness })).toMatchObject({ id: 'finish-plan', stage: 'board' });
     expect(deriveNextAction({ ...project, productionReview: { draft: LYRICS.productionReview.draft } }, { readiness })).toMatchObject({ id: 'plan' });
   });
 
@@ -686,7 +694,7 @@ describe('stageChecklist', () => {
   it('offers storyboard review without asking for legacy still locks', () => {
     const readiness = { ...NOT_APPROVED, art: { approved: true, problems: [] }, storyboard: { approved: false, problems: [], unlocked: ['s2', 's3'] } };
     const stills = (r) => stageChecklist('produce', castProject({ scenes: [scene()] }), r).find((i) => i.id === 'approve-storyboard');
-    expect(stills(readiness)).toMatchObject({ label: 'Timed storyboard approved', detail: 'Ready for your review below.' });
+    expect(stills(readiness)).toMatchObject({ label: 'Timed storyboard approved (needed before an unattended run)', detail: 'Ready for your review below.' });
     const stale = { ...readiness, storyboard: { ...readiness.storyboard, stale: { changedFields: ['scene 2 prompt'] } } };
     expect(stills(stale).detail).toMatch(/changed since: scene 2 prompt/);
   });
@@ -842,11 +850,11 @@ describe('compareMusicVideoProjectsNewestFirst', () => {
 describe('stale approval text (#10141)', () => {
   it('says what changed since an earlier approval and marks the checklist item stale', () => {
     const readiness = { art: { approved: false, problems: [], stale: { approvedAt: 'x', changedFields: ['concept', 'scene 3 prompt'] } }, storyboard: { approved: false, problems: [] }, proof: { approved: false, problems: [] } };
-    const item = stageChecklist('cast-sets', { productionReview: { draft: {} } }, readiness).find((i) => i.id === 'approve-art');
+    const item = stageChecklist('cast-sets', { automation: {}, productionReview: { draft: {} } }, readiness).find((i) => i.id === 'approve-art');
     expect(item).toMatchObject({ done: false, stale: true });
     expect(item.detail).toMatch(/^Approved earlier — changed since: concept, scene 3 prompt\./);
     // The owning tab carries the stale mark; tabs whose approvals are current do not.
-    const { stages } = deriveStages({ scenes: [] }, readiness);
+    const { stages } = deriveStages({ automation: {}, scenes: [] }, readiness);
     expect(stages.filter((s) => s.stale).map((s) => s.id)).toEqual(['cast-sets']);
   });
 });
@@ -877,7 +885,9 @@ describe('stepNotes', () => {
     const locked = { ...APPROVED, storyboard: { approved: true, problems: [], unlocked: [], clipLocks, clipsUnlocked: ['s2', 's3'] } };
     expect(stepNotes(project, locked).produce).toBe('3 of 3 shots have their picture');
     const stills = { ...locked, storyboard: { approved: false, problems: [], unlocked: ['s3'], clipLocks, clipsUnlocked: ['s2', 's3'] } };
-    expect(stepNotes(project, stills).produce).toMatch(/^To do: Timed storyboard/);
+    // An open approval no longer keeps the step: the picture count stays.
+    expect(stepNotes(project, stills).produce).toBe('3 of 3 shots have their picture');
+    expect(stepNotes({ ...project, composition: { mode: 'composed', textCues: [] } }, stills).produce).toBe('To do: Timed typography added');
     const done = { ...locked, storyboard: { ...locked.storyboard, clipLocks: { s1: 'locked', s2: 'locked', s3: 'locked' }, clipsUnlocked: [] } };
     expect(stepNotes(project, done).produce).toBe('3 of 3 shots have their picture');
     const stale = scene({ takes: [{ kind: 'image', assetId: scene().referenceImageId, dependencyState: { status: 'stale', reasons: ['Frame prompt changed'] } }] });
@@ -922,70 +932,82 @@ describe('storyboard animatic preview source', () => {
   });
 });
 
-describe('finished outside PortOS', () => {
-  // A video made elsewhere: rendered and posted, with no approval ever recorded here.
-  const external = {
-    id: 'p', trackId: 't1', audioAnalysis: ANALYSIS, lyricCues: [{ id: 'l1', text: 'la la' }], automation: { tools: [] },
-    scenes: [scene()], composition: { mode: 'document', document: { directory: 'd' } }, renderHistoryId: 'rh-1',
-    publishKit: { posts: { youtube: { url: 'https://example.com/v' } } },
+describe('steps finish with the work, not with approvals (#25767)', () => {
+  const unapproved = { art: withProblems({ approved: false }, [problem('art-guide-text', 'x')]), storyboard: withProblems({ approved: false }, []), proof: withProblems({ approved: false }, [problem('proof-needed', 'x')]), alignment: { status: 'verified' } };
+  const base = { id: 'p', trackId: 't1', audioAnalysis: ANALYSIS, ...LYRICS };
+  const made = { ...base, scenes: [scene()] };
+  // Made elsewhere: rendered and posted, with unverified lyrics and no approval recorded.
+  const completed = {
+    id: 'p', trackId: 't1', audioAnalysis: ANALYSIS, lyricCues: [{ id: 'l1', text: 'la la' }], scenes: [scene({ videoHistoryId: null, referenceImageId: null })],
+    renderHistoryId: 'rh-1', renderDependencyState: { status: 'current' },
   };
-  const unapproved = { art: withProblems({ approved: false }, [problem('art-guide-text', 'x')]), storyboard: withProblems({ approved: false }, [problem('no-shots', 'x')]), proof: withProblems({ approved: false }, [problem('proof-needed', 'x')]), alignment: { status: 'provisional' } };
-  const marked = { ...external, finishedOutside: { markedAt: '2026-10-05T00:00:00.000Z', note: 'Made elsewhere' } };
+  const approvalStop = run({ status: 'blocked', stopCode: 'MUSIC_VIDEO_APPROVAL_REQUIRED' });
 
-  it('without the marker, a published external project reads as stuck on Song', () => {
-    expect(deriveStages(external, unapproved).current).toBe('setup');
-    // Its plan has open problems, and Plan comes before the art approval.
-    expect(deriveNextAction(external, { readiness: unapproved })).toMatchObject({ id: 'finish-plan' });
+  it('shows Publish for a completed video with a current final render', () => {
+    const progress = deriveStages(completed, unapproved);
+    expect(progress.current).toBe('publish');
+    expect(progress.stages.filter((s) => s.id !== 'story' && s.id !== 'publish').map((s) => s.state)).toEqual(Array(6).fill('done'));
+    expect(deriveNextAction(completed, { readiness: unapproved })).toMatchObject({ id: 'build-publish-kit' });
   });
 
-  it('counts Song through Shots as done, and reads Published once the render and posts are real', () => {
-    const progress = deriveStages(marked, unapproved);
-    expect(progress.stages.map((s) => [s.id, s.state, s.stale])).toEqual(
-      MUSIC_VIDEO_STAGES.map((s) => [s.id, 'done', false]),
-    );
-    const nextAction = deriveNextAction(marked, { readiness: unapproved });
-    expect(nextAction.id).not.toBe('review-production');
-    expect(describeProjectStatus(marked, { progress, nextAction })).toMatchObject({ headline: 'Published', needsYouStage: null });
-    expect(stageChecklist('board', marked, unapproved)).toEqual([{ id: 'finished-outside', label: 'Finished outside PortOS', done: true, detail: 'Made elsewhere' }]);
-    expect(summarizeMusicVideoProject(marked, unapproved).stage).toBe('publish');
+  it('counts the director\'s completion mark when the render has since gone stale', () => {
+    const stale = { ...completed, renderDependencyState: { status: 'stale' } };
+    expect(deriveStages(stale, unapproved).current).not.toBe('publish');
+    expect(deriveStages({ ...stale, completion: { state: 'complete', markedAt: '2026-10-05T00:00:00.000Z' } }, unapproved).current).toBe('publish');
   });
 
-  it('still asks for the posts it never had', () => {
-    const unposted = { ...marked, publishKit: {} };
-    expect(deriveStages(unposted, unapproved).current).toBe('publish');
-    expect(summarizeMusicVideoProject(unposted, unapproved).stage).toBe('publish');
+  it('offers Final render once every clip is chosen, with no approval', () => {
+    expect(deriveStages(made, unapproved).current).toBe('review');
+    expect(deriveNextAction(made, { readiness: unapproved })).toMatchObject({ id: 'render-final' });
   });
 
-  it('does not count without a final render, so the approvals that rendering needs are still asked for', () => {
-    const unrendered = { ...marked, renderHistoryId: null, publishKit: {} };
-    expect(deriveStages(unrendered, unapproved).current).toBe('setup');
-    expect(summarizeMusicVideoProject(unrendered, unapproved).stage).toBe('setup');
-    expect(deriveNextAction(unrendered, { readiness: unapproved })).toMatchObject({ id: 'finish-plan' });
-    expect(stageChecklist('board', unrendered, unapproved)[0].id).not.toBe('finished-outside');
+  it('finishes Look on written direction and a chosen guide, without the approval', () => {
+    const written = { ...base, scenes: [scene({ videoHistoryId: null, referenceImageId: null })], ...LOOKED };
+    expect(stateOf({ ...written, productionReadiness: unapproved })).toMatchObject({ 'cast-sets': 'done', produce: 'active' });
+    const bare = { ...written, devArtifacts: [] };
+    expect(stateOf({ ...bare, productionReadiness: unapproved })['cast-sets']).toBe('active');
+    expect(deriveNextAction({ ...bare, castAndSets: { status: 'skipped' } }, { readiness: unapproved }))
+      .toMatchObject({ id: 'choose-visual-guide', stage: 'cast-sets' });
   });
 
-  it('says a stale render can only be redone here with the approvals', () => {
-    const stale = { ...marked, renderDependencyState: { status: 'stale' } };
-    expect(deriveStages(stale, unapproved).current).toBe('review');
-    expect(stageChecklist('review', stale, unapproved)[0].detail).toMatch(/needs the Song through Shots approvals; unmark Finished outside PortOS/);
+  it('asks for the approval only while a run or autopilot is stopped on it', () => {
+    const waiting = { ...made, productionRuns: [approvalStop] };
+    expect(deriveStages(waiting, unapproved).current).toBe('produce');
+    expect(deriveNextAction(waiting, { readiness: unapproved })).toMatchObject({ id: 'review-production' });
+    const autoWaiting = { ...made, autonomousRun: { status: 'needs-human', errorCode: 'MUSIC_VIDEO_APPROVAL_REQUIRED' } };
+    expect(deriveNextAction(autoWaiting, { readiness: unapproved })).toMatchObject({ id: 'review-production' });
+    const otherStop = { ...made, productionRuns: [run({ status: 'stopped' })] };
+    expect(deriveNextAction(otherStop, { readiness: unapproved }).id).not.toBe('review-production');
   });
-});
 
-describe('server project summary', () => {
-  it('reports the same current step the page derives, for every step', () => {
-    const base = { id: 'p', trackId: 't1', audioAnalysis: ANALYSIS, ...LYRICS };
+  it('mentions a changed approval only when an unattended run is set up', () => {
+    const stale = { ...unapproved, art: { ...unapproved.art, stale: { changedFields: ['concept'], revertible: [] } } };
+    const lookStale = (project) => deriveStages(project, stale).stages.find((s) => s.id === 'cast-sets').stale;
+    expect(lookStale(made)).toBe(false);
+    expect(lookStale({ ...made, automation: { tools: [] } })).toBe(true);
+  });
+
+  it('keeps the approval rows optional, and requires nothing on a finished step', () => {
+    const rows = stageChecklist('produce', made, unapproved);
+    expect(rows.filter((item) => !item.done && !item.optional)).toEqual([]);
+    expect(stageChecklist('setup', completed, unapproved).filter((item) => !item.done && !item.optional)).toEqual([]);
+  });
+
+  it('shows the same step on the card and the open project', () => {
     const projects = [
-      { id: 'p', trackId: 't1', audioAnalysis: ANALYSIS },
-      base,
-      { ...base, scenes: [scene({ videoHistoryId: null })] },
-      { ...base, scenes: [scene()], composition: { mode: 'composed', textCues: [] } },
-      { ...base, scenes: [scene()] },
-      { ...base, scenes: [scene()], renderHistoryId: 'rh-1' },
+      base, made, completed,
+      { ...completed, renderDependencyState: { status: 'stale' } },
+      { ...made, productionRuns: [approvalStop] },
+      { ...completed, productionRuns: [approvalStop] },
+      { ...made, productionRuns: [run()] },
+      { ...made, storyboardReopenedAt: '2026-10-05T00:00:00.000Z' },
+      { ...made, publishKit: { posts: { youtube: {} } }, renderHistoryId: 'rh-1' },
     ];
-    const readinesses = [undefined, { ...APPROVED, art: { approved: false, problems: [] } }, APPROVED, APPROVED, APPROVED, APPROVED];
-    const stages = projects.map((project, i) => [summarizeMusicVideoProject(project, readinesses[i]).stage, deriveStages(project, readinesses[i]).current]);
-    for (const [summary, page] of stages) expect(summary).toBe(page);
-    expect(stages.map(([summary]) => summary)).toEqual(['setup', 'cast-sets', 'produce', 'produce', 'review', 'publish']);
+    for (const project of projects) {
+      expect(summarizeMusicVideoProject(project, unapproved).stage).toBe(deriveStages(project, unapproved).current);
+    }
+    expect(projects.map((project) => deriveStages(project, unapproved).current))
+      .toEqual(['board', 'review', 'publish', 'cast-sets', 'produce', 'publish', 'produce', 'board', 'publish']);
   });
 });
 

@@ -180,18 +180,15 @@ describe('getCliSetupGuide', () => {
 });
 
 describe('post-health update offer', () => {
-  it('writes a hint only for the exact healthy build, without running optional probes', async () => {
+  it('offers the link only for the exact healthy build, without running optional probes', async () => {
     const commit = 'a'.repeat(40);
-    const writeHint = vi.fn();
-    const options = { writeHint, token: '', localPort: 5555 };
+    const options = { token: '', localPort: 5555 };
     fetch.mockResolvedValueOnce({ ok: false }).mockResolvedValueOnce({ ok: true, json: async () => ({ commit: 'b'.repeat(40) }) })
       .mockResolvedValueOnce({ ok: true, json: async () => ({ commit }) });
     expect(await reportUpdatedBuild('', options)).toBeNull();
     expect(await reportUpdatedBuild(commit, options)).toBeNull();
     expect(await reportUpdatedBuild(commit, options)).toBeNull();
-    expect(writeHint).not.toHaveBeenCalled();
     expect(await reportUpdatedBuild(commit, options)).toContain('/capabilities');
-    expect(writeHint).toHaveBeenCalledWith(commit);
     expect(getTailscaleStatus).not.toHaveBeenCalled();
   });
 });

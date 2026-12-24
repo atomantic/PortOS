@@ -28,7 +28,7 @@ import {
   blenderCompositedHandleName, blenderCompositedHandlesDir, blenderFilmOptions, blenderFrameName, blenderFramePattern, blenderFramesDir, blenderHandleFrameName, blenderHandleFrameParts, blenderLayerFrameName,
   blenderLayerFramePattern, blenderLayerFramesDir, blenderLayerHandleFrameName, blenderLayersRoot, blenderRenderFile, blenderSheetName,
   blenderSheetsFile, blenderShotPoster, blenderShotVideo, blenderStillThumbnail, blenderStillsFile,
-  countBlenderFrames, countBlenderHandleFrames, hasShadowOverflow, isBlenderRenderCurrent, writeBlenderRender,
+  countBlenderFrames, countBlenderHandleFrames, hasShadowOverflow, isBlenderRenderCurrent, isListedSheet, isListedStill, writeBlenderRender,
 } from './renderIndex.js';
 
 const STILLS_KEPT = 24;
@@ -176,7 +176,7 @@ async function recordSheets(owner, shot, frameChunks, { every, columns, fps, fro
     createdAt,
   }));
   const names = new Set(fresh.map((sheet) => sheet.file));
-  const kept = [...fresh, ...(Array.isArray(listed) ? listed : []).filter((sheet) => typeof sheet?.file === 'string' && !names.has(sheet.file))];
+  const kept = [...fresh, ...(Array.isArray(listed) ? listed : []).filter((sheet) => isListedSheet(sheet) && !names.has(sheet.file))];
   for (const dropped of kept.slice(SHEETS_KEPT)) {
     await rm(join(directory, dropped.file), { force: true });
   }
@@ -195,7 +195,7 @@ async function recordStills(owner, shot, frames, { fps, srcHash, optionsHash, so
     await sharp(source).resize({ width: 320, height: 320, fit: 'inside', withoutEnlargement: true }).jpeg({ quality: 70 }).toFile(blenderStillThumbnail(source));
   }
   const names = new Set(fresh.map((still) => still.file));
-  const kept = [...fresh, ...(Array.isArray(listed) ? listed : []).filter((still) => typeof still?.file === 'string' && !names.has(still.file))];
+  const kept = [...fresh, ...(Array.isArray(listed) ? listed : []).filter((still) => isListedStill(still) && !names.has(still.file))];
   for (const dropped of kept.slice(STILLS_KEPT)) {
     await rm(join(directory, dropped.file), { force: true });
     await rm(join(directory, blenderStillThumbnail(dropped.file)), { force: true });

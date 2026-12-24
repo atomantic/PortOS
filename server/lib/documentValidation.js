@@ -9,11 +9,13 @@ import { z } from './schema/index.js';
 /**
  * Body schema for PUT /api/apps/:id/documents/*docPath and
  * PUT /api/cos/gsd/projects/:appId/documents/:docName.
- * Both routes accept a content string plus an optional commit message.
+ * Both routes accept a content string plus an optional commit message. `baseRevision` is the
+ * `revision` the edit started from (null: the file did not exist); without it the save is not checked.
  */
 export const documentUpdateSchema = z.object({
   content: z.string().max(500000),
-  commitMessage: z.string().max(200).optional()
+  commitMessage: z.string().max(200).optional(),
+  baseRevision: z.string().max(64).nullable().optional()
 });
 
 // Legacy Export (issue #901) — portable identity bundle. `sections` optionally

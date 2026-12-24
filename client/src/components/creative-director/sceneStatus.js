@@ -31,6 +31,12 @@ export const SCENE_STATUS_LABEL = Object.freeze({
   failed: 'failed',
 });
 
+// A scene that waits for the user shows why instead of its stored status.
+const HELD_SCENE_LABEL = Object.freeze({ review: 'needs your eye', uncertain: 'may be billed', blocked: 'not rendered' });
+
+/** The badge text of a scene that waits for the user, or null. */
+export const heldSceneLabel = (scene) => (scene.renderHold ? HELD_SCENE_LABEL[scene.renderHold.kind] || 'needs your decision' : null);
+
 export function getSceneStatusBadge(status) {
   return {
     cls: SCENE_STATUS_BADGE[status] || SCENE_STATUS_BADGE.pending,

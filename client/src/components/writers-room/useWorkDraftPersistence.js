@@ -69,17 +69,18 @@ export default function useWorkDraftPersistence({ work, onChange, exercisePendin
   const savingRef = useRef(false);
   const handleSaveRef = useRef(null);
   // Return true only if the editor still shows the text that just landed.
-  handleSaveRef.current = async () => {
+  handleSaveRef.current = async ({ replacePendingText } = {}) => {
     if (savingRef.current || draftTransitionRef.current || polishBusy || exercisePending) return false;
     const startOwner = ownerKeyRef.current;
     const transaction = beginDraftMutation?.(startOwner, 'save');
     if (beginDraftMutation && !transaction) return false;
     savingRef.current = true;
     setSaving(true);
-    const updated = await saveWritersRoomDraft(work.id, body, writeOptions()).catch((err) => {
+    const updated = await saveWritersRoomDraft(work.id, body, { ...writeOptions(), ...(replacePendingText ? { replacePendingText } : {}) }).catch((err) => {
       if (mountedRef.current) {
         toast.error(`Save failed: ${err.message}`);
         if (err.code === 'DRAFT_CONFLICT') onDraftConflict?.();
+        notePendingText(err, startOwner);
       }
       return null;
     });
@@ -98,6 +99,8 @@ export default function useWorkDraftPersistence({ work, onChange, exercisePendin
     return true;
   };
   const handleSave = useCallback(() => handleSaveRef.current?.(), []);
+  // The writer keeps their text although the latest one has not arrived from another machine.
+  const saveOverPendingText = useCallback(() => handleSaveRef.current?.({ replacePendingText: true }), []);
 
   useEffect(() => {
     const onKey = (e) => {
@@ -134,7 +137,10 @@ export default function useWorkDraftPersistence({ work, onChange, exercisePendin
     draftTransitionRef.current = true;
     setSwitchingDraft(true);
     const updated = await snapshotWritersRoomDraft(work.id, undefined, writeOptions()).catch((err) => {
-      if (mountedRef.current) toast.error(`Snapshot failed: ${err.message}`);
+      if (mountedRef.current) {
+        toast.error(`Snapshot failed: ${err.message}`);
+        notePendingText(err, startOwner);
+      }
       return null;
     });
     endDraftMutation?.(transaction);
@@ -151,6 +157,11 @@ export default function useWorkDraftPersistence({ work, onChange, exercisePendin
     onChange?.(updated, { fields, ownerKey: startOwner });
     return true;
   }, [onChange, mountedRef]);
+
+  // The row can get ahead of its text between this page's read and its write; show the notice at once.
+  const notePendingText = (err, startOwner) => {
+    if (err.code === 'DRAFT_TEXT_PENDING') publishMetadata({ ...work, activeDraftTextPending: true }, ['activeDraftTextPending'], startOwner);
+  };
 
   const commitTitle = async () => {
     if (title === work.title) return;
@@ -174,6 +185,7 @@ export default function useWorkDraftPersistence({ work, onChange, exercisePendin
     if (publishMetadata(updated, ['imageStyle'], startOwner)) {
       toast.success(next.presetId === 'none' ? 'World style cleared' : 'World style saved');
     }
+    return updated?.imageStyle;
   }, [work.id, publishMetadata, mountedRef]);
 
   const commitStatus = async (next) => {
@@ -242,6 +254,7 @@ export default function useWorkDraftPersistence({ work, onChange, exercisePendin
 
   // Move the editor onto a newer saved revision in one step, keeping `nextBody` as the unsaved buffer.
   const rebase = useCallback((freshWork, nextBody) => {
+    prevKey.current = { id: freshWork.id, draftId: freshWork.activeDraftVersionId };
     bodyRef.current = nextBody;
     savedBodyRef.current = freshWork.activeDraftBody || '';
     setBody(nextBody);
@@ -249,10 +262,48 @@ export default function useWorkDraftPersistence({ work, onChange, exercisePendin
     onChange?.(freshWork);
   }, [onChange]);
 
+  /**
+   * Save the editor's text although `saved` (the work just read) holds another one. The saved text stays as its
+   * version and the editor's becomes a new version. A text that has not arrived yet cannot be copied, so it is
+   * replaced. True once the editor is based on the newest saved text.
+   */
+  const keepMine = async (saved) => {
+    if (savingRef.current || draftTransitionRef.current || polishBusy || exercisePending) return false;
+    const startOwner = ownerKeyRef.current;
+    const transaction = beginDraftMutation?.(startOwner, 'version');
+    if (beginDraftMutation && !transaction) return false;
+    draftTransitionRef.current = true;
+    setSwitchingDraft(true);
+    const mine = bodyRef.current;
+    const replacing = saved.activeDraftTextPending === true;
+    const options = (from) => {
+      const { id, contentHash } = from.drafts.find(item => item.id === from.activeDraftVersionId);
+      return { silent: true, baseDraft: { id, contentHash } };
+    };
+    let base = replacing ? saved : null;
+    const kept = await (async () => {
+      base ??= { ...await snapshotWritersRoomDraft(work.id, undefined, options(saved)), activeDraftBody: saved.activeDraftBody };
+      return saveWritersRoomDraft(work.id, mine, { ...options(base), ...(replacing ? { replacePendingText: true } : {}) });
+    })().catch((err) => {
+      if (mountedRef.current) toast.error(`Save failed: ${err.message}`);
+      return null;
+    });
+    endDraftMutation?.(transaction);
+    draftTransitionRef.current = false;
+    if (!mountedRef.current) return false;
+    setSwitchingDraft(false);
+    // A new version whose save failed still becomes the base, so a second try saves into it.
+    const next = kept ?? (replacing ? null : base);
+    if (!next || ownerKeyRef.current !== startOwner) return false;
+    rebase(next, bodyRef.current);
+    if (kept) toast.success(replacing ? 'Saved' : 'Saved as a new version');
+    return true;
+  };
+
   return {
     rebase, body, savedBody, setBody, title, setTitle, status, dirty, saving, switchingDraft, polishBusy, setPolishBusy,
     bodyRef, savedBodyRef, titleRef, ownerKeyRef, mountedRef, savingRef, draftTransitionRef,
-    handleSave, handleSnapshot, commitTitle, commitImageStyle, commitStatus, switchToDraft,
+    handleSave, saveOverPendingText, keepMine, handleSnapshot, commitTitle, commitImageStyle, commitStatus, switchToDraft,
     publishMetadata, applyFormatText, reloadBodyFromServer, routeGuard, discardAndExit,
   };
 }

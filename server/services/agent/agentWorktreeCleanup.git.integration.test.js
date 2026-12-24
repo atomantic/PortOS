@@ -1,6 +1,5 @@
 // test-memo: git-fixture
 import { execFileSync } from 'node:child_process';
-import { on } from 'node:events';
 import { existsSync } from 'node:fs';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -12,21 +11,9 @@ const fixture = useAgentGitSandbox();
 
 async function cleanUpRun(agentId, task, success = false, options = {}) {
   const { completeAgent } = await import('../cos/cosAgentLifecycle.js');
-  const { cosEvents } = await import('../cos/cosEvents.js');
   const { cleanupAgentWorktree } = await import('./agentWorktreeCleanup.js');
   await completeAgent(agentId, { success });
-  // The public cleanup returns before its detached verification. Join that
-  // audit's lifecycle so teardown cannot remove a repository still in use.
-  const updates = on(cosEvents, 'agent:updated', { signal: AbortSignal.timeout(20_000) });
-  try {
-    const warnings = await cleanupAgentWorktree(agentId, success, { originalTask: task, ...options });
-    for await (const [update] of updates) {
-      if (update.id === agentId && update.deliveryActivity === null) break;
-    }
-    return warnings;
-  } finally {
-    await updates.return();
-  }
+  return cleanupAgentWorktree(agentId, success, { originalTask: task, ...options });
 }
 
 async function addFixtureTask(description) {

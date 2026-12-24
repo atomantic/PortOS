@@ -1,4 +1,4 @@
-import { mkdir, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, rm, statfs, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { afterAll, beforeEach, expect, it, vi } from 'vitest';
 import express from '../lib/http/index.js';
@@ -10,6 +10,11 @@ import { saveUploadedGalleryVideoFile } from '../services/videoUpload.js';
 
 vi.mock('../lib/paths.js', async importOriginal => makePathsProxy(await importOriginal(), {
   dataRoot: () => lazyTempDataRoot('portos-footage-archive-'),
+}));
+// The sync keeps 10 GiB free on the archive volume; report that here, never the host's real free space.
+vi.mock('node:fs/promises', async importOriginal => ({
+  ...await importOriginal(),
+  statfs: vi.fn(async () => ({ bsize: 4096, bavail: 2 ** 30 })),
 }));
 vi.mock('node:timers/promises', async importOriginal => ({
   ...await importOriginal(),
@@ -150,6 +155,29 @@ it('syncs source metadata and saves a poster and MP4 on the instance, not in the
     await request(app).post(`${base}/sync`).send({ kind: 'video', id });
     await drainDetachedWrites();
     expect(origin.mock.calls.filter(([url]) => url === `${baseUrl}/download/${id}`)).toHaveLength(1);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+it('pauses the sync and downloads nothing when the archive volume is low on space', async () => {
+  const transport = globalThis.fetch;
+  const origin = vi.fn(async (url, options) => {
+    if (new URL(url).hostname === '127.0.0.1') return transport(url, options);
+    // The rights check comes before the space check; no media request may follow.
+    if (url.includes('/api/shot?')) return Response.json({ shot: { id: shot.id, rights: 'Public domain: a work of the US government' } });
+    throw new Error(`Unexpected source request: ${url}`);
+  });
+  vi.stubGlobal('fetch', origin);
+  vi.mocked(statfs).mockResolvedValueOnce({ bsize: 4096, bavail: 1024 });
+  const { drainDetachedWrites } = await import('../lib/fileWriteQueue.js');
+  try {
+    await rm(join(media(), `${shot.id}.mp4`), { force: true });
+    await importFixture();
+    expect((await request(app).post(`${base}/sync`).send({ kind: 'video', id: shot.id })).status).toBe(202);
+    await drainDetachedWrites();
+    expect((await request(app).get(`${base}/sync`)).body.sync.error).toContain('keep at least 10 GiB free');
+    expect(origin.mock.calls.filter(([url]) => /\/(download|media)\//.test(url) && new URL(url).hostname !== '127.0.0.1')).toHaveLength(0);
   } finally {
     vi.unstubAllGlobals();
   }

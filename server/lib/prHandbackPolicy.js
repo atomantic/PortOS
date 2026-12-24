@@ -55,6 +55,23 @@ export function canRunHostPrRemediation(writeAccess, forkHead) {
   return writeAccess === PR_WRITE_ACCESS.OWN_REPO && forkHead == null;
 }
 
+const COMMIT_SHA = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/i;
+
+/** A task that checks out a fork records the head commit whose author PortOS trusted; the first checkout is pinned to it. */
+export const hasTrustedForkHead = (metadata) => COMMIT_SHA.test(metadata?.trustedForkHeadSha ?? '');
+
+/**
+ * May an agent with host access work inside this pull request (Resolve & merge)? It runs the tests, package scripts and
+ * hooks of the head it checks out. A same-repository head may. A GitHub fork may only when its author already has write
+ * access to the repository; an unknown head, commit or permission is a no. GitLab rows carry no fork address, so no fork
+ * is ever checked out for them. `readActorTrust` is called for forks only: it costs forge reads.
+ */
+export async function canResolvePullRequestOnHost(forge, pullRequest, readActorTrust) {
+  if (forge !== 'github' || canRunHostPrRemediation(resolvePullRequestWriteAccess(pullRequest).reason, pullRequest.forkHead)) return true;
+  return pullRequest.forkHead != null && hasTrustedForkHead({ trustedForkHeadSha: pullRequest.headSha })
+    && await (await readActorTrust())?.isTrusted(pullRequest.author) === true;
+}
+
 /**
  * Whose turn is it?
  *

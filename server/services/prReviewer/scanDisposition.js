@@ -167,6 +167,24 @@ async function withholdLowConfidenceReview({ app, metadata, target, targetPullRe
   };
 }
 
+/** A sweep goes on past a request it could not read or clear, so Review Hub names it once per revision. */
+export async function notePassedPullRequest({ app, target, scan }) {
+  const [pr] = target.prs;
+  const uncertain = scan.code === 'security-model-uncertain';
+  const referenceId = `pr-review-${uncertain ? 'uncertain' : 'unreadable'}:${app.id}:${target.repoFullName}:${pr.number}:${pr.headRefOid}`;
+  const cause = uncertain
+    ? `The security screening of pull request #${pr.number} was uncertain. Commit ${pr.headRefOid.slice(0, 12)} is not cleared`
+    : `${scan.message} Commit ${pr.headRefOid.slice(0, 12)} was not screened`;
+  const { addNotificationOnce, NOTIFICATION_TYPES } = await import('../notifications.js');
+  await addNotificationOnce('referenceId', referenceId, {
+    type: NOTIFICATION_TYPES.CODE_REVIEW,
+    title: `Not reviewed: ${target.repoFullName} #${pr.number}`,
+    description: `${cause} and no review was posted. Each review run tries again and then goes on with the later pull requests.`,
+    link: `/apps/${encodeURIComponent(app.id)}/pull-requests`,
+    metadata: { referenceId, appId: app.id, headSha: pr.headRefOid, code: scan.code },
+  }).catch(() => emitLog('warn', `Could not record unreviewed PR #${pr.number} in Review Hub`, { appId: app.id }));
+}
+
 export async function handlePreflightDisposition({
   app, metadata, target, targetPullRequest, allowPatchFeedback, scanKey, scan, stages, securityStage, nextStage, step,
 }) {
@@ -177,11 +195,12 @@ export async function handlePreflightDisposition({
   const reports = securityScanReports(scan);
   if (!scan.ok && !reports.length) {
     const reason = scan.code || 'security-scan-not-passed';
-    // `message` is server-authored guard text (provider, window, fix hint), never contribution content.
+    // `message` is server-authored guard text (provider, window, fix hint) or the reason `gh` gave
+    // for a request it could not read, never contribution content.
     const detail = typeof scan.message === 'string' ? scan.message.replace(/[\r\n]+/g, ' ').trim().slice(0, 400) : '';
     const hint = detail ? ` — ${detail}` : '';
     emitLog('warn', `Skipping pr-reviewer for ${app.name}: ${reason}${hint}`, { appId: app.id, analysisType: 'pr-reviewer' });
-    return { skipped: true, reason };
+    return { skipped: true, reason, ...(detail ? { detail } : {}) };
   }
 
   if (scan.ok && scan.usedLargeInputFallback) {

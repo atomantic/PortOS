@@ -6,7 +6,7 @@ import { basename, join } from 'node:path';
 import { compositeFilmStill, renderFilmCodeFrames } from './codeRender.js';
 import { normalizeBlenderRecord } from '../../lib/musicVideo/musicVideoBlender.js';
 import { requireBlenderFilmTool, runBlenderDriver } from './driver.js';
-import { encodeBlenderPoster, encodeBlenderShot } from './encode.js';
+import { encodeBlenderPoster, encodeBlenderSheet, encodeBlenderShot } from './encode.js';
 import { __resetBlenderJobsForTests, createBlenderJob } from './jobs.js';
 import { readBlenderManifest, writeBlenderManifest } from './manifest.js';
 import { runBlenderShotRender } from './renderJob.js';
@@ -220,6 +220,39 @@ it.each([
   encodeBlenderPoster.mockImplementation(async () => { entry.abort.abort(); throw new Error('killed'); });
   await expect(runBlenderShotRender(entry, { owner, shotId, quality })).rejects.toThrow(cancel ? 'Canceled' : 'poster composite broke');
   expect(await scratchDirs()).toEqual([]);
+});
+
+// A film bundle from someone else brings its own lists.
+it.each([
+  ['stills', 'still', (n) => `t${String(n).padStart(9, '0')}.png`, 't000001000.png'],
+  ['sheets', 'sheet', (n) => `sheet-${n}-${n}-e1.jpg`, 'sheet-24-25-e1.jpg'],
+])('prunes old %s, and never deletes a file that the list names in another folder', async (folder, kind, nameOf, freshName) => {
+  const directory = join(blenderRendersDir(owner), shotId, folder);
+  await mkdir(directory, { recursive: true });
+  const listFile = join(directory, `${folder}.json`);
+  const names = Array.from({ length: 24 }, (_, index) => nameOf(index + 100));
+  const oldest = names.at(-1);
+  const oldFiles = kind === 'still' ? [oldest, oldest.replace('.png', '.thumb.jpg')] : [oldest];
+  for (const name of oldFiles) await writeFile(join(directory, name), 'old');
+  const outside = join(owner.workspaceDir, 'src', 'keep.json');
+  await writeFile(outside, '{}');
+  await writeFile(listFile, JSON.stringify([...names, '../../../src/keep.json'].map((file) => ({ file }))));
+  const picture = await sharp({ create: { width: 4, height: 4, channels: 3, background: 'red' } }).png().toBuffer();
+  runBlenderDriver.mockImplementationOnce(async ({ job }) => {
+    if (kind === 'still') await writeFile(join(directory, freshName), picture);
+    else for (const frame of job.frames) await writeFile(join(directory, job.framesDir, `frame_${String(frame).padStart(6, '0')}.jpg`), picture);
+    return { ok: true, canceled: false, events: {} };
+  });
+  encodeBlenderSheet.mockImplementation(({ output }) => writeFile(output, 'sheet'));
+  compositeFilmStill.mockResolvedValue();
+
+  await render({ quality: kind, ...(kind === 'still' ? { times: [shot.start] } : { sheet: { every: 1 } }) });
+
+  expect(await readFile(outside, 'utf8')).toBe('{}');
+  expect(JSON.parse(await readFile(listFile, 'utf8')).map(({ file }) => file)).toEqual([freshName, ...names.slice(0, -1)]);
+  const left = await readdir(directory);
+  expect(left).toContain(freshName);
+  for (const name of oldFiles) expect(left).not.toContain(name);
 });
 
 // EEVEE keeps rendering when its shadow pool is full, so the frames exist but lack shadows.

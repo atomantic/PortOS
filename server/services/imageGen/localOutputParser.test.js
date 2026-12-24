@@ -65,7 +65,7 @@ describe('classifyLocalRenderFailure', () => {
       lines: ["ModuleNotFoundError: No module named 'mflux.models.flux.cli'"], usesTorchVenv: true,
     })).toEqual({
       userKind: 'mflux_install_corrupted', userRepo: null,
-      userMessage: expect.stringContaining('pip uninstall -y mflux'), invalidateTorchHealth: false,
+      userMessage: expect.stringContaining('Open Media Gen Settings → Local, install the missing package'), invalidateTorchHealth: false,
     });
   });
 

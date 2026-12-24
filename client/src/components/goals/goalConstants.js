@@ -1,6 +1,7 @@
 import {
   Target, Lightbulb, Users, Heart, DollarSign, Flame,
   Brain, HeartPulse, PenLine, Globe, Clapperboard, BookOpen, Package, Share2, ListTree, BrainCircuit,
+  Music, Film, Mic, Palette,
 } from '../icons';
 
 // Canonical goals routes. Which goal is open lives in the URL, never in local state
@@ -18,7 +19,7 @@ export const goalTreeDetailPath = (goalId) => `${GOALS_TREE_PATH}/${encodeURICom
 // Feature-area icon NAME (goalFeatureMap keeps names so it stays React-free) to its lucide component.
 export const GOAL_AREA_ICONS = {
   Brain, HeartPulse, PenLine, Globe, Clapperboard, Users,
-  BookOpen, Package, Share2, ListTree, BrainCircuit, Target,
+  BookOpen, Package, Share2, ListTree, BrainCircuit, Target, Music, Film, Mic, Palette,
 };
 
 export const CATEGORY_CONFIG = {

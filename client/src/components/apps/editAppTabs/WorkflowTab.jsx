@@ -1,5 +1,5 @@
 import { Link } from '../../../lib/router/index.js';
-import { BarChart3, BookOpen, GitBranch, GitMerge, GitPullRequest, ShieldCheck } from '../../icons';
+import { BarChart3, GitBranch, GitMerge, GitPullRequest, ShieldCheck } from '../../icons';
 import { PORTOS_APP_ID } from '../../../services/apiCore';
 import LimitedTextarea from '../../ui/LimitedTextarea.jsx';
 import { PR_COMPLETION_OPTIONS, prCompletionMerges, prCompletionOption } from '../../cos/constants';
@@ -185,20 +185,6 @@ export default function WorkflowTab({
           Non-maintainer GitHub users whose issues skip external triage and are accepted automatically under the collaborators claim filter, for this GitHub repository only. Never grants forge write trust or bypasses PR screening. Leave blank to clear.
         </p>
       </div>
-      <label htmlFor="edit-app-verify-repo-state" className="flex items-center gap-2 cursor-pointer">
-        <input
-          id="edit-app-verify-repo-state"
-          type="checkbox"
-          checked={formData.verifyRepoStateOnCompletion}
-          onChange={e => setFormData(prev => ({ ...prev, verifyRepoStateOnCompletion: e.target.checked }))}
-          className="rounded border-port-border bg-port-bg text-port-accent focus:ring-port-accent"
-        />
-        <ShieldCheck size={14} className="text-amber-400" />
-        <span className="text-sm text-white">Verify repo state after each agent</span>
-      </label>
-      <p className="ml-6 text-xs text-gray-500">
-        Audits git and the forge once an agent completes. A leftover worktree, an undeleted branch, or an unmerged PR files a recovery task instead of being silently left behind.
-      </p>
       <label htmlFor="edit-app-publish-quality-snapshot" className="flex items-center gap-2 cursor-pointer">
         <input
           id="edit-app-publish-quality-snapshot"
@@ -212,20 +198,6 @@ export default function WorkflowTab({
       </label>
       <p className="ml-6 text-xs text-gray-500">
         After each audit, PortOS writes the app’s numeric quality scores to .quality.json, opens a pull request, and merges it immediately so the live checkout never diverges from origin. Off by default.
-      </p>
-      <label htmlFor="edit-app-skill-discovery" className="flex items-center gap-2 cursor-pointer">
-        <input
-          id="edit-app-skill-discovery"
-          type="checkbox"
-          checked={formData.skillDiscovery}
-          onChange={e => setFormData(prev => ({ ...prev, skillDiscovery: e.target.checked }))}
-          className="rounded border-port-border bg-port-bg text-port-accent focus:ring-port-accent"
-        />
-        <BookOpen size={14} className="text-sky-400" />
-        <span className="text-sm text-white">Discover repo skills for agents</span>
-      </label>
-      <p className="ml-6 text-xs text-gray-500">
-        Offers the repo’s .agents/skills and .claude/skills to agents working on this app. Each skill is security-scanned first, and one that hides instructions or asks for secrets is quarantined. Off by default.
       </p>
       <div className="pt-2">
         <label htmlFor="edit-app-deployment-model" className="block text-sm text-gray-400 mb-1">Deployment model for quality audits</label>

@@ -6,6 +6,7 @@ import { isDefaultI2vReferenceMode, normalizeI2vReferenceMode } from '../../../l
 import { isDefaultVideoStreamingMode } from '../../../lib/video/videoStreamingMode.js';
 import { extendLatentFrames } from '../../../lib/video/videoContinuity.js';
 import { isLtx2FamilyRuntime } from '../../../lib/runners.js';
+import { ENV_SETTING_STEPS } from '../../../lib/ui/copyGlossary.js';
 import { isIcLoraMode, icLoraSpecForMode, icLoraSupportsRuntime, icLoraFrameIssue } from '../../../lib/icLoraWeights.js';
 import {
   LTX2_HELPER_SCRIPT,
@@ -252,13 +253,13 @@ export const buildLtx2Args = async ({ model, ltxModelPath, prompt, negativePromp
         const maxKfIndex = Math.max(...indices);
         if (maxKfIndex > safeFrames - 1) {
           throw new ServerError(
-            `Multi-keyframe render exceeds the FFLF/ltx2 pixel budget: ${width}×${height}×${numFrames} > ${pixelBudget} pixel-frames, but max keyframe index is ${maxKfIndex} (would clamp to ${safeFrames} frames). Lower resolution or raise FFLF_LTX2_PIXEL_BUDGET.`,
+            `Multi-keyframe render exceeds the FFLF/ltx2 pixel budget: ${width}×${height}×${numFrames} > ${pixelBudget} pixel-frames, but max keyframe index is ${maxKfIndex} (would clamp to ${safeFrames} frames). Lower the resolution or raise FFLF_LTX2_PIXEL_BUDGET ${ENV_SETTING_STEPS}.`,
             { status: 400, code: 'LTX2_FFLF_PIXEL_BUDGET_EXCEEDED' },
           );
         }
         // Otherwise the keyframes still fit — clamp is safe.
       }
-      console.log(`⚠️  FFLF/ltx2 numFrames clamped ${numFrames} → ${safeFrames} to fit pixel budget ${pixelBudget} (export FFLF_LTX2_PIXEL_BUDGET=<n> to raise)`);
+      console.log(`⚠️  FFLF/ltx2 numFrames clamped ${numFrames} → ${safeFrames} to fit pixel budget ${pixelBudget} (raise FFLF_LTX2_PIXEL_BUDGET ${ENV_SETTING_STEPS})`);
       numFrames = safeFrames;
     }
   }

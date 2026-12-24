@@ -14,7 +14,7 @@ import {
   localLlmSettingsSchema, autoUpdateSettingsSchema, softwareAutoMaintenanceSettingsSchema, autofixerSettingsSchema, creativeDirectorSettingsSchema, creativeProvidersSettingsSchema, musicSettingsSchema,
   seriesAutopilotSettingsSchema, imageGenGrokSettingsSchema, imageGenAgySettingsSchema, imageGenFalSettingsSchema, imageGenRunwaySettingsSchema,
   imageGenHiggsfieldSettingsSchema, imageGenGoogleSettingsSchema, imageGenGeminiSettingsSchema, renderDefaultsSettingsSchema, videoGenSettingsSchema,
-  onboardingSettingsSchema, timezoneSettingSchema, themeSettingSchema, themeModeSettingSchema, themeEffectsSettingSchema, mortalloomSettingsSchema, messagesSettingsSchema, overlayParsedSlice,
+  timezoneSettingSchema, themeSettingSchema, themeModeSettingSchema, themeEffectsSettingSchema, mortalloomSettingsSchema, messagesSettingsSchema, overlayParsedSlice,
   googlePlacementFields, renderFormSettingsSchema,
 } from './settingsValidation.js';
 import { voiceConfigPatchSchema } from './voice/voiceValidation.js';
@@ -37,7 +37,6 @@ import { layeredIntelligenceSettingsSchema } from './appValidation.js';
 import { subscriptionCostsMapSchema, subscriptionPlanTiersMapSchema, usageApiBilledInstanceIdsSchema } from './usageValidation.js';
 import { untrustedContentSettingsSchema } from './untrustedContent.js';
 import { decisionClassifierSettingsSchema } from './decisionEngineSettings.js';
-import { skillsSettingsSchema } from './skillsValidation.js';
 import { agentContextSettingsSchema } from './agent/agentContextValidation.js';
 import { federationSettingsSchema } from './federatedMediaValidation.js';
 import { tasteMemorySettingsSchema } from './digitalTwin/tasteMemorySettings.js';
@@ -52,7 +51,6 @@ export const SETTINGS_SLICE_VALIDATORS = [
   ['filmLookPresets', filmLookSavedPresetsSchema],
   ['untrustedContent', untrustedContentSettingsSchema],
   ['decisionClassifiers', decisionClassifierSettingsSchema],
-  ['skills', skillsSettingsSchema],
   ['harnesses', harnessSettingsSchema],
   ['credentialBootstraps', credentialBootstrapsSettingsSchema],
   ['backup', partialWithoutDefaults(backupConfigSchema)],
@@ -65,7 +63,6 @@ export const SETTINGS_SLICE_VALIDATORS = [
   ['music', musicSettingsSchema.partial()],
   ['location', locationSettingsSchema],
   ['networkSetupPreference', networkSetupPreferenceSchema],
-  ['onboarding', onboardingSettingsSchema],
   ['hideFirstRunCard', hideFirstRunCardSchema],
   ['embeddings', settingsEmbeddingsSchema.partial()],
   ['memoryClassifier', memoryClassifierSettingsSchema],

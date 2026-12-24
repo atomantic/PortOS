@@ -527,6 +527,16 @@ describe('fields an older sender cannot hold (#25325)', () => {
     expect(mergeWorkRecord(withSoundtrack(basic), edit(remote), from(1)).next.drafts[0].soundtrack).toEqual(remote);
   });
 
+  it('keeps clip sound above 100% and followed pieces from a version 7 sender only', () => {
+    const local = withSoundtrack({ revision: 'r4', tracks: [{ ...basic.tracks[0], followShots: { pieces: [] } }] });
+    local.drafts[0].finishing = { revision: 'f1', shots: { a: { clipVolume: 3 } } };
+    const capped = { revision: 'f2', shots: { a: { clipVolume: 1 } } };
+    const remote = edit(basic);
+    remote.drafts[0].finishing = capped;
+    expect(mergeWorkRecord(local, remote, from(7)).next.drafts[0]).toMatchObject({ soundtrack: local.drafts[0].soundtrack, finishing: local.drafts[0].finishing });
+    expect(mergeWorkRecord(local, remote, from(8)).next.drafts[0]).toMatchObject({ soundtrack: basic, finishing: capped });
+  });
+
   it('restores nothing into a tombstone or over one', () => {
     const tombstone = { deleted: true, deletedAt: '2026-01-05T00:00:00.000Z' };
     const deleted = mergeWorkRecord(withSoundtrack(cued, newer), edit(undefined, tombstone), from(1)).next;

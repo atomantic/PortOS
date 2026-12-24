@@ -15,6 +15,15 @@
 import { getOutputMetrics } from './outputs.js';
 import { getProductEngagement, toProductMetricsAggregate } from '../portosProductMetrics.js';
 import { ymdShift } from '../../lib/post/postStreak.js';
+import {
+  COGNITIVE_DRILL_TYPES,
+  LEARN_DRILL_TYPES,
+  LLM_DRILL_TYPES,
+  MATH_DRILL_TYPES,
+  MEMORY_DRILL_TYPES,
+  RHETORIC_DRILL_TYPES,
+} from '../../lib/post/postDrillTypes.js';
+import { MORSE_DRILL_TYPES } from '../../lib/morseModes.js';
 
 export const PORTOS_METRICS_SCHEMA = 'portos.metrics';
 // Bump when a field changes meaning or is removed; adding a field is compatible.
@@ -23,9 +32,42 @@ export const PORTOS_METRICS_SERIES_DAYS = 30;
 // Score trend compares the most recent two weeks with the two weeks before.
 const TREND_WINDOW_DAYS = 14;
 
+// Strict enum allowlist so free-text or unexpected keys can never enter the report.
+const BUILTIN_DRILL_TYPES = new Set([
+  ...MATH_DRILL_TYPES,
+  ...LLM_DRILL_TYPES,
+  ...COGNITIVE_DRILL_TYPES,
+  ...LEARN_DRILL_TYPES,
+  ...MEMORY_DRILL_TYPES,
+  ...MORSE_DRILL_TYPES,
+  ...RHETORIC_DRILL_TYPES,
+]);
+const COGNITIVE_DRILL_TYPE_SET = new Set(COGNITIVE_DRILL_TYPES);
+const SKILL_REVIEW_INTERVALS_DAYS = [7, 30, 90];
+const LEARN_INTERVALS_DAYS = [1, 3, 7, 30, 90];
+
 const mean = (values) => (values.length ? values.reduce((sum, value) => sum + value, 0) / values.length : null);
 const round = (value) => (value == null ? null : Math.round(value));
 const finite = (value) => typeof value === 'number' && Number.isFinite(value);
+const nonNegInt = (value) => (finite(value) && value >= 0 ? Math.round(value) : 0);
+
+function summarizeWindowScores(points, recentStart, priorStart, today) {
+  const recent = [];
+  const prior = [];
+  for (const point of Array.isArray(points) ? points : []) {
+    if (!finite(point?.score) || typeof point.date !== 'string') continue;
+    if (point.date >= recentStart && point.date <= today) recent.push(point.score);
+    else if (point.date >= priorStart && point.date < recentStart) prior.push(point.score);
+  }
+  const recentScore = round(mean(recent));
+  const priorScore = round(mean(prior));
+  return {
+    recentScore,
+    priorScore,
+    change: recentScore != null && priorScore != null ? recentScore - priorScore : null,
+    recentDays: recent.length,
+  };
+}
 
 /**
  * Per-domain score trend from the POST progress `byDomain` series. A domain
@@ -38,35 +80,181 @@ export function summarizeDomainTrends(byDomain, today) {
   const priorStart = ymdShift(today, -(TREND_WINDOW_DAYS * 2 - 1));
   return Object.entries(byDomain)
     .filter(([domain]) => typeof domain === 'string' && domain && domain !== 'undefined')
-    .map(([domain, points]) => {
-      const recent = [];
-      const prior = [];
-      for (const point of Array.isArray(points) ? points : []) {
-        if (!finite(point?.score) || typeof point.date !== 'string') continue;
-        if (point.date >= recentStart && point.date <= today) recent.push(point.score);
-        else if (point.date >= priorStart && point.date < recentStart) prior.push(point.score);
-      }
-      const recentScore = round(mean(recent));
-      const priorScore = round(mean(prior));
-      return {
-        domain,
-        recentScore,
-        priorScore,
-        change: recentScore != null && priorScore != null ? recentScore - priorScore : null,
-        recentDays: recent.length,
-      };
-    })
+    .map(([domain, points]) => ({
+      domain,
+      ...summarizeWindowScores(points, recentStart, priorStart, today),
+    }))
     .sort((a, b) => a.domain.localeCompare(b.domain));
+}
+
+/**
+ * Per-drill score trend from the POST progress `byDrill` series, strictly
+ * allowlisted by built-in drill type enums so arbitrary strings never leak.
+ */
+export function summarizeDrillTrends(byDrill, today) {
+  if (!byDrill || typeof byDrill !== 'object' || typeof today !== 'string') return [];
+  const recentStart = ymdShift(today, -(TREND_WINDOW_DAYS - 1));
+  const priorStart = ymdShift(today, -(TREND_WINDOW_DAYS * 2 - 1));
+  return Object.entries(byDrill)
+    .filter(([drill]) => BUILTIN_DRILL_TYPES.has(drill))
+    .map(([drill, points]) => ({
+      drill,
+      ...summarizeWindowScores(points, recentStart, priorStart, today),
+    }))
+    .sort((a, b) => a.drill.localeCompare(b.drill));
+}
+
+const pickLadderLevel = (entry) => (entry && typeof entry === 'object'
+  ? {
+    level: finite(entry.level) ? entry.level : null,
+    floorLevel: finite(entry.floorLevel) ? entry.floorLevel : null,
+  }
+  : null);
+
+/**
+ * Current ladder levels and anti-demotion floors across multiplication,
+ * powers, applied numeracy, and laddered cognitive drills.
+ */
+export function summarizeDifficulty(mastery) {
+  const cognitive = {};
+  if (mastery?.cognitive && typeof mastery.cognitive === 'object') {
+    for (const type of Object.keys(mastery.cognitive).sort()) {
+      if (!COGNITIVE_DRILL_TYPE_SET.has(type)) continue;
+      const picked = pickLadderLevel(mastery.cognitive[type]);
+      if (picked) cognitive[type] = picked;
+    }
+  }
+  return {
+    multiplication: pickLadderLevel(mastery?.multiplication),
+    powers: pickLadderLevel(mastery?.powers),
+    appliedNumeracy: pickLadderLevel(mastery?.appliedNumeracy),
+    cognitive,
+  };
+}
+
+/**
+ * Multi-horizon recall rollup across skills ([7, 30, 90]d + state counts),
+ * Learn cards ([1, 3, 7, 30, 90]d), and memory items (30d and 90d).
+ * Unreadable sub-stores report `status: 'unavailable'` with an explicit reason;
+ * empty sample buckets report `null` percentages rather than `0`.
+ */
+export function summarizeRecallHorizons(mastery) {
+  const reviews = mastery?.reviews;
+  const skills = reviews && typeof reviews === 'object'
+    ? {
+      status: 'ok',
+      windowDays: finite(reviews.windowDays) ? reviews.windowDays : 90,
+      trackedCount: nonNegInt(reviews.trackedCount),
+      dueCount: nonNegInt(reviews.dueCount),
+      retentionPct: finite(reviews.retentionPct) ? round(reviews.retentionPct) : null,
+      states: {
+        fresh: nonNegInt(reviews.states?.fresh),
+        due: nonNegInt(reviews.states?.due),
+        'needs-refresh': nonNegInt(reviews.states?.['needs-refresh']),
+        permanent: nonNegInt(reviews.states?.permanent),
+      },
+      stages: SKILL_REVIEW_INTERVALS_DAYS.map((intervalDays) => {
+        const stage = Array.isArray(reviews.stages)
+          ? reviews.stages.find((entry) => entry?.intervalDays === intervalDays)
+          : null;
+        return {
+          intervalDays,
+          tracked: nonNegInt(stage?.tracked),
+          due: nonNegInt(stage?.due),
+          reviewsTaken: nonNegInt(stage?.reviewsTaken),
+          reviewsPassed: nonNegInt(stage?.reviewsPassed),
+          retentionPct: finite(stage?.retentionPct) ? round(stage.retentionPct) : null,
+        };
+      }),
+    }
+    : { status: 'unavailable', reason: 'review-schedule-read-failed' };
+
+  const newMaterial = mastery?.newMaterial;
+  const learn = newMaterial && typeof newMaterial === 'object'
+    ? {
+      status: 'ok',
+      windowDays: finite(newMaterial.windowDays) ? newMaterial.windowDays : 30,
+      intervals: LEARN_INTERVALS_DAYS.map((intervalDays) => {
+        const bucket = Array.isArray(newMaterial.intervals)
+          ? newMaterial.intervals.find((entry) => entry?.intervalDays === intervalDays)
+          : null;
+        return {
+          intervalDays,
+          cards: nonNegInt(bucket?.cards),
+          reviews: nonNegInt(bucket?.reviews),
+          passed: nonNegInt(bucket?.passed),
+          recallPct: finite(bucket?.recallPct) ? round(bucket.recallPct) : null,
+        };
+      }),
+    }
+    : { status: 'unavailable', reason: 'learn-cards-read-failed' };
+
+  const memory = !Array.isArray(mastery?.memoryItems)
+    ? { status: 'unavailable', reason: 'memory-items-read-failed' }
+    : {
+      status: 'ok',
+      horizons: [
+        {
+          windowDays: 30,
+          reviews: nonNegInt(mastery?.delayedRecall?.reviews),
+          recallPct: finite(mastery?.delayedRecall?.recallPct) ? round(mastery.delayedRecall.recallPct) : null,
+        },
+        {
+          windowDays: 90,
+          reviews: nonNegInt(mastery?.delayedRecall90?.reviews),
+          recallPct: finite(mastery?.delayedRecall90?.recallPct) ? round(mastery.delayedRecall90.recallPct) : null,
+        },
+      ],
+    };
+
+  return { skills, learn, memory };
+}
+
+/**
+ * Protocol-scoped fixed-form benchmark summary from `progress.series.benchmark`.
+ */
+export function summarizeBenchmark(benchmark) {
+  if (!benchmark || typeof benchmark !== 'object') return null;
+  const byDay = Array.isArray(benchmark.byDay) ? benchmark.byDay : [];
+  const sessions = byDay.reduce((sum, row) => sum + (finite(row?.sessions) ? row.sessions : 0), 0);
+  const scored = byDay
+    .filter((row) => typeof row?.date === 'string' && finite(row?.score))
+    .sort((a, b) => a.date.localeCompare(b.date));
+  const firstScore = scored.length ? round(scored[0].score) : null;
+  const latestScore = scored.length ? round(scored[scored.length - 1].score) : null;
+  return {
+    protocolId: typeof benchmark.protocolId === 'string' ? benchmark.protocolId : null,
+    protocolVersion: finite(benchmark.protocolVersion) ? benchmark.protocolVersion : null,
+    scorerVersion: typeof benchmark.scorerVersion === 'string' ? benchmark.scorerVersion : null,
+    sessions,
+    latestScore,
+    deltaFromFirst: scored.length >= 2 && firstScore != null && latestScore != null ? latestScore - firstScore : null,
+    excludedCount: nonNegInt(benchmark.excludedCount),
+  };
 }
 
 /** Memory practice rollup. Item titles stay out; only counts and mastery. */
 export function summarizeMemory(memoryItems) {
-  const items = Array.isArray(memoryItems) ? memoryItems : [];
-  const pcts = items.map((item) => item?.overallPct).filter(finite);
+  if (!Array.isArray(memoryItems)) {
+    return { status: 'unavailable', reason: 'memory-items-read-failed' };
+  }
+  const pcts = memoryItems.map((item) => item?.overallPct).filter(finite);
   return {
-    items: items.length,
-    due: items.reduce((sum, item) => sum + (item?.dueCount ? 1 : 0), 0),
+    status: 'ok',
+    items: memoryItems.length,
+    due: memoryItems.reduce((sum, item) => sum + (item?.dueCount ? 1 : 0), 0),
     averageMasteryPct: round(mean(pcts)),
+  };
+}
+
+/** Skill retention rollup from the POST review schedule. */
+export function summarizeSkillRetention(reviews) {
+  if (!reviews || typeof reviews !== 'object') {
+    return { status: 'unavailable', reason: 'review-schedule-read-failed' };
+  }
+  return {
+    status: 'ok',
+    retentionPct: finite(reviews.retentionPct) ? reviews.retentionPct : null,
   };
 }
 
@@ -113,20 +301,29 @@ export function buildPortosMetricsReport({ engagement, progress, outputs, genera
     // and say which half is missing instead of reporting empty learning.
     post = { ...engagement.post, learning: { status: 'unavailable', reason: 'post-progress-read-failed' } };
   } else {
+    const memorySummary = summarizeMemory(progress.mastery?.memoryItems);
+    const skillRetention = summarizeSkillRetention(progress.mastery?.reviews);
     post = {
       ...engagement.post,
       learning: {
         status: 'ok',
         minutesLast30: progress.totals?.minutesTrained ?? null,
         domains: summarizeDomainTrends(progress.series?.byDomain, today),
-        memory: {
-          ...summarizeMemory(progress.mastery?.memoryItems),
-          // First-attempt recall when mastered items come due; null when none did.
-          delayedRecallPct: progress.mastery?.delayedRecall?.recallPct ?? null,
-          delayedRecallReviews: progress.mastery?.delayedRecall?.reviews ?? null,
-        },
+        drills: summarizeDrillTrends(progress.series?.byDrill, today),
+        difficulty: summarizeDifficulty(progress.mastery),
+        memory: memorySummary.status === 'ok'
+          ? {
+            ...memorySummary,
+            // First-attempt recall when mastered items come due; null when none did.
+            delayedRecallPct: progress.mastery?.delayedRecall?.recallPct ?? null,
+            delayedRecallReviews: progress.mastery?.delayedRecall?.reviews ?? null,
+          }
+          : memorySummary,
         newMaterial: summarizeNewMaterial(progress.mastery?.newMaterial),
-        skillRetentionPct: progress.mastery?.reviews?.retentionPct ?? null,
+        skillRetention,
+        skillRetentionPct: skillRetention.status === 'ok' ? skillRetention.retentionPct : null,
+        recallHorizons: summarizeRecallHorizons(progress.mastery),
+        benchmark: summarizeBenchmark(progress.series?.benchmark),
       },
     };
   }
@@ -143,15 +340,22 @@ export function buildPortosMetricsReport({ engagement, progress, outputs, genera
 }
 
 export async function getPortosMetricsReport({ now = new Date() } = {}) {
-  const [engagement, outputs] = await Promise.all([getProductEngagement({ now }), getOutputMetrics({ now })]);
-  const postReadable = engagement.post?.status === 'ok';
+  const [engagement, outputs] = await Promise.all([
+    getProductEngagement({ now, includePostHistory: true }),
+    getOutputMetrics({ now }),
+  ]);
+  const { postHistory, ...engagementReport } = engagement;
+  const postReadable = engagementReport.post?.status === 'ok';
   const progress = postReadable
     ? await import('../meatspace/postProgress.js')
-      .then(({ getPostProgress }) => getPostProgress({ days: PORTOS_METRICS_SERIES_DAYS }))
+      .then(({ getPostProgress }) => getPostProgress({
+        days: PORTOS_METRICS_SERIES_DAYS,
+        ...(postHistory ? { history: postHistory } : {}),
+      }))
       .catch((error) => {
         console.log(`⚠️ PortOS metrics: POST progress unavailable (${error?.message || error})`);
         return null;
       })
     : null;
-  return buildPortosMetricsReport({ engagement, progress, outputs, generatedAt: engagement.checkedAt });
+  return buildPortosMetricsReport({ engagement: engagementReport, progress, outputs, generatedAt: engagementReport.checkedAt });
 }

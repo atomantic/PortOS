@@ -33,7 +33,8 @@ function completedExport(bytes) {
     ? { onSongPage: true, hasSongLink: true, clocks: ['0:02'], busyLabels: [], status: 'complete' }
     : undefined);
   // The page song's own menu is found and opens on the first click.
-  page.waitForFunction = async () => true;
+  page.waitForFunction = async () => ({ jsonValue: async () => 'ready' });
+  page.bringToFront = async () => {};
   page.locator = () => ({ click: async () => {}, waitFor: async () => {} });
   const download = {
     saveAs: async (target) => { path = target; await writeFile(target, bytes); },

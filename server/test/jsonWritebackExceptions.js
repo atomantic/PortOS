@@ -99,16 +99,12 @@ export const JSON_WRITEBACK_EXCEPTIONS = [
     "reason": "Regenerable machine-local status cache: an unreadable file leaves update checks unverified until fresh observations rebuild it; it contains no user-authored records."
   },
   {
-    "key": "sharing/buckets.js :: bucketJsonPath",
-    "reason": "No non-strict write-back: the UI identity projection is tolerant; registration checks identity strictly before publishing."
-  },
-  {
-    "key": "sharing/exporter.js :: bucketBlobIndexPath ( bucketPath )",
+    "key": "sharing/bucketAssetIndex.js :: assetIndexPath ( bucket . id )",
     "reason": "Cache-only: source path, mtime and size map to hashes rebuilt from authoritative source bytes, without records or tombstones."
   },
   {
-    "key": "skills/skillScanner.js :: cachePath ( )",
-    "reason": "Cache-only: scan verdicts are keyed by content hash and re-derived on a miss; a lost or unreadable cache costs one rescan."
+    "key": "sharing/buckets.js :: bucketJsonPath",
+    "reason": "No non-strict write-back: the UI identity projection is tolerant; registration checks identity strictly before publishing."
   },
   {
     "key": "software/softwareAutoMaintenance.js :: path",

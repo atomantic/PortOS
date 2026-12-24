@@ -10,7 +10,6 @@ const rule = z.enum(['off', 'suggest', 'review', 'allow', 'quota']);
 const rules = z.object(Object.fromEntries(MIND_MEDIA_BACKENDS.map(id => [id, rule.optional()]))).strict();
 export const mindMediaPolicySchema = z.object({
   standalone: z.boolean().optional(),
-  quietWakeImage: z.boolean().optional(),
   image: rules.optional(),
   video: rules.optional(),
 }).strict();
@@ -47,7 +46,6 @@ export function normalizeMindMediaPolicy(raw) {
   }
   const value = parsed.data;
   return { standalone: value.standalone === true,
-    ...(value.quietWakeImage === true && { quietWakeImage: true }),
     image: { local: 'allow', ...value.image },
     video: { local: 'allow', ...value.video } };
 }
@@ -56,7 +54,6 @@ export function mergeMindMediaPolicy(prior, patch) {
   const current = normalizeMindMediaPolicy(prior);
   return normalizeMindMediaPolicy({
     standalone: patch?.standalone ?? current.standalone,
-    quietWakeImage: patch?.quietWakeImage ?? current.quietWakeImage,
     image: { ...current.image, ...patch?.image },
     video: { ...current.video, ...patch?.video },
   });

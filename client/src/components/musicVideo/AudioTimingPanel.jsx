@@ -2,12 +2,14 @@ import { useRef, useState } from 'react';
 import { previewMusicVideoAudioTiming, applyMusicVideoAudioTiming } from '../../services/apiMusicVideo.js';
 import { formatCount } from '../../lib/formatters.js';
 import { trackOptionLabels } from '../../lib/trackOptionLabels.js';
+import useSwapFocus from '../../hooks/useSwapFocus.js';
 
 const seconds = (value) => value == null ? '—' : `${Number(value).toFixed(2)}s`;
 
 /** Draft lives only in this keyed panel. Cancel never mutates the project. */
 export default function AudioTimingPanel({ project, tracks, onApplied, disabled }) {
   const [open, setOpen] = useState(false);
+  const openRef = useSwapFocus(open);
   const [targetTrackId, setTargetTrackId] = useState('');
   const [intervals, setIntervals] = useState([{ oldStartSec: 0, oldEndSec: project.audioAnalysis?.durationSec || 1, newStartSec: 0 }]);
   const [preview, setPreview] = useState(null);
@@ -32,9 +34,9 @@ export default function AudioTimingPanel({ project, tracks, onApplied, disabled 
       .catch((err) => setError(err.message))
       .finally(() => setBusy(false));
   };
-  if (!open) return <button disabled={disabled} onClick={() => setOpen(true)} className="min-h-[44px] text-sm text-port-accent">Preview audio timing revision</button>;
+  if (!open) return <button ref={openRef} disabled={disabled} onClick={() => setOpen(true)} className="min-h-[44px] text-sm text-port-accent">Preview audio timing revision</button>;
   return (
-    <section aria-label="Audio timing revision" className="min-w-0 space-y-3 rounded-lg border border-port-border bg-port-card p-3">
+    <section ref={openRef} aria-label="Audio timing revision" className="min-w-0 space-y-3 rounded-lg border border-port-border bg-port-card p-3">
       <h3 className="font-medium">Preview audio timing revision</h3>
       <p className="text-xs text-port-text-muted">Choose a separate edited track and list preserved intervals in seconds. Gaps describe inserted or deleted audio. Each interval keeps its duration. Cancel leaves timing unchanged.</p>
       <fieldset disabled={busy || disabled} className="space-y-3">

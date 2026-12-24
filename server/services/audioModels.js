@@ -29,7 +29,6 @@ import { isNonBlankStr } from '../lib/textUtils.js';
 
 const REGISTRY_FILE = join(PATHS.data, 'audio-models.json');
 const queueRegistryWrite = createFileWriteQueue();
-export const withLiveRestore = (restore) => queueRegistryWrite(() => restore());
 
 // HF repo ids look like `org/name` (optionally with extra path segments). Keep
 // the guard permissive but reject path-traversal / whitespace / control chars.

@@ -20,8 +20,9 @@ describe('catalog surface maps', () => {
   });
 
   it('finds the view images, never a map or a deleted row', () => {
-    const media = [view('old.png', 'front', { deleted: true }), view('front.png', 'front'), { ...map('m.png', 'depth', 'front.png'), library: { ...map('m.png', 'depth', 'front.png').library, view: { slot: 'side' } } }];
-    expect(viewImages(media)).toEqual({ front: media[1], side: null, back: null });
+    const media = [view('old.png', 'front', { deleted: true }), view('front.png', 'front'), { ...map('m.png', 'depth', 'front.png'), library: { ...map('m.png', 'depth', 'front.png').library, view: { slot: 'side' } } },
+      view('sheet.png', 'sheet')];
+    expect(viewImages(media)).toEqual({ front: media[1], side: null, back: null, sheet: media[3] });
   });
 
   it('lists every candidate for a view, passing ones first, and flags maps of a replaced image as out of date', () => {

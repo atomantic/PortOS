@@ -1,20 +1,20 @@
 import { useEffect, useMemo } from 'react';
 import CollapsibleListItem from '../ui/CollapsibleListItem';
 import InfiniteScrollFooter from '../ui/InfiniteScrollFooter';
-import SearchField from '../ui/SearchField';
 import MusicVideoProjectCard from './MusicVideoProjectCard.jsx';
-import { groupMusicVideoProjects } from '../../lib/musicVideoProjectList.js';
+import { groupMusicVideoProjects, shownMusicVideoVersionIndex } from '../../lib/musicVideoProjectList.js';
 import { threadForProject } from '../../lib/creativeProjectPhase.js';
 import useOpenThreadIndex from '../../hooks/useOpenThreadIndex';
 import { latestMusicVideoReviewDraft } from '../../../../server/lib/musicVideo/musicVideoReviewDraft.js';
 
 /**
  * The project index grid: forks collapse under their root with a per-card
- * version switcher, filtered by the URL's name query. The picked version per
+ * version switcher, filtered by the URL's name query. The card shows the most
+ * recently edited version until the user picks another; the picked version per
  * root is held by the page so it survives opening a project and coming back.
  */
 export default function ProjectIndex({
-  projects, statusFilter, nameQuery, onNameQueryChange, summaries, catalogSync, pickedVersion, onPickVersion, trackName, trackExists, universeNames,
+  projects, statusFilter, nameQuery, summaries, catalogSync, pickedVersion, onPickVersion, trackName, trackExists, universeNames,
   onSelect, onClone, deletion, cloningId, onRename,
 }) {
   const projectGroups = useMemo(() => groupMusicVideoProjects(projects, nameQuery), [projects, nameQuery]);
@@ -30,18 +30,10 @@ export default function ProjectIndex({
   });
   return (
     <div className="space-y-3">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-sm font-semibold uppercase tracking-wider text-port-text-muted">
-          Projects ({summaries.hasMore ? `${projectGroups.length}+` : projectGroups.length})
-        </h2>
-        <SearchField
-          label="Filter projects by name"
-          value={nameQuery}
-          onChange={onNameQueryChange}
-          placeholder="Filter by name…"
-          className="min-w-0 sm:w-64"
-        />
-      </div>
+      {/* The count yields its row on a phone so the first picture stays near the top. */}
+      <h2 className="sr-only text-sm font-semibold uppercase tracking-wider text-port-text-muted sm:not-sr-only">
+        Projects ({summaries.hasMore ? `${projectGroups.length}+` : projectGroups.length})
+      </h2>
       {!summaries.loaded && summaries.loading && <p className="text-sm text-port-text-muted">Searching projects…</p>}
       {summaries.loaded && projectGroups.length === 0 && (
         <p className="text-sm text-port-text-muted">{nameQuery.trim()
@@ -52,8 +44,7 @@ export default function ProjectIndex({
       )}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-x-4 gap-y-0 outline-none" tabIndex={-1} data-testid="mv-project-grid">
         {projectGroups.map(({ rootId, versions }) => {
-          const picked = versions.findIndex((v) => v.id === pickedVersion[rootId]);
-          const versionIndex = picked >= 0 ? picked : 0;
+          const versionIndex = shownMusicVideoVersionIndex(versions, pickedVersion[rootId]);
           const project = versions[versionIndex];
           return (
             <CollapsibleListItem

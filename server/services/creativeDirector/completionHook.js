@@ -39,6 +39,8 @@ import {
   missedDeliverableReason,
 } from './deliverableGate.js';
 import { logFailureWithStack } from '../../lib/failureLogging.js';
+import { nextRunnableScene } from '../../lib/creative/creativeDirectorHeldScenes.js';
+import { pauseForHeldScenes } from './sceneHolds.js';
 
 function ownsCompletionRevision(project, meta) {
   if (project.workspace !== 'video') return true;
@@ -627,8 +629,9 @@ export async function advanceAfterSceneSettled(projectId, opts = {}) {
 
   // Pick the lowest-order scene whose status is 'pending' (not yet started
   // OR re-requested by the evaluator); scenes already in 'rendering' or
-  // 'evaluating' are handled separately below.
-  const nextPending = scenes.find((s) => s.status === 'pending');
+  // 'evaluating' are handled separately below. A scene that waits for the
+  // user, and one that continues from it, is not runnable.
+  const nextPending = nextRunnableScene(scenes);
   if (nextPending) {
     if (deferUntilSeedFrameSettles(project, nextPending, skipSeedDeferSceneId)) return;
     if (project.status !== 'rendering') {
@@ -656,6 +659,9 @@ export async function advanceAfterSceneSettled(projectId, opts = {}) {
     console.log(`⏳ CD project ${projectId}: scene ${inflight.sceneId} is ${inflight.status} — waiting for it to settle`);
     return;
   }
+
+  // Never stitch around a scene the user still has to decide on.
+  if (await pauseForHeldScenes(project, scenes)) return;
 
   return settleTerminalScenes(project, projectId, scenes);
 }

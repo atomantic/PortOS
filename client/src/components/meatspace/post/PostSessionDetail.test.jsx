@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, waitFor, fireEvent } from '@testing-library/react';
+import { MemoryRouter } from '../../../lib/router/index.js';
 
 vi.mock('../../../services/apiMeatspace.js', () => ({
   getPostSession: vi.fn(),
@@ -47,5 +48,67 @@ describe('PostSessionDetail (deep-linkable saved session, issue #2098)', () => {
     getPostSession.mockResolvedValue(null);
     render(<PostSessionDetail id="gone" onBack={() => {}} />);
     await waitFor(() => expect(screen.getByText('Session not found')).toBeTruthy());
+  });
+
+  it('omits fresh-completion actions when viewing a past session from history', async () => {
+    getPostSession.mockResolvedValue(SESSION);
+    const onBack = vi.fn();
+    render(
+      <PostSessionDetail
+        id="c"
+        onBack={onBack}
+        onContinue={vi.fn()}
+        onOpenLauncher={vi.fn()}
+      />
+    );
+    await waitFor(() => expect(screen.getByText('2026-06-03')).toBeTruthy());
+    expect(screen.queryByRole('button', { name: "Continue Today's Routine" })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Open Launcher' })).toBeNull();
+    expect(screen.queryByRole('link', { name: /^Back to/ })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+    expect(onBack).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows Continue Today\'s Routine and Back to Dashboard when justCompleted with returnPath="/"', async () => {
+    getPostSession.mockResolvedValue(SESSION);
+    const onContinue = vi.fn();
+    render(
+      <MemoryRouter>
+        <PostSessionDetail
+          id="c"
+          onBack={() => {}}
+          returnPath="/"
+          justCompleted
+          onContinue={onContinue}
+          onOpenLauncher={vi.fn()}
+        />
+      </MemoryRouter>
+    );
+    const continueBtn = await screen.findByRole('button', { name: "Continue Today's Routine" });
+    expect(screen.getByRole('link', { name: 'Back to Dashboard' })).toHaveAttribute('href', '/');
+    expect(screen.queryByRole('button', { name: 'Open Launcher' })).toBeNull();
+    fireEvent.click(continueBtn);
+    await waitFor(() => expect(onContinue).toHaveBeenCalledTimes(1));
+  });
+
+  it('shows Continue Today\'s Routine and Open Launcher when justCompleted without returnPath', async () => {
+    getPostSession.mockResolvedValue(SESSION);
+    const onContinue = vi.fn();
+    const onOpenLauncher = vi.fn();
+    render(
+      <PostSessionDetail
+        id="c"
+        onBack={() => {}}
+        justCompleted
+        onContinue={onContinue}
+        onOpenLauncher={onOpenLauncher}
+      />
+    );
+    const continueBtn = await screen.findByRole('button', { name: "Continue Today's Routine" });
+    const launcherBtn = screen.getByRole('button', { name: 'Open Launcher' });
+    fireEvent.click(launcherBtn);
+    expect(onOpenLauncher).toHaveBeenCalledTimes(1);
+    fireEvent.click(continueBtn);
+    await waitFor(() => expect(onContinue).toHaveBeenCalledTimes(1));
   });
 });

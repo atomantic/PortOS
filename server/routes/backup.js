@@ -5,13 +5,14 @@ import { streamAttachment } from '../lib/streamAttachment.js';
 import { validateRequest } from '../lib/validateRequest.js';
 import * as backup from '../services/backup.js';
 import { restoreSnapshot } from '../services/backup/restore.js';
+import { dismissFileRestore, getFileRestoreStatus, stageFileRestore } from '../services/backup/restoreStaging.js';
 import { restorePostgres } from '../services/backup/dbRestore.js';
 import { getDatabaseRestoreRecoveryStatus, resumeDatabaseRestore } from '../services/backupRestoreRecovery.js';
 import { requestHasHostControl } from '../services/authGate.js';
 import { getSettings } from '../services/settings.js';
 import { emptyQuerySchema } from '../lib/queryValidation.js';
 import { resolveBackupConfig } from '../lib/backupConfig.js';
-import { restoreRequestSchema, restoreDbRequestSchema, restoreDbRecoverRequestSchema, snapshotDownloadQuerySchema, snapshotRehearsalCancelParamsSchema } from '../lib/backupValidation.js';
+import { fileRestoreParamsSchema, restoreRequestSchema, restoreDbRequestSchema, restoreDbRecoverRequestSchema, snapshotDownloadQuerySchema, snapshotRehearsalCancelParamsSchema } from '../lib/backupValidation.js';
 
 const router = Router();
 
@@ -35,6 +36,7 @@ router.get('/status', asyncHandler(async (req, res) => {
     defaultExcludes: backup.DEFAULT_EXCLUDES,
     // A committed database restore awaiting repair keeps the database fenced.
     restoreRecovery: getDatabaseRestoreRecoveryStatus(),
+    fileRestore: await getFileRestoreStatus({ detailed: isOperator }),
   });
 }));
 
@@ -143,21 +145,24 @@ router.delete('/snapshots/:snapshotId/rehearse/:runId', asyncHandler(async (req,
   res.json({ cancelRequested: true });
 }));
 
-// POST /api/backup/restore
+// POST /api/backup/restore. A preview answers with its report. Without `dryRun` the restore
+// is staged: PortOS restarts and copies the files while it starts.
 router.post('/restore', asyncHandler(async (req, res) => {
-  const { snapshotId, source, subdirFilter, dryRun, adoptIdentity } = validateRequest(restoreRequestSchema, req.body);
+  const { snapshotId, dryRun, ...options } = validateRequest(restoreRequestSchema, req.body);
   const settings = await getSettings();
   const destPath = settings.backup?.destPath;
   if (!destPath) {
     throw new ServerError('No backup destination configured in settings', { status: 400, code: 'BACKUP_NOT_CONFIGURED' });
   }
-  const result = await restoreSnapshot(destPath, snapshotId, {
-    dryRun,
-    subdirFilter,
-    adoptIdentity,
-    ...(source ? { source } : {}),
-  });
-  res.json(result);
+  res.json(dryRun
+    ? await restoreSnapshot(destPath, snapshotId, { dryRun, ...options })
+    : await stageFileRestore(destPath, snapshotId, options));
+}));
+
+// DELETE /api/backup/restore/:id. Cancels the waiting restore, or dismisses its result.
+router.delete('/restore/:id', asyncHandler(async (req, res) => {
+  const { id } = validateRequest(fileRestoreParamsSchema, req.params);
+  res.json(await dismissFileRestore(id));
 }));
 
 // POST /api/backup/restore-db

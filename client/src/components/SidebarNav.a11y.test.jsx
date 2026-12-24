@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { describe, it, expect, vi } from 'vitest';
 import { render, screen, fireEvent, within, act } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from '../lib/router/index.js';
 import { useEscLayer } from '../hooks/useEscLayer.js';
 import SidebarFlyout from './SidebarFlyout.jsx';
@@ -29,6 +30,11 @@ const renderNav = (initialPath = '/') => render(
   </MemoryRouter>,
 );
 
+function TogglableNav() {
+  const [collapsed, setCollapsed] = useState(false);
+  return <SidebarNav collapsed={collapsed} setCollapsed={setCollapsed} mobileOpen={false} closeMobileNav={() => {}} desktopNav />;
+}
+
 const renderMobileDrawer = () => render(
   <MemoryRouter initialEntries={['/']}>
     <SidebarNav collapsed setCollapsed={() => {}} mobileOpen closeMobileNav={() => {}} desktopNav={false} />
@@ -52,6 +58,16 @@ describe('SidebarNav accessibility', () => {
     expect(within(nav).getByTestId('recent-section')).toBeTruthy();
     expect(within(nav).getByRole('link', { name: /Inbox/ })).toBeTruthy();
     expect(within(nav).getByRole('link', { name: /Agenda/ })).toBeTruthy();
+  });
+
+  it('collapses and then expands with Space pressed twice on the sidebar button (#25938)', async () => {
+    const user = userEvent.setup();
+    render(<MemoryRouter><TogglableNav /></MemoryRouter>);
+    screen.getByRole('button', { name: 'Collapse sidebar' }).focus();
+    await user.keyboard(' ');
+    expect(screen.getByRole('button', { name: 'Expand sidebar' })).toHaveFocus();
+    await user.keyboard(' ');
+    expect(screen.getByRole('button', { name: 'Collapse sidebar' })).toHaveFocus();
   });
 
   it('reflects section expansion in aria-expanded on the chevron toggles', () => {

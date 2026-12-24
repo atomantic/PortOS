@@ -1,4 +1,9 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { afterAll, describe, it, expect, vi, beforeEach } from 'vitest';
+import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../../lib/mockPathsDataRoot.js';
+
+vi.mock('../../lib/paths.js', async (importOriginal) =>
+  makePathsProxy(await importOriginal(), { dataRoot: () => lazyTempDataRoot('portos-sequence-takes-') }));
+afterAll(cleanupTempDataRoots);
 
 const enqueueJob = vi.fn(async () => ({ jobId: 'job-take-1' }));
 vi.mock('../mediaJobQueue/index.js', () => ({ enqueueJob }));

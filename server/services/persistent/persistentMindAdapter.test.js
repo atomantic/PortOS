@@ -1,6 +1,6 @@
 import { buildCliArgs } from '../../lib/cliProviderArgs.js';
 import { resolvePersistentMindChosenName } from '../../lib/persistent/persistentMindChosenName.js';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mock = vi.hoisted(() => ({
   root: { config: { persistentMindPrompt: { identity: 'Example identity', instructions: 'Example instructions' } } },
@@ -17,6 +17,7 @@ const mock = vi.hoisted(() => ({
   executeCallRequest: vi.fn(),
   resolvePlaybookPhase: vi.fn(),
   readMaintenance: vi.fn(),
+  scheduledFailures: null,
   resolveLocalPromptBudget: vi.fn(),
   toolPromptPadding: '',
   wakeToolNames: [],
@@ -83,6 +84,10 @@ vi.mock('./persistentMindWakeSignals.js', () => ({
 vi.mock('./persistentMindVisitContinuation.js', () => ({
   readPersistentMindVisitContinuationPrompt: vi.fn(async () => ''),
 }));
+vi.mock('./persistentMindResponsibilities.js', async (importOriginal) => ({
+  ...await importOriginal(),
+  readMindResponsibilities: async () => mock.scheduledFailures,
+}));
 vi.mock('./persistentMindMaintenanceContext.js', () => ({
   readPersistentMindMaintenanceContext: (...args) => mock.readMaintenance(...args),
   summarizePersistentMindMaintenanceWake: () => 'Checked: maintenance evidence. No Mind tools run.',
@@ -116,6 +121,7 @@ vi.mock('../cos/cosToolRegistry.js', async (importOriginal) => {
 
 import { UNTRUSTED_CONTENT_NOTICE } from '../../lib/promptFencing.js';
 const { createPersistentMindTurnAdapter, persistentMindHarnessInfo, persistentMindResponseSchema} = await import('./persistentMindAdapter.js');
+const { readPersistentMindWakeSignalsPrompt } = await import('./persistentMindWakeSignals.js');
 
 const profile = { provider: { id: 'example-api', type: 'api' }, model: 'example-model', effort: 'high' };
 
@@ -1319,6 +1325,54 @@ it('completes a self-directed turn with a public working note and null reply', a
   expect(result.selfWake.reason).toBe('Continue normal exploration.');
   expect(Date.parse(result.selfWake.notBefore) - Date.now()).toBeGreaterThan(59 * 60_000);
   expect(Date.parse(result.selfWake.notBefore) - Date.now()).toBeLessThanOrEqual(60 * 60_000);
+});
+
+it('hands a tool call the same wake that was offered to play, which is how a move is matched to its offer', async () => {
+  mock.root.config.persistentMindCapabilities = { createTasks: true };
+  mock.runPrompt
+    .mockResolvedValueOnce({ text: JSON.stringify({ toolCalls: [{ requestId: 'play-1', name: 'creative.sketch', arguments: {} }] }) })
+    .mockResolvedValueOnce({ text: '{}' });
+  await createPersistentMindTurnAdapter().run({ ...profile, turnId: 'play', wake: { kind: 'self' }, context: { text: 'Continuity' }, recordCapabilityEvent: vi.fn(async () => true) });
+  const offered = vi.mocked(readPersistentMindWakeSignalsPrompt).mock.calls[0][1].wake;
+  expect(offered).toEqual({ kind: 'self' });
+  expect(mock.executeToolCall.mock.calls[0][0].context.wake).toBe(offered);
+});
+
+describe('work that comes before an offer to play', () => {
+  const failure = { disposition: 'investigate', recovery: 'not-observed' };
+  const available = (...rows) => ({ status: 'available', rows });
+  const maintainer = (sources) => ({ granted: true, sources });
+  const workWaiting = async ({ kind = 'self', failures = null, maintenance = null } = {}) => {
+    mock.scheduledFailures = failures;
+    mock.root.config.persistentMindPlaybook = { responsibilities: failures ? ['scheduled-failures'] : [] };
+    if (maintenance) {
+      mock.root.config.persistentMindMaintainer = { enabled: true };
+      mock.readMaintenance.mockResolvedValue(maintenance);
+    }
+    mock.runPrompt.mockResolvedValueOnce({ text: '{"message":"Done."}' });
+    await createPersistentMindTurnAdapter().run({ ...profile, turnId: 'work', wake: { kind }, context: { text: 'Continuity' } });
+    return vi.mocked(readPersistentMindWakeSignalsPrompt).mock.calls[0][1].workWaiting;
+  };
+  afterEach(() => { delete mock.root.config.persistentMindPlaybook; });
+
+  it.each([
+    ['a message', { kind: 'message' }],
+    ['an unowned failed job', { failures: available(failure) }],
+    ['a failed job that is being looked at', { failures: available({ ...failure, recovery: 'in_progress' }) }],
+    ['failures that cannot be read', { failures: { status: 'unavailable', rows: [] } }],
+    ['a failed timer the maintainer sees', { maintenance: maintainer({ automations: { state: 'available', failedLatest: 1 } }) }],
+    ['automation evidence the maintainer cannot read', { maintenance: maintainer({ automations: { state: 'unavailable' } }) }],
+  ])('is %s', async (_, wake) => {
+    expect(await workWaiting(wake)).toBe(true);
+  });
+
+  it.each([
+    ['nothing at all', {}],
+    ['a failed job with its diagnosis or its fix', { failures: available({ ...failure, recovery: 'completed' }, { ...failure, disposition: 'fix-pending' }) }],
+    ['software updates, which are almost always there', { maintenance: maintainer({ automations: { state: 'available', failedLatest: 0 }, actions: { sources: { updates: { total: 4 } } } }) }],
+  ])('is not %s', async (_, wake) => {
+    expect(await workWaiting(wake)).toBe(false);
+  });
 });
 
 it('settles an uneventful self-wake without a reply, memory, or extra wake', async () => {

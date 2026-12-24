@@ -8,6 +8,7 @@ import SectionErrorBoundary from '../components/SectionErrorBoundary';
 import { lazyWithReload } from '../lib/lazyWithReload.js';
 import LoadFailedState from '../components/ui/LoadFailedState';
 import useWorkDraftPersistence from '../components/writers-room/useWorkDraftPersistence';
+import DraftTextNotice from '../components/writers-room/DraftTextNotice';
 import UnsavedChangesConfirm from '../components/ui/UnsavedChangesConfirm';
 import useFilmSoundtrack from '../components/film/useFilmSoundtrack.js';
 import useFilmFinishing from '../components/film/useFilmFinishing.js';
@@ -27,7 +28,6 @@ import useMounted from '../hooks/useMounted';
 import { useSocketResource } from '../hooks/useSocketResource';
 import { getWritersRoomWork } from '../services/apiWritersRoom';
 import { filmScript } from '../lib/filmScript.js';
-import { copyToClipboard } from '../lib/clipboard.js';
 import { filmGeneratorPath } from '../lib/filmFiling.js';
 import { formatDateTime } from '../lib/formatters';
 import useRecordTitle from '../hooks/useRecordTitle.js';
@@ -88,6 +88,8 @@ function FilmDraft({ work: data, onChange, shotId, script }) {
   const [rename, setRename] = useState(false);
   const mounted = useMounted();
   const playingShotRef = useRef(null);
+  // A "Play changes" or "Compare" from the header, held until the lazily loaded workspace takes it.
+  const [changeRequest, setChangeRequest] = useState(null);
   const [scriptEditReset, setScriptEditReset] = useState(0);
   // Auditions and the narration take are valid in any copy of this text, so they outlive the workspace remount a new version causes.
   const [takes, setTakes] = useState({});
@@ -99,7 +101,6 @@ function FilmDraft({ work: data, onChange, shotId, script }) {
     else onChange(updated);
   } });
   const { editBody, replaceBody } = useFilmBodyEdits({ draft, activeDraftVersionId: data.activeDraftVersionId, setScriptEditReset });
-  const copyMine = () => copyToClipboard(draft.bodyRef.current, 'Copied your script text');
   const stillJobs = useFilmShotJobs(workId, 'still', data.drafts, data.activeDraftVersionId);
   const clipJobs = useFilmShotJobs(workId, 'clip', data.drafts, data.activeDraftVersionId);
   const sync = useFilmWorkSync({ work: data, onChange, draft, renaming: rename, onTextApplied: () => setScriptEditReset(value => value + 1) });
@@ -145,6 +146,13 @@ function FilmDraft({ work: data, onChange, shotId, script }) {
     if (panelId === 'cast') setCastLoaded(true);
     showPanel(panelId, takeFocus);
   }, [showPanel]);
+  // A phone shows one panel at a time, so moving between the script and rehearsal has to move to its panel too.
+  const wasScript = useRef(script);
+  useEffect(() => {
+    if (wasScript.current === script) return;
+    wasScript.current = script;
+    showPanel(script ? 'script' : 'stage');
+  }, [script, showPanel]);
   useEffect(() => {
     if (showArtifacts) handleFocusPanel('development');
   }, [handleFocusPanel, showArtifacts]);
@@ -155,7 +163,10 @@ function FilmDraft({ work: data, onChange, shotId, script }) {
     navigate(`${base}/${reading ? 'script' : 'shot'}${id ? `/${encodeURIComponent(id)}` : ''}`, { replace: true });
   }, [navigate, base]);
 
-  const handleOpenCast = () => handleFocusPanel('cast');
+  const handleChangeRequest = (next) => {
+    setChangeRequest(next);
+    if (script) onView(next.shotId ?? next.shotIds[0], false);
+  };
 
   const subtitle = revision?.label
     ? `${revision.label} · ${formatDateTime(data.updatedAt)}`
@@ -178,28 +189,22 @@ function FilmDraft({ work: data, onChange, shotId, script }) {
           }
           icon={Clapperboard}
           title={data.title}
+          titleBlockClassName="min-w-48"
           subtitle={subtitle}
           actions={
             <FilmDraftActions work={data} workId={workId} draft={draft} rename={rename} setRename={setRename} busy={busy}
               slotsBusy={slotsBusy} revision={revision} script={script} ready={ready} selected={selected} plan={plan}
-              playingShotRef={playingShotRef} shotId={shotId} takes={takes} castLoaded={castLoaded} soundtrack={soundtrack}
+              playingShotRef={playingShotRef} shotId={shotId} takes={takes} soundtrack={soundtrack}
               finishing={finishing} stillJobs={stillJobs} clipJobs={clipJobs} developmentCount={developmentCount} dock={dock}
-              onView={onView} onOpenCast={handleOpenCast} onFocusPanel={handleFocusPanel} onSwitchVersion={switchVersion}
-              onReplaceBody={replaceBody} />
+              onView={onView} onFocusPanel={handleFocusPanel} onSwitchVersion={switchVersion}
+              onReplaceBody={replaceBody} onChangeRequest={handleChangeRequest} />
           }
         />
       }
       bodyClassName="flex flex-1 flex-col min-h-0 overflow-hidden"
     >
       <FilmImportNotices filmBundle={data.filmBundle} />
-      {sync.elsewhere && (
-        <div role="alert" className="flex shrink-0 flex-wrap items-center gap-2 px-3 py-1 text-xs text-port-warning">
-          <span>Saved text changed elsewhere</span>
-          <button type="button" className="port-studio-btn" disabled={writing} onClick={sync.reload}>Reload (discard mine)</button>
-          <button type="button" className="port-studio-btn" onClick={sync.keepEditing}>Keep editing (cannot save until reloaded)</button>
-          <button type="button" className="port-studio-btn" onClick={copyMine}>Copy my text</button>
-        </div>
-      )}
+      <DraftTextNotice work={data} draft={draft} sync={sync} busy={writing} />
       <UnsavedChangesConfirm
         guard={draft.routeGuard}
         when={!busy}
@@ -242,6 +247,8 @@ function FilmDraft({ work: data, onChange, shotId, script }) {
             onReplaceBody={replaceBody}
             onView={onView}
             playingShotRef={playingShotRef}
+            changeRequest={changeRequest}
+            onChangeRequestTaken={() => setChangeRequest(null)}
             dockLayout={dock.layout}
             panelRequest={dock.panelRequest}
             onDockLayoutChange={dock.setLayout}

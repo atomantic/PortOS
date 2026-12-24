@@ -3,8 +3,21 @@ import toast from '../components/ui/Toast';
 import { cancelTimelineRender, renderTimelineProject } from '../services/apiImageVideo.js';
 import { useSseProgress, isTerminalSseFrame } from '../hooks/useSseProgress';
 
-export function useTimelineRenderJob({ projectId, hasSegments, flushForRender, navigate }) {
+/**
+ * The project's render: the server says which job runs and which render was the last when the project loads, so both
+ * are there after the user left the editor. The job's event stream reports the rest.
+ */
+export function useTimelineRenderJob({ projectId, project, hasSegments, flushForRender }) {
   const [renderJob, setRenderJob] = useState(null);
+  const [lastRender, setLastRender] = useState(null);
+  const activeRenderJobId = project?.activeRenderJobId;
+  useEffect(() => {
+    if (activeRenderJobId) setRenderJob({ id: activeRenderJobId, projectId });
+  }, [activeRenderJobId, projectId]);
+  useEffect(() => { setLastRender(project?.lastRender ?? null); }, [project?.lastRender?.historyId]);
+  // Set while the server has refused to render an unchanged cut a second time; an edit answers the question.
+  const [unchanged, setUnchanged] = useState(false);
+  useEffect(() => { setUnchanged(false); }, [project?.updatedAt]);
   const renderJobId = renderJob && renderJob.projectId === projectId ? renderJob.id : null;
   const [cancelingJobId, setCancelingJobId] = useState(null);
   const cancelRequest = useRef(null);
@@ -21,10 +34,11 @@ export function useTimelineRenderJob({ projectId, hasSegments, flushForRender, n
     };
   }, [renderJobId]);
 
-  const handleRender = async () => {
+  const handleRender = async ({ again = false } = {}) => {
     if (startingRef.current) return;
     startingRef.current = true;
     setStarting(true);
+    setUnchanged(false);
     try {
       if (!hasSegments) {
         toast.error('Add at least one clip before rendering');
@@ -35,7 +49,7 @@ export function useTimelineRenderJob({ projectId, hasSegments, flushForRender, n
       // render a stale server-side timeline while the UI shows fresh edits.
       const saved = await flushForRender();
       if (!saved) return;
-      const result = await renderTimelineProject(projectId, { silent: true }).catch((err) => {
+      const result = await renderTimelineProject(projectId, { again }, { silent: true }).catch((err) => {
         if (err.code === 'RENDER_IN_PROGRESS') {
           const jobId = err.context?.jobId;
           if (jobId) {
@@ -44,6 +58,11 @@ export function useTimelineRenderJob({ projectId, hasSegments, flushForRender, n
           } else {
             toast(err.message);
           }
+          return null;
+        }
+        if (err.code === 'RENDER_UNCHANGED') {
+          setLastRender(err.context.lastRender);
+          setUnchanged(true);
           return null;
         }
         if (err.code === 'MISSING_CLIPS') {
@@ -78,8 +97,7 @@ export function useTimelineRenderJob({ projectId, hasSegments, flushForRender, n
   };
 
   // SSE progress wiring — subscribes to the render jobId's event stream (via
-  // the shared useSseProgress lifecycle) and, on 'complete', navigates to Media
-  // History focused on the new clip. Frame shapes come from
+  // the shared useSseProgress lifecycle). Frame shapes come from
   // server/services/videoTimeline/local.js (progress / complete / error / canceled).
   const { latest: renderFrame, closed: renderStreamClosed } = useSseProgress(
     renderJobId ? `/api/video-timeline/${renderJobId}/events` : null,
@@ -100,10 +118,10 @@ export function useTimelineRenderJob({ projectId, hasSegments, flushForRender, n
     if (!renderStreamClosed || !isTerminalSseFrame(renderFrame)) return;
     if (renderFrame.type === 'complete') {
       toast.success('Timeline rendered');
-      // Effects the render played as a plain cut (a dissolve with no footage to spare); the page navigates away, so say it here.
+      // Effects the render played as a plain cut (a dissolve with no footage to spare).
       if (renderFrame.result.notes?.length) toast(renderFrame.result.notes.join('\n'), { duration: 10000 });
+      setLastRender({ historyId: renderFrame.result.id, at: new Date().toISOString() });
       setRenderJob(null);
-      navigate(`/media/history?preview=${encodeURIComponent(`video:${renderFrame.result.id}`)}`);
     } else if (renderFrame.type === 'error') {
       toast.error(renderFrame.error || 'Render failed');
       setRenderJob(null);
@@ -112,7 +130,7 @@ export function useTimelineRenderJob({ projectId, hasSegments, flushForRender, n
       toast('Render cancelled');
       setRenderJob(null);
     }
-  }, [renderJobId, renderFrame, renderStreamClosed, navigate]);
+  }, [renderJobId, renderFrame, renderStreamClosed]);
   useEffect(() => {
     // Stream ended without a terminal frame — connection lost. Terminal frames
     // are handled (and clear the active job) in the frame effect above.
@@ -122,5 +140,8 @@ export function useTimelineRenderJob({ projectId, hasSegments, flushForRender, n
     setRenderJob(null);
   }, [renderJobId, renderStreamClosed, renderFrame]);
 
-  return { handleRender, handleCancel, starting, renderJobId, renderProgress, canceling: !!renderJobId && cancelingJobId === renderJobId };
+  return {
+    handleRender, handleCancel, starting, renderJobId, renderProgress, canceling: !!renderJobId && cancelingJobId === renderJobId,
+    lastRender, unchanged, dismissUnchanged: () => setUnchanged(false),
+  };
 }

@@ -17,12 +17,16 @@ const busy = (message, details = {}) => Object.assign(new Error(message), {
   status: 503, code: 'BACKUP_SNAPSHOT_BUSY', ...details,
 });
 const BOOT_MARGIN_MS = 60_000;
+const CUT_REMAINS_MS = 60 * 60_000;
 
 /**
  * Atomic directory creation is available on Windows as well as POSIX. Readers
  * register BEFORE checking the cut gate; the cutter creates its gate BEFORE
  * checking readers. A reader racing the cutter therefore either gets drained
  * or observes the gate and never starts its mutation.
+ *
+ * The gate is `cut/owner.json`. The cut folder arrives by rename with its owner
+ * inside and is free without one, so a kill never leaves a gate nobody owns.
  *
  * A plain publication lease is tied to a live process. The next cut reclaims it
  * when its directory predates this boot or its recorded process is provably gone.
@@ -31,6 +35,7 @@ const BOOT_MARGIN_MS = 60_000;
 export function createBackupSharedAdmission(directory, { io = fs, ioPromises = io.promises ?? fsPromises, makeId = randomUUID, assertWrite = assertNotRealDataWrite, syncDirectories = hostOsType() !== 'Windows_NT', liveness = processLiveness, startedAt = processStartedAt } = {}) {
   const readers = join(directory, 'publications');
   const cutPath = join(directory, 'cut');
+  const cutGate = join(cutPath, 'owner.json');
   const generation = makeId();
   const exists = path => {
     try { io.lstatSync(path); return true; }
@@ -138,8 +143,10 @@ export function createBackupSharedAdmission(directory, { io = fs, ioPromises = i
         if (describe(path).id !== owner.id) throw busy(`Backup admission ownership changed at ${path}; reconcile the recorded owner before retrying.`, { recoveryPath: path });
         // Only our nonce-checked directory. Failure leaves an explicit blocker.
         io.unlinkSync(join(path, 'owner.json'));
-        io.rmdirSync(path);
-        if (durable) syncDir(directory);
+        if (durable) {
+          removeFreeCut();
+          syncDir(directory);
+        } else io.rmdirSync(path);
         active = false;
       },
       async releaseAsync() {
@@ -153,61 +160,46 @@ export function createBackupSharedAdmission(directory, { io = fs, ioPromises = i
       },
     };
   };
-  const writeOwner = (path, kind, purpose) => {
-    const durable = kind === 'snapshot';
-    const owner = makeOwner(kind, purpose);
+  const writeOwner = (path, owner, { sync = false } = {}) => {
     const fd = io.openSync(join(path, 'owner.json'), 'wx', 0o600);
     try {
       io.writeFileSync(fd, JSON.stringify(owner) + '\n');
-      if (durable) io.fsyncSync(fd);
+      if (sync) io.fsyncSync(fd);
     }
     finally { io.closeSync(fd); }
-    if (durable) {
-      syncDir(path);
-      syncDir(directory);
-      syncDir(dirname(directory));
-    }
-    return makeLease(path, owner, durable);
+    if (sync) syncDir(path);
   };
-  const writeOwnerAsync = async (path, kind, purpose) => {
-    const durable = kind === 'snapshot';
-    const owner = makeOwner(kind, purpose);
+  const writeOwnerAsync = async (path, owner) => {
     const handle = await ioPromises.open(join(path, 'owner.json'), 'wx', 0o600);
-    try {
-      await handle.writeFile(JSON.stringify(owner) + '\n');
-      if (durable) await handle.sync();
-    } finally { await handle.close(); }
-    if (durable) {
-      await syncDirAsync(path);
-      await syncDirAsync(directory);
-      await syncDirAsync(dirname(directory));
-    }
-    return makeLease(path, owner, durable);
+    try { await handle.writeFile(JSON.stringify(owner) + '\n'); }
+    finally { await handle.close(); }
   };
   const tryPublication = ({ parent } = {}) => {
     // Avoid registration churn while a long snapshot owns the gate.
     // The second check AFTER registration below still closes the race.
     const joinsParent = parent?.active && exists(parent.path);
-    if (!joinsParent && exists(cutPath)) return null;
+    if (!joinsParent && exists(cutGate)) return null;
     prepare();
     const path = join(readers, makeId());
     io.mkdirSync(path, { mode: 0o700 });
-    const lease = writeOwner(path, 'publication');
+    const owner = makeOwner('publication');
+    writeOwner(path, owner);
+    const lease = makeLease(path, owner, false);
     // A synchronous fan-out may join its live parent while a cut drains it.
     // Registration completes before the parent can relinquish its own lease.
-    if (!joinsParent && exists(cutPath)) {
+    if (!joinsParent && exists(cutGate)) {
       lease.release();
       return null;
     }
     return lease;
   };
   const cutBlocksAsync = async allowCutId => {
-    if (!(await existsAsync(cutPath))) return false;
+    if (!(await existsAsync(cutGate))) return false;
     const allowedId = allowCutId?.();
-    if (!allowedId) return await existsAsync(cutPath);
+    if (!allowedId) return await existsAsync(cutGate);
     const owner = await describeAsync(cutPath);
     if (owner.id === allowedId) return false;
-    return await existsAsync(cutPath);
+    return await existsAsync(cutGate);
   };
   const tryPublicationAsync = async ({ parent, allowCutId } = {}) => {
     const joinsParent = Boolean(parent?.active) && await existsAsync(parent.path);
@@ -215,7 +207,9 @@ export function createBackupSharedAdmission(directory, { io = fs, ioPromises = i
     await prepareAsync();
     const path = join(readers, makeId());
     await ioPromises.mkdir(path, { mode: 0o700 });
-    const lease = await writeOwnerAsync(path, 'publication');
+    const owner = makeOwner('publication');
+    await writeOwnerAsync(path, owner);
+    const lease = makeLease(path, owner, false);
     // Register-before-check protocol: re-check cut after registration so a
     // racing writer either drains or sees the cut and releases its lease.
     if (!joinsParent && await cutBlocksAsync(allowCutId)) {
@@ -226,16 +220,41 @@ export function createBackupSharedAdmission(directory, { io = fs, ioPromises = i
   };
   const cutBusy = () => busy(`Backup snapshot cut already owned at ${cutPath}. If its process stopped, reconcile the interrupted backup or restore before removing its ownership record.`, { recoveryPath: cutPath, owner: describe(cutPath) });
   const assertCutAvailable = () => {
-    if (exists(cutPath)) throw cutBusy();
+    if (exists(cutGate)) throw cutBusy();
+  };
+  // Removes the folder only when it is empty, so never a cut that another process has just made.
+  const removeFreeCut = () => {
+    try { io.rmdirSync(cutPath); }
+    catch (error) { if (!['ENOENT', 'ENOTEMPTY', 'EEXIST'].includes(error.code)) throw error; }
+  };
+  const cutRemains = id => join(directory, `cut-${id}`);
+  // Retired cuts, and cuts that a kill left half made.
+  const removeCutRemains = () => {
+    for (const name of io.readdirSync(directory).filter(entry => entry.startsWith('cut-'))) {
+      const path = join(directory, name);
+      const age = Date.now() - io.lstatSync(path, { throwIfNoEntry: false })?.ctimeMs;
+      if (age > CUT_REMAINS_MS) io.rmSync(path, { recursive: true, force: true });
+    }
   };
   const reserveCut = (purpose) => {
     prepare();
-    try { io.mkdirSync(cutPath, { mode: 0o700 }); }
-    catch (error) {
-      if (error.code !== 'EEXIST') throw error;
-      throw cutBusy();
+    removeCutRemains();
+    const owner = makeOwner('snapshot', purpose);
+    const prepared = cutRemains(owner.id);
+    io.mkdirSync(prepared, { mode: 0o700 });
+    try {
+      writeOwner(prepared, owner, { sync: true });
+      assertCutAvailable();
+      removeFreeCut();
+      io.renameSync(prepared, cutPath);
+    } catch (error) {
+      io.rmSync(prepared, { recursive: true, force: true });
+      assertCutAvailable();
+      throw error;
     }
-    return writeOwner(cutPath, 'snapshot', purpose);
+    syncDir(directory);
+    syncDir(dirname(directory));
+    return makeLease(cutPath, owner, true);
   };
   const publications = () => {
     try { return io.readdirSync(readers).map(name => describe(join(readers, name))); }
@@ -249,29 +268,28 @@ export function createBackupSharedAdmission(directory, { io = fs, ioPromises = i
     const current = startedAt(lease.pid);
     return Number.isFinite(current) && current !== lease.processStartedAt;
   };
-  const deadBackupCut = () => {
+  const deadCut = purpose => {
     if (!io.lstatSync(cutPath, { throwIfNoEntry: false })?.isDirectory()) return null;
     const owner = describe(cutPath);
-    if (owner.kind !== 'snapshot' || owner.purpose !== 'backup' || owner.uncertain || !isProbeablePid(owner.pid)
+    if (owner.kind !== 'snapshot' || owner.purpose !== purpose || owner.uncertain || !isProbeablePid(owner.pid)
       || !owner.generation || !Number.isFinite(Date.parse(owner.startedAt)) || (owner.pid === process.pid && owner.generation === generation)
       || !/^[a-z0-9-]{1,100}$/i.test(owner.id) || !ownerGone(owner)) return null;
     return owner;
   };
-  const retireDeadBackupCut = owner => {
-    // Two recovering processes can inspect the same nonce. Serialize retirement
-    // for that nonce so the slower process can never unlink a replacement cut.
-    const lock = join(directory, `retire-${owner.id}`);
-    assertWrite(directory, 'backup cut retirement');
-    try { io.mkdirSync(lock, { mode: 0o700 }); }
-    catch (error) { if (error.code === 'EEXIST') return false; throw error; }
-    try {
-      if (deadBackupCut()?.id !== owner.id) return false;
-      io.unlinkSync(join(cutPath, 'owner.json'));
-      io.rmdirSync(cutPath);
-      syncDir(directory);
-      console.log('🧹 Retired interrupted backup snapshot cut');
-      return true;
-    } finally { io.rmdirSync(lock); }
+  const retireDeadCut = owner => {
+    assertWrite(directory, 'snapshot cut retirement');
+    if (deadCut(owner.purpose)?.id !== owner.id) return false;
+    // Two recovering processes can inspect the same nonce. The folder takes that nonce as its name and
+    // stays for a while, so the slower rename fails and can never move a replacement cut away.
+    const retired = cutRemains(owner.id);
+    try { io.renameSync(cutPath, retired); }
+    catch (error) {
+      if (exists(retired) || !exists(cutGate)) return false;
+      throw error;
+    }
+    syncDir(directory);
+    console.log(`🧹 Retired the snapshot cut of an interrupted ${owner.purpose}`);
+    return true;
   };
   const createdBefore = (path, cutoff) => {
     const stats = io.lstatSync(path, { throwIfNoEntry: false });
@@ -306,12 +324,12 @@ export function createBackupSharedAdmission(directory, { io = fs, ioPromises = i
     } catch (error) { if (error.code === 'ENOENT') return []; throw error; }
   };
   return {
-    deadBackupCut, retireDeadBackupCut, tryPublication, tryPublicationAsync, reserveCut, assertCutAvailable,
+    deadCut, retireDeadCut, tryPublication, tryPublicationAsync, reserveCut, assertCutAvailable,
     publications, publicationsAsync, reclaimDeadPublications,
-    cutPending: () => exists(cutPath),
-    cutPendingAsync: () => existsAsync(cutPath),
-    status: () => ({ cut: exists(cutPath) ? describe(cutPath) : null, publications: publications() }),
-    statusAsync: async () => ({ cut: await existsAsync(cutPath) ? await describeAsync(cutPath) : null, publications: await publicationsAsync() }),
+    cutPending: () => exists(cutGate),
+    cutPendingAsync: () => existsAsync(cutGate),
+    status: () => ({ cut: exists(cutGate) ? describe(cutPath) : null, publications: publications() }),
+    statusAsync: async () => ({ cut: await existsAsync(cutGate) ? await describeAsync(cutPath) : null, publications: await publicationsAsync() }),
   };
 }
 

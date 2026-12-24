@@ -50,6 +50,21 @@ describe('Sent to the model', () => {
     await waitFor(() => expect(previewVideoPrompt).toHaveBeenLastCalledWith(expect.objectContaining({ prompt: 'A rider stops' }), { silent: true }));
   });
 
+  // Uniquely catches a clip whose house rules cannot be left out, or stay out of the clip after it (#25770).
+  it('leaves the house rules out of one clip render only', async () => {
+    const usual = previewVideoPrompt.getMockImplementation();
+    previewVideoPrompt.mockImplementation(async (body) => ({ backend: 'grok', sentPrompt: 'p', promptAdditions: body.musicVideo.houseRules === false ? [] : [{ id: 'house-rules', label: 'House rules', text: 'Nobody speaks.' }] }));
+    const scene = { sceneId: 's1', prompt: 'A rider turns', referenceImageId: 'frame.png', startSec: 0, endSec: 4, takes: [] };
+    const onGenerateVideo = vi.fn();
+    render(<SceneCard scene={scene} project={{ id: 'mv-1', scenes: [scene] }} position={{ index: 0 }} media={{ falVideoSettings: { backend: 'grok' } }} actions={{ onEditLocal: vi.fn(), onSave: vi.fn(), onGenerateVideo }}/>);
+    fireEvent.click(await within(screen.getByTestId('render-inputs')).findByRole('checkbox', { name: 'House rules' }));
+    await waitFor(() => expect(previewVideoPrompt).toHaveBeenLastCalledWith(expect.objectContaining({ musicVideo: expect.objectContaining({ houseRules: false }) }), { silent: true }));
+    fireEvent.click(screen.getByRole('button', { name: 'Render' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Render' }));
+    expect(onGenerateVideo.mock.calls.map(([, { card }]) => card.houseRules)).toEqual([false, undefined]);
+    previewVideoPrompt.mockImplementation(usual);
+  });
+
   // Uniquely catches the card's Render sending anything other than what the card shows, or dropping the Song audio toggle.
   it('shows the prompt Render sends and hands it, with the song audio pick, to the render', () => {
     const scene = { sceneId: 's1', prompt: 'She shakes her head', referenceImageId: 'start.png', startSec: 0, endSec: 4,

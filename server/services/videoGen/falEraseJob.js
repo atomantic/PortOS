@@ -16,6 +16,8 @@ import { join } from 'path';
 import { ServerError } from '../../lib/errorHandler.js';
 import { probeVideoDuration, probeVideoStreamInfo, safeUnder } from '../../lib/ffmpeg.js';
 import { PATHS } from '../../lib/fileUtils.js';
+import { omitSentPromptRecord } from '../../lib/modelInput.js';
+import { withoutAddedHouseRules } from '../../lib/productionRules/houseRules.js';
 import { createDerivedJobRunner } from '../mediaJobQueue/derivedJobRunner.js';
 import { enqueueJob } from '../mediaJobQueue/index.js';
 import { getSettings } from '../settings.js';
@@ -29,6 +31,7 @@ import {
   DEFAULT_ERASE_METHOD,
   VIDEO_ERASE_JOB_KIND,
   buildFalErasePlan,
+  eraseSentPrompt,
   snapVoidFrameCount,
 } from './erasePlan.js';
 
@@ -36,7 +39,12 @@ const PNG_MAGIC = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 const eraseStagingDir = () => join(PATHS.videos, '.erase-staging');
 
 
-const erasedPromptLabel = (sourcePrompt, { method, maskPrompt, prompt }) => {
+/**
+ * The new clip's visible prompt. It leaves out the source's added house rules: the record that names
+ * them stays with the source, so a remix of this clip could not tell them from the user's words.
+ */
+const erasedPromptLabel = (item, { method, maskPrompt, prompt }) => {
+  const sourcePrompt = withoutAddedHouseRules(item.prompt, item.promptAdditions);
   const detail = maskPrompt || prompt;
   const tag = method === 'fal-bria' ? 'Bria erase' : 'VOID erase';
   if (sourcePrompt && detail) return `${sourcePrompt} (${tag}: ${detail.slice(0, 80)})`;
@@ -170,7 +178,7 @@ export async function enqueueFalVideoErase(historyId, {
         falModelId: plan.falModelId,
         historyId: item.id,
         sourceFilename: item.filename,
-        prompt: erasedPromptLabel(item.prompt, { method, maskPrompt, prompt }),
+        prompt: erasedPromptLabel(item, { method, maskPrompt, prompt }),
         erasePrompt: prompt || null,
         maskPrompt: maskPrompt || null,
         maskFilename,
@@ -308,6 +316,7 @@ const eraseVideo = createFalDerivedVideoJob({
     fileName: `erase-src-${historyId.slice(0, 8)}`,
   });
 
+  const sent = eraseSentPrompt({ method: eraseMethod, erasePrompt, maskPrompt, hasMask, hasKeypoints });
   const falBody = eraseMethod === 'fal-bria'
     ? {
       video_url: videoUrl,
@@ -317,11 +326,11 @@ const eraseVideo = createFalDerivedVideoJob({
         ? { mask_video_url: maskVideoUrl }
         : hasKeypoints
           ? { keypoints: keypoints.map(formatBriaKeypoint) }
-          : { prompt: erasePrompt || maskPrompt || '' }),
+          : { prompt: sent.sentPrompt }),
     }
     : {
       video_url: videoUrl,
-      prompt: erasePrompt || 'Clean natural background continuing the surrounding scene seamlessly',
+      prompt: sent.sentPrompt,
       ...(maskVideoUrl ? { quad_mask_video_url: maskVideoUrl } : { mask_prompt: maskPrompt || '' }),
       enable_pass2_refinement: Boolean(enablePass2Refinement),
       num_frames: snapVoidFrameCount(segment.frameCount),
@@ -344,7 +353,8 @@ const eraseVideo = createFalDerivedVideoJob({
 
   emitProgress({ progress: 0.9, message: 'Compositing and finalizing clip…' });
   return finalizeAndPublish({
-    item,
+    // The source clip's own sent prompt describes another request.
+    item: omitSentPromptRecord(item),
     musicVideo,
     finalize: async (deliverablePath) => {
       const finalized = await finalizeEraseOutput({
@@ -377,7 +387,8 @@ const eraseVideo = createFalDerivedVideoJob({
       eraseMethod,
       eraseRange: segment.isPartial ? { startSec: segment.startSec, endSec: segment.endSec } : null,
       eraseCompositeMaskOnly: Boolean(compositeMaskOnly && hasMask),
-      prompt: erasedPromptLabel(item.prompt, { method: eraseMethod, maskPrompt, prompt: erasePrompt }),
+      prompt: erasedPromptLabel(item, { method: eraseMethod, maskPrompt, prompt: erasePrompt }),
+      ...sent,
     }),
     formatSuccessLog: (row) => `✅ Erased [${row.id.slice(0, 8)}] on ${eraseMethod}: ${row.filename} (${row.width}×${row.height}, $${row.estimatedCostUsd ?? '?'}, ${Math.round((row.renderMs ?? 0) / 1000)}s)`,
   });

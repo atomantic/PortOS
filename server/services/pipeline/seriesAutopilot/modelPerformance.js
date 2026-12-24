@@ -8,6 +8,7 @@
  */
 
 import { getSelectableProviders } from '../../provider/providers.js';
+import { providerNamesModel } from '../../../lib/modelPinMembership.js';
 import { getRun, listRuns, patchRunMetadata } from '../../runner.js';
 
 const MAX_RUNS = 5_000;
@@ -30,7 +31,7 @@ const modelId = (model) => {
 const providerSupportsModel = (provider, model) => {
   if (!model) return true;
   const models = Array.isArray(provider?.models) ? provider.models.map(modelId).filter(Boolean) : [];
-  return models.length === 0 || models.includes(model);
+  return models.length === 0 || models.includes(model) || providerNamesModel(provider, model);
 };
 
 const identityKey = ({ pipelineStage, pipelineRole, providerId, model, effort }) =>

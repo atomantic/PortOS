@@ -1,11 +1,15 @@
 /**
- * Music Video stage facts and current-stage selection shared by the summary and `deriveStages` (#18453).
+ * Music Video stage facts, the one `done` map and current-stage selection shared by the summary and `deriveStages` (#18453).
  *
- * Callers pass the inputs only they own (approvals, publish readiness); client decoration and actions stay client-side.
+ * Steps finish when the work is done (#25767): approvals gate unattended runs, not steps.
+ * Callers pass the inputs only they own (readiness, publish progress); client decoration and actions stay client-side.
  */
 import { composedDrawsLyrics, isLayeredComposition, sceneRenderReady } from './musicVideoLayers.js';
 import { blenderShotsReady } from './musicVideoBlender.js';
-import { finishedOutside, finishedOutsideCovers } from './musicVideoFinishedOutside.js';
+import { AUTONOMOUS_LIVE_STATUSES } from './musicVideoAutonomous.js';
+import { musicVideoCompletionOverride } from './musicVideoCompletion.js';
+import { previzCoversShots } from './musicVideoPreviz.js';
+import { isNonBlankStr } from '../textUtils.js';
 import { shotSheetDoneProgress } from './musicVideoShotSheet.js';
 
 /** A production run in one of these states can still be resumed (or is live). */
@@ -59,24 +63,115 @@ export function composeDone(project, mode = project?.composition?.mode || 'conca
   return true;
 }
 
+// The editable art-direction fields the Look step (and the art approval) needs.
+export const ART_DIRECTION_FIELDS = [['cast', 'cast'], ['environments', 'sets'], ['visualLanguage', 'visual language'], ['motionLanguage', 'motion']];
+
 /**
- * Shots facts. `shotsDone`: storyboard approved, footage in and composition ready. `produceDone`
- * adds the shot sheet (once in use, every shot is marked Done there). `liveRun`: a run parked
- * short of running whose shots are all done since is finished in fact and holds nothing open.
+ * What the Look still lacks: the unwritten art-direction fields (`missing`, by
+ * label) and the chosen visual guide (null when none is chosen or it was
+ * deleted). `ready` is true once both exist.
  */
-export function shotsFacts(project, { planned, run }) {
-  const shotsDone = !!planned && footageReady(project) && composeDone(project);
-  const liveRun = !!run && RESUMABLE_RUN_STATUSES.has(run.status) && (run.status === 'running' || !shotsDone);
-  return { shotsDone, produceDone: shotsDone && shotSheetDoneProgress(project)?.all !== false, liveRun };
+export function artDirectionGaps(project) {
+  const draft = project?.productionReview?.draft || {};
+  const missing = ART_DIRECTION_FIELDS.filter(([key]) => !isNonBlankStr(draft[key])).map(([, label]) => label);
+  const guide = (project?.devArtifacts || []).find((a) => a.id === draft.guideArtifactId && !a.deleted) || null;
+  return { missing, guide, ready: missing.length === 0 && !!guide };
+}
+
+/** A final render that no scene edit has made stale since. */
+const currentFinalRender = (project) => !!project?.renderHistoryId && project.renderDependencyState?.status !== 'stale';
+
+/** The film is made: a current final render, or the director's completion mark. */
+export const filmFinished = (project) => currentFinalRender(project) || musicVideoCompletionOverride(project) === true;
+
+/**
+ * Lyric half of Song: lyrics imported and their word timings verified (or an
+ * explicit instrumental exception). `readiness.alignment` is the server's
+ * verdict; the draft is the fallback before readiness loads. `ok` also holds
+ * once the storyboard is approved, which implies both, or the final is rendered.
+ */
+export function lyricSetupState(project, readiness = project?.productionReadiness) {
+  const draft = project?.productionReview?.draft || {};
+  const instrumental = draft.lyricsMode === 'instrumental';
+  const lines = (project?.lyricCues || []).filter((cue) => isNonBlankStr(cue?.text)).length;
+  const alignment = readiness?.alignment?.status || (instrumental ? 'instrumental' : draft.timingStatus === 'verified' ? 'verified' : 'provisional');
+  const imported = instrumental || lines > 0;
+  const verified = alignment === 'verified' || alignment === 'instrumental';
+  return {
+    instrumental, lines, alignment, imported, verified,
+    ok: !!readiness?.storyboard?.approved || currentFinalRender(project) || (imported && verified),
+  };
+}
+
+const APPROVAL_REQUIRED = 'MUSIC_VIDEO_APPROVAL_REQUIRED';
+const needsApprovalCode = (run) => run?.stopCode === APPROVAL_REQUIRED || run?.errorCode === APPROVAL_REQUIRED;
+
+/** A production run parked on its rendered pilot, before paid bulk generation. */
+export const pilotProofParked = (run, readiness) => run?.status === 'blocked' && !!run.pilot?.scenes?.length && !readiness?.proof?.approved;
+
+/** True while a production run or autopilot has stopped for an approval only the director can give. */
+export function approvalWaiting(project, run, readiness) {
+  const auto = project?.autonomousRun;
+  if (auto?.status === 'needs-human' && needsApprovalCode(auto)) return true;
+  if (!run || run.status === 'running' || !RESUMABLE_RUN_STATUSES.has(run.status)) return false;
+  return needsApprovalCode(run) || pilotProofParked(run, readiness);
 }
 
 /**
- * The first required stage not done; a live run pins Shots. Finished-outside coverage counts as
- * done. `done` is keyed by stage id; a missing key is not done. Falls back to Publish.
+ * Whether approvals still matter to this project: a production run or autopilot
+ * is open, or an autopilot brief is saved and the film is not finished.
  */
-export function selectCurrentStage(project, done, { liveRun = false } = {}) {
+export function unattendedRunSetUp(project) {
+  return RESUMABLE_RUN_STATUSES.has(currentRun(project)?.status)
+    || AUTONOMOUS_LIVE_STATUSES.includes(project?.autonomousRun?.status)
+    || (!!project?.automation && !filmFinished(project));
+}
+
+/** A document storyboard brings its shots from the authored source, so it has none on the board. */
+export const hasDocumentShots = (project) => {
+  const draft = project?.productionReview?.draft || {};
+  return draft.storyboardSource === 'document' && (draft.storyboard || []).length > 0;
+};
+
+// Timed shots cover the song. Plan comes before Look, so the storyboard gate's art prerequisite does not hold it open.
+function shotsPlanned(project, readiness) {
+  return ((project?.scenes || []).length > 0 || hasDocumentShots(project)) && !!readiness
+    && !(readiness.storyboard?.problemItems || []).some((problem) => problem.code !== 'art-unapproved');
+}
+
+const everyShotPictured = (scenes) => scenes.length > 0 && scenes.every((scene) => scene.referenceImageId || scene.videoHistoryId);
+
+/**
+ * Every step's `done` flag, plus `liveRun`: a run that still owns the project.
+ * A run parked short of running whose shots are all done since is finished in
+ * fact and holds nothing open, unless it is waiting for an approval.
+ * `published` is the caller's own reading of the posting progress.
+ */
+export function stageDoneState(project, readiness, { published = false } = {}) {
+  const run = currentRun(project);
+  const finished = filmFinished(project);
+  // Once the shot sheet is in use, Shots also waits on every shot being marked Done there.
+  const shotsDone = footageReady(project) && composeDone(project) && shotSheetDoneProgress(project)?.all !== false;
+  const liveRun = !!run && RESUMABLE_RUN_STATUSES.has(run.status)
+    && (run.status === 'running' || (!finished && (!shotsDone || approvalWaiting(project, run, readiness))));
+  // Reopened for rework, the storyboard waits for Rework done whatever else is done.
+  const reopened = !!project?.storyboardReopenedAt;
+  const done = {
+    story: !!(project?.concept?.prompt?.trim() || project?.storySummary?.trim() || project?.treatment?.brief?.premise?.trim()),
+    setup: finished || (!!(project?.trackId || project?.uploadedAudioFilename) && !!project?.audioAnalysis && lyricSetupState(project, readiness).ok),
+    board: !reopened && (finished || !!readiness?.storyboard?.approved || shotsPlanned(project, readiness)),
+    'cast-sets': finished || artDirectionGaps(project).ready || everyShotPictured(project?.scenes || []),
+    // Optional: every timed shot has a cut in the greybox previz, or the director skipped previz.
+    previz: finished || previzCoversShots(project) || !!project?.previzSkippedAt,
+    produce: finished || shotsDone,
+    review: finished,
+    publish: published,
+  };
+  return { done, liveRun };
+}
+
+/** The first required stage not done; a live run pins Shots. A missing key is not done. Falls back to Publish. */
+export function selectCurrentStage(done, { liveRun = false } = {}) {
   if (liveRun) return 'produce';
-  const external = !!finishedOutside(project);
-  const isDone = (id) => !!done[id] || (external && finishedOutsideCovers(project, id));
-  return STAGE_ORDER.find((stage) => !stage.optional && !isDone(stage.id))?.id || 'publish';
+  return STAGE_ORDER.find((stage) => !stage.optional && !done[stage.id])?.id || 'publish';
 }

@@ -114,7 +114,7 @@ describe('classifyHfMediaModel — strict refusal', () => {
     expect(() => classifyHfMediaModel({
       repo: 'Disty0/FLUX.2-klein-9B-SDNQ-4bit-dynamic',
       model: hf({ files: ['model.safetensors'], tags: ['sdnq'], pipeline: 'text-to-image' }),
-    })).toThrow(/quantized FLUX\.2/);
+    })).toThrow(/quantized FLUX\.2.*built-in FLUX\.2 models in Create → Image\.$/);
   });
 
   it('refuses an unclassifiable safetensors repo with no kind hint', () => {

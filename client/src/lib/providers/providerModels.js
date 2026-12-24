@@ -55,6 +55,37 @@ export const sortProviderModels = (models) => [...models].sort((a, b) => {
   return label(a).localeCompare(label(b), 'en', { sensitivity: 'base' });
 });
 
+// The first version in an id (`5-6`, `4.5`), not running into a size such as `35b`; a date stamp is dropped first.
+const MODEL_VERSION = /\d{1,2}(?![a-z0-9])(?:[.-]\d{1,2}(?![a-z0-9]))*|\d{1,2}/i;
+
+const modelVersionParts = (model) => {
+  const id = String(model).replace(/-\d{8}(?!\d)/, '');
+  const version = id.match(MODEL_VERSION)?.[0];
+  return version ? { family: id.replace(MODEL_VERSION, '#'), version: version.replace(/-/g, '.') } : null;
+};
+
+const compareVersions = (a, b) => a.localeCompare(b, 'en', { numeric: true });
+
+/**
+ * The newest listed model of `model`'s family when `model` is older than it, else null. A family is the id with
+ * its version removed, so only ids alike in every other respect (vendor prefix, tier word, suffix) compare.
+ * @param {string|null|undefined} model
+ * @param {string[]} models
+ * @returns {string|null}
+ */
+export const newerModelInFamily = (model, models = []) => {
+  const pinned = model ? modelVersionParts(model) : null;
+  if (!pinned) return null;
+  let newest = { model: null, version: pinned.version };
+  for (const candidate of models) {
+    const parts = modelVersionParts(candidate);
+    if (parts?.family === pinned.family && compareVersions(parts.version, newest.version) > 0) {
+      newest = { model: candidate, version: parts.version };
+    }
+  }
+  return newest.model;
+};
+
 /**
  * The configured-default sentinel carried in a provider's model list, or null.
  * `filterSelectableModels` strips sentinels, so a provider whose `defaultModel`

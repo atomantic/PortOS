@@ -121,6 +121,7 @@ import * as ytImport from '../services/trackYoutubeImport.js';
 import { errorMiddleware } from '../lib/errorHandler.js';
 import * as promptRunner from '../services/promptRunner.js';
 import { probeVideoDuration } from '../lib/ffmpeg.js';
+import { summarizeTrack } from '../services/tracks/logic.js';
 import tracksRoutes from './tracks.js';
 
 function makeApp() {
@@ -140,14 +141,12 @@ describe('tracks routes', () => {
   let app;
   beforeEach(() => { app = makeApp(); vi.clearAllMocks(); lib.store.clear(); });
 
-  // Regression guard: every client caller (apiTracks.listTracks) calls this
-  // with no query params. If it ever returns an envelope instead of a bare
-  // array, those lists silently render empty.
+  // Client choosers call this with no paging params; an envelope would render them empty.
   it('GET / without pagination params returns the unbounded bare array', async () => {
     tracks.listTracks.mockResolvedValueOnce(
       Array.from({ length: 120 }, (_, i) => ({ id: `track-${i}`, title: `T${i}` }))
     );
-    const r = await request(app).get('/api/tracks');
+    const r = await request(app).get('/api/tracks?view=full');
     expect(r.status).toBe(200);
     expect(Array.isArray(r.body)).toBe(true);
     expect(r.body).toHaveLength(120);
@@ -161,8 +160,23 @@ describe('tracks routes', () => {
     expect(tracks.listTracks).not.toHaveBeenCalled();
   });
 
+  it('GET / answers picker rows by default, under 400 KB for a library of long records', async () => {
+    const records = Array.from({ length: 100 }, (_, i) => ({
+      id: `track-${i}`, title: `Example song ${i}`, artist: 'Example Band', durationSec: 180,
+      audioFilename: `music-${i}.mp3`, createdAt: '2026-01-01T00:00:00.000Z', lyrics: 'x'.repeat(11_000),
+    }));
+    tracks.listTrackSummaries.mockResolvedValueOnce(records.map(summarizeTrack));
+    tracks.listTracks.mockResolvedValueOnce(records);
+    const rows = await request(app).get('/api/tracks');
+    expect(rows.body).toHaveLength(100);
+    expect(rows.body[0]).not.toHaveProperty('lyrics');
+    expect(Buffer.byteLength(rows.text)).toBeLessThan(400_000);
+    const full = await request(app).get('/api/tracks?view=full');
+    expect(full.text).toBe(JSON.stringify(records));
+  });
+
   it('GET /?view= rejects an unknown view and pages the summary view', async () => {
-    expect((await request(app).get('/api/tracks?view=full')).status).toBe(400);
+    expect((await request(app).get('/api/tracks?view=bogus')).status).toBe(400);
     tracks.listTrackSummaries.mockResolvedValueOnce(Array.from({ length: 4 }, (_, i) => ({ id: `track-${i}`, title: `T${i}` })));
     const r = await request(app).get('/api/tracks?view=summary&limit=2&offset=2');
     expect(r.body.items.map((row) => row.id)).toEqual(['track-2', 'track-3']);
@@ -186,7 +200,7 @@ describe('tracks routes', () => {
     tracks.listTracks.mockResolvedValueOnce(
       Array.from({ length: 5 }, (_, i) => ({ id: `track-${i}`, title: `T${i}` }))
     );
-    const r = await request(app).get('/api/tracks?limit=2&offset=1');
+    const r = await request(app).get('/api/tracks?view=full&limit=2&offset=1');
     expect(r.status).toBe(200);
     expect(r.body.items).toHaveLength(2);
     expect(r.body.items[0].id).toBe('track-1');
@@ -260,7 +274,7 @@ describe('tracks routes', () => {
       const r = await request(app).post('/api/tracks/import/youtube').send({ url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ' });
       expect(r.status).toBe(202);
       expect(r.body).toEqual({ jobId: 'job-1' });
-      expect(ytImport.startYoutubeImport).toHaveBeenCalledWith('https://www.youtube.com/watch?v=dQw4w9WgXcQ');
+      expect(ytImport.startYoutubeImport).toHaveBeenCalledWith('https://www.youtube.com/watch?v=dQw4w9WgXcQ', { trackId: undefined });
     });
 
     it('POST /import/youtube accepts a youtu.be short link', async () => {
@@ -276,7 +290,7 @@ describe('tracks routes', () => {
     ])('POST /import/youtube accepts %s (#6014 — the drifted regex rejected these)', async (url) => {
       const r = await request(app).post('/api/tracks/import/youtube').send({ url });
       expect(r.status).toBe(202);
-      expect(ytImport.startYoutubeImport).toHaveBeenCalledWith(url);
+      expect(ytImport.startYoutubeImport).toHaveBeenCalledWith(url, { trackId: undefined });
     });
 
     it('POST /import/youtube rejects a non-YouTube URL (never reaches the service)', async () => {
@@ -325,7 +339,7 @@ describe('tracks routes', () => {
       const r = await request(app).post('/api/tracks/import/suno').send({ url });
       expect(r.status).toBe(202);
       expect(r.body).toEqual({ jobId: 'suno-job' });
-      expect(sunoImport.startSunoImport).toHaveBeenCalledWith(url);
+      expect(sunoImport.startSunoImport).toHaveBeenCalledWith(url, { trackId: undefined });
     });
 
     it('POST /import/suno rejects a non-Suno URL (never reaches the service)', async () => {

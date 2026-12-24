@@ -19,10 +19,11 @@ import { useBackupSnapshotDownload } from '../../../hooks/useBackupSnapshotDownl
 import { useSocketResource } from '../../../hooks/useSocketResource';
 import { useTimeTick } from '../../../hooks/useTimeTick';
 import { equalByKeys, equalListByKeys } from '../../../lib/compareHelpers';
-import { formatCount, formatDurationMs, timeAgo, timeUntil } from '../../../lib/formatters';
+import { formatCount, formatDurationMs, formatLastSuccessfulRun, timeAgo, timeUntil } from '../../../lib/formatters';
 import { pluralize } from '../../../lib/textUtils';
 import { getBackupSnapshotStatus } from '../../backupSnapshotStatus';
 import BackupFileRestoreModal from '../../settings/BackupFileRestoreModal';
+import BackupFileRestoreStatus from '../../settings/BackupFileRestoreStatus';
 
 const RESOURCE_EVENTS = ['backup:changed'];
 
@@ -71,6 +72,8 @@ const UNKNOWN_STYLE = { dot: 'bg-gray-500', text: 'text-gray-400' };
 
 const snapshotIdentity = (snapshot) =>
   snapshot.selectionKey || `${snapshot.source || 'current'}/${snapshot.id}`;
+const fileRestoreKey = ({ fileRestore }) =>
+  [fileRestore?.waiting?.id, fileRestore?.waiting?.restarting, fileRestore?.result?.id].join();
 const snapshotSourceLabel = (snapshot) =>
   snapshot.sourceLabel || snapshot.source || 'Current machine';
 
@@ -78,7 +81,7 @@ const snapshotSourceLabel = (snapshot) =>
 // SnapshotList
 // ---------------------------------------------------------------------------
 
-function SnapshotList({ restoring, onRestoringChange }) {
+function SnapshotList({ restoring, onRestoringChange, onRestoreStaged }) {
   // Let errors throw — `useSocketResource` preserves the last-good data on
   // transient failures. A `.catch(() => null)` here would wipe the snapshot
   // list on every blip per the hook's documented gotcha.
@@ -163,6 +166,7 @@ function SnapshotList({ restoring, onRestoringChange }) {
               <BackupFileRestoreModal
                 snapshot={snap}
                 onClose={() => setSelectedId(null)}
+                onStaged={onRestoreStaged}
                 onRestoringChange={onRestoringChange}
                 showDatabaseSettingsLink
               />
@@ -190,8 +194,8 @@ const BackupWidget = memo(function BackupWidget() {
       // visible change at the widget's resolution. Avoids redundant re-renders
       // that would re-compute relative-time labels for no visual benefit.
       compare: (prev, next) => prev != null && equalByKeys(prev, next, [
-        'status', 'lastRun', 'nextRun', 'error', 'filesChanged', 'filesCopied', 'filesLinked', 'cutMs', 'deltaFiles', 'preCutRecopied', 'destPath',
-      ]),
+        'status', 'lastRun', 'lastSuccessfulRun', 'nextRun', 'error', 'filesChanged', 'filesCopied', 'filesLinked', 'cutMs', 'deltaFiles', 'preCutRecopied', 'destPath',
+      ]) && fileRestoreKey(prev) === fileRestoreKey(next),
     },
   );
   const [handleBackupNow, triggering] = useBackupRun(result => {
@@ -199,6 +203,8 @@ const BackupWidget = memo(function BackupWidget() {
       ...previous,
       status: result.status,
       lastRun: result.lastRun,
+      // Only a fully successful run is a new complete snapshot.
+      lastSuccessfulRun: result.status === 'ok' ? result.lastRun : previous.lastSuccessfulRun,
       filesChanged: result.filesChanged,
       filesCopied: result.filesCopied,
       filesLinked: result.filesLinked,
@@ -209,6 +215,7 @@ const BackupWidget = memo(function BackupWidget() {
       error: result.error ?? (result.pgBackup?.status === 'failed' ? `DB dump ${result.pgBackup.reason}` : null),
     }));
   });
+  const setFileRestore = fileRestore => updateStatus(previous => ({ ...previous, fileRestore }));
   const [snapshotsOpen, setSnapshotsOpen] = useState(false);
   const [restoring, setRestoring] = useState(false);
   // Tick every minute so the dedup-skipped widget still recomputes
@@ -224,6 +231,9 @@ const BackupWidget = memo(function BackupWidget() {
 
   const isRunning = status?.status === 'running';
   const isNever = status?.status === 'never';
+  // `lastRun` also records failed attempts, including while a retry runs.
+  const lastRunIncomplete = status?.status === 'error' || status?.status === 'degraded'
+    || (isRunning && status.lastSuccessfulRun !== undefined && status.lastSuccessfulRun !== status.lastRun);
   // The status carries `destPath` only for the operator, so an absent field says
   // nothing; a present but empty one means the server will refuse a run.
   const noDestination = status?.destPath === null || status?.destPath === '';
@@ -297,17 +307,24 @@ const BackupWidget = memo(function BackupWidget() {
         </div>
       )}
 
+      <BackupFileRestoreStatus fileRestore={status.fileRestore} onChange={setFileRestore} size="sm" className="mb-4" />
+
       {/* Status info */}
       {!isNever ? (
         <div className="grid grid-cols-1 @xs:grid-cols-2 gap-3 mb-4">
           <div className="bg-port-bg/50 rounded-lg p-3">
             <div className="flex items-center gap-2 mb-1">
               <Clock size={14} className="text-gray-400" />
-              <span className="text-xs text-gray-500">Last backup</span>
+              <span className="text-xs text-gray-500">{lastRunIncomplete ? 'Last attempt' : 'Last backup'}</span>
             </div>
             <div className="text-sm font-semibold text-white truncate">
               {status?.lastRun ? timeAgo(status.lastRun) : '—'}
             </div>
+            {lastRunIncomplete && (
+              <div className="text-xs text-port-text-muted">
+                Last successful run: <span className="text-port-text">{formatLastSuccessfulRun(status.lastSuccessfulRun)}</span>
+              </div>
+            )}
             {status?.filesCopied != null && status?.filesLinked != null ? (
               <div className="text-xs text-gray-400">{formatCount(status.filesCopied)} copied · {formatCount(status.filesLinked)} linked</div>
             ) : status?.filesChanged != null && (
@@ -406,6 +423,7 @@ const BackupWidget = memo(function BackupWidget() {
           <SnapshotList
             restoring={restoring}
             onRestoringChange={setRestoring}
+            onRestoreStaged={setFileRestore}
           />
         </div>
       )}

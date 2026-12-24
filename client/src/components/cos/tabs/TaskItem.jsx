@@ -6,7 +6,7 @@ import { resolveCosTaskChallenge, approveCosTask } from '../../../services/apiAg
 import useTaskItemEditor from './useTaskItemEditor.js';
 import useTaskQueueActions from './useTaskQueueActions.js';
 import { useConfirmDelete } from '../../../hooks/useConfirmDelete';
-import useReturnFocusOnExit from '../../../hooks/useReturnFocusOnExit';
+import useSwapFocus from '../../../hooks/useSwapFocus.js';
 import Modal from '../../ui/Modal';
 import { estimateCosDuration } from '../../../lib/cosDurationEstimate';
 import RelaunchAgentModal from './RelaunchAgentModal';
@@ -16,7 +16,7 @@ import TaskItemInlineEditor from './TaskItemInlineEditor.jsx';
 import TaskItemDetails from './TaskItemDetails.jsx';
 import TaskItemActions from './TaskItemActions.jsx';
 import TaskItemStatusBar, { TaskItemStatusNotices } from './TaskItemStatusBar.jsx';
-import { isDeliveryCleanupHeld, isRetryHeld } from '../../../../../server/lib/taskRetryHold.js';
+import { isRetryHeld } from '../../../../../server/lib/taskRetryHold.js';
 import { TASK_BLOCKED_WAIT_CATEGORY } from '../../../../../server/lib/taskBlockCategories.js';
 
 // Why an approval-required task is waiting on the user, keyed by the namespaced
@@ -51,16 +51,15 @@ export default function TaskItem({ task, recordLabel = taskCardLabel(task), agen
   // A spawning task is still persisted as 'pending' but is already running —
   // show the running glyph, not the queued clock. See spawnAgentForTask's
   // registration ordering for why the two disagree.
-  const finalizing = task.status === 'in_progress' && isDeliveryCleanupHeld(task.metadata) && agent?.status !== 'running';
   const retryCleanupActive = task.status === 'in_progress' && isRetryHeld(task.metadata)
     && agent?.taskId === task.id && Boolean(agent.deliveryActivity) && agent.status !== 'running';
-  const statusProtected = isDeliveryCleanupHeld(task.metadata) || isRetryHeld(task.metadata) || Boolean(task.metadata?.preflight?.requestId) || Boolean(unconfirmed);
+  const statusProtected = isRetryHeld(task.metadata) || Boolean(task.metadata?.preflight?.requestId) || Boolean(unconfirmed);
   const protectedReason = unconfirmed ? 'Confirm current activity before changing this task’s status.'
     : task.metadata?.preflight?.requestId ? 'Pre-agent progress is updated by the scheduler.'
       : 'Cleanup must finish or be recovered before this task can be marked complete.';
   const retryWaiting = task.status === 'blocked' && task.metadata?.blockedCategory === TASK_BLOCKED_WAIT_CATEGORY;
-  const displayStatus = waiting || unconfirmed || retryWaiting ? 'pending' : finalizing ? 'finalizing' : spawning ? 'in_progress' : task.status;
-  const statusLabel = unconfirmed ? 'activity unconfirmed' : finalizing ? (waiting ? 'cleanup pending' : 'cleanup in progress')
+  const displayStatus = waiting || unconfirmed || retryWaiting ? 'pending' : spawning ? 'in_progress' : task.status;
+  const statusLabel = unconfirmed ? 'activity unconfirmed'
     : retryCleanupActive ? 'retry cleanup in progress' : waiting || retryWaiting ? 'waiting' : displayStatus;
   const idScope = isSystem ? 'sys' : 'user';
   // Either queue. A USER row can hold too: a row the importer had to RECOVER is
@@ -76,9 +75,8 @@ export default function TaskItem({ task, recordLabel = taskCardLabel(task), agen
     taskModel, taskProvider, taskEffort, editData, setEditData, isConfirmingDiscard,
     handleConfirmDiscard, cancelDiscardConfirm, handleSave, handleCancelEdit,
   } = useTaskItemEditor({ task, taskSource, providers, instances, onEditingChange, onDirtyChange, onRefresh });
-  const editButtonRef = useRef(null);
   // Save and Cancel unmount the editor that held focus; hand it back to the remounted Edit button.
-  useReturnFocusOnExit(editing, editButtonRef);
+  const editButtonRef = useSwapFocus(editing);
   const [showBlockedModal, setShowBlockedModal] = useState(false);
   const [relaunching, setRelaunching] = useState(false);
   const [blockedReason, setBlockedReason] = useState('');
@@ -226,7 +224,7 @@ export default function TaskItem({ task, recordLabel = taskCardLabel(task), agen
         />
         <div className="flex-1 min-w-0">
           <TaskItemStatusNotices
-            task={task} agent={agent} onRefresh={onRefresh} finalizing={finalizing}
+            task={task} agent={agent}
             retryCleanupActive={retryCleanupActive} unconfirmed={unconfirmed}
             retryIdentity={retryIdentity} retryIdentityLoading={retryIdentityLoading}
             waiting={waiting} statusProtected={statusProtected} protectedReason={protectedReason}

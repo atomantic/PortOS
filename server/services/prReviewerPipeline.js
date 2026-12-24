@@ -33,7 +33,7 @@ import {
   processTaskOutput as processIssueWatcherOutput,
 } from './issueWatcher.js';
 import { persistState, readState } from './issueWatcher/state.js';
-import { handlePreflightDisposition, HEAD_SHA_RE, queueSweepContinuation, securityScanRejections } from './prReviewer/scanDisposition.js';
+import { handlePreflightDisposition, HEAD_SHA_RE, notePassedPullRequest, queueSweepContinuation, securityScanRejections } from './prReviewer/scanDisposition.js';
 export { buildSecurityScanPipelineOutput } from './prReviewer/scanDisposition.js';
 
 const RETRYABLE_GUARD_FAILURES = new Set(['security-guard-timeout', 'security-guard-process-failed']);
@@ -214,8 +214,9 @@ async function filterEligibilityRejections(app, target, contentMatches) {
   return target.prs.filter(pr => !held.has(pr.number));
 }
 
+/** The one-request targets this run may screen, in order. A run reviews the first one it can read. */
 async function selectTargetPrs({ app, metadata, targetPullRequest, allowPatchFeedback, step, security }) {
-  const { listExternalOpenPullRequests, eligibilityRejectionContentMatches, securityScanFingerprint } = security;
+  const { listExternalOpenPullRequests, eligibilityRejectionContentMatches } = security;
   await step('list-prs', targetPullRequest ? { detail: `Scoped to pull request #${targetPullRequest}` } : undefined);
   const operatorTargeted = Boolean(targetPullRequest && allowPatchFeedback);
   let target = await listExternalOpenPullRequests(app, { deferDependabot: !operatorTargeted });
@@ -250,50 +251,51 @@ async function selectTargetPrs({ app, metadata, targetPullRequest, allowPatchFee
     }
     // The maintainer explicitly targeted this PR. Preserve the existing
     // server-stamped assignment waiver, bound to the screened input.
-    target = {
+    metadata.targetPullRequest = targetPullRequest;
+    return { targets: [{
       ...target,
       prs: scoped.map((pr) => ({ ...pr, eligibilityFacts: { ...normalizeEligibilityFacts(pr.eligibilityFacts), maintainerTargeted: true } })),
-    };
-    metadata.targetPullRequest = targetPullRequest;
-  } else {
-    // Process one PR per sweep so local reasoning models stay within a fast
-    // prompt/output budget and each PR lands independently without blocking
-    // behind or sharing a batch verdict with unrelated PRs.
-    const unhandled = target.prs.filter((pr) => !isSweepPullRequestAlreadyHandled(app, target.repoFullName, pr));
-    if (unhandled.length === 0) {
-      const reason = 'no-unreviewed-external-prs';
-      emitLog('info', `Skipping pr-reviewer for ${app.name}: ${reason}`, { appId: app.id, analysisType: 'pr-reviewer' });
-      return { skipped: true, reason };
-    }
-    const activePrs = await activePrReviewerPullRequestNumbers(app.id);
-    if (activePrs.unavailable) {
-      const reason = 'security-scan-task-state-unavailable';
-      emitLog('warn', `Skipping pr-reviewer for ${app.name}: ${reason}`, { appId: app.id, analysisType: 'pr-reviewer' });
-      return { skipped: true, reason };
-    }
-    const unclaimed = unhandled
-      .filter((pr) => !activePrs.numbers.has(pr.number))
-      .sort((a, b) => a.number - b.number);
-    if (unclaimed.length === 0) {
-      emitLog('info', `Skipping pr-reviewer for ${app.name}: security-scan-report-pending`, { appId: app.id, analysisType: 'pr-reviewer' });
-      return { skipped: true, reason: 'security-scan-report-pending' };
-    }
-    const [selected] = unclaimed;
-    target = { ...target, prs: [selected] };
-    metadata.pipeline = {
-      ...metadata.pipeline,
-      sweepPullRequest: selected.number,
-      sweepContinue: unclaimed.length > 1,
-    };
+    }] };
   }
-  await step('list-prs', {
-    status: 'done',
-    detail: metadata.targetPullRequest || metadata.pipeline?.sweepPullRequest
-      ? `Scoped to pull request #${metadata.targetPullRequest || metadata.pipeline.sweepPullRequest}`
-      : `${target.prs.length} reviewable pull request${target.prs.length === 1 ? '' : 's'}`,
-  });
+  const unhandled = target.prs.filter((pr) => !isSweepPullRequestAlreadyHandled(app, target.repoFullName, pr));
+  if (unhandled.length === 0) {
+    const reason = 'no-unreviewed-external-prs';
+    emitLog('info', `Skipping pr-reviewer for ${app.name}: ${reason}`, { appId: app.id, analysisType: 'pr-reviewer' });
+    return { skipped: true, reason };
+  }
+  const activePrs = await activePrReviewerPullRequestNumbers(app.id);
+  if (activePrs.unavailable) {
+    const reason = 'security-scan-task-state-unavailable';
+    emitLog('warn', `Skipping pr-reviewer for ${app.name}: ${reason}`, { appId: app.id, analysisType: 'pr-reviewer' });
+    return { skipped: true, reason };
+  }
+  const unclaimed = unhandled
+    .filter((pr) => !activePrs.numbers.has(pr.number))
+    .sort((a, b) => a.number - b.number);
+  if (unclaimed.length === 0) {
+    emitLog('info', `Skipping pr-reviewer for ${app.name}: security-scan-report-pending`, { appId: app.id, analysisType: 'pr-reviewer' });
+    return { skipped: true, reason: 'security-scan-report-pending' };
+  }
+  return { targets: unclaimed.map((pr) => ({ ...target, prs: [pr] })) };
+}
+
+/**
+ * Scope the run to one target, unless a task already carries its scan. A sweep
+ * reviews one PR per run so local reasoning models stay within a fast
+ * prompt/output budget and each PR lands independently, without sharing a batch
+ * verdict with unrelated PRs. `passed` numbers the ones it already went past.
+ */
+async function scopeRunToTarget({ app, metadata, target, hasLater, passed, step, security }) {
+  const [{ number }] = target.prs;
+  if (!metadata.targetPullRequest) {
+    metadata.pipeline = { ...metadata.pipeline, sweepPullRequest: number, sweepContinue: hasLater };
+  }
+  const passedNote = [['Could not read', passed.unreadable], ['Screening uncertain for', passed.uncertain]]
+    .map(([label, numbers]) => (numbers.length ? `. ${label} #${numbers.join(', #')}` : ''))
+    .join('');
+  await step('list-prs', { status: 'done', detail: `Scoped to pull request #${number}${passedNote}` });
   await step('in-flight');
-  const scanKey = securityScanFingerprint(target);
+  const scanKey = security.securityScanFingerprint(target);
   const active = await findActiveSecurityScanTask(app.id, scanKey);
   if (active.unavailable) {
     const reason = 'security-scan-task-state-unavailable';
@@ -304,7 +306,7 @@ async function selectTargetPrs({ app, metadata, targetPullRequest, allowPatchFee
     emitLog('info', `Skipping pr-reviewer for ${app.name}: security-scan-report-pending`, { appId: app.id, analysisType: 'pr-reviewer', taskId: active.task.id });
     return { skipped: true, reason: 'security-scan-report-pending', task: active.task };
   }
-  return { target, scanKey };
+  return { scanKey };
 }
 
 async function runAbuseGuardWithRetry({ app, target, securityStage, allowPatchFeedback, targetPullRequest, step, security }) {
@@ -359,11 +361,29 @@ export async function runPrReviewerSecurityPreflight(taskType, app, metadata, ta
   const security = await import('./prReviewerSecurity.js');
   const selected = await selectTargetPrs({ app, metadata, targetPullRequest, allowPatchFeedback, step, security });
   if (selected.skipped) return selected;
-  const { target, scanKey } = selected;
-  const scan = await runAbuseGuardWithRetry({ app, target, securityStage, allowPatchFeedback, targetPullRequest, step, security });
-  return handlePreflightDisposition({
-    app, metadata, target, targetPullRequest, allowPatchFeedback, scanKey, scan, stages, securityStage, nextStage, step,
-  });
+  const passed = { unreadable: [], uncertain: [] };
+  for (const [index, target] of selected.targets.entries()) {
+    const hasLater = index < selected.targets.length - 1;
+    const scoped = await scopeRunToTarget({ app, metadata, target, hasLater, passed, step, security });
+    if (scoped.skipped) return scoped;
+    const scan = await runAbuseGuardWithRetry({ app, target, securityStage, allowPatchFeedback, targetPullRequest, step, security });
+    // An uncertain verdict is about this request's content, so it says nothing about the next one.
+    // Neither kind is recorded as reviewed: the next run tries it again.
+    const uncertain = scan.code === 'security-model-uncertain';
+    if ((scan.unreadable || uncertain) && !targetPullRequest) {
+      await notePassedPullRequest({ app, target, scan });
+      const [{ number }] = target.prs;
+      passed[uncertain ? 'uncertain' : 'unreadable'].push(number);
+      if (hasLater) {
+        const cause = uncertain ? `The security screening of pull request #${number} was uncertain.` : scan.message;
+        emitLog('warn', `${cause} Going on with the next one.`, { appId: app.id, analysisType: taskType });
+        continue;
+      }
+    }
+    return handlePreflightDisposition({
+      app, metadata, target, targetPullRequest, allowPatchFeedback, scanKey: scoped.scanKey, scan, stages, securityStage, nextStage, step,
+    });
+  }
 }
 
 function normalizedExpectedPullRequests(task) {

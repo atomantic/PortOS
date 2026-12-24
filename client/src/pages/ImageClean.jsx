@@ -4,6 +4,7 @@ import { Link } from '../lib/router/index.js';
 import { Eraser, Upload, Download, ShieldCheck, Sparkles, Brush, Square, Undo2, X, Cpu, Zap, Save } from '../components/icons';
 import toast from '../components/ui/Toast';
 import FilePickerButton from '../components/ui/FilePickerButton';
+import JobProgress from '../components/ui/JobProgress.jsx';
 import { IMAGE_ACCEPT } from '../lib/fileUpload';
 import BrailleSpinner from '../components/BrailleSpinner';
 import IgnoreZonePainter from '../components/media/IgnoreZonePainter';
@@ -709,11 +710,8 @@ export default function ImageClean() {
               </div>
               <div className="p-4 flex items-center justify-center bg-port-bg/50 min-h-[200px]">
                 {busy && gpuJobId && (
-                  <BrailleSpinner text={
-                    jobProgress.status === 'queued' ? 'Queued (GPU)'
-                      : jobProgress.status === 'running' ? `Rendering${typeof jobProgress.progress === 'number' && jobProgress.progress > 0 ? ` ${Math.round(jobProgress.progress * 100)}%` : ''}`
-                      : 'Cleaning'
-                  } />
+                  <JobProgress className="text-port-accent" label={{ queued: 'Queued (GPU)', running: 'Rendering' }[jobProgress.status] ?? 'Cleaning'}
+                    percent={jobProgress.status === 'running' && jobProgress.progress > 0 ? jobProgress.progress * 100 : null} barLabel="Render progress" />
                 )}
                 {busy && !gpuJobId && <BrailleSpinner text="Cleaning" />}
                 {!busy && result && (

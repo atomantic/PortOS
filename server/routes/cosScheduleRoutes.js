@@ -11,7 +11,6 @@ import {
   heldCheckoutRetireBodySchema,
   scheduleTaskSettingsSchema,
   maintenanceRunStartSchema,
-  maintenanceStepUpdateSchema,
   maintenanceRunArchiveSchema,
 } from '../lib/cos/cosValidation.js';
 import * as taskSchedule from '../services/taskSchedule.js';
@@ -22,7 +21,7 @@ import { requestHasHostControl } from '../lib/requestOrigin.js';
 import { assertHostControl } from '../services/authGate.js';
 import { autopilotStandingGrantSchema } from '../lib/musicVideo/routeValidation/autopilot.js';
 import { validateRequest } from '../lib/validateRequest.js';
-import { setMaintenanceRunArchived, updateMaintenanceStep, listMaintenanceRuns, resumeMaintenanceRun, startMaintenanceRun, stopMaintenanceRun } from '../services/maintenanceRun.js';
+import { setMaintenanceRunArchived, listMaintenanceRuns, startMaintenanceRun, stopMaintenanceRun } from '../services/maintenanceRun.js';
 
 const router = Router();
 
@@ -177,13 +176,6 @@ router.post('/schedule/maintenance-runs', asyncHandler(async (req, res) => {
   res.status(201).json(await startMaintenanceRun(body));
 }));
 
-router.patch('/schedule/maintenance-runs/:id/steps/:stepId', asyncHandler(async (req, res) => {
-  const body = validateRequest(maintenanceStepUpdateSchema, req.body || {});
-  const run = await updateMaintenanceStep(req.params.id, req.params.stepId, body);
-  if (!run) throw new ServerError('Maintenance run or stage not found', { status: 404 });
-  res.json({ run });
-}));
-
 router.patch('/schedule/maintenance-runs/:id/archive', asyncHandler(async (req, res) => {
   const body = validateRequest(maintenanceRunArchiveSchema, req.body || {});
   const run = await setMaintenanceRunArchived(req.params.id, body);
@@ -195,12 +187,6 @@ router.post('/schedule/maintenance-runs/:id/stop', asyncHandler(async (req, res)
   const run = await stopMaintenanceRun(req.params.id);
   if (!run) throw new ServerError('Maintenance run not found', { status: 404, code: 'NOT_FOUND' });
   res.json({ run });
-}));
-
-router.post('/schedule/maintenance-runs/:id/resume', asyncHandler(async (req, res) => {
-  const resumed = await resumeMaintenanceRun(req.params.id);
-  if (!resumed) throw new ServerError('Maintenance run not found', { status: 404, code: 'NOT_FOUND' });
-  res.json(resumed);
 }));
 
 export default router;

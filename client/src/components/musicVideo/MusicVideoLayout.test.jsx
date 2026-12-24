@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import MusicVideoLayout, { STEP_RAIL_COLLAPSED_KEY, stepState } from './MusicVideoLayout.jsx';
 import { MUSIC_VIDEO_PAGES, MUSIC_VIDEO_STAGES } from '../../lib/musicVideoStages.js';
 
@@ -110,7 +110,9 @@ describe('music-video step navigation', () => {
     render(<MusicVideoLayout project={{ id: 'example-project', name: 'Example Project' }} stage="setup"
       onStageChange={() => {}} progress={progressFor('setup')} spend={{ spentUsd: 0 }}
       autopilot={{ label: 'Autonomous run: writing the lyric draft', short: 'Autopilot running', tone: 'muted' }} onOpenSettings={onOpenSettings} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Project settings' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Project actions' }));
+    expect(screen.queryByRole('menuitem', { name: /Autonomous run/ })).toBeNull();
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Project settings' }));
     expect(onOpenSettings).toHaveBeenLastCalledWith('project');
     const autopilot = screen.getByRole('button', { name: /Autonomous run: writing the lyric draft/ });
     // A phone shows the short label so the sticky header stays one row.
@@ -119,25 +121,55 @@ describe('music-video step navigation', () => {
     expect(onOpenSettings).toHaveBeenLastCalledWith('autopilot');
   });
 
+  it('holds rename, settings, the page\'s actions and an idle autopilot in one keyboard-operable menu (#25816)', async () => {
+    const onOpenSettings = vi.fn();
+    const onRename = vi.fn();
+    const onReview = vi.fn();
+    render(<MusicVideoLayout project={{ id: 'example-project', name: 'Example Project', version: 3 }} stage="setup"
+      onStageChange={() => {}} progress={progressFor('setup')} spend={{ spentUsd: 0 }} onOpenSettings={onOpenSettings} onRename={onRename}
+      autopilot={{ label: 'Autopilot', short: 'Autopilot', tone: 'muted' }} headerMenuItems={[{ id: 'review', label: 'Request review', onSelect: onReview }]} />);
+    expect(screen.queryByRole('button', { name: /Autopilot|Rename|Project settings|Request review/ })).toBeNull();
+    const trigger = screen.getByRole('button', { name: 'Project actions' });
+    fireEvent.keyDown(trigger, { key: 'ArrowDown' });
+    await waitFor(() => expect(screen.getByRole('menuitem', { name: 'Rename v3' })).toHaveFocus());
+    expect(screen.getAllByRole('menuitem').map((item) => item.textContent)).toEqual(['Rename v3', 'Project settings', 'Request review', 'Autopilot']);
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Rename v3' }));
+    expect(onRename).toHaveBeenCalledTimes(1);
+    for (const name of ['Request review', 'Autopilot']) {
+      fireEvent.click(trigger);
+      fireEvent.click(screen.getByRole('menuitem', { name }));
+    }
+    expect(onReview).toHaveBeenCalledTimes(1);
+    expect(onOpenSettings).toHaveBeenCalledWith('autopilot');
+  });
+
+  it('draws a finished step as one line and keeps the word and fact on steps that need the director (#25816)', () => {
+    render(<MusicVideoLayout project={{ id: 'example-project', name: 'Example Project' }} stage="board" onStageChange={() => {}}
+      progress={progressFor('board', { setup: 'done', story: 'blocked' })} spend={{ spentUsd: 0 }} notes={{ setup: 'Example song', story: 'One question' }} />);
+    const list = within(rail());
+    // Still read out, not drawn.
+    expect(list.getByText('Done')).toHaveClass('sr-only');
+    expect(list.getByText('Example song')).toHaveClass('sr-only');
+    expect(list.getByText('Needs you')).not.toHaveClass('sr-only');
+    expect(list.getByText('One question')).not.toHaveClass('sr-only');
+  });
+
   it('keeps the project name from a long next action on a phone (#10170)', () => {
     render(<MusicVideoLayout project={{ id: 'example-project', name: 'Example Project Name' }} stage="board"
       onStageChange={() => {}} progress={progressFor('board')} spend={{ spentUsd: 1.2, capUsd: 10 }}
       nextAction={{ id: 'review-production', kind: 'goto', label: 'Review timed storyboard', shortLabel: 'Board' }}
       onNextAction={() => {}} />);
-    const name = screen.getByRole('heading', { level: 2, name: 'Example Project Name' });
-    expect(name).toHaveClass('truncate');
-    expect(name.parentElement).toHaveClass('min-w-0');
+    // The picker shows the name; the heading is for screen readers, so no action can squeeze it.
+    expect(screen.getByRole('heading', { level: 2, name: 'Example Project Name' })).toHaveClass('sr-only');
     const action = screen.getByRole('button', { name: 'Review timed storyboard' });
     expect(action.querySelector('.sm\\:hidden')).toHaveTextContent('Board');
   });
 
-  it('keeps settings beside the title and lets the next action carry the status', () => {
+  it('lets the next action carry the status', () => {
     render(<MusicVideoLayout project={{ id: 'example-project', name: 'Example Project' }} stage="board"
-      onStageChange={() => {}} progress={progressFor('board')} spend={{ spentUsd: 0 }} onOpenSettings={() => {}}
+      onStageChange={() => {}} progress={progressFor('board')} spend={{ spentUsd: 0 }}
       status={{ headline: 'Step 3 of 7: Storyboard needs you', tone: 'warn', needsYouStage: 'board' }}
       nextAction={{ id: 'review-production', kind: 'goto', label: 'Review timed storyboard' }} onNextAction={() => {}} />);
-    const title = screen.getByRole('heading', { level: 2, name: 'Example Project' });
-    expect(title.parentElement).toContainElement(screen.getByRole('button', { name: 'Project settings' }));
     expect(screen.getByRole('status', { name: 'Project status' })).toHaveClass('sr-only');
   });
 

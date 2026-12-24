@@ -26,6 +26,7 @@ import {
 } from './characterFramework.js';
 import { characterEvolutionSchema } from './characterEvolutionValidation.js';
 import { filmCueSourceSchema, filmTakeGenerationSchema } from './film/soundtrack/cueGenerationValidation.js';
+import { FOLLOW_PIECES_MAX, canFollowShots } from './film/soundtrack/followShots.js';
 import { FILM_AUDIO_ORIGINS, FILM_TAKES_MAX, trackFilenames } from './film/soundtrack/takes.js';
 import { filmLookSchema } from './film/filmLookValidation.js';
 import { shotFinishingSchema } from './film/shotEffectsValidation.js';
@@ -175,6 +176,8 @@ const baseDraft = z.object({
 
 export const writersRoomDraftSaveSchema = z.object({
   baseDraft,
+  // The writer chose to save although the latest text has not arrived from their other machine (409 DRAFT_TEXT_PENDING).
+  replacePendingText: z.boolean().optional(),
   body: z.string().max(5_000_000), // 5 MB ceiling — well over a long novel in plain text
   // Catalog ingredient ids this draft version references. Optional: when
   // absent the server scans the prose against the work's linked cast and
@@ -183,6 +186,8 @@ export const writersRoomDraftSaveSchema = z.object({
   // balloon the manifest.
   referencedIngredientIds: z.array(z.string().trim().min(1).max(128)).max(500).optional(),
 }).strict();
+
+export const filmVersionChangesQuerySchema = z.object({ since: z.string().min(1).max(100).optional() }).strict();
 
 export const writersRoomSnapshotSchema = z.object({
   baseDraft,
@@ -200,6 +205,16 @@ const dialogueLine = z.object({
   durationSec: z.number().min(0).max(36_000),
 }).strict();
 
+// The part of a full-length sound one shot keeps (followShots.js). `inSec` is below 0 when the source starts inside the shot.
+const followPiece = z.object({
+  shotId: z.string().regex(FILM_SHOT_ID_PATTERN),
+  inSec: z.number().min(-36_000).max(36_000),
+  durationSec: z.number().gt(0).max(36_000),
+  clipStartSec: z.number().min(0).max(36_000),
+  // The take the clip start belongs to; another take leaves the piece where it is.
+  take: z.string().min(1).max(255).optional(),
+}).strict();
+
 // The audio of one take: the one a track plays, or an alternative it keeps (#25167).
 const soundtrackAudio = {
   filename: z.string().max(255).refine(isSafeMusicFilename, 'Invalid audio filename'),
@@ -212,6 +227,11 @@ const soundtrackAudio = {
   lines: z.array(dialogueLine).max(600).optional(),
   runwayCue: filmCueSourceSchema.optional(),
   generation: filmTakeGenerationSchema.optional(),
+  // Without `pieces` the save reads them from the draft's saved shots.
+  followShots: z.object({
+    pieces: z.array(followPiece).max(FOLLOW_PIECES_MAX)
+      .refine((pieces) => new Set(pieces.map((piece) => piece.shotId)).size === pieces.length, 'Each shot keeps one piece').optional(),
+  }).strict().optional(),
 };
 
 const soundtrackTrack = z.object({
@@ -261,6 +281,9 @@ export const writersRoomSoundtrackSchema = z.object({
     if (tracks.some(track => track.runwayCue && (!track.id || !track.anchorShotId || !['score', 'effects'].includes(track.role)))) {
       ctx.addIssue({ code: 'custom', message: 'Generated audio must be a shot-anchored score or effects cue' });
     }
+    if (tracks.some((track) => !canFollowShots(track) && [track, ...(track.takes ?? [])].some((audio) => audio.followShots))) {
+      ctx.addIssue({ code: 'custom', message: 'Only a score or effects track without an anchor shot can follow shots' });
+    }
     if (roles.includes('master') && (roles.includes('score') || roles.includes('effects'))) {
       ctx.addIssue({ code: 'custom', message: 'A master track replaces the score and effects tracks' });
     }
@@ -302,6 +325,8 @@ export const writersRoomFilmStillsSchema = z.object({
   shotIds: z.array(z.string().regex(FILM_SHOT_ID_PATTERN)).min(1).max(500).optional(),
   mode: z.enum(IMAGE_GEN_MODES).nullable().optional(),
   model: z.string().trim().min(1).max(128).nullable().optional(),
+  // false leaves the owner's house rules out of these stills (#25770).
+  houseRules: z.boolean().optional(),
 }).strict();
 
 // Film clips batch (#24730): the saved draft the dialog read, the renderer lane and model the director
@@ -317,6 +342,8 @@ export const writersRoomFilmClipsSchema = z.object({
   fromShot: z.string().regex(FILM_SHOT_ID_PATTERN).optional(),
   toShot: z.string().regex(FILM_SHOT_ID_PATTERN).optional(),
   acceptUnpriced: z.boolean().default(false),
+  // false leaves the owner's house rules out of these clips (#25770).
+  houseRules: z.boolean().optional(),
   // The finishing the dialog previewed: a shot's speed and start offset set the length it was priced at.
   expectedFinishingRevision: z.string().max(128).nullable().optional(),
 }).strict();

@@ -208,11 +208,12 @@ describe('nav contract — generated section child navigation', () => {
     ]);
   });
 
-  it('groups every Settings tab into the four design sections', () => {
+  it('groups every Settings tab into the five design sections', () => {
     expect(getSectionNavGroups('Settings').map(({ label, tabs }) => [label, tabs.map((tab) => tab.label)])).toEqual([
       ['Access', ['API Access', 'Credentials', 'Security', 'Sharing']],
       ['Agents', ['AI Assignments', 'Autofixer', 'Orchestration Profiles', 'Prompts']],
       ['Integrations', ['MortalLoom', 'Telegram', 'Voice']],
+      ['Media', ['House Rules']],
       ['System', ['Backup', 'Database', 'Features', 'General', 'Software']],
     ]);
     expect(getSectionNavTabs('Settings').every((tab) => tab.navGroup)).toBe(true);

@@ -239,16 +239,19 @@ export default function SceneFrameColumn({
   const lastNote = slotTakeNote(scene, start ? 'start' : 'end');
   const [noteSwitch, setNoteSwitch] = useState(true);
   const noteOn = noteSwitch || !lastNote;
-  const noteOption = noteOn ? {} : { takeNote: false };
+  const [rulesOn, setRulesOn] = useState(true);
+  const switches = { ...(noteOn ? {} : { takeNote: false }), ...(rulesOn ? {} : { houseRules: false }) };
 
   const render = () => {
     if (blocked) return;
-    onGenerate?.(scene, { referenceImageId, ...noteOption, ...(renderTarget ? { imageTarget: renderTarget } : {}) });
+    onGenerate?.(scene, { referenceImageId, ...switches, ...(renderTarget ? { imageTarget: renderTarget } : {}) });
+    setRulesOn(true);
     if (oneTake) setTakeModel(null);
   };
   const rerender = () => {
     if (blocked) return;
-    onGenerate?.(scene, { referenceImageId, replaceSelection: true, ...noteOption, ...(imageTarget ? { imageTarget } : {}) });
+    onGenerate?.(scene, { referenceImageId, replaceSelection: true, ...switches, ...(imageTarget ? { imageTarget } : {}) });
+    setRulesOn(true);
   };
 
   return (
@@ -258,7 +261,8 @@ export default function SceneFrameColumn({
         scene={scene} onEditLocal={onEditLocal} onSave={onSave}
         onDraftChange={start ? undefined : (text) => setEndTyped(text === null ? null : text.trim() !== '')} />
       {/* What the frame sends: its prompt plus every addition, as chips. */}
-      {project && <SceneFramePromptPreview project={project} scene={scene} castMedia={castMedia} greybox={greybox} slot={which} referenceImageId={referenceImageId} takeNote={noteOn} enabled={shown} imageTarget={renderTarget} />}
+      {project && <SceneFramePromptPreview project={project} scene={scene} castMedia={castMedia} greybox={greybox} slot={which} referenceImageId={referenceImageId} takeNote={noteOn}
+        houseRules={{ on: rulesOn, onChange: setRulesOn }} enabled={shown} imageTarget={renderTarget} />}
       {project && <SceneFrameReferenceLimitNotice project={project} scene={scene} castMedia={castMedia} greybox={greybox} sourceImageId={referenceImageId} />}
       <FrameRenderActions start={start} endFrames={endFrames} which={which} sourceWindow={sourceWindow} needsPrompt={needsPrompt}
         imageId={imageId} reference={reference} refChoices={refChoices} setRefs={setRefs} blocked={blocked} generating={generating} render={render} rerender={rerender}

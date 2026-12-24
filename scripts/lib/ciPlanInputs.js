@@ -12,7 +12,6 @@ import { existsSync, readFileSync } from 'fs';
 import { join, posix } from 'path';
 import { escapeRegExp } from '../../server/lib/textUtils.js';
 import { MODULE_SOURCE_RE, createModuleGraph } from './moduleGraph.js';
-import { resolveDbTestFiles } from './dbTestFiles.js';
 import {
   clientBrowserSuiteReach, clientRunnerTestPredicate, isClientBrowserSuite,
   measureRepoImportReach, serverRunnerTestPredicate,
@@ -267,18 +266,6 @@ const collectSharedDependenciesPerTest = (graph, tests, isShared) => {
   return Object.fromEntries(tests.map((test) => [test, inconclusive.has(test) ? null : sharedFor.get(test)]));
 };
 
-// Union of the suites' own closures, each pruned at what that suite mocks out
-// (#17896); null when any one of them is uncertain.
-const collectSuiteDependencies = (graph, suites) => {
-  const members = new Set();
-  for (const suite of suites) {
-    const closure = graph.suiteClosure(suite);
-    if (closure === null) return null;
-    closure.forEach((file) => members.add(file));
-  }
-  return [...members].sort();
-};
-
 // Workspace filters for `importEdges(graph, filter)` so server reach skips
 // `client/` and client reach skips non-shared `server/` subtrees and
 // `scripts/migrations/` (#21766). Module-level references keep `importEdges`
@@ -315,8 +302,8 @@ const isEarlyExitDiff = (changed, { forceFull, dependencyChanges }) => {
  * against it. A diff that git cannot produce leaves `gatedChangedFiles` null,
  * which runs every gated job.
  *
- * `ciTier: 'pr'` skips the walks a pull request's plan never reads: the database
- * and browser suites' closures, and the reach of sources it does not trace.
+ * `ciTier: 'pr'` skips the walks a pull request's plan never reads: the browser
+ * suites' closures, and the reach of sources it does not trace.
  */
 export function collectPlanInputs({ baseSha, forceFull = false, changedFiles, gatedBaseSha, ciTier = null, cwd = process.cwd(), onModuleGraph = null }) {
   const hasChangedFilesOverride = changedFiles !== undefined;
@@ -368,7 +355,6 @@ export function collectPlanInputs({ baseSha, forceFull = false, changedFiles, ga
   let pathContractTests = {};
   let clientDependencies = [];
   let clientTestDependencies = {};
-  let dbDependencies = [];
   let dbLiveRestoreInputs = [];
   let deletingSources = [];
   let browserDependencies = {};
@@ -377,7 +363,7 @@ export function collectPlanInputs({ baseSha, forceFull = false, changedFiles, ga
   let clientBrowserReach = null;
 
   if (!earlyExit) {
-    // Every changed executable, non-test source — not only python scripts — gets
+    // Every changed executable, non-test source — not only files known by name — gets
     // a basename lookup: looking up tracked test files that name its filename finds
     // the text-reading contract tests (mirror parity, navManifest.js's 20+ client
     // reads) that no import edge or feature-directory match can reach. Basename
@@ -412,14 +398,10 @@ export function collectPlanInputs({ baseSha, forceFull = false, changedFiles, ga
       deletingSources = relatedServerSources.filter((path) => existsSync(join(cwd, path))
         && DELETION_RE.test(readFileSync(join(cwd, path), 'utf8')));
     }
-    const plansSuiteClosures = hasRelatedServerSource && ciTier !== 'pr';
-    dbDependencies = plansSuiteClosures
-      ? collectSuiteDependencies(graph, resolveDbTestFiles(dependencyFiles))
-      : [];
     dbLiveRestoreInputs = hasRelatedServerSource
       ? graph.suiteClosure('server/services/backupDatabaseDump.restore.live.test.js')
       : [];
-    browserDependencies = plansSuiteClosures
+    browserDependencies = hasRelatedServerSource && ciTier !== 'pr'
       ? Object.fromEntries(browserSuitesIn(presentFiles).map((suite) => [suite,
         graph.suiteClosure(suite)]))
       : {};
@@ -477,7 +459,7 @@ export function collectPlanInputs({ baseSha, forceFull = false, changedFiles, ga
   if (onModuleGraph && moduleGraph) onModuleGraph(moduleGraph);
 
   return { changedFiles: collectedChangedFiles, trackedFiles: presentFiles, pathContractTests,
-    clientDependencies, clientTestDependencies, dbDependencies, dbLiveRestoreInputs, deletingSources, browserDependencies, dependencyChanges,
+    clientDependencies, clientTestDependencies, dbLiveRestoreInputs, deletingSources, browserDependencies, dependencyChanges,
     linuxContainmentInputs, supercolliderLiveInputs, dockerContainmentLiveInputs, serverReach, clientReach, clientBrowserReach,
     gatedChangedFiles, gatedDependencyChanges };
 }

@@ -19,6 +19,7 @@ import {
   SHOT_MOVES, SHOT_MOVE_HINTS, SHOT_MOVE_LABELS,
   SHOT_TYPES, SHOT_TYPE_HINTS, SHOT_TYPE_LABELS,
 } from '../../lib/shotGrammar';
+import useBaselineDraft from '../../hooks/useBaselineDraft';
 import CommitField from './CommitField';
 import ShotDiagramPicker from './ShotDiagramPicker';
 import MoodBoardPinPicker from './MoodBoardPinPicker';
@@ -164,19 +165,21 @@ function ShotTab({ board, found, panelNumber, sketchNonce, busy, handlers, timin
   const sendLabel = board.source?.kind === 'fableloom' && panel.sourceSceneId ? 'Use as scene art'
     : board.source?.kind === 'pipeline' && panel.sourceShotId ? 'Use as shot art' : null;
   const fieldId = (name) => `panel-${panel.id}-${name}`;
-  const [secondsDraft, setSecondsDraft] = useState(panel.seconds ?? '');
-  useEffect(() => { setSecondsDraft(panel.seconds ?? ''); }, [panel.seconds]);
+  const savedSeconds = { seconds: panel.seconds ?? '' };
+  const { draft: secondsForm, setDraft: setSecondsForm, save: saveSeconds } = useBaselineDraft(savedSeconds);
 
   const secondsDirtyRef = useRef(false);
   const commitSeconds = () => {
     secondsDirtyRef.current = false;
-    const raw = String(secondsDraft).trim();
+    const raw = String(secondsForm.seconds).trim();
     const next = raw === '' ? null : Number(raw);
     if (next !== null && (!Number.isFinite(next) || next <= 0 || next > STORYBOARD_LIMITS.panelSecondsMax)) {
-      setSecondsDraft(panel.seconds ?? '');
+      setSecondsForm(savedSeconds);
       return;
     }
-    if (next !== panel.seconds) handlers.onPatch({ seconds: next });
+    if (next === panel.seconds) { setSecondsForm(savedSeconds); return; }
+    // Holds the entry until the server answers, so the old value never flashes back.
+    saveSeconds(async () => (await handlers.onPatch({ seconds: next }) ? { seconds: next ?? '' } : null));
   };
   // Escape, a tab switch or a panel step unmounts the input before onBlur runs;
   // flush an edit that has not been committed yet.
@@ -233,7 +236,7 @@ function ShotTab({ board, found, panelNumber, sketchNonce, busy, handlers, timin
           <div>
             <label htmlFor={fieldId('seconds')} className={labelClass}>Seconds (estimate)</label>
             <input id={fieldId('seconds')} type="number" inputMode="decimal" min="0.01" step="0.01" max={STORYBOARD_LIMITS.panelSecondsMax}
-              value={secondsDraft} onChange={(event) => { secondsDirtyRef.current = true; setSecondsDraft(event.target.value); }} onBlur={commitSeconds}
+              value={secondsForm.seconds} onChange={(event) => { secondsDirtyRef.current = true; setSecondsForm({ seconds: event.target.value }); }} onBlur={commitSeconds}
               onKeyDown={(event) => { if (event.key === 'Enter') event.currentTarget.blur(); }}
               className="w-full max-w-[10rem] min-h-[44px] bg-port-bg border border-port-border rounded px-2 text-sm text-white tabular-nums" />
           </div>

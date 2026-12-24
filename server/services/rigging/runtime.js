@@ -32,9 +32,16 @@ export const RIGGING_RUNTIME = Object.freeze({
 export const RIGGING_MODULE_REQUIREMENT = `${RIGGING_RUNTIME.module}==${RIGGING_RUNTIME.moduleVersion}`;
 
 /**
- * The one command that provisions the env, printed verbatim in Settings so the UI remedy cannot drift.
+ * The reviewed provisioning script, repo-relative. PortOS runs it itself from Settings ›
+ * Features (`runtimeInstall.js`); nobody has to copy it into a terminal.
  */
-export const RIGGING_INSTALL_COMMAND = 'python3 scripts/ml/setup-rigging.py';
+export const RIGGING_SETUP_SCRIPT = 'scripts/ml/setup-rigging.py';
+
+/** The private prefix `setup-rigging.py` reserves with an exclusive mkdir. */
+export const riggingOwnedPrefix = (home = homedir()) => join(home, '.portos', 'envs', RIGGING_RUNTIME.condaEnv);
+
+/** The provenance marker `setup-rigging.py` writes right after reserving the prefix (kept beside it, not in it). */
+export const riggingOwnershipMarker = (home = homedir()) => join(home, '.portos', 'envs', `.${RIGGING_RUNTIME.condaEnv}.portos-owned`);
 
 /**
  * Can this host run the rigging runtime? macOS on Apple Silicon and Linux; not Intel Mac or
@@ -56,7 +63,7 @@ export function isRiggingPlatformSupported({ platform = process.platform, arch, 
  * @returns {string|null}
  */
 export function resolveRiggingPython({ exists = existsSync, env, home = homedir() } = {}) {
-  const reviewed = join(home, '.portos', 'envs', RIGGING_RUNTIME.condaEnv, 'bin', 'python');
+  const reviewed = join(riggingOwnedPrefix(home), 'bin', 'python');
   if (exists(reviewed)) return reviewed;
   return resolveCondaEnvPython(RIGGING_RUNTIME.condaEnv, { exists, env });
 }

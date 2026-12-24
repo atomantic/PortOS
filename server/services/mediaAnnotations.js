@@ -21,7 +21,6 @@ export const ERR_VALIDATION = 'VALIDATION_ERROR';
 
 const DEFAULT_STATE = { annotations: {} };
 const queueWrite = createFileWriteQueue();
-export const withLiveRestore = (restore) => queueWrite(() => restore());
 
 export { isValidKey };
 
@@ -98,10 +97,11 @@ async function readAnnotations({ kind, keys } = {}) {
   // don't have a real local identity, otherwise we'd just rename the phantom.
   const healUnknownAuthor = localInstanceId && localInstanceId !== UNKNOWN_INSTANCE_ID;
   const out = {};
-  const kindPrefix = kind && `${kind}:`;
+  // `kind` is one kind or a list of them.
+  const kindPrefixes = kind ? [kind].flat().map(k => `${k}:`) : null;
   const selectedKeys = keys ? new Set(keys) : Object.keys(annotations);
   for (const key of selectedKeys) {
-    if (!isValidKey(key) || (kindPrefix && !key.startsWith(kindPrefix)) || !Object.hasOwn(annotations, key)) continue;
+    if (!isValidKey(key) || (kindPrefixes && !kindPrefixes.some(prefix => key.startsWith(prefix))) || !Object.hasOwn(annotations, key)) continue;
     const lifted = liftLegacyEntry(annotations[key], liftCtx);
     if (!lifted || !lifted.authors || typeof lifted.authors !== 'object') continue;
     const authors = {};
@@ -145,6 +145,17 @@ export async function listAnnotations(filters) {
     out[key] = projectForLocal(authors, localInstanceId);
   }
   return out;
+}
+
+/**
+ * Refs of one kind that this machine's user rated `rating`, for a list that filters by rating
+ * on the server. Another machine's rating stays its own, as in the gallery filters.
+ */
+export async function listRatedRefs(kind, rating) {
+  const prefix = `${kind}:`;
+  return Object.entries(await listAnnotations({ kind }))
+    .filter(([, entry]) => entry.own?.rating === rating)
+    .map(([key]) => key.slice(prefix.length));
 }
 
 /** Used by sharing/annotationsSync.js to project just the local-author entries for export. */

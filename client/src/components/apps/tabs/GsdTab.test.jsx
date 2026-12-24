@@ -79,6 +79,16 @@ describe('GsdTab read failures', () => {
     expect(screen.getByText('Phase cards')).toBeInTheDocument();
   });
 
+  it('keeps the project, and with it any open document editor, on screen during a refresh', async () => {
+    renderTab();
+    const cards = await screen.findByText('Phase cards');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Project header refresh' }));
+    expect(cards).toBeInTheDocument();
+    await waitFor(() => expect(api.getGsdProject).toHaveBeenCalledTimes(2));
+    expect(cards).toBeInTheDocument();
+  });
+
   it('shows the setup guide for a repo that has no GSD project', async () => {
     api.getAppDocuments.mockResolvedValue(UNMAPPED);
     renderTab();

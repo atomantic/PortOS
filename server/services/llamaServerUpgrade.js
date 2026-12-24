@@ -5,7 +5,7 @@ import { PORTS } from '../lib/ports.js';
 import { getLlamaServerInstallPlan, resolveLlamaServerBinary, updateLlamaServerPackage, upgradePreflight } from './llamaServerInstall.js';
 import {
   llamaLaunchState, readLlamaServerLaunch, startLlamaServerUnlocked, stopLlamaServerUnlocked,
-  waitForLlamaServerReady, waitForPortRelease, clearSleepIdleSupport,
+  waitForLlamaServerReady, waitForPortRelease, clearLlamaHelpTexts,
 } from './llamaServerLifecycle.js';
 import { acquireSoftwareJob } from './softwareJobLock.js';
 
@@ -107,7 +107,7 @@ async function upgradeLlamaServerWithLease(plan, onProgress) {
 
   // A new binary may gain support for a cached compatibility flag such as
   // --sleep-idle-seconds. Re-probe it before the preserved launch line returns.
-  clearSleepIdleSupport();
+  clearLlamaHelpTexts();
 
   if (managedConfig) {
     onProgress({ event: 'progress', message: 'Restarting llama-server with its previous settings…' });

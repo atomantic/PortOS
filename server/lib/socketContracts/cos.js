@@ -91,8 +91,8 @@ export const COS_SOCKET_CONTRACTS = {
   },
   'cos:scheduler:changed': {
     direction: 'server-to-client',
-    summary: 'Invalidate upcoming tasks after scheduler registration, cancellation or execution.',
-    payloadSchema: { type: 'object', properties: {}, additionalProperties: false },
+    summary: 'Invalidate upcoming tasks after scheduler registration, cancellation or execution. `id` names the scheduled event.',
+    payloadSchema: { type: 'object', properties: { id: { type: 'string' } }, additionalProperties: false },
   },
   'cos:storage:changed': {
     direction: 'server-to-client',
@@ -292,6 +292,14 @@ export const COS_SOCKET_CONTRACTS = {
     payloadSchema: {
       type: 'object', required: ['metrics', 'issues'],
       properties: { metrics: { type: 'object' }, issues: { type: 'array', items: { type: 'object' } } },
+    },
+  },
+  'cos:space-recovery:changed': {
+    direction: 'server-to-client',
+    summary: 'The free-space level or the list of recoverable storage changed; reread space recovery.',
+    payloadSchema: {
+      type: 'object', required: ['level'],
+      properties: { level: { type: ['string', 'null'], enum: ['ok', 'low', 'critical', null] } },
     },
   },
   'cos:feature-agent:status': {

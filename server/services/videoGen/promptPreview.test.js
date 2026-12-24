@@ -54,6 +54,19 @@ describe('previewVideoPrompt', () => {
     expect(resolveGalleryImage).not.toHaveBeenCalled();
   });
 
+  it('lists the text a long Grok video adds after its first clip and shows the prompt of every clip', async () => {
+    const request = { backend: 'grok', prompt, promptAdditions: [style], previewUploads: ['sourceImage'] };
+    const oneClip = await previewVideoPrompt({ ...request, grokDuration: 15 });
+    const { segmentPrompts, ...long } = await previewVideoPrompt({ ...request, grokDuration: 30 });
+    const text = 'Continue from the starting frame, which is the previous clip\'s last frame. Do not reset the scene.';
+
+    expect(oneClip).not.toHaveProperty('segmentPrompts');
+    expect(long).toEqual({
+      ...oneClip, promptAdditions: [...oneClip.promptAdditions, { id: 'continue-clip', label: 'Continue from the previous clip', text }],
+    });
+    expect(segmentPrompts).toEqual([oneClip.sentPrompt, oneClip.sentPrompt.replace(prompt, `${prompt}\n\n${text}`)]);
+  });
+
   it('previews missing Grok gallery assets as storyboard guidance with render-equivalent roles', async () => {
     const result = await previewVideoPrompt({ backend: 'grok', prompt, ...guidance });
     const { record } = grokVideoSentPrompt({

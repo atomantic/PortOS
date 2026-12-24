@@ -1,15 +1,17 @@
 import LimitedTextarea from '../../ui/LimitedTextarea.jsx';
 import { useState } from 'react';
 import CreativeSetupPanel from '../CreativeSetupPanel.jsx';
+import useSwapFocus from '../../../hooks/useSwapFocus.js';
 
 /** Re-read the song style from its Suno link, for a song imported before excluded styles were kept. */
 function SongStyleFromSuno({ onRead, disabled }) {
   const [open, setOpen] = useState(false);
+  const openRef = useSwapFocus(open);
   const [url, setUrl] = useState('');
   const [reading, setReading] = useState(false);
   if (!open) {
     return (
-      <button type="button" disabled={disabled} onClick={() => setOpen(true)}
+      <button ref={openRef} type="button" disabled={disabled} onClick={() => setOpen(true)}
         className="text-xs text-port-accent hover:underline disabled:opacity-50">Read from Suno</button>
     );
   }
@@ -20,7 +22,7 @@ function SongStyleFromSuno({ onRead, disabled }) {
   return (
     <div className="flex min-w-0 basis-full flex-wrap items-center gap-2">
       <label htmlFor="mv-song-style-suno" className="sr-only">Suno song link</label>
-      <input id="mv-song-style-suno" type="url" value={url} onChange={(e) => setUrl(e.target.value)}
+      <input ref={openRef} id="mv-song-style-suno" type="url" value={url} onChange={(e) => setUrl(e.target.value)}
         placeholder="https://suno.com/song/…"
         className="min-w-0 flex-1 rounded border border-port-border bg-port-bg px-2 py-1 text-sm" />
       <button type="button" disabled={disabled || reading || !url.trim()} onClick={read}

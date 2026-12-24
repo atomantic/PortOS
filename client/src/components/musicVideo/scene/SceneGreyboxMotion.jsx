@@ -4,6 +4,7 @@ import { MOTION_GUIDE_FPS, MOTION_GUIDE_MAX_DURATION, MOTION_GUIDE_MIN_DURATION,
 import { sortByLabel } from '../../../lib/sortByLabel.js';
 import useSseJobSlot from '../../../hooks/useSseJobSlot.js';
 import { cancelMusicVideoGreyboxMotion, getMusicVideoGreyboxMotion, musicVideoGreyboxMotionEventsUrl, startMusicVideoGreyboxMotion } from '../../../services/apiMusicVideo.js';
+import JobProgress from '../../ui/JobProgress.jsx';
 
 const GreyboxViewer = lazyWithReload(() => import('../../catalog/GreyboxViewer.jsx'));
 const FIELD = 'min-h-11 max-w-full rounded border border-port-border bg-port-bg px-2 text-xs';
@@ -138,8 +139,8 @@ export default function SceneGreyboxMotion({ project, scene, places, disabled, s
         initialDuration={duration} aspect={aspect} disabled={disabled || job.active} shown={shown}
         onStart={(input) => { setNotice(''); job.start(input); }} />}
       {job.active && <div className="flex flex-wrap items-center gap-2">
-        <span className="text-xs" role="status">{job.stage || 'Preparing motion guide'} · {job.percent}%</span>
-        <button type="button" className={BUTTON} disabled={job.pending || job.stage === 'Filing guide and stills'} onClick={job.cancel}>Cancel motion guide</button>
+        <JobProgress className="text-xs" icon={null} label={job.stage || 'Preparing motion guide'} percent={job.percent} barLabel="Motion guide progress"
+          onCancel={job.cancel} cancelLabel="Cancel motion guide" cancelClassName={BUTTON} cancelDisabled={job.pending || job.stage === 'Filing guide and stills'} />
       </div>}
       {notice && <p className="text-xs" role="status">{notice}</p>}
     </section>

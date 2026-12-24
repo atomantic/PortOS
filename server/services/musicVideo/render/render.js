@@ -34,7 +34,7 @@ import { existsSync } from 'fs';
 import { readdir, unlink } from 'fs/promises';
 import { basename, join } from 'path';
 import { tmpdir } from 'os';
-import { maintenance } from '../../../lib/maintenanceAdmission.js';
+import { isMaintenanceHold, maintenance } from '../../../lib/maintenanceAdmission.js';
 import { PATHS } from '../../../lib/fileUtils.js';
 import { ServerError } from '../../../lib/errorHandler.js';
 import { safeUnder } from '../../../lib/ffmpeg.js';
@@ -49,7 +49,7 @@ import { loadHistory } from '../../videoGen/history.js';
 import { ensureInstanceId } from '../../instanceIdentity.js';
 import { assertProductionApproval, nameShots } from '../productionReview.js';
 import { isMusicVideoRenderCancelPending, isMusicVideoRenderCanceled } from './renderCancellation.js';
-import { listProjects, updateProject, mutateProjectRecord } from '../projects/projects.js';
+import { getProject, listProjects, mutateProjectRecord } from '../projects/projects.js';
 import { requireProject } from '../requireProject.js';
 import { applyProjectPatch } from '../projects/projectsLogic.js';
 import { isLocalRenderMark, settledRender } from './renderSettlement.js';
@@ -382,31 +382,38 @@ export async function recoverStuckMusicVideoRenders() {
   });
   const instanceId = await ensureInstanceId();
   const projects = await listProjects();
-  const stuck = projects.filter((p) => p?.status === 'rendering'
-    && !projectRenders.has(p.id) && isLocalRenderMark(p.renderingOn, instanceId));
+  const interrupted = (p) => p?.status === 'rendering'
+    && !projectRenders.has(p.id) && isLocalRenderMark(p.renderingOn, instanceId);
+  const stuck = projects.filter(interrupted);
   // Filenames the video history references, loaded on first need: a render
   // whose history append landed but whose 'complete' write failed still names
   // its (finished) file — that file is the gallery's, not a partial.
   let finished = null;
   let recovered = 0;
-  const resumes = [];
+  // Resumes an earlier boot demoted but had not started when PortOS stopped again.
+  const resumes = projects.filter((p) => isResumePending(p, instanceId))
+    .map((p) => ({ projectId: p.id, attempt: p.renderResume.attempt }));
   for (const project of stuck) {
     // Re-checked against the FRESHEST record under the write lock: a peer sync
     // landing between the list and this write may have handed the mark to
     // another instance (or finished it), and that render is not ours to demote.
     const outcome = await mutateProjectRecord(project.id, (current) => {
-      const stillStuck = current?.status === 'rendering' && !projectRenders.has(current.id)
-        && isLocalRenderMark(current.renderingOn, instanceId);
-      if (!stillStuck) return { project: current, demoted: false };
+      if (!interrupted(current)) return { project: current, demoted: false };
       const targetStatus = current.renderHistoryId ? 'complete' : 'ready';
-      return { project: applyProjectPatch(current, settledRender(targetStatus)), demoted: true, partial: current.renderPartialFilename, resume: current.renderResume };
+      // The mark stays, owned by this instance, until the resumed render has
+      // started or was refused, so another restart does not lose it.
+      const resume = canResume(current.renderResume) ? { renderingOn: instanceId, renderResume: current.renderResume } : null;
+      return {
+        project: applyProjectPatch(current, { ...settledRender(targetStatus), ...resume }),
+        demoted: true, partial: current.renderPartialFilename, attempt: resume?.renderResume.attempt,
+      };
     }).catch((err) => {
       console.error(`❌ Music Video recovery: project ${project.id.slice(0, 8)} demotion write failed: ${err.message}`);
       return null;
     });
     if (!outcome?.demoted) continue;
     recovered++;
-    if (outcome.resume && (Number(outcome.resume.attempt) || 0) < MAX_RENDER_RESUMES) resumes.push({ projectId: project.id, attempt: (Number(outcome.resume.attempt) || 0) + 1 });
+    if (outcome.attempt !== undefined) resumes.push({ projectId: project.id, attempt: outcome.attempt });
     // Only once the record no longer points at it. The filename came off a
     // (possibly peer-synced) record, so it is only resolved inside videos/.
     const { partial } = outcome;
@@ -423,8 +430,7 @@ export async function recoverStuckMusicVideoRenders() {
     }
   }
   if (stuck.length > 0) console.log(`🎬 Music Video boot recovery: demoted ${recovered}/${stuck.length} stuck render(s)`);
-  const blenderProjectIds = projects.filter((project) => project.composition?.mode === 'blender').map((project) => project.id);
-  if (resumes.length || blenderProjectIds.length) scheduleRenderResumes(resumes, blenderProjectIds);
+  if (resumes.length) scheduleRenderResumes(resumes, instanceId);
 }
 
 // A shot-by-shot final render the user started is started again after a
@@ -434,25 +440,65 @@ export async function recoverStuckMusicVideoRenders() {
 const MAX_RENDER_RESUMES = 2;
 const RENDER_RESUME_DELAY_MS = 15_000;
 
-function scheduleRenderResumes(resumes, projectIds) {
+// `attempt` counts the resumes that started; only a render's own start raises it.
+const canResume = (mark) => Boolean(mark) && (Number(mark.attempt) || 0) < MAX_RENDER_RESUMES;
+
+// A demoted render still waiting to start. The owner stamp must be exactly ours:
+// any render that has since started or settled rewrites or clears it.
+const isResumePending = (project, instanceId) => Boolean(project) && project.status !== 'rendering'
+  && !projectRenders.has(project.id) && project.renderingOn === instanceId && canResume(project.renderResume);
+
+/** A maintenance hold can outlast the boot. A render to resume waits for its end instead of failing. */
+const maintenanceEnd = () => new Promise((resolve) => {
+  const check = () => {
+    if (maintenance.held()) return;
+    maintenance.events.off('changed', check);
+    resolve();
+  };
+  maintenance.events.on('changed', check);
+  check();
+});
+
+function scheduleRenderResumes(resumes, instanceId) {
   // After boot settles (maintenance admission, the media lane): the render
   // admits like any other.
   setTimeout(async () => {
-    if (projectIds.length) await import('../blender/filmAdapter.js').then(({ resumePendingBlenderRenders }) => resumePendingBlenderRenders(projectIds, MAX_RENDER_RESUMES))
-      .catch((err) => console.error(`❌ Blender boot recovery could not start: ${err.message}`));
     for (const { projectId, attempt } of resumes) {
-      try {
-        const { jobId } = await renderMusicVideo(projectId, { resumable: true, resumeAttempt: attempt });
-        console.log(`🎬 Music Video boot recovery: resumed the final render of ${projectId.slice(0, 8)} [${jobId.slice(0, 8)}] from its cached shots`);
-      } catch (err) {
-        // Someone started it again in the meantime: that render resumes from the same cache.
-        if (err?.code === 'RENDER_IN_PROGRESS') {
-          console.log(`🎬 Music Video boot recovery: the final render of ${projectId.slice(0, 8)} was already started again`);
-          continue;
-        }
-        console.error(`❌ Music Video boot recovery: could not resume the final render of ${projectId.slice(0, 8)}: ${err.message}`);
-        await updateProject(projectId, { renderError: `Interrupted by a server restart and could not restart: ${err.message}`.slice(0, 2000) }).catch(() => {});
-      }
+      await resumeRender(projectId, (Number(attempt) || 0) + 1, instanceId)
+        .catch((err) => console.error(`❌ Music Video boot recovery: resume of ${projectId.slice(0, 8)} failed: ${err.message}`));
     }
   }, RENDER_RESUME_DELAY_MS).unref?.();
+}
+
+async function resumeRender(projectId, attempt, instanceId) {
+  const short = projectId.slice(0, 8);
+  try {
+    await maintenanceEnd();
+    // Checked right before starting: the owner may have started (and finished or canceled) it meanwhile.
+    if (!isResumePending(await getProject(projectId), instanceId)) {
+      console.log(`⏭️ Music Video boot recovery: the final render of ${short} no longer needs resuming`);
+      return;
+    }
+    const { jobId } = await renderMusicVideo(projectId, { resumable: true, resumeAttempt: attempt });
+    console.log(`🎬 Music Video boot recovery: resumed the final render of ${short} [${jobId.slice(0, 8)}] from its cached shots`);
+  } catch (err) {
+    // Someone started it again in the meantime: that render resumes from the same cache.
+    if (err?.code === 'RENDER_IN_PROGRESS') {
+      console.log(`🎬 Music Video boot recovery: the final render of ${short} was already started again`);
+      return;
+    }
+    // A hold that began after the wait is not a refusal: wait for its end too.
+    if (isMaintenanceHold(err)) {
+      if (maintenance.held()) return resumeRender(projectId, attempt, instanceId);
+      console.log(`⏸️ Music Video boot recovery: maintenance state was busy, the final render of ${short} resumes at the next start`);
+      return;
+    }
+    console.error(`❌ Music Video boot recovery: could not resume the final render of ${short}: ${err.message}`);
+    await mutateProjectRecord(projectId, (current) => ({
+      project: isResumePending(current, instanceId) ? applyProjectPatch(current, {
+        renderingOn: null, renderResume: null,
+        renderError: `Interrupted by a server restart and could not restart: ${err.message}`.slice(0, 2000),
+      }) : current,
+    })).catch((writeErr) => console.error(`❌ Music Video boot recovery: could not record that on ${short}: ${writeErr.message}`));
+  }
 }

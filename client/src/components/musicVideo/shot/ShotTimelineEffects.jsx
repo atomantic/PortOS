@@ -293,7 +293,7 @@ export function TimelineEffectsPanel({ scene, name, options, isLast, onChange, o
       )}
       <SceneTransitions fieldId={fieldId} scene={scene} defaults={camera?.cuts || null} onChange={onChange} isLast={isLast} disabled={!onChange} />
       <SceneCutEffect fieldId={fieldId} scene={scene} isLast={isLast} onChange={onChange} planned={options.planned?.get(scene.sceneId)} disabled={!onChange} />
-      <SceneGlitches fieldId={fieldId} scene={scene} onChange={onChange} disabled={!onChange} />
+      <SceneGlitches key={scene.sceneId} fieldId={fieldId} scene={scene} onChange={onChange} disabled={!onChange} />
     </section>
   );
 }

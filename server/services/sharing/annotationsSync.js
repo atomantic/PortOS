@@ -10,6 +10,7 @@ import { join } from 'path';
 import { readdir, stat } from 'fs/promises';
 import { existsSync } from 'fs';
 import { ensureDir, atomicWrite, readJSONFile } from '../../lib/fileUtils.js';
+import { withoutLocalPaths } from '../../lib/sharing/withoutLocalPaths.js';
 import { listBuckets } from './buckets.js';
 import { buildManifest, writeManifest, annotationManifestFilename, readManifest, listManifestFilenames } from './manifest.js';
 import { getProducedByVersion } from './version.js';
@@ -181,7 +182,7 @@ export async function exportAnnotationsToBucket(bucket, localAnnotations, sender
   if (assetKeys.size === 0) return { skipped: true, reason: 'no-bucket-assets' };
   const filtered = {};
   for (const [key, entry] of Object.entries(localAnnotations)) {
-    if (assetKeys.has(key)) filtered[key] = entry;
+    if (assetKeys.has(key)) filtered[key] = withoutLocalPaths(entry);
   }
   const sourceName = await resolveBucketSourceName(bucket);
   await ensureDir(recordDir);

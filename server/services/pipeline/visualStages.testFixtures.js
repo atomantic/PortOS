@@ -126,6 +126,7 @@ export const mediaModelsFactory = () => ({
   // Local queueing now requires an explicit selected model ID, and character
   // LoRA compatibility must resolve against that same model.
   getImageModels: () => [{ id: 'dev', hardwareCompatibility: { state: 'available' } }],
+  isEditOnly: (model) => model?.editOnly === true,
 });
 
 // Keep the character-LoRA resolver off the real data/loras directory; tests

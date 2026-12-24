@@ -18,7 +18,7 @@ import {
   MAX_CHANGED_CODE_FILES, NODE_MINIMUM_PATH_RE, SLASHDO_CONTRACT_SOURCE_FILES, SLASHDO_CONTRACT_TEST_FILES,
   SUPERCOLLIDER_LIVE_PATH_RE, browserSuitesIn, featureDirectory, fixtureOwnerFor,
   fullTriggersFor, getAlwaysRunTests, hasWindowsRiskFile, isDocumentationOnly, isExecutable, isGateToolingTest, isGeneratedData,
-  isLintSurface, isPythonScript, isServerRunnerFile, isServerSeed, isSharedClientDependency,
+  isKnownByName, isLintSurface, isServerRunnerFile, isServerSeed, isSharedClientDependency,
   isTestFile, pathMatchesFeature, runnerForTest, serverSeedTestsFor, splitByRunner,
   structuralTestsFor, toolingTestsFor, touchesJobInputs, tracedSources, uniqueSorted, windowsContractTests, windowsSelectionFor,
 } from './lib/ciPlanRules.js';
@@ -231,8 +231,9 @@ function buildSuitePlan(changedFiles, {
   // Client test → shared dependencies; null conservatively retains that test.
   // Kept separate from production dependencies so fixtures never force a build.
   clientTestDependencies = {},
-  // Includes literal deferred imports; null means discovery was inconclusive.
-  dbDependencies = [],
+  // What the live restore test can load, literal deferred imports included; null means
+  // discovery was inconclusive. The other database tests' imports never select the DB job
+  // (docs/TESTING_STRATEGY.md, decision 3).
   dbLiveRestoreInputs = [],
   // Changed sources that delete files or rows, which a pull request traces.
   deletingSources = [],
@@ -268,7 +269,7 @@ function buildSuitePlan(changedFiles, {
   // an otherwise-valid deletion PR — trackedSet (git ls-files) excludes it.
   const directTests = executable.filter(isTestFile).filter((path) => trackedSet.has(path));
   const traced = (sources) => tracedSources(sources, ciTier, deletingSources);
-  const { jsSources, pythonSources, serverSources, clientSources, serverSeeds, unscopedReason } =
+  const { jsSources, namedSources, serverSources, clientSources, serverSeeds, unscopedReason } =
     classifySources(executable, trackedSet, clientDependencies, traced);
   if (unscopedReason) return fullPlan(changed, unscopedReason, { trackedSet, browserProfile: effectiveBrowserProfile });
 
@@ -280,12 +281,12 @@ function buildSuitePlan(changedFiles, {
   const tracedJs = traced(jsSources);
   const serverFeatures = uniqueSorted(tracedServer.map(featureDirectory).filter(Boolean));
   const clientFeatures = uniqueSorted(tracedClient.map(featureDirectory).filter(Boolean));
-  const { selectedTests, serverFiles, clientFiles, missingPythonContract } = collectExplicitTests({
+  const { selectedTests, serverFiles, clientFiles, unnamedSource } = collectExplicitTests({
     changed, trackedFiles, trackedSet, directTests, fixtureTests, serverSeeds,
-    serverFeatures, clientFeatures, pythonSources, jsSources: tracedJs, clientTestDependencies, pathContractTests,
+    serverFeatures, clientFeatures, namedSources, jsSources: tracedJs, clientTestDependencies, pathContractTests,
   });
-  if (missingPythonContract) {
-    return fullPlan(changed, `python script with no parsing contract: ${missingPythonContract}`, { trackedSet, browserProfile: effectiveBrowserProfile });
+  if (unnamedSource) {
+    return fullPlan(changed, `no test names this file: ${unnamedSource}`, { trackedSet, browserProfile: effectiveBrowserProfile });
   }
 
   const server = buildRunnerSelection(serverFiles, tracedServer);
@@ -294,15 +295,14 @@ function buildSuitePlan(changedFiles, {
   const dbTests = new Set(resolveDbTestFiles(trackedFiles));
   const dbLiveRestore = executable.some((path) => DB_RISK_RULES.some((rule) => rule.test(path)))
     || serverSources.some((path) => dbLiveRestoreInputs === null || dbLiveRestoreInputs.includes(path));
-  const db = dbLiveRestore || selectedTests.some((path) => dbTests.has(path))
-    || serverSources.some((path) => dbDependencies === null || dbDependencies.includes(path));
+  const db = dbLiveRestore || selectedTests.some((path) => dbTests.has(path));
 
   const windows = hasWindowsRiskFile(changed);
 
   const reason = jsSources.length > 0 && tracedJs.length === 0
     ? 'light PR gate: edited tests, contracts and guards'
     : selectScopedReason({
-      serverFeatures, clientFeatures, serverSources, clientSources, pythonSources, jsSources, fixtureTests, serverSeeds,
+      serverFeatures, clientFeatures, serverSources, clientSources, namedSources, jsSources, fixtureTests, serverSeeds,
     });
 
   // Deleted paths cannot be passed as exact lint selectors.
@@ -408,15 +408,10 @@ function classifyNonExecutableChanges(relevant, trackedSet) {
   const unknown = [];
   const missingFixtureOwners = [];
   for (const path of relevant) {
-    if (isExecutable(path)) {
-      executable.push(path);
-      continue;
-    }
     const owner = fixtureOwnerFor(path);
-    if (!owner) {
-      unknown.push(path);
-      continue;
-    }
+    if (isExecutable(path)) executable.push(path);
+    else if (!owner) unknown.push(path);
+    if (!owner) continue;
     if (owner.tests.some((test) => !trackedSet.has(test) || !runnerForTest(test))) {
       missingFixtureOwners.push(path);
       continue;
@@ -429,7 +424,7 @@ function classifyNonExecutableChanges(relevant, trackedSet) {
 function classifySources(executable, trackedSet, clientDependencies, traced) {
   const sourceFiles = executable.filter((path) => !isTestFile(path));
   const unsupportedSource = sourceFiles.find((path) => (
-    !isServerRunnerFile(path) && !isServerSeed(path) && !path.startsWith('client/')
+    !isKnownByName(path) && !isServerRunnerFile(path) && !isServerSeed(path) && !path.startsWith('client/')
   ));
   if (unsupportedSource) {
     return { unscopedReason: `unmapped executable surface: ${unsupportedSource}` };
@@ -441,18 +436,17 @@ function classifySources(executable, trackedSet, clientDependencies, traced) {
     // the graph.
     return { unscopedReason: `deleted executable source: ${deletedSource}` };
   }
-  // Python scripts never enter the import graph or a feature directory: their
-  // only selector is the per-script contract list, so they leave the JS-only
-  // scoping below.
-  const pythonSources = sourceFiles.filter(isPythonScript);
-  const jsSources = sourceFiles.filter((path) => !isPythonScript(path));
+  // Files known only by name never enter the import graph or a feature directory:
+  // their selectors are the tests naming them, so they leave the JS-only scoping below.
+  const namedSources = sourceFiles.filter(isKnownByName);
+  const jsSources = sourceFiles.filter((path) => !isKnownByName(path));
   if (clientDependencies === null && jsSources.some((path) => path.startsWith('server/lib/'))) {
     return { unscopedReason: 'client dependency discovery unresolved' };
   }
   const clientDependencySet = new Set(clientDependencies || []);
   return {
     jsSources,
-    pythonSources,
+    namedSources,
     serverSources: jsSources.filter(isServerRunnerFile),
     clientSources: jsSources.filter((path) => path.startsWith('client/') || clientDependencySet.has(path)),
     serverSeeds: jsSources.filter(isServerSeed),
@@ -461,7 +455,7 @@ function classifySources(executable, trackedSet, clientDependencies, traced) {
 
 function collectExplicitTests({
   changed, trackedFiles, trackedSet, directTests, fixtureTests, serverSeeds,
-  serverFeatures, clientFeatures, pythonSources, jsSources, clientTestDependencies, pathContractTests,
+  serverFeatures, clientFeatures, namedSources, jsSources, clientTestDependencies, pathContractTests,
 }) {
   const selectedTests = [
     ...directTests,
@@ -477,27 +471,24 @@ function collectExplicitTests({
       .map(([test]) => test),
   ];
 
-  for (const script of pythonSources) {
-    const pythonTests = (pathContractTests[script] || [])
-      .filter((path) => trackedSet.has(path) && runnerForTest(path));
-    if (pythonTests.length === 0) {
-      return { missingPythonContract: script };
-    }
-    selectedTests.push(...pythonTests);
+  // Gate-tooling suites name many paths while proving the planner, so such a hit
+  // proves no coverage; toolingTestsFor and the memo closure are the selectors
+  // that actually own them.
+  const namingTests = (source) => (pathContractTests[source] || [])
+    .filter((path) => trackedSet.has(path) && runnerForTest(path) && !isGateToolingTest(path));
+
+  for (const source of namedSources) {
+    const tests = namingTests(source);
+    // A declared fixture owner already joined fixtureTests.
+    if (tests.length === 0 && !fixtureOwnerFor(source)) return { unnamedSource: source };
+    selectedTests.push(...tests);
   }
 
   // Every other changed source rides the same basename `git grep` lookup, but
-  // additively: unlike python, a JS/TS source is already reachable through the
-  // import graph or a feature directory, so an empty hit list here is not an
-  // error — it just means nothing reads this file as text.
-  // Gate-tooling suites name many paths while proving the planner. Basename
-  // selection would run them on those diffs; toolingTestsFor and the memo
-  // closure are the selectors that actually own them.
-  for (const source of jsSources) {
-    const namedTests = (pathContractTests[source] || [])
-      .filter((path) => trackedSet.has(path) && runnerForTest(path) && !isGateToolingTest(path));
-    selectedTests.push(...namedTests);
-  }
+  // additively: unlike a file known only by name, a JS/TS source is already
+  // reachable through the import graph or a feature directory, so an empty hit
+  // list here is not an error — it just means nothing reads this file as text.
+  for (const source of jsSources) selectedTests.push(...namingTests(source));
 
   // Scope feature-directory matching by workspace (#17895): a client-only
   // component edit must not select server/DB/browser suites, and a server-only
@@ -533,13 +524,13 @@ function buildRunnerSelection(files, sources) {
 }
 
 function selectScopedReason({
-  serverFeatures, clientFeatures, serverSources, clientSources, pythonSources, jsSources, fixtureTests, serverSeeds,
+  serverFeatures, clientFeatures, serverSources, clientSources, namedSources, jsSources, fixtureTests, serverSeeds,
 }) {
   const features = uniqueSorted([...serverFeatures, ...clientFeatures]);
   if (features.length) return `targeted features: ${features.join(', ')}`;
-  if (jsSources.length === 0 && pythonSources.length > 0) return 'python script parsing contracts';
+  if (jsSources.length === 0 && namedSources.length > 0) return 'tests that name the changed files';
   if (jsSources.length === 0 && fixtureTests.length > 0) return 'text fixture owners';
-  if (serverSources.length === 0 && clientSources.length === 0 && pythonSources.length === 0 && serverSeeds.length > 0) {
+  if (serverSources.length === 0 && clientSources.length === 0 && namedSources.length === 0 && serverSeeds.length > 0) {
     return 'server seed contracts';
   }
   return 'Vitest related-test fallback';
@@ -651,7 +642,7 @@ async function main() {
   let moduleGraph = null;
   const {
     changedFiles, trackedFiles, pathContractTests, clientDependencies, clientTestDependencies,
-    dbDependencies, dbLiveRestoreInputs, deletingSources, browserDependencies,
+    dbLiveRestoreInputs, deletingSources, browserDependencies,
     dependencyChanges, linuxContainmentInputs, supercolliderLiveInputs, dockerContainmentLiveInputs, serverReach,
     clientReach, clientBrowserReach, gatedChangedFiles, gatedDependencyChanges,
   } = collectPlanInputs({
@@ -672,7 +663,6 @@ async function main() {
     pathContractTests,
     clientDependencies,
     clientTestDependencies,
-    dbDependencies,
     dbLiveRestoreInputs,
     deletingSources,
     browserDependencies,

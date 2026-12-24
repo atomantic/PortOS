@@ -94,7 +94,6 @@ export function createManagedUntrustedCredentialStore({ path, getApp, now = Date
 
   return {
     authenticate, provision, revoke,
-    withLiveCredentialRestore: queue,
     listCredentials: async () => (await read()).credentials.map(publicCredential),
   };
 }

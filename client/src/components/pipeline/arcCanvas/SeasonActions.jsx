@@ -6,6 +6,7 @@ import VerifyScopeHint from './VerifyScopeHint.jsx';
 import { pluralize } from '../../../lib/textUtils';
 import { useSingleFlight } from '../../../hooks/useSingleFlight';
 import InlineStatus from '../../ui/InlineStatus';
+import useSwapFocus from '../../../hooks/useSwapFocus.js';
 
 const VERIFY_VOLUME_SCOPE = {
   depth: 'One volume in depth — reads beat sheets (stages.idea.output) for issues that have them, falls back to synopsis depth for un-expanded issues. Boundary checks against the immediate-neighbor volumes only.',
@@ -38,6 +39,7 @@ export default function SeasonActions({
   beatsActive, beatsStarting, beatsLatest, onStartBeats, onCancelBeats,
 }) {
   const [adding, setAdding] = useState(false);
+  const addRef = useSwapFocus(adding);
   const [newTitle, setNewTitle] = useState('');
   // Inline mode picker — surfaces only when the user clicks the button
   // (per Ask each time choice for skip-existing vs regenerate-all).
@@ -119,6 +121,7 @@ export default function SeasonActions({
         ) : (
           <>
             <button
+              ref={addRef}
               type="button"
               onClick={() => setAdding(true)}
               className="inline-flex items-center gap-1 px-2 py-1 rounded text-xs text-gray-300 hover:text-white border border-port-border bg-port-bg"

@@ -12,6 +12,7 @@ import PublishCard from './PublishCard.jsx';
 import GalleryImagePicker from '../../imageGen/GalleryImagePicker';
 import MediaImage from '../../MediaImage';
 import ListLoadError from '../../ui/ListLoadError.jsx';
+import JobProgress from '../../ui/JobProgress.jsx';
 import { DISTROKID_GENRES, DISTROKID_REMEMBERED_OPTIONS, suggestDistrokidGenres } from '../../../../../server/lib/distrokidGenres.js';
 import { publishRowAnchor } from '../../../lib/musicVideoStages.js';
 import { onRadioGroupKeyDown } from '../../../lib/a11yKeyboard.js';
@@ -106,14 +107,14 @@ function FittedCutNotice({ project, cut, excerpts }) {
   const canRender = SEEKED_MODES.includes(project?.composition?.mode) && excerpts?.startExcerpt;
   const failed = (project?.excerpts || []).filter((e) => e?.aspect === '9:16' && e.status === 'error' && e.error).at(-1);
   return (
-    <div role="status" className="sm:col-span-2 rounded border border-port-warning/40 bg-port-warning/10 p-2 text-xs space-y-1.5">
-      <p>
+    <div className="sm:col-span-2 rounded border border-port-warning/40 bg-port-warning/10 p-2 text-xs space-y-1.5">
+      <p role="status">
         This cut is fitted: the 16:9 frame over a blurred copy of itself, so it reads as a square on a phone
         {FIT_REASONS[cut.fitReason] ? ` (${FIT_REASONS[cut.fitReason]})` : ''}.
       </p>
       {canRender && (
         excerpts.rendering ? (
-          <p className="text-port-text-muted">Rendering a native 9:16 cut… {Math.round(excerpts.progress || 0)}%</p>
+          <p className="text-port-text-muted"><JobProgress icon={null} label="Rendering a native 9:16 cut…" percent={excerpts.progress || 0} barLabel="Native cut progress" /></p>
         ) : (
           <button type="button" disabled={excerpts.occupied}
             onClick={() => excerpts.startExcerpt(cut.startSec, cut.endSec, { aspect: '9:16', fade: true })}
@@ -122,7 +123,7 @@ function FittedCutNotice({ project, cut, excerpts }) {
           </button>
         )
       )}
-      {canRender && !excerpts.rendering && failed && <p className="text-port-error break-words">The last 9:16 render failed: {failed.error}</p>}
+      {canRender && !excerpts.rendering && failed && <p role="status" className="text-port-error break-words">The last 9:16 render failed: {failed.error}</p>}
       {project?.composition?.mode === 'blender' && (
         <p className="text-port-text-muted">
           A Blender film has one frame size, set under Settings in Blender film on Shots. A native vertical cut means rendering the film at 9:16 there.

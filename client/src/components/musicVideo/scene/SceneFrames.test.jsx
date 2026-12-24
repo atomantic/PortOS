@@ -245,6 +245,21 @@ describe('Note on the last take', () => {
     fireEvent.click(screen.getByRole('button', { name: 'New frame take' }));
     expect(onGenerateFrame.mock.calls[1][1]).toMatchObject({ takeNote: false });
   });
+  // Uniquely catches a house rules switch that is missing, does not reach the render, or stays off for the render after it (#25770).
+  it('leaves the house rules out of one frame render only', async () => {
+    const { previewImagePrompt } = await import('../../../services/apiImageVideo.js');
+    const usual = previewImagePrompt.getMockImplementation();
+    previewImagePrompt.mockImplementation(async (body) => (body.musicVideo.houseRules === false ? { sentPrompt: body.prompt, promptAdditions: [] }
+      : { sentPrompt: `${body.prompt}\n\nNobody speaks.`, promptAdditions: [{ id: 'house-rules', label: 'House rules', text: 'Nobody speaks.' }] }));
+    const onGenerateFrame = vi.fn();
+    frames({ project: { id: 'mv-example' }, onGenerateFrame });
+    fireEvent.click((await screen.findAllByRole('checkbox', { name: 'House rules' }))[0]);
+    await waitFor(() => expect(previewImagePrompt).toHaveBeenLastCalledWith(expect.objectContaining({ musicVideo: expect.objectContaining({ houseRules: false }) }), expect.anything()));
+    fireEvent.click(screen.getByRole('button', { name: 'New frame take' }));
+    fireEvent.click(screen.getByRole('button', { name: 'New frame take' }));
+    expect(onGenerateFrame.mock.calls.map(([, options]) => options.houseRules)).toEqual([false, undefined]);
+    previewImagePrompt.mockImplementation(usual);
+  });
   it('is absent when no take has a note', () => {
     frames({});
     expect(screen.queryByRole('checkbox', { name: 'Note on the last take' })).toBeNull();

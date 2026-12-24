@@ -5,24 +5,12 @@
 import { describe, it, expect, afterEach, beforeAll } from 'vitest';
 // The scaffold registers the mocks, so it loads before any mocked module.
 import {
-  PROJECT_WITH_CLIP,
-  PROJECT_NO_CLIP,
-  feedbackCalls,
-  pushSocket,
-  PROJECT_ANALYZED,
-  MV_ROUTES,
-  renderMV,
-  openStage,
-  openProject,
-  LocationProbe,
-  showFrames,
-  installMusicVideoPageHooks,
-  editResult,
-  savedSceneReplies,
+  PROJECT_WITH_CLIP, PROJECT_NO_CLIP, feedbackCalls, pushSocket, PROJECT_ANALYZED, renderMV, openStage, openProject, LocationProbe, showFrames,
+  installMusicVideoPageHooks, editResult, savedSceneReplies, alertBox, closeShotButton, doneCheckbox, locationReadout, nextShotButton, renderFinalButton, renderRegion,
+  stepNeedsRegion, storyboardThumbnails, viewScene1ReferenceFrameFullButton, renderProjectStage, finalRenderPreview, previewPanel, collapsePreviewButton,
 } from '../../../test/musicVideoPageMocks.jsx';
-import { render, screen, waitFor, fireEvent, within, act } from '@testing-library/react';
+import { screen, waitFor, fireEvent, within, act } from '@testing-library/react';
 import { findEnabledByRole } from '../../../test/enabledBarrier.js';
-import { MemoryRouter } from '../../../lib/router/index.js';
 import toast from '../../ui/Toast';
 import { createTestPhaseDiagnostics } from '../../../../../lib/testPhaseDiagnostics.js';
 import { listMusicVideoProjects, renderMusicVideoProject, updateMusicVideoProject, updateMusicVideoScene, moveMusicVideoSceneEnd, addMusicVideoSceneTake, getMusicVideoProject, getMusicVideoSceneTakes, } from '../../../services/apiMusicVideo.js';
@@ -30,17 +18,18 @@ import { getVideoHistoryItem, } from '../../../services/apiImageVideo.js';
 import { problem, withProblems } from '../../../test/musicVideoProblems.js';
 import { openDisclosure } from '../../../test/openDisclosure.js';
 import { warmSceneCard } from '../../../test/sceneCardTestWarmup.jsx';
+import { locator } from '../../../test/locator.js';
+
+const mediaViewerDialog = locator('Role', 'dialog', { name: /Media viewer/i });
+const openShot1Button = locator('Role', 'button', { name: 'Open Shot 1' });
+const renderGradeRegion = locator('Role', 'region', { name: 'Render grade' });
+const defaultSectionLookField = locator('LabelText', 'Default section look', undefined, renderGradeRegion);
+const offsetField = locator('LabelText', 'Offset', undefined, renderRegion);
+const prepareClipWithMusicButton = locator('Role', 'button', { name: 'Prepare clip with music' }, renderRegion);
+const speedField = locator('LabelText', 'Speed', undefined, renderRegion);
 beforeAll(warmSceneCard, 30000);
 
 installMusicVideoPageHooks();
-
-// Stage interaction tests can enter through the real route. This avoids mounting
-// the default step and scanning its DOM for the picker and stage tabs on every run.
-const renderProjectStage = async (project, stage, sceneId) => {
-  listMusicVideoProjects.mockResolvedValue([project]);
-  const path = `/music-video/${project.id}/${stage}${sceneId ? `/scene/${sceneId}` : ''}`;
-  await act(async () => { renderMV(path); });
-};
 
 describe('MusicVideo clip timing saves', () => {
   it('previews each nudge immediately and coalesces unsent speed and offset changes while a save is slow', async () => {
@@ -63,23 +52,23 @@ describe('MusicVideo clip timing saves', () => {
     fireEvent.click(faster);
     fireEvent.click(further);
 
-    expect(screen.getByLabelText('Speed')).toHaveValue(3);
-    expect(screen.getByLabelText('Offset')).toHaveValue(2);
+    expect(speedField.get()).toHaveValue(3);
+    expect(offsetField.get()).toHaveValue(2);
     expect(updateMusicVideoScene).toHaveBeenCalledTimes(1);
     expect(updateMusicVideoScene).toHaveBeenLastCalledWith('mv-1', 's1', { speedFps: 1 }, { silent: true });
-    expect(screen.getByRole('button', { name: 'Prepare clip with music' })).toBeDisabled();
+    expect(prepareClipWithMusicButton.get()).toBeDisabled();
 
     await act(async () => finishFirst());
-    expect(screen.getByLabelText('Speed')).toHaveValue(3);
-    expect(screen.getByLabelText('Offset')).toHaveValue(2);
+    expect(speedField.get()).toHaveValue(3);
+    expect(offsetField.get()).toHaveValue(2);
     expect(updateMusicVideoScene).toHaveBeenCalledTimes(2);
     expect(updateMusicVideoScene).toHaveBeenLastCalledWith('mv-1', 's1', { speedFps: 3, offsetFrames: 2 }, { silent: true });
-    expect(screen.getByRole('button', { name: 'Prepare clip with music' })).toBeDisabled();
+    expect(prepareClipWithMusicButton.get()).toBeDisabled();
 
     await act(async () => finishNext());
-    expect(screen.getByLabelText('Speed')).toHaveValue(3);
-    expect(screen.getByLabelText('Offset')).toHaveValue(2);
-    expect(screen.getByRole('button', { name: 'Prepare clip with music' })).toBeEnabled();
+    expect(speedField.get()).toHaveValue(3);
+    expect(offsetField.get()).toHaveValue(2);
+    expect(prepareClipWithMusicButton.get()).toBeEnabled();
   });
 });
 
@@ -120,22 +109,22 @@ describe('MusicVideo lyrics and shot coverage (#8964)', () => {
       Object.defineProperty(player, 'duration', { configurable: true, value: 5 });
       fireEvent.loadedMetadata(player);
     }
-    const alerts = await screen.findAllByRole('alert');
+    const alerts = await alertBox.findAll();
     expect(alerts).toHaveLength(1); // the legacy s2 keeps looping to fill its span
     expect(alerts[0].textContent).toContain('Shot runs 10.0s but its clip is 5.0s');
 
     fireEvent.click(within(alerts[0]).getByRole('button', { name: 'Trim to clip' }));
     await waitFor(() => expect(moveMusicVideoSceneEnd).toHaveBeenCalledWith('mv-1', 's1', 7, expect.objectContaining({ silent: true })));
     expect(updateMusicVideoScene).not.toHaveBeenCalledWith('mv-1', 's1', { endSec: 7 }, expect.anything());
-    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+    await waitFor(() => expect(alertBox.query()).toBeNull());
 
-    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Next shot' })));
+    await act(async () => nextShotButton.click());
     const legacyPlayers = cardPlayers();
     expect(legacyPlayers).toHaveLength(1);
     expect(legacyPlayers[0]).toHaveAttribute('src', '/data/videos/h2.mp4');
     Object.defineProperty(legacyPlayers[0], 'duration', { configurable: true, value: 5 });
     fireEvent.loadedMetadata(legacyPlayers[0]);
-    expect(screen.queryByRole('alert')).toBeNull(); // legacy shots still loop to fill their span
+    expect(alertBox.query()).toBeNull(); // legacy shots still loop to fill their span
   });
 });
 
@@ -198,9 +187,9 @@ it('reloads persisted shots when a one-tap render repair fails partway through',
   expect(updateMusicVideoScene).toHaveBeenNthCalledWith(2, project.id, 's2', { holdLastFrame: true }, expect.anything());
   await waitFor(() => expect(getMusicVideoProject).toHaveBeenCalledWith(project.id, { silent: true }));
   await openStage('produce', false);
-  fireEvent.click(await screen.findByRole('button', { name: 'Open Shot 1' }));
+  fireEvent.click(await openShot1Button.find());
   expect(await screen.findByRole('checkbox', { name: /Hold last frame/ })).toBeChecked();
-  fireEvent.click(await screen.findByRole('button', { name: 'Next shot' }));
+  fireEvent.click(await nextShotButton.find());
   await waitFor(() => expect(screen.getByRole('checkbox', { name: /Hold last frame/ })).not.toBeChecked());
 });
 
@@ -208,8 +197,8 @@ describe('MusicVideo media lightbox (#3718)', () => {
   it('opens the lightbox from a reference-frame thumbnail click', async () => {
     await renderProjectStage(PROJECT_WITH_CLIP, 'produce', 's1');
     await showFrames();
-    fireEvent.click(await screen.findByRole('button', { name: 'View scene 1 reference frame full size' }));
-    const dialog = await screen.findByRole('dialog', { name: /Media viewer/i });
+    fireEvent.click(await viewScene1ReferenceFrameFullButton.find());
+    const dialog = await mediaViewerDialog.find();
     expect(dialog).toBeTruthy();
     // Image uses previewUrl (/data/images/<id>); img may be MediaImage-wrapped.
     expect(dialog.querySelector('img')?.getAttribute('src') || dialog.innerHTML)
@@ -220,7 +209,7 @@ describe('MusicVideo media lightbox (#3718)', () => {
     await renderProjectStage({ ...PROJECT_WITH_CLIP, scenes: [{ ...PROJECT_WITH_CLIP.scenes[0], endImageId: 'end1' }] }, 'produce', 's1');
     await showFrames();
     fireEvent.click(await screen.findByRole('button', { name: 'View scene 1 end frame full size' }));
-    const dialog = await screen.findByRole('dialog', { name: /Media viewer/i });
+    const dialog = await mediaViewerDialog.find();
     expect(dialog.querySelector('img')?.getAttribute('src') || dialog.innerHTML).toMatch(/\/data\/images\/end1/);
   });
 
@@ -234,21 +223,22 @@ describe('MusicVideo media lightbox (#3718)', () => {
 
     const expand = await phase('find-expand-control', () => screen.findByRole('button', { name: 'View scene 1 clip full size' }));
     fireEvent.click(expand);
-    const dialog = await phase('viewer-dialog', () => screen.findByRole('dialog', { name: /Media viewer/i }));
+    const dialog = await phase('viewer-dialog', () => mediaViewerDialog.find());
     const lightboxVideo = dialog.querySelector('video');
     expect(lightboxVideo?.getAttribute('src')).toBe('/data/videos/h1.mp4');
   });
 
-  it('opens the final render from the resolved filename, not the history-id reconstruction', async () => {
+  it('plays the final render once, in the preview, from the resolved filename, not the history-id reconstruction', async () => {
     // getVideoHistoryItem is mocked → { id: 'rh-9', filename: 'final.mp4' }; the
     // final-render id is NOT its filename stem, so /data/videos/rh-9.mp4 404s.
     await renderProjectStage({ ...PROJECT_WITH_CLIP, renderHistoryId: 'rh-9' }, 'review');
-    const expand = await screen.findByRole('button', { name: 'View final video full size' });
-    fireEvent.click(expand);
-    const dialog = await screen.findByRole('dialog', { name: /Media viewer/i });
-    const lightboxVideo = dialog.querySelector('video');
-    expect(lightboxVideo?.getAttribute('src')).toBe('/data/videos/final.mp4');
-    expect(lightboxVideo?.getAttribute('src')).not.toBe('/data/videos/rh-9.mp4');
+    // The docked preview is the step's one player, and it starts open.
+    const preview = within(await previewPanel.find());
+    expect(collapsePreviewButton.get(preview)).toHaveAttribute('aria-expanded', 'true');
+    const player = await finalRenderPreview.find(preview);
+    expect(player.getAttribute('src')).toBe('/data/videos/final.mp4');
+    expect(document.querySelectorAll('video[src="/data/videos/final.mp4"]')).toHaveLength(1);
+    expect(screen.queryByRole('button', { name: 'View final video full size' })).toBeNull();
   });
 
   it('shows the styled prompt the renderer was sent, not the board label', async () => {
@@ -259,8 +249,8 @@ describe('MusicVideo media lightbox (#3718)', () => {
     // shape used to drop.
     await renderProjectStage(PROJECT_WITH_CLIP, 'produce', 's1');
     await showFrames();
-    fireEvent.click(await screen.findByRole('button', { name: 'View scene 1 reference frame full size' }));
-    const dialog = await screen.findByRole('dialog', { name: /Media viewer/i });
+    fireEvent.click(await viewScene1ReferenceFrameFullButton.find());
+    const dialog = await mediaViewerDialog.find();
     await waitFor(() => {
       expect(dialog.querySelector('img')?.getAttribute('alt')).toBe('a wide desert shot, neon noir');
     });
@@ -277,12 +267,12 @@ describe('MusicVideo media lightbox (#3718)', () => {
     const card = within(await screen.findByRole('article', { name: 'Lead' }));
     expect(card.queryByRole('link')).toBeNull();
     fireEvent.click(card.getByRole('button', { name: 'Preview Lead' }));
-    let dialog = await screen.findByRole('dialog', { name: /Media viewer/i });
+    let dialog = await mediaViewerDialog.find();
     expect(dialog.innerHTML).toMatch(/\/data\/images\/lead\.png/);
     fireEvent.keyDown(window, { key: 'Escape' });
-    await waitFor(() => expect(screen.queryByRole('dialog', { name: /Media viewer/i })).toBeNull());
+    await waitFor(() => expect(mediaViewerDialog.query()).toBeNull());
     fireEvent.click(card.getByRole('button', { name: 'Lead input: mood.png' }));
-    dialog = await screen.findByRole('dialog', { name: /Media viewer/i });
+    dialog = await mediaViewerDialog.find();
     expect(dialog.innerHTML).toMatch(/\/data\/image-refs\/mood\.png/);
   });
 
@@ -290,7 +280,7 @@ describe('MusicVideo media lightbox (#3718)', () => {
     listMusicVideoProjects.mockResolvedValue([PROJECT_WITH_CLIP]);
     await act(async () => { renderMV('/music-video/mv-1?preview=image%3Aimg1'); });
     expect(screen.getByText(PROJECT_WITH_CLIP.name, { selector: 'h2' })).toBeInTheDocument();
-    const dialog = await screen.findByRole('dialog', { name: /Media viewer/i });
+    const dialog = await mediaViewerDialog.find();
     expect(dialog.getAttribute('aria-label')).toMatch(/img1|image:img1/);
   });
 
@@ -302,7 +292,7 @@ describe('MusicVideo media lightbox (#3718)', () => {
     const open = async () => {
       listMusicVideoProjects.mockResolvedValue([project]);
       await act(async () => { renderMV('/music-video/mv-1?preview=video%3Aspare'); });
-      return screen.findByRole('dialog', { name: /Media viewer/i });
+      return mediaViewerDialog.find();
     };
 
     it('opens with the prompt it was made from, never the shot\'s present one', async () => {
@@ -367,12 +357,7 @@ describe('MusicVideo scene clip non-MP4 playback (#8978)', () => {
 });
 
 describe('MusicVideo stage tabs (#9243)', () => {
-  const renderAt = (path) => render(
-    <MemoryRouter initialEntries={[path]}>
-      <LocationProbe />
-      {MV_ROUTES}
-    </MemoryRouter>,
-  );
+  const renderAt = (path) => renderMV(path, <LocationProbe />);
 
   // Uniquely catches the shot list losing its read-through: shots in song order with their lyric, action and own problems, opening each shot.
   it('checks every shot on Shots in song order with its problems on its row, and opens a shot', async () => {
@@ -408,7 +393,7 @@ describe('MusicVideo stage tabs (#9243)', () => {
     fireEvent.click(within(list).getByRole('button', { name: 'Needs a fix (2)' }));
     expect(within(list).getAllByRole('button', { name: /^Edit / })).toHaveLength(2);
     fireEvent.click(within(list).getByRole('button', { name: 'Edit Shot 2' }));
-    await waitFor(() => expect(screen.getByTestId('loc')).toHaveTextContent('/music-video/mv-1/produce/scene/s2'));
+    await waitFor(() => expect(locationReadout.get()).toHaveTextContent('/music-video/mv-1/produce/scene/s2'));
   });
 
   // Uniquely catches a lingering ?shots=fix emptying the list once nothing needs a fix (its filter buttons are gone).
@@ -432,22 +417,22 @@ it('waits for a grade save before rendering and keeps the saved look when a late
     finishSave = () => resolve({ edit: editResult(project.scenes || [], [], { updatedAt: '2026-01-01T00:00:01.000Z', project: patch }) });
   }));
   await openProject(project, 'compose');
-  fireEvent.change(screen.getByLabelText('Default section look'), { target: { value: 'teal-night' } });
+  fireEvent.change(defaultSectionLookField.get(), { target: { value: 'teal-night' } });
   await waitFor(() => expect(updateMusicVideoProject).toHaveBeenCalledWith(project.id,
     { composition: expect.objectContaining({ grade: expect.objectContaining({ preset: 'teal-night' }) }) }, { silent: true, edit: true }));
-  expect(screen.getByLabelText('Default section look')).toBeDisabled();
-  expect(screen.getByLabelText('Default section look').value).toBe('neutral');
+  expect(defaultSectionLookField.get()).toBeDisabled();
+  expect(defaultSectionLookField.get().value).toBe('neutral');
   await openStage('review');
-  expect(screen.getByRole('button', { name: /^Render final$/ })).toBeDisabled();
+  expect(renderFinalButton.get()).toBeDisabled();
   expect(renderMusicVideoProject).not.toHaveBeenCalled();
   await act(async () => { finishSave(); });
-  expect(screen.getByRole('button', { name: /^Render final$/ })).not.toBeDisabled();
+  expect(renderFinalButton.get()).not.toBeDisabled();
   await openStage('compose');
-  expect(screen.getByLabelText('Default section look').value).toBe('teal-night');
+  expect(defaultSectionLookField.get().value).toBe('teal-night');
   updateMusicVideoProject.mockRejectedValueOnce(new Error('Grade save unavailable'));
-  fireEvent.change(screen.getByLabelText('Default section look'), { target: { value: 'golden-hour' } });
+  fireEvent.change(defaultSectionLookField.get(), { target: { value: 'golden-hour' } });
   await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Grade save unavailable'));
-  expect(screen.getByLabelText('Default section look').value).toBe('teal-night');
+  expect(defaultSectionLookField.get().value).toBe('teal-night');
 });
 
 describe('stage checklist and project options', () => {
@@ -458,7 +443,7 @@ describe('stage checklist and project options', () => {
       productionReadiness: { readyForProduction: false, basis: { storyboard: 'board' }, art: { approved: true, problems: [] },
         storyboard: withProblems({ approved: false }, [problem('feedback', `Resolve storyboard feedback for ${note.target}: ${note.text}`)]), proof: { approved: false, problems: [] } } };
     await renderProjectStage(project, 'board');
-    const checklist = screen.getByRole('region', { name: 'What this step needs' });
+    const checklist = stepNeedsRegion.get();
     expect(within(checklist).queryByText('Lyrics')).toBeNull();
     expect(within(checklist).queryByRole('button', { name: /Import lyrics/ })).toBeNull();
     const requests = within(checklist).getByRole('list', { name: 'Open change requests' });
@@ -480,7 +465,7 @@ describe('stage checklist and project options', () => {
         storyboard: withProblems({ approved: false,
           lyricAnchors: [{ sceneId: 's-b', sung: ['If you think this is slop'], anchored: [] }] }, [problem('lyric-anchors', 'Review lyric anchors for Singer.', 's-b')]), proof: { approved: false, problems: [] } } };
     await renderProjectStage(project, 'board');
-    const checklist = screen.getByRole('region', { name: 'What this step needs' });
+    const checklist = stepNeedsRegion.get();
     expect(checklist).not.toHaveTextContent('need lyric anchors reviewed');
     const shots = within(checklist).getByRole('list', { name: 'Lyric anchors shots' });
     expect(shots).toHaveTextContent('Shot 2 · SingerSung: “If you think this is slop” · anchored: nothing');
@@ -500,7 +485,7 @@ describe('stage checklist and project options', () => {
           incompleteShots: [{ sceneId: 's-b', missing: ['staging'] }] },
         [problem('coverage', 'Storyboard shots must cover the master without unintended gaps or overlaps.'), problem('shot-incomplete', 'Complete timing, action, staging, camera and transition for Singer.', 's-b')]), proof: { approved: false, problems: [] } } };
     await renderProjectStage(project, 'board');
-    const checklist = screen.getByRole('region', { name: 'What this step needs' });
+    const checklist = stepNeedsRegion.get();
     expect(within(checklist).getByRole('list', { name: 'Shot coverage shots' })).toHaveTextContent('Shot 2 · SingerGap of 0.50 s before this shot, 0:04.00–0:04.50');
     expect(checklist).not.toHaveTextContent('without unintended gaps');
     const details = within(checklist).getByRole('list', { name: 'Shot details shots' });
@@ -551,22 +536,22 @@ it('shares Done between editor, board and sheet, and accepts remote changes afte
   let settle;
   updateMusicVideoScene.mockImplementationOnce(() => new Promise(resolve => { settle = resolve; }));
   await openProject(project, 'produce');
-  fireEvent.click(screen.getByRole('checkbox', { name: 'Done', exact: true }));
+  doneCheckbox.click();
   expect(updateMusicVideoScene).toHaveBeenCalledWith('mv-1', project.scenes[0].sceneId, { shotSheet: { checked: true } }, { silent: true });
   await act(async () => settle(await savedSceneReplies(project)(project.id, project.scenes[0].sceneId, { shotSheet: { checked: true } })));
-  expect(screen.getByRole('checkbox', { name: 'Done', exact: true })).toBeChecked();
-  fireEvent.click(screen.getByRole('button', { name: 'Close shot' }));
-  expect(within(screen.getByLabelText('Storyboard thumbnails')).getByRole('button', { name: 'Open Shot 1' })).toHaveClass('border-port-success');
+  expect(doneCheckbox.get()).toBeChecked();
+  closeShotButton.click();
+  expect(openShot1Button.get(within(storyboardThumbnails.get()))).toHaveClass('border-port-success');
   fireEvent.click(screen.getByText('Shot sheet'));
   expect(screen.getByRole('checkbox', { name: 'Shot 1 done' })).toBeChecked();
-  fireEvent.click(screen.getAllByRole('button', { name: 'Open Shot 1' }).find(button => button.closest('tr')));
+  fireEvent.click(openShot1Button.getAll().find(button => button.closest('tr')));
   updateMusicVideoScene.mockRejectedValueOnce(new Error('Save unavailable'));
-  fireEvent.click(screen.getByRole('checkbox', { name: 'Done', exact: true }));
-  await waitFor(() => expect(screen.getByRole('checkbox', { name: 'Done', exact: true })).not.toBeDisabled());
-  expect(screen.getByRole('checkbox', { name: 'Done', exact: true })).toBeChecked();
+  doneCheckbox.click();
+  await waitFor(() => expect(doneCheckbox.get()).not.toBeDisabled());
+  expect(doneCheckbox.get()).toBeChecked();
   getMusicVideoProject.mockResolvedValue({ ...project, scenes: [{ ...project.scenes[0], shotSheet: { location: 'Station', checked: false } }] });
   await pushSocket('music-video:project:changed', { id: project.id });
-  await waitFor(() => expect(screen.getByRole('checkbox', { name: 'Done', exact: true })).not.toBeChecked());
+  await waitFor(() => expect(doneCheckbox.get()).not.toBeChecked());
   expect(screen.getByRole('combobox', { name: 'Location' })).toHaveValue('Station');
 });
 

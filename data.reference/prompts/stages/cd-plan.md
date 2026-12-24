@@ -48,9 +48,11 @@ Parameters (JSON schema): {{parametersJson}}
 
 ## Locked render settings
 
-This project is locked to **{{render.aspectRatio}}** ({{render.width}}×{{render.height}}), **{{render.quality}}** quality, target ~{{render.targetDurationSeconds}}s, using **{{render.modelName}}** (`{{render.modelId}}`). The selected model exposes these same options in the Video Gen UI: {{render.modelOptionsJson}}.
+This project is locked to **{{render.aspectRatio}}** ({{render.width}}×{{render.height}}), **{{render.quality}}** quality{{^render.lengthRange}}, target ~{{render.targetDurationSeconds}}s{{/render.lengthRange}}, using **{{render.modelName}}** (`{{render.modelId}}`). The selected model exposes these same options in the Video Gen UI: {{render.modelOptionsJson}}.
 
-For any `media_enqueueVideoJob` step, set only `prompt`, `style`, and optionally a shorter per-beat `durationSeconds`.{{#render.supportsNegativePrompt}} You may also set `negativePrompt`.{{/render.supportsNegativePrompt}}{{^render.supportsNegativePrompt}} Do NOT set `negativePrompt`; the selected model or video backend does not take one.{{/render.supportsNegativePrompt}} Do not set or override backend, model, aspect ratio, width, height, FPS, frame count, steps, guidance, tiling, or audio controls. The server derives them from the user's commission and snaps them to the selected model's advertised options.
+{{#render.lengthRange}}The user left the length to you. The renderer makes one clip of {{render.lengthRange}}, and that clip is the finished video. Plan one `media_enqueueVideoJob` step with the `durationSeconds` that suits the brief.{{#render.hasMusicBed}} Give the `media_enqueueAudioJob` step the same length as `durationSec`.{{/render.hasMusicBed}}
+
+{{/render.lengthRange}}For any `media_enqueueVideoJob` step, set only `prompt`, `style`, and {{#render.lengthRange}}`durationSeconds`{{/render.lengthRange}}{{^render.lengthRange}}optionally a shorter per-beat `durationSeconds`{{/render.lengthRange}}.{{#render.supportsNegativePrompt}} You may also set `negativePrompt`.{{/render.supportsNegativePrompt}}{{^render.supportsNegativePrompt}} Do NOT set `negativePrompt`; the selected model or video backend does not take one.{{/render.supportsNegativePrompt}} Do not set or override backend, model, aspect ratio, width, height, FPS, frame count, steps, guidance, tiling, or audio controls. The server derives them from the user's commission and snaps them to the selected model's advertised options.
 
 ## Referencing a prior step's result
 

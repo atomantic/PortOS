@@ -37,7 +37,7 @@ describe('NeedsAttentionBanner (#9940)', () => {
       art: { approved: false, problems: [], stale: { changedFields: ['cast'] } },
       storyboard: { approved: false, problems: ['Cover the master with timed shots.'], stale: { changedFields: ['concept'], revertible: ['concept'] } },
     };
-    renderWithRouter(<NeedsAttentionBanner items={deriveAttentionItems({ id: 'mv-example', scenes: [] }, { readiness })} actions={handlers} />);
+    renderWithRouter(<NeedsAttentionBanner items={deriveAttentionItems({ id: 'mv-example', automation: {}, scenes: [] }, { readiness })} actions={handlers} />);
     const banner = screen.getByRole('region', { name: 'Needs attention' });
     fireEvent.click(within(banner).getByRole('button', { name: 'Keep Cast & Sets check-in approved' }));
     expect(handlers.onKeepApproval).toHaveBeenCalledWith('castAndSets');
@@ -52,7 +52,7 @@ describe('NeedsAttentionBanner (#9940)', () => {
   it('folds many reverts behind one toggle so Keep approved stays the obvious choice', () => {
     const revertible = Array.from({ length: 26 }, (_, i) => `scene ${i + 1} prompt`);
     const readiness = { storyboard: { approved: false, problems: [], stale: { changedFields: ['storyboard shots', ...revertible], revertible } } };
-    renderWithRouter(<NeedsAttentionBanner items={deriveAttentionItems({ id: 'mv-example', scenes: [] }, { readiness })} actions={{ onKeepApproval: vi.fn(), onRevertApproval: vi.fn() }} />);
+    renderWithRouter(<NeedsAttentionBanner items={deriveAttentionItems({ id: 'mv-example', automation: {}, scenes: [] }, { readiness })} actions={{ onKeepApproval: vi.fn(), onRevertApproval: vi.fn() }} />);
     const banner = screen.getByRole('region', { name: 'Needs attention' });
     expect(banner).toHaveTextContent('changed since: storyboard shots, 26 scene prompts.');
     expect(within(banner).getByText('See 26 changes to Timed storyboard you can undo').closest('details').open).toBe(false);

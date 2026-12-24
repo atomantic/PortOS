@@ -273,9 +273,6 @@ export function clearLearningCache() {
   _learningCacheTime = 0;
 }
 
-/** Hold learning mutations through live backup transfer and cache reconciliation. */
-export const withLiveRestore = (restore) => withLock(() => restore(clearLearningCache));
-
 /**
  * Load learning data from file (cached for 5s)
  */

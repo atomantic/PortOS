@@ -33,7 +33,7 @@ import { runwayImagePreservesSourceFrame } from '../lib/runwayImageModels.js';
 import { enqueueJob, getJob, mediaJobEvents } from './mediaJobQueue/index.js';
 import { buildUniverseRunTag } from './universeRunTag.js';
 import { IMAGE_GEN_MODE, PORTRAIT_EDIT_STRENGTH } from './imageGen/modes.js';
-import { resolveRenderTargetConfig } from './imageGen/cloudProviderConfig.js';
+import { imageJob, resolveQueueableImage } from './imageGen/queueableParams.js';
 import { selectLocalImageModelFromSettings } from './imageGen/prepareParams.js';
 import { RENDER_TARGET, recordRenderPin } from '../lib/renderTargets.js';
 import { getNavPageForPath } from '../lib/navManifest.js';
@@ -653,17 +653,27 @@ export async function buildSheetRenderParams({
   // Render-target ladder (#3231): the record's persisted pin (Phase 3) →
   // the universe-character-sheet pin in settings.renderDefaults → the install
   // default → local.
-  const sheetTarget = resolveRenderTargetConfig(settings, RENDER_TARGET.UNIVERSE_CHARACTER_SHEET, {
-    recordMode: renderPin?.mode,
-    recordModel: renderPin?.modelId,
+  const sheetTarget = await resolveQueueableImage(settings, {
+    pin: renderPin,
+    target: RENDER_TARGET.UNIVERSE_CHARACTER_SHEET,
     fallbackMode: IMAGE_GEN_MODE.LOCAL,
+    usableInstallFallback: false,
     // Multi-zone sheets edit from references; External can render neither.
     needsInputImages: true,
+    pickLocalModel: () => selectLocalImageModelFromSettings(settings, options.modelId),
+    // The sheet's own negatives are dropped below for a model that takes none, so the inputs are not final here.
+    // The preview and the worker check the finished params.
+    checkLocalRuntime: false,
+    noLocalModel: {
+      message: `No local image model is available. Enable one in ${getNavPageForPath('/models/media')?.breadcrumb || 'the media models page'}, then try again.`,
+      status: 400, code: 'UNIVERSE_CHARACTER_SHEET_NO_MODEL',
+    },
+  }, {
+    allowExternal: false,
+    message: (mode) => `Character reference sheet rendering needs codex or local image-gen mode (currently: ${mode}). External SD-API doesn't support the multi-zone layout this renderer produces — switch in Media Gen Settings → Backend.`,
+    status: 400, code: 'UNIVERSE_CHARACTER_SHEET_UNSUPPORTED_MODE',
   });
-  const activeMode = sheetTarget.mode;
-  const cloud = sheetTarget.cloud;
-  if (cloud && !cloud.enabled) throw cloud.disabledError;
-  const localModel = !cloud && activeMode === IMAGE_GEN_MODE.LOCAL ? selectLocalImageModelFromSettings(settings, options.modelId) : null;
+  const { mode: activeMode, cloud, localModel } = sheetTarget;
   const modelId = cloud ? cloud.modelId : localModel?.id || null;
   const references = resolveCharacterSheetReferences([...referenceCandidates, ...family.candidates], activeMode, modelId, localModel, editBaseCandidate, referenceLimit);
   if (form) {
@@ -715,7 +725,7 @@ export async function buildSheetRenderParams({
     !hasPromptOverride && styleLine && prompt.includes(styleLine.trim()) ? promptAddition(styleChip.id, styleChip.label, styleLine) : null,
     !hasNegativeOverride ? promptAddition('sheet-negatives', negativesLabel, built.negativePrompt) : null,
   ].filter(Boolean);
-  const baseParams = {
+  let { params } = await imageJob(sheetTarget, {
     mode: activeMode,
     prompt,
     negativePrompt,
@@ -724,30 +734,9 @@ export async function buildSheetRenderParams({
     height,
     cleanC2PA,
     denoise,
-  };
-
-  let params;
-  if (cloud) {
-    params = { ...baseParams, ...cloud.providerParams };
-  } else if (activeMode === IMAGE_GEN_MODE.LOCAL) {
-    if (!modelId) {
-      throw new ServerError(
-        `No local image model is available. Enable one in ${getNavPageForPath('/models/media')?.breadcrumb || 'the media models page'}, then try again.`,
-        { status: 400, code: 'UNIVERSE_CHARACTER_SHEET_NO_MODEL' },
-      );
-    }
-    params = { ...baseParams, pythonPath: settings.imageGen?.local?.pythonPath || null, modelId };
-  } else {
-    throw new ServerError(
-      `Character reference sheet rendering needs codex or local image-gen mode (currently: ${activeMode}). External SD-API doesn't support the multi-zone layout this renderer produces — switch in Media Gen Settings → Backend.`,
-      { status: 400, code: 'UNIVERSE_CHARACTER_SHEET_UNSUPPORTED_MODE' },
-    );
-  }
-  if (references.paths.length) params.referenceImagePaths = references.paths;
-  if (editFromPortrait) {
-    params.initImagePath = references.initPath;
-    params.initImageStrength = PORTRAIT_EDIT_STRENGTH;
-  }
+    ...(references.paths.length ? { referenceImagePaths: references.paths } : {}),
+    ...(editFromPortrait ? { initImagePath: references.initPath, initImageStrength: PORTRAIT_EDIT_STRENGTH } : {}),
+  });
   if (!hasPromptOverride) {
     const guides = references.images.filter((image) => image.status === 'included' && image.role !== 'edit-base');
     const ownGuides = guides.some((image) => !image.relative);

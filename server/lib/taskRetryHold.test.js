@@ -6,7 +6,6 @@ import {
   isRetryHeld,
   isRetryHoldOwner,
   isStaleRetryHold,
-  isDeliveryCleanupHeld,
   collectProtectedCleanupOwners,
 } from './taskRetryHold.js';
 
@@ -104,12 +103,7 @@ describe('isStaleRetryHold', () => {
 });
 
 describe('collectProtectedCleanupOwners (#13430)', () => {
-  it('identifies active delivery-cleanup and retry-cleanup owners only while the task is in_progress', () => {
-    const deliveryHeld = {
-      id: 'sys-rl-example',
-      status: 'in_progress',
-      metadata: { deliveryRecovery: 'cleanup', deliveryRecoveryAgentId: 'agent-example' },
-    };
+  it('identifies retry-cleanup owners only while the task is in_progress', () => {
     const retryHeld = {
       id: 'task-retry',
       status: 'in_progress',
@@ -118,15 +112,12 @@ describe('collectProtectedCleanupOwners (#13430)', () => {
     const completedTask = {
       id: 'task-done',
       status: 'completed',
-      metadata: { deliveryRecovery: 'cleanup', deliveryRecoveryAgentId: 'agent-stale' },
+      metadata: { retryPendingCleanup: 'agent-stale' },
     };
 
-    expect(isDeliveryCleanupHeld(deliveryHeld.metadata)).toBe(true);
-
-    const collected = collectProtectedCleanupOwners([deliveryHeld, retryHeld, completedTask]);
-    expect([...collected.ownerIds]).toEqual(['agent-example', 'agent-retry']);
+    const collected = collectProtectedCleanupOwners([retryHeld, completedTask]);
+    expect([...collected.ownerIds]).toEqual(['agent-retry']);
     expect(collected.hasUnattributedRetryHold).toBe(false);
-    expect(collected.isProtected('agent-example')).toBe(true);
     expect(collected.isProtected('agent-other')).toBe(false);
     expect(collected.isProtected('agent-retry')).toBe(true);
     expect(collected.isProtected('agent-stale')).toBe(false);

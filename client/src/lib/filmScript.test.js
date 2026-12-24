@@ -75,6 +75,18 @@ it('rewrites only the chosen TAKE line, round-trips and survives a take reorder'
   expect(setFilmTakeReview(body, two, 'maybe')).toBeNull();
 });
 
+it('keeps the reasons for a rejection as tags in the label, and drops them with the rejection', () => {
+  const body = '[[SHOT a 2s]]\n[[TAKE one.mp4 | Take #2]]';
+  const [saved] = filmScript(body).scenes[0].takes;
+  const rejected = setFilmTakeReview(body, saved, 'rejected', ['talking-mouth', 'extra-people']);
+  expect(rejected).toContain('[[TAKE one.mp4 | Take #2 #extra-people #talking-mouth | rejected]]');
+  const plan = filmScript(rejected);
+  expect(plan.issues).toEqual([]);
+  expect(plan.scenes[0].takes[0]).toMatchObject({ name: 'Take #2', review: 'rejected', reasons: ['extra-people', 'talking-mouth'] });
+  expect(setFilmTakeReview(rejected, plan.scenes[0].takes[0], 'rejected', ['extra-people'])).toContain('| Take #2 #extra-people | rejected]]');
+  expect(setFilmTakeReview(rejected, plan.scenes[0].takes[0], null)).toBe(body);
+});
+
 it('ranks a shot by its best unrejected saved take', () => {
   const status = text => filmShotStatus(filmScript(`[[SHOT a 2s]]\n${text}`).scenes[0]);
   expect(status('')).toBe('none');

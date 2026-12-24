@@ -21,6 +21,7 @@ import GalleryImagePicker from '../imageGen/GalleryImagePicker';
 import ConfirmButtonPair from '../ui/ConfirmButtonPair';
 import Field from '../ui/FormField';
 import ListLoadError from '../ui/ListLoadError';
+import InlineStatus from '../ui/InlineStatus.jsx';
 import useMediaJobProgress from '../../hooks/useMediaJobProgress';
 import { useConfirmDelete } from '../../hooks/useConfirmDelete';
 import useCoalescedRead from '../../hooks/useCoalescedRead';
@@ -346,15 +347,9 @@ export default function AlbumsManager() {
                 {/* Cover art */}
                 <div className="shrink-0">
                   {isGenerating ? (
-                    <div role="status" className="relative w-28 h-28 rounded border border-port-border bg-port-bg overflow-hidden flex items-center justify-center">
-                      {gen.currentImage ? (
-                        <img src={`data:image/png;base64,${gen.currentImage}`} alt="Generating cover preview" className="w-full h-full object-cover opacity-70" />
-                      ) : (
-                        <>
-                          <Loader2 size={22} aria-hidden="true" className="animate-spin text-port-accent" />
-                          <span className="sr-only">Generating cover…</span>
-                        </>
-                      )}
+                    <div className="relative w-28 h-28 rounded border border-port-border bg-port-bg overflow-hidden flex items-center justify-center">
+                      {gen.currentImage && <img src={`data:image/png;base64,${gen.currentImage}`} alt="" className="w-full h-full object-cover opacity-70" />}
+                      <InlineStatus label="Generating cover…" icon={gen.currentImage ? null : undefined} iconSize={22} iconClassName="text-port-accent" />
                       {gen.totalSteps ? (
                         <div className="absolute bottom-0 inset-x-0 port-media-overlay text-[9px] text-center py-0.5 font-mono">{Math.round((gen.step / gen.totalSteps) * 100)}%</div>
                       ) : null}

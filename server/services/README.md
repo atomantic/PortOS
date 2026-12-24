@@ -75,6 +75,7 @@ A domain with five or more cohesive modules lives in its own named subdirectory 
 | `mediaCollections/` | Media collection edits, storage, owner adapters, and sync merges. |
 | `mediaJobQueue/` | Media job admission, execution, cancellation, and recovery. |
 | `mediaJobRetry/` | Shared retry planning and target validation for preview and submission. |
+| `mediaPlacement/` | Files an uploaded still or clip onto a Music Video or Film shot. |
 | `mediaPrompt/` | Provider transport for manual prompt analysis of a full video clip. |
 | `moodBoard/` | Mood board analysis, collages, composites, and image generation. |
 | `mortalLoom/` | MortalLoom iCloud materialization and change watcher, domain record helpers, and status/PortOS importer. |
@@ -90,7 +91,6 @@ A domain with five or more cohesive modules lives in its own named subdirectory 
 | `runwayCreative/`, `sunoMcp/` | Runway and Suno integrations, authentication, and media operations. |
 | `sunoBrowser/` | Suno Create-page steps in the signed-in PortOS Browser, shared by Music Video songs and DAW ingredient uploads. |
 | `scheduledHandlers/` | Handlers registered for scheduled development and creative work. |
-| `skills/` | Skill scanning, curation, draft runs, and usage records. |
 | `socket/` | Socket session authentication and bridges from domain events to clients. |
 | `software/` | Unattended software maintenance scheduling and host software automation. |
 | `spotify/` | Spotify Web API reads and the local, read-only Liked Songs shelf. |

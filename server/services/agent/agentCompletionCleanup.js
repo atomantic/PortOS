@@ -7,8 +7,7 @@
  *   - `runAgentCompletionCleanup` — the runner-event path (`handleAgentCompletion`
  *     in agentLifecycle.js): JIRA branch push + PR + ticket comment, the
  *     plan-question notification marker, pipeline-stage progression, the
- *     Creative Director chain hook, and worktree cleanup (with cleanup-warning
- *     notifications + merge-recovery task). Extracted from agentLifecycle.js to
+ *     Creative Director chain hook, and worktree cleanup. Extracted from agentLifecycle.js to
  *     keep `handleAgentCompletion`'s try/finally guard small and obvious.
  *   - `runSpawnerCompletionCleanup` — the two in-process spawners, whose child
  *     process (or PTY relay) this server owns: the TUI `finish()` handler
@@ -52,7 +51,7 @@ import { push, checkout } from '../git/sync.js';
 import { generatePRDescription, suggestPRTitle, createPR } from '../git/prs.js';
 import { isFalsyMeta, isTruthyMeta } from './agentState.js';
 import { resolveReviewLoopOptions } from '../codeReview.js';
-import { cleanupAgentWorktree, spawnMergeRecoveryTask, releaseRetryHold } from './agentWorktreeCleanup.js';
+import { cleanupAgentWorktree, releaseRetryHold } from './agentWorktreeCleanup.js';
 import { PR_CREATION, resolvePrCompletion, resolvePrCreation } from '../../lib/prDisposition.js';
 import { resolvePrOpenedBy, PR_OPENED_BY } from '../../lib/slashdoInvocation.js';
 import { isPublicReviewRestrictedProfile, publicReviewPostureForProfile } from '../../lib/agent/agentExecutionProfiles.js';
@@ -60,8 +59,7 @@ import { addNotification, NOTIFICATION_TYPES, PRIORITY_LEVELS } from '../notific
 import { sameCheckoutPath } from '../../lib/pathContainment.js';
 import { shortBranch } from '../completedCheckoutEvidence.js';
 import { readCheckoutPathPresence, readLocalBranchPresence } from '../repoCleanupObservation.js';
-import { COMPLETION_RECEIPT_VERSION, COMPLETION_STAGE, REPOSITORY_HOLD, REPOSITORY_STATE_VERIFICATION,
-  completionCleanupSettled, isRepositoryHold, worktreeStageDefersTaskSettlement } from '../../lib/agent/agentCompletionStages.js';
+import { CHECKOUT_CAPTURE_PENDING, COMPLETION_RECEIPT_VERSION, COMPLETION_STAGE, completionCleanupSettled, isRepositoryHold } from '../../lib/agent/agentCompletionStages.js';
 
 const ROOT_DIR = PATHS.root;
 
@@ -300,8 +298,7 @@ async function resolveWorktreeCleanupOptions({ agentId, task, outputBuffer, task
 /**
  * Run the post-finalize cleanup for a completed agent: JIRA push/PR/comment,
  * the plan-question notification marker, pipeline progression, the Creative
- * Director completion hook, and worktree cleanup (+ cleanup-warning
- * notification and merge-recovery task).
+ * Director completion hook, and worktree cleanup.
  *
  * Called from `handleAgentCompletion` after `finalizeAgent`, inside its
  * try/finally so `dropRunnerAgent(agentId)` still fires on a throw here.
@@ -462,20 +459,12 @@ async function performCompletionCleanupSteps(context, onStepError) {
   }
   const deliveryContext = context;
   await runStep(COMPLETION_STAGE.JIRA, 'JIRA hand-off', () => {
-    if (context.task?.metadata?.jiraTicketId && state?.metadata?.checkoutCapture?.status === 'pending') throw new Error(REPOSITORY_HOLD.CAPTURE);
+    if (context.task?.metadata?.jiraTicketId && state?.metadata?.checkoutCapture?.status === 'pending') throw new Error(CHECKOUT_CAPTURE_PENDING);
     return completeJiraHandOff(deliveryContext);
-  }, stages[COMPLETION_STAGE.JIRA]?.reason === REPOSITORY_HOLD.CAPTURE);
+  }, stages[COMPLETION_STAGE.JIRA]?.reason === CHECKOUT_CAPTURE_PENDING);
   await runStep(COMPLETION_STAGE.NOTIFICATION, 'Plan question notification', () => notifyPlanQuestionIfNeeded(context));
   const waitForRepository = () => {
-    if (state?.metadata?.checkoutCapture?.status === 'pending') throw new Error(REPOSITORY_HOLD.CAPTURE);
-    const worktree = state?.metadata?.completionCleanup?.stages?.[COMPLETION_STAGE.WORKTREE];
-    // A cleanup-only recheck verified the repository but left task settlement
-    // to the verification pass that follows this replay.
-    if (state?.result?.cleanupPending === true && !worktreeStageDefersTaskSettlement(worktree)
-      && (state.metadata?.repoStateVerification?.status !== 'completed'
-        || !['repository-preservation-receipt', REPOSITORY_STATE_VERIFICATION].includes(worktree?.verifiedBy))) {
-      throw new Error(REPOSITORY_HOLD.RETIREMENT);
-    }
+    if (state?.metadata?.checkoutCapture?.status === 'pending') throw new Error(CHECKOUT_CAPTURE_PENDING);
   };
   await runStep(COMPLETION_STAGE.PIPELINE, 'Pipeline progression', () => {
     if (context.task?.metadata?.pipeline?.status === 'running') waitForRepository();
@@ -501,12 +490,16 @@ async function performCompletionCleanupSteps(context, onStepError) {
   }
   const priorWorktree = stages[COMPLETION_STAGE.WORKTREE];
   const cleanupWarnings = preserveAuditEvidence ? [] : await runStep(COMPLETION_STAGE.WORKTREE, 'Worktree cleanup', async () => {
-    if (state?.metadata?.checkoutCapture?.status === 'pending') throw new Error(REPOSITORY_HOLD.CAPTURE);
+    if (state?.metadata?.checkoutCapture?.status === 'pending') throw new Error(CHECKOUT_CAPTURE_PENDING);
     return completeWorktreeCleanup(context);
   },
     // Workspace retirement revalidates identity, ownership, delivery and bytes on
     // every attempt. A pre-release hold is not an unknown external side effect.
     !priorWorktree || priorWorktree.retryable === true || priorWorktree.status === 'held');
+  if (priorWorktree && priorWorktree.status !== 'done' && ['done', 'held'].includes(stages[COMPLETION_STAGE.WORKTREE].status) && cleanupWarnings) {
+    const { result } = await getAgentRecord(context.agentId);
+    await updateAgent(context.agentId, { result: { ...result, warnings: cleanupWarnings } });
+  }
   if (['done', 'held'].includes(stages[COMPLETION_STAGE.WORKTREE]?.status)) {
     await runStep(COMPLETION_STAGE.REPORT, 'Cleanup warning reporting', () => reportWorktreeCleanupWarnings({ ...context, cleanupWarnings }));
   }
@@ -753,17 +746,11 @@ async function completeWorktreeCleanup({ agentId, task, effectiveSuccess, prOwne
   }));
 }
 
-async function reportWorktreeCleanupWarnings({ agentId, task, cleanupWarnings }) {
-  if (cleanupWarnings?.length > 0) {
-    const currentAgent = await getAgent(agentId).catch(() => null);
-    await updateAgent(agentId, { result: { ...currentAgent?.result, warnings: cleanupWarnings } });
-    // The original task already owns a bounded retry, cleanup proof, or human
-    // decision. Another recovery task would race it or bypass its safety stop.
-    if (currentAgent?.result?.deliveryRecoveryOwned === true) return;
-
-    const appName = task?.metadata?.appName || task?.metadata?.app || 'PortOS';
-    await spawnMergeRecoveryTask(cleanupWarnings, agentId, task, appName, currentAgent?.metadata?.sourceWorkspace);
-  }
+// The held worktree stage keeps the warnings for the replay; the result shows them on the run.
+async function reportWorktreeCleanupWarnings({ agentId, cleanupWarnings }) {
+  if (!cleanupWarnings?.length) return;
+  const currentAgent = await getAgent(agentId).catch(() => null);
+  await updateAgent(agentId, { result: { ...currentAgent?.result, warnings: cleanupWarnings } });
 }
 
 /**

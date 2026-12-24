@@ -6,6 +6,7 @@ import { COLOR_MATCH_LIMITS } from '../../shotColorMatch.js';
 import { MUSIC_VIDEO_RENDER_TIERS, MUSIC_VIDEO_UPGRADE_METHODS } from '../musicVideoRenderTier.js';
 import { MUSIC_VIDEO_TIERED_CLIP_SETTINGS, galleryImageName, musicVideoUpscaleFields } from '../musicVideoValidation.js';
 import { MUSIC_VIDEO_WIPES, MUSIC_VIDEO_WIPE_SEC } from '../musicVideoWipes.js';
+import { takeReasonsSchema } from '../../productionRules/productionRulesValidation.js';
 import { videoHistoryIdSchema } from './shared.js';
 
 export { musicVideoTakeInputSchema } from './shared.js';
@@ -44,7 +45,7 @@ export const musicVideoPoolUseSchema = z.object({
   }
 });
 
-// Review a take: reject/restore it, leave a note for regeneration, acknowledge a rendering defect or confirm a frame.
+// Review a take: reject/restore it, say why (`reasons`), leave a note for regeneration, acknowledge a rendering defect or confirm a frame.
 export const musicVideoTakeReviewSchema = z.object({
   acknowledgeRenderQuality: z.object({ basis: z.string().min(1), note: z.string().min(1).max(1000) }).strict().optional(),
   // The selected frame still matches the shot's current prompt (#15982).
@@ -53,8 +54,9 @@ export const musicVideoTakeReviewSchema = z.object({
   acceptCharacterReferences: z.object({ revision: z.string().min(1).max(128) }).strict().optional(),
   status: z.enum(MUSIC_VIDEO_TAKE_STATUSES).optional(),
   note: z.string().max(1000).nullable().optional(),
-}).strict().refine((r) => r.status !== undefined || r.note !== undefined || r.acknowledgeRenderQuality !== undefined || r.confirmFrame !== undefined
-  || r.acceptCharacterReferences !== undefined, { message: 'status, note, acknowledgement or confirmation is required' });
+  reasons: takeReasonsSchema.optional(),
+}).strict().refine((r) => r.status !== undefined || r.note !== undefined || r.reasons !== undefined || r.acknowledgeRenderQuality !== undefined || r.confirmFrame !== undefined
+  || r.acceptCharacterReferences !== undefined, { message: 'status, note, reasons, acknowledgement or confirmation is required' });
 
 const colorMatchNumber = (key) => z.number().min(COLOR_MATCH_LIMITS[key][0]).max(COLOR_MATCH_LIMITS[key][1]);
 
@@ -140,6 +142,7 @@ export const musicVideoSceneFrameRenderSchema = z.object({
   refine: z.string().max(32000).optional(),
   includeReferences: z.boolean().optional(),
   takeNote: z.boolean().optional(),
+  houseRules: z.boolean().optional(),
   fromFrame: z.boolean().optional(),
   referenceImageId: galleryImageName.optional(),
   revisionId: z.string().min(1).max(200).optional(),
@@ -157,6 +160,7 @@ const musicVideoClipCardSchema = z.object({
   songAudio: z.boolean().optional(),
   wholeLine: z.boolean().optional(),
   takeNote: z.boolean().optional(),
+  houseRules: z.boolean().optional(),
   castLock: z.boolean().optional(),
   ltxReferences: z.boolean().optional(),
   ltxVideoDecoder: z.enum(LTX_VIDEO_DECODERS).optional(),

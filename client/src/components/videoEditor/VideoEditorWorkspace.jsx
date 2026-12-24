@@ -115,9 +115,10 @@ export default function VideoEditorWorkspace({ monitor, recording, ...dock }) {
   return (
     <EditorAudioContext.Provider value={{ monitor, voice }}>
       {voice.capturing && (
-        <div className={strip} role="status">
+        <div className={strip}>
           <Mic size={16} className="text-port-error" aria-hidden="true" />
-          {voice.phase === 'arming' ? 'Waiting for microphone and picture…' : <>Recording <span className="tabular-nums" ref={voice.elapsed} /></>}
+          <span role="status">{voice.phase === 'arming' ? 'Waiting for microphone and picture…' : 'Recording'}</span>
+          {voice.phase !== 'arming' && <span className="tabular-nums" ref={voice.elapsed} />}
           <span className="text-port-text-muted">Preview audio off</span>
           <button type="button" className="port-btn port-btn-danger" onClick={voice.stop}>
             <Square size={12} aria-hidden="true" /> {voice.phase === 'arming' ? 'Cancel' : 'Stop recording'}

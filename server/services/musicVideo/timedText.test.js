@@ -99,6 +99,29 @@ describe('parseLyricCues', () => {
     ]);
   });
 
+  it('reads timed section tags as a plain sheet, not as LRC', () => {
+    const { format, cues, markers } = parseLyricCues(
+      '[0:00 — Intro | spoken]\n\nFirst line.\n\n[0:08 — Chorus | big drop]\n\nSecond line!\n[1:02 - Bridge]\n[1:30 Bridge]\nThird line',
+    );
+    expect(format).toBe('text');
+    expect(cues.map((c) => c.text)).toEqual(['First line.', 'Second line!', 'Third line']);
+    expect(markers).toEqual([
+      { type: 'section', label: 'Intro', kind: 'intro', line: 0 },
+      { type: 'direction', label: 'spoken', kind: 'spoken', line: 0 },
+      { type: 'section', label: 'Chorus', kind: 'chorus', line: 1 },
+      { type: 'direction', label: 'big drop', kind: 'note', line: 1 },
+      { type: 'section', label: 'Bridge', kind: 'bridge', line: 2 },
+      { type: 'section', label: 'Bridge', kind: 'bridge', line: 2 },
+    ]);
+  });
+
+  it('counts a complete stamp as LRC, with hours, even beside a timed tag', () => {
+    expect(parseLyricCues('[00:12.50]').format).toBe('lrc');
+    const { format, cues } = parseLyricCues('[0:09 — Chorus]\n[1:02:03.500]Late line\n[01:02:50]Early line');
+    expect(format).toBe('lrc');
+    expect(cues.map((c) => [c.text, c.startSec])).toEqual([['Early line', 62.5], ['Late line', 3723.5]]);
+  });
+
   it('honors an explicit format over detection', () => {
     expect(parseLyricCues('[00:01.00]stamped', 'text').cues).toEqual([
       { text: '[00:01.00]stamped', startSec: null, endSec: null },

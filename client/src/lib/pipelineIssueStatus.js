@@ -31,6 +31,7 @@ function describeFrame(frame, labels) {
   const label = labels[frame?.stage] || frame?.stage;
   switch (frame?.type) {
     case 'stage:start': return `Generating ${label}…`;
+    case 'stage:waiting': return `Waiting for maintenance to end before ${label}`;
     case 'stage:complete':
       return frame.stage === 'episodeVideo'
         ? `${label} kicked off — ${frame.scenes} ${frame.scenes === 1 ? 'scene' : 'scenes'} queued in Creative Director`

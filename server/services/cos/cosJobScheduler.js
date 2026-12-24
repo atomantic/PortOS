@@ -184,7 +184,7 @@ function addSpawningJob(jobId) {
  * running, or one handed to `spawningJobIds` whose agent has not registered yet.
  *
  * Exported because a quota burn asks the same question before queuing a job
- * (`quotaBurnInvoke.js`), and asking only the running-agent half of it — which
+ * (`scheduledStepInvoke.js`), and asking only the running-agent half of it — which
  * is all a caller outside this module can see, since `spawningJobIds` is
  * process-local — leaves the whole spawn window open to a double-queue.
  */

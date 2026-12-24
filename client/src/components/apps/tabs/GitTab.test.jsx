@@ -365,6 +365,20 @@ describe('GitTab managed repository sources', () => {
     ));
   });
 
+  it('queues the release for the app itself, in its own checkout and with no second PR', async () => {
+    render(<GitTab appId="app-example" appName="Example App" repoPath="/srv/example-app" />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Create Release PR' }));
+    await act(async () => { fireEvent.click(await screen.findByRole('button', { name: 'Start Release' })); });
+    expect(addCosTask).toHaveBeenCalledExactlyOnceWith({
+      app: 'app-example',
+      description: 'Release PR for Example App',
+      prompt: expect.stringContaining('The repo is at: /srv/example-app'),
+      priority: 'high',
+      useWorktree: false,
+      openPR: false,
+    });
+  });
+
   it('queues a branch-reconcile task for the app from Local Branches', async () => {
     render(<GitTab appId="app-example" appName="Example App" repoPath="/srv/example-app" />);
 

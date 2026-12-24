@@ -199,6 +199,7 @@ export const READ_ACCESS_BY_MOUNT = Object.freeze({
   '/api/peer-sync': 'operator',
   '/api/pipeline': 'open',
   '/api/privacy': 'operator',
+  '/api/production-rules': 'open',
   // Director review findings and run state for Film and Music Video projects, as open as the projects themselves.
   '/api/project-reviews': 'open',
   '/api/prompts': 'open',
@@ -224,7 +225,6 @@ export const READ_ACCESS_BY_MOUNT = Object.freeze({
   '/api/shell': 'open',
   // The Signal Safe Storage keychain secret and the database it decrypts.
   '/api/signal': 'operator',
-  '/api/skills': 'open',
   '/api/spotify': 'operator',
   '/api/sprites': 'open',
   '/api/stacker-news': 'operator',
@@ -405,8 +405,6 @@ export const HOST_CONTROL_GET_ROUTES = Object.freeze([
   'GET /api/backup/snapshots/:snapshotId/download',
   // The directory picker lists any readable host directory, not a PortOS record.
   'GET /api/scaffold/directories',
-  // The skill index's external directories are host filesystem paths (#23950).
-  'GET /api/skills/config',
   // Status of a Topaz upscale, part of the gated host upscale workflow (#11076).
   'GET /api/video-gen/upscale/topaz/jobs/:jobId/status',
   // DCP packaging progress, reports and the package's host location.
@@ -442,6 +440,9 @@ export const HOST_CONTROL_GET_ROUTES = Object.freeze([
   'GET /api/browser/logs',
   // Browser configuration includes private host filesystem paths.
   'GET /api/browser/config',
+  // Filled post drafts: a picture of the signed-in account page, and each read may reconnect to its tab (#26131).
+  'GET /api/music-video/:id/making-of/x-drafts',
+  'GET /api/music-video/:id/publish/drafts',
   'GET /api/harnesses/update-reference',
   // The private FableLoom package an export produced.
   'GET /api/fableloom/:id/export/:jobId/download',

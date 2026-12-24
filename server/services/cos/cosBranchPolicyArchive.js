@@ -119,10 +119,10 @@ export const withArchivePolicyRead = queue;
  * An interrupted write or failed projection commit leaves the archive
  * unreadable from the index until the next scoped reader rebuilds it.
  */
-export function publishArchivePolicyChange(dir, publish, { index, ids, restore = false } = {}) {
+export function publishArchivePolicyChange(dir, publish, { index, ids } = {}) {
   return queue(async () => {
     const before = await readBranchPolicyArchiveStamp(dir, { recoverPending: true });
-    const previousIndex = before && !restore && await readBranchPolicyArchiveIndex(dir).catch(() => null);
+    const previousIndex = before && await readBranchPolicyArchiveIndex(dir).catch(() => null);
     let result;
     if (before && !index) {
       const revision = randomUUID();
@@ -136,7 +136,7 @@ export function publishArchivePolicyChange(dir, publish, { index, ids, restore =
     } else {
       result = await publish();
     }
-    if (!previousIndex || restore) return result;
+    if (!previousIndex) return result;
 
     const currentIndex = index ?? previousIndex;
     const changedIds = index

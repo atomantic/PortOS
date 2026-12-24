@@ -169,6 +169,16 @@ describe('CoS Learning Routes', () => {
       expect(weeklyDigest.generateWeeklyDigest.mock.calls[0][0]).toBe('2026-W14');
     });
 
+    it('should return 404 for a week that does not exist or has not started', async () => {
+      weeklyDigest.generateWeeklyDigest.mockResolvedValue(null);
+
+      const response = await request(app)
+        .post('/api/cos/digest/generate')
+        .send({ weekId: '2026-W99' });
+
+      expect(response.status).toBe(404);
+    });
+
     it('rejects a weekId that is not an ISO week id before it can name a file', async () => {
       weeklyDigest.generateWeeklyDigest.mockClear();
 

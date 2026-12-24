@@ -367,17 +367,18 @@ export async function readSignalBridgeBlocklist() {
 // Columns marking a message its sender wants gone: disappearing timer, view-once, deleted.
 const EPHEMERAL_COLUMNS = ['expireTimer', 'isViewOnce', 'isErased'];
 
-function ephemeralColumns(db) {
+// The subset of `wanted` that the Signal schema actually has.
+function ephemeralColumns(db, wanted = EPHEMERAL_COLUMNS) {
   const cols = new Set(db.prepare('PRAGMA table_xinfo(messages)').all().map(row => row.name));
-  return EPHEMERAL_COLUMNS.filter(column => cols.has(column));
+  return wanted.filter(column => cols.has(column));
 }
 
 /** True when a Signal `messages` row carries a disappearing timer, view-once or erased flag. */
 export const isEphemeralSignalRow = row => EPHEMERAL_COLUMNS.some(column => Number(row?.[column]) > 0);
 
-// Ids of every flagged row still in Signal's database, or `null` when the schema carries no flag.
-function readEphemeralIds(db) {
-  const columns = ephemeralColumns(db);
+// Ids of rows still in Signal's database with one of `wanted` flags set, or `null` when the schema has none of them.
+function readEphemeralIds(db, wanted) {
+  const columns = ephemeralColumns(db, wanted);
   if (!columns.length) return null;
   return db.prepare(`SELECT id FROM messages WHERE ${columns.map(column => `${column} > 0`).join(' OR ')}`)
     .all().map(row => row.id).filter(Boolean);
@@ -482,10 +483,11 @@ async function doRunSync({ state, saveResult }) {
   }
 
   // One-time cleanup of copies stored before flagged rows were skipped; the flag lives in the state file.
+  // Later syncs only revisit erased rows: a message can be erased after its row is already below the cursor.
   let ephemeralPurged = state.lastResult?.ephemeralPurged === true;
   const batch = await readSignalDb(dbPath(), keyResult.key, (db) => ({
     ...readMessages(db, state.cursorRowid, SCAN_LIMIT),
-    ephemeralIds: ephemeralPurged ? null : readEphemeralIds(db),
+    ephemeralIds: readEphemeralIds(db, ephemeralPurged ? ['isErased'] : EPHEMERAL_COLUMNS),
   }));
   if (!batch.ok) {
     const error = scrubHomePath(batch.error);
@@ -494,6 +496,7 @@ async function doRunSync({ state, saveResult }) {
   }
 
   // A failure leaves the flag unset so the next sync retries; ordinary ingestion continues.
+  // Deleting an event that is already gone is a no-op, so the erased list can be sent on every sync.
   if (batch.ephemeralIds) {
     await deleteEventsByDedupeKey('signal', batch.ephemeralIds.map(id => `signal:${id}`))
       .then(() => { ephemeralPurged = true; })

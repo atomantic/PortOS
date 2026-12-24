@@ -5,6 +5,7 @@ import {
   FAL_BRIA_PROMPT_MODEL_ID,
   FAL_VOID_MODEL_ID,
   buildFalErasePlan,
+  eraseSentPrompt,
   estimateFalEraseCostUsd,
   resolveEraseSegment,
   resolveFalEraseModelId,
@@ -64,5 +65,13 @@ describe('erasePlan', () => {
     const voidFull = buildFalErasePlan({ source, method: 'fal-void', hasMask: true, falReady: true });
     expect(voidFull.ready).toBe(true);
     expect(voidFull.estimatedCostUsd).toBe(0.1);
+  });
+
+  it('plans with the text VOID gets for an empty description, which Bria does not get', () => {
+    const source = { width: 1264, height: 720, fps: 24, frameCount: 96, durationSec: 4 };
+    const { emptyPrompt } = buildFalErasePlan({ source, method: 'fal-void', falReady: true });
+    expect(emptyPrompt).toEqual(eraseSentPrompt({ method: 'fal-void', maskPrompt: 'boom mic' }));
+    expect(emptyPrompt.promptAdditions).toEqual([expect.objectContaining({ label: 'Default background description', text: emptyPrompt.sentPrompt })]);
+    expect(buildFalErasePlan({ source, method: 'fal-bria', falReady: true }).emptyPrompt).toBeNull();
   });
 });

@@ -20,7 +20,7 @@
  * overwrites an existing job — the user may have edited it since.
  *
  * A step this module cannot convert is left EXACTLY as it was. It normalizes to
- * unavailable with a migration reason (`QUOTA_BURN_UNAVAILABLE.LEGACY_UNMIGRATED`),
+ * unavailable with a migration reason (`STEP_UNAVAILABLE.LEGACY_UNMIGRATED`),
  * which is the deliberate posture: unavailable, with its settings intact, rather
  * than dispatched down a parallel legacy execution path that no longer exists.
  */
@@ -30,7 +30,6 @@ import {
   planQuotaBurnStepConversion,
 } from '../lib/quota/quotaBurnLegacyConversion.js';
 import { normalizeQuotaBurnJob } from '../lib/quota/quotaBurnConfig.js';
-import { getQuotaBurnConfig, saveQuotaBurnConfig } from './quotaBurnStore.js';
 
 /**
  * Ensure the custom job a conversion needs exists, and say whether it did.
@@ -103,17 +102,4 @@ export async function convertLegacyQuotaBurnPatch(patch) {
     next[familyId] = result.changed ? { ...family, jobs: result.jobs } : family;
   }
   return changed ? { ...patch, families: next } : patch;
-}
-
-/**
- * Convert the legacy steps in the plan on disk — the door for a plan a backup
- * restore just installed. Migration 359 runs once per install, so a plan
- * restored from a snapshot taken before it would otherwise stay legacy (and
- * unrunnable) until the user happened to re-save it. An already converted plan
- * is left untouched and nothing is written.
- */
-export async function reconcileRestoredQuotaBurnPlan() {
-  const patch = { families: (await getQuotaBurnConfig()).families };
-  const converted = await convertLegacyQuotaBurnPatch(patch);
-  if (converted !== patch) await saveQuotaBurnConfig(converted);
 }

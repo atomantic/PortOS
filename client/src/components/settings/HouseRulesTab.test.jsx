@@ -1,0 +1,46 @@
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { beforeEach, expect, it, vi } from 'vitest';
+import { createProductionRule, deleteProductionRule, getKeepRates, getProductionRules, updateProductionRule } from '../../services/apiProductionRules';
+import HouseRulesTab from './HouseRulesTab.jsx';
+
+vi.mock('../../services/apiProductionRules', () => ({
+  getProductionRules: vi.fn(), createProductionRule: vi.fn(), updateProductionRule: vi.fn(), deleteProductionRule: vi.fn(async () => null), getKeepRates: vi.fn(), dismissRuleSuggestion: vi.fn(),
+}));
+
+const rule = { id: 'r1', text: 'Mouths stay closed.', appliesTo: 'clip', tags: ['silent'], enabled: true, source: { by: 'suggestion', reason: 'talking-mouth' }, takes: 7 };
+beforeEach(() => {
+  getProductionRules.mockResolvedValue({ rules: [rule], projectsOff: [], suggestions: [] });
+  updateProductionRule.mockImplementation(async (_id, patch) => ({ rule: { ...rule, ...patch, takes: undefined } }));
+  getKeepRates.mockResolvedValue({
+    days: 90, minimum: 20, stills: [], noModel: { stills: 0, clips: 3 },
+    clips: [{ model: 'model-a', takes: 40, kept: 10 }, { model: 'model-b', takes: 19, kept: 19 }],
+  });
+});
+
+it('changes a rule in place and says which takes led to it', async () => {
+  render(<HouseRulesTab />);
+  const row = within(await screen.findByRole('list', { name: 'House rules' }));
+  expect(row.getByText(/From 7 takes turned down for .Talking mouth/)).toBeInTheDocument();
+  await act(async () => { fireEvent.click(row.getByRole('checkbox', { name: /Leave out of shots/ })); });
+  expect(updateProductionRule).toHaveBeenLastCalledWith('r1', { tags: [] }, { silent: true });
+  const text = row.getByRole('textbox', { name: 'Rule text' });
+  fireEvent.change(text, { target: { value: 'Nobody talks.' } });
+  await act(async () => { fireEvent.blur(text); });
+  expect(updateProductionRule).toHaveBeenLastCalledWith('r1', { text: 'Nobody talks.' }, { silent: true });
+  await act(async () => { fireEvent.click(row.getByRole('button', { name: /Delete rule/ })); });
+  await act(async () => { fireEvent.click(row.getByRole('button', { name: 'Delete' })); });
+  expect(deleteProductionRule).toHaveBeenCalledWith('r1', { silent: true });
+  await waitFor(() => expect(screen.getByText('No rules yet.')).toBeInTheDocument());
+});
+
+it('adds an own rule and shows no rate for a model with too few takes', async () => {
+  createProductionRule.mockImplementation(async (input) => ({ rule: { ...input, id: 'r2', enabled: true } }));
+  render(<HouseRulesTab />);
+  fireEvent.change(await screen.findByRole('textbox', { name: 'New rule' }), { target: { value: 'No fog.' } });
+  await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Add rule' })); });
+  expect(createProductionRule).toHaveBeenCalledWith({ text: 'No fog.', appliesTo: 'both', tags: [], source: { by: 'owner' } }, { silent: true });
+  expect(await screen.findByDisplayValue('No fog.')).toBeInTheDocument();
+  expect(screen.getByRole('row', { name: 'model-a 40 10 25%' })).toBeInTheDocument();
+  expect(screen.getByRole('row', { name: 'model-b 19 19 too few' })).toBeInTheDocument();
+  expect(screen.getByText('3 more takes with no recorded model.')).toBeInTheDocument();
+});

@@ -69,7 +69,7 @@ describe('addModelFromHuggingface', () => {
     const fetchImpl = mockFetch({ id: 'org/x', siblings: [{ rfilename: 'model.safetensors' }], tags: ['ltx'] });
     await expect(
       addModelFromHuggingface({ url: 'org/x@v2.0' }, { fetchImpl }),
-    ).rejects.toThrow(/pinned revision/);
+    ).rejects.toThrow(/pinned revision.*without a revision in Models → Media\.$/);
     expect(addUserModelEntry).not.toHaveBeenCalled();
   });
 

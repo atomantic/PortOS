@@ -227,6 +227,19 @@ describe('videoGen/fal — generateVideo', () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
+  it('refuses a prompt that names a picture the request does not send before submitting anything', async () => {
+    const references = ['wheel', 'pier'].map((name) => join(TEST_ROOT, `${name}.png`));
+    await Promise.all(references.map((path) => writeFile(path, 'png')));
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+    await expect(fal.generateVideo({
+      apiKey: 'test-key', modelId: 'bytedance/seedance-2.5/reference-to-video', prompt: 'The wheel turns in front of @Image8.',
+      referenceImagePaths: references, clipReferenceLabels: [{ label: 'wheel.png' }, { label: 'pier.png' }],
+    })).rejects.toMatchObject({ status: 400, code: 'VIDEO_REFERENCE_SLOT_MISSING' });
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(terminalEvents.size).toBe(0);
+  });
+
   it.each(['fal-ai/veo3.1/fast/image-to-video', 'fal-ai/uncatalogued-model'])('refuses end frames for %s before reading media or submitting', async (modelId) => {
     const fetchMock = vi.fn();
     vi.stubGlobal('fetch', fetchMock);

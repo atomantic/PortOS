@@ -23,6 +23,11 @@ const collect = (name, generationId) => {
   return { events, stop: () => videoGenEvents.off(name, listener) };
 };
 
+const CONTINUE = {
+  id: 'continue-clip', label: 'Continue from the previous clip',
+  text: 'Continue from the starting frame, which is the previous clip\'s last frame. Do not reset the scene.',
+};
+
 describe('Grok duration chain', () => {
   beforeEach(() => {
     extractLastFrame.mockReset();
@@ -63,7 +68,6 @@ describe('Grok duration chain', () => {
     expect(clips[0].chainDurations).toBeUndefined();
     expect(clips[0].sourceImagePath).toBeNull();
     expect(clips[1].sourceImagePath).toBe('/images/anchor.png');
-    expect(clips[1].prompt).toContain('previous clip\'s last frame');
     expect(extractLastFrame).toHaveBeenCalledWith(clips[0].jobId);
     expect(stitchVideos).toHaveBeenCalledWith(
       [clips[0].jobId, clips[1].jobId],
@@ -92,6 +96,52 @@ describe('Grok duration chain', () => {
     expect(result).toBeNull();
     expect(stitchVideos).not.toHaveBeenCalled();
     await expect(failed).resolves.toMatchObject({ generationId: 'parent-job' });
+  });
+
+  it.each([1, 2])('fails the whole video when clip %i fails, and renders and joins no more', async (failing) => {
+    const failed = collect('failed', 'parent-job');
+    // A clip ends after its render call returns, so only the wait for its event can see the failure.
+    const renderClip = vi.fn(async (clip) => {
+      const outcome = renderClip.mock.calls.length === failing ? 'failed' : 'completed';
+      setTimeout(() => videoGenEvents.emit(outcome, { generationId: clip.jobId, error: 'Grok refused the clip' }), 0);
+    });
+    const result = await runGrokDurationChain({
+      jobId: 'parent-job', prompt: 'A walk.', chainDurations: [15, 15, 15],
+    }, renderClip);
+    failed.stop();
+    expect(result).toBeNull();
+    expect(failed.events).toEqual([{ generationId: 'parent-job', error: 'Grok refused the clip' }]);
+    expect(renderClip).toHaveBeenCalledTimes(failing);
+    expect(stitchVideos).not.toHaveBeenCalled();
+  });
+
+  it('leaves no listener behind when a clip cannot start', async () => {
+    const failed = collect('failed', 'parent-job');
+    const listeners = () => Object.fromEntries(videoGenEvents.eventNames().map((name) => [name, videoGenEvents.listenerCount(name)]));
+    const before = listeners();
+    await runGrokDurationChain({ jobId: 'parent-job', prompt: 'A walk.', chainDurations: [15, 15] }, async () => { throw new Error('Grok is not signed in'); });
+    expect(listeners()).toEqual(before);
+    failed.stop();
+    expect(failed.events).toEqual([{ generationId: 'parent-job', error: 'Grok is not signed in' }]);
+  });
+
+  const style = { id: 'style', label: 'Style', text: 'Soft light' };
+  it.each([
+    ['tells later clips to continue and labels that text', 'A walk. Soft light', 'A walk. Soft light\n\n' + CONTINUE.text, [CONTINUE]],
+    ['adds nothing for a job without a prompt', '', '', []],
+  ])('%s', async (_label, prompt, laterPrompt, added) => {
+    const clips = [];
+    await runGrokDurationChain({
+      jobId: 'parent-job', prompt, promptAdditions: [style], chainDurations: [15, 15, 5], sourceImagePath: null,
+    }, async (clip) => {
+      clips.push(clip);
+      videoGenEvents.emit('completed', { generationId: clip.jobId });
+    });
+    const later = { prompt: laterPrompt, promptAdditions: [style, ...added] };
+    expect(clips.map((clip) => ({ prompt: clip.prompt, promptAdditions: clip.promptAdditions })))
+      .toEqual([{ prompt, promptAdditions: [style] }, later, later]);
+    // The joined video is the only clip the user sees, so it must name the text too.
+    expect(stitchVideos.mock.calls[0][1].laterClipAdditions).toEqual(added);
   });
 
   it('reports each clip on the parent job, keeps cast references and rebuilds no first frame after clip 1', async () => {

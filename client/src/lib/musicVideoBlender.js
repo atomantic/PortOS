@@ -290,16 +290,18 @@ export const BLENDER_SHOT_STAGES = [
   ['preview', 'Preview done'],
   ['stale', 'Out of date'],
   ['rendering', 'Rendering'],
+  ['queued', 'Waiting'],
   ['failed', 'Failed'],
   ['none', 'Not rendered'],
 ];
 
-/** How far one shot is, as a single word for the timeline: a job at work, a failure, the final, a stale render, the preview, or nothing. */
+/** How far one shot is, as a single word for the timeline: a job at work, a waiting job, a failure, the final, a stale render, the preview, or nothing. */
 export function blenderShotStage(state, shotId) {
   const preview = blenderShotRenderStatus(state, shotId, 'preview').status;
   const final = blenderShotRenderStatus(state, shotId, 'final').status;
-  const working = ['queued', 'rendering', 'encoding'];
+  const working = ['rendering', 'encoding'];
   if (working.includes(preview) || working.includes(final)) return 'rendering';
+  if (preview === 'queued' || final === 'queued') return 'queued';
   if (final === 'failed' || (final === 'none' && preview === 'failed')) return 'failed';
   if (final === 'done') return 'final';
   if (final === 'stale' || preview === 'stale') return 'stale';

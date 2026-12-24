@@ -35,6 +35,18 @@ if (args.length === 0) {
     }
     console.log(`💾 Database restore recovery finished at boot (${result.outcome})`);
   }
+  // A file restore the user confirmed. It copies its files here, before any store
+  // can load one, and the migrations of this start then run against them (#25782).
+  try {
+    const { hasRestoreRequest } = await import('./lib/backup/fileRestoreRequest.js');
+    if (await hasRestoreRequest()) {
+      const { applyWaitingFileRestore } = await import('./services/backup/bootRestore.js');
+      await applyWaitingFileRestore();
+    }
+  } catch (err) {
+    console.error(`❌ boot: the waiting file restore could not run: ${err.message}`);
+    if (err.code === 'BACKUP_RESTORE_PORTOS_RUNS') process.exit(1);
+  }
   await import('./services/databaseBootFence.js');
   await import('./index.js');
 } else if (args.length === 2 && args[0] === '--verify-database') {

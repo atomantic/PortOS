@@ -156,9 +156,6 @@ export const UNCALLED_ROUTE_ALLOWLIST = Object.freeze({
     'POST /api/code-animation/projects/:id/sound-assets',
     // docs/features/development-watchdog.md: read the last saved maintenance scan.
     'GET /api/cos/mind/maintainer/watchdog',
-    // docs/QUOTA-BURN.md: CLI-only maintenance resume and pending-step re-pinning.
-    'POST /api/cos/schedule/maintenance-runs/:id/resume',
-    'PATCH /api/cos/schedule/maintenance-runs/:id/steps/:stepId',
     // docs/STORAGE.md: advisory backend migration check.
     'POST /api/database/maintenance/preflight',
     // docs/features/eidoverse.md: remove an owned foundation after withdrawing its publication.
@@ -172,7 +169,6 @@ export const UNCALLED_ROUTE_ALLOWLIST = Object.freeze({
     'POST /api/signal/blocklist/handles',
     // docs/features/app-wizard.md: raw scaffold request for explicit ports and forge provisioning.
     'POST /api/scaffold',
-    // docs/features/agent-skills.md: manage external skill directories and curator thresholds.
   ]),
   'client-dynamic': Object.freeze([
     // client/src/pages/CharacterSheet.jsx: charPost builds `/character${path}`.
@@ -216,8 +212,5 @@ export const UNCALLED_ROUTE_ALLOWLIST = Object.freeze({
     'GET /api/catalog/ingredients/:id/media',
     // A client build from before POST /api/media/usages/lookup fetches the whole index here on mount.
     'GET /api/media/usages',
-    // Pre-#25433 DashboardGuide builds reserve and acknowledge the auto-opening setup modal on boot.
-    'POST /api/settings/onboarding/present',
-    'POST /api/settings/onboarding/presented',
   ]),
 });

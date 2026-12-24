@@ -181,6 +181,14 @@ describe('validateOverlays / validateAudio', () => {
       .toThrow(/assetKind must be one of/);
   });
 
+  it('keeps the name of an audio track, and adds none to a track without one', () => {
+    const track = { assetKind: 'music', assetFile: 'bed.mp3', startSec: 0, durationSec: 2 };
+    const { tracks } = validateAudio({ tracks: [{ ...track, label: ` ${'n'.repeat(200)}` }, track, { ...track, label: ' ' }] });
+    expect(tracks[0].label).toBe('n'.repeat(120));
+    expect(tracks[1]).not.toHaveProperty('label');
+    expect(tracks[2]).not.toHaveProperty('label');
+  });
+
   it('treats a null audio lane as the neutral default rather than an error', () => {
     expect(validateAudio(null)).toEqual({ clipVolume: 1, tracks: [] });
   });

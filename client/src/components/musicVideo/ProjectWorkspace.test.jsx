@@ -1,6 +1,7 @@
 import { beforeAll, expect, it } from 'vitest';
 import {
-  installMusicVideoPageHooks, MV_ROUTES, openSettings, PROJECT_WITH_CLIP, pushSocket, savedProjectEdits, savedSceneReplies,
+  installMusicVideoPageHooks, MV_ROUTES, openSettings, pushSocket, savedProjectEdits, savedSceneReplies, alertBox, clipPromptField, designAndCompositionMediaField,
+  projectNotFoundText, retryButton, noStoryboardText, PROJECT_WITH_CLIP,
 } from '../../test/musicVideoPageMocks.jsx';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { createMemoryRouter, RouterProvider } from '../../lib/router/index.js';
@@ -28,8 +29,6 @@ function renderWorkspace(path = shotPath) {
   return router;
 }
 
-const shotPrompt = () => screen.findByRole('textbox', { name: 'Clip prompt' });
-
 it('shows the pending project read, then recovers a failed read on the requested stage', async () => {
   let failRead;
   getMusicVideoProject
@@ -38,31 +37,31 @@ it('shows the pending project read, then recovers a failed read on the requested
   renderWorkspace(boardPath);
 
   expect(screen.getByText('Loading projects…', { selector: 'div' })).toBeInTheDocument();
-  expect(screen.queryByRole('alert')).toBeNull();
-  expect(screen.queryByText(/Project not found/)).toBeNull();
+  expect(alertBox.query()).toBeNull();
+  expect(projectNotFoundText.query()).toBeNull();
 
   await act(async () => failRead(new Error('Project storage unavailable')));
-  expect(screen.getByRole('alert')).toHaveTextContent('Project storage unavailable');
-  fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+  expect(alertBox.get()).toHaveTextContent('Project storage unavailable');
+  retryButton.click();
 
   const storyboard = await screen.findByRole('tab', { name: /^Storyboard/ });
   expect(storyboard).toHaveAttribute('aria-selected', 'true');
   expect(screen.getByRole('heading', { level: 2, name: project.name })).toBeInTheDocument();
-  expect(screen.queryByRole('alert')).toBeNull();
+  expect(alertBox.query()).toBeNull();
 });
 
 it('restores the same shot inspector on browser back after a stage change', async () => {
   getMusicVideoProject.mockResolvedValue(project);
   const router = renderWorkspace();
-  expect(await shotPrompt()).toHaveValue(project.scenes[0].prompt);
+  expect(await clipPromptField.find()).toHaveValue(project.scenes[0].prompt);
 
   await act(async () => router.navigate(boardPath));
   const panel = await screen.findByRole('tabpanel', { name: 'Storyboard' });
-  expect(await within(panel).findByText('Start the storyboard')).toBeInTheDocument();
-  expect(screen.queryByRole('textbox', { name: 'Clip prompt' })).toBeNull();
+  expect(await noStoryboardText.find(within(panel))).toBeInTheDocument();
+  expect(clipPromptField.query()).toBeNull();
 
   await act(async () => router.navigate(-1));
-  expect(await shotPrompt()).toHaveValue(project.scenes[0].prompt);
+  expect(await clipPromptField.find()).toHaveValue(project.scenes[0].prompt);
   expect(router.state.location.pathname).toBe(shotPath);
   expect(getMusicVideoProject).toHaveBeenCalledTimes(1);
 });
@@ -78,7 +77,7 @@ it('accepts pushed project changes while keeping a typed shot draft until its bl
   getMusicVideoProject.mockResolvedValue(project);
   renderWorkspace();
 
-  const prompt = await shotPrompt();
+  const prompt = await clipPromptField.find();
   fireEvent.change(prompt, { target: { value: 'Local draft before blur' } });
   expect(updateMusicVideoScene).not.toHaveBeenCalled();
 
@@ -106,7 +105,7 @@ it('accepts pushed project changes while keeping a typed shot draft until its bl
   getMusicVideoProject.mockResolvedValueOnce(duringSave);
   await pushSocket('music-video:project:changed', { id: project.id, origin: 'other-tab' });
   expect(await screen.findByText(duringSave.name, { selector: 'h2' })).toBeInTheDocument();
-  expect(await shotPrompt()).toHaveValue('Local draft before blur');
+  expect(await clipPromptField.find()).toHaveValue('Local draft before blur');
   await act(async () => finishSave());
 
   getMusicVideoProject.mockClear();
@@ -119,7 +118,7 @@ it('accepts pushed project changes while keeping a typed shot draft until its bl
     scenes: [{ ...duringSave.scenes[0], prompt: 'Remote revision after the save' }],
   });
   await pushSocket('music-video:project:changed', { id: project.id, origin: 'other-tab' });
-  expect(await shotPrompt()).toHaveValue('Remote revision after the save');
+  expect(await clipPromptField.find()).toHaveValue('Remote revision after the save');
 });
 
 it('shows the saved project setting from the mutation reply without rereading the project', async () => {
@@ -127,7 +126,7 @@ it('shows the saved project setting from the mutation reply without rereading th
   renderWorkspace(boardPath);
   await screen.findByRole('heading', { level: 2, name: project.name });
   await openSettings();
-  const mode = screen.getByLabelText('Design and composition media');
+  const mode = designAndCompositionMediaField.get();
   expect(mode).toHaveValue('code-images-video');
   updateMusicVideoProject.mockImplementationOnce(savedProjectEdits(project));
 

@@ -1,9 +1,10 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { join } from 'node:path';
-import { writeFile, readdir } from 'node:fs/promises';
+import { mkdir, readFile, writeFile, readdir } from 'node:fs/promises';
 import express from '../lib/http/index.js';
 import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../lib/mockPathsDataRoot.js';
-import { dataPath } from '../lib/fileUtils.js';
+import { dataPath, PATHS } from '../lib/fileUtils.js';
+import { mergeTasteObserved } from '../lib/digitalTwin/syncMerge.js';
 import { closeLoopbackServer, startLoopbackServer } from '../lib/testHelper.js';
 import { remoteRequestHandler } from '../lib/requestOrigin.js';
 import { errorMiddleware } from '../lib/errorHandler.js';
@@ -24,8 +25,22 @@ vi.mock('../lib/fileUtils.js', async (importOriginal) => {
   });
 });
 
-const { googleToken, spotifyToken, eraseEvents } = vi.hoisted(() => ({
-  googleToken: vi.fn(), spotifyToken: vi.fn(), eraseEvents: vi.fn(async () => ({ deleted: 2 })),
+const { googleToken, spotifyToken, eraseEvents, timeline } = vi.hoisted(() => {
+  const timeline = { rows: [] };
+  return {
+    googleToken: vi.fn(),
+    spotifyToken: vi.fn(),
+    timeline,
+    eraseEvents: vi.fn(async () => {
+      timeline.rows = [];
+      return { deleted: 2 };
+    }),
+  };
+});
+// The taste evidence is recomputed from the rows the erasure leaves behind.
+vi.mock('../lib/db.js', () => ({
+  ensureSchema: async () => {},
+  query: async () => ({ rows: timeline.rows }),
 }));
 vi.mock('../lib/googleOAuthClient.js', async (importOriginal) => {
   const actual = await importOriginal();
@@ -209,7 +224,7 @@ it('preserves authenticated operator and delegated agent initiation and authenti
   }
 });
 
-it('erases Spotify account files and history on an account switch or disconnect through HTTP', async () => {
+it('erases Spotify account files, history and taste evidence on an account switch or disconnect through HTTP', async () => {
   const connect = async () => {
     const params = await authorize(localServer, '/api/spotify/auth/url');
     return call(localServer, `/api/spotify/oauth/callback?code=example-code&state=${params.get('state')}`);
@@ -219,20 +234,48 @@ it('erases Spotify account files and history on an account switch or disconnect 
   await writeFile(dataPath('spotify', 'tokens.json'), JSON.stringify({
     access_token: 'previous-access', accountId: 'previous-account', expires_at: Date.now() + 120_000,
   }));
+  const tasteFile = join(PATHS.digitalTwin, 'taste-observed.json');
+  const readTaste = async () => JSON.parse(await readFile(tasteFile, 'utf8'));
+  const olderTaste = {
+    source: 'observed',
+    derivedAt: new Date(Date.now() - 60_000).toISOString(),
+    windows: { month: { listen: { total: 3, topArtists: [{ name: 'Example Artist', count: 3 }] }, watch: { total: 0 } } },
+  };
+  const seedListening = async () => {
+    timeline.rows = [{
+      kind: 'media.listen', source: 'spotify', happened_at: new Date().toISOString(),
+      title: 'Example Track', summary: 'Example Artist', dedupe_key: 'example', metadata: {},
+    }];
+    await mkdir(PATHS.digitalTwin, { recursive: true });
+    await writeFile(tasteFile, JSON.stringify(olderTaste));
+  };
+  const expectTasteErased = async () => {
+    const taste = await readTaste();
+    expect(taste.windows.month.listen.total).toBe(0);
+    expect(Date.parse(taste.observedClearedAt)).toBeGreaterThan(Date.parse(olderTaste.derivedAt));
+    expect(JSON.stringify(taste)).not.toContain('Example Artist');
+    // A paired machine's older copy must not bring the erased artist back.
+    expect(mergeTasteObserved(taste, olderTaste)).toEqual({ merged: taste, changed: false });
+  };
   await seedSnapshots();
+  await seedListening();
   eraseEvents.mockClear().mockRejectedValueOnce(new Error('Temporary Timeline outage'));
   expect((await connect()).headers.get('location')).toContain('oauthError=');
   expect(await spotifyAuth.getTokens()).toMatchObject({ accountId: 'previous-account' });
+  expect(await readTaste()).toEqual(olderTaste);
 
   expect((await connect()).headers.get('location')).toBe('/brain/spotify?oauthConnected=1');
   expect(await spotifyAuth.getTokens()).toMatchObject({ accountId: 'example-spotify-account' });
   expect((await readdir(dataPath('spotify'))).sort()).toEqual(['credentials.json', 'tokens.json']);
+  await expectTasteErased();
 
   await seedSnapshots();
+  await seedListening();
   const disconnected = await call(localServer, '/api/spotify/auth/clear', { method: 'POST' });
   expect(disconnected.status).toBe(200);
   expect(await disconnected.json()).toEqual({ cleared: true });
   expect(await readdir(dataPath('spotify'))).toEqual(['credentials.json']);
+  await expectTasteErased();
   // Only the disconnect is an erasure: after a switch the new account's recent plays still sync.
   expect(eraseEvents.mock.calls).toEqual([true, true, false].map(allowResync => [{ source: 'spotify', allowResync }]));
 });

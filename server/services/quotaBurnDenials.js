@@ -189,7 +189,7 @@ export async function clearQuotaBurnBlock(familyId) {
  * job immediately, so a block recorded later would cost one wasted agent.
  *
  * Only agents spawned BY a burn count (`quotaBurnFamily` stamped by
- * `quotaBurnInvoke.js`); an unrelated agent hitting a usage limit says nothing
+ * `scheduledStepInvoke.js`); an unrelated agent hitting a usage limit says nothing
  * about whether the burn plan may spend.
  */
 export async function recordBurnAgentCompletion(agent) {

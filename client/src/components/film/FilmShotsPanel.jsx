@@ -2,20 +2,22 @@ import { RemoveTrack } from '../videoEditor/VideoEditorWorkspace.jsx';
 // Shots rail panel, split out of FilmWorkspace.jsx.
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { formatDurationSec, plural } from '../../lib/formatters.js';
+import { formatCount, formatDurationSec, plural } from '../../lib/formatters.js';
 import { downloadBlob } from '../../lib/downloadBlob.js';
 import { shotEffects } from '../../lib/musicVideoShotEffects.js';
-import { Aperture, Box, Clapperboard, Film as FilmIcon, Loader2, Zap } from '../icons';
+import { Aperture, Box, Clapperboard, Film as FilmIcon, Loader2, Merge, Trash2, Zap } from '../icons';
 import MediaImage from '../MediaImage.jsx';
+import HouseRulesLine from '../media/HouseRulesLine.jsx';
 import ShotStepper from '../musicVideo/shot/ShotStepper';
 import FilePickerButton from '../ui/FilePickerButton';
+import OverflowMenu from '../ui/OverflowMenu.jsx';
 import { failedClipShots, failedStillShots } from './filmTakes.js';
 import FilmClipsBatch from './FilmClipsBatch.jsx';
 import FilmShotTests from './shotTest/FilmShotTests.jsx';
 import FilmStillsBatch from './FilmStillsBatch.jsx';
 import FilmChecklist from './checklist/FilmChecklist.jsx';
 import { filmChecklist } from '../../lib/filmChecklist.js';
-import { FILM_SHOT_STATUSES, filmShotStatus, filmShotStatusLabel } from '../../lib/filmScript.js';
+import { FILM_SHOT_STATUSES, filmShotMergeBlock, filmShotStatus, filmShotStatusLabel } from '../../lib/filmScript.js';
 
 const time = formatDurationSec;
 const FILM_EFFECT_OPTIONS = Object.freeze({ layered: false });
@@ -23,7 +25,30 @@ const NO_SHOTS = Object.freeze(new Set());
 const NO_FAILED_STILLS = Object.freeze(new Map());
 const NO_FAILED_CLIPS = Object.freeze(new Map());
 
-export function FilmShotsPanel({ plan, scenes, shot, position, select, keys = false, lines, subtitles = null, recording, setRecording, preview, read, blockedShots, posters, onEdit, onAdd = null, onOpenEditor, onStudy, rendering = NO_SHOTS, stills = null, clips = null, checklist = null }) {
+// The shot tests and both batches, folded so the list comes first. It opens itself when a render starts or fails
+// (or the queue cannot be read) and can be closed again; the children stay mounted either way.
+function RenderShotsFold({ rendering, failed, unreadable, children }) {
+  const active = rendering > 0;
+  const trouble = failed > 0 || unreadable;
+  const [open, setOpen] = useState(active || trouble);
+  useEffect(() => { if (active) setOpen(true); }, [active]);
+  useEffect(() => { if (trouble) setOpen(true); }, [trouble]);
+  const queue = [
+    active && `${formatCount(rendering)} rendering`,
+    failed > 0 && `${formatCount(failed)} failed`,
+    unreadable && 'queue unavailable',
+  ].filter(Boolean).join(', ');
+  return (
+    <details open={open} onToggle={(event) => setOpen(event.currentTarget.open)} className="max-h-[60%] shrink-0 overflow-y-auto border-b border-port-border/60">
+      <summary className="min-h-7 cursor-pointer px-2 py-1 text-xs font-medium pointer-coarse:min-h-11">
+        Render shots{queue && <span className={`ml-2 font-normal ${trouble ? 'text-port-error' : 'text-port-text-muted'}`}>{queue}</span>}
+      </summary>
+      {children}
+    </details>
+  );
+}
+
+export function FilmShotsPanel({ plan, scenes, shot, position, select, keys = false, lines, subtitles = null, recording, setRecording, preview, read, blockedShots, posters, onEdit, onAdd = null, onMerge = null, onRemove = null, onOpenEditor, onStudy, rendering = NO_SHOTS, stills = null, clips = null, checklist = null }) {
   const [filter, setFilter] = useState('all');
   const current = useRef(null);
   useEffect(() => {
@@ -59,9 +84,13 @@ export function FilmShotsPanel({ plan, scenes, shot, position, select, keys = fa
     if (filter === 'voice') return item.narration.length || item.dialogue.length;
     return filter === 'all' || filter === status;
   });
+  const mergeItem = (side, label, hint) => {
+    const blocked = filmShotMergeBlock(scenes, shot.sceneId, side);
+    return { id: side, label, icon: Merge, disabled: Boolean(blocked), title: blocked || hint, onSelect: () => onMerge(shot.sceneId, side) };
+  };
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <div className="flex shrink-0 flex-wrap items-center justify-between gap-1.5 border-b border-port-border/60 px-2 py-1">
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-x-1.5 gap-y-0.5 border-b border-port-border/60 px-2 py-0.5">
         <span className="text-[11px] tabular-nums text-port-text-muted">
           {plural(plan.sections.length, 'scene')} · {plural(scenes.length, 'shot')} · {time(plan.duration)}
         </span>
@@ -74,6 +103,13 @@ export function FilmShotsPanel({ plan, scenes, shot, position, select, keys = fa
             if (next) select(next);
           }}
         />
+        <select aria-label="Filter shots" className="min-h-7 min-w-0 flex-1 basis-24 rounded border border-port-border bg-port-bg px-1 text-xs pointer-coarse:min-h-11" value={filter} onChange={event => setFilter(event.target.value)}>
+          <option value="all">All shots ({scenes.length})</option>
+          <option value="picture">With picture ({scenes.length - statusCount('none')})</option>
+          {FILM_SHOT_STATUSES.map(({ id, label }) => <option key={id} value={id}>{label} ({statusCount(id)})</option>)}
+          <option value="voice">Voice</option>
+          <option value="notes">With notes ({notedCount})</option>
+        </select>
       </div>
 
       {scenes.some((scene) => scene.estimated) && (
@@ -82,26 +118,34 @@ export function FilmShotsPanel({ plan, scenes, shot, position, select, keys = fa
         </p>
       )}
 
-      <div className="mx-2 my-1 flex flex-wrap items-center gap-1.5">
+      <div className="mx-2 my-0.5 flex flex-wrap items-center gap-1.5">
         <button type="button" className="port-studio-btn" onClick={() => onEdit(shot.sceneId)}>Edit shot</button>
         {onStudy && <button type="button" className="port-studio-btn" onClick={onStudy}>Scene Study</button>}
         {onAdd && (
-          <button type="button" className="port-studio-btn" onClick={() => onAdd(shot.sceneId)} title="Insert a new 5s shot after this one and open it for editing">Add shot</button>
+          <button type="button" className="port-studio-btn" onClick={() => onAdd(shot.sceneId)} aria-label="Add shot" title="Insert a new 5s shot after this one and open it for editing">Add</button>
         )}
+        <OverflowMenu label="More shot actions" width={200} triggerClassName="port-studio-btn" items={[
+          onMerge && mergeItem('previous', 'Merge with previous', 'Remove the previous shot and start this one where it started. Its takes become alternate takes here.'),
+          onMerge && mergeItem('next', 'Merge with next', 'Remove the next shot and run this one to its end. Its takes become alternate takes here.'),
+          onRemove && {
+            id: 'remove', label: 'Remove shot', icon: Trash2, tone: 'danger', disabled: shot.estimated || scenes.length < 2,
+            title: shot.estimated ? 'This shot has no [[SHOT]] note. Remove its text in Script.' : scenes.length < 2 ? 'The film keeps at least one shot.' : 'Delete this shot, its takes and its script text. Later shots move up. Undo brings it back.', onSelect: () => onRemove(shot.sceneId),
+          },
+        ].filter(Boolean)} />
       </div>
       <FilmChecklist items={checklistItems} onAction={onChecklistAction} />
-      {clips && <FilmShotTests workId={clips.workId} revision={clips.revision} scenes={scenes} blocked={clips.blocked ? 'Save the script before testing a shot.' : null} />}
-      {stills && <FilmStillsBatch {...stills} rendering={rendering} scenes={scenes} onOpenShot={select} practiceOffer={rendering.size > 0} />}
-      {clips && <FilmClipsBatch {...clips} scenes={scenes} onOpenShot={select} practiceOffer={rendering.size === 0 && clips.rendering?.size > 0} />}
-      <label className="flex items-center justify-between gap-2 px-2 py-1 text-xs">Filter shots
-        <select className="min-h-7 rounded border border-port-border bg-port-bg px-2 pointer-coarse:min-h-11" value={filter} onChange={event => setFilter(event.target.value)}>
-          <option value="all">All shots ({scenes.length})</option>
-          <option value="picture">With picture ({scenes.length - statusCount('none')})</option>
-          {FILM_SHOT_STATUSES.map(({ id, label }) => <option key={id} value={id}>{label} ({statusCount(id)})</option>)}
-          <option value="voice">Voice</option>
-          <option value="notes">With notes ({notedCount})</option>
-        </select>
-      </label>
+      {(stills || clips) && (
+        <RenderShotsFold
+          rendering={rendering.size + (clips?.rendering?.size ?? 0)}
+          failed={failedStills.size + failedClips.size}
+          unreadable={Boolean(stills?.loadError || clips?.loadError)}
+        >
+          {clips && <FilmShotTests workId={clips.workId} revision={clips.revision} scenes={scenes} blocked={clips.blocked ? 'Save the script before testing a shot.' : null} />}
+          {stills && <div className="px-2"><HouseRulesLine kind="film" projectId={stills.workId} revision={stills.revision?.contentHash} /></div>}
+          {stills && <FilmStillsBatch {...stills} rendering={rendering} scenes={scenes} onOpenShot={select} practiceOffer={rendering.size > 0} />}
+          {clips && <FilmClipsBatch {...clips} scenes={scenes} onOpenShot={select} practiceOffer={rendering.size === 0 && clips.rendering?.size > 0} />}
+        </RenderShotsFold>
+      )}
       <ol aria-label="Shot list" className="min-h-0 flex-1 divide-y divide-port-border/50 overflow-y-auto">
         {matches.map((item) => {
           const active = item.sceneId === shot.sceneId;

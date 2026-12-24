@@ -11,7 +11,7 @@ import { appendMindEvent } from '../agent/agentRunEventLog.js';
 import { loadState } from '../cos/cosState.js';
 import { ensureContextWindow } from '../ollamaManager.js';
 import { getProviderById, updateProvider } from '../provider/providers.js';
-import { adjustPersistentMindLocalContext, getPersistentMindLocalContextCatalog, withLiveRestore } from './persistentMindLocalContext.js';
+import { adjustPersistentMindLocalContext, getPersistentMindLocalContextCatalog } from './persistentMindLocalContext.js';
 
 vi.mock('../../lib/paths.js', async (original) => makePathsProxy(await original(), {
   dataRoot: () => lazyTempDataRoot('portos-mind-local-context-'),
@@ -289,21 +289,6 @@ it('replays a version 1 debit created before provider confirmation was recorded'
   expect(updateProvider).not.toHaveBeenCalled();
   expect(ensureContextWindow).not.toHaveBeenCalled();
   expect(atomicWrite).not.toHaveBeenCalled();
-});
-
-it('holds the debit behind the live restore fence so a restored ledger is not overwritten (#24494)', async () => {
-  const release = Promise.withResolvers();
-  const entered = Promise.withResolvers();
-  const restoring = withLiveRestore(async () => { entered.resolve(); await release.promise; });
-  await entered.promise;
-  const adjusting = adjustPersistentMindLocalContext(args, caller());
-  await new Promise(resolve => setTimeout(resolve, 25));
-  expect(updateProvider).not.toHaveBeenCalled();
-  await expect(readFile(historyPath)).rejects.toMatchObject({ code: 'ENOENT' });
-  release.resolve();
-  await restoring;
-  await expect(adjusting).resolves.toMatchObject({ ok: true, numCtx: 2048 });
-  expect(updateProvider).toHaveBeenCalledTimes(1);
 });
 
 it('persists an Ollama adjustment and reuses the recorded request without repeating side effects', async () => {

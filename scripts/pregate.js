@@ -1,11 +1,12 @@
 #!/usr/bin/env node
 
 /**
- * Lightweight local pre-push validation: lint/format, structural invariants
- * and directly owned tests.
+ * Local pre-push validation: a hidden-content scan and lint of the changed
+ * files, so a push takes seconds however many worktrees share the machine.
  *
- * Hosted CI keeps its broad impact plan.
- * `--full` opts into that CI plan locally, including selected resource suites.
+ * Hosted CI runs the guards and tests on its own runners.
+ * `--tests` adds the structural guards and the tests nearest to the change.
+ * `--full` opts into the CI plan locally, including selected resource suites.
  * `--guards-only` runs just the structural checks.
  * A passing run requires a stable working tree. Cancellation settles every
  * owned stage process group.
@@ -16,8 +17,9 @@ import { existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { buildCiTestPlan } from './ci-test-plan.js';
 import { assertNodeVersion } from './checkNodeVersion.js';
+import { selectWorkflowFiles } from './lib/actionlint.js';
 import { collectDependencyChanges, collectPathContractTests } from './lib/ciPlanInputs.js';
-import { isPythonScript, runnerForTest } from './lib/ciPlanRules.js';
+import { isKnownByName, isLintSurface, runnerForTest } from './lib/ciPlanRules.js';
 import { isDirectlyInvoked } from './lib/directInvocation.js';
 import { downgradeFullPlan, focusedLocalPlan } from './lib/pregateFocusedPlan.js';
 import { checkPregateDependencies, collectPregateInputs, repoState, worktreeStatus } from './lib/pregateGitState.js';
@@ -27,10 +29,13 @@ import { announceUncovered, describeBrowserSelection, hygieneAffected, describeS
 
 const REPO_ROOT = join(import.meta.dirname, '..');
 
-export const USAGE = `Usage: node scripts/pregate.js [--base <ref>] [--guards-only | --full] [--skip-lint] [--plan-only]
+export const USAGE = `Usage: node scripts/pregate.js [--base <ref>] [--tests | --guards-only | --full] [--skip-lint] [--plan-only]
                               [--skip-db] [--skip-browser] [--skip-build] [--skip-smoke]
 
-  --guards-only  run only always-run and diff-selected structural guards
+Scans the change for hidden content and lints the changed files. Hosted CI runs the guards and tests.
+
+  --tests         also run repository hygiene, structural guards and the tests nearest to the change
+  --guards-only   run only always-run and diff-selected structural guards
   --base <ref>    compare against <ref> instead of the remote default branch
   --full          opt into CI-selected broad suites locally
   --skip-lint     skip linting in both client and server workspaces
@@ -46,12 +51,13 @@ const SKIP_FLAGS = { '--skip-db': 'skipDb', '--skip-browser': 'skipBrowser', '--
 /** Parse argv before doing any Git inspection or starting a child process. */
 export function parseArgs(argv) {
   const options = {
-    base: null, full: false, skipLint: false, planOnly: false, help: false, guardsOnly: false,
+    base: null, tests: false, full: false, skipLint: false, planOnly: false, help: false, guardsOnly: false,
     skipDb: false, skipBrowser: false, skipBuild: false, skipSmoke: false,
   };
   for (let index = 0; index < argv.length; index += 1) {
     const flag = argv[index];
     switch (flag) {
+      case '--tests': options.tests = true; break;
       case '--guards-only': options.guardsOnly = true; break;
       case '--base': {
         const value = argv[index + 1];
@@ -70,8 +76,9 @@ export function parseArgs(argv) {
         throw new Error(`Unknown option: ${flag}.`);
     }
   }
-  if (options.guardsOnly && (options.full || options.skipLint || options.skipDb || options.skipBrowser || options.skipBuild || options.skipSmoke)) {
-    throw new Error('--guards-only cannot be combined with --full or --skip-* options.');
+  if (options.tests && options.full) throw new Error('--tests cannot be combined with --full, which runs more.');
+  if (options.guardsOnly && (options.tests || options.full || options.skipLint || options.skipDb || options.skipBrowser || options.skipBuild || options.skipSmoke)) {
+    throw new Error('--guards-only cannot be combined with --tests, --full or --skip-* options.');
   }
   return options;
 }
@@ -119,11 +126,23 @@ function pregatePlanFromRaw(raw) {
   };
 }
 
+/** The scan always runs; lint covers the changed sources, scripts and workflows that still exist. */
+function quickPlan(changedFiles, presentFiles) {
+  const present = new Set(presentFiles);
+  const files = changedFiles.filter((path) => present.has(path) && (isLintSurface(path) || selectWorkflowFiles([path]).length > 0));
+  const idle = { mode: 'skip', files: [], sources: [] };
+  return { server: idle, client: idle, browser: { files: [] }, lint: { mode: files.length > 0 ? 'files' : 'skip', files } };
+}
+
 async function resolveInitialPlan({ options, baseSha, changedFiles, indexFiles, workingTreeFiles }) {
   const changedOnDisk = new Set(workingTreeFiles);
   const trackedFiles = indexFiles.filter(path => !changedOnDisk.has(path) || existsSync(join(REPO_ROOT, path)));
   const presentFiles = [...new Set([...trackedFiles, ...workingTreeFiles.filter(path => existsSync(join(REPO_ROOT, path)))])].sort();
-  const downgraded = !options.full && !options.guardsOnly;
+  if (!options.full && !options.guardsOnly && !options.tests) {
+    console.log(`📋 ${changedFiles.length} changed file(s) — hidden-content scan and lint. Hosted CI runs the guards and tests; pass --tests to run the nearest ones here.`);
+    return { plan: quickPlan(changedFiles, presentFiles), guardPlan: null, downgraded: false, hygiene: false };
+  }
+  const downgraded = options.tests;
   // The pure planner supplies direct resource risk and suite ownership for the
   // focused summary. The hosted reach/closure/input walks belong to --full.
   let plan;
@@ -133,10 +152,10 @@ async function resolveInitialPlan({ options, baseSha, changedFiles, indexFiles, 
   } else if (options.guardsOnly) {
     plan = { reason: 'structural guards', browser: { files: [] } };
   } else {
-    const pythonSources = changedFiles.filter(isPythonScript);
-    pathContractTests = collectPathContractTests(pythonSources, presentFiles, {
+    const namedSources = changedFiles.filter(isKnownByName);
+    pathContractTests = collectPathContractTests(namedSources, presentFiles, {
       cwd: REPO_ROOT,
-      testFiles: pythonSources.length ? presentFiles.filter(runnerForTest) : [],
+      testFiles: namedSources.length ? presentFiles.filter(runnerForTest) : [],
     });
     const { browserFiles, ...summary } = buildCiTestPlan(changedFiles, {
       trackedFiles: presentFiles,
@@ -226,7 +245,12 @@ async function main() {
     process.exit(0);
   }
 
-  if (!checkPregateDependencies(REPO_ROOT, repo, changedFiles)) process.exit(1);
+  if (!checkPregateDependencies(REPO_ROOT, repo, changedFiles)) {
+    if (options.tests || options.full || options.guardsOnly) process.exit(1);
+    // Only lint needs the installed tools here, and hosted CI lints with the right ones.
+    console.log('⏭️ Lint is left to hosted CI: the installed tools do not match this checkout.');
+    plan.lint = { mode: 'skip', files: [] };
+  }
   // Initialize the shared stage worker budget from the primary checkout.
   pregateWorkerEnv(process.env, dirname(commonDir));
 

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { formatTimecode } from '../../lib/formatters.js';
 import { CLIP_TIMING_FPS, clipSpeedRate } from '../../lib/musicVideoLayers.js';
 import useFileObjectUrl from '../../hooks/useFileObjectUrl.js';
+import { releaseMediaLevel, setMediaLevel } from '../../lib/mediaLevel.js';
 import { ChevronLeft, ChevronRight, Film, Pause, Play, Repeat, SkipBack, Video } from '../icons';
 
 const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
@@ -76,9 +77,10 @@ export default function ShotPreviewPlayer({
     const video = videoRef.current;
     if (!video || !take?.video) return;
     if (Number.isFinite(rate) && video.playbackRate !== rate) video.playbackRate = rate;
-    const vol = clamp(clipVolume ?? 0, 0, 1);
-    video.volume = vol;
-    video.muted = vol <= 0;
+    const level = Math.max(0, clipVolume ?? 0);
+    setMediaLevel(video, level);
+    video.muted = level <= 0;
+    return () => releaseMediaLevel(video);
   }, [take?.video, rate, clipVolume, videoRef, src]);
 
   // Drive Cut-window playback (including reverse stepping via rAF).

@@ -56,8 +56,11 @@ export async function getPostSessions(from, to, options) {
 
 /** Read the scored and practice history once for a request that fans out to
  * multiple POST aggregators. This is deliberately request scoped, never cached. */
-export async function loadPostHistory() {
-  const [sessions, training] = await Promise.all([getPostSessions(), getAllTrainingEntries()]);
+export async function loadPostHistory({ strict = false } = {}) {
+  const [sessions, training] = await Promise.all([
+    getPostSessions(undefined, undefined, { strict }),
+    getAllTrainingEntries({ strict }),
+  ]);
   return { sessions, training };
 }
 

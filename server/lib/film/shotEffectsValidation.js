@@ -2,6 +2,7 @@
 
 import { z } from '../schema/index.js';
 import { filmLookSchema } from './filmLookValidation.js';
+import { MAX_VOLUME } from '../video/videoTimelineConstraints.js';
 import { SCREEN_TRAVEL_DIRECTIONS } from '../video/screenTravel.js';
 import { shotCameraSchema } from './camera/filmCameraValidation.js';
 import { CLIP_SPEED_FPS_RANGE } from '../musicVideo/musicVideoLayers.js';
@@ -74,8 +75,8 @@ export const shotFinishingSchema = z.object({
   motionMode: z.boolean().nullable().optional(),
   // The director's motion text for that clip, saved and reset apart from `prompt`; null clears it (Reset motion).
   motionPrompt: filmShotPromptSchema.nullable().optional(),
-  // The default video take's own sound (0 to 1) and where the clip starts, in seconds. Film-only; null clears.
-  clipVolume: z.number().min(0).max(1).nullable().optional(),
+  // The default video take's own sound (0 to MAX_VOLUME, where 1 is its recorded level) and where the clip starts, in seconds. Film-only; null clears.
+  clipVolume: z.number().min(0).max(MAX_VOLUME).nullable().optional(),
   clipStartSec: z.number().min(0).max(3600).nullable().optional(),
   // Hand-set playback speed delta in frames/sec around 24 fps (shared with Music Video); 0/null clears.
   speedFps: z.number().int().min(CLIP_SPEED_FPS_RANGE.min).max(CLIP_SPEED_FPS_RANGE.max).nullable().optional(),

@@ -1,12 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 const collections = [];
-const notifications = vi.hoisted(() => ({ addNotificationOnce: vi.fn(async () => {}) }));
-vi.mock('./notifications.js', () => ({
-  ...notifications,
-  NOTIFICATION_TYPES: { MIND_RESEARCH_READY: 'mind_research_ready' },
-  PRIORITY_LEVELS: { MEDIUM: 'medium' },
-}));
+const feed = vi.hoisted(() => ({ insertFinishedSketches: vi.fn(async () => []) }));
+vi.mock('./creativeSketches/store.js', () => feed);
 const socket = vi.hoisted(() => ({ emitToOperators: vi.fn() }));
 vi.mock('./socketIo.js', () => ({ ...socket }));
 vi.mock('./mediaCollections.js', () => ({
@@ -42,7 +38,7 @@ const collectionStore = await import('./mediaCollections.js');
 const { mediaJobEvents } = await import('./mediaJobQueue/index.js');
 const { fileIntoRequestedCollection, initRequestedCollectionHook, __testing } = await import('./requestedCollectionHook.js');
 
-beforeEach(() => { __testing.reset(); collections.length = 0; socket.emitToOperators.mockClear(); initRequestedCollectionHook(); });
+beforeEach(() => { __testing.reset(); collections.length = 0; socket.emitToOperators.mockClear(); feed.insertFinishedSketches.mockClear(); initRequestedCollectionHook(); });
 
 describe('requested collection hook', () => {
   it('creates the named collection once and files image and video renders into it', async () => {
@@ -70,13 +66,13 @@ describe('requested collection hook', () => {
     expect(socket.emitToOperators).toHaveBeenCalledWith('voice:avatar:library:changed');
   });
 
-  it('files only finished, server-tagged Mind assets in Research and opens the exact preview', async () => {
+  it('files only finished, server-tagged Mind assets in Research and puts them in the Ideas feed', async () => {
     const emit = (status, job) => mediaJobEvents.emit(status, job);
     collections.push({ id: 'unrelated', name: 'Research', items: [] });
     const before = { kind: 'video', id: 'running', params: { mindResearch: true } };
     emit('failed', before);
     emit('completed', { ...before, id: 'no-result' });
-    emit('completed', { kind: 'image', id: 'mind-image', params: { mindResearch: true }, result: { filename: 'draft.png' } });
+    emit('completed', { kind: 'image', id: 'mind-image', params: { mindResearch: true, prompt: 'A kiln at dawn, seen from the river.' }, result: { filename: 'draft.png' } });
     emit('completed', { kind: 'video', id: 'mind-video', params: { mindResearch: true, collectionName: 'Ignore this' }, result: { generationId: 'draft-video' } });
     emit('completed', { kind: 'image', id: 'manual', params: { collectionName: 'Research' }, result: { filename: 'manual.png' } });
     await __testing.drain();
@@ -86,38 +82,36 @@ describe('requested collection hook', () => {
         { kind: 'image', ref: 'draft.png' }, { kind: 'video', ref: 'draft-video' },
       ] },
     ]);
-    expect(notifications.addNotificationOnce.mock.calls.map(([field, key, notification]) => [field, key, notification.link])).toEqual([
-      ['renderId', 'image:draft.png', '/media/collections/research?preview=image%3Adraft.png'],
-      ['renderId', 'video:draft-video', '/media/collections/research?preview=video%3Adraft-video'],
+    expect(feed.insertFinishedSketches.mock.calls.flat(2)).toEqual([
+      { kind: 'image', source: 'mind', mediaKey: 'image:draft.png', title: 'A kiln at dawn, seen from the river.', request: { premise: 'A kiln at dawn, seen from the river.' } },
+      { kind: 'clip', source: 'mind', mediaKey: 'video:draft-video', title: 'An idea from the Mind', request: { premise: '' } },
     ]);
   });
 
-  it('alerts with a Media History link if filing a successful render fails', async () => {
-    notifications.addNotificationOnce.mockClear();
+  it('files a creative-play render in Research and leaves its waiting idea to the sketch hook', async () => {
+    mediaJobEvents.emit('completed', { kind: 'image', id: 'play', params: { mindResearch: true, prompt: 'A kiln.', creativeSketch: { sketchId: 'sketch-1' } }, result: { filename: 'play.png' } });
+    await __testing.drain();
+    expect(collections[0].items).toEqual([{ kind: 'image', ref: 'play.png' }]);
+    expect(feed.insertFinishedSketches).not.toHaveBeenCalled();
+  });
+
+  it('still reaches the Ideas feed when filing the render in Research fails', async () => {
     collectionStore.addItem.mockRejectedValueOnce(new Error('unwritable'));
     mediaJobEvents.emit('completed', {
       id: 'image', kind: 'image', params: { mindResearch: true }, result: { filename: 'draft.png' },
     });
     await __testing.drain();
     expect(collections[0].items).toEqual([]);
-    expect(notifications.addNotificationOnce).toHaveBeenCalledExactlyOnceWith(
-      'renderId', 'image:draft.png', expect.objectContaining({
-        link: '/media/history?preview=image%3Adraft.png',
-        description: expect.stringContaining('could not be filed'),
-      }),
-    );
+    expect(feed.insertFinishedSketches).toHaveBeenCalledExactlyOnceWith([expect.objectContaining({ mediaKey: 'image:draft.png' })]);
   });
 
   it('keeps a persisted animated GIF as an image asset without flattening it', async () => {
-    notifications.addNotificationOnce.mockClear();
     mediaJobEvents.emit('completed', {
       id: 'gif', kind: 'image', params: { mindResearch: true }, result: { filename: 'motion.gif' },
     });
     await __testing.drain();
     expect(collections[0].items).toEqual([{ kind: 'image', ref: 'motion.gif' }]);
-    expect(notifications.addNotificationOnce).toHaveBeenCalledExactlyOnceWith(
-      'renderId', 'image:motion.gif', expect.objectContaining({ title: "Mind's research GIF is ready" }),
-    );
+    expect(feed.insertFinishedSketches).toHaveBeenCalledExactlyOnceWith([expect.objectContaining({ kind: 'image', mediaKey: 'image:motion.gif' })]);
   });
 
   it('ignores jobs without a collection name', async () => {

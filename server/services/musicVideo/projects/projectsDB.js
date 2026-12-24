@@ -33,6 +33,7 @@ const store = createProjectDbStore({
     libraryArchived: 'page_library_archived',
     completion: 'page_completion',
     renderHistoryId: 'page_render_history_key',
+    rootProjectId: 'page_root_project_id',
     needsCompletionCheck: 'page_needs_completion_check',
   },
 });
@@ -64,6 +65,23 @@ export async function listProjectFields(name) {
   const { sql } = projectionFor(name);
   const { rows } = await query(`SELECT ${sql} AS row FROM music_video_projects WHERE deleted = FALSE ORDER BY created_at ASC`);
   return rows.map(({ row }) => row);
+}
+
+/**
+ * `listProjectFields` for a caller that asks often. `held` is a Map the caller keeps: it has the rows of
+ * the last read, and only a project saved since then is projected again.
+ */
+export async function refreshProjectFields(name, held) {
+  const { sql } = projectionFor(name);
+  const { rows: live } = await query('SELECT id, xmin::text AS revision FROM music_video_projects WHERE deleted = FALSE ORDER BY created_at ASC');
+  const stale = live.filter(({ id, revision }) => held.get(id)?.revision !== revision).map(({ id }) => id);
+  if (stale.length) {
+    const { rows } = await query(`SELECT id, xmin::text AS revision, ${sql} AS row FROM music_video_projects WHERE id = ANY($1)`, [stale]);
+    for (const { id, ...entry } of rows) held.set(id, entry);
+  }
+  const ids = new Set(live.map(({ id }) => id));
+  for (const id of [...held.keys()]) if (!ids.has(id)) held.delete(id);
+  return live.flatMap(({ id }) => held.get(id)?.row ?? []);
 }
 
 export async function listProjectPickerPage({ limit, offset }) {

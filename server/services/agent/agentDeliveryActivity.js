@@ -2,7 +2,6 @@ import { cosEvents } from '../cos/cosEvents.js';
 
 // Process-local evidence: persisted "running" stages cannot prove liveness after a crash.
 const activities = new Map();
-export const COMPLETION_RECOVERY_BATCH_SIZE = 10;
 
 export function getDeliveryActivity(agentId) {
   return activities.get(agentId)?.at(-1)?.activity || null;

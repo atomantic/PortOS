@@ -2,6 +2,7 @@ import { Loader2, RotateCcw, Send, Flag, Volume2, Mic, CheckCircle2, AlertCircle
 import MediaImage from '../MediaImage';
 import { sceneProseClass } from './fieldStyles';
 import { audienceCanParticipate } from '../../../../server/lib/fableLoom/fableLoomParticipation.js';
+import { resolveSceneClips } from '../../../../server/lib/fableLoom/fableLoomClips.js';
 import LoomHostedSessionModal from './LoomHostedSessionModal';
 
 export function LoomPlayEmpty({ onClose }) {
@@ -164,7 +165,7 @@ export function LoomPlayStage({ playback }) {
         onVideoError={handleVideoError}
       />
       <div className="port-media-overlay-strong absolute left-3 top-3 max-w-[calc(100%-1.5rem)] rounded px-2.5 py-1.5 sm:left-4 sm:top-4">
-        <p className="truncate text-[10px] uppercase tracking-[0.18em] opacity-70">
+        <p className="truncate text-[10px] uppercase tracking-[0.18em]">
           {scene?.isEnding ? (scene.endingLabel || 'Ending') : scene?.id === start.id ? 'Opening' : 'Now playing'}
         </p>
         <p className="truncate text-sm font-medium">{scene?.title || 'Untitled scene'}</p>
@@ -174,7 +175,7 @@ export function LoomPlayStage({ playback }) {
           <span className="flex items-center gap-1.5 font-medium">
             <Mic size={13} className="animate-pulse" /> Off-screen voice window open
           </span>
-          <span className="flex items-center gap-1 text-[10px] opacity-75">
+          <span className="flex items-center gap-1 text-[10px]">
             <Volume2 size={11} /> Ambience ducked {scene?.interactionWindow?.ambientDuckDb ?? -8} dB
           </span>
         </div>
@@ -419,13 +420,13 @@ function SceneMedia({
   playbackPhase = 'hold', activeAsset = null, videoFailed = false, onVideoError,
 }) {
   if (!node) return null;
-  const videoId = activeAsset?.videoHistoryId || node.videoHistoryId || null;
+  const { entry, holds } = resolveSceneClips(node);
+  const videoId = activeAsset?.videoHistoryId || entry;
   const showVideo = previewMode === 'video' && Boolean(videoId) && !videoFailed;
   const showImage = previewMode === 'image' && node.image;
 
   // Decision nodes with single hold loop loop natively; otherwise ended event rotates or advances phase
-  const holdLoopCount = node.playbackAssets?.holdLoopVideoHistoryIds?.length || 0;
-  const shouldLoopNatively = !automaticCut && !node.isEnding && playbackPhase === 'hold' && holdLoopCount <= 1;
+  const shouldLoopNatively = !automaticCut && !node.isEnding && playbackPhase === 'hold' && holds.length <= 1;
 
   if (!showVideo && !showImage) {
     const message = previewMode === 'image'

@@ -20,9 +20,10 @@
  * down through `check.config` (global) and `seriesConfig` (the selected series'
  * override for this check, when a series is selected).
  */
-import { memo, useState } from 'react';
+import { memo, useRef, useState } from 'react';
 import { ChevronDown, ChevronRight, Loader2, Pencil, Sliders, Trash2 } from '../../icons';
 import ToggleSwitch from '../../ToggleSwitch';
+import ConfirmButtonPair from '../../ui/ConfirmButtonPair';
 import CheckKindBadge from './CheckKindBadge';
 import useBaselineDraft from '../../../hooks/useBaselineDraft';
 import { SEVERITY_BADGE_CLASSES, checkMaturity } from '../../../lib/editorialChecks';
@@ -159,6 +160,7 @@ function EditorialCheckCard({
   const domBase = idScope ? `${idScope}-${check.id}` : check.id;
   const [seriesExpanded, setSeriesExpanded] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const deleteTriggerRef = useRef(null);
   const hasConfig = Array.isArray(check.configFields) && check.configFields.length > 0;
   const isCustom = !!check.isCustom;
   // Effective severity (#1596): the stored override or the registry default.
@@ -322,24 +324,17 @@ function EditorialCheckCard({
       {isCustom && (onEdit || onDelete) ? (
         <div className="flex items-center justify-end gap-2 border-t border-port-border/60 pt-2">
           {confirmDelete ? (
-            <>
-              <span className="mr-auto text-[11px] text-gray-400">Delete this check?</span>
-              <button
-                type="button"
-                onClick={() => { setConfirmDelete(false); onDelete?.(check.id); }}
-                disabled={saving}
-                className="inline-flex items-center gap-1 rounded bg-port-error/20 px-2 py-1 text-[11px] text-rose-300 hover:bg-port-error/30 disabled:opacity-50"
-              >
-                <Trash2 size={12} /> Delete
-              </button>
-              <button
-                type="button"
-                onClick={() => setConfirmDelete(false)}
-                className="rounded border border-port-border px-2 py-1 text-[11px] text-gray-300 hover:bg-port-border/40"
-              >
-                Cancel
-              </button>
-            </>
+            <ConfirmButtonPair
+              prompt="Delete this check?"
+              confirmText="Delete"
+              confirmIcon={Trash2}
+              busy={saving}
+              returnFocusRef={deleteTriggerRef}
+              ariaLabel={`Confirm delete ${check.label}`}
+              className="w-full justify-end [&>span]:mr-auto"
+              onConfirm={() => { setConfirmDelete(false); onDelete?.(check.id); }}
+              onCancel={() => setConfirmDelete(false)}
+            />
           ) : (
             <>
               {onEdit ? (
@@ -354,10 +349,11 @@ function EditorialCheckCard({
               ) : null}
               {onDelete ? (
                 <button
+                  ref={deleteTriggerRef}
                   type="button"
                   onClick={() => setConfirmDelete(true)}
                   disabled={saving}
-                  className="inline-flex items-center gap-1 text-[11px] text-rose-400 hover:text-rose-300 disabled:opacity-50"
+                  className="inline-flex items-center gap-1 text-[11px] text-port-error hover:text-port-error/80 disabled:opacity-50"
                 >
                   <Trash2 size={12} /> Delete
                 </button>

@@ -176,7 +176,7 @@ export default function NodeInteractionFields({
                   }`}
                 >
                   <p className="font-medium">{f.message}</p>
-                  {f.remediation && <p className="text-[11px] opacity-80 mt-0.5">Tip: {f.remediation}</p>}
+                  {f.remediation && <p className="text-[11px] mt-0.5">Tip: {f.remediation}</p>}
                 </div>
               ))}
             </div>

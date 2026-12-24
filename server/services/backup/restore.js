@@ -1,22 +1,28 @@
 /**
- * Snapshot file restore admission and transfer orchestration.
+ * Check, preview and apply a snapshot file restore.
+ *
+ * A running PortOS only previews a restore and checks one before it is staged (restoreStaging.js).
+ * bootRestore.js applies it while PortOS starts, before any store has loaded its file, so nothing here
+ * may import a store: the copy would then replace files that this process already holds in memory.
  */
 
-import { lstat } from 'fs/promises';
-import { join } from 'path';
-import { PATHS } from '../../lib/fileUtils.js';
+import { randomUUID } from 'node:crypto';
+import { lstat, stat } from 'node:fs/promises';
+import { join } from 'node:path';
+import { atomicWrite, PATHS, sha256File } from '../../lib/fileUtils.js';
 import { ServerError } from '../../lib/errorHandler.js';
-import { getAIToolkitInstance } from '../../lib/aiToolkitState.js';
 import { isSafeSubdirFilter } from '../../lib/sharedSchemas.js';
-import { BRAIN_STORE_SCHEMA_VERSION } from '../brain/brainStorage.js';
+import { BRANCH_POLICY_REVISION_FILE } from '../../lib/cos/branchPolicyArchiveRows.js';
+import { acquireBackupSnapshotCut } from '../../lib/backupSnapshotBoundary.js';
+import { maintenance } from '../../lib/maintenanceAdmission.js';
+import { BRAIN_STORE_SCHEMA_VERSION } from '../brain/brainEvents.js';
 import {
   convertRestoredLegacySplitStores, describeLegacySplitStores, hasUnrestorableScopedInbox, snapshotLegacySplitStores,
 } from '../backupLegacyStores.js';
-import { maintenance } from '../../lib/maintenanceAdmission.js';
 import { assertExplicitSnapshotSourceSafe, assertSnapshotRestorable, resolveSnapshotPath, withSnapshotRead } from './snapshots.js';
 import {
   IDENTITY_FILE, OS_METADATA_RSYNC_EXCLUDES, PRIVATE_DIRECTORY_RSYNC_EXCLUDE,
-  RESTORE_CREDENTIAL_RSYNC_EXCLUDES, RESTORE_PRESERVED_RSYNC_EXCLUDES, restoreScopeIsPreservedFile,
+  RESTORE_CREDENTIAL_RSYNC_EXCLUDES, RESTORE_PRESERVED_RSYNC_EXCLUDES, restoreScopeIsPreservedFile, restoreScopeTouchesDirectory,
 } from './excludes.js';
 import { runRsync } from './rsync.js';
 import { readSnapshotCredentials, scopeTouchesPrivateDirectory, transferWithCredentials } from './restoreCredentials.js';
@@ -24,11 +30,14 @@ import { planRestoreTypeConflicts, removeRestoreTypeConflicts } from './restoreT
 import {
   resolveIdentityRestore, identityChangedError, verifySnapshotFiles, restoreIdleTimeoutMs, snapshotFilterSpelling, transferWithIdentityFence,
 } from './restoreVerify.js';
-import { readSnapshotMigrationLedger, snapshotLegacyLedger, adoptRestoredLegacyLedger, migrationLedgerGap } from './restoreMigrations.js';
-import { clearRestoredImageTombstones, transferAndReconcileLiveFiles } from './restoreOwners.js';
+import {
+  adoptRestoredLegacyLedger, convertRestoredQuotaBurnPlan, migrationLedgerGap, readSnapshotMigrationLedger, snapshotLegacyCosConfig,
+  snapshotLegacyLedger, supersedeConfigForRestoredLegacySlice,
+} from './restoreMigrations.js';
 
 /**
- * Restore a snapshot back to PATHS.data using rsync.
+ * Preview (`dryRun`, the default) or apply a restore of a snapshot into PATHS.data.
+ * Apply only while PortOS starts: a loaded store would write its old records over the restored file.
  * @param {string} destPath - Path to external drive backup root
  * @param {string} snapshotId - Snapshot ID to restore
  * @param {object} options
@@ -37,13 +46,30 @@ import { clearRestoredImageTombstones, transferAndReconcileLiveFiles } from './r
  * @param {boolean} [options.adoptIdentity=false] - Install a snapshot's different
  *   federation identity (instances.json) over the live one; only for replacing a
  *   retired machine. Without it the live identity is preserved (`identityPreserved`).
+ * @param {string|null} [options.expectedManifest] - The `manifestSha256` checkRestore
+ *   returned: refuse a snapshot whose manifest is a different one now.
  */
-export async function restoreSnapshot(destPath, snapshotId, { dryRun = true, subdirFilter: requestedFilter = null, source, adoptIdentity = false } = {}) {
-  return maintenance.run('backup', `restore:${String(snapshotId).slice(0, 240)}`, () => restoreSnapshotAdmitted(destPath, snapshotId,
-    { dryRun, requestedFilter, source, adoptIdentity }));
+export function restoreSnapshot(destPath, snapshotId, { dryRun = true, ...options } = {}) {
+  // The step that applies a restore runs before the server admits any work, and a
+  // reservation of a start that is killed would block updates until someone clears it.
+  if (!dryRun) return withRestorePlan(destPath, snapshotId, options, applyRestore);
+  return whileServing(snapshotId, () => withRestorePlan(destPath, snapshotId, options, previewRestore));
 }
 
-async function restoreSnapshotAdmitted(destPath, snapshotId, { dryRun, requestedFilter, source, adoptIdentity }) {
+/**
+ * Run every check of a restore without the comparison of the live files, for the
+ * request that a start of PortOS will apply. Resolves the scope and the manifest checked.
+ */
+export function checkRestore(destPath, snapshotId, options) {
+  return whileServing(snapshotId, () => withRestorePlan(destPath, snapshotId, options, async plan => {
+    await planRestoreTypeConflicts(plan.srcDir, PATHS.data, plan.filter);
+    return { subdirFilter: plan.subdirFilter, manifestSha256: plan.manifestSha256 };
+  }));
+}
+
+const whileServing = (snapshotId, work) => maintenance.run('backup', `restore:${String(snapshotId).slice(0, 240)}`, work);
+
+async function withRestorePlan(destPath, snapshotId, { subdirFilter: requestedFilter = null, source, adoptIdentity = false, expectedManifest }, use) {
   // Canonicalize once: manifest selection, the inventory and the rsync include
   // chain each spell the filter differently, so `brain/` or `./brain` would
   // select nothing yet verify clean. An all-dot/empty filter means no filter.
@@ -71,16 +97,26 @@ async function restoreSnapshotAdmitted(destPath, snapshotId, { dryRun, requested
   }
 
   // Hold the source from before the restorability and integrity preflight
-  // until rsync has closed (and, for execution, caches are reconciled), so
-  // neither explicit deletion nor retention can remove verified bytes while
-  // rsync still reads them (#10898).
-  return withSnapshotRead(resolved.snapshotDir, snapshotId,
-    () => restoreHeldSnapshot(resolved, snapshotId, { dryRun, subdirFilter, adoptIdentity: adoptIdentity === true }));
+  // until rsync has closed, so neither explicit deletion nor retention can
+  // remove verified bytes while rsync still reads them (#10898).
+  return withSnapshotRead(resolved.snapshotDir, snapshotId, async () =>
+    use(await planRestore(resolved, snapshotId, { subdirFilter, adoptIdentity: adoptIdentity === true, expectedManifest })));
 }
 
+const readManifestHash = snapshotDir => sha256File(join(snapshotDir, 'manifest.json')).catch(error => {
+  if (error.code === 'ENOENT') return null;
+  throw error;
+});
 
-async function restoreHeldSnapshot({ snapshotDir, currentSource }, snapshotId, { dryRun, subdirFilter, adoptIdentity }) {
+async function planRestore({ snapshotDir, currentSource }, snapshotId, { subdirFilter, adoptIdentity, expectedManifest }) {
   await assertSnapshotRestorable(snapshotDir, snapshotId, currentSource);
+  const manifestSha256 = await readManifestHash(snapshotDir);
+  if (expectedManifest !== undefined && expectedManifest !== manifestSha256) {
+    throw new ServerError(
+      `Snapshot ${snapshotId} changed after you confirmed the restore: it has a different integrity manifest.`,
+      { status: 409, code: 'BACKUP_RESTORE_SNAPSHOT_CHANGED' },
+    );
+  }
   const srcDir = join(snapshotDir, 'data');
   // Older snapshots stored media collections in one JSON file. The folder
   // alias remains useful for those snapshots, but the file must be the scope
@@ -112,9 +148,8 @@ async function restoreHeldSnapshot({ snapshotDir, currentSource }, snapshotId, {
   // a restored monolith; restore converts those stores itself (#12626). A full
   // restore installs the snapshot's ledger, so the migrations it lacks before a
   // split are replayed with that split, in order (#12813).
-  const legacyStores = await snapshotLegacySplitStores(srcDir, effectiveFilter, {
-    ledger: effectiveFilter ? null : await readSnapshotMigrationLedger(srcDir),
-  });
+  const installedLedger = effectiveFilter ? null : await readSnapshotMigrationLedger(srcDir);
+  const legacyStores = await snapshotLegacySplitStores(srcDir, effectiveFilter, { ledger: installedLedger });
   if (await hasUnrestorableScopedInbox(srcDir, effectiveFilter, legacyStores, BRAIN_STORE_SCHEMA_VERSION)) {
     throw new ServerError(
       'The selected scope contains brain/inbox_log.jsonl without a usable newer Brain inbox. '
@@ -125,14 +160,6 @@ async function restoreHeldSnapshot({ snapshotDir, currentSource }, snapshotId, {
     );
   }
   const legacyLedger = await snapshotLegacyLedger(srcDir, effectiveFilter);
-  const restoreNotes = (restoredLegacy, restoredLegacyLedger = legacyLedger) => ({
-    ...(ledgerGap !== undefined && { ledgerGap }),
-    ...(restoredLegacy.stores.length > 0 && { restoredLegacyStores: restoredLegacy.stores }),
-    ...(restoredLegacy.migrations && { restoredLegacyMigrations: restoredLegacy.migrations }),
-    ...(restoredLegacyLedger && { restoredLegacyLedger }),
-    ...(identity.preserved && { identityPreserved: identity.preserved }),
-    ...(identity.adopted && { identityAdopted: identity.adopted }),
-  });
 
   // Restore must compare destination bytes even when size and mtime match.
   // Rsync's default quick-check would otherwise report a successful no-op for
@@ -163,7 +190,6 @@ async function restoreHeldSnapshot({ snapshotDir, currentSource }, snapshotId, {
     // The directory-wide include for a selective restore also matches parent
     // metadata. Keep private directory permissions outside unrelated scopes.
     ...(!scopeTouchesPrivateDirectory(effectiveFilter) ? [PRIVATE_DIRECTORY_RSYNC_EXCLUDE] : [])];
-  if (dryRun) flags.push('--dry-run');
   if (effectiveFilter) {
     // Anchored with a leading `/` — rsync matches an unanchored pattern against
     // the END of every path, so a bare `youtube/***` would also restore
@@ -182,65 +208,106 @@ async function restoreHeldSnapshot({ snapshotDir, currentSource }, snapshotId, {
   // file whose digest outlasts the default deadline emits no `-ii` heartbeat
   // until it finishes (#7302), so this restore's idle floor scales to it.
   const idleTimeoutMs = restoreIdleTimeoutMs(verification.largestFileBytes);
-  let typeConflicts = [];
-  const conflictNotes = () => typeConflicts.length ? { typeConflicts: typeConflicts.map(({ finding }) => finding) } : {};
-  const transferFiles = async () => {
-    // Execution reads the live shape again under the restore owners.
-    typeConflicts = await planRestoreTypeConflicts(srcDir, PATHS.data, effectiveFilter);
-    // GNU rsync needs --force to model a non-empty directory replacement
-    // even in dry-run mode. Real transfers remove only the checked paths.
-    const previewFlags = dryRun && typeConflicts.length ? [...flags, '--force'] : flags;
-    const transfer = () => transferWithCredentials(credentials, PATHS.data, async () => {
-      if (!dryRun) await removeRestoreTypeConflicts(PATHS.data, typeConflicts);
-      return runRsync(srcDir, PATHS.data, previewFlags, { idleTimeoutMs });
-    }, { dryRun, scope: effectiveFilter });
-    const withLiveProvidersRestore = getAIToolkitInstance()?.withLiveProvidersRestore;
-    // Only the toolkit's legacy provider file shares this write queue. Hold it
-    // through publication and invalidate its cached file after the transfer.
-    return !dryRun && credentials.has('providers.json') && withLiveProvidersRestore
-      ? withLiveProvidersRestore(transfer)
-      : transfer();
+  return {
+    snapshotId, srcDir, subdirFilter, filter: effectiveFilter, manifestSha256, verification, restoresCosFiles, flags, idleTimeoutMs,
+    credentials, identity, legacyStores, legacyLedger, ledgerGap, migratesOnStart: installedLedger !== null,
+    readIdentity: () => resolveIdentityRestore(snapshotIdentity, adoptIdentity),
   };
-  // A preview holds no owner, fences no identity and reconciles no cache.
-  if (dryRun) {
-    const changedFiles = await transferFiles();
-    return { dryRun, snapshotId, subdirFilter, changedFiles, verification, ...conflictNotes(), ...restoreNotes(describeLegacySplitStores(legacyStores)) };
-  }
+}
 
-  const scope = effectiveFilter?.toLowerCase();
-  console.log(`💾 Restore starting: snapshot ${snapshotId}${effectiveFilter ? ` (filter ${effectiveFilter})` : ''}`);
-  let restoredLegacy = { stores: [], migrations: null };
-  let restoredLegacyLedger = legacyLedger;
-  // Conversion parks live stores, so it runs only after a successful transfer,
-  // and before reconciliation so the Brain caches drop the parked records. It
-  // follows ledger adoption so a replay reads the ledger the boot would read.
-  const changedFiles = await transferAndReconcileLiveFiles({
-    scope, srcDir, filter: effectiveFilter,
-    transfer: async () => {
-      const eventLog = restoresCosFiles ? await import('../agent/agentRunEventLog.js') : null;
-      const changed = await transferWithIdentityFence({
+const restoreReport = (plan, { changedFiles, typeConflicts, restoredLegacy, restoredLegacyLedger, dryRun }) => ({
+  dryRun,
+  snapshotId: plan.snapshotId,
+  subdirFilter: plan.subdirFilter,
+  changedFiles,
+  verification: plan.verification,
+  ...(typeConflicts.length > 0 && { typeConflicts: typeConflicts.map(({ finding }) => finding) }),
+  ...(plan.ledgerGap !== undefined && { ledgerGap: plan.ledgerGap }),
+  ...(restoredLegacy.stores.length > 0 && { restoredLegacyStores: restoredLegacy.stores }),
+  ...(restoredLegacy.migrations && { restoredLegacyMigrations: restoredLegacy.migrations }),
+  ...(restoredLegacyLedger && { restoredLegacyLedger }),
+  ...(plan.identity.preserved && { identityPreserved: plan.identity.preserved }),
+  ...(plan.identity.adopted && { identityAdopted: plan.identity.adopted }),
+});
+
+async function previewRestore(plan) {
+  const { srcDir, filter, credentials, idleTimeoutMs } = plan;
+  const typeConflicts = await planRestoreTypeConflicts(srcDir, PATHS.data, filter);
+  // GNU rsync needs --force to model a non-empty directory replacement even in
+  // dry-run mode. A real transfer removes only the checked paths.
+  const flags = [...plan.flags, '--dry-run', ...(typeConflicts.length ? ['--force'] : [])];
+  const changedFiles = await transferWithCredentials(credentials, PATHS.data,
+    () => runRsync(srcDir, PATHS.data, flags, { idleTimeoutMs }), { dryRun: true, scope: filter });
+  return restoreReport(plan, {
+    changedFiles, typeConflicts, restoredLegacy: describeLegacySplitStores(plan.legacyStores), restoredLegacyLedger: plan.legacyLedger, dryRun: true,
+  });
+}
+
+// PostgreSQL keeps a lookup table of the policies in the CoS archive, bound to the archive index
+// and this revision. A new revision makes the next reader rebuild it from the restored files.
+async function renewArchivePolicyRevision() {
+  const agentsDir = join(PATHS.data, 'cos', 'agents');
+  if (await stat(join(agentsDir, 'index.json')).catch(() => null)) {
+    await atomicWrite(join(agentsDir, BRANCH_POLICY_REVISION_FILE), randomUUID());
+  }
+}
+
+async function applyRestore(plan) {
+  const { snapshotId, srcDir, filter, credentials, identity, idleTimeoutMs } = plan;
+  const scope = filter?.toLowerCase();
+  console.log(`💾 Restore starting: snapshot ${snapshotId}${filter ? ` (filter ${filter})` : ''}`);
+  const legacyCosConfig = await snapshotLegacyCosConfig(srcDir, scope, filter);
+  // The CoS runner is another process and keeps its agents over a restart. The
+  // cut waits for the files it is writing and holds new ones until the copy ends.
+  const releaseSnapshotCut = await acquireBackupSnapshotCut({ purpose: 'restore' });
+  let writing = false;
+  try {
+    try {
+      if (scope === 'cos' || restoreScopeTouchesDirectory(scope, 'cos/agents')) await renewArchivePolicyRevision();
+      let typeConflicts = [];
+      const changedFiles = await transferWithIdentityFence({
         installsIdentity: identity.installs,
         assertIdentityUnchanged: async () => {
-          const current = await resolveIdentityRestore(snapshotIdentity, adoptIdentity);
-          if (JSON.stringify(current) !== JSON.stringify(identity)) throw identityChangedError();
+          if (JSON.stringify(await plan.readIdentity()) !== JSON.stringify(identity)) throw identityChangedError();
         },
-        transferFiles: eventLog ? () => eventLog.withRunEventLogRestore(transferFiles) : transferFiles,
+        transferFiles: async () => {
+          typeConflicts = await planRestoreTypeConflicts(srcDir, PATHS.data, filter);
+          writing = true;
+          return transferWithCredentials(credentials, PATHS.data, async () => {
+            await removeRestoreTypeConflicts(PATHS.data, typeConflicts);
+            return runRsync(srcDir, PATHS.data, plan.flags, { idleTimeoutMs });
+          }, { dryRun: false, scope: filter });
+        },
       });
-      if (eventLog) {
-        const marker = await eventLog.appendMindEvent({
-          kind: 'mind.checkpoint.restored',
-          data: { snapshotId, scope: scope ? 'data/cos' : 'data' },
-        });
-        if (!marker.appended && !marker.duplicate) {
-          throw new Error('The Persistent Mind checkpoint marker could not be recorded', { cause: new Error(marker.error) });
-        }
-      }
-      if (legacyLedger) restoredLegacyLedger = await adoptRestoredLegacyLedger(legacyLedger);
-      restoredLegacy = await convertRestoredLegacySplitStores(legacyStores);
-      return changed;
-    },
+      if (plan.restoresCosFiles) await markRestoredMind(plan, scope);
+      // Conversion moves live stores aside, so it runs only after a complete copy. It
+      // follows ledger adoption, so a replay reads the ledger this start will read.
+      const restoredLegacyLedger = plan.legacyLedger && await adoptRestoredLegacyLedger(plan.legacyLedger);
+      const restoredLegacy = await convertRestoredLegacySplitStores(plan.legacyStores);
+      if (legacyCosConfig) await supersedeConfigForRestoredLegacySlice(legacyCosConfig);
+      // Otherwise the migrations of this start convert the plan, in their order.
+      if (!plan.migratesOnStart) await convertRestoredQuotaBurnPlan(scope);
+      console.log(`💾 Restore complete: snapshot ${snapshotId}, ${changedFiles.length} files changed`);
+      return restoreReport(plan, { changedFiles, typeConflicts, restoredLegacy, restoredLegacyLedger, dryRun: false });
+    } finally {
+      releaseSnapshotCut();
+    }
+  } catch (error) {
+    if (!writing || error.beforeTransfer) throw error;
+    throw Object.assign(new Error(
+      `${error.message}. Some files may already have been overwritten because file restore is not transactional.`, { cause: error },
+    ), { partial: true, ...(error.code && { code: error.code }) });
+  }
+}
+
+// The restored Persistent Mind history ends at the snapshot. Say so in it before the mind reads it.
+async function markRestoredMind({ snapshotId }, scope) {
+  const { appendMindEvent } = await import('../agent/agentRunEventLog.js');
+  const marker = await appendMindEvent({
+    kind: 'mind.checkpoint.restored',
+    data: { snapshotId, scope: scope ? 'data/cos' : 'data' },
   });
-  await clearRestoredImageTombstones(scope);
-  console.log(`💾 Restore complete: snapshot ${snapshotId}, ${changedFiles.length} files changed`);
-  return { dryRun, snapshotId, subdirFilter, changedFiles, verification, ...conflictNotes(), ...restoreNotes(restoredLegacy, restoredLegacyLedger) };
+  if (!marker.appended && !marker.duplicate) {
+    throw new Error('The Persistent Mind checkpoint marker could not be recorded', { cause: new Error(marker.error) });
+  }
 }

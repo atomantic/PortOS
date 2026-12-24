@@ -10,6 +10,7 @@ import { useSocketResource } from '../../../hooks/useSocketResource';
 import { copyToClipboard } from '../../../lib/clipboard';
 import { formatDateNumeric } from '../../../lib/formatters';
 import InlineStatus from '../../ui/InlineStatus';
+import ListLoadError from '../../ui/ListLoadError';
 
 const STATUS_EVENTS = ['portos:node-runtime:changed'];
 
@@ -22,7 +23,7 @@ const SOURCE_LABELS = { nvm: 'nvm', homebrew: 'Homebrew', other: 'system' };
  * restart watch and renders the step list below the buttons.
  */
 export default function NodeRuntimePanel({ onLaunch, busy = false }) {
-  const { data: status, loading, refetch } = useSocketResource(
+  const { data: status, loading, error, refetch } = useSocketResource(
     () => getNodeRuntimeStatus({ silent: true }), { events: STATUS_EVENTS }
   );
   const offers = status?.releases?.offers || [];
@@ -41,7 +42,8 @@ export default function NodeRuntimePanel({ onLaunch, busy = false }) {
       </InlineStatus>
     );
   }
-  if (!status) return null;
+  const loadError = error && <ListLoadError what="the Node.js runtime" error={error} onRetry={refetch} />;
+  if (!status) return loadError;
 
   const { node, nvm, releases, pm2, startup } = status;
   const jobRunning = Boolean(status.job);
@@ -64,6 +66,7 @@ export default function NodeRuntimePanel({ onLaunch, busy = false }) {
 
   return (
     <div className="p-4 rounded-lg border border-port-border bg-port-card space-y-4">
+      {loadError}
       <div>
         <div className="text-sm text-white font-medium flex items-center gap-2">
           <Cpu size={15} className="text-port-accent" /> Node.js runtime

@@ -29,7 +29,7 @@ vi.mock('../lib/fileUtils.js', async () => {
   return makePathsProxy(actual, { dataRoot: tempRoot });
 });
 
-const { saveSettings, updateSettings, updateSettingsWith, reloadSettings, flushSettingsLedger, __resetSettingsCache } =
+const { saveSettings, updateSettings, updateSettingsWith, refreshSettingsIfChangedOnDisk, flushSettingsLedger, __resetSettingsCache } =
   await import('./settings.js');
 const { listUserActions } = await import('./userActions.js');
 
@@ -126,9 +126,9 @@ describe('settings save → user_action_events (#5594)', () => {
     expect(await listSettingsUpdates()).toEqual([]);
   });
 
-  it('records nothing for reloadSettings — a restore is not an operator edit', async () => {
+  it('records nothing for a file replaced on disk, which is not an operator edit', async () => {
     seed({ timezone: 'Asia/Tokyo', theme: 'dark' });
-    await reloadSettings();
+    await refreshSettingsIfChangedOnDisk();
     expect(await listSettingsUpdates()).toEqual([]);
   });
 });

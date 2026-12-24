@@ -21,7 +21,7 @@ const SNAPSHOTS_DIR = join(DIGITAL_TWIN_DIR, 'snapshots');
 const INDEX_FILE = join(SNAPSHOTS_DIR, 'index.json');
 const JSON_TWIN_FILES = [
   'meta.json', 'identity.json', 'goals.json', 'taste-profile.json',
-  'feedback.json', 'longevity.json', 'chronotype.json',
+  'longevity.json', 'chronotype.json',
 ];
 
 // One tail for every index.json read-modify-write so two snapshot creates or

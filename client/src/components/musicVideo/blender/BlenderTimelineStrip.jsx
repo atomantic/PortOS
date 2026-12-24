@@ -7,6 +7,7 @@ const STAGE_FILL = {
   preview: 'bg-port-accent/60',
   stale: 'bg-port-warning/70',
   rendering: 'bg-port-accent animate-pulse',
+  queued: 'bg-port-accent/25',
   failed: 'bg-port-error/70',
   // A shot with nothing rendered is still a shot: it has to read against the strip's dark ground.
   none: 'bg-port-text-muted/35',

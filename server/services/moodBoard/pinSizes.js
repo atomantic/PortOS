@@ -34,7 +34,8 @@ function pinPicturePath(item) {
 // The open page reads its board again on every change, so a header is read once per version of its file.
 const sizesByPath = new Map();
 
-async function pictureSize(path) {
+/** The displayed size of one local picture file, or null when it is missing or unreadable. */
+export async function pictureSize(path) {
   const file = await stat(path).catch(() => null);
   if (!file?.isFile()) return null;
   const known = sizesByPath.get(path);

@@ -10,11 +10,12 @@
 import { join } from 'path';
 import { v4 as uuidv4 } from '../../lib/uuid.js';
 import { atomicWrite, PATHS, readJSONFile } from '../../lib/fileUtils.js';
+import { createMutex } from '../../lib/asyncMutex.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { parseLLMJSON } from '../../lib/llmText.js';
 import { isToolFreeOneShotProvider } from '../../lib/provider/providerVendors.js';
 import {
-  applyMemoryOperations, liveEntries, MAX_MEMORY_ENTRIES, memoryReplySchema, withEntries,
+  applyMemoryOperations, askQuestion, liveEntries, MAX_MEMORY_ENTRIES, memoryReplySchema, memoryTextSchema, withEntries,
 } from '../../lib/digitalTwin/tasteMemory.js';
 import { buildTasteMemoryPrompt, chooseReactions } from '../../lib/digitalTwin/tasteMemoryPrompt.js';
 import { resolveTasteMemorySettings } from '../../lib/digitalTwin/tasteMemorySettings.js';
@@ -31,6 +32,10 @@ const LAST_RUN_FILE = join(PATHS.digitalTwin, 'taste-memory-run.json');
 const now = () => new Date().toISOString();
 const changed = () => digitalTwinEvents.emit('taste:profile-updated', {});
 let learning = false;
+/** The run in progress, `erased` once the user erased history it may have sent. */
+let currentRun = null;
+/** An erase and the end of a run both rewrite the last run's file. */
+const withLastRunFile = createMutex();
 /** The last run when it ended before it sent anything. It must not replace the record of what was sent. */
 let unsentRun = null;
 
@@ -97,10 +102,20 @@ export function updateTasteEntry(id, { pinned, ...stated }) {
     }
     return question.about;
   };
-  return changeEntry(id, ({ answers, about, ...entry }) => ({
+  return changeEntry(id, ({ answers, about, why, ...entry }) => ({
     ...entry, ...(pinned === undefined ? {} : { pinned }), ...stated,
     ...(Object.keys(stated).length ? { source: 'owner', confidence: 3 } : {}),
   }), answered);
+}
+
+/** Put one question of the Persistent Mind to the user, next to those of a learning run. */
+export async function askTasteQuestion({ domain, text, why }) {
+  await changeTasteMemory((memory) => {
+    const next = askQuestion(memory, { id: uuidv4(), domain, text: memoryTextSchema.parse(text), why, at: now() });
+    if (!next) throw new ServerError('Three questions are open already, or the owner has seen this one.', { status: 409, code: 'TASTE_QUESTION' });
+    return next;
+  });
+  changed();
 }
 
 export const deleteTasteEntry = (id) => changeEntry(id, removed);
@@ -134,7 +149,7 @@ async function learn(choose, record) {
   const since = evidenceThrough && new Date(Date.parse(evidenceThrough) - LOOK_BACK_MS).toISOString();
   const { reactions, sources } = await readTasteReactions({ since, limit: Infinity });
   // A run moves on in time, so what it could not read now would never be learned from.
-  if (sources.some(({ state }) => state === 'unavailable')) {
+  if (sources.some(({ state, incomplete }) => state === 'unavailable' || incomplete)) {
     throw new ServerError('PortOS could not read all your choices. Try again later.', { status: 503, code: 'TASTE_EVIDENCE_UNAVAILABLE' });
   }
   record.newReactions = reactions.filter(({ at }) => !evidenceThrough || at > evidenceThrough).length;
@@ -169,8 +184,40 @@ async function learn(choose, record) {
   record.status = 'learned';
 }
 
+const purgeLearningRuns = async () => {
+  const { purgeStoredRunsBySource } = await import('../privacy/runPurge.js');
+  await purgeStoredRunsBySource('taste-memory', { runsPath: PATHS.runs });
+};
+
+/**
+ * Forget what the learning runs sent, after the user erased the history their prompts quote (#26116). The saved runs
+ * go, and the last run keeps its result without its prompt. A run in progress forgets its own when it ends.
+ */
+export async function forgetSentPrompts() {
+  if (currentRun) currentRun.erased = true;
+  try {
+    await withLastRunFile(async () => {
+      const lastRun = await readJSONFile(LAST_RUN_FILE, null, { strict: true });
+      if (!lastRun?.sentPrompt) return;
+      const { sentPrompt: _erased, ...kept } = lastRun;
+      await atomicWrite(LAST_RUN_FILE, kept, { mode: 0o600, dirMode: 0o700 });
+    });
+    changed();
+  } finally {
+    await purgeLearningRuns();
+  }
+}
+
+/** Keep the record of a run that sent something. */
+const saveLastRun = (record, run) => withLastRunFile(async () => {
+  const { sentPrompt, ...kept } = record;
+  await atomicWrite(LAST_RUN_FILE, run.erased ? kept : { ...kept, sentPrompt }, { mode: 0o600, dirMode: 0o700 });
+});
+
 async function runLearning(choose, trigger) {
   const record = { at: now(), trigger, status: 'failed' };
+  const run = { erased: false };
+  currentRun = run;
   try {
     await learn(choose, record);
     console.log(record.status === 'learned'
@@ -182,8 +229,11 @@ async function runLearning(choose, trigger) {
   } finally {
     learning = false;
     unsentRun = record.sentPrompt ? null : record;
-    if (record.sentPrompt) await atomicWrite(LAST_RUN_FILE, record, { mode: 0o600, dirMode: 0o700 });
+    if (record.sentPrompt) await saveLastRun(record, run);
+    if (currentRun === run) currentRun = null;
     changed();
+    // Its own run record may have been written after the erase removed the others.
+    if (run.erased) await purgeLearningRuns();
   }
   return record;
 }

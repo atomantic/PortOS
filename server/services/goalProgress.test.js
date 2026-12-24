@@ -19,6 +19,7 @@ import {
   parseGoalsFile,
   GOAL_MAPPINGS
 } from './goalProgress.js';
+import { extractTaskType } from '../lib/taskTypeBucket.js';
 
 describe('goalProgress.js', () => {
   beforeEach(() => {
@@ -211,6 +212,27 @@ describe('goalProgress.js', () => {
       const result = await getGoalProgress();
 
       expect(result.goals[0].metrics.totalTasks).toBe(5);
+    });
+
+    it('counts each scheduled task type under one goal, by the id learning statistics record (#26028)', async () => {
+      const goals = ['Codebase Quality', 'Self-Improvement', 'System Health'];
+      readFile.mockResolvedValue(`## Active Goals\n${goals.map((name, i) => `### Goal ${i + 1}: ${name}\n- Item`).join('\n')}`);
+      const runs = completed => ({ completed, succeeded: completed });
+      const recorded = analysisType => extractTaskType({ metadata: { analysisType } });
+      readJSONFile.mockResolvedValue({
+        byTaskType: {
+          [recorded('dependency-updates')]: runs(1),
+          [recorded('claim-issue')]: runs(10),
+          [recorded('feature-ideas')]: runs(100),
+          // Not scheduled work, so no goal has to take it.
+          'mission:example': runs(1000)
+        }
+      });
+
+      const { goals: counted } = await getGoalProgress();
+
+      expect(Object.fromEntries(counted.map(goal => [goal.name, goal.metrics.totalTasks])))
+        .toEqual({ 'Codebase Quality': 10, 'Self-Improvement': 100, 'System Health': 1 });
     });
 
     it('should calculate summary statistics', async () => {

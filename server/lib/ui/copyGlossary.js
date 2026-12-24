@@ -47,6 +47,12 @@ export const PROCESS_COPY = Object.freeze({
   devToolsBlurb: 'Background processes and running AI agents',
 });
 
+/**
+ * How to set a server setting that has no control in PortOS. Follows the setting's name in a message.
+ * Only this command reads `.env` again (docs/TROUBLESHOOTING.md, "Change a server setting").
+ */
+export const ENV_SETTING_STEPS = 'in the .env file in the PortOS folder, then run npm run pm2:restart there';
+
 export const LOCAL_MODEL_ENGINES = Object.freeze({
   jev: Object.freeze({
     id: 'jev',

@@ -47,8 +47,8 @@ export function BatchQueueStrip({ noun, rendering, failedCount, queue, practiceO
   const { busy, confirmCancel, setConfirmCancel, cancelQueued, retryFailed } = queue;
   return (
     <div className="mt-1 flex min-w-0 flex-wrap items-center gap-x-2">
-      <div role="status" aria-label={`${noun === 'still' ? 'Stills' : 'Clips'} in the queue`} className="flex min-w-0 flex-wrap items-center gap-2 text-xs text-port-text-muted">
-        <span className="min-w-0 break-words">
+      <div className="flex min-w-0 flex-wrap items-center gap-2 text-xs text-port-text-muted">
+        <span role="status" aria-label={`${noun === 'still' ? 'Stills' : 'Clips'} in the queue`} className="min-w-0 break-words">
           {[rendering.size > 0 && `${formatCount(rendering.size)} rendering`, failedCount > 0 && `${formatCount(failedCount)} failed`].filter(Boolean).join(' · ')}
         </span>
         {failedCount > 0 && (

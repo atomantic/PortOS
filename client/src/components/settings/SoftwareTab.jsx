@@ -13,7 +13,7 @@ import {
   getBrowserUpdatePreflight,
   getSoftwareHistory,
   getSoftwareInventory,
-  installFfmpeg,
+  installFfmpeg, installGhCli,
   installManagedBlender,
   repairPm2BootPrivacy,
   restartBrowser,
@@ -56,6 +56,7 @@ const ACTIONS = {
   'ytdlp-update': (_action, { silent, signal }) => updateYtDlp({ silent, ...(signal ? { signal } : {}) }),
   'ytdlp-install': (_action, { silent, signal }) => installYtDlp({ silent, ...(signal ? { signal } : {}) }),
   'ffmpeg-install': (_action, { silent, signal }) => installFfmpeg({ silent, ...(signal ? { signal } : {}) }),
+  'gh-install': (_action, { silent, signal }) => installGhCli({ silent, ...(signal ? { signal } : {}) }),
   'harness-update': (action, opts) => runHarnessAction(action.runtime, 'update', opts),
   'restart-browser': (_action, opts) => restartManagedBrowser(opts),
   'ollama-upgrade': (_action, { silent, signal, acknowledgeBusy }) => upgradeLocalLlmBackend('ollama', {
@@ -75,6 +76,7 @@ const BACKGROUND_JOBS = {
   'ytdlp-update': backgroundJob('ytdlp:update', 'ytdlp-update', 'yt-dlp'),
   'ytdlp-install': backgroundJob('ytdlp:update', 'ytdlp-install', 'yt-dlp'),
   'ffmpeg-install': backgroundJob('software:ffmpeg', 'ffmpeg-install', 'ffmpeg'),
+  'gh-install': backgroundJob('software:gh', 'gh-install', 'gh'),
   'blender-install': backgroundJob('software:blender', 'blender-install', 'blender'),
 };
 const JOB_SPECS = Object.values(BACKGROUND_JOBS);
@@ -140,59 +142,64 @@ function Versions({ row }) {
 function SoftwareRow({ row, pending, locked, progress, lines, busyPrompt, onAction, onDismissBusy }) {
   const state = STATES[row.state] || STATES.unknown;
   return (
-    <li className="flex flex-col gap-2 px-3 py-3 @sm/group:flex-row @sm/group:items-center @sm/group:gap-3">
-      <div className="min-w-0 flex-1 space-y-1">
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="text-sm font-medium text-white">{row.name}</span>
-          <Pill tone={state.tone} size="xs">{state.label}</Pill>
-          <Versions row={row} />
-          {row.busy && <Pill tone="warning" size="xs">{row.busy}</Pill>}
+    <li className="space-y-2 px-3 py-3">
+      <div className="flex flex-col gap-2 @sm/group:flex-row @sm/group:items-center @sm/group:gap-3">
+        <div className="min-w-0 flex-1 space-y-1">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-sm font-medium text-white">{row.name}</span>
+            <Pill tone={state.tone} size="xs">{state.label}</Pill>
+            <Versions row={row} />
+            {row.busy && <Pill tone="warning" size="xs">{row.busy}</Pill>}
+          </div>
+          {row.summary && <p className="text-xs text-gray-400 break-words">{row.summary}</p>}
+          {row.hint && <p className="text-xs text-gray-500 break-words">{row.hint}</p>}
+          {row.usedBy && <p className="text-xs text-gray-500">Used by: {row.usedBy}</p>}
+          {row.detail && <p className="whitespace-pre-line break-words text-xs text-gray-300">{row.detail}</p>}
+          {lines.length > 0 && (
+            <div className="space-y-0.5 font-mono text-xs text-gray-400">
+              {lines.map((line, index) => (
+                <p key={`${line.jobId || 'line'}-${line.sequence ?? index}`} className={line.event === 'error' || line.status === 'error' ? 'break-words text-port-error' : 'break-words'}>
+                  {line.message}
+                </p>
+              ))}
+            </div>
+          )}
+          {progress && !lines.length && <p className="text-xs text-port-accent break-words">{progress}</p>}
         </div>
-        {row.summary && <p className="text-xs text-gray-400 break-words">{row.summary}</p>}
-        {row.hint && <p className="text-xs text-gray-500 break-words">{row.hint}</p>}
-        {row.usedBy && <p className="text-xs text-gray-500">Used by: {row.usedBy}</p>}
-        {row.detail && <p className="whitespace-pre-line break-words text-xs text-gray-300">{row.detail}</p>}
-        {lines.length > 0 && (
-          <div className="space-y-0.5 font-mono text-xs text-gray-400">
-            {lines.map((line, index) => (
-              <p key={`${line.jobId || 'line'}-${line.sequence ?? index}`} className={line.event === 'error' || line.status === 'error' ? 'break-words text-port-error' : 'break-words'}>
-                {line.message}
-              </p>
-            ))}
-          </div>
-        )}
-        {progress && !lines.length && <p className="text-xs text-port-accent break-words">{progress}</p>}
-        {busyPrompt && (
-          <div className="flex flex-wrap items-center gap-2 rounded border border-port-warning/30 bg-port-warning/10 px-2 py-1.5 text-xs text-port-warning">
-            <span className="min-w-0 flex-1 break-words">{busyPrompt}</span>
+        <div className="flex shrink-0 flex-wrap items-center gap-2">
+          {row.action && (
+            <button
+              type="button"
+              onClick={() => onAction(row)}
+              disabled={locked || Boolean(row.busy) || Boolean(busyPrompt)}
+              title={row.action.restarts ? 'PortOS restarts to finish this update.' : undefined}
+              className="inline-flex min-h-[36px] items-center gap-1.5 rounded border border-port-accent/40 bg-port-accent/10 px-3 text-xs text-port-accent hover:bg-port-accent/20 disabled:opacity-50"
+            >
+              {pending === row.id ? <BrailleSpinner /> : CHECKS[row.action.kind] ? <ShieldCheck size={13} /> : <ArrowUpCircle size={13} />}
+              {row.action.label}
+            </button>
+          )}
+          {row.home && (
+            <Link
+              to={row.home.path}
+              className="inline-flex min-h-[36px] items-center gap-1 rounded border border-port-border px-3 text-xs text-gray-300 hover:border-port-accent hover:text-white"
+            >
+              {row.home.label} <ChevronRight size={13} />
+            </Link>
+          )}
+        </div>
+      </div>
+      {/* Full row width: beside the action buttons the message squeezed into a few letters per line. */}
+      {busyPrompt && (
+        <div className="flex flex-col gap-2 rounded border border-port-warning/30 bg-port-warning/10 px-3 py-2 text-xs text-port-warning @sm/group:flex-row @sm/group:items-center">
+          <p className="min-w-0 flex-1 break-words">{busyPrompt}</p>
+          <div className="flex shrink-0 items-center gap-2">
             <button type="button" onClick={() => onAction(row, { acknowledgeBusy: true })}
-              className="min-h-[32px] rounded border border-port-warning/50 px-2 hover:bg-port-warning/20">Update anyway</button>
-            <button type="button" onClick={onDismissBusy} className="min-h-[32px] px-2 text-gray-400 hover:text-white">Cancel</button>
+              className="min-h-[36px] rounded border border-port-warning/50 px-3 hover:bg-port-warning/20">Update anyway</button>
+            <button type="button" onClick={onDismissBusy} className="min-h-[36px] px-2 text-gray-400 hover:text-white">Cancel</button>
           </div>
-        )}
-      </div>
-      <div className="flex shrink-0 flex-wrap items-center gap-2">
-        {row.action && (
-          <button
-            type="button"
-            onClick={() => onAction(row)}
-            disabled={locked || Boolean(row.busy)}
-            title={row.action.restarts ? 'PortOS restarts to finish this update.' : undefined}
-            className="inline-flex min-h-[36px] items-center gap-1.5 rounded border border-port-accent/40 bg-port-accent/10 px-3 text-xs text-port-accent hover:bg-port-accent/20 disabled:opacity-50"
-          >
-            {pending === row.id ? <BrailleSpinner /> : CHECKS[row.action.kind] ? <ShieldCheck size={13} /> : <ArrowUpCircle size={13} />}
-            {row.action.label}
-          </button>
-        )}
-        {row.home && (
-          <Link
-            to={row.home.path}
-            className="inline-flex min-h-[36px] items-center gap-1 rounded border border-port-border px-3 text-xs text-gray-300 hover:border-port-accent hover:text-white"
-          >
-            {row.home.label} <ChevronRight size={13} />
-          </Link>
-        )}
-      </div>
+        </div>
+      )}
     </li>
   );
 }
@@ -469,8 +476,9 @@ export default function SoftwareTab() {
         <p className="text-xs text-gray-400">Update all safe skips {restartingUpdates.map((row) => row.name).join(', ')} because those updates restart PortOS.</p>
       )}
       {batch && (
-        <p className="flex flex-wrap items-center gap-2 rounded border border-port-accent/30 bg-port-accent/10 px-3 py-2 text-xs text-port-accent" aria-live="polite">
-          <BrailleSpinner /> {batch.stopping ? `Stopping after ${batch.name} finishes…` : `Updating ${batch.index} of ${batch.total}: ${batch.name}…`}
+        <p className="flex flex-wrap items-center gap-2 rounded border border-port-accent/30 bg-port-accent/10 px-3 py-2 text-xs text-port-accent">
+          <span aria-hidden="true"><BrailleSpinner /></span>
+          <span role="status">{batch.stopping ? `Stopping after ${batch.name} finishes…` : `Updating ${batch.index} of ${batch.total}: ${batch.name}…`}</span>
           <button type="button" onClick={cancelBatch} disabled={batch.stopping} className="min-h-[32px] rounded border border-port-accent/40 px-2 text-gray-200 hover:text-white disabled:opacity-50">Cancel</button>
         </p>
       )}

@@ -47,7 +47,7 @@ export const COS_API_CONTRACTS = {
     get: summarized('Read process stats for a CoS agent', 'Whether the agent process is active and its pid; active=false when no process runs', { schema: cosAgentStatsResponse }),
   },
   '/api/cos': {
-    get: summarized('Read the CoS daemon status', 'Running and paused state, configuration, stats, agent and task counts, completion recovery and the active provider', { schema: cosStatusResponse }),
+    get: summarized('Read the CoS daemon status', 'Running and paused state, configuration, stats, agent and task counts and the active provider', { schema: cosStatusResponse }),
   },
   '/api/cos/start': {
     post: summarized('Start the CoS daemon', 'Success flag', { schema: cosLifecycleResponse }),

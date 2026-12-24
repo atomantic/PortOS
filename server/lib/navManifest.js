@@ -165,7 +165,6 @@ const RAW_NAV_COMMANDS = [
   // route, and a pre-route `/prompts?tab=` link redirects onto it in the page.
   { id: 'nav.settings.prompts', path: '/prompts', label: 'Prompts', section: 'Settings', tabId: 'prompts', navGroup: 'Agents' },
   { id: 'nav.settings.prompts.variables', path: '/prompts/variables', label: 'Prompt Variables', section: 'Settings' },
-  { id: 'nav.settings.prompts.agent-skills', path: '/prompts/agent-skills', label: 'Agent Skills', section: 'Settings' },
   { id: 'nav.settings.prompts.job-skills', path: '/prompts/job-skills', label: 'Job Skills', section: 'Settings' },
   // The AI Providers page is three views over the composed model (#7567, epic
   // #7561): Presets (the stored records, the page's index), Harnesses (the
@@ -389,6 +388,7 @@ const RAW_NAV_COMMANDS = [
   { id: 'nav.settings.database', path: '/settings/database', label: 'Database', section: 'Settings', tabId: 'database', navGroup: 'System' },
   { id: 'nav.settings.features', path: '/settings/features', label: 'Features', section: 'Settings', tabId: 'features', navGroup: 'System' },
   { id: 'nav.settings.general', path: '/settings/general', label: 'General', section: 'Settings', tabId: 'general', navGroup: 'System' },
+  { id: 'nav.settings.house-rules', path: '/settings/house-rules', label: 'House Rules', section: 'Settings', tabId: 'house-rules', navGroup: 'Media' },
   // Local-model management is its own top-level section (#4736), which grew to
   // cover every KIND of model this install manages (#4728) — image/video
   // checkpoints, LoRAs and their training datasets, embeddings, and the

@@ -12,10 +12,16 @@ import { IMAGE_GEN_MODE, resolveQueueImageMode } from '../../imageGen/modes.js';
 import { renderTargetDefaults, resolveRenderTargetConfig } from '../../imageGen/cloudProviderConfig.js';
 import { RENDER_TARGET } from '../../../lib/renderTargets.js';
 import { requestTakesInputImages } from '../../../lib/image/imageGenCapabilities.js';
-import { CLOUD_VIDEO_GEN_MODES } from '../../videoGen/modes.js';
+import { CLOUD_VIDEO_GEN_MODES, VIDEO_GEN_MODE } from '../../videoGen/modes.js';
 import { videoBackendJobParams, resolveVideoBackendPin } from '../../videoGen/backendPin.js';
 import { getDefaultVideoModelId, getVideoModels } from '../../../lib/mediaModels.js';
+import { chosenLengthSeconds, directorChoosesLength, hostedLengthChoices } from '../../../lib/creative/creativeDirectorVideoCompiler.js';
+import { coveringLength } from '../../../lib/hostedVideoClipRules.js';
+import { FRAME_OPTIONS, fpsForModel, nearestOption } from '../../../lib/video/videoFrameOptions.js';
 import { COST_RENDER, resolveOwner } from './shared.js';
+
+// No renderer takes a longer single clip: local models end here, and a peer refuses more than 1024 frames.
+const LONGEST_CLIP_FRAMES = FRAME_OPTIONS.at(-1);
 
 const paramsSchema = z.object({ params: z.record(z.any()).default({}), owner: z.string().optional() });
 
@@ -32,8 +38,9 @@ const paramsSchema = z.object({ params: z.record(z.any()).default({}), owner: z.
  * them deterministically here rather than trusting the LLM to reproduce them.
  *
  * The planner still owns the CREATIVE params (`prompt`, `negativePrompt`,
- * `style`). Commission duration is form-locked; a general CD project may use
- * shorter per-step beats. Only render controls are enforced. An
+ * `style`). A commission's length is the form's, unless the user left it to the
+ * Creative Director; a general CD project may use shorter per-step beats. Only
+ * render controls are enforced. An
  * unrecognized aspect/quality (hand-edited/legacy project) falls through to the
  * LLM's params untouched — best-effort, never throws.
  */
@@ -46,11 +53,12 @@ function enforceVideoRenderPreset(params, project) {
   // The planner may legitimately ask for a shorter beat than the project target,
   // so a positive per-step durationSeconds wins; otherwise use the project's.
   const targetAbility = project.directive?.constraints?.targetAbility;
-  const commissionLocked = targetAbility === 'video' || targetAbility === 'music-video';
+  const isCommission = targetAbility === 'video' || targetAbility === 'music-video';
   const stepDuration = Number(params?.durationSeconds);
-  const durationSeconds = commissionLocked
-    ? (project.targetDurationSeconds || 10)
-    : (stepDuration > 0 ? stepDuration : (project.targetDurationSeconds || 10));
+  let durationSeconds = project.targetDurationSeconds || 10;
+  if (directorChoosesLength(project)) {
+    durationSeconds = Math.min(chosenLengthSeconds(project, stepDuration), LONGEST_CLIP_FRAMES / QUALITY_PRESETS[project.quality].fps);
+  } else if (!isCommission && stepDuration > 0) durationSeconds = stepDuration;
   const preset = presetToRenderParams({
     aspectRatio: project.aspectRatio,
     quality: project.quality,
@@ -59,6 +67,8 @@ function enforceVideoRenderPreset(params, project) {
   // Drop the worker-ignored `aspectRatio` key so a stale value can't mislead, and
   // force the locked geometry + quality-derived knobs.
   const { aspectRatio: _ignored, ...rest } = params || {};
+  // A hosted backend reads these before `durationSeconds`, and the last one buys several clips.
+  if (isCommission) for (const key of ['duration', 'seconds', 'chainDurations']) delete rest[key];
   return {
     ...rest,
     durationSeconds,
@@ -90,6 +100,13 @@ function enforceImageRenderPreset(params, project) {
   };
 }
 
+/** The frame count nearest to `frames` that a local model renders: one it lists, or one on its frame grid. */
+function closestFrameCount(model, frames) {
+  if (model?.frameOptions?.length) return nearestOption(frames, model.frameOptions);
+  const stride = Number(model?.frameStride);
+  return stride > 0 ? Math.max(1, Math.round((frames - 1) / stride)) * stride + 1 : frames;
+}
+
 export function reconcileVideoParamsWithModel(params, project, models = getVideoModels()) {
   const locked = enforceVideoRenderPreset(params, project);
   if (locked === params) return params;
@@ -102,15 +119,9 @@ export function reconcileVideoParamsWithModel(params, project, models = getVideo
       return !best || distance < best.distance ? { option, distance } : best;
     }, null)?.option
     : null;
-  const fpsOptions = Array.isArray(model?.fpsOptions) ? model.fpsOptions.filter(Number.isFinite) : [];
-  const fps = fpsOptions.includes(locked.fps) ? locked.fps : (fpsOptions[0] || locked.fps);
+  const fps = fpsForModel(model, locked.fps);
   const requestedFrames = Math.max(1, Math.round((locked.numFrames / locked.fps) * fps));
-  const frameOptions = Array.isArray(model?.frameOptions) ? model.frameOptions.filter(Number.isFinite) : [];
-  const numFrames = frameOptions.length
-    ? frameOptions.reduce((best, value) => (
-      Math.abs(value - requestedFrames) < Math.abs(best - requestedFrames) ? value : best
-    ))
-    : locked.numFrames;
+  const numFrames = closestFrameCount(model, requestedFrames);
   const reconciled = {
     ...locked,
     modelId: requestedModelId,
@@ -118,6 +129,7 @@ export function reconcileVideoParamsWithModel(params, project, models = getVideo
     height: Number(resolution?.h) || locked.height,
     fps,
     numFrames,
+    durationSeconds: numFrames / fps,
   };
   if (model?.samplerLocked) {
     delete reconciled.steps;
@@ -164,14 +176,14 @@ async function configureMusicJob(params, ctx, project) {
       engine: _plannerEngine,
       modelId: _plannerModel,
       repo: _plannerRepo,
-      durationSec: _plannerDuration,
+      durationSec,
       durationMode: _plannerDurationMode,
       provenance: _plannerProvenance,
       ...rest
     } = params || {};
     return {
       ...rest,
-      durationSec: project.targetDurationSeconds,
+      durationSec: directorChoosesLength(project) ? chosenLengthSeconds(project, durationSec) : project.targetDurationSeconds,
       creativeDirectorMusicBed: { projectId: ctx.projectId },
     };
   }
@@ -216,6 +228,13 @@ export function resolveCommissionImageRoute(settings, params, project) {
   const needsInputImages = requestTakesInputImages(params) || Boolean(project?.styleReferenceImages?.length);
   const mode = resolveQueueImageMode(pin?.mode || targetDefaults.imageMode || params.mode, settings, { needsInputImages });
   return { mode, needsInputImages };
+}
+
+// A length the planner chose buys one clip: the shortest choice that covers it, or the longest there is.
+// A model whose catalog names no length keeps the project's.
+function oneClipSeconds(videoPin, params, project) {
+  const lengths = hostedLengthChoices(videoPin, Boolean(params.sourceImagePath || params.sourceImageFile));
+  return coveringLength(lengths, params.durationSeconds) ?? project.targetDurationSeconds;
 }
 
 /**
@@ -267,6 +286,9 @@ async function enforceRenderBackendPin(kind, params, project) {
     // videoGen/backendPin.js, so the two enqueue surfaces resolve identically.
     const videoPin = resolveVideoBackendPin(project, settings);
     if (!videoPin.pinned) return params;
+    if (directorChoosesLength(project) && videoPin.mode !== VIDEO_GEN_MODE.LOCAL) {
+      params = { ...params, durationSeconds: oneClipSeconds(videoPin, params, project) };
+    }
     return videoBackendJobParams(settings, videoPin, params, {
       durationSeconds: project?.targetDurationSeconds,
     });

@@ -226,20 +226,6 @@ export const saveDigitalTwinImport = (source, suggestedDoc, options = {}) => req
   ...options
 });
 
-// Digital Twin - Behavioral Feedback Loop
-export const submitBehavioralFeedback = (data, options = {}) => request('/digital-twin/feedback', {
-  method: 'POST',
-  body: JSON.stringify(data),
-  ...options
-});
-export const getBehavioralFeedbackStats = (options) => request('/digital-twin/feedback/stats', options);
-export const recalculateBehavioralFeedbackWeights = (options = {}) => request('/digital-twin/feedback/recalculate', { method: 'POST', ...options });
-export const getRecentBehavioralFeedback = (contentType, limit = 20, options) => {
-  const params = new URLSearchParams({ limit: String(limit) });
-  if (contentType) params.set('contentType', contentType);
-  return request(`/digital-twin/feedback/recent?${params}`, options);
-};
-
 // Digital Twin - Taste Questionnaire
 export const getTasteProfile = (options) => request('/digital-twin/taste', options);
 export const getTasteReactions = (options) => request('/digital-twin/taste/reactions', options);

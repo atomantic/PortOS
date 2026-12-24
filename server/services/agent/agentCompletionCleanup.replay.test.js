@@ -41,9 +41,8 @@ vi.mock('../forgeAuth.js', () => ({ resolveForgeForRepo: vi.fn() }));
 vi.mock('../github/github.js', () => ({ findPullRequestForBranch: vi.fn() }));
 vi.mock('../gitlab.js', () => ({ findMergeRequestForBranch: vi.fn() }));
 vi.mock('../worktreeManager.js', () => ({ removeWorktree: vi.fn() }));
-vi.mock('./agentRepoStateVerification.js', () => ({ verifyAgentRepoState: async () => ({ verified: true }) }));
 vi.mock('../codeReview.js', () => ({ resolveReviewLoopOptions: async () => ({}) }));
-vi.mock('./agentWorktreeCleanup.js', () => ({ cleanupAgentWorktree: vi.fn(async () => []), releaseRetryHold: vi.fn(async () => ({})), spawnMergeRecoveryTask: vi.fn(async () => ({ id: 'existing-recovery' })) }));
+vi.mock('./agentWorktreeCleanup.js', () => ({ cleanupAgentWorktree: vi.fn(async () => []), releaseRetryHold: vi.fn(async () => ({})) }));
 vi.mock('../creativeDirector/completionHook.js', () => ({ handleCreativeDirectorCompletion: vi.fn() }));
 vi.mock('../auditFindings.js', () => ({ settleAuditFindings: vi.fn() }));
 
@@ -116,63 +115,21 @@ describe('durable post-ingestion cleanup replay', () => {
     expect((await execGit(['rev-parse', 'HEAD'], workspace)).stdout).toBe(head);
   });
 
-  it.each(['repository-preservation-receipt', 'repository-state-verification'])('holds pending repository delivery and advances configured chains once after %s', async verifiedBy => {
-    const record = await saved();
-    record.result = { success: false, cleanupPending: true, executionSuccess: true };
-    record.metadata.repoStateVerification = { status: 'pending' };
-    await writeFile(fixture.recordPath, JSON.stringify(record));
+  it('advances, once, a chain that an older version held until its repository audit passed', async () => {
     const pipelineTask = { ...task, metadata: { creativeDirector: { projectId: 'synthetic-project' },
       pipeline: { id: 'pipeline-one', status: 'running', currentStage: 0, stageResults: [], stages: [{ name: 'Only stage' }] } } };
-    await finish(pipelineTask); // A designed hold must not create an unsettled maintenance failure.
-    expect(updateTask).not.toHaveBeenCalled();
-    expect(handleCreativeDirectorCompletion).not.toHaveBeenCalled();
-    expect((await saved()).metadata.completionCleanup.stages).toMatchObject({
-      pipeline: { status: 'held', retryable: true, reason: 'checkout-retirement-pending' },
-      creative: { status: 'held', retryable: true, reason: 'checkout-retirement-pending' } });
-    const transferred = await saved();
-    transferred.metadata.repoStateVerification = { status: 'completed', reasons: ['cleanup-transferred-to-recovery'] };
-    await writeFile(fixture.recordPath, JSON.stringify(transferred));
-    await replayAgentCompletionCleanup(await saved());
-    expect(updateTask).not.toHaveBeenCalled();
-    expect(handleCreativeDirectorCompletion).not.toHaveBeenCalled();
-    const verified = await saved();
-    verified.metadata.repoStateVerification = { status: 'completed' };
-    verified.metadata.completionCleanup.stages.worktree.verifiedBy = verifiedBy;
-    await writeFile(fixture.recordPath, JSON.stringify(verified));
+    const held = { status: 'held', retryable: true, reason: 'checkout-retirement-pending' };
+    const record = await saved();
+    record.metadata.completionCleanup.stages = { pipeline: held, creative: held, worktree: { status: 'done', retryable: false } };
+    record.metadata.completionCleanup.startedAt = record.startedAt;
+    record.metadata.completionCleanup.replay = await storeCompletionData(record, 'replay',
+      completionReplayInput({ task: pipelineTask, effectiveSuccess: true }));
+    await writeFile(fixture.recordPath, JSON.stringify(record));
     await Promise.all([replayAgentCompletionCleanup(await saved()), replayAgentCompletionCleanup(await saved())]);
+    await replayAgentCompletionCleanup(await saved());
     expect(updateTask).toHaveBeenCalledTimes(1);
-    expect(handleCreativeDirectorCompletion).toHaveBeenCalledTimes(1);
-    expect(handleCreativeDirectorCompletion).toHaveBeenCalledWith(pipelineTask, 'agent-one', true);
+    expect(handleCreativeDirectorCompletion).toHaveBeenCalledExactlyOnceWith(pipelineTask, 'agent-one', true);
     expect((await saved()).metadata.completionCleanup.status).toBe('completed');
-  });
-
-  it('advances held chains once from a cleanup recheck receipt that defers task settlement', async () => {
-    const record = await saved();
-    record.result = { success: false, cleanupPending: true, executionSuccess: true };
-    record.metadata.repoStateVerification = { status: 'pending' };
-    await writeFile(fixture.recordPath, JSON.stringify(record));
-    const pipelineTask = { ...task, metadata: { creativeDirector: { projectId: 'synthetic-project' },
-      pipeline: { id: 'pipeline-one', status: 'running', currentStage: 0, stageResults: [], stages: [{ name: 'Only stage' }] } } };
-    await finish(pipelineTask);
-    // A worktree receipt alone, without the deferred settlement, is not the recheck's receipt.
-    const receipt = await saved();
-    receipt.metadata.completionCleanup.stages.worktree.verifiedBy = 'repository-state-verification';
-    await writeFile(fixture.recordPath, JSON.stringify(receipt));
-    await replayAgentCompletionCleanup(await saved());
-    expect(updateTask).not.toHaveBeenCalled();
-    expect(handleCreativeDirectorCompletion).not.toHaveBeenCalled();
-    const deferred = await saved();
-    deferred.metadata.completionCleanup.stages.worktree.taskSettlement = 'after-completion-stages';
-    await writeFile(fixture.recordPath, JSON.stringify(deferred));
-    await Promise.all([replayAgentCompletionCleanup(await saved()), replayAgentCompletionCleanup(await saved())]);
-    await replayAgentCompletionCleanup(await saved());
-    expect(updateTask).toHaveBeenCalledTimes(1);
-    expect(handleCreativeDirectorCompletion).toHaveBeenCalledTimes(1);
-    const settled = await saved();
-    expect(settled.metadata.completionCleanup.status).toBe('completed');
-    expect(settled.metadata.repoStateVerification).toEqual({ status: 'pending' });
-    expect(settled.result).toEqual(record.result);
-    expect(addTask).not.toHaveBeenCalled();
   });
 
   it('re-verifies a received audit register on replay and releases preserved evidence only once it is complete', async () => {

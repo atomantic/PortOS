@@ -89,9 +89,12 @@ export async function getAppliedNumeracyProgress(history) {
   let idx = 0;
   while (idx < levels.length - 1 && levels[idx].mastered) idx += 1;
   const current = levels[idx];
+  const reachedIndices = levels.map((rung, i) => (rung.samples > 0 ? i : -1)).filter(i => i >= 0);
+  const floorLevel = reachedIndices.length ? Math.max(...reachedIndices) : 0;
   return {
     type: APPLIED_NUMERACY_DRILL_TYPE,
     level: idx,
+    floorLevel,
     difficulty: current.level,
     label: `Level ${current.level}`,
     atHardest: idx >= levels.length - 1,
@@ -421,22 +424,35 @@ export async function getPostProgress({ days = 90, history } = {}) {
   const sessionMs = sessions.reduce((sum, s) => sum + (s.durationMs || 0), 0);
   const trainingMs = training.reduce((sum, e) => sum + (e.totalMs || 0), 0);
 
-  // Mastery block: multiplication + cognitive ladder evidence and per-item
-  // memory mastery/due. Cognitive entries retain every exact-rung measure used
-  // to promote or hold so the Progress UI can explain the decision.
-  const [mulProgress, cognitiveProgress, memoryItems, dueItems, reviews, newMaterial] = await Promise.all([
+  // Mastery block: multiplication, powers, applied numeracy, and cognitive ladder
+  // evidence plus per-item memory mastery/due. Sub-stores (memory, review
+  // schedule, Learn decks) degrade to null when unreadable rather than crashing
+  // the rest of the progress snapshot.
+  const [mulProgress, powersProgress, appliedNumeracyProgress, cognitiveProgress, memoryItems, dueItems, reviews, newMaterial] = await Promise.all([
     getMultiplicationProgress(postHistory),
+    getPowersProgress(postHistory),
+    getAppliedNumeracyProgress(postHistory),
     getCognitiveProgress(postHistory),
-    getMemoryItems(),
-    getDueMemoryItems(),
-    getRetentionReport(new Date()),
-    // Null, not zeros, when the decks cannot be read; the rest of the page still loads.
+    // Null, not zeros, when a sub-store cannot be read; the rest of the page still loads.
+    getMemoryItems().catch((error) => {
+      console.log(`⚠️ POST progress: Memory items unavailable (${error?.message || error})`);
+      return null;
+    }),
+    getDueMemoryItems().catch((error) => {
+      console.log(`⚠️ POST progress: Due memory items unavailable (${error?.message || error})`);
+      return null;
+    }),
+    getRetentionReport(atDate).catch((error) => {
+      console.log(`⚠️ POST progress: Skill retention unavailable (${error?.message || error})`);
+      return null;
+    }),
     getLearnMetrics(atDate).catch((error) => {
-      console.log(`⚠️ POST progress: Learn cards unavailable (${error.message})`);
+      console.log(`⚠️ POST progress: Learn cards unavailable (${error?.message || error})`);
       return null;
     }),
   ]);
-  const dueIds = new Set(dueItems.map(i => i.id));
+  const memoryAvailable = Array.isArray(memoryItems) && Array.isArray(dueItems);
+  const dueIds = memoryAvailable ? new Set(dueItems.map(i => i.id)) : null;
   // Skill re-verification retention state (issue #2096): per-skill fresh / due /
   // needs-refresh + a 90-day retention %. Empty on fresh installs (nothing
   // tracked until the first skill is mastered).
@@ -472,16 +488,30 @@ export async function getPostProgress({ days = 90, history } = {}) {
         description: mulProgress.label,
         floorLevel: mulProgress.floorLevel,
       },
+      powers: {
+        level: powersProgress.level,
+        description: powersProgress.label,
+        floorLevel: powersProgress.floorLevel,
+      },
+      appliedNumeracy: {
+        level: appliedNumeracyProgress.level,
+        floorLevel: appliedNumeracyProgress.floorLevel,
+        difficulty: appliedNumeracyProgress.difficulty,
+        levels: appliedNumeracyProgress.levels,
+      },
       cognitive: cognitiveProgress,
-      memoryItems: memoryItems.map(it => ({
-        id: it.id,
-        title: it.title,
-        overallPct: it.mastery?.overallPct ?? 0,
-        // 0/1 per item so the client can sum to a total "due" count.
-        dueCount: dueIds.has(it.id) ? 1 : 0,
-      })),
+      memoryItems: memoryAvailable
+        ? memoryItems.map(it => ({
+          id: it.id,
+          title: it.title,
+          overallPct: it.mastery?.overallPct ?? 0,
+          // 0/1 per item so the client can sum to a total "due" count.
+          dueCount: dueIds.has(it.id) ? 1 : 0,
+        }))
+        : null,
       reviews,
-      delayedRecall: summarizeDelayedRecall(memoryItems, atDate),
+      delayedRecall: memoryAvailable ? summarizeDelayedRecall(memoryItems, atDate, 30) : null,
+      delayedRecall90: memoryAvailable ? summarizeDelayedRecall(memoryItems, atDate, 90) : null,
       newMaterial,
     },
   };

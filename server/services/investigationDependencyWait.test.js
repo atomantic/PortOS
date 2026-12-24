@@ -57,7 +57,7 @@ const wait = async () => {
 const complete = async (agentId = 'agent-owner', options = {}) => {
   const agent = fixture.agents[agentId];
   agent.status = 'completed'; agent.completedAt = agent.startedAt;
-  agent.result = { success: true, validationPassed: true, taskOutcome: { status: 'completed', reason: 'Exact merged code verified.' } };
+  agent.result = { success: true, executionSuccess: true, validationPassed: true, taskOutcome: { status: 'completed', reason: 'Exact merged code verified.' } };
   agent.metadata.completedCheckouts = [{ version: 1, agentId: agent.id, startedAt: agent.startedAt, capturedAt: agent.completedAt,
     repoPath: root, path: agent.metadata.workspacePath, branch: agent.metadata.worktreeBranch, head: sha }];
   await updateTask('sys-dependency', { status: 'completed' }, 'internal', options);
@@ -123,16 +123,13 @@ describe('investigation dependency wait through persisted task events', () => {
     expect((await getTaskById('sys-original')).metadata.failureCount).toBe('3');
   });
 
-  it.each(['verified', 'marker-only', 'no-capture'])('uses current exact server delivery proof without rewriting the historical failed execution: %s', async mode => {
+  it.each(['merged', 'failed-execution', 'no-capture'])('accepts exact merged delivery from a run that stopped before its own delivery report: %s', async mode => {
     const service = await wait(); await complete();
     const owner = fixture.agents['agent-owner'];
-    owner.result = { success: false, validationPassed: null, taskOutcome: { status: 'incomplete', reason: 'Original execution did not finish delivery.' } };
-    owner.metadata.repoStateVerification = { status: 'completed', deliveryVerified: true };
-    const captured = owner.metadata.completedCheckouts[0];
-    if (mode !== 'marker-only') owner.metadata.cleanupOutcomes = { exact: { status: 'verified',
-      branch: captured.branch, path: captured.path, committedIntegrationVerified: true } };
+    owner.result = { success: false, executionSuccess: mode !== 'failed-execution', validationPassed: null,
+      taskOutcome: { status: 'incomplete', reason: 'Original execution did not finish delivery.' } };
     if (mode === 'no-capture') owner.metadata.completedCheckouts = [];
-    expect(await service.reconcile()).toEqual({ resumed: mode === 'verified' ? ['sys-investigation'] : [] });
+    expect(await service.reconcile()).toEqual({ resumed: mode === 'merged' ? ['sys-investigation'] : [] });
     expect(owner.result.success).toBe(false);
     expect((await getTaskById('sys-original')).status).toBe('blocked');
   });
@@ -209,7 +206,7 @@ describe('investigation dependency wait through persisted task events', () => {
   it.each(['status-only', 'unreadable-forge', 'different-head', 'not-integrated', 'exhausted', 'missing-pointer', 'active-source', 'new-dispatch', 'original-active'])('preserves the wait and budgets when completion is not admissible: %s', async mode => {
     const service = await wait();
     await complete();
-    if (mode === 'status-only') fixture.agents['agent-owner'].result.success = false;
+    if (mode === 'status-only') Object.assign(fixture.agents['agent-owner'].result, { success: false, executionSuccess: false });
     if (mode === 'unreadable-forge') fixture.denyProof = true;
     if (mode === 'different-head') fixture.forge.prHead = 'f'.repeat(40);
     if (mode === 'not-integrated') fixture.forge.mergeCommit = 'f'.repeat(40);

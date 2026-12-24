@@ -320,6 +320,7 @@ export const NAV_PRESENTATION = {
   '/settings/database': { icon: Database },
   '/settings/features': { icon: ListChecks },
   '/settings/general': { icon: Settings },
+  '/settings/house-rules': { icon: ScrollText },
   '/settings/mortalloom': { icon: Activity },
   '/settings/orchestration': { icon: Cpu },
   '/prompts': { icon: FileText },

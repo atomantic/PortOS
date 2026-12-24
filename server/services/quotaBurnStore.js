@@ -1,10 +1,9 @@
 /**
  * Quota-burn config + run-log storage (machine-local).
  *
- * Four files under `data/cos/`:
+ * Three files under `data/cos/`:
  *   - `quota-burn.json`          — the install's burn plan (see lib/quotaBurnConfig.js)
  *   - `quota-burn-runs.json`     — a capped log of what the runner did, for the page
- *   - `quota-burn-inflight.json` — per-entry render cooldown keys, `key -> epochMs`
  *   - `quota-burn-pending.json`  — reservations for burns whose request has gone
  *     out but has not been accepted yet (see `quotaBurnAcceptance.js`)
  *
@@ -65,47 +64,14 @@ export async function saveQuotaBurnConfig(patch) {
   });
 }
 
-const inFlightFile = () => join(PATHS.cos, 'quota-burn-inflight.json');
-const inFlightWriteQueue = createFileWriteQueue();
-
-/**
- * How long an enqueued render keeps its entry out of the next pick: renders take minutes
- * and `imageRefs` fills only on completion, but a silently failed one is retried the same day.
- */
-const IN_FLIGHT_TTL_MS = 6 * 60 * 60 * 1000;
-
-/** Keys enqueued within the TTL, as a Set. Expired keys are simply not returned. */
-export async function getQuotaBurnInFlight({ now = Date.now() } = {}) {
-  const loaded = await readJSONFile(inFlightFile(), null, { strict: true });
-  const entries = loaded && typeof loaded === 'object' && !Array.isArray(loaded) ? loaded : {};
-  return new Set(Object.entries(entries)
-    .filter(([, at]) => Number.isFinite(Number(at)) && now - Number(at) < IN_FLIGHT_TTL_MS)
-    .map(([key]) => key));
-}
-
-/** Stamp keys as just-enqueued, dropping any that have aged out of the TTL. */
-export async function recordQuotaBurnInFlight(keys, { now = Date.now() } = {}) {
-  if (!keys?.length) return;
-  return inFlightWriteQueue(async () => {
-    const loaded = await readJSONFile(inFlightFile(), null, { strict: true });
-    const entries = loaded && typeof loaded === 'object' && !Array.isArray(loaded) ? loaded : {};
-    const next = Object.fromEntries(Object.entries(entries)
-      .filter(([, at]) => Number.isFinite(Number(at)) && now - Number(at) < IN_FLIGHT_TTL_MS));
-    for (const key of keys) next[key] = now;
-    await atomicWrite(inFlightFile(), next);
-    return next;
-  });
-}
-
 const reservationFile = () => join(PATHS.cos, 'quota-burn-pending.json');
 const reservationWriteQueue = createFileWriteQueue();
 
 /**
  * How long a reservation survives unsettled. It is released on accept or refuse, so the TTL
- * only catches a burn whose request vanished (crash, hand-edited schedule). Same 6h as the
- * in-flight cooldown.
+ * only catches a burn whose request vanished (crash, hand-edited schedule).
  */
-const RESERVATION_TTL_MS = IN_FLIGHT_TTL_MS;
+const RESERVATION_TTL_MS = 6 * 60 * 60 * 1000;
 
 /** `<familyId>::<stepId>` — one reservation per plan step at a time. */
 export const quotaBurnReservationKey = (familyId, stepId) => `${familyId}::${stepId}`;

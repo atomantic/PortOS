@@ -10,6 +10,7 @@ import { composeShotPrompt, scriptShotPrompt, shotMotionText, shotStartImage, su
 import { FILM_SHOT_PROMPT_MAX } from '../../../../server/lib/film/shotEffectsValidation.js';
 import { frameRatio } from '../../../../server/lib/film/filmFrame.js';
 import { filmDefaultTake } from '../../lib/filmScript.js';
+import FilmTakeReasons, { useFilmTakeReasons } from './FilmTakeReasons.jsx';
 import FilmTakeShortfall from './FilmTakeShortfall.jsx';
 import ClipTravelBadge from '../media/ClipTravelBadge.jsx';
 import ScreenTravelSelect from '../media/ScreenTravelSelect.jsx';
@@ -29,7 +30,7 @@ function PromptChips({ chips, note, onToggle }) {
               type="button"
               aria-pressed={!chip.dropped}
               title={chip.text}
-              className={`port-studio-btn max-w-full truncate text-[11px] ${chip.dropped ? 'opacity-60 line-through' : ''}`}
+              className={`port-studio-btn max-w-full truncate text-[11px] ${chip.dropped ? 'line-through' : ''}`}
               onClick={() => onToggle(chip.id)}
             >
               {chip.label}: {chip.text.length > 40 ? `${chip.text.slice(0, 40)}…` : chip.text}
@@ -239,6 +240,7 @@ export function FilmTakesPromptPanel({
   onOpenEditor = null,
 }) {
   const defaultTake = filmDefaultTake(shot);
+  const { review: reviewTake, reasonTake } = useFilmTakeReasons(choices, onReview);
   const previewingAlternate = Boolean(take && !take.file && take.filename && defaultTake && take.src !== defaultTake.src);
 
   const normalizedTakes = choices.map((item, idx) => ({
@@ -327,7 +329,7 @@ export function FilmTakesPromptPanel({
 
       {take && (
         <div className="flex flex-wrap items-center gap-1.5">
-          {!take.file && take.filename && onReview && (
+          {!take.file && take.filename && reviewTake && (
             <div className="flex flex-wrap items-center gap-1" role="group" aria-label={`Review ${take.name}`}>
               {['approved', 'rejected'].map((review) => (
                 <button
@@ -335,7 +337,7 @@ export function FilmTakesPromptPanel({
                   type="button"
                   aria-pressed={take.review === review}
                   className={`port-studio-btn text-[11px] ${take.review === review ? 'port-studio-btn-primary' : ''}`}
-                  onClick={() => onReview(take, take.review === review ? null : review)}
+                  onClick={() => reviewTake(take, take.review === review ? null : review)}
                 >
                   {review === 'approved' ? 'Approve' : 'Reject'}
                 </button>
@@ -356,6 +358,7 @@ export function FilmTakesPromptPanel({
           {!take.file && onRemove && (
             <button type="button" className="port-studio-btn" onClick={() => onRemove(take)}>Remove from shot</button>
           )}
+          <FilmTakeReasons take={reasonTake(take)} shown={take} onReview={reviewTake} />
         </div>
       )}
 
@@ -377,6 +380,7 @@ export function FilmTakesPromptPanel({
 
       {take?.video && onPatchFinishing && onPreviewFinishing ? (
         <ShotClipTimingBar
+          key={`clip-${shot.sceneId}`}
           idPrefix="film-clip"
           compact
           clipSec={clipSec}

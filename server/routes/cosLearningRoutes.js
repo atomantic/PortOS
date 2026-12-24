@@ -114,6 +114,9 @@ router.post('/digest/generate', asyncHandler(async (req, res) => {
   if (!parsedDigest.success) failValidation(parsedDigest);
   const { weekId } = parsedDigest.data;
   const digest = await weeklyDigest.generateWeeklyDigest(weekId || null);
+  if (!digest) {
+    throw new ServerError('Digest not found', { status: 404, code: 'NOT_FOUND' });
+  }
   res.json(digest);
 }));
 

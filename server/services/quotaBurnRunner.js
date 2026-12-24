@@ -40,14 +40,14 @@ import { getQuotaBurnCompletions, recordQuotaBurnJobCompletion } from './quotaBu
 import { getActiveQuotaBurnBlocks, recordBurnAgentCompletion } from './quotaBurnDenials.js';
 import { isQueuedContinuation } from '../lib/agent/agentOutcome.js';
 import { getQuotaBurnConfig, getQuotaBurnReservations, getQuotaBurnRuns, quotaBurnReservationKey, recordQuotaBurnRun } from './quotaBurnStore.js';
-import { countQuotaBurnStepPending, getQuotaBurnTaskCatalog, invokeQuotaBurnStep } from './quotaBurnInvoke.js';
+import { countScheduledStepPending, getScheduledStepCatalog, invokeScheduledStep } from './scheduledStepInvoke.js';
 import { familyHasRunnableJobs, familyIsConfigured, jobIsSpent, quotaBurnJobKey } from '../lib/quota/quotaBurnConfig.js';
 import { applyQuotaBurnAvailability } from '../lib/quota/quotaBurnTaskRef.js';
 import { windowLabelOf } from '../lib/quota/quotaWindows.js';
 import { WAIT } from '../lib/staleWhileRevalidate.js';
 import { cosEvents } from './cos/cosEvents.js';
 import { nextQuotaBurnSequenceJob, completeQuotaBurnSequenceStep, heldForDeepCheckpoint } from './quotaBurnSequence.js';
-import { burnPlanOwnsAgent } from '../lib/quota/quotaBurnOrigin.js';
+import { burnPlanOwnsAgent } from '../lib/scheduledStepOrigin.js';
 import { isHostShuttingDown } from '../lib/hostShutdown.js';
 
 const TICK_MS = 60_000;
@@ -87,19 +87,19 @@ const stepIdentity = (job) => (job?.taskRef
  * `LEGACY_UNMIGRATED` inside the shared path and reports "nothing pending" with
  * its migration reason, so the page and the runner say the same thing.
  */
-const probeStep = ({ job, family, catalog }) => countQuotaBurnStepPending({ step: job, family, catalog });
+const probeStep = ({ job, family, catalog }) => countScheduledStepPending({ step: job, family, catalog });
 
 const runStep = ({ job, family, candidate, context, force, catalog }) =>
-  invokeQuotaBurnStep({ step: job, family, candidate, context, force, catalog });
+  invokeScheduledStep({ step: job, family, candidate, context, force, catalog });
 
 /**
  * The live task catalog, read at most once per cycle/status pass and only when a
  * reference step is present. An unreadable one comes back EMPTY, which
- * `resolveQuotaBurnStepAvailability` reads as "ask no catalog questions":
+ * `resolveStepAvailability` reads as "ask no catalog questions":
  * target scope is still judged and a transient read failure orphans no step.
  */
 const catalogFor = async (jobs) => ((jobs || []).some((job) => job?.taskRef)
-  ? await getQuotaBurnTaskCatalog().catch((err) => {
+  ? await getScheduledStepCatalog().catch((err) => {
     console.error(`❌ Quota-burn could not read the scheduled-task catalog: ${err.message}`);
     return {};
   })

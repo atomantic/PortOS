@@ -15,7 +15,8 @@ vi.mock('./calendarAccounts.js', () => ({
 vi.mock('./calendarApiSync.js', () => ({ syncOutlookCalendarApi: vi.fn() }));
 vi.mock('../lib/db.js', () => ({}));
 vi.mock('./humanActivity.js', async importOriginal => ({
-  ...await importOriginal(), recordEvents: vi.fn(), deleteEvents: vi.fn(),
+  ...await importOriginal(), recordEvents: vi.fn(),
+  deleteEvents: vi.fn(async () => ({ deleted: 0, days: [] })),
 }));
 vi.mock('./tribe.js', () => ({ autoLogTouchpoints: vi.fn(), deleteAutoTouchpoints: vi.fn() }));
 vi.mock('./identity.js', () => ({
@@ -40,7 +41,7 @@ import { createCalendarApi } from './calendarApi.js';
 import calendarRoutes from '../routes/calendar.js';
 import { deleteAccount, getAccount, listAccounts, updateSubcalendars, updateSyncStatus } from './calendarAccounts.js';
 import { syncOutlookCalendarApi } from './calendarApiSync.js';
-import { deleteCache, getEvent, getEvents, loadCache, purgeDisabledSubcalendars, syncAccount, withLiveRestore } from './calendarSync.js';
+import { deleteCache, getEvent, getEvents, loadCache, purgeDisabledSubcalendars, syncAccount } from './calendarSync.js';
 import { pushSyncEvents } from './calendarGoogleSync.js';
 import { apiSyncAccount } from './calendarGoogleApiSync.js';
 import { getAuthenticatedClient } from './googleAuth.js';
@@ -98,7 +99,7 @@ beforeEach(() => {
   unlink.mockImplementation(async path => { persisted.delete(basename(path, '.json')); });
 });
 
-describe('calendar cache integrity and live restore', () => {
+describe('calendar cache integrity', () => {
   const unreadable = Object.assign(new Error('Synthetic corrupt cache'), { code: 'UNREADABLE_STORE' });
   const corruptStrictReads = () => readJSONFile.mockImplementation(async (_path, fallback, opts) => {
     if (opts?.strict) throw unreadable;
@@ -113,20 +114,6 @@ describe('calendar cache integrity and live restore', () => {
     await expect(syncAccount(ACCOUNT, recordingOperatorIo().io)).rejects.toThrow(unreadable.message);
     expect(syncOutlookCalendarApi).not.toHaveBeenCalled();
     expect(atomicWrite).not.toHaveBeenCalled();
-  });
-
-  it('drains an admitted cache write before restoring and holds later writes out until it finishes', async () => {
-    const events = [];
-    const write = holdFirstWrite();
-    const first = push('a', 'event-a');
-    await write.entered;
-    const restoring = withLiveRestore(async () => { events.push(persisted.has(ACCOUNT) ? 'restore-after-write' : 'restore-before-write'); });
-    const later = push('b', 'event-b', OTHER).then(() => events.push('later-done'));
-    await new Promise(resolve => setTimeout(resolve, 20));
-    expect(events).toEqual([]);
-    write.release();
-    await Promise.all([first, restoring, later]);
-    expect(events).toEqual(['restore-after-write', 'later-done']);
   });
 });
 
@@ -336,7 +323,7 @@ describe.each(['Google', 'Outlook'])('%s derived calendar records', provider => 
     deleteEvents.mockImplementation(async ({ accountId, subcalendarIds, calendarEventIds }) => {
       if (!subcalendarIds && !calendarEventIds) {
         for (const [k, v] of timeline) if (v.accountId === accountId) timeline.delete(k);
-        return;
+        return { deleted: 1, days: [] };
       }
       const subs = new Set(subcalendarIds || []);
       const evts = new Set(calendarEventIds || []);
@@ -345,6 +332,7 @@ describe.each(['Google', 'Outlook'])('%s derived calendar records', provider => 
           timeline.delete(k);
         }
       }
+      return { deleted: 1, days: [] };
     });
     deleteAutoTouchpoints.mockImplementation(async ({ accountId, subcalendarIds, calendarEventIds }) => {
       if (!subcalendarIds && !calendarEventIds) {

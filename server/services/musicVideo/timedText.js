@@ -166,7 +166,11 @@ export function invalidateTimedText(project) {
 }
 
 // `[mm:ss]`, `[mm:ss.xx]`, `[mm:ss:xx]` and `[h:mm:ss.xxx]` all appear in the wild.
-const LRC_STAMP = /\[(\d{1,3}):(\d{1,2})(?:[.:](\d{1,3}))?\]/g;
+// The hours group needs the `.xxx` tail, or `[mm:ss:xx]` would read as hours.
+const LRC_STAMP = /\[(?:(\d{1,2}):(?=\d{1,2}:\d{1,2}\.))?(\d{1,3}):(\d{1,2})(?:[.:](\d{1,3}))?\]/g;
+// A sheet is LRC only when a line starts with a stamp `parseLrc` can read:
+// `[0:08 — Chorus]` is a section tag in a plain sheet.
+const LRC_LINE = new RegExp(`^\\s*${LRC_STAMP.source}`, 'm');
 const LRC_OFFSET = /^\s*\[offset:\s*([+-]?\d+)\s*\]\s*$/i;
 const SRT_TIMING = /(\d{1,2}):(\d{2}):(\d{2})[,.](\d{1,3})\s*-->\s*(\d{1,2}):(\d{2}):(\d{2})[,.](\d{1,3})/;
 const VTT_SHORT_TIMING = /(\d{1,2}):(\d{2})[.](\d{1,3})\s*-->\s*(\d{1,2}):(\d{2})[.](\d{1,3})/;
@@ -185,7 +189,7 @@ function parseLrc(text) {
     if (stamps.length === 0) continue;
     const lyric = line.replace(LRC_STAMP, '').replace(/<\d{1,3}:\d{1,2}(?:[.:]\d{1,3})?>/g, '').trim();
     for (const m of stamps) {
-      stamped.push({ t: Number(m[1]) * 60 + Number(m[2]) + fraction(m[3]), text: lyric });
+      stamped.push({ t: Number(m[1] || 0) * 3600 + Number(m[2]) * 60 + Number(m[3]) + fraction(m[4]), text: lyric });
     }
   }
   stamped.sort((a, b) => a.t - b.t);
@@ -230,7 +234,7 @@ function parseSrt(text) {
 
 function detectLyricsFormat(text) {
   if (/-->/.test(text)) return 'srt';
-  if (/^\s*\[\d{1,3}:\d{1,2}/m.test(text)) return 'lrc';
+  if (LRC_LINE.test(text)) return 'lrc';
   return 'text';
 }
 

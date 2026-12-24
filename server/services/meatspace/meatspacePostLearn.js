@@ -33,7 +33,7 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 const DEFAULT_COUNT = 10;
 
 // One pass per interval, then a final pass after the longest one retires the card.
-const INTERVALS_DAYS = [1, 3, 7, 30, 90];
+export const INTERVALS_DAYS = [1, 3, 7, 30, 90];
 const LEARN_REVIEW_PLAN = Object.freeze({
   intervalsDays: INTERVALS_DAYS,
   refreshDays: 1,
@@ -295,6 +295,50 @@ export async function applySessionToLearnCards(tasks, now = new Date()) {
   });
 }
 
+function intervalBucketIndex(gapDays) {
+  for (let i = INTERVALS_DAYS.length - 1; i >= 0; i -= 1) {
+    if (gapDays >= INTERVALS_DAYS[i] - 0.5) return i;
+  }
+  return 0;
+}
+
+function summarizeLearnIntervals(cards, now) {
+  const cutoff = windowStart(now);
+  const buckets = INTERVALS_DAYS.map((intervalDays) => ({
+    intervalDays,
+    cards: 0,
+    reviews: 0,
+    passed: 0,
+  }));
+  for (const card of cards) {
+    const stage = card.review?.reviewStage;
+    if (card.firstPracticedAt && card.review?.status !== 'permanent' && Number.isInteger(stage) && stage >= 0) {
+      const clampedStage = Math.min(INTERVALS_DAYS.length - 1, stage);
+      buckets[clampedStage].cards += 1;
+    }
+    const history = Array.isArray(card.review?.reviewHistory) ? card.review.reviewHistory : [];
+    for (let i = 0; i < history.length; i += 1) {
+      const entry = history[i];
+      if (!entry || entry.date === card.firstPracticedAt) continue;
+      const reviewMs = Date.parse(entry.date);
+      if (Number.isNaN(reviewMs) || reviewMs < cutoff) continue;
+      const prevDate = i > 0 ? history[i - 1]?.date : card.firstPracticedAt;
+      const prevMs = Date.parse(prevDate ?? '');
+      const gapDays = Number.isNaN(prevMs) ? INTERVALS_DAYS[0] : Math.max(0, (reviewMs - prevMs) / DAY_MS);
+      const bucket = buckets[intervalBucketIndex(gapDays)];
+      bucket.reviews += 1;
+      if (entry.passed) bucket.passed += 1;
+    }
+  }
+  return buckets.map(({ intervalDays, cards: cardCount, reviews, passed }) => ({
+    intervalDays,
+    cards: cardCount,
+    reviews,
+    passed,
+    recallPct: percent(passed, reviews),
+  }));
+}
+
 /** Aggregate learning outcome over the window. Counts and percentages only, never card or deck text. */
 export async function getLearnMetrics(now = new Date()) {
   const cards = (await loadDecks()).flatMap(deck => deck.cards);
@@ -305,5 +349,6 @@ export async function getLearnMetrics(now = new Date()) {
     cardsCheckedAt7Days: checked.length,
     cardsRetainedAt7Days: checked.length ? checked.filter(card => card.weekCheck.passed).length : null,
     ...summarizeRecall(cards, now),
+    intervals: summarizeLearnIntervals(cards, now),
   };
 }

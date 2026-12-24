@@ -12,7 +12,7 @@ import { BIBLE_KIND } from '../../lib/story/storyBible.js';
 import { ANALYSIS_KINDS } from '../../lib/writersRoomPresets.js';
 import { CUT_TYPES } from '../../lib/editorial/cutApplier.js';
 import {
-  getWorkWithBody, ensureWorkMediaCollection, buildSegmentIndex, renderWorkCharacterEvolutions,
+  draftTextPending, getWorkWithBody, ensureWorkMediaCollection, buildSegmentIndex, renderWorkCharacterEvolutions,
 } from './local.js';
 import { addItem as addCollectionItem, ERR_DUPLICATE } from '../mediaCollections.js';
 import { pickCastFramework } from '../../lib/characterFramework.js';
@@ -243,7 +243,8 @@ export async function runAnalysis(workId, { kind } = {}) {
     throw badRequest(`Invalid analysis kind: ${kind}. Expected one of ${ANALYSIS_KINDS.join(', ')}`);
   }
   const { stage, returnsJson } = KIND_META[kind];
-  const { manifest, body } = await getWorkWithBody(workId);
+  const { manifest, body, textPending } = await getWorkWithBody(workId);
+  if (textPending) throw draftTextPending();
   if (!body || !body.trim()) {
     throw badRequest('Cannot analyze an empty draft — write some prose first');
   }

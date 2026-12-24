@@ -11,7 +11,7 @@ import FilmLookVersions from '../FilmLookVersions.jsx';
 import usePreviousFinal from '../hooks/usePreviousFinal.js';
 
 /**
- * Final render: the full render and its player, and the draft excerpts and
+ * Final render: the full render (played in the docked preview), and the draft excerpts and
  * proofs with review notes, section revision and auto-review (they act on the
  * excerpt window, so they live beside it). Until a final render exists the
  * drafts and proofs lead, since they are what there is to watch. Dependency
@@ -39,7 +39,6 @@ export default function ReviewStage({ board }) {
         renderHistoryId={project.renderHistoryId}
         stale={isFinalRenderStale(project)}
         finalVideo={finalVideo}
-        onOpenPreview={board.openPreview}
         previousFinal={previousFinal}
         onUsePreviousFinal={() => board.saveProjectFields({ renderHistoryId: previousFinal.id })}
       />

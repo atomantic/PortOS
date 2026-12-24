@@ -116,7 +116,7 @@ vi.mock('./userTimezone.js', () => ({
 
 import { readdir, unlink } from 'fs/promises';
 import { tryReadFile as readFile, atomicWrite } from '../lib/fileUtils.js';
-import { getMessages, getMessage, removeMessageFromCache, syncAccount, deleteCache, refreshMessage, refreshMessages, updateMessageEvaluations, logMessageTouchpoints, aggregatePagedMessages, withLiveRestore } from './messageSync.js';
+import { getMessages, getMessage, removeMessageFromCache, syncAccount, deleteCache, refreshMessage, refreshMessages, updateMessageEvaluations, logMessageTouchpoints, aggregatePagedMessages } from './messageSync.js';
 import { autoLogTouchpoints } from './tribe.js';
 import { getAccount, listAccounts, updateSyncStatus, markSentIngested } from './messageAccounts.js';
 import { syncGmail } from './messageGmailSync.js';
@@ -1091,8 +1091,7 @@ describe('cache mutator serialization (#2537)', () => {
   });
 });
 
-describe('unreadable cache protection and live-restore fencing (#23788)', () => {
-  const stored = { syncCursor: 'c1', messages: [{ id: 'msg-1', subject: 'Hi', evaluation: { action: 'reply' } }] };
+describe('unreadable cache protection (#23788)', () => {
 
   it.each([
     ['corrupt JSON', '{not json'],
@@ -1114,29 +1113,6 @@ describe('unreadable cache protection and live-restore fencing (#23788)', () => 
     readFile.mockResolvedValue(null);
     await removeMessageFromCache(VALID_UUID, 'msg-1');
     expect(atomicWrite).toHaveBeenCalledTimes(1);
-  });
-
-  it('holds live restore until in-flight cache writes finish and defers later writes until it completes', async () => {
-    const events = [];
-    let releaseWrite;
-    readFile.mockResolvedValue(JSON.stringify(stored));
-    atomicWrite.mockImplementationOnce(async () => {
-      events.push('write-start');
-      await new Promise(resolve => { releaseWrite = resolve; });
-      events.push('write-end');
-    });
-    const first = removeMessageFromCache(VALID_UUID, 'msg-1');
-    await vi.waitFor(() => expect(releaseWrite).toBeTypeOf('function'));
-
-    const restore = withLiveRestore(async () => { events.push('restore'); });
-    await new Promise(resolve => setTimeout(resolve, 5));
-    const later = removeMessageFromCache(VALID_UUID_2, 'msg-1').then(() => events.push('later-done'));
-    await new Promise(resolve => setTimeout(resolve, 20));
-    const beforeRelease = [...events];
-    releaseWrite();
-    expect(beforeRelease).toEqual(['write-start']);
-    await Promise.all([first, restore, later]);
-    expect(events).toEqual(['write-start', 'write-end', 'restore', 'later-done']);
   });
 });
 

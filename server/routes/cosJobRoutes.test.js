@@ -10,6 +10,7 @@ import jobRoutes from './cosJobRoutes.js';
 
 vi.mock('../services/cos/cosTaskStore.js', () => ({
   addTask: vi.fn(),
+  getTaskById: vi.fn(),
   reviveBlockedTask: vi.fn()
 }));
 vi.mock('../services/cos/cos.js', () => ({
@@ -56,7 +57,7 @@ vi.mock('../services/userTimezone.js', () => ({
   getUserTimezone: vi.fn(),
 }));
 
-import { addTask, reviveBlockedTask } from '../services/cos/cosTaskStore.js';
+import { addTask, getTaskById, reviveBlockedTask } from '../services/cos/cosTaskStore.js';
 import { forceSpawnTask } from '../services/cos/cos.js';
 import * as autonomousJobs from '../services/autonomousJobs.js';
 import { hasGate, getRegisteredGates } from '../services/jobGates.js';
@@ -949,21 +950,25 @@ describe('CoS Job Routes', () => {
       expect(forceSpawnTask).toHaveBeenCalledWith('task-3');
     });
 
-    it('reports a direct-spawn failure while retaining the queued task', async () => {
+    it.each([
+      ['stays queued', 'No available agent slots (1/1)', 'pending', 'No available agent slots (1/1). The task stays in the queue.'],
+      ['was started meanwhile', 'Task is in_progress, not pending', 'in_progress', 'Task is in_progress, not pending'],
+    ])('reports a refused start, and where a task that %s is', async (_case, refusal, status, error) => {
       autonomousJobs.getJob.mockResolvedValue({ id: 'j1', type: 'agent', name: 'Review' });
       autonomousJobs.isShellJob.mockReturnValue(false);
       autonomousJobs.isScriptJob.mockReturnValue(false);
       autonomousJobs.generateTaskFromJob.mockResolvedValue({ description: 'Review', priority: 'MEDIUM' });
       addTask.mockResolvedValue({ id: 'task-4' });
-      forceSpawnTask.mockResolvedValue({ error: 'No available agent slots (1/1)' });
+      forceSpawnTask.mockResolvedValue({ error: refusal });
+      getTaskById.mockResolvedValue({ id: 'task-4', status });
 
       const response = await request(app).post('/api/cos/jobs/j1/trigger');
 
       expect(response.status).toBe(409);
       expect(response.body).toMatchObject({
-        error: 'No available agent slots (1/1)',
+        error,
         code: 'JOB_SPAWN_REFUSED',
-        context: { taskId: 'task-4', status: 'pending' }
+        context: { taskId: 'task-4', status }
       });
     });
 

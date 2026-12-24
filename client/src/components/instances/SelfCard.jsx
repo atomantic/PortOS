@@ -4,8 +4,10 @@ import toast from '../ui/Toast';
 
 import { SNAPSHOT_CATEGORIES } from './syncCategoryMeta';
 import { setDocumentTitleInstanceName } from '../../hooks/useDocumentTitle.js';
+import useSwapFocus from '../../hooks/useSwapFocus.js';
 
 export default function SelfCard({ self, onUpdate, syncStatus, tailnetInfo, editing, setEditing, name, setName }) {
+  const editRef = useSwapFocus(editing);
 
   const startEdit = () => {
     setName(self?.name || '');
@@ -60,7 +62,7 @@ export default function SelfCard({ self, onUpdate, syncStatus, tailnetInfo, edit
           ) : (
             <>
               <span className="text-white font-semibold text-lg">{self.name}</span>
-              <button onClick={startEdit} aria-label="Edit" className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center text-gray-500 hover:text-white">
+              <button ref={editRef} onClick={startEdit} aria-label="Edit" className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center text-gray-500 hover:text-white">
                 <Edit3 size={14} />
               </button>
             </>

@@ -104,14 +104,6 @@ export async function updateConfig(updates) {
   });
 }
 
-export function invalidateCache() {
-  cacheGeneration += 1;
-  configCache = null;
-}
-
-/** Hold config mutations through live backup transfer and cache reconciliation. */
-export const withLiveRestore = (restore) => queueConfigWrite(() => restore(invalidateCache));
-
 /**
  * Load existing active + pending memories as a summary for the LLM prompt.
  * Defense-in-depth: the LLM sees what's already stored so it avoids proposing

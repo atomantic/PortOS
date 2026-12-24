@@ -1,7 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from '../../lib/router/index.js';
-vi.mock('../../services/apiCatalog', () => ({ generateCatalogSurfaceMap: vi.fn(), generateCatalogView: vi.fn(), updateCatalogIngredientMediaLibrary: vi.fn() }));
+vi.mock('../../services/apiCatalog', () => ({ attachCatalogExistingSurfaceMap: vi.fn(), generateCatalogSurfaceMap: vi.fn(), generateCatalogView: vi.fn(), updateCatalogIngredientMediaLibrary: vi.fn() }));
+vi.mock('../imageGen/GalleryImagePicker', () => ({ default: ({ onSelect, multiple, excluded }) => (
+  <div data-testid="picker" data-multiple={String(multiple)} data-excluded={excluded.join(',')}>
+    <button type="button" onClick={() => onSelect({ filename: 'a.png' })}>pick a</button>
+    <button type="button" onClick={() => onSelect({ filename: 'b.png' })}>pick b</button>
+  </div>
+) }));
 vi.mock('../../hooks/useModelInputPreview', () => ({ useModelInputPreview: () => ({ preview: { sentPrompt: 'example' }, error: null }) }));
 vi.mock('../../hooks/useImageRenderSettings', () => {
   const Icon = () => null;
@@ -12,7 +18,7 @@ vi.mock('../../hooks/useImageRenderSettings', () => {
 vi.mock('../media/GlbViewer', () => ({ default: ({ src }) => <div data-testid="glb">{src}</div> }));
 vi.mock('../ui/Toast', () => ({ default: { success: vi.fn(), error: vi.fn() } }));
 import Catalog3dPanel from './Catalog3dPanel';
-import { generateCatalogSurfaceMap, generateCatalogView, updateCatalogIngredientMediaLibrary } from '../../services/apiCatalog';
+import { attachCatalogExistingSurfaceMap, generateCatalogSurfaceMap, generateCatalogView, updateCatalogIngredientMediaLibrary } from '../../services/apiCatalog';
 
 const ref = (mediaKey, library = {}, extra = {}) => ({ mediaKey, kind: 'reference', library, ...extra });
 const depth = (mediaKey, source, check) => ref(mediaKey, { derivedFrom: { mediaKey: source, kind: 'reference' },
@@ -38,6 +44,7 @@ beforeEach(() => {
   generateCatalogSurfaceMap.mockResolvedValue({ jobId: 'job' });
   generateCatalogView.mockResolvedValue({ jobId: 'job' });
   updateCatalogIngredientMediaLibrary.mockResolvedValue({});
+  attachCatalogExistingSurfaceMap.mockResolvedValue({ attached: true, check: { ok: true, reasons: [] } });
 });
 
 describe('Catalog3dPanel', () => {
@@ -99,6 +106,78 @@ describe('Catalog3dPanel', () => {
     const file = new File(['glTF'], 'model.glb');
     fireEvent.change(screen.getByLabelText('Upload GLB'), { target: { files: [file] } });
     await waitFor(() => expect(onUpload).toHaveBeenCalledWith(file));
+  });
+
+  it('puts a multi-view image in the reference sheet slot, which is chosen, not made, and gets its own maps', async () => {
+    const sheet = ref('sheet.png', { view: { slot: 'sheet' } });
+    await mountReady({ media: [...media, sheet] });
+    expect(screen.getByRole('heading', { name: 'Reference sheet' })).toBeTruthy();
+    // Make buttons: front view and its three maps, side, back, then the sheet's three maps; no Make for the sheet itself.
+    expect(screen.getAllByRole('button', { name: 'Make' })).toHaveLength(9);
+    expect(screen.getAllByRole('button', { name: 'Choose' })).toHaveLength(6);
+    fireEvent.click(screen.getAllByRole('button', { name: 'Local' })[1]);
+    await waitFor(() => expect(generateCatalogSurfaceMap).toHaveBeenCalledWith('prop', { mediaKey: 'sheet.png', kind: 'reference', type: 'depth', mode: 'local-depth' }));
+  });
+
+  it('chooses a reference sheet from the record\'s images', async () => {
+    await mountReady();
+    expect(screen.getByText(/No reference sheet yet/)).toBeTruthy();
+    fireEvent.click(screen.getAllByRole('button', { name: 'Choose image' }).at(-1));
+    const picker = screen.getByRole('list', { name: 'Images for the reference sheet' });
+    fireEvent.click(picker.querySelectorAll('button')[1]);
+    await waitFor(() => expect(updateCatalogIngredientMediaLibrary).toHaveBeenCalledWith('prop', { mediaKey: 'spare.png', kind: 'reference', view: { slot: 'sheet' } }));
+  });
+
+  it('files several existing images as candidate maps of a view, leaving out its image and maps it already has', async () => {
+    const onChanged = vi.fn();
+    await mountReady({ onChanged });
+    fireEvent.click(screen.getAllByRole('button', { name: 'Choose' })[0]);
+    const picker = await screen.findByTestId('picker');
+    expect(picker.dataset.multiple).toBe('true');
+    expect(picker.dataset.excluded.split(',').sort()).toEqual(['bad-depth.png', 'front.png', 'good-depth.png']);
+    fireEvent.click(screen.getByRole('button', { name: 'pick a' }));
+    fireEvent.click(screen.getByRole('button', { name: 'pick b' }));
+    await waitFor(() => expect(attachCatalogExistingSurfaceMap).toHaveBeenCalledTimes(2));
+    expect(attachCatalogExistingSurfaceMap).toHaveBeenCalledWith('prop', { mediaKey: 'front.png', kind: 'reference', type: 'depth', mapKey: 'a.png' });
+    expect(attachCatalogExistingSurfaceMap).toHaveBeenCalledWith('prop', { mediaKey: 'front.png', kind: 'reference', type: 'depth', mapKey: 'b.png' });
+    await waitFor(() => expect(onChanged).toHaveBeenCalledTimes(2));
+  });
+
+  it('shows a failed check in full with a one-tap remake by the model that made it, previewed before sending', async () => {
+    await mountReady();
+    expect(screen.getAllByText('The depth map is nearly flat.')[0].className).not.toMatch(/line-clamp/);
+    // Codex made the failed map and is still enabled, so the remake uses it, from the current front view.
+    fireEvent.click(screen.getByRole('button', { name: 'Make another with Codex' }));
+    expect(generateCatalogSurfaceMap).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }));
+    await waitFor(() => expect(generateCatalogSurfaceMap).toHaveBeenCalledWith('prop', { mediaKey: 'front.png', kind: 'reference', type: 'depth', mode: 'codex' }));
+  });
+
+  it('sends one local remake at a time, like Make and Local', async () => {
+    let finish;
+    generateCatalogSurfaceMap.mockImplementation(() => new Promise((resolve) => { finish = resolve; }));
+    const localFailed = { ...depth('local-bad.png', 'front.png', { ok: false, reasons: ['Too flat.'] }) };
+    localFailed.library = { ...localFailed.library, map: { ...localFailed.library.map, source: { mode: 'local-depth' } } };
+    await mountReady({ media: [...media, localFailed] });
+    const remake = screen.getByRole('button', { name: 'Make another with Depth Anything' });
+    fireEvent.click(remake);
+    await waitFor(() => expect(remake).toBeDisabled());
+    fireEvent.click(remake);
+    expect(screen.getAllByRole('button', { name: /Make another with/ }).every((b) => b.disabled)).toBe(true);
+    expect(generateCatalogSurfaceMap).toHaveBeenCalledTimes(1);
+    await act(async () => finish({ jobId: 'job' }));
+    expect(remake).not.toBeDisabled();
+  });
+
+  it('asks to detach a map in a full-width row under its image, and detaches on confirm', async () => {
+    const onDetach = vi.fn();
+    await mountReady({ onDetach });
+    fireEvent.click(screen.getAllByRole('button', { name: 'Detach' })[0]);
+    const confirm = screen.getByRole('group', { name: 'Confirm media detach' });
+    expect(confirm.parentElement.className).toMatch(/border-t/);
+    expect(screen.getAllByRole('button', { name: 'Detach' }).length).toBeGreaterThan(0);
+    fireEvent.click(within(confirm).getByRole('button', { name: 'Detach' }));
+    expect(onDetach).toHaveBeenCalledWith('good-depth.png', 'reference');
   });
 
   it('asks for camera height and field of view on an environment view', async () => {

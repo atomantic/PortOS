@@ -21,10 +21,13 @@ import { timeAgo } from '../components/feature-agents/constants';
 import { formatCount, formatDurationMs } from '../lib/formatters';
 import BrailleSpinner from '../components/BrailleSpinner';
 import { useSocketResource } from '../hooks/useSocketResource';
+import useStickToBottom from '../hooks/useStickToBottom';
+import { entryKey } from '../lib/entryKey';
 import EmptyState from '../components/EmptyState';
 import ListLoadError from '../components/ui/ListLoadError';
 import ProviderModelSelector from '../components/ProviderModelSelector';
-import InlineStatus from '../components/ui/InlineStatus';
+import { CardGridSkeleton } from '../components/ui/TabSkeleton';
+import useSwapFocus from '../hooks/useSwapFocus.js';
 
 function formatLoopInterval(ms) {
   const formatted = formatDurationMs(ms);
@@ -249,6 +252,7 @@ function LoopForm({ loop, providers, onSave, onClose, onCreated, promptRef }) {
 
 function LoopCard({ loop, providers, onSave, onAction, pending, expandedId, onToggle }) {
   const [editing, setEditing] = useState(false);
+  const runRef = useSwapFocus(loop.isRunning);
   const { isConfirming, requestDelete, cancelDelete, confirmDelete } = useConfirmDelete();
   const outputRef = useRef(null);
   const [liveOutput, setLiveOutput] = useState([]);
@@ -292,11 +296,7 @@ function LoopCard({ loop, providers, onSave, onAction, pending, expandedId, onTo
     };
   }, [loop.id]);
 
-  useEffect(() => {
-    if (outputRef.current && expanded) {
-      outputRef.current.scrollTop = outputRef.current.scrollHeight;
-    }
-  }, [liveOutput, expanded]);
+  useStickToBottom(outputRef, { enabled: expanded, revision: liveOutput });
 
   return (
     <div className="bg-port-card border border-port-border rounded-lg overflow-hidden">
@@ -332,12 +332,12 @@ function LoopCard({ loop, providers, onSave, onAction, pending, expandedId, onTo
               <button type="button" disabled={actionDisabled || loop.isExecuting} onClick={() => onAction('trigger', loop.id)} className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-1.5 rounded hover:bg-port-border text-gray-400 hover:text-port-accent disabled:opacity-50 disabled:cursor-not-allowed" title={loop.isExecuting ? 'An iteration is running' : 'Run now'} aria-label="Run now">
                 <Zap size={14} />
               </button>
-              <button type="button" disabled={actionDisabled} onClick={() => onAction('stop', loop.id)} className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-1.5 rounded hover:bg-port-border text-gray-400 hover:text-port-warning disabled:opacity-50 disabled:cursor-not-allowed" title="Stop" aria-label="Stop">
+              <button ref={runRef} type="button" disabled={actionDisabled} onClick={() => onAction('stop', loop.id)} className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-1.5 rounded hover:bg-port-border text-gray-400 hover:text-port-warning disabled:opacity-50 disabled:cursor-not-allowed" title="Stop" aria-label="Stop">
                 <Square size={14} />
               </button>
             </>
           ) : (
-            <button type="button" disabled={actionDisabled} onClick={() => onAction('resume', loop.id)} className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-1.5 rounded hover:bg-port-border text-gray-400 hover:text-port-success disabled:opacity-50 disabled:cursor-not-allowed" title="Resume" aria-label="Resume">
+            <button ref={runRef} type="button" disabled={actionDisabled} onClick={() => onAction('resume', loop.id)} className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-1.5 rounded hover:bg-port-border text-gray-400 hover:text-port-success disabled:opacity-50 disabled:cursor-not-allowed" title="Resume" aria-label="Resume">
               <Play size={14} />
             </button>
           )}
@@ -401,9 +401,9 @@ function LoopCard({ loop, providers, onSave, onAction, pending, expandedId, onTo
               {liveOutput.length === 0 ? (
                 <div className="text-gray-600 italic">Waiting for output...</div>
               ) : (
-                liveOutput.map((entry, i) => (
+                liveOutput.map(entry => (
                   <div
-                    key={i}
+                    key={entryKey(entry)}
                     className={
                       entry.system
                         ? entry.error ? 'text-port-error' : 'text-gray-500 italic'
@@ -501,7 +501,7 @@ function LoopsContent() {
       {data !== null && <LoopForm providers={providers} onCreated={fetchLoops} promptRef={promptRef} />}
 
       {loading ? (
-        <InlineStatus as="div" iconSize={20} className="flex items-center justify-center py-12 text-gray-500">Loading loops...</InlineStatus>
+        <CardGridSkeleton label="Loading loops" cards={3} gridColsClass="lg:grid-cols-2 xl:grid-cols-3" />
       ) : error && data === null ? (
         <ListLoadError what="loops" error={error} onRetry={fetchLoops} />
       ) : (

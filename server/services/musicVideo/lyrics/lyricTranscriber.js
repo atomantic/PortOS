@@ -3,7 +3,7 @@
  *
  * Voice chat's STT is off by default (the browser does it) and its whisper
  * model is `base.en`, which is too weak for a sung vocal. Alignment therefore
- * brings its own runner and never asks the director to enable voice:
+ * brings its own runner and works with voice off:
  *
  *   1. `whisper-cli` on PATH → one-shot run over each requested audio window with a
  *      music-grade model (large-v3-turbo), word timestamps from its `-ojf`
@@ -11,7 +11,7 @@
  *   2. The configured voice STT endpoint, when something answers there.
  *   3. `whisper-server` on PATH → a temporary loopback server on a free port
  *      with the music-grade model, stopped when the alignment finishes.
- *   4. None of these → 503 with how to install whisper.cpp.
+ *   4. None of these → 503 that says how Voice setup installs whisper.cpp.
  *
  * The model downloads on the first alignment that needs it (a user click or
  * an autopilot run the user started — never at boot) into the same folder
@@ -63,9 +63,10 @@ const CLI_TIMEOUT_MS = 15 * 60 * 1000;
 const SERVER_BOOT_MS = 90_000;
 const ENDPOINT_PROBE_MS = 1500;
 
-export const WHISPER_MISSING_MESSAGE = 'Aligning words needs whisper.cpp, and none was found on this machine. '
-  + 'Install it (macOS: `brew install whisper-cpp`; Linux/Windows: build whisper.cpp so `whisper-cli` is on PATH, '
-  + 'or run scripts/setup-voice.sh), then click Align words again.';
+// Voice setup installs whisper.cpp, and only while Voice is on.
+export const WHISPER_MISSING_MESSAGE = 'This needs whisper.cpp, and PortOS did not find it on this machine. '
+  + 'PortOS can install it: open Settings → Voice, turn on Enable voice mode, set STT engine to Whisper (on this computer) '
+  + 'and choose Save & Reconcile. Then try again. You can turn Voice off again afterwards.';
 
 let modelDownload = null;
 // Callers sharing the one in-flight download each watch its progress.
@@ -312,7 +313,7 @@ export async function resolveAlignmentTranscriber(deps = {}) {
     const modelPath = await ensureModel({ configuredModelPath: requireDtw ? null : configuredModelPath, onDownloadProgress });
     return createCliTranscriber({ bin: cli, modelPath, language, dtw: requireDtw, run: runCommand });
   }
-  if (requireDtw) throw new ServerError('Checking word placement needs whisper-cli with DTW support. Install whisper.cpp (macOS: brew install whisper-cpp), then run the check again.', { status: 503, code: 'LYRIC_VERIFY_DTW_UNAVAILABLE' });
+  if (requireDtw) throw new ServerError(WHISPER_MISSING_MESSAGE, { status: 503, code: 'LYRIC_VERIFY_DTW_UNAVAILABLE' });
   const endpoint = cfg?.stt?.endpoint || null;
   if (endpoint && await probeEndpoint(endpoint)) {
     return createEndpointTranscriber({ endpoint, kind: 'stt-endpoint', transcribe });

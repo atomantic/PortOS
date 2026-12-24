@@ -4,7 +4,7 @@
 
 import { buildScheduledJobIncidentInvestigation } from '../services/healthAlertAgentTask.js';
 import { Router } from '../lib/http/index.js';
-import { addTask, reviveBlockedTask } from '../services/cos/cosTaskStore.js';
+import { addTask, getTaskById, reviveBlockedTask } from '../services/cos/cosTaskStore.js';
 import { forceSpawnTask } from '../services/cos/cos.js';
 import * as autonomousJobs from '../services/autonomousJobs.js';
 import { hasGate, getRegisteredGates } from '../services/jobGates.js';
@@ -196,7 +196,7 @@ router.post('/jobs/:id/trigger', writeOriginScope, asyncHandler(async (req, res)
     // options, the provider/model/effort pins, the job:spawned markers and the
     // no-change-success contract — so a manual trigger queues exactly what the
     // scheduled path emits. Shared with the quota-burn lane
-    // (`quotaBurnInvoke.js`), which layers a different approval posture on top.
+    // (`scheduledStepInvoke.js`), which layers a different approval posture on top.
     ...generated,
     ...(reaimed ? { description: `${generated.description} — ${reaimed}` } : {}),
     context: `Manually triggered autonomous job: ${job.name}`,
@@ -236,10 +236,13 @@ router.post('/jobs/:id/trigger', writeOriginScope, asyncHandler(async (req, res)
   // capacity), but report the actionable reason instead of claiming it started.
   const spawnResult = await forceSpawnTask(taskResult.id);
   if (!spawnResult?.success) {
-    throw new ServerError(spawnResult?.error || 'Task could not be started', {
+    const reason = (spawnResult?.error || 'Task could not be started').replace(/\.$/, '');
+    // Another dispatch may have taken the task meanwhile, so read where it is now.
+    const status = (await getTaskById(taskResult.id))?.status ?? null;
+    throw new ServerError(status === 'pending' ? `${reason}. The task stays in the queue.` : reason, {
       status: 409,
       code: 'JOB_SPAWN_REFUSED',
-      context: { taskId: taskResult.id, status: taskResult.status ?? 'pending' }
+      context: { taskId: taskResult.id, status }
     });
   }
   res.json({ success: true, type: 'agent', status: 'queued', started: true, taskId: taskResult.id });

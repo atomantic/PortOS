@@ -23,6 +23,7 @@ import PeerAuthEditor from './PeerAuthEditor';
 import SyncCategoriesPanel from './SyncCategoriesPanel';
 import SyncStatusSection from './SyncStatusSection';
 import { GreeblePressureBank } from '../greebles';
+import useSwapFocus from '../../hooks/useSwapFocus.js';
 
 const STATUS_COLORS = {
   online: 'text-port-success',
@@ -165,6 +166,7 @@ const EMPTY_SUBS = [];
 export function PeerCard({ peer, onRefresh, syncStatus, tailnetInfo, parityReport, focused = false }) {
   const cardRef = useRef(null);
   const [editingName, setEditingName] = useState(false);
+  const editRef = useSwapFocus(editingName);
   const [name, setName] = useState('');
   const [probing, setProbing] = useState(false);
   const [forwardBusy, setForwardBusy] = useState(false);
@@ -324,7 +326,7 @@ export function PeerCard({ peer, onRefresh, syncStatus, tailnetInfo, parityRepor
           ) : (
             <div className="flex items-center gap-1.5">
               <span className="text-white font-medium">{peer.name}</span>
-              <button onClick={() => { setName(peer.name); setEditingName(true); }} aria-label="Edit" className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center text-gray-600 hover:text-white">
+              <button ref={editRef} onClick={() => { setName(peer.name); setEditingName(true); }} aria-label="Edit" className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center text-gray-600 hover:text-white">
                 <Edit3 size={12} />
               </button>
             </div>

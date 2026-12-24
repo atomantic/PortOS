@@ -65,7 +65,5 @@ export async function inspectOrQueueCompletedReview(input, deps = {}) {
     : queued ? (purpose === 'code-repair' ? 'code-repair-queued' : 'required-code-review-queued') : 'required-code-review-held');
   await lifecycle.recordRepoCleanupRecovery(inspected.agentId, target.branch, observation,
     { phase, taskId: task?.id || null, reason });
-  await lifecycle.recordCleanupOutcome(inspected.agentId, { branch: target.branch, path: target.worktreePath,
-    status: queued ? 'pending' : 'blocked', reason, taskId: task?.id || null });
   return { disposition: queued ? 'queued-review' : 'held', reason, taskId: task?.id || null };
 }

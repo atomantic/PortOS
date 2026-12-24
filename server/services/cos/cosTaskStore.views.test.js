@@ -724,7 +724,7 @@ describe('cosTaskStore completed history older than the working set', () => {
     await seedHistory();
     expect(await updateTask(id(1), { status: 'pending' }, 'user', { now: CLOCK, expectedStatus: 'blocked' })).toMatchObject({ statusChanged: true });
     expect((await getTaskById(id(1))).status).toBe('completed');
-    expect(await updateTask(id(999), { status: 'pending' }, 'user', { now: CLOCK })).toEqual({ error: 'Task not found' });
+    expect(await updateTask(id(999), { status: 'pending' }, 'user', { now: CLOCK })).toEqual({ error: 'Task not found', code: 'NOT_FOUND' });
   });
 
   it('deletes an old completed task and reports an unknown one as not found', async () => {

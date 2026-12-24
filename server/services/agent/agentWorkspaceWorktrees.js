@@ -213,6 +213,7 @@ export async function prepareRequestedWorktree({
     ...(task.metadata?.existingBranch && task.metadata?.resumedFromAgentId ? { resumeBranch: existingBranch } : {}),
     // Fork coordinates select the remote head, independent of the local branch name.
     forkHead: forkHead || undefined,
+    trustedForkHeadSha: forkHead ? task.metadata.trustedForkHeadSha : undefined,
     expectedHeadSha: pinnedHead || reviewTarget?.headSha || mergeGuardTarget?.headSha || undefined,
     planId: task.metadata?.planId || undefined,
     linkDependencies: !isolateDependencies,
@@ -259,6 +260,9 @@ export async function prepareRequestedWorktree({
   }
 
   if (worktreeError?.code === PINNED_HEAD_MOVED) {
+    if (forkHead) {
+      return refusePinnedAttach(task, workspacePath, 'The fork got new commits after Resolve & merge was pressed, so PortOS did not run them. Delete this task, then press Resolve & merge again on the app\'s PRs / MRs tab.');
+    }
     return refusePinnedAttach(task, workspacePath, `Branch ${existingBranch} moved after review (${worktreeError.message}); refusing to run unreviewed commits`);
   }
 

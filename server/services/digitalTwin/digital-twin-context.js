@@ -126,8 +126,7 @@ export async function withCreativeTwinBriefing(prompt) {
  * filenames actually landed in the context (including one that was truncated),
  * how many documents were left out, and whether the budget shortened anything
  * (`truncated`, `chars` sent of the `limit`) so callers can tell the user.
- * Feedback attribution (`documentsUsed`) depends on this being the real set,
- * not every enabled document.
+ * `documentsUsed` is the real set, not every enabled document.
  */
 export async function getDigitalTwinContextWithDocs(options = {}) {
   // Callers decide whether the twin belongs in their prompt; CoS agents get it

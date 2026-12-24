@@ -56,7 +56,6 @@ export function createProviderService(config = {}) {
     loadProvidersForWrite,
     withProvidersWrite,
     saveProviders,
-    restoreProvidersFile,
     buildProviderRecord,
     storeProviderRecords,
     sampleFile,
@@ -97,6 +96,5 @@ export function createProviderService(config = {}) {
       return withProvidersWrite(() => operation.apply(service, args));
     };
   }
-  config.registerProviderRestore?.(restoreProvidersFile);
   return service;
 }

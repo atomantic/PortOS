@@ -153,8 +153,11 @@ function selectAnchors(candidates, config, seed, recentRecipes, explorationPerce
   return selected;
 }
 
-function anchorFeedbackPreference(feedback, recentRuns) {
-  const reactions = Array.isArray(feedback) ? feedback.slice(-5) : [];
+// A run makes one tune, so a reaction from while it was made and one to the finished tune are one: the last.
+const lastReactions = (feedback) => (Array.isArray(feedback) ? feedback : [])
+  .filter((item, index, all) => !item?.runId || index === all.findLastIndex((other) => other?.runId === item.runId)).slice(-5);
+
+function anchorFeedbackPreference(reactions, recentRuns) {
   const runs = Array.isArray(recentRuns) ? recentRuns : [];
   for (let index = reactions.length - 1; index >= 0; index -= 1) {
     const reaction = reactions[index];
@@ -170,10 +173,9 @@ function anchorFeedbackPreference(feedback, recentRuns) {
   return { mode: null, recipe: null };
 }
 
-function feedbackAdjustment(feedback) {
-  const recent = Array.isArray(feedback) ? feedback.slice(-5) : [];
+function feedbackAdjustment(reactions) {
   let adjustment = 0;
-  for (const item of recent) {
+  for (const item of reactions) {
     const rating = item?.rating;
     if (rating === 'down' || (typeof rating === 'number' && rating < 0)) adjustment += 10;
     if (rating === 'up' || (typeof rating === 'number' && rating > 0)) adjustment -= 5;
@@ -242,8 +244,9 @@ export function buildMusicTasteRecipe({ commissionId, config: rawConfig, stated,
   // one bounded observed music anchor rather than quietly generating from prose.
   if (candidates.length === 0) return { status: 'unavailable', reason: 'taste-source-unavailable' };
 
+  const reactions = lastReactions(feedback);
   const effectiveExplorationPercent = clampInt(
-    config.explorationPercent + feedbackAdjustment(feedback),
+    config.explorationPercent + feedbackAdjustment(reactions),
     0,
     COMMISSION_MUSIC_TASTE_PERCENT_MAX,
     config.explorationPercent,
@@ -260,7 +263,7 @@ export function buildMusicTasteRecipe({ commissionId, config: rawConfig, stated,
     .slice(0, MUSIC_TASTE_RECIPE_MAX_SOURCE_VERSION);
   const stableSeed = seed || `${commissionId || 'commission'}:${sourceHash}:${(recentRuns || []).map((run) => run?.id || '').join(',')}`;
   const recentRecipes = (recentRuns || []).map((run) => run?.tasteRecipe).filter(Boolean);
-  const anchorPreference = anchorFeedbackPreference(feedback, recentRuns);
+  const anchorPreference = anchorFeedbackPreference(reactions, recentRuns);
   const anchors = selectAnchors(
     candidates,
     config,

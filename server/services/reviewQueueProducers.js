@@ -34,7 +34,7 @@ export const SEVERITY_ORDER = { critical: 0, high: 1, normal: 2 };
 
 export const ACTION_KINDS = Object.freeze({
   brain: 'brain.classify',
-  'idea-workbench': 'brain.idea-draft',
+  ideas: 'creative.new-ideas',
   ask: 'ask.promote',
   cos: 'cos.approve',
   drafts: 'message.approve',
@@ -57,6 +57,10 @@ export const ACTION_KINDS = Object.freeze({
   watch: 'watch_alert',
   sharing: 'sharing.watch',
 });
+
+// Alerts about someone who waits for the user. They hold a person's name, message and number, and only the user can
+// answer them, so they never become a coding-agent task.
+const PERSON_ALERT_TYPES = new Set(['tribe_unanswered', 'tribe_cadence']);
 
 // generateNonProductAlerts() runs a full system-health sweep (CPU/disk/PM2/goals/usage),
 // so cache it briefly — the Review Hub can be polled, and a stale-by-seconds
@@ -527,23 +531,28 @@ const PRODUCERS = [
     },
   },
   {
-    source: 'idea-workbench',
-    label: 'Idea Workbench',
-    async gather(limit) {
-      const { listSketches } = await import('./creativeSketches/store.js');
-      return listSketches({ source: 'idea', statuses: ['ready', 'failed'], limit });
+    source: 'ideas',
+    label: 'Ideas feed',
+    drillTo: '/creative-commission',
+    async gather() {
+      const { readNewSketches } = await import('./creativeSketches/store.js');
+      const [{ count, newest_at: newestAt }, timezone] = await Promise.all([readNewSketches(), getUserTimezone()]);
+      return count ? [{ count, newestAt, day: todayInTimezone(timezone, newestAt) }] : [];
     },
-    map(draft) {
+    // One quiet row for everything new. Dismissed, it stays away until another of the user's days brings something.
+    map({ count, newestAt, day }) {
       return {
-        id: `idea-workbench:${draft.id}`,
-        title: draft.title,
-        summary: draft.status === 'failed' ? `Idea draft v${draft.version} did not finish.` : `Idea draft v${draft.version} is ready for feedback.`,
-        timestamp: draft.updated_at,
+        id: 'ideas:new',
+        title: count === 1 ? '1 new idea' : `${count} new ideas`,
+        summary: 'Something PortOS made for you to look at, whenever you like.',
+        timestamp: newestAt,
+        severity: 'normal',
         required: false,
         isRecommendation: true,
+        occurrence: day,
         operations: [],
-        drillTo: `/brain/ideas?view=workbench&draft=${encodeURIComponent(draft.id)}`,
-        drillLabel: 'Review draft',
+        drillTo: '/creative-commission',
+        drillLabel: 'Look at them',
       };
     },
   },
@@ -712,14 +721,7 @@ const PRODUCERS = [
     async gather(limit = REVIEW_QUEUE_SOURCE_READ_LIMIT) {
       const result = await getProductEngagement();
       const actions = Array.isArray(result?.actions) ? result.actions : [];
-      const unavailable = [result?.post, result?.creativeCommissions]
-        .filter((metric) => metric?.status === 'unavailable');
-      if (unavailable.length) {
-        const reasons = unavailable
-          .map((metric) => metric.reason)
-          .filter((reason) => typeof reason === 'string' && reason.trim());
-        throw new Error(`Product metrics unavailable${reasons.length ? `: ${reasons.join(', ')}` : ''}`);
-      }
+      if (result?.post?.status === 'unavailable') throw new Error(`Product metrics unavailable: ${result.post.reason}`);
       if (actions.some((action) => typeof action?.id !== 'string' || !action.id.trim())) {
         throw new Error('Product recommendation identity is unavailable');
       }
@@ -791,14 +793,15 @@ const PRODUCERS = [
       const drillTo = alert.type === 'system_resource'
         ? '/system-resources/overview'
         : alert.link || '/system-resources/overview';
+      const aboutPerson = PERSON_ALERT_TYPES.has(alert.type);
       return {
         id: `health:${alert.id}`,
-        // Process-crash alerts carry an app-scoped task; every other alert gets
-        // the PortOS-scoped resolve-with-agent task.
-        ...(alert.investigationUnavailable ? {} : { investigation: alert.investigation || buildHealthAlertInvestigation(alert) }),
+        // Process-crash alerts carry an app-scoped task; every other alert that an agent can
+        // resolve gets the PortOS-scoped resolve-with-agent task.
+        ...(aboutPerson || alert.investigationUnavailable ? {} : { investigation: alert.investigation || buildHealthAlertInvestigation(alert) }),
         ...(alert.investigationUnavailable ? { investigationUnavailable: alert.investigationUnavailable } : {}),
         operations: [{ id: 'complete', label: 'Mark resolved', available: true }],
-        nextAction: 'Investigate or mark resolved',
+        nextAction: aboutPerson ? 'Reply or mark resolved' : 'Investigate or mark resolved',
         title: alert.title || `${alert.type || 'System'} alert`,
         summary: (alert.detail || alert.message || '').slice(0, 200),
         timestamp: alert.timestamp || null,

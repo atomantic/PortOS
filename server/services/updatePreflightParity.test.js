@@ -137,9 +137,14 @@ describe('PortOS update preflight parity — route vs. socket', () => {
 
   it('requires explicit manual consent for renders on both paths', async () => {
     const { trackedRenderMap } = await import('./renderActivity.js');
-    const renders = trackedRenderMap('parity-test', { noun: 'music video render' });
-    renders.set('project-example', 'job-example');
+    const renders = trackedRenderMap('parity-test', { noun: 'music video render', queued: (_key, value) => value === 'waiting' });
+    renders.set('project-example', 'waiting');
     try {
+      const waiting = await request(makeRouteApp()).post('/api/update/execute').send({});
+      expect(waiting.status).toBe(200);
+      launchUpdate.mockClear();
+
+      renders.set('project-example', 'running');
       const routeRes = await request(makeRouteApp()).post('/api/update/execute').send({});
       expect(routeRes.status).toBe(409);
       expect(launchUpdate).not.toHaveBeenCalled();

@@ -19,6 +19,11 @@ describe('describePipelineIssueStatus', () => {
       .toMatchObject({ tone: 'warn', headline: 'Prose needs your review', next: { stage: 'prose', label: 'Review Prose' } });
   });
 
+  it('says that a live auto-run waits for maintenance', () => {
+    const waiting = describe_({ idea: 'ready' }, { autoRunActive: true, latest: { type: 'stage:waiting', stage: 'prose' } });
+    expect(waiting.headline).toContain('Waiting for maintenance to end');
+  });
+
   it('describes a live auto-run from its latest frame and offers cancel', () => {
     const running = describe_({ idea: 'ready' }, { autoRunActive: true, latest: { type: 'stage:start', stage: 'prose' } });
     expect(running).toMatchObject({ tone: 'muted', headline: 'Auto-run in progress · Generating Prose…', next: { id: 'cancel-auto-run' } });

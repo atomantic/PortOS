@@ -466,7 +466,8 @@ describe('focused local policy: referencing suites within two import hops', () =
 
 describe('focused CLI selection', () => {
   const fixture = usePregateFixture();
-  const { trackedPath, clean, git, write, run, prepareGuardFixture } = fixture;
+  const { trackedPath, clean, git, write, prepareGuardFixture } = fixture;
+  const run = (...args) => fixture.run('--tests', ...args);
 
   it.each(['tracked', 'untracked', 'missing'])('plans and runs Python changes with a %s contract', (contractState) => {
     prepareGuardFixture();
@@ -492,12 +493,12 @@ describe('focused CLI selection', () => {
     expect(result.status, result.stderr).toBe(0);
     const selections = readFileSync(join(fixture.root, '.cache/test-selections'), 'utf8').trim().split('\n').flatMap(JSON.parse);
     if (contractState === 'missing') {
-      expect(result.stdout).toContain(`python script with no parsing contract: ${script}`);
+      expect(result.stdout).toContain(`no test names this file: ${script}`);
       expect(readFileSync(join(fixture.root, '.cache/lint-mode'), 'utf8')).toBe('full');
       expect(selections).toContain(clientGuard);
       return;
     }
-    expect(result.stdout).toContain('python script parsing contracts');
+    expect(result.stdout).toContain('tests that name the changed files');
     if (contractState === 'tracked') {
       expect(result.stdout).not.toContain('▶️ client/server lint');
     } else {
@@ -506,6 +507,24 @@ describe('focused CLI selection', () => {
     expect(result.stdout).not.toContain('▶️ client tests');
     expect(selections).toContain(wrapper);
     expect(selections).not.toContain(clientGuard);
+  });
+
+  it('lists the tests that name a changed server Python file in --plan-only', () => {
+    prepareGuardFixture();
+    const script = 'server/services/film/py/world/film.py';
+    const owner = 'server/services/film/worldStarter.test.js';
+    mkdirSync(dirname(join(fixture.root, script)), { recursive: true });
+    write(script, 'VALUE = 1\n');
+    write(owner, "export const contract = 'py/world/film.py';\n");
+    git('add', '--all');
+    git('commit', '-qm', 'server python fixture');
+    fixture.base = git('rev-parse', 'HEAD');
+    write(script, 'VALUE = 2\n');
+
+    const result = run('--plan-only');
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.stdout).toContain('tests that name the changed files');
+    expect(result.stdout).toContain(owner);
   });
 
   it('runs each focused guard and test once without guard timing advisories', () => {
@@ -591,7 +610,7 @@ describe('focused CLI selection', () => {
       syncBuiltinESMExports();
     `;
     const invoke = (...args) => spawnSync(process.execPath, [
-      '--import', `data:text/javascript,${encodeURIComponent(preload)}`, 'scripts/pregate.js', '--skip-lint', ...args,
+      '--import', `data:text/javascript,${encodeURIComponent(preload)}`, 'scripts/pregate.js', ...(args.includes('--full') ? [] : ['--tests']), '--skip-lint', ...args,
     ], { cwd: fixture.root, encoding: 'utf8' });
     const focused = invoke();
     expect(focused.status, focused.stderr).toBe(0);
@@ -650,7 +669,7 @@ describe('focused CLI selection', () => {
       syncBuiltinESMExports();
     `;
     const result = spawnSync(process.execPath, [
-      '--import', `data:text/javascript,${encodeURIComponent(preload)}`, 'scripts/pregate.js', '--base', fixture.base, '--skip-lint',
+      '--import', `data:text/javascript,${encodeURIComponent(preload)}`, 'scripts/pregate.js', '--tests', '--base', fixture.base, '--skip-lint',
     ], { cwd: fixture.root, encoding: 'utf8' });
     expect(result.status, result.stderr).toBe(0);
     const selected = readFileSync(join(fixture.root, '.cache/test-selections'), 'utf8').trim().split('\n').flatMap(JSON.parse);
@@ -697,7 +716,7 @@ describe('focused CLI selection', () => {
       syncBuiltinESMExports();
     `;
     const result = spawnSync(process.execPath, [
-      '--import', `data:text/javascript,${encodeURIComponent(preload)}`, 'scripts/pregate.js', '--base', fixture.base, '--skip-lint',
+      '--import', `data:text/javascript,${encodeURIComponent(preload)}`, 'scripts/pregate.js', '--tests', '--base', fixture.base, '--skip-lint',
     ], { cwd: fixture.root, encoding: 'utf8' });
     expect(result.status, result.stderr).toBe(0);
     const selected = readFileSync(join(fixture.root, '.cache/test-selections'), 'utf8').trim().split('\n').flatMap(JSON.parse);
@@ -738,7 +757,7 @@ describe('focused CLI selection', () => {
       syncBuiltinESMExports();
     `;
     const result = spawnSync(process.execPath, [
-      '--import', `data:text/javascript,${encodeURIComponent(preload)}`, 'scripts/pregate.js', '--base', fixture.base, '--skip-lint',
+      '--import', `data:text/javascript,${encodeURIComponent(preload)}`, 'scripts/pregate.js', '--tests', '--base', fixture.base, '--skip-lint',
     ], { cwd: fixture.root, encoding: 'utf8' });
     expect(result.status, result.stderr).toBe(0);
     const selected = readFileSync(join(fixture.root, '.cache/test-selections'), 'utf8').trim().split('\n').flatMap(JSON.parse);

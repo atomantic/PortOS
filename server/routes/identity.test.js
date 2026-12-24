@@ -5,6 +5,7 @@ import { errorMiddleware } from '../lib/errorHandler.js';
 
 vi.mock('../services/identity.js', async (importOriginal) => ({
   ...await importOriginal(),
+  getGoalsTree: vi.fn(),
   setBirthDate: vi.fn(),
   createGoal: vi.fn(),
   updateGoal: vi.fn(),
@@ -24,6 +25,7 @@ vi.mock('../services/identity.js', async (importOriginal) => ({
   completeMilestoneTask: vi.fn(),
   checkInGoal: vi.fn(),
 }));
+vi.mock('../services/tracks/index.js', () => ({ listTrackSummaries: async () => [{ id: 't1', title: 'Example track', audioFilename: 't1.mp3', createdAt: '2026-02-01T10:00:00.000Z' }] }));
 vi.mock('../services/goalCalendarScheduler.js', () => ({
   scheduleTimeBlocks: vi.fn(), removeScheduledEvents: vi.fn(), rescheduleTimeBlocks: vi.fn(),
 }));
@@ -79,6 +81,18 @@ describe('/api/digital-twin/identity goals', () => {
     identityService.checkInGoal.mockClear();
     expect((await request(app).post(`${BASE}/goals/g1/check-in`).send({ providerId: '' })).status).toBe(400);
     expect(identityService.checkInGoal).not.toHaveBeenCalled();
+  });
+
+  it('serves the goals tree with what PortOS recorded for each goal, and leaves the goals as they are', async () => {
+    const flat = [
+      { id: 'g1', status: 'active', category: 'creative', featureAreas: ['music'], createdDate: '2026-01-01', progress: 10 },
+      { id: 'g2', status: 'active', category: 'family', createdDate: '2026-01-01', progress: 10 },
+    ];
+    identityService.getGoalsTree.mockResolvedValue({ roots: flat, flat });
+    const { body } = await request(app).get(`${BASE}/goals/tree`);
+    expect(body).toEqual({ roots: flat, flat, evidence: {
+      g1: { sinceCheckIn: false, areas: [{ area: 'music', count: 1, newest: { title: 'Example track', to: '/music/tracks/t1' } }] },
+    } });
   });
 
   it('creates a goal with the schema defaults filled in', async () => {

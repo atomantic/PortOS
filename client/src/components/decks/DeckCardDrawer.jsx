@@ -3,6 +3,7 @@ import { BadgeCheck, Copy, Link2, Loader2, Sparkles, Star, Trash2 } from '../ico
 import Drawer from '../Drawer';
 import { cardActiveImageRef, cardApproved, composeCardRenderPrompt, deckCardAspectStyle } from '../../lib/decks';
 import { copyToClipboard } from '../../lib/clipboard';
+import useSwapFocus from '../../hooks/useSwapFocus.js';
 
 const INPUT_CLASS = 'w-full bg-port-bg border border-port-border rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-port-accent';
 
@@ -15,6 +16,7 @@ const INPUT_CLASS = 'w-full bg-port-bg border border-port-border rounded-lg px-3
 export default function DeckCardDrawer({ deck, card, open, inFlight, onClose, onSave, onRender, onPreview, saving = false }) {
   const [prompt, setPrompt] = useState('');
   const [negative, setNegative] = useState('');
+  const swapRef = useSwapFocus(!!card && cardApproved(card));
   useEffect(() => {
     setPrompt(card?.prompt || '');
     setNegative(card?.negativePrompt || '');
@@ -94,6 +96,7 @@ export default function DeckCardDrawer({ deck, card, open, inFlight, onClose, on
               <>
                 <span className="inline-flex items-center gap-1.5 text-sm text-port-success"><BadgeCheck size={16} aria-hidden="true" /> Approved</span>
                 <button
+                  ref={swapRef}
                   type="button"
                   onClick={() => onSave({ approved: false })}
                   disabled={saving}
@@ -105,6 +108,7 @@ export default function DeckCardDrawer({ deck, card, open, inFlight, onClose, on
             ) : (
               <>
                 <button
+                  ref={swapRef}
                   type="button"
                   onClick={() => onSave({ approved: true, approvalImageRef: activeRef })}
                   disabled={saving || !!inFlight}

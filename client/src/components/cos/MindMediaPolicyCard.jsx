@@ -10,13 +10,6 @@ export default function MindMediaPolicyCard({ policy, backends, saving, onSave }
         <ToggleSwitch size="sm" ariaLabel="Allow drafts outside saved X" enabled={policy.standalone === true}
           disabled={saving} onChange={() => onSave({ standalone: !policy.standalone })} />
       </div>
-      <div className="flex items-center justify-between gap-2 text-xs text-port-text">
-        <div><span>Quiet-wake local image</span>
-          <p className="text-port-text-muted">At most one per day, only when the GPU and draft review queue are clear.</p>
-        </div>
-        <ToggleSwitch size="sm" ariaLabel="Quiet-wake local image" enabled={policy.quietWakeImage === true}
-          disabled={saving} onChange={() => onSave({ quietWakeImage: !policy.quietWakeImage })} />
-      </div>
       <div className="grid gap-2 sm:grid-cols-2">
         {['image', 'video'].map(kind => (
           <section key={kind} aria-label={kind === 'image' ? 'Image rules' : 'Video rules'} className="space-y-2 rounded-lg border border-port-border p-2">

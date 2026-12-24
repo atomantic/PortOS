@@ -1,4 +1,4 @@
-import { ArrowLeft, Minus, RotateCcw, Sparkles, ThumbsDown, ThumbsUp } from '../../icons';
+import { ArrowLeft, RotateCcw, Sparkles } from '../../icons';
 import BrailleSpinner from '../../BrailleSpinner';
 import MarkdownOutput from '../../cos/MarkdownOutput';
 import InlineConfirmRow from '../../ui/InlineConfirmRow';
@@ -10,7 +10,7 @@ import { tasteSectionAppearance } from './tasteSectionAppearance';
 
 export default function TasteReviewView({
   section, reviewResponses, loadingReview, reviewError, onBack, onRetry,
-  summaryFeedback, onSummaryFeedback, providersResource, selectedProvider,
+  providersResource, selectedProvider,
   generatingSummary, onGenerateSummary, resetting, confirmingReset,
   onRequestReset, onConfirmReset, onCancelReset,
 }) {
@@ -70,30 +70,6 @@ export default function TasteReviewView({
                 AI Summary
               </h3>
               <div className="text-sm mb-3"><MarkdownOutput content={section.summary} /></div>
-
-              {/* Behavioral Feedback */}
-              <div className="pt-3 border-t border-port-border">
-                <p className="text-xs text-gray-500 mb-2">Does this summary capture your taste accurately?</p>
-                <div className="flex flex-wrap items-center gap-2">
-                  {[
-                    { key: 'sounds_like_me', label: 'Sounds like me', icon: ThumbsUp, active: 'bg-port-success/20 text-port-success border border-port-success/30', inactive: 'text-gray-400 border border-port-border hover:text-port-success hover:border-port-success/30 disabled:opacity-30' },
-                    { key: 'not_quite', label: 'Not quite', icon: Minus, active: 'bg-port-warning/20 text-port-warning border border-port-warning/30', inactive: 'text-gray-400 border border-port-border hover:text-port-warning hover:border-port-warning/30 disabled:opacity-30' },
-                    { key: 'doesnt_sound_like_me', label: 'Not me', icon: ThumbsDown, active: 'bg-port-error/20 text-port-error border border-port-error/30', inactive: 'text-gray-400 border border-port-border hover:text-port-error hover:border-port-error/30 disabled:opacity-30' }
-                  ].map(({ key, label, icon: FbIcon, active, inactive }) => (
-                    <button
-                      key={key}
-                      onClick={() => onSummaryFeedback(key)}
-                      disabled={!!summaryFeedback}
-                      className={`flex items-center gap-1.5 px-3 py-1.5 min-h-[36px] pointer-coarse:min-h-11 rounded-lg text-xs transition-colors ${
-                        summaryFeedback === key ? active : inactive
-                      }`}
-                    >
-                      <FbIcon size={14} />
-                      {label}
-                    </button>
-                  ))}
-                </div>
-              </div>
             </div>
           )}
 

@@ -170,7 +170,7 @@ export function assertInactiveActivity(activity, runnerAgents, { waitingUpdate =
     || activity.llm?.trusted !== true || activity.llm.active !== 0
     || !Array.isArray(activity.extras?.imageTo3d) || activity.extras.imageTo3d.length
     || !Array.isArray(activity.appOperations) || activity.appOperations.length
-    || !Array.isArray(activity.renders) || activity.renders.length
+    || !Array.isArray(activity.renders) || activity.renders.some(render => render?.queued !== true)
     || (waitingUpdate ? typeof activity.update?.inProgress !== 'boolean' : activity.update?.inProgress !== false)
     || activity.backup?.inProgress !== false || !Array.isArray(runnerAgents) || runnerAgents.length)
     refuse('PortOS has running work or its activity could not be verified.');

@@ -1,5 +1,5 @@
 /**
- * The caps on creative brief text: the commission brief fields, and the
+ * The caps on a creative brief: the commission brief fields, and the
  * Creative Director directive `goal` a commission's brief is composed into.
  *
  * A pure leaf (no `zod`, no Node built-ins) so the browser forms can import the
@@ -15,6 +15,9 @@ export const COMMISSION_NAME_MAX = 200;
 export const COMMISSION_INTENT_MAX = 20000;
 export const COMMISSION_STYLE_SPEC_MAX = 5000;
 export const COMMISSION_BRIEF_TAG_MAX = 120;
+// How many of `brief.seedRefs` one run reads. The schema accepts more, so records
+// from other installs stay valid.
+export const COMMISSION_SEED_REFS_USED = 8;
 
 // Must stay above the scheduler's MAX_DIRECTIVE_GOAL_LEN so a goal composed from
 // a maxed-out commission brief also validates on the HTTP path; asserted in

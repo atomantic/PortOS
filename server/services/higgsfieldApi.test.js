@@ -53,6 +53,26 @@ describe('uploadHiggsfieldFile', () => {
     expect(put.method).toBe('PUT');
     expect(put.headers).toEqual({ 'Content-Type': 'image/png', 'x-amz-acl': 'public-read' });
   });
+
+  const target = { public_url: 'https://cdn.example.com/a.png', upload_url: 'https://upload.example.com/a' };
+  it.each([
+    ['is refused', json(429, target), 'HTTP 429'],
+    ['has no upload URL', json(200, { public_url: target.public_url }), 'HTTP 200'],
+    ['has no public URL', json(200, { upload_url: target.upload_url }), 'HTTP 200'],
+  ])('sends no picture when the upload request %s', async (_answer, answer, status) => {
+    fetchWithTimeout.mockResolvedValueOnce(answer).mockResolvedValueOnce(json(200, {}));
+    await expect(uploadHiggsfieldFile({ apiKey: 'k', bytes: Buffer.from('x'), contentType: 'image/png' })).rejects.toMatchObject({
+      message: `Higgsfield upload could not start: ${status}`, code: 'HIGGSFIELD_UPLOAD_FAILED',
+    });
+    expect(fetchWithTimeout).toHaveBeenCalledOnce();
+  });
+
+  it('rejects a picture the storage refuses with its HTTP status', async () => {
+    fetchWithTimeout.mockResolvedValueOnce(json(200, target)).mockResolvedValueOnce(json(403, {}));
+    await expect(uploadHiggsfieldFile({ apiKey: 'k', bytes: Buffer.from('x'), contentType: 'image/png' })).rejects.toMatchObject({
+      message: 'Higgsfield upload failed: HTTP 403', code: 'HIGGSFIELD_UPLOAD_FAILED',
+    });
+  });
 });
 
 describe('uploadHiggsfieldImage', () => {

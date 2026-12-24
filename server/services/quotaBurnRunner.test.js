@@ -69,14 +69,14 @@ vi.mock('./quotaBurnAcceptance.js', () => ({
 // The shared REFERENCE path. Doubled at the same altitude as the legacy
 // registry above, so this suite keeps testing the runner's own contract — which
 // lane a step takes, in what order, and what gets charged — rather than a second
-// copy of the invocation logic (`quotaBurnInvoke.test.js` owns that).
-vi.mock('./quotaBurnInvoke.js', () => ({
-  getQuotaBurnTaskCatalog: vi.fn(async () => { state.catalogReads += 1; return state.catalog; }),
+// copy of the invocation logic (`scheduledStepInvoke.test.js` owns that).
+vi.mock('./scheduledStepInvoke.js', () => ({
+  getScheduledStepCatalog: vi.fn(async () => { state.catalogReads += 1; return state.catalog; }),
   // The sequence walker asks it whether a step still applies to its app.
-  resolveQuotaBurnStep: vi.fn(async (job) => (state.notApplicable?.includes(job.id)
+  resolveScheduledStep: vi.fn(async (job) => (state.notApplicable?.includes(job.id)
     ? { unavailable: { code: 'not-applicable', reason: 'does not apply' } } : {})),
-  countQuotaBurnStepPending: vi.fn(async ({ step }) => state.invokePending[step.id] ?? { count: 0, detail: 'nothing' }),
-  invokeQuotaBurnStep: vi.fn(async ({ step, family, candidate, context, force }) => {
+  countScheduledStepPending: vi.fn(async ({ step }) => state.invokePending[step.id] ?? { count: 0, detail: 'nothing' }),
+  invokeScheduledStep: vi.fn(async ({ step, family, candidate, context, force }) => {
     state.invoked.push({ stepId: step.id, familyId: family.id, charge: candidate.charge, force });
     state.contexts.push(context);
     return state.invokeResult ?? { dispatched: true, summary: `invoked ${step.id}` };
@@ -123,7 +123,7 @@ vi.mock('./quotaBurnCompletions.js', () => ({
 
 const { normalizeQuotaBurnConfig } = await import('../lib/quota/quotaBurnConfig.js');
 const { markHostShuttingDown, resetHostShutdownFlagForTests } = await import('../lib/hostShutdown.js');
-const { countQuotaBurnStepPending, invokeQuotaBurnStep } = await import('./quotaBurnInvoke.js');
+const { countScheduledStepPending, invokeScheduledStep } = await import('./scheduledStepInvoke.js');
 const { getQuotaBurnStatus, runQuotaBurnCycle, rotatePlanAfter, __tickQuotaBurn, __onBurnAgentCompleted, __resetQuotaBurnRunner } = await import('./quotaBurnRunner.js');
 
 const card = (family, percentRemaining = 50) => ({
@@ -321,7 +321,7 @@ describe('runQuotaBurnCycle', () => {
     });
     state.quotas = [card('claude'), card('agy')];
     state.invokePending = { broken: { count: 1 }, good: { count: 1 } };
-    invokeQuotaBurnStep.mockImplementationOnce(async () => ({ dispatched: false, reason: 'no managed app selected' }));
+    invokeScheduledStep.mockImplementationOnce(async () => ({ dispatched: false, reason: 'no managed app selected' }));
 
     const result = await runQuotaBurnCycle();
     expect(result.dispatched).toBe(true);
@@ -643,7 +643,7 @@ describe('completion continuation', () => {
     state.invokePending = { c1: { count: 1 }, a1: { count: 1 } };
     state.sequenceTasks = [{ id: 'agy-finishing', status: 'in_progress', metadata: { quotaBurnFamily: 'agy' } }];
     // agy's agent finishes while claude's cycle is still mid-dispatch.
-    invokeQuotaBurnStep.mockImplementationOnce(async ({ step, family, candidate }) => {
+    invokeScheduledStep.mockImplementationOnce(async ({ step, family, candidate }) => {
       state.invoked.push({ stepId: step.id, familyId: family.id, charge: candidate.charge });
       await expect(__onBurnAgentCompleted({ taskId: 'agy-finishing', result: { success: true }, metadata: { taskQuotaBurnFamily: 'agy', taskQuotaBurnStepId: 'a0' } }))
         .resolves.toEqual({ skipped: 'already-running' });
@@ -666,7 +666,7 @@ describe('completion continuation', () => {
     });
     state.quotas = [card('claude'), card('agy')];
     state.invokePending = { c1: { count: 1 }, a1: { count: 1 } };
-    invokeQuotaBurnStep.mockImplementationOnce(async ({ step, family, candidate }) => {
+    invokeScheduledStep.mockImplementationOnce(async ({ step, family, candidate }) => {
       state.invoked.push({ stepId: step.id, familyId: family.id, charge: candidate.charge });
       markHostShuttingDown();
       await expect(__onBurnAgentCompleted({ taskId: 'agy-done', result: { success: true }, metadata: { taskQuotaBurnFamily: 'agy' } }))
@@ -779,7 +779,7 @@ describe('forced run bypasses the pending probe', () => {
     // in-flight cooldown reports zero for entries that are merely queued.
     state.invokePending = { second: { count: 0, detail: 'already queued' } };
     const result = await runQuotaBurnCycle({ trigger: 'manual', familyId: 'grok', jobId: 'second', force: true });
-    expect(countQuotaBurnStepPending).not.toHaveBeenCalled();
+    expect(countScheduledStepPending).not.toHaveBeenCalled();
     expect(result.dispatched).toBe(true);
     expect(state.invoked.map((entry) => entry.stepId)).toEqual(['second']);
   });
@@ -787,7 +787,7 @@ describe('forced run bypasses the pending probe', () => {
   it('still probes on an unforced cycle', async () => {
     state.invokePending = { first: { count: 1 } };
     await runQuotaBurnCycle();
-    expect(countQuotaBurnStepPending).toHaveBeenCalled();
+    expect(countScheduledStepPending).toHaveBeenCalled();
   });
 });
 
@@ -905,7 +905,7 @@ describe('run-once jobs', () => {
     const { status } = await getQuotaBurnStatus();
     const grok = status.families.find((family) => family.id === 'grok');
     expect(grok.jobs).toEqual([{ id: 'once', ranAt, pending: null }]);
-    expect(countQuotaBurnStepPending).not.toHaveBeenCalled();
+    expect(countScheduledStepPending).not.toHaveBeenCalled();
     expect(grok.skipReason).toBe('every enabled job has already run once');
   });
 });
@@ -923,7 +923,7 @@ describe('every step routes through the shared invocation path', () => {
   });
   const legacyPlan = () => refPlan([{ id: 'legacy', enabled: true, jobType: 'agent-prompt', params: { appId: 'app-1', prompt: 'x' } }]);
 
-  it('probes and runs a taskRef step through quotaBurnInvoke', async () => {
+  it('probes and runs a taskRef step through scheduledStepInvoke', async () => {
     state.config = refPlan([{ id: 'ref', enabled: true, taskRef: { kind: 'builtin', taskType: 'ux', appId: 'app-1' } }]);
     state.invokePending = { ref: { count: 1, detail: 'ready' } };
 
@@ -943,7 +943,7 @@ describe('every step routes through the shared invocation path', () => {
 
     const result = await runQuotaBurnCycle();
 
-    expect(countQuotaBurnStepPending).toHaveBeenCalledWith(expect.objectContaining({ step: expect.objectContaining({ id: 'legacy', jobType: 'agent-prompt' }) }));
+    expect(countScheduledStepPending).toHaveBeenCalledWith(expect.objectContaining({ step: expect.objectContaining({ id: 'legacy', jobType: 'agent-prompt' }) }));
     expect(result.dispatched).toBe(false);
     expect(state.invoked).toHaveLength(0);
   });
@@ -1001,7 +1001,7 @@ describe('every step routes through the shared invocation path', () => {
     const { status } = await getQuotaBurnStatus();
     const grok = status.families.find((family) => family.id === 'grok');
     expect(grok.jobs).toEqual([{ id: 'ref', ranAt: null, pending: { count: 1, detail: 'ready to run scheduled task "ux"' } }]);
-    expect(countQuotaBurnStepPending).toHaveBeenCalledWith(expect.objectContaining({ step: expect.objectContaining({ id: 'ref' }) }));
+    expect(countScheduledStepPending).toHaveBeenCalledWith(expect.objectContaining({ step: expect.objectContaining({ id: 'ref' }) }));
   });
 });
 

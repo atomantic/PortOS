@@ -27,6 +27,15 @@ const getCommissionMusicContextForProject = vi.fn(async () => null);
 vi.mock('../../creativeCommissions/store.js', () => ({
   getCommissionMusicContextForProject: (...args) => getCommissionMusicContextForProject(...args),
 }));
+// The real catalog differs per platform. One model lists its frame counts, one has a frame grid, one takes any length.
+vi.mock('../../../lib/mediaModels.js', () => ({
+  getDefaultVideoModelId: () => 'example-open',
+  getVideoModels: () => [
+    { id: 'example-listed', frameOptions: [124, 243, 362], fpsOptions: [24] },
+    { id: 'example-grid', frameStride: 4, fpsOptions: [16, 24] },
+    { id: 'example-open' },
+  ],
+}));
 const prepareRemoteMediaJob = vi.fn();
 vi.mock('../../federatedMedia/remoteSubmission.js', () => ({
   prepareRemoteMediaJob: (...args) => prepareRemoteMediaJob(...args),
@@ -107,6 +116,80 @@ describe('model-aware autonomous video controls', () => {
     expect(params).not.toHaveProperty('tiling');
     expect(params).not.toHaveProperty('steps');
     expect(params).not.toHaveProperty('guidanceScale');
+  });
+});
+
+describe('the length of a commission', () => {
+  const commission = (generation, over = {}) => ({
+    id: 'cd-1', aspectRatio: '16:9', quality: 'standard', modelId: 'example-open', targetDurationSeconds: 10,
+    directive: { constraints: { targetAbility: 'music-video', generation } }, ...over,
+  });
+  const auto = (over) => commission({ durationMode: 'auto', targetDurationSeconds: 10 }, over);
+  const manual = (seconds, over) => commission({ durationMode: 'manual', targetDurationSeconds: seconds }, { targetDurationSeconds: seconds, ...over });
+  const videoFor = async (project, params) => {
+    getProject.mockResolvedValue(project);
+    await run('media_enqueueVideoJob', { prompt: 'p', ...params }, { projectId: 'cd-1', targetAbility: 'music-video' });
+    return enqueued().params;
+  };
+  const seconds = ({ numFrames, fps }) => numFrames / fps;
+
+  it.each([
+    ['any length up to the longest clip', 'example-open', 30, 30],
+    ['any length up to the longest clip', 'example-open', 400, 42.4],
+    ['the closest listed length', 'example-listed', 12, 10.1],
+    ['the longest listed length', 'example-listed', 45, 15.1],
+    ['its frame grid', 'example-grid', 20, 20],
+    ['at least five seconds', 'example-open', 2, 5],
+  ])('lets the Creative Director choose %s on %s: %s s becomes %s s', async (_rule, modelId, asked, made) => {
+    expect(seconds(await videoFor(auto({ modelId }), { durationSeconds: asked }))).toBeCloseTo(made, 0);
+  });
+
+  it('renders ten seconds when the planner names no length, and the set length whatever it names', async () => {
+    expect(seconds(await videoFor(auto(), {}))).toBe(10);
+    expect(seconds(await videoFor(manual(30), { durationSeconds: 5 }))).toBe(30);
+  });
+
+  it('says on the job how long the clip will be, not how long it was asked to be', async () => {
+    const params = await videoFor(manual(60, { modelId: 'example-listed' }), {});
+    expect(params).toMatchObject({ numFrames: 362, fps: 24, durationSeconds: 362 / 24 });
+  });
+
+  it('renders a grid model on a frame count it accepts, at the frame rate it has', async () => {
+    const { numFrames, fps } = await videoFor(manual(10, { modelId: 'example-grid', quality: 'high' }), {});
+    expect({ numFrames, fps }).toEqual({ numFrames: 161, fps: 16 });
+  });
+
+  it.each([
+    [45, 'grok', null, { duration: 10 }],
+    [5, 'grok', null, { duration: 6 }],
+    [45, 'reactor', null, { seconds: 10 }],
+    [400, 'fal', 'minimax/h3-max/image-to-video', { duration: 10 }],
+    [7, 'fal', 'minimax/h3-max/image-to-video', { duration: 7 }],
+  ])('buys one clip of at most ten seconds when the planner asks for %s s from %s', async (asked, mode, modelId, sent) => {
+    getSettings.mockResolvedValue({
+      imageGen: { grok: { enabled: true, grokPath: '/bin/grok' } },
+      videoGen: { reactor: { apiKey: 'example-test-key' }, fal: { apiKey: 'example-test-key' } },
+    });
+    const over = { renderBackend: { video: { mode, modelId } } };
+    const params = await videoFor(auto(over), { durationSeconds: asked, duration: 60, seconds: 60, chainDurations: [15, 15] });
+    expect(params).toMatchObject(sent);
+    expect(params).not.toHaveProperty('chainDurations');
+  });
+
+  it('buys the longer clip the user set', async () => {
+    getSettings.mockResolvedValue({ imageGen: { grok: { enabled: true, grokPath: '/bin/grok' } } });
+    expect(await videoFor(manual(15, { renderBackend: { video: { mode: 'grok' } } }), { durationSeconds: 6 })).toMatchObject({ duration: 15 });
+  });
+
+  it('gives the music bed the chosen length, ten seconds without one, or the set length', async () => {
+    const bed = async (project, params) => {
+      getProject.mockResolvedValue(project);
+      await run('media_enqueueAudioJob', { prompt: 'p', ...params }, { projectId: 'cd-1', targetAbility: 'music-video' });
+      return enqueued().params.durationSec;
+    };
+    expect(await bed(auto(), { durationSec: 45 })).toBe(45);
+    expect(await bed(auto(), {})).toBe(10);
+    expect(await bed(manual(30), { durationSec: 5 })).toBe(30);
   });
 });
 

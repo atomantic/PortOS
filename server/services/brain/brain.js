@@ -17,9 +17,7 @@ import { runPromptThroughProvider } from '../promptRunner.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { getDomainAutonomyMode } from '../cos/cosState.js';
 import { getDomainBudgetStatus, recordDomainUsage } from '../domainUsage.js';
-import { deleteMemoryAssets } from '../chatgptImport.js';
-import { hasLinkedRecord } from './threadLinks.js';
-import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js';
+import { eraseDeletedConversations } from './conversationErasure.js';
 import { createLinkFromUrl } from './brainLinks.js';
 import { parseBareUrl } from '../../lib/bareUrl.js';
 import { transitionInbox, INBOX_EVENTS } from '../../lib/brainInboxTransitions.js';
@@ -832,28 +830,11 @@ export async function recoverStuckClassifications() {
 }
 
 /**
- * Delete a memory entry AND clean up its on-disk assets.
- *
- * A `chatgpt-import` memory references an archived transcript (`sourceRef`) and
- * any number of served asset files (images/audio/PDFs) embedded in its markdown
- * `content`. The storage-level delete only tombstones the JSON record — without
- * this wrapper those files orphan forever under `data/brain/imports/`. We load
- * the record first (to know what it referenced) and the surviving import
- * memories (so a shared transcript/asset still in use — e.g. the same export
- * imported twice — isn't pulled out from under them).
+ * Delete a memory entry. An imported conversation also loses its archived transcript and the images nothing
+ * else uses. The caller does not wait for that: it can stand behind a backup or an import, and is never lost.
  */
-export const deleteMemoryEntry = (id) => withBackupAssetPublication(() => deleteMemoryEntryLeased(id));
-
-// The record drop and the asset/transcript unlinks are one backup workflow (#9982).
-async function deleteMemoryEntryLeased(id) {
-  const record = await storage.getMemoryEntryById(id);
+export async function deleteMemoryEntry(id) {
   const deleted = await storage.deleteMemoryEntry(id);
-  if (deleted && record?.source === 'chatgpt-import') {
-    const survivors = (await storage.getMemoryEntries())
-      .filter((m) => m.id !== id && m.source === 'chatgpt-import');
-    // A Writers Room draft opened from this conversation can hold links to its images.
-    const keepAssets = await hasLinkedRecord({ kind: 'brain.memory', id }, 'work');
-    await deleteMemoryAssets(record, survivors, { keepAssets });
-  }
+  if (deleted) void eraseDeletedConversations([id]);
   return deleted;
 }

@@ -438,6 +438,24 @@ describe('UpdateTab — last update log', () => {
   });
 });
 
+it('never shows an unknown version: a failed first read has a Retry, a failed refresh keeps the last answer', async () => {
+  handlers.clear();
+  mockGetUpdateStatus.mockReset().mockRejectedValueOnce(new Error('status down'))
+    .mockResolvedValueOnce(OUT_OF_SYNC_STATUS).mockRejectedValueOnce(new Error('status down'));
+  render(<UpdateTab />);
+  expect(await screen.findByRole('alert')).toHaveTextContent('Could not load the update status — status down');
+  expect(screen.queryByText('Current Version')).toBeNull();
+
+  fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+  expect(await screen.findByText('v2.24.0')).toBeTruthy();
+  expect(screen.queryByRole('alert')).toBeNull();
+
+  await act(async () => { handlers.get('portos:update:checked')({}); });
+  expect(await screen.findByRole('alert')).toHaveTextContent('Could not load the update status');
+  expect(screen.getByText('v2.24.0')).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Reconcile Now' })).toBeTruthy();
+});
+
 it('reads once per recovery, coalesces events, never polls, and releases listeners', async () => {
   vi.useFakeTimers();
   mockGetUpdateStatus.mockReset().mockResolvedValue(OUT_OF_SYNC_STATUS);

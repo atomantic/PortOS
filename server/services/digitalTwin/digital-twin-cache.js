@@ -1,4 +1,4 @@
-/** Digital twin file caches and the mutex shared by metadata writers and live restores. */
+/** Digital twin file caches and the mutex shared by metadata writers. */
 import { createMutex } from '../../lib/asyncMutex.js';
 
 export const metaMutex = createMutex();

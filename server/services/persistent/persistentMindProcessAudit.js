@@ -21,7 +21,6 @@ import { PROCESS_AUDIT_LIMITS as LIMITS, processAuditFingerprint, processAuditSi
   processAuditNextSchema, processAuditReadSchema, processAuditOutcomeSchema, processAuditFixSchema } from '../../lib/persistent/persistentMindProcessAudit.js';
 import { loadState, AGENTS_DIR } from '../cos/cosState.js';
 import { readPersistentMindManagedApps } from './persistentMindManagedApps.js';
-import { isUpstreamFullName } from '../../lib/gitRemote.js';
 
 // Access projections must not load the archived-job graph merely to read grants.
 const loadAgentIndex = async () => (await import('../cos/cosAgentIndex.js')).loadAgentIndex();
@@ -30,17 +29,13 @@ const getAgentRecord = async id => (await import('../cos/cosAgentLifecycle.js'))
 const STORE = join(PATHS.cos, 'persistent-mind-process-audit.json');
 const serialize = createFileWriteQueue();
 
-/** Live file restore fence: drains in-flight ledger writes and holds new ones until the restore settles. */
-export const withLiveRestore = (restore) => serialize(() => restore());
-
-// A cold agent index loads under a backup publication lease, which waits out
-// the snapshot cut a live restore holds while it drains this queue. Warm it
-// before taking a queue turn so no turn blocks on the cut and stalls the drain.
+// A cold agent index loads under a backup publication lease, which waits while a
+// backup holds its snapshot cut. Warm it before taking a queue turn so no turn
+// blocks on the cut.
 async function serializeWithAgentIndex(work) {
   await loadAgentIndex();
   return serialize(work);
 }
-const KNOWN_CLEANUP_FIX = '1eee506b4b1591ce0e316eb5d2dace37e1163c32';
 const RECORD_READ_CONCURRENCY = 16;
 const empty = () => ({ version: 1, receipts: {}, turns: {}, findings: {}, checkpoints: {}, turnBytes: {} });
 async function readStore() {
@@ -292,17 +287,6 @@ export async function recordProcessAuditFix(raw) {
   });
 }
 
-async function cleanupFixState(app, record) {
-  const head = record?.metadata?.primaryCheckoutBaseline?.head;
-  if (!/^[a-f0-9]{40,64}$/.test(head || '')) return 'unknown';
-  try {
-    await execGit(['cat-file', '-e', `${KNOWN_CLEANUP_FIX}^{commit}`], app.repoPath, { maxBuffer: 1024 });
-    await execGit(['cat-file', '-e', `${head}^{commit}`], app.repoPath, { maxBuffer: 1024 });
-    const probe = await execGit(['merge-base', '--is-ancestor', KNOWN_CLEANUP_FIX, head], app.repoPath, { ignoreExitCode: true, maxBuffer: 1024 });
-    return probe.exitCode === 0 ? 'post-fix-observation' : probe.exitCode === 1 ? 'fix-not-present-at-run' : 'unknown';
-  } catch { return 'unknown'; }
-}
-
 async function verifiedAnchors(app, anchors = []) {
   if (!anchors.length || anchors.some(path => path.split('/').some(part => !part || part === '.' || part === '..') || /(?:^|\/)(?:data|node_modules|\.env)(?:\/|$)/.test(path))) throw new Error('Verified repository code anchors are required');
   const result = await execGit(['ls-files', '-z', '--', ...anchors], app.repoPath, { maxBuffer: 8192 });
@@ -347,25 +331,11 @@ export async function recordProcessAuditOutcome(raw, context = {}) {
           const { listAppIssues } = await import('../appIssues.js');
           const listed = await listAppIssues(app);
           if (listed.transient) throw new Error('Tracker unreadable; nothing filed');
-          // The audited checkout can be on either side of the agent directory move.
-          const cleanupState = args.template === 'recovery-loop' && isUpstreamFullName(app.fullName)
-            && anchors.some(path => /^server\/services\/(?:agent\/)?agentRepoStateVerification\.js$/.test(path))
-            ? await cleanupFixState(app, await getAgentRecord(receipt.agentId)) : null;
-          if (cleanupState === 'unknown') {
-            receipt.outcome = 'insufficient-evidence'; receipt.reviewedAt = new Date().toISOString();
-            if (recurredFix) recurredFix.recurrences = (recurredFix.recurrences || 0) + 1;
-            await atomicWrite(STORE, store);
-            return { ok: true, outcome: receipt.outcome, reason: 'Known cleanup fix exists; run revision is not comparable' };
-          }
           const rendered = renderProcessAuditFinding(args.template, anchors, fingerprint);
           const existing = listed.issues.find(item => item.body?.includes(`process-audit:${fingerprint}`)
             || (anchors.some(path => item.body?.includes(path)) && item.title.toLowerCase().includes(args.template.split('-')[0])));
           if (existing) { issue = { number: existing.number, url: existing.url }; outcome = 'known-issue'; }
-          else if (cleanupState === 'fix-not-present-at-run') {
-            // This concrete cleanup mechanism already shipped. Leave other mechanisms for distinct anchors/evidence.
-            issue = { url: 'https://github.com/atomantic/PortOS/pull/7817', fixRevision: KNOWN_CLEANUP_FIX };
-            outcome = 'known-issue';
-          } else {
+          else {
             // Grants are rechecked after the tracker read so a revocation mid-flight never leaves a stranded pending marker.
             await authorize(args.appId); await authorize(args.targetAppId || args.appId);
             store.findings[fingerprint] = { status: 'pending', template: args.template, anchors, receiptId: receipt.id };
@@ -375,7 +345,7 @@ export async function recordProcessAuditOutcome(raw, context = {}) {
             if (!filed.ok) { store.findings[fingerprint].status = 'ambiguous'; await atomicWrite(STORE, store); return filed; }
             issue = { number: filed.number, url: filed.url }; outcome = filed.duplicate ? 'known-issue' : 'filed';
           }
-          store.findings[fingerprint] = { ...(issue?.fixRevision ? { fix: { revision: issue.fixRevision, recurrences: 0, cleanObservations: 0, status: 'known-delivered-fix' } } : {}), template: args.template, anchors, targetAppId: app.id, sourceAppId: args.appId, workflowKey: receipt.workflowKey, status: 'tracked', issue, receiptId: receipt.id };
+          store.findings[fingerprint] = { template: args.template, anchors, targetAppId: app.id, sourceAppId: args.appId, workflowKey: receipt.workflowKey, status: 'tracked', issue, receiptId: receipt.id };
         }
       }
     }
@@ -396,7 +366,7 @@ export async function recordProcessAuditOutcome(raw, context = {}) {
   });
 }
 
-function buildPendingSummary(appId, app, store, page, reviewedAgentIds) {
+function buildPendingSummary(appId, store, page, reviewedAgentIds) {
   return {
     appId,
     pending: page.records.filter(record => !reviewedAgentIds.has(record.id)).length,
@@ -409,9 +379,6 @@ function buildPendingSummary(appId, app, store, page, reviewedAgentIds) {
     fixes: Object.values(store.findings)
       .filter(finding => finding.sourceAppId === appId && finding.fix)
       .map(finding => ({ revision: finding.fix.revision, cleanObservations: finding.fix.cleanObservations, recurrences: finding.fix.recurrences })),
-    knownCleanupFix: isUpstreamFullName(app.fullName)
-      ? { revision: KNOWN_CLEANUP_FIX, url: 'https://github.com/atomantic/PortOS/pull/7817', recurrence: 'unknown-until-comparable-post-fix-evidence' }
-      : null,
   };
 }
 
@@ -443,11 +410,11 @@ async function persistScanCursors(updates) {
 
 /** Compact local context hook. Does not consume a job reservation or call providers. */
 export async function readPendingProcessAudit(appId) {
-  const { app, root } = await authorize(appId);
+  const { root } = await authorize(appId);
   const store = await readStore();
   const previousCursor = store.checkpoints[appId]?.scanCursor || '';
   const page = await candidates(appId, previousCursor, { root });
-  const summary = buildPendingSummary(appId, app, store, page, collectReviewedAgentIds(store.receipts));
+  const summary = buildPendingSummary(appId, store, page, collectReviewedAgentIds(store.receipts));
   const update = scanUpdate(store.checkpoints[appId], page, summary.pending);
   if (update) await persistScanCursors(new Map([[appId, update]]));
   return summary;
@@ -494,20 +461,19 @@ export async function readProcessAuditSummary({ appIds = [] } = {}) {
   const cursorUpdates = new Map();
   const sources = [];
   for (const appId of targetAppIds) {
-    const app = authorizedApps.get(appId);
-    if (!app) {
+    if (!authorizedApps.has(appId)) {
       sources.push(unavailable(appId));
       continue;
     }
     try {
       const previousCursor = store.checkpoints[appId]?.scanCursor || '';
       const page = await candidates(appId, previousCursor, sweep);
-      const summary = buildPendingSummary(appId, app, store, page, reviewedAgentIds);
+      const summary = buildPendingSummary(appId, store, page, reviewedAgentIds);
       const update = scanUpdate(store.checkpoints[appId], page, summary.pending);
       if (update) cursorUpdates.set(appId, update);
       sources.push({ appId, state: 'available', observedAt: new Date().toISOString(), pending: summary.pending,
         partial: summary.truncated, missingMetadata: summary.missingMetadata, unattributedJobs: summary.unattributedJobs, windowDays: LIMITS.windowDays,
-        metrics: summary.metrics, fixes: summary.fixes, knownCleanupFix: summary.knownCleanupFix });
+        metrics: summary.metrics, fixes: summary.fixes });
     } catch {
       sources.push(unavailable(appId));
     }

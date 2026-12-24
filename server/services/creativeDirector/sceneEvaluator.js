@@ -32,7 +32,7 @@ import { safeUnder } from '../../lib/ffmpeg.js';
 import { LOCAL_VISION_BACKENDS } from '../../lib/localLlmCapabilityBackends.js';
 import { extractJson } from '../../lib/jsonExtract.js';
 import { runPromptThroughProvider, assertVisionRunUsedImages } from '../promptRunner.js';
-import { buildEvaluateVisionPrompt, CD_MAX_SCENE_RETRIES } from '../creativeDirectorPrompts.js';
+import { buildEvaluateVisionPrompt } from '../creativeDirectorPrompts.js';
 import { getSettings } from '../settings.js';
 import { getProviderById } from '../provider/providers.js';
 import { resolvePickedProvider } from '../provider/pickedProvider.js';
@@ -40,6 +40,8 @@ import { listVisionModels } from '../localLlm.js';
 import { addItem } from '../mediaCollections.js';
 import { updateScene, updateProject, recordRun, updateRun, getProject } from './local.js';
 import { resolveStagePin } from './projectsLogic.js';
+import { decideSceneRetry } from './sceneRetryPolicy.js';
+import { holdScene, nextRenderBackend } from './sceneHolds.js';
 import { enqueueEvaluateTask } from './agentBridge.js';
 import { logFailureWithStack } from '../../lib/failureLogging.js';
 
@@ -261,6 +263,8 @@ const loadAdvance = () => import('./completionHook.js').then((m) => m.advanceAft
  *   - miss, retries left  → status 'pending' + refined prompt + retryCount++
  *                           (+ optional imageStrength), then advance (re-render).
  *   - miss, exhausted     → status 'failed', then advance.
+ *   - miss, billed backend → the clip is kept and the scene waits for the user
+ *                           (sceneRetryPolicy.js), then advance to other scenes.
  *
  * `score`/`imageStrength` are already validated to [0,1]-or-undefined by
  * `verdictSchema`, so no re-clamping is needed here.
@@ -276,8 +280,6 @@ export async function applySceneVerdict(project, scene, verdict, llm = null, run
     notes: verdict.notes || '',
     sampledAt: new Date().toISOString(),
   };
-  const retryCount = scene.retryCount || 0;
-
   // Close the in-flight evaluate run (or record a fresh completed one) so the
   // Runs tab shows a local-model evaluation instead of a silent gap.
   const runPatch = {
@@ -320,12 +322,23 @@ export async function applySceneVerdict(project, scene, verdict, llm = null, run
     return advance();
   }
 
-  if (retryCount < (project.workspace === 'video' ? project.videoExecution?.limits?.maxRetries ?? 0 : CD_MAX_SCENE_RETRIES)) {
-    const patch = { status: 'pending', retryCount: retryCount + 1, evaluation };
+  const decision = decideSceneRetry({
+    project, scene, cause: 'clip-rejected',
+    backend: project.workspace === 'video' ? null : await nextRenderBackend(project),
+  });
+  if (decision.action === 'hold') {
+    await holdScene(project, scene, {
+      ...decision, jobId: scene.renderedJobId || null, evaluation,
+      refinedPrompt: verdict.refinedPrompt, imageStrength: verdict.imageStrength,
+    });
+    return advance();
+  }
+  if (decision.action === 'retry') {
+    const patch = { status: 'pending', retryCount: decision.nextRetry, evaluation };
     if (verdict.refinedPrompt && verdict.refinedPrompt.trim()) patch.prompt = verdict.refinedPrompt.trim();
     if (verdict.imageStrength !== undefined) patch.imageStrength = verdict.imageStrength;
     await updateScene(project.id, scene.sceneId, { ...patch, ...(project.workspace === 'video' ? { expectedWorkRevision: scene.workRevision || 0 } : {}) });
-    console.log(`🔁 CD scene ${scene.sceneId} rejected by vision — retry ${patch.retryCount}/${CD_MAX_SCENE_RETRIES}`);
+    console.log(`🔁 CD scene ${scene.sceneId} rejected by vision — retry ${patch.retryCount}/${decision.limit}`);
     return advance();
   }
 

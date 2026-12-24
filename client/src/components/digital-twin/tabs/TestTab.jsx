@@ -7,24 +7,17 @@ import {Play,
   ChevronDown,
   ChevronRight,
   History,
-  Wand2,
-  ThumbsUp,
-  ThumbsDown,
-  Minus,
-  TrendingUp} from '../../icons';
+  Wand2} from '../../icons';
 import BrailleSpinner from '../../BrailleSpinner';
 import {
   getDigitalTwinTests,
   getDigitalTwinTestHistory,
   getDigitalTwinPersonas,
-  getBehavioralFeedbackStats,
-  submitBehavioralFeedback,
   runDigitalTwinTests,
   runDigitalTwinMultiTests,
   generateDigitalTwinTests,
 } from '../../../services/apiDigitalTwin.js';
 import toast from '../../ui/Toast';
-import { useSocketResource } from '../../../hooks/useSocketResource';
 import { subscribeSocketEvent } from '../../../hooks/useSocketEvent';
 import { uuidv4 } from '../../../lib/uuid';
 
@@ -32,7 +25,6 @@ import ValuesAlignmentPanel from './ValuesAlignmentPanel';
 import AdversarialBoundaryPanel from './AdversarialBoundaryPanel';
 import MultiTurnPanel from './MultiTurnPanel';
 import PersonaBadge from '../PersonaBadge';
-import FeedbackWeightsPanel from '../FeedbackWeightsPanel';
 import ListLoadError from '../../ui/ListLoadError';
 import useListResource from '../../../hooks/useListResource';
 import useProviderList from '../../../hooks/useProviderList';
@@ -47,8 +39,6 @@ const fetchTests = () => getDigitalTwinTests({ silent: true });
 const fetchHistory = () => getDigitalTwinTestHistory(5, { silent: true });
 const fetchPersonas = () => getDigitalTwinPersonas({ silent: true });
 
-const FEEDBACK_EVENTS = ['digital-twin:changed'];
-const FEEDBACK_LABELS = { sounds_like_me: 'Sounds like me', not_quite: 'Not quite', doesnt_sound_like_me: 'Not me' };
 
 export default function TestTab({ onRefresh }) {
   const providerGroupIdPrefix = useId();
@@ -96,9 +86,6 @@ export default function TestTab({ onRefresh }) {
   const [showGenerated, setShowGenerated] = useState(false);
   const [generatedContext, setGeneratedContext] = useState(null);
 
-  // Behavioral feedback
-  const [feedbackGiven, setFeedbackGiven] = useState({}); // key: `${providerId}:${model}:${testId}` → validation
-
   // Default: select all tests once the suite is read.
   useEffect(() => {
     if (testsResource.state === 'ready') setSelectedTests(testsResource.items.map(t => t.testId));
@@ -112,11 +99,6 @@ export default function TestTab({ onRefresh }) {
     if (personasResource.state !== 'ready') return;
     setSelectedPersonaId(prev => (personasResource.items.some(p => p.id === prev) ? prev : ''));
   }, [personasResource.state, personasResource.items]);
-
-  const { data: feedbackStats, updateData: setFeedbackStats } = useSocketResource(
-    () => getBehavioralFeedbackStats({ silent: true }),
-    { events: FEEDBACK_EVENTS }
-  );
 
   // Merge each provider/model result into the visible set as the server reports
   // it, instead of waiting for the slowest model's HTTP response. Frames are
@@ -141,28 +123,6 @@ export default function TestTab({ onRefresh }) {
       activeBatchRef.current = null;
     };
   }, []);
-
-  const submitFeedback = async (providerId, model, testId, testName, response, validation, documentsUsed) => {
-    const key = `${providerId}:${model}:${testId}`;
-    setFeedbackGiven(prev => ({ ...prev, [key]: validation }));
-
-    await submitBehavioralFeedback({
-      contentType: 'test_response',
-      validation,
-      contentSnippet: response?.slice(0, 2000),
-      context: `Test: ${testName} | Model: ${model}`,
-      providerId,
-      model,
-      documentsUsed
-    }, { silent: true }).catch(() => {
-      toast.error('Failed to save feedback');
-      setFeedbackGiven(prev => { const next = { ...prev }; delete next[key]; return next; });
-    });
-
-    // Refresh stats
-    const fbStats = await getBehavioralFeedbackStats({ silent: true }).catch(() => null);
-    if (fbStats) setFeedbackStats(fbStats);
-  };
 
   const toggleProvider = (providerId, model) => {
     const key = `${providerId}:${model}`;
@@ -625,9 +585,6 @@ export default function TestTab({ onRefresh }) {
                             const testResult = r.results?.find(tr => tr.testId === test.testId);
                             if (!testResult) return null;
 
-                            const fbKey = `${r.providerId}:${r.model}:${test.testId}`;
-                            const currentFeedback = feedbackGiven[fbKey];
-
                             return (
                               <div key={`${r.providerId}-${r.model}-response`}>
                                 <h3 className="text-sm font-medium text-gray-400 mb-1 flex items-center gap-2">
@@ -641,58 +598,6 @@ export default function TestTab({ onRefresh }) {
                                       Reasoning: {testResult.reasoning}
                                     </p>
                                   )}
-
-                                  {/* Behavioral Feedback */}
-                                  <div className="mt-3 pt-3 border-t border-port-border">
-                                    <p className="text-xs text-gray-500 mb-2">Does this response sound like you?</p>
-                                    <div role="group" aria-label="Does this response sound like you?" className="flex flex-wrap items-center gap-2">
-                                      <button
-                                        type="button"
-                                        aria-pressed={currentFeedback === 'sounds_like_me'}
-                                        onClick={() => submitFeedback(r.providerId, r.model, test.testId, test.testName, testResult.response, 'sounds_like_me', r.documentsUsed)}
-                                        disabled={!!currentFeedback}
-                                        className={`flex items-center gap-1.5 px-3 py-1.5 min-h-[36px] pointer-coarse:min-h-11 rounded-lg text-xs transition-colors ${
-                                          currentFeedback === 'sounds_like_me'
-                                            ? 'bg-port-success/20 text-port-success border border-port-success/30'
-                                            : 'text-gray-400 border border-port-border hover:text-port-success hover:border-port-success/30 disabled:opacity-30'
-                                        }`}
-                                      >
-                                        <ThumbsUp size={14} />
-                                        Sounds like me
-                                      </button>
-                                      <button
-                                        type="button"
-                                        aria-pressed={currentFeedback === 'not_quite'}
-                                        onClick={() => submitFeedback(r.providerId, r.model, test.testId, test.testName, testResult.response, 'not_quite', r.documentsUsed)}
-                                        disabled={!!currentFeedback}
-                                        className={`flex items-center gap-1.5 px-3 py-1.5 min-h-[36px] pointer-coarse:min-h-11 rounded-lg text-xs transition-colors ${
-                                          currentFeedback === 'not_quite'
-                                            ? 'bg-port-warning/20 text-port-warning border border-port-warning/30'
-                                            : 'text-gray-400 border border-port-border hover:text-port-warning hover:border-port-warning/30 disabled:opacity-30'
-                                        }`}
-                                      >
-                                        <Minus size={14} />
-                                        Not quite
-                                      </button>
-                                      <button
-                                        type="button"
-                                        aria-pressed={currentFeedback === 'doesnt_sound_like_me'}
-                                        onClick={() => submitFeedback(r.providerId, r.model, test.testId, test.testName, testResult.response, 'doesnt_sound_like_me', r.documentsUsed)}
-                                        disabled={!!currentFeedback}
-                                        className={`flex items-center gap-1.5 px-3 py-1.5 min-h-[36px] pointer-coarse:min-h-11 rounded-lg text-xs transition-colors ${
-                                          currentFeedback === 'doesnt_sound_like_me'
-                                            ? 'bg-port-error/20 text-port-error border border-port-error/30'
-                                            : 'text-gray-400 border border-port-border hover:text-port-error hover:border-port-error/30 disabled:opacity-30'
-                                        }`}
-                                      >
-                                        <ThumbsDown size={14} />
-                                        Not me
-                                      </button>
-                                    </div>
-                                    <p role="status" className="sr-only">
-                                      {currentFeedback ? `Feedback saved: ${FEEDBACK_LABELS[currentFeedback]}` : ''}
-                                    </p>
-                                  </div>
                                 </div>
                               </div>
                             );
@@ -772,60 +677,6 @@ export default function TestTab({ onRefresh }) {
               </div>
             ))}
           </div>
-        </div>
-      )}
-
-      {/* Behavioral Feedback Stats */}
-      {feedbackStats && feedbackStats.totalFeedback > 0 && (
-        <div className="bg-port-card rounded-lg border border-port-border p-4">
-          <h2 className="font-semibold text-white mb-4 flex items-center gap-2">
-            <TrendingUp size={18} className="text-port-accent-2" />
-            Identity Validation
-          </h2>
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-4">
-            <div className="p-3 bg-port-bg rounded-lg text-center">
-              <div className="text-2xl font-bold text-white">{feedbackStats.totalFeedback}</div>
-              <div className="text-xs text-gray-500">Total Ratings</div>
-            </div>
-            <div className="p-3 bg-port-bg rounded-lg text-center">
-              <div className={`text-2xl font-bold ${
-                feedbackStats.validationRate >= 0.7 ? 'text-port-success' :
-                feedbackStats.validationRate >= 0.4 ? 'text-port-warning' : 'text-port-error'
-              }`}>
-                {feedbackStats.validationRate != null ? `${Math.round(feedbackStats.validationRate * 100)}%` : '—'}
-              </div>
-              <div className="text-xs text-gray-500">Validation Rate</div>
-            </div>
-            <div className="p-3 bg-port-bg rounded-lg text-center">
-              <div className="text-2xl font-bold text-port-success">
-                {feedbackStats.byValidation?.sounds_like_me || 0}
-              </div>
-              <div className="text-xs text-gray-500">Sounds Like Me</div>
-            </div>
-            <div className="p-3 bg-port-bg rounded-lg text-center">
-              <div className="text-2xl font-bold text-port-error">
-                {feedbackStats.byValidation?.doesnt_sound_like_me || 0}
-              </div>
-              <div className="text-xs text-gray-500">Not Me</div>
-            </div>
-          </div>
-
-          {feedbackStats.recentTrend && feedbackStats.recentTrend.direction !== 'insufficient_data' && (
-            <div className={`p-3 rounded-lg text-sm ${
-              feedbackStats.recentTrend.direction === 'improving' ? 'bg-port-success/10 text-port-success' :
-              feedbackStats.recentTrend.direction === 'declining' ? 'bg-port-error/10 text-port-error' :
-              'bg-port-bg text-gray-400'
-            }`}>
-              {feedbackStats.recentTrend.direction === 'improving'
-                ? `More recent responses were rated "Sounds like me": ${feedbackStats.recentTrend.previousRate}% → ${feedbackStats.recentTrend.recentRate}% (+${feedbackStats.recentTrend.delta}%)`
-                : feedbackStats.recentTrend.direction === 'declining'
-                ? `Fewer recent responses were rated "Sounds like me": ${feedbackStats.recentTrend.previousRate}% → ${feedbackStats.recentTrend.recentRate}% (${feedbackStats.recentTrend.delta}%)`
-                : `About the same share of recent responses were rated "Sounds like me": ${feedbackStats.recentTrend.recentRate}%`
-              }
-            </div>
-          )}
-
-          <FeedbackWeightsPanel />
         </div>
       )}
 

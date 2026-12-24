@@ -31,10 +31,10 @@ const needsCompletionCheck = ({ renderHistoryId, renderDependencies, composition
 export async function listProjectCardHeaders({ completion = false, archive = false } = {}) {
   return (await store.loadStoredProjects()).filter(project => !project.deleted)
     .map(project => {
-      const { id, name, createdAt, updatedAt, status, completion: mark, renderHistoryId } = project;
+      const { id, name, createdAt, updatedAt, status, completion: mark, renderHistoryId, rootProjectId } = project;
       return { id, name, createdAt, updatedAt, status,
         ...(archive ? { libraryArchived: project.libraryArchived === true } : {}),
-        ...(completion ? { completion: mark, renderHistoryId, needsCompletionCheck: needsCompletionCheck(project) } : {}),
+        ...(completion ? { completion: mark, renderHistoryId, rootProjectId, needsCompletionCheck: needsCompletionCheck(project) } : {}),
       };
     });
 }
@@ -53,6 +53,8 @@ export async function listProjectFields(name) {
   const { pick } = projectionFor(name);
   return (await store.loadStoredProjects()).filter(project => !project.deleted).map(pick);
 }
+
+export const refreshProjectFields = (name) => listProjectFields(name);
 
 export async function getProjectSummariesByIds(ids, options) {
   const projects = await store.getProjectSummariesByIds(ids, options);

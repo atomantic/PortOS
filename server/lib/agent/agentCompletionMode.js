@@ -10,9 +10,8 @@
 /**
  * Does PortOS land this run's branch ITSELF? True under worktree-without-PR (`useWorktree: true`, `openPR: false`):
  * `agentWorktreeCleanup.js` merges the worktree branch into the source checkout and deletes it, so a push has no
- * consumer and the pushed copy would be an orphan that `agentRepoStateVerification.js` reports as an undeleted remote
- * branch and hands to a recovery agent. Under this posture the contract is commit-only on every path that can type
- * slashdo. Other worktree contracts (discard, claim flow, PR follow-up, no-code) are decided BEFORE this question;
+ * consumer and the pushed copy would be an orphan that branch reconcile has to delete. Under this posture the contract
+ * is commit-only on every path that can type slashdo. Other worktree contracts (discard, claim flow, PR follow-up, no-code) are decided BEFORE this question;
  * callers apply their precedence first, as `buildCompletionGuidelineBullet` does.
  *
  * @param {object} params

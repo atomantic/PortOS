@@ -21,7 +21,7 @@
  * is the prop bag `StoragePanel` / `ModelsPanel` / `CleanupControl` expect.
  */
 import { useCallback, useMemo, useRef, useState } from 'react';
-import { purgeDataCategory, runSystemResourceReport } from '../services/apiSystem.js';
+import { purgeDataCategory, recoverSpace, runSystemResourceReport } from '../services/apiSystem.js';
 import { deleteCachedModel, deleteModelStoreItem, deleteLora, pruneModelStoreSource } from '../services/apiImageVideo.js';
 import { deleteLocalLlmModel } from '../services/apiLocalLlm.js';
 import toast from '../components/ui/Toast';
@@ -30,7 +30,15 @@ import { useConfirmDelete } from './useConfirmDelete.js';
 // Maps a candidate's server-issued action to the delete call that honors it.
 // Returning null for an unknown type is deliberate: a newer server may describe
 // an action this client cannot perform, and refusing beats guessing.
-const removeForAction = (action) => {
+export const removeForAction = (action) => {
+  if (action.type === 'space-recovery') {
+    return recoverSpace([action.id], { silent: true }).then(({ recovery }) => {
+      const [result] = recovery.results;
+      // The server answers 200 for an item it declined, such as a cache in use.
+      if (result.status !== 'cleared') throw new Error(`${result.label}: ${result.reason}`);
+      return result;
+    });
+  }
   if (action.type === 'data-category') return purgeDataCategory(action.key, {}, { silent: true });
   if (action.type === 'hf-model') return deleteCachedModel(action.dirName, { silent: true });
   if (action.type === 'model-store') return deleteModelStoreItem(action.backend, action.key, { silent: true });

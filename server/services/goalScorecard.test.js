@@ -69,7 +69,6 @@ import {
   saveRuleOverrides,
   getEffectiveRules,
   getScorecard,
-  withLiveRestore,
 } from './goalScorecard.js';
 
 afterAll(() => { if (tempRoot) rmSync(tempRoot, { recursive: true, force: true }); });
@@ -518,12 +517,10 @@ describe('computeWeeklyScorecard week-start setting', () => {
   });
 });
 
-describe('goalScorecard write serialization, stale-snapshot guard and live-restore fence (#24308)', () => {
+describe('goalScorecard write serialization and stale-snapshot guard (#24308)', () => {
   const INSIGHTS = () => join(getTempRoot(), 'insights');
   const TWIN = () => join(getTempRoot(), 'digital-twin');
   const scorecardFile = () => join(INSIGHTS(), 'goal-scorecard.json');
-  const rulesFile = () => join(INSIGHTS(), 'goal-scorecard-rules.json');
-  const settingsFile = () => join(INSIGHTS(), 'goal-scorecard-settings.json');
   const goalsFile = () => join(TWIN(), 'goals.json');
 
   beforeEach(() => {
@@ -659,66 +656,5 @@ describe('goalScorecard write serialization, stale-snapshot guard and live-resto
     expect(first).toEqual({ g1: { keywords: ['first'] } });
     expect(second).toEqual({ g1: { keywords: ['second'] } });
     expect(await getRuleOverrides()).toEqual({ g1: { keywords: ['second'] } });
-  });
-
-  it('withLiveRestore holds scorecard, rules, and settings writes until the restore settles', async () => {
-    const currentWeek = isoWeekStart(todayInTimezone('UTC'), 1);
-    const inWeekTs = `${currentWeek}T12:00:00.000Z`;
-    writeFileSync(scorecardFile(), JSON.stringify({
-      weekStart: currentWeek,
-      totals: { alignedSeconds: 1800, unalignedSeconds: 0, totalSeconds: 1800, alignedHours: 0.5, unalignedHours: 0, alignedShare: 1, eventCount: 1 },
-      goals: [],
-      trend: [],
-      narrative: null,
-      narrativeGeneratedAt: null,
-    }));
-    writeFileSync(rulesFile(), JSON.stringify({ g1: { keywords: ['before'] } }));
-    writeFileSync(settingsFile(), JSON.stringify({ enabled: false, weekStartsOn: 1 }));
-
-    const entered = Promise.withResolvers();
-    const release = Promise.withResolvers();
-    const restoring = withLiveRestore(async () => {
-      entered.resolve();
-      await release.promise;
-      writeFileSync(scorecardFile(), JSON.stringify({
-        weekStart: currentWeek,
-        totals: { alignedSeconds: 7200, unalignedSeconds: 0, totalSeconds: 7200, alignedHours: 2, unalignedHours: 0, alignedShare: 1, eventCount: 3 },
-        goals: [],
-        trend: [],
-        narrative: null,
-        narrativeGeneratedAt: null,
-      }));
-      writeFileSync(rulesFile(), JSON.stringify({ g1: { keywords: ['restored'] } }));
-      writeFileSync(settingsFile(), JSON.stringify({ enabled: true, provider: 'restored-provider', weekStartsOn: 7 }));
-    });
-    await entered.promise;
-
-    // Issue concurrent writes while the restore fence is held.
-    stub.events = [ev({ kind: 'calendar.event', durationS: 3600, title: 'focus', happenedAt: inWeekTs })];
-    const savingRules = saveRuleOverrides({ g1: { keywords: ['queued'] } });
-    const patchingSettings = updateSettings({ feedBrainDigest: true });
-    const narrativeWrite = refreshScorecardNarrative();
-
-    await new Promise((resolve) => setImmediate(resolve));
-    // None of the queued writes may have overwritten the pre-restore files while the fence is held.
-    expect(JSON.parse(readFileSync(rulesFile(), 'utf8'))).toEqual({ g1: { keywords: ['before'] } });
-    expect(JSON.parse(readFileSync(settingsFile(), 'utf8')).enabled).toBe(false);
-    expect(JSON.parse(readFileSync(scorecardFile(), 'utf8')).narrative).toBeNull();
-
-    release.resolve();
-    const [, , updatedSettings, updatedNarrative] = await Promise.all([
-      restoring,
-      savingRules,
-      patchingSettings,
-      narrativeWrite,
-    ]);
-
-    expect(await getRuleOverrides()).toEqual({ g1: { keywords: ['queued'] } });
-    // Settings PATCH merged onto the restored settings file, preserving restored provider/weekStartsOn.
-    expect(updatedSettings).toMatchObject({ enabled: true, provider: 'restored-provider', weekStartsOn: 7, feedBrainDigest: true });
-    // Narrative commit re-read the restored 2h scorecard instead of the pre-restore 0.5h copy.
-    expect(updatedNarrative.available).toBe(true);
-    expect(updatedNarrative.totals.alignedSeconds).toBe(7200);
-    expect(updatedNarrative.narrative).toBe('Fresh narrative.');
   });
 });

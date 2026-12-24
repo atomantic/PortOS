@@ -1,11 +1,14 @@
 /**
- * The actions an actionable insight offers — approve a task, unblock a task, queue branch-reconcile for one app — with their in-flight state.
+ * The actions an actionable insight offers — approve or unblock a task, queue branch-reconcile for one app, recover disk space — with their in-flight state.
  *
  * Shared by the Tasks tab banner and the dashboard's Decisions panel so both surfaces approve, unblock and reconcile through one path and report the same toasts.
  */
 import { useState } from 'react';
 import toast from '../ui/Toast';
 import { approveCosTask, triggerCosOnDemandTask, updateCosTask } from '../../services/apiAgents.js';
+import { recoverSpace } from '../../services/apiSystem.js';
+import { formatBytes } from '../../lib/formatters';
+import { reportRecovery } from '../../lib/spaceRecoverySummary.js';
 
 export default function useInsightActions({ onTaskUnblocked, onRefresh } = {}) {
   // Per-task for the same reason as reconcileState below: a second approval
@@ -17,6 +20,7 @@ export default function useInsightActions({ onTaskUnblocked, onRefresh } = {}) {
   // single in-flight id would clear the first app's finish over a second app's
   // still-pending request and re-enable its button mid-flight.
   const [reconcileState, setReconcileState] = useState({});
+  const [recovering, setRecovering] = useState(false);
 
   // The insight only clears once branch-reconcile has actually RUN, so the card
   // outlives the request — the button has to say it already went out, or the
@@ -26,6 +30,24 @@ export default function useInsightActions({ onTaskUnblocked, onRefresh } = {}) {
       : reconcileState[app.appId] === 'queued' ? { label: 'Queued', disabled: true }
         : { label: 'Run Now', disabled: false }
   );
+
+  const recoverButton = ({ estimatedBytes }) => (
+    recovering ? { label: 'Recovering…', disabled: true }
+      : { label: estimatedBytes > 0 ? `Recover ${formatBytes(estimatedBytes)}` : 'Clear caches', disabled: false }
+  );
+
+  const runRecovery = async ({ ids }) => {
+    if (recovering) return;
+    setRecovering(true);
+    const result = await recoverSpace(ids, { silent: true }).catch(err => {
+      toast.error(err.message);
+      return null;
+    });
+    setRecovering(false);
+    if (!result) return;
+    reportRecovery(result.recovery);
+    onRefresh?.();
+  };
 
   const approveTask = async (task) => {
     setApproving(prev => ({ ...prev, [task.id]: true }));
@@ -69,5 +91,5 @@ export default function useInsightActions({ onTaskUnblocked, onRefresh } = {}) {
     onRefresh?.();
   };
 
-  return { isApproving, reconcileButton, approveTask, runReconcile, unblockTask };
+  return { isApproving, reconcileButton, recoverButton, approveTask, runReconcile, runRecovery, unblockTask };
 }

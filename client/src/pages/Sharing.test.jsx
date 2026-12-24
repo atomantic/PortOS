@@ -16,6 +16,8 @@ vi.mock('../services/apiSharing.js', () => ({
   promoteShareInboxItem: vi.fn(),
   dismissShareInboxItem: vi.fn(),
   listShareActivity: vi.fn(),
+  checkShareBucketLocations: vi.fn(),
+  replaceShareBucketLocations: vi.fn(),
 }));
 vi.mock('../services/apiSystem.js', () => ({
   getSettings: vi.fn(),
@@ -31,7 +33,7 @@ vi.mock('../services/apiSyncReview.js', () => ({
 import Sharing, { SECTIONS, isLiveSubscription, Inboxlist } from './Sharing';
 import { expectPageNavTabs } from '../test/pageNavTabAssertions.js';
 import { expectNoDanglingAriaRefs } from '../test/ariaRefAssertions.js';
-import { deleteShareBucket, getShareBucket, listShareBuckets, listShareInbox, listShareActivity, retryShareBucketWatch } from '../services/apiSharing.js';
+import { checkShareBucketLocations, deleteShareBucket, getShareBucket, listShareBuckets, listShareInbox, listShareActivity, replaceShareBucketLocations, retryShareBucketWatch } from '../services/apiSharing.js';
 import socket from '../services/socket';
 import { getSettings } from '../services/apiSystem.js';
 import { listUniverseDuplicates, listSeriesDuplicates, listConflicts } from '../services/apiSyncReview.js';
@@ -99,6 +101,25 @@ describe('Sharing bucket detail tab (URL-derived)', () => {
     render(<RouterProvider router={router} />);
     return router;
   };
+
+  it('names shared files that still say where they were taken, and replaces them on request', async () => {
+    checkShareBucketLocations.mockResolvedValue({ checked: 3, located: ['walk.mov', 'beach.jpg'], kept: [], unchecked: [] });
+    replaceShareBucketLocations.mockResolvedValue({ checked: 3, replaced: ['walk.mov'], located: [], kept: ['beach.jpg'], unchecked: [] });
+    renderAt(['/sharing/buckets/b1?tab=settings']);
+    const check = await screen.findByRole('button', { name: 'Check for filming locations' });
+    expect(checkShareBucketLocations).not.toHaveBeenCalled();
+    fireEvent.click(check);
+    expect(await screen.findByText('2 files can still name the place:')).toBeInTheDocument();
+    expect(screen.getByText('walk.mov')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Replace with clean copies' }));
+    expect(await screen.findByText(/^Replaced 1 file with a clean copy/)).toBeInTheDocument();
+    expect(screen.getByText(/another PortOS computer uses the same file/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Replace with clean copies' })).not.toBeInTheDocument();
+    checkShareBucketLocations.mockRejectedValue(new Error('Bucket path does not exist or is unreadable: /tmp/b1'));
+    fireEvent.click(check);
+    expect(await screen.findByText(/does not exist or is unreadable/)).toBeInTheDocument();
+    expect(screen.queryByText(/^Replaced/)).not.toBeInTheDocument();
+  });
 
   const failedWatch = {
     status: 'failed', code: 'UNREADABLE_JSON_FILE',

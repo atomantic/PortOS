@@ -23,6 +23,7 @@ import PageHeader from '../components/PageHeader';
 import EmptyState from '../components/EmptyState';
 import PageSkeleton from '../components/ui/PageSkeleton';
 import RouteTabsHeader from '../components/ui/RouteTabsHeader';
+import TabbedSectionOutlet from '../components/TabbedSectionOutlet';
 import toast from '../components/ui/Toast';
 import {
   listCatalogIngredients,
@@ -696,6 +697,7 @@ export default function Catalog() {
         <RouteTabsHeader tabs={CATALOG_NAV_TABS} activeTab="catalog" ariaLabel="Catalog sections" />
       </div>
       <div className="flex-1 min-h-0 overflow-auto p-4">
+      <TabbedSectionOutlet label="Catalog" resetKey="catalog">
       {/* Search sits directly under the header so the primary way to find an
           ingredient stays above the fold on a phone, ahead of the filters. */}
       <SearchField label="Search catalog" value={searchInput} onChange={setSearchInput} placeholder="Search by name, tag, or text…" className="mb-4" />
@@ -713,7 +715,7 @@ export default function Catalog() {
               : 'border-port-border text-gray-300 hover:text-white'
           }`}
         >
-          All <span className="ml-1 text-[10px] opacity-70">{formatCount(totalCount)}</span>
+          All <span className="ml-1 text-[10px]">{formatCount(totalCount)}</span>
         </button>
         {TYPES.map((t) => (
           <button
@@ -726,7 +728,7 @@ export default function Catalog() {
                 : 'border-port-border text-gray-300 hover:text-white'
             }`}
           >
-            {t.label} <span className="ml-1 text-[10px] opacity-70">{formatCount(countForType(t.id))}</span>
+            {t.label} <span className="ml-1 text-[10px]">{formatCount(countForType(t.id))}</span>
           </button>
         ))}
       </div>
@@ -903,6 +905,7 @@ export default function Catalog() {
           ideaReviews={selectedIdeas.length ? { count: selectedIdeas.length, pending: queueingIdeaReviews, onQueue: queueSelectedIdeas } : null}
         />
       )}
+      </TabbedSectionOutlet>
       </div>
     </div>
   );

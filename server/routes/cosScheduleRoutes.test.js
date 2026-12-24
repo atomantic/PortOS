@@ -15,7 +15,7 @@ const { default: scheduleRoutes } = await import('./cosScheduleRoutes.js');
 
 const recordUserAction = vi.hoisted(() => vi.fn(async () => ({ id: 'evt' })));
 vi.mock('../services/userActions.js', () => ({ recordUserAction }));
-const maintenance = vi.hoisted(() => ({ updateMaintenanceStep: vi.fn(), listMaintenanceRuns: vi.fn(), startMaintenanceRun: vi.fn(), stopMaintenanceRun: vi.fn(), resumeMaintenanceRun: vi.fn() }));
+const maintenance = vi.hoisted(() => ({ listMaintenanceRuns: vi.fn(), startMaintenanceRun: vi.fn(), stopMaintenanceRun: vi.fn() }));
 vi.mock('../services/maintenanceRun.js', () => maintenance);
 const recovery = vi.hoisted(() => ({ retireInventoriedCheckout: vi.fn() }));
 vi.mock('../services/heldCheckoutRecovery.js', () => recovery);
@@ -246,22 +246,6 @@ describe('CoS Schedule Routes', () => {
   });
 
   describe('manual maintenance runs', () => {
-    it('validates stage settings and returns the saved run or not-found', async () => {
-      const url = '/api/cos/schedule/maintenance-runs/maint-1/steps/step-2';
-      const settings = { providerId: 'codex', model: 'example-model', effort: null };
-      maintenance.updateMaintenanceStep.mockResolvedValue({ id: 'maint-1' });
-      expect((await request(app).patch(url).send(settings)).body.run.id).toBe('maint-1');
-      expect(maintenance.updateMaintenanceStep).toHaveBeenCalledWith('maint-1', 'step-2', settings);
-      expect((await request(app).patch(url).send({ ...settings, effort: 'invalid' })).status).toBe(400);
-      expect((await request(app).patch(url).send({ ...settings, completed: {} })).status).toBe(400);
-      const withOptions = { ...settings, executionOptions: { serviceTier: 'fast' } };
-      maintenance.updateMaintenanceStep.mockResolvedValue({ id: 'maint-1' });
-      expect((await request(app).patch(url).send(withOptions)).status).toBe(200);
-      expect(maintenance.updateMaintenanceStep).toHaveBeenLastCalledWith('maint-1', 'step-2', withOptions);
-      expect((await request(app).patch(url).send({ ...settings, executionOptions: { serviceTier: 'warp' } })).status).toBe(400);
-      maintenance.updateMaintenanceStep.mockResolvedValue(null);
-      expect((await request(app).patch(url).send(settings)).status).toBe(404);
-    });
     it('accepts an explicit draft disposition and rejects unknown policies', async () => {
       maintenance.startMaintenanceRun.mockResolvedValue({ run: { id: 'draft-run' } });
       const body = { appId: 'app-1', providerId: 'codex', model: 'gpt-6-astra', effort: 'medium', mode: 'fix', prCompletion: 'draft', taskTypes: ['security'] };
@@ -304,13 +288,13 @@ describe('CoS Schedule Routes', () => {
       expect(response.body).toEqual({ items: runs.slice(4, 504), total: 510, limit: 500, offset: 4 });
     });
 
-    it('lists, stops and resumes runs, and 404s an unknown id', async () => {
+    it('lists and stops runs, and 404s an unknown id', async () => {
       maintenance.listMaintenanceRuns.mockResolvedValue([{ id: 'maint-1' }]);
       expect((await request(app).get('/api/cos/schedule/maintenance-runs')).body).toEqual({ runs: [{ id: 'maint-1' }] });
       maintenance.stopMaintenanceRun.mockResolvedValue({ id: 'maint-1', status: 'stopped' });
       expect((await request(app).post('/api/cos/schedule/maintenance-runs/maint-1/stop')).body.run.status).toBe('stopped');
-      maintenance.resumeMaintenanceRun.mockResolvedValue(null);
-      expect((await request(app).post('/api/cos/schedule/maintenance-runs/maint-1/resume')).status).toBe(404);
+      maintenance.stopMaintenanceRun.mockResolvedValue(null);
+      expect((await request(app).post('/api/cos/schedule/maintenance-runs/missing/stop')).status).toBe(404);
     });
   });
 

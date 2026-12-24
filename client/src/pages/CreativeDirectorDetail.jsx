@@ -29,6 +29,7 @@ import OverviewTab from '../components/creative-director/OverviewTab.jsx';
 import TreatmentTab from '../components/creative-director/TreatmentTab.jsx';
 import VideoArtifactsTab from '../components/creative-director/VideoArtifactsTab.jsx';
 import SegmentsTab from '../components/creative-director/SegmentsTab.jsx';
+import HeldSceneDecision from '../components/creative-director/HeldSceneDecision.jsx';
 import PlanTab from '../components/creative-director/PlanTab.jsx';
 import RunsTab from '../components/creative-director/RunsTab.jsx';
 import ActiveAgentsBanner from '../components/creative-director/ActiveAgentsBanner.jsx';
@@ -219,6 +220,7 @@ function CreativeDirectorProject({ id, basePath }) {
     </div>
   );
 
+  const heldScenes = (project.treatment?.scenes || []).filter((scene) => scene.renderHold).sort((a, b) => a.order - b.order);
   const goTo = (tabId) => navigate(`${basePath}/${id}/${tabId}`);
   const canPauseProduction = !['draft', 'paused', 'failed', 'complete'].includes(project.status);
   const voiceOverDisabledReason = project.workspace === 'video' ? [
@@ -314,6 +316,11 @@ function CreativeDirectorProject({ id, basePath }) {
 
         {project.videoDraft?.composition && activeTab === 'composition' && <VideoCompositionPanel project={project} onUpdated={setProject} />}
         <ActiveAgentsBanner agents={activeAgents} />
+        {project.workspace !== 'video' && activeTab === 'overview' && heldScenes.length > 0 && (
+          <section aria-label="Scenes that need your decision" className="mb-4 max-w-4xl space-y-2">
+            {heldScenes.map((scene) => <HeldSceneDecision key={scene.sceneId} project={project} scene={scene} onProject={setProject} />)}
+          </section>
+        )}
         {project.workspace === 'video' && activeTab === 'overview' && <section className="space-y-4">
           <h2 className="text-lg font-medium">Video production</h2>
           <p className="text-port-text-muted">Start authorizes the saved choices within your limits. Enabled review checkpoints pause for your approval.</p>
@@ -341,7 +348,7 @@ function CreativeDirectorProject({ id, basePath }) {
         )}
         {project.workspace !== 'video' && activeTab === 'treatment' && <TreatmentTab project={project} />}
         {project.workspace === 'video' && activeTab === 'artifacts' && <VideoArtifactsTab project={project} basePath={basePath} />}
-        {activeTab === 'segments' && <SegmentsTab project={project} activeAgents={activeAgents} basePath={basePath} onChange={fetchProject} />}
+        {activeTab === 'segments' && <SegmentsTab project={project} activeAgents={activeAgents} basePath={basePath} onChange={fetchProject} onProject={setProject} />}
         {activeTab === 'runs' && <RunsTab project={project} />}
       </TabPanel>
 

@@ -13,7 +13,8 @@
  * counts that one take.
  *
  * Built on demand and cached until a source table or file changes (a cheap
- * count/updated_at fingerprint), so repeat reads cost one small query.
+ * count/updated_at fingerprint), so repeat reads cost one small query. A Writers
+ * Room draft body write also drops the Film rows: a synced text lands after its row.
  */
 import { join } from 'path';
 import { stat } from 'fs/promises';
@@ -24,6 +25,7 @@ import { PATHS } from '../lib/fileUtils.js';
 import { ServerError } from '../lib/errorHandler.js';
 import { threadRefUrl } from '../lib/threadRefKinds.js';
 import { canonicalIngredientMapping } from './catalogDB/identitySql.js';
+import { writersRoomEvents } from './writersRoomEvents.js';
 import { registerDbRestoreCacheReset } from './backup/dbRestoreCacheResets.js';
 
 const IMAGE_EXT = /\.(png|jpe?g|webp|gif|avif|heic)$/i;
@@ -352,6 +354,12 @@ async function fingerprint() {
   return { overall, videoHistory, sources };
 }
 
+/** One source's change stamp, for another reader that keeps its rows until that source changes. */
+export async function usageSourceStamp(source) {
+  const { rows: [row] } = await query(`SELECT (${USAGE_SOURCES.find((spec) => spec.source === source).fingerprint}) AS f`);
+  return row.f;
+}
+
 function mergeSlices(slicesByKey) {
   const index = {};
   const seen = new Set();
@@ -392,11 +400,14 @@ async function buildIndex(fp, snapshot) {
     nextSlices.set(source.key, {
       stamp: fp.sources.get(source.key),
       entries: source.extract(fetchedRows[i], videos),
+      // Titles of records whose files are not all known yet (Film: a synced script still on its way).
+      pending: fetchedRows[i].filter((row) => row.textPending).map((row) => row.title),
     });
   });
 
   return {
     index: mergeSlices(nextSlices),
+    pendingFilmTitles: nextSlices.get('film')?.pending ?? [],
     videos,
     videoHistoryStamp: fp.videoHistory,
     slices: nextSlices,
@@ -425,13 +436,28 @@ export function invalidateMediaUsageCache() {
 }
 registerDbRestoreCacheReset(invalidateMediaUsageCache);
 
+// A synced script's text lands after its row, so the Film fingerprint does not move for it.
+// Other sources keep their slices; a build in flight may have read the old text, so it is orphaned.
+writersRoomEvents.on('work-changed', ({ part }) => {
+  if (part !== 'body') return;
+  generation += 1;
+  cached = null;
+  sourceCache.delete('film');
+  building = null;
+});
+
 /** `{ '<kind>:<ref>': [{ source, label, id, title, role, href }] }` for every used media file. */
 export async function getMediaUsageIndex() {
+  return (await readUsage()).index;
+}
+
+/** The index plus `pendingFilmTitles`, both from the same build. */
+async function readUsage() {
   // The file backend and test runners have no Postgres to scan (the same
   // escape hatch as mediaAssetIndex), so nothing reads as used there.
-  if (isFileBackend()) return {};
+  if (isFileBackend()) return { index: {}, pendingFilmTitles: [] };
   const fp = await fingerprint();
-  if (cached?.stamp === fp.overall) return cached.index;
+  if (cached?.stamp === fp.overall) return cached;
   if (building?.stamp === fp.overall) return building.promise;
   const builtGeneration = generation;
   const seq = ++buildSeq;
@@ -443,12 +469,12 @@ export async function getMediaUsageIndex() {
   const promise = buildIndex(fp, snapshot).then((result) => {
     if (builtGeneration === generation && seq >= latestPublishedSeq) {
       latestPublishedSeq = seq;
-      cached = { stamp: fp.overall, index: result.index };
+      cached = { stamp: fp.overall, index: result.index, pendingFilmTitles: result.pendingFilmTitles };
       cachedVideos = result.videos;
       cachedVideoHistoryStamp = result.videoHistoryStamp;
       sourceCache = result.slices;
     }
-    return result.index;
+    return result;
   }).finally(() => {
     if (building?.promise === promise) building = null;
   });
@@ -462,12 +488,20 @@ const describe = (u) => [u.title ? `${u.label} "${u.title}"` : u.label, u.role].
  * Refuse to delete files something still uses, unless the caller overrides.
  * 409 `MEDIA_IN_USE` carries the usages so the UI can list them. `ignoreSources`
  * skips users the caller already vets itself (the asset manager checks music videos).
+ * A file with no known use is refused too, with empty `usages`, while a script's
+ * synced text is not on this machine yet.
  */
 export async function assertMediaKeysDeletable(keys, { force = false, ignoreSources = [] } = {}) {
   if (force) return;
-  const index = await getMediaUsageIndex();
+  const { index, pendingFilmTitles } = await readUsage();
   const usages = [...new Set(keys)].flatMap((key) => index[key] || []).filter((u) => !ignoreSources.includes(u.source));
-  if (!usages.length) return;
+  if (!usages.length) {
+    if (!pendingFilmTitles.length || ignoreSources.includes('film')) return;
+    const others = pendingFilmTitles.length > 1 ? ` and ${pendingFilmTitles.length - 1} more` : '';
+    throw new ServerError(`The latest text of "${pendingFilmTitles[0] || 'Untitled'}"${others} is not on this machine yet, so PortOS cannot tell whether it uses this file.`, {
+      status: 409, code: 'MEDIA_IN_USE', context: { usages },
+    });
+  }
   const named = usages.slice(0, 3).map(describe).join(', ');
   const more = usages.length > 3 ? ` and ${usages.length - 3} more` : '';
   throw new ServerError(`In use by ${named}${more}. Swap it out there first, or use Delete anyway.`, {

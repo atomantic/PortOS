@@ -22,13 +22,35 @@ function readHistory(recent) {
   const ratings = new Map();
   const at = value => new Date(value).getTime();
   for (const { seed: { refs }, createdAt } of recent) {
-    last.set(seedKey(refs), Math.max(at(createdAt), last.get(seedKey(refs)) ?? 0));
+    // An idea shown in the look of a board is used as much as one on its own; the board is not.
+    const content = refs.filter(({ kind }) => kind !== 'mood-board');
+    for (const key of new Set((content.length ? [refs, content] : [refs]).map(seedKey))) last.set(key, Math.max(at(createdAt), last.get(key) ?? 0));
     for (const ref of refs) uses.set(refKey(ref), (uses.get(refKey(ref)) ?? 0) + 1);
   }
   for (const { seed: { type, refs }, rating, ratedAt } of recent.filter(row => row.rating).sort((a, b) => at(b.ratedAt) - at(a.ratedAt))) {
     for (const key of [type, ...refs.map(refKey)]) append(ratings, key, { rating, at: at(ratedAt) });
   }
   return { last, uses, ratings };
+}
+
+/** The names of a seed's records, as `findSeed` takes them. */
+export const seedNames = ({ refs }) => refs.map(refKey);
+
+/**
+ * The seed a maker built from named records: at most one idea, work or unknown, in the look of at most two boards.
+ * Null when a record is gone or they do not fit together.
+ */
+export function findSeed(names, { boards, ideas, unfinished, memory }) {
+  const known = Object.entries({ board: boards, idea: ideas, unfinished, explore: memory })
+    .flatMap(([type, records]) => records.map(record => ({ type, record })));
+  const found = [...new Set(names)].map(name => known.find(({ record }) => refKey(record) === name));
+  const looks = found.filter(item => item?.type === 'board');
+  const content = found.filter(item => item && item.type !== 'board');
+  if (!found.every(Boolean) || looks.length > 2 || content.length > 1) return null;
+  return {
+    type: content[0]?.type ?? (looks.length === 2 ? 'mashup' : 'board'),
+    refs: [...content, ...looks].map(({ record: { kind, id, label } }) => ({ kind, id, label })),
+  };
 }
 
 const pick = (list, random) => list[Math.floor(random() * list.length)] ?? null;

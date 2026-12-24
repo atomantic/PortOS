@@ -10,6 +10,7 @@ import MediaImage from '../MediaImage.jsx';
 import { frameRatio } from '../../../../server/lib/film/filmFrame.js';
 import { filmDefaultTake } from '../../lib/filmScript.js';
 import MediaComparePane from '../media/MediaComparePane.jsx';
+import FilmTakeReasons, { useFilmTakeReasons } from './FilmTakeReasons.jsx';
 import FilmTakeShortfall from './FilmTakeShortfall.jsx';
 import ClipTravelBadge from '../media/ClipTravelBadge.jsx';
 import TakeRepairPanel from '../media/TakeRepairPanel.jsx';
@@ -63,7 +64,7 @@ const matchesGroup = (item, group) => group === 'all' || Boolean(item.video) ===
 const repairTake = (take, version) => (take && !take.file && take.filename
   ? { kind: take.video ? 'clip' : 'still', id: take.filename, label: take.name, request: {}, version } : null);
 
-function TakeActions({ take, current, first, busy, dirty, onChoose, onReview, onKeep, onRemove, onRefine, repair = null, version = null }) {
+function TakeActions({ take, reasonTake = null, current, first, busy, dirty, onChoose, onReview, onKeep, onRemove, onRefine, repair = null, version = null }) {
   const selected = take && !take.file && take.src === current?.src;
   // A rejected saved take is skipped by filmDefaultTake until its rejection is cleared.
   const rejected = Boolean(take && !take.file && take.review === 'rejected');
@@ -78,6 +79,7 @@ function TakeActions({ take, current, first, busy, dirty, onChoose, onReview, on
           ))}
         </div>
       )}
+      <FilmTakeReasons take={rejected ? take : reasonTake} shown={take} onReview={onReview} disabled={busy} />
       <button type="button" className="port-btn port-btn-secondary" disabled={!take || busy || rejected || (selected && take === first)}
         title={rejected ? 'Clear the rejection first to use this take as default.' : undefined}
         onClick={() => onChoose(take)}>{take?.file ? 'Try on stage' : 'Use as default'}</button>
@@ -126,7 +128,7 @@ function ComparisonPane({ side, take, other, choices, onPick, frameAspect, short
           <ClipTravelBadge advice={travel?.get(take.filename)} />
         </>
       )}
-      actions={<TakeActions take={take} {...actions} />}>
+      actions={take.previous ? null : <TakeActions take={take} {...actions} />}>
       <ComparePicture take={take} onDuration={onDuration} playback={playback} />
     </MediaComparePane>
   );
@@ -213,28 +215,34 @@ export default function FilmShotEditor({
   onPatchFinishing = null, onPreviewFinishing = null, onSettleFinishing = null,
   onTrimTake = null, onStoryboardTake = null, moodBoardId = null, startFromPrevious = null,
   posterFile = '', onGenerate = null, generateBlocked = false, promptContext = null,
-  onAddNote = null, onDoneNote = null, inlineRender = null,
+  onAddNote = null, onDoneNote = null, inlineRender = null, versionCompare = null,
 }) {
   const [group, setGroup] = useState('all');
-  const [candidate, setCandidate] = useState(null);
-  const [compare, setCompare] = useState(false);
-  const [otherCandidate, setOtherCandidate] = useState(null);
+  // A version comparison opens with the old take on the left and the new one on the right.
+  const [candidate, setCandidate] = useState(() => (versionCompare ? versionCompare.before.src : null));
+  const [compare, setCompare] = useState(Boolean(versionCompare));
+  const [otherCandidate, setOtherCandidate] = useState(() => (versionCompare ? versionCompare.after.src : null));
   const [clipDurations, setClipDurations] = useState({});
   const [playheadSec, setPlayheadSec] = useState(null);
   const [scrubStartSec, setScrubStartSec] = useState(null);
   const playerVideoRef = useRef(null);
 
-  const visible = choices.filter(item => matchesGroup(item, group));
+  // The old version's take stays comparable after its TAKE note is gone; it has no actions of its own.
+  const previousTake = versionCompare && !choices.some(item => item.src === versionCompare.before.src)
+    ? { ...versionCompare.before, name: 'Previous version', previous: true } : null;
+  const compareChoices = previousTake ? [...choices, previousTake] : choices;
+  const visible = (compare ? compareChoices : choices).filter(item => matchesGroup(item, group));
   const preview = visible.find(item => keyOf(item) === candidate) ?? visible[0];
   const current = filmDefaultTake(shot);
-  const comparing = compare && choices.length >= 2;
+  const comparing = compare && compareChoices.length >= 2;
   const left = preview ?? choices[0];
-  const nextChoice = choices[choices.indexOf(left) + 1] ?? choices[0];
-  const right = choices.find(item => item !== left && keyOf(item) === otherCandidate) ?? nextChoice;
+  const nextChoice = compareChoices[compareChoices.indexOf(left) + 1] ?? compareChoices[0];
+  const right = compareChoices.find(item => item !== left && keyOf(item) === otherCandidate) ?? nextChoice;
   // The repair pin (#25126): `repairOwner` is { workId, version, proposed }, the request the shot's next render would send.
   const repair = useTakeRepairPin({ domain: 'film', ownerId: repairOwner?.workId ?? null, shotId: shot.sceneId });
   const version = repairOwner?.version ?? null;
-  const actions = { current, first: choices[0], busy, dirty, onChoose, onReview, onKeep, onRemove, onRefine, repair: repairOwner ? repair : null, version };
+  const { review, reasonTake } = useFilmTakeReasons(choices, onReview);
+  const actions = { current, first: choices[0], busy, dirty, onChoose, onReview: review, onKeep, onRemove, onRefine, repair: repairOwner ? repair : null, version };
   const savedFinishing = finishingShots?.[shot.sceneId] ?? null;
   const activeStartSec = scrubStartSec ?? savedFinishing?.clipStartSec ?? 0;
   const previewDuration = preview?.src ? clipDurations[preview.src] ?? null : null;
@@ -284,7 +292,7 @@ export default function FilmShotEditor({
         {continuity && <ShotContinuityLedger kind="film" projectId={continuity.workId} draftId={continuity.draftId} shotId={shot.sceneId}
           bindable={!continuityBlock(continuity, dirty)} unbindableReason={continuityBlock(continuity, dirty)} />}
         <button type="button" className="port-btn port-btn-secondary" aria-pressed={comparing}
-          disabled={choices.length < 2} onClick={toggleCompare}>Compare</button>
+          disabled={compareChoices.length < 2} onClick={toggleCompare}>Compare</button>
         <button type="button" className="port-btn port-btn-secondary" onClick={onClose}>Close</button>
       </div>
     </header>
@@ -295,7 +303,7 @@ export default function FilmShotEditor({
       <span className="mr-auto min-w-0 truncate text-xs text-port-text-muted" role="status">
         {dirty ? 'Unsaved draft changes' : 'In draft'} · {current?.name || 'No linked take'}
       </span>
-      {!comparing && <TakeActions take={preview} {...actions} />}
+      {!comparing && <TakeActions take={preview} reasonTake={reasonTake(preview)} {...actions} />}
       <button type="button" className="port-btn port-btn-primary" disabled={!dirty || busy}
         onClick={() => onSave()}>{busy ? 'Saving…' : 'Save draft'}</button>
     </div>
@@ -313,7 +321,7 @@ export default function FilmShotEditor({
       bodyClassName="@container p-3"
     >
       {comparing ? (
-        <FilmComparison shot={shot} scenes={scenes} left={left} right={right} choices={choices} shortfalls={shortfalls} travel={travel}
+        <FilmComparison shot={shot} scenes={scenes} left={left} right={right} choices={compareChoices} shortfalls={shortfalls} travel={travel}
           onPickLeft={item => setCandidate(keyOf(item))} onPickRight={item => setOtherCandidate(keyOf(item))}
           frameAspect={frameAspect} actions={actions} finishingShots={finishingShots} repair={repair} repairOwner={repairOwner} />
       ) : (

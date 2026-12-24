@@ -1,6 +1,6 @@
 /** Which seeds a daily set starts from, over days of history, with a fixed random source. */
 import { describe, expect, it } from 'vitest';
-import { pickSeeds } from './seeds.js';
+import { findSeed, pickSeeds, seedNames } from './seeds.js';
 
 const DAY = 86_400_000;
 const NOW = Date.parse('2026-05-01T06:30:00Z');
@@ -92,10 +92,39 @@ describe('pickSeeds', () => {
     expect(pickSeeds({ ...options, sources: [] })).toEqual([null, null, null]);
   });
 
+  it('counts an idea shown in the look of a board as used, and not the board', () => {
+    const joined = { type: 'idea', refs: [{ kind: 'brain.idea', id: 'idea-1' }, { kind: 'mood-board', id: 'board-1' }] };
+    const options = { recent: [used(joined, 3)], explorePercent: 0, count: 1, now: NOW, random: seeded() };
+    expect(pickSeeds({ ...options, ideas: ideas.slice(0, 1) })).toEqual([null]);
+    expect(pickSeeds({ ...options, boards: boards.slice(0, 1) })).toEqual([expect.objectContaining({ type: 'board' })]);
+  });
+
   it('goes on when a board or an idea it used before is gone', () => {
     const recent = [used(boardSeed('deleted-board'), 1, 'good'), used({ type: 'mashup', refs: [boardSeed('deleted-board').refs[0], boardSeed('board-1').refs[0]] }, 2, 'good')];
     const set = pickSeeds({ boards: boards.slice(0, 4), ideas, recent, explorePercent: 25, count: 4, now: NOW, random: seeded() });
     expect(set.every(Boolean)).toBe(true);
     expect(set.map(keyOf).join()).not.toContain('deleted-board');
+  });
+});
+
+describe('findSeed', () => {
+  const work = { kind: 'storyboard', id: 'sb-1', label: 'Example', text: '' };
+  const candidates = { boards, ideas, unfinished: [work], memory };
+
+  it('rebuilds an offered seed from its names, and joins one subject with up to two boards', () => {
+    const [mashup] = pickSeeds({ boards, sources: ['mashup'], explorePercent: 0, count: 1, now: NOW, random: seeded() });
+    expect(findSeed(seedNames(mashup), candidates)).toEqual({ type: 'mashup', refs: mashup.refs });
+    expect(findSeed(['mood-board:board-1'], candidates)).toEqual({ type: 'board', refs: [{ kind: 'mood-board', id: 'board-1', label: 'board 1' }] });
+    const types = [['mood-board:board-2', 'brain.idea:idea-3', 'mood-board:board-1'], ['storyboard:sb-1', 'mood-board:board-1'], ['taste-section:gap-1']]
+      .map(names => findSeed(names, candidates)).map(({ type, refs }) => [type, refs.map(({ id }) => id)]);
+    expect(types).toEqual([['idea', ['idea-3', 'board-2', 'board-1']], ['unfinished', ['sb-1', 'board-1']], ['explore', ['gap-1']]]);
+  });
+
+  it.each([
+    ['a record that is gone', ['mood-board:board-1', 'brain.idea:gone']],
+    ['two subjects', ['brain.idea:idea-1', 'storyboard:sb-1']],
+    ['three boards', ['mood-board:board-1', 'mood-board:board-2', 'mood-board:board-3']],
+  ])('refuses %s', (_, names) => {
+    expect(findSeed(names, candidates)).toBeNull();
   });
 });

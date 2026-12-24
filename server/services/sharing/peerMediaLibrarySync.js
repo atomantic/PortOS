@@ -24,6 +24,7 @@ import { PATHS } from '../../lib/fileUtils.js';
 import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js';
 import { createFileWriteQueue } from '../../lib/fileWriteQueue.js';
 import { isPlainObject } from '../../lib/objects.js';
+import { isFollowShotsFile } from '../../lib/musicFilename.js';
 import { peerBaseUrl } from '../../lib/peer/peerUrl.js';
 import { fetchPeerJsonEnvelope } from './peerEnvelopePull.js';
 import { sanitizeAssetFilename } from './buckets.js';
@@ -217,7 +218,8 @@ export async function buildMediaLibraryManifest({ models = false, tombstones = f
   for (const { kind, dir } of mediaLibraryDirs()) {
     if (truncated) break;
     if (excluded.has(kind) || (kind === 'model' && !models)) continue;
-    const names = await readdir(dir).catch(() => []); // missing dir → empty (nothing of that kind yet)
+    // missing dir → empty (nothing of that kind yet). A peer builds its own Follow shots files, and may delete them at any time.
+    const names = (await readdir(dir).catch(() => [])).filter((name) => kind !== 'music' || !isFollowShotsFile(name));
     const cache = kind === 'image' ? libraryImageCache : libraryFlatHashCache;
     const livePaths = new Set(names.map(name => join(dir, name)));
     for (const fullPath of cache.keys()) {

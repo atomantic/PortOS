@@ -17,39 +17,55 @@ const LEARNING_FILE = join(PATHS.cos, 'learning.json')
 
 /**
  * Goal category mappings - maps goal names to task type patterns
- * Each goal has keywords that match against task types and descriptions
+ * Each goal has keywords that match against task types, which are the ids
+ * `extractTaskType` records learning statistics under. `taskTypes` names only
+ * those no keyword catches; see `goalCounts` for scheduled types without a goal.
  */
 const GOAL_MAPPINGS = {
   'Codebase Quality': {
     icon: '🔧',
     color: 'emerald',
     keywords: ['security', 'audit', 'mobile', 'responsive', 'dry', 'dead-code', 'test', 'coverage', 'console', 'lint', 'refactor'],
-    taskTypes: ['task:architecture-maintainability', 'task:test-quality-coverage', 'task:design-usability', 'task:ui-runtime-bugs', 'task:security', 'task:mobile-responsive', 'task:code-quality', 'task:test-coverage', 'task:console-errors', 'self-improve:security-audit', 'self-improve:mobile-responsive', 'app-improve:security']
+    taskTypes: []
   },
   'Self-Improvement': {
     icon: '🧠',
     color: 'purple',
     keywords: ['capability', 'improvement', 'learn', 'analysis', 'error', 'retry', 'prioritization', 'a11y', 'i18n', 'seo'],
-    taskTypes: ['task:reliability-error-handling', 'task:feature-ideas', 'task:error-handling', 'idle-review']
+    taskTypes: ['self-improve:feature-ideas', 'idle-review']
   },
   'Documentation': {
     icon: '📚',
     color: 'blue',
     keywords: ['document', 'docs', 'readme', 'plan', 'report', 'summary', 'changelog'],
-    taskTypes: ['task:documentation-content', 'task:documentation', 'self-improve:documentation', 'app-improve:documentation']
+    taskTypes: []
   },
   'User Engagement': {
     icon: '💬',
     color: 'pink',
     keywords: ['feedback', 'suggest', 'goal', 'status', 'clarify', 'user', 'engagement'],
-    taskTypes: ['user-task']
+    taskTypes: []
   },
   'System Health': {
     icon: '💚',
     color: 'green',
     keywords: ['health', 'pm2', 'memory', 'performance', 'monitor', 'alert', 'process', 'service'],
-    taskTypes: ['task:performance-efficiency', 'task:performance', 'task:dependency-updates', 'auto-fix', 'internal-task']
+    taskTypes: ['self-improve:dependency-updates', 'auto-fix', 'internal-task']
   }
+}
+
+const mappingMatches = ({ taskTypes, keywords }, taskType) =>
+  taskTypes.includes(taskType) || keywords.some(kw => taskType.toLowerCase().includes(kw))
+
+/**
+ * Whether a goal counts a task type. Scheduled work maintains the code, so a scheduled
+ * type that no goal names or matches counts under Codebase Quality.
+ */
+function goalCounts(mapping, taskType) {
+  if (mappingMatches(mapping, taskType)) return true
+  return mapping === GOAL_MAPPINGS['Codebase Quality']
+    && /^(self|app)-improve:/.test(taskType)
+    && !Object.values(GOAL_MAPPINGS).some(other => mappingMatches(other, taskType))
 }
 
 /**
@@ -130,28 +146,10 @@ function calculateGoalProgress(goals, taskStats) {
     let totalTasks = 0
     let succeededTasks = 0
 
-    // Sum up tasks matching this goal's task types
-    for (const taskType of goal.mapping.taskTypes) {
-      const stats = taskStats[taskType]
-      if (stats) {
-        totalTasks += stats.completed || 0
-        succeededTasks += stats.succeeded || 0
-      }
-    }
-
-    // Also check for keyword matches in other task types
     for (const [taskType, stats] of Object.entries(taskStats)) {
-      // Skip if already counted by taskTypes
-      if (goal.mapping.taskTypes.includes(taskType)) continue
-
-      // Check if task type contains any of this goal's keywords
-      const hasKeyword = goal.mapping.keywords.some(kw =>
-        taskType.toLowerCase().includes(kw.toLowerCase())
-      )
-      if (hasKeyword) {
-        totalTasks += stats.completed || 0
-        succeededTasks += stats.succeeded || 0
-      }
+      if (!goalCounts(goal.mapping, taskType)) continue
+      totalTasks += stats.completed || 0
+      succeededTasks += stats.succeeded || 0
     }
 
     // Calculate success rate

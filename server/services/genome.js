@@ -28,10 +28,6 @@ function invalidateSnpIndex() {
   indexBuiltAt = 0;
 }
 
-export function withLiveGenomeRestore(restore) {
-  return queueMetaWrite(() => restore(invalidateSnpIndex));
-}
-
 const DEFAULT_META = {
   uploaded: false,
   uploadedAt: null,

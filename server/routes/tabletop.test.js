@@ -17,7 +17,6 @@ const enqueueJob = vi.fn();
 vi.mock('../services/mediaJobQueue/index.js', () => ({
   enqueueJob: (...args) => enqueueJob(...args),
   assertMediaQueueRoom: () => {},
-  partialBatchAdmissionError: (err) => err,
 }));
 vi.mock('../services/settings.js', () => ({ getSettings: async () => ({}) }));
 const resolveRenderTargetConfig = vi.fn();
@@ -197,6 +196,30 @@ describe('tabletop component renders', () => {
     expect(external.status).toBe(200);
     expect(external.body.mode).toBe('external');
     expect(enqueueJob.mock.calls[0][0].params).toMatchObject({ mode: 'external', sdapiUrl: 'http://192.0.2.10:7860', tabletopComponent: { gameId: game.id } });
+  });
+
+  it('stamps the components that queued when the queue fills part-way, and says how many landed', async () => {
+    resolveRenderTargetConfig.mockReturnValue({ mode: 'local', cloud: null });
+    enqueueJob.mockResolvedValueOnce({ jobId: 'job-1' })
+      .mockRejectedValueOnce(Object.assign(new Error('The media queue is full'), { status: 429, code: 'MEDIA_QUEUE_FULL' }));
+    const game = await createGame();
+    await request(app()).post(`/api/tabletop/${game.id}/components`)
+      .send({ components: [{ kind: 'card', name: 'A', prompt: 'a' }, { kind: 'card', name: 'B', prompt: 'b' }] });
+    const res = await request(app()).post(`/api/tabletop/${game.id}/render`).send({});
+    expect([res.status, res.body.code, res.body.error]).toEqual([429, 'MEDIA_QUEUE_FULL', 'Queued 1 of 2 component renders — The media queue is full']);
+    const [a, b] = (await request(app()).get(`/api/tabletop/${game.id}`)).body.components;
+    expect(a.render).toMatchObject({ jobId: 'job-1', status: 'queued' });
+    expect(b.render).toBeNull();
+  });
+
+  it('refuses a backend that cannot queue with its own message', async () => {
+    resolveRenderTargetConfig.mockReturnValue({ mode: 'bogus', cloud: null });
+    const game = await createGame();
+    await request(app()).post(`/api/tabletop/${game.id}/components`).send({ components: [{ kind: 'card', name: 'A', prompt: 'a' }] });
+    const res = await request(app()).post(`/api/tabletop/${game.id}/render`).send({});
+    expect([res.status, res.body.code]).toEqual([400, 'TABLETOP_BACKEND_UNSUPPORTED']);
+    expect(res.body.error).toMatch(/^Board game renders need a queueable image backend/);
+    expect(enqueueJob).not.toHaveBeenCalled();
   });
 
   it('files a finished render onto its component and records a failed one', async () => {

@@ -106,28 +106,6 @@ describe('daily review pagination', () => {
   });
 });
 
-describe('live restore fence', () => {
-  it('drains an admitted review write before restoring and holds later turns out until it finishes', async () => {
-    const events = [];
-    let release;
-    fault.gate = new Promise(resolve => { release = resolve; });
-    const entered = new Promise(resolve => { fault.entered = resolve; });
-    const admitted = review.confirmEvent(date, input);
-    await entered;
-    const restoring = review.withLiveRestore(async () => { events.push((await read(reviewPath)).confirmations['event-a'] ? 'restore-after-write' : 'restore-before-write'); });
-    // The fence takes its hold a few microtasks after the call; a turn requested
-    // before that is admitted and drained, not held out.
-    await new Promise(resolve => setImmediate(resolve));
-    const later = review.getDailyReview(date).then(() => events.push('later-done'));
-    await new Promise(resolve => setTimeout(resolve, 20));
-    expect(events).toEqual([]);
-    fault.gate = null;
-    release();
-    await Promise.all([admitted, restoring, later]);
-    expect(events).toEqual(['restore-after-write', 'later-done']);
-  });
-});
-
 describe('calendar confirmation persistence workflow', () => {
   it.skipIf(process.platform === 'win32')('stores daily review records and their directory with private POSIX permissions', async () => {
     await review.confirmEvent(date, input);

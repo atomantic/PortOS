@@ -66,7 +66,8 @@ function buildStoryboardScenes(canonicalScenes) {
 }
 
 export async function promoteWorkToPipeline(workId, { force = false } = {}) {
-  const { manifest, body } = await wrLocal.getWorkWithBody(workId);
+  const { manifest, body, textPending } = await wrLocal.getWorkWithBody(workId);
+  if (textPending) throw wrLocal.draftTextPending();
   const proseBody = (body || '').trim();
   if (!proseBody) {
     const err = new Error('Cannot promote — the active draft has no prose. Write some text first.');

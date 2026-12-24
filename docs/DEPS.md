@@ -50,6 +50,14 @@ Before removing a Tier 3 candidate, run a transitive-dep check (`npm ls <pkg>`).
 
 ## Optional feature runtimes
 
+PortOS installs and removes software itself. Never show a command for the user to copy
+into a terminal: run it as a background job with streamed output, and say plainly what
+blocks an install PortOS cannot finish unattended (such as a sudo password). Turning a
+feature on installs its runtime; turning it off removes what PortOS installed for it, and
+never anything it did not install. Character rigging is the reference: its toggle runs
+`scripts/ml/setup-rigging.py` (installing Conda with Homebrew first on a Mac without it)
+and removes the private prefix that script created.
+
 Do not install a dependency with the base system when it serves only a feature that can be
 disabled. Download it at the first enabled operation that needs it (or an explicit setup
 action), not during base install, boot of a disabled feature, status checks, or updates on

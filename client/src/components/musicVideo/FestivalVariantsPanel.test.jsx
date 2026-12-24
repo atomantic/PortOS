@@ -38,7 +38,7 @@ describe('Festival variants panel', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Render variant' }));
     await waitFor(() => expect(lastEventSource()).toBeTruthy());
     act(() => lastEventSource().emit({ type: 'progress', progress: 0.25 }));
-    await screen.findByText('Rendering 25%');
+    await screen.findByText('25%');
     expect(api.renderMusicVideoFestivalVariant).toHaveBeenCalledWith('mv-example', 'fv-example-1', { silent: true });
   });
 

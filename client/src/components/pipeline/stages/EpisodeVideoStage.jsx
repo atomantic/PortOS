@@ -16,6 +16,7 @@ import { useVideoFileSrc } from '../../../hooks/useVideoFileSrc';
 import useListResource from '../../../hooks/useListResource';
 import ListLoadError from '../../ui/ListLoadError';
 import { sceneShotWarnings } from '../../../lib/shotContinuity';
+import useSwapFocus from '../../../hooks/useSwapFocus.js';
 
 const fetchVideoModels = () => listVideoModels({ silent: true });
 
@@ -103,6 +104,7 @@ export default function EpisodeVideoStage({ issue, onStageUpdate }) {
   );
 
   const [confirmRestart, setConfirmRestart] = useState(false);
+  const restartRef = useSwapFocus(confirmRestart);
   // Initialize from the persisted stage values so a page reload (or a fresh
   // tab) doesn't lose the user's previous picks. Falls through to defaults
   // for an unstarted episodeVideo stage.
@@ -246,6 +248,7 @@ export default function EpisodeVideoStage({ issue, onStageUpdate }) {
               {submitting ? <Loader2 size={12} className="animate-spin" /> : 'Yes, restart'}
             </button>
             <button
+              ref={restartRef}
               type="button"
               onClick={() => setConfirmRestart(false)}
               className="px-2 py-1 rounded bg-port-card border border-port-border text-white text-xs"
@@ -255,6 +258,7 @@ export default function EpisodeVideoStage({ issue, onStageUpdate }) {
           </div>
         ) : (
           <button
+            ref={restartRef}
             type="button"
             onClick={() => setConfirmRestart(true)}
             disabled={submitting}
@@ -294,15 +298,15 @@ export default function EpisodeVideoStage({ issue, onStageUpdate }) {
       ) : (
         <div className="p-4 bg-port-card border border-port-border rounded-lg space-y-3">
           <div className="flex items-center justify-between text-sm">
-            <div role="status" className="flex items-center gap-2">
-              {isComplete ? (
-                <CheckCircle2 size={16} aria-hidden="true" className="text-port-success" />
-              ) : isFailed ? (
-                <AlertCircle size={16} aria-hidden="true" className="text-port-error" />
-              ) : (
-                <Loader2 size={16} aria-hidden="true" className={generating ? 'animate-spin text-port-accent' : 'text-gray-500'} />
-              )}
-              <span className="text-white">
+            <div className="flex items-center gap-2">
+              <span role="status" className="flex items-center gap-2 text-white">
+                {isComplete ? (
+                  <CheckCircle2 size={16} aria-hidden="true" className="text-port-success" />
+                ) : isFailed ? (
+                  <AlertCircle size={16} aria-hidden="true" className="text-port-error" />
+                ) : (
+                  <Loader2 size={16} aria-hidden="true" className={generating ? 'animate-spin text-port-accent' : 'text-gray-500'} />
+                )}
                 {STATUS_LABEL[cdProject?.status || 'draft'] || cdProject?.status || 'Preparing'}
               </span>
               {total > 0 && (

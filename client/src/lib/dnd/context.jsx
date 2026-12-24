@@ -1,6 +1,6 @@
 // Coordinate a single active drag, resolve measured drop targets, and expose its overlay and accessible announcements.
 
-import { createContext, useCallback, useContext, useEffect, useId, useRef, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { createPortal, flushSync } from 'react-dom';
 import { rectIntersection } from './collisions.js';
 import { attachSensor, TouchSensor } from './sensors.js';
@@ -133,7 +133,9 @@ export function DndContext({ children, sensors = [], collisionDetection = rectIn
     session.dispose = attachSensor(kind, options, event, handle, actions);
   }, [registry]);
 
-  return <DragState.Provider value={{ registry, sensors, begin, view, instructions }}>
+  // Every draggable reads this. A caller that keeps its `sensors` array re-renders only the items that changed.
+  const state = useMemo(() => ({ registry, sensors, begin, view, instructions }), [registry, sensors, begin, view, instructions]);
+  return <DragState.Provider value={state}>
     {children}
     <span id={instructions} hidden>{accessibility?.screenReaderInstructions?.draggable ?? 'Press Space or Enter to pick up, use the arrow keys to move, then Space or Enter to drop or Escape to cancel.'}</span>
     <div data-dnd-announcement className="sr-only" role="status" aria-live="assertive" aria-atomic="true">{message}</div>

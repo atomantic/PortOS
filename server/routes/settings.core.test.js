@@ -1,3 +1,4 @@
+import { settingsDataRoot, reconcileEidoverseRuntime, clearPendingMergeAssessmentHolds, reviewerProviders } from './settings.test.fixture.js';
 import { describe, it, expect, vi, beforeEach, afterAll } from 'vitest';
 import { registerLateBoundService } from '../lib/lateBoundServices.js';
 import express from '../lib/http/index.js';
@@ -7,64 +8,19 @@ import { sendErrorResponse } from '../lib/errorHandler.js';
 registerLateBoundService('eidoverse', () => import('../services/eidoverse/eidoverse.js'));
 registerLateBoundService('eidoverseRuntime', () => import('../services/eidoverse/eidoverseRuntime.js'));
 
-const settingsDataRoot = await vi.hoisted(async () => {
-  const { mkdtempSync } = await import('node:fs');
-  const { tmpdir } = await import('node:os');
-  const { join } = await import('node:path');
-  return mkdtempSync(join(tmpdir(), 'portos-settings-routes-'));
-});
-vi.mock('../lib/fileUtils.js', async (importOriginal) => {
-  const actual = await importOriginal();
-  const { makePathsProxy } = await import('../lib/mockPathsDataRoot.js');
-  return makePathsProxy({
-    ...actual,
-    tryReadFileStrict: vi.fn(actual.tryReadFileStrict),
-    atomicWrite: vi.fn(actual.atomicWrite),
-  }, { dataRoot: settingsDataRoot });
-});
 afterAll(async () => {
   const { rmSync } = await import('node:fs');
   rmSync(settingsDataRoot, { recursive: true, force: true });
 });
 
-const reconcileEidoverseRuntime = vi.hoisted(() => vi.fn(async () => ({ running: true })));
-vi.mock('../services/eidoverse/eidoverseRuntime.js', () => ({ reconcileEidoverseRuntime }));
-
-const clearPendingMergeAssessmentHolds = vi.hoisted(() => vi.fn(async () => {}));
-vi.mock('../services/prWatcher.js', () => ({ clearPendingMergeAssessmentHolds }));
-
-const syncSoftwareAutoMaintenanceSchedule = vi.hoisted(() => vi.fn(async () => true));
-vi.mock('../services/software/softwareAutoMaintenance.js', () => ({ syncSoftwareAutoMaintenanceSchedule }));
-
-const onboardingMocks = vi.hoisted(() => ({
-  getGettingStarted: vi.fn(),
-  reserveSetupPresentation: vi.fn(),
-  acknowledgeSetupPresentation: vi.fn(),
-  setSetupRecipeDecision: vi.fn(),
-  setRecoveryCoverage: vi.fn(),
-}));
-vi.mock('../services/gettingStarted.js', () => ({ getGettingStarted: onboardingMocks.getGettingStarted }));
-
-const listLocalMediaShareCandidates = vi.hoisted(() => vi.fn());
-vi.mock('../services/federatedMediaProvider.js', () => ({ listLocalMediaShareCandidates }));
-
 // In-memory settings store backing the mocked service.
 let store = {};
-
-const telegramInit = vi.hoisted(() => vi.fn(async () => true));
-vi.mock('../services/telegram.js', () => ({ init: telegramInit }));
-
-vi.mock('../services/userActions.js', () => ({ recordUserAction: vi.fn(async () => ({ id: 'evt' })) }));
 
 vi.mock('../services/settings.js', async () => {
   const { EventEmitter } = await import('node:events');
   const settingsEvents = new EventEmitter();
   return {
     settingsEvents,
-    reserveSetupPresentation: onboardingMocks.reserveSetupPresentation,
-    acknowledgeSetupPresentation: onboardingMocks.acknowledgeSetupPresentation,
-    setSetupRecipeDecision: onboardingMocks.setSetupRecipeDecision,
-    setRecoveryCoverage: onboardingMocks.setRecoveryCoverage,
     refreshSettingsIfChangedOnDisk: vi.fn(),
     getSettings: vi.fn(async () => ({ ...store })),
     getSettingsWithStatus: vi.fn(async () => ({ corrupt: false, settings: { ...store } })),
@@ -83,17 +39,6 @@ vi.mock('../services/settings.js', async () => {
     }),
   };
 });
-// Defaults and settings persistence stay real; inventory probes must not spawn
-// CLIs or inspect the install's configured providers in a route test.
-vi.mock('../services/codeReview.js', async (importOriginal) => ({
-  ...await importOriginal(),
-  getReviewerCliInstalled: vi.fn(async () => ({})),
-}));
-const reviewerProviders = vi.hoisted(() => ({ current: [] }));
-vi.mock('../services/provider/providers.js', async (importOriginal) => ({
-  ...await importOriginal(),
-  getAllProviders: vi.fn(async () => ({ providers: reviewerProviders.current })),
-}));
 // The settings route now refuses a standing render route naming a peer that
 // could never run it (see services/federatedMedia/routingPolicy.js), so this
 // suite owns a peer registry. Mocked rather than real: the routing policy loads
@@ -101,58 +46,19 @@ vi.mock('../services/provider/providers.js', async (importOriginal) => ({
 // own data/instances.json.
 let peers = [];
 vi.mock('../services/instances.js', () => ({ getPeers: vi.fn(async () => peers) }));
-vi.mock('../services/aiAssignments.js', () => ({
-  getAiAssignments: vi.fn(async () => ({})),
-  updateAiAssignment: vi.fn(async () => ({})),
-}));
-vi.mock('../services/mediaJobQueue/index.js', () => ({
-  setCodexParallelLimit: vi.fn(),
-  syncParallelLimits: vi.fn(),
-  CODEX_PARALLEL_MIN: 1,
-  CODEX_PARALLEL_MAX: 8,
-  CODEX_PARALLEL_DEFAULT: 2,
-  PARALLEL_LIMIT_MIN: 1,
-  PARALLEL_LIMIT_MAX: 8,
-  PARALLEL_LIMIT_DEFAULT: 1,
-}));
-vi.mock('../services/datadog.js', () => ({
-  hasConfiguredInstances: vi.fn(async () => false),
-}));
-vi.mock('../services/jira.js', () => ({
-  hasConfiguredInstances: vi.fn(async () => false),
-}));
-vi.mock('../lib/gitRemote.js', () => ({
-  getOriginInfo: vi.fn(async () => ({ isGithub: true, owner: 'example-owner' })),
-}));
-vi.mock('../services/eidoverse/eidoverse.js', () => ({
-  DEFAULT_EIDOVERSE_WORLDS_REPO: 'https://github.com/anima-research/eidoverse-worlds',
-  normalizeEidoverseWorldsRepo: vi.fn((url) => url),
-  getEidoverseStatus: vi.fn(async () => ({ installed: false, bunAvailable: true, registryAvailable: true })),
-  assertEidoverseInstalled: vi.fn(async () => ({ installed: true })),
-  setEidoverseWorldsOrigin: vi.fn(async () => ({ appId: 'app-eidoverse' })),
-  installEidoverse: vi.fn(async () => ({ installed: true })),
-}));
-vi.mock('../services/eidoverse/eidoverseHost.js', () => ({
-  ensureEidoverseHost: vi.fn(async () => ({ running: true, protocol: 'https', port: 5563 })),
-}));
-vi.mock('../services/credentialInventory.js', () => ({
-  getCredentialInventory: vi.fn(async () => ({ headline: 'Most of PortOS works with no key at all.', credentials: [] })),
-}));
 
-// The iTerm2 bridge connects only while its feature is on (#8114); what a
-// reconcile does is covered by services/itermBridge.test.js.
-vi.mock('../services/itermBridge.js', () => ({
-  reconcileItermBridge: vi.fn(async () => ({ enabled: false, connected: false })),
+// Rigging installs/removes its runtime on toggle; what that does is covered by
+// services/rigging/runtimeInstall.test.js.
+vi.mock('../services/rigging/runtimeInstall.js', () => ({
+  reconcileRiggingRuntime: vi.fn(async () => null),
 }));
-
-// Docker containment reconciles its shared network and orphan containers on
-// feature toggle (#12844); what a reconcile does is covered by
-// services/dockerContainment.test.js.
-vi.mock('../services/dockerContainment.js', () => ({
-  reconcileDockerContainment: vi.fn(async () => ({ enabled: false, changed: false })),
+vi.mock('../services/voice/facetimeInstall.js', () => ({
+  reconcileFaceTimeSoftware: vi.fn(async () => null),
 }));
 
 import settingsRoutes from './settings.js';
+import { reconcileRiggingRuntime } from '../services/rigging/runtimeInstall.js';
+import { reconcileFaceTimeSoftware } from '../services/voice/facetimeInstall.js';
 import { resolveReviewLoopOptions } from '../services/codeReview.js';
 import { buildReviewLoopFollowUpSection, reviewPolicyToLoopMetadata } from '../services/promptSections/reviewLifecycle.js';
 import { buildReviewWithArgs } from '../lib/reviewerConfig.js';
@@ -177,7 +83,6 @@ const buildApp = () => {
   app.use('/api/code-review', codeReviewRoutes);
   return app;
 };
-
 
 describe('Settings routes — configured reviewer pins', () => {
   // Uniquely catches a tier that the picker offers but storage or CLI rendering drops.
@@ -397,6 +302,13 @@ describe('Settings routes — apiAccess slice', () => {
     expect(store.usageNativeAccountSelections).toBeUndefined();
   });
 
+  it('saves other settings on an install with a stored onboarding value, and never writes one an older client echoes', async () => {
+    store = { onboarding: { welcomeRevision: 1, recipes: {} } };
+    const saved = await request(buildApp()).put('/api/settings').send({ theme: 'dark', onboarding: { welcomeRevision: 0 } });
+    expect(saved.status).toBe(200);
+    expect(store).toMatchObject({ theme: 'dark', onboarding: { welcomeRevision: 1, recipes: {} } });
+  });
+
   it('drops the retired calendarSync assignment instead of persisting or rejecting it', async () => {
     const saved = await request(buildApp()).put('/api/settings').send({ theme: 'dark', calendarSync: { providerId: 'example-cli', model: 'example-model' } });
     expect(saved.status).toBe(200);
@@ -548,6 +460,35 @@ describe('Settings routes — instance feature participation', () => {
 
     expect(res.status).toBe(200);
     expect(reconcileDockerContainment).toHaveBeenCalledWith({ enabled: true, reason: 'feature-toggle' });
+  });
+
+  it('installs the rigging runtime when rigging is turned on, and removes it when turned off', async () => {
+    let res = await request(buildApp()).put('/api/settings/features/rigging').send({ enabled: true });
+    expect(res.status).toBe(200);
+    expect(reconcileRiggingRuntime).toHaveBeenLastCalledWith(expect.objectContaining({ enabled: true }));
+
+    res = await request(buildApp()).put('/api/settings/features/rigging').send({ enabled: false });
+    expect(res.status).toBe(200);
+    expect(reconcileRiggingRuntime).toHaveBeenLastCalledWith(expect.objectContaining({ enabled: false }));
+  });
+
+  it('reconciles the rigging runtime on a bulk save only when its toggle changes', async () => {
+    const app = buildApp();
+    await request(app).put('/api/settings').send({ instanceFeatures: { rigging: { enabled: true } } });
+    expect(reconcileRiggingRuntime).toHaveBeenCalledTimes(1);
+    await request(app).put('/api/settings').send({ instanceFeatures: { rigging: { enabled: true } } });
+    expect(reconcileRiggingRuntime).toHaveBeenCalledTimes(1);
+  });
+
+  it('installs or removes FaceTime Audio software on its toggle, per-feature and on a bulk save', async () => {
+    const app = buildApp();
+    await request(app).put('/api/settings/features/facetime').send({ enabled: true });
+    expect(reconcileFaceTimeSoftware).toHaveBeenLastCalledWith(expect.objectContaining({ enabled: true }));
+    const calls = reconcileFaceTimeSoftware.mock.calls.length;
+    await request(app).put('/api/settings').send({ instanceFeatures: { facetime: { enabled: false } } });
+    expect(reconcileFaceTimeSoftware).toHaveBeenCalledTimes(calls + 1);
+    expect(reconcileFaceTimeSoftware).toHaveBeenLastCalledWith(expect.objectContaining({ enabled: false }));
+    expect(reconcileRiggingRuntime).not.toHaveBeenCalled();
   });
 
   // #21391: bulk settings saves must reconcile iTerm2 and Docker containment

@@ -34,13 +34,14 @@ const clock = (sec) => formatTimecode(sec, 1);
  *
  * `settings` is the renderer this render uses (the project's, or the card's
  * Render on pick merged over it); `inputs` holds the card's toggles,
- * `{ endFrame, songAudio, wholeLine, takeNote, castLock }`, each undefined until the director flips it.
+ * `{ endFrame, songAudio, wholeLine, takeNote, castLock, houseRules }`, each undefined until the director flips it.
  * `plan` is the performance shot's planned song window (planPerformanceWindow),
  * which names the line a Whole sung line take covers.
- * Returns `{ authored, prompt, promptAdditions, promptUsed, maxChars, endFrame, songAudio, wholeLine, takeNote, castLock, contractProblem }`, where each
+ * Returns `{ authored, prompt, promptAdditions, promptUsed, maxChars, endFrame, songAudio, wholeLine, takeNote, castLock, houseRules, contractProblem }`, where each
  * input is `{ state: 'on' | 'off' | 'required' | 'unavailable', note }` (`wholeLine` is null off a performance shot;
  * `takeNote` is null while the clip slot's last take has no note, else on unless the director switched it off;
  * `castLock` is null unless the server composes the "People in frame" addition for this shot: no typed prompt, not audio-reactive).
+ * `houseRules` is a boolean: the server adds them, so only its preview knows whether any apply.
  */
 export function shotCardRenderRequest({
   project = null, greybox = null, scene, settings = {}, performance = false, endFramePlan = null, models = [], defaultModel = '', inputs = {}, plan = null,
@@ -108,6 +109,7 @@ export function shotCardRenderRequest({
     wholeLine,
     takeNote,
     castLock,
+    houseRules: inputs.houseRules !== false,
     contractProblem,
   };
 }
@@ -131,7 +133,7 @@ const NO_PREVIEW = { preview: null, error: null };
  * card's useModelInputPreview result for `previewBody`; the card owns it so Render can be blocked on the sent length.
  */
 export default function SceneRenderInputs({ id, request, onChange, previewBody = null, preview = NO_PREVIEW }) {
-  const { authored, prompt, promptAdditions, promptUsed, maxChars, endFrame, songAudio, wholeLine, takeNote, castLock } = request;
+  const { authored, prompt, promptAdditions, promptUsed, maxChars, endFrame, songAudio, wholeLine, takeNote, castLock, houseRules } = request;
   // The provider counts what it receives: the server's sent prompt once the preview has it.
   const sentLength = preview.preview?.sentPrompt?.length ?? prompt.length;
   const over = maxChars != null && sentLength > maxChars;
@@ -144,12 +146,13 @@ export default function SceneRenderInputs({ id, request, onChange, previewBody =
           ? (
             // The motion prompt box above already shows the director's words, so only what is added
             // (and the full prompt on request) shows here; a prompt sent as written shows once.
-            previewBody && !preview.preview?.shotPreviewUnavailable ? <ModelInputPreview prompt={authored} preview={preview} referencesIntro={CLIP_REFERENCES_INTRO} />
+            previewBody && !preview.preview?.shotPreviewUnavailable ? <ModelInputPreview prompt={authored} preview={preview} referencesIntro={CLIP_REFERENCES_INTRO} houseRules={{ on: houseRules, onChange: (on) => onChange({ houseRules: on }) }} />
               : promptAdditions.length > 0 ? <SentPromptPanel prompt={authored} sentPrompt={prompt} additions={promptAdditions} />
                 : <p className="whitespace-pre-wrap break-words">{prompt}</p>
           )
           : <p className="text-port-text-muted">No prompt</p>}
-      {promptUsed && maxChars != null && (
+      {/* A refusal names the length the server counted; the card's own count lacks what the server adds. */}
+      {promptUsed && maxChars != null && !preview.error && (
         <p className={over ? 'text-port-warning' : 'text-port-text-muted'}>
           {formatCount(sentLength)} of {formatCount(maxChars)} characters{over ? ' · shorten the prompt to render' : ''}
         </p>

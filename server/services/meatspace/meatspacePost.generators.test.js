@@ -36,9 +36,10 @@ vi.mock('../settings.js', () => ({
 }));
 
 describe('Quick POST config', () => {
-  it('defaults a new install to the five-minute preset', async () => {
+  it('defaults a new install to the five-minute preset and includes memory in sessionModules', async () => {
     const config = await getPostConfig();
     expect(config.quickDurationMin).toBe(5);
+    expect(config.sessionModules).toContain('memory');
   });
 });
 

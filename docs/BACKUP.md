@@ -1,8 +1,8 @@
 # Backup & Restore
 
 Use **Settings → Backup** to save a destination, schedule backups, run one
-manually, download a snapshot, or restore its database. The dashboard's
-**Backup** widget restores files. Each snapshot combines a copy
+manually, download a snapshot, or restore its files or database. The dashboard's
+**Backup** widget also restores files. Each snapshot combines a copy
 of `data/` and a PostgreSQL dump. Keep the destination on storage that will
 survive the loss of this install. Treat it as private because both parts can
 contain personal records and credentials.
@@ -86,10 +86,10 @@ with that name at any depth.
 
 Check PostgreSQL connectivity and the reported dump error. The backup needs
 a `pg_dump` client at least as new as the server's major version. PortOS
-can discover clients in Homebrew and Postgres.app. Set
-`PORTOS_PGDUMP=/path/to/pg_dump` in the server environment if you need to
-select one explicitly. After fixing the cause, run another backup and
-confirm it includes the dump.
+can discover clients in Homebrew and Postgres.app. To select one yourself, set
+`PORTOS_PGDUMP=/path/to/pg_dump` as described in
+[Change a Server Setting](TROUBLESHOOTING.md#change-a-server-setting). After
+fixing the cause, run another backup and confirm it includes the dump.
 
 ## Rehearse a restore
 
@@ -99,8 +99,9 @@ completeness, a fresh SHA-256 check of every manifest data file, and an rsync
 dry run against an empty temporary directory. The dry run plans a transfer
 without copying media. The report shows how many manifest files were checked.
 For older snapshots without recorded exclusion metadata, current defaults are
-shown for reference. PortOS dumps exclude row data from `restore_receipts` and
-`media_assets`. Time Machine and other external backups have their own
+shown for reference. PortOS dumps exclude row data from `restore_receipts`,
+`media_assets` and `conversation_text`, the full-text index of imported
+conversations, which PortOS rebuilds from the archives. Time Machine and other external backups have their own
 verification procedures.
 
 Database replay needs a local Docker engine in Linux container mode, with the
@@ -146,31 +147,52 @@ and timestamp. Backup previews leave the trajectory untouched.
    without a manifest is shown as unverified. A corrupt manifest or a
    checksum mismatch blocks the restore. Failed, incomplete, and
    interrupted snapshots cannot be restored through the UI.
-3. Confirm the file restore. It overwrites matching files and keeps live
+3. Confirm the file restore. PortOS restarts to copy the files and does not
+   answer until the copy ends. That takes about as long as the preview, and
+   longer when many files change. PortOS keeps no copy of the files it
+   replaces. To be able to go back, run a backup first. The copy overwrites
+   matching files and keeps live
    files absent from the snapshot, except inside directories flagged for
    replacement in the preview. A conflicting directory and its contents are
    removed when the snapshot has a file or symbolic link at that path. Restore
    refuses to remove protected data or replace a parent outside the selected
-   scope. A transfer error can leave a mix of old
-   and restored files. Check the reported transfer and reload errors before
-   putting the affected features back into use.
+   scope.
+4. Read the result on the Backup page. If the copy stopped half way, some
+   files may already be replaced. Fix the reported cause and restore the
+   snapshot again.
 
-### Restore individual stores while PortOS is running
+### How PortOS runs the copy
 
-Use the smallest scope that covers what you need. A full file restore is
-subject to the same requirements as the individual stores below.
+After its checks PortOS saves one request in `data/backup-restore/` and
+restarts the server process. The next start copies the files before any feature
+opens its data, so nothing writes an older record over a restored file. Every
+file and folder restores the same way. After a full restore, the data
+migrations that the snapshot predates run in the same start.
 
-| Scope | Before and after confirming the preview |
-| --- | --- |
-| `settings.json` | Wait for the restore to finish before making further edits. PortOS lets admitted saves finish before copying and reloads its settings cache before queued saves continue. |
-| `managed-visitor-credentials.json` | Use this exact path to restore managed visitor credentials. Credential changes wait for the restore to finish. |
-| `managed-untrusted-credentials.json` | Use this exact path to restore managed untrusted-content credentials. Credential changes wait for the restore to finish. |
-| `cos` | Stop the CoS daemon and Persistent Mind, then finish or stop active agents. Pausing the daemon alone is insufficient. PortOS reloads CoS configuration and runtime state after the transfer. Restart PortOS before using CoS if either reload fails. |
-| `cos/task-schedule.json` | Use this exact path to recover schedules alone. Queued schedule edits continue against the restored file after it has been normalized and the new schedule is published. |
-| `brain` | Brain record and journal writes wait during the transfer. PortOS clears cached journal locations and bridge mappings and rebuilds the sync log index before queued writes resume. |
-| `history.jsonl`, `jev/heads`, `jev/embedding-heads`, `local-llm/jev-shadow.json`, `local-llm/abuse-guard-shadow.json`, or `meatspace/daily-log.json` | PortOS invalidates the affected caches before queued edits continue, including nicotine and alcohol summaries after a daily-log restore. |
-| `health` or one day under `health/` | Let the restore finish before checking the recovered days. PortOS drains admitted day writes, invalidates its Health caches, and then lets waiting imports continue. |
-| `media-models.json` | Wait for the restore to finish before editing the registry. If the registry reload fails, edits remain unavailable until a successful restore or a restart reloads it. |
+- Renders and other work in the server process stop at the restart. Agents
+  keep running, but a restore of `cos/` replaces their records, so PortOS
+  loses track of them. Let them finish first.
+- PortOS refuses the restore while a backup or a database restore runs, while
+  another file restore waits or, for the message drafts, while a draft is being sent.
+- PortOS restarts itself only under PM2. Otherwise the Backup page asks you to
+  restart it by hand and offers to cancel the restore. A request that waits for
+  more than a day is not run.
+- If PortOS is stopped during the copy, the next start runs the copy again, at
+  most five times.
+- PortOS does not start while the server that saved the request, or an earlier
+  start that still copies, runs. Stop that process first. It would write its
+  old records over the restored files.
+- A failed restore never stops PortOS from starting. The start also reports a
+  damaged request, a backup drive that is not connected and a snapshot that
+  changed since you confirmed, and leaves the files as they are.
+
+The request stays on this machine. Backups, restores and sync leave
+`data/backup-restore/` out.
+
+For API clients, `POST /api/backup/restore` with `dryRun: false` answers
+`{ staged, id, restarting }`. `fileRestore` in `GET /api/backup/status` holds
+the waiting restore and the last result. `DELETE /api/backup/restore/:id`
+cancels the first and dismisses the second.
 
 On POSIX, file restore publishes `settings.json`,
 `managed-visitor-credentials.json` and `managed-untrusted-credentials.json` at mode `0600`, including from older
@@ -195,7 +217,7 @@ When the snapshot belongs to a different federation identity, file restore
 keeps the current `data/instances.json`, including its pair credentials.
 Use **Adopt the snapshot's identity** only when replacing a retired machine.
 Preview again after changing that option. A restore that installs peer
-settings can interrupt peer activity while those settings are replaced.
+settings can change which peers this machine connects to.
 
 ### Database authority is not restored
 
@@ -214,8 +236,10 @@ evidence. See
 2. Preview the database restore. PortOS checks the dump, its checksum when
    available, and the target database. If the restore cannot find `psql`,
    install a compatible PostgreSQL client or set
-   `PORTOS_PSQL=/path/to/psql` in the server environment. If the target
-   version check fails, fix connectivity or version access and preview again.
+   `PORTOS_PSQL=/path/to/psql` as described in
+   [Change a Server Setting](TROUBLESHOOTING.md#change-a-server-setting). If the
+   target version check fails, fix connectivity or version access and preview
+   again.
 3. Confirm when ready for a **full replacement** of PortOS database contents.
    Current records and tables absent from the dump are removed. The reset
    and replay happen in one transaction. After replay, PortOS upgrades the
@@ -256,8 +280,8 @@ PortOS replaces that link with a private copy. Publications resume during the
 database dump and manifest hashing. The metadata scan still visits the
 in-scope entries. The Backup widget shows the duration of the pause
 (`cutMs`), the paths reconciled during it (`deltaFiles`), and any suspect
-files recopied beforehand (`preCutRecopied`). A restore keeps the cut for
-its entire replay.
+files recopied beforehand (`preCutRecopied`). A database restore keeps the cut
+for its entire replay.
 
 Files that vanish during a backup are skipped when rsync reports only missing
 sources. Other copy errors still fail the backup. macOS may write AppleDouble
@@ -285,18 +309,20 @@ When the backup process stops, PortOS settles its identified copy or dump
 processes, reports the interrupted run in backup status, and releases its
 reservation. Startup and the next backup both check for interrupted runs.
 Startup, a new cut, or a waiting publication also retires a cut explicitly
-owned by a dead backup. A partial snapshot remains ineligible for restore.
+owned by a dead backup. A `cut` folder without an `owner.json` holds nothing,
+and the next cut replaces it. A partial snapshot remains ineligible for restore.
 
-Restore and database maintenance cuts, legacy cuts without a purpose, and
-uncertain rollback markers stay held across reboots. Plain leases with unreadable ownership from the
+A start that runs an interrupted file restore again retires the cut of the
+earlier try. Other restore and database maintenance cuts, legacy cuts without a
+purpose, and uncertain rollback markers stay held across reboots. Plain leases with unreadable ownership from the
 current boot also block. Use the following procedure for remaining blockers.
 
 1. Record the blocking owner's ID, PID, generation, timestamp, and path.
    Stop both the PortOS server and CoS runner, along with any other writers
    for the affected data.
 2. Match the owner to the logs, inspect the affected files and records, and
-   finish or roll back that publication. For an interrupted restore, also
-   settle any required cache, index, and database recovery. A failed
+   finish or roll back that publication. For an interrupted database restore,
+   also settle its recovery. A failed
    snapshot stays failed.
 3. After verifying the data, retire only the exact owner directory while
    the writers are still stopped. Keep its owner record with the incident

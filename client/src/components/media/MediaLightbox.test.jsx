@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from '../../lib/router/index.js';
+import { normalizeImage, normalizeVideo } from './normalize';
 import MediaLightbox from './MediaLightbox';
 import Modal from '../ui/Modal';
 
@@ -159,6 +160,27 @@ it('exposes creative, advanced and file actions for an eligible image', async ()
   expect(screen.queryByRole('menu')).toBeNull();
   expect(onClean).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ filename: 'frame.png' }));
   await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+});
+
+describe('MediaLightbox made from', () => {
+  it('links each source an upload was made from to Media History', () => {
+    render(<MemoryRouter><MediaLightbox onClose={() => {}} item={normalizeImage({ filename: 'b.png', source: 'upload', sourceIds: ['a.png', 'clip-1', 'video:clip-2'] })} /></MemoryRouter>);
+    expect(screen.getByText('Made from')).toBeInTheDocument();
+    for (const [name, key] of [['a.png', 'image:a.png'], ['clip-1', 'video:clip-1'], ['clip-2', 'video:clip-2']]) {
+      expect(screen.getByRole('link', { name })).toHaveAttribute('href', `/media/history?preview=${encodeURIComponent(key)}`);
+    }
+  });
+
+  it.each([
+    ['a timeline render', { modelId: 'timeline', prompt: 'Timeline: Example', timelineProjectId: 'cut-1' }, 0, '/media/timeline/cut-1'],
+    ['a music video render', { modelId: 'music-video-blender', prompt: 'Music Video: Example' }, 0, null],
+    ['a generated clip', { modelId: 'ltx', prompt: 'A boat drifts.' }, 1, null],
+  ])('offers Remix only where a prompt made the video, and leads back to the timeline: %s', (_name, record, remixes, timeline) => {
+    render(<MemoryRouter><MediaLightbox onClose={() => {}} onRemix={vi.fn()} onContinue={vi.fn()} item={normalizeVideo({ id: 'v1', filename: 'v1.mp4', ...record })} /></MemoryRouter>);
+    expect(screen.queryAllByRole('button', { name: 'Remix' })).toHaveLength(remixes);
+    expect(screen.getByRole('button', { name: 'Continue' })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Open timeline' })?.getAttribute('href') ?? null).toBe(timeline);
+  });
 });
 
 describe('MediaLightbox used in', () => {

@@ -9,6 +9,7 @@ import ReviseSongCard from '../ReviseSongCard.jsx';
 import { AnalyzeAction, MidiAction } from '../ProjectActionGroups.jsx';
 import { Check } from '../../icons';
 import { lyricSetupState, projectHasAudio } from '../../../lib/musicVideoStages.js';
+import JobProgress from '../../ui/JobProgress.jsx';
 
 /** One numbered step of Song & lyrics, with a done state beside its title. */
 function SongStep({ id, number, title, done, children }) {
@@ -45,11 +46,8 @@ function AlignWords({ disabled, aligning, status, aligned, onAlign }) {
         {aligning ? 'Aligning…' : aligned ? 'Re-align all words' : 'Align all words'}
       </button>
       {status && (
-        <div role="status" className="flex flex-wrap items-center gap-2 text-xs text-port-text-muted">
-          <span>{status.label}{status.percent > 0 ? ` ${status.percent}%` : ''}</span>
-          <button type="button" onClick={status.onCancel}
-            className="min-h-[44px] rounded border border-port-border px-2 text-port-error pointer-fine:sm:min-h-0">Cancel</button>
-        </div>
+        <JobProgress className="text-xs text-port-text-muted" icon={null} label={status.label} percent={status.percent > 0 ? status.percent : null} barLabel="Word alignment progress"
+          onCancel={status.onCancel} cancelClassName="min-h-[44px] rounded border border-port-border px-2 text-port-error pointer-fine:sm:min-h-0" />
       )}
       {error && <p role="alert" className="text-xs text-port-error">{error}</p>}
     </>

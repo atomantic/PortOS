@@ -100,6 +100,7 @@ export default function GitTab({ appId, app, appName, repoPath, onRefresh }) {
       ) : gitInfo && gitInfo.isRepo ? (
         <div className="space-y-6">
           <ReleaseStatusPanel
+            appId={appId}
             appName={appName}
             repoPath={repoPath}
             gitInfo={gitInfo}

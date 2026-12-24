@@ -5,6 +5,7 @@ import { castSetsInspectionBlockers, castSetsInspectionInputs, currentCastSetsIn
 import { castAndSetsGreyboxPending, musicVideoGreyboxReference } from '../../../../../server/lib/musicVideo/musicVideoGreybox.js';
 import useMusicVideoGreyboxPlaces from '../../../hooks/useMusicVideoGreyboxPlaces.js';
 import { staleApprovalText } from '../../../lib/musicVideoStages.js';
+import { unattendedRunSetUp } from '../../../../../server/lib/musicVideo/musicVideoStageSelection.js';
 import { formatCount } from '../../../lib/formatters.js';
 import CastAndSetsActionBar from './CastAndSetsActionBar.jsx';
 import CastAndSetsBanners, { CastAndSetsStatus } from './CastAndSetsBanners.jsx';
@@ -137,7 +138,7 @@ export default function CastAndSetsCheckin({
   const sets = stage.direction?.sets || [];
   const greyboxPending = greyboxNeedsRender(project, stage, sets, greyboxPlaces);
   const blockers = castSetsInspectionBlockers(stage).length;
-  const staleText = stage.status === 'approved' ? staleApprovalText(readiness.stale) : null;
+  const staleText = stage.status === 'approved' && unattendedRunSetUp(project) ? staleApprovalText(readiness.stale) : null;
   const { onEditDirection, onEditDirectionText, onOpenPreview, onAcknowledgeImage, onAcknowledgeImages, onReinspectImages, onRegenerateImages } = imageActions;
   const reviewable = REVIEWABLE.has(stage.status);
   // Images vision never answered for (provider down, incomplete reply) can be checked again (#14794).

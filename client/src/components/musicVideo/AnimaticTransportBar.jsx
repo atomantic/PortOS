@@ -1,3 +1,4 @@
+import { Link } from '../../lib/router/index.js';
 import { Captions, Clapperboard, Scissors } from '../icons';
 import { formatDurationSec } from '../../lib/formatters.js';
 import { sceneShotName } from '../../lib/musicVideoStages.js';
@@ -50,6 +51,12 @@ export default function AnimaticTransportBar({ project, audioUrl, playback, capt
             {showFallbackLabel && (
               <p className="line-clamp-2 break-words">
                 <span className="font-medium text-port-text">{label}</span>{shot.visualIntent ? ` · ${shot.visualIntent}` : ''}
+              </p>
+            )}
+            {lyricLayer.needsAnalysis && (
+              <p>
+                {cardOnly ? 'The title card appears' : 'The lyrics appear'} here after the song is analyzed.{' '}
+                <Link to={`/music-video/${encodeURIComponent(project.id)}/setup#mv-analyze`} className="text-port-accent hover:underline">Open the Song step</Link>
               </p>
             )}
             {(cardOnly || lyricsOn) && lyricLayer.failed && (

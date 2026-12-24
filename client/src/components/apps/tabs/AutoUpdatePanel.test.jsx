@@ -42,6 +42,15 @@ describe('AutoUpdatePanel', () => {
     expect(container).toBeEmptyDOMElement();
   });
 
+  it('shows a failed read with a Retry instead of leaving the panel out', async () => {
+    mockGetStatus.mockRejectedValueOnce(new Error('status down')).mockResolvedValue(status());
+    render(<AutoUpdatePanel />);
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not load automatic updates — status down');
+    await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByText('Automatic updates')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
   it('saves a channel change through the settings slice', async () => {
     showing();
     render(<AutoUpdatePanel />);

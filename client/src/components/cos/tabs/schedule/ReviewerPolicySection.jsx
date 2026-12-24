@@ -9,6 +9,7 @@ import { reviewerModelsFromDefaults, reviewerEffortsFromDefaults } from '../../.
 import { resolveTaskOptionalReviewers } from '../../../../lib/reviewerPins';
 import { isTruthyMeta } from '../../../../../../server/lib/metadataFlags.js';
 import TaskOverrides from './TaskOverrides';
+import { filesIssuesOnly } from './scheduleConstants';
 
 // Shown for the unpinned ('' → inherit) choice: the task type is global, so the
 // policy is whatever each target app configured, and PortOS's own self-improvement
@@ -53,9 +54,10 @@ export default function ReviewerPolicySection({ taskType, config, updating, runU
   // Without this the picker — and the "Use system Code Review Defaults" reset
   // beside it — never render for claim-work, leaving a reviewer override that
   // every claim obeys with no control anywhere that can clear it.
+  const opensPR = !!config.taskMetadata?.openPR && !filesIssuesOnly(config);
   const reviewersApply = claimFlow
     ? prCompletion !== 'merge-on-green'
-    : config.taskMetadata?.openPR
+    : opensPR
       ? prCompletion === '' || prCompletion === 'review-then-merge'
       : !!config.taskMetadata?.reviewLoop;
   const hasTaskReviewerListOverride = (Array.isArray(config.taskMetadata?.reviewers) && config.taskMetadata.reviewers.length > 0)
@@ -78,12 +80,12 @@ export default function ReviewerPolicySection({ taskType, config, updating, runU
     return runUpdate({ taskMetadata });
   };
 
-  if (!(config.taskMetadata?.openPR || claimFlow || reviewersApply)) return null;
+  if (!(opensPR || claimFlow || reviewersApply)) return null;
 
   return (
     <TaskOverrides label="PR policy & reviewer overrides"
       activeCount={Number(Boolean(prCompletion)) + (reviewersApply ? REVIEW_CONFIG_KEYS.filter((key) => key in (config.taskMetadata || {})).length : 0)}>
-      {(config.taskMetadata?.openPR || claimFlow) && (
+      {(opensPR || claimFlow) && (
         <FormField label="After opening PR" className="mt-3" labelClassName="text-sm text-gray-400 block mb-2">
           <select
             value={prCompletion}

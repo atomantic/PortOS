@@ -21,6 +21,7 @@ const mockState = {
   fluxImportShouldFail: false,
   fluxImportCalls: 0,
   missingPipeline: null,
+  installedMuscriptor: null,
   // `sys.version_info` answers per interpreter path, for the MIN_VENV_PYTHON
   // gate. Unlisted paths answer with `defaultVersion`.
   versionByPath: new Map(),
@@ -110,6 +111,10 @@ vi.mock('./childProcess.js', async () => {
     } else if (probeArg.includes('platform.machine')) {
       const a = mockState.archByPath.get(bin) ?? mockState.arch;
       resolve({ stdout: `${a}\n`, stderr: '' });
+    } else if (probeArg.includes('muscriptor')) {
+      // The probe exits non-zero unless the installed version equals argv[1].
+      if (args[2] === mockState.installedMuscriptor) resolve({ stdout: '', stderr: '' });
+      else reject(new Error('exit 1'));
     } else if (probeArg.includes('Flux2KleinPipeline')) {
       mockState.fluxImportCalls += 1;
       if (mockState.fluxImportShouldFail || (mockState.missingPipeline && args[2] === mockState.missingPipeline)) reject(new Error('ModuleNotFoundError'));
@@ -142,7 +147,10 @@ vi.mock('./processEnv.js', async (importOriginal) => ({
   whichFirstSync: () => mockState.pathPython,
 }));
 
-vi.mock('./fileUtils.js', () => ({ PATHS: { data: '/data' } }));
+vi.mock('./fileUtils.js', async () => {
+  const { join } = await vi.importActual('node:path');
+  return { PATHS: { data: '/data', root: join(import.meta.dirname, '../..') } };
+});
 
 // The real runner spawns bash against the repo script. Fake child: emits the
 // scripted stdout, then closes with scriptExit.
@@ -623,6 +631,14 @@ describe('isFlux2VenvHealthy', () => {
     await expect(isFlux2InstallSatisfied()).resolves.toBe(false);
   });
 
+  it('reports the install as unsatisfied without the reference-editing pipeline, though single images work', async () => {
+    mockState.presentPaths.add('/Users/test/.portos/venv-flux2/bin/python3');
+    mockState.missingPipeline = 'Flux2KleinKVPipeline';
+    const { isFlux2InstallSatisfied, isFlux2VenvHealthy } = await loadModule();
+    await expect(isFlux2VenvHealthy()).resolves.toBe(true);
+    await expect(isFlux2InstallSatisfied()).resolves.toBe(false);
+  });
+
   it('also requires the selected model pipeline class the verify stage does not cover', async () => {
     mockState.presentPaths.add('/Users/test/.portos/venv-flux2/bin/python3');
     mockState.missingPipeline = 'ErnieImagePipeline';
@@ -716,5 +732,20 @@ describe.each(['darwin', 'linux', 'win32'])('installFlux2Venv on %s installs fro
     expect(result).toEqual({ ok: false, stage: 'install' });
     expect(events.find((ev) => ev.type === 'error').message).toContain('code 42');
     expect(events.some((ev) => ev.type === 'complete')).toBe(false);
+  });
+});
+
+describe('isMuscriptorRuntimeReady', () => {
+  beforeEach(resetState);
+
+  // A venv left on an older pin imports fine; readiness must still fail so the
+  // in-app installer is offered.
+  it('is ready only when the installed version matches the pin', async () => {
+    mockState.presentPaths.add('/Users/test/.portos/venv-muscriptor/bin/python3');
+    const { isMuscriptorRuntimeReady } = await loadModule();
+    mockState.installedMuscriptor = '0.2.1';
+    expect(await isMuscriptorRuntimeReady()).toBe(false);
+    mockState.installedMuscriptor = '0.4.0';
+    expect(await isMuscriptorRuntimeReady()).toBe(true);
   });
 });

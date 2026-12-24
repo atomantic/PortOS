@@ -4,6 +4,7 @@ import { Film, Play } from '../components/icons';
 import { formatCount } from '../lib/formatters.js';
 import { useSocketEvent } from '../hooks/useSocketEvent.js';
 import { copyFootageToGallery, getFootageSync, replaceFootageArchive, searchFootageArchive, startFootageSync, stopFootageSync } from '../services/apiMedia.js';
+import JobProgress from '../components/ui/JobProgress.jsx';
 
 const FIELD = 'min-w-0 rounded-lg border border-port-border bg-port-bg px-3 py-2 text-sm';
 const BUTTON = 'rounded-lg border border-port-border px-3 py-2 text-sm hover:border-port-accent disabled:opacity-50';
@@ -69,6 +70,8 @@ function ArchiveShot({ shot, selected, onSelect, onDownload, busy }) {
     </article>
   );
 }
+
+const SYNC_STAGES = { catalog: 'Fetching the film index…', discover: 'Finding clips…', posters: 'Saving preview images…' };
 
 export default function FootageArchive() {
   const [params, setParams] = useSearchParams();
@@ -198,6 +201,11 @@ export default function FootageArchive() {
     }
   }
 
+  const syncCount = `${sync?.done} / ${sync?.total || '…'}`;
+  const syncSkips = [
+    sync?.rights > 0 && ` ${sync.rights} skipped because the source did not confirm public-domain rights.`,
+    sync?.missing > 0 && ` ${sync.missing} unavailable at the source.`,
+  ].filter(Boolean).join('');
   return (
     <section className="mx-auto max-w-6xl space-y-4 py-4" aria-labelledby="footage-heading">
       <div>
@@ -221,13 +229,15 @@ export default function FootageArchive() {
           <p>Save videos for the {formatCount(data?.catalogCount ?? 0)} indexed clips on this instance. Rights are checked at the source. Existing files are skipped, and you can stop and resume later. This can use substantial disk space.</p>
           <button type="button" className={BUTTON} disabled={busy || importing} onClick={() => { setShowMirror(false); runSync('videos'); }}>Start video download</button>
         </div>}
-        {sync && <p role="status">
-          {sync.status === 'running' && (sync.phase === 'catalog' ? 'Fetching the film index…' : sync.phase === 'discover' ? `Finding clips: ${sync.done} / ${sync.total || '…'} found` : `${sync.phase === 'posters' ? 'Saving preview images' : 'Saving videos'}: ${sync.done} / ${sync.total} checked`)}
-          {sync.status === 'complete' && (sync.phase === 'discover' ? `Discovery pass finished: ${sync.done} / ${sync.total} found (${sync.saved} new).` : `Sync finished. ${sync.saved} new ${sync.phase === 'posters' ? 'preview' : 'video'}${sync.saved === 1 ? '' : 's'} stored.`)}
+        {sync?.status === 'running' && <p>
+          <JobProgress icon={null} label={SYNC_STAGES[sync.phase] ?? 'Saving videos…'} detail={sync.phase === 'catalog' ? '' : `${syncCount} ${sync.phase === 'discover' ? 'found' : 'checked'}`} />
+          {syncSkips}
+        </p>}
+        {sync && sync.status !== 'running' && <p role="status">
+          {sync.status === 'complete' && (sync.phase === 'discover' ? `Discovery pass finished: ${syncCount} found (${sync.saved} new).` : `Sync finished. ${sync.saved} new ${sync.phase === 'posters' ? 'preview' : 'video'}${sync.saved === 1 ? '' : 's'} stored.`)}
           {sync.status === 'stopped' && 'Sync stopped. Completed files were kept.'}
           {sync.status === 'failed' && sync.error}
-          {sync.rights > 0 && ` ${sync.rights} skipped because the source did not confirm public-domain rights.`}
-          {sync.missing > 0 && ` ${sync.missing} unavailable at the source.`}
+          {syncSkips}
         </p>}
         {syncError && <p role="alert" className="text-port-error">{syncError}</p>}
       </div>

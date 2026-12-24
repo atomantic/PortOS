@@ -157,11 +157,6 @@ async function resolveVaultId(settings) {
 // and a slow video job legitimately overlap).
 const indexMutex = createMutex();
 
-/** Live restore of the ingest index and settings: both write paths wait out the transfer. */
-export function withLiveRestore(restore) {
-  return indexMutex(() => settingsStore.withLiveRestore(restore));
-}
-
 async function loadIndex() {
   await ensureDir(INGEST_DIR);
   const loaded = await readJSONFile(INDEX_FILE, {}, { strict: true });

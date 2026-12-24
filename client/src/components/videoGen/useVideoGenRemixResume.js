@@ -7,6 +7,7 @@ import {
   textEncoderIdFromRecord, speedProfileIdFromRecord,
 } from '../../lib/videoGenParams.js';
 import { videoStreamingModeFromRecord } from '../../lib/videoStreamingMode.js';
+import { withoutAddedHouseRules } from '../../../../server/lib/productionRules/houseRules.js';
 
 // A Remix is an editing starting point. A fixed sampler profile (for example,
 // MiniMax H3) cannot honor a negative prompt, steps, or CFG override, so
@@ -112,7 +113,7 @@ export function useVideoGenRemixResume({ fields, models, modelContext, available
     // (normalizeVideo surfaces them as '(no prompt)') — clear the form instead
     // of leaving whatever the user previously typed, matching the
     // useMediaPreviewActions.handleRemix '(no prompt)' filter.
-    const nextPrompt = item.prompt && item.prompt !== '(no prompt)' ? item.prompt : '';
+    const nextPrompt = item.prompt && item.prompt !== '(no prompt)' ? withoutAddedHouseRules(item.prompt, item.promptAdditions) : '';
     setPrompt(nextPrompt);
     // negativePrompt: always set explicitly so remixing a clip with no
     // negative prompt clears any value the user previously typed. Skipping the

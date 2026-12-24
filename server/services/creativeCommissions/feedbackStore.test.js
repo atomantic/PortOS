@@ -86,6 +86,19 @@ describe('recordFeedback + hydration', () => {
     expect(all[0]).toMatchObject({ rating: 'down', note: 'changed my mind', createdAt });
   });
 
+  it('keeps the stored tags when a rating names none, also after it was taken back', async () => {
+    const rate = (over) => recordFeedback({ commissionId: 'c1', runId: 'run-A', sketchId: 'sketch-A', rating: 'up', ...over });
+    await rate({ sketchId: null, tags: ['more-familiar'] });
+    const { id, tags } = await rate({});
+    expect(tags).toEqual(['more-familiar']);
+    await rate({ tags: ['more-experimental'] });
+    expect(await rate({ rating: 'down' })).toMatchObject({ rating: 'down', tags: ['more-experimental'] });
+    await deleteCommissionFeedback(id);
+    expect(await rate({})).toMatchObject({ tags: ['more-experimental'] });
+    expect(await rate({ tags: [] })).toMatchObject({ tags: [] });
+    expect(await rate({})).toMatchObject({ tags: [] });
+  });
+
   it('returns null for an unusable rating', async () => {
     expect(await recordFeedback({ commissionId: 'c1', runId: 'run-A', rating: 0 })).toBeNull();
   });

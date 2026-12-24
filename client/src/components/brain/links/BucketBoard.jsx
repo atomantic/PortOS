@@ -4,6 +4,7 @@ import { createBrainBucket, updateBrainBucket, deleteBrainBucket } from '../../.
 import toast from '../../ui/Toast';
 import BucketCard from './BucketCard';
 import { useSingleFlight } from '../../../hooks/useSingleFlight';
+import useSwapFocus from '../../../hooks/useSwapFocus.js';
 
 /**
  * The bucket board: a responsive grid of bucket cards plus a "new bucket"
@@ -15,6 +16,7 @@ import { useSingleFlight } from '../../../hooks/useSingleFlight';
  */
 export default function BucketBoard({ links, buckets, setBuckets, onAssignLink, onAddLinkToBucket, onBucketDeleted, watches, onOpenWatch, renderBucketReorder, renderChipReorder }) {
   const [creating, setCreating] = useState(false);
+  const createRef = useSwapFocus(creating);
   const [newName, setNewName] = useState('');
 
   const handleCreate = useSingleFlight(async (e) => {
@@ -123,6 +125,7 @@ export default function BucketBoard({ links, buckets, setBuckets, onAssignLink, 
           </form>
         ) : (
           <button
+            ref={createRef}
             onClick={() => setCreating(true)}
             className="flex flex-col items-center justify-center gap-2 p-4 min-h-[7rem] bg-port-card/50 border border-dashed border-port-border rounded-lg text-gray-500 hover:text-port-accent hover:border-port-accent/50 transition-colors"
           >

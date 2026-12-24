@@ -22,7 +22,7 @@
  * effective values) so an untouched key/gate stays absent and keeps tracking the
  * default. The shared merge and resolve helpers show the values the autopilot uses.
  */
-import { useEffect, useState } from 'react';
+import useBaselineDraft from '../../../hooks/useBaselineDraft.js';
 
 import { CHECK_SEVERITIES as SEVERITIES } from '../../../../../server/lib/editorial/checkInfra/taxonomy.js';
 import {
@@ -40,59 +40,61 @@ const GATES = BLOCKING_GATES.map((id) => ({ id, label: GATE_LABELS[id] }));
 const effectiveWeight = (override, sev) => mergeSeverityWeights(override)[sev];
 const effectiveBlocking = (override, gate) => [...resolveBlockingSet(override, gate)];
 
-export default function SeriesSeverityConfig({ series, onSaveField, saving = false, resetNonce = 0 }) {
+/**
+ * One weight's input. It holds the entry while the save runs, then shows the
+ * saved weight; a failed save shows the persisted one again.
+ */
+function WeightInput({ id, sev, weightsOverride, onSaveField }) {
+  const saved = { weight: String(effectiveWeight(weightsOverride, sev)) };
+  const { draft, setDraft, save } = useBaselineDraft(saved);
+
+  // An empty input CLEARS the key (absent → default); a valid number sets it.
+  // The save composes onto the STORED override at execution time (untouched
+  // keys stay absent), so a second edit can't drop the first.
+  const commit = () => {
+    const trimmed = draft.weight.trim();
+    const clear = trimmed === '';
+    const num = clear ? null : Number(trimmed);
+    const invalid = !clear && (!Number.isFinite(num) || num < 0);
+    // No-op guard vs the stored override (avoids a redundant PATCH).
+    const unchanged = clear ? !(sev in weightsOverride) : weightsOverride[sev] === num;
+    if (invalid || unchanged) { setDraft(saved); return; }
+    save(async () => {
+      const series = await onSaveField('severityWeights', (stored) => {
+        const next = { ...stored };
+        if (clear) delete next[sev];
+        else next[sev] = num;
+        return next;
+      });
+      if (series) return { weight: String(effectiveWeight(series.severityWeights || {}, sev)) };
+      setDraft((current) => (current.weight === draft.weight ? saved : current));
+      return null;
+    });
+  };
+
+  return (
+    <input
+      id={id}
+      type="number"
+      min="0"
+      step="1"
+      inputMode="numeric"
+      value={draft.weight}
+      placeholder={String(DEFAULT_SEVERITY_WEIGHTS[sev])}
+      onChange={(e) => setDraft({ weight: e.target.value })}
+      onBlur={commit}
+      className="w-16 rounded border border-port-border bg-port-bg px-2 py-1 text-sm text-gray-100 focus:border-port-accent focus:outline-none"
+    />
+  );
+}
+
+export default function SeriesSeverityConfig({ series, onSaveField, saving = false }) {
   const weightsOverride = series && typeof series.severityWeights === 'object' && series.severityWeights
     ? series.severityWeights : {};
   const blockingOverride = series && typeof series.blockingSeverities === 'object' && series.blockingSeverities
     ? series.blockingSeverities : {};
 
-  // Draft state for the number inputs so typing doesn't fight the controlled
-  // value. Re-seeded from the persisted effective values whenever the series id
-  // or its stored weights change — AND whenever `resetNonce` bumps, which the
-  // parent does on a FAILED save (the series record is untouched on failure, so
-  // the props don't change and only the nonce can force the drafts back to the
-  // persisted values).
-  const seriesId = series?.id || '';
-  const [draft, setDraft] = useState({});
-  useEffect(() => {
-    setDraft({
-      high: String(effectiveWeight(weightsOverride, 'high')),
-      medium: String(effectiveWeight(weightsOverride, 'medium')),
-      low: String(effectiveWeight(weightsOverride, 'low')),
-    });
-  }, [seriesId, JSON.stringify(weightsOverride), resetNonce]);
-
   if (!series) return null;
-
-  // Persist a single weight key. An empty/invalid input CLEARS the key (absent →
-  // default); a valid number sets it. The save composes onto the STORED override
-  // at execution time (untouched keys stay absent), so a second edit can't drop
-  // the first.
-  const commitWeight = (sev, rawText) => {
-    const trimmed = (rawText ?? '').trim();
-    let clear = false;
-    let num = null;
-    if (trimmed === '') {
-      clear = true;
-    } else {
-      num = Number(trimmed);
-      if (!Number.isFinite(num) || num < 0) {
-        // Invalid → revert the draft to the persisted effective value, no save.
-        setDraft((d) => ({ ...d, [sev]: String(effectiveWeight(weightsOverride, sev)) }));
-        return;
-      }
-    }
-    // No-op guard vs the currently-displayed stored override (avoids a redundant
-    // PATCH when the committed value matches what's already persisted).
-    if (clear && !(sev in weightsOverride)) return;
-    if (!clear && weightsOverride[sev] === num) return;
-    onSaveField('severityWeights', (stored) => {
-      const next = { ...stored };
-      if (clear) delete next[sev];
-      else next[sev] = num;
-      return next;
-    });
-  };
 
   // Toggle one severity for one gate. The save FLIPS `sev` against the gate's
   // freshest stored set (or its default when absent) at execution time — so an
@@ -129,18 +131,7 @@ export default function SeriesSeverityConfig({ series, onSaveField, saving = fal
             return (
               <div key={sev} className="flex items-center gap-1.5">
                 <label htmlFor={id} className="text-xs text-gray-300">{SEVERITY_LABELS[sev]}</label>
-                <input
-                  id={id}
-                  type="number"
-                  min="0"
-                  step="1"
-                  inputMode="numeric"
-                  value={draft[sev] ?? ''}
-                  placeholder={String(DEFAULT_SEVERITY_WEIGHTS[sev])}
-                  onChange={(e) => setDraft((d) => ({ ...d, [sev]: e.target.value }))}
-                  onBlur={(e) => commitWeight(sev, e.target.value)}
-                  className="w-16 rounded border border-port-border bg-port-bg px-2 py-1 text-sm text-gray-100 focus:border-port-accent focus:outline-none"
-                />
+                <WeightInput key={series.id} id={id} sev={sev} weightsOverride={weightsOverride} onSaveField={onSaveField} />
               </div>
             );
           })}

@@ -1,3 +1,4 @@
+import { basename, dirname, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { parseCommandArgs } from '../commandSecurity.js';
 import {
@@ -23,11 +24,21 @@ describe('Eidoverse start command', () => {
     expect(withLoopbackPreload(upgraded)).toBe(upgraded);
   });
 
+  // The file was eidoverseLoopbackPreload.js until it began refusing other sites' requests.
+  const RETIRED = join(dirname(PRELOAD), 'eidoverseLoopbackPreload.js');
+
   it.each([
     'bun --preload /old/server/lib/eidoverseLoopbackPreload.js --env-file=.env.portos server/server.ts',
     'bun --preload=/old/server/lib/eidoverseLoopbackPreload.js --env-file=.env.portos server/server.ts',
-  ])('replaces a preload from an older install root: %s', (command) => {
+    `bun --preload "${RETIRED}" --env-file=.env.portos server/server.ts`,
+    `bun --preload /old/server/lib/eidoverse/${basename(PRELOAD)} --env-file=.env.portos server/server.ts`,
+  ])('replaces a preload from an older PortOS or install root: %s', (command) => {
     expect(withLoopbackPreload(command)).toBe(eidoverseStartCommand('bun'));
+  });
+
+  it('keeps an operator preload beside the retired one it replaces', () => {
+    const upgraded = withLoopbackPreload(`/opt/bun --preload "${RETIRED}" --preload ./mine.js --smol --env-file=.env.portos server/server.ts`);
+    expect(parseCommandArgs(upgraded)).toEqual(['/opt/bun', '--preload', PRELOAD, '--preload', './mine.js', '--smol', ...TAIL]);
   });
 
   it.each([undefined, '', 'npm run dev', './start.sh'])('cannot place the preload in %s', (command) => {
@@ -36,7 +47,8 @@ describe('Eidoverse start command', () => {
 
   it('recognizes only the current preload in PM2 args', () => {
     expect(hasLoopbackPreload(['--preload', PRELOAD, ...TAIL])).toBe(true);
-    expect(hasLoopbackPreload(['--preload', '/old/server/lib/eidoverseLoopbackPreload.js', ...TAIL])).toBe(false);
+    expect(hasLoopbackPreload(['--preload', `/old/server/lib/eidoverse/${basename(PRELOAD)}`, ...TAIL])).toBe(false);
+    expect(hasLoopbackPreload(['--preload', RETIRED, ...TAIL])).toBe(false);
     expect(hasLoopbackPreload(TAIL)).toBe(false);
     expect(hasLoopbackPreload(null)).toBe(false);
   });

@@ -403,7 +403,7 @@ describe('claim dispatch reviewer identity preflight (#13522)', () => {
   it('blocks both manual claim builders before returning a prompt and names a task override entry', async () => {
     identityLookup.mockImplementation(missing);
     getTaskIntervalMock.mockResolvedValue({ type: 'weekly', taskMetadata: { usernames: ['missing-reviewer'] } });
-    await expect(buildClaimWorkTask(APP)).rejects.toMatchObject({ code: 'REVIEWER_IDENTITY_NOT_FOUND', message: expect.stringContaining('Tasks → Schedule → claim-work → Reviewers (taskMetadata.usernames)') });
+    await expect(buildClaimWorkTask(APP)).rejects.toMatchObject({ code: 'REVIEWER_IDENTITY_NOT_FOUND', message: expect.stringContaining('Chief of Staff → Schedule → claim-work → Reviewers (taskMetadata.usernames)') });
     await expect(buildJiraTicketTask(APP, 'TEST-123')).rejects.toMatchObject({ code: 'REVIEWER_IDENTITY_NOT_FOUND' });
     expect(identityLookup).toHaveBeenCalledTimes(2);
   });

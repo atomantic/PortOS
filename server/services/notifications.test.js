@@ -93,22 +93,18 @@ describe('notifications', () => {
     readJSONFile.mockResolvedValue(JSON.parse(JSON.stringify(baseNotifications)))
   })
 
-  it('deduplicates a finished render and never reopens its reviewed action', async () => {
+  it('deduplicates a render proposal and never reopens its reviewed action', async () => {
     const notification = {
-      type: NOTIFICATION_TYPES.MIND_RESEARCH_READY, title: 'Research video ready',
-      link: '/media/collections/research?preview=video%3Aasset',
-      metadata: { renderId: 'video:asset' },
+      type: NOTIFICATION_TYPES.MIND_RENDER_PROPOSAL, title: 'A render to review',
+      link: '/media/video?proposal=one',
+      metadata: { proposalId: 'one' },
     };
-    const publish = () => addNotificationOnce('renderId', 'video:asset', notification);
+    const publish = () => addNotificationOnce('proposalId', 'one', notification);
     const [first, duplicate] = await Promise.all([publish(), publish()]);
     expect(first).toEqual(duplicate);
     expect(atomicWrite).toHaveBeenCalledTimes(1);
     const action = adaptNotification(first);
-    expect(action).toMatchObject({ id: 'media:video:asset', drillTo: notification.link, required: true,
-      operations: [
-        { id: 'rate', label: 'Rate draft', input: { type: 'rating', required: true, options: ['positive', 'negative'] } },
-        { id: 'complete', label: 'Mark reviewed without rating' },
-      ] });
+    expect(action).toMatchObject({ id: 'media:one', drillTo: notification.link, required: true, operations: [{ id: 'complete' }] });
     await completeNotificationActions(n => n.id === first.id);
     expect(adaptNotification(await publish())).toBeNull();
     expect(atomicWrite).toHaveBeenCalledTimes(2);

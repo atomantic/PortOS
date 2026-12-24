@@ -310,6 +310,12 @@ export const isModelAllowedForMode = (model, mode) => {
   return Array.isArray(model.supportedModes) && model.supportedModes.includes(mode);
 };
 
+// An IC-LoRA mode on the ltx2 runtime when the server reports no LTX-2.3 to run
+// it. Only an explicit `false` counts: a context still loading, failed, or from
+// an older server keeps every mode.
+export const isModeMissingLtx2 = (mode, ltx2Available) => ltx2Available === false
+  && isIcLoraMode(mode) && mode !== 'ic-ingredients-25';
+
 export const videoModelModeOptions = (model) => [
   { value: 'text', label: 'Text → video' },
   { value: 'image', label: 'Image → video' },

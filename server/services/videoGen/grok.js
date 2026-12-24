@@ -40,7 +40,7 @@ import { cliPromptImageName, stageCliPromptImages } from '../imageGen/inputImage
 import { noImageReason, deriveAspectRatio, configuredAspectRatio } from '../imageGen/grok.js';
 import { detectGrokCatalog } from '../imageGen/grokCatalog.js';
 import { grokVideoBillableUnits, grokVideoResolution, resolveGrokDuration } from '../../lib/grokVideoClip.js';
-import { cancelAllGrokChains, cancelGrokChain, runGrokDurationChain } from './grokChain.js';
+import { cancelAllGrokChains, cancelGrokChain, grokChainClip, laterClipAdditions, runGrokDurationChain } from './grokChain.js';
 import { isLowResVideo } from '../../lib/video/videoResolution.js';
 import { requestedVideoSpec, SHORT_CLIP_TOLERANCE_SEC } from '../../lib/video/deliveryShortfall.js';
 import { probeVideoDuration, probeVideoStreamInfo } from '../../lib/ffmpeg.js';
@@ -224,6 +224,24 @@ export function grokVideoSentPrompt({
     fullPrompt, effectiveRatio, effectiveDuration, resolution,
     record: sentPromptRecord({ sentPrompt: fullPrompt, carried: carriedPromptAdditions({ promptAdditions }),
       added: [guidance, agentInstructionsAddition('Grok video tool instructions', buildWith)] }),
+  };
+}
+
+/**
+ * What a render sends, for a preview. A chain shows its first clip's record, the text PortOS adds to
+ * the later clips, and the exact prompt of every clip as `segmentPrompts`.
+ */
+export function grokVideoPreview({ catalog, ...params }) {
+  const { chainDurations, sourceImagePath = null } = params;
+  if (!(chainDurations?.length > 1)) return grokVideoSentPrompt({ ...params, catalog }).record;
+  const clips = chainDurations.map((_, index) => grokVideoSentPrompt({
+    ...grokChainClip(params, index, index ? 'last-frame.png' : sourceImagePath), catalog,
+  }));
+  const { record } = clips[0];
+  return {
+    ...record,
+    promptAdditions: [...record.promptAdditions, ...laterClipAdditions(params)],
+    segmentPrompts: clips.map((clip) => clip.fullPrompt),
   };
 }
 

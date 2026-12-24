@@ -78,14 +78,6 @@ async function saveDecisions(data) {
   dashboardEvents.emit('cos:decisions:changed');
 }
 
-export function invalidateCache() {
-  cacheGeneration += 1;
-  decisionCache = null;
-}
-
-/** Hold mutations through live backup transfer and cache reconciliation. */
-export const withLiveRestore = (restore) => queueDecisionWrite(() => restore(invalidateCache));
-
 /**
  * Record a decision
  * Consecutive identical decisions (same type + reason) are collapsed into a

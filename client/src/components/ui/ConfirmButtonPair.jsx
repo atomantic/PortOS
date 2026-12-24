@@ -1,6 +1,6 @@
 // Asks for confirmation beside an action with prompt, confirm and cancel labels, and callbacks.
 
-import { useLayoutEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useRef } from 'react';
 import { Loader2 } from '../icons';
 
 // Compact inline "confirm / cancel" button pair for destructive actions that
@@ -45,8 +45,12 @@ export default function ConfirmButtonPair({
   onCancel,
   busy = false,
   busyText,
+  confirmDisabled = false,
+  confirmTitle,
+  alternateAction,
   tone = 'error',
   ariaLabel,
+  autoFocus = false,
   returnFocusRef,
   confirmAriaLabel,
   cancelAriaLabel,
@@ -56,26 +60,39 @@ export default function ConfirmButtonPair({
   stacked = false,
 }) {
   const groupRef = useRef(null);
+  const restoreRef = useRef(null);
 
   useLayoutEffect(() => {
     const group = groupRef.current;
     const doc = group.ownerDocument;
     // A held Enter can activate a newly focused button. Focus the question's group instead.
-    if (doc.activeElement === doc.body) group.focus();
+    if (autoFocus || doc.activeElement === doc.body) group.focus();
 
     return () => {
       const parent = group.parentElement;
-      if (!parent || !group.contains(doc.activeElement)) return;
-      const position = Array.from(parent.children).indexOf(group);
-      // Wait for the caller to mount the trigger that replaced the pair.
-      queueMicrotask(() => {
-        if (group.isConnected || !parent.isConnected || doc.activeElement !== doc.body) return;
-        returnFocusRef?.current?.focus();
-        if (doc.activeElement === doc.body && !focusFirstControl(parent.children[position])) {
-          focusFirstControl(parent);
-        }
-      });
+      if (!parent || !group.contains(doc.activeElement)) {
+        restoreRef.current = null;
+        return;
+      }
+      restoreRef.current = {
+        group,
+        doc,
+        parent,
+        position: Array.from(parent.children).indexOf(group),
+      };
     };
+  }, [autoFocus]);
+
+  useEffect(() => () => {
+    const restore = restoreRef.current;
+    restoreRef.current = null;
+    if (!restore) return;
+    const { group, doc, parent, position } = restore;
+    if (group.isConnected || !parent.isConnected || doc.activeElement !== doc.body) return;
+    returnFocusRef?.current?.focus();
+    if (doc.activeElement === doc.body && !focusFirstControl(parent.children[position])) {
+      focusFirstControl(parent);
+    }
   }, [returnFocusRef]);
 
   const confirmTone = TONES[tone] || TONES.error;
@@ -91,19 +108,28 @@ export default function ConfirmButtonPair({
   const layoutClass = stacked ? 'flex w-full flex-col items-stretch gap-1' : 'flex items-center gap-2';
   const stackedButtonClass = stacked ? 'justify-center' : '';
 
+  const handleKeyDown = (event) => {
+    if (event.key !== 'Escape' || event.defaultPrevented || busy) return;
+    event.preventDefault();
+    event.stopPropagation();
+    onCancel?.();
+  };
+
   return (
     <div
       ref={groupRef}
       role="group"
       tabIndex={-1}
       aria-label={ariaLabel || prompt || `${confirmAriaLabel || confirmText}?`}
+      onKeyDown={handleKeyDown}
       className={`${layoutClass} focus-visible:outline-2 focus-visible:outline-port-accent ${className}`.trim()}
     >
       {prompt ? <span className="text-xs text-gray-400">{prompt}</span> : null}
       <button
         type="button"
         onClick={onConfirm}
-        disabled={busy}
+        disabled={busy || confirmDisabled}
+        title={confirmTitle}
         aria-label={confirmAriaLabel}
         className={`port-btn ${confirmTone} ${buttonSizeClass} ${stackedButtonClass} gap-1 px-2 py-1 text-xs rounded`}
       >
@@ -114,6 +140,7 @@ export default function ConfirmButtonPair({
         ) : null}
         {confirmLabel}
       </button>
+      {alternateAction}
       <button
         type="button"
         onClick={onCancel}

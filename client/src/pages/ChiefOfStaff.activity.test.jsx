@@ -805,52 +805,37 @@ describe('ChiefOfStaff active-agent snapshot readiness', () => {
   const agent = { id: 'agent-example', taskId: 'task-example', status: 'running', startedAt: '2026-01-01T00:00:00.000Z', metadata: { taskDescription: 'Example active work' } };
   const socketHandler = event => socketStub.on.mock.calls.filter(([name]) => name === event).at(-1)[1];
 
-  it('keeps incomplete cleanup visible in ordinary completed history without a finalization section', async () => {
+  it('keeps incomplete cleanup visible in ordinary completed history until its task can run again', async () => {
     withFakeTimers();
-    const finalizing = { ...agent, id: 'agent-system-example', taskId: 'sys-rl-example', status: 'completed', deliveryPending: true,
+    const held = { ...agent, id: 'agent-system-example', taskId: 'sys-rl-example', status: 'completed', deliveryPending: true,
       completedAt: '2026-01-01T00:10:00.000Z', metadata: { taskType: 'internal', taskDescription: 'Example system delivery' } };
-    const { deliveryPending: _deliveryPending, ...archived } = finalizing;
-    api.getCosAgents.mockResolvedValue([finalizing]);
+    const { deliveryPending: _deliveryPending, ...archived } = held;
+    api.getCosAgents.mockResolvedValue([held]);
     api.getCosCompletedAgents.mockResolvedValue({ items: [archived], total: 1, nextCursor: null });
     await renderSettledAt('agents');
 
     expect(await screen.findByText('Example system delivery')).toBeInTheDocument();
-    expect(screen.queryByRole('region', { name: 'Finalizing delivery' })).toBeNull();
     expect(screen.getAllByText('Example system delivery')).toHaveLength(1);
     expect(screen.getByText(/No active agents/)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Resume agent|Remove agent/ })).toBeNull();
     expect(screen.getByRole('button', { name: 'Clear all completed agents' })).toBeDisabled();
 
     await act(async () => socketHandler('cos:agent:updated')(archived));
-    expect(screen.queryByRole('region', { name: 'Finalizing delivery' })).toBeNull();
 
-    await act(async () => socketHandler('cos:agent:updated')({ id: finalizing.id,
-      metadata: { ...finalizing.metadata, cleanupOutcome: { status: 'blocked', reason: 'preservation-unverified' } } }));
+    await act(async () => socketHandler('cos:agent:updated')({ id: held.id,
+      metadata: { ...held.metadata, cleanupOutcome: { status: 'blocked', reason: 'preservation-unverified' } } }));
     expect(screen.getByText('Last check: preservation unverified.')).toBeInTheDocument();
-    await act(async () => socketHandler('cos:agent:updated')({ id: finalizing.id,
+    await act(async () => socketHandler('cos:agent:updated')({ id: held.id,
       deliveryActivity: { label: 'Checking delivery preservation' } }));
     expect(screen.getByText('Checking delivery preservation')).toBeInTheDocument();
-    await act(async () => socketHandler('cos:agent:updated')({ id: finalizing.id, deliveryActivity: null }));
-    expect(screen.getByText(/Execution ended; delivery or cleanup still needs repair/)).toBeInTheDocument();
-
-    const statusReads = api.getCosStatus.mock.calls.length;
-    await act(async () => {
-      socketHandler('cos:scheduler:changed')({ id: 'unrelated-job' });
-      await vi.advanceTimersByTimeAsync(450);
-    });
-    expect(api.getCosStatus).toHaveBeenCalledTimes(statusReads);
-    await act(async () => {
-      socketHandler('cos:scheduler:changed')({ id: 'cos-pending-merge-sweep' });
-      await vi.advanceTimersByTimeAsync(450);
-    });
-    expect(api.getCosStatus).toHaveBeenCalledTimes(statusReads + 1);
+    await act(async () => socketHandler('cos:agent:updated')({ id: held.id, deliveryActivity: null }));
+    expect(screen.getByText(/Execution ended; cleanup must finish before the task runs again/)).toBeInTheDocument();
 
     api.getCosAgents.mockResolvedValue([]);
     await act(async () => {
-      socketHandler('cos:tasks:changed')({ task: { id: finalizing.taskId, status: 'completed' } });
+      socketHandler('cos:tasks:changed')({ task: { id: held.taskId, status: 'completed' } });
       await vi.advanceTimersByTimeAsync(450);
     });
-    expect(screen.queryByRole('region', { name: 'Finalizing delivery' })).toBeNull();
     expect(screen.getByText('Example system delivery')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Clear all completed agents' })).toBeEnabled();
   });

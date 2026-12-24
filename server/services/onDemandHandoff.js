@@ -8,7 +8,7 @@
 import { isPidConfirmedDead } from '../lib/processLiveness.js';
 import { randomUUID } from 'node:crypto';
 import { loadSchedule, updateSchedule } from './taskScheduleStore.js';
-import { quotaBurnProvenance } from '../lib/quota/quotaBurnOrigin.js';
+import { stepProvenance } from '../lib/scheduledStepOrigin.js';
 import { isRefillRequest } from './taskScheduleConstants.js';
 
 const owner = randomUUID();
@@ -70,7 +70,7 @@ export async function reconcileOnDemandHandoffs() {
         changed = true;
         continue;
       }
-      const task = tasks.find(entry => quotaBurnProvenance(entry.metadata).requestId === claim.request.id);
+      const task = tasks.find(entry => stepProvenance(entry.metadata).requestId === claim.request.id);
       Object.assign(claim, { status: task ? 'accepted' : 'interrupted', taskId: task?.id ?? null,
         reason: task ? null : 'Server restarted during request preparation; start the check again.', settledAt: new Date().toISOString() });
       changed = true;

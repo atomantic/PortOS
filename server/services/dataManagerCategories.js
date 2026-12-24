@@ -76,12 +76,14 @@ export const CATEGORIES = {
   'agents': { label: 'Agents (retired)', description: 'Data from the removed Social Agents (Moltbook, Moltworld) feature, including platform account credentials. Delete it under Retired feature data.', archivable: false, deletable: false, retiredFeature: 'social-agents' },
   'beeper': { label: 'Beeper (retired)', description: 'Attachment mirror from the removed Beeper integration. Delete it, with the Beeper database tables, under Retired feature data.', archivable: true, deletable: false, retiredFeature: 'beeper' },
   'openclaw': { label: 'OpenClaw (retired)', description: 'Runtime address and auth token from the removed OpenClaw integration. Delete it under Retired feature data.', archivable: false, deletable: false, retiredFeature: 'openclaw' },
+  'skills': { label: 'Agent Skills (retired)', description: 'Skills, archive and change history from the removed Agent Skills library. Delete it under Retired feature data.', archivable: true, deletable: false, retiredFeature: 'agent-skills' },
   'ask-conversations': { label: 'Ask Conversations', description: 'Saved Ask chat transcripts', archivable: true, deletable: false },
   'audio': { label: 'Audio', description: 'Rendered voice-over lines referenced by pipeline issues', archivable: true, deletable: false },
   'autofixer': { label: 'Autofixer', description: 'Autofixer run data', archivable: true, deletable: true, purgeScope: 'category' },
   'avatar': { label: 'Avatar', description: 'Uploaded avatar images', archivable: true, deletable: false },
   // Machine-local ownership authority must survive every generic cleanup action.
   'backup-admission': { label: 'Backup Admission', description: 'Active publication and snapshot ownership — reconcile through backup recovery', archivable: false, deletable: false },
+  'backup-restore': { label: 'File Restore', description: 'The file restore waiting for PortOS to start, and the result of the last one. Cancel or dismiss it under Backup', archivable: false, deletable: false },
   // data/backup/ also holds the backup service's state.json and .archive-* staging; the purge is archives-only.
   'backup': { label: 'Backups', description: 'Data backup archives', archivable: false, deletable: true, purgeScope: 'category', purgeFilter: name => ARCHIVE_FILENAME.test(name) },
   'blender-models': { label: 'Blender Models', description: 'Blender model workspaces — authored src/ code (the only copy) and immutable builds; records live in Postgres', archivable: false, deletable: false },
@@ -204,8 +206,6 @@ export const CATEGORIES = {
   'pipeline-series-review': { label: 'Series Review', description: 'Cached series reviews — re-running them costs LLM calls', archivable: true, deletable: false },
   'privacy': { label: 'Privacy', description: 'Data-broker opt-out records and request history', archivable: true, deletable: false },
   'prompts': { label: 'Prompts', description: 'AI prompt templates', archivable: false, deletable: false },
-  // agentskills.io SKILL.md directories the user and the mind author (#17387); hand-edited, never regenerated.
-  'skills': { label: 'Agent Skills', description: 'Local procedural skills (SKILL.md directories) offered to CoS agents', archivable: true, deletable: false },
   'venvs': { label: 'Optional SDK Runtimes', description: 'Explicitly installed Python environments for media SDKs; reinstall with the corresponding setup command', archivable: false, deletable: false },
   'python': { label: 'Python Runtime', description: 'Managed virtualenv for local ML tooling — rebuilt on the next Python-backed run (re-downloads several GB of wheels)', archivable: false, deletable: true, purgeScope: 'category' },
   // A pasted or URL-fetched book is the user's only copy — the shelf is not a

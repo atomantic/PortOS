@@ -15,7 +15,7 @@ import {
   createTimelineProject,
   deleteTimelineProject,
 } from '../services/apiImageVideo.js';
-import { formatDurationSec } from '../lib/formatters';
+import { formatDateTime, formatDurationSec, plural, timeAgo } from '../lib/formatters';
 import { firstProjectClipId, projectSummary } from '../lib/videoTimelineModel';
 
 const loadTimelineProjects = () => listTimelineProjects({ silent: true });
@@ -167,9 +167,10 @@ export default function VideoTimeline() {
                       </button>
                     )}
                   </div>
-                  <div className="flex items-center gap-3 text-xs text-gray-400">
-                    <span className="flex items-center gap-1"><Film className="w-3 h-3" />{blockCount} {blockCount === 1 ? 'block' : 'blocks'}</span>
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-gray-400">
+                    <span className="flex items-center gap-1"><Film className="w-3 h-3" />{plural(blockCount, 'clip')}</span>
                     <span className="flex items-center gap-1"><Clock className="w-3 h-3" />{formatDurationSec(totalSec)}</span>
+                    {project.updatedAt && <span title={timeAgo(project.updatedAt)}>edited {formatDateTime(project.updatedAt)}</span>}
                   </div>
                 </div>
               </div>

@@ -224,29 +224,6 @@ describe('in-memory runner agents count as competing task owners', () => {
 
 });
 
-it('wakes the exact local parent from a persisted completed-follow-up edit', async () => {
-  const { cosEvents } = await import('./cosEvents.js');
-  const { getAgentRecord } = await import('./cosAgentLifecycle.js');
-  const identity = await import('../instanceIdentity.js');
-  const instanceId = 'fixture-local';
-  const localIdentity = vi.spyOn(identity, 'getInstanceId').mockResolvedValue(instanceId);
-  const { bindCompletionRetirementEvents } = await import('../agent/agentRepoStateVerification.js');
-  getAgentRecord.mockClear();
-  getAgentRecord.mockResolvedValue({ id: 'original-agent', taskId: 'original-task', status: 'completed',
-    metadata: { instanceId } });
-  await seed('internal', [{ id: 'sys-delivery', description: 'Completed delivery', status: 'completed', priority: 'MEDIUM',
-    metadata: { reviewLoopFollowUp: true, sourceAgentId: 'original-agent', sourceTaskId: 'original-task' } }]);
-  const unbind = bindCompletionRetirementEvents(cosEvents);
-  try {
-    await updateTask('sys-delivery', { priority: 'MEDIUM' }, 'internal');
-    // The listener binds the parent, then the real resume entry reads it again.
-    // This completed no-cleanup record then safely stands down.
-    await vi.waitFor(() => expect(getAgentRecord).toHaveBeenCalledTimes(2));
-    expect(getAgentRecord.mock.calls).toEqual([['original-agent'], ['original-agent']]);
-    expect((await getTaskById('sys-delivery')).status).toBe('completed');
-  } finally { unbind(); localIdentity.mockRestore(); }
-});
-
 describe('forge maintenance queue recovery', () => {
   const queue = async (id, metadata, status = 'pending') => {
     await addTask({ id, description: `Maintenance ${id}`, priority: 'LOW', status: 'pending', metadata }, 'internal', { raw: true });

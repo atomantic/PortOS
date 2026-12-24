@@ -1,0 +1,155 @@
+/**
+ * Creates the project, board, track or Catalog idea that an idea is developed as, with no model call.
+ *
+ * An idea is `{ title, text, universeId?, ingredient? }`. A sketch adds what it already has: `prompt`,
+ * `image` (a gallery filename), `video` (its Media History entry), `track`, and `boards` (the mood
+ * boards it started from). A project that starts from a picture gets the first frame of a clip.
+ * Each function resolves `{ id, label, openPath, truncated?, nextAction? }`.
+ */
+import { effectiveRecipe } from '../../lib/storyboard/storyboardRecipe.js';
+import { resolveGalleryVideo } from '../../lib/pathSafety.js';
+import { CONCEPT_MAX } from '../../lib/trackLimits.js';
+import { PLAN_SCENES_ACTION } from '../../lib/brain/developTargets.js';
+import { createStoryboard } from '../storyboards/index.js';
+import { createWork, saveDraftBody, updateWork } from '../writersRoom/local.js';
+import { createProject } from '../musicVideo/projects/projects.js';
+import { createStorySession, SEED_MAX, TITLE_MAX } from '../storyBuilder/crud.js';
+
+// Music Video `concept.prompt` limit; a longer seed is cut and the cut is reported to the caller.
+const CONCEPT_PROMPT_LIMIT = 8000;
+const BOARD_DESCRIPTION_LIMIT = 5000;
+const UNTITLED = 'Untitled idea';
+
+export const clip = (text, max) => String(text ?? '').trim().slice(0, max);
+// What the target has no room for is reported, never dropped in silence.
+const cutNotice = (field, text, limit) => (text.length > limit ? { field, limit, length: text.length } : null);
+
+async function createStory({ title, text, universeId, ingredient }) {
+  const session = await createStorySession({
+    title: clip(title, TITLE_MAX) || UNTITLED,
+    seedIdea: text,
+    ...(universeId ? { universeId } : {}),
+    ...(ingredient ? { catalogIngredientIds: [ingredient.id] } : {}),
+  });
+  return {
+    id: session.id, label: session.title, openPath: `/story-builder/${encodeURIComponent(session.id)}/idea`,
+    truncated: cutNotice('seedIdea', text, SEED_MAX),
+  };
+}
+
+async function createScreenplay({ title, text, universeId, image, boards = [] }) {
+  const work = await createWork({ title: clip(title, 300) || UNTITLED, kind: 'screenplay', ...(universeId ? { universeId } : {}) });
+  // The text is an action paragraph; no screenplay element syntax is invented.
+  if (text) await saveDraftBody(work.id, text);
+  if (image || boards.length) await updateWork(work.id, { ...(image ? { posterFile: image } : {}), ...(boards.length ? { moodBoardId: boards[0].id } : {}) });
+  return { id: work.id, label: work.title, openPath: `/film/${encodeURIComponent(work.id)}` };
+}
+
+// The panels of a board share one recipe, so its picture is a reference for each of them.
+function recipeWithReference(image, label) {
+  const recipe = effectiveRecipe();
+  recipe.nodes.find((node) => node.type === 'references').images = [{ image, label }];
+  return recipe;
+}
+
+async function createBoardOfShots({ title, text, universeId, image, boards = [] }) {
+  const board = await createStoryboard({
+    name: clip(title, 200) || UNTITLED,
+    ...(text ? { plot: text } : {}),
+    ...(universeId ? { universeId } : {}),
+    ...(boards.length ? { moodBoardId: boards[0].id } : {}),
+  }, ...(image ? [{ recipe: recipeWithReference(image, clip(title, 120)) }] : []));
+  return { id: board.id, label: board.name, openPath: `/storyboards/${encodeURIComponent(board.id)}` };
+}
+
+async function createMusicVideo({ title, text, universeId, image, video, track, boards = [] }) {
+  const full = text.trim();
+  const project = await createProject({
+    name: clip(title, 200) || UNTITLED,
+    ...(full || universeId ? { concept: { ...(full ? { prompt: clip(full, CONCEPT_PROMPT_LIMIT) } : {}), ...(universeId ? { universeId } : {}) } } : {}),
+    ...(track ? { trackId: track.id } : {}),
+    ...(image || boards.length ? { visualSpec: {
+      ...(image ? { references: [{ imageId: image, role: 'mood', label: clip(title, 120) }] } : {}),
+      ...(boards.length ? { moodBoardId: boards[0].id } : {}),
+    } } : {}),
+  });
+  // There is no shot to put the clip on yet, so it waits with the unused footage that each shot can take from.
+  if (video) await (await import('../musicVideo/mediaPool.js')).addLibraryMediaToPool(project, [{ kind: 'video', assetId: video.id }]);
+  return {
+    id: project.id, label: project.name, openPath: `/music-video/${encodeURIComponent(project.id)}/setup`,
+    truncated: cutNotice('concept.prompt', full, CONCEPT_PROMPT_LIMIT),
+    ...(track ? { nextAction: PLAN_SCENES_ACTION } : {}),
+  };
+}
+
+const imagePin = (file) => ({ type: 'image', mediaKey: `image:${file}` });
+
+// The sketch's own picture, then the cover of each board it started from.
+async function createMoodBoard({ title, text, prompt, image, video, boards = [] }) {
+  const [{ createBoard, addBoardItem }, { boardItemLocalImage }] = await Promise.all([import('../moodBoard/index.js'), import('../moodBoard/logic.js')]);
+  const from = boards.length ? `Started from ${boards.map(({ name }) => name).join(' and ')}.` : '';
+  const room = BOARD_DESCRIPTION_LIMIT - from.length - 2;
+  const board = await createBoard({
+    name: clip(title, 200) || UNTITLED,
+    description: [clip(text, room), from].filter(Boolean).join('\n\n'),
+  });
+  const covers = boards.map(({ posterImageRef, items }) => posterImageRef
+    || items.map(boardItemLocalImage).find((file) => file?.kind === 'image')?.filename).filter(Boolean);
+  const pins = [
+    ...(image ? [{ ...imagePin(image), prompt }] : []),
+    ...(video ? [{ type: 'video', mediaKey: `video:${video.filename}`, ...(video.thumbnail ? { imageUrl: `/data/video-thumbnails/${video.thumbnail}` } : {}), prompt }] : []),
+    ...covers.map(imagePin),
+  ];
+  for (const pin of pins) await addBoardItem(board.id, pin);
+  return { id: board.id, label: board.name, openPath: `/mood-boards/${encodeURIComponent(board.id)}`, truncated: cutNotice('description', text.trim(), room) };
+}
+
+// A tune already is a track, so that one opens.
+async function createOrOpenTrack({ title, text, track }) {
+  const { createTrack, TITLE_MAX: TRACK_TITLE_MAX } = await import('../tracks/index.js');
+  const { id, title: label } = track ?? await createTrack({ title: clip(title, TRACK_TITLE_MAX) || UNTITLED, concept: clip(text, CONCEPT_MAX) });
+  return { id, label, openPath: `/music/tracks/${encodeURIComponent(id)}`, truncated: track ? null : cutNotice('concept', text.trim(), CONCEPT_MAX) };
+}
+
+async function createCatalogIdea({ title, text, image, video }) {
+  const [{ createIngredient }, { attachMedia }] = await Promise.all([import('../catalogDB/ingredients.js'), import('../catalogDB/media.js')]);
+  const idea = await createIngredient({ type: 'idea', name: title, payload: { summary: text } });
+  if (image) await attachMedia(idea.id, image, 'portrait');
+  if (video) await attachMedia(idea.id, video.filename, 'video');
+  return { id: idea.id, label: idea.name, openPath: `/catalog/idea/${encodeURIComponent(idea.id)}` };
+}
+
+const CREATE = {
+  screenplay: createScreenplay,
+  'music-video': createMusicVideo,
+  storyboard: createBoardOfShots,
+  'story-builder': createStory,
+  'mood-board': createMoodBoard,
+  track: createOrOpenTrack,
+  'catalog-idea': createCatalogIdea,
+};
+
+const STARTS_FROM_A_PICTURE = ['storyboard', 'screenplay', 'music-video'];
+
+// The first frame of a clip as a gallery image. The project is worth making without it, so a failure is only logged.
+async function clipStill({ filename }) {
+  try {
+    const videoPath = resolveGalleryVideo(filename);
+    if (!videoPath) throw new Error('the clip is not in the gallery');
+    const [{ extractHandoffFrame }, { writeLocalImageSidecarIfMissing }] = await Promise.all([
+      import('../../lib/video/handoffFrame.js'), import('../imageGen/imageRecords.js'),
+    ]);
+    return await extractHandoffFrame({
+      videoPath, clipId: filename.replace(/\.[^.]+$/, ''), atSec: 0, stampSidecar: writeLocalImageSidecarIfMissing,
+      source: { handoffFrom: { clip: filename, atSec: 0 } }, describe: 'the first frame of the clip',
+    });
+  } catch (err) {
+    console.log(`⏭️ Developed without a still of ${filename}: ${err.message}`);
+    return null;
+  }
+}
+
+export async function createDevelopTarget(target, idea) {
+  const still = idea.video && !idea.image && STARTS_FROM_A_PICTURE.includes(target) ? await clipStill(idea.video) : null;
+  return CREATE[target](still ? { ...idea, image: still } : idea);
+}

@@ -10,7 +10,6 @@ export {
   __resetGhHealthCache,
 } from './ghHealth.js';
 export {
-  withLiveRestore,
   __resetGitHubDataCache,
   syncRepos,
   getRepos,

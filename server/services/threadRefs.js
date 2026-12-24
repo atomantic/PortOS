@@ -64,6 +64,9 @@ const DB_REF_TABLES = Object.freeze({
   work: { table: 'writers_room_works', titleExpr: 'title', liveClause: 'deleted = FALSE', contextExpr: 'kind' },
   fableloom: { table: 'fableloom_stories', titleExpr: 'name', liveClause: 'deleted = FALSE' },
   storyboard: { table: 'storyboards', titleExpr: 'name', liveClause: 'deleted = FALSE' },
+  'mood-board': { table: 'mood_boards', titleExpr: 'name', liveClause: 'deleted = FALSE' },
+  track: { table: 'tracks', titleExpr: 'title', liveClause: 'deleted = FALSE' },
+  'creative.sketch': { table: 'creative_sketches', idExpr: 'id::text', titleExpr: 'title', liveClause: 'TRUE' },
   // Code Animation keeps films and source-package projects in one table; only a film is a creative project here, and the table hard-deletes.
   'code-animation-film': { table: 'code_animation_projects', titleExpr: "NULLIF(title, '')", liveClause: "COALESCE(data->>'kind', 'package') = 'film'" },
   'story-builder': { table: 'story_builder_sessions', titleExpr: "NULLIF(data->>'title', '')", liveClause: 'deleted = FALSE' },
@@ -154,9 +157,11 @@ async function lookupBrainTarget(brainType, id) {
 async function lookupDbKindBatch(kind, ids) {
   const table = DB_REF_TABLES[kind];
   const context = table.contextExpr ? `, ${table.contextExpr} AS context` : '';
+  // A ref id is free text, so a UUID column is compared as text: a wrong one finds nothing instead of failing.
+  const idExpr = table.idExpr || 'id';
   const sql = table.identityExpr
     ? `SELECT requested.id AS id, ${table.titleExpr} AS title${context} FROM unnest($1::text[]) AS requested(id) JOIN ${table.table} ON ${table.table}.id = ${table.identityExpr} AND ${table.liveClause}`
-    : `SELECT id, ${table.titleExpr} AS title${context} FROM ${table.table} WHERE id = ANY($1::text[]) AND ${table.liveClause}`;
+    : `SELECT ${idExpr} AS id, ${table.titleExpr} AS title${context} FROM ${table.table} WHERE ${idExpr} = ANY($1::text[]) AND ${table.liveClause}`;
   const { rows } = await query(sql, [ids]);
   const found = new Map();
   for (const row of rows) {

@@ -75,6 +75,18 @@ describe('/api/media/annotations', () => {
     expect(both.body).toEqual({ annotations: { [image]: entries[image] } });
   });
 
+  it('rates a song and lists several creative kinds in one read', async () => {
+    const take = 'track:trk-1';
+    const page = 'html-page:htmlpages-1~2';
+    expect((await patch(encodeURIComponent(take), { rating: 'bad', note: 'Muddy low end' })).status).toBe(200);
+    expect((await patch(encodeURIComponent(page), { rating: 'good' })).status).toBe(200);
+    expect((await patch('image:other.png', { rating: 'good' })).status).toBe(200);
+    const res = await request(app).get(`${BASE}?kind=track&kind=html-page`);
+    expect(res.status).toBe(200);
+    expect(Object.keys(res.body.annotations).sort()).toEqual([page, take]);
+    expect(res.body.annotations[take].own).toMatchObject({ rating: 'bad', note: 'Muddy low end' });
+  });
+
   it('rejects unknown kinds, invalid keys, and more than 100 keys', async () => {
     expect((await request(app).get(`${BASE}?kind=audio`)).status).toBe(400);
     expect((await request(app).get(`${BASE}?keys=unknown&keys=image:a.png`)).status).toBe(400);

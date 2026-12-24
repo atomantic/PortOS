@@ -573,7 +573,7 @@ describe('AgentCard truncated task description', () => {
 });
 
 it('keeps the current cleanup verdict primary and labels stale report and warnings as historical', async () => {
-  const current = { ...agent, result: { success: true, cleanupPending: true, warnings: ['Cleanup queued: old-internal-code'] },
+  const current = { ...agent, result: { success: true, warnings: ['Cleanup queued: old-internal-code'] },
     metadata: { ...agent.metadata, taskSummary: 'Cleanup is queued with the checkout preserved.',
       cleanupOutcome: { status: 'already-absent', reason: 'already-absent-merged', committedIntegrationVerified: true } } };
   getCosAgent.mockResolvedValue({ ...current, output: [] });
@@ -587,18 +587,14 @@ it('keeps the current cleanup verdict primary and labels stale report and warnin
   expect(screen.getByText('Cleanup is queued with the checkout preserved.')).toBeInTheDocument();
 });
 
-it('shows the assigned merge and outstanding local-work warning on a completed agent card', () => {
-  const prUrl = 'https://github.com/example/repo/pull/42';
-  const current = { ...agent, result: { success: true, cleanupPending: true,
-    taskOutcome: { status: 'no-action-needed', reason: 'The assigned review target is merged.' } }, metadata: {
-    ...agent.metadata, taskOutcomeSource: 'forge-verification', reviewLoopMergeTarget: { url: prUrl, branch: 'example' },
-    mergedReviewFollowUp: { status: 'verified', prUrl }, cleanupOutcome: { status: 'blocked', reason: 'worktree-dirty' },
-  } };
+it('shows a merged pull request and an unfinished worktree cleanup on a completed agent card', () => {
+  const url = 'https://github.com/example/repo/pull/42';
+  const current = { ...agent, result: { success: true, taskOutcome: { status: 'completed', reason: 'Delivered.' } }, metadata: {
+    ...agent.metadata, mergedPullRequests: [{ branch: 'claim/issue-7', url }],
+    completionCleanup: { status: 'pending', stages: { worktree: { status: 'held' } } } } };
   render(<MemoryRouter><AgentCard agent={current} completed /></MemoryRouter>);
-  expect(screen.getByText('Assigned pull request merged.')).toBeInTheDocument();
-  expect(screen.getByText('Later local work may still need delivery verification.')).toBeInTheDocument();
+  expect(screen.getByRole('link', { name: '#42' })).toHaveAttribute('href', url);
   expect(screen.getByText('Local worktree cleanup is pending.')).toBeInTheDocument();
-  expect(screen.queryByText('Delivery verified.')).not.toBeInTheDocument();
 });
 
 it('renders a historical release from its recorded execution outcome', () => {

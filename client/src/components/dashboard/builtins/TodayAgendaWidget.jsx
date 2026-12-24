@@ -57,7 +57,7 @@ export default function TodayAgendaWidget({ dashboardState }) {
             {rows.map(({ event, past }) => (
               <li
                 key={`${event.accountId}:${event.id}`}
-                className={`flex items-center gap-2 text-xs ${past ? 'opacity-50' : ''}`}
+                className="flex items-center gap-2 text-xs"
               >
                 <span
                   className={`shrink-0 w-16 tabular-nums ${event === nextEvent ? 'text-port-accent font-semibold' : 'text-gray-500'}`}

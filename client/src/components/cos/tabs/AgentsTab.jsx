@@ -184,19 +184,13 @@ export default function AgentsTab({ agentsLoaded = true, agentsError = null, onR
   // the server requeues that agent's own task on the worktree its run left behind.
   // A COMPLETED agent's task is long settled, so it still gets a fresh one.
   const handleResumeSubmit = async ({ description, context, model, provider, effort, executionOptions, app, type = 'user', screenshots }) => {
-    const payload = {
-      description,
-      context,
-      model: model || undefined,
-      provider: provider || undefined,
-      effort: effort || undefined,
-      executionOptions,
-      app: app || undefined,
-      screenshots
-    };
+    const payload = { description, context, executionOptions, app: app || undefined, screenshots };
+    // `null` clears a pin on the task being resumed. A new task has none to clear.
     const result = await (resumingAgent?.status === 'paused'
-      ? resumeCosAgent(resumingAgent.id, payload, { silent: true })
-      : addCosTask({ ...payload, type }, { silent: true })
+      ? resumeCosAgent(resumingAgent.id, { ...payload, model, provider, effort }, { silent: true })
+      : addCosTask({
+        ...payload, model: model ?? undefined, provider: provider ?? undefined, effort: effort ?? undefined, type,
+      }, { silent: true })
     );
     // Errors propagate to the modal, which owns the failure toast and re-enables
     // its submit button — swallowing them here closed the dialog on failure and

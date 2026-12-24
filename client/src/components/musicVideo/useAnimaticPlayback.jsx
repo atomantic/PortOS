@@ -35,6 +35,8 @@ const SEEK_REPLY_MS = 1000;
 function useLyricOverlay({ project, enabled, lyricsVisible, withCard = true, cardOnly = false, audioRef, time, title = 'Lyrics over the storyboard animatic', testId = 'animatic-lyrics' }) {
   const [preview, setPreview] = useState(null);
   const [failed, setFailed] = useState(false);
+  // The server draws nothing before the song is analyzed: a wait, not a failure.
+  const [needsAnalysis, setNeedsAnalysis] = useState(false);
   const iframeRef = useRef(null);
   const captureRef = useRef(null);
   const seekState = useRef({ inFlight: false, pending: null, ready: false, sentAt: 0, resting: false });
@@ -61,11 +63,16 @@ function useLyricOverlay({ project, enabled, lyricsVisible, withCard = true, car
     captureRef.current?.reject(new Error('Lyric preview changed'));
     setPreview(null);
     setFailed(false);
+    setNeedsAnalysis(false);
     seekState.current = { inFlight: false, pending: null, ready: false, sentAt: 0, resting: false };
     if (!version) return () => { active = false; };
     getMusicVideoLyricOverlayPreview(project.id, { silent: true })
       .then((next) => { if (active) setPreview(next); })
-      .catch(() => { if (active) setFailed(true); });
+      .catch((err) => {
+        if (!active) return;
+        if (err?.code === 'NOT_ANALYZED') setNeedsAnalysis(true);
+        else setFailed(true);
+      });
     return () => { active = false; captureRef.current?.reject(new Error('Lyric preview changed')); };
   }, [project.id, version]);
 
@@ -161,9 +168,10 @@ function useLyricOverlay({ project, enabled, lyricsVisible, withCard = true, car
     seekState.current.pending = null;
     postSeek(t);
   });
-  if (!preview?.html || failed) return { overlay: null, failed, capture, frameRef: iframeRef };
+  if (!preview?.html || failed) return { overlay: null, failed, needsAnalysis, capture, frameRef: iframeRef };
   return {
     failed,
+    needsAnalysis,
     capture,
     frameRef: iframeRef,
     overlay: (

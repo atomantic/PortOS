@@ -193,9 +193,11 @@ export const registerAppHandlers = (socket, io) => {
     }
   });
 
-  // Push active operations on connect and on demand so remounts rehydrate.
-  // registerAuthHandlers joins operator sockets to this room before this
-  // registrar runs; other sockets get neither the snapshot nor lifecycle events.
+  // Send active operations when this registrar runs and on request, so remounts
+  // rehydrate. The module loads lazily, so a fresh process sends nothing on
+  // connect until an app event loads it. registerAuthHandlers joins operator
+  // sockets to this room before this registrar runs; other sockets get neither
+  // the snapshot nor lifecycle events.
   if (socket.rooms?.has(OPERATOR_SOCKET_ROOM)) {
     const sendActiveOperations = () => socket.emit('app:operations:active', activeOperationsPayload());
     socket.on('app:operations:list', sendActiveOperations);

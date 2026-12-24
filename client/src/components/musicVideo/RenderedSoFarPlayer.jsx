@@ -4,6 +4,7 @@ import { Activity, Play, RefreshCw, X } from '../icons';
 import { buildMusicVideoRenderPreview, musicVideoShotRenderUrl } from '../../services/apiMusicVideo.js';
 import { useLocalStorageBool } from '../../hooks/useLocalStorageBool.js';
 import { formatDurationSec } from '../../lib/formatters.js';
+import useSwapFocus from '../../hooks/useSwapFocus.js';
 
 /**
  * The composed final render's shots finished so far, stitched in order up to
@@ -15,6 +16,7 @@ export default function RenderedSoFarPlayer({ project }) {
   const projectId = project?.id;
   const [light, setLight] = useLocalStorageBool('portos.musicVideo.renderedSoFar.light', false);
   const [preview, setPreview] = useState(null);
+  const swapRef = useSwapFocus(!!preview);
   const [building, setBuilding] = useState(false);
   const [error, setError] = useState(null);
   const generation = useRef(0);
@@ -56,12 +58,12 @@ export default function RenderedSoFarPlayer({ project }) {
                   {building ? <Activity size={12} className="animate-spin" aria-hidden="true" /> : <RefreshCw size={12} aria-hidden="true" />} Update
                 </button>
               )}
-              <button type="button" className={BUTTON} onClick={() => setPreview(null)}>
+              <button ref={swapRef} type="button" className={BUTTON} onClick={() => setPreview(null)}>
                 <X size={12} aria-hidden="true" /> Close
               </button>
             </>
           ) : (
-            <button type="button" className={BUTTON} onClick={() => build()} disabled={building}>
+            <button ref={swapRef} type="button" className={BUTTON} onClick={() => build()} disabled={building}>
               {building ? <Activity size={12} className="animate-spin" aria-hidden="true" /> : <Play size={12} aria-hidden="true" />} Play
             </button>
           )}

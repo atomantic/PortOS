@@ -11,6 +11,8 @@ export const filmShotTagSchema = z.object({
   workId: z.string().min(1).max(200),
   draftId: z.string().min(1).max(200),
   shotId: z.string().regex(FILM_SHOT_ID_PATTERN),
+  // false leaves the owner's house rules out of this render (#25770).
+  houseRules: z.boolean().optional(),
   // What the job was queued for: its `promptHash` (a clip's from #25114), and a clip's planned `seconds` and start `still`. "Retry failed" skips a job whose shot no longer matches.
   expected: z.object({
     promptHash: z.string().max(100).optional(),

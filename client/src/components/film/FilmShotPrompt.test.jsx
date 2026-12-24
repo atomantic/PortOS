@@ -45,6 +45,10 @@ describe('Prompt additions and clip sound (#24926)', () => {
     fireEvent.change(slider, { target: { value: '70' } });
     fireEvent.change(slider, { target: { value: '80' } });
     expect(onPreviewFinishing).toHaveBeenLastCalledWith('door', { clipVolume: 0.8 });
+    expect(screen.getByText('50% · -6.0 dB')).toBeInTheDocument();
+    // Quiet clips can be raised past their recorded level.
+    fireEvent.change(slider, { target: { value: '400' } });
+    expect(onPreviewFinishing).toHaveBeenLastCalledWith('door', { clipVolume: 4 });
     expect(onPatchFinishing).not.toHaveBeenCalled();
     fireEvent.pointerUp(slider);
     expect(onSettleFinishing).toHaveBeenCalledTimes(1);

@@ -3,6 +3,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 const mock = vi.hoisted(() => ({
   resolutions: [],
   goals: [],
+  evidence: {},
   memory: { used: 1, total: 100 },
   processes: [],
   desktopProcessNames: new Set(),
@@ -16,6 +17,7 @@ vi.mock('./reviewQueueTriageStore.js', () => ({
   upsertReviewQueueTriage: vi.fn(async value => { mock.resolutions.push(value); return value; }),
 }));
 vi.mock('./identity.js', () => ({ getGoals: vi.fn(async () => ({ goals: mock.goals })) }));
+vi.mock('./goalEvidence.js', () => ({ readGoalEvidence: vi.fn(async () => mock.evidence) }));
 vi.mock('./taskLearning.js', () => ({
   getPerformanceSummary: vi.fn(async () => mock.performance)
 }));
@@ -334,7 +336,42 @@ describe('proactive alert sources — stalled goals', () => {
     mock.resolutions = [];
     setProcesses();
     mock.goals = [{ id: 'a', title: 'Example', status: 'active', createdDate: '2020-01-01' }];
-    expect(await stallAlerts()).toHaveLength(1);
+    expect(await stallAlerts()).toMatchObject([{ title: 'Goal stalled: Example', detail: expect.stringMatching(/^No update in \d+ days$/), link: '/goals/list/a' }]);
+  });
+
+  describe('with work PortOS recorded since the last update', () => {
+    const row = (area, count) => ({ area, count });
+    const evidence = (...areas) => ({ sinceCheckIn: true, areas });
+    beforeEach(() => {
+      mock.resolutions = [];
+      setProcesses();
+      mock.goals = ['a', 'b', 'c'].map((id, index) => ({ id, title: `Example ${id}`, status: 'active', createdDate: `2020-01-0${index + 1}` }));
+      return () => { mock.evidence = {}; };
+    });
+
+    it('asks for news of one goal and says what was finished', async () => {
+      mock.goals.length = 1;
+      mock.evidence = { a: evidence(row('musicVideo', 3), row('music', 1)) };
+      expect(await stallAlerts()).toMatchObject([{ title: 'Any news on “Example a”?', detail: '3 videos finished, 1 track added since your last update' }]);
+      mock.evidence.a.sinceCheckIn = false;
+      expect((await stallAlerts())[0].detail).toBe('3 videos finished, 1 track added since you set it');
+    });
+
+    it('counts shared areas once and keeps the date for the goals without evidence', async () => {
+      mock.evidence = { a: evidence(row('musicVideo', 3)), b: evidence(row('musicVideo', 2), row('post', 4)) };
+      expect(await stallAlerts()).toMatchObject([{
+        title: 'Any news on 2 goals?',
+        detail: '3 videos finished, 4 POST sessions since your last update. 1 other goal has had no update since 2020-01-03',
+      }]);
+    });
+
+    it('names a failed count and does not report it as work or as none', async () => {
+      mock.goals.length = 1;
+      mock.evidence = { a: evidence(row('music', null)) };
+      expect(await stallAlerts()).toMatchObject([{ title: 'Goal stalled: Example a', detail: expect.stringMatching(/^No update in \d+ days\. Could not count Music$/) }]);
+      mock.evidence = { a: evidence(row('musicVideo', 2), row('music', null)) };
+      expect((await stallAlerts())[0].detail).toBe('2 videos finished since your last update. Could not count Music');
+    });
   });
 
   it('leaves out a goal that is deferred, muted or still inside its own check-in interval', async () => {

@@ -380,7 +380,7 @@ describe('recoverStuckMusicVideoRenders (#8430)', () => {
     prime('stamp-1');
     await renderMusicVideo('stamp-1');
     expect(updateProject).toHaveBeenCalledWith('stamp-1', {
-      status: 'rendering', renderingOn: 'inst-self', renderAudioRevision: 0, renderError: null, renderPartialFilename: expect.stringMatching(/^music-video-stamp-1-\d+\.mp4$/),
+      status: 'rendering', renderingOn: 'inst-self', renderAudioRevision: 0, renderError: null, renderResume: null, renderPartialFilename: expect.stringMatching(/^music-video-stamp-1-\d+\.mp4$/),
     });
     await finishFakeRender('stamp-1');
   });
@@ -484,34 +484,126 @@ describe('recoverStuckMusicVideoRenders (#8430)', () => {
     logSpy.mockRestore();
   });
 
-  it('starts an interrupted shot-by-shot render again from its cached shots, a bounded number of times', async () => {
+  const primeComposedResume = (pid) => {
+    prime(pid);
+    getProject.mockImplementation(async () => ({
+      status: 'ready', ...rows.get(pid),
+      id: pid, name: 'P', trackId: 't1',
+      scenes: [{ sceneId: 's1', order: 0, videoHistoryId: 'h1' }],
+      composition: { version: 1, mode: 'composed', textCues: [], style: { color: '#ffffff', font: 'sans' }, posterSec: null },
+    }));
+  };
+  it('starts an interrupted shot-by-shot render again once maintenance is over, a bounded number of times', async () => {
     const { recoverStuckMusicVideoRenders } = await import('./render.js');
     const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
     vi.useFakeTimers({ toFake: ['setTimeout'] });
-    prime('resume-1');
-    getProject.mockResolvedValue({
-      id: 'resume-1', name: 'P', trackId: 't1', status: 'ready',
-      scenes: [{ sceneId: 's1', order: 0, videoHistoryId: 'h1' }],
-      composition: { version: 1, mode: 'composed', textCues: [], style: { color: '#ffffff', font: 'sans' }, posterSec: null },
-    });
+    primeComposedResume('resume-1');
     const store = seedStore([
       { id: 'resume-1', status: 'rendering', renderResume: { attempt: 0 } },
       { id: 'spent-1', status: 'rendering', renderResume: { attempt: 2 } },
       { id: 'plain-2', status: 'rendering', renderResume: null },
     ]);
 
+    for (const [id, record] of store) rows.set(id, record);
     await recoverStuckMusicVideoRenders();
+    rows.set('resume-1', store.get('resume-1'));
     expect(statusOf(store)).toEqual({ 'resume-1': 'ready', 'spent-1': 'ready', 'plain-2': 'ready' });
-    expect(store.get('resume-1').renderResume).toBeNull();
-    expect(seg.plans).toHaveLength(0);
+    expect(store.get('resume-1').renderResume).toEqual({ attempt: 0 });
+    expect(store.get('spent-1')).toMatchObject({ renderResume: null, renderingOn: null });
+    const { hold } = maintenance.begin({ reason: 'Update', owner: 'Operator' });
 
     await vi.runOnlyPendingTimersAsync();
     vi.useRealTimers();
     await tick();
-    expect(seg.plans.map((plan) => plan.project.id)).toEqual(['resume-1']);
+    expect(seg.plans).toHaveLength(0);
+
+    maintenance.resume({ id: hold.id, revision: hold.revision });
+    await expect.poll(() => seg.plans.map((plan) => plan.project.id)).toEqual(['resume-1']);
     expect(updateProject).toHaveBeenCalledWith('resume-1', expect.objectContaining({ status: 'rendering', renderResume: { attempt: 1 } }));
     logSpy.mockRestore();
     await finishFakeSegments();
+  });
+
+  // An earlier test's admission may still hold the journal lock, which reads as "needs
+  // recovery" with no hold, so read the hold once the journal is quiet.
+  const beginHold = async () => {
+    maintenance.begin({ reason: 'Update', owner: 'Operator' });
+    await expect.poll(() => maintenance.status().hold).toBeTruthy();
+    return maintenance.status().hold;
+  };
+  // One boot: recovery, then the delayed resume. The store outlives the restart.
+  const boot = async (store) => {
+    const { recoverStuckMusicVideoRenders } = await import('./render.js');
+    listProjects.mockResolvedValueOnce([...store.values()]);
+    vi.useFakeTimers({ toFake: ['setTimeout'] });
+    await recoverStuckMusicVideoRenders();
+    await vi.runOnlyPendingTimersAsync();
+    vi.useRealTimers();
+    await tick();
+  };
+  // `rows` is the one store here, so the render's own `rendering` mark lands on it too.
+  const persist = (records) => {
+    for (const record of records) rows.set(record.id, record);
+    mutateProjectRecord.mockImplementation(async (id, transform) => {
+      const outcome = await transform(rows.get(id));
+      rows.set(id, outcome.project);
+      return outcome;
+    });
+    return rows;
+  };
+
+  it('keeps the resume mark through a restart under a maintenance hold, without spending an attempt', async () => {
+    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
+    primeComposedResume('held-1');
+    const store = persist([{ id: 'held-1', status: 'rendering', renderResume: { attempt: 1 } }]);
+    const hold = await beginHold();
+    const held = maintenance.events.listeners('changed');
+
+    await boot(store);
+    expect(store.get('held-1')).toMatchObject({ status: 'ready', renderingOn: 'inst-self', renderResume: { attempt: 1 } });
+    // The restart ends the first process's wait.
+    for (const listener of maintenance.events.listeners('changed')) if (!held.includes(listener)) maintenance.events.off('changed', listener);
+    await boot(store);
+    expect(seg.plans).toHaveLength(0);
+
+    maintenance.resume({ id: hold.id, revision: hold.revision });
+    await expect.poll(() => seg.plans.length).toBe(1);
+    await expect.poll(() => updateProject.mock.calls.map(([, patch]) => patch.renderResume)).toEqual([{ attempt: 2 }]);
+    logSpy.mockRestore();
+    await finishFakeSegments();
+  });
+
+  it('does not start a render the owner started or canceled while the resume waited', async () => {
+    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
+    primeComposedResume('settled-1');
+    const store = persist([{ id: 'settled-1', status: 'ready', renderingOn: 'inst-self', renderResume: { attempt: 0 } }]);
+    const hold = await beginHold();
+
+    await boot(store);
+    // The owner's own render has since settled the row, which clears the mark.
+    store.set('settled-1', { id: 'settled-1', status: 'complete', renderingOn: null, renderResume: null });
+    maintenance.resume({ id: hold.id, revision: hold.revision });
+    await expect.poll(() => logSpy.mock.calls.some(([line]) => line.includes('no longer needs resuming'))).toBe(true);
+    expect(seg.plans).toHaveLength(0);
+    logSpy.mockRestore();
+  });
+
+  it('clears the mark and says why when the resumed render is refused', async () => {
+    const logSpy = vi.spyOn(console, 'log').mockImplementation(() => {});
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    primeComposedResume('refused-1');
+    getTrack.mockResolvedValue(null);
+    const store = persist([
+      { id: 'refused-1', status: 'ready', renderingOn: 'inst-self', renderResume: { attempt: 0 } },
+      { id: 'peer-2', status: 'ready', renderingOn: 'inst-peer', renderResume: { attempt: 0 } },
+    ]);
+
+    await boot(store);
+    await expect.poll(() => store.get('refused-1').renderResume).toBeNull();
+    expect(store.get('refused-1').renderError).toMatch(/could not restart/);
+    expect(store.get('peer-2').renderResume).toEqual({ attempt: 0 });
+    logSpy.mockRestore();
+    errorSpy.mockRestore();
   });
 
   it('leaves no error when the render was started again before the resume ran', async () => {

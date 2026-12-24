@@ -122,7 +122,9 @@ export const runText = (seriesId, issueId, record) => runChildToCompletion(serie
     const scripts = requiredScriptStages(preSeries, record.options);
     // Forward the run's provider/model override so prose + scripts honor it like
     // every other step (autoRunner threads these into generateStage).
-    await autoRunner.startAutoRunTextStages(issueId, { force: false, scripts, ...providerIdOpts(record) });
+    await autoRunner.startAutoRunTextStages(issueId, {
+      force: false, scripts, ...providerIdOpts(record), isCanceled: () => record.cancelRequested,
+    });
   },
   isActive: autoRunner.isAutoRunActive,
   // A delegated text run can end with required stages still empty (the child's

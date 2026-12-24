@@ -7,8 +7,8 @@
  */
 
 import ContinuityReportBadge from '../continuity/ContinuityReportBadge.jsx';
-import { memo } from 'react';
-import { Music, Trash2 } from '../icons';
+import { memo, useRef } from 'react';
+import { ArrowLeft, ArrowRight, ChevronLeft, ChevronRight, Music, Trash2 } from '../icons';
 import useFieldDraft from '../../hooks/useFieldDraft';
 import { clamp } from '../../lib/formatters';
 import { FILM_LOOK_PRESETS } from '../../lib/filmLook';
@@ -27,7 +27,8 @@ export const NumberField = memo(function NumberField({ id, label, value, step = 
     // the persisted value instead of silently writing the clamped minimum.
     if (String(next).trim() === '') return;
     const n = Number(next);
-    if (Number.isFinite(n)) onCommit(clamp(n, min, max ?? Infinity));
+    const committed = clamp(n, min, max ?? Infinity);
+    if (Number.isFinite(n) && committed !== value) onCommit(committed);
   });
   const hintId = hint ? `${id}-hint` : undefined;
   return (
@@ -84,7 +85,7 @@ export const SegmentLookChip = memo(function SegmentLookChip({ look, onClear }) 
   return (
     <div className="flex items-center justify-between gap-2 rounded border border-port-border px-2 py-1 text-xs text-gray-300">
       <span>Look: {name}</span>
-      <button type="button" onClick={onClear} aria-label="Clear this segment's look" className="px-1 text-gray-400 hover:text-white">Clear</button>
+      <button type="button" onClick={onClear} aria-label="Clear this clip's look" className="px-1 text-gray-400 hover:text-white">Clear</button>
     </div>
   );
 });
@@ -94,19 +95,55 @@ export const RemoveButton = memo(function RemoveButton({ label, onClick }) {
     <button
       type="button"
       onClick={onClick}
-      className="w-full px-2 py-1.5 bg-port-error/20 hover:bg-port-error/40 text-port-error text-xs rounded flex items-center justify-center gap-1"
+      className="w-full px-2 py-1.5 bg-port-error/20 hover:bg-port-error/40 text-port-error text-xs rounded flex items-center justify-center gap-1 pointer-coarse:min-h-11"
     >
       <Trash2 className="w-3 h-3" /> {label}
     </button>
   );
 });
 
+// Stays focusable at the ends of the lane (`aria-disabled`), so stepping or moving never drops the focus. A held Enter
+// presses it again and again; `onClick` learns that, because the whole run is one edit.
+function LaneButton({ end, onClick, className = '', ...rest }) {
+  const held = useRef(false);
+  const onKey = (event) => { held.current = event.type === 'keydown' && event.repeat; };
+  return (
+    <button
+      type="button"
+      aria-disabled={end || undefined}
+      onKeyDown={onKey}
+      onKeyUp={onKey}
+      onClick={() => { if (!end) onClick(held.current); }}
+      className={`inline-flex items-center justify-center gap-1 rounded border border-port-border px-2 py-1.5 text-xs text-gray-300 hover:text-white hover:bg-port-border/50 aria-disabled:opacity-40 aria-disabled:cursor-not-allowed pointer-coarse:min-h-11 ${className}`}
+      {...rest}
+    />
+  );
+}
+
+/**
+ * Which clip is selected, and the way to its neighbours: at a low zoom a clip can be a few pixels wide, too
+ * narrow to hit with a finger.
+ */
+function ClipStepper({ position, onStep }) {
+  return (
+    <div className="flex items-center justify-between gap-2">
+      <LaneButton end={position.index === 0} onClick={() => onStep(-1)} aria-label="Previous clip" title="Previous clip" className="pointer-coarse:min-w-11">
+        <ChevronLeft className="w-4 h-4" aria-hidden="true" />
+      </LaneButton>
+      <span role="status" className="text-xs text-gray-300 tabular-nums">Clip {position.index + 1} of {position.count}</span>
+      <LaneButton end={position.index === position.count - 1} onClick={() => onStep(1)} aria-label="Next clip" title="Next clip" className="pointer-coarse:min-w-11">
+        <ChevronRight className="w-4 h-4" aria-hidden="true" />
+      </LaneButton>
+    </div>
+  );
+}
+
 // Mirrors MAX_STILL_SEC / MIN_MEDIA_SEC on the server.
 const MIN_ENTRY_SEC = 0.05;
 const MAX_ENTRY_SEC = 600;
 const MAX_VOLUME = 4;
 
-export function VideoTimelineInspector({ ref, selected, lane, clipVolume, metaFor, isSegmentMissing, patchLane, removeFromLane, updateLanes }) {
+export function VideoTimelineInspector({ ref, selected, lane, position, onStep, onMove, clipVolume, metaFor, bedName, isSegmentMissing, patchLane, removeFromLane, updateLanes }) {
   const selectedSegment = lane === 'segment' ? selected : null;
   const selectedOverlay = lane === 'overlay' ? selected : null;
   const selectedBed = lane === 'audio' ? selected : null;
@@ -115,21 +152,22 @@ export function VideoTimelineInspector({ ref, selected, lane, clipVolume, metaFo
 
   // Committing a duration also has to refit the fades that were sized against
   // the old one, so the three lanes share one commit path.
-  const commitDuration = (lane, key, seconds) => patchLane(lane, key, (e) => fitFadePatch(e, { durationSec: seconds }, seconds));
+  const commitDuration = (lane, key, seconds) => patchLane(lane, key, (e) => fitFadePatch(e, { durationSec: seconds }, seconds), 'length change');
 
   return (
     <section ref={ref} aria-labelledby="timeline-inspector-heading" className="min-w-0 bg-port-card/50 border border-port-border rounded-lg p-3 space-y-3">
       <h2 id="timeline-inspector-heading" className="text-xs uppercase text-gray-500 tracking-wide">Inspector</h2>
 
       {!selected && (
-        <div className="text-xs text-gray-500">Select a block on the timeline to edit it.</div>
+        <div className="text-xs text-gray-500">Select a clip, overlay or audio track on the timeline to edit it.</div>
       )}
 
+      {selectedSegment && <ClipStepper position={position} onStep={onStep} />}
+
       {selectedSegment && isSegmentMissing(selectedSegment) && (
-        <div role="alert" className="text-xs text-port-error space-y-2">
-          <p>Source missing — it may have been deleted from the gallery. Remove this block from the timeline.</p>
-          <RemoveButton label="Remove" onClick={() => removeFromLane('segment', selectedSegment._key)} />
-        </div>
+        <p role="alert" className="text-xs text-port-error">
+          Source missing — it may have been deleted from the gallery. Remove this clip from the timeline.
+        </p>
       )}
 
       {selectedSegment && !isSegmentMissing(selectedSegment) && selectedSegment.type === 'clip' && (
@@ -148,11 +186,11 @@ export function VideoTimelineInspector({ ref, selected, lane, clipVolume, metaFo
           <ContinuityReportBadge assetId={selectedSegment.clipId} />
           <NumberField
             id="segment-in" label="In (s)" value={selectedSegment.inSec} max={selectedSourceDur ?? undefined}
-            onCommit={(n) => patchLane('segment', selectedSegment._key, (s) => clampTrim(s, { inSec: n }, selectedSourceDur, selectedMeta?.fps))}
+            onCommit={(n) => patchLane('segment', selectedSegment._key, (s) => clampTrim(s, { inSec: n }, selectedSourceDur, selectedMeta?.fps), 'trim')}
           />
           <NumberField
             id="segment-out" label="Out (s)" value={selectedSegment.outSec} max={selectedSourceDur ?? undefined}
-            onCommit={(n) => patchLane('segment', selectedSegment._key, (s) => clampTrim(s, { outSec: n }, selectedSourceDur, selectedMeta?.fps))}
+            onCommit={(n) => patchLane('segment', selectedSegment._key, (s) => clampTrim(s, { outSec: n }, selectedSourceDur, selectedMeta?.fps), 'trim')}
           />
           <div className="text-[10px] text-gray-500">
             trimmed: {(segmentDuration(selectedSegment) - (selectedSegment.holdSec || 0)).toFixed(2)}s
@@ -170,14 +208,13 @@ export function VideoTimelineInspector({ ref, selected, lane, clipVolume, metaFo
             idPrefix="segment"
             entry={selectedSegment}
             duration={segmentDuration(selectedSegment)}
-            onCommit={(patch) => patchLane('segment', selectedSegment._key, (s) => fitFadePatch(s, patch, segmentDuration(s)))}
+            onCommit={(patch) => patchLane('segment', selectedSegment._key, (s) => fitFadePatch(s, patch, segmentDuration(s)), 'fade change')}
           />
           <NumberField
             id="segment-volume" label="Volume (×)" value={selectedSegment.volume ?? 1} max={MAX_VOLUME}
-            onCommit={(n) => patchLane('segment', selectedSegment._key, () => ({ volume: n }))}
+            onCommit={(n) => patchLane('segment', selectedSegment._key, () => ({ volume: n }), 'volume change')}
           />
-          <SegmentLookChip look={selectedSegment.filmLook} onClear={() => patchLane('segment', selectedSegment._key, () => ({ filmLook: undefined }))} />
-          <RemoveButton label="Remove from timeline" onClick={() => removeFromLane('segment', selectedSegment._key)} />
+          <SegmentLookChip look={selectedSegment.filmLook} onClear={() => patchLane('segment', selectedSegment._key, () => ({ filmLook: undefined }), 'look change')} />
         </>
       )}
 
@@ -193,9 +230,22 @@ export function VideoTimelineInspector({ ref, selected, lane, clipVolume, metaFo
             idPrefix="still"
             entry={selectedSegment}
             duration={segmentDuration(selectedSegment)}
-            onCommit={(patch) => patchLane('segment', selectedSegment._key, (s) => fitFadePatch(s, patch, segmentDuration(s)))}
+            onCommit={(patch) => patchLane('segment', selectedSegment._key, (s) => fitFadePatch(s, patch, segmentDuration(s)), 'fade change')}
           />
-          <SegmentLookChip look={selectedSegment.filmLook} onClear={() => patchLane('segment', selectedSegment._key, () => ({ filmLook: undefined }))} />
+          <SegmentLookChip look={selectedSegment.filmLook} onClear={() => patchLane('segment', selectedSegment._key, () => ({ filmLook: undefined }), 'look change')} />
+        </>
+      )}
+
+      {selectedSegment && (
+        <>
+          <div className="grid grid-cols-2 gap-2">
+            <LaneButton end={position.index === 0} onClick={(held) => onMove(-1, held)}>
+              <ArrowLeft className="w-3 h-3" aria-hidden="true" /> Move earlier
+            </LaneButton>
+            <LaneButton end={position.index === position.count - 1} onClick={(held) => onMove(1, held)}>
+              Move later <ArrowRight className="w-3 h-3" aria-hidden="true" />
+            </LaneButton>
+          </div>
           <RemoveButton label="Remove from timeline" onClick={() => removeFromLane('segment', selectedSegment._key)} />
         </>
       )}
@@ -205,24 +255,24 @@ export function VideoTimelineInspector({ ref, selected, lane, clipVolume, metaFo
           <img src={assetUrl(selectedOverlay.assetKind, selectedOverlay.assetFile)} alt="" className="w-full aspect-video object-contain rounded bg-port-bg" />
           <div className="text-[11px] text-gray-300 truncate" title={selectedOverlay.assetFile}>{selectedOverlay.assetFile}</div>
           <NumberField id="overlay-start" label="Start (s)" value={selectedOverlay.startSec}
-            onCommit={(n) => patchLane('overlay', selectedOverlay._key, () => ({ startSec: n }))} />
+            onCommit={(n) => patchLane('overlay', selectedOverlay._key, () => ({ startSec: n }), 'start change')} />
           <NumberField id="overlay-duration" label="Duration (s)" value={selectedOverlay.durationSec} min={MIN_ENTRY_SEC} max={MAX_ENTRY_SEC}
             onCommit={(n) => commitDuration('overlay', selectedOverlay._key, n)} />
           <div className="grid grid-cols-2 gap-2">
             <NumberField id="overlay-x" label="X (0–1)" value={selectedOverlay.x ?? 0} step={0.01} min={-1} max={2}
-              onCommit={(n) => patchLane('overlay', selectedOverlay._key, () => ({ x: n }))} />
+              onCommit={(n) => patchLane('overlay', selectedOverlay._key, () => ({ x: n }), 'position change')} />
             <NumberField id="overlay-y" label="Y (0–1)" value={selectedOverlay.y ?? 0} step={0.01} min={-1} max={2}
-              onCommit={(n) => patchLane('overlay', selectedOverlay._key, () => ({ y: n }))} />
+              onCommit={(n) => patchLane('overlay', selectedOverlay._key, () => ({ y: n }), 'position change')} />
           </div>
           <NumberField id="overlay-width" label="Width (× canvas)" value={selectedOverlay.width ?? 0.25} step={0.01} min={0.01} max={4}
-            onCommit={(n) => patchLane('overlay', selectedOverlay._key, () => ({ width: n }))} />
+            onCommit={(n) => patchLane('overlay', selectedOverlay._key, () => ({ width: n }), 'size change')} />
           <NumberField id="overlay-opacity" label="Opacity (0–1)" value={selectedOverlay.opacity ?? 1} max={1}
-            onCommit={(n) => patchLane('overlay', selectedOverlay._key, () => ({ opacity: n }))} />
+            onCommit={(n) => patchLane('overlay', selectedOverlay._key, () => ({ opacity: n }), 'opacity change')} />
           <FadeFields
             idPrefix="overlay"
             entry={selectedOverlay}
             duration={selectedOverlay.durationSec}
-            onCommit={(patch) => patchLane('overlay', selectedOverlay._key, (o) => fitFadePatch(o, patch, o.durationSec))}
+            onCommit={(patch) => patchLane('overlay', selectedOverlay._key, (o) => fitFadePatch(o, patch, o.durationSec), 'fade change')}
           />
           <RemoveButton label="Remove overlay" onClick={() => removeFromLane('overlay', selectedOverlay._key)} />
         </>
@@ -232,25 +282,25 @@ export function VideoTimelineInspector({ ref, selected, lane, clipVolume, metaFo
         <>
           <div className="flex items-center gap-2 text-[11px] text-gray-300">
             <Music className="w-3 h-3 text-gray-500" aria-hidden="true" />
-            <span className="truncate" title={selectedBed.assetFile}>{selectedBed.assetFile}</span>
+            <span className="truncate" title={selectedBed.assetFile}>{bedName(selectedBed)}</span>
           </div>
           <NumberField id="bed-start" label="Start (s)" value={selectedBed.startSec}
-            onCommit={(n) => patchLane('audio', selectedBed._key, () => ({ startSec: n }))} />
+            onCommit={(n) => patchLane('audio', selectedBed._key, () => ({ startSec: n }), 'start change')} />
           <NumberField id="bed-offset" label="Source offset (s)" value={selectedBed.offsetSec ?? 0}
             hint="Where playback starts inside the file"
-            onCommit={(n) => patchLane('audio', selectedBed._key, () => ({ offsetSec: n }))} />
+            onCommit={(n) => patchLane('audio', selectedBed._key, () => ({ offsetSec: n }), 'source offset change')} />
           <NumberField id="bed-duration" label="Duration (s)" value={selectedBed.durationSec} min={MIN_ENTRY_SEC} max={MAX_ENTRY_SEC}
             hint="Clamped to the file's real length at render"
             onCommit={(n) => commitDuration('audio', selectedBed._key, n)} />
           <NumberField id="bed-volume" label="Volume (×)" value={selectedBed.volume ?? 1} max={MAX_VOLUME}
-            onCommit={(n) => patchLane('audio', selectedBed._key, () => ({ volume: n }))} />
+            onCommit={(n) => patchLane('audio', selectedBed._key, () => ({ volume: n }), 'volume change')} />
           <FadeFields
             idPrefix="bed"
             entry={selectedBed}
             duration={selectedBed.durationSec}
-            onCommit={(patch) => patchLane('audio', selectedBed._key, (tr) => fitFadePatch(tr, patch, tr.durationSec))}
+            onCommit={(patch) => patchLane('audio', selectedBed._key, (tr) => fitFadePatch(tr, patch, tr.durationSec), 'fade change')}
           />
-          <RemoveButton label="Remove bed" onClick={() => removeFromLane('audio', selectedBed._key)} />
+          <RemoveButton label="Remove audio track" onClick={() => removeFromLane('audio', selectedBed._key)} />
         </>
       )}
 
@@ -260,8 +310,8 @@ export function VideoTimelineInspector({ ref, selected, lane, clipVolume, metaFo
           label="Clip audio (×)"
           value={clipVolume ?? 1}
           max={MAX_VOLUME}
-          hint="Scales every video segment's own audio"
-          onCommit={(n) => updateLanes((prev) => ({ ...prev, audio: { ...prev.audio, clipVolume: n } }))}
+          hint="Scales every clip's own audio"
+          onCommit={(n) => updateLanes((prev) => ({ ...prev, audio: { ...prev.audio, clipVolume: n } }), 'clip audio change')}
         />
       </div>
     </section>

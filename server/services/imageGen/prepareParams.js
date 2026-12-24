@@ -54,6 +54,7 @@ import {
 import { RENDER_TARGET, recordRenderPin } from '../../lib/renderTargets.js';
 import { CLOUD_IMAGE_GEN_MODES } from '../../lib/generationModes.js';
 import { getProject as getMusicVideoProject } from '../musicVideo/projects/projects.js';
+import { withFilmHouseRules, withMusicVideoHouseRules } from '../productionRules/houseRules.js';
 import { getUniverseRenderPin, getUniverseVisualProfile } from '../universeBuilder/crud.js';
 import { getImageModels, isEditOnly } from '../../lib/mediaModels.js';
 import { hardwareUnavailableReason, isHardwareCompatible } from '../../lib/systemCapabilities.js';
@@ -141,6 +142,9 @@ export function selectLocalImageModelFromSettings(settings, modelId, allModels =
 // A compose-time preview (#11317) names uploads it never stages: each stands in
 // as this label, so the preview shows where the image goes without copying it.
 export const previewUploadLabel = (index) => `(uploaded image ${index + 1})`;
+
+/** The saved Python for local image renders, or null. The queue reads it again at dispatch. */
+export const localImagePythonPath = (settings) => settings.imageGen?.local?.pythonPath || null;
 
 export const localModelSupportsReferences = (model) => localImageInputLimits(model).maxReferences > 0;
 
@@ -421,6 +425,13 @@ async function prepareMusicVideoScene(data, { mode, localModel, cloudModel, musi
   // A list the server filled still has to name the catalog basis the files came from.
   assertCatalogInputBasis(project, data.musicVideo.catalogBasis, { required: namedReferenceFiles.length > 0 || !!data.initImageFile });
   assertCatalogReferenceFiles(project, namedReferenceFiles);
+  // A refine sends an edit instruction for one picture, so the rules for a new picture stay out of it.
+  if (!data.musicVideo.refine) {
+    Object.assign(data, await withMusicVideoHouseRules(data, {
+      kind: 'still', projectId: data.musicVideo.projectId, off: data.musicVideo.houseRules === false,
+      scene: project?.scenes?.find((entry) => entry.sceneId === data.musicVideo.sceneId),
+    }));
+  }
 }
 
 async function assertPreStageGates(data, { settings, mode, cloudModel, localModel, referenceImageCount, initInputCount, preview }) {
@@ -593,6 +604,7 @@ export async function prepareGenerateParams({ data, files, referenceImageFields,
     const cloudModel = [IMAGE_GEN_MODE.RUNWAY, IMAGE_GEN_MODE.FAL, IMAGE_GEN_MODE.HIGGSFIELD, IMAGE_GEN_MODE.GOOGLE].includes(mode)
       ? data.cloudModel || resolveCloudProviderConfig(settings, mode)?.modelId : data.cloudModel || null;
     await prepareMusicVideoScene(data, { mode, localModel, cloudModel, musicVideoProject, namedReferenceFiles, referenceUploads, initInputCount });
+    if (data.filmShot?.shotId) data = await withFilmHouseRules(data, { kind: 'still', filmShot: data.filmShot });
     if (data.continuityShot || data.musicVideo?.sceneId || data.creativeDirector?.sceneId || data.filmShot?.shotId) {
       const { applyContinuityText, continuityForRender, renderContinuityShot, selectContinuityReferences } =
         await import('../continuityAudit/renderInputs.js');
@@ -664,7 +676,7 @@ export async function prepareGenerateParams({ data, files, referenceImageFields,
  * @returns {{ pythonPath: string|null, selectedModel: object|undefined }}
  */
 export function resolveLocalImageModel(settings, params, modelCandidates = null) {
-  const pythonPath = settings.imageGen?.local?.pythonPath || null;
+  const pythonPath = localImagePythonPath(settings);
   // Pre-validate config: mflux models need pythonPath, FLUX.2 doesn't
   // (it uses its own bundled venv). Without this guard, the queue would
   // accept the job and only surface the failure async over SSE.

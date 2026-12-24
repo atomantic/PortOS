@@ -444,6 +444,7 @@ function StoryboardPanel({
         {tab === TAB.CONFIG && catalogErrors}
         {tab === TAB.CONFIG && (
           <StoryboardConfigTab
+            key={work.id}
             imageCfg={imageCfg}
             models={models}
             availableBackends={availableBackends}

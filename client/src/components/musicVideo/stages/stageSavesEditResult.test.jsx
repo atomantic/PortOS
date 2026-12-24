@@ -42,7 +42,7 @@ const reply = (project, changed) => ({ edit: editResult(project.scenes || [], []
 
 describe('stage saves apply the edit result', () => {
   it('a visual-spec save sends one request with the tab origin and shows the readiness it answers with', async () => {
-    const project = { ...PROJECT_ANALYZED, id: 'mv-spec', name: 'Spec project', productionReadiness: APPROVED,
+    const project = { ...PROJECT_ANALYZED, id: 'mv-spec', name: 'Spec project', automation: {}, productionReadiness: APPROVED,
       visualSpec: { references: [{ id: 'r0', imageId: 'harbor.png', role: 'mood', condition: false }] } };
     updateMusicVideoProject.mockImplementation(async () => reply(project, { visualSpec: { references: [{ id: 'r0', imageId: 'harbor.png', role: 'mood', condition: true }] } }));
     const baseline = await openWithOrigin(project, 'cast-sets');
@@ -57,7 +57,7 @@ describe('stage saves apply the edit result', () => {
   });
 
   it('a creative-setup save sends one request and shows the art notice from its reply', async () => {
-    const project = { ...PROJECT_ANALYZED, id: 'mv-setup', name: 'Setup project', productionReadiness: APPROVED };
+    const project = { ...PROJECT_ANALYZED, id: 'mv-setup', name: 'Setup project', automation: {}, productionReadiness: APPROVED };
     updateMusicVideoProject.mockImplementation(async () => reply(project, { productionPolicy: { strategy: 'code-first', maxGeneratedVideoPercent: 0 } }));
     const baseline = await openWithOrigin(project, 'setup');
     await openSettings('Project');
@@ -69,7 +69,7 @@ describe('stage saves apply the edit result', () => {
   });
 
   it('a style-reference save sends one request and shows the art notice from its reply', async () => {
-    const project = { ...PROJECT_ANALYZED, id: 'mv-style', name: 'Style project', productionReadiness: APPROVED, styleReferences: [{ imageId: 'grain.png', caption: '' }] };
+    const project = { ...PROJECT_ANALYZED, id: 'mv-style', name: 'Style project', automation: {}, productionReadiness: APPROVED, styleReferences: [{ imageId: 'grain.png', caption: '' }] };
     updateMusicVideoProject.mockImplementation(async () => reply(project, { styleReferences: [{ imageId: 'grain.png', caption: 'Fine grain' }] }));
     const baseline = await openWithOrigin(project, 'cast-sets');
     fireEvent.click(await screen.findByText('Mood board & other asset links'));

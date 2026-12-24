@@ -53,7 +53,7 @@ export default function WorldUpdatesPanel({
         )}
         {reconciliation.operationCount > 0 && (
           <div className="mt-3">
-            <div className="flex justify-between text-[11px] text-current/80">
+            <div className="flex justify-between text-[11px]">
               <span>{titleCase(reconciliation.checkpoint)}</span>
               <span>{Math.min(reconciliation.appliedOperations || 0, reconciliation.operationCount)}/{reconciliation.operationCount}</span>
             </div>

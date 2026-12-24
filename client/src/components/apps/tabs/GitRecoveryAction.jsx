@@ -44,7 +44,6 @@ Finally fetch again and verify the actual app checkout is on the default branch,
       workflow: 'app-checkout-recovery',
       useWorktree: false,
       openPR: false,
-      autoApprove: true,
       priority: 'high',
     }, { silent: true });
     setQueued(true);

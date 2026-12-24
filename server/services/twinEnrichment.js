@@ -41,9 +41,6 @@ const queueTasteObservedWrite = createFileWriteQueue();
 const queueChronotypeObservedWrite = createFileWriteQueue();
 const CHRONOTYPE_OBSERVED_FILE = join(DIR, 'chronotype-observed.json');
 
-/** Live restore holds both evidence files: their writes never nest, so either order is safe. */
-export const withLiveRestore = (restore) => queueTasteObservedWrite(() => queueChronotypeObservedWrite(() => restore()));
-
 /** Peer-sync entry: run `mergeFn(local) -> { merged, changed }` inside the queue. */
 export function applyTasteObservedMerge(mergeFn) {
   return queueTasteObservedWrite(async () => {
@@ -392,9 +389,10 @@ export async function getChronotypeEvidence() {
  * preserve any prior `interpretation` block and `observedClearedAt` watermark;
  * passing `{ erased: true }` after user-initiated timeline erasure drops stale
  * `interpretation` prose and stamps `observedClearedAt` on both files so older
- * peers cannot resurrect erased evidence.
+ * peers cannot resurrect erased evidence. `deleted` is how many events that
+ * erase removed: any at all also removes the saved AI prompts that quote them.
  */
-export async function aggregateTwinEvidence({ now = Date.now(), erased = false } = {}) {
+export async function aggregateTwinEvidence({ now = Date.now(), erased = false, deleted = 0 } = {}) {
   const timezone = await getUserTimezone();
   const derivedAt = new Date(now).toISOString();
 
@@ -458,6 +456,12 @@ export async function aggregateTwinEvidence({ now = Date.now(), erased = false }
       ...(observedClearedAt ? { observedClearedAt } : {}),
     }, { mode: 0o600, dirMode: 0o700 });
   });
+
+  // Last, so a learning run that starts from here on reads the evidence without the erased events.
+  if (erased && deleted > 0) {
+    const { forgetSentPrompts } = await import('./digitalTwin/tasteMemory.js');
+    await forgetSentPrompts();
+  }
 
   console.log(`🧭 Twin evidence aggregated: ${monthMedia.length} media / ${chronoEvents.length} activity event(s), observed chronotype ${observed.type || 'n/a'}`);
   return {

@@ -141,8 +141,7 @@ def load_pipeline(
                 print("USER_ERROR:torch_runtime_broken", file=sys.stderr, flush=True)
                 print(
                     f"❌ Unknown diffusers pipeline class: {pipeline_class}. "
-                    "Upgrade the image runtime: INSTALL_FLUX2=1 FLUX2_FORCE_REINSTALL=1 "
-                    "bash scripts/setup-image-video.sh",
+                    "Open Create → Image, pick this model and use Update runtime.",
                     file=sys.stderr,
                 )
                 sys.exit(2)

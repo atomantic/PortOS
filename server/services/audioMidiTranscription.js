@@ -37,7 +37,7 @@ import { killWithEscalation } from '../lib/killWithEscalation.js';
 import { hfChildEnv } from './hfToken.js';
 import { trackedRenderMap } from './renderActivity.js';
 import { isGatedRepoError, extractGatedRepo } from '../lib/hfErrors.js';
-import { resolveMuscriptorPython, isMuscriptorRuntimeReady } from '../lib/pythonSetup.js';
+import { resolveMuscriptorPython, isMuscriptorRuntimeReady, invalidateMuscriptorPython } from '../lib/pythonSetup.js';
 import { runSidecarProcess, parseSidecarResult } from '../lib/sidecarProcess.js';
 import { ServerError } from '../lib/errorHandler.js';
 
@@ -76,8 +76,14 @@ const GATED_MARKER_RE = /USER_ERROR:gated_repo(?::(\S+))?/;
  */
 export function classifyMidiFailure(reason, model) {
   const text = String(reason || '');
-  const mismatch = text.match(/ERROR: (MuScriptor version mismatch \(installed [\w.+! -]+, expected [\w.+!-]+\)\. Run INSTALL_MUSCRIPTOR=1 bash scripts\/setup-image-video\.sh to repair the runtime, then retry\.)/);
-  if (mismatch) return { code: 'MIDI_RUNTIME_VERSION_MISMATCH', error: mismatch[1] };
+  // Only the version pair is read: older sidecars follow it with a shell command.
+  const mismatch = text.match(/ERROR: (MuScriptor version mismatch \(installed [\w.+! -]+, expected [\w.+!-]+\))/);
+  if (mismatch) {
+    return {
+      code: 'MIDI_RUNTIME_VERSION_MISMATCH',
+      error: `${mismatch[1]}. Start a MIDI transcription from a track, song or music video again to repair the runtime.`,
+    };
+  }
   const marker = text.match(GATED_MARKER_RE);
   if (marker || isGatedRepoError(text)) {
     const repo = (marker && marker[1]) || extractGatedRepo(text) || `MuScriptor/muscriptor-${resolveMuscriptorModel(model)}`;
@@ -257,6 +263,8 @@ export async function startMidiTranscription({ audioPath, outputName = 'transcri
       if (!result.ok || !parsed || !wroteFile) {
         const reason = !result.ok ? result.reason : (!wroteFile ? 'sidecar wrote no MIDI' : 'sidecar returned no result');
         const failure = classifyMidiFailure(reason, resolvedModel);
+        // Drop the cached "ready" so the next attempt re-probes and offers the installer.
+        if (failure.code === 'MIDI_RUNTIME_VERSION_MISMATCH') invalidateMuscriptorPython();
         const err = new Error(failure.error);
         if (failure.code) err.code = failure.code;
         if (failure.repo) err.repo = failure.repo;

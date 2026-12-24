@@ -1,6 +1,5 @@
 import { hydratePrivateKeys, persistPrivateKeys } from './privateKeyStore.js';
 import { join } from 'path';
-import { randomUUID } from 'node:crypto';
 import { stat } from 'node:fs/promises';
 import { settingsEvents } from './socket/settingsEvents.js';
 import { safeJSONParse, PATHS, atomicWrite, tryReadFileStrict } from '../lib/fileUtils.js';
@@ -113,16 +112,13 @@ export const __resetSettingsCache = () => {
 };
 
 // Re-sync the read cache with on-disk settings.json and notify `settings:updated`
-// listeners. Call after something replaces the file OUTSIDE save() (e.g. a backup
-// restore), which bypasses the event the cache rides on.
-const reloadSettingsFromDisk = async (signaturePromise = readSettingsSignature()) => {
-  const signature = await signaturePromise;
+// listeners, after something replaced the file OUTSIDE save().
+const reloadSettingsFromDisk = async (signature) => {
   const { corrupt, settings } = await readSettingsStrict();
   if (corrupt) {
-    // Do NOT broadcast a corrupt settings.json as `{}` (#2684), e.g. from a backup restore
-    // of a malformed snapshot: it would prime the read cache and the auth enabled-cache to
-    // an empty/disabled state, reopening the gate (FAIL OPEN). Invalidate instead so the
-    // next read goes to disk and fails closed.
+    // Do NOT broadcast a corrupt settings.json as `{}` (#2684): it would prime the read
+    // cache and the auth enabled-cache to an empty/disabled state, reopening the gate
+    // (FAIL OPEN). Invalidate instead so the next read goes to disk and fails closed.
     settingsCache = null;
     settingsSignature = undefined;
     settingsEvents.emit('settings:invalidated');
@@ -134,15 +130,13 @@ const reloadSettingsFromDisk = async (signaturePromise = readSettingsSignature()
   return cleaned;
 };
 
-export const reloadSettings = () => reloadSettingsFromDisk();
-
 // Serialize all settings.json writes on one tail so a read-merge-write can't interleave
 // with a concurrent save and clobber a patch. Reads stay off the queue; explicit disk
 // refreshes serialize their cache events.
 const queueWrite = createFileWriteQueue();
 
 // Share the write queue so an older disk snapshot cannot emit after a newer
-// in-process save. reloadSettings itself stays usable inside the restore lock.
+// in-process save.
 export const refreshSettingsIfChangedOnDisk = () => queueWrite(async () => {
   const signature = await readSettingsSignature();
   if (settingsCache !== null && settingsSignature !== undefined && signature !== undefined
@@ -150,14 +144,6 @@ export const refreshSettingsIfChangedOnDisk = () => queueWrite(async () => {
     && signature?.size === settingsSignature?.size) return;
   await reloadSettingsFromDisk(signature);
 });
-
-/**
- * Drain admitted settings writes and hold later writes through an out-of-band
- * restore and its cache reconciliation. The callback must not re-enter any
- * settings write API; reloadSettings reads directly and is safe inside it.
- * For a full restore acquire this queue before CoS config, then CoS state.
- */
-export const withLiveSettingsRestore = (restore) => queueWrite(restore);
 
 // Longest scalar kept verbatim; longer values are blobs where only THAT they changed matters.
 const LEDGER_SCALAR_MAX_CHARS = 120;
@@ -194,8 +180,8 @@ const diffSettings = (prev, next) => {
 
 /**
  * Persist settings. `actor` (#5594) names WHO is saving, defaulting to `'system'`
- * (schedulers, sync hooks); HTTP mutations pass `'user'`. `reloadSettings` does not
- * call this, so backup restore is excluded by construction.
+ * (schedulers, sync hooks); HTTP mutations pass `'user'`. A file replaced on disk
+ * does not pass here, so it is never logged as an edit.
  */
 const save = async (settings, { actor = 'system', skipUserAction = false } = {}, previousSettings) => {
   const cleaned = stripStoreKeys(settings);
@@ -297,7 +283,7 @@ export const getSettingsWithStatus = async () => {
     const signature = await readSettingsSignature();
     const { corrupt, settings } = await readSettingsStrict();
     const loaded = stripStoreKeys(await hydratePrivateKeys(settings, PATHS.data));
-    // A save()/reloadSettings() may have populated the cache via the
+    // A save or a disk refresh may have populated the cache via the
     // settings:updated listener while this cold read was awaiting the disk read.
     // Prefer that fresher in-memory value over our (older) on-disk snapshot.
     if (settingsCache !== null) return { corrupt: false, settings: structuredClone(settingsCache) };
@@ -360,69 +346,5 @@ export const updateSettingsWith = (mutate, options) => queueWrite(async () => {
   if (!isPlainObject(next)) {
     throw new TypeError('updateSettingsWith: mutate() must return a plain settings object');
   }
-  if (options?.skipUnchanged && next === current && canonicalStringify(current) === canonicalStringify(previous)) return current;
   return save(next, options, previous);
 });
-
-// Only durable acknowledgments belong in settings. A short, process-local
-// hold prevents two dashboards opening together and expires if its tab leaves.
-let pendingPresentation = null;
-export async function reserveSetupPresentation({ welcome, recipes }, registry, now = Date.now) {
-  const result = { welcome: false, suggestions: [] };
-  await updateSettingsWith(current => {
-    if (pendingPresentation?.expires > now()) return current;
-    const onboarding = current.onboarding || {};
-    const nextRecipes = {};
-    for (const { id, revision, suggested } of recipes) {
-      if (!registry.some(recipe => recipe.id === id && recipe.revision === revision)) continue;
-      const old = onboarding.recipes?.[id] || {};
-      if (old.decision === 'not_interested' || (old.presentedRevision || 0) >= revision) continue;
-      nextRecipes[id] = revision;
-      if (suggested) result.suggestions.push(id);
-    }
-    result.welcome = welcome && onboarding.welcomeRevision === 0;
-    // Baseline already configured recipes on rollout, even when there is
-    // nothing to present. Drift is actionable in the permanent guide.
-    if (!result.welcome && !result.suggestions.length) {
-      if (!Object.keys(nextRecipes).length) return current;
-      return applyPresentedRevisions(current, false, nextRecipes);
-    }
-    result.presentationId = randomUUID();
-    pendingPresentation = { id: result.presentationId, expires: now() + 30000, welcome: result.welcome, recipes: nextRecipes };
-    return current;
-  }, { skipUnchanged: true });
-  return result;
-}
-
-function applyPresentedRevisions(current, welcome, revisions) {
-  const onboarding = current.onboarding || {};
-  const recipes = { ...onboarding.recipes };
-  for (const [id, revision] of Object.entries(revisions)) {
-    recipes[id] = { ...recipes[id], presentedRevision: Math.max(revision, recipes[id]?.presentedRevision || 0) };
-  }
-  return { ...current, onboarding: { ...onboarding, ...(welcome ? { welcomeRevision: 1 } : {}), recipes } };
-}
-
-export async function acknowledgeSetupPresentation(id) {
-  await updateSettingsWith(current => {
-    if (!pendingPresentation || pendingPresentation.id !== id) return current;
-    const { welcome, recipes } = pendingPresentation;
-    return applyPresentedRevisions(current, welcome, recipes);
-  }, { skipUnchanged: true });
-  if (pendingPresentation?.id === id) pendingPresentation = null;
-}
-
-export async function setSetupRecipeDecision(id, decision, revision) {
-  const settings = await updateSettingsWith(current => {
-    const onboarding = current.onboarding || {};
-    return { ...current, onboarding: { ...onboarding, recipes: { ...onboarding.recipes,
-      [id]: { decision, presentedRevision: revision } } } };
-  }, { actor: 'user' });
-  return settings.onboarding.recipes[id];
-}
-
-export async function setRecoveryCoverage(kind, now = () => new Date()) {
-  const settings = await updateSettingsWith(current => ({ ...current, onboarding: { ...current.onboarding,
-    recoveryCoverage: { kind, recordedAt: now().toISOString() } } }), { actor: 'user' });
-  return settings.onboarding.recoveryCoverage;
-}

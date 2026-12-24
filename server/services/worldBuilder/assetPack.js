@@ -11,8 +11,8 @@
  * The models are the scene film's own copies, so the pack matches what the
  * scene renders. Every file is staged first, then world.json and each copy's
  * record are read again and each staged GLB's hash is checked against its
- * record before anything streams: a change while exporting (an edit, Add new
- * models, Update model) is a 409, never a mixed pack.
+ * record before anything streams: a change while exporting (an edit, Update
+ * from concepts, Update model) is a 409, never a mixed pack.
  * Read-only; no provider or Blender calls.
  */
 import { pipeline } from 'node:stream/promises';

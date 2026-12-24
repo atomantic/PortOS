@@ -113,14 +113,16 @@ export async function getAllTemplates() {
 }
 
 /**
- * Get templates sorted by recent usage
+ * Every user template plus the most used built-ins up to `limit`, most used first.
+ * The task form is the only list of templates, so one cut from here can be neither
+ * used nor deleted; user templates therefore never count against the limit.
  */
 export async function getPopularTemplates(limit = 5) {
-  const templates = await getAllTemplates();
+  const templates = (await getAllTemplates()).sort((a, b) => b.useCount - a.useCount);
+  const own = templates.filter(t => !t.isBuiltin);
+  const builtIns = templates.filter(t => t.isBuiltin).slice(0, Math.max(0, limit - own.length));
 
-  return templates
-    .sort((a, b) => (b.useCount || 0) - (a.useCount || 0))
-    .slice(0, limit);
+  return [...own, ...builtIns].sort((a, b) => b.useCount - a.useCount);
 }
 
 /**

@@ -10,6 +10,7 @@ import { tmpdir } from 'os';
 import { randomUUID } from 'crypto';
 import { PATHS, writeFileGuarded, unlinkGuarded } from '../../lib/fileUtils.js';
 import { ServerError } from '../../lib/errorHandler.js';
+import { carriedPromptAdditions, sentPromptRecord } from '../../lib/modelInput.js';
 import {
   findFfmpeg, safeUnder, generateThumbnail, optimizeForStreaming,
   hasAudioStream, buildTrimConcatArgs, bt709TagFilter, runFfmpegProcess,
@@ -72,6 +73,9 @@ export async function stitchVideos(videoIds, opts = {}) {
     // Per-chunk prompt beats to record on the stitched entry (#3695) — chained
     // renders only; a hand-stitched clip has no beats.
     chunkPrompts = null,
+    // What a Grok chain adds to every clip after the first. The row then records the
+    // first clip's sent prompt with it: the clips are hidden, so nothing else shows it.
+    laterClipAdditions = null,
     // Optional `Map<videoId, { startFrame, frames }>` — leading frames to drop
     // from an input, and the frame count it contributes once they're gone.
     //
@@ -269,6 +273,9 @@ export async function stitchVideos(videoIds, opts = {}) {
         ...chainRenderTiming(videos, historyKey),
         [historyKey]: videoIds,
         ...(Array.isArray(chunkPrompts) ? { chunkPrompts } : {}),
+        ...(laterClipAdditions && typeof videos[0].sentPrompt === 'string' ? sentPromptRecord({
+          sentPrompt: videos[0].sentPrompt, carried: carriedPromptAdditions(videos[0]), added: laterClipAdditions,
+        }) : {}),
         ...(safeContinuation ? { continuation: safeContinuation } : {}),
         // The stitched clip is the chain's visible history row, so it must carry
         // the same render controls and provenance as the hidden chunks. Preserve

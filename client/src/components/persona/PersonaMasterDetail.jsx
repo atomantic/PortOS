@@ -8,6 +8,7 @@ import ConfirmButtonPair from '../ui/ConfirmButtonPair';
 import Field from '../ui/FormField';
 import ListLoadError from '../ui/ListLoadError';
 import toast from '../ui/Toast';
+import InlineStatus from '../ui/InlineStatus.jsx';
 import useListResource from '../../hooks/useListResource';
 import useCoalescedRead from '../../hooks/useCoalescedRead';
 import { useSocketEvent } from '../../hooks/useSocketEvent';
@@ -275,15 +276,9 @@ export default function PersonaMasterDetail({
               <Field compact label={portrait.fieldLabel} hint={portrait.hint}>
                 <div className="flex items-start gap-3">
                   {isGenerating ? (
-                    <div role="status" className="relative w-20 h-20 rounded border border-port-border bg-port-bg overflow-hidden flex items-center justify-center shrink-0">
-                      {generation.currentImage ? (
-                        <img src={`data:image/png;base64,${generation.currentImage}`} alt={`Generating ${portrait.label.toLowerCase()} preview`} className="w-full h-full object-cover opacity-70" />
-                      ) : (
-                        <>
-                          <Loader2 size={20} className="animate-spin text-port-accent" aria-hidden="true" />
-                          <span className="sr-only">Generating {portrait.label.toLowerCase()}…</span>
-                        </>
-                      )}
+                    <div className="relative w-20 h-20 rounded border border-port-border bg-port-bg overflow-hidden flex items-center justify-center shrink-0">
+                      {generation.currentImage && <img src={`data:image/png;base64,${generation.currentImage}`} alt="" className="w-full h-full object-cover opacity-70" />}
+                      <InlineStatus label={`Generating ${portrait.label.toLowerCase()}…`} icon={generation.currentImage ? null : undefined} iconSize={20} iconClassName="text-port-accent" />
                       {generation.totalSteps ? <div className="absolute bottom-0 inset-x-0 port-media-overlay text-[9px] text-center py-0.5 font-mono">{Math.round((generation.step / generation.totalSteps) * 100)}%</div> : null}
                     </div>
                   ) : form[portrait.imageKey] ? (

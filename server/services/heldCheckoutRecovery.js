@@ -27,7 +27,7 @@ import { lstat, readlink, stat, symlink, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
 import { execGit } from '../lib/execGit.js';
 import { PROTECTED_BRANCHES } from '../lib/gitArgs.js';
-import { decideCheckoutRemoval, decideHeldCheckoutRetirement, decideSupersededCheckoutRetirement, decideInventoriedBranchRetirement, decideMergedCheckoutOwner, decideMergedDelivery, decidePendingMergeReceipt, decideWith } from './branchRetirementDecision.js';
+import { decideCheckoutRemoval, decideHeldCheckoutRetirement, decideSupersededCheckoutRetirement, decideInventoriedBranchRetirement, decideMergedCheckoutOwner, decidePendingMergeReceipt, decideWith } from './branchRetirementDecision.js';
 import { listWorktrees, forceRemoveWorktreeDir, deleteCompletedLocalBranch, classifyWorktreeDirt } from './worktreeManager.js';
 import { getDefaultBranch, getStatusPorcelain } from './git/status.js';
 import { hasBranchMergeEvidence } from './git/branchEvidence.js';
@@ -82,23 +82,6 @@ const DELIVERED = new Set(['exact', 'contained']);
  * commit is already on the default branch (ancestry or patch-equivalent). */
 const isMergedHead = (repoPath, head, defaultBranch, deliveredHead) => (deliveredHead && String(head).toLowerCase() === deliveredHead)
   || hasBranchMergeEvidence(repoPath, head, defaultBranch).catch(() => false);
-
-/** Whether a checkout is a merged delivery this service retires: its PR merged
- * at exactly `head`, or its work is merged and nothing is uncommitted. Null when
- * the forge or the checkout could not be read. Read-only: retirement re-proves
- * all of it, with ownership, under its fence. */
-export async function readMergedDelivery(repoPath, { branch, path, head }) {
-  const [defaultBranch, porcelain] = await Promise.all([
-    getDefaultBranch(repoPath, { allowRemote: false, strict: true }).catch(() => null),
-    getStatusPorcelain(path).catch(() => null),
-  ]);
-  const clean = porcelain === null ? null : classifyWorktreeDirt(porcelain).clean;
-  const ancestry = Boolean(defaultBranch) && await hasBranchMergeEvidence(repoPath, head, defaultBranch).catch(() => false);
-  const step = await decideWith(facts => decideMergedDelivery({ clean, ancestry, facts }), {
-    delivery: () => readForgeDelivery(repoPath, branch, head),
-  });
-  return step.merged;
-}
 
 /** Readers for `decideMergedCheckoutOwner`'s facts. */
 const ownerReaders = ({ repoPath, branch, readAgents }) => ({

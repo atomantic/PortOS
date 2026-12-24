@@ -13,6 +13,7 @@ import { useSocketResource } from '../hooks/useSocketResource';
 
 import { useHealthWarningDismiss } from '../hooks/useHealthWarningDismiss.jsx';
 import { useSystemResourceReport } from '../hooks/useSystemResourceReport.js';
+import SpaceRecoveryPanel from '../components/system-resources/SpaceRecoveryPanel.jsx';
 import StoragePanel from '../components/system-resources/StoragePanel.jsx';
 import QueuesPanel from '../components/system-resources/QueuesPanel.jsx';
 import MediaCapacityPanel from '../components/system-resources/MediaCapacityPanel.jsx';
@@ -94,6 +95,7 @@ export default function SystemResourcesPage() {
         {tab === 'overview' && <SystemHealthOverview />}
         {tab === 'storage' && (
           <div className="space-y-4">
+            <SpaceRecoveryPanel />
             <StoragePanel
               report={report}
               loading={reportLoading}

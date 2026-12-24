@@ -48,7 +48,6 @@ const shadowStore = () => (store ??= createCachedStore(
 
 /** Test seam, mirroring `resetJevShadowCache` on the sibling store. */
 export const resetModelAbuseGuardShadowCache = () => store?.invalidateCache();
-export const withLiveRestore = restore => shadowStore().withLiveRestore(restore);
 
 const emptyCounters = () => Object.fromEntries(MODEL_ABUSE_GUARD_SHADOW_CELLS.map((cell) => [cell, 0]));
 const readCounters = (raw) => Object.fromEntries(MODEL_ABUSE_GUARD_SHADOW_CELLS.map(

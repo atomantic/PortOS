@@ -515,7 +515,7 @@ describe('releaseRetryHold', () => {
   describe('a held task (#3373)', () => {
     const heldTask = { id: 'task-1', status: 'in_progress', metadata: { retryPendingCleanup: 'agent-x', retryPendingSince: new Date().toISOString() } };
 
-    it('joins the exact existing merge coordinator instead of starting a competing original-task retry', async () => {
+    it('completes the task once its pull request is with a follow-up, instead of starting a competing retry', async () => {
       const original = { ...heldTask, description: 'Deliver the change', priority: 'MEDIUM',
         metadata: { ...heldTask.metadata, app: 'demo', failureCount: 1, totalSpawnCount: 1 } };
       getTaskById.mockResolvedValue(original);
@@ -527,11 +527,10 @@ describe('releaseRetryHold', () => {
         result: { success: false, executionSuccess: true }, metadata: agentMetadata });
       await releaseRetryHold({ agentId: 'agent-x', task: original, success: false, agentMetadata });
       expect(updateTask).toHaveBeenCalledOnce();
-      expect(updateTask).toHaveBeenCalledWith(original.id, { status: 'in_progress', metadata: expect.objectContaining({
-        deliveryRecovery: 'cleanup', deliveryRecoveryAgentId: 'agent-x', deliveryFollowUpTaskId: 'follow-up',
+      expect(updateTask).toHaveBeenCalledWith(original.id, { status: 'completed', metadata: expect.objectContaining({
+        taskOutcome: { status: 'completed', reason: expect.stringContaining('https://github.com/example/repo/pull/7') },
         retryPendingCleanup: undefined,
       }) }, 'user', expect.objectContaining({ expectedStatus: 'in_progress', expectedTask: expect.objectContaining({ metadata: original.metadata }) }));
-      expect(updateAgent).toHaveBeenCalledWith('agent-x', { result: { success: false, executionSuccess: true, cleanupPending: true } });
       expect(addTask).not.toHaveBeenCalled();
       expect(forceSpawnTask).not.toHaveBeenCalled();
     });

@@ -20,7 +20,7 @@ import { listSheetPointers } from '../../lib/sheetPointers.js';
  */
 
 import { useEffect, useRef, useState } from 'react';
-import { CheckCircle2, Cloud, Cpu, Film, Layers, Loader2, Sparkles } from '../icons';
+import { CheckCircle2, Film, Loader2, Sparkles } from '../icons';
 import { Link } from '../../lib/router/index.js';
 import Drawer from '../Drawer';
 import BackendChipStrip from '../media/BackendChipStrip';
@@ -28,6 +28,8 @@ import ProviderModelSelector from '../ProviderModelSelector';
 import { FormField } from '../ui/FormField.jsx';
 import ListLoadError from '../ui/ListLoadError';
 import { modelOptions } from './loomModelOptions';
+import useLoomImageBackends from './useLoomImageBackends';
+import useLoomVideoBackends from './useLoomVideoBackends';
 import toast from '../ui/Toast';
 import useProviderModels from '../../hooks/useProviderModels';
 import { useAsyncAction } from '../../hooks/useAsyncAction';
@@ -44,24 +46,6 @@ import {
   FABLELOOM_RENDER_FORMATS,
 } from '../../../../server/lib/fableLoom/fableLoomProduction.js';
 
-const IMAGE_RENDER_BACKENDS = [
-  { id: 'auto', label: 'Auto', icon: Layers },
-  { id: 'local', label: 'Local', icon: Cpu },
-  { id: 'codex', label: 'Codex', icon: Cloud },
-  { id: 'grok', label: 'Grok', icon: Cloud },
-  { id: 'agy', label: 'Agy', icon: Sparkles },
-  { id: 'runway', label: 'Runway', icon: Cloud },
-];
-
-const VIDEO_RENDER_BACKENDS = [
-  { id: 'auto', label: 'Auto', icon: Layers },
-  { id: 'local', label: 'Local', icon: Cpu },
-  { id: 'grok', label: 'Grok', icon: Cloud },
-  { id: 'fal', label: 'fal.ai', icon: Cloud },
-  { id: 'reactor', label: 'Reactor.inc', icon: Cloud },
-  { id: 'runway', label: 'Runway', icon: Cloud },
-];
-
 const fetchImageModels = () => listImageModels({ silent: true });
 const fetchVideoModels = () => listVideoModels({ silent: true });
 
@@ -70,12 +54,7 @@ const fetchVideoModels = () => listVideoModels({ silent: true });
  * string so the walk reads as one sentence rather than as fragments a screen
  * reader announces separately.
  */
-const rewriteProgressLabel = ({ index, total, title, scenesLeft }) => [
-  `Rewriting episode ${index} of ${total}`,
-  title ? ` — ${title}` : '',
-  '…',
-  scenesLeft ? ` ${scenesLeft} scene${scenesLeft === 1 ? '' : 's'} left in it.` : '',
-].join('');
+const rewriteProgressLabel = ({ index, total, title }) => `Rewriting episode ${index} of ${total}${title ? ` — ${title}` : ''}…`;
 
 export default function LoomSettingsDrawer({ open, onClose, loom, universe, onLoomUpdate, onRewritten, episodeId }) {
   const { providers } = useProviderModels({ allowDefault: true, silent: true, withEffort: true });
@@ -100,6 +79,8 @@ export default function LoomSettingsDrawer({ open, onClose, loom, universe, onLo
   const [renderEffort, setRenderEffort] = useState(savedRender.effort);
   const imageModelList = useListResource(fetchImageModels, { enabled: open });
   const videoModelList = useListResource(fetchVideoModels, { enabled: open });
+  const imageBackends = useLoomImageBackends(imageMode, open);
+  const videoBackends = useLoomVideoBackends(videoMode, open);
   const imageModels = imageModelList.items;
   const videoModels = videoModelList.items;
   useEffect(() => {
@@ -493,8 +474,9 @@ export default function LoomSettingsDrawer({ open, onClose, loom, universe, onLo
             </button>
           )}
           {rewritingEpisode && (
-            <p className="text-xs text-port-text-muted" aria-live="polite">
-              {rewriteProgressLabel(rewritingEpisode)}
+            <p className="text-xs text-port-text-muted">
+              <span role="status">{rewriteProgressLabel(rewritingEpisode)}</span>
+              {rewritingEpisode.scenesLeft ? ` ${rewritingEpisode.scenesLeft} scene${rewritingEpisode.scenesLeft === 1 ? '' : 's'} left in it.` : ''}
             </p>
           )}
         </section>
@@ -530,7 +512,7 @@ export default function LoomSettingsDrawer({ open, onClose, loom, universe, onLo
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-xs font-medium text-port-text-muted">Image renderer</span>
               <BackendChipStrip
-                availableBackends={IMAGE_RENDER_BACKENDS}
+                availableBackends={imageBackends.backends}
                 value={imageMode || 'auto'}
                 onChange={chooseImageMode}
                 size="sm"
@@ -539,6 +521,9 @@ export default function LoomSettingsDrawer({ open, onClose, loom, universe, onLo
                 titlePrefix="Use for story images"
               />
             </div>
+            {imageBackends.error && (
+              <ListLoadError what="image providers" error={imageBackends.error} onRetry={imageBackends.retry} />
+            )}
             {(imageMode === 'local' || !imageMode) && (
               <FormField
                 label="Local image model"
@@ -569,7 +554,7 @@ export default function LoomSettingsDrawer({ open, onClose, loom, universe, onLo
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-xs font-medium text-port-text-muted">Video renderer</span>
               <BackendChipStrip
-                availableBackends={VIDEO_RENDER_BACKENDS}
+                availableBackends={videoBackends.backends}
                 value={videoMode || 'auto'}
                 onChange={chooseVideoMode}
                 size="sm"
@@ -578,6 +563,12 @@ export default function LoomSettingsDrawer({ open, onClose, loom, universe, onLo
                 titlePrefix="Use for story video"
               />
             </div>
+            {!videoMode && !videoModel && videoBackends.autoLabel && (
+              <p className="text-[11px] text-port-text-muted">Auto renders on {videoBackends.autoLabel}, the default in Media Gen Settings.</p>
+            )}
+            {videoBackends.error && (
+              <ListLoadError what="video providers" error={videoBackends.error} onRetry={videoBackends.retry} />
+            )}
             {(videoMode === 'local' || !videoMode) && (
               <FormField
                 label="Local video model"

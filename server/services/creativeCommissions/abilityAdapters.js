@@ -225,7 +225,7 @@ const videoAdapter = {
   buildProjectParams: buildVideoGeometryParams,
   buildDirective(commission, options = {}) {
     const duration = isAutoDuration(commission?.generation)
-      ? ' Choose an appropriate duration between 5 and 600 seconds for the brief.' : '';
+      ? ' Choose the length that suits the brief.' : '';
     const { lines, digest, constraints } = briefContext(commission, `Create a short-form video piece.${duration}`, options);
     lines.unshift(videoPromptGuidanceFor(commission, options));
     return { goal: composeDirectiveGoal(lines, digest), deliverables: ['One rendered video matching the brief'], constraints };
@@ -277,8 +277,8 @@ const musicVideoAdapter = {
   buildProjectParams: buildVideoGeometryParams,
   buildDirective(commission, options = {}) {
     const duration = isAutoDuration(commission?.generation)
-      ? ' Choose an appropriate video duration between 5 and 600 seconds for the brief.' : '';
-    const lead = `Create a short-form music video:${duration} Generate an original music bed AND a matching video scored to it.`;
+      ? ' Choose the length that suits the brief.' : '';
+    const lead = `Create a short-form music video.${duration} Generate an original music bed AND a matching video scored to it.`;
     const { lines, digest, constraints } = briefContext(commission, lead, options);
     lines.unshift(videoPromptGuidanceFor(commission, options));
     return {

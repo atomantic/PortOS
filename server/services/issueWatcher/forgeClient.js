@@ -1,5 +1,6 @@
 /** Resolve the configured GitHub identity and perform issue-watcher forge reads and writes. */
 import { safeJSONParse } from '../../lib/fileUtils.js';
+import { readPullRequestDiff } from '../../lib/github/ghRawOutput.js';
 import { getOriginInfo } from '../../lib/gitRemote.js';
 import { MAX_REVIEW_BODY_CHARS } from '../../lib/prReviewReport.js';
 import { githubApiHost, githubRepoSpec } from '../../lib/workTracker.js';
@@ -90,6 +91,9 @@ export async function readPullRequest(ctx, number) {
     '--json', 'id,number,title,body,url,state,isDraft,author,assignees,labels,commits,files,additions,deletions,baseRefName,baseRefOid,headRefName,headRefOid,isCrossRepository,maintainerCanModify,mergeable,mergeStateStatus,statusCheckRollup',
   ], ctx);
 }
+
+/** The unified diff, or null when it could not be read. */
+export const readDiff = (ctx, number) => readPullRequestDiff((args) => runGh(args, ctx), number, ctx.repoSpec).catch(() => null);
 
 export async function readBehindBy(ctx, pr) {
   if (!pr?.baseRefOid || !pr?.headRefOid) return null;

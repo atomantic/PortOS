@@ -23,6 +23,7 @@ import MemoryRecordForm from './memory/MemoryRecordForm';
 import MemoryRecordCard, { MemoryRecordEditPanel } from './memory/MemoryRecordCard';
 import MemoryDetailSidebar from './memory/MemoryDetailSidebar';
 import { adapterFor, canCreate } from './memory/memoryRecordApi.js';
+import { readerSearch } from './memory/readerSearch.js';
 
 export { transcriptTeaser } from './memory/memoryRecordApi.js';
 
@@ -72,7 +73,9 @@ function BrainMemoryTab({ onRefresh, fixedType = null }) {
   const location = useLocation();
   const [params, setParams] = useSearchParams();
   const basePath = fixedType ? '/brain/ideas' : '/brain/memory';
-  const closeReader = () => navigate(basePath + location.search);
+  // A search match's place belongs to the entry it opened, not to the list or the next entry.
+  const listSearch = readerSearch(location.search);
+  const closeReader = () => navigate(basePath + listSearch);
   const [activeType, setActiveType] = useState(fixedType || recordType || 'memories');
   const [removingIds, setRemovingIds] = useState(new Set());
   const [deletedIds, setDeletedIds] = useState(() => new Set());
@@ -116,6 +119,7 @@ function BrainMemoryTab({ onRefresh, fixedType = null }) {
   const yourWriting = activeType === 'memories' && params.get('writing') === '1';
   const [searchQuery, setSearchQuery] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
+  const [fullTextUnavailable, setFullTextUnavailable] = useState(false);
   const [backendStatus, setBackendStatus] = useState(null);
   const [detailResult, setDetailResult] = useState(null);
   const selectedType = fixedType || recordType || activeType;
@@ -152,6 +156,7 @@ function BrainMemoryTab({ onRefresh, fixedType = null }) {
     };
     const res = await adapterFor(activeType).list(options);
 
+    setFullTextUnavailable(res.fullTextUnavailable === true);
     const items = Array.isArray(res) ? res : (res.items || []);
     const unarchived = items.filter(r => !r.archived && !deletedIdsRef.current.has(r.id));
     return {
@@ -376,7 +381,7 @@ function BrainMemoryTab({ onRefresh, fixedType = null }) {
           record={record}
           isSelected={recordId === record.id}
           basePath={basePath}
-          search={location.search}
+          search={listSearch}
           confirmingDelete={isConfirming(record.id)}
           onMarkDone={handleMarkDone}
           onSendToCatalog={handleSendToCatalog}
@@ -424,7 +429,7 @@ function BrainMemoryTab({ onRefresh, fixedType = null }) {
           return (
             <button
               key={tab.id}
-              onClick={() => { navigate(`${basePath}/${tab.id}${location.search}`); setActiveType(tab.id); setStatusFilter(''); setSearchQuery(''); }}
+              onClick={() => { navigate(`${basePath}/${tab.id}${listSearch}`); setActiveType(tab.id); setStatusFilter(''); setSearchQuery(''); }}
               className={`flex items-center gap-2 px-3 py-2 rounded-lg text-sm transition-colors ${
                 isActive
                   ? `${destInfo.color}`
@@ -519,6 +524,12 @@ function BrainMemoryTab({ onRefresh, fixedType = null }) {
               </button>
             )}
           </div>
+
+          {fullTextUnavailable && debouncedSearch && (
+            <Banner tone="warning" size="sm">
+              The full text of imported conversations could not be searched. These matches use only the beginning of each.
+            </Banner>
+          )}
 
           {/* Add form */}
           {showAdd && (

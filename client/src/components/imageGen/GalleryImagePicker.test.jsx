@@ -125,6 +125,43 @@ describe('GalleryImagePicker', () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
+  it('with `multiple`, stays open and marks an image picked only once the host has taken it', async () => {
+    const onSelect = vi.fn(async () => true);
+    const onClose = vi.fn();
+    render(<GalleryImagePicker open multiple onSelect={onSelect} onClose={onClose} />);
+    fireEvent.click(await screen.findByAltText('a neon sunset'));
+    fireEvent.click(screen.getByAltText('a quiet forest'));
+    await waitFor(() => expect(screen.getByRole('button', { name: /a neon sunset/, pressed: true })).toBeTruthy());
+    fireEvent.click(screen.getByAltText('a neon sunset'));
+    expect(onSelect.mock.calls.map(([item]) => item.filename)).toEqual(['neon.png', 'forest.png']);
+    expect(onClose).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: /a chrome mecha/, pressed: false })).toBeTruthy();
+  });
+
+  it('with `multiple`, sends an image once while the host works, and offers it again after a failure', async () => {
+    let finish;
+    const onSelect = vi.fn(() => new Promise((resolve) => { finish = resolve; }));
+    render(<GalleryImagePicker open multiple onSelect={onSelect} onClose={vi.fn()} />);
+    fireEvent.click(await screen.findByAltText('a neon sunset'));
+    fireEvent.click(screen.getByAltText('a neon sunset'));
+    expect(onSelect).toHaveBeenCalledTimes(1);
+    await act(async () => finish(false));
+    expect(screen.getByRole('button', { name: /a neon sunset/, pressed: false })).toBeTruthy();
+    fireEvent.click(screen.getByAltText('a neon sunset'));
+    expect(onSelect).toHaveBeenCalledTimes(2);
+    await act(async () => finish(true));
+    expect(screen.getByRole('button', { name: /a neon sunset/, pressed: true })).toBeTruthy();
+  });
+
+  it('with `multiple`, an excluded image cannot be picked from the gallery', async () => {
+    const onSelect = vi.fn(async () => true);
+    render(<GalleryImagePicker open multiple excluded={['forest.png']} onSelect={onSelect} onClose={vi.fn()} />);
+    await screen.findByAltText('a neon sunset');
+    expect(screen.getByRole('button', { name: /a quiet forest/ })).toBeDisabled();
+    fireEvent.click(screen.getByAltText('a quiet forest'));
+    expect(onSelect).not.toHaveBeenCalled();
+  });
+
   it('shows an empty state when the gallery is empty', async () => {
     listImageGallery.mockResolvedValue([]);
     render(<GalleryImagePicker open onClose={vi.fn()} onSelect={vi.fn()} />);

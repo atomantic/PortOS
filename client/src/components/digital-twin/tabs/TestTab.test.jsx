@@ -19,11 +19,9 @@ vi.mock('../../../services/socket', () => ({ default: { on: bus.on, off: bus.off
 vi.mock('../../../services/apiDigitalTwin.js', () => ({
   getDigitalTwinTests: vi.fn(),
   getDigitalTwinTestHistory: vi.fn(),
-  getBehavioralFeedbackStats: vi.fn(),
   getDigitalTwinPersonas: vi.fn(),
   runDigitalTwinTests: vi.fn(),
   runDigitalTwinMultiTests: vi.fn(),
-  submitBehavioralFeedback: vi.fn(),
   generateDigitalTwinTests: vi.fn(),
 }));
 vi.mock('../../../services/apiProviders.js', () => ({
@@ -38,11 +36,9 @@ import TestTab from './TestTab';
 import {
   getDigitalTwinTests,
   getDigitalTwinTestHistory,
-  getBehavioralFeedbackStats,
   getDigitalTwinPersonas,
   runDigitalTwinMultiTests,
   runDigitalTwinTests,
-  submitBehavioralFeedback,
   generateDigitalTwinTests,
 } from '../../../services/apiDigitalTwin.js';
 import { getProviders } from '../../../services/apiProviders.js';
@@ -58,7 +54,6 @@ beforeEach(() => {
   getDigitalTwinTests.mockResolvedValue([{ testId: 1, testName: 'Honesty', prompt: 'p', expectedBehavior: 'e', failureSignals: 'f' }]);
   getProviders.mockResolvedValue({ providers: [{ id: 'p1', name: 'P1', enabled: true, models: ['alpha', 'beta'] }] });
   getDigitalTwinTestHistory.mockResolvedValue([]);
-  getBehavioralFeedbackStats.mockResolvedValue(null);
   getDigitalTwinPersonas.mockResolvedValue([]);
   runDigitalTwinMultiTests.mockImplementation(() => new Promise((resolve) => { finalResponse = resolve; }));
 });
@@ -276,28 +271,18 @@ describe('TestTab selection state is exposed to assistive tech (#22888)', () => 
     expect(beta).toHaveAttribute('aria-pressed', 'false');
   });
 
-  it('marks the submitted feedback rating as pressed and the others as not pressed', async () => {
+  it('shows a run response without a sounds-like-me rating', async () => {
     const user = userEvent.setup();
     runDigitalTwinTests.mockResolvedValue({ ...passed('alpha'), results: [{ testId: 1, result: 'passed', response: 'An answer' }] });
-    submitBehavioralFeedback.mockResolvedValue({});
     render(<TestTab onRefresh={vi.fn()} />);
     await user.click(await screen.findByRole('button', { name: 'alpha' }));
     await user.click(screen.getByRole('button', { name: /Run Selected Tests/ }));
 
     await user.click(await screen.findByRole('button', { name: /1\. Honesty/ }));
 
-    const ratings = screen.getByRole('group', { name: 'Does this response sound like you?' });
-    const yes = within(ratings).getByRole('button', { name: /Sounds like me/ });
-    const notQuite = within(ratings).getByRole('button', { name: /Not quite/ });
-    const no = within(ratings).getByRole('button', { name: /Not me/ });
-    for (const b of [yes, notQuite, no]) expect(b).toHaveAttribute('aria-pressed', 'false');
-
-    await user.click(notQuite);
-    await waitFor(() => expect(submitBehavioralFeedback).toHaveBeenCalled());
-    expect(notQuite).toHaveAttribute('aria-pressed', 'true');
-    expect(yes).toHaveAttribute('aria-pressed', 'false');
-    expect(no).toHaveAttribute('aria-pressed', 'false');
-    expect(screen.getByRole('status')).toHaveTextContent('Feedback saved: Not quite');
+    expect(await screen.findByText('An answer')).toBeInTheDocument();
+    expect(screen.queryByRole('group', { name: 'Does this response sound like you?' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Sounds like me/ })).not.toBeInTheDocument();
   });
 });
 

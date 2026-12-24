@@ -60,6 +60,23 @@ describe('ProviderForm', () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
+  // #25904: the hint offers the newer model of the same family and changes nothing until clicked.
+  it('offers a newer model of the same family for an old tier pin and applies it on click', async () => {
+    renderForm({ provider: {
+      id: 'example', name: 'Example', type: 'cli', command: 'example',
+      models: ['claude-opus-4-8', 'claude-opus-5-6', 'claude-haiku-4-5-20251001', 'claude-sonnet-5'],
+      heavyModel: 'claude-opus-4-8', mediumModel: 'claude-sonnet-5', lightModel: 'claude-haiku-4-5-20251001',
+    } });
+    await act(async () => { switchTab('Models'); });
+    expect(screen.getAllByText(/is newer than this pin/)).toHaveLength(1);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Use claude-opus-5-6 for Heavy (powerful)' }));
+    expect(screen.queryByText(/is newer than this pin/)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /^Save/ }));
+    await waitFor(() => expect(api.updateProvider).toHaveBeenCalled());
+    expect(api.updateProvider.mock.calls[0][1]).toMatchObject({ heavyModel: 'claude-opus-5-6', mediumModel: 'claude-sonnet-5' });
+  });
+
   describe('unsaved edits', () => {
     const example = { id: 'example', name: 'Example', type: 'cli', command: 'example' };
     const dirty = () => fireEvent.change(screen.getByLabelText('Name *'), { target: { value: 'Edited name' } });

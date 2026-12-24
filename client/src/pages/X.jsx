@@ -1,4 +1,5 @@
 import LimitedTextarea, { isTextOverLimit } from '../components/ui/LimitedTextarea.jsx';
+import TabbedSectionOutlet from '../components/TabbedSectionOutlet';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from '../lib/router/index.js';
 import { AtSign, BarChart3, Bookmark, Check, ExternalLink, FilePen, Flame, Link2, Plus, RefreshCw, ShieldAlert, X as XIcon } from '../components/icons';
@@ -34,6 +35,7 @@ import BrailleSpinner from '../components/BrailleSpinner';
 import { useValidTab } from '../hooks/useValidTab';
 import { formatCount, formatDateTime } from '../lib/formatters';
 import { useSocketEvent } from '../hooks/useSocketEvent';
+import useSwapFocus from '../hooks/useSwapFocus.js';
 
 const DRAFT_LIMIT = 4000;
 
@@ -72,6 +74,7 @@ function DraftCard({ draft, posts = [], tagSuggestions = {}, busy, onUpdate, onL
   const [editAttachments, setEditAttachments] = useState([]);
   const [editTags, setEditTags] = useState(emptyDraftTags);
   const [linking, setLinking] = useState(false);
+  const linkRef = useSwapFocus(linking);
   const [linkInput, setLinkInput] = useState('');
   const [confirming, setConfirming] = useState(false);
   const editFieldId = useId();
@@ -80,6 +83,7 @@ function DraftCard({ draft, posts = [], tagSuggestions = {}, busy, onUpdate, onL
   const deleteButtonRef = useRef(null);
   const canEdit = draft.state === 'draft' || draft.state === 'rejected';
   const editing = canEdit && editBody !== null;
+  const editRef = useSwapFocus(editing);
   const linkedPost = draft.publishedRemoteId ? posts.find((post) => post.remoteId === draft.publishedRemoteId) || null : null;
   const originalPosts = posts.filter((post) => post.kind !== 'reply');
 
@@ -137,7 +141,7 @@ function DraftCard({ draft, posts = [], tagSuggestions = {}, busy, onUpdate, onL
       {editing ? (
         <form className="mt-3 space-y-2" onSubmit={saveEdit}>
           <label htmlFor={editFieldId} className="sr-only">Edit draft text</label>
-          <LimitedTextarea id={editFieldId} className={fieldClass} rows="4" limit={DRAFT_LIMIT} disabled={busy} value={editBody} onChange={(event) => setEditBody(event.target.value)} />
+          <LimitedTextarea ref={editRef} id={editFieldId} className={fieldClass} rows="4" limit={DRAFT_LIMIT} disabled={busy} value={editBody} onChange={(event) => setEditBody(event.target.value)} />
           <XDraftTagsFields value={editTags} onChange={setEditTags} suggestions={tagSuggestions} disabled={busy} />
           <XDraftMediaEditor attachments={editAttachments} onChange={setEditAttachments} disabled={busy} />
           <div className="flex flex-wrap items-center gap-2">
@@ -190,6 +194,7 @@ function DraftCard({ draft, posts = [], tagSuggestions = {}, busy, onUpdate, onL
               <div>
                 <label htmlFor={linkInputId} className="mb-1 block text-xs text-gray-400">Published X post ID or status URL</label>
                 <input
+                  ref={linkRef}
                   id={linkInputId}
                   type="text"
                   disabled={busy}
@@ -221,11 +226,11 @@ function DraftCard({ draft, posts = [], tagSuggestions = {}, busy, onUpdate, onL
                 <button type="button" className={secondaryButton} disabled={busy} onClick={() => onReview(draft, 'pending_review')}>Re-submit for review</button>
               </> : <button type="button" className={buttonClass} disabled={busy} onClick={() => onOpen(draft)}><ExternalLink size={15} className="mr-1 inline" />Open compose in X</button>)}
               {!draft.publishedRemoteId && !linking && draft.state === 'opened' && (
-                <button type="button" className={secondaryButton} disabled={busy} onClick={startLinking}>
+                <button ref={linkRef} type="button" className={secondaryButton} disabled={busy} onClick={startLinking}>
                   <Link2 size={14} className="mr-1 inline" />Link to post
                 </button>
               )}
-              {canEdit && <button type="button" className={secondaryButton} disabled={busy} onClick={startEdit}>Edit</button>}
+              {canEdit && <button ref={editRef} type="button" className={secondaryButton} disabled={busy} onClick={startEdit}>Edit</button>}
               <button type="button" ref={deleteButtonRef} className={secondaryButton} disabled={busy} onClick={() => setConfirming(true)}>Delete</button>
             </div>
           )}
@@ -740,15 +745,24 @@ export default function XPage() {
       <TabPills tabs={selected ? TABS : TABS.map(tab => ({ ...tab, disabled: tab.id !== 'accounts' }))} activeTab={activeTab}
         onChange={(tab) => { if (accountId) navigate(xAccountPath(accountId, tab)); }} ariaLabel="X sections" mobileCompact controlsIdPrefix="x-panel" />
       <section role="tabpanel" id={`x-panel-${activeTab}`} aria-labelledby={tabButtonId('x-panel', activeTab)} className="flex-1 overflow-auto p-4">
-        {error && <div role="status" className="mb-3 rounded border border-port-error p-3 text-sm text-port-error">{error}</div>}
-        {notice && <div className="mb-3 rounded border border-port-border p-3 text-sm text-gray-200">{notice}</div>}
-        {notFound && <div role="status" className="mb-3 rounded border border-port-error p-4 text-sm text-port-error">This X account was not found. <button type="button" className="underline" onClick={() => navigate(defaultAccount ? xAccountPath(defaultAccount.id, 'accounts') : '/x')}>Return to accounts.</button></div>}
-        {activeTab === 'health' && selected && renderHealth()}
-        {activeTab === 'posts' && selected && renderPosts()}
-        {activeTab === 'drafts' && selected && renderDrafts()}
-        {activeTab === 'saved' && selected && <XSavedPanel key={selected.id} account={selected} />}
-        {activeTab === 'accounts' && renderAccounts()}
-        {accountDrawer}
+        <TabbedSectionOutlet
+          label={TABS.find((t) => t.id === activeTab)?.label || activeTab}
+          resetKey={`${accountId ?? ''}:${activeTab}`}
+        >
+          {() => (
+            <>
+          {error && <div role="status" className="mb-3 rounded border border-port-error p-3 text-sm text-port-error">{error}</div>}
+          {notice && <div className="mb-3 rounded border border-port-border p-3 text-sm text-gray-200">{notice}</div>}
+          {notFound && <div role="status" className="mb-3 rounded border border-port-error p-4 text-sm text-port-error">This X account was not found. <button type="button" className="underline" onClick={() => navigate(defaultAccount ? xAccountPath(defaultAccount.id, 'accounts') : '/x')}>Return to accounts.</button></div>}
+          {activeTab === 'health' && selected && renderHealth()}
+          {activeTab === 'posts' && selected && renderPosts()}
+          {activeTab === 'drafts' && selected && renderDrafts()}
+          {activeTab === 'saved' && selected && <XSavedPanel key={selected.id} account={selected} />}
+          {activeTab === 'accounts' && renderAccounts()}
+          {accountDrawer}
+            </>
+          )}
+        </TabbedSectionOutlet>
       </section>
     </div>
   );

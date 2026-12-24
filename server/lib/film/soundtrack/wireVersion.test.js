@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { soundtrackWireVersion } from './wireVersion.js';
+import { finishingWireVersion, soundtrackWireVersion } from './wireVersion.js';
 
 const needs = (track) => soundtrackWireVersion({ tracks: [{ role: 'score', filename: 'a.wav' }, track] });
 
@@ -19,5 +19,13 @@ describe('soundtrackWireVersion', () => {
       expect(needs({ role: 'effects', runwayCue })).toBe(7);
       expect(needs({ role: 'score', takes: [{ runwayCue }] })).toBe(7);
     }
+    const followShots = { pieces: [] };
+    expect(needs({ role: 'effects', followShots })).toBe(8);
+    expect(needs({ role: 'score', takes: [{ followShots }] })).toBe(8);
+  });
+
+  it('reads the version from the loudest clip sound', () => {
+    expect([undefined, {}, { shots: { a: null, b: { clipVolume: 1 } } }].map(finishingWireVersion)).toEqual([1, 1, 1]);
+    expect(finishingWireVersion({ shots: { a: {}, b: { clipVolume: 1.5 } } })).toBe(8);
   });
 });

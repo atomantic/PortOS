@@ -173,7 +173,8 @@ describe('shared snapshot admission between real server and runner processes', (
       const lease = admission.tryPublication();
       synced.length = 0;
       const cut = admission.reserveCut();
-      expect(synced).toEqual([join(cut.path, 'owner.json'), ...(nativeWindows ? [] : [cut.path, directory, join(path, 'data')])]);
+      const prepared = join(directory, `cut-${cut.owner.id}`);
+      expect(synced).toEqual([join(prepared, 'owner.json'), ...(nativeWindows ? [] : [prepared, directory, join(path, 'data')])]);
       expect(admission.status().publications).toHaveLength(1);
       lease.release();
       expect(admission.status().publications).toHaveLength(0);
@@ -334,6 +335,67 @@ describe('shared snapshot admission between real server and runner processes', (
     expect(JSON.parse(await readFile(join(path, 'data/backup-admission/cut/owner.json'), 'utf8'))).toEqual(gate);
   });
 
+  it.each(['reserve', 'release', 'retire'])('leaves no cut that nobody owns when the process dies at any step of a %s', async operation => {
+    const options = { liveness: () => 'dead', startedAt: () => 1 };
+    // Every later call fails too: a dead process does not run its own error handling.
+    let callsLeft = Infinity;
+    const io = Object.fromEntries(Object.entries(syncFs).map(([name, value]) => [name, typeof value !== 'function' ? value : (...args) => {
+      if (callsLeft <= 0) throw Object.assign(new Error('killed'), { code: 'KILLED' });
+      callsLeft -= 1;
+      return value(...args);
+    }]));
+    let kills = 0;
+    for (let survived = false; !survived;) {
+      const directory = join(await root(), 'data/backup-admission');
+      callsLeft = Infinity;
+      const victim = createBackupSharedAdmission(directory, { ...options, io });
+      let work = () => victim.reserveCut('restore');
+      if (operation === 'release') { const cut = work(); work = () => cut.release(); }
+      if (operation === 'retire') {
+        createBackupSharedAdmission(directory, options).reserveCut('restore');
+        work = () => victim.retireDeadCut(victim.deadCut('restore'));
+      }
+      callsLeft = kills;
+      try { work(); survived = true; }
+      catch { kills += 1; }
+
+      const next = createBackupSharedAdmission(directory, options);
+      const dead = next.deadCut('restore');
+      expect(next.cutPending()).toBe(dead !== null);
+      if (dead) expect(next.retireDeadCut(dead)).toBe(true);
+      next.reserveCut('restore').release();
+      expect(next.tryPublication().active).toBe(true);
+    }
+    expect(kills).toBeGreaterThan(3);
+  });
+
+  it('takes the empty cut folder that an earlier version left behind', async () => {
+    const directory = join(await root(), 'data/backup-admission');
+    await mkdir(join(directory, 'cut'), { recursive: true });
+    const admission = createBackupSharedAdmission(directory);
+    admission.tryPublication().release();
+    admission.reserveCut('backup').release();
+    expect(readdirSync(directory)).toEqual(['publications']);
+  });
+
+  it('retires a dead cut once, and never a cut that replaced it', async () => {
+    const directory = join(await root(), 'data/backup-admission');
+    const options = { liveness: () => 'dead', startedAt: () => 1 };
+    createBackupSharedAdmission(directory, options).reserveCut('backup');
+    const fast = createBackupSharedAdmission(directory, options);
+    let replacement;
+    // The slower process has read the dead owner. The faster one retires it and cuts before the rename.
+    const slow = createBackupSharedAdmission(directory, { ...options, io: { ...syncFs, renameSync(...args) {
+      if (!replacement) {
+        fast.retireDeadCut(fast.deadCut('backup'));
+        replacement = fast.reserveCut('backup');
+      }
+      return syncFs.renameSync(...args);
+    } } });
+    expect(slow.retireDeadCut(slow.deadCut('backup'))).toBe(false);
+    expect(slow.status().cut.id).toBe(replacement.owner.id);
+  });
+
   it('admits a waiting writer after a backup owning the cut exits', async () => {
     const path = await root();
     const cut = worker(path, 'backup');
@@ -352,7 +414,7 @@ describe('shared snapshot admission between real server and runner processes', (
     const path = await root();
     const admission = createBackupSharedAdmission(join(path, 'data/backup-admission'), { liveness: () => 'dead' });
     admission.reserveCut(purpose);
-    expect(admission.deadBackupCut()).toBe(null);
+    expect(admission.deadCut('backup')).toBe(null);
     expect(admission.tryPublication()).toBe(null);
   });
 
@@ -453,7 +515,7 @@ describe('shared snapshot admission between real server and runner processes', (
       ...fsPromises,
       async lstat(target, ...args) {
         const stats = await fsPromises.lstat(target, ...args);
-        if (target === cutPath && onCutSeen) {
+        if (target === join(cutPath, 'owner.json') && onCutSeen) {
           const notify = onCutSeen;
           onCutSeen = null;
           notify();

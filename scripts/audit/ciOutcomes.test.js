@@ -16,11 +16,11 @@ const commit = (sha, message, parents = 1) => ({ sha, commit: { message }, paren
 /** A squash merge, which GitHub commits itself with only the pull request's text. */
 const squash = (sha, message) => ({ sha, commit: { message, committer: { name: 'GitHub' } }, parents: [{}] });
 const failedJob = (id, name, step = 'Run tests') => ({ id, name, conclusion: 'failure', steps: [{ name: step, conclusion: 'failure' }] });
-const logOf = (...files) => files.map((file) => `2030-01-07T00:00:00.0000000Z  FAIL  parallel  ${file} > widget > adds`).join('\n');
+const logOf = (...files) => files.map((file) => `2030-01-07T00:00:00.0000000Z \u001b[41m FAIL \u001b[49m parallel  ${file} > widget > adds`).join('\n');
 
 /** A `gh api` stand-in over recorded shapes; a path nobody recorded rejects, like an expired log. */
 function fakeGh({ runs, firstAttempts = {}, jobs, logs = {}, pulls = {}, changed = {}, merged = {} }) {
-  return async ([command, path]) => {
+  return async ([command, path, ...flags]) => {
     expect(command).toBe('api');
     const route = path.replace('repos/{owner}/{repo}/', '');
     let match;
@@ -30,7 +30,14 @@ function fakeGh({ runs, firstAttempts = {}, jobs, logs = {}, pulls = {}, changed
       answer = { workflow_runs: runs.filter((entry) => entry.created_at >= from && entry.created_at.slice(0, 19) <= to) };
     } else if ((match = /^actions\/runs\/(\d+)\/attempts\/1$/.exec(route))) answer = firstAttempts[match[1]];
     else if ((match = /^actions\/runs\/(\d+(?:\/attempts\/1)?)\/jobs/.exec(route))) answer = jobs[match[1]] && { jobs: jobs[match[1]] };
-    else if ((match = /^actions\/jobs\/(\d+)\/logs$/.exec(route))) return logs[match[1]] ?? Promise.reject(new Error('gone'));
+    else if ((match = /^actions\/jobs\/(\d+)\/logs$/.exec(route))) {
+      const log = logs[match[1]] ?? Promise.reject(new Error('gone'));
+      // Since 2.97.0 gh prints a coloured log only when told to.
+      if (String(log).includes('\u001b') && !flags.includes('--allow-escape-sequences')) {
+        throw new Error('the response contains terminal escape sequences; pass --allow-escape-sequences to output it anyway');
+      }
+      return log;
+    }
     else if ((match = /^pulls\?state=all&head=([^&]+)/.exec(route))) {
       const branch = decodeURIComponent(match[1]).split(':')[1];
       answer = Object.entries(pulls).filter(([, pull]) => pull.branch === branch)
@@ -196,7 +203,9 @@ describe('audit:ci-outcomes', () => {
       pulls: { 21: { branch: 'feat/a', commits: [commit('a1', 'feat: add')] } },
     });
     expect(report).toMatchObject({ failures: 0, unreadable: 1, outcomes: {} });
-    expect(renderCiOutcomes(report)).toContain('Left out because GitHub could not be read: 1.');
+    const text = renderCiOutcomes(report);
+    expect(text).toContain('Left out because GitHub could not be read: 1.');
+    expect(text).toContain('Main was red at least 0.0% of the time');
   });
 
   it('calls a run only the runner broke a runner failure, and a release gate a full run', async () => {

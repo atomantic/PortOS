@@ -50,7 +50,6 @@ import { evaluateSuccessCriteria, finalizeAgent, retireDeadAgent } from './agent
 import { prepareAgentSpawn } from './agent/agentSpawnPreparation.js';
 import { settleRetirementReviewRun } from './branchReconcileCompletion.js';
 import { readCheckoutPathPresence, readLocalBranchPresence } from './repoCleanupObservation.js';
-import { repositoryCleanupRecoveryMetadata } from './cleanupOnlyCompletion.js';
 
 vi.mock('./repoCleanupObservation.js', async original => {
   const actual = await original();
@@ -66,9 +65,9 @@ let target;
 let startedAt;
 let originalHead;
 const OBSERVATION = 'b'.repeat(64);
-// The exact metadata the divergence producer persists (agentRepoStateVerification).
-const producerMetadata = (target = null) => repositoryCleanupRecoveryMetadata({ parentAgentId: 'example-parent',
-  parentTaskId: 'sys-original', attempt: 1, observation: OBSERVATION, target });
+// A repair task that an older version filed.
+const producerMetadata = (target = null) => ({ recoveryOrigin: { parentAgentId: 'example-parent', parentTaskId: 'sys-original',
+  subsystem: 'repository-cleanup', attempt: 1, observation: OBSERVATION, noProgress: false }, ...(target && { retirementReview: target }) });
 
 beforeEach(async () => {
   vi.clearAllMocks();

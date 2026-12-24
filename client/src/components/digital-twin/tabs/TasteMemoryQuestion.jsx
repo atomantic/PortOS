@@ -49,9 +49,10 @@ export default function TasteMemoryQuestion({ question, about, onAnswer, onDismi
               : <button type="button" className={`${TEXT_BUTTON} text-port-text-muted hover:text-port-text`} onClick={dismiss} disabled={busy}>Do not ask again</button>}
           </div>
         )}
-        {question.evidence?.length > 0 && (
+        {(question.why || question.evidence?.length > 0) && (
           <CollapsibleSection size="bar" label="Why PortOS asks">
-            <TasteEvidence evidence={question.evidence} />
+            {question.why && <p className="text-sm text-port-text-muted">{question.why}</p>}
+            {question.evidence?.length > 0 && <TasteEvidence evidence={question.evidence} />}
           </CollapsibleSection>
         )}
       </div>

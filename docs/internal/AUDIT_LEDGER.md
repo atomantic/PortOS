@@ -60,6 +60,7 @@ Structural proposals that were measured and declined, so the same ones are not m
 | Scan for unused API routes by text | 2026-12-02: about 110 hits, all false (clients build paths from base variables) | The allowlist-based sweep (#19522) is the right tool | - |
 | Remove the `memory.js` file backend | 2026-12-02 | A faithful fake needs most of its exports; `MEMORY_BACKEND=file` is the documented test backend | - |
 | Replace the per-write backup lease | 2026-12-02 | No copy/dump ordering gives an exact snapshot for both creates and deletes; restore and maintenance use the same cut | - |
+| Pause each cached store so that a file restore runs while PortOS serves requests | 2026-12-23: 72 stores held a pause for the copy, spread over 111 server files, each new cached store needed one more, and an older snapshot still needed a restart for its data migrations | Removed (#25782): `server/start.js` copies the files before any store is loaded, so a store needs no restore code | A file restore must work without a restart |
 | Move retired LoRA-training data onto the shared retired-feature registry | 2026-12-11 | The dedicated path adds rename, fingerprint and revalidate steps for adapters that cannot be regenerated | The shared registry gains those safeguards |
 | Delete dead or duplicate settings keys (`privacy.recheck.autoSubmitWebForms`, `apiAccess.sdapi`, `imageGen.expose.a1111`, `voice.tts.kokoro.*`; CoS `alwaysOn`/`autoStart` and three improvement flags) | 2026-12-04. 2026-12-22: of 166 names scanned in the validation files none was declared and unread beyond these four; the UI already shows one switch for each duplicate CoS key | Each needs a migration for almost no gain | They get in the way of a real change |
 | Merge the job queues (CoS, media queue core, AI runs, Music Video resume) or share an "interrupted on read" helper | 2026-12-03 | Different lifecycles; the helper would be speculative concurrency on regenerable state | - |
@@ -141,7 +142,7 @@ Structural proposals that were measured and declined, so the same ones are not m
 | Remove reviewer verdict stats | 2026-12-22: 0 verdicts in 1,113 records, but none of 1,096 prompts asked for one | Costs nothing in the sample | Prompts ask for verdicts and none are recorded |
 | Remove branch reconcile | 2026-12-22: 412 lifetime runs, 7 in the last week | Still used | A month with no runs |
 | Remove the automation optimizer | 2026-12-22: 1,499 lines; 3 weekly runs, one of which applied 4 changes | It works | Several weeks apply nothing |
-| Remove the skills curator, repo sync or Layered Intelligence | 2026-12-22: little or no recent use | Each is a user feature that can be switched on | Owner decision |
+| Remove repo sync or Layered Intelligence | 2026-12-22: little or no recent use | Each is a user feature that can be switched on | Owner decision |
 | Slim the claim prompt's "Selection exit" section | 2026-12-22: 5.2 KB in 108 prompts; already slimmed in #17471 | Carries eligibility and security rules | It grows again |
 | Stop repeating the system prompt in the task prompt | 2026-12-22: median 0 duplicated bytes across 98 runs | No duplication measured | The median rises above 0 |
 | Reduce confirmations app-wide | 2026-12-22: 326 uses in 269 files, mostly deletes and unsaved changes | They guard destructive actions | - |

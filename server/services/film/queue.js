@@ -2,14 +2,17 @@
  * The Blender film render queue: each project's waiting shot jobs run by
  * quality (stills, previews, finals), first in, first out within each class,
  * and at most `settings.concurrency` Blender processes render at once across
- * this install. Preview/final batch intent stays on this machine and resumes
- * after restart, bounded to two retries; completed frames are reused. Stills
- * remain memory-only. Cancellation removes intent and kills the process group.
+ * this install. A maintenance hold lets running shots finish and keeps the rest
+ * queued; its end starts them again. Preview/final batch intent stays on this
+ * machine and resumes after restart, given up after two restarts that rendered
+ * nothing; completed frames are reused. Stills remain memory-only. Cancellation
+ * removes intent and kills the process group.
  */
 import { filmOwnerKey, requireExecutableFilmSource } from './owner.js';
 import { createKeyCachedQueue } from '../../lib/createKeyCachedQueue.js';
 import { readPendingBlenderRenders, writePendingBlenderRenders, removePendingBlenderShots } from './pending.js';
-import { maintenance } from '../../lib/maintenanceAdmission.js';
+import { isMaintenanceHold, maintenance } from '../../lib/maintenanceAdmission.js';
+import { isHostShuttingDown } from '../../lib/hostShutdown.js';
 import { blenderRenderWanted, normalizeBlenderRecord, normalizeBlenderSheetOptions } from '../../lib/musicVideo/musicVideoBlender.js';
 import { blenderRefusal } from './workspace.js';
 import { readBlenderManifest } from './manifest.js';
@@ -21,19 +24,32 @@ import { activeBlenderJobs, blenderJobEntry, createBlenderJob, hasBlenderSync, i
 import { announceBlenderState } from './record.js';
 import { blenderSheetFrames, blenderStillFrames, runBlenderShotRender } from './renderJob.js';
 
-// owner → queued tasks, by quality then oldest first within that quality.
-// A task is `{ entry, request, concurrency }`.
 const queueByOwner = createKeyCachedQueue();
 export const withBlenderRenderAdmission = (owner, work) => queueByOwner(filmOwnerKey(owner), work);
 const queueProject = withBlenderRenderAdmission;
+// owner → queued tasks, by quality then oldest first within that quality.
+// A task is `{ entry, request, concurrency, order, parentId }`. `parentId` is the
+// admitted operation that asked for the shot, if any (a World Builder run waits
+// for its stills): a hold waits for that operation, so its shots still start.
 const waiting = new Map();
 const running = new Set();
 const QUALITY_PRIORITY = { still: 0, sheet: 0, preview: 1, final: 2 };
 const isInspectionQuality = (quality) => quality === 'still' || quality === 'sheet';
+let lastOrder = 0;
+
+function addWaiting(task) {
+  const key = filmOwnerKey(task.request.owner);
+  const tasks = waiting.get(key) || [];
+  tasks.push(task);
+  tasks.sort((a, b) => QUALITY_PRIORITY[a.request.quality] - QUALITY_PRIORITY[b.request.quality] || a.order - b.order);
+  waiting.set(key, tasks);
+}
 
 async function settle(task, error) {
   const { entry, request } = task;
-  await removePendingBlenderShots(request.owner, request.quality, [request.shotId]).catch((failure) => {
+  // PortOS stopping ends its renders. The saved intent is what the next boot resumes.
+  if (error && !entry.abort.signal.aborted && isHostShuttingDown()) return;
+  await removePendingBlenderShots(request.owner, request.quality, [request.shotId], { rendered: !error }).catch((failure) => {
     console.error(`❌ Blender film job ${entry.job.id} could not clear pending intent: ${failure.message}`);
   });
   const canceled = error?.canceled === true || (error && entry.abort.signal.aborted);
@@ -46,32 +62,46 @@ async function settle(task, error) {
   announceBlenderState(request.owner);
 }
 
-function start(task) {
+function start(task, parentId) {
   running.add(task);
-  // Admission can refuse (a maintenance hold); that fails this job like any other error.
-  Promise.resolve()
-    .then(() => maintenance.run('composition', 'Blender film shot render', () => runBlenderShotRender(task.entry, task.request), { continuation: true }))
-    .then(() => queueProject(task.request.owner, () => settle(task, null)),
-      (error) => queueProject(task.request.owner, () => settle(task, error)))
-    .finally(() => {
-      running.delete(task);
-      pump();
-    })
+  let admitted = false;
+  maintenance.run('composition', 'Blender film shot render', () => {
+    admitted = true;
+    return runBlenderShotRender(task.entry, task.request);
+  }, { parentId })
+    .then(() => null, (error) => error)
+    .then((error) => queueProject(task.request.owner, async () => {
+      // A hold began before the shot did: it waits in its old place, unless it was canceled meanwhile.
+      if (!admitted && isMaintenanceHold(error) && !task.entry.abort.signal.aborted) {
+        running.delete(task);
+        addWaiting(task);
+      } else await settle(task, error).finally(() => running.delete(task));
+    }))
+    .finally(pump)
     .catch((error) => console.error(`❌ Blender film job ${task.entry.job.id} could not be settled: ${error.message}`));
 }
 
+const onMaintenanceChanged = ({ state }) => { if (state === 'normal') pump(); };
+
 function pump() {
+  if (!waiting.size || isHostShuttingDown()) return;
+  const { state } = maintenance.status();
+  const held = state !== 'normal';
+  const live = state === 'draining' ? new Set(maintenance.operations().filter((op) => !op.unsettled).map((op) => op.id)) : new Set();
   for (const [owner, tasks] of waiting) {
     // Same-shot stills share both image names and stills.json. Keep distinct
     // requests, but let each finish its index write before the next one starts.
     while (tasks.length) {
-      const next = tasks.findIndex((task) => running.size < task.concurrency && !(isInspectionQuality(task.request.quality) && [...running].some((active) =>
+      const next = tasks.findIndex((task) => running.size < task.concurrency && (!held || live.has(task.parentId)) && !(isInspectionQuality(task.request.quality) && [...running].some((active) =>
         active.request.quality === task.request.quality && filmOwnerKey(active.request.owner) === owner && active.request.shotId === task.request.shotId)));
       if (next < 0) break;
-      start(tasks.splice(next, 1)[0]);
+      const [task] = tasks.splice(next, 1);
+      start(task, held ? task.parentId : null);
     }
     if (!tasks.length) waiting.delete(owner);
   }
+  maintenance.events.off('changed', onMaintenanceChanged);
+  if (held && waiting.size) maintenance.events.on('changed', onMaintenanceChanged);
 }
 
 function assertNotSyncing(owner) {
@@ -92,7 +122,11 @@ export function enqueueBlenderRenders(owner, options) {
   return queueProject(owner, () => enqueue(owner, options));
 }
 
-async function enqueue(owner, { shotIds = null, quality, times = null, sheet = null, force = false, onlyStale = false }) {
+/**
+ * `resumed` is the saved batch a restart interrupted. Its shots that left the film are dropped, and the shots
+ * of its `force` requests render again unless they had started: those are no longer current and keep their frames.
+ */
+async function enqueue(owner, { shotIds = null, quality, times = null, sheet = null, force = false, onlyStale = false, resumed = null }) {
   assertNotSyncing(owner);
 
   const { settings } = normalizeBlenderRecord(await requireExecutableFilmSource(owner));
@@ -110,8 +144,8 @@ async function enqueue(owner, { shotIds = null, quality, times = null, sheet = n
   if (quality !== 'still') await requireFfmpeg();
   const known = new Map(manifest.shots.map((shot) => [shot.id, shot]));
   const missing = (shotIds || []).filter((id) => !known.has(id));
-  if (missing.length) throw unknownShots(missing);
-  const shots = shotIds ? [...new Set(shotIds)].map((id) => known.get(id)) : manifest.shots;
+  if (missing.length && !resumed) throw unknownShots(missing);
+  const shots = shotIds ? [...new Set(shotIds)].filter((id) => known.has(id)).map((id) => known.get(id)) : manifest.shots;
   const inspection = isInspectionQuality(quality);
   const sheetOptions = quality === 'sheet' ? normalizeBlenderSheetOptions(sheet) : null;
   const renders = inspection ? null : await readBlenderRenders(owner, manifest, { settings, shots });
@@ -120,8 +154,9 @@ async function enqueue(owner, { shotIds = null, quality, times = null, sheet = n
   const active = new Map(activeBlenderJobs(owner).filter(({ job }) => job.kind === 'render' && !isInspectionQuality(job.quality))
     .map((entry) => [`${entry.job.shotId}:${entry.job.quality}`, entry]));
   const jobs = [];
-  const skipped = [];
+  const skipped = [...missing];
   const selected = [];
+  const renderAgain = new Set();
   for (const shot of shots) {
     if (quality === 'still') {
       if (!blenderStillFrames(shot, settings.fps, times).length) { skipped.push(shot.id); continue; }
@@ -130,7 +165,10 @@ async function enqueue(owner, { shotIds = null, quality, times = null, sheet = n
     } else {
       const existing = active.get(`${shot.id}:${quality}`);
       if (existing) { jobs.push({ ...existing.job }); continue; }
-      if (!blenderRenderWanted(renders[shot.id]?.[quality], { force, onlyStale })) { skipped.push(shot.id); continue; }
+      const render = renders[shot.id]?.[quality];
+      const again = force || (resumed?.forced?.includes(shot.id) && !blenderRenderWanted(render));
+      if (!blenderRenderWanted(render, { force: again, onlyStale })) { skipped.push(shot.id); continue; }
+      if (again) renderAgain.add(shot.id);
     }
     selected.push(shot);
   }
@@ -143,7 +181,7 @@ async function enqueue(owner, { shotIds = null, quality, times = null, sheet = n
     const pendingIds = [...new Set([...(prior?.shotIds || []), ...selected.map((shot) => shot.id), ...jobs.map((job) => job.shotId)])]
       .filter((id) => !skipped.includes(id));
     await writePendingBlenderRenders(owner, [...entries.filter((entry) => entry.quality !== quality),
-      { quality, shotIds: pendingIds, attempt: prior?.attempt || 0 }]);
+      { quality, shotIds: pendingIds, attempt: prior?.attempt || 0, forced: [...new Set([...(prior?.forced || []), ...renderAgain])] }]);
     // Sync admission is independent of our queue and may change during this write.
     try {
       assertNotSyncing(owner);
@@ -154,12 +192,10 @@ async function enqueue(owner, { shotIds = null, quality, times = null, sheet = n
   }
   for (const shot of selected) {
     const entry = createBlenderJob(owner, { kind: 'render', shotId: shot.id, quality });
-    const tasks = waiting.get(filmOwnerKey(owner)) || [];
-    const task = { entry, concurrency: settings.concurrency, request: { owner, shotId: shot.id, quality, force, times, sheet: sheetOptions } };
-    const priority = QUALITY_PRIORITY[quality];
-    const insertAt = tasks.findIndex((queued) => QUALITY_PRIORITY[queued.request.quality] > priority);
-    tasks.splice(insertAt === -1 ? tasks.length : insertAt, 0, task);
-    waiting.set(filmOwnerKey(owner), tasks);
+    addWaiting({
+      entry, concurrency: settings.concurrency, order: lastOrder += 1, parentId: maintenance.currentId(),
+      request: { owner, shotId: shot.id, quality, force: renderAgain.has(shot.id), times, sheet: sheetOptions },
+    });
     jobs.push({ ...entry.job });
   }
   if (inspection && !jobs.length) {
@@ -222,11 +258,12 @@ export async function resumePendingBlenderRenders(owners, maxAttempts) {
           console.log(`⏭️ Blender boot recovery: ${owner.id} stopped ${shotIds.length} ${batch.quality} shot(s) at the restart limit`);
           continue;
         }
+        // A restart under a maintenance hold gives the batch no chance to render, so it is not an attempt.
+        const attempt = batch.attempt + (maintenance.held() ? 0 : 1);
         const current = await readPendingBlenderRenders(owner);
-        await writePendingBlenderRenders(owner, current.map((entry) => entry.quality === batch.quality
-          ? { ...entry, attempt: entry.attempt + 1 } : entry));
+        await writePendingBlenderRenders(owner, current.map((entry) => (entry.quality === batch.quality ? { ...entry, attempt } : entry)));
         try {
-          const { jobs } = await enqueue(owner, { shotIds, quality: batch.quality });
+          const { jobs } = await enqueue(owner, { shotIds, quality: batch.quality, resumed: batch });
           console.log(`🎬 Blender boot recovery: ${owner.id} resumed ${jobs.length} ${batch.quality} shot(s)`);
         } catch (error) {
           // A readiness/sync refusal needs operator action. An unexpected DB or

@@ -14,9 +14,11 @@ import { useMeatspaceResource } from '../useMeatspaceResource';
 import ConfirmButtonPair from '../../ui/ConfirmButtonPair';
 import CollapsibleListItem from '../../ui/CollapsibleListItem';
 import useConfirmDelete from '../../../hooks/useConfirmDelete';
+import useSwapFocus from '../../../hooks/useSwapFocus.js';
 
 function BirthDateSection({ birthDate, onUpdate }) {
   const [editing, setEditing] = useState(false);
+  const editRef = useSwapFocus(editing);
   const [input, setInput] = useState(birthDate || '');
   const [saving, setSaving] = useState(false);
 
@@ -58,6 +60,7 @@ function BirthDateSection({ birthDate, onUpdate }) {
         {!birthDate && <p className="text-gray-500 text-sm mb-3">No birth date set. Required for life calendar and death clock calculations.</p>}
         <div className="flex items-center gap-3">
           <input
+            ref={editRef}
             type="date"
             aria-label="Birth date"
             value={input}
@@ -99,6 +102,7 @@ function BirthDateSection({ birthDate, onUpdate }) {
             )}
           </div>
           <button
+            ref={editRef}
             aria-label="Edit birth date"
             onClick={() => setEditing(true)}
             className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 p-2 rounded text-gray-500 hover:text-gray-300 hover:bg-port-border/50"

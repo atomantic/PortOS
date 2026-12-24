@@ -7,6 +7,13 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createMaintenanceAdmission } from './maintenanceAdmission.js';
 
+// Exactly the 1 GiB agent disk headroom, so these gates do not depend on this machine's free space.
+vi.mock('node:fs', async (importOriginal) => {
+  const actual = await importOriginal();
+  const headroom = { bsize: 4096, bavail: 262144 };
+  return { ...actual, statfsSync: () => headroom, promises: { ...actual.promises, statfs: async () => headroom } };
+});
+
 const roots = [];
 // Frozen pre-stamp v1 operation-reader fixture: unknown fields were rejected.
 const legacyOperation = z.object({ id: z.string().uuid(), kind: z.string().min(1), resource: z.string().max(256),

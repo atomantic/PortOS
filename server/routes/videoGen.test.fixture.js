@@ -368,6 +368,7 @@ vi.mock('../lib/uploads.js', () => ({
   assertFileNotMediaManifest: vi.fn(async () => {}),
 }));
 
+vi.mock('../services/productionRules/store.js', () => ({ loadProductionRules: async () => ({ rules: [], dismissed: {}, projects: {} }) }));
 vi.mock('../lib/fileUtils.js', () => ({
   tryReadFile: vi.fn().mockResolvedValue(null),
   sha256File: vi.fn(async (path) => createHash('sha256').update(path).digest('hex')),

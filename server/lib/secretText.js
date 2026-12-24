@@ -90,7 +90,8 @@ export function scrubEphemeralSecrets(text) {
   return scrubLiterals(text, liveEphemeralSecrets());
 }
 
-const mapStringsDeep = (value, scrub) => {
+/** `value` with `scrub` applied to every string in it; arrays and plain objects are walked, key names stay. */
+export const mapStringsDeep = (value, scrub) => {
   if (typeof value === 'string') return scrub(value);
   if (Array.isArray(value)) return value.map((child) => mapStringsDeep(child, scrub));
   if (value && typeof value === 'object' && Object.getPrototypeOf(value) === Object.prototype) {

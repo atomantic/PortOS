@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Link } from '../../lib/router/index.js';
 import ConfirmButtonPair from '../ui/ConfirmButtonPair';
+import JobProgress from '../ui/JobProgress.jsx';
 import useConfirmDelete from '../../hooks/useConfirmDelete';
 import { useSocketResource } from '../../hooks/useSocketResource';
 import { formatCount, formatDateTime, formatPercent } from '../../lib/formatters';
@@ -37,15 +38,11 @@ const ZERO_SHOT = { jev: 'Jev', 'embedding-similarity': 'embedding similarity' }
 
 function TrainingStatus({ training, onCancel, cancelling }) {
   if (!training) return null;
-  const progress = training.total > 0 ? ` (${formatCount(training.done, { fallback: '0' })} of ${formatCount(training.total, { fallback: '0' })})` : '';
   return (
-    <div className="flex flex-wrap items-center gap-2 text-xs text-gray-300">
-      <span role="status">Training {training.decisionId}: {PHASES[training.phase] || training.phase}{progress}.</span>
-      <button type="button" onClick={onCancel} disabled={cancelling}
-        className="min-h-[36px] rounded border border-port-border px-3 text-xs text-gray-300 hover:border-port-accent hover:text-white disabled:opacity-50">
-        {cancelling ? 'Cancelling…' : 'Cancel'}
-      </button>
-    </div>
+    <JobProgress className="text-xs text-gray-300" icon={null} label={`Training ${training.decisionId}: ${PHASES[training.phase] || training.phase}`}
+      detail={training.total > 0 ? `(${formatCount(training.done, { fallback: '0' })} of ${formatCount(training.total, { fallback: '0' })})` : ''}
+      onCancel={onCancel} cancelDisabled={cancelling} cancelLabel={cancelling ? 'Cancelling…' : 'Cancel'}
+      cancelClassName="min-h-[36px] rounded border border-port-border px-3 text-xs text-gray-300 hover:border-port-accent hover:text-white disabled:opacity-50" />
   );
 }
 

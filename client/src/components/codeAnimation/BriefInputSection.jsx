@@ -89,9 +89,9 @@ export default function BriefInputSection({
           </button>
         </div>
         {draft.base && (
-          <div role="status" className="flex flex-wrap items-center gap-2 rounded-lg border border-port-accent/40 bg-port-accent/10 p-2 text-xs text-gray-200">
+          <div className="flex flex-wrap items-center gap-2 rounded-lg border border-port-accent/40 bg-port-accent/10 p-2 text-xs text-gray-200">
             <GitFork className="h-4 w-4 shrink-0 text-port-accent" aria-hidden="true" />
-            <span className="min-w-0 flex-1">
+            <span role="status" className="min-w-0 flex-1">
               Extending <span className="font-semibold">{draft.base.title || 'an animation'}</span>
               {draft.base.durationSeconds ? ` (${draft.base.durationSeconds}s)` : ''}. Its code is sent with the prompt; set the new duration in Format.
               {draft.base.durationSeconds && draft.format.durationSeconds <= draft.base.durationSeconds ? ' The duration is not longer than the original yet.' : ''}

@@ -36,6 +36,31 @@ describe('withoutLocation for pictures', () => {
     expect(await withoutLocation(source, join(dir, 'unused.jpg'), { kind: 'image' })).toBe(source);
   });
 
+  const cityXmp = '<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description xmlns:photoshop="http://ns.adobe.com/photoshop/1.0/" photoshop:City="Exampleville"/></rdf:RDF></x:xmpmeta>';
+  const PLACES_SHARP_DOES_NOT_SHOW = {
+    'a PNG with its EXIF behind the pixels': ['late.png', async () => {
+      const png = await picture(GPS).png().toBuffer(), at = png.indexOf('eXIf') - 4, end = at + 12 + png.readUInt32BE(at);
+      return Buffer.concat([png.subarray(0, at), png.subarray(end, -12), png.subarray(at, end), png.subarray(-12)]);
+    }],
+    'a JPEG with a city name': ['city.jpg', () => picture().jpeg().withXmp(cityXmp).toBuffer()],
+    'a JPEG with a located picture behind it': ['second.jpg', async () => Buffer.concat([await picture().jpeg().toBuffer(), await picture(GPS).jpeg().toBuffer()]), 'refused'],
+    'a TIFF with a GPS record': ['scan.tiff', async () => {
+      const tiff = await picture().tiff().toBuffer(), ifd = tiff.readUInt32LE(4);
+      tiff.writeUInt16LE(0x8825, ifd + 2 + (tiff.readUInt16LE(ifd) - 1) * 12);
+      return tiff;
+    }, 'refused'],
+    'a GIF with an XMP position': ['loop.gif', async () => Buffer.concat([await picture().gif().toBuffer(), Buffer.from('exif:GPSLatitude="12,34.5N"')]), 'refused'],
+  };
+  it.each(Object.entries(PLACES_SHARP_DOES_NOT_SHOW))('finds the place in %s', async (_name, [filename, build, refused]) => {
+    const source = join(dir, filename), out = join(dir, 'found', filename);
+    await writeFile(source, await build());
+    const shared = withoutLocation(source, out, { kind: 'image' });
+    if (refused) return expect(shared).rejects.toMatchObject({ code: 'IMAGE_LOCATION_UNCHECKED' });
+    expect(await shared).toBe(out);
+    expect(await withoutLocation(out, join(dir, 'unused'), { kind: 'image' })).toBe(out);
+    for (const place of ['eXIf', 'Exampleville']) expect((await readFile(out)).includes(place)).toBe(false);
+  });
+
   it('refuses a picture it cannot read', async () => {
     const source = join(dir, 'broken.jpg');
     await writeFile(source, 'not a picture');
@@ -51,6 +76,19 @@ it.skipIf(!ffmpeg || !ffprobe)('drops a position track that no tag announces', a
   execFileSync(ffmpeg, ['-v', 'error', '-f', 'lavfi', '-i', 'color=c=blue:s=64x64:d=1:r=10', '-i', subtitles, '-c:v', 'libx264', '-c:s', 'mov_text', '-y', source]);
   expect((await readFile(source)).includes('12.3456')).toBe(true);
   expect(await withoutLocation(source, out, { kind: 'video' })).toBe(out);
+  expect((await readFile(out)).includes('12.3456')).toBe(false);
+});
+
+it.skipIf(!ffmpeg || !ffprobe)('drops the place a sound recorder writes into a WAV', async () => {
+  const source = join(dir, 'recorder.wav'), out = join(dir, 'recorder-clean.wav');
+  execFileSync(ffmpeg, ['-v', 'error', '-f', 'lavfi', '-i', 'sine=duration=0.2', '-y', source]);
+  expect(await withoutLocation(source, out, { kind: 'audio' })).toBe(source);
+  const text = '<BWFXML><LOCATION><LOCATION_GPS>12.3456, -45.6789</LOCATION_GPS></LOCATION></BWFXML>', header = Buffer.alloc(8);
+  header.write('iXML'); header.writeUInt32LE(text.length, 4);
+  const wav = Buffer.concat([await readFile(source), header, Buffer.from(text)]);
+  wav.writeUInt32LE(wav.length - 8, 4);
+  await writeFile(source, wav);
+  expect(await withoutLocation(source, out, { kind: 'audio' })).toBe(out);
   expect((await readFile(out)).includes('12.3456')).toBe(false);
 });
 

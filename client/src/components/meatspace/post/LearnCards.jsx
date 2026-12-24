@@ -20,6 +20,7 @@ import LearnCardForm from './LearnCardForm';
 import ColorSwatch from './ColorSwatch';
 import { countDueCards } from './constants';
 import { Link } from '../../../lib/router/index.js';
+import useSwapFocus from '../../../hooks/useSwapFocus.js';
 
 const PRACTICE_COUNT = 10;
 const ICON_BUTTON = 'min-h-[44px] min-w-[44px] shrink-0 inline-flex items-center justify-center rounded-lg text-port-text-muted hover:text-port-text transition-colors';
@@ -65,6 +66,7 @@ function LearnDeckList({ onOpenDeck, onBack, onPractice }) {
   const dueCount = countDueCards(decks);
   // With no deck yet, adding one is the whole page.
   const showForm = adding || (state === 'ready' && decks.length === 0);
+  const addRef = useSwapFocus(showForm);
 
   async function handleCreate(input) {
     const deck = await createLearnDeck(input, { silent: true });
@@ -95,7 +97,7 @@ function LearnDeckList({ onOpenDeck, onBack, onPractice }) {
               ? <PracticeButton dueCount={dueCount} onClick={() => onPractice(practiceRun())} />
               : <p className="text-sm text-port-text-muted">No cards are due right now.</p>}
             {!showForm && (
-              <button type="button" onClick={() => setAdding(true)} className="port-btn port-btn-secondary min-h-11 flex gap-1.5">
+              <button ref={addRef} type="button" onClick={() => setAdding(true)} className="port-btn port-btn-secondary min-h-11 flex gap-1.5">
                 <Plus size={14} />
                 New deck
               </button>
@@ -127,7 +129,7 @@ function LearnDeckList({ onOpenDeck, onBack, onPractice }) {
       {state === 'ready' && <StarterDecks decks={decks} onAdded={(deck) => setDecks([...decks, deck])} />}
 
       {showForm && (
-        <LearnCardForm withTitle submitLabel="Create deck" onSubmit={handleCreate} onCancel={decks.length > 0 ? () => setAdding(false) : undefined} />
+        <LearnCardForm ref={addRef} withTitle submitLabel="Create deck" onSubmit={handleCreate} onCancel={decks.length > 0 ? () => setAdding(false) : undefined} />
       )}
     </div>
   );
@@ -186,6 +188,7 @@ function LearnDeck({ deckId, onExit, onPractice }) {
   const [deck, setDeck] = useState(null);
   const [error, setError] = useState(null);
   const [adding, setAdding] = useState(false);
+  const addRef = useSwapFocus(adding);
   const { isConfirming, requestDelete, cancelDelete, confirmDelete } = useConfirmDelete();
 
   const load = useCallback(() => {
@@ -227,7 +230,7 @@ function LearnDeck({ deckId, onExit, onPractice }) {
       <div className="flex flex-wrap items-center gap-2">
         {deck.cardCount > 0 && <PracticeButton dueCount={deck.dueCount} onClick={() => onPractice(practiceRun(deck.id))} />}
         {!adding && (
-          <button type="button" onClick={() => setAdding(true)} className="port-btn port-btn-secondary min-h-11 flex gap-1.5">
+          <button ref={addRef} type="button" onClick={() => setAdding(true)} className="port-btn port-btn-secondary min-h-11 flex gap-1.5">
             <Plus size={14} />
             Add cards
           </button>
@@ -248,7 +251,7 @@ function LearnDeck({ deckId, onExit, onPractice }) {
         )}
       </div>
 
-      {adding && <LearnCardForm submitLabel="Add cards" onSubmit={handleAdd} onCancel={() => setAdding(false)} />}
+      {adding && <LearnCardForm ref={addRef} submitLabel="Add cards" onSubmit={handleAdd} onCancel={() => setAdding(false)} />}
 
       <ul className="divide-y divide-port-border rounded-lg border border-port-border bg-port-card">
         {deck.cards.map((card) => (

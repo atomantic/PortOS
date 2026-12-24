@@ -3,8 +3,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const listUniverses = vi.fn();
 const getUniverse = vi.fn();
 const renderUniverseJobs = vi.fn();
-const getQuotaBurnInFlight = vi.fn(async () => new Set());
-const recordQuotaBurnInFlight = vi.fn(async () => {});
+const getUniverseEntriesInFlight = vi.fn(async () => new Set());
+const recordUniverseEntriesInFlight = vi.fn(async () => {});
 
 vi.mock('../universeBuilder.js', () => ({
   listUniverses: (...args) => listUniverses(...args),
@@ -13,9 +13,9 @@ vi.mock('../universeBuilder.js', () => ({
 vi.mock('../universeBuilderRender.js', () => ({
   renderUniverseJobs: (...args) => renderUniverseJobs(...args),
 }));
-vi.mock('../quotaBurnStore.js', () => ({
-  getQuotaBurnInFlight: (...args) => getQuotaBurnInFlight(...args),
-  recordQuotaBurnInFlight: (...args) => recordQuotaBurnInFlight(...args),
+vi.mock('./universeInFlight.js', () => ({
+  getUniverseEntriesInFlight: (...args) => getUniverseEntriesInFlight(...args),
+  recordUniverseEntriesInFlight: (...args) => recordUniverseEntriesInFlight(...args),
 }));
 
 const {
@@ -156,7 +156,7 @@ describe('label deduping', () => {
 describe('probe → run context handoff', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    getQuotaBurnInFlight.mockResolvedValue(new Set());
+    getUniverseEntriesInFlight.mockResolvedValue(new Set());
     listUniverses.mockResolvedValue([universe]);
     renderUniverseJobs.mockResolvedValue({ runId: 'run-1', jobIds: ['j1'], promptCount: 2, mode: 'codex' });
   });
@@ -180,7 +180,7 @@ describe('probe → run context handoff', () => {
   it('probes without writing, enqueueing, or calling a provider', async () => {
     await countPending({ params: {}, family: { id: 'codex' } });
     expect(renderUniverseJobs).not.toHaveBeenCalled();
-    expect(recordQuotaBurnInFlight).not.toHaveBeenCalled();
+    expect(recordUniverseEntriesInFlight).not.toHaveBeenCalled();
   });
 
   it('leaves the render backend to the ladder on an ordinary scheduled run', async () => {

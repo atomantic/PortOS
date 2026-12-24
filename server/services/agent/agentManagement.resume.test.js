@@ -32,6 +32,7 @@ import {
   updateTask,
   writeFileSync,
 } from './agentManagement.testFixtures.js';
+import { buildQueuedTask } from '../cos/cosTaskIntake.js';
 
 // ─── resumeAgent ──────────────────────────────────────────────────────────────
 //
@@ -177,6 +178,29 @@ describe('resumeAgent — requeues the paused agent\'s own task', () => {
     expect(metadata).not.toHaveProperty('provider');
     expect(metadata).not.toHaveProperty('model');
     expect(metadata).not.toHaveProperty('context');
+  });
+
+  describe('an explicit null returns a pin to the default (#26025)', () => {
+    const PINNED = { ...PAUSED_TASK.metadata, provider: 'claude', model: 'claude-opus-5', effort: 'high', executionOptions: { serviceTier: 'fast' } };
+    const unpinned = metadata => ['provider', 'model', 'effort'].filter(key => !metadata[key]);
+
+    it.each([
+      ['the provider, and what was chosen for it', { provider: null }, ['provider', 'model', 'effort'], {}],
+      ['only the model', { model: null }, ['model'], { serviceTier: 'fast' }],
+      ['only the effort', { effort: null }, ['effort'], { serviceTier: 'fast' }],
+    ])('clears %s', async (_label, overrides, cleared, executionOptions) => {
+      getTaskById.mockResolvedValue({ ...PAUSED_TASK, metadata: PINNED });
+      await resumeAgent('agent-paused-1', overrides);
+      const requeued = { ...PINNED, ...reviveBlockedTask.mock.calls[0][1].metadata };
+      expect(unpinned(requeued)).toEqual(cleared);
+      expect(requeued.executionOptions).toEqual(executionOptions);
+
+      getTaskById.mockResolvedValue({ ...PAUSED_TASK, status: 'completed', metadata: PINNED });
+      await resumeAgent('agent-paused-1', overrides);
+      const { metadata: replacement } = buildQueuedTask(...addTask.mock.calls[0]);
+      expect(unpinned(replacement)).toEqual(cleared);
+      expect(replacement.executionOptions).toEqual(executionOptions);
+    });
   });
 
   it('still requeues (clean) when the paused run left nothing resumable behind', async () => {

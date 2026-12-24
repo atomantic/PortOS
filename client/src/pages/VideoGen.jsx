@@ -76,7 +76,7 @@ import { useModelInputPreview } from '../hooks/useModelInputPreview';
 import useListResource from '../hooks/useListResource';
 import { generateVideo, listLorasFull, previewVideoPrompt } from '../services/apiImageVideo.js';
 import { musicVideoFilingFields } from '../lib/musicVideoFiling';
-import { filmFilingFields } from '../lib/filmFiling';
+import { filesOntoShot, filmFilingFields } from '../lib/filmFiling';
 
 // Stable fetcher for useListResource — the hook re-runs on identity change.
 const loadLoraLibrary = () => listLorasFull({ silent: true });
@@ -211,7 +211,8 @@ export default function VideoGen() {
   const continuity = continuityFields(searchParams);
   const shot = continuityShotOf(searchParams);
   const [continuityRevision, setContinuityRevision] = useState(0);
-  const generatePayload = () => ({ ...actions.buildGeneratePayload(), ...musicVideoFilingFields(searchParams), ...filmFilingFields(searchParams), ...continuity });
+  const [houseRules, setHouseRules] = useState(true);
+  const generatePayload = () => ({ ...actions.buildGeneratePayload(), ...musicVideoFilingFields(searchParams, { houseRules }), ...filmFilingFields(searchParams, { houseRules }), ...continuity });
 
   // The same request as Generate, each upload named instead of attached (#11317).
   const previewBody = (() => {
@@ -264,6 +265,7 @@ export default function VideoGen() {
     setEnqueueing(true);
     try {
       const data = await generateVideo(generatePayload(), { silent: true });
+      setHouseRules(true);
       const position = Number.isInteger(data?.position) ? ` (position ${data.position})` : '';
       toast.success(`Queued${position}`);
     } catch (err) {
@@ -285,7 +287,7 @@ export default function VideoGen() {
     // be pointing at a lapsed peer — re-derive at the moment of commit and say
     // so, rather than letting the peer reject a render already paid for.
     if (!verifyRemoteTarget()) return;
-    await run.runGeneration(generatePayload()).catch(() => {});
+    await run.runGeneration(generatePayload()).then(() => setHouseRules(true)).catch(() => {});
   };
 
   const runwayPerformance = runway.runwayPerformance;
@@ -302,7 +304,7 @@ export default function VideoGen() {
 
       <VideoGenBackendSwitch loading={lanesLoading} laneEnabled={laneEnabled} backend={lane.backend} onBackendChange={lane.handleBackendChange} />
 
-      <VideoGenModeSwitch mode={mode} isRunway={lane.isRunway} rendersOffMachine={rendersOffMachine} onSelectMode={selectMode} />
+      <VideoGenModeSwitch mode={mode} isRunway={lane.isRunway} rendersOffMachine={rendersOffMachine} ltx2Available={modelContext?.ltx2Available} onSelectMode={selectMode} />
 
       <form onSubmit={handleGenerate} className="@container/video-form min-w-0">
         <div className="min-w-0 bg-port-card border border-port-border rounded-xl px-3 py-2 sm:px-4 space-y-3">
@@ -314,7 +316,7 @@ export default function VideoGen() {
             generating={run.generating}
           />
           {!runwayPerformance && (
-            <VideoGenPromptField promptFields={promptFields} gates={gates} modelInputPreview={modelInputPreview} />
+            <VideoGenPromptField promptFields={promptFields} gates={gates} modelInputPreview={modelInputPreview} houseRules={filesOntoShot(searchParams) ? { on: houseRules, onChange: setHouseRules } : null} />
           )}
 
           {shot && <ShotContinuityLedger kind={shot.kind} projectId={shot.id} draftId={shot.draftId} shotId={shot.shotId}

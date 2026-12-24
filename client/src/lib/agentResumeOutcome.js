@@ -1,6 +1,6 @@
 /**
  * `agentResumeMessage(result, messages, fallback)` — the toast wording for a CoS agent resume/relaunch
- * result.
+ * result. `resumePins(opened, chosen)` — the provider/model/effort part of the request.
  *
  * The server answers with a `mode` (what it did to the task) plus `spawned`/`spawnHold` (whether it
  * also STARTED it — a resumed task is force-spawned when a slot is free, and `spawnHold` names the
@@ -34,4 +34,16 @@ export function agentResumeMessage(result, messages, fallback) {
   const entry = messages[result?.mode];
   const base = (result?.spawned && entry?.running) || entry?.queued || fallback;
   return result?.spawnHold ? `${base} — ${result.spawnHold}` : base;
+}
+
+const PIN_KEYS = ['provider', 'model', 'effort'];
+
+/**
+ * The provider/model/effort part of a resume or relaunch request. The server keeps a
+ * pin that is absent and clears one that is `null`, so a field the user set back to
+ * the default is sent as `null`. A field that was blank when the dialog opened stays
+ * absent: the dialog may not have been able to read the pin.
+ */
+export function resumePins(opened, chosen) {
+  return Object.fromEntries(PIN_KEYS.map(key => [key, chosen[key] || (opened[key] ? null : undefined)]));
 }

@@ -66,13 +66,9 @@ export function buildInitialAppForm(app) {
     prReviewerAuthors: Array.isArray(app.prReviewerAuthorPolicy?.logins) ? app.prReviewerAuthorPolicy.logins.join(', ') : '',
     trustedIssueAuthors: Array.isArray(app.trustedIssueAuthorPolicy?.logins) ? app.trustedIssueAuthorPolicy.logins.join(', ') : '',
     defaultUseWorktree: useWorktree,
-    // Unset means ON server-side, so an app that has never been saved shows checked.
-    verifyRepoStateOnCompletion: app.verifyRepoStateOnCompletion !== false,
     // Opt-in: publishing writes to the app's own repo, so an app that has never
     // been saved must render unchecked.
     publishQualitySnapshot: app.publishQualitySnapshot === true,
-    // Opt-in: repo skills are third-party prompt text, so default unchecked.
-    skillDiscovery: app.skillDiscovery === true,
     deploymentModel: typeof app.deploymentModel === 'string' ? app.deploymentModel : '',
     // Blank disables pending-merge CI-backlog handoff (the server's default).
     mergeHandoffMinQueuedRuns: Number.isSafeInteger(app.mergeHandoffMinQueuedRuns) && app.mergeHandoffMinQueuedRuns > 0

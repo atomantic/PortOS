@@ -64,39 +64,6 @@ describe('clearRestoredMediaTombstones', () => {
     expect(sidecarOf('theirs.png')).not.toHaveProperty('restoredAt');
   });
 
-  // A backup restore holds the snapshot cut while it reconciles; the image
-  // stamp takes the publication lease, so that caller defers images.
-  it('leaves restored images for a later pass when asked to skip them', async () => {
-    await recordMediaTombstone('image', 'later.png', new Date(Date.now() - 60_000).toISOString());
-    putBack('later.png', 'inst-local');
-
-    expect((await clearRestoredMediaTombstones({ images: false })).images).toEqual([]);
-    expect(await imageKeys()).toEqual(['later.png']);
-    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
-    expect((await clearRestoredMediaTombstones()).images).toEqual(['later.png']);
-    log.mockRestore();
-  });
-
-  // A boot pass waiting on the publication lease must not hold up a restore's
-  // pass made under the snapshot cut, or each waits on the other forever.
-  it("a pass waiting on the cut does not block the cut holder's pass", async () => {
-    await recordMediaTombstone('image', 'cut.png', new Date(Date.now() - 60_000).toISOString());
-    putBack('cut.png', 'inst-local');
-    const { acquireBackupSnapshotCut } = await import('../lib/backupSnapshotBoundary.js');
-    const releaseCut = await acquireBackupSnapshotCut();
-    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
-    let boot;
-    try {
-      boot = clearRestoredMediaTombstones();
-      await expect(clearRestoredMediaTombstones({ images: false })).resolves.toEqual({ videos: [], images: [] });
-      expect(await imageKeys()).toEqual(['cut.png']);
-    } finally {
-      releaseCut();
-    }
-    expect((await boot).images).toEqual(['cut.png']);
-    log.mockRestore();
-  });
-
   // The tombstone is recorded just before the files move to the Trash; a pass
   // landing in between must not read the still-present file as a restore.
   it('keeps the delete record of an image whose file predates the delete', async () => {

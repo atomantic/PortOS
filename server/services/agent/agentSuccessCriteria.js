@@ -471,7 +471,6 @@ export async function applyDeliverySettlement(ctx, forgeOutcome) {
 
   return {
     hookResult,
-    preHookTask,
     verdict,
     validationPassed,
     taskOutcome,

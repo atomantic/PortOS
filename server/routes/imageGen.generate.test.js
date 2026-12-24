@@ -1118,7 +1118,7 @@ describe('Image Gen Routes', () => {
     const common = { prompt: 'A lighthouse', width: 1024, height: 1024 };
     const refusal = { what: 'test image', code: 'TEST_UNSUPPORTED' };
     await expect(queueableImageParams(settings, {}, { ...common, ...invalid }, refusal)).rejects.toMatchObject({ status: 400, code });
-    await expect(queueableImageParams(settings, {}, common, refusal)).resolves.toMatchObject({ ...common, modelId });
+    await expect(queueableImageParams(settings, {}, common, refusal)).resolves.toMatchObject({ mode: 'local', model: modelId, params: { ...common, modelId } });
   });
 
   describe('MOSS SFT HTTP generation', () => {

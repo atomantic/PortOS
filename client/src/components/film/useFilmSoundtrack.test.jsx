@@ -157,3 +157,15 @@ it('applies a generation response after its own intermediate submitting event', 
   expect(onCueConflict).not.toHaveBeenCalled();
   expect(onChange.mock.calls[0][0](next).drafts[0].audioCue).toEqual({ revision: 'running', candidate: running });
 });
+
+it('gives the second half of a split shot the rest of its followed sound', async () => {
+  vi.mocked(saveWritersRoomSoundtrack).mockReset().mockResolvedValue({ revision: 2, tracks: [] });
+  const piece = { shotId: 'door', inSec: 4, durationSec: 3, clipStartSec: 0 };
+  const track = { role: 'effects', filename: 'a.wav', label: 'a', offsetSec: 0, gain: 1, muted: false, followShots: { pieces: [piece] } };
+  const work = { id: 'example', activeDraftVersionId: 'a', drafts: [{ id: 'a', contentHash: 'h', soundtrack: { revision: 1, tracks: [track] } }] };
+  const { result } = renderHook(() => useFilmSoundtrack({ work, onChange: vi.fn() }));
+  act(() => { result.current.splitShot({ sceneId: 'door', startSec: 0, endSec: 3, takes: [] }, undefined, { toId: 'door-2', firstSec: 1 }); });
+  await waitFor(() => expect(saveWritersRoomSoundtrack).toHaveBeenCalledTimes(1));
+  expect(vi.mocked(saveWritersRoomSoundtrack).mock.calls[0][2].tracks[0].followShots.pieces)
+    .toEqual([piece, { shotId: 'door-2', inSec: 5, durationSec: 2, clipStartSec: 1 }]);
+});

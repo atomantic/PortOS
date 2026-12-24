@@ -35,7 +35,7 @@ export default function ManuscriptIssueTabs({ seriesId, sections, activeNumber, 
             }`}
           >
             <span>Issue {s.number}</span>
-            {s.title ? <span className="max-w-[10rem] truncate opacity-70">{s.title}</span> : null}
+            {s.title ? <span className="max-w-[10rem] truncate">{s.title}</span> : null}
             {count > 0 ? (
               <span className={`ml-0.5 px-1 rounded-full text-[10px] ${active ? 'bg-white/20' : 'bg-port-accent/20 text-port-accent'}`}>
                 {count}

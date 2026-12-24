@@ -19,6 +19,7 @@ export default function useFilmWorkSettings({ workId, draft, mounted, onChange }
       return null;
     });
     if (updated && mounted.current) onChange(previous => ({ ...previous, imageStyle: updated.imageStyle, updatedAt: updated.updatedAt }));
+    return updated?.imageStyle;
   };
   return { setPoster, saveStyle };
 }

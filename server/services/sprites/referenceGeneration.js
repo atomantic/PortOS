@@ -4,12 +4,11 @@ import { join } from 'path';
 import { pathExists, resolveGalleryImage, rmGuarded } from '../../lib/fileUtils.js';
 import { importFileToDir } from '../../lib/uploads.js';
 import { ServerError } from '../../lib/errorHandler.js';
-import { resolveImageCleaners } from '../../lib/image/imageCleanDefaults.js';
 import { imageModeCandidates, pickUsableMode } from '../../lib/renderModeLadder.js';
 import { RENDER_TARGET, recordRenderPin } from '../../lib/renderTargets.js';
 import { enqueueJob } from '../mediaJobQueue/index.js';
 import { IMAGE_GEN_MODE, resolveQueueImageMode } from '../imageGen/modes.js';
-import { resolveRenderTargetConfig } from '../imageGen/cloudProviderConfig.js';
+import { imageJob, localPinModelId, NO_LOCAL_IMAGE_MODEL, resolveQueueableImage } from '../imageGen/queueableParams.js';
 import { selectLocalImageModelFromSettings } from '../imageGen/prepareParams.js';
 import { getSettings } from '../settings.js';
 import { createCharacter, removeUnreferencedRecord } from './records.js';
@@ -212,47 +211,6 @@ async function planAnchorRender({ recordId, record, manifest, body, genKey }) {
   return { anchorId, direction, prompt, initImagePath, initImageStrength, designReferencePath: undefined, correctionPrompt };
 }
 
-function resolveReferenceRenderRoute(settings, body, mode, spritePin, needsInputImages) {
-  // External conditioning is checked after the planner supplies its inputs.
-  const { cleanC2PA, denoise } = resolveImageCleaners(undefined, settings, mode);
-  // The model the provider will ACTUALLY run, for candidate provenance —
-  // grok picks its model internally, so its sidecars record null. body.model
-  // (a per-render override) wins over the record's imageModelId pin (Phase 3),
-  // which wins over the sprite-reference renderDefaults pin, which wins over
-  // the provider's saved default (#3231). Each pin rides only while the
-  // resolved mode is still its pinned backend (the resolver's leak guard).
-  const { cloud } = resolveRenderTargetConfig(settings, RENDER_TARGET.SPRITE_REFERENCE, {
-    mode,
-    model: body.model,
-    recordMode: spritePin.mode,
-    recordModel: spritePin.modelId,
-    needsInputImages,
-  });
-  const cloudJobParams = mode === IMAGE_GEN_MODE.CODEX
-    ? { ...cloud?.jobParams, effort: body.effort || settings.imageGen?.codex?.effort }
-    : cloud?.jobParams;
-  // Local mode mirrors the cloud leak guard by hand: the record's model pin
-  // applies only when the record pinned local (or nothing) — a gemini id
-  // pinned for a cloud backend must not become an mflux modelId.
-  const localPinModel = (!spritePin.mode || spritePin.mode === IMAGE_GEN_MODE.LOCAL)
-    ? spritePin.modelId
-    : null;
-  const selectedLocalModel = mode === IMAGE_GEN_MODE.LOCAL
-    ? selectLocalImageModelFromSettings(settings, body.model || undefined, undefined, localPinModel)
-    : null;
-  if (mode === IMAGE_GEN_MODE.LOCAL && !selectedLocalModel) {
-    throw new ServerError('No local image-gen models are registered.', {
-      status: 400, code: 'IMAGE_GEN_UNKNOWN_MODEL',
-    });
-  }
-  const effectiveModel = cloud?.supportsModelOverride
-    ? cloud.modelId
-    : mode === IMAGE_GEN_MODE.LOCAL
-      ? selectedLocalModel.id
-      : null;
-  return { cleanC2PA, denoise, cloud, cloudJobParams, effectiveModel };
-}
-
 const REFERENCE_PLANNERS = {
   __proto__: null,
   [TURNAROUND_ID]: planTurnaroundRender,
@@ -295,16 +253,30 @@ async function startReferenceGenerationImpl(recordId, body, upload = null) {
     settings,
     { needsInputImages },
   );
-  const { cleanC2PA, denoise, cloud, cloudJobParams, effectiveModel } = resolveReferenceRenderRoute(settings, body, mode, spritePin, needsInputImages);
-  const baseParams = {
+  // body.model (a per-render override) wins over the record's imageModelId pin
+  // (Phase 3), which wins over the sprite-reference renderDefaults pin, which
+  // wins over the provider's saved default (#3231).
+  const renderTarget = await resolveQueueableImage(settings, {
+    mode,
+    model: body.model,
+    pin: spritePin,
+    target: RENDER_TARGET.SPRITE_REFERENCE,
+    needsInputImages,
+    pickLocalModel: () => selectLocalImageModelFromSettings(settings, body.model || undefined, undefined, localPinModelId(spritePin)),
+    noLocalModel: NO_LOCAL_IMAGE_MODEL,
+  }, { what: 'sprite references', code: 'SPRITE_REFERENCE_BACKEND_UNAVAILABLE' });
+  const { cloud, localModel } = renderTarget;
+  // The model the provider will ACTUALLY run, for candidate provenance:
+  // grok picks its model internally, so its sidecars record null.
+  const effectiveModel = cloud ? (cloud.supportsModelOverride ? cloud.modelId : null) : localModel?.id ?? null;
+  const { params } = await imageJob(renderTarget, {
     prompt,
     // Codex ImageGen otherwise selects an arbitrary native aspect ratio. The
     // review candidates must already match the square frame locked anchors use.
     width: SPRITE_REFERENCE_CANVAS_SIZE,
     height: SPRITE_REFERENCE_CANVAS_SIZE,
     ...(initImagePath ? { initImagePath, initImageStrength } : {}),
-    cleanC2PA,
-    denoise,
+    ...(mode === IMAGE_GEN_MODE.CODEX && body.effort ? { effort: body.effort } : {}),
     // Destination tag the completion hook files the render by.
     spriteRef: {
       recordId, target, direction, anchorId, chromaKey: genKey, mode, model: effectiveModel,
@@ -312,18 +284,8 @@ async function startReferenceGenerationImpl(recordId, body, upload = null) {
       ...(correctionPrompt ? { correctionPrompt } : {}),
       ...(designReferencePath ? { designReferencePath } : {}),
     },
-  };
-  const external = mode === IMAGE_GEN_MODE.EXTERNAL
-    ? (await import('../imageGen/external.js')).externalImageJobParams(settings, baseParams)
-    : null;
-  const params = cloud
-    ? { ...cloudJobParams, ...baseParams }
-      // Thread the resolved model (request override → saved local model) —
-      // the queue dispatches straight to local.generateImage, which does NOT
-      // read settings and would otherwise fall back to its own default.
-      : external || { mode, pythonPath: settings.imageGen?.local?.pythonPath || null, ...(effectiveModel ? { modelId: effectiveModel } : {}), ...baseParams };
-
-  const { jobId } = await enqueueJob({ kind: 'image', params, owner: 'sprites' });
+  });
+  const { jobId } = await enqueueJob({ kind: 'image', params: { mode, ...params }, owner: 'sprites' });
   console.log(`🧍 sprite reference render queued ${recordId}/${anchorId} mode=${mode} jobId=${jobId.slice(0, 8)}`);
   return { jobId, mode, target, anchorId };
 }

@@ -87,6 +87,16 @@ describe('classifyMidiFailure', () => {
     expect(result.error).toBe('sidecar wrote no MIDI');
   });
 
+  it('replaces the shell command an older sidecar prints for a version mismatch', () => {
+    const reason = 'ERROR: MuScriptor version mismatch (installed 0.2.1, expected 0.4.0). '
+      + 'Run INSTALL_MUSCRIPTOR=1 bash scripts/setup-image-video.sh to repair the runtime, then retry.';
+    expect(classifyMidiFailure(reason, 'medium')).toEqual({
+      code: 'MIDI_RUNTIME_VERSION_MISMATCH',
+      error: 'MuScriptor version mismatch (installed 0.2.1, expected 0.4.0). '
+        + 'Start a MIDI transcription from a track, song or music video again to repair the runtime.',
+    });
+  });
+
   it('supplies a default message for an empty reason', () => {
     expect(classifyMidiFailure('', 'medium').error).toBe('MIDI transcription failed');
   });

@@ -53,3 +53,44 @@ export function partialBatchAdmissionError(error, { admitted, total, noun = 'job
     context: { ...(error.context || {}), admitted, total },
   });
 }
+
+/**
+ * Queue a batch in order and answer with every job. The batch is refused whole
+ * when the queue has no room for it, before anything is queued. Another
+ * producer can still fill the queue part-way: `onPartial` then gets the jobs
+ * that landed, so the surface can stamp their records, and the error says how
+ * many of `noun` were queued.
+ *
+ * @param {object[]} items - job specs (`{ kind, params, owner }`), or whatever `enqueue` takes
+ * @param {object} options
+ * @param {string} options.noun - what the batch is made of, plural, for the partial error
+ * @param {(item: object, index: number) => Promise<{ jobId: string }>} [options.enqueue] - a surface's own submit;
+ *   what it returns is what the callbacks and the caller get, so it can name the record beside the job
+ * @param {(jobs: object[]) => Promise<void>|void} [options.onPartial]
+ * @param {(jobs: object[]) => object} [options.partialContext] - error context naming the jobs that landed. With
+ *   it, every failure part-way is reported as a partial batch, not only a refused admission
+ */
+export async function enqueueMediaBatch(items, { noun, enqueue, onPartial, partialContext }) {
+  // Imported on use: the queue imports this module.
+  const { assertMediaQueueRoom, enqueueJob } = await import('./index.js');
+  assertMediaQueueRoom(items.length);
+  const jobs = [];
+  for (const [index, item] of items.entries()) {
+    try {
+      jobs.push(await (enqueue ? enqueue(item, index) : enqueueJob(item)));
+    } catch (error) {
+      if (!jobs.length) throw error;
+      await onPartial?.(jobs);
+      const partial = partialBatchAdmissionError(error, { admitted: jobs.length, total: items.length, noun });
+      if (!partialContext) throw partial;
+      throw new ServerError(partial === error ? `Queued ${jobs.length} of ${items.length} ${noun} — ${error.message}` : partial.message, {
+        status: error.status || 503, code: error.code, context: { ...(error.context || {}), ...partialContext(jobs) },
+      });
+    }
+  }
+  return jobs;
+}
+
+/** `enqueueMediaBatch` for image renders: `items` are job params, all queued for `owner`. */
+export const enqueueImageBatch = (items, { owner = null, ...options }) => (
+  enqueueMediaBatch(items.map((params) => ({ kind: 'image', params, owner })), options));

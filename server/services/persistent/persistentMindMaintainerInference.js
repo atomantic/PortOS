@@ -21,8 +21,6 @@ import { LOCAL_CATALOG_UNAVAILABLE } from '../../lib/persistent/persistentMindLo
 const FILE = join(PATHS.cos, 'maintainer-inference.json');
 const writeQueue = createFileWriteQueue();
 
-/** Live file restore fence: drains in-flight reservations and holds new ones until the restore settles. */
-export const withLiveRestore = (restore) => writeQueue(() => restore());
 const emptyDay = date => ({ date, calls: 0, paidCalls: 0, reservedMs: 0, remoteCalls: 0, remoteReservedMs: 0 });
 const nextUtcReset = now => new Date(Date.UTC(new Date(now).getUTCFullYear(), new Date(now).getUTCMonth(), new Date(now).getUTCDate() + 1)).toISOString();
 const ledgerSchema = z.object({ schemaVersion: z.literal(1),

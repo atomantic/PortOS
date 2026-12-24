@@ -4,11 +4,13 @@ import { useState } from 'react';
 import { Calendar, Plus, Trash2, Eye, EyeOff, ChevronDown } from '../../../icons';
 import { FormField } from '../../../ui/FormField';
 import { EVENT_TYPE_STYLES, EVENT_TYPES, MONTH_NAMES_FULL } from './lifeGridMath';
+import useSwapFocus from '../../../../hooks/useSwapFocus.js';
 
 export default function LifeEventsPanel({ events, onAdd, onToggle, onRemove }) {
   const { isConfirming, requestDelete, cancelDelete, confirmDelete } = useConfirmDelete();
   const [expanded, setExpanded] = useState(false);
   const [adding, setAdding] = useState(false);
+  const addRef = useSwapFocus(adding);
 
   // Add form state
   const [name, setName] = useState('');
@@ -191,6 +193,7 @@ export default function LifeEventsPanel({ events, onAdd, onToggle, onRemove }) {
             </form>
           ) : (
             <button
+              ref={addRef}
               onClick={() => setAdding(true)}
               className="flex items-center gap-1.5 px-2.5 py-1 text-xs text-gray-400 hover:text-white border border-dashed border-port-border rounded hover:border-port-accent/50 transition-colors"
             >

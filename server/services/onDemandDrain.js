@@ -25,9 +25,8 @@ import { claimOnDemandRequest, settleOnDemandRequest, reconcileOnDemandHandoffs 
 import { getActiveApps } from './apps.js';
 import { loadState, saveState, withStateLock, isImprovementEnabled } from './cos/cosState.js';
 import { markAppReviewCooldown, bindAppReviewAgent } from './appActivity.js';
-import { isManualOnDemandRequest, onDemandRequestMetadata, quotaBurnProvenance } from '../lib/quota/quotaBurnOrigin.js';
-import { addTask, getCosTasks, reviveBlockedTask } from './cos/cosTaskStore.js';
-import { refillWaitsForCleanup } from './cos/cosImprovementQueuePolicy.js';
+import { isManualOnDemandRequest, onDemandRequestMetadata, stepProvenance } from '../lib/scheduledStepOrigin.js';
+import { addTask, reviveBlockedTask } from './cos/cosTaskStore.js';
 import { cardIdForRequest, finishPreflightCard, finishPreflightDispatch, reportPreflightStep, startPreflightCard } from './preflightTaskCard.js';
 import { beginPreflightActivity } from './preflightActivity.js';
 
@@ -57,7 +56,7 @@ async function prepareAppRequestTask({ request, targetApp, state, cardId, lane, 
     // the PROMPT, so unlike the provider/model/effort pins they cannot
     // ride the post-generation `onDemandRequestMetadata` stamp in the drain loop —
     // the generator overlays them before it picks the mode banner.
-    // `normalizeQuotaBurnProvenance` (lib/quotaBurnOrigin.js) has to keep
+    // `normalizeStepProvenance` (lib/scheduledStepOrigin.js) has to keep
     // `overrides.params` for a step to reach this; it drops them today,
     // so a burn currently runs the task's SAVED mode, which is correct
     // for every step until the migration starts pinning one.
@@ -143,7 +142,7 @@ async function persistOrReviveTask(task, request, claim, addTaskOptions, activit
     const spawnTask = isLegacyDeepAudit(task.metadata) ? stored : { ...task, id: persisted.id };
     return { outcome: 'revived', spawnTask, revivedTaskId: persisted.id };
   }
-  if (!claim || quotaBurnProvenance(persisted.metadata).requestId === request.id) {
+  if (!claim || stepProvenance(persisted.metadata).requestId === request.id) {
     activity.acceptedTaskId = persisted.id;
   }
   return { outcome: 'duplicate' };
@@ -282,7 +281,6 @@ export async function drainOnDemandRequests(ctx, adapter) {
   // names an unknown app and get cleared, silently dropping user-initiated
   // work. On a failure we leave the requests queued for the next cycle.
   const apps = onDemandRequests.length > 0 ? await getActiveApps().catch(() => null) : [];
-  const { tasks: cosTasks = [] } = onDemandRequests.length > 0 ? await getCosTasks() : {};
 
   // Programmatic handlers first, and outside the slot-bounded loop below: they
   // spawn nothing, so a busy autonomy budget must not hold a user's Run Now.
@@ -318,7 +316,7 @@ export async function drainOnDemandRequests(ctx, adapter) {
 
     if (!isImprovementEnabled(state)) {
       await dropRequest(queuedRequest, apps, taskScheduleMod, 'warn', 'improvement-disabled',
-        'Improvement is turned off for this install. Turn it on in Config → Improve, then run this again.');
+        'Improvement is turned off for this install. Turn on Improvement tasks in Chief of Staff → Config, then run this again.');
       continue;
     }
 
@@ -333,11 +331,6 @@ export async function drainOnDemandRequests(ctx, adapter) {
     if (queuedRequest.appId && !targetApp) {
       await dropRequest(queuedRequest, apps, taskScheduleMod, 'warn', 'app-unknown',
         `App '${queuedRequest.appId}' is no longer active, so this run has nothing to target.`);
-      continue;
-    }
-
-    if (refillWaitsForCleanup(queuedRequest, cosTasks, addTaskOptions)) {
-      emitLog('debug', 'Drain refill deferred: the previous batch is still in checkout cleanup', { requestId: queuedRequest.id });
       continue;
     }
 

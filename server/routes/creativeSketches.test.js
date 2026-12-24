@@ -3,8 +3,9 @@ import express from '../lib/http/index.js';
 import { errorMiddleware } from '../lib/errorHandler.js';
 import { request } from '../lib/testHelper.js';
 
-const f = vi.hoisted(() => ({ list: vi.fn(), read: vi.fn(), rate: vi.fn(), session: vi.fn() }));
-vi.mock('../services/creativeSketches/store.js', () => ({ listSketches: f.list, readSketch: f.read, rateSketch: f.rate }));
+const f = vi.hoisted(() => ({ list: vi.fn(), read: vi.fn(), rate: vi.fn(), decide: vi.fn(), retry: vi.fn(), session: vi.fn() }));
+vi.mock('../services/creativeSketches/store.js', () => ({ listSketches: f.list, readSketch: f.read, rateSketch: f.rate, decideSketch: f.decide }));
+vi.mock('../services/creativeSketches/sketchSet.js', () => ({ retrySketch: f.retry }));
 vi.mock('../services/auth.js', () => ({ verifyRequestSessionIdentity: f.session }));
 
 import router from './creativeSketches.js';
@@ -26,6 +27,7 @@ beforeEach(() => {
   f.list.mockResolvedValue([]);
   f.read.mockResolvedValue({ id, source: 'commission', status: 'ready' });
   f.rate.mockResolvedValue({ id, rating: 'good' });
+  f.decide.mockImplementation(async (sketchId, { action }) => ({ ...idea, status: { keep: 'kept', park: 'parked', restore: 'ready', revise: 'queued' }[action] }));
 });
 
 describe('creative sketch API', () => {
@@ -33,7 +35,18 @@ describe('creative sketch API', () => {
     agent();
     expect((await request(app).get('/api/creative-sketches?source=commission&unrated=true&limit=12')).status).toBe(200);
     expect(f.list).toHaveBeenCalledExactlyOnceWith({ source: 'commission', unrated: true, limit: 12 });
-    expect((await request(app).post(`${url}/rating`).send({ rating: 'good' })).status).toBe(200);
+    expect((await request(app).post(`${url}/rating`).send({ rating: 'good', tags: ['more-experimental'] })).status).toBe(200);
+    expect(f.rate).toHaveBeenCalledExactlyOnceWith(id, { rating: 'good', tags: ['more-experimental'] });
+    expect((await request(app).post(`${url}/decision`).send({ action: 'park' })).status).toBe(200);
+  });
+
+  it('tries an unfinished idea again', async () => {
+    signedIn();
+    f.retry.mockResolvedValue({ id, status: 'queued' });
+    const answer = await request(app).post(`${url}/decision`).send({ action: 'retry' });
+    expect([answer.status, answer.body]).toEqual([200, { id, status: 'queued' }]);
+    expect(f.retry).toHaveBeenCalledExactlyOnceWith(id);
+    expect(f.decide).not.toHaveBeenCalled();
   });
 
   it('keeps idea drafts, and any list that could hold one, with the signed-in user', async () => {
@@ -43,10 +56,27 @@ describe('creative sketch API', () => {
       expect((await request(app).get(`/api/creative-sketches${path}`)).body.code).toBe('IDEA_DRAFT_OPERATOR_REQUIRED');
     }
     expect((await request(app).post(`${url}/rating`).send({ rating: 'bad' })).status).toBe(403);
-    expect([f.list, f.rate].flatMap(mock => mock.mock.calls)).toEqual([]);
+    expect((await request(app).post(`${url}/decision`).send({ action: 'keep' })).status).toBe(403);
+    expect([f.list, f.rate, f.decide].flatMap(mock => mock.mock.calls)).toEqual([]);
     signedIn();
     expect((await request(app).get('/api/creative-sketches')).status).toBe(200);
     expect((await request(app).get(url)).body).toMatchObject({ id, revisable: true });
+    expect((await request(app).post(`${url}/decision`).send({ action: 'keep' })).body).toMatchObject({ status: 'kept', revisable: true });
+  });
+
+  it('refuses a revision that would fail again, before touching the draft', async () => {
+    signedIn();
+    f.read.mockResolvedValue({ ...idea, request: { ...idea.request, idea: { title: 'The room', notes: 'long note '.repeat(9000) } } });
+    const revised = await request(app).post(`${url}/decision`).send({ action: 'revise', feedback: 'Quieter.' });
+    expect([revised.status, revised.body.code]).toEqual([422, 'IDEA_DRAFT_OVER_LIMIT']);
+    expect(f.decide).not.toHaveBeenCalled();
+  });
+
+  it('lists several states at once', async () => {
+    signedIn();
+    expect((await request(app).get('/api/creative-sketches?status=ready,kept')).status).toBe(200);
+    expect(f.list).toHaveBeenCalledExactlyOnceWith({ statuses: ['ready', 'kept'] });
+    expect((await request(app).get('/api/creative-sketches?status=ready,lost')).status).toBe(400);
   });
 
   it('refuses an empty rating, an unknown verdict and an unknown filter', async () => {
@@ -54,6 +84,7 @@ describe('creative sketch API', () => {
     expect((await request(app).post(`${url}/rating`).send({})).status).toBe(400);
     expect((await request(app).post(`${url}/rating`).send({ rating: 'up' })).status).toBe(400);
     expect((await request(app).get('/api/creative-sketches?kind=film')).status).toBe(400);
+    expect((await request(app).post(`${url}/decision`).send({ action: 'keep', feedback: 'x' })).status).toBe(400);
     expect(f.rate).not.toHaveBeenCalled();
   });
 });

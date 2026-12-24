@@ -65,8 +65,6 @@ const queueHeadWork = createFileWriteQueue();
 /** Test seam, mirroring the cache resets on the sibling local-model services. */
 export const resetJevHeadCache = () => { adoptedCache = null; };
 
-export const withLiveRestore = restore => queueHeadWork(() => restore(resetJevHeadCache));
-
 async function readHeadFile(path) {
   const content = await tryReadFile(path);
   if (content === null) return failure('jev-head-not-found');

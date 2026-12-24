@@ -6,6 +6,7 @@ import {
 } from '../../../../server/lib/musicVideo/musicVideoSequenceTake.js';
 import { musicVideoSequenceTake } from '../../services/apiMusicVideo.js';
 import { formatUsd } from '../../lib/formatters.js';
+import HouseRulesToggle, { withoutHouseRules } from '../media/HouseRulesToggle.jsx';
 import SentPromptPanel from '../media/SentPromptPanel';
 import toast from '../ui/Toast';
 
@@ -25,6 +26,7 @@ export default function SequenceTakePanel({ project, shotName, disabled = false 
   const [count, setCount] = useState(SEQUENCE_TAKE_MIN_SHOTS);
   const [modelId, setModelId] = useState(() => defaultSequenceTakeModelId(project) || '');
   const [override, setOverride] = useState('');
+  const [rulesOn, setRulesOn] = useState(true);
   const [plan, setPlan] = useState(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(null);
@@ -39,14 +41,15 @@ export default function SequenceTakePanel({ project, shotName, disabled = false 
   const shots = ordered.slice(start, start + Math.min(count, maxCount));
   const sceneIds = shots.map((scene) => scene.sceneId);
   const counts = Array.from({ length: Math.max(0, maxCount - SEQUENCE_TAKE_MIN_SHOTS + 1) }, (_, i) => SEQUENCE_TAKE_MIN_SHOTS + i);
-  const body = { sceneIds, ...(modelId ? { modelId } : {}), ...(override.trim() ? { prompt: override } : {}) };
+  const body = { sceneIds, ...(modelId ? { modelId } : {}), ...(override.trim() ? { prompt: override } : {}), ...(rulesOn ? {} : { houseRules: false }) };
 
-  const edit = (apply) => (event) => {
+  const change = (apply) => (value) => {
     generation.current += 1;
     setPlan(null);
     setError('');
-    apply(event.target.value);
+    apply(value);
   };
+  const edit = (apply) => (event) => change(apply)(event.target.value);
 
   const send = async (dryRun) => {
     const asked = generation.current;
@@ -58,6 +61,7 @@ export default function SequenceTakePanel({ project, shotName, disabled = false 
     if (!result || asked !== generation.current) return;
     if (dryRun) { setPlan(result); return; }
     setPlan(null);
+    setRulesOn(true);
     toast.success(`Queued one ${result.seconds}s take for ${result.sceneIds.length} shots`);
   };
 
@@ -103,6 +107,7 @@ export default function SequenceTakePanel({ project, shotName, disabled = false 
         {framesMissing.length > 0 && (
           <p className="text-port-warning">{framesMissing.map(shotName).join(', ')} {framesMissing.length === 1 ? 'has' : 'have'} no start frame yet. Render or pick one on the shot first.</p>
         )}
+        <HouseRulesToggle on={rulesOn} onChange={change(setRulesOn)} additions={plan ? plan.promptAdditions : null} refused={Boolean(error)} disabled={disabled} />
         <div className="flex flex-wrap items-center gap-2">
           <button type="button" className={BUTTON} disabled={disabled || busy != null || sceneIds.length < SEQUENCE_TAKE_MIN_SHOTS} onClick={() => send(true)}>
             {busy === 'preview' ? 'Pricing…' : 'Preview prompt and price'}
@@ -122,7 +127,7 @@ export default function SequenceTakePanel({ project, shotName, disabled = false 
               {plan.omittedReferences > 0 ? `; ${plan.omittedReferences} more ${plan.omittedReferences === 1 ? 'reference was' : 'references were'} left out at the model's limit` : ''}.
             </p>
             <p className="whitespace-pre-wrap break-words">{plan.prompt}</p>
-            <SentPromptPanel prompt={plan.promptOverride ? plan.prompt : ''} sentPrompt={plan.prompt} additions={plan.promptAdditions} />
+            <SentPromptPanel prompt={plan.promptOverride ? plan.prompt : ''} sentPrompt={plan.prompt} additions={withoutHouseRules(plan.promptAdditions)} />
           </div>
         )}
       </div>}

@@ -17,15 +17,14 @@
  * enforces that.
  */
 
-import { isDeepStrictEqual } from 'node:util';
 import { storeCompletionData, completionReplayInput } from './agentCompletionData.js';
 import { completionCleanupSettled } from '../../lib/agent/agentCompletionStages.js';
-import { prepareCompletionTaskHandoff, recoverCompletionTaskHandoff } from './agentCompletionTaskHandoff.js';
+import { prepareCompletionTaskHandoff } from './agentCompletionTaskHandoff.js';
 import { prClaimWasVerified } from '../../lib/prDisposition.js';
 import { isAuditTaskType } from '../../lib/auditCatalog.js';
 import { isPrivateSecurityTask } from '../../lib/privateSecurityPolicy.js';
 import { isTruthyMeta } from '../../lib/metadataFlags.js';
-import { PREREQUISITE_BLOCKED_CATEGORIES, DELIVERY_RECOVERY_BLOCKED_CATEGORIES } from '../../lib/taskBlockCategories.js';
+import { PREREQUISITE_BLOCKED_CATEGORIES } from '../../lib/taskBlockCategories.js';
 import { getAppDataForTask } from './agentAppWorkspace.js';
 import { outsideGitMutationLifetime } from '../../lib/gitMutationLifetime.js';
 import { emitLog } from '../cos/cosEvents.js';
@@ -129,7 +128,7 @@ async function sidelineFailedAgentProvider({ providerId, verdict, terminatedByUs
   }
 }
 
-async function recordScheduledAgentOutcome({ agentId, task, verdict, terminatedByUser, hookResult, completedAt = null }) {
+async function recordScheduledAgentOutcome({ agentId, task, verdict, terminatedByUser, hookResult }) {
   // analysisType routes output hooks for both scheduled and ad-hoc tasks.
   // The ledger writers check the current schedule registry inside the write
   // queue before touching a record. The generic taskType is a queue category.
@@ -146,8 +145,7 @@ async function recordScheduledAgentOutcome({ agentId, task, verdict, terminatedB
       const { recordTaskTypeFailure, recordTaskTypeSuccess } = await import('../taskSchedule.js');
       const ledgerUpdate = signal.record === 'failure'
         ? recordTaskTypeFailure(scheduledType, ledgerAppId, { errorCategory: signal.category })
-        : completedAt !== null ? recordTaskTypeSuccess(scheduledType, ledgerAppId, { notAfter: completedAt })
-          : recordTaskTypeSuccess(scheduledType, ledgerAppId);
+        : recordTaskTypeSuccess(scheduledType, ledgerAppId);
       await ledgerUpdate.catch(err => {
         emitLog('warn', `⚠️ Task-type ledger update failed for ${scheduledType}: ${err.message}`, { taskType: scheduledType, agentId });
       });
@@ -180,15 +178,6 @@ async function recordCompletionCleanupIntent({ agentId, cleanupOwner, task, deli
     prClaimVerified: prClaimWasVerified(prEvidence.cleanupEvidence), branchProvenEmpty: prEvidence.branchProvenEmpty })) : undefined);
   await updateAgent(agentId, { metadata: { completionCleanup: { ...priorCleanup,
     version: 1, status: priorCleanup?.status || 'pending', stages: priorCleanup?.stages || {}, replay, context: undefined } } });
-}
-
-function completionRecoveryOwnership(metadata, agentId) {
-  const recoveryAgent = metadata?.deliveryRecoveryAgentId === agentId;
-  return {
-    ...(DELIVERY_RECOVERY_BLOCKED_CATEGORIES.has(metadata?.blockedCategory)
-      || metadata?.retryPendingCleanup === agentId || recoveryAgent ? { deliveryRecoveryOwned: true } : {}),
-    ...(recoveryAgent ? { cleanupPending: true } : {}),
-  };
 }
 
 // Private assessment transcripts stay in the local report; run history only
@@ -317,13 +306,13 @@ export async function recordCompletionArtifacts(ctx, forgeOutcome, settlement) {
   } = ctx;
   const { executionInterruption, prEvidence, claimDisposition, retirementCompletion } = forgeOutcome;
   const {
-    hookResult, preHookTask, verdict, validationPassed, taskOutcome,
+    hookResult, verdict, validationPassed, taskOutcome,
     deliverySuccess, deliveryVerdict, cleanupOwner, cleanupEligible, taskUpdate,
   } = settlement;
 
   // Each write shares the cosState mutex, but separate records are not atomic.
-  // Persist cleanup intent first so a crash after completeAgent can replay only
-  // the guarded task handoff; full finalization and hooks must not run twice.
+  // Persist cleanup intent first so a crash after completeAgent can replay the
+  // cleanup; full finalization and hooks must not run twice.
   // completeAgentRun writes its own runs/<id>/metadata.json (separate lock),
   // so its place in the chain is purely about progress reporting on partial
   // failure.
@@ -332,9 +321,7 @@ export async function recordCompletionArtifacts(ctx, forgeOutcome, settlement) {
   });
   await recordCompletionCleanupIntent({ agentId, cleanupOwner, task, deliverySuccess, outputBuffer, prEvidence });
   if (cleanupEligible) {
-    await prepareCompletionTaskHandoff(await getAgentRecord(agentId),
-      Object.fromEntries(Object.entries(taskUpdate.metadata || {}).filter(([key, value]) =>
-        key !== 'privateSecurityScope' && !isDeepStrictEqual(value, preHookTask.metadata?.[key]))));
+    await prepareCompletionTaskHandoff(await getAgentRecord(agentId));
   }
   // Persist the prerequisite BEFORE retiring execution. A crash between the
   // agent and task writes must never expose this dispatch to generic retry.
@@ -345,7 +332,7 @@ export async function recordCompletionArtifacts(ctx, forgeOutcome, settlement) {
   if (prerequisiteTaskResult?.error || prerequisiteTaskResult?.statusChanged) {
     throw new Error('Delivery prerequisite task ownership changed before completion');
   }
-  const completedAgent = await completeAgent(agentId, {
+  await completeAgent(agentId, {
     ...completionRecord({
       task, verdict: deliveryVerdict, hookResult, executionInterruption,
       exitCode, duration, outputBuffer, validationPassed,
@@ -353,21 +340,9 @@ export async function recordCompletionArtifacts(ctx, forgeOutcome, settlement) {
     executionSuccess,
     taskOutcome,
     ...(hookResult?.outcome?.reviewWithheld ? { reviewWithheld: hookResult.outcome.reviewWithheld } : {}),
-    requireCheckoutSettlement: false,
     ...(claimDisposition ? { claimDisposition } : {}),
     ...(retirementCompletion ? { retirementCompletion } : {}),
-    ...completionRecoveryOwnership(taskUpdate.metadata, agentId),
   });
-  const capturePending = completedAgent?.result?.cleanupPending === true;
-  if (capturePending) {
-    taskUpdate.status = 'in_progress';
-    taskUpdate.metadata = {
-      ...taskUpdate.metadata,
-      deliveryRecovery: 'cleanup',
-      deliveryRecoveryAgentId: agentId,
-      taskOutcome: completedAgent.result.taskOutcome,
-    };
-  }
 
   if (runId) {
     // Every failed verdict overrides exit-code/commit rescue in run tracking,
@@ -389,9 +364,8 @@ export async function recordCompletionArtifacts(ctx, forgeOutcome, settlement) {
     delete task.privateSecurityScope;
     if (taskUpdate.metadata) delete taskUpdate.metadata.privateSecurityScope;
   }
-  const taskResult = prerequisiteTaskResult || (capturePending
-    ? await recoverCompletionTaskHandoff(await getAgentRecord(agentId)) || { error: 'Completion cleanup task ownership changed' }
-    : await updateTask(task.id, taskUpdate, taskType, ...completionTaskFence(taskUpdate, cleanupOwner)));
+  const taskResult = prerequisiteTaskResult
+    || await updateTask(task.id, taskUpdate, taskType, ...completionTaskFence(taskUpdate, cleanupOwner));
   if (taskResult?.error && !isExpectedUnpersistedMiss(task, taskResult.error)) {
     const label = terminatedByUser ? 'blocked' : verdict.success ? 'completed' : 'failed';
     emitLog('warn', `⚠️ Failed to update ${label} task ${task.id}: ${taskResult.error} (taskType=${taskType})`, {
@@ -401,17 +375,9 @@ export async function recordCompletionArtifacts(ctx, forgeOutcome, settlement) {
 
   await sidelineFailedAgentProvider({ providerId, verdict, terminatedByUser });
 
-  // Pending physical cleanup is a separate obligation. Record the validated
-  // execution verdict now, with a timestamp fence against a newer failure.
-  const cleanupExecution = capturePending && executionSuccess && validationPassed !== false;
   // Waiting on a forge is neither a failed scheduled attempt nor delivered work.
   if (!githubCiWait) await recordScheduledAgentOutcome({
-    agentId,
-    task,
-    verdict: cleanupExecution ? verdict : deliveryVerdict,
-    terminatedByUser,
-    hookResult,
-    completedAt: cleanupExecution ? completedAgent.completedAt || '' : null,
+    agentId, task, verdict: deliveryVerdict, terminatedByUser, hookResult,
   });
 
   await processAgentCompletion(agentId, task, deliverySuccess, outputBuffer);
@@ -467,7 +433,7 @@ export async function recordCompletionArtifacts(ctx, forgeOutcome, settlement) {
   // removed, local branch deleted, and no resume pointer recorded — destroying
   // the state the retry needs to open the PR that is missing.
   return {
-    success: capturePending ? false : deliverySuccess,
+    success: deliverySuccess,
     taskOutcome,
     prClaimVerified: prClaimWasVerified(prEvidence.cleanupEvidence),
     branchProvenEmpty: prEvidence.branchProvenEmpty,

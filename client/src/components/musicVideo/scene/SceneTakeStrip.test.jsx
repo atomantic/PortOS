@@ -35,12 +35,64 @@ describe('rejecting a take versus marking it bad', () => {
     fireEvent.keyDown(input, { key: 'Enter' });
     expect(onReview).toHaveBeenCalledWith(shot.takes[0], { note: 'Try another angle' });
     expect(screen.queryByRole('textbox', { name: 'Take note' })).toBeNull();
+    expect(screen.getAllByRole('button', { name: 'View frame take full size' })[0]).toHaveFocus();
 
     const rejectedCard = within(screen.getByRole('button', { name: 'Restore' }).closest('li'));
     openTakeMenu(rejectedCard);
     fireEvent.click(screen.getByRole('menuitem', { name: 'Edit take note' }));
-    expect(rejectedCard.getByRole('textbox', { name: 'Take note' })).toHaveFocus();
-    expect(rejectedCard.getByRole('textbox', { name: 'Take note' })).toHaveValue('Existing note');
+    expect(screen.getByRole('textbox', { name: 'Take note' })).toHaveFocus();
+    expect(screen.getByRole('textbox', { name: 'Take note' })).toHaveValue('Existing note');
+  });
+
+  // Uniquely catches a reason press closing the note it sits beside, or a reason being needed to reject.
+  it('takes reasons with one press each beside the open note, for a rejected and for a bad take', async () => {
+    const user = userEvent.setup();
+    const onReview = vi.fn();
+    const onMark = vi.fn();
+    const view = (extra, marks = {}) => <SceneTakeStrip scene={{ ...scene, takes: [{ ...scene.takes[0], ...extra }] }} kind="image" onReview={onReview} onMark={onMark} marks={marks} />;
+    const { rerender } = render(view({}));
+    await user.click(screen.getByRole('button', { name: 'Reject' }));
+    rerender(view({ status: 'rejected' }));
+    await user.type(screen.getByRole('textbox', { name: 'Take note' }), 'Two more men');
+    await user.click(screen.getByRole('button', { name: 'Extra people' }));
+    expect(onReview).toHaveBeenLastCalledWith(expect.objectContaining({ takeId: 't1' }), { reasons: ['extra-people'] });
+    rerender(view({ status: 'rejected', reasons: ['extra-people'] }));
+    expect(screen.getByRole('textbox', { name: 'Take note' })).toHaveValue('Two more men');
+    await user.click(document.body);
+    expect(onReview).toHaveBeenLastCalledWith(expect.objectContaining({ takeId: 't1' }), { note: 'Two more men' });
+    expect(screen.queryByRole('group', { name: 'Take 1: why not?' })).toBeNull();
+    expect(screen.getByText('Extra people')).toBeInTheDocument();
+
+    rerender(view({}));
+    openTakeMenu();
+    await user.click(screen.getByRole('menuitemcheckbox', { name: 'Bad' }));
+    rerender(view({}, { 'image:a.png': 'bad' }));
+    await user.click(screen.getByRole('button', { name: 'Talking mouth' }));
+    expect(onReview).toHaveBeenLastCalledWith(expect.objectContaining({ takeId: 't1' }), { reasons: ['talking-mouth'] });
+  });
+
+  // Uniquely catches the row closing under a pressed button: Render sits below it, moves up and misses the click.
+  it('names the take it asks about, and closes only once the press outside it has landed', () => {
+    const onReview = vi.fn();
+    const three = { ...scene, takes: [scene.takes[1], ...['c.png', 'd.png'].map((id) => take(id, id))] };
+    render(<><SceneTakeStrip scene={three} kind="image" onReview={onReview} /><button type="button">Render</button></>);
+    const [first, second] = screen.getAllByRole('button', { name: 'Reject' });
+    fireEvent.click(first);
+    const note = screen.getByRole('textbox', { name: 'Take note' });
+    fireEvent.change(note, { target: { value: 'Too dark' } });
+    expect(screen.getByText('Take 2')).toBeInTheDocument();
+    fireEvent.mouseDown(screen.getByRole('button', { name: 'Render' }));
+    note.blur();
+    expect(onReview).toHaveBeenLastCalledWith(three.takes[1], { note: 'Too dark' });
+    expect(note).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Render' }));
+    expect(note).not.toBeInTheDocument();
+    // Another take's Reject opens that take's row instead of closing with this one.
+    fireEvent.click(first);
+    fireEvent.mouseDown(second);
+    screen.getByRole('textbox', { name: 'Take note' }).blur();
+    fireEvent.click(second);
+    expect(screen.getByText('Take 3')).toBeInTheDocument();
   });
 
   // Uniquely catches a take rejected from this shot reading as bad, or the Bad toggle not reaching the project-wide mark.

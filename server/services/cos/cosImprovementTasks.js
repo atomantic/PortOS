@@ -17,7 +17,7 @@ import { PATHS } from '../../lib/fileUtils.js';
 import { renderOrPrependSection } from '../../lib/promptSectionRenderer.js';
 import { TASK_READINESS_REASON } from '../../lib/taskReadinessReasons.js';
 import { isQueuedWithoutApp } from '../../lib/taskTargetScope.js';
-import { onDemandRequestMetadata } from '../../lib/quota/quotaBurnOrigin.js';
+import { onDemandRequestMetadata } from '../../lib/scheduledStepOrigin.js';
 import { holdBlockedSlots, settleCheckedSlots } from './cosHeldScheduleSlots.js';
 import { pendingCosGlobalReservations } from './cosAdmissionReservations.js';
 import { isImprovementEnabled, loadState } from './cosState.js';
@@ -39,7 +39,7 @@ import { listProviders } from '../provider/providers.js';
 import { recordDeferredPerpetualDispatch } from './cosPerpetualDrain.js';
 import { resolveTaskInputHook, prepareManagedAppImprovementTask } from './cosManagedAppPreparation.js';
 import { resolveTaskApproval, applyOnDemandConsent, stampApprovalReason } from './cosImprovementPolicy.js';
-import { createActiveTypeCheck, improvementQueuePauseUntil, improvementTaskType, isActiveTaskStatus, refillWaitsForCleanup } from './cosImprovementQueuePolicy.js';
+import { createActiveTypeCheck, improvementQueuePauseUntil, improvementTaskType, isActiveTaskStatus } from './cosImprovementQueuePolicy.js';
 import { settleClosedBlockedClaims, settleClosedWithheldReviews, settleDueBlockedCoordinators } from './cosBlockedImprovementTasks.js';
 
 export { shouldParkUnchangedPerpetualWork, recordDeferredPerpetualDispatch, PERPETUAL_TRANSIENT_ESCALATION_THRESHOLD } from './cosPerpetualDrain.js';
@@ -717,8 +717,7 @@ async function generateManagedAppImprovementTask(app, state, { ignoreTaskId = nu
 
   // First, check for any on-demand task requests for this app
   const onDemandRequests = await taskSchedule.getOnDemandRequests();
-  const { tasks: openTasks = [] } = onDemandRequests.length > 0 ? await getCosTasks() : {};
-  const appRequests = onDemandRequests.filter(r => r.appId === app.id && !refillWaitsForCleanup(r, openTasks, { ignoreTaskId }));
+  const appRequests = onDemandRequests.filter(r => r.appId === app.id);
 
   let nextType;
   let selectionReason;

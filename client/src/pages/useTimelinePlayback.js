@@ -59,8 +59,8 @@ export function useTimelinePlayback({ playSegments, playTracks, clipVolume, tota
     return () => cancelAnimationFrame(frame);
   }, [playing, total]);
 
-  const { index: activeIndex, within: activeWithin } = useMemo(
-    () => (playSegments.length > 0 ? findSegmentAt(playSegments, t) : { index: -1, within: 0 }),
+  const { index: activeIndex, within: activeWithin, startAtProj: activeStart } = useMemo(
+    () => findSegmentAt(playSegments, t),
     [playSegments, t],
   );
   const activeSegment = activeIndex >= 0 ? playSegments[activeIndex] : null;
@@ -170,11 +170,15 @@ export function useTimelinePlayback({ playSegments, playTracks, clipVolume, tota
   }, []);
 
   const seek = (seconds) => { setPlaying(false); setT(seconds); };
-  const togglePlaying = () => setPlaying((current) => !current);
+  // At the end of the cut there is nothing left to play, so Play starts it over, as in Film.
+  const togglePlaying = () => {
+    if (!playing && t >= total) setT(0);
+    setPlaying((current) => !current);
+  };
   const toggleMuted = () => setMuted((current) => !current);
 
   return {
     t, playing, muted, seek, togglePlaying, toggleMuted,
-    videoRef, bedRegistry: bedRefs.current, activeSegment, activeWithin,
+    videoRef, bedRegistry: bedRefs.current, activeSegment, activeWithin, activeStart,
   };
 }

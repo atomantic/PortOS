@@ -63,9 +63,9 @@ describe('repository health audit', () => {
     write('server/index.js');
     write('server/lib/foo.test.fixture.js');
     write('server/lib/dbTestGate.js');
-    write('server/lib/eidoverse/eidoverseLoopbackPreload.js');
+    write('server/lib/eidoverse/eidoverseSequencerPreload.js');
     write('scripts/migrations/example.js', "'server/lib/dbTestGate.js';");
-    write('server/lib/eidoverse/eidoverseStartCommand.js', "'eidoverseLoopbackPreload.js';");
+    write('server/lib/eidoverse/eidoverseStartCommand.js', "'eidoverseSequencerPreload.js';");
     expect((await audit(root, 'hygiene')).hygiene).toMatchObject({ testSupport: ['server/lib/foo.test.fixture.js'], testOnly: [] });
   });
 

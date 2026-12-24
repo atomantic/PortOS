@@ -19,14 +19,12 @@ describe('explicit orphan budget reset preparation', () => {
     expect(await prepareExplicitOrphanBudgetReset({ ...task, status: 'blocked', metadata: { ...task.metadata, blockedCategory: 'task-incomplete' } }))
       .toEqual({ owner, pointer: fixture.pointer });
   });
-  it.each(['unreadable', 'active', 'ambiguous', 'checkout', 'cleanup'])('holds %s evidence without making a retry decision', async condition => {
-    let current = task;
+  it.each(['unreadable', 'active', 'ambiguous', 'checkout'])('holds %s evidence without making a retry decision', async condition => {
     if (condition === 'unreadable') fixture.state.trusted = false;
     if (condition === 'active') fixture.state.agents.live = { id: 'live', taskId: task.id, status: 'running' };
     if (condition === 'ambiguous') fixture.state.agents.other = { ...owner, id: 'other' };
     if (condition === 'checkout') fixture.pointer = {};
-    if (condition === 'cleanup') current = { ...task, metadata: { ...task.metadata, deliveryRecovery: 'cleanup', deliveryRecoveryAgentId: owner.id } };
-    expect(await prepareExplicitOrphanBudgetReset(current)).toEqual({ error: expect.any(String) });
+    expect(await prepareExplicitOrphanBudgetReset(task)).toEqual({ error: expect.any(String) });
   });
   // Completed runs are archived out of live state after a day, so an old block has none left.
   describe('no stopped run left in live state', () => {

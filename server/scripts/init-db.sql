@@ -720,6 +720,17 @@ CREATE TABLE IF NOT EXISTS peer_execution_generation_floors (
     CHECK (host_instance_id <> peer_instance_id)
   );
 
+CREATE TABLE IF NOT EXISTS conversation_text (
+    archive_name TEXT NOT NULL,
+    chunk INTEGER NOT NULL,
+    file_stamp TEXT NOT NULL,
+    title TEXT NOT NULL DEFAULT '',
+    tsv TSVECTOR NOT NULL,
+    PRIMARY KEY (archive_name, chunk)
+  );
+
+CREATE INDEX IF NOT EXISTS idx_conversation_text_tsv ON conversation_text USING gin (tsv);
+
 CREATE TABLE IF NOT EXISTS catalog_commit_receipts (
   operation_key UUID PRIMARY KEY,
   fingerprint TEXT NOT NULL,

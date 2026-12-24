@@ -4,7 +4,6 @@ import { currentTaskTypeName } from '../../lib/scheduledTaskTypes.js';
 import { INSTALL_WIDE_TASK_TYPES } from '../../lib/taskTargetScope.js';
 import { TASK_BLOCKED_WAIT_CATEGORY } from '../../lib/taskBlockCategories.js';
 import { RECURRING_IMPROVEMENT_COORDINATOR_TYPES } from '../taskTypeHooks.js';
-import { isRefillRequest } from '../taskScheduleConstants.js';
 import { isRecoveryTask } from '../recoveryTasks.js';
 
 const IMPROVEMENT_APP_HOLD_MS = 2 * 60 * 60 * 1000;
@@ -39,17 +38,6 @@ export function createActiveTypeCheck(tasks, { ignoreTaskId = null, continuation
     if (!apps) return false;
     return !appId || apps.has(appId) || (apps.has(null) && INSTALL_WIDE_TASK_TYPES.has(taskType));
   };
-}
-
-/**
- * True for a drain's refill request while a batch of that drain is held for
- * checkout cleanup. Admission would drop it as a duplicate of the held task and
- * end the drain, so it waits in the queue. An older version could queue one.
- */
-export function refillWaitsForCleanup(request, tasks, { ignoreTaskId = null } = {}) {
-  return isRefillRequest(request) && tasks.some(({ id, status, metadata }) => id !== ignoreTaskId && status === 'in_progress'
-    && metadata?.deliveryRecovery === 'cleanup' && !metadata.claimTarget
-    && metadata.app === request.appId && metadata.analysisType === request.taskType);
 }
 
 export function isFailureBlockedImprovement(task) {

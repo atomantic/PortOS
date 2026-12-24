@@ -101,7 +101,6 @@ describe('CoS admission under host shutdown (#14170)', () => {
     vi.mocked(loadState).mockClear();
     markHostShuttingDown();
     cosEvents.emit('agent:completed', completedAgent);
-    cosEvents.emit('agent:cleanup-settled', completedAgent);
     await drainScheduled();
     expect(loadState).not.toHaveBeenCalled();
     expect(taskReadyEmits(emit)).toEqual([]);

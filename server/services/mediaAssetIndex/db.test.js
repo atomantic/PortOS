@@ -96,6 +96,13 @@ describe.skipIf(!runDb)('media asset index DB round-trip', () => {
     ]));
   });
 
+  it('reads the recorded model of each asset made since a date', async () => {
+    const rows = [['a', { modelId: 'm-1', model: 'other' }, '2026-02-01'], ['b', { modelId: '', model: 'm-2' }, '2026-02-01'], ['c', {}, '2026-02-01'], ['old', { model: 'm-1' }, '2026-01-01']];
+    const keys = rows.map(([name]) => `video:${PFX}${name}`);
+    for (const [name, data, day] of rows) await db.upsertAsset({ mediaKey: `video:${PFX}${name}`, kind: 'video', ref: `${PFX}${name}`, data, createdAt: `${day}T00:00:00.000Z` });
+    expect(await db.listAssetModels(keys, '2026-01-15T00:00:00.000Z')).toEqual(new Map([[keys[0], 'm-1'], [keys[1], 'm-2'], [keys[2], null]]));
+  });
+
   it('upserts, lists, and removes an asset (lossless data)', async () => {
     const data = { filename: `${PFX}a.png`, prompt: 'p', createdAt: '2026-01-01T00:00:00.000Z' };
     await db.upsertAsset({ mediaKey: `image:${PFX}a.png`, kind: 'image', ref: `${PFX}a.png`, data, createdAt: data.createdAt });

@@ -9,6 +9,7 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock('../imageGen/prepareParams.js', () => ({
   selectLocalImageModelFromSettings: (...args) => mocks.selectLocalImageModelFromSettings(...args),
+  resolveLocalImageModel: (settings, { modelId }) => ({ pythonPath: settings.imageGen.local.pythonPath, selectedModel: modelId ? { id: modelId } : undefined }),
 }));
 vi.mock('../mediaJobQueue/index.js', () => ({
   enqueueJob: (...args) => mocks.enqueueJob(...args),
@@ -53,7 +54,7 @@ describe('pipeline local model selection', () => {
       settings: settingsInUse,
     });
 
-    enqueueImageJob({
+    await enqueueImageJob({
       prompt: 'pipeline render',
       world: null,
       settings: settingsInUse,
@@ -83,6 +84,14 @@ describe('pipeline prompt length and scene additions', () => {
   const render = (extra) => enqueueImageJob({
     world: null, settings, options: {}, mode: IMAGE_GEN_MODE.LOCAL,
     owner: 'pipeline-test', logLine: 'pipeline test', selectedModel, ...extra,
+  });
+
+  it('refuses when no local model is registered and enqueues nothing', async () => {
+    mocks.selectLocalImageModelFromSettings.mockReturnValue(undefined);
+    await expect(render({ prompt: 'a scene', selectedModel: null })).rejects.toMatchObject({
+      status: 400, code: 'IMAGE_GEN_UNKNOWN_MODEL', message: 'No local image-gen models are registered.',
+    });
+    expect(mocks.enqueueJob).not.toHaveBeenCalled();
   });
 
   it('refuses a prompt over the image-gen ceiling with a count and enqueues nothing', async () => {

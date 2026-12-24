@@ -269,7 +269,7 @@ describe('isCooldownExemptTask', () => {
   // Both provenance shapes, because installs upgrade independently: the flat key
   // is what every task written by a previous release (and every task migration
   // 225 back-filled) carries, and the block is what a producer may hand over as
-  // a unit. Neither may fall out of the exempt set. See lib/quotaBurnOrigin.js.
+  // a unit. Neither may fall out of the exempt set. See lib/scheduledStepOrigin.js.
   it('exempts a burn whose provenance arrives as one block', () => {
     expect(isCooldownExemptTask({ metadata: { app: 'app-1', quotaBurn: { family: 'agy', stepId: 'step-1' } } })).toBe(true);
   });

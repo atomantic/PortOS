@@ -223,7 +223,7 @@ export function InstanceFeaturesTab() {
           {/* Rigging's own card states the runtime's status precisely; the
               generic "no <label> instance is configured" hint would talk about
               an integration this feature does not have. */}
-          {isRigging && <RiggingRuntimeCard />}
+          {isRigging && <RiggingRuntimeCard enabled={feature.enabled} />}
           {feature.id === 'docker-containment' && feature.enabled && <DockerContainmentCard />}
           {feature.id === 'stitch-loop' && feature.enabled && <StitchReportingCard />}
           {setup?.installed && (

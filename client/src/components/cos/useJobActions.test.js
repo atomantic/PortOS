@@ -30,8 +30,11 @@ describe('useJobActions', () => {
     expect(applyMutation).toHaveBeenCalledWith('j1', { id: 'j1', enabled: false });
   });
 
-  it('a failed trigger reports the HTTP error once and clears the pending id', async () => {
-    triggerCosJob.mockRejectedValue(Object.assign(new Error('boom 500'), { code: 'JOB_EXECUTION_FAILED' }));
+  it.each([
+    ['failed', 'JOB_EXECUTION_FAILED'],
+    ['refused, but still queued', 'JOB_SPAWN_REFUSED'],
+  ])('a trigger that %s reports the HTTP error once, re-reads the list and clears the pending id', async (_outcome, code) => {
+    triggerCosJob.mockRejectedValue(Object.assign(new Error('boom 500'), { code }));
     const { result, refresh } = setup();
     await act(() => result.current.trigger('j1', {}));
     expect(toast.error).toHaveBeenCalledWith('boom 500');

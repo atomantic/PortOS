@@ -3,6 +3,7 @@ import { Cpu, Box, Play, Square, Download, ArrowUpCircle, Power, PowerOff, Refre
 import useBaselineDraft from '../../hooks/useBaselineDraft.js';
 import BrailleSpinner from '../BrailleSpinner';
 import ContextWindowSelect from '../ui/ContextWindowSelect.jsx';
+import { JobStage } from '../ui/JobProgress.jsx';
 import RuntimeLogDisclosure from './RuntimeLogDisclosure.jsx';
 import { formatContextTokens, formatCount } from '../../lib/formatters';
 import { SPLASH_CACHE_DISK_GIB_OPTIONS, SPLASH_CONTEXT, SPLASH_CONTEXT_WINDOWS, SPLASH_MODEL, SPLASH_MODELS, splashModelById } from '../../../../server/lib/splashRuntime.js';
@@ -225,7 +226,7 @@ function ServerRow({ row, busy, actionInProgress, selected, hideActions, childre
           </span>
         )}
         {row.detail && <span className="text-xs text-gray-500">{row.detail}</span>}
-        {!hideActions && row.progress && <span role="status" className="text-xs text-port-accent">{row.progress}</span>}
+        {!hideActions && row.progress && <JobStage icon={null} className="text-xs text-port-accent" label={row.progress} />}
         {!hideActions && row.error && <span role="alert" className="text-xs text-port-error break-words">{row.error}</span>}
       </div>
       <div className="flex items-center gap-2 flex-wrap shrink-0">

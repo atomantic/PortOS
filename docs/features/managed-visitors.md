@@ -12,7 +12,7 @@ Use the ordinary PortOS owner API:
 
 With a password configured, administration requires a verified owner session. Cross-origin requests and app credentials are refused. Credential digests and their scope stay local. Admission authority expires and is forgotten when PortOS restarts.
 
-Configure the same 64 lowercase hex characters in `PORTOS_EIDOVERSE_VISITOR_TOKEN` on both PortOS and the Eidoverse host. The host also needs its world allowlist. Keep this host token separate from app credentials.
+Configure the same 64 lowercase hex characters on both PortOS and the Eidoverse host. On PortOS, save the key in **Settings → Credentials → Eidoverse Visitor Bridge**; it takes effect without a restart and wins over the `PORTOS_EIDOVERSE_VISITOR_TOKEN` variable. On the Eidoverse host, set `PORTOS_EIDOVERSE_VISITOR_TOKEN`. The host also needs its world allowlist. Keep this host token separate from app credentials.
 
 ## App-facing protocol
 

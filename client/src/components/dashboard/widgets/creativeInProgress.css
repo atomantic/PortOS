@@ -71,6 +71,15 @@
   gap: 1rem 0.75rem;
 }
 
+/* One row at every width, so four small pictures never push the card out. */
+.continue-ideas { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0.5rem; }
+.continue-ideas .continue-tile-art { aspect-ratio: 1; margin-bottom: 0; }
+.continue-ideas [data-picture='missing'] .continue-tile-art { padding-bottom: 0; }
+@container (min-width: 40rem) {
+  .continue-ideas .continue-tile-art { aspect-ratio: 16 / 9; }
+}
+.continue-ideas .continue-tile-plain { inset: 0.5rem 0.5rem auto; -webkit-line-clamp: 4; font-size: clamp(0.6875rem, 2.4cqw, 1rem); }
+
 .continue-tile { display: flex; height: 100%; flex-direction: column; border-radius: 0.5rem; }
 .continue-tile-art {
   position: relative;

@@ -1,4 +1,6 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { EventEmitter } from 'node:events';
+import { writeFile } from 'node:fs/promises';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 vi.mock('../lib/ffmpeg.js', () => ({
   probeVideoDuration: vi.fn(async () => 200),
@@ -12,11 +14,17 @@ vi.mock('./pipeline/musicLibrary.js', () => ({
 vi.mock('./tracks/index.js', () => ({
   createTrack: vi.fn(async (input) => ({ id: 'track-new', ...input })),
   listTracks: vi.fn(async () => []),
+  getTrack: async (id) => (await listTracks()).find((track) => track.id === id) ?? null,
+  buildRenderAppend: (track, input) => {
+    const render = { id: 'render-new', ...input };
+    return { render, renders: [...(track.renders || []), render] };
+  },
   mutateTrackRenders: async (id, change) => {
     const current = (await listTracks()).find((track) => track.id === id);
     if (!current) return null;
     const mutation = change(current);
-    return mutation ? updateTrack(id, mutation.patch) : current;
+    if (!mutation) return current;
+    return updateTrack(id, mutation.renders ? { ...mutation.patch, renders: mutation.renders } : mutation.patch);
   },
   updateTrack: vi.fn(async (id, patch) => ({ id, ...patch })),
 }));
@@ -31,7 +39,7 @@ const { fetchPublicText, fetchPublicBinary, resolvePublicUrl } = await import('.
 const { importUploadedTrack } = await import('./pipeline/musicLibrary.js');
 const { generateSunoSong, readSunoSongPage } = await import('./musicVideo/autonomous/autonomousSuno.js');
 const { createTrack, listTracks, updateTrack } = await import('./tracks/index.js');
-const { startSunoImport, cancelSunoImport, readSunoSongStyle, __testing } = await import('./trackSunoImport.js');
+const { startSunoImport, cancelSunoImport, readSunoSongStyle } = await import('./trackSunoImport.js');
 
 const ID = '11111111-2222-4333-8444-555555555555';
 const songPage = (record) => `<script>self.__next_f.push([1,${JSON.stringify(`5:${JSON.stringify(record)}\n`)}])</script>`;
@@ -79,25 +87,18 @@ describe('startSunoImport', () => {
     }));
   });
 
-  it('reads the excluded styles from the signed-in page when the public page leaves them out', async () => {
+  it('takes the excluded styles from the page the browser saw, also when that page gave no WAV', async () => {
     fetchPublicText.mockResolvedValue(songPage({
       id: ID, title: 'Cutting', audio_url: `https://cdn1.suno.ai/${ID}.mp3`, metadata: { prompt: 'words', tags: 'synth-pop' },
     }));
-    readSunoSongPage.mockResolvedValue(songPage({ id: ID, title: 'Cutting', metadata: { prompt: 'words', tags: 'synth-pop', negative_tags: 'metal, cutesy' } }));
-    await startSunoImport(`https://suno.com/song/${ID}`);
-    expect(await terminal()).toMatchObject({ type: 'complete' });
-    expect(readSunoSongPage).toHaveBeenCalledWith(ID, expect.objectContaining({ signal: expect.any(AbortSignal) }));
-    expect(createTrack).toHaveBeenCalledWith(expect.objectContaining({ prompt: 'synth-pop, -metal, -cutesy' }));
-  });
-
-  it('skips the signed-in read when the public page states the excluded styles', async () => {
-    fetchPublicText.mockResolvedValue(songPage({
-      id: ID, title: 'Cutting', audio_url: `https://cdn1.suno.ai/${ID}.mp3`, metadata: { tags: 'synth-pop', negative_tags: '' },
-    }));
+    generateSunoSong.mockImplementation(async (_fields, deps) => {
+      deps.onSongPage(songPage({ id: ID, title: 'Cutting', metadata: { prompt: 'words', tags: 'synth-pop', negative_tags: 'metal, cutesy' } }));
+      throw new ServerError('Suno: WAV export unlock-required', { status: 502, code: 'SUNO_AUDIO_LOCKED' });
+    });
     await startSunoImport(`https://suno.com/song/${ID}`);
     expect(await terminal()).toMatchObject({ type: 'complete' });
     expect(readSunoSongPage).not.toHaveBeenCalled();
-    expect(createTrack).toHaveBeenCalledWith(expect.objectContaining({ prompt: 'synth-pop' }));
+    expect(createTrack).toHaveBeenCalledWith(expect.objectContaining({ prompt: 'synth-pop, -metal, -cutesy' }));
   });
 
   it('still imports the audio from Suno\'s CDN when the page cannot be read', async () => {
@@ -208,12 +209,12 @@ describe('startSunoImport', () => {
     fetchPublicText.mockResolvedValue(null);
     fetchPublicBinary.mockResolvedValue(null);
     await startSunoImport(`https://suno.com/song/${ID}`);
-    expect(await terminal()).toMatchObject({ type: 'error', error: expect.stringMatching(/would not hand over/) });
+    expect(await terminal()).toMatchObject({ type: 'error', error: expect.stringMatching(/was not imported/) });
     expect(createTrack).not.toHaveBeenCalled();
   });
 
   it.each([
-    ['an HTML page', { buffer: Buffer.from('<html>Just a moment…</html>'), contentType: 'text/html; charset=utf-8' }, /would not hand over/],
+    ['an HTML page', { buffer: Buffer.from('<html>Just a moment…</html>'), contentType: 'text/html; charset=utf-8' }, /was not imported/],
     ['an unplayable file', { buffer: Buffer.from('garbage'), contentType: 'audio/mpeg' }, /not playable audio/],
   ])('refuses %s as the song audio, creating no track', async (_label, body, message) => {
     fetchPublicText.mockResolvedValue(null);
@@ -230,7 +231,7 @@ describe('startSunoImport', () => {
     generateSunoSong.mockImplementation(exportsFile(songPage({ id: ID, title: 'Unreleased', metadata: { prompt: 'draft words', tags: 'lo-fi' } })));
     await startSunoImport(`https://suno.com/song/${ID}`);
     expect(await terminal()).toMatchObject({ type: 'complete' });
-    expect(generateSunoSong).toHaveBeenCalledWith({}, expect.objectContaining({ songIds: [ID], signal: expect.any(AbortSignal), timeoutMs: 90_000 }));
+    expect(generateSunoSong).toHaveBeenCalledWith({}, expect.objectContaining({ songIds: [ID], signal: expect.any(AbortSignal), allowUnlock: true }));
     expect(fetchPublicBinary.mock.calls.map(([url]) => url)).not.toContain(`https://cdn1.suno.ai/${ID}.mp4`);
     expect(importUploadedTrack).toHaveBeenCalledWith(expect.stringMatching(/song\.wav$/), 'Unreleased.wav');
     expect(createTrack).toHaveBeenCalledWith(expect.objectContaining({ title: 'Unreleased', lyrics: 'draft words', prompt: 'lo-fi' }));
@@ -293,35 +294,6 @@ describe('startSunoImport', () => {
     expect(percents).toEqual([...percents].sort((a, b) => a - b));
   });
 
-  it('falls back to the public video when the browser export waits past its budget', async () => {
-    const { browserWaitMs } = __testing.limits;
-    __testing.limits.browserWaitMs = 20;
-    try {
-      fetchPublicText.mockResolvedValue(null); // private-looking page: the browser goes first
-      fetchPublicBinary.mockImplementation(async (url) => (url.endsWith('.mp4') ? { buffer: Buffer.from('v'), contentType: 'video/mp4' } : null));
-      let exportSignal;
-      generateSunoSong.mockImplementation((_fields, deps) => { exportSignal = deps.signal; return new Promise(() => {}); });
-      await startSunoImport(`https://suno.com/song/${ID}`);
-      expect(await terminal()).toMatchObject({ type: 'complete' });
-      expect(fetchPublicBinary.mock.calls.map(([url]) => url)).toContain(`https://cdn1.suno.ai/${ID}.mp4`);
-      // The still-queued export is told to stand down.
-      expect(exportSignal.aborted).toBe(true);
-    } finally {
-      __testing.limits.browserWaitMs = browserWaitMs;
-    }
-  });
-
-  it('cancels at once while the browser export waits its turn in the shared browser queue', async () => {
-    fetchPublicText.mockResolvedValue(null); // private song: the browser export goes first
-    fetchPublicBinary.mockResolvedValue(null);
-    generateSunoSong.mockImplementation(() => new Promise(() => {})); // queued behind another browser job
-    const { jobId } = await startSunoImport(`https://suno.com/song/${ID}`);
-    await vi.waitFor(() => expect(generateSunoSong).toHaveBeenCalled());
-    expect(cancelSunoImport(jobId)).toBe(true);
-    expect(await terminal()).toEqual({ type: 'canceled' });
-    expect(fetchPublicBinary.mock.calls.map(([url]) => url)).not.toContain(`https://cdn1.suno.ai/${ID}.mp4`);
-  });
-
   it('transcodes when the video\'s audio track will not copy, and fails when nothing will', async () => {
     fetchPublicText.mockResolvedValue(null);
     fetchPublicBinary.mockImplementation(async (url) => (url.endsWith('.mp4') ? { buffer: Buffer.from('v'), contentType: 'video/mp4' } : null));
@@ -367,6 +339,191 @@ describe('startSunoImport', () => {
 
   it('refuses a link that is not a Suno song', async () => {
     await expect(startSunoImport('https://example.com/song/x')).rejects.toMatchObject({ status: 400, code: 'SUNO_URL_INVALID' });
+  });
+});
+
+// The import over the real browser export, driven by a page that behaves like Suno's.
+describe('startSunoImport through the PortOS Browser', () => {
+  const log = vi.spyOn(console, 'log');
+  const PRIVATE_PAGE = songPage({ id: ID, title: 'Unreleased', metadata: { prompt: 'draft words', tags: 'lo-fi' } });
+  // Playwright's own bound on a wait whose condition never comes.
+  const timesOut = (timeout) => new Promise((_, reject) => {
+    setTimeout(() => reject(Object.assign(new Error('Timeout exceeded'), { name: 'TimeoutError' })), timeout);
+  });
+
+  /**
+   * `redirectsTo` is where the song page moves by itself; `menu` whether the song's own menu shows;
+   * `menuItem` whether it offers Download; `unlock` whether the dialog asks for an unlock;
+   * `opensAfterMs` how long the page takes to open; `arrivesAfterMs` how long Suno takes to deliver the WAV.
+   */
+  function useBrowser({ redirectsTo = null, menu = true, menuItem = true, unlock = false, opensAfterMs = 0, arrivesAfterMs = 0, connect = null } = {}) {
+    const page = new EventEmitter();
+    const clicks = [];
+    const selected = new Set(['MP3']);
+    const download = {
+      saveAs: (path) => writeFile(path, 'wav'), failure: async () => null, cancel: async () => {}, delete: async () => {},
+    };
+    Object.assign(page, {
+      goto: () => new Promise((resolve) => { setTimeout(resolve, opensAfterMs); }),
+      url: () => redirectsTo || `https://suno.com/song/${ID}`,
+      content: async () => PRIVATE_PAGE,
+      bringToFront: async () => {},
+      close: vi.fn(async () => {}),
+      waitForFunction: async (_fn, _arg, { timeout }) => (menu ? { jsonValue: async () => 'ready' } : timesOut(timeout)),
+      // The song page as a finished song shows it here: no length, and the player's own progress bar.
+      evaluate: async (_fn, arg) => (arg ? { onSongPage: true, hasSongLink: true, clocks: [], busyLabels: ['progress'], status: '' } : 'page'),
+      locator: () => ({ click: async () => {}, waitFor: async () => {} }),
+      getByRole: (role, { name }) => ({
+        getAttribute: async (attr) => (attr === 'aria-pressed' ? String(selected.has(name)) : null),
+        isVisible: async () => unlock,
+        click: async ({ timeout }) => {
+          if (role === 'menuitem') return menuItem ? undefined : timesOut(timeout);
+          if (typeof name === 'string') { selected.has(name) ? selected.delete(name) : selected.add(name); return undefined; }
+          clicks.push(String(name));
+          setTimeout(() => page.emit('download', download), arrivesAfterMs);
+          return undefined;
+        },
+      }),
+    });
+    generateSunoSong.mockImplementation((fields, deps) => realExport(fields, {
+      ...deps, connect: connect || (async () => ({ browser: { close: async () => {} }, context: { newPage: async () => page } })),
+      listDownloads: async () => ({ files: [] }), validateAudio: async () => true, readAudioSongId: async () => ID,
+    }));
+    return { page, clicks };
+  }
+  let realExport;
+  let serializeBrowserOperation;
+  const lines = () => broadcastSse.mock.calls.map(([, frame]) => frame.message).filter(Boolean);
+  const shows = (message) => vi.waitFor(() => expect(lines().at(-1)).toMatch(message), { timeout: 5000 });
+  const stoppedAt = () => log.mock.calls.map(([line]) => line).find((line) => line.includes('stopped at'));
+
+  beforeEach(async () => {
+    ({ generateSunoSong: realExport } = await vi.importActual('./musicVideo/autonomous/autonomousSuno.js'));
+    ({ serializeBrowserOperation } = await vi.importActual('./musicVideo/publish/browser.js'));
+    fetchPublicText.mockResolvedValue(null); // a private song: its public page and files give nothing
+    fetchPublicBinary.mockResolvedValue(null);
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+  });
+  afterEach(() => { vi.useRealTimers(); });
+
+  // Run the clock until the import ends. Resolves the seconds it took. Time passes only while no file request is
+  // in flight: a real disk is not on the fake clock, and a busy one would count against the import.
+  const fileWorkPending = () => process.getActiveResourcesInfo().some((name) => name.startsWith('FSReq'));
+  async function runToEnd() {
+    const started = Date.now();
+    const ended = () => broadcastSse.mock.calls.some(([, { type }]) => type !== 'progress');
+    while (!ended() && Date.now() - started < 60_000) {
+      do {
+        for (let turn = 0; turn < 5; turn += 1) await new Promise((resolve) => { setImmediate(resolve); });
+      } while (fileWorkPending());
+      await vi.advanceTimersByTimeAsync(100);
+    }
+    return (Date.now() - started) / 1000;
+  }
+
+  it('waits for a WAV that takes Suno three minutes, saying so, and asks for it once', async () => {
+    const { clicks } = useBrowser({ arrivesAfterMs: 180_000 });
+    await startSunoImport(`https://suno.com/song/${ID}`);
+    await shows(/Suno is preparing the WAV/);
+    await vi.advanceTimersByTimeAsync(170_000);
+    expect(lines().at(-1)).toMatch(/Suno is preparing the WAV/);
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(await terminal()).toMatchObject({ type: 'complete' });
+    expect(clicks).toHaveLength(1);
+    expect(importUploadedTrack).toHaveBeenCalledWith(expect.stringMatching(/song\.wav$/), 'Unreleased.wav');
+    expect(fetchPublicBinary).not.toHaveBeenCalled();
+  });
+
+  it('gives the page time to open on a busy machine', async () => {
+    useBrowser({ opensAfterMs: 45_000 });
+    await startSunoImport(`https://suno.com/song/${ID}`);
+    expect(await runToEnd()).toBeGreaterThan(45);
+    expect(await terminal()).toMatchObject({ type: 'complete' });
+  });
+
+  it('ends at once when cancelled while Suno prepares the WAV, and closes its tab', async () => {
+    const { page, clicks } = useBrowser({ arrivesAfterMs: 180_000 });
+    const { jobId } = await startSunoImport(`https://suno.com/song/${ID}`);
+    await shows(/Suno is preparing the WAV/);
+    expect(cancelSunoImport(jobId)).toBe(true);
+    expect(await terminal()).toEqual({ type: 'canceled' });
+    await vi.waitFor(() => expect(page.close).toHaveBeenCalled());
+    expect(clicks).toHaveLength(1);
+    expect(fetchPublicBinary).not.toHaveBeenCalled();
+    expect(createTrack).not.toHaveBeenCalled();
+  });
+
+  it('asks for a sign-in only when Suno showed its sign-in page', async () => {
+    useBrowser({ redirectsTo: 'https://accounts.suno.com/sign-in' });
+    await startSunoImport(`https://suno.com/song/${ID}`);
+    const { error } = await terminal();
+    expect(error).toMatch(/signed out of Suno.*Sign in to Suno in the PortOS Browser/);
+    expect(stoppedAt()).toMatch(/stopped at open-song \(PUBLISH_LOGIN_REQUIRED\)/);
+  });
+
+  it.each([
+    ['find-song-menu', { menu: false }, /own menu did not appear/],
+    ['open-download', { menuItem: false }, /offered no Download/],
+  ])('stops within 30 seconds when a page step hangs, naming %s to the user and in the log', async (step, options, message) => {
+    useBrowser(options);
+    await startSunoImport(`https://suno.com/song/${ID}`);
+    expect(await runToEnd()).toBeLessThan(30);
+    const { error } = await terminal();
+    expect(error).toMatch(message);
+    expect(error).not.toMatch(/sign in/i);
+    expect(stoppedAt()).toContain(`stopped at ${step} (SUNO_IMPORT_STEP_TIMEOUT)`);
+    expect(log.mock.calls.flat().join('\n')).not.toMatch(/11111111-2222|Unreleased|suno\.com\/song/);
+  });
+
+  it.each([
+    ['is signed out', { menu: false }],
+    ['cannot be opened', { connect: async () => { throw new ServerError('PortOS Browser is unavailable.', { status: 503, code: 'PORTOS_BROWSER_UNAVAILABLE' }); } }],
+    ['would have to spend an unlock', { unlock: true }],
+  ])('imports a public song without an unlock within 30 seconds when the browser %s', async (_label, options) => {
+    const { clicks } = useBrowser(options);
+    fetchPublicText.mockResolvedValue(songPage({ id: ID, title: 'Airplane Mode' }));
+    fetchPublicBinary.mockResolvedValue({ buffer: Buffer.from('ID3audio'), contentType: 'audio/mpeg' });
+    await startSunoImport(`https://suno.com/song/${ID}`);
+    expect(await runToEnd()).toBeLessThan(30);
+    expect(await terminal()).toMatchObject({ type: 'complete' });
+    expect(importUploadedTrack).toHaveBeenCalledWith(expect.stringMatching(/song\.mp3$/), 'Airplane Mode.mp3');
+    expect(clicks).toEqual([]);
+  });
+
+  it('waits behind other browser work without spending the export\'s time, and can be cancelled there', async () => {
+    let release;
+    const busy = serializeBrowserOperation(() => new Promise((resolve) => { release = resolve; }));
+    const { clicks } = useBrowser();
+    await startSunoImport(`https://suno.com/song/${ID}`);
+    await shows(/Waiting for the PortOS Browser to finish other work/);
+    await vi.advanceTimersByTimeAsync(15 * 60_000);
+    expect(lines().at(-1)).toMatch(/Waiting for the PortOS Browser/);
+
+    const other = await startSunoImport('https://suno.com/song/22222222-2222-4333-8444-555555555555');
+    await vi.waitFor(() => expect(generateSunoSong).toHaveBeenCalledTimes(2));
+    cancelSunoImport(other.jobId);
+    expect(await terminal()).toEqual({ type: 'canceled' });
+    broadcastSse.mockClear();
+
+    release();
+    await busy;
+    expect(await terminal()).toMatchObject({ type: 'complete' });
+    expect(clicks).toHaveLength(1);
+  });
+
+  it('takes the public audio of a public song when the browser stays busy for two minutes', async () => {
+    let release;
+    const busy = serializeBrowserOperation(() => new Promise((resolve) => { release = resolve; }));
+    const { clicks } = useBrowser();
+    fetchPublicText.mockResolvedValue(songPage({ id: ID, title: 'Airplane Mode' }));
+    fetchPublicBinary.mockResolvedValue({ buffer: Buffer.from('ID3audio'), contentType: 'audio/mpeg' });
+    await startSunoImport(`https://suno.com/song/${ID}`);
+    await shows(/Waiting for the PortOS Browser/);
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(await terminal()).toMatchObject({ type: 'complete' });
+    release();
+    await busy;
+    expect(clicks).toEqual([]);
   });
 });
 

@@ -175,6 +175,13 @@ with a Medium implementer and Heavy reviewer. Exact model IDs still work and
 remain appropriate for model-specific evaluations or compatibility requirements.
 The tier resolves on the selected provider, including provider fallback.
 
+A preset's own Default Model and tier pins are always valid for it, even when its
+model list has not caught up (except Antigravity, whose list is the CLI's live
+catalog). If a run still replaces the model that was asked for, its agent card
+names both. The preset editor marks a tier pin that has a newer listed model of
+the same family and offers to change it; nothing changes until you choose it and
+save.
+
 Model capability and reasoning effort are independent: Ultra does not imply
 maximum effort. Provider defaults and scheduled jobs never upgrade to Ultra on
 their own.

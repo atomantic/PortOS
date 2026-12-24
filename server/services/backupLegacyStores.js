@@ -134,8 +134,7 @@ export const describeLegacySplitStores = ({ stores, migrations }) => ({
  * Park each convertible store's live directory (and a live migration backup the
  * split's own rename would overwrite), then run the frozen split migrations:
  * through the runner when the restored ledger lacks the split, alone otherwise.
- * Call only after the transfer and ledger adoption succeeded, inside the
- * live-restore owners.
+ * Call only after the transfer and ledger adoption succeeded, before a store is loaded.
  */
 export async function convertRestoredLegacySplitStores({ stores, migrations }, { migrationsDir = DEFAULT_MIGRATIONS_DIR } = {}) {
   if (stores.length === 0) return { stores: [], migrations: null };

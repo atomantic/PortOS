@@ -2,9 +2,9 @@
  * Retire the delete record of a video or gallery image the user brought back.
  *
  * A delete records a media tombstone and trashes the files. Two paths restore
- * them with no PortOS delete-undo: a backup folder restore (backup.js
- * reconcileLiveFileRestore) and the OS Trash's Put Back (noticed at the next
- * boot reconcile; there is no filesystem watcher). Left alone, the tombstone
+ * them with no PortOS delete-undo: a restore of files from a backup and the OS
+ * Trash's Put Back. Both are noticed at the next boot reconcile (a file restore
+ * runs while PortOS starts; there is no filesystem watcher). Left alone, the tombstone
  * keeps a locally owned item invisible to peers and keeps advertising its delete.
  *
  * An item counts as restored when it is present again (a video: its history row
@@ -19,16 +19,11 @@
  * still holding the tombstone admits it (videoRowLiveStamp, imageLiveStamp) and
  * drops its copy of the tombstone.
  *
- * The image stamp is a sidecar write, which takes the backup asset-publication
- * lease, so a backup restore (which holds the snapshot cut while it reconciles)
- * defers images to a second pass after it releases its owners.
- *
  * The same pass first settles a delete a crash left in flight (its tombstone
  * recorded but never committed or withdrawn, mediaTombstones.js): the file
  * still present means the trash never happened, so the tombstone is withdrawn;
  * the file gone means it did, so the tombstone commits and starts travelling.
  */
-import { createFileWriteQueue } from '../lib/fileWriteQueue.js';
 import { stat } from 'fs/promises';
 import { join } from 'path';
 import { PATHS, atomicWrite } from '../lib/fileUtils.js';
@@ -175,28 +170,16 @@ async function restoredImages(local) {
   return cleared;
 }
 
-// Two queues: the restored-image pass takes the backup publication lease, so a
-// pass waiting on it while a restore holds the snapshot cut must not hold up
-// the restore's own lease-free pass (settling, videos) behind it.
-const queueVideoRestore = createFileWriteQueue();
-const queueImageRestore = createFileWriteQueue();
-
 /**
  * Settle every delete a crash left in flight, then clear the tombstone of
  * every locally owned video row and gallery image that came back after its
  * delete, and announce the restored rows to peers.
- * Serialized: the backup restore and the boot reconcile may overlap.
- * `images: false` skips the restored-image pass, for a caller holding the
- * backup snapshot cut (the image stamp would wait on that cut).
  * Resolves `{ videos, images }`, the restored keys.
  */
-export async function clearRestoredMediaTombstones({ images: includeImages = true } = {}) {
-  const { local, videos } = await queueVideoRestore(async () => {
-    await resolveInFlightVideos();
-    await resolveInFlightImages();
-    const local = await localInstanceId();
-    return { local, videos: local ? await restoredVideos(local) : [] };
-  });
-  if (!local || !includeImages) return { videos, images: [] };
-  return { videos, images: await queueImageRestore(() => restoredImages(local)) };
+export async function clearRestoredMediaTombstones() {
+  await resolveInFlightVideos();
+  await resolveInFlightImages();
+  const local = await localInstanceId();
+  if (!local) return { videos: [], images: [] };
+  return { videos: await restoredVideos(local), images: await restoredImages(local) };
 }

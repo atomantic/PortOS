@@ -184,7 +184,7 @@ const waitForWhisper = async (host, port, timeoutMs = 8000) => {
 const startWhisperProcess = async (cfg) => {
   if (!usesInstallSidecars()) throw new ServerError(ISOLATED_SIDECARS_REASON, { status: 503, code: 'SIDECAR_UNAVAILABLE' });
   const whisperBin = await which('whisper-server');
-  if (!whisperBin) throw new Error('whisper-server not on PATH — run scripts/setup-voice.sh');
+  if (!whisperBin) throw new Error('whisper-server not on PATH — run Save & Reconcile in Settings → Voice to install it');
   const modelPath = expandPath(cfg.stt.modelPath);
   const modelAsset = inspectVoiceAsset('whisper', modelPath);
   if (modelAsset.state === 'missing') throw new Error(`whisper model missing: ${modelPath}`);

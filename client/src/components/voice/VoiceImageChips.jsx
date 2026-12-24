@@ -43,7 +43,7 @@ export default function VoiceImageChips({ images, onRemove, className = '' }) {
                 <span className="min-w-0 max-w-[9rem] truncate">{label}</span>
                 {img.status === 'analyzing' && <Loader2 size={10} aria-hidden="true" className="shrink-0 animate-spin" />}
                 {img.status === 'error' && <AlertTriangle size={10} aria-hidden="true" className="shrink-0 text-port-error-text" />}
-                {STATUS_LABEL[img.status] && <span className="shrink-0 opacity-70">{STATUS_LABEL[img.status]}</span>}
+                {STATUS_LABEL[img.status] && <span className="shrink-0">{STATUS_LABEL[img.status]}</span>}
               </button>
               {onRemove && (
                 <button

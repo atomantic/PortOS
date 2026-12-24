@@ -69,12 +69,14 @@ describe('TasteMemory', () => {
     deleteTasteEntry.mockResolvedValue({});
     await show({ entries: [
       entry('q1', { kind: 'question', text: 'Grain in stills only?', answers: [{ kind: 'like', text: 'Grain in still pictures.' }] }),
-      entry('q2', { kind: 'question', text: 'Slow or fast cuts?' }),
+      entry('q2', { kind: 'question', text: 'Slow or fast cuts?', why: 'It decides the pace of the next clip.' }),
     ] });
     await userEvent.click(screen.getByRole('button', { name: /Grain in still pictures/ }));
     expect(updateTasteEntry).toHaveBeenCalledWith('q1', { kind: 'like', text: 'Grain in still pictures.' }, { silent: true });
     await waitFor(() => expect(screen.queryByText('Grain in stills only?')).toBeNull());
     expect(screen.getByRole('heading', { name: 'Images' })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Why PortOS asks' }));
+    expect(screen.getByText('It decides the pace of the next clip.')).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Do not ask again' }));
     await waitFor(() => expect(screen.queryByText('Slow or fast cuts?')).toBeNull());
   });

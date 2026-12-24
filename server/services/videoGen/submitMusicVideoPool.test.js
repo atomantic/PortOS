@@ -6,6 +6,7 @@ const peerId = '00000000-0000-4000-8000-000000000123';
 const m = vi.hoisted(() => ({ project: null, enqueue: vi.fn(), slice: vi.fn(), discard: vi.fn(), revision: vi.fn(), currentAudio: vi.fn() }));
 vi.mock('../../lib/maintenanceAdmission.js', () => ({ maintenance: { run: (_kind, _resource, fn) => fn() } }));
 vi.mock('../musicVideo/projects/projects.js', () => ({ getProject: async () => m.project }));
+vi.mock('../productionRules/store.js', () => ({ loadProductionRules: async () => ({ rules: [], dismissed: {}, projects: {} }) }));
 vi.mock('../instances.js', () => ({ getPeers: async () => [{ id: '00000000-0000-4000-8000-000000000123' }] }));
 vi.mock('../mediaJobQueue/index.js', () => ({ listJobs: () => [], enqueueJob: (...args) => m.enqueue(...args) }));
 vi.mock('../federatedMediaConsumer.js', () => ({ resolveFederatedMediaProvider: async () => ({

@@ -55,9 +55,9 @@ const MOTION_STYLES = [
 ];
 
 // The run is an agent task, so it takes the same provider/model/effort pin as
-// every other manual CoS dispatch. Drawer mounts it only while open, so the
-// provider catalog and music library are fetched on demand.
-function LaunchVideoForm({ appId, onQueued }) {
+// every other manual CoS dispatch. It outlives its own drawer: the panel mounts it
+// on first open and replaces it after a queued run, so closing keeps the values.
+function LaunchVideoForm({ appId, open, onClose, queued, onQueued }) {
   const [tone, setTone] = useState('default');
   const [direction, setDirection] = useState('');
   const [formats, setFormats] = useState(['landscape']);
@@ -132,7 +132,9 @@ function LaunchVideoForm({ appId, onQueued }) {
     }, { silent: true }).then(onQueued).finally(() => { submitting.current = false; });
   });
 
-  return <form className="space-y-4" onSubmit={event => { event.preventDefault(); submit(); }}>
+  return <Drawer open={open} onClose={onClose} title="Make launch video" size="md" closeOnEsc={queued} closeOnBackdrop={queued}>
+    {queued ? <div className="space-y-3"><p>Launch video queued. Closing this drawer leaves the run active.</p><Link className="text-port-accent" to="/cos/agents">Open CoS agents to follow or cancel the run</Link></div>
+      : <form className="space-y-4" onSubmit={event => { event.preventDefault(); submit(); }}>
     <section className="space-y-2">
       <div className="text-xs uppercase tracking-wide text-gray-500">Agent</div>
       <ProviderModelSelector {...picker.selectorProps} />
@@ -254,11 +256,11 @@ function LaunchVideoForm({ appId, onQueued }) {
     </fieldset>}
     <p className="text-sm text-port-text-muted">These options are submitted together. Follow and cancel the run in CoS agents.</p>
     <button type="submit" className={buttonClass} disabled={running || referenceUploading || !formats.length || isTextOverLimit(direction, DIRECTION_LIMIT) || duration === '' || (music && !generateMusic && !musicTrack)}>{running ? 'Queuing…' : 'Queue launch video'}</button>
-  </form>;
+  </form>}
+  </Drawer>;
 }
 
-function ReviseLaunchVideo({ appId, videoId }) {
-  const [feedback, setFeedback] = useState('');
+function ReviseLaunchVideo({ appId, videoId, feedback, onFeedback }) {
   const [taskId, setTaskId] = useState(null);
   const submitting = useRef(false);
   const picker = useRunWithPicker();
@@ -266,7 +268,7 @@ function ReviseLaunchVideo({ appId, videoId }) {
     if (submitting.current || !feedback.trim() || isTextOverLimit(feedback, FEEDBACK_LIMIT)) return;
     submitting.current = true;
     await createAppLaunchVideo(appId, { sourceVideoId: videoId, feedback: feedback.trim(), ...picker.pin }, { silent: true })
-      .then(result => setTaskId(result.taskId))
+      .then(result => { setTaskId(result.taskId); onFeedback(''); })
       .finally(() => { submitting.current = false; });
   });
   return <form className="space-y-2 rounded border border-port-border p-3" onSubmit={event => { event.preventDefault(); revise(); }}>
@@ -274,7 +276,7 @@ function ReviseLaunchVideo({ appId, videoId }) {
     <p className="text-sm text-port-text-muted">Give feedback on the selected video. The agent edits a copy and saves a new version, preserving this take.</p>
     {taskId ? <p role="status">Revision queued. <Link className="text-port-accent" to="/cos/agents">Follow the revision in CoS agents</Link></p> : <>
       <label htmlFor="launch-feedback">Feedback</label>
-      <LimitedTextarea id="launch-feedback" className={inputClass} required limit={FEEDBACK_LIMIT} value={feedback} disabled={running} onChange={event => setFeedback(event.target.value)} placeholder="For example: slow down the closing scene and make the headline larger." />
+      <LimitedTextarea id="launch-feedback" className={inputClass} required limit={FEEDBACK_LIMIT} value={feedback} disabled={running} onChange={event => onFeedback(event.target.value)} placeholder="For example: slow down the closing scene and make the headline larger." />
       <ProviderModelSelector {...picker.selectorProps} />
       <button type="submit" className={buttonClass} disabled={running || !feedback.trim() || isTextOverLimit(feedback, FEEDBACK_LIMIT)}>{running ? 'Queuing revision…' : 'Revise as new version'}</button>
     </>}
@@ -320,8 +322,22 @@ export default function LaunchVideoPanel({ app }) {
   );
   const videos = data || [];
   const [queued, setQueued] = useState(false);
+  const [formRun, setFormRun] = useState(0);
+  const [formOpened, setFormOpened] = useState(false);
+  if (open && !formOpened) setFormOpened(true);
+  const openForm = () => {
+    if (queued) { setQueued(false); setFormRun(run => run + 1); }
+    updateParams({ launchVideo: 'true' });
+  };
+  // Unsent feedback by video id, so looking at another take does not drop it.
+  const [feedback, setFeedback] = useState({});
   // The previewed video lives in the URL so a specific take and format is linkable.
-  const selected = videos.find(video => video.id === search.get('video')) ?? videos[0];
+  // Without a link the shown video stays: a finished run must not take over the
+  // revision and publish forms.
+  const [shownId, setShownId] = useState(null);
+  const byId = id => videos.find(video => video.id === id);
+  const selected = byId(search.get('video')) ?? byId(shownId) ?? videos[0];
+  if (selected && selected.id !== shownId) setShownId(selected.id);
   // A multi-format run registers one video per format under one runId (#8960);
   // the tab shows it as a single take. Older entries without a runId stand alone.
   const takes = [...videos.reduce((groups, video) => {
@@ -335,7 +351,7 @@ export default function LaunchVideoPanel({ app }) {
   return <section className="rounded-lg border border-port-border bg-port-card p-4 space-y-3">
     <div className="flex flex-wrap items-center justify-between gap-3">
       <h2 className="font-semibold">Launch videos</h2>
-      <button type="button" className={buttonClass} onClick={() => { setQueued(false); updateParams({ launchVideo: 'true' }); }}>
+      <button type="button" className={buttonClass} onClick={openForm}>
         {videos.length ? 'Make another launch video' : 'Make launch video'}
       </button>
     </div>
@@ -371,7 +387,8 @@ export default function LaunchVideoPanel({ app }) {
       {selected.loudness && <p className="text-sm text-port-text-muted">Audio: {formatLoudness(selected.loudness)}</p>}
       {selected.sampleHistogram && <p className="text-sm text-port-text-muted">Motion blur samples per frame: {Object.entries(selected.sampleHistogram).map(([samples, frames]) => `${samples}× → ${frames} frames`).join(', ')}</p>}
       {selected.sourceVideoId && <p className="text-sm text-port-text-muted">Revised from version {selected.sourceVideoId}</p>}
-      <ReviseLaunchVideo key={`revision:${app.id}:${selected.id}`} appId={app.id} videoId={selected.id} />
+      <ReviseLaunchVideo key={`revision:${app.id}:${selected.id}`} appId={app.id} videoId={selected.id}
+        feedback={feedback[selected.id] ?? ''} onFeedback={text => setFeedback(drafts => ({ ...drafts, [selected.id]: text }))} />
       <PublishLaunchVideo key={`${app.id}:${selected.id}`} appId={app.id} videoId={selected.id} />
     </div>}
     {takes.length > 1 && <ul aria-label="Launch video takes" className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-6">
@@ -385,9 +402,7 @@ export default function LaunchVideoPanel({ app }) {
         </li>;
       })}
     </ul>}
-    <Drawer open={open} onClose={() => updateParams({ launchVideo: null })} title="Make launch video" size="md">
-      {queued ? <div className="space-y-3"><p>Launch video queued. Closing this drawer leaves the run active.</p><Link className="text-port-accent" to="/cos/agents">Open CoS agents to follow or cancel the run</Link></div>
-        : <LaunchVideoForm appId={app.id} onQueued={() => setQueued(true)} />}
-    </Drawer>
+    {formOpened && <LaunchVideoForm key={formRun} appId={app.id} open={open} onClose={() => updateParams({ launchVideo: null })}
+      queued={queued} onQueued={() => setQueued(true)} />}
   </section>;
 }

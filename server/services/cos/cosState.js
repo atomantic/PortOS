@@ -16,6 +16,7 @@ import { ensureDirs, safeJSONParse, readJSONFileStrict, PATHS, atomicWrite } fro
 import { sweepAtomicWriteTemps } from '../../lib/atomicWriteTempSweep.js';
 import { isPlainObject } from '../../lib/objects.js';
 import { normalizeDomainAutonomy, getDomainMode } from '../../lib/domainAutonomy.js';
+import { normalizeResourceGuard } from '../../lib/cos/resourceGuardConfig.js';
 import { normalizeDomainBudgets } from '../../lib/domainBudgets.js';
 import { createDefaultPersistentMindState, normalizePersistentMindState } from '../../lib/persistent/persistentMind.js';
 import { createDefaultPersistentMindCapabilities, normalizePersistentMindCapabilities } from '../../lib/persistent/persistentMindCapabilities.js';
@@ -27,7 +28,6 @@ import {
   createDefaultPersistentMindThinkingPresets,
   normalizePersistentMindThinkingPresets,
 } from '../../lib/persistent/persistentMindThinkingPresets.js';
-import { cosEvents } from './cosEvents.js';
 import { planAgentSave } from '../../lib/cos/cosAgentRows.js';
 import { applyAgentSave, loadAgentRows } from './cosAgentRepository.js';
 import { isFileBackend } from '../../lib/pgFileFacade.js';
@@ -144,6 +144,8 @@ export const DEFAULT_CONFIG = {
   // domain — so an install with no stored value enforces nothing (no migration).
   domainBudgets: normalizeDomainBudgets({}),
   completedAgentRetentionMs: 86400000,
+  // Host checks are read-only and on; clearing caches is a separate grant and off.
+  resourceGuard: normalizeResourceGuard(),
   embeddingProviderId: 'lmstudio',
   embeddingModel: '',
   // Kinds of task held for the user's approval (#2440). The default list is
@@ -236,6 +238,7 @@ function mergeStoredConfig(storedConfig) {
     persistentMindPrompt: normalizePersistentMindPrompt(persistedConfig.persistentMindPrompt),
     persistentMindPlaybook: normalizePersistentMindPlaybook(persistedConfig.persistentMindPlaybook),
     persistentMindWakeSignals: normalizePersistentMindWakeSignals(persistedConfig.persistentMindWakeSignals),
+    resourceGuard: normalizeResourceGuard(persistedConfig.resourceGuard),
   };
 }
 
@@ -285,7 +288,8 @@ async function recoverFromUnreadableState(content) {
 let configCache = null;
 let configLoad = null;
 // Enumerable symbols survive a caller's shallow copy but never reach JSON.
-// Reject delayed writeback of a pre-restore read, even if queued afterwards.
+// Reject delayed writeback of a state read before a database restore, even if
+// queued afterwards. Only the state carries this: the restore does not touch config.json.
 const RESTORE_GENERATION = Symbol('cosRestoreGeneration');
 const WRITE_GENERATION = Symbol('cosWriteGeneration');
 const stateRecovery = { generation: 0, required: false };
@@ -293,13 +297,13 @@ const configRecovery = { generation: 0, required: false };
 let restoreGeneration = 0;
 export const getRestoreGeneration = () => restoreGeneration;
 function stampGeneration(value, recovery) {
-  value[RESTORE_GENERATION] = restoreGeneration;
+  if (recovery === stateRecovery) value[RESTORE_GENERATION] = restoreGeneration;
   value[WRITE_GENERATION] = recovery.generation;
   return value;
 }
 function assertCurrentGeneration(value, recovery) {
   if (value[RESTORE_GENERATION] !== undefined && value[RESTORE_GENERATION] !== restoreGeneration) {
-    throw new ServerError('CoS files were restored. Read the current state before retrying this change.', {
+    throw new ServerError('The CoS records were restored. Read the current state before retrying this change.', {
       status: 409, code: 'COS_RESTORE_STALE_WRITE',
     });
   }
@@ -381,10 +385,9 @@ export async function loadConfig() {
 async function readConfig() {
   if (configCache) return configCache;
   const generation = configRecovery.generation;
-  const restored = restoreGeneration;
   await ensureDirectories();
   const { config, fromConfigFile } = await readPersistedConfig();
-  if (configCache || generation !== configRecovery.generation || restored !== restoreGeneration) return readConfig();
+  if (configCache || generation !== configRecovery.generation) return readConfig();
   const loaded = stampGeneration(mergeStoredConfig(config), configRecovery);
   // Recovering settings out of a legacy state.json is a READ; nothing has
   // written them to their own file yet. `saveState` strips `config` from
@@ -402,7 +405,7 @@ async function readConfig() {
       throw error;
     }
   }
-  if (configCache || generation !== configRecovery.generation || restored !== restoreGeneration) return readConfig();
+  if (configCache || generation !== configRecovery.generation) return readConfig();
   configCache = loaded;
   configRecovery.required = false;
   if (stateCache) stateCache.config = configCache;
@@ -720,79 +723,6 @@ export async function saveState(state, { onStage, changedAgentIds } = {}) {
     }
   }
   stateCache = stampGeneration(state, stateRecovery);
-}
-
-const legacyConfigSlice = (state) => (isPlainObject(state?.config) ? JSON.stringify(state.config) : null);
-
-/**
- * A snapshot taken before the #6182 split keeps the CoS config inside
- * state.json and carries no config.json. Restored over an upgraded install, the
- * live config.json is newer than the snapshot yet wins every read (and migration
- * 339 no-ops on its presence), so the restored settings were silently discarded
- * and then stripped by the next saveState. After a transfer that completed and
- * installed the snapshot's slice, move config.json aside — kept for manual
- * recovery, never deleted — so readConfig() completes the split from the
- * restored slice. A failed transfer is left alone: the live state.json may
- * already hold the same slice without this restore having installed it.
- */
-async function supersedeConfigForRestoredLegacySlice(snapshotLegacyConfig) {
-  if (!existsSync(STATE_FILE) || !existsSync(CONFIG_FILE)) return;
-  const restored = legacyConfigSlice(parseStateFile(await readFile(STATE_FILE, 'utf-8'), 'CoS state (restored legacy config)'));
-  if (restored === null || restored !== JSON.stringify(snapshotLegacyConfig)) return;
-  const parked = join(dirname(CONFIG_FILE), `config.pre-restore-${new Date().toISOString().replace(/[:.]/g, '-')}.json`);
-  await rename(CONFIG_FILE, parked);
-  console.log(`📦 Restored snapshot predates config.json; moved the newer CoS config aside to ${basename(parked)} and recovering settings from the restored state.json`);
-}
-
-/**
- * Drain config, then runtime mutations and keep both queues until transfer and
- * reload settle. This order matches config changes that consult runtime state;
- * never acquire the config queue from inside the state queue.
- * Callers must read their mutation's pre-image INSIDE its respective queue.
- * `snapshotLegacyConfig` is the config slice a pre-split snapshot installs, if
- * any (see supersedeConfigForRestoredLegacySlice).
- */
-export function withLiveCosRestore(transfer, { snapshotLegacyConfig = null } = {}) {
-  return withConfigLock(() => withStateLock(async () => {
-    const persisted = await readStateForSafetyCheck();
-    const stored = await readStoredAgentsForSafetyCheck();
-    const states = [stateCache, persisted.state].filter(Boolean);
-    const agentMaps = [stateCache?.agents, stored.agents].filter((agents) => agents != null);
-    const unsafe = !persisted.trusted || !stored.trusted || isDaemonRunning() || states.some(state =>
-      state.running || state.persistentMind?.started || state.persistentMind?.activeTurn)
-      || agentMaps.some(agents => !isPlainObject(agents) || Object.values(agents).some(agent =>
-        !['completed', 'failed', 'cancelled'].includes(agent?.status)));
-    if (unsafe) {
-      throw new ServerError('Stop the CoS daemon and Persistent Mind, and finish or stop active agents before restoring CoS files. Repair unreadable CoS state before retrying.', {
-        status: 409, code: 'COS_RESTORE_BUSY',
-      });
-    }
-
-    const { publishArchivePolicyChange } = await import('./cosBranchPolicyArchive.js');
-    const [result] = await Promise.allSettled([publishArchivePolicyChange(AGENTS_DIR, transfer, { restore: true })]);
-    restoreGeneration += 1;
-    configCache = null;
-    dropRuntimeCaches();
-    const [reload] = await Promise.allSettled([(async () => {
-      if (snapshotLegacyConfig && result.status === 'fulfilled') await supersedeConfigForRestoredLegacySlice(snapshotLegacyConfig);
-      const { reloadAgentIndexAfterRestore } = await import('./cosAgentIndex.js');
-      await reloadAgentIndexAfterRestore();
-      const state = await loadState();
-      cosEvents.emit('config:changed', state.config);
-    })()]);
-    if (result.status === 'rejected') {
-      if (reload.status === 'rejected') {
-        const error = new Error(`${result.reason.message}. CoS cache reload failed: ${reload.reason.message}. Restart PortOS before using CoS.`, { cause: result.reason });
-        if (result.reason.code) error.code = result.reason.code;
-        throw error;
-      }
-      throw result.reason;
-    }
-    if (reload.status === 'rejected') {
-      throw new Error(`CoS cache reload failed: ${reload.reason.message}. Restart PortOS before using CoS.`, { cause: reload.reason });
-    }
-    return result.value;
-  }, 'withLiveCosRestore'));
 }
 
 // Resolve a single domain's autonomy mode (off | dry-run | execute) without

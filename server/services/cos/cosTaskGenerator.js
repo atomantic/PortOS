@@ -21,7 +21,7 @@
 import { MAX_TOTAL_SPAWNS } from '../../lib/cos/cosTaskMetadata.js';
 import { currentTaskTypeName } from '../../lib/scheduledTaskTypes.js';
 import { isScheduledClaimBatchTask } from '../../lib/cos/scheduledClaimBatches.js';
-import { hasQuotaBurnProvenance, } from '../../lib/quota/quotaBurnOrigin.js';
+import { hasStepProvenance, } from '../../lib/scheduledStepOrigin.js';
 import { isAutoApprovableInvestigation } from '../../lib/investigationTasks.js';
 import { loadState, saveState, withStateLock, isDaemonRunning } from './cosState.js';
 import { getDomainMode } from '../../lib/domainAutonomy.js';
@@ -87,8 +87,8 @@ export function exceedsMaxSpawns(task) {
  *     sits in Pending until its window resets unspent, which is the exact outcome
  *     quota burn exists to prevent. (Tasks queued before this stamp existed are
  *     back-filled by migration 225, so the predicate reads metadata only.) Read
- *     through `hasQuotaBurnProvenance` rather than the raw key so this gate stays
- *     tied to the one block definition in `lib/quota/quotaBurnOrigin.js` — a task
+ *     through `hasStepProvenance` rather than the raw key so this gate stays
+ *     tied to the one block definition in `lib/scheduledStepOrigin.js` — a task
  *     written by any release, in either the flat or the block shape, is exempt.
  *
  * `metadata.perpetual` is a bare boolean set upstream, but rows stored before #16407 and peers on older versions
@@ -103,7 +103,7 @@ export function isCooldownExemptTask(task) {
   if (!meta) return false;
   return meta.pipeline?.currentStage > 0
     || isTruthyMeta(meta.perpetual)
-    || hasQuotaBurnProvenance(meta)
+    || hasStepProvenance(meta)
     || isScheduledClaimBatchTask(task);
 }
 

@@ -36,10 +36,10 @@ import { readScriptText, matchingScriptLine } from './search/scriptText.js';
 
 // Extracted concerns are re-exported so existing importers keep working.
 export { countWords, contentHash, buildSegmentIndex, segmentEvidenceRefs, renderWorkCharacterEvolutions, renderWorkVoiceGuide } from './textIndex.js';
-export { getWork, getWorkWithBody } from './workManifest.js';
+export { getWork, getWorkForEditor, getWorkWithBody, draftTextPending, ERR_DRAFT_TEXT_PENDING } from './workManifest.js';
 export { listFolders, createFolder, deleteFolder, restoreFolder } from './folders.js';
 export {
-  ERR_DRAFT_CONFLICT, saveDraftBody, editActiveDraftBody, editDescendantDraftBody, announceFilmTakeSkipped,
+  ERR_DRAFT_CONFLICT, saveDraftBody, editActiveDraftBody, editDescendantDraftBody, announceFilmTakeSkipped, onceDraftTextArrives,
   applyPulledDraftBody, snapshotDraft, setActiveDraft, saveDraftSoundtrack, saveDraftFinishing, saveDraftPreviz,
 } from './drafts.js';
 export {

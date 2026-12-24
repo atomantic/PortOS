@@ -101,6 +101,10 @@ describe('llamaServerManager', () => {
   let pm2Reads = { failures: 0, count: 0 };
   let settingsStore = {};
 
+  /** Pin `llama-server --help` output for the capability probe. */
+  const mockHelp = (text) => vi.spyOn(childProcess, 'execFile')
+    .mockImplementation((_bin, _args, _opts, cb) => { cb(null, text, ''); return fakeSpawnProcess(); });
+
   beforeAll(async () => {
     modelDir = await mkdtemp(join(tmpdir(), 'portos-llama-'));
     modelPath = join(modelDir, 'model.gguf');
@@ -158,6 +162,8 @@ describe('llamaServerManager', () => {
     // are about this code, not their PM2 state. (Its twin in
     // mtplxServerManager.test.js pins it for the same reason.)
     vi.spyOn(pm2Module, 'getSavedProcessNames').mockResolvedValue([]);
+    // Every start reads `llama-server --help`; the developer's own build must not decide the launch line.
+    mockHelp('--port PORT  port to listen on');
 
     vi.spyOn(pm2Module, 'execPm2').mockImplementation(async (args) => {
       execPm2Calls.push(args);
@@ -1818,6 +1824,43 @@ describe('llamaServerManager', () => {
   });
 
   // ===========================================================================
+  // OTHER ORIGINS (--cors-origins)
+  // ---------------------------------------------------------------------------
+  describe('web pages open on this machine', () => {
+    const start = async (options = {}) => {
+      vi.spyOn(processEnv, 'findCommandOnPath').mockReturnValue('/usr/local/bin/llama-server');
+      const log = vi.spyOn(console, 'log');
+      const result = await startLlamaServer({ model: modelPath, draftModel: null, specType: '', port: 8080, ...options });
+      const args = launchArgsOf(execPm2Calls.find((c) => c[0] === 'start'));
+      return { result, args, warned: log.mock.calls.filter(([line]) => line.includes('--cors-origins')).length };
+    };
+
+    it('keeps other origins out on a build that can, and still recognizes the launch after a restart', async () => {
+      mockHelp('--cors-origins ORIGINS  comma-separated list of allowed origins for CORS (default: *)');
+      const { result, args, warned } = await start();
+
+      expect(args.slice(-2)).toEqual(['--cors-origins', 'localhost']);
+      expect(warned).toBe(0);
+      resetForTest();
+      pm2State = { name: LLAMA_APP, status: 'online', pid: 4242, args };
+      expect((await getLlamaServerStatus()).config).toMatchObject({ model: modelPath, port: 8080, alias: result.config.alias });
+    });
+
+    it('starts an older build as before, with one log line', async () => {
+      const { result, args, warned } = await start();
+
+      expect(result.success).toBe(true);
+      expect(args).not.toContain('--cors-origins');
+      expect(warned).toBe(1);
+    });
+
+    it('leaves a server opened to other machines alone, because the flag would refuse them', async () => {
+      mockHelp('--cors-origins ORIGINS  comma-separated list of allowed origins for CORS (default: *)');
+      expect((await start({ host: '0.0.0.0' })).args).not.toContain('--cors-origins');
+    });
+  });
+
+  // ---------------------------------------------------------------------------
   // IDLE UNLOAD (--sleep-idle-seconds)
   // ===========================================================================
   //
@@ -1833,10 +1876,6 @@ describe('llamaServerManager', () => {
     beforeEach(() => {
       vi.spyOn(processEnv, 'findCommandOnPath').mockReturnValue('/usr/local/bin/llama-server');
     });
-
-    /** Pin `llama-server --help` output for the capability probe. */
-    const mockHelp = (text) => vi.spyOn(childProcess, 'execFile')
-      .mockImplementation((_bin, _args, _opts, cb) => { cb(null, text, ''); return fakeSpawnProcess(); });
 
     const startArgs = () => launchArgsOf(execPm2Calls.find((c) => c[0] === 'start') || ['--']);
 

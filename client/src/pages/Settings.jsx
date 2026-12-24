@@ -16,6 +16,7 @@ const BackupTab = lazyWithReload(() => import('../components/settings/BackupTab'
 const DatabaseTab = lazyWithReload(() => import('../components/settings/DatabaseTab').then(m => ({ default: m.DatabaseTab })));
 const InstanceFeaturesTab = lazyWithReload(() => import('../components/settings/InstanceFeaturesTab'));
 const CredentialsTab = lazyWithReload(() => import('../components/settings/CredentialsTab'));
+const HouseRulesTab = lazyWithReload(() => import('../components/settings/HouseRulesTab'));
 const TelegramTab = lazyWithReload(() => import('../components/settings/TelegramTab').then(m => ({ default: m.TelegramTab })));
 const MortalLoomTab = lazyWithReload(() => import('../components/settings/MortalLoomTab').then(m => ({ default: m.MortalLoomTab })));
 const SecurityTab = lazyWithReload(() => import('../components/settings/SecurityTab').then(m => ({ default: m.SecurityTab })));
@@ -56,6 +57,7 @@ export default function Settings() {
       case 'database': return <DatabaseTab />;
       case 'credentials': return <CredentialsTab />;
       case 'features': return <InstanceFeaturesTab />;
+      case 'house-rules': return <HouseRulesTab />;
       case 'security': return <SecurityTab />;
       case 'sharing': return <SharingTab />;
       case 'software': return <SoftwareTab />;

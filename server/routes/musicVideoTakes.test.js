@@ -159,6 +159,28 @@ describe('scene takes routes', () => {
     ]);
   });
 
+  it('keeps why a take was rejected or marked bad, on every take holding the file, until it is restored', async () => {
+    seedImage('crowd.png');
+    const first = await addTake(sceneA.sceneId, { kind: 'image', assetId: 'crowd.png', source: 'generated' });
+    await addTake(sceneB.sceneId, { kind: 'image', assetId: 'crowd.png', source: 'generated' });
+    const review = (body) => request(app).patch(`${base()}/scenes/${sceneA.sceneId}/takes/${first.body.take.takeId}`).send(body);
+    const mark = (body) => request(app).patch(`${base()}/media-pool/marks`).send({ items: [{ kind: 'image', assetId: 'crowd.png' }], ...body });
+    const reasons = async () => (await reload()).scenes.map((scene) => scene.takes[0].reasons);
+
+    expect((await review({ status: 'rejected' })).status).toBe(200);
+    expect((await review({ reasons: ['talking-mouth', 'extra-people', 'extra-people'] })).status).toBe(200);
+    expect(await reasons()).toEqual([['extra-people', 'talking-mouth'], undefined]);
+    expect((await review({ reasons: ['too long'] })).status).toBe(400);
+    expect((await review({ status: 'candidate' })).status).toBe(200);
+    expect(await reasons()).toEqual([[], undefined]);
+
+    expect((await mark({ mark: 'bad', reasons: ['wrong-era-or-look'], keepInUse: true })).body.scenes).toHaveLength(2);
+    expect(await reasons()).toEqual([['wrong-era-or-look'], ['wrong-era-or-look']]);
+    const pool = await request(app).get(`${base()}/media-pool`);
+    expect(pool.body.items.find((item) => item.assetId === 'crowd.png').reasons).toEqual(['wrong-era-or-look']);
+    expect((await mark({ mark: 'ingredient', reasons: ['extra-people'] })).status).toBe(400);
+  });
+
   it('records server-derived acknowledgement only for the current image and visible rendering defect', async () => {
     seedImage('defect.png');
     const added = await addTake(sceneA.sceneId, { kind: 'image', assetId: 'defect.png' });

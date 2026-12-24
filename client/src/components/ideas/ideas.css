@@ -1,0 +1,104 @@
+/* The Ideas wall. A card is its picture; everything else on it waits for the pointer, the keyboard or a touch. */
+.idea-card {
+  position: relative;
+  container-type: inline-size;
+  overflow: hidden;
+  border-radius: 0.5rem;
+  background: rgb(var(--port-text) / 0.06);
+}
+.idea-open {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  text-align: left;
+  transition: opacity 200ms ease;
+}
+.idea-open:focus-visible { outline-offset: -3px; }
+.idea-card[data-rated='bad'] .idea-open { opacity: 0.35; }
+
+/* A text is a sheet of paper: its first lines, fading where they go on. */
+.idea-page { background: rgb(var(--port-card)); border: 1px solid rgb(var(--port-border)); }
+.idea-words { display: flex; height: 100%; flex-direction: column; gap: 0.625rem; padding: 1.125rem 1.25rem; }
+.idea-title { flex: none; color: rgb(var(--port-text)); font-weight: 600; line-height: 1.25; overflow-wrap: anywhere; text-wrap: balance; }
+.idea-text {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  color: rgb(var(--port-text));
+  font-size: clamp(0.9375rem, 4.4cqw, 1.1875rem);
+  line-height: 1.6;
+  white-space: pre-line;
+  mask-image: linear-gradient(#000 calc(100% - 6rem), transparent calc(100% - 1.75rem));
+}
+
+/* A tune is a record in a sleeve of its own color, dark in every theme so its title reads the same. */
+.idea-tune {
+  background:
+    radial-gradient(ellipse 80% 90% at 100% 0%, hsl(var(--idea-hue) 60% 46% / 0.75), transparent),
+    radial-gradient(ellipse 80% 90% at 0% 100%, hsl(calc(var(--idea-hue) + 60) 55% 34% / 0.7), transparent),
+    hsl(var(--idea-hue) 32% 12%);
+}
+.idea-tune::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(circle at 80% 62%, hsl(var(--idea-hue) 55% 58%) 0 5cqw, transparent 5.3cqw),
+    repeating-radial-gradient(circle at 80% 62%, rgb(255 255 255 / 0.05) 0 1px, transparent 1px 5px),
+    radial-gradient(circle at 80% 62%, rgb(0 0 0 / 0.5) 0 36cqw, transparent 36.4cqw);
+}
+.idea-tune .idea-title { color: #fff; font-size: clamp(1.25rem, 8.5cqw, 2.25rem); letter-spacing: -0.015em; }
+.idea-tune .idea-words { padding-right: 2.5rem; }
+.idea-play {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  background: rgb(var(--port-text));
+  color: rgb(var(--port-bg));
+  transition: scale 120ms ease;
+}
+.idea-play:hover { scale: 1.05; }
+.idea-tune .idea-play { background: #fff; color: #111; }
+.idea-tune .idea-line { accent-color: #fff; }
+.idea-line { height: 2.75rem; accent-color: rgb(var(--port-accent)); }
+
+.idea-reactions { position: absolute; right: 0.5rem; bottom: 0.5rem; display: flex; border-radius: 999px; }
+.idea-reaction { display: flex; align-items: center; justify-content: center; border-radius: 999px; }
+.idea-reaction:focus-visible { outline-offset: -2px; }
+/* A judged card shows its verdict only; the other thumb comes back for the pointer or the keyboard. */
+.idea-card:not(:hover, :focus-within) .idea-reaction-other { display: none; }
+.idea-caption {
+  position: absolute;
+  left: 0.5rem;
+  bottom: 0.5rem;
+  max-width: calc(100% - 6.5rem);
+  overflow: hidden;
+  padding: 0.4375rem 0.75rem;
+  border-radius: 999px;
+  font-size: 0.8125rem;
+  line-height: 1.375rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 150ms ease;
+}
+.idea-card:is(:hover, :has(:focus-visible)) .idea-caption { opacity: 1; }
+
+/* A small tune has room for its button only. */
+@container (width < 19rem) {
+  .idea-tune-line { display: none; }
+}
+@media (pointer: coarse) {
+  .idea-caption { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .idea-open, .idea-play, .idea-caption { transition: none; }
+}
+
+/* Reading size for the open card. */
+.idea-reading :is(p, li) { font-size: 1.0625rem; line-height: 1.7; color: rgb(var(--port-text)); }
+.idea-reading p { margin-block: 0.75rem; }

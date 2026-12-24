@@ -178,7 +178,7 @@ describe('fresh local activity check', () => {
     runnerOrigin: 'http://127.0.0.1:5558', fetcher: fetch });
 
   it('accepts an idle held install with queued work preserved', async () => {
-    const activity = { ...idle(), llm: { ...idle().llm, directCallsTracked: true } };
+    const activity = { ...idle(), llm: { ...idle().llm, directCallsTracked: true }, renders: [{ kind: 'film', queued: true }] };
     await expect(probe(fetcher({ activity }))).resolves.toEqual(activity);
   });
   it('checks the actual system maintenance endpoint on both sides of the activity read', async () => {
@@ -189,6 +189,7 @@ describe('fresh local activity check', () => {
   it('refuses active or unreadable work and a different install hold', async () => {
     await expect(probe(fetcher({ activity: { ...idle(), jobs: [{ status: 'running' }] } }))).rejects.toMatchObject({ code: 'MAINTENANCE_STALE' });
     await expect(probe(fetcher({ activity: { ...idle(), llm: { trusted: false, active: 0 } } }))).rejects.toMatchObject({ code: 'MAINTENANCE_STALE' });
+    await expect(probe(fetcher({ activity: { ...idle(), renders: [{ kind: 'film' }] } }))).rejects.toMatchObject({ code: 'MAINTENANCE_STALE' });
     await expect(probe(fetcher({ agents: [{ id: 'agent-running' }] }))).rejects.toMatchObject({ code: 'MAINTENANCE_STALE' });
     await expect(probe(fetcher({ status: { hold: { ...hold, revision: 2 } } }))).rejects.toMatchObject({ code: 'MAINTENANCE_STALE' });
   });

@@ -1,10 +1,11 @@
-import { memo, useCallback, useMemo } from 'react';
+import { memo, useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   DndContext, KeyboardSensor, MouseSensor, TouchSensor, useSensor, useSensors,
-  closestCenter, SortableContext, arrayMove, horizontalListSortingStrategy, sortableKeyboardCoordinates,
+  closestCenter, SortableContext, horizontalListSortingStrategy, sortableKeyboardCoordinates,
 } from '../../lib/dnd/index.js';
+import { segmentStarts } from '../../lib/videoTimelineModel';
 import ReorderControls, { ReorderLiveRegion, useReorderFeedback } from '../ui/ReorderControls.jsx';
-import { FloatingLane, TimelineBlock } from './VideoTimelineLanes';
+import { FloatingLane, LaneTitle, TimelineBlock } from './VideoTimelineLanes';
 
 // A timeline block is both the drag handle and the click-to-select target, and
 // dnd-kit's default keyboard codes claim Enter as well as Space. Narrowing the
@@ -18,18 +19,17 @@ const TIMELINE_KEYBOARD_CODES = {
   end: ['Space', 'Tab'],
 };
 
-const assetLabel = (entry) => entry.assetFile;
+const overlayName = (overlay) => overlay.assetFile;
 
-// Only the free-lane playhead markers need animation-frame updates.
 const SortableVideoLane = memo(function SortableVideoLane({
-  playSegments, metaFor, selectedKey, isSegmentMissing, pxPerSec, selectSegment, removeSegment, updateLanes,
+  playSegments, metaFor, selectedKey, isSegmentMissing, pxPerSec, selectSegment, removeSegment, moveSegment,
 }) {
   // Reordering segments by dragging is the only clip-reorder path on this page,
   // so the KeyboardSensor is what makes the timeline orderable without a mouse.
   // A segment block is its own drag source inside the horizontally scrolling
   // lane, so it cannot take `touch-action: none` without losing touch panning;
   // touch instead picks a block up on a long press, and a swipe still scrolls.
-  const sensors = useSensors(
+  const laneSensors = useSensors(
     useSensor(MouseSensor, { activationConstraint: { distance: 6 } }),
     useSensor(TouchSensor, { activationConstraint: { delay: 250, tolerance: 5 } }),
     useSensor(KeyboardSensor, {
@@ -37,29 +37,42 @@ const SortableVideoLane = memo(function SortableVideoLane({
       keyboardCodes: TIMELINE_KEYBOARD_CODES,
     }),
   );
+  // One list for the life of the lane: a new one re-renders every clip.
+  const [sensors] = useState(laneSensors);
 
   const { announcement, registerControl, announceMove } = useReorderFeedback();
 
-  const moveSegment = useCallback((oldIdx, newIdx, { focusKey = null } = {}) => {
+  const count = playSegments.length;
+  const moveAndAnnounce = useCallback((oldIdx, newIdx, focusKey = null) => {
     if (oldIdx < 0 || newIdx < 0 || oldIdx === newIdx) return;
-    let total = 0;
-    updateLanes((prev) => {
-      if (oldIdx >= prev.segments.length || newIdx >= prev.segments.length) return prev;
-      total = prev.segments.length;
-      return { ...prev, segments: arrayMove(prev.segments, oldIdx, newIdx) };
-    });
-    const count = total || playSegments.length;
+    moveSegment(oldIdx, newIdx);
     announceMove(`Moved clip to position ${newIdx + 1} of ${count}.`, focusKey);
-  }, [updateLanes, playSegments.length, announceMove]);
+  }, [moveSegment, count, announceMove]);
 
   const onDragEnd = useCallback(({ active, over }) => {
     if (!over || active.id === over.id) return;
     const oldIdx = playSegments.findIndex((s) => s._key === active.id);
     const newIdx = playSegments.findIndex((s) => s._key === over.id);
-    moveSegment(oldIdx, newIdx);
-  }, [playSegments, moveSegment]);
+    moveAndAnnounce(oldIdx, newIdx);
+  }, [playSegments, moveAndAnnounce]);
+
+  const reorderControls = useCallback((key, index, className) => (count > 1 ? (
+    <ReorderControls
+      itemLabel={`clip ${index + 1}`}
+      orientation="horizontal"
+      canMoveUp={index > 0}
+      canMoveDown={index < count - 1}
+      onMoveUp={() => moveAndAnnounce(index, index - 1, key)}
+      onMoveDown={() => moveAndAnnounce(index, index + 1, key)}
+      controlRef={registerControl(key)}
+      stopPropagation
+      className={className}
+      triggerClassName="min-h-[44px] min-w-[44px] pointer-fine:sm:min-h-6 pointer-fine:sm:min-w-6 inline-flex items-center justify-center rounded port-media-overlay hover:bg-port-accent/80 opacity-60 [@media(hover:hover)]:lg:opacity-0 lg:group-hover:opacity-100 focus-visible:opacity-100 transition-opacity focus:outline-hidden focus:ring-2 focus:ring-port-accent"
+    />
+  ) : null), [count, moveAndAnnounce, registerControl]);
 
   const segmentKeys = useMemo(() => playSegments.map((s) => s._key), [playSegments]);
+  const starts = useMemo(() => segmentStarts(playSegments), [playSegments]);
 
   // A segment's _key is a generated id, so dnd-kit's stock "draggable item N"
   // announcements say nothing a listener can act on. Positions are what the
@@ -85,69 +98,86 @@ const SortableVideoLane = memo(function SortableVideoLane({
   }, [segmentKeys]);
 
   return (
-    <>
-      <div className="text-[9px] uppercase tracking-wide text-gray-600 px-0.5">Video</div>
-      {playSegments.length === 0 ? (
-        <div className="text-[10px] text-gray-600 pl-2 py-2">Add a clip or a still from the library</div>
-      ) : (
-        <DndContext
-          sensors={sensors}
-          accessibility={timelineAccessibility}
-          collisionDetection={closestCenter}
-          onDragEnd={onDragEnd}
-        >
-          <SortableContext items={segmentKeys} strategy={horizontalListSortingStrategy}>
-            <div className="flex gap-1 items-stretch min-w-min py-1">
-              {playSegments.map((segment, index) => (
-                <TimelineBlock
-                  key={segment._key}
-                  clip={segment}
-                  clipMeta={segment.type === 'clip' ? metaFor(segment.clipId) : null}
-                  isSelected={segment._key === selectedKey}
-                  isMissing={isSegmentMissing(segment)}
-                  pxPerSec={pxPerSec}
-                  onSelect={selectSegment}
-                  onRemove={removeSegment}
-                  reorderControls={playSegments.length > 1 ? (
-                    <ReorderControls
-                      itemLabel={`clip ${index + 1}`}
-                      orientation="horizontal"
-                      canMoveUp={index > 0}
-                      canMoveDown={index < playSegments.length - 1}
-                      onMoveUp={() => moveSegment(index, index - 1, { focusKey: segment._key })}
-                      onMoveDown={() => moveSegment(index, index + 1, { focusKey: segment._key })}
-                      controlRef={registerControl(segment._key)}
-                      stopPropagation
-                      className="absolute bottom-0 right-0 z-10"
-                      triggerClassName="min-h-[44px] min-w-[44px] pointer-fine:sm:min-h-6 pointer-fine:sm:min-w-6 inline-flex items-center justify-center rounded port-media-overlay hover:bg-port-accent/80 opacity-60 [@media(hover:hover)]:lg:opacity-0 lg:group-hover:opacity-100 focus-visible:opacity-100 transition-opacity focus:outline-hidden focus:ring-2 focus:ring-port-accent"
-                    />
-                  ) : null}
-                />
-              ))}
-            </div>
-          </SortableContext>
-          <ReorderLiveRegion announcement={announcement} />
-        </DndContext>
-      )}
-    </>
+    <DndContext
+      sensors={sensors}
+      accessibility={timelineAccessibility}
+      collisionDetection={closestCenter}
+      onDragEnd={onDragEnd}
+    >
+      <SortableContext items={segmentKeys} strategy={horizontalListSortingStrategy}>
+        {playSegments.map((segment, index) => (
+          <TimelineBlock
+            key={segment._key}
+            clip={segment}
+            clipMeta={segment.type === 'clip' ? metaFor(segment.clipId) : null}
+            startSec={starts[index]}
+            index={index}
+            isSelected={segment._key === selectedKey}
+            isMissing={isSegmentMissing(segment)}
+            pxPerSec={pxPerSec}
+            onSelect={selectSegment}
+            onRemove={removeSegment}
+            reorderControls={reorderControls}
+          />
+        ))}
+      </SortableContext>
+      <ReorderLiveRegion announcement={announcement} />
+    </DndContext>
   );
 });
 
+// The lanes' padding: where project time 0 is drawn inside the scroll area.
+const LANES_PAD_PX = 8;
+
+/**
+ * Keeps the playhead line in view while it moves, and what the user looks at in place while the zoom changes.
+ * Scrolling by hand while paused moves neither, so the lanes stay where the user put them.
+ */
+function useLaneScroll({ laneRef, playheadSec, playing, pxPerSec }) {
+  // Zooming out shrinks the lanes, and the browser cuts the position down before an effect can read it.
+  const viewRef = useRef({ left: 0, pxPerSec });
+  const scrollTo = (left) => {
+    laneRef.current.scrollLeft = left;
+    viewRef.current.left = laneRef.current.scrollLeft;
+  };
+
+  useLayoutEffect(() => {
+    const { left, pxPerSec: before } = viewRef.current;
+    if (before === pxPerSec) return;
+    viewRef.current.pxPerSec = pxPerSec;
+    const width = laneRef.current.clientWidth;
+    const line = playheadSec * before + LANES_PAD_PX - left;
+    const anchor = line >= 0 && line <= width ? line : width / 2;
+    scrollTo(((left + anchor - LANES_PAD_PX) / before) * pxPerSec + LANES_PAD_PX - anchor);
+  }, [pxPerSec]);
+
+  useLayoutEffect(() => {
+    const { clientWidth, scrollLeft } = laneRef.current;
+    const line = playheadSec * pxPerSec + LANES_PAD_PX;
+    if (line >= scrollLeft && line <= scrollLeft + clientWidth) return;
+    scrollTo(line - clientWidth * (playing ? 0.1 : 0.5));
+  }, [playheadSec]);
+
+  const onScroll = (event) => { viewRef.current.left = event.currentTarget.scrollLeft; };
+  return { ref: laneRef, onScroll };
+}
+
 export default function VideoTimelineTracks({
-  playSegments, overlays, playTracks, selection, setSelection, removeFromLane, updateLanes,
-  metaFor, isSegmentMissing, isOverlayMissing, isBedMissing, total, pxPerSec, playheadSec,
+  playSegments, overlays, playTracks, selection, setSelection, removeFromLane, moveSegment,
+  metaFor, isSegmentMissing, isOverlayMissing, isBedMissing, bedName, total, pxPerSec, playheadSec, playing, activeStartSec, activeDurationSec, laneRef,
 }) {
-  const selectSegment = useCallback((key) => setSelection({ lane: 'segment', key }), [setSelection]);
+  // `show`: the user picked this clip, so a paused preview goes to it.
+  const selectSegment = useCallback((key) => setSelection({ lane: 'segment', key, show: true }), [setSelection]);
   const removeSegment = useCallback((key) => removeFromLane('segment', key), [removeFromLane]);
   const selectOverlay = useCallback((key) => setSelection({ lane: 'overlay', key }), [setSelection]);
   const removeOverlay = useCallback((key) => removeFromLane('overlay', key), [removeFromLane]);
   const selectBed = useCallback((key) => setSelection({ lane: 'audio', key }), [setSelection]);
   const removeBed = useCallback((key) => removeFromLane('audio', key), [removeFromLane]);
 
-  const laneWidth = Math.max(240, total * pxPerSec);
+  const laneScroll = useLaneScroll({ laneRef, playheadSec, playing, pxPerSec });
 
   return (
-    <div className="bg-port-card/30 border border-port-border rounded-lg p-2 overflow-x-auto space-y-1">
+    <div {...laneScroll} className="bg-port-card/30 border border-port-border rounded-lg p-2 overflow-x-auto">
       {playSegments.length === 0 && overlays.length === 0 && playTracks.length === 0 ? (
         <div className="text-xs text-gray-500 py-6 text-center">
           Drag-drop reorder once you've added clips. Add clips, stills, overlays and audio from the library.
@@ -157,28 +187,42 @@ export default function VideoTimelineTracks({
            free lanes on the video lane would strand an overlay or bed
            added to an empty project — unselectable and unremovable until
            a video segment happened to be added. */
-        <>
-          <SortableVideoLane
-            playSegments={playSegments}
-            metaFor={metaFor}
-            selectedKey={selection?.lane === 'segment' ? selection.key : null}
-            isSegmentMissing={isSegmentMissing}
-            pxPerSec={pxPerSec}
-            selectSegment={selectSegment}
-            removeSegment={removeSegment}
-            updateLanes={updateLanes}
-          />
+        <div className="relative min-w-60 space-y-1" style={{ width: `${total * pxPerSec}px` }}>
+          <LaneTitle>Video</LaneTitle>
+          <div className="relative h-20">
+            {playSegments.length === 0 ? (
+              <div className="text-[10px] text-gray-600 pl-2 py-2">Add a clip or a still from the library</div>
+            ) : (
+              <>
+                <SortableVideoLane
+                  playSegments={playSegments}
+                  metaFor={metaFor}
+                  selectedKey={selection?.lane === 'segment' ? selection.key : null}
+                  isSegmentMissing={isSegmentMissing}
+                  pxPerSec={pxPerSec}
+                  selectSegment={selectSegment}
+                  removeSegment={removeSegment}
+                  moveSegment={moveSegment}
+                />
+                {/* Marks the clip in the preview. Drawn over the lane, so no clip re-renders while the film plays. */}
+                <div
+                  data-testid="playing-clip"
+                  aria-hidden="true"
+                  style={{ left: `${activeStartSec * pxPerSec}px`, width: `${activeDurationSec * pxPerSec}px` }}
+                  className="absolute inset-y-0 z-20 border-2 border-port-accent rounded-md pointer-events-none"
+                />
+              </>
+            )}
+          </div>
           <FloatingLane
             title="Overlays"
             entries={overlays}
             emptyHint="Add an overlay from the Stills tab"
             tone="bg-port-accent/15 border-port-accent/40"
-            labelOf={assetLabel}
+            labelOf={overlayName}
             isMissing={isOverlayMissing}
             selectedKey={selection?.lane === 'overlay' ? selection.key : null}
             pxPerSec={pxPerSec}
-            width={laneWidth}
-            playheadSec={playheadSec}
             onSelect={selectOverlay}
             onRemove={removeOverlay}
           />
@@ -186,18 +230,22 @@ export default function VideoTimelineTracks({
           <FloatingLane
             title="Audio"
             entries={playTracks}
-            emptyHint="Add a bed from the Audio tab"
+            emptyHint="Add an audio track from the Audio tab"
             tone="bg-port-success/15 border-port-success/40"
-            labelOf={assetLabel}
+            labelOf={bedName}
             isMissing={isBedMissing}
             selectedKey={selection?.lane === 'audio' ? selection.key : null}
             pxPerSec={pxPerSec}
-            width={laneWidth}
-            playheadSec={playheadSec}
             onSelect={selectBed}
             onRemove={removeBed}
           />
-        </>
+          <div
+            data-testid="playhead"
+            aria-hidden="true"
+            style={{ transform: `translateX(${playheadSec * pxPerSec}px)` }}
+            className="absolute inset-y-0 left-0 z-20 w-px bg-port-accent pointer-events-none"
+          />
+        </div>
       )}
     </div>
   );

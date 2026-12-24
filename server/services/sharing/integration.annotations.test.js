@@ -1,6 +1,6 @@
-import { describe, it as vitestIt, expect, beforeEach, afterEach, afterAll, vi } from 'vitest';
-import { mkdtempSync, rmSync, writeFileSync, existsSync, mkdirSync, readFileSync, statSync, utimesSync } from 'fs';
-import { tmpdir } from 'os';
+import { describe, it as vitestIt, expect, beforeEach, afterEach, afterAll, onTestFinished, vi } from 'vitest';
+import { mkdtempSync, rmSync, writeFileSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync, utimesSync } from 'fs';
+import { homedir, tmpdir } from 'os';
 import { join } from 'path';
 import { makePathsProxy, mockNoPeerSync, mockNoPeers, mockTestIdentity, ownTestBodies } from '../../lib/mockPathsDataRoot.js';
 import { pngBytes, sha256Hex, simulateRemoteSender, tempBuckets } from './integration.testFixtures.js';
@@ -64,10 +64,10 @@ vi.mock('./peerSync.js', () => mockNoPeerSync());
 // through to direct asset copy via imageRefs.
 // importArchivedJobs is the importer's only write path into the queue; the
 // media-job import test points it at the real queue to pin the persisted file.
-const mediaQueue = vi.hoisted(() => ({ actual: null }));
+const mediaQueue = vi.hoisted(() => ({ actual: null, job: null }));
 
 vi.mock('../mediaJobQueue/index.js', () => ({
-  getJob: () => null,
+  getJob: () => mediaQueue.job,
   importArchivedJobs: (...args) => mediaQueue.actual.importArchivedJobs(...args),
 }));
 
@@ -76,6 +76,10 @@ const buckets = await import('./buckets.js');
 const exporter = await import('./exporter.js');
 
 const importer = await import('./importer.js');
+
+const { writeManifest } = await import('./manifest.js');
+
+const { exportAnnotationsToBucket } = await import('./annotationsSync.js');
 
 const series = await import('../pipeline/series.js');
 
@@ -112,18 +116,18 @@ afterEach(cleanupBuckets);
     }
   });
 
-it('writes <bucket>/assets/blobs/.index.json mapping sourcePath:mtime:size:no-location → hash and invalidates on mtime change', async () => {
+it('keeps an index of sourcePath:mtime:size:no-location-2 → hash on this computer and invalidates on mtime change', async () => {
     const bucket = await buckets.createBucket({ name: 'CacheBucket', path: tempBucket, mode: 'auto-merge' });
     const sourcePath = join(tempData, 'images', 'fakeasset.png'); // seeded as pngBytes('PNGSTUB') in beforeEach
 
     // Single-asset export — exportMedia falls through to copyAssetIfPresent (getJob is mocked → null).
     await exporter.exportMedia([{ kind: 'image', ref: 'fakeasset.png' }], bucket.id);
 
-    const indexPath = join(tempBucket, 'assets', 'blobs', '.index.json');
+    const indexPath = join(tempData, 'sharing', 'asset-index', `${bucket.id}.json`);
     expect(existsSync(indexPath)).toBe(true);
 
     const initialStat = statSync(sourcePath);
-    const initialKey = `${sourcePath}:${initialStat.mtimeMs}:${initialStat.size}:no-location`;
+    const initialKey = `${sourcePath}:${initialStat.mtimeMs}:${initialStat.size}:no-location-2`;
     const initialHash = sha256Hex(pngBytes('PNGSTUB'));
     const idx1 = JSON.parse(readFileSync(indexPath, 'utf-8'));
     expect(idx1[initialKey]).toBe(initialHash);
@@ -141,7 +145,7 @@ it('writes <bucket>/assets/blobs/.index.json mapping sourcePath:mtime:size:no-lo
     utimesSync(sourcePath, future, future);
     await exporter.exportMedia([{ kind: 'image', ref: 'fakeasset.png' }], bucket.id);
     const touchedStat = statSync(sourcePath);
-    const touchedKey = `${sourcePath}:${touchedStat.mtimeMs}:${touchedStat.size}:no-location`;
+    const touchedKey = `${sourcePath}:${touchedStat.mtimeMs}:${touchedStat.size}:no-location-2`;
     expect(touchedKey).not.toBe(initialKey);
     const idx2 = JSON.parse(readFileSync(indexPath, 'utf-8'));
     expect(idx2[touchedKey]).toBe(initialHash);
@@ -150,7 +154,7 @@ it('writes <bucket>/assets/blobs/.index.json mapping sourcePath:mtime:size:no-lo
     writeFileSync(sourcePath, pngBytes('PNGSTUB-v2'));
     await exporter.exportMedia([{ kind: 'image', ref: 'fakeasset.png' }], bucket.id);
     const mutatedStat = statSync(sourcePath);
-    const mutatedKey = `${sourcePath}:${mutatedStat.mtimeMs}:${mutatedStat.size}:no-location`;
+    const mutatedKey = `${sourcePath}:${mutatedStat.mtimeMs}:${mutatedStat.size}:no-location-2`;
     const idx3 = JSON.parse(readFileSync(indexPath, 'utf-8'));
     expect(idx3[mutatedKey]).toBe(sha256Hex(pngBytes('PNGSTUB-v2')));
     // Mutated bytes also land in the bucket under the new hash (content-addressed).
@@ -168,42 +172,87 @@ it('parallel exports against the same bucket merge cache entries instead of clob
       exporter.exportMedia([{ kind: 'image', ref: 'parallelA.png' }], bucket.id),
       exporter.exportMedia([{ kind: 'image', ref: 'parallelB.png' }], bucket.id),
     ]);
-    const indexPath = join(tempBucket, 'assets', 'blobs', '.index.json');
+    const indexPath = join(tempData, 'sharing', 'asset-index', `${bucket.id}.json`);
     const idx = JSON.parse(readFileSync(indexPath, 'utf-8'));
     const statA = statSync(join(tempData, 'images', 'parallelA.png'));
     const statB = statSync(join(tempData, 'images', 'parallelB.png'));
-    const keyA = `${join(tempData, 'images', 'parallelA.png')}:${statA.mtimeMs}:${statA.size}:no-location`;
-    const keyB = `${join(tempData, 'images', 'parallelB.png')}:${statB.mtimeMs}:${statB.size}:no-location`;
+    const keyA = `${join(tempData, 'images', 'parallelA.png')}:${statA.mtimeMs}:${statA.size}:no-location-2`;
+    const keyB = `${join(tempData, 'images', 'parallelB.png')}:${statB.mtimeMs}:${statB.size}:no-location-2`;
     expect(idx[keyA]).toBe(sha256Hex(pngBytes('PARALLEL_A')));
     expect(idx[keyB]).toBe(sha256Hex(pngBytes('PARALLEL_B')));
   });
 
-it('retries a blob-index write after a transient failure instead of poisoning later exports', async () => {
+it('retries an asset-index write after a transient failure instead of poisoning later exports', async () => {
     const bucket = await buckets.createBucket({ name: 'RetryBucket', path: tempBucket, mode: 'auto-merge' });
     const sourceA = join(tempData, 'images', 'retryA.png');
     const sourceB = join(tempData, 'images', 'retryB.png');
     writeFileSync(sourceA, pngBytes('RETRY_A'));
     writeFileSync(sourceB, pngBytes('RETRY_B'));
-    const indexPath = join(tempBucket, 'assets', 'blobs', '.index.json');
+    const indexPath = join(tempData, 'sharing', 'asset-index', `${bucket.id}.json`);
     let rejectFirstIndexWrite = true;
     fileUtilsMock.atomicWrite.mockImplementation(async (...args) => {
       if (String(args[0]) === indexPath && rejectFirstIndexWrite) {
         rejectFirstIndexWrite = false;
-        throw new Error('transient blob-index failure');
+        throw new Error('transient asset-index failure');
       }
       return fileUtilsMock.realAtomicWrite(...args);
     });
 
     await expect(exporter.exportMedia([{ kind: 'image', ref: 'retryA.png' }], bucket.id))
-      .rejects.toThrow('transient blob-index failure');
+      .rejects.toThrow('transient asset-index failure');
     await expect(exporter.exportMedia([{ kind: 'image', ref: 'retryB.png' }], bucket.id))
       .resolves.toMatchObject({ assetCount: 1 });
 
     const index = JSON.parse(readFileSync(indexPath, 'utf-8'));
     const statB = statSync(sourceB);
-    const keyB = `${sourceB}:${statB.mtimeMs}:${statB.size}:no-location`;
+    const keyB = `${sourceB}:${statB.mtimeMs}:${statB.size}:no-location-2`;
     expect(index[keyB]).toBe(sha256Hex(pngBytes('RETRY_B')));
     expect(fileUtilsMock.atomicWrite.mock.calls.filter(([path]) => String(path) === indexPath)).toHaveLength(2);
+  });
+
+it('leaves no local path in a bucket, also not one that an earlier version wrote there', async () => {
+    const bucket = await buckets.createBucket({ name: 'PathBucket', path: tempBucket, mode: 'auto-merge' });
+    const source = join(tempData, 'images', 'fakeasset.png'), lora = join(tempData, 'loras', 'style.safetensors');
+    const session = join(homedir(), 'sessions', 'run.jsonl'), log = `Loaded ${lora}, then "${session.replaceAll('/', '\\\\')}".`;
+    writeFileSync(join(tempData, 'images', 'fakeasset.metadata.json'), JSON.stringify({ prompt: 'a red kite', loraPaths: [lora], recoveredFrom: { sessionLog: session } }));
+    mediaQueue.job = {
+      id: 'fakeasset', kind: 'image', status: 'completed', params: { prompt: log, pythonPath: join(homedir(), 'venv', 'bin', 'python') },
+      result: { filename: 'fakeasset.png', path: '/data/images/fakeasset.png' },
+    };
+    onTestFinished(() => { mediaQueue.job = null; });
+    const share = () => exporter.exportMedia([{ kind: 'image', ref: 'fakeasset.png' }], bucket.id);
+    await share();
+    const hash = sha256Hex(pngBytes('PNGSTUB')), blob = join(tempBucket, 'assets', 'blobs', hash);
+    const old = join(tempBucket, 'assets', 'blobs', '.index.json'), local = join(tempData, 'sharing', 'asset-index', `${bucket.id}.json`);
+
+    // As an earlier version left it: the index in the bucket, with a line of another computer, and paths in the sidecar.
+    const { mtimeMs, size } = statSync(source), foreign = { '/somewhere/else/data/images/theirs.png:1:2': 'f'.repeat(64) };
+    rmSync(local);
+    writeFileSync(old, JSON.stringify({ [`${source}:${mtimeMs}:${size}:no-location-2`]: hash, ...foreign }));
+    writeFileSync(`${blob}.metadata.json`, JSON.stringify({ prompt: 'a red kite', loraPaths: [lora] }));
+    const copied = statSync(blob).mtimeMs;
+    await share();
+    expect(JSON.parse(readFileSync(old, 'utf-8'))).toEqual(foreign);
+    writeFileSync(old, readFileSync(local));
+    await share();
+    expect(existsSync(old)).toBe(false);
+    expect(statSync(blob).mtimeMs).toBe(copied);
+
+    // The text around a share: a collection's description in the manifest, and a note on the picture.
+    await writeManifest(tempBucket, { id: 'with-collection', createdAt: '2026-12-01T10:00:00.000Z', senderInstanceId: 'test-instance-id', collection: { description: log } });
+    await exportAnnotationsToBucket(bucket, { 'image:fakeasset.png': { starred: true, note: log, updatedAt: '2026-12-01T10:00:00.000Z' } }, 'test-instance-id');
+    expect(existsSync(join(tempBucket, 'records', 'media-annotations', 'test-instance-id.json'))).toBe(true);
+
+    const files = readdirSync(tempBucket, { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile());
+    expect(files.length).toBeGreaterThan(4);
+    for (const { parentPath, name } of files) {
+      const text = readFileSync(join(parentPath, name), 'latin1').replace(/[\\/]+/g, '/');
+      for (const folder of [tempData, homedir()]) expect(text.includes(folder.replace(/[\\/]+/g, '/')), name).toBe(false);
+    }
+    expect(JSON.parse(readFileSync(`${blob}.metadata.json`, 'utf-8'))).toEqual({ prompt: 'a red kite', loraPaths: ['style.safetensors'] });
+    const { params, result } = JSON.parse(readFileSync(join(tempBucket, 'records', 'media', 'fakeasset.json'), 'utf-8'));
+    expect(params).toEqual({ prompt: 'Loaded style.safetensors, then "run.jsonl".' });
+    expect(result.path).toBe('/data/images/fakeasset.png');
   });
 
 // ---------------------------------------------------------------------------

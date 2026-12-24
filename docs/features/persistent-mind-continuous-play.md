@@ -14,6 +14,17 @@ After a Mind Bundle import, the wake context shows which groups were applied and
 
 Give the Mind only the task and managed-app grants you intend it to use. Review proposals or task records in CoS and investigate refusals through their recorded reasons. Its task authority and the general thinking route are independent.
 
+## Creative play
+
+**Chief of Staff → Persistent Mind → Wake inputs → Creative play** lets the Mind use a quiet wake for something of its own. It starts off and needs the **Create tasks** grant. A wake that offers it carries two starting points from your mood boards, ideas and unfinished work, what you like and avoid, your last five ratings with their notes, and the open questions about your taste. The Mind may then make one sketch, join an idea to a mood board, ask one question about your taste, or do nothing. Doing nothing is a good result.
+
+- Sketches go to the Ideas feed (**Create → Creative Commissions**), where a like, a dislike or a note reaches the Mind on a later wake. A question waits on **Digital Twin → Taste**, where you answer it or choose **Do not ask again**. One you leave alone goes away after two weeks.
+- Pictures and clips render on this machine only, behind every other render, and only while the local image or video rule under **Render providers** allows it. A text needs no render.
+- **Times per day** (one to six) counts sketches and questions, a failed render included, so a restart does not reset it.
+- A wake gets no offer when a message, a saved post or a failed scheduled job waits, when the GPU has work, or while three ideas from the Mind have no like or dislike. Saved posts that the Mind leaves waiting therefore hold it back too.
+
+It adds no model call: the offer is part of a wake that runs anyway. The wake input lives in `server/services/persistent/persistentMindCreativePlay.js`.
+
 ## Tool-free model delegation
 
 In **CoS → Persistent Mind → Tools**, configure approved API workers and a trusted API evaluator before enabling **Tool-free model delegation**. It starts disabled. The grant covers calls to those routes and sends the supplied context to those providers. The evaluator can consume paid quota.

@@ -10,6 +10,7 @@ results back to those drafts.
 | `film.js`, `workspace.js`, `manifest.js`, `sources.js` | Film workspace and source management. |
 | `driver.js`, `codeRender.js`, `codePage.js`, `py/` | Blender and code shot execution. |
 | `jobs.js`, `queue.js`, `renderJob.js`, `renderIndex.js` | Render scheduling and results. |
+| `pending.js`, `bootResume.js` | Saved preview and final batches, resumed after a restart for every owner. |
 | `assemble.js`, `cuts.js`, `encode.js`, `song.js` | Cut assembly and encoding. |
 | `bundleWorkspace.js`, `bundleWorkspaceSnapshot.js` | Workspace bundle handling. |
 | `filmTakeHook.js` | File Image Gen and Video Gen takes into a Writers Room draft. |

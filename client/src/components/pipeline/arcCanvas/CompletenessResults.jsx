@@ -10,9 +10,10 @@ const COMPLETENESS_CATEGORY_LABELS = {
   'character-gap': 'Character development',
   pacing: 'Pacing',
   continuity: 'Continuity',
+  'comic-structure': 'Comic page structure',
   other: 'Other',
 };
-const COMPLETENESS_CATEGORY_ORDER = ['missing-content', 'arc-gap', 'character-gap', 'pacing', 'continuity', 'other'];
+const COMPLETENESS_CATEGORY_ORDER = ['missing-content', 'arc-gap', 'character-gap', 'pacing', 'continuity', 'comic-structure', 'other'];
 
 // Advisory findings panel for "finish the draft" — grouped by category, no
 // resolve buttons (the suggestions guide manual authoring, not an LLM rewrite).
@@ -58,7 +59,7 @@ export default function CompletenessResults({ issues, onDismiss, seriesId }) {
                 <li key={i} className={`text-xs p-2 rounded border ${severityColor(iss.severity)}`}>
                   {iss.location ? <span className="font-medium">{iss.location}: </span> : null}
                   <span>{iss.problem}</span>
-                  {iss.suggestion ? <p className="mt-1 text-gray-300"><span className="opacity-70">Suggestion: </span>{iss.suggestion}</p> : null}
+                  {iss.suggestion ? <p className="mt-1 text-gray-300">Suggestion: {iss.suggestion}</p> : null}
                 </li>
               ))}
             </ul>

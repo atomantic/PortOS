@@ -1,4 +1,5 @@
 import { MIN_RETENTION_COUNT, MAX_RETENTION_COUNT, DEFAULT_RETENTION_COUNT, DEFAULT_BACKUP_CRON } from '../../../../server/lib/backupConfig.js';
+import { ENV_SETTING_STEPS } from '../../../../server/lib/ui/copyGlossary.js';
 import { useState, useEffect, useId, useRef } from 'react';
 import useSettingsSlice from '../../hooks/useSettingsSlice';
 import { useSocketEvent } from '../../hooks/useSocketEvent';
@@ -15,6 +16,7 @@ import { useBackupRun } from '../../hooks/useBackupRun';
 import Banner from '../ui/Banner';
 import BackupExclusionsSection from './BackupExclusionsSection';
 import BackupFileRestoreModal from './BackupFileRestoreModal';
+import BackupFileRestoreStatus from './BackupFileRestoreStatus';
 import BackupSnapshotsSection from './BackupSnapshotsSection';
 import {
   getSettings,
@@ -24,7 +26,7 @@ import {
   recoverDatabaseRestore,
   deleteBackupSnapshot,
 } from '../../services/apiSystem.js';
-import { formatBytes } from '../../lib/formatters';
+import { formatBytes, formatLastSuccessfulRun } from '../../lib/formatters';
 import { describeCron } from '../../lib/cronHelpers';
 import CronSchedulePicker from '../CronSchedulePicker';
 import { isSafeExcludePattern } from '../../lib/backupExcludes';
@@ -142,8 +144,10 @@ export function BackupTab({ initialHistoryOpen = false }) {
       setDefaultExcludes(asArray(status?.defaultExcludes));
       setPgBackup(status?.pgBackup ?? null);
       setBackupStatus(status?.status ?? 'never');
+      setLastSuccessfulRun(status?.lastSuccessfulRun);
       setRestoreWarning(status?.restoreWarning ?? null);
       setRestoreRecovery(status?.restoreRecovery?.pending ? status.restoreRecovery : null);
+      setFileRestore(status?.fileRestore ?? null);
     },
     initial: INITIAL_FORM,
     comparators: FORM_COMPARATORS,
@@ -159,6 +163,8 @@ export function BackupTab({ initialHistoryOpen = false }) {
   const [pgBackup, setPgBackup] = useState(null);
   const [backupStatus, setBackupStatus] = useState('never');
   const [restoreWarning, setRestoreWarning] = useState(null);
+  const [lastSuccessfulRun, setLastSuccessfulRun] = useState(undefined); // undefined = not read
+  const [fileRestore, setFileRestore] = useState(null);
   const [snapshots, setSnapshots] = useState([]);
   const [snapshotState, setSnapshotState] = useState('idle');
   const [snapshotAccessTarget, setSnapshotAccessTarget] = useState(null);
@@ -267,7 +273,9 @@ export function BackupTab({ initialHistoryOpen = false }) {
       if (read !== statusReadRef.current) return;
       setPgBackup(status?.pgBackup ?? null);
       setBackupStatus(status?.status ?? 'never');
+      setLastSuccessfulRun(status?.lastSuccessfulRun);
       setRestoreWarning(status?.restoreWarning ?? null);
+      setFileRestore(status?.fileRestore ?? null);
     }).catch((err) => { console.warn(`⚠️ Failed to refresh backup status: ${err?.message || err}`); });
     backupChangedRef.current = true;
     flushBackupChange();
@@ -304,6 +312,7 @@ export function BackupTab({ initialHistoryOpen = false }) {
     statusReadRef.current += 1; // the run's own result outranks any status read still in flight
     setPgBackup(result?.pgBackup ?? null);
     setBackupStatus(result?.status ?? 'ok');
+    if (result?.status === 'ok') setLastSuccessfulRun(result.lastRun);
     setRestoreWarning(result?.restoreWarning ?? null);
     patchLoadFailures({ status: false });
     // A completed run establishes health, but does not include the exclusion
@@ -501,6 +510,7 @@ export function BackupTab({ initialHistoryOpen = false }) {
           guard.proceed();
         }}
       />
+      <BackupFileRestoreStatus fileRestore={fileRestore} onChange={setFileRestore} />
       <div className="space-y-2 text-sm text-gray-400">
         <p>Time Machine is an external Mac-wide backup. PortOS rehearsal verifies local PortOS snapshots only. You can leave scheduled PortOS backups off if you&apos;ve verified that your backups can restore both the PortOS data folder and PostgreSQL. Use PortOS snapshots if you want an app-only restore or a portable PostgreSQL dump.</p>
         <p>PortOS snapshots cover app data and, when successful, a PostgreSQL dump, not your whole installation or Mac. Defaults exclude some large data, such as Blender film render frames and training checkpoints. Some exclusions are optional and others always apply, so even disabling every optional exclusion does not make a complete backup.</p>
@@ -532,7 +542,7 @@ export function BackupTab({ initialHistoryOpen = false }) {
           {pgBackup?.status === 'failed' && <>
             Files were saved but the database dump failed.{' '}
             {pgBackup?.reason === 'version_mismatch' ? (
-              <>Your <code>pg_dump</code> is older than the running PostgreSQL server. Install/point at a <code>pg_dump</code> at least as new as the server (for example, <code>brew install postgresql@17</code>), or set <code>PORTOS_PGDUMP</code> to its path.</>
+              <>Your <code>pg_dump</code> is older than the running PostgreSQL server. Install/point at a <code>pg_dump</code> at least as new as the server (for example, <code>brew install postgresql@17</code>), or set <code>PORTOS_PGDUMP</code> to its path {ENV_SETTING_STEPS}.</>
             ) : (
               <>Check that <code>pg_dump</code> is installed and PostgreSQL is reachable.</>
             )}
@@ -553,6 +563,10 @@ export function BackupTab({ initialHistoryOpen = false }) {
           <div className="mt-4 space-y-1">
             <p className="text-xs uppercase tracking-wide text-gray-500">Database backup</p>
             <div className="text-sm">{renderPgStatus()}</div>
+          </div>
+          <div className="mt-3 space-y-1">
+            <p className="text-xs uppercase tracking-wide text-port-text-muted">Last successful run</p>
+            <p className="text-sm text-port-text">{formatLastSuccessfulRun(lastSuccessfulRun)}</p>
           </div>
         </div>
 
@@ -704,6 +718,7 @@ export function BackupTab({ initialHistoryOpen = false }) {
         <BackupFileRestoreModal
           snapshot={fileRestoreTarget}
           onClose={() => updateRestoreAction(null)}
+          onStaged={setFileRestore}
         />
       )}
 

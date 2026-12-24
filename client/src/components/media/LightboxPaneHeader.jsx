@@ -1,6 +1,6 @@
-import { X, Star, ThumbsUp, ThumbsDown, ShieldCheck } from '../icons';
+import { X, Star, ShieldCheck } from '../icons';
+import RatingButtons from './RatingButtons';
 
-const RATING_BUTTONS = [['good', ThumbsUp, 'bg-port-success/90 text-white'], ['bad', ThumbsDown, 'bg-port-error/90 text-white']];
 
 function verificationBadgeClass(verification) {
   if (verification.overridden) return 'bg-purple-600/20 text-purple-300';
@@ -24,26 +24,11 @@ function VerificationBadge({ verification }) {
   );
 }
 
-function RatingButtons({ rating }) {
-  return RATING_BUTTONS.map(([value, Icon, on]) => {
-    const active = rating.value === value;
-    return (
-      <button key={value} type="button" disabled={rating.busy} aria-pressed={active}
-        onClick={() => rating.onRate(active ? null : value)}
-        className={`min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-1.5 rounded disabled:opacity-50 ${active ? on : 'text-gray-400 hover:text-white hover:bg-port-border/50'}`}
-        aria-label={value === 'good' ? 'Good' : 'Bad'}
-        title={active ? `Rated ${value} (tap to clear)` : (rating.title?.[value] || (value === 'good' ? 'Good: keep it' : 'Bad: a file to clean up'))}>
-        <Icon className="w-4 h-4" />
-      </button>
-    );
-  });
-}
-
-export default function LightboxPaneHeader({ item, isVideo, rating, starred, onAnnotationChange, onClose }) {
+export default function LightboxPaneHeader({ item, title, rating, starred, onAnnotationChange, onClose }) {
   return (
     <header className="shrink-0 flex items-center justify-between p-3 border-b border-port-border">
       <div className="flex items-center gap-2 min-w-0">
-        <span className="text-xs uppercase tracking-wide text-gray-400 truncate">{isVideo ? 'Video' : 'Image'} settings</span>
+        <span className="text-xs uppercase tracking-wide text-port-text-muted truncate">{title}</span>
         {item?.verification && <VerificationBadge verification={item.verification} />}
       </div>
       <div className="flex items-center gap-1">
@@ -52,7 +37,7 @@ export default function LightboxPaneHeader({ item, isVideo, rating, starred, onA
           <button
             type="button"
             onClick={() => onAnnotationChange({ starred: !starred })}
-            className={`min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-1.5 rounded ${starred ? 'bg-port-warning/90 text-black' : 'text-gray-400 hover:text-white hover:bg-port-border/50'}`}
+            className={`min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-1.5 rounded ${starred ? 'bg-port-warning/90 text-black' : 'text-port-text-muted hover:text-port-text hover:bg-port-border/50'}`}
             aria-label={starred ? 'Unfavorite' : 'Favorite'}
             title={starred ? 'Unfavorite (s)' : 'Favorite (s)'}
           >
@@ -62,7 +47,7 @@ export default function LightboxPaneHeader({ item, isVideo, rating, starred, onA
         <button
           type="button"
           onClick={onClose}
-          className="p-1.5 rounded text-gray-400 hover:text-white hover:bg-port-border/50 min-h-[44px] min-w-[44px] flex items-center justify-center"
+          className="p-1.5 rounded text-port-text-muted hover:text-port-text hover:bg-port-border/50 min-h-[44px] min-w-[44px] flex items-center justify-center"
           aria-label="Close"
         >
           <X className="w-4 h-4" />

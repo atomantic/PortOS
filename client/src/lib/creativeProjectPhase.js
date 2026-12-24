@@ -38,7 +38,7 @@ export const CREATIVE_SOURCE_LISTS = Object.freeze({
   daw: 'DAW projects',
 });
 
-/** The Brain thread ref kind each source's records are attached under (`server/lib/threadRefKinds.js`); mood boards and DAW projects have none. */
+/** The Brain thread ref kind each source's records are attached under (`server/lib/threadRefKinds.js`); DAW projects have none. */
 const CREATIVE_THREAD_KINDS = Object.freeze({
   'music-video': 'music-video',
   film: 'work',
@@ -47,6 +47,7 @@ const CREATIVE_THREAD_KINDS = Object.freeze({
   'code-animation': 'code-animation-film',
   'story-builder': 'story-builder',
   storyboard: 'storyboard',
+  'mood-board': 'mood-board',
 });
 
 // Pipeline issue status (`ISSUE_STATUSES` on the server): a draft or running issue is being worked, a needs-review one waits on the user.

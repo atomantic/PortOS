@@ -23,7 +23,7 @@ HTML, brief and frame settings together. Review the source and brief before
 sharing. An external audio selection is described in the package and its audio
 file stays on the install. Use **Download HTML** when you only need the HTML.
 
-Choose **Production → Create Film project** for a multi-shot Blender timeline.
+Choose **Production → New film** for a multi-shot Blender timeline.
 Start silent or attach a song from the Music library or an upload. Sync shots,
 check stills and previews, then render current shots across the timeline before
 choosing **Assemble final cut**. **Send to Music Video** copies the editable

@@ -70,11 +70,9 @@ vi.mock('./agentOutputHookDispatch.js', async (importOriginal) => {
 });
 
 const prepareCompletionTaskHandoffMock = vi.fn(async () => null);
-const recoverCompletionTaskHandoffMock = vi.fn(async () => ({ ok: true }));
 vi.mock('./agentCompletionTaskHandoff.js', () => ({
   completionDispatchFence: vi.fn(() => null),
   prepareCompletionTaskHandoff: (...args) => prepareCompletionTaskHandoffMock(...args),
-  recoverCompletionTaskHandoff: (...args) => recoverCompletionTaskHandoffMock(...args),
 }));
 
 const storeCompletionDataMock = vi.fn(async () => 'replay-ref');
@@ -265,7 +263,6 @@ describe('applyDeliverySettlement', () => {
     const settlement = await applyDeliverySettlement(ctx, sampleForgeOutcome());
 
     expect(ctx.task.metadata.stageAdvanced).toBe(true);
-    expect(settlement.preHookTask.metadata.stageAdvanced).toBeUndefined();
     expect(settlement.validationPassed).toBe(true);
     expect(settlement.deliverySuccess).toBe(true);
     expect(settlement.taskUpdate.status).toBe('completed');
@@ -353,7 +350,6 @@ describe('recordCompletionArtifacts', () => {
     const verdict = { success: true, source: 'reported', errorAnalysis: null };
     const settlement = {
       hookResult: { ran: false },
-      preHookTask: { ...ctx.task, metadata: { ...ctx.task.metadata } },
       verdict,
       validationPassed: true,
       taskOutcome: { status: 'completed' },
@@ -389,20 +385,6 @@ describe('recordCompletionArtifacts', () => {
       branchProvenEmpty: false,
       cleanupEvidence: forgeOutcome.prEvidence.cleanupEvidence,
     });
-  });
-
-  it('routes through cleanup handoff recovery and returns success=false when completeAgent marks cleanupPending', async () => {
-    completeAgentMock.mockResolvedValue({
-      completedAt: '2026-11-20T00:00:00.000Z',
-      result: { cleanupPending: true, taskOutcome: { status: 'incomplete', reason: 'pending cleanup' } },
-    });
-    const { ctx, forgeOutcome, settlement } = sampleStageInputs({}, { cleanupEligible: true });
-    const result = await recordCompletionArtifacts(ctx, forgeOutcome, settlement);
-
-    expect(prepareCompletionTaskHandoffMock).toHaveBeenCalledOnce();
-    expect(recoverCompletionTaskHandoffMock).toHaveBeenCalledOnce();
-    expect(updateTaskMock).not.toHaveBeenCalled();
-    expect(result.success).toBe(false);
   });
 
   it('strips privateSecurityScope from task and taskUpdate before writing and redacts run output', async () => {

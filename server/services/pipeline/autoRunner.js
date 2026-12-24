@@ -10,6 +10,9 @@
  * before kicking off the next stage; an already-in-flight LLM call still
  * completes (we don't kill the runner mid-stream).
  *
+ * Maintenance: a stage refused by a hold waits and runs when the hold ends. A
+ * restart ends the wait; boot recovery never starts the run again.
+ *
  * SSE: a single in-memory `runs` map keyed by `issueId`. Late-connecting
  * clients receive the last broadcast frame via `attachSseClient`'s replay
  * grace window in lib/sseUtils.js.
@@ -19,6 +22,7 @@ import { createSseRunner } from '../../lib/sseUtils.js';
 import { generateStage } from './textStages.js';
 import { getIssue, updateIssue, isStageReady } from './issues.js';
 import { startEpisodeVideoForIssue, ERR_NO_STORYBOARDS } from './episodeVideo.js';
+import { isMaintenanceHold, maintenance, maintenanceEnded } from '../../lib/maintenanceAdmission.js';
 
 // Shared SSE run-lifecycle: a `runs` map keyed by issueId, plus the
 // coalesce/restart/grace-window/finished/cleanup semantics. This runner keeps
@@ -55,7 +59,12 @@ export async function startAutoRunTextStages(issueId, options = {}) {
     ? VALID_SCRIPTS.filter((s) => options.scripts.includes(s))
     : VALID_SCRIPTS;
 
-  return runner.start(issueId, async ({ runId, record, broadcast }) => {
+  return runner.start(issueId, async ({ runId, signal, record, broadcast }) => {
+    // `options.isCanceled` is a delegating caller's own cancel (Series Autopilot).
+    const hold = {
+      signal, broadcast,
+      canceled: () => { if (options.isCanceled?.()) record.cancelRequested = true; return record.cancelRequested; },
+    };
     await updateIssue(issueId, { status: 'running' }).catch(() => null);
     broadcast({ type: 'start', runId, stages: ['idea', 'prose', ...scripts] });
 
@@ -65,7 +74,7 @@ export async function startAutoRunTextStages(issueId, options = {}) {
     try {
       // Stage 1: idea — skip if already ready/edited and not force-rerun
       if (!record.cancelRequested) {
-        await runStageIfNeeded(issueId, 'idea', options, broadcast);
+        await runStageIfNeeded(issueId, 'idea', options, hold);
       }
       // Stage 2: prose — depends on idea. SKIP when the issue arrived
       // script-first (an imported comic seeds stages.comicScript ready with
@@ -85,7 +94,7 @@ export async function startAutoRunTextStages(issueId, options = {}) {
           scriptFirstSkip = true;
           broadcast({ type: 'skip', stage: 'prose', reason: 'script already authored (imported script-first) — not back-filling prose' });
         } else {
-          await runStageIfNeeded(issueId, 'prose', options, broadcast);
+          await runStageIfNeeded(issueId, 'prose', options, hold);
         }
       }
       // Stage 3: comicScript + teleplay in parallel — both derive from prose.
@@ -103,7 +112,7 @@ export async function startAutoRunTextStages(issueId, options = {}) {
               return;
             }
           }
-          return runStageIfNeeded(issueId, stageId, options, broadcast);
+          return runStageIfNeeded(issueId, stageId, options, hold);
         }));
       }
 
@@ -156,20 +165,32 @@ export async function startAutoRunTextStages(issueId, options = {}) {
   });
 }
 
-async function runStageIfNeeded(issueId, stageId, options, broadcast) {
-  const issue = await getIssue(issueId);
-  if (!options.force && isStageReady(issue.stages?.[stageId])) {
-    broadcast({ type: 'skip', stage: stageId, reason: 'already populated' });
-    return;
+async function runStageIfNeeded(issueId, stageId, options, { signal, canceled, broadcast }) {
+  for (;;) {
+    // Read on every attempt: the stage may have been filled, or the run canceled, during a wait.
+    const issue = await getIssue(issueId);
+    if (!options.force && isStageReady(issue.stages?.[stageId])) {
+      broadcast({ type: 'skip', stage: stageId, reason: 'already populated' });
+      return;
+    }
+    broadcast({ type: 'stage:start', stage: stageId });
+    const result = await generateStage(issueId, stageId, options).catch((err) => {
+      if (!isMaintenanceHold(err) || !maintenance.held()) throw err;
+      return null;
+    });
+    if (result) {
+      broadcast({
+        type: 'stage:complete',
+        stage: stageId,
+        status: result.stage.status,
+        length: result.stage.output?.length || 0,
+      });
+      return;
+    }
+    broadcast({ type: 'stage:waiting', stage: stageId });
+    console.log(`⏸️ Pipeline auto-run waits for maintenance to end — issue=${issueId.slice(0, 8)} stage=${stageId}`);
+    if (!await maintenanceEnded(maintenance, signal) || canceled()) return;
   }
-  broadcast({ type: 'stage:start', stage: stageId });
-  const { stage } = await generateStage(issueId, stageId, options);
-  broadcast({
-    type: 'stage:complete',
-    stage: stageId,
-    status: stage.status,
-    length: stage.output?.length || 0,
-  });
 }
 
 export { recoverStuckAutoRuns } from './recovery.js';

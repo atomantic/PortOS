@@ -72,6 +72,21 @@ describe('GSD planning workflow', () => {
     expect(await git('diff', '--cached', '--name-only')).toBe('wip.txt');
   });
 
+  it('refuses a save that starts from an older version of the document, with nothing staged or committed', async () => {
+    const url = `${base}/documents/CONCERNS.md`;
+    const { revision } = (await request(app).get(url)).body;
+    await plan('CONCERNS.md', '# Rewritten\n');
+    const head = await git('rev-parse', 'HEAD');
+
+    const response = await request(app).put(url).send({ content: `${CONCERNS}\nmore\n`, baseRevision: revision });
+
+    expect(response.status).toBe(409);
+    expect(response.body.code).toBe('DOCUMENT_CHANGED');
+    expect((await request(app).get(url)).body.content).toBe('# Rewritten\n');
+    expect(await git('diff', '--cached', '--name-only')).toBe('');
+    expect(await git('rev-parse', 'HEAD')).toBe(head);
+  });
+
   it('reports no change for an unchanged document in a dirty checkout', async () => {
     const head = await git('rev-parse', 'HEAD');
     await writeFile(join(repo, 'wip.txt'), 'unfinished');

@@ -155,6 +155,17 @@ describe('generateVideo — retired runtime guard', () => {
       mode: 'text',
     })).rejects.toMatchObject({ status: 400, code: 'VIDEO_RUNTIME_RETIRED' });
   });
+
+  it.each([
+    ['a retired Hunyuan entry', 'hunyuan', undefined, 'VIDEO_RUNTIME_RETIRED'],
+    ['keyframes off the ltx2 runtime', 'mlx_video', [{ path: '/a', index: 0 }, { path: '/b', index: 8 }], 'KEYFRAMES_REQUIRE_LTX2'],
+  ])('points %s at the video page instead of a config file', async (_label, runtime, keyframes, code) => {
+    const { buildArgs } = await import('./renderArgs.js');
+    const error = await buildArgs({ modelId: 'custom_model', model: { runtime }, keyframes }).catch((err) => err);
+    expect(error.code).toBe(code);
+    expect(error.message).toContain('Generate Video');
+    expect(error.message).not.toContain('media-models.json');
+  });
 });
 
 describe('generateVideo — PORTOS_T2V_TWO_STAGE arg threading', () => {

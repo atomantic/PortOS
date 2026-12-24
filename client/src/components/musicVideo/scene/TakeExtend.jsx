@@ -2,6 +2,7 @@ import LimitedTextarea, { isTextOverLimit } from '../../ui/LimitedTextarea.jsx';
 import { useEffect, useId, useRef, useState } from 'react';
 import { Clapperboard, Loader2 } from '../../icons';
 import toast from '../../ui/Toast';
+import HouseRulesToggle, { withoutHouseRules } from '../../media/HouseRulesToggle.jsx';
 import SentPromptPanel from '../../media/SentPromptPanel';
 import { extendVideoHistoryItem, getVideoHistoryItem } from '../../../services/apiImageVideo.js';
 import { falExtendModel } from '../../../lib/falVideoModels.js';
@@ -50,6 +51,7 @@ export default function TakeExtend({ projectId, scene, take, busy = false, open:
   };
   const [prompt, setPrompt] = useState('');
   const [direction, setDirection] = useState('after');
+  const [rulesOn, setRulesOn] = useState(true);
   const [plan, setPlan] = useState(null);
   const [pending, setPending] = useState(null);
   const working = pending !== null;
@@ -57,7 +59,7 @@ export default function TakeExtend({ projectId, scene, take, busy = false, open:
   const previewRequest = useRef(0);
 
   if (!model) return null;
-  const target = { projectId, sceneId: scene.sceneId, takeId: take.takeId };
+  const target = { projectId, sceneId: scene.sceneId, takeId: take.takeId, ...(rulesOn ? {} : { houseRules: false }) };
   const input = { assetId: take.assetId, body: { prompt, musicVideo: target, ...(model.bidirectionalExtension ? { direction } : {}) } };
   const inputKey = JSON.stringify(input);
   const promptOverLimit = isTextOverLimit(prompt, EXTEND_PROMPT_LIMIT);
@@ -89,6 +91,7 @@ export default function TakeExtend({ projectId, scene, take, busy = false, open:
     toast.success('Extending the clip. It arrives here as a new take.');
     setOpen(false);
     setPlan(null);
+    setRulesOn(true);
     setPrompt('');
   };
 
@@ -122,13 +125,15 @@ export default function TakeExtend({ projectId, scene, take, busy = false, open:
       {currentPlan && (
         <div className="space-y-1">
           <p>{currentPlan.seconds}s at {currentPlan.resolution}, about {currentPlan.estimatedCostUsd == null ? 'an unknown price' : formatUsd(currentPlan.estimatedCostUsd)}</p>
-          {currentPlan.promptAdditions && <SentPromptPanel prompt={prompt} sentPrompt={currentPlan.body.prompt} additions={currentPlan.promptAdditions} />}
+          {currentPlan.promptAdditions && <SentPromptPanel prompt={prompt} sentPrompt={currentPlan.body.prompt} additions={withoutHouseRules(currentPlan.promptAdditions)} />}
           <details>
             <summary className="cursor-pointer">Show full request</summary>
             <pre className="whitespace-pre-wrap break-words">{JSON.stringify(currentPlan.body, null, 2)}</pre>
           </details>
         </div>
       )}
+      <HouseRulesToggle on={rulesOn} onChange={(next) => { invalidatePreview(); setRulesOn(next); }} disabled={pending === 'submit'}
+        additions={currentPlan ? currentPlan.promptAdditions ?? [] : null} />
       <div className="flex flex-wrap gap-1">
         <button type="button" disabled={working || !prompt.trim() || promptOverLimit} onClick={preview}
           className="inline-flex items-center gap-0.5 rounded bg-port-border px-1.5 py-0.5 pointer-coarse:min-h-11 min-h-[32px] sm:min-h-0 disabled:opacity-50">

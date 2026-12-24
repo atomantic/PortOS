@@ -1,10 +1,12 @@
 // Hosted sources for a soundtrack cue (#25167) on the Film page, with fake providers: no request here can spend credits.
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
-import { draft, open } from '../test/filmPageMocks.jsx';
+import {
+  draft, errorAlert, keepAlternativeButton, muteScore, openSoundtrack, openSources, savedWork, soundtrackAudio, takeUseButton,
+} from '../test/filmPageMocks.jsx';
 import { getWritersRoomWork } from '../services/apiWritersRoom.js';
 import { actOnFilmAudioCue, previewFilmAudioCue, readElevenLabsAccount, readFilmLineWithElevenLabs, saveWritersRoomSoundtrack } from '../services/apiFilm.js';
-import { getTrack, importTrackFromSuno } from '../services/apiTracks.js';
+import { getTrack, importTrackFromSuno, uploadMusicLibraryFile } from '../services/apiTracks.js';
 import { filmScript } from '../lib/filmScript.js';
 import { filmCuePicture } from '../../../server/lib/film/soundtrack/cuePicture.js';
 
@@ -24,13 +26,9 @@ const score = { role: 'score', filename: 'score.wav', label: 'Score', durationSe
 let stored;
 const openChooser = async (tracks, name, source) => {
   stored = { revision: 'r0', tracks };
-  getWritersRoomWork.mockImplementation(async () => ({ ...draft, activeDraftVersionId: 'one', drafts: [{ id: 'one', contentHash: 'hash', soundtrack: structuredClone(stored) }] }));
-  open('/film/example/shot/pier');
-  await screen.findAllByText('A boat drifts.');
-  fireEvent.click(screen.getByRole('tab', { name: /Soundtrack/ }));
-  await screen.findAllByRole('option', { name: 'alpha' });
-  fireEvent.click(screen.getByRole('button', { name: `Try another source for ${name}` }));
-  const view = within(screen.getByRole('region', { name: `Audio source for ${name}` }));
+  getWritersRoomWork.mockImplementation(async () => savedWork({ contentHash: 'hash', soundtrack: structuredClone(stored) }));
+  await openSoundtrack(undefined, '/film/example/shot/pier');
+  const view = openSources(name);
   // A source reads its account or model list when it opens.
   await act(async () => { fireEvent.change(view.getByLabelText('Source'), { target: { value: source } }); });
   return view;
@@ -77,7 +75,7 @@ describe('ElevenLabs', () => {
     expect(readFilmLineWithElevenLabs).toHaveBeenCalledExactlyOnceWith('example', { text: 'My return.', voiceId: 'v1', modelId: 'new' }, { silent: true });
     const take = { filename: 'read.mp3', label: 'My return.', origin: 'generated', durationSec: 1.75, generation: { provider: 'ElevenLabs', model: 'new · v1', input: 'My return.' } };
     pending.resolve(take);
-    fireEvent.click(await view.findByRole('button', { name: 'Use this take' }));
+    fireEvent.click(await waitFor(() => takeUseButton(view)));
     const { filename, label, origin, durationSec, ...place } = scratch;
     await waitFor(() => expect(stored.tracks).toEqual([{ ...place, ...take, takes: [{ filename, label, origin, durationSec }] }]));
   });
@@ -110,11 +108,11 @@ describe('Runway Creative', () => {
     expect(within(destination).queryByRole('option', { name: /Score/ })).toBeNull();
     expect(panel.getByText('This take plays for 2 s; the current one plays for 3 s.')).toBeInTheDocument();
     fireEvent.click(panel.getByRole('button', { name: 'Audition with picture and mix' }));
-    expect(document.querySelector('audio[data-soundtrack="line-1"]')).toHaveAttribute('src', '/data/music/runway.wav');
+    expect(soundtrackAudio('line-1')).toHaveAttribute('src', '/data/music/runway.wav');
     actOnFilmAudioCue.mockReturnValue(new Promise(() => {}));
-    fireEvent.click(panel.getByRole('button', { name: 'Keep as alternative' }));
+    fireEvent.click(keepAlternativeButton(panel));
     expect(actOnFilmAudioCue).toHaveBeenCalledWith('example', 'one', expect.objectContaining({ action: 'attach', trackKey: 'line-1', keep: true }), expect.anything());
-    expect(document.querySelector('audio[data-soundtrack="line-1"]')).toHaveAttribute('src', '/data/music/scratch.wav');
+    expect(soundtrackAudio('line-1')).toHaveAttribute('src', '/data/music/scratch.wav');
   });
 });
 
@@ -145,8 +143,8 @@ describe('music models', () => {
     getTrack.mockResolvedValue({ id: 'track-1', title: 'Strings', audioFilename: 'strings.wav', durationSec: 8 });
     api.progress = { status: 'completed', trackId: 'track-1' };
     // Any edit re-renders the form, as the job's own socket event would.
-    await act(async () => { fireEvent.click(screen.getByRole('checkbox', { name: 'Mute Score' })); });
-    fireEvent.click(await view.findByRole('button', { name: 'Keep as alternative' }));
+    await act(async () => { fireEvent.click(muteScore()); });
+    fireEvent.click(await waitFor(() => keepAlternativeButton(view)));
     await waitFor(() => expect(stored.tracks[0]).toMatchObject({ filename: 'score.wav', takes: [{ filename: 'strings.wav', durationSec: 8,
       generation: { provider: 'Gemini app', model: 'standard', input: 'Low strings. No vocals.' } }] }));
   });
@@ -172,6 +170,17 @@ it('brings a finished Suno song back as a take from a result or a link, and neve
   act(() => api.suno.onUseSong(url));
   expect(importTrackFromSuno).toHaveBeenCalledExactlyOnceWith(url, { silent: true });
   act(() => api.slot.onComplete({ track: { title: 'Brass', audioFilename: 'brass.mp3', durationSec: 8, prompt: 'Slow brass' } }, url));
-  fireEvent.click(await view.findByRole('button', { name: 'Use this take' }));
+  fireEvent.click(await waitFor(() => takeUseButton(view)));
   await waitFor(() => expect(stored.tracks[0]).toMatchObject({ filename: 'brass.mp3', offsetSec: 1, gain: 0.8, generation: { provider: 'Suno', input: 'Slow brass' }, takes: [{ filename: 'score.wav' }] }));
+});
+
+it('keeps the reason of a failed Suno import on the cue and takes the downloaded file there', async () => {
+  const view = await openChooser([score], 'Score', 'suno');
+  expect(view.queryByText('Upload the song file')).toBeNull();
+  act(() => { api.slot.onErrorFrame({ type: 'error', error: 'The song was not imported: the WAV did not arrive from Suno.' }); });
+  expect(errorAlert(view)).toHaveTextContent('the WAV did not arrive from Suno');
+  uploadMusicLibraryFile.mockResolvedValueOnce({ filename: 'brass.wav' });
+  fireEvent.change(view.getByLabelText('Upload the song file'), { target: { files: [new File(['audio'], 'Brass.wav', { type: 'audio/wav' })] } });
+  expect(await view.findByRole('button', { name: 'Use this take' })).toBeInTheDocument();
+  expect(view.queryByRole('alert')).toBeNull();
 });

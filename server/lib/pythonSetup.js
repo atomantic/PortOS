@@ -8,13 +8,13 @@
 
 import { execFile, spawn } from './childProcess.js';
 import { existsSync, readdirSync } from 'node:fs';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { arch, homedir, platform, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { PATHS } from './fileUtils.js';
 import { isAppleSilicon } from './platform.js';
-import { LOCK_PROFILES, lockEntryText, lockProfileUnsupportedReason, planLockedRepair } from './pythonLockProfiles.js';
+import { canonicalPackageName, LOCK_PROFILES, lockEntryText, lockProfileUnsupportedReason, planLockedRepair } from './pythonLockProfiles.js';
 import { ensurePrivateUv } from './privateUv.js';
 import { safeChildProcessOptions, whichFirst, whichFirstSync, withoutServerSecretsEnv } from './processEnv.js';
 import { createLineReader } from './streamLines.js';
@@ -49,7 +49,13 @@ export const REQUIRED_PACKAGES = IS_DARWIN
 // `generate_av` CLI the LTX renderer shells into. We want the wrong package
 // to FAIL the check so the UI's "Install missing" button reappears and the
 // `installPackages` pre-uninstall path (MFLUX_VIDEO_PRE_UNINSTALL) can swap it out.
-const IMPORT_PROBE_PATHS = IS_DARWIN ? { mlx_video: 'mlx_video.generate_av' } : {};
+// `mflux` alone still imports when a partial upgrade lost the folder its
+// `mflux-generate` command loads from, and every render then fails; the deeper
+// module is as cheap to import and does not load MLX.
+const IMPORT_PROBE_PATHS = {
+  ...(IS_DARWIN ? { mlx_video: 'mlx_video.generate_av' } : {}),
+  ...(IS_WIN ? {} : { mflux: 'mflux.models.flux.cli' }),
+};
 const importProbePathFor = (importName) => IMPORT_PROBE_PATHS[importName] || importName;
 
 // The PyPI package literally named `mlx_video` is unrelated (a video
@@ -423,8 +429,12 @@ async function probeFlux2Venv(pipelineClass) {
       .catch(() => false)
     : false;
 }
+// What FLUX.2 reference-image editing needs (scripts/ml/flux2_macos.py). A venv
+// without it still renders single images.
+export const FLUX2_KV_PIPELINE_CLASS = 'Flux2KleinKVPipeline';
+
 // Pipeline classes the installer's verify stage guarantees. Membership rule:
-// the base FLUX.2 pipeline, plus the NEWEST diffusers pipeline PortOS ships a
+// the base and reference-editing FLUX.2 pipelines, plus the NEWEST diffusers pipeline PortOS ships a
 // model for — together they date the venv's diffusers snapshot, which is the
 // only thing the verify stage can assert without a model download. Per-model
 // classes are not listed here; the gate takes the selected model's own
@@ -436,7 +446,7 @@ async function probeFlux2Venv(pipelineClass) {
 // newer pipeline landed report "already installed" while the per-model verdict
 // (which probes that model's own `pipelineClass`) said unavailable — the user
 // saw an Install button that answered "nothing to do".
-const FLUX2_VERIFY_PIPELINE_CLASSES = Object.freeze(['Flux2KleinPipeline', 'QwenImage21Pipeline']);
+const FLUX2_VERIFY_PIPELINE_CLASSES = Object.freeze(['Flux2KleinPipeline', FLUX2_KV_PIPELINE_CLASS, 'QwenImage21Pipeline']);
 
 // Whether re-running the installer would be a no-op: every class the verify
 // stage checks imports, plus the one the caller's selected model needs.
@@ -720,7 +730,14 @@ export async function isMuscriptorRuntimeReady() {
   if (cachedMuscriptorReady) return true;
   const py = resolveMuscriptorPython();
   if (!py) return false;
-  const ok = await execFileAsync(py, ['-c', 'from muscriptor import TranscriptionModel'], safePythonChildOptions({ timeout: 30_000 }))
+  // A venv left on an older pin imports fine but the sidecar refuses it, so
+  // readiness must fail here for the installer to be offered. Same pin file as
+  // `_check_runtime_version` in scripts/ml/transcribe_muscriptor.py.
+  const profile = process.platform === 'darwin' ? 'mlx' : 'cuda';
+  const pins = await readFile(join(PATHS.root, 'scripts', 'ml', 'requirements', `requirements-muscriptor-${profile}.txt`), 'utf8');
+  const pin = pins.match(/^muscriptor==(\S+)/m)?.[1];
+  const probe = 'import sys; from importlib.metadata import version; from muscriptor import TranscriptionModel; sys.exit(version("muscriptor") != sys.argv[1])';
+  const ok = await execFileAsync(py, ['-c', probe, pin], safePythonChildOptions({ timeout: 30_000 }))
     .then(() => true)
     .catch(() => false);
   cachedMuscriptorReady = ok;
@@ -969,7 +986,8 @@ export function installLockedRuntime(pythonPath, profileId, onLog, { preferUv = 
 // hash-pinned lock owning every requested package; anything else is reported as
 // an unresolved profile instead of resolving a fresh dependency graph.
 export function installPackages(pythonPath, importNames, onLog, { preferUv = false, appleSilicon = hostIsAppleSilicon() } = {}) {
-  const plan = planLockedRepair(importNames.map(pipNameFor), { appleSilicon });
+  const pipNames = importNames.map(pipNameFor);
+  const plan = planLockedRepair(pipNames, { appleSilicon });
   if (!plan.profile) {
     const detail = plan.unresolved.map(({ name, reason }) => `${name} (${reason})`).join(', ');
     return refuseInstall(onLog,
@@ -977,6 +995,13 @@ export function installPackages(pythonPath, importNames, onLog, { preferUv = fal
       { unresolved: plan.unresolved });
   }
   const conflicts = plan.profile.id === 'mflux-video' ? MFLUX_VIDEO_PRE_UNINSTALL : [];
+  // Packages that can be recorded at the locked version while files are missing,
+  // which the lock install would skip. Force-reinstall only those entries first.
+  const incomplete = [
+    // The wrong namesake shares module files with the real package, so removing it can break the real one.
+    ...(conflicts.length ? [MLX_VIDEO_DISTRIBUTION] : []),
+    ...(pipNames.some((name) => canonicalPackageName(name) === 'mflux') ? ['mflux'] : []),
+  ];
   return launchInstall(pythonPath, onLog, { preferUv }, async (ctx) => {
     // --user matches the setup script's shared layout; a venv or uv target rejects it.
     const user = !ctx.usingUv && !await pythonIsVenv(pythonPath);
@@ -987,11 +1012,10 @@ export function installPackages(pythonPath, importNames, onLog, { preferUv = fal
       // message that's noise, not an error.
       await ctx.runPip(['uninstall', '--yes', ...conflicts]);
       if (ctx.isKilled()) return { ok: false, code: -1 };
-      // The wrong namesake shares module files with the real package, so removing
-      // it can leave the real one "installed" but broken, and the lock install
-      // would then skip it. Force-reinstall only that entry (--no-deps) first.
-      const selfCode = await reinstallLockEntry(ctx, plan.profile, MLX_VIDEO_DISTRIBUTION, onLog, { user });
-      if (selfCode !== 0) return ctx.isKilled() ? { ok: false, code: -1 } : { ok: false, code: selfCode };
+    }
+    for (const name of incomplete) {
+      const code = await reinstallLockEntry(ctx, plan.profile, name, onLog, { user });
+      if (code !== 0) return { ok: false, code: ctx.isKilled() ? -1 : code };
     }
     return runLockInstall(ctx, plan.profile, onLog, { user });
   });

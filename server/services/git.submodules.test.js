@@ -32,7 +32,7 @@ const refused = (stderr) => ({ stdout: '', stderr, exitCode: 128 });
 function scriptGit({ defaultBranch = 'main', currentBranch = defaultBranch, stagedPointer = true } = {}) {
   execGit.mockImplementation(async (args) => {
     const [a, b] = args;
-    if (a === 'submodule' && b === 'status') return ok(' 1111111222222233333334444444555555566 lib/dep (heads/main)\n');
+    if (a === 'submodule' && b === 'status') return ok(`${stagedPointer ? '+' : ' '}1111111222222233333334444444555555566 lib/dep (heads/main)\n`);
     if (a === 'submodule' && b === 'update') return ok('');
     if (a === 'symbolic-ref') return ok(`origin/${defaultBranch}\n`);
     if (a === 'rev-parse' && b === '--verify') return ok('ref\n');
@@ -60,7 +60,7 @@ describe('updateSubmodule', () => {
 
     const result = await updateSubmodule(SUB, { repoPath: REPO });
 
-    expect(result).toEqual({ newCommit: '1111111', committed: false });
+    expect(result).toEqual({ newCommit: '1111111', committed: false, outOfSync: true });
     expect(callsFor('commit')).toHaveLength(0);
     // Every command ran against the caller's repo, not the PortOS checkout.
     for (const [, cwd] of execGit.mock.calls) expect(cwd).toBe(REPO);
@@ -75,6 +75,7 @@ describe('updateSubmodule', () => {
     expect(result).toMatchObject({
       newCommit: '1111111',
       committed: true,
+      outOfSync: false,
       commitSha: 'abc1234',
       defaultBranch: 'main',
       currentBranch: 'main'
@@ -93,6 +94,7 @@ describe('updateSubmodule', () => {
 
     expect(result).toMatchObject({
       committed: false,
+      outOfSync: true,
       commitSkipped: 'not-on-default-branch',
       defaultBranch: 'main',
       currentBranch: 'feature/wip'
@@ -107,7 +109,7 @@ describe('updateSubmodule', () => {
 
     const result = await updateSubmodule(SUB, { repoPath: REPO, commit: true });
 
-    expect(result).toMatchObject({ committed: false, commitSkipped: 'no-changes' });
+    expect(result).toMatchObject({ committed: false, outOfSync: false, commitSkipped: 'no-changes' });
     expect(callsFor('commit')).toHaveLength(0);
   });
 
@@ -128,7 +130,7 @@ describe('updateSubmodule', () => {
 
     const result = await updateSubmodule(SUB, { repoPath: REPO });
 
-    expect(result).toEqual({ newCommit: '1111111', committed: false });
+    expect(result).toEqual({ newCommit: '1111111', committed: false, outOfSync: true });
     expect(clearStaleGitLock).toHaveBeenCalledWith(lockError.message);
     expect(callsFor('submodule').filter(([args]) => args[1] === 'update')).toHaveLength(2);
   });

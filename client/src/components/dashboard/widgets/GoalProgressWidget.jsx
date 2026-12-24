@@ -129,7 +129,7 @@ const GoalProgressWidget = memo(function GoalProgressWidget() {
                   </div>
                   <div className="flex items-center gap-2 shrink-0 ml-2">
                     {goal.isStalled && (
-                      <AlertTriangle size={12} className="text-port-warning" title={`No progress in ${goal.daysSinceUpdate}d`} />
+                      <AlertTriangle size={12} className="text-port-warning" title={`No update in ${goal.daysSinceUpdate}d`} />
                     )}
                     <span className="text-xs text-gray-600">{HORIZON_LABELS[goal.horizon] || goal.horizon}</span>
                     <span className="text-xs font-medium text-gray-400">{goal.progress || 0}%</span>
@@ -169,7 +169,7 @@ const GoalProgressWidget = memo(function GoalProgressWidget() {
         <div className="mt-4 pt-3 border-t border-port-border">
           <div className="flex items-center gap-1.5 text-xs text-port-warning">
             <AlertTriangle size={12} />
-            <span>{stalledCount} goal{stalledCount !== 1 ? 's' : ''} stalled ({STALL_DAYS}+ days idle)</span>
+            <span>{stalledCount} goal{stalledCount !== 1 ? 's' : ''} stalled ({STALL_DAYS}+ days without an update)</span>
           </div>
         </div>
       )}

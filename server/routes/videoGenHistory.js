@@ -17,6 +17,9 @@ import { compareLook } from '../services/film/lookCompare.js';
 import { lookCompareBodySchema } from '../lib/film/lookCompare/lookCompareValidation.js';
 import { cleanupMultipartTemp } from '../services/videoGen/prepareParams.js';
 import { saveUploadedGalleryVideo, saveUploadedGalleryVideoFile } from '../services/videoUpload.js';
+import { originFields } from '../services/mediaPlacement/originFields.js';
+import { placeUpload } from '../services/mediaPlacement/placeUpload.js';
+import { mediaUploadFieldsSchema } from '../lib/mediaUploadValidation.js';
 import { deleteMediaAnywhere, cancelPendingDelete } from '../services/mediaRemoteDelete.js';
 import { assertMediaDeletable } from '../services/mediaUsage.js';
 import { hostedProviderParamSchema, mediaDeleteQuerySchema } from '../lib/mediaGenerationValidation.js';
@@ -26,6 +29,11 @@ import videoGenGif from './videoGenGif.js';
 
 const router = Router();
 router.use('/', videoGenGif);
+
+const placeUploadedVideo = (entry, target, originalName) => placeUpload(entry, target, {
+  kind: 'video', assetId: entry.id, filename: entry.filename, originalName,
+  prompt: entry.prompt, model: entry.modelId, provider: entry.provider,
+});
 
 router.get('/history', asyncHandler(async (req, res) => {
   // No query keeps the legacy full array; see historyList.js for the opt-in form.
@@ -59,15 +67,18 @@ router.get('/history/:id', createVideoHistoryItemRead(getHistoryItem));
 router.post('/upload', optionalUpload('file'), asyncHandler(async (req, res) => {
   if (req.file) {
     try {
-      return res.json(await saveUploadedGalleryVideoFile(req.file.path, req.file.originalname));
+      const { origin, target } = validateRequest(mediaUploadFieldsSchema, req.body ?? {});
+      const entry = await saveUploadedGalleryVideoFile(req.file.path, req.file.originalname, { generation: originFields(origin) });
+      return res.json(await placeUploadedVideo(entry, target, req.file.originalname));
     } finally {
       await cleanupMultipartTemp(req.files);
     }
   }
   const parsed = uploadVideoSchema.safeParse(req.body || {});
   if (!parsed.success) failValidation(parsed);
-  const { data, filename } = parsed.data;
-  res.json(await saveUploadedGalleryVideo(data, filename));
+  const { data, filename, origin, target } = parsed.data;
+  const entry = await saveUploadedGalleryVideo(data, filename, originFields(origin));
+  res.json(await placeUploadedVideo(entry, target, filename));
 }));
 
 // Deletes on the machine that owns the row (services/mediaRemoteDelete.js):

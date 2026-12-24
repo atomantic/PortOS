@@ -17,6 +17,7 @@ import {
   revokeAllAgentSessions,
 } from '../../services/apiAuth.js';
 import { formatDateShort, formatDateTime } from '../../lib/formatters';
+import useSwapFocus from '../../hooks/useSwapFocus.js';
 
 const COLLAPSED_SESSION_COUNT = 5;
 
@@ -45,11 +46,13 @@ export function SecurityTab() {
   const [confirmPassword, setConfirmPassword] = useState('');
   const [saving, setSaving] = useState(false);
   const [showDisable, setShowDisable] = useState(false);
+  const disableRef = useSwapFocus(showDisable);
   const [disablePassword, setDisablePassword] = useState('');
   const [disabling, setDisabling] = useState(false);
   const statusRequestRef = useRef(0);
   const [revokingId, setRevokingId] = useState(null);
   const [confirmRevokeAll, setConfirmRevokeAll] = useState(false);
+  const revokeAllRef = useSwapFocus(confirmRevokeAll);
   const [revokingAll, setRevokingAll] = useState(false);
   const [showAllSessions, setShowAllSessions] = useState(false);
   // Sessions only exist while auth is on (agentApiAuth only mints a token when
@@ -276,6 +279,7 @@ export function SecurityTab() {
           </p>
           {!showDisable ? (
             <button
+              ref={disableRef}
               type="button"
               onClick={() => setShowDisable(true)}
               className="bg-port-bg border border-port-border text-port-error px-3 py-2 rounded hover:border-port-error"
@@ -286,6 +290,7 @@ export function SecurityTab() {
             <div className="space-y-3">
               <FormField label="Enter current password to confirm" labelClassName="block text-sm text-gray-300 mb-1">
                 <input
+                  ref={disableRef}
                   id="security-disable"
                   type="password"
                   autoComplete="current-password"
@@ -344,6 +349,7 @@ export function SecurityTab() {
                   {revokingAll ? 'Revoking…' : 'Confirm revoke all'}
                 </button>
                 <button
+                  ref={revokeAllRef}
                   type="button"
                   onClick={() => setConfirmRevokeAll(false)}
                   disabled={revokingAll}
@@ -354,6 +360,7 @@ export function SecurityTab() {
               </div>
             ) : (
               <button
+                ref={revokeAllRef}
                 type="button"
                 onClick={() => setConfirmRevokeAll(true)}
                 className="min-h-9 pointer-coarse:min-h-11 text-sm bg-port-bg border border-port-border text-port-error px-3 py-1.5 rounded hover:border-port-error"

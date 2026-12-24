@@ -8,7 +8,7 @@ import { buildReleasePrompt } from './releasePrompt';
 // Dev-branch commits not yet on the base branch, and the confirm that queues a
 // CoS agent to open, review and merge the release PR. Renders nothing until
 // the dev branch is ahead.
-export default function ReleaseStatusPanel({ appName, repoPath, gitInfo, branchComparison }) {
+export default function ReleaseStatusPanel({ appId, appName, repoPath, gitInfo, branchComparison }) {
   const [releasing, setReleasing] = useState(false);
   const [showReleaseConfirm, setShowReleaseConfirm] = useState(false);
 
@@ -24,11 +24,14 @@ export default function ReleaseStatusPanel({ appName, repoPath, gitInfo, branchC
       devBranch: gitInfo?.devBranch || 'dev',
       hasChangelog: gitInfo?.hasChangelog || false
     });
+    // The release works on the app's own development branch and opens its own PR.
     const result = await addCosTask({
-      description: prompt,
-      context: `Release PR for ${appName}`,
+      app: appId,
+      description: `Release PR for ${appName}`,
+      prompt,
       priority: 'high',
-      autoApprove: true
+      useWorktree: false,
+      openPR: false,
     }).catch(() => null);
     setReleasing(false);
     if (result) {

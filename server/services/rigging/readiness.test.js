@@ -1,7 +1,6 @@
 import { afterEach, describe, expect, it, beforeEach, vi } from 'vitest';
 import { RIGGING_UNAVAILABLE_REASONS, RIGGING_REASON_FALLBACK, riggingReasonLabel } from '../../lib/riggingReasons.js';
 import {
-  RIGGING_INSTALL_COMMAND,
   RIGGING_MODULE_REQUIREMENT,
   RIGGING_RUNTIME,
   resolveRiggingPython,
@@ -60,7 +59,7 @@ describe('describeRiggingReadiness', () => {
       module: RIGGING_RUNTIME.module,
       moduleVersion: '4.2.0',
       modulePin: RIGGING_MODULE_REQUIREMENT,
-      installCommand: null,
+      installable: false,
     });
   });
 
@@ -76,24 +75,24 @@ describe('describeRiggingReadiness', () => {
     expect(result.moduleVersion).toBeNull();
     expect(result.interpreter).toBe(FAKE_PYTHON);
     expect(result.detail).toContain('bad magic number');
-    expect(result.installCommand).toBe(RIGGING_INSTALL_COMMAND);
+    expect(result.installable).toBe(true);
   });
 
-  it('says why an unsupported host is unsupported, and offers no command that cannot work', () => {
+  it('says why an unsupported host is unsupported, and offers no install that cannot work', () => {
     const result = describeRiggingReadiness({
       supportedPlatform: false, platform: 'win32', python: null, probe: null,
     });
-    expect(result).toMatchObject({ ready: false, reason: 'unsupported-platform', installCommand: null });
+    expect(result).toMatchObject({ ready: false, reason: 'unsupported-platform', installable: false });
     expect(result.detail).toContain('win32');
     expect(result.detail).toMatch(/Apple Silicon/);
   });
 
-  it('points an uninstalled host at the pinned install command', () => {
+  it('offers the PortOS install to an uninstalled host', () => {
     const result = describeRiggingReadiness({
       supportedPlatform: true, platform: 'linux', python: null, probe: null,
     });
     expect(result).toMatchObject({ reason: 'runtime-not-installed', interpreter: null, moduleVersion: null });
-    expect(result.installCommand).toBe(RIGGING_INSTALL_COMMAND);
+    expect(result.installable).toBe(true);
   });
 
   it('says the state is unknown — not absent — when the probe could not run', () => {

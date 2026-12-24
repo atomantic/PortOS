@@ -5,7 +5,7 @@ import { createDockPane } from '../../lib/dockLayout.js';
 
 const toastError = vi.hoisted(() => vi.fn());
 
-vi.mock('../../hooks/useSocketResource', () => ({ useSocketResource: () => ({ data: null }) }));
+vi.mock('../../hooks/useSocketResource', () => ({ useSocketResource: () => ({ data: null, refetch: () => {} }) }));
 vi.mock('../ui/Toast', () => ({ default: { error: toastError, success: vi.fn() } }));
 vi.mock('../ui/dock/DockWorkspace.jsx', () => ({
   default: ({ panels, layout }) => <div>{panels.find((panel) => panel.id === (layout?.activeTab ?? 'shots')).content}</div>,
@@ -81,5 +81,48 @@ describe('Film Add shot and Split reuse no removed shot id (#24981)', () => {
     expect(screen.getByText('Settings kept for 1 removed shot.')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Remove them' }));
     expect(pruneShots).toHaveBeenCalledWith(['shot-1', 'shot-2']);
+  });
+});
+
+const openShotMenu = () => fireEvent.click(screen.getByRole('button', { name: 'More shot actions' }));
+
+describe('Film Merge shot', () => {
+  beforeEach(() => toastError.mockClear());
+
+  it('folds the next shot into the open one, its takes kept as alternates, as one undoable script edit', () => {
+    const { onReplaceBody } = mount('INT. LAB\n\n[[SHOT a 4s]]\n[[TAKE a.png]]\nOne.\n\n[[SHOT b 6s]]\n[[TAKE b.mp4]]\nTwo.');
+    openShotMenu();
+    expect(screen.getByRole('menuitem', { name: 'Merge with previous' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Merge with next' }));
+    expect(onReplaceBody).toHaveBeenCalledWith('INT. LAB\n\n[[SHOT a 10s]]\n[[TAKE a.png]]\n[[TAKE b.mp4]]\nOne.\n\nTwo.', 'Merge with next shot');
+  });
+
+  it('extends the open shot back over the previous one', () => {
+    const { onReplaceBody } = mount(body, { shotId: 'b' });
+    openShotMenu();
+    expect(screen.getByRole('menuitem', { name: 'Merge with next' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Merge with previous' }));
+    expect(onReplaceBody).toHaveBeenCalledWith('INT. LAB\n\n[[SHOT b 10s]]\n[[TAKE a.png]]\nOne.\n\nTwo.', 'Merge with previous shot');
+  });
+
+  it('is withheld while the script is disabled', () => {
+    mount(body, { disabled: true });
+    expect(screen.queryByRole('button', { name: 'More shot actions' })).toBeNull();
+  });
+});
+
+describe('Film Remove shot', () => {
+  it('deletes the open shot as one undoable script edit and opens the shot that took its place', () => {
+    const { onReplaceBody, onView } = mount(body);
+    openShotMenu();
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Remove shot' }));
+    expect(onReplaceBody).toHaveBeenCalledWith('INT. LAB\n\n[[SHOT b 6s]]\nTwo.', 'Remove shot');
+    expect(onView).toHaveBeenCalledWith('b', expect.anything());
+  });
+
+  it('is disabled for the only shot', () => {
+    mount('INT. LAB\n\n[[SHOT a 4s]]\nOne.');
+    openShotMenu();
+    expect(screen.getByRole('menuitem', { name: 'Remove shot' })).toBeDisabled();
   });
 });

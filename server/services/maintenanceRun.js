@@ -18,7 +18,7 @@
  * holds, and a second run is just a second record.
  *
  * What it shares with a burn is the INVOCATION: every step is dispatched through
- * `quotaBurnInvoke.invokeQuotaBurnStep`. Manual runs bypass schedule switches;
+ * `scheduledStepInvoke.invokeScheduledStep`. Manual runs bypass schedule switches;
  * master Improve, target scope and duplicate-request guards still apply, each
  * handler is pinned to the provider the user named, and the task carries the
  * provenance that makes it cooldown-exempt. When that provider belongs to a
@@ -58,14 +58,14 @@ import { createFileWriteQueue } from '../lib/fileWriteQueue.js';
 import { createKeyCachedQueue } from '../lib/createKeyCachedQueue.js';
 import { buildMaintenanceSteps, MAINTENANCE_TASK_ORDER } from '../lib/maintenanceSequence.js';
 import { familyForProvider } from '../lib/provider/providerFamilies.js';
-import { quotaBurnProvenance } from '../lib/quota/quotaBurnOrigin.js';
-import { QUOTA_BURN_UNAVAILABLE } from '../lib/quota/quotaBurnTaskRef.js';
+import { stepProvenance } from '../lib/scheduledStepOrigin.js';
+import { STEP_UNAVAILABLE } from '../lib/onDemandEligibility.js';
 import { pluralize } from '../lib/textUtils.js';
 import { isQueuedContinuation } from '../lib/agent/agentOutcome.js';
 import { cosEvents } from './cos/cosEvents.js';
 import { getOnDemandHandoffs } from './onDemandHandoff.js';
-import { getQuotaBurnTaskCatalog, invokeQuotaBurnStep } from './quotaBurnInvoke.js';
-import { ACTIVE_TASK_STATUSES, probeSequenceDrain, sequenceStepShapeReason } from './quotaBurnSequence.js';
+import { getScheduledStepCatalog, invokeScheduledStep } from './scheduledStepInvoke.js';
+import { ACTIVE_TASK_STATUSES, probeSequenceDrain, sequenceStepShapeReason } from './scheduledStepDrain.js';
 
 const runsFile = () => join(PATHS.cos, 'maintenance-runs.json');
 
@@ -93,25 +93,25 @@ const activeRunError = (appId, runId) => new ServerError(`a maintenance run is a
  */
 const manualBurnFamily = (familyId) => (familyId ? { id: familyId } : { id: null, unfamilied: true });
 
-/** One wording for the refusal, whichever of the three gates raised it. */
+/** One wording for the refusal, whichever gate raised it. */
 const unavailableProvider = (providerId) => `provider "${providerId}" is not an enabled CLI/TUI provider`;
 
 /**
- * A run/step's own family, read by PRESENCE rather than truthiness.
+ * The family a step spends: the claim handler's for a drain, the run's for an audit.
+ * A run stored by an older version can hold a step edited onto another provider,
+ * with that provider's `familyId` on the step.
  *
- * `null` means "this one is pinned outside every family"; only an ABSENT key
- * means "nothing recorded here, inherit". Collapsing the two with `||` would
- * make a step edited onto a family-less provider silently inherit the run's real
- * family — and then be refused for not belonging to it.
+ * Both keys are read by PRESENCE rather than truthiness. `null` means "outside every
+ * family"; only an ABSENT key inherits. Collapsing the two with `||` would dispatch
+ * the step under the run's real family and then refuse it for not belonging to it.
  */
-const inherited = (record, key, fallback) => (record && Object.hasOwn(record, key) ? record[key] : fallback);
+const inherited = (record, key, fallback) => (Object.hasOwn(record, key) ? record[key] : fallback);
 const stepBurnFamily = (step, run) => manualBurnFamily(inherited(step, 'familyId',
   step.drain ? inherited(run, 'claimFamilyId', run.familyId) : run.familyId));
 
 const writeQueue = createFileWriteQueue();
-export const withLiveRestore = (restore) => writeQueue(() => restore());
-// One operation at a time PER RUN — evaluations, the completion ledger, stop
-// and resume all queue here. A completion and the interval can land together,
+// One operation at a time PER RUN — evaluations, the completion ledger and
+// stop all queue here. A completion and the interval can land together,
 // and two concurrent walks of one ladder would dispatch its next step twice; a
 // Stop landing mid-walk must take effect before the walk's next dispatch.
 const perRun = createKeyCachedQueue();
@@ -194,7 +194,7 @@ export async function startMaintenanceRun({ appId, providerId, model = null, eff
   const familyId = familyForProvider(provider);
   const pinned = await resolveBurnProvider({ job: { providerId }, family: manualBurnFamily(familyId) });
   if (!pinned) throw new ServerError(unavailableProvider(providerId), { status: 400, code: 'MAINTENANCE_RUN_PROVIDER_UNAVAILABLE' });
-  // Deep launches never drain unrelated work, and a checkpoint requires explicit resume.
+  // Deep launches never drain unrelated work.
   if (auditDepth === 'deep') taskTypes = taskTypes || [...MAINTENANCE_TASK_ORDER];
   // File-only runs never validate or retain a hidden claim selection.
   const effectiveClaimHandler = !taskTypes && (mode === 'fix' || claimBetweenAudits) ? claimHandler : null;
@@ -241,7 +241,7 @@ const evaluateOrHold = (id) => evaluateMaintenanceRun(id).catch(async (err) => {
 /**
  * Stop dispatching. A task already queued or running is NOT recalled — the
  * daemon owns it — so the run's last step may still finish; it just advances
- * nothing afterwards. `resume` picks the ladder up from its completion ledger.
+ * nothing afterwards. A stopped run stays stopped; going on means a new run.
  */
 export function stopMaintenanceRun(id) {
   return perRun(id, async () => {
@@ -265,36 +265,11 @@ export function setMaintenanceRunArchived(id, { appId, archived }) {
       const queued = (await getOnDemandRequests()).some(request => request?.burn?.maintenanceRunId === id);
       const preparing = Object.values(await getOnDemandHandoffs()).some(claim => claim.request.burn?.maintenanceRunId === id && claim.status === 'preparing');
       const { user, cos } = await getAllTasks();
-      const outstanding = [...(user?.tasks || []), ...(cos?.tasks || [])].some(task => quotaBurnProvenance(task.metadata).maintenanceRunId === id && ACTIVE_TASK_STATUSES.has(task.status));
+      const outstanding = [...(user?.tasks || []), ...(cos?.tasks || [])].some(task => stepProvenance(task.metadata).maintenanceRunId === id && ACTIVE_TASK_STATUSES.has(task.status));
       if (queued || preparing || outstanding) throw new ServerError('Wait for this run’s outstanding work to finish before archiving', { status: 409, code: 'MAINTENANCE_RUN_ACTIVE' });
     }
     if (Boolean(run.archivedAt) === archived) return run;
     return patchRun(id, { archivedAt: archived ? new Date().toISOString() : null, historyRetained: true }, { historyOnly: true });
-  });
-}
-
-/** Editing shares the dispatch queue: a stale browser cannot change a started step. */
-export function updateMaintenanceStep(id, stepId, { providerId, model, effort = null, executionOptions }) {
-  return perRun(id, async () => {
-    const run = await getMaintenanceRun(id);
-    const step = run?.steps.find(entry => entry.id === stepId);
-    if (!step) return null;
-    if (run.status !== MAINTENANCE_RUN_STATUS.RUNNING || run.completed?.[stepId] || step.startedAt || run.active?.stepId === stepId) {
-      throw new ServerError('Only pending stages in a running maintenance run can be edited', { status: 409, code: 'MAINTENANCE_STEP_STARTED' });
-    }
-    const [{ getProviderById }, { resolveBurnProvider }] = await Promise.all([
-      import('./provider/providers.js'), import('./scheduledHandlers/providerPick.js'),
-    ]);
-    const familyId = familyForProvider(await getProviderById(providerId));
-    const provider = await resolveBurnProvider({ job: { providerId }, family: manualBurnFamily(familyId) });
-    if (!provider) throw new ServerError(unavailableProvider(providerId), { status: 400, code: 'MAINTENANCE_RUN_PROVIDER_UNAVAILABLE' });
-    // `familyId` is written even when null (`familyForProvider` returns string
-    // or null, never undefined) — the step is now pinned OUTSIDE every family,
-    // and `stepBurnFamily` reads a present-but-null key as that decision rather
-    // than as "nothing recorded here, inherit the run's family".
-    return patchRun(id, { steps: run.steps.map(entry => entry.id === stepId
-      ? { ...entry, familyId, overrides: { ...entry.overrides, providerId, model, effort, ...(executionOptions !== undefined ? { executionOptions } : entry.overrides.executionOptions !== undefined ? { executionOptions: {} } : {}) } }
-      : entry) });
   });
 }
 
@@ -304,28 +279,6 @@ function latestRunHandoff(run, handoffs) {
   if (run.active?.requestId) return handoffs[run.active.requestId] ?? null;
   return Object.values(handoffs).filter(claim => claim.request.burn?.maintenanceRunId === run.id)
     .sort((a, b) => b.claimedAt.localeCompare(a.claimedAt))[0] ?? null;
-}
-
-export async function resumeMaintenanceRun(id) {
-  const resumed = await perRun(id, async () => {
-    const run = await getMaintenanceRun(id);
-    if (run?.archivedAt) throw new ServerError('Restore archived history before resuming', { status: 409, code: 'MAINTENANCE_RUN_ARCHIVED' });
-    if (run && isLegacyDeepAudit(run)) throw new ServerError('Historical Deep certification runs are read-only; start a new Deep audit', { status: 409, code: 'DEEP_AUDIT_HISTORICAL' });
-    if (!run || run.status === MAINTENANCE_RUN_STATUS.RUNNING) return { run, alreadyRunning: true };
-    if (!run.taskTypes) assertNoRunningRun(run.appId, await listMaintenanceRuns());
-    console.log(`🧹 Maintenance run ${id} resumed`);
-    const prior = latestRunHandoff(run, await getOnDemandHandoffs());
-    const acknowledgedRequestId = prior
-      ? (['refused', 'interrupted'].includes(prior.status) ? prior.request.id : run.acknowledgedRequestId ?? null)
-      : run.active?.requestId ?? run.acknowledgedRequestId ?? null;
-    return { run: await patchRun(id, {
-      status: MAINTENANCE_RUN_STATUS.RUNNING, finishedAt: null, reason: null, acknowledgedRequestId,
-    }) };
-  });
-  if (!resumed.run) return null;
-  if (resumed.alreadyRunning) return { run: resumed.run, result: { dispatched: false, reason: 'Maintenance run is already running' } };
-  const result = await evaluateOrHold(id);
-  return { run: await getMaintenanceRun(id), result };
 }
 
 /**
@@ -361,7 +314,7 @@ async function holdForOutstandingWork(id, run, ignoreTaskId) {
   const { user, cos } = await getAllTasks();
   const ownTask = [...(user?.tasks || []), ...(cos?.tasks || [])].find((task) => task.id !== ignoreTaskId
     && !(task.status === 'blocked' && run.deepCheckpointTaskIds?.includes(task.id))
-    && quotaBurnProvenance(task.metadata).maintenanceRunId === id && ACTIVE_TASK_STATUSES.has(task.status));
+    && stepProvenance(task.metadata).maintenanceRunId === id && ACTIVE_TASK_STATUSES.has(task.status));
   if (ownTask) {
     const { loadState } = await import('./cos/cosState.js');
     const state = await loadState();
@@ -374,6 +327,8 @@ async function holdForOutstandingWork(id, run, ignoreTaskId) {
   const preparing = Object.values(handoffs).find(claim => claim.request.burn?.maintenanceRunId === id && claim.status === 'preparing');
   if (preparing) return holdRun(id, run, `waiting for request preparation ${preparing.request.id}`);
   const outcome = latestRunHandoff(run, handoffs);
+  // `acknowledgedRequestId` is only in runs an older version resumed: the request whose
+  // outcome the user accepted by resuming, so it does not stop the run again.
   if (outcome && ['refused', 'interrupted'].includes(outcome.status) && run.acknowledgedRequestId !== outcome.request.id) {
     return holdRun(id, run, outcome.reason, { status: MAINTENANCE_RUN_STATUS.STOPPED, finishedAt: new Date().toISOString() });
   }
@@ -387,8 +342,6 @@ async function holdForOutstandingWork(id, run, ignoreTaskId) {
   const dismissed = await dismissedStepReason(run, outcome);
   if (dismissed) {
     console.log(`🧹 Maintenance run ${id} ${dismissed}`);
-    // `active: null` so an explicit resume re-dispatches the step instead of
-    // tripping over the same missing task again.
     return holdRun(id, run, dismissed, { status: MAINTENANCE_RUN_STATUS.STOPPED, finishedAt: new Date().toISOString(), active: null });
   }
   return null;
@@ -434,11 +387,11 @@ async function advanceCompletedOrDrainedStep(step, { completed, catalog, ignoreT
 
 /** Dispatch one applicable step, recording skips or the queued active step. */
 async function dispatchApplicableStep(id, run, step, { completed, skipped, catalog }) {
-  const result = await invokeQuotaBurnStep({ step, family: stepBurnFamily(step, run), catalog, maintenanceRunId: id });
+  const result = await invokeScheduledStep({ step, family: stepBurnFamily(step, run), catalog, maintenanceRunId: id });
   // An audit this repository cannot have findings for is COMPLETED as
   // skipped: holding on it would leave the step pending forever, since the
   // verdict will not change on the next evaluation.
-  if (result.code === QUOTA_BURN_UNAVAILABLE.NOT_APPLICABLE) {
+  if (result.code === STEP_UNAVAILABLE.NOT_APPLICABLE) {
     completed[step.id] = new Date().toISOString();
     skipped[step.id] = result.reason;
     console.log(`⏭️ Maintenance run ${id}: skipped ${step.taskRef.taskType} (${step.id}) — ${result.reason}`);
@@ -482,7 +435,7 @@ async function evaluate(id, { ignoreTaskId }) {
   const outstanding = await holdForOutstandingWork(id, run, ignoreTaskId);
   if (outstanding) return outstanding;
 
-  const catalog = await getQuotaBurnTaskCatalog({ manual: true });
+  const catalog = await getScheduledStepCatalog({ manual: true });
   const completed = { ...run.completed };
   // Persist advances already made in this pass if a later step holds, while
   // an unchanged hold costs no write or broadcast.
@@ -528,7 +481,7 @@ function onMaintenanceAgentCompleted(agent) {
         return perRun(id, async () => {
           const current = await getMaintenanceRun(id);
           const proof = deepAuditProof(agent) || { complete: false, reason: 'Deep checkpoint missing' };
-          // Duplicate events cannot stop a resumed run or regress its newer proof.
+          // Duplicate events cannot regress a newer proof.
           if (agent.id && current.deepCheckpointAgentIds?.includes(agent.id)) return { skipped: 'checkpoint already recorded' };
           return patchRun(id, { status: MAINTENANCE_RUN_STATUS.STOPPED, active: null,
             deepAudits: { ...current.deepAudits, [stepId]: proof },

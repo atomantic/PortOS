@@ -106,6 +106,19 @@ describe('music video render spend', () => {
     expect((await spend()).spend.spentUsd).toBe(0.5);
   });
 
+  it.each(['video-upscale', 'video-erase'])('charges a %s at the price of the clip it made, not at the estimate it was queued with', async (kind) => {
+    seedClip('clip-made', 0.28, 'fal:example/model');
+    await complete({
+      id: 'job-derived', kind, result: { generationId: 'job-derived', id: 'clip-made' },
+      params: { mode: 'fal', musicVideo: { projectId: project.id, sceneId: scene.sceneId }, musicVideoCostUsd: 0.5 },
+    });
+    expect((await spend()).spend.spentUsd).toBe(0.28);
+
+    const imported = await request(app).post(`/api/music-video/${project.id}/scenes/${scene.sceneId}/takes`).send({ kind: 'video', assetId: 'clip-made' });
+    expect(imported.body.take).toMatchObject({ jobId: 'job-derived', costUsd: 0.28, costModelId: 'example/model' });
+    expect((await spend()).spend.spentUsd).toBe(0.28);
+  });
+
   it('counts the Runway Creative credits of a clip once it is a take, beside the USD lanes (#25420)', async () => {
     seedClip('upload-rc', undefined, 'runway-creative:gen-4.5');
     await credits.recordRunwayCreativeSubmission({ taskId: 'task-used-1', kind: 'video', model: 'gen-4.5', credits: 40, status: 'submitted' });

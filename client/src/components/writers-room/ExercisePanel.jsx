@@ -14,6 +14,7 @@ import { countWords, pluralize } from '../../lib/textUtils';
 import { FormField } from '../ui/FormField';
 import useListResource from '../../hooks/useListResource';
 import useMounted from '../../hooks/useMounted';
+import { useSocketEvent } from '../../hooks/useSocketEvent';
 import { useSingleFlight } from '../../hooks/useSingleFlight';
 
 const DURATION_PRESETS = [
@@ -34,6 +35,8 @@ export default function ExercisePanel({ activeWork, onClose, editorDirty = false
   const mountedRef = useMounted();
   const promotingRef = useRef(false);
   const [promoting, setPromoting] = useState(false);
+  // Sprints the server adds by itself once the draft's latest text has arrived from another machine.
+  const [waiting, setWaiting] = useState([]);
   const ownerKey = `${activeWork?.id || ''}:${activeWork?.activeDraftVersionId || ''}`;
   const ownerKeyRef = useRef(ownerKey);
   ownerKeyRef.current = ownerKey;
@@ -44,7 +47,11 @@ export default function ExercisePanel({ activeWork, onClose, editorDirty = false
   const fetchHistory = useCallback(() => listWritersRoomExercises(workId, { silent: true }), [workId]);
   const {
     items: history, state: historyState, error: historyError, retry: refresh,
-  } = useListResource(fetchHistory);
+  } = useListResource(fetchHistory, { retainOnRetry: true });
+
+  useSocketEvent('writers-room:work-changed', (payload) => {
+    if (payload?.workId === workId && history.some((ex) => !ex.promotedAt && waiting.includes(ex.id))) refresh();
+  });
 
   // 1Hz tick while a session is running
   useEffect(() => {
@@ -116,6 +123,7 @@ export default function ExercisePanel({ activeWork, onClose, editorDirty = false
     promotingRef.current = true;
     setPromoting(true);
     const result = await promoteWritersRoomExercise(exercise.id, { silent: true }).catch((err) => {
+      if (err.code === 'DRAFT_TEXT_PENDING' && mountedRef.current) setWaiting((ids) => [...ids, exercise.id]);
       toast.error(`Could not add to draft: ${err.message}`);
       return null;
     });
@@ -243,6 +251,7 @@ export default function ExercisePanel({ activeWork, onClose, editorDirty = false
               <span className="text-gray-600 truncate flex-1">{ex.prompt || '(free-write)'}</span>
               <span className="text-gray-600">{Math.round((ex.durationSeconds || 0) / 60)}m</span>
               {ex.promotedAt && <span className="text-port-success">✓ in draft</span>}
+              {!ex.promotedAt && waiting.includes(ex.id) && <span className="text-port-warning" title="Added by itself when the draft’s latest text arrives">waits for text</span>}
               {ex.status === 'finished' && ex.appendedText && ex.workId === activeWork?.id && !ex.promotedAt && (
                 <button
                   onClick={() => promote(ex)}

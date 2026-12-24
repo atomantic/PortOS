@@ -12,6 +12,7 @@ const SOURCE_LABELS = {
   annotation: 'Stars, ratings and notes',
   board: 'Mood board looks and pins',
   mark: 'Music video marks and take notes',
+  film: 'Film takes rejected for their look',
   pick: 'Picks in finished videos',
   release: 'Release notes',
   sketch: 'Sketches',
@@ -52,7 +53,7 @@ export default function TasteChoices() {
   const [showAll, setShowAll] = useState(false);
   const reactions = data?.reactions || [];
   const read = (data?.sources || []).filter(({ state, count }) => state === 'ready' && count > 0);
-  const missing = (data?.sources || []).filter(({ state }) => state === 'unavailable');
+  const missing = (data?.sources || []).filter(({ state, incomplete }) => state === 'unavailable' || incomplete);
 
   return (
     <section aria-labelledby="taste-choices-heading" className="min-w-0 rounded-lg border border-port-border bg-port-card p-4 sm:p-6">

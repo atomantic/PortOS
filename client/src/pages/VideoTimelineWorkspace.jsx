@@ -1,25 +1,48 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Pause, Play, Volume2, VolumeX } from '../components/icons';
 import { BedAudio } from '../components/media/VideoTimelineLanes';
 import VideoTimelineTracks from '../components/media/VideoTimelineTracks';
 import { formatTimecode } from '../lib/formatters';
-import { assetUrl, bedAssetId, fadeMultiplier, overlayOpacityAt, segmentDuration } from '../lib/videoTimelineModel';
+import { assetUrl, bedAssetId, fadeMultiplier, overlayOpacityAt, segmentDuration, segmentStarts } from '../lib/videoTimelineModel';
+import { fitPxPerSec } from '../lib/musicVideoTimeline.js';
+import useContainerWidth from '../hooks/useContainerWidth.js';
+import useKeyCapture from '../hooks/useKeyCapture.js';
 import { useTimelinePlayback } from './useTimelinePlayback';
 
 export default function VideoTimelineWorkspace({
   visible, lanes, playSegments, playTracks, total, canvasAspect, playheadRef, reportBedDuration,
-  metaFor, selection, setSelection, removeFromLane, updateLanes,
-  isSegmentMissing, isOverlayMissing, isBedMissing,
+  metaFor, selection, setSelection, removeFromLane, moveSegment,
+  isSegmentMissing, isOverlayMissing, isBedMissing, bedName,
 }) {
   const { segments, overlays, audio } = lanes;
-  const [pxPerSec, setPxPerSec] = useState(60);
+  const [laneRef, lanesWidth] = useContainerWidth();
+  // The slider goes down to the whole cut in view. 0 stands for that end, so the cut stays in view when the window or its length changes.
+  const [zoom, setZoom] = useState(60);
+  const minZoom = Math.min(20, lanesWidth ? fitPxPerSec(lanesWidth, total) : 20);
+  const pxPerSec = Math.max(minZoom, zoom);
 
   const {
     t, playing, muted, seek, togglePlaying, toggleMuted,
-    videoRef, bedRegistry, activeSegment, activeWithin,
+    videoRef, bedRegistry, activeSegment, activeWithin, activeStart,
   } = useTimelinePlayback({
     playSegments, playTracks, clipVolume: audio.clipVolume, total, metaFor, playheadRef, visible,
   });
+
+  useKeyCapture({
+    enabled: visible && segments.length > 0,
+    onKeyDown: (event) => {
+      if (event.code !== 'Space' || event.metaKey || event.ctrlKey || event.altKey) return false;
+      if (!event.repeat) togglePlaying();
+      return true;
+    },
+  });
+
+  // A clip the user picks is shown in the preview, unless the film is playing or already stands in that clip.
+  useEffect(() => {
+    if (!selection?.show || playing || activeSegment?._key === selection.key) return;
+    const index = playSegments.findIndex((segment) => segment._key === selection.key);
+    if (index >= 0) seek(segmentStarts(playSegments)[index]);
+  }, [selection]);
 
   // Everything about an overlay except its opacity is frame-invariant; only the
   // opacity is recomputed as the playhead moves.
@@ -124,7 +147,7 @@ export default function VideoTimelineWorkspace({
           onClick={togglePlaying}
           disabled={segments.length === 0}
           className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 p-2 bg-port-card border border-port-border rounded-md hover:border-port-accent disabled:opacity-40"
-          title={playing ? 'Pause' : 'Play'} aria-label={playing ? 'Pause' : 'Play'}
+          title={playing ? 'Pause (Space)' : 'Play (Space)'} aria-label={playing ? 'Pause' : 'Play'}
         >
           {playing ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4" />}
         </button>
@@ -155,10 +178,12 @@ export default function VideoTimelineWorkspace({
           <input
             id="timeline-zoom"
             type="range"
-            min={20}
-            max={200}
+            min={minZoom}
+            max={400}
+            step="any"
             value={pxPerSec}
-            onChange={(e) => setPxPerSec(Number(e.target.value))}
+            aria-valuetext={String(Math.round(pxPerSec))}
+            onChange={(e) => { const next = Number(e.target.value); setZoom(next <= minZoom ? 0 : next); }}
             className="w-20"
           />
         </label>
@@ -171,14 +196,19 @@ export default function VideoTimelineWorkspace({
         selection={selection}
         setSelection={setSelection}
         removeFromLane={removeFromLane}
-        updateLanes={updateLanes}
+        moveSegment={moveSegment}
         metaFor={metaFor}
         isSegmentMissing={isSegmentMissing}
         isOverlayMissing={isOverlayMissing}
         isBedMissing={isBedMissing}
+        bedName={bedName}
         total={total}
         pxPerSec={pxPerSec}
         playheadSec={playheadSec}
+        playing={playing}
+        activeStartSec={activeStart}
+        activeDurationSec={segmentDuration(activeSegment)}
+        laneRef={laneRef}
       />
     </div>
   );

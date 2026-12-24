@@ -4,6 +4,8 @@ const xSaved = vi.hoisted(() => ({ listMindSavedPosts: vi.fn(), onXSavedChanged:
 vi.mock('../xSaved.js', () => xSaved);
 const readLocalQuotaCards = vi.hoisted(() => vi.fn());
 vi.mock('../provider/providerQuotaShare.js', () => ({ readLocalQuotaCards }));
+const play = vi.hoisted(() => ({ readCreativePlay: vi.fn(), buildCreativePlayPrompt: vi.fn() }));
+vi.mock('./persistentMindCreativePlay.js', () => play);
 
 const {
   buildPersistentMindWakeSignalsPrompt,
@@ -110,6 +112,67 @@ describe('persistent mind wake signals', () => {
     expect(prompt).toContain('Saved X posts');
     expect(prompt).toContain('local usage snapshot is unavailable');
     expect(prompt).not.toContain('sensitive path');
+  });
+
+  describe('creative play', () => {
+    const playing = (config = {}) => root({ persistentMindWakeSignals: { signals: { 'creative-play': { enabled: true, timesPerDay: 3 } } }, ...config });
+    const wake = async (config, options) => {
+      const onSuggestedTools = vi.fn();
+      const prompt = await readPersistentMindWakeSignalsPrompt(config, { onSuggestedTools, ...options });
+      return { prompt, tools: onSuggestedTools.mock.calls.flat(2) };
+    };
+    // What every wake says about render providers.
+    let everyWake;
+    beforeEach(async () => {
+      xSaved.listMindSavedPosts.mockResolvedValue({ total: 0, posts: [] });
+      play.readCreativePlay.mockResolvedValue({ usedToday: 1, hold: null });
+      play.buildCreativePlayPrompt.mockResolvedValue('# Room to play');
+      everyWake = await readPersistentMindWakeSignalsPrompt(root());
+    });
+
+    it('leaves the wake as it was while it is off, without reading anything for it', async () => {
+      expect(await wake(root())).toEqual({ prompt: expect.stringMatching(/^# Research drafts\n[^#]*$/), tools: [] });
+      expect(play.readCreativePlay).not.toHaveBeenCalled();
+      expect((await readPersistentMindWakeSignals(root()))[1]).toMatchObject({ id: 'creative-play', enabled: false, timesPerDay: 2, total: 0 });
+    });
+
+    it('offers it with its two tools on a wake where nothing waits', async () => {
+      const quiet = { kind: 'self' };
+      expect(await wake(playing(), { wake: quiet })).toEqual({ prompt: `${everyWake}\n\n# Room to play`, tools: ['creative.sketch', 'creative.ask-taste'] });
+      expect(play.readCreativePlay).toHaveBeenCalledWith({ enabled: true, timesPerDay: 3 });
+      expect(play.buildCreativePlayPrompt.mock.calls[0][1]).toBe(quiet);
+      expect((await readPersistentMindWakeSignals(playing()))[1]).toMatchObject({ total: 1, usedToday: 1, hold: null });
+    });
+
+    it.each([
+      ['saved posts wait', () => xSaved.listMindSavedPosts.mockResolvedValue({ total: 1, posts: [post] }), {}],
+      ['the saved posts cannot be read', () => xSaved.listMindSavedPosts.mockRejectedValue(new Error('db down')), {}],
+      ['the wake has work of its own, such as a failed job', () => {}, { workWaiting: true }],
+    ])('gives no offer when %s', async (_, arrange, options) => {
+      arrange();
+      const { prompt, tools } = await wake(playing(), options);
+      expect(prompt).not.toContain('Room to play');
+      expect(tools).not.toContain('creative.sketch');
+      expect((await readPersistentMindWakeSignals(playing(), options))[1]).toMatchObject({ total: 0, hold: 'work-waiting' });
+      expect(play.readCreativePlay).not.toHaveBeenCalled();
+    });
+
+    it('does not wait for posts of a signal the user switched off', async () => {
+      xSaved.listMindSavedPosts.mockResolvedValue({ total: 4, posts: [post] });
+      const config = { persistentMindWakeSignals: { signals: { 'x-saved': { enabled: false }, 'creative-play': { enabled: true } } } };
+      expect((await wake(root(config))).prompt).toBe(`${everyWake}\n\n# Room to play`);
+    });
+
+    it('gives no offer when it is held, lacks its grant or cannot be read', async () => {
+      play.readCreativePlay.mockResolvedValue({ usedToday: 3, hold: 'day-used' });
+      expect(await wake(playing())).toEqual({ prompt: everyWake, tools: [] });
+      expect(await wake(playing({ persistentMindCapabilities: { readPortos: true } }))).toEqual({ prompt: everyWake, tools: [] });
+      play.readCreativePlay.mockRejectedValue(new Error('db down'));
+      expect(await wake(playing())).toEqual({ prompt: everyWake, tools: [] });
+      play.readCreativePlay.mockResolvedValue({ usedToday: 0, hold: null });
+      play.buildCreativePlayPrompt.mockRejectedValue(new Error('boards unreadable'));
+      expect(await wake(playing())).toEqual({ prompt: everyWake, tools: [] });
+    });
   });
 
   it('lists the other wake inputs as on or off under the current grants', () => {

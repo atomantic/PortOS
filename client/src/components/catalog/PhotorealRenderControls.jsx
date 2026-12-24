@@ -42,10 +42,12 @@ function RenderProgress({ job }) {
   const count = job.shotIds.length;
 
   return (
-    <span className="text-xs text-gray-400" role="status">
-      {job.engine === 'cycles' ? 'Cycles' : 'EEVEE'} · {job.flythroughSeconds
-        ? `fly-through, ${job.flythroughSeconds}s (${job.flythroughSeconds * FLY_FPS} frames)`
-        : `${count} camera${count === 1 ? '' : 's'}`} · <Elapsed since={job.startedAt} />
+    <span className="text-xs text-gray-400">
+      <span role="status">
+        {job.engine === 'cycles' ? 'Cycles' : 'EEVEE'} · {job.flythroughSeconds
+          ? `fly-through, ${job.flythroughSeconds}s (${job.flythroughSeconds * FLY_FPS} frames)`
+          : `${count} camera${count === 1 ? '' : 's'}`}
+      </span> · <Elapsed since={job.startedAt} />
     </span>
   );
 }

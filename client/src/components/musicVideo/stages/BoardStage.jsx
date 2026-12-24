@@ -15,6 +15,7 @@ import { SHOT_SHEET_MAP_BARS, shotSheetMapRows, shotSheetRows } from '../../../.
 import EndingCard, { EndingThumbnail } from '../EndingCard.jsx';
 import CreditsEndingCard, { CreditsThumbnail } from '../CreditsEndingCard.jsx';
 import ScenePoster from '../scene/ScenePoster.jsx';
+import HouseRulesLine from '../../media/HouseRulesLine.jsx';
 import SharedTakeOffers from '../SharedTakeOffers.jsx';
 import SequenceTakePanel from '../SequenceTakePanel.jsx';
 import FinalUpgradePanel from '../FinalUpgradePanel.jsx';
@@ -221,6 +222,7 @@ export default function BoardStage({ board }) {
           <span className="hidden text-port-text-muted sm:inline">j / k to move between scenes</span>
         </div>
       )}
+      {scenes.length > 0 && <HouseRulesLine kind="music-video" projectId={project.id} />}
       {scenes.length > 0 && <SharedTakeOffers scenes={scenes} onSave={board.saveScene} />}
       {scenes.length > 1 && <SequenceTakePanel key={`sequence-take-${project.id}`} project={project} shotName={shotName} disabled={locked} />}
       {scenes.length > 0 && board.approveFinal && (

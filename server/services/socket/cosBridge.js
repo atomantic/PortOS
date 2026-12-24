@@ -158,7 +158,7 @@ export function setupCosBridge(subscribers) {
     'log', 'tasks:changed', 'maintenance:updated',
     'agent:output', 'agent:feedback', 'reviewer-verdict:recorded',
     'memory:created', 'memory:updated', 'memory:deleted', 'memory:extracted', 'memory:approval-needed',
-    'health:check', 'feature-agent:status', 'feature-agent:run-complete',
+    'health:check', 'space-recovery:changed', 'feature-agent:status', 'feature-agent:run-complete',
     'schedule:on-demand-empty', 'schedule:on-demand-handled',
   ]) {
     cosEvents.on(event, (data) => broadcastToCos(`cos:${event}`, data));

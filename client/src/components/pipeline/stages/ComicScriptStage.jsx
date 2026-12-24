@@ -36,6 +36,7 @@ import UnsavedChangesConfirm from '../../ui/UnsavedChangesConfirm';
 import InlineConfirmRow from '../../ui/InlineConfirmRow';
 import useSlotInFlight from './useSlotInFlight';
 import useListResource from '../../../hooks/useListResource';
+import useBaselineDraft from '../../../hooks/useBaselineDraft';
 import PdfDownloadButton from '../PdfDownloadButton.jsx';
 import MediaJobThumb from '../MediaJobThumb';
 import MediaPreview from '../../media/MediaPreview';
@@ -180,7 +181,12 @@ function panelsToMarkdown(panels, pageNumber) {
 
 const fetchImageModels = () => listImageModels({ silent: true });
 
-export default function ComicScriptStage({ issue, series, onStageUpdate, actionsGated = false }) {
+// Keyed by issue: no draft or in-flight flag carries over to another issue shown in place.
+export default function ComicScriptStage(props) {
+  return <ComicScriptStageContent key={props.issue.id} {...props} />;
+}
+
+function ComicScriptStageContent({ issue, series, onStageUpdate, actionsGated = false }) {
   const script = issue.stages?.comicScript || { status: 'empty', output: '' };
   const comicPages = issue.stages?.comicPages || { status: 'empty', pages: [] };
   const pages = Array.isArray(comicPages.pages) ? comicPages.pages : [];
@@ -360,16 +366,18 @@ export default function ComicScriptStage({ issue, series, onStageUpdate, actions
   const cover = comicPages.cover || { script: '', proofImage: null, finalImage: null };
   const coverProof = getProofSlot(cover);
   const coverFinal = getFinalSlot(cover);
-  const [draftCoverScript, setDraftCoverScript] = useState(cover.script || '');
-  useEffect(() => { setDraftCoverScript(cover.script || ''); }, [cover.script]);
+  const { draft: coverForm, setDraft: setCoverForm, save: saveCover } = useBaselineDraft({ script: cover.script || '' });
+  const draftCoverScript = coverForm.script;
+  const setDraftCoverScript = (script) => setCoverForm({ script });
   const { inFlight: coverProofInFlight, setStatus: setCoverProofStatus } = useSlotInFlight(coverProof);
   const { inFlight: coverFinalInFlight, setStatus: setCoverFinalStatus } = useSlotInFlight(coverFinal);
 
   const backCover = comicPages.backCover || { script: '', proofImage: null, finalImage: null };
   const backProof = getProofSlot(backCover);
   const backFinal = getFinalSlot(backCover);
-  const [draftBackCoverScript, setDraftBackCoverScript] = useState(backCover.script || '');
-  useEffect(() => { setDraftBackCoverScript(backCover.script || ''); }, [backCover.script]);
+  const { draft: backCoverForm, setDraft: setBackCoverForm, save: saveBackCover } = useBaselineDraft({ script: backCover.script || '' });
+  const draftBackCoverScript = backCoverForm.script;
+  const setDraftBackCoverScript = (script) => setBackCoverForm({ script });
   const { inFlight: backProofInFlight, setStatus: setBackProofStatus } = useSlotInFlight(backProof);
   const { inFlight: backFinalInFlight, setStatus: setBackFinalStatus } = useSlotInFlight(backFinal);
 
@@ -455,14 +463,16 @@ export default function ComicScriptStage({ issue, series, onStageUpdate, actions
   // is sent; render slots are written exclusively by the render route to
   // avoid blur-vs-render race conditions.
   const persistCoverFieldScript = async (field, nextScript) => {
-    if (isTextOverLimit(nextScript, COVER_SCRIPT_LIMIT)) return;
+    if (isTextOverLimit(nextScript, COVER_SCRIPT_LIMIT)) return null;
     const updated = await updatePipelineIssue(issue.id, {
       stages: { comicPages: { [field]: { script: nextScript } } },
     }, { silent: true }).catch((err) => {
       toast.error(err.message || 'Save failed');
       return null;
     });
-    if (updated) onStageUpdate?.('comicPages', updated.stages.comicPages, updated);
+    if (!updated) return null;
+    onStageUpdate?.('comicPages', updated.stages.comicPages, updated);
+    return { script: updated.stages.comicPages?.[field]?.script ?? nextScript };
   };
 
   const handleRenderCoverField = async (field, variant) => {
@@ -705,7 +715,7 @@ export default function ComicScriptStage({ issue, series, onStageUpdate, actions
           value={draftCoverScript}
           onChange={(e) => setDraftCoverScript(e.target.value)}
           onBlur={() => {
-            if ((cover.script || '') !== draftCoverScript) persistCoverFieldScript('cover', draftCoverScript);
+            if ((cover.script || '') !== draftCoverScript) saveCover(() => persistCoverFieldScript('cover', draftCoverScript));
           }}
           placeholder="Cover concept — describe the hero image, mood, lighting, framing. Series masthead and issue-number tag included in the prompt automatically."
           rows={3}
@@ -789,7 +799,7 @@ export default function ComicScriptStage({ issue, series, onStageUpdate, actions
           value={draftBackCoverScript}
           onChange={(e) => setDraftBackCoverScript(e.target.value)}
           onBlur={() => {
-            if ((backCover.script || '') !== draftBackCoverScript) persistCoverFieldScript('backCover', draftBackCoverScript);
+            if ((backCover.script || '') !== draftBackCoverScript) saveBackCover(() => persistCoverFieldScript('backCover', draftBackCoverScript));
           }}
           placeholder="Back cover concept — illustration only. No text, no masthead. A quiet companion image: a single object, an aftermath beat, a distant silhouette."
           rows={3}

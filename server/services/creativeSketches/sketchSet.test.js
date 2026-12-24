@@ -5,7 +5,7 @@ import { ServerError } from '../../lib/errorHandler.js';
 const f = vi.hoisted(() => ({
   settings: {}, provider: null, providers: [], active: null, reply: null, earlier: [], sketches: [], candidates: {}, fits: vi.fn(async () => {}),
   run: vi.fn(), enqueue: vi.fn(), video: vi.fn(), createProject: vi.fn(), usage: vi.fn(async () => {}), config: {},
-  code: vi.fn(), wav: vi.fn(), saveTake: vi.fn(async () => ({})), deleteTrack: vi.fn(async () => {}),
+  code: vi.fn(), wav: vi.fn(), stopped: vi.fn(), jobs: [], saveTake: vi.fn(async () => ({})), deleteTrack: vi.fn(async () => {}),
 }));
 const records = vi.hoisted(() => new Map());
 vi.mock('../../lib/collectionStore.js', () => ({ createCollectionStore: ({ type }) => ({
@@ -35,7 +35,19 @@ vi.mock('../creativeStyleSources.js', () => ({
   resolveUniverseStyleSource: vi.fn(),
   resolveMoodBoardStyleSource: async () => ({ board: { name: 'Salt', stylePrompt: 'chalky film, low sun', items: [{ caption: 'a red boat' }] }, images: [] }),
 }));
-vi.mock('../mediaJobQueue/index.js', () => ({ enqueueJob: f.enqueue }));
+vi.mock('../mediaJobQueue/index.js', () => ({
+  enqueueJob: f.enqueue, listJobs: () => f.jobs,
+  // As the queue does: a job that started is not one of its waiting jobs, and the render hook settles a canceled one.
+  cancelQueuedJobs: async ({ match }) => {
+    const waiting = f.jobs.filter(job => job.status === 'queued' && match(job));
+    for (const job of waiting) {
+      job.status = 'canceled';
+      const sketch = f.sketches.find(({ id }) => id === job.params.creativeSketch.sketchId);
+      if (sketch?.status === 'queued') Object.assign(sketch, { status: 'failed', failureReason: 'The render was canceled.' });
+    }
+    return { canceled: waiting.length };
+  },
+}));
 vi.mock('../videoGen/submitJob.js', () => ({ submitVideoGenJob: f.video }));
 vi.mock('../musicCode.js', () => ({ writeMusicCode: f.code, saveCodeTakeToTrack: f.saveTake }));
 vi.mock('../../lib/songSynth/songSynthLocalRenderer.js', () => ({ renderLocalSongSynth: f.wav }));
@@ -50,15 +62,23 @@ vi.mock('./store.js', () => ({
     return saved;
   },
   listEarlierSketches: async () => f.earlier,
+  listSketches: async ({ sourceId }) => (f.stopped(sourceId), f.sketches).filter(row => row.sourceId === sourceId),
   listSeedHistory: async () => [],
   setSketchJob: async (id, jobId) => { f.sketches.find(row => row.id === id).jobId = jobId; },
   settleSketch: async (id, patch) => Object.assign(f.sketches.find(row => row.id === id), patch),
+  readSketch: async (id) => { const row = f.sketches.find(sketch => sketch.id === id); return { ...row, source_id: row.sourceId }; },
+  requeueSketch: async (id) => {
+    const row = f.sketches.find(sketch => sketch.id === id);
+    if (row.status !== 'failed') throw new ServerError('This sketch changed', { status: 409, code: 'SKETCH_STATE' });
+    return Object.assign(row, { status: 'queued', jobId: null });
+  },
 }));
 
-const { createCommission, getCommission, updateCommission } = await import('../creativeCommissions/store.js');
+const { createCommission, deleteCommission, getCommission, updateCommission } = await import('../creativeCommissions/store.js');
 const { runCommissionNow, runScheduledCommission } = await import('../creativeCommissions/scheduler.js');
 const { surfaceCommissionBlocked } = await import('../creativeCommissions/surface.js');
 const { buildSketchSetPrompt } = await import('./sketchPrompt.js');
+const { retrySketch } = await import('./sketchSet.js');
 
 const API = { id: 'api', name: 'Example API', type: 'api', endpoint: 'https://api.example.com/v1' };
 const input = (counts, patch = {}) => ({
@@ -76,7 +96,7 @@ const runSet = async (counts, patch) => {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  Object.assign(f, { settings: { imageGen: { mode: 'grok', codex: { enabled: true } } }, provider: API, providers: [], active: null, earlier: [], sketches: [], candidates: {}, config: {} });
+  Object.assign(f, { settings: { imageGen: { mode: 'grok', codex: { enabled: true } } }, provider: API, providers: [], active: null, earlier: [], sketches: [], candidates: {}, config: {}, jobs: [] });
   f.run.mockImplementation(async () => ({ text: f.reply }));
   let jobs = 0;
   f.enqueue.mockImplementation(async () => ({ jobId: `job-${++jobs}` }));
@@ -270,6 +290,136 @@ describe('a sketch set', () => {
     await vi.waitFor(() => expect(f.sketches[0]).toMatchObject({ status: 'failed', failureReason: expect.stringContaining('8 seconds') }));
     expect(f.code).toHaveBeenCalledWith(expect.objectContaining({ localOnly: true }));
     expect(f.saveTake).not.toHaveBeenCalled();
+  });
+});
+
+describe('pausing or deleting a commission with a sketch set', () => {
+  const canceled = { status: 'failed', failureReason: 'The render was canceled.' };
+  beforeEach(() => {
+    let jobs = 0;
+    const queue = async ({ params }) => {
+      f.jobs.push({ id: `job-${++jobs}`, status: 'queued', params });
+      return { jobId: `job-${jobs}` };
+    };
+    f.enqueue.mockImplementation(queue);
+    f.video.mockImplementation(params => queue({ params }));
+  });
+
+  it.each([
+    ['pausing', id => updateCommission(id, { enabled: false })],
+    ['deleting', id => deleteCommission(id)],
+  ])('%s cancels its waiting renders and no others', async (_what, stop) => {
+    f.reply = items('image', 'image', 'image', 'clip');
+    const { id } = await createCommission({ ...input({ image: 3, clip: 1 }), enabled: true });
+    await runCommissionNow(id);
+    const other = { id: 'job-other', status: 'queued', params: { creativeSketch: { sketchId: 'sketch-of-another' } } };
+    f.jobs.push(other);
+    f.jobs[0].status = 'running';
+    Object.assign(f.sketches[1], { status: 'ready', mediaKey: 'image:done.png' });
+    f.jobs[1].status = 'completed';
+    await stop(id);
+    await vi.waitFor(() => expect(f.sketches[3]).toMatchObject(canceled));
+    expect(f.sketches[2]).toMatchObject(canceled);
+    expect(f.sketches[0].status).toBe('queued'); // Its render already started, so it finishes.
+    expect(f.sketches[1]).toMatchObject({ status: 'ready', mediaKey: 'image:done.png' });
+    expect(f.jobs.map(({ status }) => status)).toEqual(['running', 'completed', 'canceled', 'canceled', 'queued']);
+  });
+
+  it('also cancels the waiting render of a sketch the user parked or tried again in the Render Queue', async () => {
+    f.reply = items('image', 'clip');
+    const { id } = await createCommission({ ...input({ image: 1, clip: 1 }), enabled: true });
+    await runCommissionNow(id);
+    f.sketches[0].status = 'parked';
+    f.sketches[1].status = 'failed';
+    await updateCommission(id, { enabled: false });
+    await vi.waitFor(() => expect(f.jobs.map(({ status }) => status)).toEqual(['canceled', 'canceled']));
+    expect(f.sketches[0].status).toBe('parked');
+  });
+
+  it('ends a set that is still being queued or written, and lets Run now make a new one', async () => {
+    f.reply = items('image', 'image', 'synth', 'synth');
+    const { id } = await createCommission({ ...input({ image: 2, synth: 2 }), enabled: true });
+    let answer;
+    f.run.mockImplementationOnce(() => new Promise(resolve => { answer = () => resolve({ text: f.reply }); }));
+    const run = runCommissionNow(id);
+    await vi.waitFor(() => expect(f.run).toHaveBeenCalled());
+    await updateCommission(id, { enabled: false });
+    await vi.waitFor(() => expect(f.stopped).toHaveBeenCalledWith(id));
+    answer();
+    await run;
+    await vi.waitFor(() => expect(f.sketches.map(({ status, failureReason }) => ({ status, failureReason }))).toEqual(Array(4).fill(canceled)));
+    expect(f.enqueue).not.toHaveBeenCalled();
+    expect(f.code).not.toHaveBeenCalled();
+
+    f.sketches.length = 0;
+    await runCommissionNow(id);
+    await vi.waitFor(() => expect(f.sketches.map(({ status }) => status)).toEqual(['queued', 'queued', 'ready', 'ready']));
+  });
+
+  it('finishes the tune it is making and starts no other', async () => {
+    f.reply = items('synth', 'synth');
+    const { id } = await createCommission({ ...input({ synth: 2 }), enabled: true });
+    let finish;
+    f.wav.mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
+    await runCommissionNow(id);
+    await vi.waitFor(() => expect(f.wav).toHaveBeenCalledOnce());
+    await deleteCommission(id);
+    await vi.waitFor(() => expect(f.stopped).toHaveBeenCalledWith(id));
+    finish({ wav: Buffer.from('RIFF'), durationSeconds: 66 });
+    await vi.waitFor(() => expect(f.sketches.map(({ status }) => status)).toEqual(['ready', 'failed']));
+    expect(f.code).toHaveBeenCalledOnce();
+  });
+});
+
+describe('trying an unfinished idea again', () => {
+  const failed = async (counts, patch) => {
+    f.reply = items(...Object.keys(counts));
+    f.enqueue.mockRejectedValueOnce(new Error('The image model is not installed.'));
+    f.video.mockRejectedValueOnce(new Error('The clip model is not installed.'));
+    const { id } = await runSet(counts, patch);
+    expect(f.sketches[0].status).toBe('failed');
+    vi.clearAllMocks();
+    return id;
+  };
+
+  it('renders the saved prompt on the renderer and in the shape the commission has now, without a text call', async () => {
+    const id = await failed({ image: 1 });
+    f.settings = { imageGen: { mode: 'codex', codex: { enabled: true }, grok: { enabled: true } } };
+    await updateCommission(id, { sketchSet: { ...input({ image: 1 }).sketchSet, imageMode: 'grok' }, generation: { aspectRatio: '9:16' } });
+    expect(await retrySketch('sketch-1')).toMatchObject({ status: 'queued', jobId: 'job-1' });
+    expect(f.enqueue).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ kind: 'image', params: expect.objectContaining({ mode: 'grok', prompt: 'Prompt 1.', width: 768, height: 1344, creativeSketch: { sketchId: 'sketch-1' } }) }));
+    expect(f.run).not.toHaveBeenCalled();
+    expect(f.usage).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['image', { imageMode: 'codex' }, /Codex/i],
+    ['clip', { clipMode: 'grok' }, /Grok/],
+  ])('says why when the renderer of an %s is still off, and never takes another one', async (kind, patch, reason) => {
+    f.settings = { imageGen: { mode: 'local', codex: { enabled: true }, grok: { enabled: true } } };
+    await failed({ [kind]: 1 }, patch);
+    f.settings = { imageGen: { mode: 'local', codex: { enabled: false }, grok: { enabled: false } } };
+    expect(await retrySketch('sketch-1')).toMatchObject({ status: 'failed', failureReason: expect.stringMatching(reason) });
+    expect(f.enqueue).not.toHaveBeenCalled();
+    expect(f.video).not.toHaveBeenCalled();
+  });
+
+  it('starts one render for two presses, and none while the Render Queue still has one of this idea', async () => {
+    await failed({ image: 1 });
+    const presses = await Promise.allSettled([retrySketch('sketch-1'), retrySketch('sketch-1')]);
+    expect(presses.map(({ status }) => status).sort()).toEqual(['fulfilled', 'rejected']);
+    expect(f.enqueue).toHaveBeenCalledOnce();
+
+    f.sketches[0].status = 'failed';
+    f.jobs = [{ id: 'old', status: 'failed', params: { creativeSketch: { sketchId: 'sketch-1' } } }, { id: 'again', status: 'running', params: { creativeSketch: { sketchId: 'sketch-1' } } }];
+    expect(await retrySketch('sketch-1')).toMatchObject({ status: 'queued', jobId: 'again' });
+    expect(f.enqueue).toHaveBeenCalledOnce();
+  });
+
+  it('refuses when the commission is deleted, and leaves the idea and its reason alone', async () => {
+    await deleteCommission(await failed({ image: 1 }));
+    await expect(retrySketch('sketch-1')).rejects.toMatchObject({ status: 409, code: 'SKETCH_COMMISSION' });
+    expect(f.sketches[0]).toMatchObject({ status: 'failed', failureReason: 'The image model is not installed.' });
   });
 });
 

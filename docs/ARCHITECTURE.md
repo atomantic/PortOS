@@ -165,10 +165,6 @@ under `server/lib/` run directly with `npx vitest run <file>`.
    Guard: `server/test/guards/repo/routeTestCoverageConventions.test.js`. A
    router with no validation may instead be allowlisted with the suite that covers it.
 
-### Adding setup recipes
-
-Add recipes in `server/lib/setupRecipes.js` with a stable ID, presentation revision, group, requirements, settings route, actions and a read-only detector. Return `check_unavailable` for missing observations, and `unavailable` for unsupported hardware. A detector may return `{ state, detail }` to explain the state. Put its read-only reader in `server/services/setupRecipeObservations.js`. Set `proactive` only for a recipe that belongs in dashboard prompts, and `explore` for an integration that waits for an interest or search. Keep cheap core diagnostics and optional observations separate. Use existing installers for actions. Raise the revision for an actionable change worth presenting again. Machine-local settings retain only decisions, presented revisions and the external backup you record. A verified updater hint is advisory and never starts a setup action.
-
 ### Adding a Service or Shared Helper
 
 Keep domain work in `server/services/`, pure helpers in the appropriate

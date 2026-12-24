@@ -85,7 +85,7 @@ describe('Apps Document Routes', () => {
     const res = await request(app).get('/api/apps/app-1/documents/docs/decisions/2026-01-01-choice.md');
 
     expect(res.status).toBe(200);
-    expect(res.body).toEqual({ filename: 'docs/decisions/2026-01-01-choice.md', content: '# Choice' });
+    expect(res.body).toEqual({ filename: 'docs/decisions/2026-01-01-choice.md', content: '# Choice', revision: expect.stringMatching(/^[0-9a-f]{64}$/) });
   });
 
   it('reads a root file that was never in the old allowlist', async () => {
@@ -126,6 +126,33 @@ describe('Apps Document Routes', () => {
     // Scoped so a doc edit cannot sweep in whatever the user had staged.
     expect(git.commit).toHaveBeenCalledWith(repoPath, expect.any(String), { paths: ['docs/decisions/2026-01-01-choice.md'] });
     expect(await readFile(join(repoPath, 'docs', 'decisions', '2026-01-01-choice.md'), 'utf-8')).toBe('# Revised');
+  });
+
+  it('saves an edit that starts from the current file, and refuses one that starts from an older version', async () => {
+    const url = '/api/apps/app-1/documents/README.md';
+    const { revision } = (await request(app).get(url)).body;
+
+    const saved = await request(app).put(url).send({ content: '# Second', baseRevision: revision });
+    expect(saved.status).toBe(200);
+    vi.clearAllMocks();
+
+    const stale = await request(app).put(url).send({ content: '# Readme, edited', baseRevision: revision });
+    expect(stale.status).toBe(409);
+    expect(stale.body.code).toBe('DOCUMENT_CHANGED');
+    expect(await readFile(join(repoPath, 'README.md'), 'utf-8')).toBe('# Second');
+    expect(git.stageFiles).not.toHaveBeenCalled();
+    expect(git.commit).not.toHaveBeenCalled();
+  });
+
+  it('creates a document from a null base revision, and refuses it once the file exists', async () => {
+    const url = '/api/apps/app-1/documents/PLAN.md';
+    const created = await request(app).put(url).send({ content: '# Plan', baseRevision: null });
+    expect(created.body).toMatchObject({ success: true, created: true });
+
+    const again = await request(app).put(url).send({ content: '# Other plan', baseRevision: null });
+    expect(again.status).toBe(409);
+    expect(again.body.code).toBe('DOCUMENT_CHANGED');
+    expect(await readFile(join(repoPath, 'PLAN.md'), 'utf-8')).toBe('# Plan');
   });
 
   it('refuses to create or change documents in a non-git app', async () => {

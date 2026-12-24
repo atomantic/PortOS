@@ -29,6 +29,40 @@ On Windows, use `Get-NetTCPConnection -LocalPort 5554,5555 -State Listen` to fin
 the owning process. If PortOS already owns the listener, inspect
 `npm run pm2:status` before starting another copy. See [Port Allocations](PORTS.md).
 
+### Change a Server Setting
+
+Some settings have no control in PortOS and are set in the `.env` file in the
+PortOS folder. [`.env.example`](../.env.example) describes them.
+
+These steps work for the settings that `ecosystem.config.cjs` passes on to PortOS
+processes (search that file for the name). For any other one, see the end of this
+section.
+
+1. Add, change or remove the line in `.env`, for example `PORTOS_VNC_PORT=5901`.
+2. Run `npm run pm2:restart` in the PortOS folder. This stops running agents and
+   renders, so wait until they finish.
+
+Restarting one app by name with PM2, or PortOS from its page under **Apps**, does
+not read `.env` again. A value exported in the terminal you run the command from
+wins over `.env`.
+
+A setting that `ecosystem.config.cjs` does not pass on, and that no setup command
+or helper reads from `.env`, has to be exported. A restart through the ecosystem
+file (`npm run pm2:restart`) does not pick the export up.
+
+1. Export it in your shell profile (on Windows, as a user environment variable),
+   then open a new terminal, for example
+   `export PORTOS_GITHUB_RULESET_MIGRATION_REPOS=owner/repository`.
+2. In the PortOS folder, run
+   `node scripts/pm2-cli.js restart portos-server --update-env`, then
+   `npm run pm2:save`. Use `portos-cos` in place of `portos-server` for a setting
+   that the Chief of Staff runner reads. This stops running agents and renders.
+
+Keep the line in the profile, because an update creates the processes again. To
+remove the setting, delete the line, open a new terminal, run `unset NAME` if it is
+still set, and set it to an empty value for one restart
+(`NAME= node scripts/pm2-cli.js restart portos-server --update-env`), then save.
+
 ### PM2 Process Not Starting
 
 When PM2 shows `errored`, read the startup error:
@@ -71,8 +105,8 @@ services private. See [Port Allocations](PORTS.md).
 ### Host Name Rejected
 
 For a private DNS name that returns `403 HOST_NOT_ALLOWED`, set
-`PORTOS_ALLOWED_HOSTS` in the PortOS process environment to a comma-separated
-list of trusted names (for example, `portos.example.com`) and restart PortOS.
+`PORTOS_ALLOWED_HOSTS` to a comma-separated list of trusted names (for example,
+`portos.example.com`). See [Change a Server Setting](#change-a-server-setting).
 The allowlist applies to browsers, command-line clients, peers and WebSockets.
 
 ### WebSocket Disconnections
@@ -200,16 +234,10 @@ launching via CoS after upgrading, migrate it using either option:
    the bare binary name (for example `codex`) and remove runner-blocked `envVars`
    such as `PATH`. Ensure the binary is on the `portos-cos` process `PATH`.
 2. **Allowlist a trusted installation directory**: add the directory containing
-   the binary to `PORTOS_COS_TRUSTED_BIN_DIRS` (delimiter-separated, `:` on
-   macOS/Linux and `;` on Windows) in `.env` or the PM2 environment, then restart
-   both `portos-cos` and `portos-server`:
-
-```bash
-# Example in .env
-PORTOS_COS_TRUSTED_BIN_DIRS=/opt/tools
-
-node scripts/pm2-cli.js restart portos-cos portos-server --update-env
-```
+   the binary to `PORTOS_COS_TRUSTED_BIN_DIRS`, for example
+   `PORTOS_COS_TRUSTED_BIN_DIRS=/opt/tools`. Separate entries with `:` on
+   macOS/Linux and `;` on Windows. See
+   [Change a Server Setting](#change-a-server-setting).
 
 Symlinks that resolve outside `PORTOS_COS_TRUSTED_BIN_DIRS` and relative paths
 remain rejected.
@@ -257,7 +285,8 @@ non-system lettered drives and can use a mapped drive for a network share.
 
 For a repository outside the default roots, set `PORTOS_WORKSPACE_ROOTS` to the
 needed directories. Separate entries with `;` on Windows and `:` on macOS or
-Linux. The setting scopes filesystem access for repository routes.
+Linux. The setting scopes filesystem access for repository routes. See
+[Change a Server Setting](#change-a-server-setting).
 
 ### Codex CoS prompts fail to paste on Windows
 
@@ -302,8 +331,8 @@ npm run pm2:logs -- portos-server --lines 200
 ```
 
 Use `node scripts/pm2-cli.js monit` to inspect memory. If the server
-regularly hits its PM2 ceiling during expected work, adjust
-`PORTOS_SERVER_MAX_MEMORY` in `.env` and restart PortOS.
+regularly hits its PM2 ceiling during expected work, raise
+`PORTOS_SERVER_MAX_MEMORY`. See [Change a Server Setting](#change-a-server-setting).
 
 ### Stop PortOS on a Shared PM2 Daemon
 
@@ -312,8 +341,11 @@ as `pm2 kill` or `pm2 delete all` also affect other managed apps.
 
 ### Old Code Running After Changes
 
-For development, run `npm run dev`. To serve a fresh production build, run
-`npm start` from the primary checkout.
+On a running install, run `npm run update` from the primary checkout to get
+and load new code. For local changes, run `npm run build`, then
+`npm run pm2:restart`. The restart stops running agents and renders.
+
+For development, run `npm run dev`.
 
 ## Database/Data Issues
 

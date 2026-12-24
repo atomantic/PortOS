@@ -36,4 +36,18 @@ describe('DevelopedAsLinks', () => {
     wrap(<DevelopedAsLinks kind="brain.idea" id="i1" />);
     expect(await screen.findByRole('link', { name: 'Stored' })).toBeTruthy();
   });
+
+  it('links what a sketch became, and no other Catalog record on its thread', async () => {
+    const refs = [
+      { kind: 'creative.sketch', id: 's1', label: 'Paper boat' },
+      { kind: 'mood-board', id: 'mb-1', label: 'Boat board' },
+      { kind: 'track', id: 'track-1', label: 'Boat song' },
+      { kind: 'catalog.ingredient', id: 'c1', label: 'Boat idea', url: '/catalog/idea/c1' },
+      { kind: 'catalog.ingredient', id: 'c2', label: 'The captain', url: '/catalog/character/c2' },
+    ];
+    listThreads.mockResolvedValue({ threads: [{ id: 't', refs, resolvedRefs: refs.map((ref) => ({ ...ref, resolved: true })) }] });
+    wrap(<DevelopedAsLinks kind="creative.sketch" id="s1" />);
+    await screen.findByRole('link', { name: 'Boat board' });
+    expect(screen.getAllByRole('link').map((link) => link.getAttribute('href'))).toEqual(['/mood-boards/mb-1', '/music/tracks/track-1', '/catalog/idea/c1']);
+  });
 });

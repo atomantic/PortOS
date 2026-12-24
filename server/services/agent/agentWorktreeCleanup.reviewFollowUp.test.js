@@ -206,7 +206,7 @@ describe('cleanupAgentWorktree - PR-creation path', () => {
     });
 
     it('withholds a failed run’s orphaned-PR follow-up the same way', async () => {
-      findPullRequestForBranchMock.mockResolvedValue({ status: 'found', url: 'https://github.com/test/repo/pull/78' });
+      findPullRequestForBranchMock.mockResolvedValue({ status: 'found', detail: 'OPEN', url: 'https://github.com/test/repo/pull/78' });
       removeWorktree.mockResolvedValue({
         merged: false, removed: false, cleanupIncomplete: true, uncommittedSaved: false,
         warnings: ['Worktree cleanup incomplete for /wt/agent-1 (directory still present, git registration removed) — retryable'],

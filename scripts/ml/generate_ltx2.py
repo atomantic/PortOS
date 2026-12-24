@@ -1806,8 +1806,8 @@ def enforce_i2v_anchor_invariant(args) -> str:
         "This ltx runtime samples image-to-video with the ancestral (SDE) Euler "
         "loop but neither preserves the conditioned frame across its steps nor "
         "routes its conditioning through a seam PortOS can preserve it at — "
-        "the render would drift off the supplied image. Re-run "
-        "scripts/setup-image-video.sh to restore the pinned LTX-2.5 checkout."
+        "the render would drift off the supplied image. Open Create → Generate Video, "
+        "pick this model and use the runtime's Upgrade or Install button to restore the pinned LTX-2.5 checkout."
     )
 
 

@@ -25,7 +25,7 @@ describe('Making-Of X drafts', () => {
     api.getMusicVideoMakingOfXDrafts.mockResolvedValue({ drafts: [{ draftId: 'mvmof-a', postId: 'mop-1', state: 'open' }] });
     render(<Probe projectId="mv-example" />);
     expect(await screen.findByText('mop-1:mvmof-a:open')).toBeInTheDocument();
-    expect(api.getMusicVideoMakingOfXDrafts).toHaveBeenCalledWith('mv-example', { silent: true });
+    expect(api.getMusicVideoMakingOfXDrafts).toHaveBeenCalledWith('mv-example', expect.objectContaining({ silent: true }));
     const [event, onDraft] = socket.on.mock.calls[0];
     expect(event).toBe('music-video:making-of-draft');
 

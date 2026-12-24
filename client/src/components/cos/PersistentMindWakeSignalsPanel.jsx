@@ -13,7 +13,7 @@ import { useSocketResource } from '../../hooks/useSocketResource';
 import { getPersistentMindSignals, previewMindGrokVideoRule, updateCosConfig } from '../../services/apiAgents.js';
 import { formatDateTime } from '../../lib/formatters';
 
-const SIGNAL_EVENTS = ['cos:mind:signals'];
+const SIGNAL_EVENTS = ['cos:mind:signals', 'creative-sketch:changed'];
 const ITEM_CHOICES = [3, 5, 10, 20, 30];
 const GRANT_LABELS = { readPortos: 'Read PortOS', createTasks: 'Create tasks', fileIssues: 'File issues' };
 const fieldClass = 'rounded border border-port-border bg-port-bg px-2 py-1 text-xs text-port-text';
@@ -59,6 +59,48 @@ function SignalCard({ signal, saving, onSave }) {
         </ul>
       ) : signal.total === 0 && <p className="mt-2 text-xs text-port-text-muted">Nothing waiting.</p>}
       <Link to={signal.link} className="mt-2 inline-block text-xs font-medium text-port-accent hover:underline">Open {signal.label.toLowerCase()}</Link>
+    </section>
+  );
+}
+
+const PLAY_STATE = {
+  'work-waiting': 'Other work waits, so the next wake does that first.',
+  'day-used': 'That is all for today.',
+  'awaiting-reaction': 'Paused while three ideas from the Mind have no like or dislike.',
+  'gpu-busy': 'The GPU is busy right now.',
+};
+
+function CreativePlayCard({ signal, saving, onSave }) {
+  const { enabled, timesPerDay, usedToday, hold, missingCapabilities } = signal;
+  const state = [
+    usedToday > 0 && `Used ${usedToday} of ${timesPerDay} today.`,
+    PLAY_STATE[hold] || (usedToday === 0 && !hold && 'Ready for the next quiet wake.'),
+  ].filter(Boolean).join(' ');
+  return (
+    <section aria-label={signal.label} className="rounded-xl border border-port-border bg-port-card p-3">
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <div className="min-w-0 flex-1 basis-64">
+          <h4 className="text-sm font-medium text-port-text">{signal.label}</h4>
+          <p className="mt-1 text-xs text-port-text-muted">{signal.description} Pictures and clips render on this machine only.</p>
+        </div>
+        <div className="flex items-center gap-3">
+          <label className="flex items-center gap-1 text-xs text-port-text-muted">
+            Times per day
+            <select className={fieldClass} value={timesPerDay} disabled={saving || !enabled} onChange={(event) => onSave({ timesPerDay: Number(event.target.value) })}>
+              {[1, 2, 3, 4, 5, 6].map((count) => <option key={count} value={count}>{count}</option>)}
+            </select>
+          </label>
+          <ToggleSwitch size="sm" ariaLabel={signal.label} enabled={enabled} disabled={saving} onChange={() => onSave({ enabled: !enabled })} />
+        </div>
+      </div>
+      {enabled && missingCapabilities.length > 0 && (
+        <p className="mt-2 text-xs text-port-warning">
+          Needs <Link to="/cos/mind?panel=tools" className="underline">{missingCapabilities.map((id) => GRANT_LABELS[id] || id).join(' and ')}</Link>, which is off.
+        </p>
+      )}
+      {signal.error ? <p role="status" className="mt-2 text-xs text-port-error">{signal.error}</p>
+        : enabled && !missingCapabilities.length && state && <p className="mt-2 text-xs text-port-text">{state}</p>}
+      <Link to={`${signal.link}?source=mind`} className="mt-2 inline-block text-xs font-medium text-port-accent hover:underline">Open the Mind’s ideas</Link>
     </section>
   );
 }
@@ -134,7 +176,9 @@ export default function PersistentMindWakeSignalsPanel({ active = true }) {
 
   if (error && !data) return <ListLoadError what="the Mind's wake inputs" error={error} onRetry={refetch} />;
   if (!data) return loading ? <BrailleSpinner /> : null;
-  const waiting = data.signals.reduce((sum, signal) => sum + (signal.enabled && signal.total ? signal.total : 0), 0);
+  const queues = data.signals.filter(({ id }) => id !== 'creative-play');
+  const creativePlay = data.signals.find(({ id }) => id === 'creative-play');
+  const waiting = queues.reduce((sum, signal) => sum + (signal.enabled && signal.total ? signal.total : 0), 0);
 
   return (
     <div className="space-y-4">
@@ -145,7 +189,8 @@ export default function PersistentMindWakeSignalsPanel({ active = true }) {
         </p>
         {saveError && <p role="status" className="mt-1 text-xs text-port-error">{saveError}</p>}
       </div>
-      {data.signals.map((signal) => <SignalCard key={signal.id} signal={signal} saving={saving} onSave={(id, patch) => save({ signals: { [id]: patch } })} />)}
+      {queues.map((signal) => <SignalCard key={signal.id} signal={signal} saving={saving} onSave={(id, patch) => save({ signals: { [id]: patch } })} />)}
+      {creativePlay && <CreativePlayCard signal={creativePlay} saving={saving} onSave={(patch) => save({ signals: { 'creative-play': patch } })} />}
       {data.mediaPolicy && data.mediaBackends && <MindMediaPolicyCard policy={data.mediaPolicy} backends={data.mediaBackends} saving={saving} onSave={mediaPolicy => save({ mediaPolicy })} />}
       <section aria-label="Provider usage" className="rounded-xl border border-port-border bg-port-card p-3">
         <div className="flex flex-wrap items-center justify-between gap-2">

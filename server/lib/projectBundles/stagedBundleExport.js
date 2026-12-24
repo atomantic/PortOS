@@ -1,12 +1,14 @@
 /** Snapshot bundle media into private bounded staging and stream a STORE ZIP64. */
 import { createHash, randomUUID } from 'node:crypto';
 import { constants } from 'node:fs';
-import { lstat, mkdtemp, open, rm } from 'node:fs/promises';
+import { lstat, mkdtemp, open, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, extname, join } from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { ServerError } from '../errorHandler.js';
+import { sha256File } from '../fileCore.js';
+import { sharedMediaKind, withoutLocation } from '../sharing/withoutLocation.js';
 import { streamStoredZip } from '../streamingZip.js';
 import { assertBundleSpace } from './bundleSpace.js';
 import { PRODUCTION_FILM_MAX_ZIP_ENTRIES } from './productionFilmBundleLimits.js';
@@ -17,18 +19,22 @@ const TOTAL_LIMIT = 100 * 1024 ** 3;
 const fail = (message, status = 409) => new ServerError(message, { status, code: 'BUNDLE_EXPORT_FAILED' });
 const unchanged = (a, b) => a.dev === b.dev && a.ino === b.ino && a.size === b.size && a.mtimeMs === b.mtimeMs && a.ctimeMs === b.ctimeMs;
 
-/** Snapshot callback receives { snapshot(path), signal }; all staged files disappear afterward. */
-export async function withStagedBundleExport(operation, { signal } = {}) {
+/**
+ * Snapshot callback receives { snapshot(path), signal }; all staged files disappear afterward.
+ * With `omitLocations`, a staged picture, video or song that can name the place it was recorded is replaced by a
+ * clean copy; the library file never changes. `source` is always the library file's own size and digest.
+ */
+export async function withStagedBundleExport(operation, { signal, omitLocations = false } = {}) {
   const directory = await mkdtemp(join(tmpdir(), 'portos-bundle-export-'));
   let total = 0;
   try {
-    const snapshot = async path => {
+    const stage = async path => {
       signal?.throwIfAborted();
       const before = await lstat(path).catch(error => { if (error.code === 'ENOENT') throw fail('A referenced media file is missing'); throw error; });
       if (!before.isFile() || !Number.isSafeInteger(before.size) || before.size > ENTRY_LIMIT || total + before.size > TOTAL_LIMIT) throw fail('A media file is unsafe or exceeds export limits', 413);
       await assertBundleSpace(directory, before.size, 'Insufficient temporary space for bundle export');
       const input = await open(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
-      const target = join(directory, randomUUID());
+      const target = join(directory, `${randomUUID()}${extname(path)}`);
       let output;
       try {
         const info = await input.stat();
@@ -54,11 +60,37 @@ export async function withStagedBundleExport(operation, { signal } = {}) {
         if (!unchanged(info, await input.stat()) || !unchanged(info, await lstat(path))) throw fail('A referenced media file changed during export');
         await output.sync();
         total += info.size;
-        return { path: target, size: info.size, sha256: digest.digest('hex') };
+        const source = { size: info.size, sha256: digest.digest('hex') };
+        return { path: target, ...source, source };
       } finally { await output?.close(); await input.close(); }
+    };
+    const snapshot = async path => {
+      const staged = await stage(path);
+      const kind = omitLocations ? sharedMediaKind(path) : null;
+      if (!kind) return staged;
+      await assertBundleSpace(directory, staged.size, 'Insufficient temporary space for bundle export');
+      const shared = await withoutLocation(staged.path, join(directory, `${randomUUID()}${extname(path)}`), { kind, signal }).catch(error => {
+        signal?.throwIfAborted();
+        // A download link cannot show a refusal. The page shows a server failure by itself, but not a 4xx.
+        throw new ServerError(`${basename(path)}: ${error.message}`, { status: 500, code: error.code || 'BUNDLE_EXPORT_FAILED' });
+      });
+      if (shared === staged.path) return staged;
+      await rm(staged.path);
+      const { size } = await stat(shared);
+      total += size - staged.size;
+      return { path: shared, size, sha256: await sha256File(shared, { signal }), source: staged.source };
     };
     return await operation({ snapshot, signal });
   } finally { await rm(directory, { recursive: true, force: true }); }
+}
+
+/** Retained media entries with the digests this export packs; a clean copy no longer has the library file's. */
+export function restampRetainedMedia(media, assets) {
+  const packed = new Map(assets.map(asset => [`${asset.area}\u0000${asset.filename}`, asset]));
+  return media.map(item => {
+    const { sha256, size } = packed.get(`${item.area}\u0000${item.localFilename}`);
+    return { ...item, sha256, size };
+  });
 }
 
 /** Stream only after staging and validation have completed; abort on disconnect. */

@@ -18,7 +18,7 @@ import StoryboardEditor from '../../storyboards/StoryboardEditor';
  * Storyboard: the video's linked Create › Storyboards board, edited in place
  * (beats, panels, sketch frames, the animatic played with the song), with its open panel in the URL
  * at `/music-video/:projectId/board/panel/:panelId`. With no board linked yet
- * the step offers to start one. Each panel shows its time on the song and the
+ * the step offers to start one (folded once the video has shots). Each panel shows its time on the song and the
  * line sung over it. Below the board, Make shots syncs one shot per panel at
  * the panel's own time and keeps them in sync after each board edit
  * (StoryboardSyncPanel), or fits the panels to the song in proportion (Fit to
@@ -135,7 +135,8 @@ export default function PlanStage({ board }) {
             actions={storyboardActions} song={song} timingSong={timingSong} />
         </section>
       ) : (
-        <StageSection id="mv-board-storyboard" title="Start the storyboard" defaultOpen
+        // Shots made without a board leave nothing to start here, so it folds.
+        <StageSection id="mv-board-storyboard" title={scenes.length ? 'No storyboard for this video' : 'Start the storyboard'} defaultOpen={scenes.length === 0}
           summary="Beats and sketched panels for the story">
           <StoryboardLinkPanel project={project} onLink={linkStoryboard} />
           {linkError && <p role="alert" className="text-xs text-port-error">{linkError}</p>}

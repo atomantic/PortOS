@@ -2,10 +2,12 @@ import CronInput from '../../../CronInput';
 import ToggleSwitch from '../../../ToggleSwitch';
 import InfoTooltip from '../../../ui/InfoTooltip';
 import { PERPETUAL_DESCRIPTION } from './scheduleConstants';
+import useSwapFocus from '../../../../hooks/useSwapFocus.js';
 
 // Perpetual toggle, its automatic-start switch and the recheck cadence.
 export default function TaskPerpetualFields({ config, edit, updating }) {
   const { selectedType, rechecksOnDemand, recheckEditing } = edit;
+  const recheckRef = useSwapFocus(recheckEditing || !!config.recheckCron);
   return (
     <>
       <div className="flex items-center justify-between">
@@ -55,6 +57,7 @@ export default function TaskPerpetualFields({ config, edit, updating }) {
             />
           ) : (
             <button
+              ref={recheckRef}
               type="button"
               onClick={() => edit.setRecheckEditing(true)}
               disabled={updating}

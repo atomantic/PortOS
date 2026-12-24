@@ -3,7 +3,7 @@ import { catalogAppearance } from '../../lib/catalog/catalogAppearance.js';
 import { pickGuideMedia, rejectedReferenceKeys } from '../../lib/catalog/catalogMediaLibrary.js';
 import { promptAddition } from '../../lib/modelInput.js';
 import { RENDER_TARGET, recordRenderPin } from '../../lib/renderTargets.js';
-import { IMAGE_GEN_MODE, QUEUEABLE_IMAGE_MODES } from '../../lib/generationModes.js';
+import { IMAGE_GEN_MODE } from '../../lib/generationModes.js';
 import { maxInputImages } from '../../lib/image/imageGenCapabilities.js';
 import { resolveImageInputPath } from '../../lib/pathSafety.js';
 import { MAX_IMAGE_EDGE, MAX_IMAGE_PIXELS } from '../../lib/image/imageLimits.js';
@@ -14,8 +14,8 @@ import { assertCatalogIdentityWritable } from '../catalogDB/identityAccess.js';
 import { getSettings } from '../settings.js';
 import { getPrimitiveContext } from './catalogPrimitives.js';
 import { universeAestheticLine } from '../../lib/universe/universeVisualStyle.js';
-import { resolveRenderTargetConfig } from '../imageGen/cloudProviderConfig.js';
-import { prepareGenerateParams, resolveLocalImageModel, selectLocalImageModelFromSettings } from '../imageGen/prepareParams.js';
+import { imageJob, resolveQueueableImage } from '../imageGen/queueableParams.js';
+import { prepareGenerateParams, selectLocalImageModelFromSettings } from '../imageGen/prepareParams.js';
 import { previewImagePrompt } from '../imageGen/promptPreview.js';
 import { readImageDimensions } from '../imageGen/regen.js';
 import { enqueueJob } from '../mediaJobQueue/index.js';
@@ -128,9 +128,8 @@ export async function resolveCatalogImageTarget(id) {
   const universe = await resolveCatalogUniverse(id);
   const settings = await getSettings();
   const pin = recordRenderPin(universe || {});
-  return { universe, ...resolveImageTargetLimits(settings, RENDER_TARGET.UNIVERSE_CHARACTER_SHEET, {
-    recordMode: pin.mode, recordModel: pin.modelId,
-    fallbackMode: IMAGE_GEN_MODE.LOCAL,
+  return { universe, ...await resolveImageTargetLimits(settings, RENDER_TARGET.UNIVERSE_CHARACTER_SHEET, {
+    pin, fallbackMode: IMAGE_GEN_MODE.LOCAL,
   }, 'Choose a queueable image backend in Settings before refining references') };
 }
 
@@ -139,19 +138,20 @@ export async function resolveCatalogImageTarget(id) {
  * `maxGuides` beside an init image, `maxSeeds` without one. `localModelId` is
  * a request's own local model choice.
  */
-export function resolveImageTargetLimits(settings, renderTarget, pins, refusal, localModelId = undefined) {
-  // These renders are image-conditioned and refuse External below.
-  const target = resolveRenderTargetConfig(settings, renderTarget, { ...pins, needsInputImages: true });
-  if (target.mode === IMAGE_GEN_MODE.EXTERNAL || !QUEUEABLE_IMAGE_MODES.includes(target.mode)) throw new ServerError(refusal, { status: 400 });
-  const cloud = target.cloud;
-  if (cloud && !cloud.enabled) throw cloud.disabledError;
-  const local = target.mode === IMAGE_GEN_MODE.LOCAL
-    ? selectLocalImageModelFromSettings(settings, localModelId, undefined, target.modelCandidates) : null;
+export async function resolveImageTargetLimits(settings, renderTarget, route, refusal, localModelId = undefined) {
+  const { mode, cloud, localModel: local } = await resolveQueueableImage(settings, {
+    usableInstallFallback: false,
+    ...route,
+    target: renderTarget,
+    // These renders are image-conditioned.
+    needsInputImages: true,
+    pickLocalModel: (inherited) => selectLocalImageModelFromSettings(settings, localModelId, undefined, inherited),
+  }, { status: 400, message: refusal, allowExternal: false });
   const limits = local ? localImageInputLimits(local) : null;
-  const imageSlots = Math.max(0, Math.min(3, (maxInputImages(target.mode, cloud?.modelId) ?? 4) - 1));
+  const imageSlots = Math.max(0, Math.min(3, (maxInputImages(mode, cloud?.modelId) ?? 4) - 1));
   const maxSeeds = Math.min(imageSlots, limits?.maxReferences ?? imageSlots);
   const maxGuides = !limits || limits.referencesWithInitImage ? maxSeeds : 0;
-  return { settings, mode: target.mode, local, cloud, maxGuides, maxSeeds };
+  return { settings, mode, local, cloud, maxGuides, maxSeeds };
 }
 
 /** The request body's backend fields for a resolved target. */
@@ -166,11 +166,7 @@ export const enqueueCatalogImage = (body, { settings, local, cloud, catalogAttac
 
 /** Queue one image render on a resolved target, carrying the completion-hook `tags`. */
 export async function enqueueTaggedImage(body, { settings, local, cloud, tags, owner }) {
-  const { data: params } = await prepareGenerateParams({ data: body, referenceImageFields: [] });
-  delete params.cloudModel;
-  delete params.cloudModelIsShippedDefault;
-  const localParams = local ? resolveLocalImageModel(settings, params) : null;
-  Object.assign(params, tags);
-  return enqueueJob({ kind: 'image', ...(owner ? { owner } : {}), params: { ...(cloud?.jobParams || {}), ...params,
-    ...(localParams ? { pythonPath: localParams.pythonPath, modelId: localParams.selectedModel.id } : {}) } });
+  const { data: { cloudModel: _cloudModel, cloudModelIsShippedDefault: _shippedDefault, ...common } } = await prepareGenerateParams({ data: body, referenceImageFields: [] });
+  const { params } = await imageJob({ settings, mode: body.mode, cloud, localModel: local }, { ...common, ...tags });
+  return enqueueJob({ kind: 'image', ...(owner ? { owner } : {}), params });
 }

@@ -1,6 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render as baseRender, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { MemoryRouter, useLocation, useNavigate } from '../../../lib/router/index.js';
+
+const render = (ui) => baseRender(ui, { wrapper: MemoryRouter });
+const OtherTab = () => {
+  const navigate = useNavigate();
+  return <button type="button" onClick={() => navigate('/other')}>{useLocation().pathname}</button>;
+};
 
 const api = vi.hoisted(() => ({
   getCosJobs: vi.fn(),
@@ -234,6 +241,35 @@ describe('CustomTasksSection trigger outcomes', () => {
 
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Prompt template is required for AI jobs'));
     expect(api.updateCosJob).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['a new task', 'New Custom Task'],
+    ['an edited task', 'Edit'],
+  ])('asks before another tab drops %s, and leaves an untouched form alone', async (_label, open) => {
+    render(<><OtherTab /><CustomTasksSection appId="app-1" appName="Example App" /></>);
+    await screen.findByText('Example Task');
+    fireEvent.click(screen.getByRole('button', { name: open }));
+    fireEvent.change(screen.getByLabelText('Prompt template'), { target: { value: 'Half-written prompt' } });
+    fireEvent.click(screen.getByRole('button', { name: '/' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Keep editing' }));
+    expect(screen.getByLabelText('Prompt template')).toHaveValue('Half-written prompt');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    fireEvent.click(screen.getByRole('button', { name: '/' }));
+    expect(await screen.findByRole('button', { name: '/other' })).toBeInTheDocument();
+  });
+
+  it('still asks after a half-written new task was closed and opened again', async () => {
+    render(<><OtherTab /><CustomTasksSection appId="app-1" appName="Example App" /></>);
+    await screen.findByText('Example Task');
+    fireEvent.click(screen.getByRole('button', { name: 'New Custom Task' }));
+    fireEvent.change(screen.getByLabelText('Prompt template'), { target: { value: 'Half-written prompt' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    fireEvent.click(screen.getByRole('button', { name: 'New Custom Task' }));
+    expect(screen.getByLabelText('Prompt template')).toHaveValue('Half-written prompt');
+    fireEvent.click(screen.getByRole('button', { name: '/' }));
+    expect(await screen.findByText('Discard your unsaved custom task?')).toBeInTheDocument();
   });
 
   it('reports a direct manual trigger as started', async () => {

@@ -32,10 +32,8 @@ afterEach(() => {
 // feature. The guard below pins this list exactly so it can only shrink on
 // purpose and a NEW unlistened emit fails the suite instead of landing silently.
 const EXTERNAL_CONSUMER_EVENTS = [
-  'cos:subscribe', // peerSocketRelay acts as the socket client toward a remote PortOS
   'peer:sync:available', // consumed by peer servers through peerSyncEventBus
   'peer:sync:event',
-  'peer:sync:subscribe',
 ];
 const TRACKED_UNLISTENED_EVENTS = [
   'calendar:sync:failed', 'calendar:sync:started',
@@ -118,6 +116,21 @@ describe('Socket.IO event inventory', () => {
     expect(inventory.events.every((event) => !('sources' in event) && !('line' in event))).toBe(true);
   });
 
+  it('treats the runner client as private and the peer relay as a client end', async () => {
+    const root = makeTempRoot('portos-socket-client-end-');
+    write(root, 'server/services/cos/cosRunnerClient.js', `socket.on('agent:output', h);`);
+    write(root, 'server/services/peer/peerSocketRelay.js', `
+      socket.emit('peer:sync:subscribe');
+      socket.on('peer:sync:event', h);
+    `);
+    write(root, 'client/src/empty.js', 'export default {};');
+    const { events } = await buildSocketEventInventory({ repoRoot: root });
+    expect(events.map(({ event, directions, serverEmitted }) => ({ event, directions, serverEmitted }))).toEqual([
+      { event: 'peer:sync:event', directions: ['server-to-client'], serverEmitted: false },
+      { event: 'peer:sync:subscribe', directions: ['client-to-server'], serverEmitted: false },
+    ]);
+  });
+
   it('excludes transport lifecycle hooks, raw net.Socket events, comments, realtime transport and isolated runner trees', async () => {
     const root = makeTempRoot('portos-socket-file-');
     write(root, 'server/sockets/empty.js', 'export default {};');
@@ -129,6 +142,7 @@ describe('Socket.IO event inventory', () => {
       socket.once('end', done);
       socket.once('close', done);
       socket.once('error', done);
+      socket.once('finish', done);
     `);
     write(root, 'client/src/socket.js', `
       // greps for socket.emit('literal')

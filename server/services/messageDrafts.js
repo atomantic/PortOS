@@ -14,6 +14,7 @@ import { atomicWrite, ensureDir, PATHS, readJSONFileStrict } from '../lib/fileUt
 import { ServerError } from '../lib/errorHandler.js';
 import { createFileWriteQueue } from '../lib/fileWriteQueue.js';
 import { escapeRegExp } from '../lib/textUtils.js';
+import { emitToOperators } from './socketIo.js';
 
 const DRAFTS_FILE = join(PATHS.messages, 'drafts.json');
 const MISSING_STORE = Symbol('missing drafts');
@@ -84,18 +85,12 @@ export async function initializeMessageDrafts() {
   await queueWrite(loadDrafts);
 }
 
-// Serialize live restore through queueWrite and refuse while any outbound send
-// holds an in-flight lease in activeAttempts (finishDraftSend would otherwise
-// clobber the restored file or fail with 409 DRAFT_STATE_CONFLICT).
-export function withLiveRestore(restore) {
-  return queueWrite(async () => {
-    if (activeAttempts.size > 0) {
-      throw new ServerError('Wait for in-flight message draft sends to finish before restoring message drafts.', {
-        status: 409,
-        code: 'MESSAGE_DRAFTS_RESTORE_BUSY',
-      });
-    }
-    return restore();
+// A restored drafts.json does not know a send that runs now, so its message could be sent twice.
+export function assertNoDraftIsSending() {
+  if (activeAttempts.size === 0) return;
+  throw new ServerError('Wait for in-flight message draft sends to finish before restoring message drafts.', {
+    status: 409,
+    code: 'MESSAGE_DRAFTS_RESTORE_BUSY',
   });
 }
 
@@ -344,6 +339,29 @@ export async function deleteDraftsByAccountId(accountId) {
       console.log(`🗑️ Deleted ${deleted} drafts for account ${accountId}`);
     }
   });
+}
+
+/**
+ * Delete each Tribe outreach draft whose conversation has no Timeline event left (#26121): it holds the contact's
+ * address and an answer to their message. Call it once an erase of messages has committed. It finds its drafts
+ * without knowing what was erased, so an erase that failed later can be repeated.
+ */
+export async function deleteErasedOutreachDrafts() {
+  const outreachKey = draft => draft.generatedBy === 'tribe-outreach' ? draft.conversationKey : null;
+  const drafts = await queueWrite(() => loadDrafts({ ensure: false }));
+  const keys = [...new Set(drafts.map(outreachKey).filter(Boolean))];
+  if (keys.length === 0) return;
+  const { findConversationKeysWithEvents } = await import('./humanActivity.js');
+  const kept = await findConversationKeysWithEvents(keys);
+  const erased = new Set(keys.filter(key => !kept.includes(key)));
+  if (erased.size === 0) return;
+  await queueWrite(async () => {
+    const current = await loadDrafts({ ensure: false });
+    const remaining = current.filter(draft => !erased.has(outreachKey(draft)));
+    await saveDrafts(remaining);
+    console.log(`🗑️ Deleted ${current.length - remaining.length} outreach draft(s) of erased conversations`);
+  });
+  emitToOperators('messages:changed', {});
 }
 
 export async function deleteDraft(id) {

@@ -14,24 +14,30 @@ import { trackedRenderMap } from '../renderActivity.js';
 import { filmOwnerKey } from './owner.js';
 
 const registry = createBlenderJobRegistry({ keyOf: filmOwnerKey, label: 'Blender film', keptPerOwner: 20 });
-// Running Blender or browser work, for the idle verdict and the update warning.
+// Blender or browser work that runs or waits, for the idle verdict and the update warning.
 const liveJobs = trackedRenderMap('film', {
   noun: 'film job',
-  link: (_jobId, owner) => (owner.kind === 'music-video' ? `/music-video/${encodeURIComponent(owner.id)}` : null),
+  link: (_jobId, { owner }) => (owner.kind === 'music-video' ? `/music-video/${encodeURIComponent(owner.id)}` : null),
+  queued: (_jobId, { status }) => status === 'queued',
 });
+const track = ({ job, owner }) => liveJobs.set(job.id, { owner, status: job.status });
 // Reserve before sync preparation awaits; queued jobs take over the slot afterward.
 const preparingSyncs = new Set();
 
 /** Register a queued job and announce it. Returns its entry (`job`, `abort`). */
-export const createBlenderJob = (owner, { kind, shotId = null, quality = null, logFile = null }) => registry.create(owner, {
-  kind, ...(shotId ? { shotId } : {}), ...(quality ? { quality } : {}), ...(logFile ? { logFile } : {}),
-});
+export function createBlenderJob(owner, { kind, shotId = null, quality = null, logFile = null }) {
+  const entry = registry.create(owner, {
+    kind, ...(shotId ? { shotId } : {}), ...(quality ? { quality } : {}), ...(logFile ? { logFile } : {}),
+  });
+  track(entry);
+  return entry;
+}
 
 /** Apply `change` to a job. A status change is sent at once; frame progress is throttled. */
 export function updateBlenderJob(entry, change) {
   registry.update(entry, change);
-  if (!registry.isActive(entry)) liveJobs.delete(entry.job.id);
-  else if (entry.job.status === 'running') liveJobs.set(entry.job.id, entry.owner);
+  if (registry.isActive(entry)) track(entry);
+  else liveJobs.delete(entry.job.id);
 }
 
 export const isBlenderJobActive = (entry) => registry.isActive(entry);

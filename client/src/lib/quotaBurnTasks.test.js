@@ -55,7 +55,7 @@ describe('buildQuotaBurnTaskCatalog', () => {
   it('drops what a burn may NEVER invoke rather than offering it and refusing', () => {
     const keys = catalog().flatMap((group) => group.entries.map((entry) => entry.key));
     // Not user-invokable, and a shell job spends no provider quota at all —
-    // mirrors `isBurnEligibleCustomJob` / the registry's `userInvokable`.
+    // mirrors `isInvokableCustomJob` / the registry's `userInvokable`.
     expect(keys).not.toContain('builtin:internal-only');
     expect(keys).not.toContain('custom:job-shell');
   });

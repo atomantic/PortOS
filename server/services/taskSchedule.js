@@ -48,8 +48,8 @@ import { dropHeldSlots, ensureExecutionRecord, loadSchedule, resolveExecutionRec
 // module, which imports apps.js (#17499).
 export { resetExecutionHistory } from './taskScheduleStore.js';
 import { recordUserAction } from './userActions.js';
-import { isManualOnDemandRequest, normalizeQuotaBurnProvenance } from '../lib/quota/quotaBurnOrigin.js';
-import { enabledAppIdsByTaskType, evaluateOnDemandEligibility } from '../lib/quota/quotaBurnTaskRef.js';
+import { isManualOnDemandRequest, normalizeStepProvenance } from '../lib/scheduledStepOrigin.js';
+import { enabledAppIdsByTaskType, evaluateOnDemandEligibility } from '../lib/onDemandEligibility.js';
 import { clearFailureLedgerFields, publishTaskTypeFailureUnpark } from './taskScheduleBackoff.js';
 import { boundParkedUntil, computePerpetualRecheckAt, intervalForApp, parkedUntilMs } from './taskSchedulePerpetual.js';
 import { createFeatureGate, getAvailableOnDemandRequests, inputsUnchangedForTask, shouldRunTask } from './taskScheduleEvaluator.js';
@@ -361,11 +361,11 @@ export async function triggerOnDemandTask(taskType, appId = null, {
   const scopedPullRequest = Number.isInteger(requested) && requested > 0 ? requested : null;
   // Burn provenance rides ON the request because acceptance is asynchronous —
   // an on-demand engine generates the task minutes later and stamps these keys
-  // onto it (lib/quotaBurnOrigin.js). Refused BEFORE the schedule write rather
+  // onto it (lib/scheduledStepOrigin.js). Refused BEFORE the schedule write rather
   // than dropped: an unattributable burn would leave a task that reads as
   // cooldown-exempt with no family to credit its refusal to.
-  const burnProvenance = origin === ON_DEMAND_ORIGINS.QUOTA_BURN ? normalizeQuotaBurnProvenance(burn) : null;
-  if (origin === ON_DEMAND_ORIGINS.QUOTA_BURN && !burnProvenance) {
+  const burnProvenance = origin === ON_DEMAND_ORIGINS.SCHEDULED_STEP ? normalizeStepProvenance(burn) : null;
+  if (origin === ON_DEMAND_ORIGINS.SCHEDULED_STEP && !burnProvenance) {
     return { error: 'A quota-burn request must name the burning family and its burn step' };
   }
   // Optional per-request provider/model/effort pin (the PR/MR row's "Run with"
@@ -397,13 +397,13 @@ export async function triggerOnDemandTask(taskType, appId = null, {
       // or a notification hand-off picks its own target and must respect the
       // switch the user set. Omitted,
       // the ladder skips the rung.
-      appIds: (origin === ON_DEMAND_ORIGINS.QUOTA_BURN || origin === ON_DEMAND_ORIGINS.GITHUB_NOTIFICATION) && !manual
+      appIds: (origin === ON_DEMAND_ORIGINS.SCHEDULED_STEP || origin === ON_DEMAND_ORIGINS.GITHUB_NOTIFICATION) && !manual
         ? enabledAppIdsByTaskType(await getActiveApps().catch(() => [])).get(taskType) || []
         : undefined,
     } : null;
 
-    // The ladder itself lives in lib/quotaBurnTaskRef.js so the Quota Burn page
-    // renders exactly the verdict this dispatch would produce (#6405).
+    // The ladder itself lives in lib/onDemandEligibility.js so a scheduled step
+    // reports exactly the verdict this dispatch would produce (#6405).
     const gate = evaluateOnDemandEligibility({ taskType, appId, entry });
     if (gate) return { result: { error: gate.reason }, changed: false };
 

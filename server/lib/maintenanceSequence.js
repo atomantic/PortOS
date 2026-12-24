@@ -2,7 +2,7 @@
  * Maintenance task ladder shared by both runners.
  *
  * `MAINTENANCE_TASK_ORDER` / `MAINTENANCE_ORDER_GUIDANCE`, interleaved `MAINTENANCE_SEQUENCE_TYPES` with claim-issue drains,
- * `maintenanceStepParams`, and `buildMaintenanceSteps`, which emits quota-burn-shaped run-once steps so `quotaBurnInvoke.js` can run them from the Schedule tab or a Quota Burn plan. Pure.
+ * `maintenanceStepParams`, and `buildMaintenanceSteps`, which emits quota-burn-shaped run-once steps so `scheduledStepInvoke.js` can run them from the Schedule tab or a Quota Burn plan. Pure.
  */
 
 import { EXTENDED_AUDIT_WORKFLOW } from './auditWorkflow.js';

@@ -588,7 +588,7 @@ async function validateAndResolveLocalInputs(params) {
   }
   // The legacy CUDA helper retains its standalone stock fallback for repo-less custom rows.
   if (!routesToWindowsHelper(model) && (typeof model.repo !== 'string' || model.repo.length === 0)) {
-    throw new ServerError(`Video model "${modelId}" is missing the required \`repo\` field in data/media-models.json`, { status: 500, code: 'VIDEO_MODEL_MISCONFIGURED' });
+    throw new ServerError(`Video model "${modelId}" has no repository, so it can't render. Pick another model.`, { status: 500, code: 'VIDEO_MODEL_MISCONFIGURED' });
   }
 
   // Resolve LoRA basenames → absolute { path, strength } pairs up-front so a

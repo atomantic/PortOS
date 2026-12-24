@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { TASK_READINESS_REASONS } from '../../../../../../server/lib/taskReadinessReasons.js';
 import { describe, it, expect, vi } from 'vitest';
-import { isManualOnlyCadence, getTaskStatusGroup, TASK_READINESS_REASON_RENDERING, taskSortKey, TASK_FILTERS, STATUS_GROUPS, describeNextRun, coverageTone, setMetadataOverride, toggleMetadataField, fileIssuesEffective, managedAgentOptionsFor, toggleFileIssuesMetadata, prReviewerStageRole, stagePublicReviewPosture, togglePrReviewerActions, suggestedOrderSteps, compareBySuggestedOrder } from './scheduleConstants';
+import { isManualOnlyCadence, getTaskStatusGroup, TASK_READINESS_REASON_RENDERING, taskSortKey, TASK_FILTERS, STATUS_GROUPS, describeNextRun, coverageTone, setMetadataOverride, setMetadataField, fileIssuesEffective, managedAgentOptionsFor, prReviewerStageRole, stagePublicReviewPosture, togglePrReviewerActions, suggestedOrderSteps, compareBySuggestedOrder } from './scheduleConstants';
 
 describe('pr-reviewer pipeline helpers', () => {
   it('recognizes semantic roles and legacy prompt-key stages', () => {
@@ -93,38 +93,21 @@ describe('managedAgentOptionsFor', () => {
   });
 });
 
-describe('toggleFileIssuesMetadata', () => {
-  it('forces the no-code posture on and otherwise leaves agent options alone', () => {
-    expect(toggleFileIssuesMetadata({ useWorktree: true, openPR: true, simplify: true }, true))
-      .toEqual({ useWorktree: false, openPR: false, simplify: false, fileIssues: true });
-    expect(toggleFileIssuesMetadata({ fileIssues: true, useWorktree: false }, false))
-      .toEqual({ fileIssues: false, useWorktree: false });
-  });
-
-  it('restores required worktree isolation when do-work mode is selected', () => {
-    expect(toggleFileIssuesMetadata(
-      { fileIssues: true, useWorktree: false, openPR: false },
-      false,
-      true,
-    )).toEqual({ fileIssues: false, useWorktree: true, openPR: false });
-  });
-});
-
-describe('toggleMetadataField', () => {
+describe('setMetadataField', () => {
   it('turns openPR on with the worktree it implies', () => {
-    expect(toggleMetadataField({ useWorktree: false, openPR: false }, 'openPR'))
+    expect(setMetadataField({ useWorktree: false, openPR: false }, 'openPR', true))
       .toEqual({ useWorktree: true, openPR: true });
   });
 
   it('turns openPR off with the worktree it depends on', () => {
-    expect(toggleMetadataField({ useWorktree: true, openPR: false }, 'useWorktree'))
+    expect(setMetadataField({ useWorktree: true, openPR: false }, 'useWorktree', false))
       .toEqual({ useWorktree: false, openPR: false });
   });
 
   // The invariant resolves in openPR's favor, so the worktree toggle can't strand
   // a PR task with nowhere to branch — turn Open PR off first.
   it('refuses to drop the worktree out from under an open PR', () => {
-    expect(toggleMetadataField({ useWorktree: true, openPR: true }, 'useWorktree'))
+    expect(setMetadataField({ useWorktree: true, openPR: true }, 'useWorktree', false))
       .toEqual({ useWorktree: true, openPR: true });
   });
 });

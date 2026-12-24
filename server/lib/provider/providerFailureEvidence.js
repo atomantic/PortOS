@@ -8,6 +8,9 @@
  * `markUnbilledSubmitRejection(err, status)` stamps a submit rejection: a 429
  * on submit is a refusal before any render, so it is known unbilled. Any other
  * status keeps only its `upstreamStatus` (a 5xx may still have created work).
+ *
+ * `submitWasRefused(payload)` reads a failed payload back: true only when the
+ * provider certainly turned the request away, so sending it again cannot pay twice.
  */
 
 export function providerFailureEvidence(err) {
@@ -22,4 +25,12 @@ export function markUnbilledSubmitRejection(err, status) {
   err.upstreamStatus = status;
   if (status === 429) err.notRendered = true;
   return err;
+}
+
+// 408 and 5xx leave open whether the provider started the work; so does a 2xx whose body was unreadable.
+export function submitWasRefused(payload) {
+  if (payload?.remoteSubmittedAt) return false;
+  if (payload?.notRendered === true) return true;
+  const status = payload?.upstreamStatus;
+  return Number.isInteger(status) && status >= 400 && status < 500 && status !== 408;
 }

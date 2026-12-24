@@ -59,8 +59,7 @@ export function createSessionTeardown({
    * the forge whether the PR this run opened actually landed and, if it is
    * still open with no blocker stated in the agent's own summary, re-pastes
    * one corrective nudge into the still-attached session instead of paying
-   * for a cold recovery agent (`agentRepoStateVerification.js`) to do the
-   * same merge later. See mergeGateContract.js for the decision table.
+   * for a cold branch-reconcile agent to do the same merge later. See mergeGateContract.js for the decision table.
    *
    * The caller (runFinishDecision) checks `mergeGateIsOwed` and the
    * once-per-run `mergeGateReprompted` cap synchronously before calling, so a

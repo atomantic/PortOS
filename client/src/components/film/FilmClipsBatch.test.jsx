@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import FilmClipsBatch from './FilmClipsBatch.jsx';
-import { previewFilmClips } from '../../services/apiFilm';
+import { previewFilmClips, queueFilmClips } from '../../services/apiFilm';
 
 vi.mock('../../services/apiFilm', () => ({
   previewFilmClips: vi.fn(),
@@ -60,6 +60,24 @@ describe('FilmClipsBatch ranges and Open shot', () => {
     fireEvent.click(within(screen.getByLabelText('Skipped shots')).getByRole('button', { name: 'Open shot' }));
     expect(onOpenShot).toHaveBeenCalledWith(scenes[1]);
   });
+});
+
+// Uniquely catches a Film batch with no way to leave the house rules out, or one whose preview and queue disagree (#25770).
+it('leaves the house rules out of one batch, in the preview and in what it queues', async () => {
+  const chip = { id: 'house-rules', label: 'House rules', text: 'Nobody speaks.' };
+  previewFilmClips.mockImplementation(async (_id, input) => ({
+    count: 1, estimateUsd: 0, unpriced: 0, lane: 'grok', model: '', maxBatch: 40, skipped: [],
+    shots: [{ shotId: 'A', heading: 'A', direction: '', prompt: 'p', sentPrompt: 'p', promptAdditions: input.houseRules === false ? [] : [chip], clipSec: 3, costUsd: 0 }],
+  }));
+  queueFilmClips.mockResolvedValue({ jobs: [{ jobId: 'j', shotId: 'A' }] });
+  renderBatch();
+  fireEvent.click(screen.getByRole('button', { name: /Clips for shots with a still/ }));
+  fireEvent.change(screen.getByLabelText('Renderer'), { target: { value: 'grok' } });
+  fireEvent.click(await screen.findByRole('checkbox', { name: 'House rules' }));
+  await waitFor(() => expect(previewFilmClips).toHaveBeenLastCalledWith('wr-1', expect.objectContaining({ houseRules: false }), { silent: true }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Queue 1 clip' }));
+  await waitFor(() => expect(queueFilmClips).toHaveBeenCalledWith('wr-1', expect.objectContaining({ houseRules: false }), { silent: true }));
+  previewFilmClips.mockReset();
 });
 
 describe('FilmClipsBatch Motion from still (#25114)', () => {

@@ -68,7 +68,12 @@ router.delete('/accounts/:id', asyncHandler(async (req, res) => {
   // Derived copies (titles, attendees) live in the Timeline and Tribe (#12984).
   // Lazy: these reach settings/DB modules that most route suites (and boot) never need.
   const [humanActivity, { deleteAutoTouchpoints }] = await Promise.all([import('../services/humanActivity.js'), import('../services/tribe.js')]);
-  await humanActivity.deleteEvents({ accountId });
+  const { days } = await humanActivity.deleteEvents({ accountId });
+  // First, because a retry of this delete no longer knows the days; the later steps can be repeated.
+  if (days?.length) {
+    const { refreshDigestsAfterErase } = await import('../services/activityDigest.js');
+    await refreshDigestsAfterErase(days);
+  }
   await deleteAutoTouchpoints({ accountId });
   const { eraseSources } = await import('../services/askConversations.js');
   await eraseSources((source) => source.kind === 'calendar' && source.meta?.accountId === accountId);

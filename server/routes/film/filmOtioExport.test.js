@@ -106,7 +106,7 @@ it('exports a three-shot film as a zip of timeline.otio and media, with soundtra
     expect((await sharp(join(ROOT(), 'images', 'a.png')).metadata()).exif).toBeDefined();
     expect((await sharp(await reader.readSmall('media/image-1.png', 1024 * 1024)).metadata()).exif).toBeUndefined();
     const otio = JSON.parse((await reader.readSmall('timeline.otio', 1024 * 1024)).toString());
-    expect(otio).toMatchObject({ OTIO_SCHEMA: 'Timeline.1', name: 'Example Film · Full film', tracks: { OTIO_SCHEMA: 'Stack.1' } });
+    expect(otio).toMatchObject({ OTIO_SCHEMA: 'Timeline.1', name: 'Example Film · Draft 1', tracks: { OTIO_SCHEMA: 'Stack.1' } });
     const [picture, ...audio] = otio.tracks.children;
     const frames = value => ({ OTIO_SCHEMA: 'RationalTime.1', rate: 24, value });
     expect([picture.name, picture.kind, ...audio.map(track => `${track.name}/${track.kind}`)]).toEqual(['V1', 'Video', 'Score/Audio', 'Dialogue/Audio']);

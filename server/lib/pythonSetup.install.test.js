@@ -1,7 +1,11 @@
+import { execFileSync } from 'node:child_process';
 import { EventEmitter } from 'node:events';
-import { readFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { LOCK_PROFILES } from './pythonLockProfiles.js';
+import { PY_TEST_TIMEOUT_MS, resolveTestPython } from './testHelper.js';
 
 const mock = vi.hoisted(() => ({ spawn: vi.fn(), execFileAsync: vi.fn(), ensureUv: vi.fn(), ambientUv: vi.fn(() => '/ambient/bin/uv') }));
 vi.mock('./childProcess.js', async (original) => ({
@@ -104,13 +108,45 @@ describe('installLockedRuntime', () => {
   });
 });
 
+describe('probePythonHealth', () => {
+  const python = process.platform === 'win32' ? null : resolveTestPython();
+  it.skipIf(!python)('lists mflux as missing when the folder its command loads from is gone, and as installed when it is there', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'portos-mflux-probe-'));
+    mkdirSync(join(root, 'mflux'));
+    writeFileSync(join(root, 'mflux', '__init__.py'), '');
+    // -S keeps the packages of the machine running this test out of the result.
+    mock.execFileAsync.mockImplementation(async (_bin, args, options) => ({
+      stdout: execFileSync(python, ['-S', ...args], { ...options, env: { ...options.env, PYTHONPATH: root }, encoding: 'utf8' }),
+    }));
+    try {
+      expect((await probePythonHealth('/image/python')).missing).toContain('mflux');
+      mkdirSync(join(root, 'mflux', 'models', 'flux', 'cli'), { recursive: true });
+      expect((await probePythonHealth('/image/python')).installed).toContain('mflux');
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  }, PY_TEST_TIMEOUT_MS);
+});
+
 describe('installPackages generic repair', () => {
   it('on Apple Silicon repairs mflux-owned packages from the hash-pinned lock, never by bare name', async () => {
-    await installPackages('/image/python', ['mflux', 'transformers', 'huggingface_hub'], vi.fn(), { appleSilicon: true }).promise;
+    await installPackages('/image/python', ['transformers', 'huggingface_hub'], vi.fn(), { appleSilicon: true }).promise;
     const calls = spawned();
     expect(calls).toHaveLength(1);
     expect(calls[0]).toMatch(new RegExp(`^/image/python -m pip install (--user )?--require-hashes --no-deps --only-binary :all: -r .*requirements-mflux-mlx\\.lock\\.txt$`));
     expect(calls[0]).not.toContain('--upgrade');
+  });
+
+  // An incomplete mflux is still recorded at the locked version, so the lock install alone would skip it.
+  it('reinstalls the pinned mflux into the configured Python before the rest of the lock', async () => {
+    await installPackages('/image/python', ['mflux'], vi.fn(), { appleSilicon: true }).promise;
+    const calls = spawned();
+    expect(calls).toHaveLength(2);
+    expect(calls[0]).toMatch(/^\/image\/python -m pip install (--user )?--force-reinstall --require-hashes --no-deps --only-binary :all: -r /);
+    expect(forced).toHaveLength(1);
+    expect(forced[0]).toMatch(/^mflux==[\d.]+ ;/);
+    expect(forced[0]).toMatch(/--hash=sha256:[0-9a-f]{64}/);
+    expect(calls[1]).toMatch(/requirements-mflux-mlx\.lock\.txt$/);
   });
 
   it('on Apple Silicon dispatches cv2 repair to the mflux-video lock that owns opencv-python-headless', async () => {
@@ -120,7 +156,7 @@ describe('installPackages generic repair', () => {
   });
 
   it('dispatches mlx_vlm / mlx_video repair to the video lock, restoring the real package after removing the wrong namesake', async () => {
-    await installPackages('/image/python', ['mlx-video-with-audio>=0.1.35', 'mlx_vlm', 'mflux'], vi.fn(), { appleSilicon: true }).promise;
+    await installPackages('/image/python', ['mlx-video-with-audio>=0.1.35', 'mlx_vlm'], vi.fn(), { appleSilicon: true }).promise;
     const calls = spawned();
     expect(calls[0]).toBe('/image/python -m pip uninstall --yes mlx_video');
     // Uninstalling the namesake can delete files the real package shares; only that entry is force-reinstalled.
@@ -144,7 +180,7 @@ describe('installPackages generic repair', () => {
   });
 
   it('uses the private uv for preferUv repairs', async () => {
-    await installPackages('/image/python', ['mflux'], vi.fn(), { appleSilicon: true, preferUv: true }).promise;
+    await installPackages('/image/python', ['transformers'], vi.fn(), { appleSilicon: true, preferUv: true }).promise;
     expect(spawned()).toEqual([`/private/tools/uv pip install --python /image/python --require-hashes --no-deps --only-binary :all: -r ${LOCK_PROFILES.mflux.lockFile}`]);
     expect(mock.ambientUv).not.toHaveBeenCalled();
   });

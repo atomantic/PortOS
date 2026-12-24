@@ -591,14 +591,14 @@ describe.skipIf(!runDb)('music video projects DB adapter', () => {
     const file = await import('./projectsFile.js');
     const records = [
       { id: `${PRUNE_PREFIX}f-posted`, name: 'Posted', concept: { universeId: 'u-1', subjects: [{ id: 's1', kind: 'object', name: 'Guitar' }] },
-        publishKit: { posts: { x: { reception: 'good' } }, drafts: 'x'.repeat(64 * 1024) },
+        composition: { mode: 'blender' }, publishKit: { posts: { x: { reception: 'good' } }, drafts: 'x'.repeat(64 * 1024) },
         castAndSets: { status: 'approved', images: { character: { status: 'done', imageId: 'a.png' } }, direction: { cast: [{ id: 'bo' }], sets: [] }, prompts: 'x'.repeat(64 * 1024) },
         visualSpec: { references: [{ imageId: 'g.png', role: 'prop', label: 'Guitar' }] },
         assetMarks: { 'video:clip-2': 'bad' }, renderHistoryId: 'final-1',
         status: 'complete', autonomousRun: { status: 'completed', stages: 'x'.repeat(64) }, description: 'A guitar', lyricCues: [{ text: 'first line' }, { startSec: 2 }, { text: 'second line' }],
         scenes: [{ sceneId: 's-1', videoHistoryId: 'clip-1', takes: [
           { takeId: 't-1', kind: 'video', assetId: 'clip-1', note: null, status: 'candidate', createdAt: '2026-01-01T00:00:00.000Z' },
-          { takeId: 't-2', kind: 'video', assetId: 'clip-2', note: 'Too stiff', status: 'rejected', createdAt: '2026-01-02T00:00:00.000Z' },
+          { takeId: 't-2', kind: 'video', assetId: 'clip-2', note: 'Too stiff', reasons: ['broken-motion'], status: 'rejected', createdAt: '2026-01-02T00:00:00.000Z' },
         ] }, { sceneId: 's-2' }] },
       { id: `${PRUNE_PREFIX}f-bare`, name: 'Bare' },
       { id: `${PRUNE_PREFIX}f-gone`, name: 'Gone', deleted: true },
@@ -608,7 +608,7 @@ describe.skipIf(!runDb)('music video projects DB adapter', () => {
       await query(`INSERT INTO music_video_projects (id, status, data, created_at, deleted)
         VALUES ($1, 'draft', $2::jsonb, $3, $4)`, [id, toPgJson(record), `2026-01-0${i + 1}`, record.deleted ?? false]);
     }
-    for (const name of ['publishPosts', 'castCandidates', 'tasteChoices', 'ideaText']) {
+    for (const name of ['publishPosts', 'castCandidates', 'tasteChoices', 'ideaText', 'compositionMode']) {
       const projected = await db.listProjectFields(name);
       expect(projected.map((p) => p.id)).toEqual([records[0].id, records[1].id]);
       expect(await file.listProjectFields(name)).toStrictEqual(projected);
@@ -616,6 +616,15 @@ describe.skipIf(!runDb)('music video projects DB adapter', () => {
     expect(JSON.stringify(await db.listProjectFields('publishPosts'))).not.toContain('xxxx');
     expect((await db.listProjectFields('tasteChoices'))[0].takes.map(({ sceneId, assetId, selected }) => [sceneId, assetId, selected]))
       .toEqual([['s-1', 'clip-1', true], ['s-1', 'clip-2', false]]);
+    // A caller that keeps its rows gets a changed project read again, an unchanged one as it was and a deleted one no more.
+    const held = new Map();
+    const before = await db.refreshProjectFields('tasteChoices', held);
+    await query(`UPDATE music_video_projects SET data = jsonb_set(data, '{scenes,0,takes,1,reasons}', '["talking-mouth"]') WHERE id = $1`, [records[0].id]);
+    const after = await db.refreshProjectFields('tasteChoices', held);
+    expect(after).toEqual(await db.listProjectFields('tasteChoices'));
+    expect([after[0].takes[1].reasons, after[1] === before[1]]).toEqual([['talking-mouth'], true]);
+    await query('UPDATE music_video_projects SET deleted = TRUE WHERE id = $1', [records[0].id]);
+    expect((await db.refreshProjectFields('tasteChoices', held)).map(({ id }) => id)).toEqual([records[1].id]);
   });
 
   it('rejects persistence when the project id is missing', async () => {

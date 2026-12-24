@@ -50,7 +50,7 @@ vi.mock('../composition/compositionRender.js', async (load) => {
 });
 
 const projects = await import('../projects/projects.js');
-const { renderMusicVideo, recoverStuckMusicVideoRenders } = await import('./render.js');
+const { renderMusicVideo } = await import('./render.js');
 const { startExcerptRender } = await import('./excerptRender.js');
 const { applyFilmLookFinish } = await import('../filmLookFinish.js');
 const { removeCompositionScratch, renderTypographyOverlays } = await import('../composition/compositionRender.js');
@@ -58,8 +58,8 @@ const { mutateVideoHistory } = await import('../../videoGen/history.js');
 const { musicVideoEvents } = await import('../events.js');
 const filmSync = await import('../../film/sync.js');
 const filmSources = await import('../../film/sources.js');
-const { enqueueBlenderRenders, cancelBlenderProjectJobs } = await import('../../film/queue.js');
-const { resumePendingBlenderRenders } = await import('../blender/filmAdapter.js');
+const { enqueueBlenderRenders, cancelBlenderProjectJobs, resumePendingBlenderRenders } = await import('../../film/queue.js');
+const { scheduleFilmBatchResume } = await import('../../film/bootResume.js');
 const { musicVideoFilmOwner } = await import('../blender/owner.js');
 const { saveBlenderSettings } = await import('../../film/record.js');
 const { __resetBlenderJobsForTests, listBlenderJobs } = await import('../../film/jobs.js');
@@ -347,7 +347,7 @@ it('recovers an interrupted final batch from disk, skips finished shots and remo
   blender.fake.control.hold = new Promise((resolve) => { release = resolve; });
   try {
     vi.useFakeTimers({ toFake: ['setTimeout'] });
-    await recoverStuckMusicVideoRenders();
+    scheduleFilmBatchResume();
     expect(pending()[0].attempt).toBe(0);
     await vi.advanceTimersByTimeAsync(15_000);
     vi.useRealTimers();
@@ -384,7 +384,7 @@ it('merges concurrent requests, persists both qualities but not stills, and canc
     release();
     await vi.waitFor(() => expect(listBlenderJobs(musicVideoFilmOwner(id)).filter((job) => !['done', 'error', 'canceled'].includes(job.status))).toHaveLength(0), WAIT);
     const runs = blender.fake.control.jobs.length;
-    await resumePendingBlenderRenders([id], 2);
+    await resumePendingBlenderRenders([musicVideoFilmOwner(id)], 2);
     expect(blender.fake.control.jobs).toHaveLength(runs);
   } finally {
     vi.useRealTimers();
@@ -399,18 +399,18 @@ it('removes exhausted or unavailable batches with one diagnostic and allows canc
   const log = vi.spyOn(console, 'log').mockImplementation(() => {});
   try {
     marker(2);
-    await resumePendingBlenderRenders([id], 2);
+    await resumePendingBlenderRenders([musicVideoFilmOwner(id)], 2);
     expect(existsSync(pendingPath())).toBe(false);
     expect(log.mock.calls.filter(([message]) => message.includes('Blender boot recovery'))).toEqual([[expect.stringContaining('stopped 2 preview shot(s) at the restart limit')]]);
     log.mockClear();
     marker(0);
     blender.fake.control.ready = false;
-    await resumePendingBlenderRenders([id], 2);
+    await resumePendingBlenderRenders([musicVideoFilmOwner(id)], 2);
     expect(existsSync(pendingPath())).toBe(false);
     expect(log.mock.calls.filter(([message]) => message.includes('Blender boot recovery'))).toHaveLength(1);
     marker(0);
     expect(await cancelBlenderProjectJobs(musicVideoFilmOwner(id))).toBe(true);
-    await resumePendingBlenderRenders([id], 2);
+    await resumePendingBlenderRenders([musicVideoFilmOwner(id)], 2);
     expect(blender.fake.control.jobs).toHaveLength(1); // initial sync only
   } finally {
     log.mockRestore();
@@ -461,13 +461,13 @@ it('retains unstarted batch intent after a transient project-store failure, then
   const read = vi.spyOn(projects, 'getProject').mockRejectedValueOnce(new Error('database temporarily unavailable'));
   const log = vi.spyOn(console, 'error').mockImplementation(() => {});
   try {
-    await resumePendingBlenderRenders([id], 2);
+    await resumePendingBlenderRenders([musicVideoFilmOwner(id)], 2);
     expect(pending()).toEqual([{ quality: 'preview', shotIds: ['s010'], attempt: 1 }]);
     expect(log).toHaveBeenCalledWith(expect.stringContaining('retained 1 preview shot(s) after an unexpected failure'));
     expect(blender.fake.control.jobs).toHaveLength(1); // initial sync only
     read.mockRestore();
     ended.length = 0;
-    await resumePendingBlenderRenders([id], 2);
+    await resumePendingBlenderRenders([musicVideoFilmOwner(id)], 2);
     await vi.waitFor(() => expect(ended.filter((job) => job.kind === 'render')).toHaveLength(1), WAIT);
     expect(ended[0].status).toBe('done');
     expect(existsSync(pendingPath())).toBe(false);

@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { changeVoiceAvatar } from '../../services/apiVoiceAvatar';
+import useSwapFocus from '../../hooks/useSwapFocus.js';
 
 const button = 'satphone-key inline-flex min-h-11 items-center justify-center rounded-lg border px-3 text-xs font-mono font-semibold uppercase tracking-wide disabled:opacity-50';
 
@@ -20,6 +21,7 @@ export default function AvatarRuntimeSettings({ data, error, updateData, refetch
   const [pending, setPending] = useState(false);
   const [failure, setFailure] = useState('');
   const [confirmRemove, setConfirmRemove] = useState(false);
+  const removeRef = useSwapFocus(confirmRemove);
 
   const act = async (action) => {
     setPending(true);
@@ -63,7 +65,7 @@ export default function AvatarRuntimeSettings({ data, error, updateData, refetch
         {data.detail || (data.phase === 'installing' ? 'Installing AvatarForcing…' : data.installed ? 'Stopped' : 'Not installed')}
       </p>
       {failure && <p role="alert" className="text-xs text-port-error-text">{failure}</p>}
-      <div className="flex flex-wrap gap-2">
+      <div ref={removeRef} role="group" aria-label="Avatar model" className="flex flex-wrap gap-2">
         {confirmRemove ? <>
           <button type="button" className={button} onClick={() => setConfirmRemove(false)}>Keep model</button>
           <button type="button" className={button} onClick={() => { setConfirmRemove(false); act('uninstall'); }}>Remove model and runtime</button>

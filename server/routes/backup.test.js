@@ -21,6 +21,11 @@ vi.mock('../services/backup.js', () => ({
 }));
 
 vi.mock('../services/backup/restore.js', () => ({ restoreSnapshot: vi.fn() }));
+vi.mock('../services/backup/restoreStaging.js', () => ({
+  stageFileRestore: vi.fn(),
+  dismissFileRestore: vi.fn(),
+  getFileRestoreStatus: vi.fn(async () => ({ waiting: null, result: null })),
+}));
 vi.mock('../services/backup/dbRestore.js', () => ({ restorePostgres: vi.fn() }));
 
 vi.mock('../services/backupRestoreRecovery.js', () => ({
@@ -52,13 +57,14 @@ import { derivePeerAuthToken, PEER_AUTH_HEADER, PEER_INSTANCE_HEADER } from '../
 import { DEV_PROXY_CLIENT_ADDRESS_HEADER } from '../../lib/portosAuthCore.js';
 import * as backup from '../services/backup.js';
 import { restoreSnapshot } from '../services/backup/restore.js';
+import { dismissFileRestore, getFileRestoreStatus, stageFileRestore } from '../services/backup/restoreStaging.js';
 import { restorePostgres } from '../services/backup/dbRestore.js';
 import { getDatabaseRestoreRecoveryStatus, resumeDatabaseRestore } from '../services/backupRestoreRecovery.js';
 import { startRestoreRehearsal, cancelRestoreRehearsal } from '../services/backup/rehearsal.js';
 import { getSettings } from '../services/settings.js';
 import backupRoutes from './backup.js';
 
-const restoreServices = { restoreSnapshot, restorePostgres };
+const restoreServices = { restoreSnapshot, restorePostgres, resumeDatabaseRestore, dismissFileRestore };
 
 const buildApp = ({ operator = false } = {}) => {
   const app = express();
@@ -97,7 +103,9 @@ describe('backup routes', () => {
           { path: '/loras/*.safetensors', reason: 'test', overridable: true }
         ],
         restoreRecovery: { pending: false },
+        fileRestore: { waiting: null, result: null },
       });
+      expect(getFileRestoreStatus).toHaveBeenLastCalledWith({ detailed: true });
     });
 
     it('reports a committed restore awaiting recovery (#9725)', async () => {
@@ -412,6 +420,7 @@ describe('backup routes', () => {
         code: 'BACKUP_NOT_CONFIGURED',
       });
       expect(restoreSnapshot).not.toHaveBeenCalled();
+      expect(stageFileRestore).not.toHaveBeenCalled();
     });
 
     it('returns 400 when snapshotId is missing', async () => {
@@ -422,49 +431,39 @@ describe('backup routes', () => {
       expect(restoreSnapshot).not.toHaveBeenCalled();
     });
 
-    it('forwards a valid restore request to the service', async () => {
+    it('stages a confirmed restore and never copies files in the running server', async () => {
       getSettings.mockResolvedValue({ backup: { destPath: '/dest' } });
-      restoreSnapshot.mockResolvedValue({
-        success: true,
-        restored: 42,
-        verification: { status: 'verified', checkedFiles: 42 },
-      });
+      const staged = { staged: true, restarting: true, id: '00000000-0000-4000-8000-000000000001' };
+      stageFileRestore.mockResolvedValue(staged);
       const res = await request(buildApp())
         .post('/api/backup/restore')
-        .send({ snapshotId: 'snap-1', subdirFilter: 'data', dryRun: false });
+        .send({ snapshotId: 'snap-1', source: '@legacy', subdirFilter: 'notes', dryRun: false });
       expect(res.status).toBe(200);
-      expect(res.body).toEqual({
-        success: true,
-        restored: 42,
-        verification: { status: 'verified', checkedFiles: 42 },
-      });
-      expect(restoreSnapshot).toHaveBeenCalledWith(
-        '/dest',
-        'snap-1',
-        { dryRun: false, subdirFilter: 'data', adoptIdentity: false }
-      );
+      expect(res.body).toEqual(staged);
+      expect(stageFileRestore).toHaveBeenCalledWith('/dest', 'snap-1', { source: '@legacy', subdirFilter: 'notes', adoptIdentity: false });
+      expect(restoreSnapshot).not.toHaveBeenCalled();
     });
 
     it('forwards an explicit identity adoption and refuses a non-boolean one (#12596)', async () => {
       getSettings.mockResolvedValue({ backup: { destPath: '/dest' } });
-      restoreSnapshot.mockResolvedValue({ changedFiles: [] });
+      stageFileRestore.mockResolvedValue({ staged: true });
       const adopted = await request(buildApp())
         .post('/api/backup/restore')
         .send({ snapshotId: 'snap-1', dryRun: false, adoptIdentity: true });
       expect(adopted.status).toBe(200);
-      expect(restoreSnapshot).toHaveBeenCalledWith('/dest', 'snap-1', expect.objectContaining({ adoptIdentity: true }));
+      expect(stageFileRestore).toHaveBeenCalledWith('/dest', 'snap-1', expect.objectContaining({ adoptIdentity: true }));
 
-      restoreSnapshot.mockClear();
+      stageFileRestore.mockClear();
       const refused = await request(buildApp())
         .post('/api/backup/restore')
         .send({ snapshotId: 'snap-1', dryRun: false, adoptIdentity: 'yes' });
       expect(refused.status).toBe(400);
-      expect(restoreSnapshot).not.toHaveBeenCalled();
+      expect(stageFileRestore).not.toHaveBeenCalled();
     });
 
     it('refuses a restore of a snapshot whose deletion is in progress with a structured conflict (#10898)', async () => {
       getSettings.mockResolvedValue({ backup: { destPath: '/dest' } });
-      restoreSnapshot.mockRejectedValueOnce(new ServerError(
+      stageFileRestore.mockRejectedValueOnce(new ServerError(
         'Snapshot is being deleted: snap-1',
         { status: 409, code: 'SNAPSHOT_DELETING', context: { snapshotId: 'snap-1' } },
       ));
@@ -477,7 +476,7 @@ describe('backup routes', () => {
       expect(res.body).toMatchObject({ code: 'SNAPSHOT_DELETING', context: { snapshotId: 'snap-1' } });
     });
 
-    it('forwards source with file restore preview and execution requests', async () => {
+    it('forwards source with a file restore preview', async () => {
       getSettings.mockResolvedValue({ backup: { destPath: '/dest' } });
       restoreSnapshot.mockResolvedValue({ changedFiles: [] });
       const res = await request(buildApp())
@@ -504,6 +503,17 @@ describe('backup routes', () => {
         'snap-2',
         expect.objectContaining({ dryRun: true })
       );
+      expect(stageFileRestore).not.toHaveBeenCalled();
+    });
+
+    it('takes back a waiting restore by its id only', async () => {
+      const id = '00000000-0000-4000-8000-000000000001';
+      dismissFileRestore.mockResolvedValue({ cancelled: true });
+      const res = await request(buildApp()).delete(`/api/backup/restore/${id}`);
+      expect(res.body).toEqual({ cancelled: true });
+      expect(dismissFileRestore).toHaveBeenCalledWith(id);
+      expect((await request(buildApp()).delete('/api/backup/restore/request.json')).status).toBe(400);
+      expect(dismissFileRestore).toHaveBeenCalledOnce();
     });
   });
 
@@ -689,6 +699,7 @@ describe('backup restore operator authority (#8772)', () => {
     loadData.mockResolvedValue({ peers: [peer] });
     getSettings.mockResolvedValue({ backup: { destPath: '/example-backups' } });
     restoreSnapshot.mockResolvedValue({ success: true });
+    stageFileRestore.mockResolvedValue({ success: true });
     restorePostgres.mockResolvedValue({ success: true });
   });
 
@@ -700,8 +711,9 @@ describe('backup restore operator authority (#8772)', () => {
     ['post', '/run', 'runBackup'],
     ['delete', '/snapshots/snap-1', 'deleteSnapshot'],
     ['post', '/restore-db/recover', 'resumeDatabaseRestore'],
+    ['delete', '/restore/00000000-0000-4000-8000-000000000001', 'dismissFileRestore'],
   ])('%s %s operator authority', (method, path, service) => {
-    const sink = () => service === 'resumeDatabaseRestore' ? resumeDatabaseRestore : (restoreServices[service] ?? backup[service]);
+    const sink = () => restoreServices[service] ?? backup[service];
     const body = method === 'post' ? { id: '00000000-0000-4000-8000-000000000001' } : undefined;
 
     it('refuses remote and scoped-peer callers before backup effects', async () => {
@@ -873,8 +885,7 @@ describe('backup restore operator authority (#8772)', () => {
         const res = await pending.send({ snapshotId: 'snap-1', dryRun });
         expect(res.status).toBe(scenario.status);
         expect(res.body.code).toBe(scenario.code);
-        expect(restoreSnapshot).not.toHaveBeenCalled();
-        expect(restorePostgres).not.toHaveBeenCalled();
+        for (const run of [restoreSnapshot, stageFileRestore, restorePostgres]) expect(run).not.toHaveBeenCalled();
       }
     });
 
@@ -890,8 +901,13 @@ describe('backup restore operator authority (#8772)', () => {
         const res = await pending.send({ snapshotId: 'snap-1', dryRun });
         expect(res.status).toBe(200);
         expect(res.body).toEqual({ success: true });
-        expect(restoreServices[service]).toHaveBeenLastCalledWith('/example-backups', 'snap-1',
-          expect.objectContaining({ dryRun: dryRun ?? true }));
+        if (service === 'restoreSnapshot' && dryRun === false) {
+          expect(stageFileRestore).toHaveBeenLastCalledWith('/example-backups', 'snap-1', { adoptIdentity: false });
+          expect(restoreSnapshot).not.toHaveBeenCalled();
+        } else {
+          expect(restoreServices[service]).toHaveBeenLastCalledWith('/example-backups', 'snap-1',
+            expect.objectContaining({ dryRun: dryRun ?? true }));
+        }
       }
     });
   });

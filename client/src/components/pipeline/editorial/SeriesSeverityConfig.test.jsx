@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { act, render, screen, fireEvent } from '@testing-library/react';
 import SeriesSeverityConfig from './SeriesSeverityConfig';
 
 const series = (over = {}) => ({ id: 'ser-1', name: 'S', ...over });
@@ -46,20 +46,20 @@ describe('SeriesSeverityConfig (#1616)', () => {
     return call ? call[1] : null;
   };
 
-  it('saves a single weight key by composing onto the stored override on blur', () => {
+  it('saves a single weight key by composing onto the stored override on blur', async () => {
     render(<SeriesSeverityConfig series={series({ severityWeights: { low: 2 } })} onSaveField={onSaveField} />);
     const high = weightInput('high');
     fireEvent.change(high, { target: { value: '20' } });
-    fireEvent.blur(high);
+    await act(async () => { fireEvent.blur(high); });
     // Composes onto the stored override (keeps low:2) rather than sending merged defaults.
     expect(lastUpdater('severityWeights')({ low: 2 })).toEqual({ low: 2, high: 20 });
   });
 
-  it('clears a weight key when the input is emptied', () => {
+  it('clears a weight key when the input is emptied', async () => {
     render(<SeriesSeverityConfig series={series({ severityWeights: { high: 20, low: 2 } })} onSaveField={onSaveField} />);
     const high = weightInput('high');
     fireEvent.change(high, { target: { value: '' } });
-    fireEvent.blur(high);
+    await act(async () => { fireEvent.blur(high); });
     expect(lastUpdater('severityWeights')({ high: 20, low: 2 })).toEqual({ low: 2 });
   });
 
@@ -92,14 +92,12 @@ describe('SeriesSeverityConfig (#1616)', () => {
     expect(lastUpdater('blockingSeverities')({ editorial: ['high'] })).toEqual({ editorial: [] });
   });
 
-  it('re-seeds the weight drafts when resetNonce bumps (failed-save revert)', () => {
-    const s = series({ severityWeights: { high: 20 } });
-    const { rerender } = render(<SeriesSeverityConfig series={s} onSaveField={onSaveField} resetNonce={0} />);
+  it('shows the persisted weight again after a failed save', async () => {
+    onSaveField.mockResolvedValue(null);
+    render(<SeriesSeverityConfig series={series({ severityWeights: { high: 20 } })} onSaveField={onSaveField} />);
     const high = weightInput('high');
     fireEvent.change(high, { target: { value: '99' } });
-    expect(high).toHaveValue(99);
-    // Parent leaves the series untouched on failure and bumps the nonce.
-    rerender(<SeriesSeverityConfig series={s} onSaveField={onSaveField} resetNonce={1} />);
+    await act(async () => { fireEvent.blur(high); });
     expect(high).toHaveValue(20);
   });
 

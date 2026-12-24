@@ -45,6 +45,8 @@ const MODEL_RATE_AS_OF = Object.freeze({
   'claude-fable-5-2': '2026-11-03',
   'claude-haiku-5-5': '2026-10-07',
   'claude-sonnet-5-5': '2026-10-07',
+  'claude-opus-5-6': '2026-12-23',
+  'claude-sonnet-5-6': '2026-12-23',
   'claude-opus-5-5': '2026-09-23',
   'gemini-4-argon': '2026-10-17',
   'gemini-4-hydrogen': '2026-11-12',
@@ -237,10 +239,12 @@ const EXACT_RATES = {
   'claude-fable-5-1': [10.0, 50.0],
   // Opus 5.5 launched below the $5/$25 Opus tier rate, so it is its own row
   // rather than a member of OPUS_MODEL_IDS.
+  'claude-opus-5-6': [4.0, 20.0],
   'claude-opus-5-5': [4.0, 20.0],
   'claude-fable-5': [10.0, 50.0],
   'claude-mythos-5': [10.0, 50.0],
   ...Object.fromEntries(OPUS_MODEL_IDS.map((id) => [id, [...OPUS_TIER_RATES]])),
+  'claude-sonnet-5-6': [2.0, 10.0],
   'claude-sonnet-5-5': [2.0, 10.0],
   'claude-sonnet-5': [2.0, 10.0],
   'claude-sonnet-4-6': [3.0, 15.0],
@@ -384,8 +388,10 @@ const CACHE_MULTIPLIER_RULES = [
   { test: /^claude-fable-5-1/, read: 0.025, write: 1.25 },
   // Fable 5.2 cache reads are $0.20/MTok against an $8 input rate.
   { test: /^claude-fable-5-2/, read: 0.025, write: 1.25 },
-  // Opus 5.5 cache reads are $0.20/MTok against a $4 input rate.
-  { test: /^claude-opus-5-5/, read: 0.05, write: 1.25 },
+  // Opus 5.5 and 5.6 cache reads are $0.20/MTok against a $4 input rate.
+  { test: /^claude-opus-5-[56]/, read: 0.05, write: 1.25 },
+  // Sonnet 5.6: https://platform.claude.com/docs/en/about-claude/pricing
+  { test: /^claude-sonnet-5-6/, read: 0.05, write: 1.25 },
   // Sonnet 5.5 cache reads were halved to $0.10/MTok (2026-10-07) against a $2 input rate:
   // https://x.com/claudeai/status/2107894060229034197
   { test: /^claude-sonnet-5-5/, read: 0.05, write: 1.25 },

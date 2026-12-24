@@ -21,7 +21,7 @@ import { frameSize } from '../../lib/film/filmFrame.js';
 import { filmScript, hasUsableFilmPicture, stableFilmShotIds } from '../../lib/film/filmScript.js';
 import { composeShotPrompt, scriptShotPrompt, shotMotionText } from '../../lib/film/filmShotPrompt.js';
 import { filmShotCamera } from '../../lib/film/camera/filmCameraSetups.js';
-import { IMAGE_GEN_MODE, QUEUEABLE_IMAGE_MODES } from '../../lib/generationModes.js';
+import { IMAGE_GEN_MODE } from '../../lib/generationModes.js';
 import { isEditCapableMode, maxInputImages } from '../../lib/image/imageGenCapabilities.js';
 import { fitLocalImageSize, localImageInputLimits } from '../../lib/localImageInputRules.js';
 import { promptAddition } from '../../lib/modelInput.js';
@@ -110,6 +110,7 @@ export function filmStillsPlan(work, body, input, { characters = [], places = []
     draftId: active.id,
     frame: frameSize(active.finishing?.frame),
     negativePrompt: work.imageStyle?.negativePrompt || '',
+    houseRules: input.houseRules,
     skipped,
     shots: shots.map(shot => composeFilmShot(work, active, shot, { characters, places })),
   };
@@ -117,22 +118,15 @@ export function filmStillsPlan(work, body, input, { characters = [], places = []
 
 /** The renderer the user chose (or the install default), refused unless it can queue a text-to-image render. */
 async function resolveStillsTarget(settings, { mode = null, model = null }) {
-  const [{ resolveRenderTargetConfig }, { selectLocalImageModelFromSettings }] = await Promise.all([
-    import('../imageGen/cloudProviderConfig.js'), import('../imageGen/prepareParams.js'),
+  const [{ resolveQueueableImage }, { selectLocalImageModelFromSettings }] = await Promise.all([
+    import('../imageGen/queueableParams.js'), import('../imageGen/prepareParams.js'),
   ]);
   // Film has no render-target pin: an unpinned request renders on the install's Image Gen default.
-  const target = resolveRenderTargetConfig(settings, null, {
-    mode, model: mode === IMAGE_GEN_MODE.LOCAL ? null : model, usableInstallFallback: true, needsInputImages: false,
-  });
-  if (target.mode === IMAGE_GEN_MODE.EXTERNAL || !QUEUEABLE_IMAGE_MODES.includes(target.mode)) {
-    throw fail('Choose a queueable image renderer for Film stills', 400, 'FILM_STILLS_RENDERER');
-  }
-  if (mode && target.mode !== mode) throw fail(`The ${mode} image renderer is not available`, 409, 'FILM_STILLS_RENDERER');
-  const cloud = target.cloud;
-  if (cloud && !cloud.enabled) throw cloud.disabledError;
-  const local = target.mode === IMAGE_GEN_MODE.LOCAL
-    ? selectLocalImageModelFromSettings(settings, model || undefined, undefined, target.modelCandidates) : null;
-  return { mode: target.mode, local, cloud, model: local?.id || cloud?.modelId || null };
+  const { mode: resolvedMode, localModel: local, cloud } = await resolveQueueableImage(settings, {
+    mode, model: mode === IMAGE_GEN_MODE.LOCAL ? null : model, needsInputImages: false,
+    pickLocalModel: (inherited) => selectLocalImageModelFromSettings(settings, model || undefined, undefined, inherited),
+  }, { allowExternal: false, message: 'Choose a queueable image renderer for Film stills', status: 400, code: 'FILM_STILLS_RENDERER' });
+  return { mode: resolvedMode, local, cloud, model: local?.id || cloud?.modelId || null };
 }
 
 /** USD per still on a lane priced per image, else null (local and subscription lanes). */
@@ -199,7 +193,7 @@ function stillBody(workId, plan, shot, target) {
     prompt: shot.prompt, promptAdditions: [...shot.promptAdditions, ...sheets],
     ...(sent.length ? { referenceImageFiles: sent.map(reference => reference.filename) } : {}),
     ...(plan.negativePrompt ? { negativePrompt: plan.negativePrompt } : {}),
-    filmShot: { workId, draftId: plan.draftId, shotId: shot.shotId },
+    filmShot: { workId, draftId: plan.draftId, shotId: shot.shotId, houseRules: plan.houseRules },
   };
 }
 
@@ -223,25 +217,19 @@ export async function queueFilmStills(workId, input) {
   if (!plan.shots.length) {
     throw fail(plan.skipped.length ? 'Every selected shot is already rendering.' : 'Every shot already has a picture or is rendering.', 409, 'FILM_STILLS_EMPTY');
   }
-  const [{ enqueueTaggedImage }, { assertMediaQueueRoom }, { partialBatchAdmissionError }] = await Promise.all([
-    import('../catalog/catalogMediaRefinement.js'), import('../mediaJobQueue/index.js'), import('../mediaJobQueue/admission.js'),
+  const [{ enqueueTaggedImage }, { enqueueMediaBatch }] = await Promise.all([
+    import('../catalog/catalogMediaRefinement.js'), import('../mediaJobQueue/admission.js'),
   ]);
-  assertMediaQueueRoom(plan.shots.length);
-  const jobs = [];
-  for (const shot of plan.shots) {
-    const filmShot = { workId, draftId: plan.draftId, shotId: shot.shotId, expected: { promptHash: shotPromptHash(shot) }, ...(shot.hasTake ? {} : { onlyWithoutTake: true }) };
-    try {
-      const job = await enqueueTaggedImage(stillBody(workId, plan, shot, target), { settings, local: target.local, cloud: target.cloud, tags: { filmShot } });
-      jobs.push({ jobId: job.jobId, shotId: shot.shotId });
-    } catch (err) {
-      if (!jobs.length) throw err;
-      // Stills already queued keep rendering; tell the caller which ones landed.
-      const partial = partialBatchAdmissionError(err, { admitted: jobs.length, total: plan.shots.length, noun: 'stills' });
-      throw new ServerError(partial === err ? `Queued ${jobs.length} of ${plan.shots.length} stills — ${err.message}` : partial.message, {
-        status: err.status || 503, code: err.code, context: { ...(err.context || {}), jobs },
-      });
-    }
-  }
+  const jobs = await enqueueMediaBatch(plan.shots, {
+    noun: 'stills',
+    // Stills already queued keep rendering; tell the caller which ones landed.
+    partialContext: queued => ({ jobs: queued }),
+    enqueue: async (shot) => {
+      const filmShot = { workId, draftId: plan.draftId, shotId: shot.shotId, expected: { promptHash: shotPromptHash(shot) }, ...(shot.hasTake ? {} : { onlyWithoutTake: true }) };
+      const { jobId } = await enqueueTaggedImage(stillBody(workId, plan, shot, target), { settings, local: target.local, cloud: target.cloud, tags: { filmShot } });
+      return { jobId, shotId: shot.shotId };
+    },
+  });
   console.log(`🎬 Film stills ${workId}: ${jobs.length} queued mode=${target.mode}`);
   return { draftId: plan.draftId, mode: target.mode, model: target.model, jobs };
 }

@@ -247,7 +247,12 @@ describe('World Builder scene', () => {
 
     await addModel('bmodel-girl', 'Reader', 'girl-v1');
     world.rows.get('world-1').concepts[3].blenderModelId = 'bmodel-girl';
+    // An unpublished model does not take its concept out of the world.
+    world.models[world.rows.get('world-1').concepts[1].blenderModelId].publishedBuildId = null;
+    const inWorld = async () => Object.fromEntries((await request(app).get(`${BASE}/scene`)).body.assets.map((a) => [a.slug, a.inWorld]));
+    expect(await inWorld()).toEqual({ 'writing-desk': true, 'desk-lamp': true });
     world.rows.get('world-1').concepts.splice(2, 1);
+    expect(await inWorld()).toEqual({ 'writing-desk': true, 'desk-lamp': false });
     const res = await request(app).post(`${BASE}/scene/models`).send({});
     expect(res.status, JSON.stringify(res.body)).toBe(200);
     const data = await worldJson();
@@ -662,7 +667,7 @@ describe('World Builder scene', () => {
     expect(refused.body.code).toBe('WORLD_SCENE_CHANGED');
   });
 
-  it('keeps a saved direction through Add new models and Update model', async () => {
+  it('keeps a saved direction through Update from concepts and Update model', async () => {
     await request(app).post(`${BASE}/scene`).send({});
     const direction = { lighting: { preset: 'noir' }, shots: [{ id: 'open', label: 'Opening', start: 0, framing: 'wide', fovDeg: 40, move: 'static' }] };
     expect((await request(app).put(`${BASE}/scene/direction`).send({ direction })).body.saved).toBe(true);

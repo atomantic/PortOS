@@ -136,14 +136,6 @@ export function createPromptsService(config = {}) {
       await loadPrompts();
     },
 
-    withLiveRestore(operation) {
-      return withBothWriteQueues(() => operation(async () => {
-        // A failed read must never leave the old state available to a writer.
-        stageConfig = variables = null;
-        await readPrompts();
-      }));
-    },
-
     getStages() {
       return stageConfig?.stages || {};
     },

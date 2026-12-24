@@ -1,3 +1,4 @@
+import { ENV_SETTING_STEPS } from '../../../../server/lib/ui/copyGlossary.js';
 import { Link } from '../../lib/router/index.js';
 import { AlertTriangle, Link2 } from '../icons';
 import Banner from '../ui/Banner';
@@ -144,9 +145,7 @@ export default function ProviderConnectionTab({
                 {repairPlan.installDir && (
                   <p className="mt-2 text-xs text-port-warning/80 break-words">
                     To keep this explicit path, add <code className="font-mono">{repairPlan.installDir}</code> to{' '}
-                    <code className="font-mono">PORTOS_COS_TRUSTED_BIN_DIRS</code> in <code className="font-mono">.env</code>{' '}
-                    and restart <code className="font-mono">portos-cos</code> and{' '}
-                    <code className="font-mono">portos-server</code>.
+                    <code className="font-mono">PORTOS_COS_TRUSTED_BIN_DIRS</code> {ENV_SETTING_STEPS}.
                   </p>
                 )}
               </Banner>

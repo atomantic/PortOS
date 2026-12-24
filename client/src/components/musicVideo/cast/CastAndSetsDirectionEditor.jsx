@@ -3,6 +3,7 @@ import { inputClass } from '../controlClasses.js';
 import { useState } from 'react';
 import { Pencil, Save } from '../../icons';
 import DirectionWordsFields, { wordsDraftFrom, wordsEditsFrom, wordsOverLimit } from './DirectionWordsFields.jsx';
+import useSwapFocus from '../../../hooks/useSwapFocus.js';
 
 const IMAGE_ROLES = ['background', 'texture', 'decoration', 'cutout'];
 
@@ -63,6 +64,7 @@ function editsFrom(direction, draft) {
 export default function CastAndSetsDirectionEditor({ project, direction, busy, onSave, onSaveWords, wordsOnly = false }) {
   const procedural = direction.medium === 'procedural';
   const [open, setOpen] = useState(false);
+  const openRef = useSwapFocus(open);
   const [draft, setDraft] = useState(() => draftFrom(direction));
   const [words, setWords] = useState(() => wordsDraftFrom(direction));
   const edits = editsFrom(direction, draft);
@@ -90,13 +92,13 @@ export default function CastAndSetsDirectionEditor({ project, direction, busy, o
 
   if (!open) {
     return (
-      <button type="button" disabled={busy} onClick={() => setOpen(true)} className="flex items-center gap-1 rounded px-3 py-1.5 text-sm min-h-[44px] pointer-fine:sm:min-h-0 border border-port-border disabled:opacity-50">
+      <button ref={openRef} type="button" disabled={busy} onClick={() => setOpen(true)} className="flex items-center gap-1 rounded px-3 py-1.5 text-sm min-h-[44px] pointer-fine:sm:min-h-0 border border-port-border disabled:opacity-50">
         <Pencil size={14} aria-hidden="true" /> {wordsOnly ? 'Correct direction words' : 'Edit direction'}
       </button>
     );
   }
   return (
-    <fieldset disabled={busy} className="w-full min-w-0 space-y-3 rounded border border-port-border p-2">
+    <fieldset ref={openRef} disabled={busy} className="w-full min-w-0 space-y-3 rounded border border-port-border p-2">
       <legend className="px-1 text-xs text-port-text-muted">{wordsOnly ? 'Correct direction words' : 'Edit direction'}</legend>
       {!wordsOnly && <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         {!procedural && <div className="sm:col-span-2">

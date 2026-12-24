@@ -28,6 +28,7 @@ import Modal from '../ui/Modal';
 import ProgressBar from '../ui/ProgressBar';
 import BrailleSpinner from '../BrailleSpinner';
 import toast from '../ui/Toast';
+import { JobStage } from '../ui/JobProgress.jsx';
 import { subscribeSocketEvent, subscribeSocketReconcile } from '../../hooks/useSocketEvent';
 import useMounted from '../../hooks/useMounted';
 import { useAsyncAction } from '../../hooks/useAsyncAction';
@@ -457,11 +458,12 @@ export default function AssessmentSweepPanel({
           </button>
         )}
         {running && (
-          <span className="text-[11px] text-gray-400 flex items-center gap-1.5" aria-live="polite">
-            <BrailleSpinner />
+          <span className="text-[11px] text-gray-400 flex items-center gap-1.5">
+            <span aria-hidden="true"><BrailleSpinner /></span>
             {status.completed}/{status.total} {measuredUnit(status)}s measured
             {status.current && (
-              <span className="text-gray-500 font-mono break-all">
+              <span role="status" className="text-gray-500 font-mono break-all">
+                <span className="sr-only">Measuring </span>
                 {/* Every step of a tuning sweep names the same model, so the
                     configuration is the only thing that moves. */}
                 · {status.mode === 'tunings' ? (status.current.tuningLabel || 'backend defaults') : status.current.modelId}
@@ -486,7 +488,7 @@ export default function AssessmentSweepPanel({
               label={`Sweep progress: ${status.completed} of ${status.total} ${measuredUnit(status)}s measured`}
             />
           )}
-          {message && <p className="text-[11px] text-gray-400 break-words" aria-live="polite">{message}</p>}
+          {message && <p className="text-[11px] text-gray-400 break-words"><JobStage icon={null} label={message} /></p>}
           <p className="text-[10px] text-gray-600">
             Running on the server — you can close this tab and read the results in the morning.
           </p>

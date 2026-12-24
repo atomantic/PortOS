@@ -3,12 +3,14 @@ import { updatePeer } from '../../services/apiInstances.js';
 import { Check, X, Lock } from '../icons';
 import toast from '../ui/Toast';
 import Pill from '../ui/Pill';
+import useSwapFocus from '../../hooks/useSwapFocus.js';
 
 export default function PeerAuthEditor({ peer, onRefresh }) {
   const [editing, setEditing] = useState(false);
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [saving, setSaving] = useState(false);
+  const editRef = useSwapFocus(editing);
 
   const hasAuth = !!peer.auth;
 
@@ -85,6 +87,7 @@ export default function PeerAuthEditor({ peer, onRefresh }) {
         </Pill>
       ) : null}
       <button
+        ref={editRef}
         type="button"
         onClick={startEdit}
         className={`inline-flex items-center rounded border px-2 py-0.5 text-[11px] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-port-accent pointer-coarse:min-h-11 pointer-coarse:px-2 pointer-coarse:inline-flex pointer-coarse:items-center transition-colors ${peer.authRequired && !hasAuth ? 'border-port-warning/50 bg-port-warning/10 text-port-warning hover:bg-port-warning/20' : 'border-port-border bg-port-bg/60 text-gray-300 hover:text-white hover:border-port-accent/50 hover:bg-port-bg'}`}

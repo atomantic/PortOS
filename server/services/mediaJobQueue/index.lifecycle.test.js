@@ -265,6 +265,22 @@ describe('mediaJobQueue', () => {
     expect(await terminal).toMatchObject({ id: submitted.jobId, status: 'failed', remoteSubmittedAt: '2026-11-16T00:00:00.000Z' });
   });
 
+  it.each([
+    ['a 4xx answer to the submit', { upstreamStatus: 422 }, true],
+    ['a server error, which may have started the render', { upstreamStatus: 503 }, undefined],
+    ['a lost answer', {}, undefined],
+    ['a 4xx answer after the provider accepted the render', { upstreamStatus: 404, remoteSubmittedAt: '2026-11-16T00:00:00.000Z' }, undefined],
+  ])('records on the failed job whether the provider refused the submit: %s (#25880)', async (_label, facts, submitRefused) => {
+    stubs.generateVideo.mockImplementation(() => new Promise(() => {}));
+    const { jobId } = await mediaJobQueue.enqueueJob({ kind: 'video', params: {} });
+    await waitFor(() => stubs.generateVideo.mock.calls.length === 1);
+    const terminal = new Promise((resolve) => mediaJobQueue.mediaJobEvents.once('failed', resolve));
+    videoGenEvents.emit('failed', { generationId: jobId, error: 'Render failed', ...facts });
+    expect((await terminal).submitRefused).toBe(submitRefused);
+    const saved = JSON.parse(readFileSync(join(tempDataDir, 'media-jobs.json'), 'utf8')).jobs.find((job) => job.id === jobId);
+    expect(saved.submitRefused).toBe(submitRefused);
+  });
+
   it('cancelQueuedJobs({ match }) cancels only the jobs the predicate selects', async () => {
     let resolveBlocker;
     stubs.generateVideo.mockImplementation(() => new Promise((r) => { resolveBlocker = r; }));

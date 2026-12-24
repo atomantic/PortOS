@@ -14,6 +14,7 @@ import {
 import { addUserModelEntry } from '../lib/mediaModels.js';
 import { getHfToken } from './hfToken.js';
 import { ServerError } from '../lib/errorHandler.js';
+import { getNavPageForPath } from '../lib/navManifest.js';
 import { scanInBackground } from './modelScan.js';
 
 // Add a media model from a HuggingFace repo. `input.url` is any HF ref shape
@@ -30,7 +31,7 @@ export const addModelFromHuggingface = async (input, { fetchImpl = fetch } = {})
   // A user needing one can hand-edit media-models.json.
   if (revision) {
     throw new ServerError(
-      `HuggingFace repo "${repo}" was given a pinned revision ("${revision}"), which the model download/render paths don't honor — they always use the default branch. Add the repo without a revision (the default branch), or pin the revision by editing data/media-models.json directly.`,
+      `HuggingFace repo "${repo}" was given a pinned revision ("${revision}") and can't be added that way: model downloads and renders always use the default branch. Add the repo without a revision in ${getNavPageForPath('/models/media')?.breadcrumb || 'the media models page'}.`,
       { status: 422, code: 'HF_REVISION_UNSUPPORTED' },
     );
   }

@@ -1,12 +1,14 @@
 // Writers Room work-manifest access — shared read/save/announce primitives (manifest load, durable save, draft body read) used by the work, draft and exercise modules.
 
 import { readFile } from 'fs/promises';
+import { ServerError } from '../../lib/errorHandler.js';
 import { ensureDir } from '../../lib/fileUtils.js';
 import { writersRoomEvents } from '../writersRoomEvents.js';
 import { emitRecordUpdated } from '../sharing/recordEvents.js';
 import { notFound, wrWorkDir, wrDraftPath } from './_shared.js';
 import { writersRoomStore } from './store.js';
 import { WRITERS_ROOM_WORK_KIND } from './syncLogic.js';
+import { contentHash } from './textIndex.js';
 
 const store = () => writersRoomStore();
 
@@ -50,12 +52,46 @@ export async function readDraftFile(workId, draftId) {
   });
 }
 
+/**
+ * The active draft's text, and whether it is the text its row describes. Peer sync merges the row
+ * first and downloads the file afterwards, so until then the file is old or missing: `textPending`.
+ * A `.md` file edited by hand differs from its row in the same way.
+ */
+export async function readActiveDraftText(manifest) {
+  const activeId = manifest.activeDraftVersionId;
+  if (!activeId) return { body: '', textPending: false };
+  const body = await readDraftFile(manifest.id, activeId);
+  return { body, textPending: isActiveTextPending(manifest, body) };
+}
+
+/** Whether `body`, read from the active draft's file, is not the text the row describes. */
+export function isActiveTextPending(manifest, body) {
+  const expected = manifest.drafts?.find((d) => d.id === manifest.activeDraftVersionId)?.contentHash;
+  return Boolean(expected) && contentHash(body) !== expected;
+}
+
 export async function getWorkWithBody(id) {
   const manifest = await getWork(id);
-  const activeId = manifest.activeDraftVersionId;
-  if (!activeId) return { manifest, body: '' };
-  return { manifest, body: await readDraftFile(id, activeId) };
+  return { manifest, ...(await readActiveDraftText(manifest)) };
 }
+
+/**
+ * A work as an editor opens it. The active draft's `contentHash` always describes the text sent with
+ * it. While that text is pending it is not the row's hash, so a save based on the old text is still
+ * refused after the new text arrives.
+ */
+export async function getWorkForEditor(id) {
+  const { manifest, body, textPending } = await getWorkWithBody(id);
+  if (!textPending) return { ...manifest, activeDraftBody: body };
+  const drafts = manifest.drafts.map((d) => (d.id === manifest.activeDraftVersionId ? { ...d, contentHash: contentHash(body) } : d));
+  return { ...manifest, drafts, activeDraftBody: body, activeDraftTextPending: true };
+}
+
+export const ERR_DRAFT_TEXT_PENDING = 'DRAFT_TEXT_PENDING';
+export const draftTextPending = (next = 'Try again when it is here, or save the text in the editor to keep that instead.') => new ServerError(
+  `The latest text of this draft is not on this machine yet. ${next}`,
+  { status: 409, code: ERR_DRAFT_TEXT_PENDING },
+);
 
 // Tell open pages a work changed after its manifest is durable. `part` says which
 // view of the work moved: body | soundtrack | finishing | previz | meta.

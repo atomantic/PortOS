@@ -1,10 +1,10 @@
-import { isDeliveryCleanupHeld, isRetryHeld } from '../lib/taskRetryHold.js';
+import { isRetryHeld } from '../lib/taskRetryHold.js';
 import { hasSpawnBudgetResetPrerequisite } from '../lib/taskBlockCategories.js';
 import { matchesLatestTaskDispatch } from './agent/agentCompletionTaskHandoff.js';
 
 /** Resolve the stopped run whose retained checkout an explicit reset resumes: the only one, or among several the task's latest dispatch. */
 export async function prepareExplicitOrphanBudgetReset(task) {
-  if (!['in_progress', 'blocked'].includes(task?.status) || isDeliveryCleanupHeld(task.metadata) || isRetryHeld(task.metadata)
+  if (!['in_progress', 'blocked'].includes(task?.status) || isRetryHeld(task.metadata)
     || hasSpawnBudgetResetPrerequisite(task.metadata)) {
     return { error: 'Task cleanup owns this checkout; inspect its recovery before resetting the budget' };
   }

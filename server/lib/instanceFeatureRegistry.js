@@ -115,7 +115,7 @@ export const INSTANCE_FEATURES = Object.freeze([
   Object.freeze({
     id: 'rigging',
     label: 'Character rigging',
-    description: 'Blender-backed rigging for generated 3D characters. Needs a provisioned Blender Python runtime on this machine.',
+    description: 'Blender-backed rigging for generated 3D characters. Turning it on installs the Blender Python runtime on this machine.',
     // Off until a runtime is actually present: the detector in
     // services/instanceFeatures.js turns it on only when the probe says the Blender
     // module imports, so a fresh install never advertises a capability it cannot run.
@@ -131,7 +131,7 @@ export const INSTANCE_FEATURES = Object.freeze([
   Object.freeze({
     id: 'facetime',
     label: 'FaceTime Audio',
-    description: 'Machine-local FaceTime Audio call controls and setup checks.',
+    description: 'Machine-local FaceTime Audio call controls and setup checks. Turning it on installs the call helper on this Mac.',
     defaultEnabled: false,
     group: 'comms',
   }),

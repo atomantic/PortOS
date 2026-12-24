@@ -29,6 +29,7 @@ import { resolvePickedProvider } from '../provider/pickedProvider.js';
 import { isProviderAvailable, getFallbackProvider, getProviderStatus } from '../provider/providerStatus.js';
 import { selectModelForRole, selectModelForTask } from './agentModelSelection.js';
 import { modelPinIsOffered } from '../../lib/localProviderRuntime.js';
+import { providerListsModel } from '../../lib/modelPinMembership.js';
 import { allowedModesFor, callerModeRejection } from '../../lib/callerModePolicy.js';
 import { attachGatewaySiblingKey } from '../../lib/provider/providerGateways.js';
 import { PRIMARY_ORCHESTRATION_ROLE, roleAssignment } from '../../lib/orchestrationProfile.js';
@@ -124,7 +125,6 @@ async function resolvePublicReviewAgentProvider(task, posture) {
   // and a retired id reaches the CLI as a model it cannot serve, so the stage
   // spawns, produces no output, and is retried. The ordinary path guards this
   // at its list check, by a different rule (it exempts any user pin outright).
-  // Three other sites still hand-roll a raw `models.includes` — see #6151.
   const pinnedModel = task.metadata?.model;
   const isTierRequest = Object.values(MODEL_TIERS).includes(pinnedModel);
   const pinnedForThisProvider = !isTierRequest && Boolean(pinnedModel) && task.metadata?.provider === provider.id;
@@ -145,13 +145,21 @@ async function resolvePublicReviewAgentProvider(task, posture) {
   const selectedModel = honorPin
     ? pinnedModel
     : (modelSelection.model || provider.defaultModel || null);
+  // A tier request names no model, so only an explicit id can have been replaced.
+  const providerNote = pinnedModel && !isTierRequest ? modelReplacedNote(pinnedModel, selectedModel, provider) : null;
   emitLog('info', `Public-review stage (${posture}) resolved to provider ${provider.id}${selectedModel ? ` model ${selectedModel}` : ''}`, {
     taskId: task.id,
     providerId: provider.id,
     model: selectedModel,
   });
-  return { ok: true, provider, selectedModel, modelSelection };
+  return { ok: true, provider, selectedModel, modelSelection, providerNote };
 }
+
+/** What the run's card says when the model asked for is not the one that ran; null when it ran as asked. */
+const modelReplacedNote = (asked, ran, provider) => (!asked || ran === asked ? null
+  : `This run was asked to use model "${asked}" and used ${ran ? `"${ran}"` : 'its default model'} on provider "${provider.id}".`);
+
+const joinNotes = (...notes) => notes.filter(Boolean).join(' ') || null;
 
 /**
  * A CoS agent task needs a harness that can read/write files and run commands,
@@ -285,7 +293,8 @@ async function resolveOrdinaryProviderAndModel(task) {
       provider = attachGatewaySiblingKey(fallbackResult.provider, providersMap);
       fallbackModelPin = fallbackResult.model || null;
       fallbackEffort = fallbackResult.effort || null;
-      providerNote = [providerNote, `Provider "${directProviderId}" was unavailable (${status.message}), so this run used its fallback.`].filter(Boolean).join(' ');
+      providerNote = joinNotes(providerNote, `Provider "${directProviderId}" was unavailable (${status.message}), so this run used its fallback.`,
+        fallbackResult.droppedModel && `The fallback model "${fallbackResult.droppedModel}" is not offered by provider "${provider.id}", so it was not used.`);
     } else {
       const errorMsg = `Provider ${provider.id} unavailable (${status.message}) and no fallback available`;
       // TRANSIENT, never permanent: a null fallback here can mean a configured
@@ -362,13 +371,13 @@ async function resolveOrdinaryProviderAndModel(task) {
   // outage: the CLI rejected it in ~1.5s ("There's an issue with the selected
   // model"), on every retry, until the task hit max retries and blocked. So a
   // provider swap drops the pin back to the new provider's own default unless
-  // that provider actually lists it.
+  // that provider actually lists it or names it as its own default or tier.
   // A deleted pin is a swap too, even though the default was resolved directly.
   const providerSwapped = pinReplaced || provider.id !== directProviderId;
   const pinnedProviderId = userProviderId || directProviderId;
   const isUserPin = modelSelection.tier === 'user-specified' && !fallbackModelPin;
   const isUserPinnedModel = isUserPin && !providerSwapped;
-  if (isUserPin && providerSwapped && !(provider.models || []).includes(selectedModel)) {
+  if (isUserPin && providerSwapped && !providerListsModel(provider, selectedModel)) {
     // Handled here rather than left to the list check below, which can't fire at
     // all for a fallback provider that enumerates no `models`.
     // The same handled fallback as the sidelined-provider notice above: not a fault.
@@ -381,7 +390,7 @@ async function resolveOrdinaryProviderAndModel(task) {
     selectedModel = provider.defaultModel || null;
   }
   if (selectedModel && provider.models && provider.models.length > 0) {
-    const modelIsValid = provider.models.includes(selectedModel);
+    const modelIsValid = providerListsModel(provider, selectedModel);
     if (!modelIsValid && isUserPinnedModel) {
       emitLog('info', `Honoring user-specified model "${selectedModel}" not in provider "${provider.id}" list (CLI pass-through)`, {
         taskId: task.id,
@@ -389,18 +398,24 @@ async function resolveOrdinaryProviderAndModel(task) {
         providerId: provider.id
       });
     } else if (!modelIsValid) {
-      emitLog('warn', `Model "${selectedModel}" not valid for provider "${provider.id}", falling back to provider default`, {
+      // Handled, and the run's card names the replacement: not a fault.
+      emitLog('info', `Model "${selectedModel}" not listed by provider "${provider.id}", falling back to provider default`, {
         taskId: task.id,
         requestedModel: selectedModel,
         providerId: provider.id,
         validModels: provider.models
       });
-      selectedModel = modelSelection.tier === 'ultra' ? ([provider.heavyModel, provider.defaultModel].find(model => model && provider.models.includes(model)) || null) :
+      selectedModel = modelSelection.tier === 'ultra' ? ([provider.heavyModel, provider.defaultModel].find(model => providerListsModel(provider, model)) || null) :
                       modelSelection.tier === 'heavy' ? provider.heavyModel :
                       modelSelection.tier === 'light' ? provider.lightModel :
                       modelSelection.tier === 'medium' ? provider.mediumModel :
                       provider.defaultModel;
     }
+  }
+
+  // A provider default is nobody's request, so only a named model or tier is reported.
+  if (modelSelection.tier !== 'default') {
+    providerNote = joinNotes(providerNote, modelReplacedNote(modelSelection.model, selectedModel, provider));
   }
 
   emitLog('info', `Model selection: ${selectedModel} (${modelSelection.reason})`, {

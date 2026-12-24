@@ -1,9 +1,11 @@
 import TakeMediaImage from '../TakeMediaImage.jsx';
-import { useCallback, useEffect, useId, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { X, Search, Film, Activity, Star, Ban, Trash2 } from '../../icons';
 import Modal from '../../ui/Modal.jsx';
 import TabPills, { tabButtonId, tabPanelId } from '../../ui/TabPills.jsx';
 import InfiniteScrollFooter from '../../ui/InfiniteScrollFooter.jsx';
+import InlineConfirmRow from '../../ui/InlineConfirmRow.jsx';
+import TakeReasonChips from '../../media/TakeReasonChips.jsx';
 import { deleteMusicVideoPoolAssets, getMusicVideoMediaPool, markMusicVideoPoolAssets, searchMusicVideoMediaPool } from '../../../services/apiMusicVideo.js';
 import { takeImageUrl, takeThumbUrl, takeClipUrl } from '../../../lib/musicVideoTakes.js';
 import { formatCount } from '../../../lib/formatters.js';
@@ -111,6 +113,8 @@ export default function SceneTakePicker({ open, onClose, projectId, scene, kind,
   const [picked, setPicked] = useState(null);
   const [markFilter, setMarkFilter] = useState('all');
   const [confirmDelete, setConfirmDelete] = useState(null);
+  const pickedDeleteRef = useRef(null);
+  const badDeleteRef = useRef(null);
   // The server's refusal of a delete (other records use the media), until the user chooses Delete anyway.
   const [refusal, setRefusal] = useState(null);
   const [working, setWorking] = useState(false);
@@ -180,6 +184,12 @@ export default function SceneTakePicker({ open, onClose, projectId, scene, kind,
     onMarked?.(result);
     setPool((prev) => prev.map((item) => (poolKey(item) === poolKey(picked) ? { ...item, mark: next } : item)));
     setPicked((prev) => ({ ...prev, mark: next }));
+  });
+  // Why the picked file is bad, kept on the takes that hold it. The mark itself stays as it is.
+  const setReasons = (reasons) => run(async () => {
+    onMarked?.(await markMusicVideoPoolAssets(projectId, [{ kind: picked.kind, assetId: picked.assetId }], 'bad', { reasons, keepInUse: true, silent: true }));
+    setPool((prev) => prev.map((item) => (poolKey(item) === poolKey(picked) ? { ...item, reasons } : item)));
+    setPicked((prev) => ({ ...prev, reasons }));
   });
   const remove = (targets) => run(async () => {
     const items = targets.map(({ kind: k, assetId }) => ({ kind: k, assetId }));
@@ -258,21 +268,22 @@ export default function SceneTakePicker({ open, onClose, projectId, scene, kind,
                 <Ban size={14} aria-hidden="true" />Bad
               </button>
               {!picked.inUseBy?.length && (
-              <button type="button" disabled={working} onClick={() => setConfirmDelete('picked')} className={ACTION}>
+              <button ref={pickedDeleteRef} type="button" disabled={working} onClick={() => setConfirmDelete('picked')} className={ACTION}>
                 <Trash2 size={14} aria-hidden="true" />Delete
               </button>
               )}
               </>)}
             </div>
+            {!picked.ownFrame && picked.mark === 'bad' && picked.takeStatus && <TakeReasonChips reasons={picked.reasons} onChange={setReasons} disabled={working} />}
             {confirmDelete === 'picked' && (
-              <DeleteConfirm count={1} noun={itemNoun} working={working} inUse={poolInUseFor(refusal, [picked])} onConfirm={() => remove([picked])} onCancel={() => setConfirmDelete(null)} />
+              <DeleteConfirm count={1} noun={itemNoun} working={working} inUse={poolInUseFor(refusal, [picked])} returnFocusRef={pickedDeleteRef} onConfirm={() => remove([picked])} onCancel={() => setConfirmDelete(null)} />
             )}
           </div>
         )}
         {badHere.length > 0 && (confirmDelete === 'bad'
-          ? <DeleteConfirm count={badHere.length} noun={itemNoun} working={working} inUse={poolInUseFor(refusal, badHere)} onConfirm={() => remove(badHere)} onCancel={() => setConfirmDelete(null)} />
+          ? <DeleteConfirm count={badHere.length} noun={itemNoun} working={working} inUse={poolInUseFor(refusal, badHere)} returnFocusRef={badDeleteRef} onConfirm={() => remove(badHere)} onCancel={() => setConfirmDelete(null)} />
           : (
-            <button type="button" disabled={working} onClick={() => setConfirmDelete('bad')}
+            <button ref={badDeleteRef} type="button" disabled={working} onClick={() => setConfirmDelete('bad')}
               className="inline-flex min-h-[44px] w-full items-center justify-center gap-1 rounded border border-port-error text-xs text-port-error disabled:opacity-50 pointer-fine:sm:min-h-[32px]">
               <Trash2 size={14} aria-hidden="true" />Delete {formatCount(badHere.length)} bad
             </button>
@@ -322,15 +333,19 @@ export default function SceneTakePicker({ open, onClose, projectId, scene, kind,
 }
 
 /** Inline "Delete … from the media library?" with Yes, delete and Keep. */
-export function DeleteConfirm({ count, noun, working, inUse = null, onConfirm, onCancel }) {
+export function DeleteConfirm({ count, noun, working, inUse = null, onConfirm, onCancel, returnFocusRef }) {
   return (
-    <div className="flex flex-wrap items-center gap-2 rounded border border-port-error/50 p-2 text-xs">
-      <span className="min-w-0 flex-1">{inUse || `Delete ${count === 1 ? `this ${noun}` : `${formatCount(count)} ${noun}s`} from the media library? This can't be undone.`}</span>
-      <button type="button" disabled={working} onClick={onConfirm}
-        className="inline-flex min-h-[44px] items-center gap-1 rounded bg-port-error px-3 font-medium text-white disabled:opacity-50 pointer-fine:sm:min-h-[32px]">
-        {working && <Activity size={14} className="animate-spin" />}{inUse ? 'Delete anyway' : 'Yes, delete'}
-      </button>
-      <button type="button" disabled={working} onClick={onCancel} className={ACTION}>Keep</button>
-    </div>
+    <InlineConfirmRow
+      question={inUse || `Delete ${count === 1 ? `this ${noun}` : `${formatCount(count)} ${noun}s`} from the media library? This can't be undone.`}
+      confirmText={inUse ? 'Delete anyway' : 'Yes, delete'}
+      cancelText="Keep"
+      confirmDisabled={working}
+      cancelDisabled={working}
+      autoFocus
+      dismissOnEscape
+      returnFocusRef={returnFocusRef}
+      onConfirm={onConfirm}
+      onCancel={onCancel}
+    />
   );
 }

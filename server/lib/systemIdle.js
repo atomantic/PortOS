@@ -129,13 +129,15 @@ export function summarizeSystemActivity(snapshot) {
   // Renders outside the media queue (a music-video final render runs for an
   // hour or more); a restart through one loses it (services/renderActivity.js).
   const renders = Array.isArray(snapshot?.renders) ? snapshot.renders : [];
+  const queuedRenders = renders.filter((render) => render?.queued === true).length;
   const renderKinds = new Map();
   for (const render of renders) {
-    const kind = typeof render?.kind === 'string' ? render.kind : 'render';
+    const [prefix, state] = render?.queued === true ? ['render-queued', 'queued'] : ['render', 'running'];
+    const kind = `${prefix}:${typeof render?.kind === 'string' ? render.kind : 'render'}`;
     const noun = typeof render?.noun === 'string' && render.noun ? render.noun : 'render';
-    renderKinds.set(kind, { noun, count: (renderKinds.get(kind)?.count || 0) + 1 });
+    renderKinds.set(kind, { noun, state, count: (renderKinds.get(kind)?.count || 0) + 1 });
   }
-  for (const [kind, { noun, count }] of renderKinds) add(`render:${kind}`, `${pluralize(count, noun)} running`, count);
+  for (const [kind, { noun, state, count }] of renderKinds) add(kind, `${pluralize(count, noun)} ${state}`, count);
 
   if (snapshot?.update?.inProgress) add('update-in-progress', 'An update is already running', 1);
 
@@ -146,9 +148,9 @@ export function summarizeSystemActivity(snapshot) {
 
   const activeCount = jobs.filter((job) => job?.status === 'running').length
     + imageTo3d + activeAgents + activeLlmRuns + (mind?.thinking ? 1 : 0) + appOperations.length
-    + backupActive + renders.length;
+    + backupActive + renders.length - queuedRenders;
   const queuedCount = jobs.filter((job) => job?.status === 'queued').length
-    + queuedAgents + (Number(mind?.queued) || 0);
+    + queuedAgents + (Number(mind?.queued) || 0) + queuedRenders;
 
   return { idle: blockers.length === 0, activeCount, queuedCount, blockers };
 }
@@ -169,6 +171,7 @@ export function manualUpdateBlockers(snapshot, { legacy = false, runnerAgents = 
   } : snapshot) ?? {};
   return summarizeSystemActivity({ ...observed,
     jobs: Array.isArray(observed.jobs) ? observed.jobs.filter(job => job?.status === 'running') : [],
+    renders: Array.isArray(observed.renders) ? observed.renders.filter(render => render?.queued !== true) : [],
     agents: { ...observed.agents, active: Math.max(Number(observed.agents?.active) || 0, freshAgents), trusted: true, queued: 0 },
     mind: { ...observed.mind, trusted: true, queued: 0 },
     llm: { ...observed.llm, trusted: true },

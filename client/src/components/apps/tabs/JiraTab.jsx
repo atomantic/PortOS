@@ -44,15 +44,7 @@ export default function JiraTab({ app, onRefresh }) {
     <div className="space-y-6">
       <div>
         <h2 className="text-xs text-gray-500 uppercase tracking-wide mb-2">JIRA Configuration</h2>
-        {/* Re-seed the form when the underlying record actually changes.
-            AppDetailView refetches `app` on every `apps:changed` socket event
-            (a peer sync, a second browser tab, the Edit App drawer saving), and
-            the panel seeds its state from `app.jira` in a useState initializer —
-            without this key it would keep its first-render snapshot and write
-            those stale values back on the next Save, which is the exact clobber
-            splitting the config out was meant to end. Keyed on `updatedAt`, not
-            the object, so an identical refetch doesn't discard an in-progress edit. */}
-        <JiraConfigPanel key={app.updatedAt || app.id} app={app} onSaved={onRefresh} />
+        <JiraConfigPanel app={app} onSaved={onRefresh} />
       </div>
 
       {configured && (

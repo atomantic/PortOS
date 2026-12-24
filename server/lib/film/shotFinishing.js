@@ -1,6 +1,7 @@
 // The one cleaner for a Film shot's finishing entry, shared by the Writers Room save and the client editor so the field list lives once.
 
 import { normalizeFilmLook } from './filmLook.js';
+import { MAX_VOLUME } from '../video/videoTimelineConstraints.js';
 import { SCREEN_TRAVEL_DIRECTIONS } from '../video/screenTravel.js';
 import { cleanShotCamera } from './camera/filmCameraSetups.js';
 import { CLIP_SPEED_FPS_RANGE } from '../musicVideo/musicVideoLayers.js';
@@ -25,7 +26,7 @@ export function cleanShotFinishing(entry) {
   if (entry.motionMode === true) cleaned.motionMode = true;
   if (typeof entry.motionPrompt === 'string' && entry.motionPrompt.trim()) cleaned.motionPrompt = entry.motionPrompt;
   // Absent means 0 (or off) for these, so a zero or false is dropped rather than stored.
-  if (Number.isFinite(entry.clipVolume) && entry.clipVolume > 0) cleaned.clipVolume = Math.min(1, entry.clipVolume);
+  if (Number.isFinite(entry.clipVolume) && entry.clipVolume > 0) cleaned.clipVolume = Math.min(MAX_VOLUME, entry.clipVolume);
   if (Number.isFinite(entry.clipStartSec) && entry.clipStartSec > 0) cleaned.clipStartSec = entry.clipStartSec;
   if (Number.isInteger(entry.speedFps) && entry.speedFps !== 0) {
     cleaned.speedFps = Math.min(CLIP_SPEED_FPS_RANGE.max, Math.max(CLIP_SPEED_FPS_RANGE.min, entry.speedFps));

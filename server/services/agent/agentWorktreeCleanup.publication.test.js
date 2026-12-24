@@ -471,7 +471,7 @@ describe('cleanupAgentWorktree - PR-creation path', () => {
     // so it needs the same ordering guarantee as the success path: the follow-up
     // checks the branch out, and the teardown below has to release it first.
     it('releases the branch before handing a failed run’s orphaned PR to a follow-up', async () => {
-      findPullRequestForBranchMock.mockResolvedValue({ status: 'found', url: 'https://github.com/test/repo/pull/77' });
+      findPullRequestForBranchMock.mockResolvedValue({ status: 'found', detail: 'OPEN', url: 'https://github.com/test/repo/pull/77' });
       addTask.mockResolvedValue({ id: 'sys-rl-orphan' });
 
       const warnings = await cleanupAgentWorktree('agent-1', false, netOpts);

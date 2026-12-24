@@ -10,8 +10,8 @@ vi.mock('../lib/fileUtils.js', async () => makeProxy(await vi.importActual('../l
 // `history` is completed work that aged out of the working set: `getAllTasks`
 // no longer returns it, but a by-id read still finds it.
 const state = vi.hoisted(() => ({ tasks: [], history: [], requests: [], invoked: [], dispatch: null, probe: null, inapplicable: {} }));
-// Applicability is decided by the quota-burn resolver (covered in
-// quotaBurnInvoke.test.js); the invoke double below returns its not-applicable
+// Applicability is decided by the scheduled-step resolver (covered in
+// scheduledStepInvoke.test.js); the invoke double below returns its not-applicable
 // verdict so these cases pin only the run's reaction to it.
 vi.mock('./cos/cosState.js', () => ({ loadState: vi.fn(async () => ({ agents: {} })) }));
 vi.mock('./cos/cosTaskStore.js', () => ({
@@ -38,16 +38,16 @@ vi.mock('./provider/providers.js', () => ({
 // point of these cases is which pins the shared gate accepts, and a double would
 // only assert what the double was told.
 vi.mock('./scheduledHandlers/providerPick.js', async (importActual) => await importActual());
-vi.mock('./quotaBurnInvoke.js', () => ({
-  getQuotaBurnTaskCatalog: vi.fn(async () => ({ builtin: {}, custom: {} })),
-  invokeQuotaBurnStep: vi.fn(async (call) => {
+vi.mock('./scheduledStepInvoke.js', () => ({
+  getScheduledStepCatalog: vi.fn(async () => ({ builtin: {}, custom: {} })),
+  invokeScheduledStep: vi.fn(async (call) => {
     const reason = state.inapplicable[call.step.taskRef.taskType];
     if (reason && !call.step.overrides?.params?.runInapplicableAudit) return { dispatched: false, reason, code: 'not-applicable' };
     state.invoked.push(call);
     return state.dispatch || { dispatched: true, summary: `ran ${call.step.taskRef.taskType}`, awaiting: { requestId: `demand-${state.invoked.length}` } };
   }),
 }));
-vi.mock('./quotaBurnSequence.js', async (importActual) => ({
+vi.mock('./scheduledStepDrain.js', async (importActual) => ({
   ...(await importActual()),
   probeSequenceDrain: vi.fn(async (job) => state.probe || { job }),
 }));
@@ -55,9 +55,9 @@ vi.mock('./quotaBurnSequence.js', async (importActual) => ({
 vi.mock('./quotaBurnStore.js', () => ({ getQuotaBurnConfig: vi.fn(async () => { throw new Error('quota burn config must not be read'); }) }));
 
 const { getQuotaBurnConfig } = await import('./quotaBurnStore.js');
-const { invokeQuotaBurnStep } = await import('./quotaBurnInvoke.js');
+const { invokeScheduledStep } = await import('./scheduledStepInvoke.js');
 const {
-  setMaintenanceRunArchived, updateMaintenanceStep, startMaintenanceRun, stopMaintenanceRun, resumeMaintenanceRun, evaluateMaintenanceRun, getMaintenanceRun, listMaintenanceRuns,
+  setMaintenanceRunArchived, startMaintenanceRun, stopMaintenanceRun, evaluateMaintenanceRun, getMaintenanceRun, listMaintenanceRuns,
   __onMaintenanceAgentSpawned, __onMaintenanceAgentCompleted, __retryMaintenanceRuns, __resetMaintenanceRunScheduler,
 } = await import('./maintenanceRun.js');
 
@@ -153,34 +153,12 @@ describe('manual maintenance run', () => {
     expect((await getMaintenanceRun(run.id)).status).toBe('completed');
   });
 
-  it('dispatches an edited stage through its own provider family', async () => {
-    const { run } = await start();
-    await updateMaintenanceStep(run.id, run.steps[1].id, { providerId: 'claude', model: 'example-model', effort: 'low' });
-    await __onMaintenanceAgentCompleted(agentFor(run, 0));
-    expect(state.invoked.at(-1)).toMatchObject({ family: { id: 'claude' }, step: { overrides: { providerId: 'claude', effort: 'low' } } });
-  });
-
-  it('persists pending stage settings and dispatches them without changing other stages', async () => {
-    const { run } = await start();
-    const settings = { providerId: 'codex', model: 'example-model', effort: null, executionOptions: { serviceTier: 'standard' } };
-    const updated = await updateMaintenanceStep(run.id, run.steps[1].id, settings);
-    expect(updated.steps[0]).toEqual(run.steps[0]);
-    expect((await getMaintenanceRun(run.id)).steps[1].overrides).toEqual({ ...run.steps[1].overrides, ...settings });
-    await __onMaintenanceAgentCompleted(agentFor(run, 0));
-    expect(state.invoked.at(-1).step.overrides).toMatchObject(settings);
-    await expect(updateMaintenanceStep(run.id, run.steps[0].id, settings)).rejects.toMatchObject({ status: 409 });
-    await expect(updateMaintenanceStep(run.id, run.steps[1].id, settings)).rejects.toMatchObject({ status: 409 });
-    await expect(updateMaintenanceStep(run.id, run.steps[2].id, { ...settings, providerId: 'missing' })).rejects.toMatchObject({ status: 400 });
-    await stopMaintenanceRun(run.id);
-    await expect(updateMaintenanceStep(run.id, run.steps[2].id, settings)).rejects.toMatchObject({ status: 409 });
-  });
-
   it('walks the whole ladder to completion on agent completions and drain probes, never touching the burn plan', async () => {
     const { run, result } = await start();
     expect(result).toMatchObject({ dispatched: true, taskType: 'architecture-maintainability' });
     expect(run).toMatchObject({ status: 'running', familyId: 'codex', active: { stepId: run.steps[0].id, requestId: 'demand-1' } });
     expect(run.steps.map((step) => step.taskRef.taskType)).toEqual(MAINTENANCE_SEQUENCE_TYPES);
-    expect(invokeQuotaBurnStep).toHaveBeenCalledWith(expect.objectContaining({
+    expect(invokeScheduledStep).toHaveBeenCalledWith(expect.objectContaining({
       maintenanceRunId: run.id, family: { id: 'codex' },
       step: expect.objectContaining({ runOnce: true, taskRef: { kind: 'builtin', taskType: 'architecture-maintainability', appId: 'app-1' }, overrides: { providerId: 'codex', model: 'gpt-5', effort: 'high', params: { fileIssues: true } } }),
     }));
@@ -246,7 +224,7 @@ describe('manual maintenance run', () => {
     ['auto-expired by the failure reaper', () => {
       state.tasks = [{ ...state.tasks[0], status: 'completed', metadata: { ...state.tasks[0].metadata, resolution: 'auto-expired' } }];
     }, 'expired after failing'],
-  ])('stops instead of re-dispatching when the failed step task is %s, and reruns only on an explicit resume', async (_case, dismiss, how) => {
+  ])('stops instead of re-dispatching when the failed step task is %s', async (_case, dismiss, how) => {
     const { run } = await startMaintenanceRun({ appId: 'app-1', providerId: 'codex', model: 'gpt-5', taskTypes: ['documentation-content'], explicitCheck: true });
     await __onMaintenanceAgentSpawned(agentFor(run, 0));
     state.tasks = [{ id: 'task-0', status: 'blocked', metadata: { quotaBurnFamily: 'codex', quotaBurnMaintenanceRunId: run.id } }];
@@ -261,11 +239,6 @@ describe('manual maintenance run', () => {
       reason: `stopped: the documentation-content task task-0 ${how} — start the check again to rerun it`,
     });
     expect(state.invoked).toHaveLength(1);
-
-    const { run: resumed, result } = await resumeMaintenanceRun(run.id);
-    expect(resumed.status).toBe('running');
-    expect(result).toMatchObject({ dispatched: true, taskType: 'documentation-content' });
-    expect(state.invoked).toHaveLength(2);
   });
 
   // Before any agent spawns, only the accepted handoff names the step's task.
@@ -331,7 +304,7 @@ describe('manual maintenance run', () => {
     expect(state.invoked).toHaveLength(1);
   });
 
-  it('stops without recalling work, resumes from its ledger, and refuses a second run for the same app', async () => {
+  it('stops without recalling work, and refuses a second run for the same app only while one is running', async () => {
     const { run } = await start();
     await expect(start()).rejects.toMatchObject({ status: 409, code: 'MAINTENANCE_RUN_ACTIVE' });
     await __onMaintenanceAgentCompleted(agentFor(run, 0));
@@ -340,11 +313,8 @@ describe('manual maintenance run', () => {
     expect(await __onMaintenanceAgentCompleted(agentFor(run, 1))).toEqual({ skipped: 'stopped' });
     expect(await __retryMaintenanceRuns()).toBeUndefined();
     expect(state.invoked).toHaveLength(2);
-    const { run: resumed, result } = await resumeMaintenanceRun(run.id);
-    expect(resumed.status).toBe('running');
-    expect(resumed.completed).toHaveProperty(run.steps[0].id);
-    expect(result).toMatchObject({ dispatched: true, taskType: 'claim-issue' });
-    expect((await listMaintenanceRuns()).map((entry) => entry.id)).toEqual([run.id]);
+    const { run: next } = await start();
+    expect((await listMaintenanceRuns()).map((entry) => [entry.id, entry.status])).toEqual([[next.id, 'running'], [run.id, 'stopped']]);
   });
 
   it('lets a Stop or a completion that lands mid-evaluation win over the stale walk snapshot', async () => {
@@ -364,7 +334,7 @@ describe('manual maintenance run', () => {
     // the walk awaits several reads first, and how long those take is not ours.
     let finishDispatch;
     const dispatchStarted = new Promise((started) => {
-      invokeQuotaBurnStep.mockImplementationOnce(() => new Promise((resolve) => { finishDispatch = resolve; started(); }));
+      invokeScheduledStep.mockImplementationOnce(() => new Promise((resolve) => { finishDispatch = resolve; started(); }));
     });
     const walk = evaluateMaintenanceRun(run.id);
     await dispatchStarted;
@@ -376,7 +346,7 @@ describe('manual maintenance run', () => {
   });
 
   it('records a walk that throws as the hold reason instead of leaving a phantom running record', async () => {
-    invokeQuotaBurnStep.mockRejectedValueOnce(new Error('schedule unreadable'));
+    invokeScheduledStep.mockRejectedValueOnce(new Error('schedule unreadable'));
     const { run, result } = await start();
     expect(result).toEqual({ dispatched: false, reason: 'schedule unreadable' });
     expect(run).toMatchObject({ status: 'running', reason: 'schedule unreadable' });
@@ -403,19 +373,6 @@ describe('manual maintenance run', () => {
         maintenanceRunId: run.id,
         family: { id: null, unfamilied: true },
         step: expect.objectContaining({ overrides: expect.objectContaining({ providerId: 'opencode-tui' }) }),
-      });
-    });
-
-    it('accepts a per-step edit onto one, without the step inheriting the run\'s family', async () => {
-      // The regression a truthiness fallback reintroduces: a step whose own
-      // family is legitimately null would read as "nothing recorded, inherit",
-      // pick up `codex`, and then be refused for not belonging to it.
-      const { run } = await start();
-      await updateMaintenanceStep(run.id, run.steps[1].id, { providerId: 'opencode-tui', model: 'local-model', effort: null });
-      await __onMaintenanceAgentCompleted(agentFor(run, 0));
-      expect(state.invoked.at(-1)).toMatchObject({
-        family: { id: null, unfamilied: true },
-        step: { overrides: { providerId: 'opencode-tui' } },
       });
     });
 
@@ -497,7 +454,7 @@ it('rejects an unavailable claim provider before starting any work', async () =>
   expect(state.invoked).toEqual([]);
 });
 
-it('dispatches independent quality runs while another run is pending and resumes them independently', async () => {
+it('dispatches independent quality runs while another run is pending and stops them independently', async () => {
   const { run: ladder } = await start();
   state.requests = [{ id: 'demand-1', burn: { maintenanceRunId: ladder.id } }];
   const { run: security } = await startMaintenanceRun({ appId: 'app-1', providerId: 'codex', taskTypes: ['security'] });
@@ -505,19 +462,15 @@ it('dispatches independent quality runs while another run is pending and resumes
   expect(dispatchedTypes()).toEqual(['architecture-maintainability', 'security', 'performance-efficiency']);
   await stopMaintenanceRun(security.id);
   expect((await getMaintenanceRun(performance.id)).status).toBe('running');
-  expect((await resumeMaintenanceRun(security.id)).run.status).toBe('running');
   await __onMaintenanceAgentCompleted(agentFor(performance, 0));
   expect((await getMaintenanceRun(performance.id)).status).toBe('completed');
-  expect((await getMaintenanceRun(security.id)).status).toBe('running');
+  expect((await getMaintenanceRun(security.id)).status).toBe('stopped');
   expect((await getMaintenanceRun(ladder.id)).completed).toEqual({});
 });
 
-it('preserves draft delivery across persisted resume, provider edits and step completion', async () => {
+it('preserves draft delivery from one step to the next', async () => {
   const { run } = await startMaintenanceRun({ appId: 'app-1', providerId: 'codex', model: 'gpt-6-astra', effort: 'medium', mode: 'fix', prCompletion: 'draft', taskTypes: ['security', 'documentation-content'] });
   expect((await getMaintenanceRun(run.id)).prCompletion).toBe('draft');
-  await stopMaintenanceRun(run.id);
-  await resumeMaintenanceRun(run.id);
-  await updateMaintenanceStep(run.id, run.steps[1].id, { providerId: 'codex', model: 'gpt-6-astra', effort: 'medium' });
   await __onMaintenanceAgentCompleted(agentFor(run, 0));
   expect(state.invoked.at(-1).step.overrides).toMatchObject({ model: 'gpt-6-astra', effort: 'medium', params: { fileIssues: false, useWorktree: true, openPR: true, prCompletion: 'draft' } });
   expect((await getMaintenanceRun(run.id)).steps.map(s => s.taskRef.taskType)).toEqual(['security', 'documentation-content']);
@@ -534,12 +487,11 @@ it('extended Deep completes a useful run without exhaustive receipts and preserv
   expect(state.invoked).toHaveLength(1);
 });
 
-it('retains historical incomplete evidence and refuses every legacy resume or scheduler dispatch', async () => {
+it('retains historical incomplete evidence and never dispatches a legacy run', async () => {
   const { writeFile, mkdir } = await import('fs/promises');
   const legacy = { id: 'legacy', appId: 'app-1', status: 'stopped', auditDepth: 'deep', steps: [], completed: {}, deepAudits: { old: { complete: false, satisfiedPasses: 3, requiredPasses: 12 } } };
   await mkdir(join(tempRoot, 'cos'), { recursive: true });
   await writeFile(join(tempRoot, 'cos', 'maintenance-runs.json'), JSON.stringify({ runs: [legacy] }));
-  await expect(resumeMaintenanceRun('legacy')).rejects.toMatchObject({ code: 'DEEP_AUDIT_HISTORICAL' });
   await evaluateMaintenanceRun('legacy');
   expect(state.invoked).toHaveLength(0);
   expect(await getMaintenanceRun('legacy')).toMatchObject({ status: 'stopped', deepAudits: legacy.deepAudits, completed: {} });
@@ -554,18 +506,7 @@ it('Deep successful delivery alone never certifies discovery and deep proof alon
 });
 
 
-it('makes concurrent and repeated resume calls idempotent while a request is preparing', async () => {
-  const { run } = await start();
-  await stopMaintenanceRun(run.id);
-  const before = state.invoked.length;
-  const results = await Promise.all([resumeMaintenanceRun(run.id), resumeMaintenanceRun(run.id)]);
-  expect(results.filter(result => result.result.dispatched)).toHaveLength(1);
-  expect(state.invoked).toHaveLength(before + 1);
-  expect((await resumeMaintenanceRun(run.id)).result.dispatched).toBe(false);
-  expect(state.invoked).toHaveLength(before + 1);
-});
-
-it('holds the scheduler during durable preparation, then stops on refusal until explicit resume', async () => {
+it('holds the scheduler during durable preparation, then stops when the request was interrupted', async () => {
   const { getOnDemandHandoffs } = await import('./onDemandHandoff.js');
   const { run } = await start();
   const claim = { request: { id: run.active.requestId, burn: { maintenanceRunId: run.id } }, claimedAt: new Date().toISOString(), status: 'preparing' };
@@ -573,20 +514,35 @@ it('holds the scheduler during durable preparation, then stops on refusal until 
   const before = state.invoked.length;
   expect((await evaluateMaintenanceRun(run.id)).dispatched).toBe(false);
   expect(state.invoked).toHaveLength(before);
-  await stopMaintenanceRun(run.id);
-  expect((await resumeMaintenanceRun(run.id)).result.dispatched).toBe(false);
   claim.status = 'interrupted'; claim.reason = 'Server restarted during request preparation; start the check again.';
   await evaluateMaintenanceRun(run.id);
   expect(await getMaintenanceRun(run.id)).toMatchObject({ status: 'stopped', reason: claim.reason });
   await __retryMaintenanceRuns();
   expect(state.invoked).toHaveLength(before);
-  expect((await resumeMaintenanceRun(run.id)).result.dispatched).toBe(true);
-  expect(state.invoked).toHaveLength(before + 1);
   getOnDemandHandoffs.mockResolvedValue({});
 });
 
 
-it('acknowledges the exact active request when refusal timestamps tie', async () => {
+it('goes on with a run an older version stored after a resume and a step edit (#26039)', async () => {
+  const { readFile, writeFile } = await import('fs/promises');
+  const { getOnDemandHandoffs } = await import('./onDemandHandoff.js');
+  const { run } = await start();
+  const file = join(tempRoot, 'cos', 'maintenance-runs.json');
+  const stored = JSON.parse(await readFile(file, 'utf8'));
+  stored.runs[0].acknowledgedRequestId = run.active.requestId;
+  Object.assign(stored.runs[0].steps[0], { familyId: 'claude', overrides: { ...run.steps[0].overrides, providerId: 'claude' } });
+  await writeFile(file, JSON.stringify(stored));
+  getOnDemandHandoffs.mockResolvedValue({ [run.active.requestId]: {
+    request: { id: run.active.requestId, burn: { maintenanceRunId: run.id } }, claimedAt: new Date().toISOString(), status: 'refused', reason: 'Refused before the resume',
+  } });
+
+  expect(await evaluateMaintenanceRun(run.id)).toMatchObject({ dispatched: true, stepId: run.steps[0].id });
+  expect(state.invoked.at(-1)).toMatchObject({ family: { id: 'claude' }, step: { overrides: { providerId: 'claude' } } });
+  getOnDemandHandoffs.mockResolvedValue({});
+});
+
+
+it('reports the refusal of the exact active request when timestamps tie', async () => {
   const { getOnDemandHandoffs } = await import('./onDemandHandoff.js');
   const { run } = await start();
   const claimedAt = new Date().toISOString();
@@ -597,9 +553,6 @@ it('acknowledges the exact active request when refusal timestamps tie', async ()
   });
   await evaluateMaintenanceRun(run.id);
   expect(await getMaintenanceRun(run.id)).toMatchObject({ status: 'stopped', reason: 'Active refusal' });
-  const resumed = await resumeMaintenanceRun(run.id);
-  expect(resumed.run.acknowledgedRequestId).toBe(run.active.requestId);
-  expect(resumed.result.dispatched).toBe(true);
   getOnDemandHandoffs.mockResolvedValue({});
 });
 
@@ -627,7 +580,6 @@ it('scopes reversible history archiving and refuses active runs without changing
   expect(archived.status).toBe(200);
   expect(archived.body.run.archivedAt).toBeTruthy();
   expect(await setMaintenanceRunArchived(run.id, { appId: run.appId, archived: true })).toEqual(archived.body.run);
-  await expect(resumeMaintenanceRun(run.id)).rejects.toMatchObject({ code: 'MAINTENANCE_RUN_ARCHIVED' });
   const restored = await request(http).patch(route).send({ appId: run.appId, archived: false });
   expect(restored.status).toBe(200);
   expect(restored.body.run).toMatchObject({ ...before, archivedAt: null, historyRetained: true, updatedAt: expect.any(String) });

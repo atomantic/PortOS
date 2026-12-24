@@ -2,7 +2,7 @@
 
 import { randomUUID } from 'crypto';
 import { existsSync, statSync } from 'fs';
-import { unlink, readFile } from 'fs/promises';
+import { open, unlink, readFile } from 'fs/promises';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import { promisify } from 'util';
@@ -404,14 +404,34 @@ export async function probeMediaTags(mediaPath) {
 // data track or a phone's timed metadata can hold a position for every second of the clip.
 const LOCATION_TAG = /location|gps|geotag|iso6709|xyz/i;
 
-/** Whether a video or song can name the place it was recorded. A file that cannot be read counts as one that can. */
-export async function mediaMayCarryLocation(mediaPath) {
+/** A place in a file's own text: a position, a city or a street in an XMP packet, or a sound recorder's iXML. */
+export const PLACE_TEXT = /gps(?:dest)?l(?:at|ong)itude|photoshop:(?:city|state|country)|iptc4xmp(?:core|ext):location|xmpdm:shotlocation|<location_/i;
+
+const EDGE_BYTES = 1024 * 1024;
+
+/** ffprobe does not show the iXML and XMP chunks of a WAV or AVI. Both sit next to the sound, at either end of the file. */
+async function riffNamesPlace(path) {
+  const file = await open(path);
+  try {
+    const { size } = await file.stat();
+    for (const position of [0, Math.max(0, size - EDGE_BYTES)]) {
+      const { buffer } = await file.read({ buffer: Buffer.alloc(EDGE_BYTES), position });
+      if (PLACE_TEXT.test(buffer.toString('latin1'))) return true;
+    }
+    return false;
+  } finally { await file.close(); }
+}
+
+/** Whether a video or song can name the place it was recorded: true, false, or null when it cannot be read. */
+export async function mediaNamesLocation(mediaPath) {
   const stdout = await runFfprobe([
-    '-v', 'error', '-show_entries', 'format_tags:stream_tags:stream=codec_type,codec_tag_string', '-of', 'json', mediaPath,
+    // Without -export_xmp a GPS position in a clip's XMP packet stays unseen, and the clip counts as clean.
+    '-v', 'error', '-export_xmp', '1', '-show_entries', 'format=format_name:format_tags:stream_tags:stream=codec_type,codec_tag_string', '-of', 'json', mediaPath,
   ]);
   let probed;
-  try { probed = JSON.parse(stdout); } catch { return true; }
+  try { probed = JSON.parse(stdout); } catch { return null; }
   const streams = probed.streams || [];
-  return [probed.format, ...streams].some(part => Object.keys(part?.tags || {}).some(tag => LOCATION_TAG.test(tag)))
-    || streams.some(stream => !['video', 'audio'].includes(stream.codec_type) && stream.codec_tag_string !== 'tmcd');
+  return [probed.format, ...streams].some(part => Object.entries(part?.tags || {}).some(([tag, value]) => (/xmp$/i.test(tag) ? PLACE_TEXT.test(value) : LOCATION_TAG.test(tag))))
+    || streams.some(stream => !['video', 'audio'].includes(stream.codec_type) && stream.codec_tag_string !== 'tmcd')
+    || (['wav', 'avi'].includes(probed.format?.format_name) && riffNamesPlace(mediaPath));
 }

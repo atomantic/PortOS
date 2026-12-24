@@ -68,11 +68,27 @@ export const RETIRED_FEATURES = Object.freeze([
     tables: Object.freeze([]),
   }),
   Object.freeze({
+    id: 'twin-feedback',
+    label: 'Digital Twin "sounds like me" ratings',
+    retiredIn: 'v10.0.0',
+    description: 'Ratings on test responses, taste summaries and document weights from the feedback loop, with the excerpts they saved. Ratings no longer change the twin.',
+    dataDirs: Object.freeze(['digital-twin/feedback.json']),
+    tables: Object.freeze([]),
+  }),
+  Object.freeze({
     id: 'brain-digests',
     label: 'Brain digests and weekly reviews',
     retiredIn: 'v10.0.0',
     description: 'The daily digests and weekly reviews a model wrote from your Brain, one per line as plain text. The Brain now asks one question a day instead.',
     dataDirs: Object.freeze(['brain/digests.jsonl', 'brain/reviews.jsonl']),
+    tables: Object.freeze([]),
+  }),
+  Object.freeze({
+    id: 'agent-skills',
+    label: 'Agent Skills library',
+    retiredIn: 'v10.0.0',
+    description: 'Procedural skills (SKILL.md directories) written by you or the Persistent Mind, with their usage record, archive and change history.',
+    dataDirs: Object.freeze(['skills']),
     tables: Object.freeze([]),
   }),
 ]);

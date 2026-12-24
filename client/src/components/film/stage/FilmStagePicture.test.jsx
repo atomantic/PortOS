@@ -8,10 +8,10 @@ const second = { sceneId: 'yard', startSec: 2, endSec: 4 };
 const wide = { name: 'Wide', src: '/wide.mp4', video: true };
 const close = { name: 'Close', src: '/close.mp4', video: true };
 
-function stage(nextTake = close) {
+function stage(nextTake = close, clipVolume = 0.35) {
   const props = {
     videoRef: createRef(), playing: true, nextShot: second, nextTake, nextStartSec: 1,
-    shot: first, take: wide, src: wide.src, clipStartSec: 0, clipVolume: 0.35,
+    shot: first, take: wide, src: wide.src, clipStartSec: 0, clipVolume,
     sync: vi.fn(), onClipLength: vi.fn(), setError: vi.fn(),
   };
   const view = render(<FilmStagePicture {...props} />);
@@ -45,6 +45,23 @@ describe('Film stage cuts', () => {
     expect(onClipLength).toHaveBeenCalledWith(close.src, 8);
     expect(sync).toHaveBeenCalledWith(incoming, 1);
     expect(active).not.toBeInTheDocument();
+  });
+
+  it('plays a clip above 100% through a gain node on each side of a cut', () => {
+    const gains = [];
+    vi.stubGlobal('AudioContext', class {
+      createGain() { const node = { gain: { value: 1 }, connect: vi.fn(), disconnect: vi.fn() }; gains.push(node); return node; }
+      createMediaElementSource() { return { connect: vi.fn(), disconnect: vi.fn() }; }
+    });
+    const { active, cut, videoRef } = stage(close, 3);
+    fireEvent.play(active);
+    cut();
+    fireEvent.play(videoRef.current);
+    vi.unstubAllGlobals();
+    expect(gains.map(node => node.gain.value)).toEqual([3, 3]);
+    expect([active.volume, videoRef.current.volume]).toEqual([1, 1]);
+    // The outgoing clip leaves the page, so it lets go of its node.
+    expect(gains.map(node => node.disconnect.mock.calls.length)).toEqual([1, 0]);
   });
 
   it('holds the silent outgoing picture until the incoming seek finishes', () => {

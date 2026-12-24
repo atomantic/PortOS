@@ -2,7 +2,6 @@ import { describe, it, expect } from 'vitest';
 import {
   mergeObjectLWW,
   unionByKey,
-  mergeFeedback,
   mergeTaste,
   mergeMeta,
   mergeConfidence,
@@ -48,62 +47,6 @@ describe('unionByKey with timestampField', () => {
     const remote = [{ id: 'a', updatedAt: EARLY_FRACTIONAL, v: 'remote' }];
     const { merged } = unionByKey(local, remote, 'id', 'updatedAt');
     expect(merged[0].v).toBe('remote');
-  });
-});
-
-describe('mergeFeedback', () => {
-  const entry = (id, createdAt, validation = 'sounds_like_me') => ({ id, createdAt, validation });
-
-  it('replaces a duplicate-id entry when the remote createdAt is later under a different offset', () => {
-    const local = { entries: [entry('a', LOCAL_Z)], stats: {} };
-    const remote = { entries: [entry('a', REMOTE_OFFSET, 'doesnt_sound_like_me')] };
-    const { merged, changed } = mergeFeedback(local, remote);
-    expect(changed).toBe(true);
-    expect(merged.entries).toHaveLength(1);
-    expect(merged.entries[0].validation).toBe('doesnt_sound_like_me');
-  });
-
-  it('replaces a duplicate-id entry with a fractional-second newer createdAt', () => {
-    const local = { entries: [entry('a', EARLY_Z)] };
-    const remote = { entries: [entry('a', EARLY_FRACTIONAL, 'doesnt_sound_like_me')] };
-    const { merged } = mergeFeedback(local, remote);
-    expect(merged.entries[0].validation).toBe('doesnt_sound_like_me');
-  });
-
-  it('evicts the chronologically oldest entry when over the 500 cap, not the newest', () => {
-    // 500 local entries at 12:00:00Z+i seconds; the remote entry is 17:00Z
-    // (newest) but sorts lexicographically before every local one.
-    const base = Date.parse(LOCAL_Z);
-    const local = { entries: Array.from({ length: 500 }, (_, i) =>
-      entry(`e${i}`, new Date(base + i * 1000).toISOString())) };
-    const remote = { entries: [entry('newest', REMOTE_OFFSET)] };
-    const { merged } = mergeFeedback(local, remote);
-    expect(merged.entries).toHaveLength(500);
-    expect(merged.entries.map((e) => e.id)).toContain('newest');
-    expect(merged.entries.map((e) => e.id)).not.toContain('e0');
-    expect(merged.entries[merged.entries.length - 1].id).toBe('newest');
-  });
-
-  it('picks the chronologically newer updatedAt across offsets', () => {
-    const local = { entries: [], updatedAt: LOCAL_Z };
-    const remote = { entries: [entry('x', EARLY_Z)], updatedAt: REMOTE_OFFSET };
-    const { merged } = mergeFeedback(local, remote);
-    expect(merged.updatedAt).toBe(REMOTE_OFFSET);
-  });
-
-  it('takes the remote weight source when lastCalculatedAt is later under a different offset', () => {
-    const local = { entries: [], lastCalculatedAt: LOCAL_Z, documentWeightAdjustments: { local: 1 } };
-    const remote = { entries: [entry('x', EARLY_Z)], lastCalculatedAt: REMOTE_OFFSET, documentWeightAdjustments: { remote: 1 } };
-    const { merged } = mergeFeedback(local, remote);
-    expect(merged.documentWeightAdjustments).toEqual({ remote: 1 });
-    expect(merged.lastCalculatedAt).toBe(REMOTE_OFFSET);
-  });
-
-  it('takes the remote weight source on a fractional-second recalculation stamp', () => {
-    const local = { entries: [], lastCalculatedAt: EARLY_Z, documentWeightAdjustments: { local: 1 } };
-    const remote = { entries: [entry('x', EARLY_Z)], lastCalculatedAt: EARLY_FRACTIONAL, documentWeightAdjustments: { remote: 1 } };
-    const { merged } = mergeFeedback(local, remote);
-    expect(merged.documentWeightAdjustments).toEqual({ remote: 1 });
   });
 });
 

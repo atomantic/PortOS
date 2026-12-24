@@ -1,4 +1,4 @@
-/** DevelopedAsLinks — "Developed as" links to the screenplays, Music Videos, Storyboards and Story Builder stories that threads reference for an idea (#24598), each with Unlink. */
+/** DevelopedAsLinks — "Developed as" links to what threads say an idea or a sketch became (`DEVELOP_TARGETS`, #24598, #25740), each with Unlink. */
 
 import { useCallback, useState } from 'react';
 import { Link } from '../../lib/router/index.js';
@@ -6,6 +6,7 @@ import { DEVELOP_TARGETS } from '../../../../server/lib/brain/developTargets.js'
 import { developIdea, listThreads, undevelopIdea } from '../../services/apiBrainThreads.js';
 import { useSocketResource } from '../../hooks/useSocketResource';
 import { liveThreadRefs } from '../../lib/threadRefLinks.js';
+import { threadRefUrl } from '../../lib/threadRefKinds.js';
 import { showBoardUndoToast } from '../ui/BoardUndoToast';
 
 const THREAD_EVENTS = ['brain:threads:changed'];
@@ -17,6 +18,10 @@ const TARGET_PATH = {
   'music-video': (id) => `/music-video/${encodeURIComponent(id)}/setup`,
   storyboard: (id) => `/storyboards/${encodeURIComponent(id)}`,
   'story-builder': (id) => `/story-builder/${encodeURIComponent(id)}/idea`,
+  'mood-board': (id) => threadRefUrl('mood-board', id),
+  track: (id) => threadRefUrl('track', id),
+  // A thread can also hold a character, a place or an object; none of them is a development.
+  'catalog.ingredient': (_id, url) => (url?.startsWith('/catalog/idea/') ? url : null),
 };
 
 const targetOf = (refKind) => Object.keys(DEVELOP_TARGETS).find((target) => DEVELOP_TARGETS[target].refKind === refKind);
@@ -39,7 +44,7 @@ export default function DevelopedAsLinks({ kind, id, threads }) {
   for (const thread of items) {
     for (const ref of liveThreadRefs(thread)) {
       const path = TARGET_PATH[ref.kind]?.(ref.id, ref.url);
-      if (!path || seen.has(path)) continue;
+      if (!path || seen.has(path) || (ref.kind === kind && ref.id === id)) continue;
       seen.add(path);
       links.push({ path, label: ref.label || ref.id, ref: { kind: ref.kind, id: ref.id } });
     }
@@ -54,16 +59,15 @@ export default function DevelopedAsLinks({ kind, id, threads }) {
     showBoardUndoToast(`Unlinked from ${label}`, () => developIdea({ kind, id }, targetOf(ref.kind), { targetId: ref.id }).then(() => true, () => false));
   };
   return (
-    <p className="mt-1 text-xs text-gray-500">
-      Developed as:{' '}
-      {links.map((link, index) => (
-        <span key={link.path}>
-          {index > 0 && ', '}
-          <Link to={link.path} className="text-port-accent hover:underline">{link.label}</Link>
+    <div className="mt-1 flex flex-wrap items-center gap-x-3 text-xs text-port-text-muted">
+      <span>Developed as:</span>
+      {links.map((link) => (
+        <span key={link.path} className="inline-flex min-w-0 items-center gap-1">
+          <Link to={link.path} className="min-w-0 break-words text-port-accent hover:underline">{link.label}</Link>
           <button type="button" disabled={busy} onClick={() => unlink(link)} aria-label={`Unlink ${link.label}`}
-            className="ml-1.5 min-h-[44px] px-1 text-port-text-muted underline-offset-2 hover:text-port-text hover:underline disabled:opacity-50 pointer-fine:min-h-0">Unlink</button>
+            className="min-h-[44px] px-1 underline-offset-2 hover:text-port-text hover:underline disabled:opacity-50 pointer-fine:min-h-0">Unlink</button>
         </span>
       ))}
-    </p>
+    </div>
   );
 }

@@ -81,8 +81,6 @@ function peerCredentialHeaders(peer, selfInstanceId) {
 }
 
 // Our own federation instance id, memoized after the first successful read.
-// A restore that installs instances.json drops it (resetSelfInstanceIdCache,
-// #12596), so the restored id applies without a restart.
 // Resolved through a dynamic import of the identity leaf (#6836): harmless to
 // static-import now (services/instanceIdentity.js is a leaf with no edge back
 // to this module — the old cycle ran through services/instances.js, which
@@ -100,12 +98,12 @@ async function selfInstanceId() {
   return cachedSelfInstanceId;
 }
 
-/** The memoized instance id, or null before the first hop resolved it (or after a reset). */
+/** The memoized instance id, or null before the first hop resolved it. */
 export function memoizedSelfInstanceId() {
   return cachedSelfInstanceId;
 }
 
-/** Drop the memoized instance id; the next hop re-reads the identity leaf. */
+/** Test seam: drop the memoized instance id. */
 export function resetSelfInstanceIdCache() {
   cachedSelfInstanceId = null;
 }

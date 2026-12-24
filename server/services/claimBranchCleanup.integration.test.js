@@ -14,7 +14,6 @@ vi.mock('./cos/cosTaskStore.js', () => ({ addTask: vi.fn(), updateTask: vi.fn(),
 vi.mock('./cos/cosAgentLifecycle.js', () => ({
   getAgent: async () => fixture.agent, getAgentRecord: async () => fixture.agent, getAgents: async () => [],
 }));
-vi.mock('./agent/agentRepoStateVerification.js', () => ({ verifyAgentRepoState: vi.fn(async () => ({})) }));
 vi.mock('./cos/cosClaimOwnershipState.js', async original => ({
   ...await original(), readClaimOwnershipAgents: vi.fn(async () => fixture.owners),
 }));
@@ -31,7 +30,6 @@ vi.mock('./prProbe.js', async original => ({
 import { cleanupAgentWorktree } from './agent/agentWorktreeCleanup.js';
 import { captureCompletedCheckouts, readCompletedCheckoutIdentity } from './completedCheckoutEvidence.js';
 import { updateClaimOwnership } from './cos/cosClaimOwnership.js';
-import { verifyAgentRepoState } from './agent/agentRepoStateVerification.js';
 
 describe('claim coordinator cleanup', () => {
   let sandbox, checkout, head;
@@ -39,14 +37,10 @@ describe('claim coordinator cleanup', () => {
   const id = 'agent-claim';
   const start = '2026-01-01T00:00:00.000Z';
   const end = '2026-01-01T00:01:00.000Z';
-  const run = async (opts = {}) => {
-    const warnings = await cleanupAgentWorktree(id, true, {
-      originalTask: { id: 'task-claim', metadata: { claimFlow: true } },
-      ...opts,
-    });
-    await vi.waitFor(() => expect(verifyAgentRepoState).toHaveBeenCalled());
-    return warnings;
-  };
+  const run = (opts = {}) => cleanupAgentWorktree(id, true, {
+    originalTask: { id: 'task-claim', metadata: { claimFlow: true } },
+    ...opts,
+  });
   const localRef = async () => execGit(['show-ref', '--verify', '--quiet', `refs/heads/${branch}`], sandbox.repo, { ignoreExitCode: true });
   const remoteRef = async () => (await execGit(['ls-remote', '--heads', 'origin', `refs/heads/${branch}`], sandbox.repo)).stdout.trim();
 

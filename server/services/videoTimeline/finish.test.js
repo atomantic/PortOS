@@ -51,7 +51,7 @@ describe('planTimelineFinish', () => {
     }]);
     // The incoming clip starts at its first frame and the outgoing one runs to the end of its file.
     expect(plan([clip('a', 0, 2, { cutEffect: DISSOLVE }), clip('b', 0, 2)]).dissolves).toEqual([]);
-    expect(plan([clip('a', 0, 3, { cutEffect: DISSOLVE }), clip('b', 1, 3)]).notes[0]).toMatch(/Segment 1: the dissolve into segment 2/);
+    expect(plan([clip('a', 0, 3, { cutEffect: DISSOLVE }), clip('b', 1, 3)]).notes[0]).toMatch(/Clip 1: the dissolve into clip 2/);
     // A still has no footage to spare, and a clip whose length is unknown is not trusted.
     expect(plan([{ type: 'still', index: 0, duration: 2, cutEffect: DISSOLVE }, clip('b', 1, 3)]).notes).toHaveLength(1);
     expect(plan([clip('a', 0, 2, { cutEffect: DISSOLVE, sourceSec: null }), clip('b', 1, 3)]).notes).toHaveLength(1);

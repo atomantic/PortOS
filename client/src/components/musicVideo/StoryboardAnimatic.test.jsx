@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import StoryboardAnimatic from './StoryboardAnimatic.jsx';
+import { MemoryRouter } from '../../lib/router/index.js';
+import { getMusicVideoLyricOverlayPreview } from '../../services/apiMusicVideo.js';
 import { clipTimeAt, shotAt } from './animaticTiming.js';
 import { PREVIEW_FILM_LOOK_KEY } from './PreviewFilmLook.jsx';
 
@@ -294,6 +296,32 @@ describe('StoryboardAnimatic lyrics', () => {
     render(<StoryboardAnimatic project={{ ...lyricProject, lyricCues: [], titleCard: { enabled: true, title: 'Instrumental', startSec: 0, endSec: 4 } }} audioUrl="/song.mp3" />);
     expect(await screen.findByTestId('animatic-lyrics')).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Lyrics' })).toBeNull();
+  });
+
+  // Uniquely catches the normal state of a project before its song is analyzed looking like a failure.
+  it('says the title card or the lyrics wait for the song analysis, draws them after it, and keeps the alert for other errors', async () => {
+    const refuse = (code) => getMusicVideoLyricOverlayPreview.mockRejectedValueOnce(Object.assign(new Error('refused'), { code }));
+    const titled = { ...lyricProject, lyricCues: [], audioAnalysis: null, titleCard: { enabled: true, title: 'Example Song', startSec: 0, endSec: 4 } };
+    const player = (project, variant) => <MemoryRouter><StoryboardAnimatic project={project} audioUrl="/song.mp3" variant={variant} /></MemoryRouter>;
+    refuse('NOT_ANALYZED');
+    const { rerender } = render(player(titled));
+    expect(await screen.findByText(/The title card appears here after the song is analyzed/)).toBeTruthy();
+    expect(screen.getByRole('link', { name: 'Open the Song step' }).getAttribute('href')).toBe('/music-video/p/setup#mv-analyze');
+    expect(screen.queryByRole('alert')).toBeNull();
+
+    rerender(player({ ...titled, audioAnalysis: { durationSec: 20 } }));
+    expect(await screen.findByTestId('animatic-lyrics')).toBeTruthy();
+    expect(screen.queryByText(/after the song is analyzed/)).toBeNull();
+
+    refuse('NOT_ANALYZED');
+    const composition = { mode: 'document', textCues: [{ text: 'hello there', startSec: 1, endSec: 3 }] };
+    rerender(player({ ...lyricProject, audioAnalysis: null, composition }, 'document'));
+    expect(await screen.findByText(/The lyrics appear here after the song is analyzed/)).toBeTruthy();
+
+    refuse('TEMPLATE_FAILED');
+    rerender(player({ ...titled, audioAnalysis: { durationSec: 21 } }));
+    expect((await screen.findByRole('alert')).textContent).toBe('The title card could not be drawn over the animatic.');
+    expect(screen.queryByRole('link', { name: 'Open the Song step' })).toBeNull();
   });
 
   // Uniquely catches the animatic's steady title card layer dropping the opening title card or its live edits.

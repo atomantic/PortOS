@@ -12,6 +12,11 @@ import { createMemoryRouter, RouterProvider } from '../../lib/router/index.js';
 // jsdom doesn't apply Tailwind, so these assert the class contract that drives
 // the layout plus the behaviour that must survive the regroup.
 
+// Ratings stay unloaded (a pending read) unless a test sets them.
+vi.mock('../../services/apiImageVideo.js', async (importOriginal) => ({
+  ...await importOriginal(),
+  listMediaAnnotations: vi.fn(() => new Promise(() => {})),
+}));
 vi.mock('./StoryboardPanel', () => ({
   default: function StoryboardPanelStub() { return <div data-testid="storyboard-panel" />; },
   STORYBOARD_TAB: {
@@ -19,6 +24,12 @@ vi.mock('./StoryboardPanel', () => ({
     SCENES: 'scenes', BOARDS: 'boards', CONFIG: 'config',
   },
   STORYBOARD_TAB_VALUES: ['characters', 'world', 'objects', 'scenes', 'boards', 'config'],
+}));
+
+// The storyboard panel's record strip reads the open Brain threads; this suite has no thread records.
+vi.mock('../../services/apiBrainThreads.js', async (importOriginal) => ({
+  ...(await importOriginal()),
+  listThreads: vi.fn(async () => ({ threads: [] })),
 }));
 
 // Socket.IO auto-connects on import (useImageGenQueue / LiveRenderPanel).
@@ -356,6 +367,103 @@ describe('Writers Room focused writing', () => {
   });
 });
 
+describe('WorkEditor Work menu on a phone (390 x 664)', () => {
+  it('moves Tab from the open trigger into the first entry', async () => {
+    const user = userEvent.setup();
+    await renderEditor();
+    const menuButton = screen.getByLabelText('Work menu');
+    await user.click(menuButton);
+
+    // The menu is portaled to the end of <body>; Tab must still reach its first entry.
+    await user.keyboard('{Tab}');
+    expect(screen.getByRole('button', { name: /Run Adapt/ })).toHaveFocus();
+
+    await user.keyboard('{Escape}');
+    expect(menuButton).toHaveFocus();
+  });
+
+  it('walks every entry with Tab, and leaves the menu only past either end', async () => {
+    const user = userEvent.setup();
+    await renderEditor();
+    const menuButton = screen.getByLabelText('Work menu');
+    await user.click(menuButton);
+    const entries = [...screen.getByRole('button', { name: 'Versions' }).closest('.overflow-y-auto').querySelectorAll('button:not(:disabled)')];
+    expect(entries.length).toBeGreaterThan(5);
+    for (const entry of entries) {
+      await user.keyboard('{Tab}');
+      expect(entry).toHaveFocus();
+    }
+    await user.keyboard('{Tab}');
+    expect(screen.queryByRole('button', { name: 'Versions' })).toBeNull();
+
+    await user.click(menuButton);
+    await user.keyboard('{Tab}{Shift>}{Tab}{/Shift}');
+    expect(menuButton).toHaveFocus();
+    expect(screen.getByRole('button', { name: 'Versions' })).toBeInTheDocument();
+  });
+
+  it('closes the menu when the header collapses and does not reopen it on expand', async () => {
+    const user = userEvent.setup();
+    function Harness() {
+      const [collapsed, setCollapsed] = useState(false);
+      return (
+        <>
+          <button onClick={() => setCollapsed((v) => !v)}>Toggle header</button>
+          <WorkEditor work={work} onChange={() => {}} headerCollapsed={collapsed} />
+        </>
+      );
+    }
+    const router = createMemoryRouter([{ path: '/writers-room', element: <Harness /> }], { initialEntries: ['/writers-room'] });
+    render(<RouterProvider router={router} />);
+    await act(async () => {});
+
+    await user.click(screen.getByLabelText('Work menu'));
+    expect(screen.getByRole('button', { name: 'Versions' })).toBeInTheDocument();
+
+    // fireEvent, not user.click: a real pointer press outside the menu would close it and hide the bug.
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Toggle header' })); });
+    expect(screen.queryByRole('button', { name: 'Versions' })).toBeNull();
+
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Toggle header' })); });
+    expect(screen.queryByRole('button', { name: 'Versions' })).toBeNull();
+  });
+
+  // The menu is portaled to <body> and capped to the real space below its
+  // trigger, so a short phone viewport scrolls the menu instead of clipping it.
+  it('caps the menu height to the space left below the trigger and scrolls inside it', async () => {
+    const prevHeight = window.innerHeight;
+    window.innerHeight = 664;
+    try {
+      await renderEditor();
+      const menuButton = screen.getByLabelText('Work menu');
+      // Trigger 50px from the top: below space = 664 - 50 - 4 (gap) - 8 (padding) = 602px.
+      menuButton.getBoundingClientRect = () => ({ top: 10, bottom: 50, left: 300, right: 340, width: 40, height: 40, x: 300, y: 10, toJSON() {} });
+      await act(async () => { fireEvent.click(menuButton); });
+
+      const menu = screen.getByRole('button', { name: 'Versions' }).closest('.overflow-y-auto');
+      expect(menu).not.toBeNull();
+      expect(menu.style.maxHeight).toBe('602px');
+      expect(menu.className).toContain('overflow-y-auto');
+    } finally {
+      window.innerHeight = prevHeight;
+    }
+  });
+
+  it('runs the last entry instead of treating the press as an outside click', async () => {
+    const user = userEvent.setup();
+    await renderEditor();
+    await user.click(screen.getByLabelText('Work menu'));
+    const before = localStorage.getItem('wr.readingTheme');
+
+    // The last entry in the View section toggles the reading theme.
+    const last = screen.getByRole('button', { name: /reading theme/i });
+    await user.click(last);
+
+    expect(localStorage.getItem('wr.readingTheme')).not.toBe(before);
+    expect(screen.queryByRole('button', { name: 'Versions' })).toBeNull();
+  });
+});
+
 // #9738: async Format / Polish results must not clobber newer local edits.
 describe('WorkEditor async buffer ownership (#9738)', () => {
   const deferred = () => {
@@ -506,7 +614,7 @@ describe('Writers Room metadata and draft transition safety', () => {
     fireEvent.click(screen.getByLabelText('Work menu'));
     fireEvent.click(screen.getByRole('button', { name: 'Versions' }));
     // The Versions panel is a lazy chunk; wait for it to resolve past the loading fallback.
-    await screen.findByRole('button', { name: /v2/ });
+    await screen.findByRole('button', { name: /^v2/ });
   };
 
   it('merges delayed metadata without restoring prose after a newer save or overwriting unrelated fields', async () => {
@@ -542,7 +650,7 @@ describe('Writers Room metadata and draft transition safety', () => {
     fireEvent.change(screen.getByLabelText('Status'), { target: { value: 'drafting' } });
     setWritersRoomActiveDraft.mockResolvedValueOnce(destination);
     await versions();
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: /v2/ })); });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: /^v2/ })); });
     await act(async () => { stale.resolve({ ...versioned, status: 'drafting' }); });
     expect(area).toHaveValue('Destination prose.');
     expect(screen.getByRole('button', { name: 'Saved' })).toBeDisabled();
@@ -554,8 +662,8 @@ describe('Writers Room metadata and draft transition safety', () => {
     const { area, router } = await renderPage();
     const snapshot = screen.getByRole('button', { name: 'Snapshot' });
     await versions();
-    fireEvent.click(screen.getByRole('button', { name: /v2/ }));
-    fireEvent.click(screen.getByRole('button', { name: /v2/ }));
+    fireEvent.click(screen.getByRole('button', { name: /^v2/ }));
+    fireEvent.click(screen.getByRole('button', { name: /^v2/ }));
     expect(area).toHaveAttribute('readonly');
     expect(snapshot).toBeDisabled();
     expect(snapshot.closest('[inert]')).toHaveAttribute('aria-hidden', 'true');
@@ -577,20 +685,20 @@ describe('Writers Room metadata and draft transition safety', () => {
     setWritersRoomActiveDraft.mockReturnValueOnce(pending.promise);
     const { area } = await renderPage();
     await versions();
-    fireEvent.click(screen.getByRole('button', { name: /v2/ }));
+    fireEvent.click(screen.getByRole('button', { name: /^v2/ }));
     await act(async () => { pending.reject(new Error('offline')); });
     expect(area).not.toHaveAttribute('readonly');
     expect(area).toHaveValue(work.activeDraftBody);
-    expect(screen.getByRole('button', { name: /v2/ })).toBeEnabled();
+    expect(screen.getByRole('button', { name: /^v2/ })).toBeEnabled();
     const save = deferred();
     saveWritersRoomDraft.mockReturnValueOnce(save.promise);
     fireEvent.change(area, { target: { value: 'New prose' } });
     fireEvent.keyDown(window, { key: 's', ctrlKey: true });
-    expect(screen.getByRole('button', { name: /v2/ })).toBeDisabled();
-    fireEvent.click(screen.getByRole('button', { name: /v2/ }));
+    expect(screen.getByRole('button', { name: /^v2/ })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: /^v2/ }));
     expect(setWritersRoomActiveDraft).toHaveBeenCalledOnce();
     await act(async () => { save.resolve({ ...versioned, activeDraftBody: 'New prose' }); });
-    expect(screen.getByRole('button', { name: /v2/ })).toBeEnabled();
+    expect(screen.getByRole('button', { name: /^v2/ })).toBeEnabled();
   });
 
   const openExercise = async () => {
@@ -615,8 +723,8 @@ describe('Writers Room metadata and draft transition safety', () => {
     fireEvent.keyDown(window, { key: 's', ctrlKey: true });
     fireEvent.click(screen.getByRole('button', { name: 'Snapshot' }));
     await versions();
-    expect(screen.getByRole('button', { name: /v2/ })).toBeDisabled();
-    fireEvent.click(screen.getByRole('button', { name: /v2/ }));
+    expect(screen.getByRole('button', { name: /^v2/ })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: /^v2/ }));
     expect(saveWritersRoomDraft).not.toHaveBeenCalled();
     expect(snapshotWritersRoomDraft).not.toHaveBeenCalled();
     expect(setWritersRoomActiveDraft).not.toHaveBeenCalled();
@@ -636,7 +744,7 @@ describe('Writers Room metadata and draft transition safety', () => {
     const promote = await openExercise();
     await versions();
     act(() => {
-      fireEvent.click(screen.getByRole('button', { name: /v2/ }));
+      fireEvent.click(screen.getByRole('button', { name: /^v2/ }));
       fireEvent.click(promote);
     });
     expect(promoteWritersRoomExercise).not.toHaveBeenCalled();
@@ -692,7 +800,7 @@ describe('Writers Room live sync with Film (#24903)', () => {
     }
   });
 
-  it('keeps unsaved prose on an external body change and offers Keep editing, then Reload latest', async () => {
+  it('keeps unsaved prose on an external body change and offers Keep editing, then Reload', async () => {
     const { area } = await renderPage();
     await act(async () => { fireEvent.change(area, { target: { value: 'My unsaved prose.' } }); });
     getWritersRoomWork.mockResolvedValue({ ...work, status: 'complete', activeDraftBody: 'Film wrote this.' });
@@ -705,7 +813,7 @@ describe('Writers Room live sync with Film (#24903)', () => {
     expect(area).toHaveValue('My unsaved prose.');
 
     await announce();
-    fireEvent.click(screen.getByRole('button', { name: 'Reload latest' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Reload (discard mine)' }));
     await act(async () => {});
     expect(area).toHaveValue('Film wrote this.');
     expect(screen.queryByRole('alert')).toBeNull();
@@ -730,6 +838,80 @@ describe('Writers Room live sync with Film (#24903)', () => {
     expect(saveWritersRoomDraft).toHaveBeenCalledWith('wr-work-1', area.value, { silent: true, baseDraft: { id: 'wr-draft-1', contentHash: 'hash-after' } });
   });
 
+  // #25940: peer sync merges a work's row before the draft's text is downloaded.
+  describe('while the latest text is on its way from another machine', () => {
+    const hash = (char) => char.repeat(64);
+    const revision = (id, char) => ({ id, label: id, contentHash: hash(char) });
+    const older = { ...work, drafts: [revision('wr-draft-1', 'a')] };
+    const button = (name) => screen.getByRole('button', { name });
+    const press = (name) => act(async () => { fireEvent.click(button(name)); });
+
+    it('keeps what was typed through a refused save and the arrival, then compares and keeps both', async () => {
+      const { area } = await renderPage();
+      getWritersRoomWork.mockResolvedValue({ ...older, activeDraftTextPending: true });
+      await announce({ workId: work.id, part: 'all' });
+      expect(screen.getByRole('alert')).toHaveTextContent('not on this machine yet');
+      await act(async () => { fireEvent.change(area, { target: { value: 'My line.' } }); });
+      saveWritersRoomDraft.mockRejectedValueOnce(Object.assign(new Error('Not here yet'), { code: 'DRAFT_TEXT_PENDING' }));
+      await press('Save');
+      expect(area).toHaveValue('My line.');
+
+      const arrived = { ...older, activeDraftBody: 'The newer text.', drafts: [revision('wr-draft-1', 'b')] };
+      getWritersRoomWork.mockResolvedValue(arrived);
+      await announce();
+      expect(area).toHaveValue('My line.');
+      expect(screen.getByRole('alert')).toHaveTextContent('changed elsewhere');
+      await press('Keep editing');
+      expect(screen.queryByRole('alert')).toBeNull();
+      await announce();
+      await press('Compare');
+      const drawer = within(screen.getByRole('dialog', { name: 'Compare the two texts' }));
+      expect(drawer.getByText(/newer/)).toBeInTheDocument();
+
+      const copied = { ...arrived, activeDraftVersionId: 'wr-draft-2', drafts: [...arrived.drafts, revision('wr-draft-2', 'b')] };
+      const saved = { ...copied, activeDraftBody: 'My line.', drafts: [copied.drafts[0], revision('wr-draft-2', 'c')] };
+      snapshotWritersRoomDraft.mockResolvedValueOnce(copied);
+      saveWritersRoomDraft.mockClear();
+      saveWritersRoomDraft.mockResolvedValueOnce(saved);
+      getWritersRoomWork.mockResolvedValue(saved);
+      await press('Keep both: save mine as a new version');
+      expect(snapshotWritersRoomDraft).toHaveBeenLastCalledWith(work.id, undefined, { silent: true, baseDraft: { id: 'wr-draft-1', contentHash: hash('b') } });
+      expect(saveWritersRoomDraft).toHaveBeenCalledExactlyOnceWith(work.id, 'My line.', { silent: true, baseDraft: { id: 'wr-draft-2', contentHash: hash('b') } });
+      expect(area).toHaveValue('My line.');
+      expect(screen.queryByRole('alert')).toBeNull();
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
+
+    it('keeps the unsaved text on the new version when only its save fails', async () => {
+      const { area } = await renderPage();
+      await act(async () => { fireEvent.change(area, { target: { value: 'My line.' } }); });
+      const arrived = { ...older, activeDraftBody: 'The newer text.', drafts: [revision('wr-draft-1', 'b')] };
+      getWritersRoomWork.mockResolvedValue(arrived);
+      await announce();
+      await press('Compare');
+      const copied = { ...arrived, activeDraftVersionId: 'wr-draft-2', drafts: [...arrived.drafts, revision('wr-draft-2', 'b')] };
+      snapshotWritersRoomDraft.mockResolvedValueOnce(copied);
+      saveWritersRoomDraft.mockRejectedValueOnce(new Error('offline'));
+      getWritersRoomWork.mockResolvedValue(copied);
+      await press('Keep both: save mine as a new version');
+      expect(area).toHaveValue('My line.');
+      saveWritersRoomDraft.mockResolvedValueOnce({ ...copied, activeDraftBody: 'My line.' });
+      await press('Save');
+      expect(saveWritersRoomDraft).toHaveBeenLastCalledWith(work.id, 'My line.', { silent: true, baseDraft: { id: 'wr-draft-2', contentHash: hash('b') } });
+    });
+
+    it('saves the shown text over the missing one only when the writer asks', async () => {
+      const { area } = await renderPage();
+      getWritersRoomWork.mockResolvedValue({ ...older, activeDraftTextPending: true });
+      await announce({ workId: work.id, part: 'all' });
+      saveWritersRoomDraft.mockClear();
+      saveWritersRoomDraft.mockResolvedValueOnce(older);
+      await press('Save my text anyway');
+      expect(saveWritersRoomDraft).toHaveBeenCalledExactlyOnceWith(work.id, area.value, expect.objectContaining({ replacePendingText: true }));
+      expect(screen.queryByRole('alert')).toBeNull();
+    });
+  });
+
   it('raises the conflict banner when a save is refused with DRAFT_CONFLICT and reloads on request', async () => {
     const { area } = await renderPage();
     await act(async () => { fireEvent.change(area, { target: { value: 'My unsaved prose.' } }); });
@@ -738,7 +920,7 @@ describe('Writers Room live sync with Film (#24903)', () => {
     expect(screen.getByRole('alert')).toBeInTheDocument();
     expect(area).toHaveValue('My unsaved prose.');
     getWritersRoomWork.mockResolvedValue({ ...work, activeDraftBody: 'Server copy.' });
-    fireEvent.click(screen.getByRole('button', { name: 'Reload latest' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Reload (discard mine)' }));
     await act(async () => {});
     expect(area).toHaveValue('Server copy.');
   });

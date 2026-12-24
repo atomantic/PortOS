@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { ArrowLeft, Loader, AlertCircle } from '../../icons';
+import { ArrowLeft, ArrowRight, Loader, AlertCircle } from '../../icons';
 import { Link } from '../../../lib/router/index.js';
 import { getPostSession } from '../../../services/apiMeatspace.js';
 import { returnPageLabel } from '../../../lib/returnPath.js';
@@ -9,10 +9,28 @@ import PostSessionSummary from './PostSessionSummary';
 // just-completed session saves, and from a History row — the same summary the
 // post-save screen shows, minus the Save button. A stale/deleted id renders a
 // not-found fallback (URL-is-source-of-truth convention). `returnPath` is the page
-// a one-tap drill was started from.
-export default function PostSessionDetail({ id, onBack, returnPath = null }) {
+// a one-tap drill was started from; `justCompleted` shows routine continuation
+// actions after an auto-saved one-drill run.
+export default function PostSessionDetail({
+  id,
+  onBack,
+  returnPath = null,
+  justCompleted = false,
+  onContinue,
+  onOpenLauncher,
+}) {
   const [session, setSession] = useState(null);
   const [status, setStatus] = useState('loading'); // loading | ready | notfound
+  const [continuing, setContinuing] = useState(false);
+
+  function handleContinue() {
+    if (continuing || !onContinue) return;
+    setContinuing(true);
+    Promise.resolve()
+      .then(onContinue)
+      .catch(() => {})
+      .finally(() => setContinuing(false));
+  }
 
   useEffect(() => {
     let cancelled = false;
@@ -72,7 +90,37 @@ export default function PostSessionDetail({ id, onBack, returnPath = null }) {
         actualDurationMs={session.actualDurationMs}
       />
 
-      {returnPath && (
+      {justCompleted ? (
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          {returnPath ? (
+            <Link to={returnPath} className="port-btn port-btn-secondary flex gap-2">
+              <ArrowLeft size={16} aria-hidden="true" />
+              Back to {returnPageLabel(returnPath)}
+            </Link>
+          ) : onOpenLauncher ? (
+            <button
+              type="button"
+              onClick={onOpenLauncher}
+              disabled={continuing}
+              className="port-btn port-btn-secondary flex gap-2"
+            >
+              <ArrowLeft size={16} aria-hidden="true" />
+              Open Launcher
+            </button>
+          ) : null}
+          {onContinue && (
+            <button
+              type="button"
+              onClick={handleContinue}
+              disabled={continuing}
+              className="port-btn port-btn-primary flex gap-2"
+            >
+              {continuing ? 'Loading...' : "Continue Today's Routine"}
+              <ArrowRight size={16} aria-hidden="true" />
+            </button>
+          )}
+        </div>
+      ) : returnPath && (
         <Link to={returnPath} className="port-btn port-btn-primary flex w-full gap-2">
           <ArrowLeft size={16} aria-hidden="true" />
           Back to {returnPageLabel(returnPath)}

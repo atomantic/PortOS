@@ -2,7 +2,7 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, extname } from 'node:path';
 import { ServerError } from '../errorHandler.js';
-import { withoutLocationTag } from '../ffmpeg.js';
+import { PLACE_TEXT, mediaNamesLocation, withoutLocationTag } from '../ffmpeg.js';
 import { stripImageMetadataPreservingOrientation } from '../image/imageClean.js';
 
 const KINDS = [
@@ -27,11 +27,26 @@ function exifNamesPlace(exif) {
   } catch { return true; }
 }
 
+// sharp shows one EXIF and one XMP block, and only from before the pixels. It shows neither for a TIFF or a GIF. So the
+// bytes are searched too: for every EXIF block, readable text that names a place, packed PNG text, and the position of
+// the clip behind a motion photo.
+const EXIF_START = /(?:^|Exif\0\0|eXIf|EXIF[\s\S]{4})(?=II\*\0|MM\0\*)/g;
+const PACKED_PLACE = /raw profile type (?:exif|xmp|iptc|app1)|xml:com\.adobe\.xmp\0\x01|\xa9xyz[\s\S]{4}[+-]\d|location\.iso6709/i;
+const IPTC_PLACE = /\x1c\x02[\x5a\x5c\x5f\x65]/; // city, street, state, country
+
 async function imageNamesPlace(input) {
   const { default: sharp } = await import('sharp');
-  const { exif, xmp } = await sharp(input).metadata();
-  return Boolean((exif && exifNamesPlace(exif)) || (xmp && /gps(latitude|longitude)/i.test(xmp.toString('latin1'))));
+  const { exif, xmp, iptc } = await sharp(input).metadata();
+  const text = input.toString('latin1');
+  return Boolean((exif && exifNamesPlace(exif)) || (iptc && IPTC_PLACE.test(iptc.toString('latin1')))
+    || PLACE_TEXT.test(`${xmp ?? ''}${text}`) || PACKED_PLACE.test(text)
+    || [...text.matchAll(EXIF_START)].some(({ 0: marker, index }) => exifNamesPlace(input.subarray(index + marker.length))));
 }
+
+/** Whether a picture, video or song can name the place it was taken: true, false, or null when that cannot be checked. */
+export const namesLocation = (path, kind) => (
+  kind === 'image' ? readFile(path).then(imageNamesPlace).catch(() => null) : mediaNamesLocation(path)
+);
 
 /** The picture's bytes to share: `input` as it is, or a clean copy when it can name a place. Rejects when it cannot tell. */
 export async function pictureWithoutLocation(input) {
@@ -41,7 +56,8 @@ export async function pictureWithoutLocation(input) {
   const located = await imageNamesPlace(input).catch(() => { throw refuse(); });
   if (!located) return input;
   const { data, stripped } = await stripImageMetadataPreservingOrientation(input);
-  if (!stripped) throw refuse();
+  // A second picture or a motion photo's clip behind the first picture keeps its own tags.
+  if (!stripped || await imageNamesPlace(data)) throw refuse();
   return data;
 }
 

@@ -281,3 +281,31 @@ export async function installMotionSkillPack(pack, { home = homedir(), fetchImpl
     await rm(work, { recursive: true, force: true });
   }
 }
+
+// One install at a time: the button and a launch video that asks for skills share it.
+let missingInstall = null;
+
+/**
+ * Install every missing pack; resolves `{ failed: [{ label, error }] }`. A second caller while one
+ * runs shares the same run. Explicit user actions only (a button, a launch video that asks for skills).
+ */
+export function installMissingMotionSkills({ detect = detectMotionSkills, install = installMotionSkillPack } = {}) {
+  if (missingInstall) return missingInstall;
+  const sources = new Map(MOTION_SKILL_PACKS.map((pack) => [pack.id, pack]));
+  missingInstall = (async () => {
+    const failed = [];
+    for (const { id, label } of detect().filter((pack) => !pack.installed)) {
+      console.log(`🎬 Installing ${label} motion skills`);
+      await install(sources.get(id)).catch((error) => {
+        const reason = String(error?.message || error).split('\n')[0];
+        console.error(`❌ Motion skills: ${label} install failed: ${reason}`);
+        failed.push({ label, error: reason });
+      });
+    }
+    return { failed };
+  })().finally(() => { missingInstall = null; });
+  return missingInstall;
+}
+
+/** A failed install as one sentence naming each pack and why. */
+export const motionSkillFailureMessage = (failed) => `Could not install ${failed.map(({ label, error }) => `${label} (${error})`).join(', ')}.`;

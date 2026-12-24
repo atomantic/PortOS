@@ -19,6 +19,7 @@ import { deleteBucket, getBucket, listBuckets, ensureBucketLayout, ERR_NOT_FOUND
 import { isManifestPruning, pruneBucketManifests, removeBucketCursor } from './manifest.js';
 import { reconcileSubscriptionsOnBoot, unsubscribeAllForBucket } from './subscriptions.js';
 import { removeBucketInbox } from './importerInbox.js';
+import { removeAssetIndex } from './bucketAssetIndex.js';
 import { getInstanceId } from '../instanceIdentity.js';
 import { schedule, cancel } from '../eventScheduler.js';
 import { createFileWriteQueue } from '../../lib/fileWriteQueue.js';
@@ -273,6 +274,7 @@ export function unregisterWatchedBucket(bucketId) {
     await unsubscribeAllForBucket(bucketId);
     await removeBucketInbox(bucketId);
     await removeBucketCursor(bucketId);
+    await removeAssetIndex(bucketId);
     watcherStates.delete(bucketId);
     return removed;
   });

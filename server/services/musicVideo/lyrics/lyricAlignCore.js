@@ -822,7 +822,7 @@ export function parseWhisperDtwWords(data) {
     for (const token of segment.tokens || []) {
       if (!token.text?.trim() || SPECIAL_TOKEN.test(token.text.trim())) continue;
       if (!Number.isFinite(token.t_dtw) || token.t_dtw < 0) {
-        throw new ServerError('Whisper returned no DTW timestamps. Install a whisper.cpp build with DTW support.', { status: 503, code: 'LYRIC_VERIFY_DTW_UNAVAILABLE' });
+        throw new ServerError('The installed whisper.cpp is too old to check word placement. Update whisper.cpp (on a Mac: Settings → Software, in the Homebrew list), then run the check again.', { status: 503, code: 'LYRIC_VERIFY_DTW_UNAVAILABLE' });
       }
       const endSec = token.t_dtw / 100;
       if (!current || /^\s/.test(token.text)) {

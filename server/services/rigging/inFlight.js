@@ -18,8 +18,16 @@ const BUSY_MESSAGES = {
   retarget: 'This model is already being animated.',
 };
 
+// Runtime install/removal holds this so no rig or retarget starts while the Blender env
+// is being replaced or deleted; separate model lanes otherwise run side by side.
+let maintenance = null;
+const idleWaiters = new Set();
+
 /** Claim the model for `lane` and return its cancel signal, or throw 409 RIGGING_IN_FLIGHT naming who holds it. */
 export function acquireRigLane(modelId, lane) {
+  if (maintenance) {
+    throw new ServerError('The rigging runtime is being installed or removed. Try again when it finishes.', { status: 409, code: 'RIGGING_RUNTIME_BUSY' });
+  }
   const holder = held.get(modelId)?.lane;
   if (holder) {
     throw new ServerError(BUSY_MESSAGES[holder] || BUSY_MESSAGES[lane], { status: 409, code: 'RIGGING_IN_FLIGHT' });
@@ -31,6 +39,8 @@ export function acquireRigLane(modelId, lane) {
 
 export function releaseRigLane(modelId, lane) {
   if (held.get(modelId)?.lane === lane) held.delete(modelId);
+  if (held.size === 0) for (const resolve of idleWaiters) resolve();
+  if (held.size === 0) idleWaiters.clear();
 }
 
 /**
@@ -49,4 +59,23 @@ export function throwIfCancelled(signal) {
   if (signal?.aborted) {
     throw new ServerError('Rigging was cancelled because the model was deleted.', { status: 409, code: 'RIGGING_CANCELLED' });
   }
+}
+
+/**
+ * Reserve the runtime for install or removal: new rig/retarget runs are refused (409) until
+ * `release()`, and `idle` resolves once every run already holding a model has finished.
+ * Throws 409 when another maintenance job holds it.
+ */
+export function reserveRiggingMaintenance() {
+  if (maintenance) {
+    throw new ServerError('The rigging runtime is already being installed or removed.', { status: 409, code: 'RIGGING_RUNTIME_BUSY' });
+  }
+  const token = {};
+  maintenance = token;
+  const idle = held.size === 0 ? Promise.resolve() : new Promise((resolve) => idleWaiters.add(resolve));
+  return {
+    activeRuns: held.size,
+    idle,
+    release() { if (maintenance === token) maintenance = null; },
+  };
 }

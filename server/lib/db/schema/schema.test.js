@@ -28,7 +28,7 @@ const DOMAIN_ARRAYS = [
   'coreDdl', 'tribeDdl', 'humanActivityDdl', 'postDdl', 'commissionsDdl', 'userActionsDdl', 'featureUsageDdl', 'reviewQueueTriageDdl', 'autonomousJobNotepadsDdl', 'cosAgentFeedbackDdl', 'cosTasksDdl', 'cosAgentsDdl', 'aiGraphDdl', 'usageLedgerDdl', 'peerExecutionDdl',
   'catalogDdl', 'catalogIdentityDdl', 'catalogUserTypesDdl', 'mediaDdl', 'continuityDdl', 'universesDdl',
   'libraryDdl', 'pipelineDdl', 'writersRoomDdl', 'loraDdl', 'privacyDdl', 'stackerNewsDdl', 'xDdl',
-  'githubNotificationsDdl', 'mindToolRecipesDdl',
+  'githubNotificationsDdl', 'mindToolRecipesDdl', 'conversationTextDdl',
   'auditDdl', 'syncFeedDdl',
 ];
 
@@ -57,6 +57,7 @@ describe('db/schema barrel + composer (#2832)', () => {
       ...schema.aiGraphDdl,
       ...schema.usageLedgerDdl,
       ...schema.peerExecutionDdl,
+      ...schema.conversationTextDdl,
     ];
     expect(buildUpgradeDdl()).toEqual(expected);
   });

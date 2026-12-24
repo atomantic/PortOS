@@ -84,7 +84,7 @@ export const createRemoteDesktopBroker = ({
     try {
       if (!await probe()) {
         throw codedError(
-          `No VNC server is reachable on loopback port ${port}. Run npm run setup:remote-desktop on the PortOS machine.`,
+          `No VNC server is reachable on loopback port ${port}. On the PortOS Mac, open System Settings → General → Sharing, turn on Remote Management, and in its Info panel allow VNC viewers to control the screen with a password.`,
           'VNC_NOT_CONFIGURED',
         );
       }

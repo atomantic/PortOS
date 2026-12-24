@@ -23,8 +23,11 @@ async function readConnection() {
   return getSunoStatus(OPTIONS);
 }
 
-/** `onUseSong(songUrl)` adds an import action beside each submitted song, for a host that brings the finished audio back. */
-export default function SunoMcpPanel({ title, prompt, lyrics, disabled = false, onUseSong }) {
+/**
+ * `onUseSong(songUrl)` adds an import action beside each submitted song, for a host that brings the finished audio back.
+ * `importing` holds that action while the host's import runs.
+ */
+export default function SunoMcpPanel({ title, prompt, lyrics, disabled = false, onUseSong, importing = false }) {
   const connection = useRef(null);
   const submitting = useRef(false);
   // Only reuse a key when intentionally replaying unchanged input after an ambiguous response.
@@ -212,7 +215,7 @@ export default function SunoMcpPanel({ title, prompt, lyrics, disabled = false, 
           <h4 className="text-sm font-medium text-port-text">Submitted songs</h4>
           <ul>{results.map((song, index) => <li key={song.id}>
             <a href={song.songUrl} target="_blank" rel="noreferrer" className="text-sm text-port-accent underline">Open result {index + 1} on Suno</a>
-            {onUseSong && <button type="button" className={`${GHOST_BTN} ml-2`} onClick={() => onUseSong(song.songUrl)}>Import result {index + 1}</button>}
+            {onUseSong && <button type="button" className={`${GHOST_BTN} ml-2`} disabled={importing} onClick={() => onUseSong(song.songUrl)}>Import result {index + 1}</button>}
           </li>)}</ul>
         </div>}
       </>}

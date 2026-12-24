@@ -240,6 +240,17 @@ export const FIXTURE_OWNERS = [
     fileRe: /^setup-trellis2-mps\.sh$/,
     tests: ['scripts/ml/setup-trellis2-mps.test.js', 'server/routes/imageTo3d.test.js'],
   },
+  // World Builder starter copies, kept as text so no runner or planner takes them for source.
+  {
+    re: /^server\/services\/worldBuilder\/fixtures\/world-starter-[^/]+\/.+\.txt$/,
+    dir: 'server/services/worldBuilder/fixtures',
+    tests: ['server/routes/worldBuilder/scene.test.js', 'server/services/film/worldStarter.test.js'],
+  },
+  {
+    re: /^scripts\/fixtures\/world-builder-room\/.+/,
+    dir: 'scripts/fixtures/world-builder-room',
+    tests: ['scripts/world-builder-room-acceptance.test.js'],
+  },
   // Requirements whose reader is not covered by the generic entry below. The
   // planner takes the first match, so each lists every suite its files need.
   // pythonLockProfiles.test.js validates the contents of each LOCK_PROFILES lock.

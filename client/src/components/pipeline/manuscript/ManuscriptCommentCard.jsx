@@ -26,6 +26,7 @@ import {
   undoPipelineManuscriptFix,
 } from '../../../services/apiPipeline.js';
 import { SEVERITY_TONE, CATEGORY_LABEL, subtypeLabel } from './constants';
+import useSwapFocus from '../../../hooks/useSwapFocus.js';
 
 // Truncated comment id + copy button — so a note that looks wrong can be quoted
 // by id when reporting/debugging.
@@ -255,6 +256,7 @@ export default function ManuscriptCommentCard({
   const [manualMode, setManualMode] = useState(false);
   const [manualText, setManualText] = useState('');
   const hasFix = !!comment.fix;
+  const swapRef = useSwapFocus(hasFix);
   const fixEdits = useMemo(() => fixEditsOf(comment), [comment]);
   const fixKey = useMemo(() => fixKeyOf(fixEdits), [fixEdits]);
   // Use the stored draft only when it was derived from the current fix; a
@@ -530,6 +532,7 @@ export default function ManuscriptCommentCard({
       <div className="flex items-center gap-2 pt-0.5">
         {!hasFix ? (
           <button
+            ref={swapRef}
             type="button"
             onClick={generate}
             disabled={generating}
@@ -541,6 +544,7 @@ export default function ManuscriptCommentCard({
         ) : (
           <>
             <button
+              ref={swapRef}
               type="button"
               onClick={accept}
               disabled={accepting || !canAccept}

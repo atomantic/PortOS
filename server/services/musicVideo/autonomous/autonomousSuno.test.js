@@ -274,6 +274,7 @@ function fakePage({ url = 'https://suno.com/create', hasForm = true, modern = tr
     off: events.off.bind(events),
     listenerCount: events.listenerCount.bind(events),
     goto: vi.fn(async () => {}),
+    bringToFront: vi.fn(async () => {}),
     url: () => url,
     locator,
     getByRole: button,
@@ -608,12 +609,13 @@ function songPageDocument(nodes) {
  * (default: the song whose menu was opened), delivered as a download event or,
  * with `landsInDir`, saved to the download folder after any `alsoLands` files.
  * `songPage` is a `songPageDocument` the real markSunoSongMenu runs against;
- * without one the page song's own menu is found. The menu reports open on
- * click number `menuOpensOnClick`.
+ * without one the page song's own menu is found. `landsOn` is the address the
+ * page moves to by itself once it is open. The menu reports open on click
+ * number `menuOpensOnClick`.
  */
 function workflow({
   bytes = null, exportsSong = null, stalled, failure = null, ignoreSelection = false, readyAfterMs = 0, landsInDir = null,
-  alsoLands = [], render = null, songPage = null, menuOpensOnClick = 1, dialogSong = 'page', formatState = 'aria-pressed', staleFormatClasses = false,
+  alsoLands = [], render = null, songPage = null, landsOn = null, menuOpensOnClick = 1, dialogSong = 'page', formatState = 'aria-pressed', staleFormatClasses = false,
 } = {}) {
   const page = fakePage({ render });
   const baseRole = page.getByRole;
@@ -642,15 +644,16 @@ function workflow({
     cancel: vi.fn(async () => {}),
     delete: vi.fn(async () => {}),
   };
-  page.waitForFunction = vi.fn(async (fn, songId) => {
-    if (!songPage) return true;
-    const previous = globalThis.document;
-    globalThis.document = songPage;
+  page.waitForFunction = vi.fn(async (fn, arg) => {
+    if (!songPage) return { jsonValue: async () => 'ready' };
+    vi.stubGlobal('document', songPage);
+    vi.stubGlobal('location', { href: landsOn || page.goto.mock.calls.at(-1)[0] });
     try {
-      if (!fn(songId)) throw timedOut();
-      return true;
+      const state = fn(arg);
+      if (!state) throw timedOut();
+      return { jsonValue: async () => state };
     } finally {
-      globalThis.document = previous;
+      vi.unstubAllGlobals();
     }
   });
   page.locator = (selector) => {
@@ -771,6 +774,15 @@ describe('sunoRenderPhase', () => {
     expect(sunoRenderPhase({ clocks: ['1:02'], busyLabels: ['42%'], status: 'streaming' })).toBe('pending');
     expect(sunoRenderPhase({ clocks: [], busyLabels: ['Generating'], status: '' })).toBe('pending');
     expect(sunoRenderPhase({ clocks: ['3:21'], busyLabels: [], status: 'error' })).toBe('failed');
+  });
+
+  it('takes a linked song as finished unless its page says it is still being made', () => {
+    const phase = (snapshot) => sunoRenderPhase({ clocks: [], busyLabels: [], status: '', ...snapshot }, { linked: true });
+    expect(phase({})).toBe('ready');
+    expect(phase({ busyLabels: ['progress'] })).toBe('ready');
+    expect(phase({ busyLabels: ['Generating'] })).toBe('pending');
+    expect(phase({ status: 'streaming' })).toBe('pending');
+    expect(phase({ status: 'error' })).toBe('failed');
   });
 
   it('reads only the chosen row, so a neighbour duration or a hidden generating label cannot decide it', () => {
@@ -998,7 +1010,7 @@ describe('generateSunoSong WAV export', () => {
     ]);
     const w = workflow({ songPage });
     await expect(generateSunoSong(fields, { ...w, songIds: [NEW_A] })).resolves.toMatchObject({ songId: NEW_A });
-    expect(w.page.waitForFunction).toHaveBeenCalledWith(markSunoSongMenu, { songId: NEW_A, menuSelector: "button[aria-label^='More options']" }, expect.any(Object));
+    expect(w.page.waitForFunction).toHaveBeenCalledWith(markSunoSongMenu, expect.objectContaining({ songId: NEW_A }), expect.any(Object));
     expect(w.openedMenus).toEqual([[NEW_A]]);
     expect(w.imported).toEqual([NEW_A]);
   });
@@ -1012,10 +1024,17 @@ describe('generateSunoSong WAV export', () => {
     ]);
     const w = workflow({ songPage });
     const error = await generateSunoSong(fields, { ...w, songIds: [NEW_A] }).catch((err) => err);
-    expect(error).toMatchObject({ code: 'SUNO_AUDIO_DOWNLOAD_FAILED', context: { stage: 'open-options', reason: 'song-menu-not-found' } });
+    expect(error).toMatchObject({ code: 'SUNO_AUDIO_DOWNLOAD_FAILED', context: { stage: 'find-song-menu', reason: 'song-menu-not-found' } });
     expect(w.openedMenus).toEqual([]);
     expect(w.actions).not.toContain('export');
     expect(w.importAudio).not.toHaveBeenCalled();
+  });
+
+  // Uniquely catches a page that opens and only then moves to sign-in being reported as a missing menu.
+  it('asks for a sign-in when the opened page moves to the sign-in page', async () => {
+    const w = workflow({ songPage: songPageDocument([]), landsOn: 'https://accounts.suno.com/sign-in' });
+    await expect(generateSunoSong(fields, { ...w, songIds: [NEW_A] })).rejects.toMatchObject({ code: 'PUBLISH_LOGIN_REQUIRED' });
+    expect(w.actions).toEqual([]);
   });
 
   // Uniquely catches a click that lands before the page listens for it stalling the export to its deadline.

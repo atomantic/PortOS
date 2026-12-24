@@ -1,7 +1,10 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render as baseRender, screen, waitFor } from '@testing-library/react';
+import { MemoryRouter } from '../../../lib/router/index.js';
 import JobsTab from './JobsTab';
 import { findEnabledByRole } from '../../../test/enabledBarrier.js';
+
+const render = (ui) => baseRender(ui, { wrapper: MemoryRouter });
 
 const api = vi.hoisted(() => ({
   getCosJobs: vi.fn(),

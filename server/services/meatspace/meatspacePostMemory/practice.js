@@ -9,9 +9,11 @@ import { saveStoredTrainingRun } from '../../postRunStore.js';
 import { loadMemoryItems, saveMemoryItems, getMemoryItem, queueMemoryWrite } from './store.js';
 import {
   MASTERY_TARGET_ACCURACY,
+  collectDelayedRecallResults,
   completeSpotCheck,
   computeOverallMastery,
   expandMemoryQuestionResults,
+  isMemoryItemDue,
   isMemorySpotCheckDue,
   preserveStatMastery,
   promoteCompletedMastery,
@@ -157,7 +159,12 @@ async function applyRetrievalPracticeLocked(id, { chunkId, results, nowDate, now
   const correctCount = results.filter(r => r.correct).length;
   const ratio = results.length ? correctCount / results.length : 0;
   const spotCheckDue = isMemorySpotCheckDue(item, nowDate);
-  if (spotCheckDue) recordRecallCheck(item, results, nowDate);
+  if (spotCheckDue) {
+    recordRecallCheck(item, results, nowDate);
+  } else if (isMemoryItemDue(item, nowDate)) {
+    const delayedResults = collectDelayedRecallResults(item, results, nowDate, chunkId);
+    if (delayedResults.length) recordRecallCheck(item, delayedResults, nowDate);
+  }
   if (spotCheckDue && ratio < MASTERY_TARGET_ACCURACY) {
     resumeTrainingAfterFailedSpotCheck(item, nowDate);
   }
@@ -384,7 +391,12 @@ async function applySessionToMemoryItemsLocked(memoryTasks, now, timezone) {
     const total = questions.length;
     const correct = questions.filter(q => q?.correct).length;
     const ratio = total ? correct / total : 0;
-    if (isMemorySpotCheckDue(item, now)) recordRecallCheck(item, questions, now);
+    if (isMemorySpotCheckDue(item, now)) {
+      recordRecallCheck(item, questions, now);
+    } else if (isMemoryItemDue(item, now)) {
+      const delayedResults = collectDelayedRecallResults(item, questions, now);
+      if (delayedResults.length) recordRecallCheck(item, delayedResults, now);
+    }
     applyScheduleAdvanceToItem(item, ratio, now, timezone);
     // mergeMasteryFromSession is a no-op on empty questions; mirror that so the
     // one-pass path stays identical to the legacy schedule+mastery sequence.

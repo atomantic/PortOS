@@ -285,6 +285,43 @@ print(json.dumps({"scores": scores, "keys": sorted(scores[0].keys())}))
     ).ok).toBe(true);
   });
 
+  it('answers its own service only, not a web page open on this machine', () => {
+    const raw = JSON.parse(run(`
+import http.client, threading
+from http.server import ThreadingHTTPServer
+server = ThreadingHTTPServer(("127.0.0.1", 0), helper["make_handler"](state, "openjev", "rev", None))
+threading.Thread(target=server.serve_forever, daemon=True).start()
+port = server.server_address[1]
+body = json.dumps({"premise": "p", "hypotheses": ["a"]})
+def ask(method, path, **headers):
+    connection = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+    connection.request(method, path, body if method == "POST" else None, headers)
+    response = connection.getresponse()
+    response.read()
+    return response.status
+
+# A refused request whose unread body is itself a request that would be admitted.
+inner = f"POST /score HTTP/1.1\\r\\nHost: 127.0.0.1:{port}\\r\\nContent-Length: {len(body)}\\r\\n\\r\\n{body}"
+connection = __import__("socket").create_connection(("127.0.0.1", port), timeout=5)
+connection.sendall(f"POST /score HTTP/1.1\\r\\nHost: 127.0.0.1:{port}\\r\\nOrigin: https://page.example\\r\\nContent-Length: {len(inner)}\\r\\n\\r\\n{inner}".encode())
+answers = b""
+try:
+    while chunk := connection.recv(4096):
+        answers += chunk
+except ConnectionResetError:
+    pass
+
+print(json.dumps({
+    "own": [ask("GET", "/health"), ask("POST", "/score"), ask("POST", "/score", Host=f"localhost:{port}")],
+    "foreign": [ask(method, path, **headers) for method, path in (("GET", "/health"), ("POST", "/score"))
+                for headers in ({"Origin": "https://page.example"}, {"Origin": "null"}, {"Host": f"page.example:{port}"}, {"Host": f"127.0.0.1.page.example:{port}"})],
+    "answers": answers.count(b"HTTP/1.1 "), "scored": b"scores" in answers,
+}))
+server.shutdown()
+`));
+    expect(raw).toEqual({ own: [200, 200, 200], foreign: Array(8).fill(403), answers: 1, scored: false });
+  });
+
   it('accepts a head name on a scoring request and defaults to none', () => {
     const raw = JSON.parse(run(`
 def head_for(payload):

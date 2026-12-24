@@ -586,8 +586,8 @@ export async function handleAgentCompletion(agentId, exitCode, success, duration
   } finally {
     completingAgents.delete(agentId);
     if (retirementEligible) {
-      await import('./agentRepoStateVerification.js').then(module => module.resumeAgentCompletionRetirement(agentId))
-        .catch(error => emitLog('warn', `Completion retirement deferred for ${agentId}: ${error.message}`, { agentId }));
+      await import('./agentReleasedCompletion.js').then(module => module.finishReleasedCompletion(agentId))
+        .catch(error => emitLog('warn', `Completion cleanup deferred for ${agentId}: ${error.message}`, { agentId }));
     }
   }
 }
@@ -786,8 +786,7 @@ async function handleAdmittedAgentCompletion(agentId, exitCode, reportedSuccess,
 
     // Post-finalize cleanup: JIRA push/PR/comment, plan-question marker,
     // pipeline progression, the Creative Director chain hook, and worktree
-    // cleanup (+ cleanup-warning notification and merge-recovery task). Runs
-    // inside this try so a throw still hits the finally below.
+    // cleanup. Runs inside this try so a throw still hits the finally below.
     await runAgentCompletionCleanup({ agentId, task, agent, effectiveSuccess: cleanupSuccess, outputBuffer, prClaimVerified: runnerPrClaimVerified, branchProvenEmpty: runnerNoChangesToShip });
 
     // Surface a finalizeAgent throw to the caller after best-effort

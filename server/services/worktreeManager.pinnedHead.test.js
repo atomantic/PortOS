@@ -107,4 +107,29 @@ describe.skipIf(SKIP_HEAVY_INTEGRATION)('createWorktree pinned to a reviewed hea
     // `git push` must go to the contributor's fork, never to origin.
     expect(await git(['rev-parse', '--abbrev-ref', `fork/contributor/${BRANCH}@{upstream}`], sandbox.repo)).toBe(`fork-contributor/${BRANCH}`);
   });
+
+  it('pins only the first checkout of a trusted fork, so a retry keeps the agent commits', async () => {
+    const forkPath = join(sandbox.scratch, 'fork.git');
+    await execGit(['init', '--bare', forkPath], sandbox.scratch);
+    const trusted = await publish(sandbox.repo, forkPath, BRANCH, 'fork.txt');
+    const options = { existingBranch: BRANCH, trustedForkHeadSha: trusted, forkHead: { remoteUrl: forkPath, ownerLogin: 'contributor' } };
+
+    const first = await createWorktree('agent-first', sandbox.repo, 'task-fork', options);
+    expect(await git(['rev-parse', 'HEAD'], first.worktreePath)).toBe(trusted);
+    await writeFile(join(first.worktreePath, 'fix.txt'), 'fix\n');
+    await execGit(['add', 'fix.txt'], first.worktreePath);
+    await execGit(['commit', '-m', 'fix'], first.worktreePath);
+    await execGit(['push', 'fork-contributor', `HEAD:refs/heads/${BRANCH}`], first.worktreePath);
+    const fixed = await git(['rev-parse', 'HEAD'], first.worktreePath);
+    await execGit(['worktree', 'remove', '--force', first.worktreePath], sandbox.repo);
+
+    const retry = await createWorktree('agent-retry', sandbox.repo, 'task-fork', options);
+    expect(await git(['rev-parse', 'HEAD'], retry.worktreePath)).toBe(fixed);
+    await execGit(['worktree', 'remove', '--force', retry.worktreePath], sandbox.repo);
+
+    // With no local branch to resume, the moved fork is refused.
+    await execGit(['branch', '-D', `fork/contributor/${BRANCH}`], sandbox.repo);
+    await expect(createWorktree('agent-moved', sandbox.repo, 'task-fork', options)).rejects.toMatchObject({ code: PINNED_HEAD_MOVED });
+    expect(existsSync(join(PATHS.worktrees, 'agent-moved'))).toBe(false);
+  });
 });

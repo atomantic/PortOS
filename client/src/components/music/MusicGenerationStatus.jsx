@@ -6,9 +6,9 @@ import { renderHint, renderStatusLabel } from './musicGenLabels.js';
 
 export default function MusicGenerationStatus({ activeJob, activeJobId, generationEngine, elapsedSec, onCancel }) {
   return (
-    <div role="status" className="rounded-lg border border-port-accent/30 bg-port-accent/10 px-3 py-2">
+    <div className="rounded-lg border border-port-accent/30 bg-port-accent/10 px-3 py-2">
       <div className="flex items-center justify-between gap-3 text-xs">
-        <span className="text-gray-300">{renderStatusLabel(activeJob, generationEngine)}</span>
+        <span role="status" className="text-gray-300">{renderStatusLabel(activeJob, generationEngine)}</span>
         <span className="font-mono tabular-nums text-port-accent">
           {formatDurationSec(elapsedSec)} elapsed
         </span>

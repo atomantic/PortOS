@@ -234,7 +234,7 @@ export default function DigestTab() {
               Live Week Progress
             </h3>
             <span className="text-xs text-gray-500">
-              {weekProgress.daysRemaining} days remaining
+              {pluralize(weekProgress.daysRemaining, 'day')} remaining
             </span>
           </div>
 

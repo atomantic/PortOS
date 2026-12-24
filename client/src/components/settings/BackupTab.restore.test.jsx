@@ -43,10 +43,21 @@ describe('BackupTab', () => {
     fireEvent.keyDown(document, { key: 'Escape' });
     expect(screen.getByRole('dialog')).toBeInTheDocument();
 
-    await act(async () => { finishRestore({ changedFiles: ['brain/example.json'] }); });
-    expect(toast.success).toHaveBeenCalledWith('File restore complete — 1 file(s) restored');
+    await act(async () => { finishRestore({ staged: true, id: 'restore-example', restarting: true }); });
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled();
+    expect(screen.getByText('Restoring files. PortOS is restarting')).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Cancel restore' })).not.toBeInTheDocument();
+
+    // PortOS is back. A reconnect reads the status the same way as this event.
+    const reload = vi.fn();
+    vi.stubGlobal('location', { ...window.location, reload });
+    getBackupStatus.mockResolvedValue({ status: 'ok', defaultExcludes: [], fileRestore: {
+      waiting: null, result: { id: 'restore-example', outcome: 'completed', snapshotId: 'snap-example', subdirFilter: 'brain', changedFiles: 1 },
+    } });
+    await act(async () => { socket.listeners('backup:changed').forEach(listener => listener()); });
+    vi.unstubAllGlobals();
+    expect(reload).toHaveBeenCalledOnce();
+    expect(screen.getByText('Files restored')).toBeVisible();
   });
 
   it('discards a file preview when cancelled and refreshes the history for a deferred backup change', async () => {

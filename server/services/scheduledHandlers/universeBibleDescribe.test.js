@@ -5,8 +5,8 @@ const getUniverse = vi.fn();
 const expandUniverseCharacter = vi.fn();
 const expandUniverseCanonEntry = vi.fn();
 const getAllProviders = vi.fn();
-const getQuotaBurnInFlight = vi.fn(async () => new Set());
-const recordQuotaBurnInFlight = vi.fn(async () => {});
+const getUniverseEntriesInFlight = vi.fn(async () => new Set());
+const recordUniverseEntriesInFlight = vi.fn(async () => {});
 
 vi.mock('../universeBuilder.js', () => ({
   listUniverses: (...args) => listUniverses(...args),
@@ -22,9 +22,9 @@ vi.mock('../provider/providers.js', () => ({
   getAllProviders: (...args) => getAllProviders(...args),
   getProviderById: async (id) => (await getAllProviders()).providers.find((provider) => provider.id === id) || null,
 }));
-vi.mock('../quotaBurnStore.js', () => ({
-  getQuotaBurnInFlight: (...args) => getQuotaBurnInFlight(...args),
-  recordQuotaBurnInFlight: (...args) => recordQuotaBurnInFlight(...args),
+vi.mock('./universeInFlight.js', () => ({
+  getUniverseEntriesInFlight: (...args) => getUniverseEntriesInFlight(...args),
+  recordUniverseEntriesInFlight: (...args) => recordUniverseEntriesInFlight(...args),
 }));
 
 const {
@@ -56,7 +56,7 @@ const universe = () => ({
 
 beforeEach(() => {
   vi.clearAllMocks();
-  getQuotaBurnInFlight.mockResolvedValue(new Set());
+  getUniverseEntriesInFlight.mockResolvedValue(new Set());
   getAllProviders.mockResolvedValue({ providers: [CODEX_CLI, CODEX_TUI] });
   listUniverses.mockResolvedValue([universe()]);
   expandUniverseCharacter.mockResolvedValue({ updatedFields: ['personality', 'background'] });
@@ -113,7 +113,7 @@ describe('countPending', () => {
   });
 
   it('drops entries still inside the cooldown', async () => {
-    getQuotaBurnInFlight.mockResolvedValue(new Set([describeInFlightKey('u1', 'character', 'c1')]));
+    getUniverseEntriesInFlight.mockResolvedValue(new Set([describeInFlightKey('u1', 'character', 'c1')]));
     const result = await countPending({ params: {}, family: { id: 'codex' } });
     expect(result.count).toBe(3);
     expect(result.context.picked.rows.some((row) => row.id === 'c1')).toBe(false);
@@ -135,7 +135,7 @@ describe('run', () => {
     // stamp the plan re-picks the same handful every tick forever.
     expandUniverseCharacter.mockResolvedValue({ updatedFields: [] });
     await run({ params: { maxEntries: 1 }, job: {}, family: { id: 'codex' } });
-    expect(recordQuotaBurnInFlight).toHaveBeenCalledWith([describeInFlightKey('u1', 'character', 'c1')]);
+    expect(recordUniverseEntriesInFlight).toHaveBeenCalledWith([describeInFlightKey('u1', 'character', 'c1')]);
   });
 
   it('absorbs a single failed expand and still reports the batch\'s successes', async () => {
@@ -154,7 +154,7 @@ describe('run', () => {
     expect(result.reason).toContain('provider refused');
     // …and does NOT stamp the cooldown: a provider down for one tick must not
     // park this batch for the ledger's whole six-hour TTL.
-    expect(recordQuotaBurnInFlight).not.toHaveBeenCalled();
+    expect(recordUniverseEntriesInFlight).not.toHaveBeenCalled();
   });
 
   it('declines when nothing is under-described', async () => {
@@ -164,7 +164,7 @@ describe('run', () => {
   });
 
   it('ignores the cooldown on a forced run', async () => {
-    getQuotaBurnInFlight.mockResolvedValue(new Set([describeInFlightKey('u1', 'character', 'c1')]));
+    getUniverseEntriesInFlight.mockResolvedValue(new Set([describeInFlightKey('u1', 'character', 'c1')]));
     const result = await run({ params: { maxEntries: 1 }, job: {}, family: { id: 'codex' }, force: true });
     expect(expandUniverseCharacter).toHaveBeenCalledWith('u1', 'c1', expect.anything());
     expect(result.dispatched).toBe(true);
@@ -211,7 +211,7 @@ describe('probe → run context handoff', () => {
     await countPending({ params: {}, family: { id: 'codex' } });
     expect(expandUniverseCharacter).not.toHaveBeenCalled();
     expect(expandUniverseCanonEntry).not.toHaveBeenCalled();
-    expect(recordQuotaBurnInFlight).not.toHaveBeenCalled();
+    expect(recordUniverseEntriesInFlight).not.toHaveBeenCalled();
   });
 });
 

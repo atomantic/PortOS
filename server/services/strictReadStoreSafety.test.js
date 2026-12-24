@@ -49,13 +49,6 @@ const cases = [
     kept: data => data.cdpHost === 'keep.example.com'
   },
   {
-    name: 'digital twin feedback', path: 'digital-twin/feedback.json',
-    load: () => import('./feedbackLoop.js'),
-    mutate: svc => svc.submitFeedback({ contentType: 'test_response', validation: 'sounds_like_me', contentSnippet: 'New' }),
-    seed: { version: '1.0.0', entries: [{ id: 'keep', validation: 'not_quite' }], stats: { totalFeedback: 1, soundsLikeMe: 0, doesntSoundLikeMe: 0 }, documentWeightAdjustments: {}, lastCalculatedAt: null },
-    kept: data => data.entries.some(entry => entry.id === 'keep')
-  },
-  {
     name: 'iMessage blocklist', path: 'imessage-blocklist.json',
     load: () => import('./imessageManage.js'),
     mutate: svc => svc.addToBlocklist(['new@example.com']),

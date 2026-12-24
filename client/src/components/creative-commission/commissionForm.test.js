@@ -17,13 +17,19 @@ describe('commissionForm helpers', () => {
     expect(validateForm(form)).toBe('Use up to 20 notes of 500 characters each');
   });
 
+  it('loads, saves and clears the catalog entries', () => {
+    const form = toForm({ brief: { intent: 'x', seedRefs: ['ing-a', 'ing-b'] } });
+    expect(toPayload(patchFormState(form, ['name'], 'Renamed')).brief.seedRefs).toEqual(['ing-a', 'ing-b']);
+    expect(toPayload(patchFormState(form, ['brief', 'seedRefs'], [])).brief.seedRefs).toEqual([]);
+  });
+
   describe('toForm', () => {
     it('fills gaps so every input stays controlled from an empty record', () => {
       const f = toForm({});
       expect(f.name).toBe('');
       expect(f.enabled).toBe(true);
       expect(f.targetAbility).toBe('video');
-      expect(f.brief).toEqual({ intent: '', genre: '', styleSpec: '' });
+      expect(f.brief).toEqual({ intent: '', genre: '', styleSpec: '', seedRefs: [] });
       expect(f.schedule.kind).toBe('DAILY');
       expect(f.schedule.atLocalTime).toBe('02:00');
       expect(f.generation).toEqual({

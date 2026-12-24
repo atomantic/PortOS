@@ -72,11 +72,11 @@ PortOS no longer ships or provisions the legacy HyperQwen build. For new single-
 4. Use the checklist **Start** after preparing a complete checkpoint. Start uses the serving service without building, pulling or starting Compose dependencies. Stop other GPU workloads first. If WSL2 startup fails on the GPU memory gate, try `GPU_UTIL=0.93` in the project `.env`.
 5. Verify model discovery with `curl -H "Authorization: Bearer $VLLM_API_KEY" http://127.0.0.1:18020/v1/models`. Enable **OpenCode vLLM TUI (Qwen3.8-27B)**. Supply the key from the project, refresh models, and use the served ID (seeded as `qwen3.8-27b`). In **Generation Defaults**, set thinking off and temperature near 0.7 for coding.
 
-PortOS checks the project's `models/` or configured `MODELS_DIR`. `VLLM_QWEN_WEIGHTS_DIR` points readiness checks at an alternate host-visible path. The Compose bind mount must also match. If `MODEL` names a Hub repo, mount its cache, set `HF_HUB_OFFLINE=1` and `VERIFY=0`, and keep the selected snapshot under `refs/main`.
+PortOS checks the project's `models/` or configured `MODELS_DIR`. `VLLM_QWEN_WEIGHTS_DIR` points readiness checks at an alternate host-visible path. Set it as described in [Change a Server Setting](../TROUBLESHOOTING.md#change-a-server-setting). The Compose bind mount must also match. If `MODEL` names a Hub repo, mount its cache, set `HF_HUB_OFFLINE=1` and `VERIFY=0`, and keep the selected snapshot under `refs/main`.
 
 ## SGLang on Hopper or Blackwell
 
-Install Docker with the NVIDIA Container Toolkit. Create `~/sglang-qwen38` (or set `SGLANG_QWEN_PROJECT_DIR`). On Windows, prepare the project and weights inside the WSL2 distro. PortOS discovers that location when starting. Use `SGLANG_QWEN_WEIGHTS_DIR` for a checkpoint outside the default cache and configure the matching mount.
+Install Docker with the NVIDIA Container Toolkit. Create `~/sglang-qwen38` (or set `SGLANG_QWEN_PROJECT_DIR`). On Windows, prepare the project and weights inside the WSL2 distro. PortOS discovers that location when starting. Use `SGLANG_QWEN_WEIGHTS_DIR` for a checkpoint outside the default cache ([Change a Server Setting](../TROUBLESHOOTING.md#change-a-server-setting)) and configure the matching mount.
 
 Save the H200 FP8 example below as `docker-compose.yml`. For Blackwell, use `Qwen/Qwen3.8-27B-NVFP4` as the model path and in the download command. Remove both prefill options and their values (`--chunked-prefill-size` and `--max-prefill-tokens`) to use the runtime defaults. On an RTX 5090, add `"--max-running-requests"` and `"1"` as separate items in the command list. Keep the SGLang tool and reasoning parsers on both architectures.
 
@@ -155,7 +155,7 @@ The readiness checklist can also start an already prepared project. It checks ha
 Slotstream streams MoE expert weights from SSD. Open **Models → Runtimes → Local Runtime Servers** on an Apple Silicon Mac, then **Install** Slotstream. PortOS installs its pinned executable separately from checkpoints.
 
 1. Under **Slotstream (SSD-streaming MoE)**, select **Add a checkpoint**. Review its disk estimate, choose **Download checkpoint**, and wait for verification. An interrupted transfer can resume on the next attempt.
-2. Choose the cached checkpoint and check the memory plan before starting. Save a checkpoint, port and optional memory cap with **Save configuration**. `SLOTSTREAM_MODEL_DIR` overrides the default `~/.slotstream/models` location.
+2. Choose the cached checkpoint and check the memory plan before starting. Save a checkpoint, port and optional memory cap with **Save configuration**. `SLOTSTREAM_MODEL_DIR` overrides the default `~/.slotstream/models` location ([Change a Server Setting](../TROUBLESHOOTING.md#change-a-server-setting)).
 3. Press **Start Slotstream** or let a PortOS request start it with the saved options. Starting requires a cached checkpoint. The default endpoint is `http://127.0.0.1:5564/v1`. Port 11434 is reserved for Ollama.
 4. Enable the **Slotstream (SSD-streaming MoE)** API preset under **AI Providers** for supported text generation tasks. Use the checkpoint actually loaded. CoS coding requires a separate tool-capable harness.
 
@@ -190,6 +190,12 @@ stable `state` directory, outside its versioned app bundle. Updating only
 changes which installed bundle is selected; it does not copy or delete the
 models, cache or settings. Compatibility with a previously computed prefix
 still depends on the model, engine and settings.
+
+oMLX trusts every caller on this machine, and a web page open in a browser here
+is one. On **Start**, PortOS therefore removes the `*` default from
+`server.cors_origins` in `state/settings.json` and, if no key is set, adds a
+generated `auth.api_key`. The dashboard asks for that key. Inference needs none.
+An origin list or a key that you set yourself is kept.
 
 
 ## Rapid-MLX on Apple Silicon

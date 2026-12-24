@@ -7,7 +7,7 @@ vi.mock('../../../lib/db.js', () => ({ query, withTransaction: vi.fn() }));
 const { listProjectFields } = await import('./projectsDB.js');
 
 describe('projectsDB.listProjectFields', () => {
-  it.each(['publishPosts', 'castCandidates', 'ideaText'])('selects no bare data column for %s', async (name) => {
+  it.each(['publishPosts', 'castCandidates', 'ideaText', 'compositionMode'])('selects no bare data column for %s', async (name) => {
     query.mockResolvedValue({ rows: [{ row: { id: 'mv-1' } }] });
     expect(await listProjectFields(name)).toEqual([{ id: 'mv-1' }]);
     const sql = query.mock.calls.at(-1)[0];

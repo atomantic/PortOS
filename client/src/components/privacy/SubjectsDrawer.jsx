@@ -21,6 +21,7 @@ import {
   SUBJECT_RELATIONSHIPS, CONSENT_METHODS, CONSENT_SCOPES, BROKER_CONSENT_PURPOSES,
   INPUT_CLS, labelFor,
 } from './constants';
+import useSwapFocus from '../../hooks/useSwapFocus.js';
 
 const NOTE_LIMIT = 2000;
 
@@ -179,6 +180,7 @@ function BrokerPurposeRow({ subject, purpose, granted, onChanged }) {
 export default function SubjectsDrawer({ open, subjects, onClose, onCreated, onUpdated, onDeleted, onConsentChanged }) {
   const [form, setForm] = useState(EMPTY);
   const [adding, setAdding] = useState(false);
+  const addRef = useSwapFocus(adding);
   const [editingId, setEditingId] = useState(null);
   const [editForm, setEditForm] = useState({ displayName: '', relationship: 'partner' });
   const { isConfirming, requestDelete, cancelDelete, confirmDelete } = useConfirmDelete();
@@ -379,6 +381,7 @@ export default function SubjectsDrawer({ open, subjects, onClose, onCreated, onU
           >
             <FormField label="Name">
               <input
+                ref={addRef}
                 type="text"
                 value={form.displayName}
                 onChange={(e) => set('displayName', e.target.value)}
@@ -427,6 +430,7 @@ export default function SubjectsDrawer({ open, subjects, onClose, onCreated, onU
           </form>
         ) : (
           <button
+            ref={addRef}
             onClick={() => setAdding(true)}
             className="port-btn port-btn-primary gap-1.5"
           >

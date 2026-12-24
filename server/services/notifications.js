@@ -403,6 +403,3 @@ export function invalidateCache() {
   cacheGeneration += 1;
   notificationsCache = null;
 }
-
-/** Hold mutations through live backup transfer and cache reconciliation. */
-export const withLiveRestore = (restore) => withLock(() => restore(invalidateCache));

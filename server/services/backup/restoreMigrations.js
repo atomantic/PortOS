@@ -117,3 +117,35 @@ export async function snapshotLegacyCosConfig(srcDir, scope, filter) {
   const config = ok ? value?.config : null;
   return config && typeof config === 'object' && !Array.isArray(config) ? config : null;
 }
+
+/**
+ * A snapshot taken before the #6182 split keeps the CoS config inside
+ * state.json and carries no config.json. Restored over an upgraded install, the
+ * live config.json is newer than the snapshot yet wins every read (and migration
+ * 339 no-ops on its presence), so the restored settings were silently discarded
+ * and then stripped by the next save. After a transfer that completed and
+ * installed the snapshot's slice, move config.json aside, kept for manual
+ * recovery and never deleted, so the first read of the config completes the split
+ * from the restored slice.
+ */
+export async function supersedeConfigForRestoredLegacySlice(snapshotLegacyConfig) {
+  const cosDir = join(PATHS.data, 'cos');
+  const { ok, value } = await readJSONFileStrict(join(cosDir, 'state.json'), null, { logError: false });
+  if (!ok || JSON.stringify(value?.config) !== JSON.stringify(snapshotLegacyConfig)) return;
+  const parkedAs = `config.pre-restore-${new Date().toISOString().replace(/[:.]/g, '-')}.json`;
+  const parked = await rename(join(cosDir, 'config.json'), join(cosDir, parkedAs)).then(
+    () => true,
+    error => { if (error.code === 'ENOENT') return false; throw error; },
+  );
+  if (parked) console.log(`📦 Restored snapshot predates config.json; moved the newer CoS config aside to ${parkedAs}`);
+}
+
+/**
+ * A folder restore keeps the live ledger, which already records migration 359, so a quota-burn plan
+ * from before it would stay in a form nothing can run. The migration leaves a converted plan alone.
+ */
+export async function convertRestoredQuotaBurnPlan(scope) {
+  if (scope && scope !== 'cos' && scope !== 'cos/quota-burn.json') return;
+  const { default: migration } = await import('../../../scripts/migrations/359-quota-burn-task-references.js');
+  await migration.up({ rootDir: dirname(PATHS.data) });
+}

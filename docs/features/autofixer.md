@@ -40,7 +40,7 @@ Port 5560 provides:
 
 ## Configuration
 
-Settings → Autofixer offers **Apply fixes automatically** (off by default) and an optional **Verify command**, run in the isolated checkout before a fix is staged or applied. Enabling automatic application applies validated patches to the live checkout and restarts the process. Manual application checks that the patch still applies and rolls it back if restart fails. Discard retires the proposal while retaining its history artifact.
+Settings → Autofixer offers **Apply fixes automatically** (off by default) and an optional **Verify command**, run in the isolated checkout before a fix is staged or applied. The command runs in bubblewrap on Linux, or in Docker when **Settings → Features → Docker containment** is on (see [containment](../CONTAINMENT.md)). Without either one the check is refused and the fix is not applied. Enabling automatic application applies validated patches to the live checkout and restarts the process. Manual application checks that the patch still applies and rolls it back if restart fails. Discard retires the proposal while retaining its history artifact.
 
 
 | Setting | Value |

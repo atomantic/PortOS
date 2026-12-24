@@ -1,4 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
+import { PerspectiveCamera, Vector3 } from 'three';
 import { sceneFixture } from '../../test/sceneHostFixture.jsx';
 
 // The one child GraphScene always renders (GraphEdges) is mocked to a
@@ -26,6 +27,63 @@ const baseProps = {
   touchGestureRef: { current: false },
   reducedMotion: false
 };
+
+describe('GraphScene nodes', () => {
+  const simNodes = [
+    { id: 'n1', x: -3, y: 0, z: 0 },
+    { id: 'n2', x: 0, y: 1, z: 0 },
+    { id: 'n3', x: 3, y: -1, z: 1 },
+  ];
+  const graph = { simNodes, simEdges: [], idMap: new Map(simNodes.map((node) => [node.id, node])) };
+
+  it('draws a mesh per node and delivers hover, select, focus and screen picks', async () => {
+    const log = [];
+    const pickRef = { current: null };
+    const touchGestureRef = { current: false };
+    const camera = new PerspectiveCamera(50, 2, 0.1, 200);
+    camera.position.set(0, 0, 20);
+    camera.updateMatrixWorld();
+    const fixture = await sceneFixture(
+      <GraphScene
+        {...baseProps}
+        graph={graph}
+        pickRef={pickRef}
+        touchGestureRef={touchGestureRef}
+        onSelect={(node) => log.push(['select', node.id])}
+        onFocus={(node) => log.push(['focus', node.id])}
+        onHover={(node) => log.push(['hover', node?.id ?? null])}
+      />,
+      { camera },
+    );
+    expect(fixture.state().scene.children.filter((child) => child.isMesh).map((mesh) => mesh.position.toArray()))
+      .toEqual(simNodes.map((node) => [node.x, node.y, node.z]));
+    fixture.frame(1);
+    const at = ({ x, y, z }) => {
+      const point = new Vector3(x, y, z).project(camera);
+      return { x: Math.round((point.x + 1) * 200), y: Math.round((1 - point.y) * 100) };
+    };
+    const tap = (point) => ['pointerdown', 'pointerup', 'click'].forEach((type) => fixture.pointer(type, point));
+
+    fixture.pointer('pointermove', at(simNodes[1]));
+    fixture.pointer('pointermove', { x: 200, y: 20 });
+    tap(at(simNodes[2]));
+    fixture.pointer('pointerdown', at(simNodes[0]));
+    fixture.pointer('dblclick', at(simNodes[0]));
+    expect(log.filter(([type]) => type !== 'hover')).toEqual([['select', 'n3'], ['focus', 'n1']]);
+    expect(log.slice(0, 2)).toEqual([['hover', 'n2'], ['hover', null]]);
+    expect(pickRef.current(at(simNodes[1])).id).toBe('n2');
+    expect(pickRef.current({ x: 200, y: 20 })).toBeNull();
+
+    // A touch gesture is the wrapper's to select, so the compatibility click does nothing.
+    touchGestureRef.current = true;
+    log.length = 0;
+    tap(at(simNodes[2]));
+    expect(log.filter(([type]) => type === 'select')).toEqual([]);
+
+    await fixture.unmount();
+    expect(pickRef.current).toBeNull();
+  });
+});
 
 describe('GraphScene memoization (#4116)', () => {
   it('does not re-render when every prop stays referentially identical', async () => {

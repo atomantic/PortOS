@@ -362,7 +362,10 @@ describe('fal.ai unread response bodies', () => {
   const dummyDataUri = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
   const bodyWithCancel = () => ({ cancel: vi.fn(async () => {}) });
 
-  it.each([200, 502])('hostFalDataUri cancels the PUT response body on HTTP %i', async (putStatus) => {
+  it.each([
+    [200, 'https://fal.media/files/u.png'],
+    [502, 'fal.ai upload failed: HTTP 502'],
+  ])('hostFalDataUri answers HTTP %i from the PUT with %s and cancels its body', async (putStatus, outcome) => {
     const putBody = bodyWithCancel();
     vi.stubGlobal('fetch', vi.fn(async (url, opts) => {
       if (url.includes('/storage/upload/initiate')) {
@@ -372,9 +375,19 @@ describe('fal.ai unread response bodies', () => {
       throw new Error(`Unexpected fetch: ${url}`);
     }));
 
-    await hostFalDataUri({ apiKey: 'test-key', dataUri: dummyDataUri, fileName: 'test-img', maxRetries: 0 }).catch(() => {});
-
+    expect(await hostFalDataUri({ apiKey: 'test-key', dataUri: dummyDataUri, fileName: 'test-img', maxRetries: 0 }).catch((err) => err.message)).toBe(outcome);
     expect(putBody.cancel).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    ['upload', { file_url: 'https://fal.media/files/u.png' }],
+    ['file', { upload_url: 'https://fal.media/upload/target' }],
+  ])('hostFalDataUri sends no picture when the answer has no %s URL', async (_missing, target) => {
+    const fetch = vi.fn(async () => ({ ok: true, status: 200, json: async () => target }));
+    vi.stubGlobal('fetch', fetch);
+    await expect(hostFalDataUri({ apiKey: 'test-key', dataUri: dummyDataUri, fileName: 'test-img', maxRetries: 0 }))
+      .rejects.toThrow('fal.ai upload could not start: invalid response (HTTP 200)');
+    expect(fetch).toHaveBeenCalledOnce();
   });
 
   it('hostFalDataUri cancels the failed initiate response body before throwing', async () => {

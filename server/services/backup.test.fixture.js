@@ -14,12 +14,6 @@ import { createReadStream, existsSync, mkdirSync, mkdtempSync, readFileSync, rmS
 import { tmpdir } from 'os';
 import { dirname, join as joinPath } from 'path';
 import { makePathsProxy, ownFixtureWork, ownTestBodies } from '../lib/mockPathsDataRoot.js';
-import { createFileWriteQueue } from '../lib/fileWriteQueue.js';
-import { registerManagedVisitorCredentialRestore } from './bootHookRegistry.js';
-
-// Backup restore tests run without full server bootstrap; preserve the same
-// serialized credential-write boundary while keeping the broker lazy.
-registerManagedVisitorCredentialRestore(createFileWriteQueue());
 
 // Fail-fast/timeout settles Vitest's wrapper before its async body. These
 // real-rsync cases also seed the source between restores; own the whole body
@@ -94,8 +88,6 @@ vi.mock('../scripts/migrateCatalogPayload.js', () => ({ migrateCatalogPayload: c
 vi.mock('../scripts/repairUniverseTags.js', () => ({ repairUniverseTags: catalogRepair.tags }));
 const reconcileMediaAssets = vi.hoisted(() => vi.fn().mockResolvedValue({ ok: true }));
 vi.mock('./mediaAssetIndex/db.js', () => ({ reconcileMediaAssets }));
-const clearRestoredMediaTombstones = vi.hoisted(() => vi.fn().mockResolvedValue({ videos: [], images: [] }));
-vi.mock('./mediaRestoreTombstones.js', () => ({ clearRestoredMediaTombstones }));
 const executionRestore = vi.hoisted(() => ({ prepare: vi.fn(), finish: vi.fn() }));
 vi.mock('./peer/peerExecutionRestore.js', () => ({
   preparePeerExecutionRestore: executionRestore.prepare,
@@ -174,21 +166,6 @@ vi.mock('fs/promises', async (importOriginal) => {
 
 import { PATHS } from '../lib/fileUtils.js';
 import * as fs from 'fs/promises';
-// Partial mock of the settings service: only reloadSettings is overridden, so a
-// live restore can be asserted to re-sync the settings caches without actually
-// touching the developer's settings.json or emitting socket events.
-vi.mock('./settings.js', async (importOriginal) => {
-  const actual = await importOriginal();
-  return {
-    ...actual,
-    reloadSettings: vi.fn(async () => {}),
-    withLiveSettingsRestore: vi.fn(actual.withLiveSettingsRestore),
-  };
-});
-vi.mock('./brain/brainStorage.js', async (importOriginal) => ({
-  ...(await importOriginal()),
-  invalidateAllCaches: vi.fn(),
-}));
 import { DEFAULT_EXCLUDES } from './backup.js';
 import { restoreSnapshot } from './backup/restore.js';
 
@@ -281,20 +258,7 @@ function restoreDbAnswer({ feed = [], sessions = 0, receipt = null } = {}) {
   };
 }
 
-vi.mock('./cos/cosState.js', () => ({ withLiveCosRestore: vi.fn(fn => fn()), invalidateCosStateAfterDbRestore: vi.fn(async () => {}) }));
-vi.mock('../lib/mediaModels.js', () => ({ withLiveMediaModelsRestore: vi.fn(fn => fn()) }));
-
-const scheduleStoreBoundary = vi.hoisted(() => ({ restore: null }));
-vi.mock('./taskScheduleStore.js', async (importOriginal) => {
-  const actual = await importOriginal();
-  scheduleStoreBoundary.restore = actual.withLiveTaskScheduleRestore;
-  return { ...actual, withLiveTaskScheduleRestore: vi.fn(fn => fn()) };
-});
-// Passthrough spy: health admission and day persistence stay real.
-vi.mock('./appleHealthIngest.js', async (importOriginal) => {
-  const actual = await importOriginal();
-  return { ...actual, withLiveHealthRestore: vi.fn(actual.withLiveHealthRestore) };
-});
+vi.mock('./cos/cosState.js', () => ({ invalidateCosStateAfterDbRestore: vi.fn(async () => {}) }));
 
 // The 'restoreSnapshot manifest verification' describe's per-test snapshot
 // tree and helpers, shared by the three suites that split it (backup.manifest,
@@ -373,7 +337,6 @@ export {
   runFileMigrations,
   catalogRepair,
   reconcileMediaAssets,
-  clearRestoredMediaTombstones,
   executionRestore,
   snapshotCutSeam,
   rewindPostgresSyncCursors,
@@ -392,6 +355,5 @@ export {
   RECOVERY_JOURNAL,
   readRecoveryJournal,
   restoreDbAnswer,
-  scheduleStoreBoundary,
   useManifestVerification,
 };

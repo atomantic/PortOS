@@ -92,6 +92,7 @@ const film = {
       matches = body.split(edit.find).length - 1;
       return matches === 1 ? body.replace(edit.find, () => edit.replace) : body;
     });
+    if (result.status === 'text-pending') throw editError('The latest script text is not on this machine yet. Accept this edit when it has arrived.', 'DRAFT_TEXT_PENDING');
     if (result.status === 'inactive') throw editError('The script changed versions while applying this edit; try again', 'DIRECTOR_REVIEW_EDIT_STALE');
     if (matches === 0) throw editError('The script no longer contains the text this edit replaces. Edit it by hand or hand it to an agent.', 'DIRECTOR_REVIEW_EDIT_STALE');
     if (matches > 1) throw editError('The text this edit replaces appears more than once in the script. Edit it by hand or hand it to an agent.', 'DIRECTOR_REVIEW_EDIT_AMBIGUOUS');

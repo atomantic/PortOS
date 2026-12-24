@@ -18,6 +18,7 @@ import { persistentMindPromptSchema } from '../persistent/persistentMindPrompt.j
 import { persistentMindPlaybookSchema } from '../persistent/persistentMindPlaybook.js';
 import { persistentMindWakeSignalsSchema } from '../persistent/persistentMindWakeSignals.js';
 import { OUTWARD_SAFETY_KINDS } from './cosSafetyKinds.js';
+import { resourceGuardSchema } from './resourceGuardConfig.js';
 
 export const cosPauseSchema = z.object({
   reason: z.string().optional(),
@@ -96,6 +97,8 @@ export const cosConfigSchema = z.object({
   completedAgentRetentionMs: z.number().int().min(0).optional(),
   embeddingProviderId: z.string().optional(),
   embeddingModel: z.string().optional(),
+  // Low-space and slowdown checks, plus the default-off grant to clear rebuildable caches.
+  resourceGuard: resourceGuardSchema.optional(),
   // Safety-kind gate (#2440): which outward kinds wait for the user's approval.
   // updateConfig() field-merges the object; alwaysApproveKinds, when present,
   // replaces the list.

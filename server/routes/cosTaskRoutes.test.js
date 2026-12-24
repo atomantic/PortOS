@@ -668,9 +668,17 @@ describe('CoS task routes write operator-action rows (#5594)', () => {
     expect(await onlyType('cos.task.spawn')).toEqual([]);
   });
 
-  it('records nothing when the mutation itself failed', async () => {
-    updateTask.mockResolvedValueOnce({ error: 'Task not found' });
-    expect((await request(buildApp()).put('/api/cos/tasks/ghost').send({ priority: 'HIGH' })).status).toBe(404);
+  it('tells a missing task (404) from a refused update (409), and records nothing for either', async () => {
+    updateTask.mockResolvedValueOnce({ error: 'Task not found', code: 'NOT_FOUND' });
+    const missing = await request(buildApp()).put('/api/cos/tasks/ghost').send({ priority: 'HIGH' });
+    expect(missing.status).toBe(404);
+    expect(missing.body.code).toBe('NOT_FOUND');
+
+    updateTask.mockResolvedValueOnce({ error: 'Deep checkpoint cleanup is still pending', code: 'TASK_UPDATE_REFUSED' });
+    const refused = await request(buildApp()).put('/api/cos/tasks/task-1').send({ status: 'pending' });
+    expect(refused.status).toBe(409);
+    expect(refused.body).toMatchObject({ code: 'TASK_UPDATE_REFUSED', error: 'Deep checkpoint cleanup is still pending' });
+
     expect(await listUserActions()).toEqual([]);
   });
 

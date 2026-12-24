@@ -20,7 +20,7 @@ it('clears provider-scoped execution options when resuming on a different provid
   fireEvent.change(screen.getByRole('combobox', { name: 'Provider' }), { target: { value: 'second' } });
   fireEvent.click(screen.getByRole('button', { name: 'Resume Agent' }));
   await waitFor(() => expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({
-    provider: 'second', model: '', executionOptions: {},
+    provider: 'second', model: null, executionOptions: {},
   })));
 });
 

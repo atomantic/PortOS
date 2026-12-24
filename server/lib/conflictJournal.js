@@ -163,21 +163,17 @@ let _flushBatchDepth = 0;
 // flushes and maybeJournalBeforeOverwrite fails CLOSED. Process-lifetime; only
 // __reset clears it.
 let _persistBlocked = false;
-// Bumped by every cache reset so a load that began before a live restore cannot publish pre-restore contents.
-let _cacheEpoch = 0;
 
 const baseKey = (kind, id) => `${kind}:${id}`;
 
 async function ensureBaseLoaded() {
   if (_baseHashes) return _baseHashes;
   if (!_loadPromise) {
-    const epoch = _cacheEpoch;
     _loadPromise = (async () => {
       // Strict: a present-but-unreadable file must NOT read as empty (that disabled
       // detection and let the next flush destroy baselines). ENOENT is the only
       // trustworthy empty; non-object/array shapes latch too.
       const { ok, value } = await readJSONFileStrict(BASE_HASH_FILE(), {}, { allowArray: false });
-      if (epoch !== _cacheEpoch) return ensureBaseLoaded(); // a live restore replaced the file mid-read
       if (ok && isPlainObject(value)) {
         _baseHashes = new Map(Object.entries(value));
       } else {
@@ -190,32 +186,6 @@ async function ensureBaseLoaded() {
     })();
   }
   return _loadPromise;
-}
-
-function resetBaseHashCache() {
-  _cacheEpoch += 1;
-  _baseHashes = null;
-  _loadPromise = null;
-  _baseDirty = false;
-  _persistBlocked = false;
-}
-
-/**
- * Live restore of `sharing/sync_base_hashes.json`: queues behind in-flight
- * flushes, holds later flushes until the transfer settles, then drops the cached
- * map and the unreadable-file latch so the restored file is reloaded and never
- * overwritten by pre-restore hashes.
- */
-export function withLiveRestore(restore) {
-  const held = _flushTail.then(async () => {
-    try {
-      return await restore();
-    } finally {
-      resetBaseHashCache();
-    }
-  });
-  _flushTail = held.then(() => undefined, () => undefined);
-  return held;
 }
 
 // Normalize a raw value (bare string or `{ h, v }`) to `{ hash, version }`; absent version is 1, the floor before versioned fields.
@@ -421,7 +391,7 @@ export const RESTORABLE_FIELDS = Object.freeze({
     'audioAnalysis', 'lyricOverlayEnabled', 'lyricCues', 'lyricMarkers', 'phrases', 'pacing', 'voiceOverLines', 'soundBed', 'audioLayers',
     'filmLook', 'templateEffects', 'overscan', 'productionMedium', 'titleCard', 'statsOutro', 'creditsOutro', 'plateReviewer',
     'storyboardId', 'storyboardReopenedAt', 'previzSkippedAt', 'storyboardSync',
-    'completion', 'finishedOutside', 'libraryArchived', 'publishKit', 'festivalPacket', 'makingOfStory'],
+    'completion', 'libraryArchived', 'publishKit', 'festivalPacket', 'makingOfStory'],
 });
 
 // Fields written back whenever the one they belong to is: bookkeeping that is
@@ -656,7 +626,10 @@ export async function isBaseHashPersistBlocked() {
 // Test-only reset of the in-memory base-hash cache so suites that swap PATHS.data
 // between tests don't bleed state across the module-level cache.
 export function __resetBaseHashCacheForTests() {
-  resetBaseHashCache();
+  _baseHashes = null;
+  _loadPromise = null;
+  _baseDirty = false;
+  _persistBlocked = false;
   _flushTail = Promise.resolve();
   _flushBatchDepth = 0;
   _store = null;

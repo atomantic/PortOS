@@ -630,7 +630,7 @@ describe('frame constraint negotiation (issue #4681)', () => {
 
   it('propagates negotiated numFrames, fps, width, and height in routedJobParams', () => {
     const jobParams = routedJobParams(
-      { prompt: 'a balloon', width: 1280, height: 720, numFrames: 40, fps: 16, mode: 'local' },
+      { prompt: 'a balloon', width: 1280, height: 720, numFrames: 40, fps: 16, durationSeconds: 2.5, mode: 'local' },
       {
         request: { modelId: 'wan22', numFrames: 33, fps: 24, width: 1344, height: 768 },
         remoteMedia: { wireVersion: 1, peerId: 'peer-1' },
@@ -642,6 +642,7 @@ describe('frame constraint negotiation (issue #4681)', () => {
       modelId: 'wan22',
       numFrames: 33,
       fps: 24,
+      durationSeconds: 33 / 24,
       width: 1344,
       height: 768,
       remoteMedia: { wireVersion: 1, peerId: 'peer-1' },

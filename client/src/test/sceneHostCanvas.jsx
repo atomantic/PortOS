@@ -1,9 +1,39 @@
 // A `ThreeCanvas` stand-in for view tests: the owned scene root and pointer dispatch with a CPU-only renderer, a fixed size and frames the test drives.
 import { act } from '@testing-library/react';
 import { useLayoutEffect, useRef, useState } from 'react';
+import { Vector3 } from 'three';
 import { SceneRoot } from '../lib/three/sceneContext.jsx';
 import { stubSceneRoot } from './sceneHostFixture.jsx';
-import { canvasHandle } from './sceneParity/harness.js';
+
+// One mounted canvas: its state, frames, and pointer events aimed at projected world positions.
+function canvasHandle({ props, canvas, getState, frame }) {
+  return {
+    props,
+    state: getState,
+    frame,
+    /** Dispatches DOM `type` at canvas pixel (x, y), the way a browser delivers it over the canvas. */
+    pointer(type, { x = 0, y = 0, ...init } = {}) {
+      const EventType = type === 'click' || type === 'dblclick' || type === 'contextmenu' ? MouseEvent : PointerEvent;
+      const event = new EventType(type, { bubbles: true, cancelable: true, clientX: x, clientY: y, pointerId: 1, isPrimary: true, button: 0, ...init });
+      Object.defineProperties(event, { offsetX: { value: x }, offsetY: { value: y } });
+      act(() => { canvas.dispatchEvent(event); });
+      return event;
+    },
+    /** A press, release and click at one point. */
+    tap(point, init) {
+      this.pointer('pointerdown', { ...point, ...init });
+      this.pointer('pointerup', { ...point, ...init });
+      this.pointer('click', { ...point, ...init });
+    },
+    /** The canvas pixel `position` projects to. */
+    project(position) {
+      const { camera, size } = getState();
+      camera.updateMatrixWorld();
+      const point = new Vector3(...position).project(camera);
+      return { x: Math.round(((point.x + 1) / 2) * size.width), y: Math.round(((1 - point.y) / 2) * size.height) };
+    },
+  };
+}
 
 /**
  * Returns `{ TestCanvas, canvases }`. Mock `lib/three/canvas.jsx` with
@@ -22,7 +52,7 @@ export function createTestCanvas({ width = 400, height = 200 } = {}) {
     useLayoutEffect(() => {
       const canvas = canvasRef.current;
       const created = stubSceneRoot({ canvas, surface: wrapperRef.current, width, height, camera });
-      const handle = canvasHandle({ props: recorded, canvas, getState: created.getState, frame: (time) => act(() => created.advance(time)), act });
+      const handle = canvasHandle({ props: recorded, canvas, getState: created.getState, frame: (time) => act(() => created.advance(time)) });
       handleRef.current = handle;
       canvases.push(handle);
       setRoot(created);

@@ -82,6 +82,29 @@ describe.skipIf(process.platform === 'win32')('film Python process-group teardow
     await expect(pending).resolves.toEqual(expected);
   });
 
+  const failureLine = `PORTOS_BLENDER ${JSON.stringify({ event: 'error', message: 'Shot 12 has no camera', traceback: 'Traceback: example' })}`;
+
+  it("reports the film's own error after a lot of output, also when its line arrives in pieces", async () => {
+    const onLog = vi.fn();
+    const pending = runPythonDescribe({ owner, song: {}, job, onLog });
+    await spawned.promise;
+    for (let index = 0; index < 600; index += 1) child.stdout.emit('data', Buffer.from(`line ${index}\n`));
+    child.stdout.emit('data', Buffer.from(failureLine.slice(0, 30)));
+    child.stderr.emit('data', Buffer.from('a warning\n'));
+    child.stdout.emit('data', Buffer.from(failureLine.slice(30)));
+    child.emit('close', 1, null);
+    await expect(pending).resolves.toMatchObject({ ok: false, canceled: false, error: 'Shot 12 has no camera', traceback: 'Traceback: example' });
+    expect(onLog).toHaveBeenCalledTimes(602);
+    expect(onLog).toHaveBeenLastCalledWith(failureLine);
+  });
+
+  it('reports a process that something else stopped as an error, not as canceled', async () => {
+    const pending = runPythonDescribe({ owner, song: {}, job });
+    await spawned.promise;
+    child.emit('close', null, 'SIGKILL');
+    await expect(pending).resolves.toMatchObject({ ok: false, canceled: false, error: "The process listing the film's shots was stopped (SIGKILL)", traceback: null });
+  });
+
   it('refuses imported inert source before starting Python', async () => {
     owner.readRecord.mockResolvedValue({ importedCodeInert: true });
     await expect(runPythonDescribe({ owner, song: {}, job })).rejects.toMatchObject({ code: 'FILM_IMPORTED_SOURCE_INERT' });

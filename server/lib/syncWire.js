@@ -68,8 +68,9 @@ export function stripMusicVideoLocalRenderPins(record, { stripVideoBackend = tru
     autonomousRun: _autonomousRun,
     // Festival variants name renders in this install's video history (services/musicVideo/festivalVariants.js).
     festivalVariants: _festivalVariants,
-    // Render diagnostics describe a job on this machine, never a peer job.
-    renderError: _renderError,
+    // Render diagnostics describe a job on this machine, never a peer job, and
+    // only this machine may resume its own interrupted render.
+    renderError: _renderError, renderResume: _renderResume,
     songRevision: _songRevision, songRevisionHistory: _songRevisionHistory,
     // A Blender film's settings, shot-to-scene map and director notes describe a
     // workspace on this install (services/musicVideo/blender/); the render mode still syncs.

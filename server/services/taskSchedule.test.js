@@ -1055,6 +1055,8 @@ describe('taskSchedule', () => {
         fileIssuesCapable: true, defaultFileIssues: true, doWorkRequiresWorktree: true,
       })
       expect(status.tasks['claim-issue'].fileIssuesCapable).toBeUndefined()
+      expect(status.tasks['reference-watch'].filesToTracker).toBe(true)
+      expect(status.tasks.security.filesToTracker).toBeUndefined()
     })
 
     // A per-app provider/model pin outranks the task's own pin at spawn for EVERY

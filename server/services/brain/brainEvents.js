@@ -1,4 +1,4 @@
-/** Leaf EventEmitter and entity-type list for Brain storage broadcasts. */
+/** Leaf EventEmitter, entity-type list and storage-layout version of the Brain stores. */
 import { EventEmitter } from 'node:events';
 
 // The entity stores that participate in peer sync (records with IDs).
@@ -11,5 +11,10 @@ export const BRAIN_ENTITY_TYPES = Object.freeze([
   'people', 'projects', 'ideas', 'admin', 'memories', 'links', 'buckets',
   'journals', 'inbox', 'songs', 'threads',
 ]);
+
+// The type-level storage-layout version. Bumped by a migration that changes the
+// on-disk layout; distinct from any per-record field-shape version (brain
+// records carry none). Migration 200 stamps this on every brain type index.
+export const BRAIN_STORE_SCHEMA_VERSION = 1;
 
 export const brainEvents = new EventEmitter();

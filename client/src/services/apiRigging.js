@@ -9,6 +9,9 @@ import { request } from './apiCore.js';
 export const getRiggingReadiness = ({ refresh = false, ...options } = {}) =>
   request(`/rigging/readiness${refresh ? '?refresh=1' : ''}`, options);
 
+// Install the rigging runtime as a background job (the feature toggle's retry); progress arrives on `software:rigging`.
+export const installRiggingRuntime = (options) => request('/rigging/runtime/install', { method: 'POST', ...options });
+
 // Auto-skin a rendered image-to-3D mesh. Runs INLINE (minutes of local Blender CPU) and
 // resolves with the updated model record, so a refusal arrives as an error carrying the
 // measured sentence — "automatic weighting left 4.2% of vertices unweighted, ceiling is

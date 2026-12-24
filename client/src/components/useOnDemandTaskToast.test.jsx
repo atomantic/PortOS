@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, renderHook, cleanup, screen } from '@testing-library/react';
+import { Wrench } from './icons';
 
 // Capture the socket handler the hook registers so tests can drive the
 // `cos:schedule:on-demand-empty` event, and record toast calls.
@@ -312,6 +313,7 @@ it('shows one submission notification with an agent link and expires terminal pr
   update(run);
   expect(toastSpy).toHaveBeenCalledTimes(1);
   expect(toastSpy.mock.calls[0][1]).toMatchObject({ id: 'maintenance-maint-example', duration: 5000 });
+  expect(toastSpy.mock.calls[0][1].icon.type).toBe(Wrench);
   expect(toastSpy.mock.calls[0][0]().props.run.active.agentId).toBe('agent-example');
   // onDismiss dismisses the toast
   expect(typeof toastSpy.mock.calls[0][0]().props.onDismiss).toBe('function');
@@ -339,7 +341,8 @@ it('keeps a stopped run on completed-count even when the stale active step is re
   });
   expect(toastSpy.mock.calls[0][1]).toMatchObject({ label: 'Maintenance · 2/7 · Stopped' });
   render(toastSpy.mock.calls[0][0]());
-  expect(screen.getByRole('status')).toHaveTextContent('Stopped · 2/7 steps');
+  expect(screen.getByRole('status')).toHaveTextContent('Stopped');
+  expect(screen.getByText('Stopped · 2/7 steps')).toBeInTheDocument();
   expect(screen.getByRole('progressbar')).toHaveAttribute('value', '2');
   unmount();
 });

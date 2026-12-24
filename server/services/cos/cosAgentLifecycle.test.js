@@ -103,7 +103,7 @@ vi.mock('../../lib/paths.js', async (importOriginal) => makePathsProxy(await imp
   dataRoot: () => lazyTempDataRoot('portos-cos-lifecycle-'),
 }));
 
-import { getAgent, getAgentPrompt, createAgentOutputBatcher, completeAgent, recordAuditFindingsReceipt, recordCompletionCleanup, recordCompletionAuditState, recordAbsentCheckoutRetirement, settleAbsentTaskCompletion, retryCompletionCheckoutCapture, recordRepoStateVerification, reserveRepoCleanupRecovery, recordRepoCleanupRecovery, recordCleanupOutcome, updateAgent, registerAgent, filterLiveAgentIds, readAgentRecordOrUnreadable, deleteAgent, AGENT_RECORD_UNREADABLE, AGENT_OUTPUT_TAIL_LINES, sendBtwToAgent } from './cosAgentLifecycle.js';
+import { getAgent, getAgentPrompt, createAgentOutputBatcher, completeAgent, recordAuditFindingsReceipt, retryCompletionCheckoutCapture, reserveRepoCleanupRecovery, recordRepoCleanupRecovery, recordCleanupOutcome, updateAgent, registerAgent, filterLiveAgentIds, readAgentRecordOrUnreadable, deleteAgent, AGENT_RECORD_UNREADABLE, AGENT_OUTPUT_TAIL_LINES, sendBtwToAgent } from './cosAgentLifecycle.js';
 import { saveState, loadState, readAgentsStateForSafetyCheck } from './cosState.js';
 import { recordDomainUsage } from '../domainUsage.js';
 import { cosEvents } from './cosEvents.js';
@@ -118,58 +118,6 @@ import { execGit } from '../../lib/execGit.js';
 import { activeAgents, runnerAgents } from '../agent/agentState.js';
 
 afterAll(cleanupTempDataRoots);
-
-describe('deferred delivery receipt result', () => {
-  afterEach(async () => { await rm(mockCosState.agentsDir, { recursive: true, force: true }); });
-  const fixture = () => ({ id: 'receipt-result', status: 'completed', startedAt: '2026-01-01T00:00:00Z',
-    completedAt: '2026-01-01T00:01:00Z', result: { success: false, executionSuccess: true,
-      cleanupPending: true, deliveryRecoveryOwned: true,
-      taskOutcome: { status: 'incomplete', reason: 'cleanup pending', recovery: { mode: 'cleanup' } } },
-    metadata: { checkoutCapture: { status: 'captured' }, repoStateVerification: { status: 'completed' },
-      cleanupOutcome: { status: 'verified', unresolved: 0, committedIntegrationVerified: true },
-      completionCleanup: { version: 1, status: 'completed', stages: Object.fromEntries(
-        ['sentinel', 'jira', 'notification', 'pipeline', 'creative', 'report', 'worktree'].map(key => [key, { status: 'done' }])) } } });
-
-  it('persists settled delivery in live and archived records without re-emitting completion', async () => {
-    const agent = fixture();
-    agent.metadata.runId = 'receipt-run';
-    const tracking = await import('../agent/agentRunTracking.js');
-    const reconcileRun = vi.spyOn(tracking, 'reconcileAgentRunDelivery').mockResolvedValue(true);
-    mockCosState.state = { agents: { [agent.id]: agent } };
-    const directory = join(mockCosState.agentsDir, agent.completedAt.slice(0, 10), agent.id);
-    await mkdir(directory, { recursive: true });
-    await writeFile(join(directory, 'metadata.json'), JSON.stringify(agent));
-    const completed = vi.fn(); cosEvents.on('agent:completed', completed);
-    try {
-      await recordRepoStateVerification(agent.id, { status: 'completed' });
-      const saved = JSON.parse(await readFile(join(directory, 'metadata.json'), 'utf8'));
-      expect(saved.result).toMatchObject({ success: true, executionSuccess: true, cleanupPending: false,
-        taskOutcome: { status: 'completed' }, deferredDeliveryOutcome: agent.result.taskOutcome });
-      expect(mockCosState.state.agents[agent.id].result).toEqual(saved.result);
-      delete mockCosState.state.agents[agent.id];
-      await recordRepoStateVerification(agent.id, { status: 'completed' });
-      expect(JSON.parse(await readFile(join(directory, 'metadata.json'), 'utf8')).result).toEqual(saved.result);
-      expect(reconcileRun).toHaveBeenCalledWith(expect.objectContaining({ result: expect.objectContaining({ success: true }),
-        metadata: expect.objectContaining({ runId: 'receipt-run' }) }));
-      expect(completed).not.toHaveBeenCalled();
-    } finally { cosEvents.off('agent:completed', completed); reconcileRun.mockRestore(); }
-  });
-
-  it.each(['execution', 'validation', 'unknown-capture', 'pending-stage', 'unresolved-payload', 'unverified-integration', 'original-failure'])(
-    'preserves %s instead of manufacturing success', async kind => {
-      const agent = fixture();
-      if (kind === 'execution') agent.result.executionSuccess = false;
-      if (kind === 'validation') agent.result.validationPassed = false;
-      if (kind === 'unknown-capture') agent.metadata.checkoutCapture = { status: 'pending', unknown: true };
-      if (kind === 'pending-stage') agent.metadata.completionCleanup.stages.worktree.status = 'held';
-      if (kind === 'unresolved-payload') agent.metadata.cleanupOutcome.unresolved = 1;
-      if (kind === 'unverified-integration') agent.metadata.cleanupOutcome.committedIntegrationVerified = false;
-      if (kind === 'original-failure') delete agent.result.cleanupPending;
-      mockCosState.state = { agents: { [agent.id]: agent } };
-      await recordRepoStateVerification(agent.id, { status: 'completed' });
-      expect(mockCosState.state.agents[agent.id].result).toEqual(agent.result);
-    });
-});
 
 describe('cosAgentLifecycle', () => {
   beforeEach(async () => {
@@ -691,7 +639,7 @@ describe('completeAgent idempotence (#3384)', () => {
     expect(emittedCompletions).toEqual([]);
   });
 
-  it.each([{ success: true, pinned: false }, { success: false, pinned: false }, { success: true, pinned: true }, { success: false, pinned: true }])('archives checkout evidence before releasing a delivered or cleanup-pending claim ($success, pinned=$pinned)', async ({ success, pinned }) => {
+  it.each([{ success: true, pinned: false }, { success: false, pinned: false }, { success: true, pinned: true }, { success: false, pinned: true }])('archives checkout evidence before releasing a delivered or failed claim ($success, pinned=$pinned)', async ({ success, pinned }) => {
     const agentId = 'claim-completion';
     const receipt = { version: 1, agentId, branch: 'claim/issue-1' };
     mockCosState.state.agents[agentId] = { id: agentId, status: 'running', startedAt: '2026-01-01T00:00:00Z',
@@ -701,243 +649,14 @@ describe('completeAgent idempotence (#3384)', () => {
       expect(mockCosState.state.agents[agentId].status).toBe('running');
       return [receipt];
     });
-    const result = await completeAgent(agentId, { success, cleanupPending: !success });
+    const result = await completeAgent(agentId, { success });
     expect(result.result.success).toBe(success);
-    expect(result.metadata.repoStateVerification.status).toBe('pending');
     expect(result.metadata.completionCleanup).toMatchObject({ status: 'abandoned', reason: 'completion-context-unavailable' });
     expect(result.metadata.completedCheckouts).toEqual([receipt]);
     const archived = JSON.parse(await readFile(join(mockCosState.agentsDir, result.completedAt.slice(0, 10), agentId, 'metadata.json'), 'utf8'));
     expect(archived.metadata.completedCheckouts).toEqual([receipt]);
     await completeAgent(agentId, { success: true });
     expect(captureCompletedCheckouts).toHaveBeenCalledTimes(1);
-  });
-
-  it('atomically persists removed-task ledger and verification settlement without changing the execution result', async () => {
-    const id = 'removed-task-completion';
-    const startedAt = '2026-01-01T00:00:00Z';
-    const completedAt = '2026-01-01T00:01:00Z';
-    const stages = Object.fromEntries(['sentinel', 'jira', 'notification', 'pipeline', 'creative', 'report']
-      .map(key => [key, { status: 'done' }]));
-    stages.worktree = { status: 'held' };
-    const record = { id, taskId: 'removed-original', status: 'completed', startedAt, completedAt,
-      result: { success: false, executionSuccess: true, cleanupPending: true }, metadata: {
-        instanceId: 'fixture-local', repoStateVerification: { status: 'pending' },
-        completedCheckouts: [{ branch: 'synthetic-owned-checkout', head: 'a'.repeat(40) }],
-        completionCleanup: { version: 1, status: 'pending', stages,
-          replay: { version: 1, kind: 'replay', bytes: 123, sha256: 'b'.repeat(64) } } } };
-    mockCosState.state.agents[id] = record;
-    const directory = join(mockCosState.agentsDir, completedAt.slice(0, 10), id);
-    await mkdir(directory, { recursive: true });
-    await writeFile(join(directory, 'metadata.json'), JSON.stringify(record));
-    const expected = structuredClone(record);
-    recoveryTasks.set(record.taskId, { id: record.taskId, status: 'in_progress' });
-    expect(await settleAbsentTaskCompletion(id, expected)).toBe(false);
-    recoveryTasks.delete(record.taskId);
-    expect(await settleAbsentTaskCompletion(id, { ...expected, metadata: { ...expected.metadata,
-      completedCheckouts: [{ branch: 'different-checkout' }] } })).toBe(false);
-    expect(await settleAbsentTaskCompletion(id, expected)).toBe(true);
-    const persisted = JSON.parse(await readFile(join(directory, 'metadata.json'), 'utf8'));
-    expect(persisted.metadata.completionCleanup).toMatchObject({ status: 'completed', stages: { worktree: { status: 'done' } } });
-    expect(persisted.metadata.completionCleanup).not.toHaveProperty('replay');
-    expect(persisted.metadata.repoStateVerification.status).toBe('completed');
-    expect(persisted.result).toEqual(record.result);
-    expect(recoveryTasks.has(record.taskId)).toBe(false);
-    expect(await settleAbsentTaskCompletion(id, expected)).toBe(false);
-  });
-
-  it.each(['completed-task', 'other-owner', 'handoff-pending', 'own-handoff', 'task-missing', 'refused-cas', 'wrong-path', 'not-cleanup'])(
-    'settles a handed-off cleanup run\'s absent captured checkout only after its task moved on: %s', async scenario => {
-      const id = 'handed-off', startedAt = '2026-01-01T00:00:00Z', completedAt = '2026-01-01T00:01:00Z';
-      const capture = { version: 1, agentId: id, startedAt, capturedAt: completedAt, head: 'a'.repeat(40),
-        repoPath: '/synthetic/repo', branch: 'feature/retired', path: '/synthetic/old-path' };
-      const stages = Object.fromEntries(['sentinel', 'jira', 'notification', 'pipeline', 'creative', 'report'].map(key => [key, { status: 'done' }]));
-      stages.worktree = { status: 'held', reason: 'checkout-changed' };
-      const record = { id, taskId: 'same-task', status: 'completed', startedAt, completedAt,
-        result: { success: false, executionSuccess: true, cleanupPending: scenario !== 'not-cleanup', deliveryRecoveryOwned: true,
-          taskOutcome: { status: 'incomplete', reason: 'retirement pending', recovery: { mode: 'cleanup' } } },
-        metadata: { isWorktree: true, sourceWorkspace: capture.repoPath, workspacePath: capture.path, worktreeBranch: capture.branch,
-          completedCheckouts: [capture], checkoutCapture: { status: 'captured' }, repoStateVerification: { status: 'pending' },
-          cleanupOutcomes: { [JSON.stringify([capture.branch, capture.path])]: { branch: capture.branch, path: capture.path, status: 'blocked' } },
-          completionCleanup: { version: 1, status: 'pending', stages, replay: { version: 1 } } } };
-      mockCosState.state.agents[id] = record;
-      const directory = join(mockCosState.agentsDir, completedAt.slice(0, 10), id);
-      await mkdir(directory, { recursive: true }); await writeFile(join(directory, 'metadata.json'), JSON.stringify(record));
-      const expected = structuredClone(record);
-      if (scenario === 'refused-cas') expected.metadata.changed = true;
-      const proof = { path: scenario === 'wrong-path' ? '/synthetic/other-path' : capture.path, branch: capture.branch };
-      // Only a completed task or another named cleanup owner is final; an unowned
-      // task may still be waiting for this run's own cleanup handoff.
-      const owner = { 'other-owner': 'successor-run', 'own-handoff': id }[scenario];
-      if (scenario !== 'task-missing') recoveryTasks.set(record.taskId, { id: record.taskId,
-        status: ['other-owner', 'handoff-pending', 'own-handoff'].includes(scenario) ? 'in_progress' : 'completed',
-        metadata: owner ? { deliveryRecovery: 'cleanup', deliveryRecoveryAgentId: owner } : {} });
-      const settles = ['completed-task', 'other-owner'].includes(scenario);
-      const completion = vi.fn(); cosEvents.on('agent:completed', completion);
-      try {
-        expect(await recordAbsentCheckoutRetirement(id, expected, proof)).toBe(settles);
-        const saved = JSON.parse(await readFile(join(directory, 'metadata.json'), 'utf8'));
-        if (settles) {
-          expect(saved.result).toEqual(record.result);
-          expect(saved.metadata.completedCheckouts).toEqual([capture]);
-          expect(saved.metadata.checkoutCapture).toEqual({ status: 'captured' });
-          expect(saved.metadata.cleanupOutcome).toMatchObject({ status: 'verified', unresolved: 0, reason: 'already-absent-after-handoff',
-            branch: capture.branch, path: capture.path });
-          expect(saved.metadata.cleanupOutcome).not.toHaveProperty('committedIntegrationVerified');
-          expect(saved.metadata.completionCleanup).toMatchObject({ status: 'completed', stages: { worktree: { status: 'done', verifiedBy: 'current-inventory' } } });
-          expect(saved.metadata.completionCleanup).not.toHaveProperty('replay');
-          expect(saved.metadata.repoStateVerification).toMatchObject({ status: 'completed', reasons: [], physicalRetirementVerified: true });
-          expect(await recordAbsentCheckoutRetirement(id, expected, proof)).toBe(false);
-        } else expect(saved).toEqual(record);
-        expect(completion).not.toHaveBeenCalled();
-      } finally { cosEvents.off('agent:completed', completion); recoveryTasks.delete(record.taskId); }
-    });
-
-  it.each(['owner', 'completed-task', 'unowned-task'])('settles a cleanup-owning capture-pending run\'s absent seed checkout only after its task moved on: %s', async scenario => {
-    const id = 'capture-pending-owner', startedAt = '2026-01-01T00:00:00Z', completedAt = '2026-01-01T00:01:00Z';
-    const stages = Object.fromEntries(['sentinel', 'jira', 'notification', 'pipeline', 'creative', 'report'].map(key => [key, { status: 'done' }]));
-    stages.worktree = { status: 'held', reason: 'checkout-capture-pending' };
-    const record = { id, taskId: 'owned-task', status: 'completed', startedAt, completedAt,
-      result: { success: false, executionSuccess: true, cleanupPending: true, deliveryRecoveryOwned: true },
-      metadata: { completedCheckouts: [], checkoutCapture: { status: 'pending', unknown: true, targets: [] },
-        repoStateVerification: { status: 'pending' }, completionCleanup: { version: 1, status: 'pending', stages, replay: { version: 1 } } } };
-    mockCosState.state.agents[id] = record;
-    const directory = join(mockCosState.agentsDir, completedAt.slice(0, 10), id);
-    await mkdir(directory, { recursive: true }); await writeFile(join(directory, 'metadata.json'), JSON.stringify(record));
-    recoveryTasks.set(record.taskId, { id: record.taskId, status: scenario === 'completed-task' ? 'completed' : 'in_progress',
-      metadata: scenario === 'owner' ? { deliveryRecovery: 'cleanup', deliveryRecoveryAgentId: id } : {} });
-    try {
-      // Only a finished task is final; an unowned one may still await this run's own handoff.
-      const settles = scenario === 'completed-task';
-      expect(await recordAbsentCheckoutRetirement(id, structuredClone(record), { path: '/tree', branch: 'claim/issue-1' })).toBe(settles);
-      const saved = JSON.parse(await readFile(join(directory, 'metadata.json'), 'utf8'));
-      if (!settles) expect(saved).toEqual(record);
-    } finally { recoveryTasks.delete(record.taskId); }
-  });
-
-  it.each(['own-seed', 'inherited', 'legacy'])('settles a %s cleanup observation without inventing a captured head or successful result', async scenario => {
-    const id = 'seeded-retired', startedAt = '2026-01-01T00:00:00Z', completedAt = '2026-01-01T00:01:00Z';
-    const stages = Object.fromEntries(['sentinel', 'jira', 'notification', 'pipeline', 'creative', 'report'].map(key => [key, { status: 'done' }]));
-    stages.worktree = { status: 'held', reason: 'checkout-capture-pending' };
-    const record = { id, taskId: 'failed-investigation', status: 'completed', startedAt, completedAt,
-      result: { success: false, executionSuccess: true, validationPassed: false, taskOutcome: { status: 'blocked' } },
-      metadata: { completedCheckouts: [], checkoutCapture: { status: 'pending', unknown: true, targets: [] },
-        completionCleanup: { version: 1, status: 'pending', stages, replay: { version: 1 } } } };
-    mockCosState.state.agents[id] = record;
-    const directory = join(mockCosState.agentsDir, completedAt.slice(0, 10), id);
-    await mkdir(directory, { recursive: true }); await writeFile(join(directory, 'metadata.json'), JSON.stringify(record));
-    const proof = { path: '/tree', branch: 'claim/issue-1' };
-    const inherited = scenario === 'inherited';
-    if (inherited) {
-      record.metadata.isWorktree = false; record.metadata.resumedFromAgentId = 'original-parent';
-      proof.inheritedFromAgentId = 'original-parent';
-    }
-    const write = recordAbsentCheckoutRetirement;
-    expect(await write(id, { ...record, metadata: { ...record.metadata, changed: true } }, proof)).toBe(false);
-    expect(await write(id, structuredClone(record), proof)).toBe(true);
-    const saved = JSON.parse(await readFile(join(directory, 'metadata.json'), 'utf8'));
-    expect(saved.metadata.checkoutCapture).toMatchObject({ status: 'retired', unknown: true, reason: inherited ? 'inherited-scope-already-retired' : 'retired-from-current-inventory', ...proof });
-    expect(saved.metadata.completedCheckouts).toEqual([]);
-    expect(saved.metadata.completionCleanup).toMatchObject({ status: 'completed', stages: { worktree: { status: 'done', verifiedBy: inherited ? 'inherited-current-inventory' : 'current-inventory' } } });
-    expect(saved.metadata.completionCleanup).not.toHaveProperty('replay');
-    expect(saved.metadata.repoStateVerification).toMatchObject({ status: 'completed', physicalRetirementVerified: true });
-    expect(saved.result).toEqual(record.result);
-    expect(saved.metadata.checkoutCapture).not.toHaveProperty('retiredHead');
-    if (scenario === 'legacy') {
-      const historical = mockCosState.state.agents[id];
-      Object.assign(historical.metadata.checkoutCapture, { checkoutIdentity: 'b'.repeat(64), retiredHead: 'a'.repeat(40), receiptDigest: 'c'.repeat(64) });
-      historical.metadata.completionCleanup.stages.worktree.verifiedBy = 'service-retirement-receipt';
-      await writeFile(join(directory, 'metadata.json'), JSON.stringify(historical));
-    }
-    await recordRepoStateVerification(id, { status: 'pending', checkedAt: '2026-01-01T00:03:00Z', reasons: ['task-unavailable'] });
-    const replayed = JSON.parse(await readFile(join(directory, 'metadata.json'), 'utf8'));
-    expect(replayed.metadata.repoStateVerification).toMatchObject({ status: 'completed', reasons: [], physicalRetirementVerified: true });
-    expect(replayed.result).toEqual(record.result);
-    expect(await write(id, record, proof)).toBe(false);
-  });
-
-  it('keeps replay inputs for an independent pending repository audit even when another completion stage failed', async () => {
-    const id = 'claim-terminal-ledger';
-    const startedAt = '2026-01-01T00:00:00Z';
-    mockCosState.state.agents[id] = { id, status: 'running', startedAt, output: [], metadata: {
-      claimPicksOwnBranch: true, completionCleanup: { version: 1, status: 'pending',
-        context: { task: { id: 'original' }, outputBuffer: 'large legacy output' },
-        replay: { version: 1, kind: 'replay', bytes: 123, sha256: 'a'.repeat(64) }, stages: {} } } };
-    const completed = await completeAgent(id, { success: true });
-    expect(await recordCompletionCleanup(id, startedAt, { status: 'failed', stages: {
-      pipeline: { status: 'failed', retryable: false, reason: 'external-state-unknown' } } })).toBe(true);
-    const archived = JSON.parse(await readFile(join(mockCosState.agentsDir, completed.completedAt.slice(0, 10), id, 'metadata.json'), 'utf8'));
-    expect(archived.metadata.completionCleanup.status).toBe('failed');
-    expect(archived.metadata.completionCleanup).not.toHaveProperty('context');
-    expect(archived.metadata.completionCleanup.replay).toMatchObject({ kind: 'replay' });
-    expect(archived.metadata.repoStateVerification.status).toBe('pending');
-    expect(await recordRepoStateVerification(id, { status: 'completed' })).toBe(true);
-    const settled = JSON.parse(await readFile(join(mockCosState.agentsDir, completed.completedAt.slice(0, 10), id, 'metadata.json'), 'utf8'));
-    expect(settled.metadata.completionCleanup).not.toHaveProperty('replay');
-  });
-
-  it.each(['cleanup hold', 'successful audit'])('keeps completion replay available until the pending %s settles', async mode => {
-    const id = 'claim-cleanup-replay';
-    const startedAt = '2026-01-01T00:00:00Z';
-    const replay = { version: 1, kind: 'replay', bytes: 123, sha256: 'a'.repeat(64) };
-    mockCosState.state.agents[id] = { id, status: 'completed', startedAt, completedAt: '2026-01-01T00:01:00Z',
-      result: mode === 'cleanup hold' ? { success: false, cleanupPending: true } : { success: true },
-      metadata: { repoStateVerification: { status: 'pending' }, completionCleanup: { status: 'pending', replay, stages: {} } } };
-    expect(await recordCompletionCleanup(id, startedAt, { status: 'completed' })).toBe(true);
-    expect(mockCosState.state.agents[id].metadata.completionCleanup.replay).toEqual(replay);
-    if (mode === 'cleanup hold') {
-      mockCosState.state.agents[id].result.cleanupPending = false;
-      expect(await recordCompletionCleanup(id, startedAt, { status: 'completed' })).toBe(true);
-    } else expect(await recordRepoStateVerification(id, { status: 'completed' })).toBe(true);
-    expect(mockCosState.state.agents[id].metadata.completionCleanup).not.toHaveProperty('replay');
-  });
-
-  it.each(['done', 'held'])('settles a verified taskless audit with a %s worktree stage without changing the run result', async worktree => {
-    const id = 'successful-taskless-audit', startedAt = '2026-01-01T00:00:00Z';
-    const stages = Object.fromEntries(['sentinel', 'jira', 'notification', 'pipeline', 'creative', 'report', 'worktree']
-      .map(key => [key, { status: 'done' }]));
-    stages.worktree.status = worktree;
-    const record = { id, taskId: 'removed-task', status: 'completed', startedAt, completedAt: '2026-01-01T00:01:00Z',
-      result: { success: true, executionSuccess: true }, metadata: { instanceId: 'fixture-local',
-        repoStateVerification: { status: 'pending' }, completionCleanup: { version: 1, status: worktree === 'held' ? 'pending' : 'completed', stages,
-          replay: { version: 1, kind: 'replay', bytes: 123, sha256: 'b'.repeat(64) } } } };
-    mockCosState.state.agents[id] = record;
-    expect(await settleAbsentTaskCompletion(id, structuredClone(record))).toBe(true);
-    const saved = mockCosState.state.agents[id];
-    expect(saved.result).toEqual(record.result);
-    expect(saved.metadata.repoStateVerification.status).toBe('completed');
-    expect(saved.metadata.completionCleanup).not.toHaveProperty('replay');
-  });
-
-  it('changes archived audit dispositions together and retains replay for event recovery', async () => {
-    const id = 'dormant-completion-audit';
-    const replay = { version: 1, kind: 'replay', bytes: 123, sha256: 'b'.repeat(64) };
-    mockCosState.state.agents[id] = { id, status: 'running', startedAt: '2026-01-01T00:00:00Z', output: [], metadata: {
-      claimPicksOwnBranch: true, completionCleanup: { version: 1, status: 'pending', replay, stages: {} },
-    } };
-    const completed = await completeAgent(id, { success: false });
-    const file = join(mockCosState.agentsDir, completed.completedAt.slice(0, 10), id, 'metadata.json');
-    const original = JSON.parse(await readFile(file, 'utf8'));
-    const reasons = ['remote-branch-present'];
-    await recordRepoStateVerification(id, { status: 'pending', reasons });
-    const patch = { cleanup: { status: 'unresolved', unchangedDailyAttempts: 14 }, verification: { status: 'unresolved' } };
-    expect(await recordCompletionAuditState(original, patch)).toBe(false);
-    const pending = JSON.parse(await readFile(file, 'utf8'));
-    expect(await recordCompletionAuditState(pending, patch)).toBe(true);
-    const saved = JSON.parse(await readFile(file, 'utf8'));
-    expect(saved.metadata.completionCleanup).toMatchObject({ status: 'unresolved', unchangedDailyAttempts: 14, replay });
-    expect(saved.metadata.repoStateVerification).toMatchObject({ status: 'unresolved', reasons });
-    expect(saved.result).toEqual(original.result);
-  });
-
-  it('does not settle a successful taskless audit whose worktree stage is held', async () => {
-    const id = 'successful-held-taskless', startedAt = '2026-01-01T00:00:00Z';
-    const record = { id, taskId: 'removed-task', status: 'completed', startedAt, completedAt: '2026-01-01T00:01:00Z',
-      result: { success: true, executionSuccess: true }, metadata: { instanceId: 'fixture-local',
-        completionCleanup: { version: 1, status: 'pending', stages: { worktree: { status: 'held' } },
-          replay: { version: 1, kind: 'replay', bytes: 123, sha256: 'b'.repeat(64) } } } };
-    mockCosState.state.agents[id] = record;
-    expect(await settleAbsentTaskCompletion(id, structuredClone(record))).toBe(false);
-    expect(mockCosState.state.agents[id]).toEqual(record);
   });
 
   it('records transient capture failure as a durable unknown obligation without rerunning finalization', async () => {
@@ -967,7 +686,6 @@ describe('completeAgent idempotence (#3384)', () => {
     });
     const failed = await completeAgent(id, { success: false, executionSuccess: false, orphaned: true });
     expect(failed.result).toMatchObject({ success: false, executionSuccess: false, orphaned: true });
-    expect(failed.result.cleanupPending).not.toBe(true);
     expect(failed.metadata).toMatchObject({ completedCheckouts: [evidence], checkoutCapture: { status: 'captured' } });
     const persisted = JSON.parse(await readFile(join(mockCosState.agentsDir, failed.completedAt.slice(0, 10), id, 'metadata.json'), 'utf8'));
     expect(persisted.result).toEqual(failed.result);
@@ -1181,7 +899,7 @@ describe('completeAgent idempotence (#3384)', () => {
 
     // A completion sweep between failure and retry must not create a bucket
     // that makes archiveCompletedAgent skip the original transcript move.
-    await recordRepoStateVerification(agentId, { status: 'pending', reasons: ['retry'] });
+    await recordCleanupOutcome(agentId, { status: 'blocked', reason: 'retry' });
     expect(existsSync(archiveDir)).toBe(false);
     expect(await readFile(join(flatDir, 'output.txt'), 'utf8')).toBe('the run that finished\n');
 

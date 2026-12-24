@@ -11,6 +11,7 @@ import { existsSync } from 'fs';
 import { join, } from 'path';
 import { atomicWrite } from '../fileCore.js';
 import { isEmbeddingModel } from '../localModelHeuristics.js';
+import { providerListsModel } from '../modelPinMembership.js';
 import { clampToRuntimeContextWindow, withModelNumCtx } from './internal/ollamaBacked.js';
 import { extractBakedModel } from './internal/bakedModel.js';
 
@@ -28,7 +29,7 @@ import { extractBakedModel } from './internal/bakedModel.js';
  * one retry the cascade has left into a request against a model that isn't
  * there.
  *
- * So: keep the pin only when the fallback provider actually lists it. Dropping
+ * So: keep the pin only when the fallback provider lists it, or names it as its own default or tier. Dropping
  * it to `null` means "let the fallback resolve its own default", which is the
  * same thing an unpinned fallback already does — strictly better than a model
  * id known to be absent.
@@ -45,7 +46,7 @@ export function usableFallbackModel(provider, pinnedModel) {
   if (!pinnedModel) return null;
   const models = provider?.models;
   if (!Array.isArray(models) || models.length === 0) return pinnedModel;
-  if (models.includes(pinnedModel)) return pinnedModel;
+  if (providerListsModel(provider, pinnedModel)) return pinnedModel;
   console.log(`⚠️ Fallback ${provider?.id || 'provider'} no longer lists pinned model ${pinnedModel} — using its own default instead`);
   return null;
 }
@@ -557,7 +558,8 @@ export function createProviderStatusService(config = {}) {
           capabilityRejections.push({ provider: provider.name || provider.id, reason });
           return null;
         }
-        return { provider, source, model };
+        // `droppedModel` lets the caller say on the run that the configured pin did not run.
+        return { provider, source, model, ...(pinnedModel && !model ? { droppedModel: pinnedModel } : {}) };
       };
 
       if (taskFallbackId && taskFallbackId !== primaryProviderId) {

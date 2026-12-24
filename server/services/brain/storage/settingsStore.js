@@ -14,7 +14,6 @@ const CACHE_TTL_MS = 2000;
 // meta.json is one shared settings document, so serialize the complete
 // read/merge/write cycle rather than only its final atomic write.
 const queueWrite = createFileWriteQueue();
-export const withLiveSettingsRestore = queueWrite;
 
 // Default settings
 const DEFAULT_META = {

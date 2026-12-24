@@ -77,6 +77,11 @@ export const BUDGETED_COST_CLASSES = new Set([COST_LLM, COST_RENDER]);
 // `failed` is terminal but not success (dependents never run), so it is excluded.
 export const PLAN_STEP_TERMINAL_SUCCESS = Object.freeze(new Set(['done', 'skipped']));
 
+// Render attempts after the first before a scene is given up on. Mirrors the "max 3"
+// in the cd-evaluate template: the server-side vision evaluator, the evaluate agent and
+// the render-failure path all count the same `scene.retryCount`.
+export const CD_MAX_SCENE_RETRIES = 3;
+
 // After a plan step fails the planner may revise the remaining steps at most this
 // many times before the project pauses for human review (convergence-pause contract).
 export const MAX_REPLAN_ROUNDS = 2;

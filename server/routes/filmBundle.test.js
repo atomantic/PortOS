@@ -150,13 +150,14 @@ it('exports draft versions, linked Catalog metadata, soundtrack and exact refere
   const lines = [{ shotId: 's1', speaker: 'ADA', text: 'Hello.', startSec: 0.5, durationSec: 1.25 }];
   const next = await snapshotDraft(work.id, { label: 'Revision' });
   await saveDraftBody(work.id, 'INT. ROOM\n[[SHOT s1 3s]]\n[[TAKE shot.png]]\nSecond draft.');
-  await saveDraftSoundtrack(work.id, next.activeDraftVersionId, { baseRevision: null, tracks: [{ role: 'score', filename: 'score.wav', label: 'Score', offsetSec: 0, gain: 1, muted: false, takes: [{ filename: 'other-score.wav', label: 'Other score', origin: 'file' }] },
+  await saveDraftSoundtrack(work.id, next.activeDraftVersionId, { baseRevision: null, tracks: [{ role: 'score', filename: 'score.wav', label: 'Score', offsetSec: 0, gain: 1, muted: false,
+    followShots: { pieces: [{ shotId: 's1', inSec: 4, durationSec: 3, clipStartSec: 0, take: 'shot.png' }] }, takes: [{ filename: 'other-score.wav', label: 'Other score', origin: 'file' }] },
     { role: 'dialogue', filename: 'dialogue.wav', label: 'Voice lines', offsetSec: 0, gain: 1, muted: true, source: 'abc123', lines }], voices: { ADA: 'piper:example' } });
   const server = await startLoopbackServer(app);
   const url = `http://127.0.0.1:${server.address().port}/api/writers-room/works/${work.id}/film-bundle`;
   try {
     const finishingResponse = await fetch(`http://127.0.0.1:${server.address().port}/api/writers-room/works/${work.id}/versions/${next.activeDraftVersionId}/finishing`, {
-      method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ baseRevision: null, filmLook: null, frame: { aspect: '2.39:1', height: 720 }, shots: { s1: { transitionIn: 'camera-flash' } } }),
+      method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ baseRevision: null, filmLook: null, frame: { aspect: '2.39:1', height: 720 }, shots: { s1: { transitionIn: 'camera-flash', clipVolume: 3 } } }),
     });
     expect(finishingResponse.status).toBe(200);
     const finishing = await finishingResponse.json();
@@ -236,6 +237,9 @@ it('exports draft versions, linked Catalog metadata, soundtrack and exact refere
     expect(restoredPreviz.shots.s1).toEqual({ ...previz.shots.s1, set: { kind: 'catalog', ingredientId: 'cat-chr-canonical' } });
     const rendered = reopened.filmBundle.media.find(asset => asset.filename === 'shot.png');
     expect(reopened.activeDraftBody).toContain(`[[TAKE ${rendered.localFilename}]]`);
+    // The followed piece names its take by the file it became, so its clip start still belongs to that take.
+    expect(reopened.drafts.find(draft => draft.id === reopened.activeDraftVersionId).soundtrack.tracks.find(track => track.role === 'score').followShots)
+      .toEqual({ pieces: [{ shotId: 's1', inSec: 4, durationSec: 3, clipStartSec: 0, take: rendered.localFilename }] });
     const displayed = await fetch(`http://127.0.0.1:${server.address().port}/data/images/${rendered.localFilename}`);
     expect(displayed.status).toBe(200);
     expect(Buffer.from(await displayed.arrayBuffer())).toEqual(image);

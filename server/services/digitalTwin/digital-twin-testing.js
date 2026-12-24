@@ -46,7 +46,7 @@ export async function runTests(providerId, model, testIds = null, personaId = nu
   // When a persona is selected the embodied context is flavored with that
   // persona's instructions, so the suite measures how the twin behaves *as*
   // that persona (P7 "per-persona testing"); with none it tests the base twin.
-  const { content: soulContext, documentsUsed } = await getDigitalTwinContextWithDocs({ includePrivacyContext: false, ...(personaId ? { personaId } : {}) });
+  const { content: soulContext } = await getDigitalTwinContextWithDocs({ includePrivacyContext: false, ...(personaId ? { personaId } : {}) });
 
   const provider = await requireEnabledProvider(providerId);
 
@@ -92,7 +92,6 @@ export async function runTests(providerId, model, testIds = null, personaId = nu
 
   return {
     ...historyEntry,
-    documentsUsed,
     results
   };
 }

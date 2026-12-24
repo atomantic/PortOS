@@ -275,6 +275,7 @@ async function attachDetachedHead(sourceWorkspace, worktreePath, branch, pinnedH
  * @param {string} options.resumeBranch - Exact preserved local branch from a retry, including pre-namespace fork branches
  * @param {{remoteUrl: string, ownerLogin: string}} options.forkHead - Where `existingBranch` lives for a fork PR; checked out as fork/<owner>/<branch>.
  * @param {string} options.expectedHeadSha - Attach only at the reviewed remote tip; existing local work is never reset.
+ * @param {string} options.trustedForkHeadSha - Pins only the checkout that first creates the fork's local branch. A later run resumes that branch, which holds the agent's own commits.
  * @param {string} options.planId - PLAN.md item slug ID — when provided, spliced into the branch name as `cos/<taskId>/<planId>/<agentId>` so other agents can detect this item is in flight by scanning branches/PRs
  * @param {boolean} options.linkDependencies - Link source dependencies unless explicitly false
  * @returns {{ worktreePath: string, branchName: string, baseBranch: string|null, existingBranch?: boolean }} paths for the new worktree
@@ -317,14 +318,14 @@ async function createWorktreeUnlocked(agentId, sourceWorkspace, taskId, options 
   // the remote (e.g. the PR branch from the previous agent in a review loop).
   if (options.existingBranch) {
     const remoteBranch = options.existingBranch;
-    const pinnedHead = options.expectedHeadSha === undefined ? null : requirePinnedHeadSha(options.expectedHeadSha);
+    const reviewedHead = options.expectedHeadSha === undefined ? null : requirePinnedHeadSha(options.expectedHeadSha);
     const forkHead = normalizeForkHead(options.forkHead);
     if (options.forkHead && !forkHead) throw new Error('Invalid fork head coordinates');
     const checkedOut = forkHead || options.resumeBranch
       ? { held: false, isDefault: false }
       : await holdsCheckedOutBranch(sourceWorkspace, remoteBranch, options.baseBranch);
     if (checkedOut.held) {
-      const headSha = await attachDetachedHead(sourceWorkspace, worktreePath, remoteBranch, pinnedHead, fetchSucceeded);
+      const headSha = await attachDetachedHead(sourceWorkspace, worktreePath, remoteBranch, reviewedHead, fetchSucceeded);
       if (options.linkDependencies === false) {
         await unlinkWorktreeDependencies(sourceWorkspace, worktreePath);
       } else {
@@ -339,6 +340,8 @@ async function createWorktreeUnlocked(agentId, sourceWorkspace, taskId, options 
     const branchName = options.resumeBranch || forkLocalBranch(remoteBranch, forkHead);
     const localExists = (await execGit(['branch', '--list', branchName], sourceWorkspace, { ignoreExitCode: true })).stdout.trim();
     if (options.resumeBranch && !localExists) throw new Error(`Cannot resume missing local branch ${branchName}`);
+    const pinnedHead = reviewedHead
+      ?? (forkHead && !localExists && options.trustedForkHeadSha !== undefined ? requirePinnedHeadSha(options.trustedForkHeadSha) : null);
     // A pin must be verified against the fork itself, never origin's same-named branch.
     const forkRemote = forkHead ? await (pinnedHead ? pointForkRemote(sourceWorkspace, forkHead, remoteBranch)
       : ensureForkRemote(sourceWorkspace, forkHead, remoteBranch, { requireRef: !localExists })) : null;

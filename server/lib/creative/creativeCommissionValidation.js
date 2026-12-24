@@ -134,8 +134,8 @@ export const creativeCommissionBriefSchema = z.object({
   category: z.string().trim().max(COMMISSION_BRIEF_TAG_MAX).nullable().optional(),
   styleSpec: z.string().max(COMMISSION_STYLE_SPEC_MAX).default(''),
   constraints: commissionConstraintsSchema.default({}),
-  // Catalog ingredient ids to seed future generations from (Phase 3+ folds these
-  // into the CD cast). Accepted now so the record shape is forward-stable.
+  // Catalog ingredient ids each run builds from: the planner gets their names and
+  // summaries (the first COMMISSION_SEED_REFS_USED; scheduler.js).
   seedRefs: z.array(z.string().trim().max(64)).max(50).default([]),
   musicTaste: creativeCommissionMusicTasteSchema.nullable().optional(),
 });
@@ -325,11 +325,12 @@ export const creativeCommissionBriefUpdateSchema = z.object({
 // note is the steering signal ("less horror, more Magritte") folded into the
 // next run's prompt.
 export const COMMISSION_FEEDBACK_NOTE_MAX = 1000;
+export const commissionFeedbackTagsSchema = z.array(z.string().trim().min(1).max(40)).max(20);
 export const commissionFeedbackSchema = z.object({
   runId: z.string().trim().min(1).max(120),
   rating: z.union([z.enum(['up', 'down']), z.number().int().min(-5).max(5)]),
   note: z.string().trim().max(COMMISSION_FEEDBACK_NOTE_MAX).default(''),
-  tags: z.array(z.string().trim().min(1).max(40)).max(20).default([]),
+  tags: commissionFeedbackTagsSchema.default([]),
 }).superRefine((val, ctx) => {
   if (typeof val.rating === 'number' && val.rating === 0) {
     ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['rating'], message: 'rating must be non-zero (up/down)' });

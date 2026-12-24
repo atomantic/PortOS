@@ -56,9 +56,8 @@ def _import_pipeline(runtime_dir):
         return AudioLDM2Pipeline
     except ImportError as exc:
         raise ImportError(
-            "Could not import AudioLDM2Pipeline from diffusers. Run "
-            "`INSTALL_AUDIOLDM2=1 bash scripts/setup-image-video.sh` to build "
-            f"the venv (torch + diffusers + transformers; looked in: {runtime_dir})."
+            "Could not import AudioLDM2Pipeline from diffusers. Open Music → Generate → Render, "
+            f"pick AudioLDM2 and use Install runtime (looked in: {runtime_dir})."
         ) from exc
 
 

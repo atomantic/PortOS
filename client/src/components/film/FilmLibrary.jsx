@@ -1,8 +1,10 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useLocation } from '../../lib/router/index.js';
-import { ArrowRight, ArrowUpRight, BookOpen, ChevronRight, Clapperboard, Clock3, Film, PencilLine } from '../icons';
+import { ArrowRight, ArrowUpRight, BookOpen, Clapperboard, Clock3, ExternalLink, Film, PencilLine } from '../icons';
 import InfiniteScrollFooter from '../ui/InfiniteScrollFooter';
-import SearchField from '../ui/SearchField';
+import LibraryToolbar, { LIBRARY_SELECT_CLASS } from '../ui/LibraryToolbar.jsx';
+import ProjectCard from '../ui/ProjectCard.jsx';
+import useSortParam from '../../hooks/useSortParam.js';
 import { FilmWatchLink } from './FilmReleaseLink.jsx';
 import MediaImage from '../MediaImage.jsx';
 import { KIND_LABELS, STATUS_LABELS } from '../writers-room/labels.js';
@@ -13,6 +15,7 @@ import { useSocketResource } from '../../hooks/useSocketResource';
 import { getWritersRoomWork } from '../../services/apiWritersRoom';
 import { filmDefaultTake, filmScript, filmShotStatus } from '../../lib/filmScript.js';
 import { formatDateShort, formatDurationSec, plural, formatCount } from '../../lib/formatters';
+import { isHttpUrl } from '../../lib/urlNormalize.js';
 import { safeReadJsonStorage } from '../../lib/safeStorage.js';
 import { FILM_COVERAGE_SEGMENTS, filmLibrarySummary } from '../../lib/filmLibrarySummary.js';
 import { threadForProject } from '../../lib/creativeProjectPhase.js';
@@ -30,6 +33,7 @@ const STATUS_FILTERS = {
   all: { label: 'All statuses', status: undefined },
 };
 const ALL_KINDS = 'all';
+const FILM_SORTS = [['recent', 'Last updated'], ['title', 'Title A–Z']];
 // Router state a film link carries so the film's "All drafts" link returns to this library view.
 const libraryState = search => ({ filmLibrary: search });
 const filmPath = work => `/film/${encodeURIComponent(work.id)}`;
@@ -103,38 +107,49 @@ function FeaturedFilm({ work, resume, search }) {
   </section>;
 }
 
-function ProjectRow({ work, search, thread }) {
+function FilmCard({ work, search, thread }) {
   const path = filmPath(work);
   const Icon = work.kind === 'screenplay' ? Film : BookOpen;
   const film = filmLibrarySummary(work.film);
-  return <li className="film-project">
-    <Link className="film-project-name" state={libraryState(search)} to={path}>
-      <span className="film-project-icon">{film?.poster
-        ? <MediaImage thumbnail alt="" src={film.poster} loading="lazy" className="h-full w-full rounded-[inherit] object-cover" />
-        : <Icon size={20} />}</span>
-      <span className="min-w-0"><strong className="block break-words font-semibold">{work.title}</strong>
-        <span className="text-xs text-port-text-muted">{KIND_LABELS[work.kind]} · {plural(work.wordCount, 'word')}
-          {film && <> · <span className="tabular-nums">{formatDurationSec(film.runtimeSec)}</span></>}</span>
-        {work.scriptMatch && <span className="mt-0.5 block break-words text-xs italic text-port-text-muted" data-testid="film-row-script-match">{work.scriptMatch}</span>}
-        {film && <span className="mt-1 block max-w-xs">
-          <span className="flex h-1 gap-px overflow-hidden rounded bg-port-border" aria-hidden="true" data-testid="film-row-coverage">
-            {FILM_COVERAGE_SEGMENTS.map(({ id }) => film.byStatus[id] > 0 && <span key={id} data-status={id} style={{ flex: film.byStatus[id] }}
-              className={id === 'none' ? '' : id.endsWith('approved') ? 'bg-port-success' : 'bg-port-accent'} />)}
-          </span>
-          <span className="text-xs text-port-text-muted">{film.text}</span>
-        </span>}
-        {thread && <ThreadNextStepLine thread={thread} link={false} className="mt-1" />}
-      </span>
-    </Link>
-    <span className="flex min-w-0 flex-col items-start gap-1">
-      <span className="film-status" data-status={work.status}>{STATUS_LABELS[work.status] || 'Unspecified'}</span>
-      <FilmWatchLink url={work.releaseUrl} />
-    </span>
-    <span className="film-versions">{plural(work.draftCount, 'version')}</span>
-    <span className="film-date">{formatDateShort(work.updatedAt)}</span>
-    <Link className="film-btn" aria-label={`Edit script for ${work.title}`} state={libraryState(search)} to={path + '/script'}><PencilLine size={15} /> Script</Link>
-    <Link className="film-row-open" state={libraryState(search)} to={path} aria-label={`Open editor for ${work.title}`}><ChevronRight size={17} /></Link>
-  </li>;
+  const state = libraryState(search);
+  // Shot coverage leads; a work without shots reads as its kind and length.
+  const meta = [
+    film?.text,
+    film && formatDurationSec(film.runtimeSec),
+    KIND_LABELS[work.kind],
+    plural(work.wordCount, 'word'),
+    formatDateShort(work.updatedAt),
+    plural(work.draftCount, 'version'),
+  ].filter(Boolean).join(' · ');
+  return (
+    <ProjectCard
+      to={path}
+      linkProps={{ state }}
+      title={work.title}
+      cover={film?.poster
+        ? <MediaImage thumbnail alt="" src={film.poster} loading="lazy" />
+        : <Icon size={40} className="text-gray-400" aria-hidden="true" />}
+      strip={film ? (
+        <span className="flex h-1 gap-px overflow-hidden bg-port-border" aria-hidden="true" data-testid="film-card-coverage">
+          {FILM_COVERAGE_SEGMENTS.map(({ id }) => film.byStatus[id] > 0 && <span key={id} data-status={id} style={{ flex: film.byStatus[id] }}
+            className={id === 'none' ? '' : id.endsWith('approved') ? 'bg-port-success' : 'bg-port-accent'} />)}
+        </span>
+      ) : null}
+      meta={meta}
+      pill={<span className="film-status px-2 py-0.5" data-status={work.status}>{STATUS_LABELS[work.status] || 'Unspecified'}</span>}
+      menu={[
+        { id: 'script', label: 'Edit script', icon: PencilLine, to: path + '/script', state },
+        isHttpUrl(work.releaseUrl) && { id: 'watch', label: 'Watch', icon: ExternalLink, href: work.releaseUrl, external: true },
+      ].filter(Boolean)}
+    >
+      {work.scriptMatch || thread ? (
+        <>
+          {work.scriptMatch && <p className="break-words italic text-port-text-muted" data-testid="film-card-script-match">{work.scriptMatch}</p>}
+          {thread && <ThreadNextStepLine thread={thread} link={false} />}
+        </>
+      ) : null}
+    </ProjectCard>
+  );
 }
 
 export default function FilmLibrary() {
@@ -143,7 +158,7 @@ export default function FilmLibrary() {
   const q = params.get('q') || '';
   const requestedKind = params.get('kind');
   const kind = requestedKind === ALL_KINDS ? '' : Object.hasOwn(KIND_LABELS, requestedKind) ? requestedKind : 'screenplay';
-  const sort = params.get('sort') === 'title' ? 'title' : 'recent';
+  const [sort, setSort] = useSortParam(FILM_SORTS);
   const statusKey = Object.hasOwn(STATUS_FILTERS, params.get('status')) ? params.get('status') : 'in-progress';
   const [term, setTerm] = useState(q);
   const [schedule, cancel] = useCancelableDebounce();
@@ -158,28 +173,21 @@ export default function FilmLibrary() {
   const feature = initial && (library.items.find(item => item.id === last?.work) || library.items[0]);
   return <div className="film-library mx-auto max-w-7xl">
     {feature && <FeaturedFilm key={feature.id} work={feature} resume={last?.work === feature.id ? last : null} search={search} />}
-    <div className="flex flex-wrap items-center gap-2">
-      <h2 className="mr-auto flex items-center gap-2 text-lg font-semibold">Projects {library.total != null && <span className="film-count">{formatCount(library.total)}</span>}</h2>
-      <div className="min-w-40 flex-1 sm:w-64 sm:flex-none">
-        <SearchField label="Search projects" placeholder="Search titles and scripts" value={term} onChange={value => {
-          if (value) changeTerm(value);
-          else { cancel(); setTerm(''); updateParams({ q: null }, { replace: true }); }
-        }} />
-      </div>
-      <select className="film-field" aria-label="Project type" value={kind || ALL_KINDS} onChange={e => updateParams({ kind: e.target.value === 'screenplay' ? null : e.target.value })}>
+    <LibraryToolbar searchLabel="Search projects" placeholder="Search titles and scripts" query={term} onQueryChange={value => {
+      if (value) changeTerm(value);
+      else { cancel(); setTerm(''); updateParams({ q: null }, { replace: true }); }
+    }} sorts={FILM_SORTS} sort={sort} onSortChange={setSort}>
+      <select className={LIBRARY_SELECT_CLASS} aria-label="Project type" value={kind || ALL_KINDS} onChange={e => updateParams({ kind: e.target.value === 'screenplay' ? null : e.target.value })}>
         <option value="screenplay">Screenplays</option><option value={ALL_KINDS}>All writing</option>
         {Object.entries(KIND_LABELS).filter(([key]) => key !== 'screenplay').map(([key, label]) => <option key={key} value={key}>{label}</option>)}
       </select>
-      <select className="film-field" aria-label="Project status" value={statusKey} onChange={e => updateParams({ status: e.target.value === 'in-progress' ? null : e.target.value })}>
+      <select className={LIBRARY_SELECT_CLASS} aria-label="Project status" value={statusKey} onChange={e => updateParams({ status: e.target.value === 'in-progress' ? null : e.target.value })}>
         {Object.entries(STATUS_FILTERS).map(([key, item]) => <option key={key} value={key}>{item.label}</option>)}
       </select>
-      <select className="film-field" aria-label="Sort projects" value={sort} onChange={e => updateParams({ sort: e.target.value === 'recent' ? null : e.target.value })}>
-        <option value="recent">Last updated</option><option value="title">Title A–Z</option>
-      </select>
-    </div>
-    {library.items.length > 0 && <ul className="film-panel overflow-hidden" aria-label="Film projects">
-      <li className="film-project film-columns film-eyebrow" aria-hidden="true"><span>Title</span><span>Status</span><span>Drafts</span><span>Updated</span></li>
-      {library.items.map(work => <ProjectRow key={work.id} work={work} search={search} thread={threadForProject(threadIndex, 'film', work)} />)}
+    </LibraryToolbar>
+    <h2 className="flex items-center gap-2 text-lg font-semibold">Projects {library.total != null && <span className="film-count">{formatCount(library.total)}</span>}</h2>
+    {library.items.length > 0 && <ul className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3" aria-label="Film projects">
+      {library.items.map(work => <li key={work.id} className="min-w-0"><FilmCard work={work} search={search} thread={threadForProject(threadIndex, 'film', work)} /></li>)}
     </ul>}
     {empty && <div className="film-panel py-10 text-center">
       <Clapperboard className="mx-auto mb-3 text-port-text-muted" size={32} />

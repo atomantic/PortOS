@@ -12,14 +12,6 @@ export const isCleanupOnlyRecovery = task => isRepositoryCleanup(task) && !task.
 // A pre-existing delivery repair that also persisted a target keeps its cleanup bookkeeping.
 const hasCleanupScope = task => isCleanupOnlyRecovery(task) || (isRepositoryCleanup(task) && !!task.metadata?.retirementReview);
 
-/** The one metadata shape the divergence producer persists. Completion reads
- * `retirementReview` back, so a retirement-only recovery must carry its target. */
-export function repositoryCleanupRecoveryMetadata({ parentAgentId, parentTaskId = null, attempt, observation, mergeTarget = null, target = null }) {
-  return { recoveryOrigin: { parentAgentId, parentTaskId, subsystem: 'repository-cleanup', attempt, observation, noProgress: false },
-    ...(mergeTarget ? { recoveryMergeTarget: mergeTarget } : {}),
-    ...(target ? { retirementReview: target } : {}) };
-}
-
 /** Observe local cleanup, not delivery or who removed it. The retirement service
  * owns authorization before deletion; completion needs no historical receipt. */
 export async function observeCleanupTarget(repoPath, release) {

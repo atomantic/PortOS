@@ -335,7 +335,7 @@ export async function focusedLocalPlan(plan, trackedFiles, changedFiles, readTex
   const resourceTests = new Set([...BROWSER_SUITES, ...resolveDbTestFiles(tests)]);
   const isUnitTest = path => !resourceTests.has(path) && !/(?:\.(?:db|browser|live)\.test\.|\/db\.test\.)/.test(path);
   const unitTests = new Set(tests.filter(isUnitTest));
-  // Keep the Python planner's exact matches in the local run too. Resource
+  // Keep the planner's exact name matches in the local run too. Resource
   // suites remain the responsibility of the stage that owns them.
   const focused = new Set(contracts.filter(isUnitTest));
   const changedSources = [];

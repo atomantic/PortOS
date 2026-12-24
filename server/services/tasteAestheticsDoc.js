@@ -16,7 +16,7 @@ const AESTHETICS_DOC = 'AESTHETICS.md';
 
 // Peer sync replaces a document body whose peer stamp is strictly newer, so every
 // AESTHETICS.md write must stamp its meta entry in the same meta-locked section.
-// Callers hold the backup lease outside the taste queue, matching live restore
+// Callers hold the backup lease outside the taste queue
 // (lock order: backup lease → taste queue → meta lock; sync takes the taste
 // queue outside the meta lock).
 //

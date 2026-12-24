@@ -102,8 +102,9 @@ export default function PostTab({ tab = 'launcher', subtab, mode }) {
   const [stats, setStats] = useState(null);
   const [statsWeek, setStatsWeek] = useState(null);
   const session = usePostSession();
-  // The page on screen, null once POST is left. A slow start or save compares it with the
-  // page it began on, so its answer never pulls back someone who has moved on.
+  // The page on screen, null once POST is left. A slow start, save, or routine
+  // continuation compares it with the page it began on, so its answer never
+  // pulls back someone who has moved on.
   const hereRef = useRef(null);
   useEffect(() => {
     hereRef.current = location.pathname;
@@ -116,6 +117,13 @@ export default function PostTab({ tab = 'launcher', subtab, mode }) {
   const [memoryItem, setMemoryItem] = useState(null);
 
   useEffect(() => { loadData(); }, []);
+
+  // Background saves persist while the user stays on the results screen;
+  // refresh launcher stats/history immediately so leaving without clicking
+  // Done still reflects the completed session.
+  useEffect(() => {
+    if (session.state === 'saved') loadData();
+  }, [session.state]);
 
   // A live/restored run is the source of truth for /post/session/run; if we land
   // there with nothing to run (direct nav, or after reset), bounce to launcher.
@@ -181,7 +189,7 @@ export default function PostTab({ tab = 'launcher', subtab, mode }) {
   async function startRun(options) {
     const started = await session.startSession(options);
     if (hereRef.current === location.pathname) return { started };
-    if (hereRef.current) session.reset();
+    if (hereRef.current && started) session.reset();
     return { left: true };
   }
 
@@ -224,8 +232,15 @@ export default function PostTab({ tab = 'launcher', subtab, mode }) {
   }
 
   // Find and route to the next unpracticed item in the daily routine.
-  async function continueDailyRoutine() {
+  async function continueDailyRoutine(options) {
+    const beforeNavigate = typeof options?.beforeNavigate === 'function' ? options.beforeNavigate : null;
+    const origin = location.pathname;
     const result = await getPostRecommendations(1).catch(() => null);
+    if (hereRef.current !== origin) {
+      if (hereRef.current) beforeNavigate?.();
+      return;
+    }
+    beforeNavigate?.();
     const recommendation = result?.recommendations?.[0];
     // The server sinks anything already practiced today to the bottom, so a top
     // rec still flagged means nothing NEW is left in the rotation — end at the
@@ -237,7 +252,7 @@ export default function PostTab({ tab = 'launcher', subtab, mode }) {
     }
     const target = deepLinkPath(recommendation.deepLink);
     if (target && target !== '/post/launcher') {
-      if (target === location.pathname) restartInPlace();
+      if (target === origin) restartInPlace();
       else navigate(recommendation.deepLink);
       return;
     }
@@ -249,17 +264,40 @@ export default function PostTab({ tab = 'launcher', subtab, mode }) {
   // scored-session detail endpoint deliberately excludes them, so they return
   // to the launcher instead of navigating to a guaranteed not-found route.
   async function handleSaved(savedSession, { continueDaily = false } = {}) {
+    const savedGeneration = session.runGeneration;
+    const isStale = () => (
+      savedGeneration !== undefined
+      && typeof session.isCurrentRun === 'function'
+      && !session.isCurrentRun(savedGeneration)
+    );
     await loadData();
+    if (isStale()) return;
     // The router moves in a transition. Clearing the run in one too lands both at once;
     // on its own it would first show an idle run, which bounces to the launcher.
     const left = hereRef.current !== location.pathname;
-    if (hereRef.current) startTransition(() => session.reset());
-    if (left) return;
-    if (continueDaily) await continueDailyRoutine();
-    else if (savedSession?.id && !savedSession.training) {
+    const resetRun = () => startTransition(() => {
+      if (savedGeneration !== undefined) session.reset(savedGeneration);
+      else session.reset();
+    });
+    if (left) {
+      if (hereRef.current) resetRun();
+      return;
+    }
+    if (continueDaily) {
+      await continueDailyRoutine({ beforeNavigate: resetRun });
+      return;
+    }
+    resetRun();
+    if (savedSession?.id && !savedSession.training) {
       const oneDrill = isOneDrillRun(location.search);
-      const returnTo = oneDrill && readReturnPath(location.search);
-      navigate(`/post/session/${savedSession.id}${returnTo ? `?${new URLSearchParams({ returnTo })}` : ''}`, { replace: oneDrill });
+      const params = new URLSearchParams();
+      if (oneDrill) {
+        params.set('completed', '1');
+        const returnTo = readReturnPath(location.search);
+        if (returnTo) params.set('returnTo', returnTo);
+      }
+      const query = params.toString();
+      navigate(`/post/session/${savedSession.id}${query ? `?${query}` : ''}`, { replace: oneDrill });
     }
     else navigate('/post/launcher');
   }
@@ -294,21 +332,26 @@ export default function PostTab({ tab = 'launcher', subtab, mode }) {
       if (!isRunSubroute(subtab)) {
         // Any non-`run` subtab is a saved session id.
         const returnPath = readReturnPath(location.search);
+        const justCompleted = new URLSearchParams(location.search).get('completed') === '1';
         return (
           <PostSessionDetail
             id={subtab}
             onBack={() => navigate('/post/history')}
             returnPath={returnPath}
+            justCompleted={justCompleted}
+            onContinue={continueDailyRoutine}
+            onOpenLauncher={() => navigate('/post/launcher')}
           />
         );
       }
-      // Completed but not yet saved → live results screen with the Save button.
-      if (session.state === 'complete' || session.state === 'saving') {
+      // Completed, saving, or background-saved → live results screen with completion actions.
+      if (session.state === 'complete' || session.state === 'saving' || session.state === 'saved') {
         return (
           <PostSessionResults
+            key={session.runId || 'results'}
             session={session}
             conditions={{}}
-            autoSave={isOneDrillRun(location.search) && !session.lapsed}
+            autoNavigate={isOneDrillRun(location.search)}
             onSaved={handleSaved}
             onBack={handleBack}
           />

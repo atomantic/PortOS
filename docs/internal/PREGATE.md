@@ -1,10 +1,16 @@
 # Local pregate
 
-Every push needs pregate, also after a rebase. Where `git config core.hooksPath`
-prints `.githooks`, the push runs it: let the push finish before opening a pull
-request. Run `npm run pregate` in a checkout without that hook, or to check
-early. Use `node scripts/pregate.js` directly from a Windows shell if cmd cannot
-locate the repository's `exec.cmd` shim. Hosted checks remain required.
+Every push needs pregate, also after a rebase. It scans the change for hidden
+content and lints the changed files, which takes seconds however many worktrees
+share the machine. Where `git config core.hooksPath` prints `.githooks`, the push
+runs it. Run `npm run pregate` in a checkout without that hook. Use
+`node scripts/pregate.js` directly from a Windows shell if cmd cannot locate the
+repository's `exec.cmd` shim.
+
+Hosted checks remain required, and they run the structural guards and the tests.
+Run the tests you wrote or changed while you work, then push and open the pull
+request. Do not run suites here to get a pull request ready: with many worktrees
+on one machine, those runs queue behind each other.
 See [GitHub Actions](GITHUB_ACTIONS.md).
 
 ## Automatic pre-push hook
@@ -26,27 +32,31 @@ be run in a work tree` after such a push, the old hook marked the shared
 repository bare: run `git config --file <repo>/.git/config core.bare false`, then
 `git reset` in that worktree to unstage the deletions it recorded.
 
-## Focused and full runs
+## Quick, focused and full runs
 
 | Command | Runs |
 | --- | --- |
-| `npm run pregate` | Hidden-content scan, repository hygiene, structural guards, lint (Biome, actionlint, shellcheck) and focused unit tests from the committed, staged, unstaged and untracked diff |
+| `npm run pregate` | Hidden-content scan and lint (Biome, actionlint, shellcheck) of the committed, staged, unstaged and untracked diff |
+| `npm run pregate -- --tests` | The same, plus repository hygiene, structural guards and focused unit tests |
 | `node scripts/pregate.js --guards-only` | Early structural checks |
-| `node scripts/pregate.js --plan-only` | Show the plan without validating dependencies or executing checks |
+| `node scripts/pregate.js --plan-only` | Show the plan without validating dependencies or executing checks; add `--tests` or `--full` to see theirs |
 | `npm run pregate -- --full` | Early checks and CI's planned server, client, smoke, build, browser and database stages locally |
 | `node scripts/run-shellcheck.js` | Standalone shellcheck pass over all tracked POSIX `sh` and `bash` scripts |
 
 The repository hygiene stage fails on unreferenced modules, unreadable source and stale declared loads. A focused run skips it when every changed file is outside `server/`, `client/src/`, `scripts/`, `autofixer/`, `browser/` and `lib/` or is a test that still exists; `--full` always runs it. On macOS it takes the shared slot described below.
 
-The focused plan selects changed suites, sibling tests, bounded selectors
+The focused plan (`--tests`) selects changed suites, sibling tests, bounded selectors
 within two static, dynamic or mock import hops, and suites that name changed
 non-module inputs. Changes to sources listed in the schema parity fixture, the
 schema implementation directory, or the parity fixture directory select the
-schema parity suite outside the related-suite caps. Changed Python scripts use
-the hosted basename lookup against tracked and newly added local tests. Scripts
-without a runnable contract keep the conservative plan. Pregate reports
+schema parity suite outside the related-suite caps. Changed files known only by
+name (Python under `scripts/` or `server/`, shell, PowerShell and cmd scripts
+outside `docker/` and `scripts/ci-*.sh`, `.githooks/` and `.env.example`) use
+the hosted basename lookup against tracked and newly added local tests. One that
+no test names, and that has no declared fixture owner, keeps the conservative
+plan. Pregate reports
 remaining coverage for hosted CI. On macOS, when the native supervision diff
-is selected, pregate also runs the real launchd probe and all native supervision
+is selected, the focused plan also runs the real launchd probe and all native supervision
 tests without memo reuse; elsewhere it reports that a Mac is required. When a related-suite cap drops suites, the
 ones kept are ranked by likelihood of breaking: first suites that factory-mock a
 module the changed source imports, then suites in its directory, then the rest.
@@ -90,7 +100,8 @@ Pregate checks both installed workspaces, `client` and `server`, against their
 lockfiles before lint and tests. A linked worktree can continue with a warning
 for version-only drift when its branch and working tree leave manifests and lockfiles untouched.
 Dependency edits with drift, drift in an owned install, and missing or unreadable
-evidence stop validation. Pregate can link a missing worktree dependency
+evidence stop `--tests`, `--guards-only` and `--full`. The default run then only
+scans and leaves lint to hosted CI, so a push never waits for an install. Pregate can link a missing worktree dependency
 tree from the primary checkout. Install development dependencies in the
 owning workspace or in a separate clone. Never run npm install or npm ci
 through a linked dependency tree.
@@ -106,7 +117,7 @@ Dispatch that job with
 
 ## Concurrent pregates on macOS
 
-In ordinary local pregate, linked worktrees sharing a Git repository queue
+With `--tests`, linked worktrees sharing a Git repository queue
 the filesystem-heavy repository and runtime aggregate guards for one shared
 test slot, and the repository hygiene scan takes the same slot. One stage runs whichever of the two guards the plan selected, each once;
 a plan that selects neither adds no stage. Each gate runs the rest of its

@@ -60,12 +60,12 @@ search covers it, and `--dir server/lib/musicVideo` narrows to it.
 | `periodicSync/` | Single-flight personal-data sync, machine-local cursors, and run status persistence. |
 | `persistent/` | Persistent Mind capabilities, validation, policy, and runtime data projections. Orchestration lives in `server/services/persistent/`. |
 | `provider/` | Provider models, execution options, harness and gateway registries, and configuration projections. Orchestration lives in `server/services/provider/`. |
-| `ui/` | Browser-safe shared UI copy glossary (`copyGlossary.js`) used by navigation, headers, widgets, and local model controls. |
+| `ui/` | Browser-safe shared UI copy glossary (`copyGlossary.js`) used by navigation, headers, widgets, local model controls, and advice about `.env` settings. |
 | `universe/` | Universe bible completeness and limits, canon, markdown, prompt renderers, starters, visual profile and style, and builder validation. |
 | `uv/` | The pinned uv release: version and per-target archive digests shared by every uv bootstrap. |
 | `print/` | Print layout shared by the board game studio and the deck designer: paper sizes, card trims, bleed, N-up imposition with duplex backs, board tiling, crop marks and print resolution (`printLayout.js`, re-exported by `client/src/lib/printLayout.js`), the print-ready PDF builder (`printSheetPdf.js`) and the print query schema (`printValidation.js`). |
 | `rigging/` | Character rigging route schemas, their override bounds, and the skeleton bone mappings shared by the route and the rigging services in `server/services/rigging/`. |
-| `primitives/` | One-line pure helpers shared by server and client code instead of per-file copies: `round3` and `nowIso`. |
+| `primitives/` | One-line pure helpers shared by server and client code instead of per-file copies: `round3`, `nowIso` and `keptByLongestIncreasingRun`. |
 | `threejs/` | Three.js model schemas, rigging, animation, and geometry audits. Orchestration lives in `server/services/threejsModels/`. |
 | `editorial/` | Extensible editorial-check registry (#1284) — `EDITORIAL_CHECKS` + fail-fast guards + lookup/state helpers. See `editorial/README.md`. The runner that executes checks lives at `server/services/pipeline/editorial/checkRunner.js`. |
 | `aiToolkit/` | In-tree toolkit (providers + runner + prompts + status). See `aiToolkit/index.js`. `aiToolkit/endpointGuard.js` is the public SSRF / key-exfiltration guard for provider `endpoint` URLs (`evaluateSecretEndpoint` / `assertSecretEndpoint`) — import it from there, not from `internal/`. `aiToolkit/internal/ollamaBacked.js` also declares `clampToRuntimeContextWindow(provider, planned)` — what an Ollama `num_ctx` means to a context window: an upper bound over every planning rung (a typed override included), and the answer when nothing else declared one. The budgeter (`services/stageRunner.js`), the pre-dispatch gate (`aiToolkit/providerStatus.js#knownContextWindow`), the untrusted-content abuse guard (`services/untrustedContent.js`, via `knownContextWindow` — a deep import kept off `stageRunner.js`'s heavier closure since it sits on a request path) and the browser's provider-card meter all import it from there rather than restating it (#7466, #7473). |
@@ -92,7 +92,6 @@ search covers it, and `--dir server/lib/musicVideo` narrows to it.
 | `schemaVersions/` | Versioned schema identifiers for creative media, music, platform, and story canon. |
 | `setupScript/` | Shared media runtime setup-script launch, cancellation and streamed install progress, plus the offline Python runtime's environment, probe and virtualenv path helpers. |
 | `sharing/` | Shared peer sync result codes and user-facing labels. |
-| `skills/` | Skill applicability, linting, and registry metadata. |
 | `socketContracts/` | Domain-owned Socket.IO payload contracts composed by `socketEventContracts.js`. |
 | `apiContracts/` | Domain-owned OpenAPI operation contracts composed by `apiOperationContracts.js`, and the loader that publishes each route's own request schema (`routeInputs.js`). |
 | `image/` | Pure Image Gen helpers and request schemas (`image*.js`): generation capabilities, limits and runtime remedies, cleaning and watermark removal, frame statistics, RGBA decoding, thumbnails, input provenance, quota signals, render-quality and review-provider criteria, the Image Verifier, and image-to-3D bounds. Orchestration stays in `server/services/imageGen/` and its sibling services. |
@@ -103,7 +102,7 @@ search covers it, and `--dir server/lib/musicVideo` narrows to it.
 | `greybox/` | Greybox scene, capture, layout revision, Blender script, prompt, sequence sampling, starter, and vocabulary helpers. |
 | `peer/` | Federation peer URL, pairing, self-host, HTTP client, probe diagnostics, execution authority, sync event schema, and admin/sync validation helpers. Orchestration lives in `server/services/sharing/` and `server/services/instances*`. |
 | `post/` | POST cognitive training config, drill types, adaptive scoring, progression, rotation, rhetoric, numeracy/powers/multiplication ladders, streaks, topics, LLM contracts, and request schemas. Orchestration lives in `server/services/meatspace/`. |
-| `quota/` | Quota burn configuration, presets, origin, dispatch caps, task references, legacy conversion, validation schemas, quota reset, and rolling window helpers. Orchestration lives in `server/services/quotaBurn*`. |
+| `quota/` | Quota burn configuration, presets, dispatch caps, task references, legacy conversion, validation schemas, quota reset, and rolling window helpers. Orchestration lives in `server/services/quotaBurn*`. |
 | `x/` | Pure X growth feedback-loop helpers (draft-to-post matching, breakout detection, follower deltas, and 30-post batch reviews). Orchestration lives in `server/services/x.js` and `server/services/x/`. |
 
 ## Notes

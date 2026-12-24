@@ -13,7 +13,7 @@ vi.mock('./CoSCanvasGuard', () => ({
   },
 }));
 // The DOM test environment has no WebGL context and none of the scene is under
-// test here (CoSAvatars.parity.test.jsx covers it), so the canvas is stubbed
+// test here (CoSAvatars.test.jsx covers it), so the canvas is stubbed
 // CHILDLESS. Capture the frameloop prop to verify reduced-motion behavior. The
 // guard sits OUTSIDE the canvas.
 const canvasProps = vi.hoisted(() => []);

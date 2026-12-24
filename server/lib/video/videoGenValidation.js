@@ -11,6 +11,7 @@ import { a2vLoraStageStrengthsSchema, isDefaultA2vLoraStages } from './videoLora
 import { grokVideoLengthSchema, modelDownloadQuerySchema } from '../sharedSchemas.js';
 import { HANDHELD_SEED_MAX } from '../handheldCamera.js';
 import { JSON_BODY_LIMIT_BYTES } from '../uploadLimits.js';
+import { mediaUploadFields } from '../mediaUploadValidation.js';
 import { VERTICAL_RATIO_IDS } from '../verticalReframe.js';
 import {
   REACTOR_MAX_CLIP_ID_LENGTH, REACTOR_MIN_CLIP_SECONDS, REACTOR_MAX_CLIP_SECONDS,
@@ -428,6 +429,8 @@ export const generateBodySchema = z.object({
       takeNote: z.boolean().optional(),
       // The shot card's "People in frame" chip: false leaves the cast-lock addition out of this render.
       castLock: z.boolean().optional(),
+      // The shot card's "House rules" chip: false leaves the owner's rules out of this render (#25770).
+      houseRules: z.boolean().optional(),
       // The shot card's "Start frame for layout only" (Grok): the frame is sent as a
       // scene reference instead of the locked first frame, so its people can take the references' likeness.
       startFrameLayout: z.boolean().optional(),
@@ -516,6 +519,7 @@ export const visibilitySchema = z.object({ hidden: z.boolean() });
 export const uploadVideoSchema = z.object({
   data: z.string().min(1).max(JSON_BODY_LIMIT_BYTES),
   filename: z.string().max(255).optional(),
+  ...mediaUploadFields,
 });
 
 export const posterSchema = z.object({ atSec: z.number().finite().nullable() });

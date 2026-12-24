@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { normalizePersistentMindMaintainer } from '../../lib/persistent/persistentMindMaintainer.js';
 import { normalizePersistentMindCapabilities } from '../../lib/persistent/persistentMindCapabilities.js';
 import { loadState, saveState, withStateLock } from '../cos/cosState.js';
+import { isOpenFailure } from './persistentMindResponsibilities.js';
 
 const WINDOW_MS = 86400000;
 const ACTION_LIMIT = 200;
@@ -133,7 +134,7 @@ async function automationProjection(now, appIds, useLegacyFailureList, responsib
   // responsibility list. An explicit empty list turns off named failure input.
   const scheduledFailures = useLegacyFailureList ? await settled(() => scheduledFailureProjection(appIds))
     : responsibility?.status === 'available' ? {
-      state: 'available', total: responsibility.rows.filter(row => row.disposition === 'investigate' && row.recovery !== 'completed').length,
+      state: 'available', total: responsibility.rows.filter(isOpenFailure).length,
       partial: responsibility.partial,
       evidenceKey: createHash('sha256').update(JSON.stringify(responsibility.rows.map(({ appName: _name, ...row }) => row))).digest('hex'),
     } : responsibility ? unavailable() : null;

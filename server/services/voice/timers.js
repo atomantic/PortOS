@@ -59,8 +59,6 @@ function notify(timer, { overdue = false } = {}) {
 // Fire a timer: drop it from state first (so any concurrent persist reflects the
 // removal), then notify.
 async function fire(timer) {
-  // A timeout queued during a restore belongs to the superseded record.
-  if (active.get(timer.id) !== timer) return;
   active.delete(timer.id);
   await persist();
   await notify(timer);
@@ -97,8 +95,8 @@ function findDuplicate(label, fireAt) {
  */
 export async function scheduleTimer({ totalMs, label } = {}) {
   if (!Number.isFinite(totalMs) || totalMs < 1000 || totalMs > MAX_DURATION_MS) return null;
-  // A new snapshot must include restored timers; a failed restore must not
-  // arm new work or overwrite the unreadable store. Retry after repair.
+  // The stored timers are loaded first: a store that cannot be read must not be
+  // overwritten, so nothing is armed until it is repaired.
   return queueWrite(async () => {
     await initializeTimers();
     const fireAt = Date.now() + totalMs;
@@ -130,13 +128,6 @@ async function initializeTimers() {
   return result;
 }
 
-export function withLiveVoiceTimersRestore(operation) {
-  return queueWrite(() => operation(async () => {
-    resetTimers();
-    await initializeTimers();
-  }));
-}
-
 async function restoreTimers() {
   const stored = await readJSONFile(STORE_PATH, { version: 1, timers: [] }, { strict: true });
   const list = Array.isArray(stored?.timers) ? stored.timers : [];
@@ -160,7 +151,7 @@ async function restoreTimers() {
       createdAt: typeof rec.createdAt === 'number' ? rec.createdAt : now,
     };
     // Skip a record already handled, so it can't double-notify:
-    //   - `active.has` — an already restored record is live in memory.
+    //   - `active.has` — an already loaded record is live in memory.
     //   - `seen.has` — a duplicate id earlier in a corrupt/hand-edited store.
     //     `active` alone misses this when the records are OVERDUE, since overdue
     //     timers fire-and-drop without being added to `active`.

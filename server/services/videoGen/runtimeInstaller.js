@@ -85,7 +85,7 @@ export async function streamVideoRuntimeInstall({
       [info.installEnvVar]: '1',
       ...(info.pinEnvVar && info.expectedRevision ? { [info.pinEnvVar]: info.expectedRevision } : {}),
     },
-    startingMessage: `▸ Starting ${info.label} install via ${info.installEnvVar}=1 bash scripts/setup-image-video.sh`,
+    startingMessage: `▸ Starting the ${info.label} install`,
     send,
     safeEnd,
     onDisconnect,

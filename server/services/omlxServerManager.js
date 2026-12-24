@@ -1,7 +1,10 @@
 /** Loopback-only oMLX lifecycle; a pre-existing/external endpoint is never claimed. */
+import { randomBytes } from 'node:crypto';
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { atomicWrite } from '../lib/fileCore.js';
+import { readJSONFile } from '../lib/jsonIo.js';
 import { createBundleDaemon } from '../lib/managedDaemon.js';
 import { MANAGED_RUNTIME_APPS } from '../lib/managedRuntimeApps.js';
 import { PORTS } from '../lib/ports.js';
@@ -24,6 +27,23 @@ export function omlxLaunchArgs(version, state = omlxData()) {
     'HF_HUB_DISABLE_IMPLICIT_TOKEN=1', omlxExecutable(version), 'serve',
     '--host', HOST, '--port', String(PORT), '--base-path', state,
     '--model-dir', join(state, 'models'), '--paged-ssd-cache-dir', join(state, 'paged-cache')];
+}
+
+/**
+ * oMLX trusts every caller on this machine, and a web page open in a browser here is one. By default it answers any
+ * origin and lets the first caller choose the key that manages the server. Neither has a launch flag, so PortOS sets
+ * them in the settings file of its own state folder: no other origin, and a generated management key. Inference stays
+ * open because PortOS sends no key. An origin list or a key that the operator chose is kept.
+ */
+async function closeToWebPages(state) {
+  const file = join(state, 'settings.json');
+  const { server = {}, auth = {}, ...rest } = await readJSONFile(file, {}, { allowArray: false, strict: true });
+  const origins = server.cors_origins ?? ['*'];
+  await atomicWrite(file, {
+    ...rest,
+    server: { ...server, cors_origins: origins.includes('*') ? [] : origins },
+    auth: auth.api_key ? auth : { ...auth, api_key: randomBytes(24).toString('hex'), allow_unauthenticated_inference: true },
+  }, { mode: 0o600 });
 }
 
 const daemon = createBundleDaemon({
@@ -108,6 +128,7 @@ export function startOmlxServer() {
       const state = omlxData();
       await mkdir(join(state, 'models'), { recursive: true, mode: 0o700 });
       await mkdir(join(state, 'paged-cache'), { recursive: true, mode: 0o700 });
+      await closeToWebPages(state);
       await daemon.launch(omlxLaunchArgs(version), { killTimeoutMs: 15_000, force: true });
     }
     await daemon.waitUntilReady({

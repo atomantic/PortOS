@@ -46,6 +46,7 @@ vi.mock('./completionHook.js', () => ({
 // loads that module's whole real dependency graph on the first test that
 // reaches the orphan-cancel path — ~8s here in isolation, and past the 30s
 // timeout once the full suite is competing for CPU.
+vi.mock('../videoGen/history.js', () => ({ getHistoryItem: async (id) => ({ id, numFrames: 362, fps: 24 }) }));
 vi.mock('./planAdvance.js', () => ({
   advanceAfterPlanStepSettled: (...args) => mockAdvancePlanStep(...args),
 }));
@@ -295,6 +296,19 @@ describe('recoverInFlightProjects', () => {
     expect(mockUpdateScene).toHaveBeenCalledWith('cd-1', 's2', { status: 'pending' });
     expect(mockUpdateScene).toHaveBeenCalledWith('cd-1', 's3', { status: 'pending' });
     expect(mockAdvance).toHaveBeenCalledWith('cd-1');
+  });
+
+  it.each([
+    ['blocks a plan step whose paid render was interrupted', { status: 'failed', error: 'interrupted by restart', params: { mode: 'fal' } }, { status: 'blocked' }],
+    ['finishes a plan step whose paid render completed', { kind: 'video', status: 'completed', params: { mode: 'fal' } }, { status: 'done', result: { jobId: 'job-1', durationSeconds: 362 / 24 } }],
+    ['runs a plan step again when its render was local', { status: 'failed', error: 'interrupted by restart', params: { mode: 'text' } }, { status: 'pending' }],
+  ])('%s (#25880)', async (_label, job, patch) => {
+    mockListProjects.mockResolvedValue([
+      { id: 'cd-1', status: 'rendering', directive: { goal: 'g' }, plan: { steps: [{ stepId: 'a', status: 'running', startedAt: '2026-01-01T00:00:00.000Z' }] } },
+    ]);
+    mockListJobs.mockReturnValue([{ id: 'job-1', owner: 'creative-director:cd-1', queuedAt: '2026-01-01T00:00:01.000Z', ...job }]);
+    await recoverInFlightProjects();
+    expect(mockUpdatePlanStep).toHaveBeenCalledExactlyOnceWith('cd-1', 'a', expect.objectContaining(patch));
   });
 
   it('resumes planning-state projects (treatment task interrupted)', async () => {

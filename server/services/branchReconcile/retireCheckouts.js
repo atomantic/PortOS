@@ -401,7 +401,7 @@ async function admitBranchRetirement(repoPath, b, { activeAgentIds, staleClaimId
     defaultBranch: () => getDefaultBranch(repoPath, { strict: true }).catch(() => null),
     head: async () => (await execGit(['rev-parse', '--verify', `refs/heads/${b.branch}`], repoPath).catch(() => null))?.stdout?.trim(),
     policyHold: facts => readPolicyHold(facts.head),
-    // Completion audits may know only the branch: resolve its actual holder.
+    // A caller may know only the branch: resolve its actual holder.
     holders: () => listWorktrees(repoPath).catch(() => null),
     // Merge evidence pinned to the current commit rather than the scan's flag.
     mergedAtHead: facts => hasBranchMergeEvidence(repoPath, facts.head, mergeTarget).catch(() => false),

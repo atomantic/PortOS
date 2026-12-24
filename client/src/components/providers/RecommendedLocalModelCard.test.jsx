@@ -1,13 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from '../../lib/router/index.js';
 
 const providerApi = vi.hoisted(() => ({
   getRecommendedLocalSetup: vi.fn(),
   applyRecommendedLocalSetup: vi.fn(),
 }));
-
-const getGettingStarted = vi.hoisted(() => vi.fn());
 
 const localLlmApi = vi.hoisted(() => ({
   installLocalLlmModel: vi.fn(),
@@ -22,11 +20,6 @@ const toast = vi.hoisted(() => ({
 }));
 
 vi.mock('../../services/apiProviders.js', () => providerApi);
-vi.mock('../../services/apiAppShell.js', () => ({
-  getGettingStarted,
-  decideSetupRecipe: vi.fn(),
-  recordRecoveryCoverage: vi.fn(),
-}));
 vi.mock('../../services/apiLocalLlm.js', () => localLlmApi);
 vi.mock('../ui/Toast', () => ({ default: toast }));
 vi.mock('../../services/socket', () => ({
@@ -39,7 +32,6 @@ vi.mock('../install/RuntimeInstallModal', () => ({
 }));
 
 import RecommendedLocalModelCard from './RecommendedLocalModelCard';
-import GettingStarted from '../onboarding/GettingStarted.jsx';
 import socket from '../../services/socket';
 
 const appleSplashStatus = {
@@ -394,36 +386,4 @@ describe('RecommendedLocalModelCard', () => {
     expect(screen.getByText(/Dedicated host setup creates and wires this Direct API provider automatically/)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Add & configure preset/ })).not.toBeInTheDocument();
   });
-});
-
-it('confirms local setup actions in Getting Started and applies the observed preset revision', async () => {
-  const harnessId = appleSplashStatus.recommendation.recommendedHarness;
-  const { presetByHarness } = appleSplashStatus.configured;
-  getGettingStarted.mockResolvedValue({
-    recipes: [{
-      id: 'local-coding', title: 'Run AI locally', group: 'Local coding', state: 'not_set_up', decision: 'interested', proactive: true,
-    }],
-    local: {
-      ...appleSplashStatus,
-      configured: {
-        ...appleSplashStatus.configured,
-        presetByHarness: { ...presetByHarness, [harnessId]: { ...presetByHarness[harnessId], revision: 'rev-1' } },
-      },
-    },
-  });
-  providerApi.applyRecommendedLocalSetup.mockResolvedValue({ success: true });
-  render(<MemoryRouter><GettingStarted /></MemoryRouter>);
-
-  const setup = await screen.findByTestId('recommended-local-model-card');
-  expect(within(setup).queryByLabelText('Also set as default provider')).not.toBeInTheDocument();
-  fireEvent.click(within(setup).getByRole('button', { name: 'Show all setup steps' }));
-  fireEvent.click(within(setup).getByRole('button', { name: 'Enable & configure preset' }));
-  const confirmation = screen.getByRole('dialog', { name: 'Enable & configure preset' });
-  expect(within(confirmation).getByText(/Update Claude Code.*→ enabled/)).toBeInTheDocument();
-  expect(providerApi.applyRecommendedLocalSetup).not.toHaveBeenCalled();
-  fireEvent.click(within(confirmation).getByRole('button', { name: 'Enable & configure preset' }));
-  await waitFor(() => expect(providerApi.applyRecommendedLocalSetup).toHaveBeenCalledWith(
-    { harnessId, setDefault: false, expectedRevision: 'rev-1' },
-    { silent: true },
-  ));
 });

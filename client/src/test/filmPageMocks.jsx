@@ -5,17 +5,25 @@
  * file that writes it, so these registrations run when this module is evaluated: each
  * Film suite imports it before any mocked module (services, Toast) so its own bindings
  * are the mocked ones.
+ *
+ * The helpers at the end are how the suites reach a control. Each looks inside the control's own
+ * panel, region or dialog, so a rename is one edit here and a namesake elsewhere breaks nothing.
+ * Wait for one with `await waitFor(helper)`; a `queryBy` helper also serves absence checks.
  */
-import { expect, vi } from 'vitest';
-import { act, render, waitFor } from '@testing-library/react';
+import { beforeAll, expect, vi } from 'vitest';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from '../lib/router/index.js';
+import { mockApi } from './mockApi.js';
 import Film from '../pages/Film.jsx';
+import { getWritersRoomWork } from '../services/apiWritersRoom.js';
 
 // A stand-in for the server's push channel: tests emit the events the real socket would deliver.
 const socketListeners = vi.hoisted(() => new Map());
 vi.mock('../components/threads/RecordThreadsStrip.jsx', () => ({ default: ({ kind, id }) => <div data-testid="thread-strip" data-kind={kind} data-id={id} /> }));
 // The practice link reads feature and POST state of its own; its suite covers when it shows.
 vi.mock('../components/meatspace/post/RenderPracticeOffer.jsx', () => ({ default: () => null }));
+vi.mock('../components/media/HouseRulesLine.jsx', () => ({ default: () => null }));
+vi.mock('../services/apiProductionRules.js', async (importOriginal) => ({ ...(await importOriginal()), getProductionRules: async () => ({ rules: [] }) }));
 vi.mock('../services/socket', () => ({
   default: {
     on: (event, handler) => socketListeners.set(event, [...(socketListeners.get(event) || []), handler]),
@@ -31,31 +39,29 @@ export const pushSocket = async (event, payload) => {
 };
 export const pushWorkChanged = (payload) => pushSocket('writers-room:work-changed', { workId: 'example', draftId: null, ...payload });
 
-vi.mock('../services/apiWritersRoom.js', () => ({
-  getWritersRoomWork: vi.fn(), listWritersRoomWorks: vi.fn(), createWritersRoomWork: vi.fn(), importFilmBundle: vi.fn(),
-  saveWritersRoomDraft: vi.fn(), snapshotWritersRoomDraft: vi.fn(), updateWritersRoomWork: vi.fn(), setWritersRoomActiveDraft: vi.fn(), deleteWritersRoomWork: vi.fn(),
+vi.mock('../services/apiWritersRoom.js', (importOriginal) => mockApi(importOriginal, {
   getWorkCast: vi.fn(async () => ({
     characters: [{ id: 'c-1', type: 'character', name: 'Captain', physicalDescription: 'A long white beard.' }], places: [],
   })),
-  listWritersRoomAnalyses: vi.fn(), getWritersRoomAnalysis: vi.fn(),
 }));
-vi.mock('../services/apiFilm.js', () => ({
-  createFilmChapterCut: vi.fn(), exportFilmOtio: vi.fn(), listFilmCuts: vi.fn(async () => []), updateFilmCut: vi.fn(),
-  saveWritersRoomSoundtrack: vi.fn(), renderFilmVoiceLines: vi.fn(), readFilmLine: vi.fn(),
-  readElevenLabsAccount: vi.fn(), readFilmLineWithElevenLabs: vi.fn(), previewFilmAudioCue: vi.fn(), actOnFilmAudioCue: vi.fn(),
-  saveWritersRoomFinishing: vi.fn(), saveWritersRoomPreviz: vi.fn(),
-  listFilmStills: vi.fn(async () => ({ jobs: [], failed: [] })), previewFilmStills: vi.fn(), queueFilmStills: vi.fn(),
-  cancelQueuedFilmStills: vi.fn(), retryFailedFilmStills: vi.fn(),
-  listFilmClips: vi.fn(async () => ({ jobs: [], failed: [] })), previewFilmClips: vi.fn(), queueFilmClips: vi.fn(),
-  cancelQueuedFilmClips: vi.fn(), retryFailedFilmClips: vi.fn(),
+vi.mock('../services/apiFilm.js', (importOriginal) => mockApi(importOriginal, {
+  listFilmCuts: vi.fn(async () => []),
+  listFilmStills: vi.fn(async () => ({ jobs: [], failed: [] })),
+  listFilmClips: vi.fn(async () => ({ jobs: [], failed: [] })),
 }));
 // The shot editor reads its repair pins once it opens (#25126); pages under test start with none.
-vi.mock('../services/apiTakeRepairPins.js', () => ({
+vi.mock('../services/apiTakeRepairPins.js', (importOriginal) => mockApi(importOriginal, {
   takeRepairPinApi: () => ({ read: async () => ({ pins: {} }), write: vi.fn(), check: vi.fn() }),
 }));
 vi.mock('../services/apiBrainThreads.js', async (importOriginal) => ({ ...(await importOriginal()), listThreads: async () => ({ threads: [] }), developIdea: vi.fn() }));
-vi.mock('../services/apiBrainIdeas.js', () => ({ getIdeaSuggestions: vi.fn(async () => ({ ideas: [] })) }));
+vi.mock('../services/apiBrainIdeas.js', (importOriginal) => mockApi(importOriginal, {
+  getIdeaSuggestions: vi.fn(async () => ({ ideas: [] })),
+}));
 vi.mock('../services/apiMediaJobs.js', async (importOriginal) => ({ ...(await importOriginal()), runMediaJobNext: vi.fn() }));
+
+// The page loads its editor on demand (Film.lazyWorkspace.test.jsx covers that). Loading it here keeps a
+// cold module graph out of the first test's 5 s lookup.
+beforeAll(() => import('../components/film/FilmWorkspace'));
 
 // The 3D viewport needs WebGL; this stand-in reports the frame the Film clock asked it to draw.
 vi.mock('../components/musicVideo/PrevizCanvas.jsx', () => ({
@@ -68,7 +74,7 @@ vi.mock('../components/musicVideo/PrevizCanvas.jsx', () => ({
 
 // The Development library: an in-memory library per test, updated by the import call.
 const devLibrary = vi.hoisted(() => ({ current: null }));
-vi.mock('../services/apiFilmDevelopment.js', () => ({
+vi.mock('../services/apiFilmDevelopment.js', (importOriginal) => mockApi(importOriginal, {
   getFilmDevelopment: vi.fn(async (workId, { query }) => {
     const { devArtifacts = [], updatedAt = null } = devLibrary.current || {};
     if (query.view === 'detail') return { artifact: devArtifacts.find(a => a.id === query.artifactId) || null };
@@ -84,9 +90,6 @@ vi.mock('../services/apiFilmDevelopment.js', () => ({
     return { workId, updatedAt, studies: [], shotCounts, stats: { total: active.length, removed: devArtifacts.length - active.length,
       versions: active.length, bytes: 1024, removedBytes: 0 } };
   }),
-  uploadFilmDevelopmentFile: vi.fn(),
-  updateFilmDevelopmentFile: vi.fn(), restoreFilmDevelopmentVersion: vi.fn(), addFilmDevelopmentNote: vi.fn(),
-  resolveFilmDevelopmentNote: vi.fn(), reviewFilmDevelopmentFile: vi.fn(), deleteFilmDevelopmentFile: vi.fn(),
   filmDevelopmentFileUrl: (workId, artifactId, version = null) => `/api/writers-room/works/${workId}/development/${artifactId}/file${version ? `?version=${version}` : ''}`,
 }));
 
@@ -99,7 +102,7 @@ vi.mock('../services/apiImageVideo.js', async importOriginal => ({
   listImageStylePresets: vi.fn(async () => []),
 }));
 
-vi.mock('../services/apiSystem.js', () => ({
+vi.mock('../services/apiSystem.js', (importOriginal) => mockApi(importOriginal, {
   getSettings: vi.fn(async () => ({ filmLookPresets: [] })),
   updateSettings: vi.fn(async () => ({})),
 }));
@@ -119,9 +122,8 @@ vi.mock('../services/apiPipeline.js', async importOriginal => ({
   previewPipelineTtsVoice: vi.fn(),
 }));
 
-vi.mock('../services/apiTracks.js', () => ({
-  uploadMusicLibraryFile: vi.fn(), listMusicLibrary: vi.fn(), createTrack: vi.fn(), getTrack: vi.fn(),
-  importTrackFromSuno: vi.fn(), importTrackFromYoutube: vi.fn(), cancelTrackImport: vi.fn(), trackImportEventsUrl: (jobId) => `/api/tracks/import/${jobId}/events`,
+vi.mock('../services/apiTracks.js', (importOriginal) => mockApi(importOriginal, {
+  trackImportEventsUrl: (jobId) => `/api/tracks/import/${jobId}/events`,
   trackAudioUrl: (filename) => `/data/music/${filename}`,
 }));
 
@@ -164,7 +166,9 @@ export function Destination() {
   </>;
 }
 
-export function open(path) {
+/** Render the Film page at `path`, serving `work` when one is given. */
+export function open(path, work) {
+  if (work) getWritersRoomWork.mockResolvedValue(work);
   render(<MemoryRouter initialEntries={[path]}><Routes>
     <Route path="/film" element={<Film />} />
     <Route path="/film/:workId" element={<Film />} />
@@ -175,3 +179,136 @@ export function open(path) {
 }
 
 export { socketListeners, devLibrary };
+
+/** A work with one saved version, the shape most tests load. */
+export const savedWork = (version, work) => {
+  const saved = { id: 'one', ...version };
+  return { ...draft, ...work, activeDraftVersionId: saved.id, drafts: [saved] };
+};
+export const openFilm = async (work, path = '/film/example') => {
+  open(path, work);
+  await screen.findAllByText('A boat drifts.');
+};
+export const boatLine = (scope = screen) => scope.queryByText('A boat drifts.');
+export const cabinLine = () => screen.getByText('Come in.', { selector: 'blockquote' });
+export const errorAlert = (scope = screen) => scope.getByRole('alert');
+
+const PANELS = {
+  blocking: /Blocking/, development: /Development/, effects: /Effects/, look: /Film Look/,
+  shots: /Shots/, soundtrack: /Soundtrack/, stage: /Stage/, takes: /Takes & Prompt/,
+};
+export const openPanel = (key) => fireEvent.click(screen.getByRole('tab', { name: PANELS[key] }));
+export const panel = (key) => within(screen.getByRole('tabpanel', { name: PANELS[key] }));
+
+// The header has no landmark role; its bar is the only one on the page.
+const header = () => within(document.querySelector('.port-studio-bar'));
+// Shown only while there are unsaved changes.
+export const saveScriptButton = () => header().queryByRole('button', { name: 'Save script' });
+export const saveScript = () => fireEvent.click(saveScriptButton());
+export const newVersionButton = () => header().getByRole('button', { name: 'New version' });
+export const rehearseButton = () => header().getByRole('button', { name: 'Rehearse' });
+export const allDraftsLink = () => header().getByRole('link', { name: /All drafts/ });
+export const savedStatus = () => header().getByText('Saved in Writers Room');
+// The Project popover's version switcher: the button names the active version and opens the list.
+export const activeVersion = () => header().getByRole('button', { name: /^Active version/ });
+export const switchVersion = (label) => {
+  if (activeVersion().getAttribute('aria-expanded') !== 'true') fireEvent.click(activeVersion());
+  fireEvent.click(within(header().getByRole('list', { name: 'Versions' })).getByRole('button', { name: new RegExp(label) }));
+};
+export const openProjectMenu = async () => fireEvent.click(await screen.findByText('Project', { selector: 'summary' }));
+export const openChapters = async (work, path = '/film/example/script') => {
+  if (work) open(path, work);
+  fireEvent.click(await screen.findByText('Chapters', { selector: 'summary' }));
+};
+export const addChapter = (title, position) => {
+  fireEvent.change(header().getByLabelText('Chapter title'), { target: { value: title } });
+  fireEvent.change(header().getByLabelText('Position'), { target: { value: position } });
+  fireEvent.click(header().getByRole('button', { name: 'Add chapter' }));
+};
+export const chapterRow = (title) => header().getByText(title, { selector: 'p' }).closest('li');
+export const fullCutButton = () => header().getByRole('button', { name: 'Prepare full-film cut' });
+export const exportButtons = () => header().getAllByRole('button', { name: 'Export timeline (.otio)' });
+export const cutLink = (name) => header().getByRole('link', { name: `Open ${name}` });
+export const staleBadges = () => header().queryAllByText('Stale');
+// One side of the Shot editor's take comparison, 'Left' or 'Right'.
+export const compareSide = (dialog, side) => within(dialog.getByRole('region', { name: `${side} take` }));
+export const screenplay = () => within(screen.getByRole('region', { name: 'Screenplay' }));
+export const shotText = (id = 'pier') => screenplay().getByLabelText(`Shot ${id} text`);
+export const editButton = () => screenplay().getByRole('button', { name: 'Edit shot pier' });
+export const editShot = () => {
+  fireEvent.click(editButton());
+  return shotText();
+};
+export const openScript = async (work) => {
+  open('/film/example/script/pier', work);
+  await waitFor(editButton);
+};
+export const fullScreenplay = () => screenplay().getByLabelText('Full screenplay');
+export const editFullText = () => fireEvent.click(screenplay().getByRole('button', { name: 'Edit full text' }));
+export const doneButton = () => screenplay().getByRole('button', { name: 'Done editing' });
+export const finishEditing = () => fireEvent.click(doneButton());
+export const durationField = () => screenplay().getByLabelText('Duration in seconds');
+export const importPicker = () => screenplay().queryByLabelText('Import .fountain');
+export const shotList = () => within(panel('shots').getByRole('list', { name: 'Shot list' }));
+export const shotRow = (id) => shotList().getByRole('button', { name: new RegExp(`${id} ·`) }).closest('li');
+export const stillSpinner = (id) => within(shotRow(id)).queryByLabelText('Rendering a still');
+export const clipSpinner = (id) => within(shotRow(id)).queryByLabelText('Rendering a clip');
+export const stillFailed = (id) => within(shotRow(id)).queryByText('Still failed');
+const STEPS = { next: 'Next shot', previous: 'Previous shot' };
+export const stepShot = (direction) => fireEvent.click(panel('shots').getByRole('button', { name: STEPS[direction] }));
+export const stillsButton = (count) => panel('shots').getByRole('button', { name: `Stills for shots without a picture (${count})` });
+export const stillsBatch = () => within(panel('shots').getByRole('region', { name: 'Render stills' }));
+export const queueStrip = (noun) => within(panel('shots').getByRole('status', { name: `${noun} in the queue` }).parentElement);
+export const retryFailed = (strip) => fireEvent.click(strip.getByRole('button', { name: 'Retry failed' }));
+export const cancelQueued = (strip) => {
+  fireEvent.click(strip.getByRole('button', { name: 'Cancel queued' }));
+  fireEvent.click(panel('shots').getByRole('button', { name: 'Cancel queued' }));
+};
+export const removeNarrationButton = () => panel('shots').queryByRole('button', { name: 'Remove voice.webm' });
+export const shotTakesRegion = () => panel('takes').getByRole('region', { name: 'Shot takes' });
+export const shotTakes = () => within(shotTakesRegion());
+export const motionTake = (scope = shotTakes()) => scope.getByRole('button', { name: /Motion/ });
+export const pickMotionTake = () => fireEvent.click(motionTake());
+export const motionClip = (scope = panel('stage')) => scope.queryByLabelText('Motion');
+export const defaultButton = (scope = panel('takes')) => scope.queryByRole('button', { name: 'Use as default' });
+export const removeFromShot = (scope = panel('takes')) => fireEvent.click(scope.getByRole('button', { name: 'Remove from shot' }));
+export const tryClip = (file) => fireEvent.change(panel('takes').getByLabelText('Try frames or clips'), { target: { files: [file] } });
+export const keepTakeButton = () => panel('takes').queryByRole('button', { name: 'Keep this take' });
+export const promptTools = () => panel('takes').getByText('Prepare a frame or clip');
+export const openPromptTools = () => fireEvent.click(promptTools());
+export const visualPrompt = () => panel('takes').getByLabelText('Visual prompt for this shot');
+export const shotEditor = () => within(screen.getByRole('dialog', { name: 'Shot editor' }));
+export const openShotEditor = () => {
+  fireEvent.click(panel('stage').getByRole('button', { name: 'Shot editor' }));
+  return shotEditor();
+};
+export const expectShotEditor = (id) => waitFor(() => expect(shotEditor().getByText(`Shot editor · ${id}`)).toBeVisible());
+export const closeButton = () => shotEditor().getByRole('button', { name: 'Close' });
+export const closeShotEditor = () => fireEvent.click(closeButton());
+export const saveDraftButton = () => shotEditor().getByRole('button', { name: 'Save draft' });
+export const findVoices = (scope = screen) => scope.findAllByRole('option', { name: 'alpha' });
+/** Open the film on its Soundtrack panel; the voice pickers load their catalog when it opens. */
+export const openSoundtrack = async (work, path) => {
+  await openFilm(work, path);
+  openPanel('soundtrack');
+  await findVoices();
+};
+export const muteScore = () => panel('soundtrack').getByLabelText('Mute Score');
+export const soundtrackAudio = (key) => document.querySelector(`audio[data-soundtrack="${key}"]`);
+export const renderVoicesButton = () => panel('soundtrack').getByRole('button', { name: 'Render voice lines' });
+export const staleVoiceLines = () => panel('soundtrack').queryByText(/Voice lines are out of date/);
+export const audioChooser = (name) => within(panel('soundtrack').getByRole('region', { name: `Audio source for ${name}` }));
+export const openSources = (name) => {
+  fireEvent.click(panel('soundtrack').getByRole('button', { name: `Try another source for ${name}` }));
+  return audioChooser(name);
+};
+export const takeUseButton = (scope) => scope.getByRole('button', { name: 'Use this take' });
+export const keepAlternativeButton = (scope) => scope.getByRole('button', { name: 'Keep as alternative' });
+export const speakButton = (scope) => scope.getByRole('button', { name: 'Speak line' });
+export const timeline = () => within(screen.getByRole('region', { name: 'Timeline' }));
+export const kodakTile = () => panel('look').getByRole('button', { name: 'Kodak Vision3 500T' });
+export const gradedStage = () => document.querySelector('[data-film-look="exact"]');
+export const previzFrame = () => screen.queryByTestId('previz-frame');
+export const changedElsewhere = () => screen.queryByText(/saved text changed elsewhere/);
+export const findChangedElsewhere = () => screen.findByText(/saved text changed elsewhere/);
+export const keepEditing = () => fireEvent.click(within(errorAlert()).getByRole('button', { name: 'Keep editing' }));

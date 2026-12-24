@@ -20,7 +20,8 @@ const clipTravelOf = vi.fn(async () => null);
 vi.mock('../videoGen/clipTravel.js', () => ({ clipTravelOf }));
 
 const { mediaJobEvents } = await import('../mediaJobQueue/index.js');
-const { createWork, saveDraftBody, snapshotDraft, getWorkWithBody, setActiveDraft } = await import('../writersRoom/local.js');
+const { applyPulledDraftBody, contentHash, createWork, saveDraftBody, snapshotDraft, getWorkWithBody, setActiveDraft } = await import('../writersRoom/local.js');
+const { mergeWorksFromSync } = await import('../writersRoom/sync.js');
 const { writersRoomEvents } = await import('../writersRoomEvents.js');
 const { filmChapterCutPlan } = await import('../writersRoom/filmChapterCut.js');
 const hook = await import('./filmTakeHook.js');
@@ -115,6 +116,27 @@ describe('filmTakeHook', () => {
     writersRoomEvents.on('work-changed', listener);
     return { events, stop: () => writersRoomEvents.off('work-changed', listener) };
   };
+
+  // #25940: peer sync merges the draft's row before its text is downloaded.
+  it('keeps a render out of a script whose latest text has not arrived, says so, and files it when it has', async () => {
+    const { workId, draftId } = await filmWork();
+    const newer = SCRIPT.replace('A boat drifts.', 'A boat sinks.');
+    const { manifest } = await getWorkWithBody(workId);
+    const row = { ...manifest.drafts[0], contentHash: contentHash(newer) };
+    await mergeWorksFromSync([{ ...manifest, updatedAt: new Date(Date.parse(manifest.updatedAt) + 1).toISOString(), drafts: [row] }]);
+    const watch = skippedEvents();
+    await completed('image', { workId, draftId, shotId: 'cabin' }, { id: 'early-still' });
+    await completed('video', { workId, draftId, shotId: 'pier' }, { id: 'early-clip' });
+    watch.stop();
+    expect(await savedBody(workId)).toBe(SCRIPT);
+    expect((await getWorkWithBody(workId)).manifest.drafts[0].contentHash).toBe(contentHash(newer));
+    expect(watch.events.map(({ shotId, reason }) => [shotId, reason])).toEqual([['cabin', 'text-pending'], ['pier', 'text-pending']]);
+
+    await applyPulledDraftBody({ workId, draftId, sha256: contentHash(newer) }, Buffer.from(newer), { via: 'peer-sync', peerId: 'peer-a' });
+    await vi.waitFor(async () => expect(await savedBody(workId)).toBe(newer
+      .replace('[[TAKE pier.png | Frame]]', '[[TAKE pier.png | Frame]]\n[[TAKE early-clip.mp4 | Clip 1]]')
+      .replace('[[SHOT cabin 2s]]', '[[SHOT cabin 2s]]\n[[TAKE early-still.png | Still 1]]')));
+  });
 
   it('files a render requested before New version into the new version under the same shot', async () => {
     const { workId, draftId } = await filmWork();

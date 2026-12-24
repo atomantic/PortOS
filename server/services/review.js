@@ -110,11 +110,6 @@ function invalidateArchiveCache() {
   archiveRead = null;
 }
 
-export const withLiveRestore = restore => queueWrite(() => restore(() => {
-  invalidateItemsCache();
-  invalidateArchiveCache();
-}));
-
 const statReviewFile = (file) => stat(file).catch((err) => {
   if (err.code === 'ENOENT') return null;
   throw err;

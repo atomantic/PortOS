@@ -106,7 +106,7 @@ export default function DailyPostWidget() {
       ) : (
         <div className="mb-2">
           <PostPromptShown surface="dashboard" />
-          <Link to="/post/launcher?start=one&from=dashboard" className={`flex min-h-[44px] items-center gap-1 text-sm font-medium text-port-accent ${CARD_LINK}`}>
+          <Link to="/post/launcher?start=one&from=dashboard&returnTo=%2F" className={`flex min-h-[44px] items-center gap-1 text-sm font-medium text-port-accent ${CARD_LINK}`}>
             One drill, about a minute <ArrowRight size={14} aria-hidden="true" />
           </Link>
         </div>

@@ -21,6 +21,7 @@ import {
 import { getProviderById } from '../provider/providers.js';
 import { getProviderStatus, isProviderAvailable } from '../provider/providerStatus.js';
 import { isMoaProviderId } from '../../lib/provider/providerTypes.js';
+import { providerNamesModel } from '../../lib/modelPinMembership.js';
 
 const providerModelIds = (provider) => (provider?.models || [])
   .map((model) => typeof model === 'string' ? model : model?.id)
@@ -77,7 +78,7 @@ async function resolveExactRoute({ providerId, model, effort, noun, incompleteEr
   if (requireCatalog && models.length === 0) {
     return { ok: false, error: `${noun} cannot verify model "${model}": provider "${provider.id}" has no available model catalog` };
   }
-  if ((requireCatalog || models.length > 0) && !models.includes(model)) {
+  if ((requireCatalog || models.length > 0) && !models.includes(model) && !providerNamesModel(provider, model)) {
     return { ok: false, error: `${noun} model "${model}" is not available from provider "${provider.id}"` };
   }
   const supportedEfforts = effortLevelsForProvider(provider, model);

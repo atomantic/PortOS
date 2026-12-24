@@ -376,7 +376,7 @@ describe('unlocked disk archival and staging', () => {
     expect(await readdir(fixture.root)).not.toContain('2020-05-11');
   }));
 
-  it('aborts stale Phase 3 commits if a live restore runs during unlocked Phase 2', joinTestWork(async () => {
+  it('aborts stale Phase 3 commits if a database restore runs during unlocked Phase 2', joinTestWork(async () => {
     await seedAgent('agent-restored', { status: 'completed', indexed: false });
 
     const moveEntered = deferred();
@@ -391,7 +391,7 @@ describe('unlocked disk archival and staging', () => {
     const archiving = archive.archiveStaleAgents();
     try {
       await moveEntered.promise;
-      // Simulate withLiveCosRestore bumping restoreGeneration while Phase 2 is in flight.
+      // Simulate a database restore bumping restoreGeneration while Phase 2 is in flight.
       fixture.restoreGeneration += 1;
     } finally {
       moveRelease.resolve();

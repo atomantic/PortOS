@@ -21,6 +21,7 @@ import {
 } from '../../../lib/musicVideo/musicVideoAutonomous.js';
 import { withBackupAssetPublication } from '../../../lib/backupSnapshotBoundary.js';
 import { getProject } from '../projects/projects.js';
+import { isMaintenanceHold } from '../../../lib/maintenanceAdmission.js';
 import {
   PROCESS_ID,
   short,
@@ -366,7 +367,8 @@ export const STAGES = {
     } catch (err) {
       // Only before Suno accepted a request: after that, credits are spent and a
       // retry reuses those songs rather than paying for a second render.
-      if (controller.signal.aborted || !run.brief.localFallback || submitted) throw err;
+      // A maintenance hold is not Suno being unavailable: the stage waits and asks Suno again.
+      if (controller.signal.aborted || !run.brief.localFallback || submitted || isMaintenanceHold(err)) throw err;
       console.warn(`⚠️ Autonomous music video ${short(run.id)} could not use Suno (${trimTo(err.message, 200)}) — rendering the song locally`);
       await save({ output: { songSource: 'local', songFallbackReason: trimTo(err.message, 500) } });
       return localSong({ project, run, save });

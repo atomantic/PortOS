@@ -6,7 +6,7 @@
  * lands in the existing video-history.json with a `timelineProjectId` flag.
  */
 
-import { createBodySchema, updateBodySchema } from '../lib/video/videoTimelineValidation.js';
+import { createBodySchema, renderBodySchema, updateBodySchema } from '../lib/video/videoTimelineValidation.js';
 import { Router } from '../lib/http/index.js';
 import { emptyQuerySchema, paginationQuerySchema, isPaginationRequested, paginateArray } from '../lib/queryValidation.js';
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';
@@ -18,6 +18,7 @@ import {
   createProject,
   updateProject,
   deleteProject,
+  projectRenderState,
   renderProject,
   cancelRender,
   attachSseClient,
@@ -45,7 +46,7 @@ router.post('/projects', asyncHandler(async (req, res) => {
 router.get('/projects/:id', asyncHandler(async (req, res) => {
   const project = await getProject(req.params.id);
   if (!project) throw new ServerError('Project not found', { status: 404, code: 'NOT_FOUND' });
-  res.json(project);
+  res.json({ ...project, ...await projectRenderState(project.id) });
 }));
 
 router.patch('/projects/:id', asyncHandler(async (req, res) => {
@@ -58,7 +59,8 @@ router.delete('/projects/:id', asyncHandler(async (req, res) => {
 }));
 
 router.post('/projects/:id/render', asyncHandler(async (req, res) => {
-  res.json(await renderProject(req.params.id));
+  const { again = false } = validateRequest(renderBodySchema, req.body ?? {});
+  res.json(await renderProject(req.params.id, { refuseUnchanged: !again }));
 }));
 
 router.post('/:jobId/cancel', (req, res) => {

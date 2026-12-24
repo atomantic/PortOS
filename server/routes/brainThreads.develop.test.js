@@ -52,11 +52,11 @@ vi.mock('../services/threadRefs.js', async (importOriginal) => ({
     ? { kind: ref.kind, id: ref.id, label: EXISTING_FILMS[ref.id], url: `/film/${ref.id}`, resolved: true, state: 'live' }
     : { kind: ref.kind, id: ref.id, label: ref.kind, url: null, resolved: false, reason: 'missing-target' }]),
 }));
-vi.mock('../services/creativeSketches/store.js', async (importOriginal) => ({ ...(await importOriginal()), readSketch: vi.fn() }));
+vi.mock('../services/creativeSketches/store.js', async (importOriginal) => ({ ...(await importOriginal()), readSketch: vi.fn(), decideSketch: vi.fn(async () => {}) }));
 vi.mock('../services/auth.js', async (importOriginal) => ({ ...(await importOriginal()), verifyRequestSessionIdentity: vi.fn() }));
 
 import * as brainStorage from '../services/brain/brainStorage.js';
-import { readSketch } from '../services/creativeSketches/store.js';
+import { decideSketch, readSketch } from '../services/creativeSketches/store.js';
 import { verifyRequestSessionIdentity } from '../services/auth.js';
 import { getIngredient } from '../services/catalogDB/ingredients.js';
 import { createWork, saveDraftBody } from '../services/writersRoom/local.js';
@@ -224,12 +224,19 @@ describe('POST /api/brain/develop', () => {
     expect(brainStorage.create).not.toHaveBeenCalled();
   });
 
+  it('makes only a sketch into a mood board, a track or a Catalog idea', async () => {
+    for (const target of ['mood-board', 'track', 'catalog-idea']) {
+      expect((await develop({ kind: 'brain.idea', id: IDEA.id }, target)).status, target).toBe(400);
+    }
+    expect(brainStorage.create).not.toHaveBeenCalled();
+  });
+
   it('rejects an unknown target', async () => {
     expect((await develop({ kind: 'brain.idea', id: IDEA.id }, 'novel')).status).toBe(400);
   });
 
   describe('a Workbench draft source', () => {
-    const source = { kind: 'brain.workbench-draft', id: DRAFT_ID };
+    const source = { kind: 'creative.sketch', id: DRAFT_ID };
     beforeEach(() => {
       readSketch.mockImplementation(async (id) => {
         if (id !== DRAFT_ID) throw Object.assign(new Error('Idea draft not found.'), { status: 404, code: 'NOT_FOUND' });
@@ -249,6 +256,11 @@ describe('POST /api/brain/develop', () => {
       ]);
     });
 
+    it('takes the source name of the release before', async () => {
+      const res = await develop({ ...source, kind: 'brain.workbench-draft' }, 'music-video');
+      expect(res.body.thread.refs[0]).toEqual({ kind: 'brain.idea', id: IDEA.id, label: IDEA.title });
+    });
+
     it('carries the parent idea\'s tags onto the new thread', async () => {
       brainStorage.getById.mockImplementation(async (type, id) => (type === 'ideas' && id === IDEA.id ? { ...IDEA, tags: ['sea', ' sea ', 'light'] } : null));
       const res = await develop(source, 'music-video');
@@ -266,6 +278,7 @@ describe('POST /api/brain/develop', () => {
       readSketch.mockResolvedValueOnce({ ...DRAFT, status: 'ready' });
       await develop(source, 'screenplay');
       expect(saveDraftBody).toHaveBeenCalledWith('wr-work-1', DRAFT.output);
+      expect(decideSketch).toHaveBeenCalledExactlyOnceWith(DRAFT_ID, { action: 'keep' });
       const second = await develop({ kind: 'brain.idea', id: IDEA.id }, 'music-video');
       expect(second.body.created).toBe(false);
       expect(state.threads).toHaveLength(1);
@@ -355,6 +368,16 @@ describe('taking a link back', () => {
     expect(state.threads).toHaveLength(1);
     await dropLinksTo({ kind: 'work', id: 'wr-work-1' });
     expect(state.threads).toEqual([]);
+  });
+
+  it('unlinks a sketch from what it became, and links it again for Undo', async () => {
+    const sketch = { kind: 'creative.sketch', id: DRAFT_ID };
+    readSketch.mockResolvedValue({ ...DRAFT, idea_id: null });
+    const link = () => request(app).post('/api/brain/develop').send({ source: sketch, target: 'mood-board', targetId: 'mv-made' });
+    expect((await link()).body.thread).toMatchObject({ status: 'done', nextAction: '', refs: [{ kind: 'creative.sketch', id: DRAFT_ID }, { kind: 'mood-board', id: 'mv-made' }] });
+    expect((await undo({ kind: 'mood-board', id: 'mv-made' }, sketch)).body).toEqual({ unlinked: true });
+    expect(state.threads).toEqual([]);
+    expect((await link()).status).toBe(201);
   });
 
   it('rejects a ref that no idea can be developed as', async () => {

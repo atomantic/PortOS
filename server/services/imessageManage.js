@@ -66,6 +66,16 @@ const matchesHandleKeys = (row, keys) => {
   });
 };
 
+// Runs once the purge has committed, so what was made from the erased events is rebuilt without them or deleted.
+async function eraseCopies(days) {
+  if (days.size) {
+    const { refreshDigestsAfterErase } = await import('./activityDigest.js');
+    await refreshDigestsAfterErase([...days]);
+  }
+  const { deleteErasedOutreachDrafts } = await import('./messageDrafts.js');
+  await deleteErasedOutreachDrafts();
+}
+
 /**
  * Erase PortOS-side data for blocked handles, mirroring what the sync filter
  * would have skipped: received events whose stored counterpart handle normalizes
@@ -78,7 +88,8 @@ const matchesHandleKeys = (row, keys) => {
 async function purgeHandles(keys, blockedKeys) {
   const { deleteAutoTouchpoints } = await import('./tribe.js');
   await ensureSchema();
-  return withTransaction(async (client) => {
+  const erasedDays = new Set();
+  const purged = await withTransaction(async (client) => {
     // Stored handles are raw chat.db values and SQL can't run blocklistKey, so
     // resolve the matching raw values in JS from the distinct (handle, chat) pairs.
     const pairs = await client.query(
@@ -90,8 +101,13 @@ async function purgeHandles(keys, blockedKeys) {
     const matching = pairs.rows.filter((row) => wanted.has(blocklistKey(row.handle)));
     const chatGuids = new Set(matching.map((row) => row.chat_guid).filter(Boolean));
     let events = 0;
+    const erase = async (filters) => {
+      const { deleted, days = [] } = await humanActivity.deleteEvents({ source: SOURCE, ...filters, client });
+      events += deleted;
+      for (const day of days) erasedDays.add(day);
+    };
     for (const handle of new Set(matching.map((row) => row.handle))) {
-      events += (await humanActivity.deleteEvents({ source: SOURCE, handle, client })).deleted;
+      await erase({ handle });
     }
 
     // Outgoing iMessages store metadata.handle = '' and record recipients in
@@ -111,11 +127,7 @@ async function purgeHandles(keys, blockedKeys) {
       const keptIds = new Set(kept.map((row) => row.id));
       const toDelete = sentCandidates.filter((row) => !keptIds.has(row.id));
       if (toDelete.length > 0) {
-        events += (await humanActivity.deleteEvents({
-          source: SOURCE,
-          ids: toDelete.map((row) => row.id),
-          client,
-        })).deleted;
+        await erase({ ids: toDelete.map((row) => row.id) });
         for (const row of toDelete) {
           if (row.metadata?.chatGuid) chatGuids.add(row.metadata.chatGuid);
         }
@@ -137,6 +149,8 @@ async function purgeHandles(keys, blockedKeys) {
     }
     return { events, touchpoints };
   });
+  await eraseCopies(erasedDays);
+  return purged;
 }
 
 /**
@@ -359,18 +373,24 @@ export function purgeConversation(chatKey) {
     await purgeBridgeCache(SOURCE, row => row.chatId === chatGuid);
     await ensureSchema();
     // Touchpoint dedupe keys are imsg:<chatGuid>:<day>; erase both stores together.
-    return withTransaction(async (client) => {
+    const { deleted, days } = await withTransaction(async (client) => {
       const result = await humanActivity.deleteEvents({ source: SOURCE, chatGuid, client });
       await deleteAutoTouchpoints({ dedupePrefix: `imsg:${chatGuid}:`, client });
-      return { ...result, chatGuid, chatKey: encodeChatKey(chatGuid) };
+      return result;
     });
+    await eraseCopies(new Set(days));
+    return { deleted, chatGuid, chatKey: encodeChatKey(chatGuid) };
   });
 }
 
 export function deleteEvent(id) {
   if (!id) return Promise.resolve({ deleted: 0 });
   // Scope to imessage so a typo'd id from another source can't be wiped via this route.
-  return withImessagePrivacyLock(() => humanActivity.deleteEvents({ ids: [String(id)], source: SOURCE }));
+  return withImessagePrivacyLock(async () => {
+    const { deleted, days } = await humanActivity.deleteEvents({ ids: [String(id)], source: SOURCE });
+    await eraseCopies(new Set(days));
+    return { deleted };
+  });
 }
 
 export async function getStats() {

@@ -2,6 +2,7 @@ import { z } from '../../../lib/schema/index.js';
 import { zodToOpenApiSchema } from '../../../lib/apiContractSchemas.js';
 import { validateRequest } from '../../../lib/validateRequest.js';
 import { COS_TOOL_SCHEMA_VERSION, COS_TOOL_OBJECT_OUTPUT_SCHEMA, providerToolName } from '../../../lib/cos/cosToolContracts.js';
+import { TASTE_MEMORY_DOMAINS } from '../../../lib/digitalTwin/tasteMemory.js';
 import { MIND_MEDIA_BACKENDS, MIND_MEDIA_KINDS } from '../../../lib/persistent/mindMediaPolicy.js';
 
 export const mindMediaDraftInput = z.object({
@@ -12,8 +13,21 @@ export const mindMediaDraftInput = z.object({
 }).strict();
 
 const name = 'media.render-draft';
-const quietName = 'media.quiet-wake-image';
-const quietInput = mindMediaDraftInput.pick({ prompt: true });
+const sketchName = 'creative.sketch';
+const sketchInput = z.object({
+  kind: z.enum(['image', 'clip', 'text']),
+  title: z.string().trim().min(1).max(200),
+  premise: z.string().trim().min(1).max(1000),
+  prompt: z.string().trim().min(1).max(3000),
+  seed: z.array(z.string().min(1).max(200)).min(1).max(3).optional(),
+}).strict();
+const askName = 'creative.ask-taste';
+const askInput = z.object({
+  domain: z.enum(TASTE_MEMORY_DOMAINS),
+  question: z.string().trim().min(3).max(300),
+  why: z.string().trim().min(3).max(300),
+}).strict();
+const creativePolicy = { scopes: ['mind'], requiredCapabilities: ['createTasks'], sideEffect: 'supervised-write', confirmation: 'capability-grant', idempotent: false, async: false };
 
 export const mindMediaTools = [Object.freeze({
   type: 'portos_tool', name, version: COS_TOOL_SCHEMA_VERSION, providerName: providerToolName(name), aliases: [],
@@ -23,20 +37,31 @@ export const mindMediaTools = [Object.freeze({
   policy: { scopes: ['mind'], requiredCapabilities: ['createTasks'], sideEffect: 'supervised-write', confirmation: 'capability-grant', idempotent: false, async: false },
   adapter: { kind: name },
 }), Object.freeze({
-  type: 'portos_tool', name: quietName, version: COS_TOOL_SCHEMA_VERSION, providerName: providerToolName(quietName), aliases: [],
-  description: 'On a self-directed wake only, offer one original local image when there is no higher-priority work and there is a concrete creative reason for the owner. Requires the Quiet-wake local image setting. Skips busy GPUs, pending draft reviews, and a recent attempt. No paid services, quota, proposals, publication, or automatic retries.',
-  input_schema: zodToOpenApiSchema(quietInput),
+  type: 'portos_tool', name: sketchName, version: COS_TOOL_SCHEMA_VERSION, providerName: providerToolName(sketchName), aliases: [],
+  description: "Put one sketch on the owner's Ideas page during a creative-play wake. An image or a clip of about four seconds renders on this machine from `prompt`; for a text, `prompt` is the finished piece. `title` names it, `premise` says the idea in one or two sentences the owner reads next to it. `seed` lists the names of the material it started from, exactly as the wake shows them; leave it out for an idea of your own.",
+  input_schema: zodToOpenApiSchema(sketchInput),
   output_schema: COS_TOOL_OBJECT_OUTPUT_SCHEMA,
-  policy: { scopes: ['mind'], requiredCapabilities: ['createTasks'], sideEffect: 'supervised-write', confirmation: 'capability-grant', idempotent: true, async: false },
-  adapter: { kind: quietName },
+  policy: creativePolicy,
+  adapter: { kind: sketchName },
+}), Object.freeze({
+  type: 'portos_tool', name: askName, version: COS_TOOL_SCHEMA_VERSION, providerName: providerToolName(askName), aliases: [],
+  description: "Ask one question about the owner's taste during a creative-play wake. It waits on their Taste page, where they answer or decline it. `why` says what the answer would change in what you make; the owner reads it.",
+  input_schema: zodToOpenApiSchema(askInput),
+  output_schema: COS_TOOL_OBJECT_OUTPUT_SCHEMA,
+  policy: creativePolicy,
+  adapter: { kind: askName },
 })];
 
 export const mindMediaAdapterHandlers = {
-  [quietName]: async (_tool, args, context) => {
-    const { prompt } = validateRequest(quietInput, args);
-    if (context.wake?.kind !== 'self') return { status: 'skipped', reason: 'not-a-self-directed-wake' };
-    const { queueQuietWakeImage } = await import('../../persistent/persistentMindQuietImage.js');
-    return queueQuietWakeImage(prompt);
+  [sketchName]: async (_tool, args, context) => {
+    const input = validateRequest(sketchInput, args);
+    const { makeCreativeSketch } = await import('../../persistent/persistentMindCreativePlay.js');
+    return makeCreativeSketch(input, context.wake);
+  },
+  [askName]: async (_tool, args, context) => {
+    const input = validateRequest(askInput, args);
+    const { askAboutTaste } = await import('../../persistent/persistentMindCreativePlay.js');
+    return askAboutTaste(input, context.wake);
   },
   [name]: async (_tool, args) => {
     const input = validateRequest(mindMediaDraftInput, args);

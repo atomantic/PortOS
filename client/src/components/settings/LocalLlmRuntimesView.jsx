@@ -40,6 +40,7 @@ import SlotstreamServerCard from './SlotstreamServerCard.jsx';
 import HardwareLlmRecommendation from './HardwareLlmRecommendation.jsx';
 import LocalPersistentMindSetupCard from './LocalPersistentMindSetupCard.jsx';
 import ListLoadError from '../ui/ListLoadError.jsx';
+import { JobStage } from '../ui/JobProgress.jsx';
 import LocalLlmBackendCard from './LocalLlmBackendCard.jsx';
 import DownloadPreflightConfirm from '../models/DownloadPreflightConfirm.jsx';
 import { LOCAL_LLM_BACKENDS as BACKENDS, localLlmBackendLabel as labelFor, isTerminalLocalLlmProgress } from '../../lib/localLlmBackends.js';
@@ -458,8 +459,9 @@ export default function LocalLlmRuntimesView({ view } = {}) {
       <h2 id="llm-runtimes-heading" className="sr-only">Runtimes</h2>
       {/* One start/stop/install surface for every local server PortOS can run */}
       {(progressMsg || busy || mtplxDownload || slotstreamDownload || activeBundles.length > 0 || llamaDownloading) && (
-        <div role="status" className="flex flex-wrap items-center gap-3 rounded-lg border border-port-accent/30 p-3 text-sm text-port-accent">
-          <BrailleSpinner />{progressMsg || statuses[activeBundles[0]?.id]?.operation?.message || 'Runtime work in progress'}
+        <div className="flex flex-wrap items-center gap-3 rounded-lg border border-port-accent/30 p-3 text-sm text-port-accent">
+          <span aria-hidden="true"><BrailleSpinner /></span>
+          <JobStage icon={null} label={progressMsg || statuses[activeBundles[0]?.id]?.operation?.message || 'Runtime work in progress'} />
           {(llamaBusy || llamaDownloading) && <Link className="underline" to={`/models/llms-runtimes/llama${search}`}>llama.cpp progress</Link>}
           {mtplxDownload && <Link className="underline" to={`/models/llms-runtimes/mtplx${search}`}>MTPLX progress</Link>}
           {slotstreamDownload && <Link className="underline" to={`/models/llms-runtimes/slotstream${search}`}>Slotstream progress</Link>}

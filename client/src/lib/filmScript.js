@@ -1,6 +1,7 @@
 /** Expose the shared Film screenplay parser to the editor. */
-export { chooseFilmTake, filmDefaultTake, filmScript, hasUsableFilmClip, hasUsableFilmPicture, filmTakeAdditions, filmSpeakers, insertFilmNote, insertFilmShotAfter, insertFilmTake, moveFilmShotCut, moveFilmTakeFirst, removeFilmChapter, removeFilmNote, removeFilmTake, renameFilmChapter, reorderFilmShot, setFilmTakeReview, splitFilmShot, stableFilmShotIds } from '../../../server/lib/film/filmScript.js';
+export { chooseFilmTake, filmDefaultTake, filmScript, hasUsableFilmClip, hasUsableFilmPicture, filmTakeAdditions, filmSpeakers, insertFilmNote, insertFilmShotAfter, insertFilmTake, filmShotMergeBlock, mergeFilmShot, moveFilmShotCut, moveFilmTakeFirst, removeFilmChapter, removeFilmNote, removeFilmShot, removeFilmTake, renameFilmChapter, reorderFilmShot, setFilmTakeReview, splitFilmShot, stableFilmShotIds } from '../../../server/lib/film/filmScript.js';
 export { filmSrt, filmVoiceLinesStatus, filmVoiceSource, lengthenFilmShot } from '../../../server/lib/film/filmVoiceLines.js';
 export { FILM_SHOT_STATUSES, filmShotStatus, filmShotStatusLabel } from '../../../server/lib/film/filmShotStatus.js';
 export { resolveSoundtrackCues, soundtrackTrackKey } from '../../../server/lib/film/soundtrack/cues.js';
+export { canFollowShots, followShotsLayout, followShotsTrack, splitFollowPiece } from '../../../server/lib/film/soundtrack/followShots.js';
 export { keepTrackTake, removeTrackTake, selectTrackTake, takeLengthNote, takeLimitReason, trackTakesRole } from '../../../server/lib/film/soundtrack/takes.js';

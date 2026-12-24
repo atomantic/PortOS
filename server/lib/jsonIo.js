@@ -451,7 +451,7 @@ export async function writeJSONLines(filePath, values) {
  * @param {string} [options.context=''] - Context label for error logging
  * @param {number} [options.mode] - POSIX mode for atomic writes (e.g. 0o600)
  * @param {number} [options.dirMode] - POSIX mode for the store directory (e.g. 0o700)
- * @returns {{ load, save, mutate, invalidateCache, withLiveRestore }}
+ * @returns {{ load, save, mutate, invalidateCache }}
  *
  * `load()` is STRICT: a present-but-unreadable or corrupt file rejects, because
  * `mutate` persists whatever `load` returned and a swallowed default would
@@ -513,9 +513,5 @@ export function createCachedStore(filePath, defaultValue, { ttl = 2000, context 
     cacheTimestamp = 0;
   };
 
-  // Hold mutations until the restore has reconciled the cache, even if the
-  // transfer only replaced some files before failing.
-  const withLiveRestore = (restore) => queueWrite(() => restore(invalidateCache));
-
-  return { load, save, mutate, invalidateCache, withLiveRestore };
+  return { load, save, mutate, invalidateCache };
 }

@@ -26,7 +26,7 @@ import {
 } from '../../lib/fileUtils.js';
 import { assertFileNotMediaManifest } from '../../lib/uploads.js';
 import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js';
-import { SUPPORTED_AUDIO_EXTENSIONS, assertSafeMusicFilename } from '../../lib/musicFilename.js';
+import { SUPPORTED_AUDIO_EXTENSIONS, assertSafeMusicFilename, isFollowShotsFile } from '../../lib/musicFilename.js';
 export { SUPPORTED_AUDIO_EXTENSIONS, assertSafeMusicFilename, isSafeMusicFilename } from '../../lib/musicFilename.js';
 
 // Mirror of the sanitizer's MUSIC_SOURCES set in `services/pipeline/issues.js`.
@@ -97,7 +97,8 @@ export async function listMusicLibrary() {
       updatedAt: s.mtime.toISOString(),
     }),
   });
-  return entries.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  // A built Follow shots file is derived from a library track and is not one itself.
+  return entries.filter((entry) => !isFollowShotsFile(entry.filename)).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
 }
 
 /**

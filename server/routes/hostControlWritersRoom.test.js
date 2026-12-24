@@ -56,23 +56,16 @@ vi.mock('../services/writersRoom/promoteToPipeline.js', () => ({}));
 vi.mock('../services/catalog/catalogExtraction.js', () => ({}));
 
 import writersRoomRoutes from './writersRoom.js';
-import cosScheduleRoutes from './cosScheduleRoutes.js';
-const maintenance = vi.hoisted(() => ({
-  updateMaintenanceStep: vi.fn(async (id, stepId, pins) => ({ id, steps: [{ id: stepId, ...pins }] })),
-}));
-vi.mock('../services/maintenanceRun.js', () => maintenance);
-vi.mock('../services/taskSchedule.js', () => ({}));
 
 // The refusal/principal matrix lives in services/authGate.test.js and
 // server/test/guards/modules/hostControlCoverage.test.js; this keeps one refusal before the provider
-// dispatch and the authorized workflow for each Writers Room and maintenance write.
-const mounts = [['/api/writers-room', writersRoomRoutes], ['/api/cos', cosScheduleRoutes]];
+// dispatch and the authorized workflow for each Writers Room write.
+const mounts = [['/api/writers-room', writersRoomRoutes]];
 const work = '/api/writers-room/works/wr-work-example';
 const augmentBody = { fields: ['want'], providerId: 'example-cli', model: 'example-model' };
 const clipsBody = {
   draftVersionId: 'wr-draft-0123', expectedContentHash: 'a'.repeat(64), lane: 'local', model: 'example-model',
 };
-const stagePins = { providerId: 'example-cli', model: 'example-model', effort: 'medium' };
 const workflows = [
   ['post', `${work}/analysis`, { kind: 'evaluate' }, effects.analysis, 201],
   ['post', `${work}/polish/start`, { cycles: 1 }, effects.polish, 200],
@@ -83,23 +76,19 @@ const workflows = [
   ['post', `${work}/film/clips/preview`, clipsBody, effects.previewClips, 200],
   ['post', `${work}/film/clips`, clipsBody, effects.queueClips, 202],
   ['patch', work, { title: 'Example title' }, effects.updateWork, 200],
-  ['patch', '/api/cos/schedule/maintenance-runs/example-run/steps/example-stage', stagePins, maintenance.updateMaintenanceStep, 200],
 ];
 beforeEach(() => { vi.clearAllMocks(); auth.enabled = false; });
 
-describe('Writers Room and deferred maintenance writes behind the default-deny gate (#16114)', () => {
+describe('Writers Room writes behind the default-deny gate (#16114)', () => {
   it('refuses a remote caller before records or provider dispatch', async () => {
     await expectRemoteRefusal(mounts, ['post', `${work}/analysis`, { kind: 'evaluate' }, effects.analysis]);
     // Queueing paid clips is a write too: a remote caller reaches neither the preview nor the queue.
     await expectRemoteRefusal(mounts, ['post', `${work}/film/clips`, clipsBody, effects.queueClips]);
     await expectRemoteRefusal(mounts, ['post', `${work}/film/clips/preview`, clipsBody, effects.previewClips]);
-    // A pending automatic dispatch must not change either.
-    await expectRemoteRefusal(mounts, ['patch', '/api/cos/schedule/maintenance-runs/example-run/steps/example-stage', stagePins, maintenance.updateMaintenanceStep]);
   });
 
   it('still runs every write for a local operator and a delegated agent session', async () => {
     await expectAuthorizedWorkflows({ auth, mounts, workflows });
     expect(effects.augment).toHaveBeenLastCalledWith('wr-work-example', 'wr-char-example', augmentBody);
-    expect(maintenance.updateMaintenanceStep).toHaveBeenLastCalledWith('example-run', 'example-stage', stagePins);
   });
 });

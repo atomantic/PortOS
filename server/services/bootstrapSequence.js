@@ -50,7 +50,7 @@ export const SMOKE_BOOT_DISABLED_STEPS = Object.freeze({
     'initSharing',
     'recoverCreativeDirectorProjects'
   ]),
-  postListen: Object.freeze(['relayUnloggedBrainRecords', 'startPolling', 'initSyncOrchestrator', 'startBrainScheduler', 'sweepAtomicWriteTemps'])
+  postListen: Object.freeze(['relayUnloggedBrainRecords', 'startPolling', 'initSyncOrchestrator', 'startBrainScheduler', 'sweepAtomicWriteTemps', 'fillConversationText'])
 });
 
 /**
@@ -475,6 +475,7 @@ export const runPostListenSequence = ({
   initSyncOrchestrator,
   startBrainScheduler,
   sweepAtomicWriteTemps = () => undefined,
+  fillConversationText = () => undefined,
   isStopping = () => false
 }) => {
   if (isStopping()) return Promise.resolve();
@@ -482,6 +483,8 @@ export const runPostListenSequence = ({
   setupProcessErrorHandlers();
   bestEffort(reconcileMediaAssetIndex(), logFailure('Media asset index boot reconcile failed'));
   bestEffort(recoverInterruptedRuns(), logFailure('Interrupted AI run recovery failed'));
+  // Reads the changed conversation archives one at a time; never awaited. No provider call.
+  bestEffort(fillConversationText(), logFailure('Conversation full-text fill failed'));
   return bestEffort(
     Promise.resolve(backfillOriginInstanceId()).then(() => {
       if (isStopping()) return;

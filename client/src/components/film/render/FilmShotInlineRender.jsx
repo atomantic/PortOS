@@ -7,7 +7,9 @@ import { formatUsd } from '../../../lib/formatters.js';
 import { modeLabel } from '../../../lib/imageGenBackends';
 import { listVideoModels } from '../../../services/apiImageVideo';
 import { previewFilmClips, previewFilmStills, queueFilmClips, queueFilmStills } from '../../../services/apiFilm';
+import { useHouseRulesRevision } from '../../../hooks/useHouseRulesRevision';
 import RecordRenderPinRow from '../../imageGen/RecordRenderPinRow';
+import HouseRulesToggle, { withoutHouseRules } from '../../media/HouseRulesToggle.jsx';
 import SentPromptPanel from '../../media/SentPromptPanel';
 import toast from '../../ui/Toast';
 
@@ -19,6 +21,8 @@ const LANES = filmClipLaneOptions();
 function InlineStillForm({ workId, shot, revision, onQueued, onClose }) {
   const idPrefix = useId();
   const [pin, setPin] = useState(NO_PIN);
+  const [rulesOn, setRulesOn] = useState(true);
+  const rulesRevision = useHouseRulesRevision();
   const [preview, setPreview] = useState({ status: 'idle', data: null, error: null });
   const [submitting, setSubmitting] = useState(false);
 
@@ -27,7 +31,8 @@ function InlineStillForm({ workId, shot, revision, onQueued, onClose }) {
     expectedContentHash: revision.contentHash,
     shotIds: [shot.sceneId],
     ...(pin.imageMode ? { mode: pin.imageMode, model: pin.imageModelId } : {}),
-  } : null), [revision?.id, revision?.contentHash, shot.sceneId, pin.imageMode, pin.imageModelId]);
+    ...(rulesOn ? {} : { houseRules: false }),
+  } : null), [revision?.id, revision?.contentHash, shot.sceneId, pin.imageMode, pin.imageModelId, rulesOn]);
 
   useEffect(() => {
     if (!input) return undefined;
@@ -37,7 +42,7 @@ function InlineStillForm({ workId, shot, revision, onQueued, onClose }) {
       .then((data) => { if (current) setPreview({ status: 'ready', data, error: null }); })
       .catch((error) => { if (current) setPreview({ status: 'error', data: null, error: error.message || 'Could not prepare still render' }); });
     return () => { current = false; };
-  }, [workId, input]);
+  }, [workId, input, rulesRevision]);
 
   const data = preview.status === 'ready' ? preview.data : null;
   const item = data?.shots?.[0] ?? null;
@@ -78,10 +83,11 @@ function InlineStillForm({ workId, shot, revision, onQueued, onClose }) {
           <summary className="cursor-pointer text-[11px] text-port-text-muted">Sent prompt</summary>
           <div className="mt-1">
             <SentPromptPanel prompt={item.prompt} sentPrompt={item.sentPrompt} sentNegativePrompt={item.sentNegativePrompt}
-              additions={item.promptAdditions || []} asWrittenText="Sent to the renderer exactly as written." />
+              additions={withoutHouseRules(item.promptAdditions)} asWrittenText="Sent to the renderer exactly as written." />
           </div>
         </details>
       )}
+      <HouseRulesToggle on={rulesOn} onChange={setRulesOn} additions={data ? item?.promptAdditions ?? [] : null} refused={Boolean(preview.error)} />
       <div className="flex flex-wrap gap-1.5">
         <button type="button" className="port-studio-btn port-studio-btn-primary" disabled={!item || submitting} onClick={submit}>
           {submitting ? 'Queueing…' : 'Queue still'}
@@ -98,6 +104,8 @@ function InlineClipForm({ workId, shot, revision, onQueued, onClose }) {
   const [lane, setLane] = useState('');
   const [model, setModel] = useState('');
   const [accepted, setAccepted] = useState(false);
+  const [rulesOn, setRulesOn] = useState(true);
+  const rulesRevision = useHouseRulesRevision();
   const [local, setLocal] = useState(NO_LOCAL_MODELS);
   const [preview, setPreview] = useState({ status: 'idle', data: null, error: null });
   const [submitting, setSubmitting] = useState(false);
@@ -122,9 +130,10 @@ function InlineClipForm({ workId, shot, revision, onQueued, onClose }) {
     lane,
     onlyApproved: false,
     ...(needsModel ? { model } : {}),
+    ...(rulesOn ? {} : { houseRules: false }),
     // Speed and start offset set the length and price, so a saved finishing change re-previews and an unseen one is refused.
     expectedFinishingRevision: revision.finishing?.revision ?? null,
-  } : null), [still, revision?.id, revision?.contentHash, revision?.finishing?.revision, shot.sceneId, lane, model, needsModel]);
+  } : null), [still, revision?.id, revision?.contentHash, revision?.finishing?.revision, shot.sceneId, lane, model, needsModel, rulesOn]);
 
   useEffect(() => {
     setAccepted(false);
@@ -138,7 +147,7 @@ function InlineClipForm({ workId, shot, revision, onQueued, onClose }) {
       .then((data) => { if (current) setPreview({ status: 'ready', data, error: null }); })
       .catch((error) => { if (current) setPreview({ status: 'error', data: null, error: error.message || 'Could not prepare clip render' }); });
     return () => { current = false; };
-  }, [workId, input]);
+  }, [workId, input, rulesRevision]);
 
   const data = preview.status === 'ready' ? preview.data : null;
   const item = data?.shots?.[0] ?? null;
@@ -215,10 +224,11 @@ function InlineClipForm({ workId, shot, revision, onQueued, onClose }) {
           <summary className="cursor-pointer text-[11px] text-port-text-muted">Sent prompt</summary>
           <div className="mt-1">
             <SentPromptPanel prompt={item.prompt} sentPrompt={item.sentPrompt} sentNegativePrompt={item.sentNegativePrompt}
-              additions={item.promptAdditions || []} asWrittenText="Sent to the renderer exactly as written." />
+              additions={withoutHouseRules(item.promptAdditions)} asWrittenText="Sent to the renderer exactly as written." />
           </div>
         </details>
       )}
+      <HouseRulesToggle on={rulesOn} onChange={setRulesOn} additions={data ? item?.promptAdditions ?? [] : null} refused={Boolean(preview.error)} />
       <div className="flex flex-wrap gap-1.5">
         <button type="button" className="port-studio-btn port-studio-btn-primary" disabled={!canQueue} onClick={submit}>
           {submitting ? 'Queueing…' : 'Queue clip'}

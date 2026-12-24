@@ -22,20 +22,30 @@ const { codeAnimationRecords, codeAnimationHtml, codeAnimationPosters, productio
 
 vi.mock('../lib/paths.js', async (importOriginal) =>
   makePathsProxy(await importOriginal(), { dataRoot: () => lazyTempDataRoot('portos-code-animation-') }));
+const ratedAnimations = vi.hoisted(() => new Map());
+vi.mock('../services/mediaAnnotations.js', () => ({
+  listRatedRefs: vi.fn(async (kind, rating) => [...ratedAnimations]
+    .filter(([key, entry]) => key.startsWith(`${kind}:`) && entry.own?.rating === rating)
+    .map(([key]) => key.slice(kind.length + 1))),
+}));
 vi.mock('../services/codeAnimation/jobStore.js', () => ({
   getCodeAnimationJobRecord: vi.fn(async (id) => codeAnimationRecords.get(id) ?? null),
   isCodeAnimationJobId: (id) => /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id),
   listCodeAnimationJobRecords: vi.fn(async () => [...codeAnimationRecords.values()]),
   listRunningCodeAnimationJobIds: vi.fn(async () => [...codeAnimationRecords.values()].filter((job) => job.status === 'running').map((job) => job.id)),
-  listCodeAnimationJobPage: vi.fn(async ({ limit, cursor }) => [...codeAnimationRecords.values()]
+  listCodeAnimationJobPage: vi.fn(async ({ limit, cursor, ids }) => [...codeAnimationRecords.values()]
+    .filter((job) => !ids || ids.includes(job.id))
     .filter((job) => !cursor || job.createdAt < cursor.createdAt || (job.createdAt === cursor.createdAt && job.id < cursor.id))
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id))
     .slice(0, limit + 1).map(({ id, status, title, providerId, model, createdAt }) => ({ id, status, title, providerId, model, createdAt }))),
-  countCodeAnimationJobs: vi.fn(async () => ({
-    total: codeAnimationRecords.size,
-    running: [...codeAnimationRecords.values()].filter((job) => job.status === 'running').length,
-    completed: [...codeAnimationRecords.values()].filter((job) => job.status === 'completed').length,
-  })),
+  countCodeAnimationJobs: vi.fn(async ({ ids } = {}) => {
+    const jobs = [...codeAnimationRecords.values()].filter((job) => !ids || ids.includes(job.id));
+    return {
+      total: jobs.length,
+      running: jobs.filter((job) => job.status === 'running').length,
+      completed: jobs.filter((job) => job.status === 'completed').length,
+    };
+  }),
   readCodeAnimationHtml: vi.fn(async (id) => codeAnimationHtml.get(id)),
   saveCodeAnimationHtml: vi.fn(async (id, html) => codeAnimationHtml.set(id, html)),
   saveCodeAnimationJobRecord: vi.fn(async (job) => codeAnimationRecords.set(job.id, job)),
@@ -634,6 +644,34 @@ describe('GET /api/code-animation/jobs', () => {
   });
 });
 
+describe('GET /api/code-animation/jobs?rating', () => {
+  it('pages and counts only the generations rated good or bad', async () => {
+    const jobs = ['a', 'b', 'c'].map((n, i) => ({ id: `00000000-0000-4000-8000-00000000000${i + 1}`, status: 'completed', title: n,
+      concept: 'x', createdAt: `2026-01-0${i + 1}T00:00:00.000Z` }));
+    for (const job of jobs) codeAnimationRecords.set(job.id, job);
+    const rate = (job, rating) => ratedAnimations.set(`code-animation:${job.id}`, { own: { rating }, others: [] });
+    rate(jobs[0], 'good');
+    rate(jobs[2], 'good');
+    rate(jobs[1], 'bad');
+    // Another machine's rating is theirs, not this user's view here.
+    ratedAnimations.set('code-animation:00000000-0000-4000-8000-000000000009', { own: null, others: [{ rating: 'good' }] });
+    const app = makeApp();
+    const good = await request(app).get('/api/code-animation/jobs?limit=1&rating=good');
+    expect(good.status).toBe(200);
+    expect(good.body.items.map(({ title }) => title)).toEqual(['c']);
+    expect(good.body.total).toBe(2);
+    expect(good.body.counts).toEqual({ running: 0, completed: 2 });
+    const next = await request(app).get(`/api/code-animation/jobs?limit=1&rating=good&cursor=${encodeURIComponent(good.body.nextCursor)}`);
+    expect(next.body.items.map(({ title }) => title)).toEqual(['a']);
+    expect(next.body.nextCursor).toBeNull();
+    expect((await request(app).get('/api/code-animation/jobs?limit=5&rating=bad')).body.items.map(({ title }) => title)).toEqual(['b']);
+    ratedAnimations.delete(`code-animation:${jobs[1].id}`);
+    const none = await request(app).get('/api/code-animation/jobs?limit=5&rating=bad');
+    expect(none.body).toMatchObject({ items: [], total: 0, nextCursor: null });
+    expect((await request(app).get('/api/code-animation/jobs?rating=meh')).status).toBe(400);
+  });
+});
+
 describe('Code Animation gallery posters', () => {
   const id = '00000000-0000-4000-8000-0000000000aa';
   const completed = { id, status: 'completed', title: 'Lantern', concept: 'x', createdAt: '2026-01-01T00:00:00.000Z' };
@@ -1033,7 +1071,8 @@ describe('POST /api/code-animation/generate', () => {
     await pollUntilSettled(app, id);
     expect(listActiveRenders().filter((render) => render.kind === 'code-animation-fast')).toEqual([]);
     expect(summarizeSystemActivity({ renders: listActiveRenders() }).idle).toBe(true);
-    expect(maintenance.deferredUpdate.acquire(update.id)).toBe(true);
+    const acquired = maintenance.deferredUpdate.acquire(update.id);
+    expect(acquired, `still admitted: ${maintenance.operations().map((op) => op.kind)}`).toBe(true);
     const heldStart = await request(app).post('/api/code-animation/generate').send({ ...brief, providerId: 'api-1' });
     expect(heldStart.status).toBe(503);
     expect(heldStart.body.code).toBe('MAINTENANCE_HELD');
@@ -1048,6 +1087,34 @@ describe('POST /api/code-animation/generate', () => {
     const failedJob = await pollUntilSettled(app, startedFail.body.id);
     expect(failedJob.status).toBe('failed');
     expect(listActiveRenders().filter((render) => render.kind === 'code-animation-fast')).toEqual([]);
+  });
+
+  it.each([
+    ['completes', (run) => run.resolve({ text: '```html\n<!DOCTYPE html><html></html>\n```', provider: { id: 'api-1' } })],
+    ['fails', (run) => run.reject(new Error('provider crashed'))],
+  ])('announces a run that %s only after its maintenance permit is released', async (_outcome, settle) => {
+    getProviderById.mockResolvedValue({ id: 'api-1', type: 'api', enabled: true, servicePlan: 'local' });
+    const run = Promise.withResolvers();
+    runPromptThroughProvider.mockImplementationOnce(() => run.promise);
+    // Stall the permit's journal write, as a loaded disk does.
+    const finishing = Promise.withResolvers();
+    const unstall = Promise.withResolvers();
+    const admit = maintenance.admit;
+    const spy = vi.spyOn(maintenance, 'admit').mockImplementationOnce((...args) => {
+      const permit = admit(...args);
+      return { ...permit, finish: async () => { finishing.resolve(); await unstall.promise; return permit.finish(); } };
+    });
+    const app = makeApp();
+    const { body: { id } } = await request(app).post('/api/code-animation/generate').send({ ...brief, providerId: 'api-1' });
+    spy.mockRestore();
+
+    settle(run);
+    await finishing.promise;
+    // Only the start has been announced; the outcome waits for the release.
+    expect(emitCodeAnimationChanged).toHaveBeenCalledTimes(1);
+    unstall.resolve();
+    await pollUntilSettled(app, id);
+    expect(maintenance.operations()).not.toContainEqual(expect.objectContaining({ resource: id }));
   });
 
   it('cancels before run creation, enforces beforeExecute abort, and stops any late-created runId', async () => {

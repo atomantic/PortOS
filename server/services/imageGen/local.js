@@ -471,6 +471,11 @@ function finalizeLocalFailure({ jobId, job, model }, { code, signal, processErro
   });
   // The preflight's cached health verdict can be stale after a broken import.
   if (invalidateTorchHealth) invalidateFlux2Health();
+  // Loaded only here: nothing else in a render needs the package check.
+  if (userKind === 'mflux_install_corrupted') {
+    import('./setup.js').then(({ invalidateSetupCheck }) => invalidateSetupCheck())
+      .catch((err) => console.warn(`⚠️ Could not refresh the package check: ${err.message}`));
+  }
   const tail = lines.slice(-10).join('\n');
   const errorText = userMessage
     ? `${userMessage}\n\n(diagnostic) ${reason}`

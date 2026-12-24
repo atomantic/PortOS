@@ -46,9 +46,9 @@ export const renderMusicVideoSceneFrame = (id, sceneId, body, options = {}) => r
 export const renderMusicVideoSceneClip = (id, sceneId, body, options = {}) => request(`/music-video/${encodeURIComponent(id)}/scenes/${encodeURIComponent(sceneId)}/clip`, {
   method: 'POST', body: JSON.stringify(body), ...options,
 });
-// #14241: queue one planned sequence run (its scenes in timeline order) as a single timed fal request.
-export const renderMusicVideoSequence = (id, sceneIds, options = {}) => request(`/music-video/${encodeURIComponent(id)}/sequence-coverage/render`, {
-  method: 'POST', body: JSON.stringify({ sceneIds }), ...options,
+// #14241: queue one planned sequence run (`sceneIds` in timeline order) as a single timed request. `dryRun: true` returns its prompt only.
+export const renderMusicVideoSequence = (id, body, options = {}) => request(`/music-video/${encodeURIComponent(id)}/sequence-coverage/render`, {
+  method: 'POST', body: JSON.stringify(body), ...options,
 });
 // #16128: one hosted take across consecutive shots. `dryRun: true` returns the prompt, references and price only.
 export const musicVideoSequenceTake = (id, body, options = {}) => request(`/music-video/${encodeURIComponent(id)}/sequence-takes`, {
@@ -148,10 +148,10 @@ export const getMusicVideoCreditsPrefill = (id, options = {}) => request(`/music
 export const getMusicVideoOutroStats = (id, options = {}) => request(`/music-video/${encodeURIComponent(id)}/stats-outro`, options);
 // Asset manager: mark unused pool items ★ 'ingredient' / ✕ 'bad' (null clears) → { assetMarks }.
 export const markMusicVideoPoolAssets = (id, items, mark, options = {}) => {
-  const { keepInUse, expectedMark, ...rest } = options;
+  const { keepInUse, expectedMark, reasons, ...rest } = options;
   return request(`/music-video/${encodeURIComponent(id)}/media-pool/marks`, {
     method: 'PATCH',
-    body: JSON.stringify({ items, mark, ...(keepInUse !== undefined ? { keepInUse } : {}), ...(expectedMark !== undefined ? { expectedMark } : {}) }),
+    body: JSON.stringify({ items, mark, ...(keepInUse !== undefined ? { keepInUse } : {}), ...(expectedMark !== undefined ? { expectedMark } : {}), ...(reasons ? { reasons } : {}) }),
     ...rest,
   });
 };

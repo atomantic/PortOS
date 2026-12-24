@@ -19,7 +19,7 @@ import {
 } from '../../lib/videoGenResolutions';
 import {
   supportsContextWindow,
-  videoModelMemoryGb, isModelAllowedForMode, videoModelModeOptions,
+  videoModelMemoryGb, isModelAllowedForMode, videoModelModeOptions, isModeMissingLtx2,
   normalizeFramesForModel, normalizeFpsForModel, audioDurationToFrames,
   icLoraSpecForMode,
   textEncoderOptionsForModel, normalizeTextEncoderForModel,
@@ -752,6 +752,14 @@ export function useVideoGenForm({
       // modelId-validation effect, which re-runs on every mode change.
     }
   };
+
+  // The mode picker drops these modes, so a selection that arrived before the
+  // model context (a resumed or restored render) moves to Text and says why.
+  useEffect(() => {
+    if (!isModeMissingLtx2(mode, modelContext?.ltx2Available)) return;
+    handleModeChange('text');
+    toast(`${icLoraSpecForMode(mode).label} needs LTX-2.3 weights, which are not on this machine and are no longer offered as a download. Switched to Text.`);
+  }, [mode, modelContext?.ltx2Available]);
 
   // Grok's image_to_video supports text (image-first) and image modes only, so
   // switching to it snaps an unsupported mode back to the nearest one. Route

@@ -24,10 +24,9 @@ vi.mock('./universeBuilder.js', () => ({
   recordRun: (...args) => mocks.recordRun(...args),
 }));
 vi.mock('./settings.js', () => ({ getSettings: (...args) => mocks.getSettings(...args) }));
-vi.mock('./mediaJobQueue/index.js', async () => ({
+vi.mock('./mediaJobQueue/index.js', () => ({
   enqueueJob: (...args) => mocks.enqueueJob(...args),
   assertMediaQueueRoom: (...args) => mocks.assertMediaQueueRoom(...args),
-  partialBatchAdmissionError: (await import('./mediaJobQueue/admission.js')).partialBatchAdmissionError,
 }));
 vi.mock('./mediaCollections.js', () => ({ findOrCreateUniverseCollection: (...args) => mocks.findOrCreateUniverseCollection(...args) }));
 vi.mock('./universeRunTag.js', () => ({ buildUniverseRunTag: (...args) => mocks.buildUniverseRunTag(...args) }));
@@ -86,6 +85,21 @@ describe('renderUniverseJobs local model selection', () => {
     expect(mocks.enqueueJob).not.toHaveBeenCalled();
   });
 
+  it('refuses a backend that cannot queue with the builder message, a 400', async () => {
+    await expect(renderUniverseJobs('universe-1', { mode: 'bogus' }, (err) => err)).rejects.toMatchObject({
+      status: 400, code: 'WORLD_BUILDER_EXTERNAL_UNSUPPORTED', message: expect.stringMatching(/^Batch render requires a queued image backend/),
+    });
+    expect(mocks.findOrCreateUniverseCollection).not.toHaveBeenCalled();
+  });
+
+  it('refuses when no local model is registered, before provisioning the collection', async () => {
+    mocks.getImageModels.mockReturnValue([]);
+    await expect(renderUniverseJobs('universe-1', {}, (err) => err)).rejects.toMatchObject({
+      status: 400, code: 'IMAGE_GEN_UNKNOWN_MODEL', message: 'No local image-gen models are registered.',
+    });
+    expect(mocks.findOrCreateUniverseCollection).not.toHaveBeenCalled();
+  });
+
   it('keeps the existing unknown-model 400 when the request names an unregistered model', async () => {
     await expect(renderUniverseJobs('universe-1', { modelId: 'missing-model' }, (err) => err))
       .rejects.toMatchObject({ status: 400, code: 'IMAGE_GEN_UNKNOWN_MODEL' });
@@ -119,5 +133,12 @@ describe('renderUniverseJobs under a full media queue', () => {
     const runId = mocks.registerUniverseBuilderRun.mock.calls[0][0].runId;
     expect(mocks.shrinkUniverseBuilderRun).toHaveBeenCalledWith(runId, 1);
     expect(mocks.recordRun).toHaveBeenCalledWith(expect.objectContaining({ id: runId, jobIds: ['job-1'], promptCount: 2 }));
+  });
+
+  it('releases the whole run and records nothing when the first render is refused', async () => {
+    mocks.enqueueJob.mockRejectedValueOnce(queueFull());
+    await expect(renderUniverseJobs('universe-1', {}, (err) => err)).rejects.toMatchObject({ message: 'The media queue is full' });
+    expect(mocks.shrinkUniverseBuilderRun).toHaveBeenCalledWith(mocks.registerUniverseBuilderRun.mock.calls[0][0].runId, 1);
+    expect(mocks.recordRun).not.toHaveBeenCalled();
   });
 });

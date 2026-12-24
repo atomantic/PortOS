@@ -11,10 +11,8 @@ import { spawn } from '../lib/childProcess.js';
 import { checkHealth, getServerMajorVersion } from '../lib/db.js';
 import { getBackendName } from './memory/memoryBackend.js';
 import * as fs from 'fs/promises';
-import { reloadSettings } from './settings.js';
-import { invalidateAllCaches as invalidateBrainCaches } from './brain/brainStorage.js';
 import { DEFAULT_EXCLUDES, computeEffectiveExcludes, listSnapshots, openSnapshotStream, resolveRsyncBinary, deleteSnapshot } from './backup.js';
-import { restoreSnapshot } from './backup/restore.js';
+import { checkRestore, restoreSnapshot } from './backup/restore.js';
 import { pruneOldSnapshots, snapshotDeletionPath } from './backup/snapshots.js';
 import { maintenance } from '../lib/maintenanceAdmission.js';
 import { EXCLUDE_PATTERN_MAX_LENGTH, anchorUserExclude, anchorUserExcludes, isSafeExcludePattern } from '../lib/sharedSchemas.js';
@@ -1527,12 +1525,13 @@ describe('generateManifest', () => {
 // BEFORE runRsync/spawn is reached, so no fake child process is needed — an
 // invalid filter must never make it into an `--include=` rsync arg.
 describe('restoreSnapshot subdirFilter guard', () => {
-  it('refuses to begin a file restore while an update holds maintenance', async () => {
+  it('refuses to preview or stage a file restore while an update holds maintenance', async () => {
     const update = maintenance.deferredUpdate.request();
     expect(maintenance.deferredUpdate.acquire(update.id)).toBe(true);
     try {
-      await expect(restoreSnapshot('/dest', 'snap-1', { dryRun: false }))
-        .rejects.toMatchObject({ code: 'MAINTENANCE_HELD' });
+      for (const run of [restoreSnapshot, checkRestore]) {
+        await expect((async () => run('/dest', 'snap-1', {}))()).rejects.toMatchObject({ code: 'MAINTENANCE_HELD' });
+      }
     } finally { maintenance.deferredUpdate.finish(update.id, false); }
   });
   beforeEach(() => {
@@ -1623,7 +1622,7 @@ describe('restoreSnapshot subdirFilter guard', () => {
     }
   });
 
-  it('warns that a timed-out live file restore may have overwritten files', async () => {
+  it('warns that a timed-out file restore may have overwritten files', async () => {
     vi.useFakeTimers();
     try {
       const proc = fakeProc();
@@ -1636,8 +1635,6 @@ describe('restoreSnapshot subdirFilter guard', () => {
       proc.emit('close', null, 'SIGTERM');
 
       await expect(pending).rejects.toThrow(/files may already have been overwritten/i);
-      expect(reloadSettings).toHaveBeenCalledTimes(1);
-      expect(invalidateBrainCaches).toHaveBeenCalledTimes(1);
     } finally {
       vi.useRealTimers();
     }

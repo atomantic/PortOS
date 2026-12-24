@@ -112,6 +112,12 @@ export const startBackgroundServices = ({ spawnerReady, io, httpsEnabled, port }
     .then(({ rearmCodeAnimationExecution }) => rearmCodeAnimationExecution())
     .catch(err => logBootstrapFailure('❌ Blender execution re-check failed', err));
 
+  // Film batches a restart interrupted (Music Video, Code Animation, World Builder): the owner queued
+  // these shots, and they render on this machine.
+  import('../film/bootResume.js')
+    .then(({ scheduleFilmBatchResume }) => scheduleFilmBatchResume())
+    .catch(err => logBootstrapFailure('❌ Film batch recovery failed', err));
+
   // Inbox recovery is deferred until after initSyncLog() (see the ensureSelf chain
   // in runBootSequence) — it mutates inbox entries, which are now synced brain
   // records, so its updateInboxLog() calls append to sync_log.jsonl and MUST run

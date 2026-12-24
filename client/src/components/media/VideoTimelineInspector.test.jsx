@@ -118,7 +118,7 @@ describe('retime readout', () => {
   const clip = { _key: 'c', type: 'clip', clipId: 'c1', inSec: 0, outSec: 6, speedFps: 24, reverse: true };
 
   it('shows speed and reverse read-only, and the retimed trim length', () => {
-    render(<VideoTimelineInspector selected={clip} lane="segment" metaFor={() => null} isSegmentMissing={() => false} patchLane={vi.fn()} removeFromLane={vi.fn()} />);
+    render(<VideoTimelineInspector selected={clip} lane="segment" position={{ index: 0, count: 1 }} metaFor={() => null} isSegmentMissing={() => false} patchLane={vi.fn()} removeFromLane={vi.fn()} />);
     expect(screen.getByTestId('segment-retime')).toHaveTextContent('speed: 48 fps (2×) · reversed, preview is silent · set in Film');
     expect(screen.getByText(/trimmed: 3\.00s/)).toBeInTheDocument();
   });

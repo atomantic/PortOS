@@ -4,6 +4,7 @@ import toast from '../../ui/Toast';
 import BrailleSpinner from '../../BrailleSpinner';
 import MarkdownOutput from '../../cos/MarkdownOutput';
 import Banner from '../../ui/Banner';
+import ListLoadError from '../../ui/ListLoadError';
 import AutoUpdatePanel from './AutoUpdatePanel';
 import NodeRuntimePanel from './NodeRuntimePanel';
 import ChromeUpdatePanel from './ChromeUpdatePanel';
@@ -53,7 +54,7 @@ function StepIndicator({ status }) {
 }
 
 export default function UpdateTab() {
-  const { data: status, loading, refetch: fetchStatus, updateData: setStatus } = useSocketResource(
+  const { data: status, loading, error: statusError, refetch: fetchStatus, updateData: setStatus } = useSocketResource(
     () => getUpdateStatus({ silent: true }), { events: STATUS_EVENTS }
   );
   const [checking, setChecking] = useState(false);
@@ -103,7 +104,7 @@ export default function UpdateTab() {
   const handleCheck = async () => {
     setChecking(true);
     const result = await checkForUpdate().catch(() => null);
-    if (result) setStatus(prev => ({ ...(prev ?? {}), ...result }));
+    if (result) setStatus(prev => ({ ...prev, ...result }));
     setChecking(false);
   };
 
@@ -211,13 +212,14 @@ export default function UpdateTab() {
 
   return (
     <div className="space-y-6">
+      {statusError && <ListLoadError what="the update status" error={statusError} onRetry={fetchStatus} />}
       {/* Current Version + Check Button */}
-      <div className="flex items-end justify-between">
+      {status && <div className="flex items-end justify-between">
         <div>
           <div className="text-xs text-gray-500 uppercase tracking-wide mb-2">Current Version</div>
           <div className="flex items-center gap-2">
             <Tag size={16} className="text-port-accent shrink-0" />
-            <span className="text-lg font-mono text-white">v{status?.currentVersion || '?'}</span>
+            <span className="text-lg font-mono text-white">v{status.currentVersion}</span>
           </div>
         </div>
         <button
@@ -228,7 +230,7 @@ export default function UpdateTab() {
           <RefreshCw size={14} className={checking ? 'animate-spin' : ''} />
           {checking ? 'Checking...' : 'Check for Updates'}
         </button>
-      </div>
+      </div>}
 
       {remote?.hasOrigin && (
         <ForkStatusCard

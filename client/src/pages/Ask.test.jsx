@@ -331,4 +331,71 @@ describe('Ask', () => {
     showAsk(`/ask/${id}`);
     expect(await screen.findByText(/Google Calendar was not searched/)).toBeInTheDocument();
   });
+
+  it('collapses the empty sidebar on mobile, shows active mode helper text, and hides desktop shortcut hint on touch/small screens', async () => {
+    showAsk();
+    const user = userEvent.setup();
+
+    await screen.findByText('Talk to your digital twin.');
+    expect(screen.queryByRole('button', { name: /^Conversations/ })).not.toBeInTheDocument();
+
+    const sidebar = document.getElementById('ask-conversations-sidebar');
+    expect(sidebar).toHaveClass('hidden', 'md:block');
+
+    const modeHelp = screen.getByTestId('ask-active-mode-help');
+    expect(modeHelp).toHaveClass('sm:hidden');
+    expect(modeHelp).toHaveTextContent('Ask: Answer as yourself, grounded in your own notes and goals.');
+
+    const modeCardsGrid = screen.getByRole('button', { name: /Draft Produce text/ }).parentElement;
+    expect(modeCardsGrid).toHaveClass('hidden', 'sm:grid');
+
+    await user.click(screen.getByRole('button', { name: 'Advise' }));
+    expect(modeHelp).toHaveTextContent('Advise: Coach you using your goals and constraints — push back where they conflict.');
+
+    const shortcutHint = screen.getByText(/\+Enter to send/);
+    expect(shortcutHint).toHaveClass('hidden', 'sm:block', 'pointer-coarse:hidden');
+  });
+
+  it('toggles the mobile sidebar when conversations exist and keeps ListLoadError visible when loading fails', async () => {
+    listAskConversations.mockResolvedValueOnce({
+      conversations: [{ id, title: 'Morning reflection', mode: 'ask', turnCount: 2 }],
+    });
+    const { unmount } = showAsk();
+    const user = userEvent.setup();
+
+    const toggleBtn = await screen.findByRole('button', { name: /Conversations \(1\)/ });
+    const sidebar = document.getElementById('ask-conversations-sidebar');
+    expect(toggleBtn).toHaveAttribute('aria-expanded', 'false');
+    expect(sidebar).toHaveClass('hidden', 'md:block');
+
+    await user.click(toggleBtn);
+    expect(toggleBtn).toHaveAttribute('aria-expanded', 'true');
+    expect(sidebar).toHaveClass('block', 'md:block');
+    expect(sidebar).not.toHaveClass('hidden');
+
+    await user.click(toggleBtn);
+    expect(toggleBtn).toHaveAttribute('aria-expanded', 'false');
+    expect(sidebar).toHaveClass('hidden', 'md:block');
+    unmount();
+
+    listAskConversations
+      .mockRejectedValueOnce(new Error('Storage unavailable'))
+      .mockResolvedValueOnce({
+        conversations: [{ id, title: 'Recovered reflection', mode: 'ask', turnCount: 1 }],
+      });
+    showAsk();
+
+    const errorAlert = await screen.findByRole('alert');
+    expect(errorAlert).toHaveTextContent('Storage unavailable');
+    expect(screen.getByText('Conversations (load failed)')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Conversations/ })).not.toBeInTheDocument();
+    const errorSidebar = document.getElementById('ask-conversations-sidebar');
+    expect(errorSidebar).toHaveClass('block', 'md:block');
+    expect(errorSidebar).not.toHaveClass('hidden');
+
+    await user.click(screen.getByRole('button', { name: 'Retry' }));
+    const recoveredToggle = await screen.findByRole('button', { name: /Conversations \(1\)/ });
+    expect(recoveredToggle).toHaveAttribute('aria-expanded', 'false');
+    expect(document.getElementById('ask-conversations-sidebar')).toHaveClass('hidden', 'md:block');
+  });
 });

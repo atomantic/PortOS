@@ -350,8 +350,6 @@ export function cloneProjectRecord(source, {
     // Festival lines carry over; their renders and published links belong to the source's final.
     ...(source.festivalVariants ? { festivalVariants: normalizeFestivalVariants(source.festivalVariants).map((variant) => ({ ...variant, render: null, published: {} })) } : {}),
     ...(source.dcpExports ? { dcpExports: [] } : {}),
-    // Finished outside PortOS describes the source's video; the new version is made here.
-    ...(source.finishedOutside ? { finishedOutside: null } : {}),
     // The director's completion mark judged the source's video.
     ...(source.completion ? { completion: null } : {}),
     ...(source.libraryArchived === true ? { libraryArchived: false } : {}),
@@ -649,13 +647,13 @@ export { mirrorTimestamp };
  */
 /**
  * An older peer rebuilds takes from an explicit field list and drops the take
- * fields it predates: `castInputs` and a "Still matches" for an older character
- * reference (`characterReferenceAcceptance`, #16473). Copy each back onto a take
- * that peer still sends, before newest `updatedAt` wins, so the loss is not
+ * fields it predates: `castInputs`, a "Still matches" for an older character
+ * reference (`characterReferenceAcceptance`, #16473) and the `reasons` a take was
+ * rejected for (#25770). Copy each back onto a take that peer still sends, before newest `updatedAt` wins, so the loss is not
  * written back. A take the peer omitted entirely stays omitted. A body that
  * includes a field keeps its own value.
  */
-const PEER_PRESERVED_TAKE_FIELDS = ['castInputs', 'characterReferenceAcceptance'];
+const PEER_PRESERVED_TAKE_FIELDS = ['castInputs', 'characterReferenceAcceptance', 'reasons'];
 
 function preserveOmittedTakeFields(local, remote) {
   const kept = new Map();
@@ -726,6 +724,8 @@ export function mergeProjectRecord(local, remoteRaw) {
   if (Object.hasOwn(local, 'castAndSets')) remote.castAndSets = local.castAndSets;
   if (Object.hasOwn(local, 'autonomousRun')) remote.autonomousRun = local.autonomousRun;
   if (Object.hasOwn(local, 'renderError')) remote.renderError = local.renderError;
+  // A pending resume survives a peer edit, but not another install's render taking or clearing the mark.
+  if (local.renderResume && remote.renderingOn === local.renderingOn) remote.renderResume = local.renderResume;
   // A peer's trust decision never replaces this installation's imported-source boundary.
   if (local.bundleImport?.requiresCodeTrust === true) {
     remote.bundleImport = local.bundleImport;

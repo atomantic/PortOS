@@ -3,13 +3,10 @@ import express from '../lib/http/index.js';
 import { errorMiddleware } from '../lib/errorHandler.js';
 import { request } from '../lib/testHelper.js';
 
-const f = vi.hoisted(() => ({ queue: vi.fn(), listProviders: vi.fn(), decide: vi.fn(), list: vi.fn(), read: vi.fn(), session: vi.fn(), fits: vi.fn() }));
+const f = vi.hoisted(() => ({ queue: vi.fn(), listProviders: vi.fn(), session: vi.fn() }));
 vi.mock('../services/brain/ideaWorkbench.js', () => ({
   queueBrainIdeaDraft: f.queue, listIdeaDraftProviders: f.listProviders,
-  assertRevisionFits: f.fits, withRevisability: draft => ({ ...draft, revisable: true }),
 }));
-vi.mock('../services/creativeSketches/store.js', () => ({ decideSketch: f.decide, listSketches: f.list, readSketch: f.read }));
-
 vi.mock('../services/auth.js', () => ({ verifyRequestSessionIdentity: f.session }));
 
 import router from './brainIdeaWorkbench.js';
@@ -38,23 +35,14 @@ describe('Brain idea Workbench API', () => {
     expect(f.queue).toHaveBeenCalledTimes(1);
   });
 
-  it('refuses a revision that would fail again, before touching the draft', async () => {
-    f.session.mockResolvedValue({ kind: 'session', label: null });
-    f.fits.mockRejectedValueOnce(Object.assign(new Error('Draft input is about 20000 tokens (80000 characters), over the 16000-token Workbench limit.'), { status: 422, code: 'IDEA_DRAFT_OVER_LIMIT' }));
-    const res = await request(app).post('/api/brain/workbench/drafts/00000000-0000-4000-8000-000000000001/decision').send({ action: 'revise', feedback: 'Quieter.' });
-    expect(res.status).toBe(422);
-    expect(res.body.code).toBe('IDEA_DRAFT_OVER_LIMIT');
-    expect(f.decide).not.toHaveBeenCalled();
-  });
-
   it('rejects the delegated agent principal for both reads and future sends', async () => {
     f.queue.mockClear();
     f.session.mockResolvedValue({ kind: 'session', label: 'agent' });
-    const read = await request(app).get('/api/brain/workbench/drafts/00000000-0000-4000-8000-000000000001');
+    const read = await request(app).get('/api/brain/workbench/providers');
     const write = await request(app).post('/api/brain/workbench/ideas/idea-1').send({ providerId: 'test', model: 'fixture', kind: 'story' });
     expect(read.body.code).toBe('IDEA_DRAFT_OPERATOR_REQUIRED');
     expect(write.body.code).toBe('IDEA_DRAFT_OPERATOR_REQUIRED');
-    expect(f.read).not.toHaveBeenCalled();
+    expect(f.listProviders).not.toHaveBeenCalled();
     expect(f.queue).not.toHaveBeenCalled();
   });
 });

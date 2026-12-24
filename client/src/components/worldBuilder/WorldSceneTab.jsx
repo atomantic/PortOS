@@ -80,9 +80,12 @@ export default function WorldSceneTab({ project, brief, setBrief, onSaved }) {
         </button>
         <button type="button" className="port-btn port-btn-secondary" disabled={busy || sceneBusy || !sceneReady}
           onClick={() => act(() => addNewWorldSceneModels(project.id, { silent: true }))}>
-          <Plus size={14} aria-hidden="true" /> Add new models
+          <Plus size={14} aria-hidden="true" /> Update from concepts
         </button>
       </div>
+      <p className="text-xs text-port-text-muted">
+        Update from concepts adds newly built models and takes out assets whose concept left the world.
+      </p>
       <p className="text-xs text-port-text-muted">
         Assemble has the assembler lay out the room and name its anchors from the environment's views, checks the layout, renders it, and has the reviewer compare the renders with the environment. It needs Blender in Trusted local mode.
       </p>
@@ -147,13 +150,16 @@ export default function WorldSceneTab({ project, brief, setBrief, onSaved }) {
       )}
       <section aria-labelledby="world-scene-assets" className="space-y-1">
         <h2 id="world-scene-assets" className="text-sm font-semibold text-port-text">Assets</h2>
+        {assets.some((a) => a.inWorld === false) && (
+          <p role="status" className="text-xs text-port-warning">Update from concepts above takes assets that are no longer in this world out of the scene.</p>
+        )}
         {assets.length === 0 ? <p className="text-xs text-port-text-muted">No assets yet.</p> : (
           <ul className="space-y-1" aria-label="Scene assets">
             {assets.map((asset) => (
               <li key={asset.slug} className="flex flex-wrap items-center justify-between gap-2 rounded border border-port-border p-2 text-sm">
                 <div className="min-w-0">
                   <p className="text-port-text">{asset.name}</p>
-                  <p className="text-xs text-port-text-muted">{sizeText(asset.sizeMeters)} · {placeText(asset.placement)}{asset.sourceMissing ? ' · its model is gone from the library' : ''}</p>
+                  <p className="text-xs text-port-text-muted">{sizeText(asset.sizeMeters)} · {placeText(asset.placement)}{asset.sourceMissing ? ' · its model is gone from the library' : ''}{asset.inWorld === false ? <span className="text-port-warning"> · no longer in this world</span> : ''}</p>
                 </div>
                 {asset.updateAvailable && (
                   <button type="button" className="port-btn port-btn-secondary text-xs" disabled={busy || sceneBusy}

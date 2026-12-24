@@ -156,20 +156,6 @@ export async function getHistoryItem(id) {
 export const HISTORY_UNCHANGED = Symbol('video-history-unchanged');
 const queueHistoryWrite = createFileWriteQueue();
 
-export function invalidateHistoryCache() {
-  revisionEpoch++;
-  historySnapshot = undefined;
-}
-
-export function withLiveRestore(restore) {
-  return queueHistoryWrite(async () => {
-    try {
-      return await restore(invalidateHistoryCache);
-    } finally {
-      invalidateHistoryCache();
-    }
-  });
-}
 // `originInstanceId` (the machine that created the row) is immutable once set:
 // a row rebuilt under a known id inherits the prior row's origin, and only
 // genuinely new ids get the local id. Peer merges pass `{ stampOrigin: false }`

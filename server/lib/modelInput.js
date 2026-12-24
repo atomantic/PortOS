@@ -1,8 +1,8 @@
 /**
  * Records what a model actually received beyond user text (#11317).
  *
- * Exports `promptAddition`, `sentPromptRecord`, `carriedPromptAdditions`, `agentInstructionsAddition` and the
- * `promptAdditionsSchema` request field.
+ * Exports `promptAddition`, `sentPromptRecord`, `omitSentPromptRecord`, `carriedPromptAdditions`,
+ * `agentInstructionsAddition` and the `promptAdditionsSchema` request field.
  */
 
 import { z } from './schema/index.js';
@@ -46,6 +46,12 @@ export function sentPromptRecord({ sentPrompt, sentNegativePrompt = null, carrie
     ...(typeof sentNegativePrompt === 'string' && sentNegativePrompt.trim() ? { sentNegativePrompt } : {}),
     ...(additions.length ? { promptAdditions: additions } : {}),
   };
+}
+
+/** A copy of `record` without its `sentPromptRecord` fields, for a derived record that sent another prompt or none. */
+export function omitSentPromptRecord(record) {
+  const { sentPrompt, sentNegativePrompt, promptAdditions, ...rest } = record;
+  return rest;
 }
 
 /**

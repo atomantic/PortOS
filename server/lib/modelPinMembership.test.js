@@ -215,3 +215,12 @@ describe('modelPinIsOffered — same model, spelled differently', () => {
     }
   });
 });
+
+describe('a model the record itself names', () => {
+  const record = { command: 'claude', models: ['model-a'], defaultModel: 'model-b', ultraModel: 'model-c' };
+
+  it('is offered even when `models` lags, except for agy whose list is the live catalog', () => {
+    expect(['model-b', 'model-c', 'model-d'].map((model) => modelPinIsOffered(record, model))).toEqual([true, true, false]);
+    expect(modelPinIsOffered({ ...record, command: 'agy' }, 'model-b')).toBe(false);
+  });
+});

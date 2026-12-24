@@ -1,6 +1,8 @@
 // Shared visual clip offset scrubber and frame-accurate timing controls for Film and Music Video.
 
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
+import { MAX_VOLUME } from '../../../../server/lib/video/videoTimelineConstraints.js';
+import useFieldDraft from '../../hooks/useFieldDraft.js';
 import { CLIP_SPEED_FPS_RANGE, CLIP_TIMING_FPS, clipSpeedRate } from '../../lib/musicVideoLayers.js';
 import { Minus, Plus, RotateCcw, Scissors } from '../icons';
 import ScreenTravelSelect from '../media/ScreenTravelSelect.jsx';
@@ -8,6 +10,12 @@ import ScreenTravelSelect from '../media/ScreenTravelSelect.jsx';
 const roundSec = (value) => Math.round(value * 100) / 100;
 const roundFrameSec = (sec, fps) => Math.round(Math.round(sec * fps) / fps * 1000) / 1000;
 const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
+
+// `300% · +9.5 dB`: 100% is the clip's recorded level, 0 dB.
+const clipLevelText = (volume) => {
+  const db = (20 * Math.log10(volume)).toFixed(1);
+  return volume > 0 ? `${Math.round(volume * 100)}% · ${volume > 1 ? '+' : ''}${db} dB` : '0% · off';
+};
 
 // The source a cut reads, in seconds on the playback clock (after any reverse, before speed). A
 // negative start holds the first frame for that long, so less footage is read.
@@ -201,11 +209,10 @@ export default function ShotClipTimingBar({
   const rate = clipSpeedRate({ speedFps });
   const shortSource = clipSec != null ? cutSource({ startSec, inSec, shotSec, rate }).to - clipSec : 0;
   const shortBy = clipSec != null ? roundSec(shortSource / rate) : 0;
-  const [startText, setStartText] = useState(String(roundSec(startSec)));
-
-  useEffect(() => {
-    setStartText(String(roundSec(startSec)));
-  }, [startSec]);
+  const startDraft = useFieldDraft(roundSec(startSec), (text) => {
+    const next = Number(text);
+    if (onChangeStartSec && Number.isFinite(next) && next >= minStartSec && next !== startSec) onChangeStartSec(next);
+  });
 
   const maxStart = clipSec != null ? Math.max(0, clipSec - inSec - 1 / fps) : 3600;
 
@@ -213,7 +220,7 @@ export default function ShotClipTimingBar({
     if (!onChangeStartSec) return;
     const clamped = roundFrameSec(clamp(next, minStartSec, maxStart), fps);
     if (Number.isFinite(clamped) && clamped !== startSec) onChangeStartSec(clamped);
-    else setStartText(String(roundSec(startSec)));
+    else startDraft.reset();
   };
 
   const stepFrame = (delta) => {
@@ -280,15 +287,11 @@ export default function ShotClipTimingBar({
               step="0.1"
               disabled={disabled}
               className={`${field} w-16`}
-              value={startText}
+              value={startDraft.value}
               aria-describedby={clipSec != null ? `${idPrefix}-length` : undefined}
-              onChange={(event) => setStartText(event.target.value)}
+              onChange={startDraft.onChange}
               onKeyDown={(event) => { if (event.key === 'Enter') event.currentTarget.blur(); }}
-              onBlur={() => {
-                const next = Number(startText);
-                if (Number.isFinite(next) && next >= minStartSec && next !== startSec) onChangeStartSec(next);
-                else setStartText(String(roundSec(startSec)));
-              }}
+              onBlur={startDraft.onBlur}
             />
             <button
               type="button"
@@ -367,7 +370,7 @@ export default function ShotClipTimingBar({
               id={`${idPrefix}-volume`}
               type="range"
               min="0"
-              max="100"
+              max={MAX_VOLUME * 100}
               step="5"
               disabled={disabled}
               value={Math.round(clipVolume * 100)}
@@ -376,7 +379,7 @@ export default function ShotClipTimingBar({
               onKeyUp={onSettleVolume}
               onBlur={onSettleVolume}
             />
-            <span className="w-9 tabular-nums">{Math.round(clipVolume * 100)}%</span>
+            <span className="min-w-[6.5rem] tabular-nums">{clipLevelText(clipVolume)}</span>
           </label>
         )}
       </div>

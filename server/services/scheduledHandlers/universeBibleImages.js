@@ -21,7 +21,7 @@
 import { getWorldCategoryKeys } from '../universeBuilder/sanitize.js';
 import { renderUniverseJobs } from '../universeBuilderRender.js';
 import { CLOUD_IMAGE_GEN_MODES } from '../imageGen/modes.js';
-import { getQuotaBurnInFlight, recordQuotaBurnInFlight } from '../quotaBurnStore.js';
+import { getUniverseEntriesInFlight, recordUniverseEntriesInFlight } from './universeInFlight.js';
 import { BIBLE_FIELD, BIBLE_KEYS, BIBLE_KINDS } from '../../lib/story/storyBible.js';
 import { bibleEntryIsDescribed } from '../../lib/universe/universeBibleCompleteness.js';
 import { collectUniverseBacklog } from './universeBacklog.js';
@@ -181,7 +181,7 @@ export function resolveRenderMode({ params, family } = {}) {
 export async function countPending({ params, family } = {}) {
   const resolvedMode = resolveRenderMode({ params, family });
   if (resolvedMode.reason) return { count: 0, detail: resolvedMode.reason };
-  const inFlight = await getQuotaBurnInFlight();
+  const inFlight = await getUniverseEntriesInFlight();
   const collected = await collect(params, inFlight);
   const { picked, total, requireDescribed } = collected;
   const next = picked?.rows.length || 0;
@@ -216,7 +216,7 @@ export async function run({ params, job, family, context, force = false } = {}) 
   // calls run() with no probe, so fall back to scanning here.
   // A forced run ignores the cooldown: the user clicked ▶ on this exact job, and
   // 'already queued' is the state they are most likely trying to push past.
-  const { picked, total, max } = context ?? await collect(params, force ? new Set() : await getQuotaBurnInFlight());
+  const { picked, total, max } = context ?? await collect(params, force ? new Set() : await getUniverseEntriesInFlight());
   if (!picked) return { dispatched: false, reason: 'no bible entries are missing images' };
 
   const { selection, canonSelection, sheetSelection } = buildRenderSelection(picked.rows);
@@ -235,7 +235,7 @@ export async function run({ params, job, family, context, force = false } = {}) 
   // fills in when the render completes, so this cooldown is the only thing
   // stopping the next cycle from re-selecting the same entries and spending the
   // window's whole cap re-rendering them.
-  await recordQuotaBurnInFlight(picked.rows.map((row) => inFlightKey(picked.universeId, row)));
+  await recordUniverseEntriesInFlight(picked.rows.map((row) => inFlightKey(picked.universeId, row)));
 
   console.log(`🖼️ Bible images: rendered ${result.promptCount} bible image(s) for "${picked.universeName}" via ${result.mode}`);
   return {

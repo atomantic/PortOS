@@ -11,7 +11,6 @@
 import { ServerError } from '../../lib/errorHandler.js';
 import { riggingReasonLabel } from '../../lib/riggingReasons.js';
 import {
-  RIGGING_INSTALL_COMMAND,
   RIGGING_MODULE_REQUIREMENT,
   RIGGING_RUNTIME,
   isRiggingPlatformSupported,
@@ -44,11 +43,11 @@ const detailFor = (reason, { platform, python, probe }) => {
     case 'unsupported-platform':
       return `Rigging runs on macOS (Apple Silicon) and Linux; this host reports "${platform}".`;
     case 'runtime-not-installed':
-      return `No "${RIGGING_RUNTIME.condaEnv}" conda environment was found. Run the install command to create it.`;
+      return `No "${RIGGING_RUNTIME.condaEnv}" conda environment was found. PortOS installs it when the feature is turned on.`;
     case 'module-unimportable':
       return `${python} exists, but importing ${RIGGING_RUNTIME.module} failed`
         + `${probe?.error ? `: ${probe.error}` : '.'}`
-        + ` Re-run the install command to reprovision ${RIGGING_MODULE_REQUIREMENT}.`;
+        + ` Reinstalling reprovisions ${RIGGING_MODULE_REQUIREMENT}.`;
     default:
       return `${python} could not be run, so the state of ${RIGGING_RUNTIME.module} in the `
         + `"${RIGGING_RUNTIME.condaEnv}" environment is unknown.`;
@@ -57,15 +56,15 @@ const detailFor = (reason, { platform, python, probe }) => {
 
 /**
  * Assemble the readiness payload from an already-collected host picture. Pure.
- * `installCommand` is omitted for `unsupported-platform` (a remedy that cannot work is worse
- * than none). The payload carries the reason CODE, never its label: the client renders
+ * `installable` is false for `unsupported-platform` (a remedy that cannot work is worse
+ * than none) and when ready. The payload carries the reason CODE, never its label: the client renders
  * labels from `lib/riggingReasons.js`.
  *
  * @param {{supportedPlatform: boolean, platform: string, python: string|null,
  *          probe: {status?: string, version?: string|null, error?: string|null}|null}} host
  * @returns {{ready: boolean, reason: string|null, detail: string,
  *   interpreter: string|null, module: string, moduleVersion: string|null,
- *   modulePin: string, installCommand: string|null}}
+ *   modulePin: string, installable: boolean}}
  */
 export function describeRiggingReadiness({ supportedPlatform, platform, python, probe }) {
   const reason = riggingUnavailableReason({ supportedPlatform, python, probe });
@@ -77,7 +76,7 @@ export function describeRiggingReadiness({ supportedPlatform, platform, python, 
     module: RIGGING_RUNTIME.module,
     moduleVersion: probe?.status === 'ok' ? (probe.version || null) : null,
     modulePin: RIGGING_MODULE_REQUIREMENT,
-    installCommand: reason === null || reason === 'unsupported-platform' ? null : RIGGING_INSTALL_COMMAND,
+    installable: reason !== null && reason !== 'unsupported-platform',
   };
 }
 

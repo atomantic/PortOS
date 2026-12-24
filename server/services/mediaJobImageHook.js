@@ -15,8 +15,10 @@
  *   - opt-in newest-render-wins guard keyed on `sceneKey` (drops a render whose
  *     `job.queuedAt` is older than the newest applied to that slot);
  *   - best-effort error logging (logged, never thrown);
- *   - `__testing.reset()` and `__testing.settled()` (resolves once every accepted completion
- *     finished, so a test proves "nothing was written" without a sleep, #12047).
+ *   - `settled()`: resolves once every accepted completion finished, for a caller whose next
+ *     step needs the attached record, and for a test that proves "nothing was written" without
+ *     a sleep (#12047);
+ *   - `__testing.reset()`.
  *
  * Config:
  *   - `label`, `initLog`: failure/crash log label and the emoji-prefixed init line.
@@ -77,8 +79,12 @@ export function createMediaJobImageHook(config) {
 
   let completedHandler = null;
   let terminalHandlers = null;
-  // Every accepted completion's work, so tests can await the outcome; entries remove themselves.
+  // Every accepted completion's work; entries remove themselves.
   const inFlight = new Set();
+  // Loops: a completion emitted while an earlier one was in flight joins the set late.
+  const settled = async () => {
+    while (inFlight.size > 0) await Promise.allSettled([...inFlight]);
+  };
 
   const kinds = Array.isArray(kind) ? kind : [kind];
 
@@ -165,11 +171,9 @@ export function createMediaJobImageHook(config) {
       serialize.clear();
       guard.clear();
     },
-    // Loops: a completion emitted while an earlier one was in flight joins the set late.
-    settled: async () => {
-      while (inFlight.size > 0) await Promise.allSettled([...inFlight]);
-    },
+    settled,
   };
 
-  return { init, __testing };
+  // `deliver` hands the hook a completion again that `attach` could not place yet.
+  return { init, settled, deliver: (job) => completedHandler?.(job), __testing };
 }

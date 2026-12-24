@@ -13,7 +13,6 @@ vi.mock('../../lib/fileUtils.js', () => ({
     save: async (data) => data,
     mutate: async (fn) => { const data = { repos: {}, secrets: {} }; return (await fn(data)) ?? data; },
     invalidateCache: () => {},
-    withLiveRestore: (restore) => restore(() => {}),
   }),
   safeJSONParse: (raw, fallback) => { try { return JSON.parse(raw); } catch { return fallback; } }
 }));
@@ -419,7 +418,7 @@ describe('checkGhHealth credential keying and remedies (#23959)', () => {
     spawnMock.mockImplementation(() => fakeChild({ code: 1, stderr: 'HTTP 401: Bad credentials' }));
     const health = await checkGhHealth({ hostname: GHE });
     expect(health.status).toBe('not-authenticated');
-    expect(health.remedy).toContain(`gh auth login --hostname ${GHE}`);
+    expect(health.remedy).toContain(`Sign in to ${GHE} from GitHub › Accounts`);
   });
 
   it('keeps distinct enterprise tokens on one hostname apart', async () => {

@@ -650,6 +650,7 @@ export default function GoalsTreeView({ data, onRefresh, selectedGoalId }) {
             key={selectedGoal.id}
             goal={selectedGoal}
             allGoals={data?.flat}
+            evidence={data?.evidence?.[selectedGoal.id]}
             onClose={closeGoalDetails}
             onRefresh={onRefresh}
           />

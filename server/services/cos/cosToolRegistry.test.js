@@ -28,7 +28,6 @@ const mocks = vi.hoisted(() => ({
   ensureInstanceId: vi.fn(),
   delegateSandbox: vi.fn(),
   interactRiddle: vi.fn(),
-  skills: { listSkills: vi.fn(), viewSkill: vi.fn(), manageSkill: vi.fn() },
   decideAdHoc: vi.fn(),
   // Characterization handlers for the per-kind dispatch cases below.
   adapter: Object.fromEntries([
@@ -40,7 +39,6 @@ const mocks = vi.hoisted(() => ({
   ].map((name) => [name, vi.fn()])),
 }));
 
-vi.mock('../skills/skillService.js', () => mocks.skills);
 vi.mock('../adHocDecision.js', () => ({ decideAdHoc: (...args) => mocks.decideAdHoc(...args) }));
 vi.mock('../portosMetrics/report.js', () => ({ getPortosMetricsReport: async () => ({ schema: 'portos.metrics', version: 1, post: { status: 'disabled' } }) }));
 vi.mock('../persistent/persistentMindManagedApps.js', () => ({ readPersistentMindManagedApps: async () => [{ id: 'example', granted: true, forge: 'github' }] }));
@@ -209,31 +207,6 @@ beforeEach(() => {
 });
 
 describe('cosToolRegistry', () => {
-  it('serves skill reads under readPortos and gates skills.manage on the default-off manageSkills grant (#17387)', async () => {
-    mocks.skills.viewSkill.mockResolvedValue({ ok: true, level: 2, content: 'steps' });
-    mocks.skills.manageSkill.mockResolvedValue({ ok: true, action: 'delete', warnings: [] });
-    const view = { requestId: 'skill-view', name: 'skills.view', arguments: { ref: 'local:deploy', file: 'references/a.md' } };
-    await expect(executeCosToolCall({ call: view, authority: { scope: 'agent', capabilities: {} } }))
-      .rejects.toMatchObject({ code: 'TOOL_CAPABILITY_DENIED' });
-    const viewed = await executeCosToolCall({ call: view, authority: { scope: 'mind', capabilities: { readPortos: true } } });
-    expect(viewed.result).toMatchObject({ level: 2, content: 'steps' });
-    expect(mocks.skills.viewSkill).toHaveBeenCalledWith({ ref: 'local:deploy', file: 'references/a.md' }, { actor: 'agent' });
-
-    const manage = { requestId: 'skill-delete', name: 'skills.manage', arguments: { action: 'delete', name: 'deploy' } };
-    await expect(executeCosToolCall({ call: manage, authority: { scope: 'mind', capabilities: { readPortos: true, writePortos: true } } }))
-      .rejects.toMatchObject({ code: 'TOOL_CAPABILITY_DENIED' });
-    expect(mocks.skills.manageSkill).not.toHaveBeenCalled();
-    await expect(executeCosToolCall({ call: { ...manage, requestId: 'skill-agent' }, authority: { scope: 'agent', capabilities: { manageSkills: true } } }))
-      .rejects.toMatchObject({ code: 'TOOL_SCOPE_DENIED' });
-    const managed = await executeCosToolCall({ call: manage, authority: { scope: 'mind', capabilities: { manageSkills: true } } });
-    expect(managed.state).toBe('completed');
-    expect(mocks.skills.manageSkill).toHaveBeenCalledWith({ action: 'delete', name: 'deploy' }, { actor: 'agent' });
-
-    const catalog = getCosToolCatalog({ scope: 'mind', capabilities: { readPortos: true } });
-    expect(catalog.tools.filter((tool) => tool.name.startsWith('skills.')).map((tool) => [tool.name, tool.granted, tool.family]))
-      .toEqual([['skills.list', true, 'mind'], ['skills.view', true, 'mind'], ['skills.manage', false, 'mind']]);
-  });
-
   it('gates explicit riddle actions on both controller grants and returns the runtime delivery verdict', async () => {
     const call = { requestId: 'example-riddle', name: 'eidoverse.riddle', arguments: {
       id: 'example-game', action: 'reveal', expectedRevision: 2,
@@ -527,9 +500,6 @@ describe('cosToolRegistry', () => {
       'mind.choose-name',
       'user-actions.query',
       'maintenance.refresh',
-      'skills.list',
-      'skills.view',
-      'skills.manage',
       'eidoverse.observe',
       'eidoverse.chat',
       'eidoverse.destinations',
@@ -560,7 +530,7 @@ describe('cosToolRegistry', () => {
       'x-saved.act',
       'x-saved.render',
       'x-saved.close',
-      'media.render-draft', 'media.quiet-wake-image',
+      'media.render-draft', 'creative.sketch', 'creative.ask-taste',
       'portos.decide',
       'metrics.report',
       'brain.search',
@@ -576,8 +546,6 @@ describe('cosToolRegistry', () => {
       expect.objectContaining({ type: 'function', function: expect.objectContaining({ name: 'maintenance_task_status' }) }),
       expect.objectContaining({ type: 'function', function: expect.objectContaining({ name: 'user_actions_query' }) }),
       expect.objectContaining({ type: 'function', function: expect.objectContaining({ name: 'maintenance_refresh' }) }),
-      expect.objectContaining({ type: 'function', function: expect.objectContaining({ name: 'skills_list' }) }),
-      expect.objectContaining({ type: 'function', function: expect.objectContaining({ name: 'skills_view' }) }),
       expect.objectContaining({ type: 'function', function: expect.objectContaining({ name: 'eidoverse_chat' }) }),
       expect.objectContaining({ type: 'function', function: expect.objectContaining({ name: 'eidoverse_status' }) }),
       expect.objectContaining({ type: 'function', function: expect.objectContaining({ name: 'continuity_list_ledger' }) }),
@@ -1324,7 +1292,8 @@ Semantic tool access is OFF. Return an empty toolCalls array. Never invent a too
         adjustLocalContext: true,
       };
       mocks.root.config = { persistentMindCapabilities: capabilities, persistentMindMaintainer: { enabled: true, appIds: ['example'] } };
-      const granted = getCosToolCatalog({ scope: 'mind', capabilities }).tools.filter((tool) => tool.granted);
+      const granted = getCosToolCatalog({ scope: 'mind', capabilities }).tools
+        .filter((tool) => tool.granted && !tool.name.startsWith('creative.'));
       mocks.root.persistentMind.toolActivation = {
         leases: Object.fromEntries(granted.map((tool) => [tool.family, 3])), lastAgedTurnId: 'turn-1',
       };
@@ -1334,6 +1303,20 @@ Semantic tool access is OFF. Return an empty toolCalls array. Never invent a too
       const exposedNames = [...schemas.map((tool) => tool.name), ...discoveredNames];
       expect(prompt.length).toBeLessThanOrEqual(24_000);
       expect(exposedNames.sort()).toEqual(granted.map((tool) => tool.name).sort());
+    });
+
+    it.each([
+      ['an active family', { createTasks: true }],
+      ['every schema on', { createTasks: true, toolExposureAllSchemas: true }],
+    ])('names the creative-play tools only on a wake that offers them, with %s', async (_, capabilities) => {
+      mocks.root.config = { persistentMindCapabilities: capabilities };
+      mocks.root.persistentMind.toolActivation = { leases: { tasks: 3 }, lastAgedTurnId: 'turn-1' };
+      const names = ['creative.sketch', 'creative.ask-taste'];
+      const quiet = await buildPersistentMindToolPrompt(capabilities);
+      expect(quiet).toContain('"name":"media.render-draft"');
+      expect(quiet).not.toContain('creative.');
+      const offered = await buildPersistentMindToolPrompt(capabilities, [], { requestedToolNames: names });
+      for (const name of names) expect(offered).toContain(`"name":"${name}"`);
     });
 
     it('logs one aggregate trace line per turn with no tool name or user text', async () => {

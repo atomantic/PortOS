@@ -5,7 +5,9 @@ import { subscribeSocketEvent } from '../../hooks/useSocketEvent';
 import { reviseMusicVideoSongFromTrack, actOnMusicVideoSongRevisionScenes } from '../../services/apiMusicVideo.js';
 import useYoutubeTrackImport from '../../hooks/useYoutubeTrackImport.js';
 import { formatCount } from '../../lib/formatters.js';
+import TrackImportStatus from '../music/TrackImportStatus.jsx';
 import { trackOptionLabels } from '../../lib/trackOptionLabels.js';
+import JobProgress from '../ui/JobProgress.jsx';
 
 const buttonClass = 'min-h-[44px] rounded border border-port-border bg-port-bg px-3 py-1.5 text-sm disabled:opacity-50 pointer-fine:sm:min-h-0';
 const primaryClass = 'port-btn port-btn-primary min-h-[44px] pointer-fine:sm:min-h-0';
@@ -88,9 +90,10 @@ export default function ReviseSongCard({ project, tracks = [], disabled = false,
           onKeyDown={(e) => { if (e.key === 'Enter' && url.trim()) { e.preventDefault(); importJob.start(url); } }}
           placeholder="Paste the new Suno link…" className="min-h-[44px] min-w-0 flex-1 rounded border border-port-border bg-port-bg px-2 py-1.5 text-sm pointer-fine:sm:min-h-0" />
         {importJob.active
-          ? <button type="button" onClick={importJob.cancel} className={buttonClass}>Importing {formatCount(importJob.percent, { fallback: '0' })}% · Cancel</button>
+          ? <button type="button" onClick={importJob.cancel} className={buttonClass}>Cancel import</button>
           : <button type="button" onClick={() => importJob.start(url)} disabled={!url.trim() || working || disabled} className={primaryClass}>Use this song</button>}
       </div>
+      <TrackImportStatus job={importJob} />
       <label htmlFor={`mv-revise-song-track-${project.id}`} className="block text-xs text-port-text-muted">Or a song already in the library</label>
       <select id={`mv-revise-song-track-${project.id}`} value="" disabled={working || disabled} onChange={(e) => e.target.value && revise(e.target.value)}
         className="min-h-[44px] w-full rounded border border-port-border bg-port-bg px-2 py-1 text-sm pointer-fine:sm:min-h-0">
@@ -137,11 +140,8 @@ export default function ReviseSongCard({ project, tracks = [], disabled = false,
       <LyricChanges project={project} revision={revision} />
 
       {state === 'running' && (
-        <div role="status" className="flex flex-wrap items-center gap-2 text-xs text-port-text-muted">
-          <RefreshCw size={14} className="animate-spin" aria-hidden="true" />
-          <span>{retime?.label || 'Re-timing to the new song…'}{retime?.percent > 0 ? ` ${formatCount(retime.percent)}%` : ''}</span>
-          {retime?.onCancel && <button type="button" onClick={retime.onCancel} className={`${buttonClass} text-port-error`}>Cancel</button>}
-        </div>
+        <JobProgress className="text-xs text-port-text-muted" icon={RefreshCw} label={retime?.label || 'Re-timing to the new song…'} percent={retime?.percent > 0 ? retime.percent : null}
+          barLabel="Re-timing progress" onCancel={retime?.onCancel} cancelClassName={`${buttonClass} text-port-error`} />
       )}
       {state !== 'running' && state !== 'done' && (
         <div className="space-y-1">

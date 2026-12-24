@@ -53,7 +53,7 @@ def _check_runtime_version():
     if installed == expected:
         return True
     print(f"ERROR: MuScriptor version mismatch (installed {installed}, expected {expected}). "
-          "Run INSTALL_MUSCRIPTOR=1 bash scripts/setup-image-video.sh to repair the runtime, then retry.",
+          "Start the MIDI transcription again in PortOS to repair the runtime.",
           file=sys.stderr, flush=True)
     return False
 
@@ -74,9 +74,8 @@ def _import_model_class(runtime_dir):
         return TranscriptionModel
     except ImportError as exc:
         raise ImportError(
-            "Could not import muscriptor. Run "
-            "`INSTALL_MUSCRIPTOR=1 bash scripts/setup-image-video.sh` to build "
-            f"the venv (looked in: {runtime_dir or 'venv site-packages'})."
+            "Could not import muscriptor. Start the MIDI transcription again in "
+            f"PortOS to repair the runtime (looked in: {runtime_dir or 'venv site-packages'})."
         ) from exc
 
 

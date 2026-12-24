@@ -28,6 +28,7 @@ import ToggleSwitch from '../components/ToggleSwitch';
 import DuplicatesTab from '../components/sharing/DuplicatesTab';
 import SharingProfileForm from '../components/sharing/SharingProfileForm.jsx';
 import ConflictsTab from '../components/sharing/ConflictsTab';
+import BucketLocations from '../components/sharing/BucketLocations.jsx';
 import BucketWatchWarning from '../components/sharing/BucketWatchWarning.jsx';
 import { useSocketEvent } from '../hooks/useSocketEvent';
 import { useSocketResource } from '../hooks/useSocketResource';
@@ -45,6 +46,7 @@ import { getPageNavTabs } from '../../../server/lib/navManifest.js';
 import { buildPageNavTabs } from '../lib/pageNavTabs.js';
 import RouteTabsHeader from '../components/ui/RouteTabsHeader';
 import TabPills, { tabButtonId } from '../components/ui/TabPills';
+import TabbedSectionOutlet from '../components/TabbedSectionOutlet';
 
 const emptyForm = () => ({ name: '', path: '', mode: 'inbox', displayNameOverride: '', bioOverride: '' });
 
@@ -97,7 +99,8 @@ const BUCKET_TABS = [
   { id: 'settings', label: 'Settings', icon: Save },
 ];
 
-function SharingHeader({ active, children }) {
+function SharingHeader({ active, resetKey, children }) {
+  const sectionLabel = SECTIONS.find((item) => item.id === active)?.label || active;
   return (
     <div className="flex h-full min-h-0 flex-col">
       <PageHeader icon={Share2} title="Sharing" />
@@ -105,7 +108,9 @@ function SharingHeader({ active, children }) {
         <RouteTabsHeader tabs={SECTIONS} activeTab={active} ariaLabel="Sharing sections" />
       </div>
       <div className="flex-1 min-h-0 overflow-auto p-4">
-        {children}
+        <TabbedSectionOutlet label={sectionLabel} resetKey={resetKey ?? active}>
+          {children}
+        </TabbedSectionOutlet>
       </div>
     </div>
   );
@@ -274,7 +279,7 @@ function SharingBuckets({ selectedId }) {
   const bucketNotFound = !!selectedId && bucketsState === 'ready' && !selected;
 
   return (
-    <SharingHeader active="buckets">
+    <SharingHeader active="buckets" resetKey={`buckets:${selectedId || ''}:${activeTab}`}>
       {/* RouteTabsHeader passes no `controlsIdPrefix`, so the panel names
           itself with its own heading rather than an `aria-labelledby`
           borrowed from a tab id that doesn't exist (#7420). */}
@@ -689,6 +694,7 @@ function SettingsPanel({ bucket, onToggleMode, onRequestDelete, onConfirmDelete,
           To move a bucket to a different folder, remove this bucket and register a new one at the target path.
         </p>
       </div>
+      <BucketLocations key={bucket.id} bucketId={bucket.id} />
       <div className="p-4 bg-port-card border border-port-error/30 rounded-lg">
         <h3 className="text-sm font-medium text-port-error mb-2">Remove bucket</h3>
         <p className="text-[11px] text-gray-500 mb-3">

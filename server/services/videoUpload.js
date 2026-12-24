@@ -150,6 +150,6 @@ async function persistGalleryVideo(header, originalName, size, write, generation
   return entry;
 }
 
-export async function saveUploadedGalleryVideo(base64Data, originalName = '') {
-  return saveUploadedGalleryVideoBuffer(Buffer.from(base64Data, 'base64'), originalName);
+export async function saveUploadedGalleryVideo(base64Data, originalName = '', generation) {
+  return saveUploadedGalleryVideoBuffer(Buffer.from(base64Data, 'base64'), originalName, undefined, generation);
 }

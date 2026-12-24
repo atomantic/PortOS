@@ -136,13 +136,12 @@ describe.skipIf(!runDb)('PostgreSQL branch policy projection', () => {
     await expect(hold({ branch: newBranch })).resolves.toBe('pr-completion-human-handoff');
   });
 
-  it('rebuilds after a file-only restore and carries unreadable scope through the index', async () => {
+  it('rebuilds when a file restore renewed the revision and carries unreadable scope through the index', async () => {
     await withTransaction(backfill);
-    await publishArchivePolicyChange(dir(), async () => {
-      const record = agent('agent-c');
-      record.metadata.claimReleasedBranches = 'malformed';
-      await writeAgent(record);
-    }, { restore: true });
+    const record = agent('agent-c');
+    record.metadata.claimReleasedBranches = 'malformed';
+    await writeAgent(record);
+    await writeFile(join(dir(), BRANCH_POLICY_REVISION_FILE), 'synthetic-restore-revision');
     await expect(hold({ branch: 'feature/unrelated' })).resolves.toBe('pr-completion-policy-unavailable');
     const index = { 'agent-a': date, 'agent-b': date };
     await publishArchivePolicyChange(dir(), () => writeIndex(index), { index });

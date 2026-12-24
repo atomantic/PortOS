@@ -1,6 +1,7 @@
 // Film Blocking panel: build cuts, repair stale shots, manage cast instances and key the current shot's people and camera at the playhead.
 
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
+import useFieldDraft from '../../hooks/useFieldDraft.js';
 import { plural } from '../../lib/formatters.js';
 import InlineConfirmRow from '../ui/InlineConfirmRow.jsx';
 import { PREVIZ_PAWN_COLORS } from '../../../../server/lib/musicVideo/musicVideoPrevizLimits.js';
@@ -32,15 +33,12 @@ const withoutInstance = (shot, id) => (namesInstance(shot, id) ? {
 
 /** A labeled number that commits on blur or Enter, so typing never saves half a value. */
 function NumberField({ id, text: name, value, onCommit, min, max, step = 0.1 }) {
-  const [text, setText] = useState(String(value));
-  useEffect(() => { setText(String(value)); }, [value]);
-  const commit = () => {
+  const draft = useFieldDraft(value, (text) => {
     const next = Number(text);
-    if (text.trim() === '' || !Number.isFinite(next)) { setText(String(value)); return; }
+    if (text.trim() === '' || !Number.isFinite(next)) return;
     const bounded = Math.min(max, Math.max(min, next));
     if (bounded !== value) onCommit(bounded);
-    else setText(String(value));
-  };
+  });
   return (
     <span className="inline-flex items-center gap-1">
       <label className={label} htmlFor={id}>{name}</label>
@@ -49,13 +47,13 @@ function NumberField({ id, text: name, value, onCommit, min, max, step = 0.1 }) 
         type="number"
         inputMode="decimal"
         className={`${field} w-16`}
-        value={text}
+        value={draft.value}
         min={min}
         max={max}
         step={step}
-        onChange={(event) => setText(event.target.value)}
-        onBlur={commit}
-        onKeyDown={(event) => { if (event.key === 'Enter') commit(); }}
+        onChange={draft.onChange}
+        onBlur={draft.onBlur}
+        onKeyDown={(event) => { if (event.key === 'Enter') draft.onBlur(); }}
       />
     </span>
   );
@@ -374,11 +372,12 @@ function ShotEditor({ scene, shot, previz, names, catalog, at, frameCamera, comm
         {pick('film-previz-holder', 'holderId', 'Point of view')}
         {pick('film-previz-aim', 'aimId', 'Keep in frame')}
       </div>
-      <CameraEditor shot={shot} at={at} frameCamera={frameCamera} patchShot={patchShot} onSeek={onSeek} />
+      {/* Keyed by shot: a half-typed number never moves to the next shot's camera or people. */}
+      <CameraEditor key={scene.sceneId} shot={shot} at={at} frameCamera={frameCamera} patchShot={patchShot} onSeek={onSeek} />
       <section aria-label="People in this shot" className="space-y-1">
         <h5 className="text-[11px] font-semibold text-port-text">People (keyed at the playhead)</h5>
         <ul className="space-y-1.5">
-          {blocked.map((track) => <PersonEditor key={track.instanceId} instance={byId.get(track.instanceId)} name={names[track.instanceId]} track={track} at={at} shot={shot} patchShot={patchShot} onSeek={onSeek} />)}
+          {blocked.map((track) => <PersonEditor key={`${scene.sceneId}:${track.instanceId}`} instance={byId.get(track.instanceId)} name={names[track.instanceId]} track={track} at={at} shot={shot} patchShot={patchShot} onSeek={onSeek} />)}
         </ul>
         {absent.length > 0 && (
           <div className="flex flex-wrap gap-1">

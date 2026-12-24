@@ -4,6 +4,7 @@ import { fieldClass, labelClass } from './fieldStyles';
 import LoomSceneMedia from './LoomSceneMedia';
 import LoomReferenceReview from './LoomReferenceReview';
 import { FABLELOOM_CAMERA_MOVEMENTS } from '../../../../server/lib/fableLoom/fableLoomCameraMovements.js';
+import { computeIncomingScenes } from '../../../../server/lib/fableLoom/fableLoomGraph.js';
 import { resolveFableLoomProtagonistPresence } from '../../../../server/lib/fableLoom/fableLoomPlayback.js';
 import useLoomNodeMutations from './useLoomNodeMutations';
 import NodeMetadataFields from './NodeMetadataFields';
@@ -27,7 +28,7 @@ import NodeTransitionsEditor from './NodeTransitionsEditor';
 
 export default function LoomNodeEditor({
   loom, episode, node, universe, onLoomUpdate, onClearSelection, onMakeStart,
-  mediaJobs = {}, onGenerateImage, onGenerateVideo, onAutomateFalVideo, onCancelFalVideo,
+  mediaJobs = {}, onGenerateImage, onGenerateVideo, onAutomateFalVideo, onCancelFalVideo, clipLabel,
   generationDisabled = false, generationDisabledReason = '',
 }) {
   const {
@@ -158,6 +159,7 @@ export default function LoomNodeEditor({
           onAutomateFalVideo={runAutomateFalVideo}
           onAttachVideo={attachGalleryVideo}
           onCancelFalVideo={onCancelFalVideo}
+          clipLabel={clipLabel?.(node)}
           generationDisabled={mediaGenerationDisabled}
           generationDisabledReason={mediaDisabledReason}
           falDisabled={mediaGenerationDisabled}
@@ -167,7 +169,6 @@ export default function LoomNodeEditor({
 
       <NodeVisualCanonSection
         loom={loom}
-        node={node}
         universe={universe}
         form={form}
         setForm={setForm}
@@ -176,7 +177,7 @@ export default function LoomNodeEditor({
         updateVisualCanon={updateVisualCanon}
         referenceCharacterId={referenceCharacterId}
         setReferenceCharacterId={setReferenceCharacterId}
-        otherNodes={otherNodes}
+        incomingScenes={computeIncomingScenes(episode).get(node.id) || []}
         canonicalProtagonistId={canonicalProtagonistId}
         scenePresence={scenePresence}
       />

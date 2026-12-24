@@ -169,7 +169,8 @@ export async function cleanupClaimBranchWorktrees(agentId, { sourceWorkspace, cl
     // checkout's work: the stand-down path below removes it only when clean
     // and contained in the default branch. An open PR still holds.
     if (!merged && !(probe?.readable === true && probe.prState !== 'OPEN')) {
-      warnings.push(held(branch, 'merged head not verified'));
+      warnings.push(held(branch, !probe?.readable ? 'its pull request could not be read' : probe.prState === 'OPEN'
+        ? `pull request ${probe.prUrl} is still open` : 'merged head not verified'));
       continue;
     }
     const warning = await cleanupCapturedClaimBranch({ agentId, sourceWorkspace, branch, capture, merged, remoteOpts, deps, held });

@@ -4,6 +4,7 @@ import { verifyMusicVideoLyrics, musicVideoLyricVerifyEventsUrl, cancelMusicVide
 import { formatTimecode } from '../../lib/formatters.js';
 import { playPreviewTrackAudio } from '../../lib/previewTrackAudio.js';
 import { isHandTimedLine, mergeManualWords } from '../../../../server/lib/musicVideo/musicVideoManualWords.js';
+import JobProgress from '../ui/JobProgress.jsx';
 
 const sheetSignature = (project, cues = project.lyricCues || []) => JSON.stringify([project.id, project.trackId,
   project.uploadedAudioFilename, project.vocalStemFilename, project.vocalStemMasterFilename,
@@ -103,7 +104,8 @@ export default function LyricSheetCheck({ project, audioFilename, aligning, onEd
   return <div className="space-y-2 text-sm">
     <button type="button" disabled={Boolean(reason) || aligning || slot.active || inserting} onClick={() => { if (insertionPending.current) return; setError(''); setResult(null); checked.current = current.current; slot.start(); }} className="min-h-[44px] rounded border border-port-border px-2 text-port-accent disabled:opacity-50">Check sheet against vocal</button>
     {reason && <p className="text-xs text-port-text-muted">{reason}</p>}
-    {slot.active && <p role="status" className="text-xs">{slot.stage || 'Preparing'} {slot.percent > 0 ? `${slot.percent}%` : ''} <button type="button" onClick={slot.cancel} className="min-h-[44px] text-port-error">Cancel</button></p>}
+    {slot.active && <p className="text-xs"><JobProgress label={slot.stage || 'Preparing'} percent={slot.percent > 0 ? slot.percent : null} barLabel="Lyric check progress" icon={null}
+      onCancel={slot.cancel} cancelClassName="min-h-[44px] text-port-error" /></p>}
     {error && <p role="alert" className="text-port-error">{error}</p>}
     {result && <div className="space-y-2">
       {!result.extraPhrases.length && !result.unsungCues.length && !result.misplacedCues?.length && !result.uncheckedCues?.length && !result.accepted && <p>No differences found among the timed lines.</p>}

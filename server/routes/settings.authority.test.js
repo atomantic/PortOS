@@ -1,72 +1,25 @@
-import { describe, it, expect, vi, beforeEach, afterEach, afterAll } from 'vitest';
+import { settingsDataRoot, syncSoftwareAutoMaintenanceSchedule, listLocalMediaShareCandidates } from './settings.test.fixture.js';
+import { describe, it, expect, vi, beforeEach, afterAll } from 'vitest';
 import { registerLateBoundService } from '../lib/lateBoundServices.js';
 import express from '../lib/http/index.js';
 import { request } from '../lib/testHelper.js';
-import { SETUP_RECIPES } from '../lib/setupRecipes.js';
-import { recordingOperatorIo } from '../test/recordingOperatorIo.js';
-import { setIo } from '../services/socketIo.js';
 
 registerLateBoundService('eidoverse', () => import('../services/eidoverse/eidoverse.js'));
 registerLateBoundService('eidoverseRuntime', () => import('../services/eidoverse/eidoverseRuntime.js'));
 
-const settingsDataRoot = await vi.hoisted(async () => {
-  const { mkdtempSync } = await import('node:fs');
-  const { tmpdir } = await import('node:os');
-  const { join } = await import('node:path');
-  return mkdtempSync(join(tmpdir(), 'portos-settings-routes-'));
-});
-vi.mock('../lib/fileUtils.js', async (importOriginal) => {
-  const actual = await importOriginal();
-  const { makePathsProxy } = await import('../lib/mockPathsDataRoot.js');
-  return makePathsProxy({
-    ...actual,
-    tryReadFileStrict: vi.fn(actual.tryReadFileStrict),
-    atomicWrite: vi.fn(actual.atomicWrite),
-  }, { dataRoot: settingsDataRoot });
-});
 afterAll(async () => {
   const { rmSync } = await import('node:fs');
   rmSync(settingsDataRoot, { recursive: true, force: true });
 });
 
-const reconcileEidoverseRuntime = vi.hoisted(() => vi.fn(async () => ({ running: true })));
-vi.mock('../services/eidoverse/eidoverseRuntime.js', () => ({ reconcileEidoverseRuntime }));
-
-const clearPendingMergeAssessmentHolds = vi.hoisted(() => vi.fn(async () => {}));
-vi.mock('../services/prWatcher.js', () => ({ clearPendingMergeAssessmentHolds }));
-
-const syncSoftwareAutoMaintenanceSchedule = vi.hoisted(() => vi.fn(async () => true));
-vi.mock('../services/software/softwareAutoMaintenance.js', () => ({ syncSoftwareAutoMaintenanceSchedule }));
-
-const onboardingMocks = vi.hoisted(() => ({
-  getGettingStarted: vi.fn(),
-  reserveSetupPresentation: vi.fn(),
-  acknowledgeSetupPresentation: vi.fn(),
-  setSetupRecipeDecision: vi.fn(),
-  setRecoveryCoverage: vi.fn(),
-}));
-vi.mock('../services/gettingStarted.js', () => ({ getGettingStarted: onboardingMocks.getGettingStarted }));
-
-const listLocalMediaShareCandidates = vi.hoisted(() => vi.fn());
-vi.mock('../services/federatedMediaProvider.js', () => ({ listLocalMediaShareCandidates }));
-
 // In-memory settings store backing the mocked service.
 let store = {};
-
-const telegramInit = vi.hoisted(() => vi.fn(async () => true));
-vi.mock('../services/telegram.js', () => ({ init: telegramInit }));
-
-vi.mock('../services/userActions.js', () => ({ recordUserAction: vi.fn(async () => ({ id: 'evt' })) }));
 
 vi.mock('../services/settings.js', async () => {
   const { EventEmitter } = await import('node:events');
   const settingsEvents = new EventEmitter();
   return {
     settingsEvents,
-    reserveSetupPresentation: onboardingMocks.reserveSetupPresentation,
-    acknowledgeSetupPresentation: onboardingMocks.acknowledgeSetupPresentation,
-    setSetupRecipeDecision: onboardingMocks.setSetupRecipeDecision,
-    setRecoveryCoverage: onboardingMocks.setRecoveryCoverage,
     refreshSettingsIfChangedOnDisk: vi.fn(),
     getSettings: vi.fn(async () => ({ ...store })),
     getSettingsWithStatus: vi.fn(async () => ({ corrupt: false, settings: { ...store } })),
@@ -85,17 +38,6 @@ vi.mock('../services/settings.js', async () => {
     }),
   };
 });
-// Defaults and settings persistence stay real; inventory probes must not spawn
-// CLIs or inspect the install's configured providers in a route test.
-vi.mock('../services/codeReview.js', async (importOriginal) => ({
-  ...await importOriginal(),
-  getReviewerCliInstalled: vi.fn(async () => ({})),
-}));
-const reviewerProviders = vi.hoisted(() => ({ current: [] }));
-vi.mock('../services/provider/providers.js', async (importOriginal) => ({
-  ...await importOriginal(),
-  getAllProviders: vi.fn(async () => ({ providers: reviewerProviders.current })),
-}));
 // The settings route now refuses a standing render route naming a peer that
 // could never run it (see services/federatedMedia/routingPolicy.js), so this
 // suite owns a peer registry. Mocked rather than real: the routing policy loads
@@ -103,56 +45,6 @@ vi.mock('../services/provider/providers.js', async (importOriginal) => ({
 // own data/instances.json.
 let peers = [];
 vi.mock('../services/instances.js', () => ({ getPeers: vi.fn(async () => peers) }));
-vi.mock('../services/aiAssignments.js', () => ({
-  getAiAssignments: vi.fn(async () => ({})),
-  updateAiAssignment: vi.fn(async () => ({})),
-}));
-vi.mock('../services/mediaJobQueue/index.js', () => ({
-  setCodexParallelLimit: vi.fn(),
-  syncParallelLimits: vi.fn(),
-  CODEX_PARALLEL_MIN: 1,
-  CODEX_PARALLEL_MAX: 8,
-  CODEX_PARALLEL_DEFAULT: 2,
-  PARALLEL_LIMIT_MIN: 1,
-  PARALLEL_LIMIT_MAX: 8,
-  PARALLEL_LIMIT_DEFAULT: 1,
-}));
-vi.mock('../services/datadog.js', () => ({
-  hasConfiguredInstances: vi.fn(async () => false),
-}));
-vi.mock('../services/jira.js', () => ({
-  hasConfiguredInstances: vi.fn(async () => false),
-}));
-vi.mock('../lib/gitRemote.js', () => ({
-  getOriginInfo: vi.fn(async () => ({ isGithub: true, owner: 'example-owner' })),
-}));
-vi.mock('../services/eidoverse/eidoverse.js', () => ({
-  DEFAULT_EIDOVERSE_WORLDS_REPO: 'https://github.com/anima-research/eidoverse-worlds',
-  normalizeEidoverseWorldsRepo: vi.fn((url) => url),
-  getEidoverseStatus: vi.fn(async () => ({ installed: false, bunAvailable: true, registryAvailable: true })),
-  assertEidoverseInstalled: vi.fn(async () => ({ installed: true })),
-  setEidoverseWorldsOrigin: vi.fn(async () => ({ appId: 'app-eidoverse' })),
-  installEidoverse: vi.fn(async () => ({ installed: true })),
-}));
-vi.mock('../services/eidoverse/eidoverseHost.js', () => ({
-  ensureEidoverseHost: vi.fn(async () => ({ running: true, protocol: 'https', port: 5563 })),
-}));
-vi.mock('../services/credentialInventory.js', () => ({
-  getCredentialInventory: vi.fn(async () => ({ headline: 'Most of PortOS works with no key at all.', credentials: [] })),
-}));
-
-// The iTerm2 bridge connects only while its feature is on (#8114); what a
-// reconcile does is covered by services/itermBridge.test.js.
-vi.mock('../services/itermBridge.js', () => ({
-  reconcileItermBridge: vi.fn(async () => ({ enabled: false, connected: false })),
-}));
-
-// Docker containment reconciles its shared network and orphan containers on
-// feature toggle (#12844); what a reconcile does is covered by
-// services/dockerContainment.test.js.
-vi.mock('../services/dockerContainment.js', () => ({
-  reconcileDockerContainment: vi.fn(async () => ({ enabled: false, changed: false })),
-}));
 
 import settingsRoutes from './settings.js';
 import { hostControlRouteGate } from '../services/authGate.js';
@@ -173,7 +65,6 @@ const buildApp = () => {
   app.use('/api/code-review', codeReviewRoutes);
   return app;
 };
-
 
 const guardedSettingsApp = (authority) => {
   const app = express();
@@ -230,7 +121,6 @@ describe('host paths in settings responses', () => {
 // disable or prune the backups that hold the install's private records.
 describe('backup settings operator authority', () => {
   beforeEach(() => { store = { backup: { destPath: '/example-backups', enabled: true } }; vi.clearAllMocks(); });
-
 
   it.each([{ destPath: '/example-other-backups' }, { enabled: false }, { retentionCount: 1 }, null])(
     'refuses unauthorized backup policy changes before persistence: %j', async (backup) => {
@@ -311,7 +201,6 @@ describe('generic voice settings operator authority', () => {
     expect(store.voice).toEqual(original);
   });
 });
-
 
 // A remote policy write must not become a trusted shell command on a later
 // Autofixer repair, or turn a staged patch into an automatic live promotion.
@@ -447,19 +336,13 @@ it('persists a bundled instance icon but refuses custom URLs, keeping the saved 
   expect((await request(app).get('/api/settings')).body.instanceAppIcon).toBe('violet');
 });
 
-describe('Settings routes — local media catalog and onboarding', () => {
+describe('Settings routes — local media catalog', () => {
   const base = '/api/settings';
-  const onboarding = `${base}/onboarding`;
-  const recovery = SETUP_RECIPES.find(({ id }) => id === 'recovery-plan');
-  const presentationId = '23284b3b-8830-4b50-aaa6-12ca96e02370';
-  const emit = vi.fn();
 
   beforeEach(() => {
     store = {};
     vi.clearAllMocks();
-    setIo(recordingOperatorIo(emit));
   });
-  afterEach(() => setIo(null));
 
   it('returns the local media candidates for sharing configuration', async () => {
     const candidates = { image: [{ engine: 'local', modelId: 'example-image' }], video: [] };
@@ -468,83 +351,5 @@ describe('Settings routes — local media catalog and onboarding', () => {
     expect(res.status).toBe(200);
     expect(res.body).toEqual(candidates);
     expect(listLocalMediaShareCandidates).toHaveBeenCalledExactlyOnceWith();
-  });
-
-  it('keeps the current onboarding state when the settings form echoes stale preferences', async () => {
-    store = { onboarding: { welcomeRevision: 1, recipes: { [recovery.id]: { decision: 'not_interested' } } } };
-    const current = structuredClone(store.onboarding);
-    const app = buildApp();
-    const res = await request(app).put(base).send({ hideFirstRunCard: true, onboarding: { welcomeRevision: 0 } });
-    expect(res.status).toBe(200);
-    expect(res.body).toMatchObject({ hideFirstRunCard: true, onboarding: current });
-    expect(store.onboarding).toEqual(current);
-  });
-
-  it('reserves a dashboard presentation and acknowledges its returned ID', async () => {
-    const recipe = { id: recovery.id, revision: recovery.revision, suggest: true };
-    onboardingMocks.getGettingStarted.mockResolvedValueOnce({ welcome: true, recipes: [recipe] });
-    const reservation = { welcome: true, suggestions: [recipe.id], presentationId };
-    onboardingMocks.reserveSetupPresentation.mockResolvedValueOnce(reservation);
-    const app = buildApp();
-    const presented = await request(app).post(`${onboarding}/present`).send({});
-    expect(presented.status).toBe(200);
-    expect(presented.body).toEqual(reservation);
-    expect(onboardingMocks.getGettingStarted).toHaveBeenCalledExactlyOnceWith({ dashboard: true });
-    expect(onboardingMocks.reserveSetupPresentation).toHaveBeenCalledExactlyOnceWith({
-      welcome: true,
-      recipes: [{ id: recipe.id, revision: recipe.revision, suggested: true }],
-    }, SETUP_RECIPES);
-
-    const acknowledged = await request(app).post(`${onboarding}/presented`).send({ presentationId: presented.body.presentationId });
-    expect(acknowledged.status).toBe(200);
-    expect(acknowledged.body).toEqual({ success: true });
-    expect(onboardingMocks.acknowledgeSetupPresentation).toHaveBeenCalledExactlyOnceWith(presentationId);
-  });
-
-  it('returns an empty dashboard presentation without reserving a slot', async () => {
-    onboardingMocks.getGettingStarted.mockResolvedValueOnce({ welcome: false, recipes: [] });
-    const res = await request(buildApp()).post(`${onboarding}/present`).send({});
-    expect(res.status).toBe(200);
-    expect(res.body).toEqual({ welcome: false, suggestions: [] });
-    expect(onboardingMocks.reserveSetupPresentation).not.toHaveBeenCalled();
-  });
-
-  it('records external recovery coverage and notifies operators', async () => {
-    const coverage = { kind: 'time-machine', recordedAt: '2026-01-01T00:00:00.000Z' };
-    onboardingMocks.setRecoveryCoverage.mockResolvedValueOnce(coverage);
-    const res = await request(buildApp()).put(`${onboarding}/recovery-coverage`).send({ kind: coverage.kind });
-    expect(res.status).toBe(200);
-    expect(res.body).toEqual(coverage);
-    expect(onboardingMocks.setRecoveryCoverage).toHaveBeenCalledExactlyOnceWith(coverage.kind);
-    expect(emit).toHaveBeenCalledExactlyOnceWith('onboarding:changed', { id: recovery.id, decision: 'coverage' });
-  });
-
-  it('updates a recipe decision at the current recipe revision and notifies operators', async () => {
-    const saved = { decision: 'remind_later', presentedRevision: recovery.revision };
-    onboardingMocks.setSetupRecipeDecision.mockResolvedValueOnce(saved);
-    const res = await request(buildApp()).patch(`${onboarding}/${recovery.id}`).send({ decision: saved.decision });
-    expect(res.status).toBe(200);
-    expect(res.body).toEqual(saved);
-    expect(onboardingMocks.setSetupRecipeDecision).toHaveBeenCalledExactlyOnceWith(recovery.id, saved.decision, recovery.revision);
-    expect(emit).toHaveBeenCalledExactlyOnceWith('onboarding:changed', { id: recovery.id, decision: saved.decision });
-  });
-
-  it.each([
-    ['post', 'present', { welcome: true }],
-    ['post', 'presented', { presentationId: 'invalid' }],
-    ['put', 'recovery-coverage', { kind: 'unknown' }],
-    ['patch', 'missing-recipe', { decision: 'interested' }],
-    ['patch', recovery.id, { decision: 'unknown' }],
-    ['post', 'present?unexpected=1', {}],
-  ])('rejects invalid onboarding requests to %s %s before side effects', async (method, suffix, payload) => {
-    const res = await request(buildApp())[method](`${onboarding}/${suffix}`).send(payload);
-    expect(res.status).toBe(400);
-    expect(res.body.code).toBe('VALIDATION_ERROR');
-    expect(onboardingMocks.getGettingStarted).not.toHaveBeenCalled();
-    expect(onboardingMocks.reserveSetupPresentation).not.toHaveBeenCalled();
-    expect(onboardingMocks.acknowledgeSetupPresentation).not.toHaveBeenCalled();
-    expect(onboardingMocks.setRecoveryCoverage).not.toHaveBeenCalled();
-    expect(onboardingMocks.setSetupRecipeDecision).not.toHaveBeenCalled();
-    expect(emit).not.toHaveBeenCalled();
   });
 });

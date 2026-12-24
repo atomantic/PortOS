@@ -271,6 +271,7 @@ describe('World Builder runs', () => {
       { action: 'make-map', slot: 'side', type: 'normals', reason: 'Shows the photo' },
       { action: 'make-map', slot: 'back', type: 'depth', reason: 'No back view' },
       { action: 'make-view', slot: 'back', reason: 'No back view' },
+      { action: 'make-map', slot: 'sheet', type: 'depth', reason: 'No sheet depth' },
     ] }) });
     const override = { providerId: 'api', model: 'other-model' };
     await request(app).post(`${BASE}/${ID}/runs`).send({ kind: 'improve', target: lamp, parentRunId: reviewId, agent: override });
@@ -285,7 +286,9 @@ describe('World Builder runs', () => {
       { id: 'lamp', view: true, slot: 'back', mode: 'gemini' },
     ]);
     expect(lastRun()).toMatchObject({ kind: 'improve', status: 'complete', parentRunId: reviewId, agent: { providerId: 'api', model: 'other-model', effort: null } });
-    expect(lastRun().actions.map((a) => a.outcome)).toEqual(['queued', 'skipped', 'queued']);
+    // A reference sheet can get maps once one is chosen; this item has none, so that map is skipped.
+    expect(lastRun().actions.map((a) => a.outcome)).toEqual(['queued', 'skipped', 'queued', 'skipped']);
+    expect(editorPrompt.prompt).toContain('"slot":"front"|"side"|"back"|"sheet"');
   });
 
   it('records a malformed answer as failed and changes nothing', async () => {
@@ -525,6 +528,25 @@ describe('World Builder asset build (#25620)', () => {
     await settled();
     expect(blender.models.size).toBe(1);
     expect(lastRun()).toMatchObject({ status: 'complete', blenderModelId: modelId });
+  });
+
+  it('shows the modeler a reference sheet as several views with its own maps, and records it as a source of the model', async () => {
+    world.media.lamp.push(
+      { mediaKey: 'sheet.png', kind: 'reference', library: { view: { slot: 'sheet' } } },
+      { mediaKey: 'sheet-depth.png', kind: 'reference', role: 'map:depth', library: { derivedFrom: { mediaKey: 'sheet.png', kind: 'reference' }, map: { type: 'depth', source: { mode: 'local-depth' }, check: { ok: true, reasons: [] } } } },
+    );
+    blender.reports = [{ publishable: true, findings: [] }];
+    say(answer(MODEL_PY, { mapsUsed: { sheet: { depth: 'sheet-depth.png' } }, notes: 'Used the sheet depth.' }));
+    const started = await request(app).post(`${BASE}/${ID}/runs`).send({ kind: 'build', target: lamp });
+    expect(started.status, JSON.stringify(started.body)).toBe(200);
+    expect(started.body.runs.at(-1).images.map((i) => i.mediaKey)).toEqual(['front.png', 'side.png', 'n1.png', 'sheet.png', 'sheet-depth.png']);
+    await settled();
+    const [modeler] = runPromptThroughProvider.mock.calls.map(([args]) => args);
+    expect(modeler.prompt).toContain('Views with an image: front view, side view, reference sheet.');
+    expect(modeler.prompt).toContain('The reference sheet shows the subject from several angles in separate panels of one image');
+    expect(modeler.prompt).toContain('reference sheet depth map candidate 1 (local-depth; format check passed) [sheet-depth.png]');
+    expect(blender.uploads[0].library).toEqual({ builtFrom: { front: 'front.png', side: 'side.png', sheet: 'sheet.png' } });
+    expect(lastRun()).toMatchObject({ status: 'complete', notes: 'Used the sheet depth.' });
   });
 
   it('fails after the last attempt still has errors, and when the answer has no model script', async () => {

@@ -17,7 +17,7 @@ vi.mock('../hooks/useGalleryPage', () => {
 });
 vi.mock('../hooks/useUnsavedChangesGuard', () => ({ default: (dirty) => ({ dirty, proceed: vi.fn() }) }));
 vi.mock('../components/ui/BoardUndoToast.jsx', () => ({ showBoardUndoToast: vi.fn() }));
-vi.mock('../components/ui/Toast', () => ({ default: { error: vi.fn() } }));
+vi.mock('../components/ui/Toast', () => ({ default: Object.assign(vi.fn(), { error: vi.fn() }) }));
 
 const clip = { type: 'clip', clipId: 'clip-1', inSec: 0, outSec: 4 };
 const overlay = { type: 'image', assetKind: 'images', assetFile: 'title.png', durationSec: 2 };
@@ -53,7 +53,7 @@ afterEach(() => vi.useRealTimers());
 function startAbandonedSave(result) {
   const patch = deferred();
   updateTimelineProject.mockImplementationOnce(() => patch.promise);
-  act(() => result.current.patchLane('segment', result.current.lanes.segments[0]._key, () => ({ outSec: 3 })));
+  act(() => result.current.patchLane('segment', result.current.lanes.segments[0]._key, (entry) => ({ outSec: (entry.outSec ?? 4) - 0.5 })));
   let flushed;
   act(() => { flushed = result.current.save.flushForRender(); });
   act(() => result.current.save.discardAndExit());
@@ -204,7 +204,7 @@ describe('useTimelineProjectData', () => {
     expect(updateTimelineProject.mock.calls[2][1].expectedUpdatedAt).toBe('current');
   });
 
-  it('retains conflicting local edits and lets Undo restore removal order and identity', async () => {
+  it('retains conflicting local edits and keeps the Undo of a removal from reaching behind the other change', async () => {
     const first = { ...clip, clipId: 'first' };
     getTimelineProject.mockResolvedValue({ ...project, segments: [first, clip] });
     updateTimelineProject.mockRejectedValueOnce(conflict);
@@ -221,15 +221,13 @@ describe('useTimelineProjectData', () => {
     expect(getTimelineProject).toHaveBeenCalledTimes(1);
 
     const [message, undo] = showBoardUndoToast.mock.lastCall;
-    expect(message).toBe('Block removed');
-    await act(async () => { expect(await undo()).toBe(true); });
-    expect(result.current.selected._key).toBe(key);
-    // Render stays refused while the conflict is unresolved; Retry resends the restored lanes.
+    expect(message).toBe('Clip removed');
+    await act(async () => { expect(await undo()).toBe(false); });
+    expect(toast).toHaveBeenCalledWith("This is no longer the last change, so it can't be undone here.");
+    // Render stays refused while the conflict is unresolved; Retry resends the local lanes.
     await act(async () => { expect(await result.current.save.flushForRender()).toBe(false); });
     await act(async () => { await result.current.save.retrySave(); });
-    expect(updateTimelineProject).toHaveBeenLastCalledWith(project.id, expect.objectContaining({
-      segments: [first, clip],
-    }), { silent: true });
+    expect(updateTimelineProject).toHaveBeenLastCalledWith(project.id, expect.objectContaining({ segments: [clip] }), { silent: true });
     expect(result.current.save.routeGuard.dirty).toBe(false);
   });
 

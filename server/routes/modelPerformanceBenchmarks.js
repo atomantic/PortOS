@@ -4,6 +4,7 @@ import { validateRequest } from '../lib/validateRequest.js';
 import { getPortosModelBenchmarkObservations } from '../services/modelComparison.js';
 import { canRefreshModels } from '../lib/aiToolkit/internal/modelFetchers.js';
 import { effortLevelsForProvider, filterSelectableModels } from '../lib/provider/providerModels.js';
+import { providerNamesModel } from '../lib/modelPinMembership.js';
 import { applyModelAccess } from '../lib/aiToolkit/internal/modelAccess.js';
 import { familyForProvider } from '../lib/provider/providerFamilies.js';
 import { isFreeProvider } from '../lib/modelPricing.js';
@@ -74,7 +75,7 @@ export function createModelPerformanceBenchmarkRoutes(providerService = { getAll
       throw new ServerError('This provider does not have a tool-free text transport for benchmarking', { status: 400 });
     }
     const scopedProvider = applyModelAccess(provider);
-    let modelAvailable = filterSelectableModels(scopedProvider.models).includes(model);
+    let modelAvailable = filterSelectableModels(scopedProvider.models).includes(model) || providerNamesModel(scopedProvider, model);
     // Explicit discovery is read-only; a discovered model must still be usable
     // when the user starts the subsequent run.
     if (!modelAvailable && canRefreshModels(provider)) {

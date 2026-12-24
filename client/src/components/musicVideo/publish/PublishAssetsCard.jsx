@@ -65,6 +65,7 @@ export default function PublishAssetsCard({ project, publishKit }) {
   useEffect(() => { setUpscaleSource(null); setUpscaledVideo(null); }, [project?.id, project?.renderHistoryId]);
   const canBuild = !!project?.renderHistoryId;
   const crop = publishKit.crop;
+  const showVertical = !!(publishKit.canCrop || crop || publishKit.verticalMode === 'framed');
   const kitStale = !!kit.builtAt && (kit.master?.renderHistoryId ?? null) !== (project?.renderHistoryId ?? null);
   return (
     <>
@@ -72,16 +73,6 @@ export default function PublishAssetsCard({ project, publishKit }) {
         summary={kit.builtAt ? `Built ${new Date(kit.builtAt).toLocaleDateString()}` : 'Not built yet'} defaultOpen={!kit.builtAt}
         actions={(
           <div className="flex flex-wrap items-center gap-2">
-            {canBuild && (
-              <div className="flex items-center gap-1.5">
-                <label htmlFor={idFor('loudness')} className="text-port-text-muted">Copy loudness</label>
-                <select id={idFor('loudness')} value={loudnessPreset} disabled={publishKit.building} onChange={e => setLoudnessPreset(e.target.value)}
-                  className="rounded border border-port-border bg-port-bg px-1.5 py-1 text-xs min-h-[44px] pointer-fine:sm:min-h-0 disabled:opacity-50">
-                  <option value="as-mixed">As mixed</option>
-                  <option value="web">Web (−14 LUFS)</option>
-                </select>
-              </div>
-            )}
             <button type="button" disabled={!canBuild || publishKit.building || !!publishKit.cropBlockedReason} onClick={() => publishKit.build({ loudnessPreset })}
               className="flex items-center gap-1 bg-port-accent/20 text-port-accent disabled:opacity-50 rounded px-2 py-1.5 text-xs min-h-[44px] pointer-fine:sm:min-h-0">
               <Package size={13} /> {kit.builtAt ? 'Rebuild kit' : 'Build publishing kit'}
@@ -89,8 +80,18 @@ export default function PublishAssetsCard({ project, publishKit }) {
           </div>
         )}>
         {!canBuild && <p className="text-xs text-port-text-muted">Render the final video first. The kit is made from it.</p>}
-        {(publishKit.canCrop || crop || publishKit.verticalMode === 'framed') && (
-          <div className="space-y-2">
+        {(canBuild || showVertical) && <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+          {canBuild && (
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              <label htmlFor={idFor('loudness')}>Copy loudness</label>
+              <select id={idFor('loudness')} value={loudnessPreset} disabled={publishKit.building} onChange={e => setLoudnessPreset(e.target.value)}
+                className="rounded border border-port-border bg-port-bg px-2 py-1.5 min-h-11 pointer-fine:sm:min-h-0 disabled:opacity-50">
+                <option value="as-mixed">As mixed</option>
+                <option value="web">Web (−14 LUFS)</option>
+              </select>
+            </div>
+          )}
+          {showVertical && (
             <label className="flex flex-wrap items-center gap-2 text-xs">
               Vertical 9:16 layout
               <select value={publishKit.verticalMode || (crop ? 'crop' : 'auto')} disabled={publishKit.building}
@@ -101,6 +102,10 @@ export default function PublishAssetsCard({ project, publishKit }) {
                 <option value="crop">Crop from master</option>
               </select>
             </label>
+          )}
+        </div>}
+        {showVertical && (
+          <div className="space-y-2">
             {!crop && publishKit.verticalMode === 'auto' && (
               <label className="flex flex-wrap items-center gap-2 text-xs">
                 Vertical length

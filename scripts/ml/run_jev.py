@@ -23,6 +23,7 @@ stock zero-shot classifier answers exactly as it always has.
 
 import argparse
 import json
+import re
 import sys
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -45,6 +46,7 @@ MAX_HYPOTHESES = 32
 MAX_HYPOTHESIS_CHARS = 512
 MAX_BODY_BYTES = 256_000
 LOOPBACK_HOSTS = ("127.0.0.1", "::1")
+LOOPBACK_AUTHORITY = re.compile(r"(?:127\.0\.0\.1|localhost|\[::1\])(?::\d+)?", re.IGNORECASE)
 
 # The model's own label order, from the pinned config's `id2label`. The prompt
 # template, the window resolution and the pooling live in `jev_head_kit.py`,
@@ -190,14 +192,22 @@ def make_handler(state, model_id: str, revision: str, heads_dir):
             self.end_headers()
             self.wfile.write(body)
 
-        def _is_loopback(self) -> bool:
-            # Defence in depth: the socket is bound to loopback already, so a
-            # remote peer cannot normally arrive here at all.
-            return str(self.client_address[0]).split("%")[0] in LOOPBACK_HOSTS
+        def _refused(self) -> bool:
+            # The peer check is defence in depth: the socket is bound to loopback
+            # already. A web page open on this machine arrives over loopback too:
+            # its browser sends Origin, or a Host name that was pointed here.
+            if (str(self.client_address[0]).split("%")[0] in LOOPBACK_HOSTS
+                    and "Origin" not in self.headers
+                    and LOOPBACK_AUTHORITY.fullmatch(self.headers.get("Host", ""))):
+                return False
+            # The body stays unread, so the connection must not serve another
+            # request: those bytes would be parsed as one.
+            self.close_connection = True
+            self._respond(403, {"error": "jev-request-invalid"})
+            return True
 
         def do_GET(self):  # noqa: N802 - BaseHTTPRequestHandler's naming
-            if not self._is_loopback():
-                self._respond(403, {"error": "jev-request-invalid"})
+            if self._refused():
                 return
             if self.path != "/health":
                 self._respond(404, {"error": "jev-request-invalid"})
@@ -210,8 +220,7 @@ def make_handler(state, model_id: str, revision: str, heads_dir):
             })
 
         def do_POST(self):  # noqa: N802 - BaseHTTPRequestHandler's naming
-            if not self._is_loopback():
-                self._respond(403, {"error": "jev-request-invalid"})
+            if self._refused():
                 return
             if self.path != "/score":
                 self._respond(404, {"error": "jev-request-invalid"})

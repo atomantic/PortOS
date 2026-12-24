@@ -82,9 +82,6 @@ const verifyGate = 'Fetch the default branch for comparison before opening or up
 // Immediate merges still require the current-head CI and ownership gates.
 // `pr` is the PR's number when the branch already has one, else the `<num>`
 // placeholder the agent fills in after opening it.
-// Exported so the per-agent repo-state audit (services/agent/agentRepoStateVerification.js)
-// hands a recovery agent the SAME merge procedure, rather than re-authoring a
-// `gh pr merge` line that loses these caveats.
 export const driveToMerge = (pr, { mergeHandoff = false, requirements = null } = {}) => [
   buildAutoMergeHandoffInstructions(pr, { mergeHandoff }),
   'Opening (or approving) the PR is NOT the end state — a green PR left open is still an unfinished branch that this task will simply re-drive on its next run.',

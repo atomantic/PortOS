@@ -108,7 +108,6 @@ const withAppsLock = createMutex();
 // writes separate because some schedule mutations read apps while holding the
 // schedule queue, and app edits can acquire that same queue.
 const withNormalizationLock = createMutex();
-let restoringApps = false;
 // Bumped on every save/invalidate so a read that began before a write cannot
 // install its stale snapshot into the cache after the write lands.
 let cacheGeneration = 0;
@@ -205,7 +204,7 @@ async function loadApps({ fresh = false } = {}) {
   // A write (or invalidate) that landed while we were reading means this
   // snapshot is stale: hand it to our caller but never cache it, or the next
   // locked writer would start from it and revert that write.
-  if (!restoringApps && generation === cacheGeneration) {
+  if (generation === cacheGeneration) {
     appsCache = data;
     cacheTimestamp = now;
   }
@@ -213,23 +212,10 @@ async function loadApps({ fresh = false } = {}) {
 }
 
 function persistAppNormalization(data, generation, message) {
-  if (restoringApps) return;
   return withNormalizationLock(async () => {
-    if (restoringApps || generation !== cacheGeneration) return;
+    if (generation !== cacheGeneration) return;
     await atomicWrite(APPS_FILE, data);
     console.log(message);
-  });
-}
-
-/** Hold app edits and drain read-triggered baseline writes before backup transfer. */
-export function withLiveRestore(restore) {
-  return withAppsLock(async () => {
-    restoringApps = true;
-    try {
-      return await withNormalizationLock(() => restore(invalidateCache));
-    } finally {
-      restoringApps = false;
-    }
   });
 }
 
@@ -402,10 +388,6 @@ async function createAppUnlocked(appData) {
     ...(appData.forgeAccount?.trim() ? { forgeAccount: appData.forgeAccount.trim() } : {}),
     ...(appData.deploymentModel?.trim() ? { deploymentModel: appData.deploymentModel.trim() } : {}),
     ...(Array.isArray(appData.featurePriorities) && appData.featurePriorities.length ? { featurePriorities: appData.featurePriorities } : {}),
-    // Only persisted when explicitly sent. Absent means ON (see
-    // repoStateVerificationEnabled), so writing a default here would freeze the
-    // app against a future change of that default — but an explicit `false` on
-    // create MUST survive, or a new app cannot opt out through POST at all.
     ...(Number.isSafeInteger(appData.mergeHandoffMinQueuedRuns) && appData.mergeHandoffMinQueuedRuns > 0
       ? { mergeHandoffMinQueuedRuns: appData.mergeHandoffMinQueuedRuns } : {}),
     ...(typeof appData.useAutoMerge === 'boolean' ? { useAutoMerge: appData.useAutoMerge } : {}),
@@ -415,12 +397,8 @@ async function createAppUnlocked(appData) {
       ? { prReviewerAuthorPolicy: await bindPrReviewerAuthorPolicy(appData.repoPath, appData.prReviewerAuthors) } : {}),
     ...(appData.trustedIssueAuthors?.length
       ? { trustedIssueAuthorPolicy: await bindTrustedIssueAuthorPolicy(appData.repoPath, appData.trustedIssueAuthors) } : {}),
-    ...(appData.skillDiscovery === true ? { skillDiscovery: true } : {}),
     ...(typeof appData.publishQualitySnapshot === 'boolean'
       ? { publishQualitySnapshot: appData.publishQualitySnapshot }
-      : {}),
-    ...(typeof appData.verifyRepoStateOnCompletion === 'boolean'
-      ? { verifyRepoStateOnCompletion: appData.verifyRepoStateOnCompletion }
       : {}),
     taskTypeOverrides: Object.fromEntries(
       SELF_IMPROVEMENT_TASK_TYPES.map(t => [t, { enabled: false }])

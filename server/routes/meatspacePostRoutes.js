@@ -215,14 +215,25 @@ router.post('/post/drill', asyncHandler(async (req, res) => {
 
   if (MEMORY_DRILL_TYPES.includes(data.type)) {
     const mode = data.type.replace('memory-', '');
+    const dueOnly = data.config?.dueOnly === true;
     // The saved config scopes the auto-picked (lowest-mastery) item to the ones
-    // still enabled in the user's Practice Plan (issue #3252); an explicit
-    // memoryItemId bypasses it.
+    // still enabled in the user's Practice Plan (issue #3252). Composed
+    // sessions set `dueOnly: true` so stale explicit IDs are re-validated
+    // against enabled/due/mode eligibility and skipped cleanly if none remain;
+    // explicit practice outside composition retains its bypass behavior.
     const drill = await memoryService.generateMemoryDrill(
-      { mode, count: data.config?.count, memoryItemId: data.config?.memoryItemId },
+      {
+        mode,
+        count: data.config?.count,
+        memoryItemId: data.config?.memoryItemId,
+        ...(dueOnly ? { dueOnly: true } : {}),
+      },
       await postService.getPostConfig(),
     );
     if (!drill) {
+      if (dueOnly) {
+        throw new ServerError('No due memory items remain for this drill', { status: 409, code: 'MEMORY_NO_DUE_ITEMS' });
+      }
       throw new ServerError('Failed to generate memory drill', { status: 500, code: 'MEMORY_DRILL_FAILED' });
     }
     return res.json(drill);

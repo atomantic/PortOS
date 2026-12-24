@@ -132,12 +132,13 @@ export function classifyLocalRenderFailure({ lines, usesTorchVenv }) {
   // surface actionably. mflux's entry-point shim breaks when a partial
   // package upgrade leaves user-site at the right version number but
   // with stale file layout — Python imports the wrong `mflux/` first.
-  // Easier to spot at the source than to teach the user to read pip diffs.
+  // The package check reports the same missing module (IMPORT_PROBE_PATHS in
+  // lib/pythonSetup.js), so the settings panel offers the repair.
   if (!userMessage) {
     const mfluxBroken = lines.some((l) => /ModuleNotFoundError: No module named 'mflux\.models\.flux\.cli'/.test(l));
     if (mfluxBroken) {
       userKind = 'mflux_install_corrupted';
-      userMessage = 'Your mflux install is corrupted (entry-point shim and package layout out of sync). Repair with: `pip uninstall -y mflux && pip install --user --force-reinstall --no-cache-dir --no-deps mflux`. If you use conda, run the same in your conda env\'s pip.';
+      userMessage = 'Your mflux install is incomplete. Open Media Gen Settings → Local, install the missing package, then render again.';
     }
   }
   // The caller refreshes runtime health after a confirmed torch import failure.

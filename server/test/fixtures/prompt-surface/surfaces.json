@@ -2,7 +2,7 @@
   "clock": "2026-01-01T00:00:00.000Z",
   "surfaces": {
     "mind.baseline": {
-      "promptTokens": 3174,
+      "promptTokens": 3021,
       "toolCount": 3,
       "toolTokens": 1042,
       "tools": [
@@ -12,9 +12,9 @@
       ]
     },
     "mind.all-families": {
-      "promptTokens": 15670,
-      "toolCount": 87,
-      "toolTokens": 22208,
+      "promptTokens": 15039,
+      "toolCount": 83,
+      "toolTokens": 21321,
       "tools": [
         "brain.capture",
         "brain.recent",
@@ -69,7 +69,6 @@
         "maintenance.repair-mkserve",
         "maintenance.task-status",
         "maintenance.updates",
-        "media.quiet-wake-image",
         "media.render-draft",
         "metrics.report",
         "mind.adjust-local-context",
@@ -89,9 +88,6 @@
         "portos.decide",
         "sandbox.delegate",
         "sandbox.models",
-        "skills.list",
-        "skills.manage",
-        "skills.view",
         "system.processes.status",
         "time.now",
         "tools.activate",
@@ -170,8 +166,8 @@
     },
     "ui.semantic": {
       "promptTokens": 0,
-      "toolCount": 40,
-      "toolTokens": 7138,
+      "toolCount": 38,
+      "toolTokens": 6807,
       "tools": [
         "brain.capture",
         "brain.recent",
@@ -207,8 +203,6 @@
         "journal.append",
         "journal.read",
         "music.artist-profile",
-        "skills.list",
-        "skills.view",
         "system.processes.status",
         "time.now",
         "user-actions.query",

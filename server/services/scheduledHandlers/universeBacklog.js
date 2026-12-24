@@ -1,12 +1,11 @@
-/** The universe-walking half of every universe-backed burn job: outstanding-work count and single-universe pick, shared so the pick rule cannot drift between jobs. */
+/** The universe-walking half of every universe-backed scheduled handler: outstanding-work count and single-universe pick, shared so the pick rule cannot drift between jobs. */
 
 import { getUniverse, listUniverses } from '../universeBuilder.js';
-import { QUOTA_BURN_BOUNDS } from '../../lib/quota/quotaBurnConfig.js';
 
-// From the catalog descriptor the client renders its min/max from, so the form and jobs agree.
-const ENTRY_BOUNDS = QUOTA_BURN_BOUNDS.maxEntries;
+// `lib/cos/cosTaskMetadata.js` accepts the same range when a schedule saves `maxEntries`.
+const ENTRY_BOUNDS = { min: 1, max: 50, default: 10 };
 
-/** `params.maxEntries` clamped into the range the job form advertises. */
+/** `params.maxEntries` clamped into the range a saved schedule may hold. */
 export const clampMaxEntries = (params) =>
   Math.min(ENTRY_BOUNDS.max, Math.max(ENTRY_BOUNDS.min, Number(params?.maxEntries) || ENTRY_BOUNDS.default));
 

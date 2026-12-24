@@ -94,29 +94,25 @@ export function summarizeCosProposals({ records = [], now }) {
   })), now);
 }
 
-/** Persistent Mind completed wakes plus research drafts, with the owner's thumbs. */
-export function summarizePersistentMind({ events = [], drafts = [], now }) {
+/** Persistent Mind completed wakes, with the owner's thumbs, plus the Mind's sketches in the Ideas feed. */
+export function summarizePersistentMind({ events = [], sketches = [], now }) {
   const wakes = new Map();
   const wakeRatings = new Map();
-  const draftRatings = new Map();
   for (const event of asArray(events)) {
     if (event?.kind === 'mind.turn.completed' && event.turnId) {
       wakes.set(event.turnId, event.at);
       continue;
     }
     const feedback = event?.kind === 'mind.annotation.accepted' ? event.data?.outputFeedback : null;
-    if (!feedback || !['positive', 'negative'].includes(feedback.rating)) continue;
-    const [ratings, key] = feedback.kind === 'wake' ? [wakeRatings, event.turnId] : [draftRatings, feedback.target];
-    if (!key) continue;
+    if (feedback?.kind !== 'wake' || !event.turnId || !['positive', 'negative'].includes(feedback.rating)) continue;
     // Events arrive in sequence order: the latest verdict wins, the first one dates it.
-    ratings.set(key, { approved: feedback.rating === 'positive', feedbackAt: ratings.get(key)?.feedbackAt ?? event.at });
+    wakeRatings.set(event.turnId, { approved: feedback.rating === 'positive', feedbackAt: wakeRatings.get(event.turnId)?.feedbackAt ?? event.at });
   }
-  const item = (producedAt, verdict) => ({
-    producedAt, approved: verdict?.approved ?? null, feedbackAt: verdict?.feedbackAt ?? null,
-  });
   return summarizeOutputItems([
-    ...[...wakes].map(([turnId, at]) => item(at, wakeRatings.get(turnId))),
-    ...asArray(drafts).map((draft) => item(draft?.timestamp, draftRatings.get(draft?.metadata?.renderId))),
+    ...[...wakes].map(([turnId, producedAt]) => ({ producedAt, approved: null, feedbackAt: null, ...wakeRatings.get(turnId) })),
+    ...asArray(sketches).map((sketch) => ({
+      producedAt: sketch.created_at, approved: sketch.rating ? sketch.rating === 'good' : null, feedbackAt: sketch.rated_at,
+    })),
   ], now);
 }
 
@@ -207,18 +203,15 @@ async function readCosProposals({ now }) {
   return summarizeCosProposals({ records, now });
 }
 
-async function readResearchDrafts() {
-  const { getNotifications, NOTIFICATION_TYPES } = await import('../notifications.js');
-  return getNotifications({ type: NOTIFICATION_TYPES.MIND_RESEARCH_READY, includeHidden: true });
-}
-
-async function readPersistentMind({ now }) {
+async function readPersistentMind({ since, now }) {
   const { loadConfig } = await import('../cos/cosState.js');
   const config = await loadConfig();
   if (config.persistentMindProfile?.enabled !== true) return { status: 'disabled' };
-  const { readPersistentMindHistory } = await import('../agent/agentRunEventLog.js');
-  const [events, drafts] = await Promise.all([readPersistentMindHistory(), readResearchDrafts()]);
-  return summarizePersistentMind({ events, drafts, now });
+  const [{ readPersistentMindHistory }, { listSketchVerdicts }] = await Promise.all([
+    import('../agent/agentRunEventLog.js'), import('../creativeSketches/store.js'),
+  ]);
+  const [events, sketches] = await Promise.all([readPersistentMindHistory(), listSketchVerdicts({ source: 'mind', since })]);
+  return summarizePersistentMind({ events, sketches, now });
 }
 
 /** Own (this user's, this install's) good/bad ratings for the given media keys. */
@@ -302,7 +295,7 @@ export async function getOutputMetrics({ now = new Date() } = {}) {
   const sources = {
     cosAgentRuns: readCosAgentRuns({ since, now: nowDate }),
     cosProposals: readCosProposals({ now: nowDate }),
-    persistentMind: readPersistentMind({ now: nowDate }),
+    persistentMind: readPersistentMind({ since, now: nowDate }),
     creativeDirector: readCreativeDirector({ media, now: nowDate }),
     mediaGen: readMediaGen({ media, now: nowDate }),
   };

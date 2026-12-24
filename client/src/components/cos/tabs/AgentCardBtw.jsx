@@ -62,7 +62,7 @@ export default function AgentCardBtw({ agent, inactive, remote }) {
       )}
 
       {!inactive && !remote && CLAUDE_TUI_EXECUTION_MODES.includes(agent.metadata?.executionMode) && agent.metadata?.tuiKind === 'claude' && (
-        <div className="mt-2 flex gap-2">
+        <div className="mt-2 flex flex-wrap gap-2">
           <input
             type="text"
             value={btwInput}
@@ -74,7 +74,7 @@ export default function AgentCardBtw({ agent, inactive, remote }) {
             }}
             placeholder="Send additional context to agent..."
             aria-label="Additional context for the agent"
-            className="flex-1 px-2 py-1 text-sm bg-port-bg border border-port-border rounded text-white placeholder-gray-600 focus:outline-hidden focus:border-yellow-500/50 min-h-[32px]"
+            className="flex-1 min-w-0 basis-full sm:basis-0 px-2 py-1 text-sm bg-port-bg border border-port-border rounded text-white placeholder-gray-600 focus:outline-hidden focus:border-yellow-500/50 min-h-[32px] pointer-coarse:min-h-11"
             maxLength={5000}
             disabled={sendingBtw}
           />
@@ -83,7 +83,7 @@ export default function AgentCardBtw({ agent, inactive, remote }) {
             onKeyDown={preventAccidentalEnter}
             onClick={() => sendBtw()}
             disabled={sendingBtw || !btwInput.trim()}
-            className="flex items-center gap-1.5 px-3 py-1 text-xs bg-yellow-500/20 text-yellow-400 hover:bg-yellow-500/30 rounded transition-colors disabled:opacity-50 min-h-[32px]"
+            className="flex items-center gap-1.5 px-3 py-1 text-xs bg-yellow-500/20 text-yellow-400 hover:bg-yellow-500/30 rounded transition-colors disabled:opacity-50 min-h-[32px] pointer-coarse:min-h-11"
             title="Send BTW message to agent (pastes into the live Claude Code TUI session)"
           >
             {sendingBtw ? <Loader2 size={12} className="animate-spin" aria-hidden="true" /> : <Send size={12} aria-hidden="true" />}
@@ -94,7 +94,7 @@ export default function AgentCardBtw({ agent, inactive, remote }) {
             onKeyDown={preventAccidentalEnter}
             onClick={() => sendBtw(FINISH_SENTINEL_MESSAGE, 'Finish message')}
             disabled={sendingBtw}
-            className="flex items-center gap-1.5 px-3 py-1 text-xs bg-port-accent/20 text-port-accent hover:bg-port-accent/30 rounded transition-colors disabled:opacity-50 min-h-[32px]"
+            className="flex items-center gap-1.5 px-3 py-1 text-xs bg-port-accent/20 text-port-accent hover:bg-port-accent/30 rounded transition-colors disabled:opacity-50 min-h-[32px] pointer-coarse:min-h-11"
             title="Tell the agent to finish work and write the sentinel"
             aria-label="Finish work and write sentinel"
           >

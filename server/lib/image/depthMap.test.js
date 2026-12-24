@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { assessDepthMap, depthMapStageReadiness, depthModelInputSize, normalizeDepthMapSource } from './depthMap.js';
+import {
+  assessDepthMap, depthMapStageReadiness, depthModelInputSize, detailCorrelation, normalizeDepthMapSource,
+} from './depthMap.js';
 
 const goodStats = { width: 1024, height: 768, colorFraction: 0.01, stdev: 50, min: 10, max: 240, clippedFraction: 0.02 };
 
@@ -42,6 +44,66 @@ describe('assessDepthMap', () => {
 
   it('rejects an unreadable map', () => {
     expect(assessDepthMap({ imageWidth: 10, imageHeight: 10, stats: null }).ok).toBe(false);
+  });
+});
+
+describe('assessDepthMap content comparison', () => {
+  // A portrait frame at the comparison size: a head above a torso, over a
+  // light background. `part` says which surface a pixel is on.
+  const width = 96;
+  const height = 128;
+  const inside = (x, y, cx, cy, rx, ry) => 1 - ((x - cx) / rx) ** 2 - ((y - cy) / ry) ** 2;
+  const part = (x, y) => (inside(x, y, 48, 35, 18, 21) > 0 ? 1 : inside(x, y, 48, 90, 31, 37) > 0 ? 2 : 0);
+  const grain = (x, y) => (((x * 73856093) ^ (y * 19349663)) >>> 3) % 61 - 30;
+  const plane = (value) => Uint8Array.from({ length: width * height }, (_, i) => {
+    const x = i % width;
+    return Math.max(0, Math.min(255, Math.round(value(x, (i - x) / width))));
+  });
+  const flatTone = (x, y) => [190, 120, 70][part(x, y)];
+  const textured = plane((x, y) => flatTone(x, y) + grain(x, y));
+  const flatShaded = plane(flatTone);
+  // Flat shading with a few drawn features.
+  const lineArt = plane((x, y) => (part(x, y) === 1 && y % 9 === 0 ? 40 : part(x, y) === 2 && x % 11 === 0 ? 190 : flatTone(x, y)));
+  const featureless = plane(() => 128);
+  const depthMaps = {
+    smooth: plane((x, y) => (part(x, y) === 1 ? 190 + 50 * Math.sqrt(inside(x, y, 48, 35, 18, 21))
+      : part(x, y) === 2 ? 160 + 60 * Math.sqrt(inside(x, y, 48, 90, 31, 37)) : 20 + y / 5)),
+    // Planes and silhouettes that share the outlines, nearer lighter and darker.
+    planes: plane((x, y) => [20, 230, 180][part(x, y)]),
+    silhouette: plane((x, y) => (part(x, y) ? 220 : 15)),
+    inverseSilhouette: plane((x, y) => (part(x, y) ? 15 : 220)),
+    gradient: plane((_, y) => 40 + y * 1.5),
+  };
+  const assess = (image, map) => assessDepthMap({
+    imageWidth: width, imageHeight: height, stats: { ...goodStats, width, height }, luma: { width, height, image, map },
+  });
+  const copyReason = /copies the image's surface detail/;
+
+  it.each([
+    ['exact', (v) => v],
+    ['inverted', (v) => 255 - v],
+    ['contrast-changed', (v) => v * 1.4 - 40],
+    ['washed-out', (v) => v * 0.4 + 120],
+  ])('rejects an %s grayscale copy', (_, change) => {
+    for (const source of [textured, lineArt]) {
+      const result = assess(source, Uint8Array.from(source, (v) => Math.max(0, Math.min(255, Math.round(change(v))))));
+      expect(result.ok).toBe(false);
+      expect(result.reasons).toEqual([expect.stringMatching(copyReason)]);
+    }
+  });
+
+  it.each(Object.keys(depthMaps))('accepts a %s depth map of textured, flat-shaded and line-art images', (name) => {
+    for (const source of [textured, flatShaded, lineArt]) {
+      expect(assess(source, depthMaps[name])).toEqual({ ok: true, reasons: [] });
+    }
+  });
+
+  it('decides nothing where the correlation is undefined', () => {
+    for (const [image, map] of [[featureless, featureless], [featureless, textured], [textured, featureless]]) {
+      expect(detailCorrelation({ width, height, image, map })).toBeNull();
+    }
+    expect(assess(featureless, depthMaps.smooth)).toEqual({ ok: true, reasons: [] });
+    expect(detailCorrelation({ width: 1, height: 1, image: [0], map: [0] })).toBeNull();
   });
 });
 

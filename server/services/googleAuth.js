@@ -29,29 +29,6 @@ async function ensureAuthDir() {
   await ensureSecureDir(AUTH_DIR);
 }
 
-/**
- * Live restore of `calendar/google-auth/`: waits for queued token writes, holds
- * new ones, and makes readers and refresh persistence stand down for the whole
- * transfer. The generation bumps and cleared client drop pre-restore state.
- */
-export async function withLiveRestore(restore) {
-  authGeneration++;
-  oAuth2Client = null;
-  activeClears++;
-  try {
-    return await queueTokenWrite(async () => {
-      try {
-        return await restore();
-      } finally {
-        authGeneration++;
-        oAuth2Client = null;
-      }
-    });
-  } finally {
-    activeClears--;
-  }
-}
-
 export async function getCredentials() {
   await ensureAuthDir();
   const raw = await tryReadFile(CREDENTIALS_FILE);

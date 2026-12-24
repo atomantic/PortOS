@@ -16,7 +16,6 @@ function harness(inspection = required()) {
       if (reservation?.observation === observation) Object.assign(reservation, patch);
       return true;
     }),
-    recordCleanupOutcome: vi.fn(async () => true),
   };
   return { inspect: vi.fn(async () => inspection), permitted: vi.fn(async () => {}), lifecycle, spawn: vi.fn(async () => ({ id: 'review-1' })), reservation: () => reservation };
 }
@@ -30,7 +29,6 @@ describe('completed cleanup review dispatch', () => {
     deps.spawn.mockResolvedValue(task);
     expect(await inspectOrQueueCompletedReview(input, deps)).toEqual({ disposition: 'held', reason, taskId: 'review-1' });
     expect(deps.reservation()).toMatchObject({ phase, taskId: 'review-1', reason });
-    expect(deps.lifecycle.recordCleanupOutcome).toHaveBeenCalledWith('owner', expect.objectContaining({ status: 'blocked', reason, taskId: 'review-1' }));
     for (let i = 0; i < 3; i++) await inspectOrQueueCompletedReview(input, deps);
     expect(deps.spawn).toHaveBeenCalledOnce();
   });
@@ -68,7 +66,6 @@ describe('completed cleanup review dispatch', () => {
     for (let i = 0; i < 70; i++) await inspectOrQueueCompletedReview(input, deps);
     expect(deps.spawn).toHaveBeenCalledOnce();
     expect(deps.reservation()).toMatchObject({ phase: 'reserved' });
-    expect(deps.lifecycle.recordCleanupOutcome).not.toHaveBeenCalled();
   });
 
   it('does not reserve when authority is already paused or CI alone is pending', async () => {

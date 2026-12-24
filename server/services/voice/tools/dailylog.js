@@ -4,6 +4,7 @@
 // leaves it out of TOOL_GROUPS) so one-shot "note in today's log: X" works on
 // any turn; the other four gate on DAILYLOG_INTENT_RE.
 
+import { dailyLogTextForModels } from '../../../lib/brain/activityDigestSection.js';
 import { ServerError } from '../../../lib/errorHandler.js';
 import * as journal from '../../brain/brainJournal.js';
 import { invalidToolArg } from './shared.js';
@@ -129,6 +130,10 @@ export const DAILYLOG_TOOLS = [
       if (!entry || !entry.content?.trim()) {
         return { ok: true, date: target, empty: true, summary: `Daily log for ${target} is empty.` };
       }
+      const content = dailyLogTextForModels(entry.content);
+      if (!content.trim()) {
+        return { ok: true, date: target, empty: true, summary: `Daily log for ${target} has only a digest that may name Google events, which stay out of AI features. Read it on the Daily Log page.` };
+      }
       // Keep `summary` short — tool results are JSON-stringified into the
       // LLM message history, and duplicating the full content here would
       // double the token cost of every subsequent turn for no benefit.
@@ -136,7 +141,7 @@ export const DAILYLOG_TOOLS = [
       return {
         ok: true,
         date: target,
-        content: entry.content,
+        content,
         segments: entry.segments?.length || 0,
         summary: `Daily log for ${target} (${entry.segments?.length || 0} segments).`,
       };

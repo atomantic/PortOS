@@ -134,7 +134,7 @@ export default function CreateProjectDrawer({
 
           <div>
             <span className="block text-xs text-port-text-muted mb-1">…or import a Suno song or YouTube audio</span>
-            <div className="flex gap-1">
+            <div className="flex flex-wrap gap-1">
               <YoutubeImportControls
                 id="mv-yt-create"
                 url={youtube.createUrl}

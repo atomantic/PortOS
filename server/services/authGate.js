@@ -25,6 +25,7 @@ import { derivePeerAuthToken, PEER_AUTH_HEADER, PEER_INSTANCE_HEADER } from '../
 import { isPairedPeer } from '../lib/peer/peerPairing.js';
 import { loadData as loadInstances } from './instanceIdentity.js';
 import { loadLateBoundService } from '../lib/lateBoundServices.js';
+import { ENV_SETTING_STEPS } from '../lib/ui/copyGlossary.js';
 
 // Paths that bypass the auth gate even when a password is set:
 //   - /api/auth/status, /api/auth/whoami, /api/auth/login → the login UI
@@ -129,7 +130,7 @@ export const __testing = { verifyBasicPassword, wakePeer };
 
 const BROWSER_REFUSAL_MESSAGES = {
   CROSS_ORIGIN_BLOCKED: 'Cross-origin request rejected',
-  HOST_NOT_ALLOWED: 'Requests must address PortOS by an IP, a local or tailnet name, or a host listed in PORTOS_ALLOWED_HOSTS',
+  HOST_NOT_ALLOWED: `Requests must address PortOS by an IP, a local or tailnet name, or a host listed in PORTOS_ALLOWED_HOSTS. To allow another host, add it to that setting ${ENV_SETTING_STEPS}.`,
 };
 
 const browserRefusalError = (code) => new ServerError(BROWSER_REFUSAL_MESSAGES[code], { status: 403, code });

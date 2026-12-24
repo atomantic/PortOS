@@ -508,6 +508,12 @@ describe('historical Digital Twin cleanup', () => {
     expect([log, warn, error].flatMap(spy => spy.mock.calls.flat()).join('\n')).not.toContain(fact);
   });
 
+  it('refuses to clean a malformed legacy feedback file and leaves its bytes unchanged', async () => {
+    await writeFixture(feedbackFile(), '{truncated');
+    await expect(remove('feedback', entryId)).rejects.toThrow();
+    expect(await read(feedbackFile())).toBe('{truncated');
+  });
+
   it('deletes a selected completed Digital Twin run or feedback excerpt when the value is lost', async () => {
     await createRun(runId, output);
     await createRun(otherId, output, { endTime: null });

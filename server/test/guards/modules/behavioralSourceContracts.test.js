@@ -39,15 +39,15 @@ describe('behavioral tests keep static source contracts in guards', () => {
     expect(source).not.toMatch(/\b(?:execFile|spawn|query|mkdirSync|createReadStream)\s*\(/);
   });
 
-  it('keeps quota-burn dispatch on the eligibility-gated path', () => {
-    const source = withoutComments(read('server/services/quotaBurnInvoke.js'));
+  it('keeps scheduled-step dispatch on the eligibility-gated path', () => {
+    const source = withoutComments(read('server/services/scheduledStepInvoke.js'));
     expect(source).toMatch(/triggerOnDemandTask\s*\(/);
     expect(source).not.toMatch(/forceSpawnTask\s*\(/);
     expect(source).not.toMatch(/reviveBlockedTask\s*\(/);
     expect(source).not.toContain("'./cos/cos.js'");
   });
 
-  it('keeps source scanning out of the quota-burn behavior test', () => {
-    expect(read('server/services/quotaBurnInvoke.test.js')).not.toMatch(/readFileSync\s*\(/);
+  it('keeps source scanning out of the scheduled-step behavior test', () => {
+    expect(read('server/services/scheduledStepInvoke.test.js')).not.toMatch(/readFileSync\s*\(/);
   });
 });

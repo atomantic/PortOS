@@ -25,6 +25,7 @@ import { musicVideoReferenceCapacity } from '../../../lib/musicVideo/musicVideoC
 import { mediaRecoveryPending } from '../../../lib/mediaRecoveryActivity.js';
 import { RENDER_TARGET } from '../../../lib/renderTargets.js';
 import { trimTo } from '../../../lib/textUtils.js';
+import { maintenance, maintenanceEnded, refusedByHold } from '../../../lib/maintenanceAdmission.js';
 import { getProject, mutateProjectRecord } from '../projects/projects.js';
 import { createKeyCachedQueue } from '../../../lib/createKeyCachedQueue.js';
 import { requireProject } from '../requireProject.js';
@@ -229,6 +230,7 @@ export async function runDirection(projectId, expected, { providerId, model, eff
   try {
     ({ text } = await castAndSetsDeps.runPrompt({ provider, model: selectedModel, ...effortArg(route), prompt, source: 'music-video-cast-sets' }));
   } catch (err) {
+    if (refusedByHold(maintenance, err)) throw err;
     return fail(projectId, expected, 'The creative direction call failed', err.message);
   }
   await recordLlmRoute(projectId, 'castAndSets', route, (current) => ownsStage(current, expected));
@@ -371,30 +373,24 @@ async function referencePaths(stage, item) {
 
 /** Job params for one image on the stage's route (cloud provider bag or the local model). */
 export async function imageJobParams(settings, route, common) {
-  const [{ resolveRenderTargetConfig }, { resolveImageCleaners }, { resolveLocalImageModel }] = await Promise.all([
-    import('../../imageGen/cloudProviderConfig.js'),
-    import('../../../lib/image/imageCleanDefaults.js'),
-    import('../../imageGen/prepareParams.js'),
+  const [{ imageJob, resolveQueueableImage }, { resolveLocalImageModel }] = await Promise.all([
+    import('../../imageGen/queueableParams.js'), import('../../imageGen/prepareParams.js'),
   ]);
-  const resolved = resolveRenderTargetConfig(settings, RENDER_TARGET.MUSIC_VIDEO, {
-    mode: route.mode, model: route.model, needsInputImages: requestTakesInputImages(common),
-  });
-  // Never substitute another backend for the one the stage chose.
-  if (resolved.mode !== route.mode) throw new ServerError(`The ${route.mode} image backend is not available`, { status: 409, code: 'CAST_SETS_ROUTE_UNAVAILABLE' });
-  if (resolved.cloud && !resolved.cloud.enabled) throw resolved.cloud.disabledError;
-  const { cleanC2PA, denoise } = resolveImageCleaners(undefined, settings, route.mode);
-  if (route.mode === IMAGE_GEN_MODE.EXTERNAL) {
-    const { externalImageJobParams } = await import('../../imageGen/external.js');
-    return externalImageJobParams(settings, { ...common, cleanC2PA, denoise });
+  const target = await resolveQueueableImage(settings, {
+    // Never substitute another backend for the one the stage chose.
+    exact: true, mode: route.mode, model: route.model, target: RENDER_TARGET.MUSIC_VIDEO,
+    usableInstallFallback: false, needsInputImages: requestTakesInputImages(common),
+    pickLocalModel: () => resolveLocalImageModel(settings, { modelId: route.model || undefined }).selectedModel,
+  }, { message: `The ${route.mode} image backend is not available`, status: 409, code: 'CAST_SETS_ROUTE_UNAVAILABLE' });
+  let input = common;
+  // External takes no input image at all; its own job builder refuses one.
+  if (common.referenceImagePaths && route.mode !== IMAGE_GEN_MODE.EXTERNAL) {
+    const capacity = musicVideoReferenceCapacity(route.mode, { modelId: target.cloud?.modelId || route.model, localModel: target.localModel });
+    if (common.referenceImagePaths.length && !capacity) throw new ServerError('The selected image renderer cannot use the Cast & Sets reference images', { status: 409, code: 'CAST_SETS_ROUTE_INELIGIBLE' });
+    input = { ...common, referenceImagePaths: common.referenceImagePaths.slice(0, capacity),
+      ...(common.referenceImageStrengths ? { referenceImageStrengths: common.referenceImageStrengths.slice(0, capacity) } : {}) };
   }
-  const local = resolved.cloud ? null : resolveLocalImageModel(settings, { modelId: route.model || undefined });
-  const capacity = musicVideoReferenceCapacity(route.mode, { modelId: resolved.cloud?.modelId || route.model, localModel: local?.selectedModel });
-  if (common.referenceImagePaths?.length && !capacity) throw new ServerError('The selected image renderer cannot use the Cast & Sets reference images', { status: 409, code: 'CAST_SETS_ROUTE_INELIGIBLE' });
-  const referenceImagePaths = common.referenceImagePaths?.slice(0, capacity);
-  const referenceImageStrengths = common.referenceImageStrengths?.slice(0, capacity);
-  const params = { ...common, ...(referenceImagePaths ? { referenceImagePaths } : {}), ...(referenceImageStrengths ? { referenceImageStrengths } : {}), cleanC2PA, denoise };
-  if (resolved.cloud) return { ...resolved.cloud.jobParams, ...params };
-  return { ...params, pythonPath: local.pythonPath, ...(local.selectedModel?.id ? { modelId: local.selectedModel.id } : {}) };
+  return (await imageJob(target, input)).params;
 }
 
 async function prepareImage(project, stage, key) {
@@ -526,6 +522,16 @@ async function dispatchKey(project, stage, key) {
       || (runId && findProductionRun(current, runId).status !== 'running')) return skippedWrite(current);
     return { ...skippedWrite(current), admission: castAndSetsDeps.enqueue(prepared.job).catch((error) => ({ error })) };
   }).then((out) => out.admission);
+  if (refusedByHold(maintenance, sent?.error)) {
+    // Not an attempt: the slot and its reserved budget wait for the hold to end.
+    const out = await mutateProjectRecord(projectId, (current) => {
+      const live = current.castAndSets;
+      if (!ownsStage(current, stage) || live.images[key]?.status !== 'queued') return skippedWrite(current);
+      return { project: { ...current, castAndSets: { ...live, images: { ...live.images, [key]: releaseCastAndSetsImage(live.images[key]) } } } };
+    });
+    if (!out.skipPersist) publish(projectId, out.project);
+    throw sent.error;
+  }
   if (sent?.error || !sent?.jobId) {
     const reason = sent?.error?.message || 'The image job was not queued';
     const out = await mutateProjectRecord(projectId, (current) => {
@@ -583,7 +589,8 @@ export function advance(projectId, stage) {
     try {
       while (entry.pending.length) {
         const expected = entry.pending.shift();
-        const retry = await withFailure('The image advance', projectId, expected, () => advanceOnce(projectId, expected));
+        const retry = await withFailure('The image advance', projectId, expected, () => advanceOnce(projectId, expected),
+          () => advance(projectId, expected));
         if (retry && !entry.pending.some((queued) => matchesCastAndSetsStage(queued, expected))) entry.pending.push(expected);
       }
     } finally {
@@ -694,8 +701,43 @@ async function advanceOnce(projectId, expected) {
 // top frames, so a failure like a stack overflow names where it happened.
 const where = (err) => (err instanceof ServerError || !err?.stack ? '' : ` at ${err.stack.split('\n').slice(1, 4).map((l) => l.trim()).join(' < ')}`);
 
-function withFailure(label, projectId, expected, fn) {
+// projectId → the one continuation waiting for a maintenance hold to end. In memory only:
+// after a restart the stage reads interrupted, and only an explicit Resume continues it.
+const holdWaits = new Map();
+
+// Statuses of whatever is driving this check-in, to notice a stop or cancel made during a wait.
+const driversOf = (project, stage) => [project.autonomousRun?.status,
+  project.productionRuns?.find((run) => run.id === stage.productionRunId)?.status];
+
+async function waitOutHold(label, projectId, expected, again) {
+  const before = driversOf(await requireProject(projectId), expected);
+  holdWaits.get(projectId)?.abort();
+  const controller = new AbortController();
+  holdWaits.set(projectId, controller);
+  console.log(`⏸️ Music Video Cast & Sets ${short(projectId)} waits for maintenance to end`);
+  // Detached: the caller may be an admitted job's completion, which the hold is waiting on.
+  maintenanceEnded(maintenance, controller.signal).then((ended) => {
+    if (!ended) return;
+    holdWaits.delete(projectId);
+    inBackground(label, projectId, expected, async () => {
+      const project = await requireProject(projectId);
+      if (!ownsStage(project, expected)) return;
+      if (!driversOf(project, expected).some((status, i) => before[i] === 'running' && status !== 'running')) return again();
+      // Leave it interrupted: resuming the run resumes it.
+      const out = await mutateProjectRecord(projectId, (current) => ownsStage(current, expected)
+        ? { project: { ...current, castAndSets: { ...current.castAndSets, processId: null } } } : skippedWrite(current));
+      if (!out.skipPersist) publish(projectId, out.project);
+    });
+  });
+}
+
+// `again` is what runs after a maintenance hold refused `fn`.
+function withFailure(label, projectId, expected, fn, again = fn) {
   return Promise.resolve().then(fn).catch(async (err) => {
+    if (refusedByHold(maintenance, err)) {
+      return waitOutHold(label, projectId, expected, again)
+        .catch((waitErr) => console.error(`❌ Music Video Cast & Sets ${short(projectId)} could not wait for maintenance: ${waitErr.message}`));
+    }
     console.error(`❌ Music Video Cast & Sets ${short(projectId)} ${label} failed: ${err.message}${where(err)}`);
     await fail(projectId, expected, `${label} failed: ${err.message}`).catch((recordErr) => console.error(`❌ Music Video Cast & Sets ${projectId} ${label} failed and its failure could not be recorded: ${recordErr.message}`));
   });

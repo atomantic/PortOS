@@ -4,6 +4,8 @@ import { z } from '../schema/index.js';
 import {
   IMAGE_ASSET_KINDS,
   AUDIO_ASSET_KINDS,
+  TIMELINE_NAME_MAX,
+  TRACK_LABEL_MAX,
   MAX_SEGMENTS,
   MAX_OVERLAYS,
   MAX_FADE_SEC,
@@ -106,6 +108,7 @@ const overlaySchema = z.object({
 
 const audioTrackSchema = z.object({
   ...assetFields(AUDIO_ASSET_KINDS),
+  label: z.string().trim().max(TRACK_LABEL_MAX).optional(),
   startSec: z.number().min(0),
   offsetSec: z.number().min(0).optional(),
   durationSec: z.number().gt(0).max(MAX_STILL_SEC),
@@ -132,6 +135,8 @@ export const timelineSourceSchema = z.object({
   // The slot revisions the cut was prepared from; absent on cuts made before they were recorded.
   soundtrackRevision: z.string().max(128).nullable().optional(),
   finishingRevision: z.string().max(128).nullable().optional(),
+  // Whether Film gave the cut its name: false once the user typed one, absent on cuts made before this was recorded.
+  namedByFilm: z.boolean().optional(),
 }).strict();
 
 export const timelineFinishingSchema = z.object({
@@ -146,13 +151,16 @@ export const timelineFinishingSchema = z.object({
 }).strict();
 
 export const createBodySchema = z.object({
-  name: z.string().min(1).max(200),
+  name: z.string().min(1).max(TIMELINE_NAME_MAX),
 });
 
 const PATCHABLE_KEYS = ['name', 'clips', 'segments', 'overlays', 'audio', 'finishing'];
 
+// `again` renders a cut that has not changed since its last render.
+export const renderBodySchema = z.object({ again: z.boolean().optional() });
+
 export const updateBodySchema = z.object({
-  name: z.string().min(1).max(200).optional(),
+  name: z.string().min(1).max(TIMELINE_NAME_MAX).optional(),
   // `clips` is the v1 video lane. Still accepted so an older client (or an
   // older peer-authored payload) keeps working; the service upgrades it to
   // clip segments, and `segments` wins when both are present.

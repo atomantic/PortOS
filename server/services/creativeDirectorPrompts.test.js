@@ -80,6 +80,35 @@ describe('buildPlanPrompt — locked render settings', () => {
   });
 });
 
+describe('buildPlanPrompt — a length left to the Creative Director', () => {
+  const plan = (durationMode, over, options) => buildPlanPrompt({
+    ...baseProject, targetDurationSeconds: 10, ...over,
+    directive: { goal: 'a drifting city', deliverables: [], constraints: { targetAbility: 'music-video', generation: { durationMode, targetDurationSeconds: 10 } } },
+  }, { toolSpecs: [], ...options });
+
+  it('names what the renderer can make instead of a ten-second target', async () => {
+    const out = await plan('auto');
+    expect(out).toContain('one clip of 5 to 42 seconds');
+    expect(out).toContain('the same length as `durationSec`');
+    expect(out).not.toMatch(/target ~|"targetDurationSeconds"/);
+    expect(out).not.toMatch(/{{[#/^]?render/);
+  });
+
+  it.each([
+    ['grok', '6 to 10 seconds'],
+    ['google', '6 to 8 seconds'],
+    ['gemini', '10 seconds, the only length it has'],
+  ])('offers %s, which costs money, no clip above ten seconds', async (videoBackend, range) => {
+    expect(await plan('auto', {}, { videoBackend })).toContain(`one clip of ${range}`);
+  });
+
+  it('keeps the target of a set length', async () => {
+    const out = await plan('manual');
+    expect(out).toContain('target ~10s');
+    expect(out).not.toContain('left the length to you');
+  });
+});
+
 // The agent's PATCH target must stay a token: buildAgentPrompt expands it at
 // spawn time to the loopback origin that actually speaks HTTP on this install
 // (the mirror when :5555 is TLS-only), which a load-time URL cannot know (#12405).

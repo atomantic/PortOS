@@ -106,7 +106,7 @@ describe('GSD routes', () => {
     const response = await request(app).get('/api/cos/gsd/projects/app-1/documents/PROJECT.md');
 
     expect(response.status).toBe(200);
-    expect(response.body).toEqual({ filename: 'PROJECT.md', content: '# Project\n' });
+    expect(response.body).toEqual({ filename: 'PROJECT.md', content: '# Project\n', revision: expect.any(String) });
   });
 
   it.each(['leaf', 'directory'])('refuses a repository-controlled %s symlink before reading or writing outside', async (kind) => {

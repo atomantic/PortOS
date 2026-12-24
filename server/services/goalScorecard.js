@@ -391,12 +391,6 @@ const settingsStore = createSettingsStore(SETTINGS_FILE, DEFAULT_SETTINGS);
 const queueScorecardWrite = createFileWriteQueue();
 const queueRulesWrite = createFileWriteQueue();
 
-// Fence live backup restores of `insights/goal-scorecard*` against in-flight
-// scorecard, rules, and settings writes.
-export function withLiveRestore(restore) {
-  return queueScorecardWrite(() => queueRulesWrite(() => settingsStore.withLiveRestore(restore)));
-}
-
 export const getSettings = settingsStore.get;
 
 // Only client-settable keys are honored; managed fields never come from a PUT.

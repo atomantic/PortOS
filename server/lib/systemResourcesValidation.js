@@ -15,6 +15,11 @@ export const timeMachineExclusionsSchema = z.object({
   ids: z.array(z.string().regex(/^[a-f0-9]{64}$/)).min(1).max(16),
 }).strict();
 
+// Ids name entries in the server's own allowlist; they are never paths.
+export const spaceRecoverySchema = z.object({
+  ids: z.array(z.string().max(120).regex(/^(?:cache|simulators):[A-Za-z0-9:-]+$/)).min(1).max(40),
+}).strict();
+
 export const emptyBodySchema = z.object({}).strict();
 
 const blankToUndefined = (value) => {

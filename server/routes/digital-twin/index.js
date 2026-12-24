@@ -16,7 +16,6 @@
  *   personas   — persona CRUD + active pointer (M34 P7)
  *   analysis   — validate, writing/style analysis, identity image, traits, confidence, gaps, assessment
  *   importData — external data import (sources, analyze, save)
- *   feedback   — behavioral feedback loop (M34 P3)
  *   taste      — taste questionnaire
  *   snapshots  — time capsule snapshots
  *   evidence   — observed taste/chronotype evidence (Phase 7, #2156)
@@ -38,7 +37,6 @@ import settingsRoutes from './settings.js';
 import personaRoutes from './personas.js';
 import analysisRoutes from './analysis.js';
 import importRoutes from './import.js';
-import feedbackRoutes from './feedback.js';
 import tasteRoutes from './taste.js';
 import snapshotRoutes from './snapshots.js';
 import evidenceRoutes from './evidence.js';
@@ -55,7 +53,6 @@ router.use(settingsRoutes);
 router.use(personaRoutes);
 router.use(analysisRoutes);
 router.use(importRoutes);
-router.use(feedbackRoutes);
 router.use(tasteRoutes);
 router.use(snapshotRoutes);
 router.use(evidenceRoutes);

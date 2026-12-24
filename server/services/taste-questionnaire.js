@@ -58,9 +58,6 @@ export function invalidateCache() {
   profileCache = null;
 }
 
-/** Hold profile mutations through live backup transfer and cache reconciliation. */
-export const withLiveRestore = (restore) => queueProfileWrite(() => restore(invalidateCache));
-
 function createDefaultProfile() {
   const profile = {
     version: '1.0.0',
@@ -137,7 +134,7 @@ export async function readTasteMemory() {
 /**
  * Change the aesthetic memory and the likes and dislikes in AESTHETICS.md with it.
  * `change(memory)` gets the durable memory and returns the next one; when it throws, nothing is written.
- * The backup lease is taken outside the taste queue, the lock order live restore uses.
+ * The backup lease is taken outside the taste queue, as in every other taste write.
  */
 export function changeTasteMemory(change) {
   return withBackupAssetPublication(() => mutateTasteProfile(async (profile) => {
@@ -309,7 +306,7 @@ export async function submitAnswer(sectionId, questionId, answer, { source, gene
   if (!config) throw new Error(`Unknown taste section: ${sectionId}`);
 
   // Acquire the backup asset publication lease outside the taste profile queue so
-  // the lock order (backup lease → taste queue → meta lock) matches live restore.
+  // the lock order (backup lease → taste queue → meta lock) is the same everywhere.
   const { sectionStatus, totalResponses } = await withBackupAssetPublication(() => mutateTasteProfile(async (profile) => {
     if (!profile.sections[sectionId]) {
       profile.sections[sectionId] = { status: 'pending', responses: [], summary: null };

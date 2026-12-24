@@ -538,13 +538,12 @@ describe('conflictJournalResolver — Music Video, series and Creative Director 
   it('restore-all replaces per-sub-field values whole and clears what the local film never set', async () => {
     const { id, entryId } = await overwrittenFilm(
       { concept: { logline: 'mine' } },
-      { concept: { logline: 'theirs', style: 'their style' }, finishedOutside: { note: 'their mark' } },
+      { concept: { logline: 'theirs', style: 'their style' } },
     );
     await resolver.resolveConflict(entryId, { action: 'restore-all' });
     const restored = await videoSvc.getProject(id);
     expect(restored.concept.logline).toBe('mine');
     expect(restored.concept.style || '').toBe('');
-    expect(restored.finishedOutside).toBeUndefined();
   });
 
   it('merge-fields keeps sub-fields the local film never had', async () => {

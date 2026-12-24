@@ -62,6 +62,7 @@ const SCANNERS_WITHOUT_SUFFIX = new Map([
   ['scripts/ensure-deps.test.js', 'selected by structuralTestsFor on ENSURE_DEPS_INPUTS; behavioural temp-directory suite (#16086)'],
   ['server/cos-runner/spawnFailure.test.js', 'walks a temporary runner data root to snapshot it'],
   ['server/services/musicVideo/composition/compositionDocument.lyricType.test.js', 'walks a staged composition document under a temporary data root'],
+  ['server/services/sharing/integration.annotations.test.js', 'walks a temporary share bucket to read every file in it'],
   ['server/services/worktreeReap.test.js', 'walks temporary git repositories to snapshot them'],
   ['scripts/lib/guardCorpus.test.js', 'lists a temporary git repository it builds to pin the corpus against git; selected by its imports'],
   ['server/sockets/asyncHandlerGuard.test.js', 'selected by structuralTestsFor on all scanned socket handler paths (#21946)'],

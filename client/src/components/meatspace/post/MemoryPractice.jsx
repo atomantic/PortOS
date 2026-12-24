@@ -14,6 +14,7 @@ import useListResource from '../../../hooks/useListResource';
 import ListLoadError from '../../ui/ListLoadError';
 import MemoryTrackPlayer from './MemoryTrackPlayer.jsx';
 import { MEMORY_PRACTICE_MODES as MODES } from './trainerModes';
+import { isMemorySpotCheckDue } from './constants';
 import { shouldIgnoreGlobalKey } from '../../../lib/a11yKeyboard.js';
 import { shuffle } from '../../../../../server/lib/arrayUtils.js';
 import { isRecallMatch, normalizeRecall, recallableWords, recallForms } from '../../../../../server/lib/post/postMemoryText.js';
@@ -163,11 +164,7 @@ function MemoryPracticeRunner({ item, mode, onSelectMode, onExitMode, onBack, on
   const lines = item.content?.lines || [];
   const chunks = item.content?.chunks || [];
   const retention = mastery.retention || { status: 'learning' };
-  const spotCheckTime = Date.parse(retention.spotCheckAt ?? '');
-  const spotCheckDue = (retention.status === 'attested' || retention.status === 'mastered')
-    && !retention.spotCheckCompletedAt
-    && Number.isFinite(spotCheckTime)
-    && spotCheckTime <= Date.now();
+  const spotCheckDue = isMemorySpotCheckDue({ ...item, mastery });
 
   async function confirmAttestation() {
     setAttesting(true);

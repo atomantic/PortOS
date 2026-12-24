@@ -1,5 +1,5 @@
 import { selectXsClass as control } from '../controlClasses.js';
-import { useEffect, useState } from 'react';
+import useFieldDraft from '../../../hooks/useFieldDraft.js';
 import { Plus, X } from '../../icons';
 import {
   PRE_MUSIC_DEFAULT_DURATION_SEC, PRE_MUSIC_DURATION_RANGE, PRE_MUSIC_EFFECTS, PRE_MUSIC_LAYER_LIMIT, normalizePreMusic,
@@ -20,14 +20,13 @@ const percent = (v) => `${Math.round(v * 100)}%`;
 
 /** A level slider that keeps its own value while dragging and saves once it is let go. */
 export function LevelSlider({ id, label, value, onCommit, disabled, min = 0, max = 2 }) {
-  const [level, setLevel] = useState(value);
-  useEffect(() => { setLevel(value); }, [value]);
-  const commit = () => { if (level !== value) onCommit(level); };
+  const draft = useFieldDraft(value, (text) => { if (Number(text) !== value) onCommit(Number(text)); });
+  const level = Number(draft.value);
   return (
     <span className="flex min-w-[7rem] flex-1 items-center gap-1">
       <label htmlFor={id} className="shrink-0 tabular-nums text-port-text-muted">{label} {percent(level)}</label>
       <input id={id} type="range" min={min} max={max} step="0.05" value={level} disabled={disabled}
-        onChange={(e) => setLevel(Number(e.target.value))} onPointerUp={commit} onKeyUp={commit} onBlur={commit}
+        onChange={draft.onChange} onPointerUp={draft.onBlur} onKeyUp={draft.onBlur} onBlur={draft.onBlur}
         className="min-w-0 flex-1 accent-port-accent min-h-[44px] pointer-fine:sm:min-h-0" />
     </span>
   );
@@ -35,9 +34,8 @@ export function LevelSlider({ id, label, value, onCommit, disabled, min = 0, max
 
 /** One sound layer: what plays, when it starts in the shot, and how loud. */
 function LayerRow({ fieldId, index, layer, spanSec, tracks, onCommit, onRemove, disabled }) {
-  const [atSec, setAtSec] = useState(layer.atSec);
-  useEffect(() => { setAtSec(layer.atSec); }, [layer.atSec]);
-  const commitTime = () => { if (atSec !== layer.atSec) onCommit({ atSec: round3(atSec) }); };
+  const at = useFieldDraft(layer.atSec, (text) => { if (Number(text) !== layer.atSec) onCommit({ atSec: round3(Number(text)) }); });
+  const atSec = Number(at.value);
   const id = (name) => fieldId(`pre-music-layer-${index}-${name}`);
   const value = layer.effect ? `effect:${layer.effect}` : `track:${layer.trackId}`;
   const labels = trackOptionLabels(tracks.items);
@@ -60,7 +58,7 @@ function LayerRow({ fieldId, index, layer, spanSec, tracks, onCommit, onRemove, 
       <span className="flex min-w-[8rem] flex-1 items-center gap-1">
         <label htmlFor={id('at')} className="shrink-0 tabular-nums text-port-text-muted">at {atSec.toFixed(2)}s</label>
         <input id={id('at')} type="range" min="0" max={spanSec} step={STEP_SEC} value={Math.min(atSec, spanSec)} disabled={disabled}
-          onChange={(e) => setAtSec(Number(e.target.value))} onPointerUp={commitTime} onKeyUp={commitTime} onBlur={commitTime}
+          onChange={at.onChange} onPointerUp={at.onBlur} onKeyUp={at.onBlur} onBlur={at.onBlur}
           className="min-w-0 flex-1 accent-port-accent min-h-[44px] pointer-fine:sm:min-h-0" />
       </span>
       <LevelSlider id={id('volume')} label="level" value={layer.volume} disabled={disabled} onCommit={(volume) => onCommit({ volume })} />
@@ -84,19 +82,17 @@ function LayerRow({ fieldId, index, layer, spanSec, tracks, onCommit, onRemove, 
 export function PreMusicTiming({ fieldId, scene, onChange, disabled = false, disabledReason = '' }) {
   const settings = normalizePreMusic(scene.preMusic);
   const on = !!settings;
-  const [length, setLength] = useState(settings?.durationSec ?? '');
-  useEffect(() => { setLength(settings?.durationSec ?? ''); }, [settings?.durationSec]);
+  const length = useFieldDraft(settings?.durationSec, (text) => {
+    const next = Number(text);
+    if (!Number.isFinite(next) || next === settings.durationSec) return;
+    onChange({ preMusic: { ...settings, durationSec: round3(Math.min(PRE_MUSIC_DURATION_RANGE.max, Math.max(PRE_MUSIC_DURATION_RANGE.min, next))) } });
+  });
 
   const turnOn = () => {
     // A timed shot keeps its length; otherwise it starts at a few seconds to trim.
     const span = Number.isFinite(scene.startSec) && Number.isFinite(scene.endSec) && scene.endSec > scene.startSec
       ? round3(scene.endSec - scene.startSec) : PRE_MUSIC_DEFAULT_DURATION_SEC;
     onChange({ preMusic: { durationSec: Math.min(PRE_MUSIC_DURATION_RANGE.max, Math.max(PRE_MUSIC_DURATION_RANGE.min, span)) } });
-  };
-  const commitLength = () => {
-    const next = Number(length);
-    if (!Number.isFinite(next) || next === settings.durationSec) { setLength(settings.durationSec); return; }
-    onChange({ preMusic: { ...settings, durationSec: round3(Math.min(PRE_MUSIC_DURATION_RANGE.max, Math.max(PRE_MUSIC_DURATION_RANGE.min, next))) } });
   };
 
   return (
@@ -109,7 +105,7 @@ export function PreMusicTiming({ fieldId, scene, onChange, disabled = false, dis
       {on && (
         <label className="flex items-center gap-1">Length
           <input id={fieldId('pre-music-length')} type="number" min={PRE_MUSIC_DURATION_RANGE.min} max={PRE_MUSIC_DURATION_RANGE.max} step={STEP_SEC}
-            value={length} disabled={disabled} onChange={(e) => setLength(e.target.value)} onBlur={commitLength}
+            value={length.value} disabled={disabled} onChange={length.onChange} onBlur={length.onBlur}
             onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }}
             className={`w-20 ${control}`} />
           <span className="text-port-text-muted">s</span>

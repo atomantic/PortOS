@@ -26,8 +26,8 @@ vi.mock('./git/status.js', () => ({ getBranch: vi.fn(), getStatus: vi.fn(), isRe
 vi.mock('./shell.js', () => ({ listAllSessions: vi.fn(() => []) }));
 vi.mock('./cos/cosTaskStore.js', () => ({ getAllTasks: vi.fn() }));
 vi.mock('./cos/cosEvents.js', () => ({ cosEvents: { emit: vi.fn(), on: vi.fn() }, emitLog: vi.fn() }));
-vi.mock('./quotaBurnInvoke.js', () => ({ getQuotaBurnTaskCatalog: vi.fn(), invokeQuotaBurnStep: vi.fn() }));
-vi.mock('./quotaBurnSequence.js', () => ({ ACTIVE_TASK_STATUSES: new Set(), probeSequenceDrain: vi.fn(), sequenceStepShapeReason: vi.fn() }));
+vi.mock('./scheduledStepInvoke.js', () => ({ getScheduledStepCatalog: vi.fn(), invokeScheduledStep: vi.fn() }));
+vi.mock('./scheduledStepDrain.js', () => ({ ACTIVE_TASK_STATUSES: new Set(), probeSequenceDrain: vi.fn(), sequenceStepShapeReason: vi.fn() }));
 vi.mock('./promptRunner.js', () => ({ resolveProviderAndModel: vi.fn(), runPromptThroughProvider: vi.fn(), assertProvider: vi.fn() }));
 vi.mock('./promptService.js', () => ({ buildPrompt: vi.fn() }));
 vi.mock('./digitalTwin/digital-twin-meta.js', () => ({ loadMeta: vi.fn() }));

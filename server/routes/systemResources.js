@@ -5,7 +5,7 @@
  * disk or index scans. Nothing runs at boot or merely because a dashboard widget polls.
  */
 
-import { duplicatePairsSchema, emptyBodySchema, systemResourceTriageSchema, timeMachineExclusionsSchema } from '../lib/systemResourcesValidation.js';
+import { duplicatePairsSchema, emptyBodySchema, spaceRecoverySchema, systemResourceTriageSchema, timeMachineExclusionsSchema } from '../lib/systemResourcesValidation.js';
 import { Router } from '../lib/http/index.js';
 import { asyncHandler } from '../lib/errorHandler.js';
 import { validateRequest } from '../lib/validateRequest.js';
@@ -13,6 +13,8 @@ import { onClientDisconnect } from '../lib/sseDownload.js';
 import { stopRun } from '../services/runner.js';
 import { getSystemResourceReport, getTrackedModelInventory, triageSystemResources } from '../services/systemResources.js';
 import { rectifyModelDuplicates } from '../services/modelDeduplication.js';
+import { peekSpaceRecovery, recoverSpace, refreshSpacePlan } from '../services/spaceRecovery/spaceRecovery.js';
+import { loadConfig } from '../services/cos/cosState.js';
 import { getActiveApps } from '../services/apps.js';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
@@ -34,6 +36,22 @@ router.post('/duplicates/rectify', asyncHandler(async (req, res) => {
 // and a scan (POST /report) becomes the explicit "re-check the disk" action.
 router.get('/models/manifest', asyncHandler(async (_req, res) => {
   res.json(await getTrackedModelInventory());
+}));
+
+// The last health check's result. Reading it starts no scan.
+router.get('/recovery', asyncHandler(async (_req, res) => {
+  res.json(peekSpaceRecovery());
+}));
+
+router.post('/recovery/scan', asyncHandler(async (req, res) => {
+  validateRequest(emptyBodySchema, req.body || {});
+  await refreshSpacePlan();
+  res.json(peekSpaceRecovery());
+}));
+
+router.post('/recovery', asyncHandler(async (req, res) => {
+  const { ids } = validateRequest(spaceRecoverySchema, req.body);
+  res.json(await recoverSpace(ids, { config: await loadConfig() }));
 }));
 
 router.post('/report', asyncHandler(async (req, res) => {

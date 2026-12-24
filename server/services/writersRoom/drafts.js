@@ -21,7 +21,9 @@ import { countWords } from '../../lib/textUtils.js';
 import { statMusicTrack } from '../pipeline/musicLibrary.js';
 import { nowIso, badRequest, notFound, wrDraftPath, queueWorkWrite } from './_shared.js';
 import { contentHash, buildSegmentIndex } from './textIndex.js';
-import { getWork, getWorkWithBody, loadManifest, saveManifest, readDraftFile, announceWorkChanged } from './workManifest.js';
+import {
+  announceWorkChanged, draftTextPending, getWork, getWorkWithBody, loadManifest, readActiveDraftText, readDraftFile, saveManifest,
+} from './workManifest.js';
 
 export const ERR_DRAFT_CONFLICT = 'DRAFT_CONFLICT';
 
@@ -48,22 +50,36 @@ export function saveDraftBody(workId, body, options) {
   return queueWorkWrite(workId, () => saveDraftBodyNow(workId, body, options));
 }
 
-// A snapshot can have identical text and a different owner. Check both
-// under the same work queue as the write, including when taking a snapshot.
-function checkActiveDraft(manifest, baseDraft) {
-  if (!baseDraft) return;
-  const active = manifest.drafts.find(item => item.id === manifest.activeDraftVersionId);
-  if (active?.id !== baseDraft.id || active.contentHash !== baseDraft.contentHash) {
-    throw new ServerError('This draft changed elsewhere. Keep a copy of your edits and reload the latest version.', {
-      status: 409, code: ERR_DRAFT_CONFLICT,
-    });
-  }
+// A track that follows the shots plays a file built from them, so a save that moves a shot starts the next build. The save never waits for it.
+function shotsSaved(workId, draft) {
+  if (!draft.soundtrack?.tracks?.some((track) => track.followShots)) return;
+  import('./film/followShotsBuild.js').then(({ rebuildFollowShots }) => rebuildFollowShots(workId, draft.id))
+    .catch((error) => console.warn(`⚠️ wr: Follow shots build not started: ${error.message}`));
 }
 
-export function saveDraftBodyNow(workId, body, { referencedIngredientIds, draftId, expectedContentHash, baseDraft } = {}) {
+// A snapshot can have identical text and a different owner. Check both
+// under the same work queue as the write, including when taking a snapshot.
+// `current` is what `readActiveDraftText` read: the row alone cannot tell that its text has not arrived.
+function checkActiveDraft(manifest, current, { baseDraft, replacePendingText = false }) {
+  const active = manifest.drafts.find(item => item.id === manifest.activeDraftVersionId);
+  const conflict = () => new ServerError('This draft changed elsewhere. Keep a copy of your edits and reload the latest version.', {
+    status: 409, code: ERR_DRAFT_CONFLICT,
+  });
+  if (baseDraft && active?.id !== baseDraft.id) throw conflict();
+  if (current.textPending && !replacePendingText) throw draftTextPending();
+  // For a pending draft an editor holds the hash of the text it was given (see `getWorkForEditor`).
+  const currentHash = current.textPending ? contentHash(current.body) : active?.contentHash;
+  if (baseDraft && currentHash !== baseDraft.contentHash) throw conflict();
+}
+
+/**
+ * An editor save sends `baseDraft`; `replacePendingText` lets it replace a text that has not arrived yet.
+ * A write to the active draft without `baseDraft` passes `replacePendingText: false` to be refused then too.
+ */
+export function saveDraftBodyNow(workId, body, { referencedIngredientIds, draftId, expectedContentHash, baseDraft, replacePendingText } = {}) {
   return withBackupAssetPublication(async () => {
     const manifest = await getWork(workId);
-    checkActiveDraft(manifest, baseDraft);
+    if (baseDraft || replacePendingText === false) checkActiveDraft(manifest, await readActiveDraftText(manifest), { baseDraft, replacePendingText });
     const targetId = draftId ?? manifest.activeDraftVersionId;
     if (!targetId) throw badRequest('Work has no active draft');
     const draftIdx = manifest.drafts.findIndex((d) => d.id === targetId);
@@ -101,6 +117,7 @@ export function saveDraftBodyNow(workId, body, { referencedIngredientIds, draftI
       : nowIso();
     await saveManifest(workId, manifest);
     announceWorkChanged(workId, targetId, 'body');
+    shotsSaved(workId, meta);
     console.log(`📝 wr: saved draft ${targetId.slice(0, 14)}… (${meta.wordCount} words)`);
     return { manifest, body: text };
   });
@@ -109,8 +126,9 @@ export function saveDraftBodyNow(workId, body, { referencedIngredientIds, draftI
 /**
  * Rewrite draft `draftId`'s saved body with `edit(body)` while it is still the active
  * version, reading and writing inside the work queue so a concurrent save cannot land
- * between the two. Resolves `{ status: 'inactive' | 'unchanged' }`, or
- * `{ status: 'saved', manifest, body }` when `edit` returned a different body.
+ * between the two. Resolves `{ status: 'inactive' | 'unchanged' }`,
+ * `{ status: 'text-pending', draftId }` without calling `edit` while the active version's text has not
+ * arrived from another machine, or `{ status: 'saved', manifest, body }` when `edit` returned a different body.
  */
 export function editActiveDraftBody(workId, draftId, edit) {
   return editLineageDraftBody(workId, draftId, edit, false);
@@ -142,7 +160,8 @@ function editLineageDraftBody(workId, draftId, edit, allowDescendant) {
     const draft = manifest.drafts.find((d) => d.id === activeId);
     const lineage = activeId === draftId || (allowDescendant && descendsFrom(manifest.drafts, activeId, draftId));
     if (!draft || !manifest.drafts.some((d) => d.id === draftId) || !lineage) return { status: 'inactive' };
-    const body = await readDraftFile(workId, activeId);
+    const { body, textPending } = await readActiveDraftText(manifest);
+    if (textPending) return { status: 'text-pending', draftId: activeId };
     const next = edit(body);
     if (next === body) return { status: 'unchanged' };
     const saved = await saveDraftBodyNow(workId, next, { expectedContentHash: draft.contentHash });
@@ -150,9 +169,32 @@ function editLineageDraftBody(workId, draftId, edit, allowDescendant) {
   });
 }
 
-/** Tell open Film pages a finished render could not be filed into the saved script (`reason`: 'inactive' | 'shot-gone'). */
+/** Tell open Film pages a finished render could not be filed into the saved script (`reason`: 'inactive' | 'shot-gone' | 'text-pending'). */
 export function announceFilmTakeSkipped(workId, shotId, reason) {
   writersRoomEvents.emit('work-changed', { workId, draftId: null, part: 'take-skipped', shotId, reason });
+}
+
+const textWaiters = new Map(); // draftId -> Map(key -> retry)
+
+function retryWaiters({ draftId, part }) {
+  const retries = part === 'body' ? textWaiters.get(draftId) : null;
+  if (!retries) return;
+  textWaiters.delete(draftId);
+  if (textWaiters.size === 0) writersRoomEvents.off('work-changed', retryWaiters);
+  // The announcing write still holds the work queue; a retry waits for its own turn.
+  for (const [key, retry] of retries) {
+    Promise.resolve().then(retry).catch((err) => console.log(`⏭️ wr: ${key} not added to draft ${draftId.slice(0, 14)}…: ${err.message}`));
+  }
+}
+
+/**
+ * Run `retry` when draft `draftId`'s pending text is on this machine, or the writer saved over it.
+ * One retry per `key`. Kept in memory only: a restart drops it, and the take or sprint stays where it was saved.
+ */
+export function onceDraftTextArrives(draftId, key, retry) {
+  if (textWaiters.size === 0) writersRoomEvents.on('work-changed', retryWaiters);
+  if (!textWaiters.has(draftId)) textWaiters.set(draftId, new Map());
+  textWaiters.get(draftId).set(key, retry);
 }
 
 /** Publish verified peer bytes without advancing the work's federation timestamp. */
@@ -196,8 +238,9 @@ export function applyPulledDraftBody({ workId, draftId, sha256 }, bytes, source)
 export function snapshotDraft(workId, { label, baseDraft } = {}) {
   return queueWorkWrite(workId, () => {
     return withBackupAssetPublication(async () => {
-      const { manifest, body } = await getWorkWithBody(workId);
-      checkActiveDraft(manifest, baseDraft);
+      const { manifest, ...current } = await getWorkWithBody(workId);
+      checkActiveDraft(manifest, current, { baseDraft });
+      const { body } = current;
       const newDraftId = `wr-draft-${randomUUID()}`;
       const fromId = manifest.activeDraftVersionId;
       const fromDraft = manifest.drafts.find((d) => d.id === fromId);
@@ -279,12 +322,18 @@ export async function saveDraftSoundtrackNow(manifest, draft, { tracks, voices, 
       throw new ServerError('Audio file not found in the music library', { status: 404, code: 'SOUNDTRACK_AUDIO_NOT_FOUND' });
     }
   }
+  let saved = tracks;
+  if (tracks.some((track) => track.followShots || track.takes?.some((take) => take.followShots))) {
+    const { readFollowPieces } = await import('./film/followShotsBuild.js');
+    saved = await readFollowPieces(manifest.id, draft, tracks);
+  }
   // Absent `voices` keeps the saved speaker voices; an empty map clears them.
   const kept = voices ?? draft.soundtrack?.voices;
-  draft.soundtrack = { revision: randomUUID(), tracks, ...(kept && Object.keys(kept).length ? { voices: kept } : {}) };
+  draft.soundtrack = { revision: randomUUID(), tracks: saved, ...(kept && Object.keys(kept).length ? { voices: kept } : {}) };
   manifest.updatedAt = nowIso();
   await saveManifest(manifest.id, manifest);
   announceWorkChanged(manifest.id, draft.id, 'soundtrack');
+  shotsSaved(manifest.id, draft);
   return draft.soundtrack;
 }
 
@@ -323,6 +372,7 @@ export function saveDraftFinishing(workId, draftId, { filmLook = null, frame = n
     manifest.updatedAt = nowIso();
     await saveManifest(workId, manifest);
     announceWorkChanged(workId, draftId, 'finishing');
+    shotsSaved(workId, draft);
     return draft.finishing;
   });
 }

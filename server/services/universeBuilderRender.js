@@ -13,16 +13,15 @@ import { applyImageVisualProfile } from './imageGen/visualProfile.js';
 import { resolveUniverseVisualProfile } from '../lib/universe/universeVisualProfile.js';
 import { randomUUID } from 'crypto';
 import * as svc from './universeBuilder.js';
-import { assertMediaQueueRoom, enqueueJob, partialBatchAdmissionError } from './mediaJobQueue/index.js';
+import { assertMediaQueueRoom } from './mediaJobQueue/index.js';
+import { enqueueImageBatch } from './mediaJobQueue/admission.js';
 import { getSettings } from './settings.js';
 import { findOrCreateUniverseCollection } from './mediaCollections.js';
 import { buildUniverseRunTag } from './universeRunTag.js';
 import { registerUniverseBuilderRun, shrinkUniverseBuilderRun } from './universeBuilderCollectionHook.js';
-import { IMAGE_GEN_MODE, QUEUEABLE_IMAGE_MODES } from './imageGen/modes.js';
-import { resolveRenderTargetConfig } from './imageGen/cloudProviderConfig.js';
-import { resolveLocalImageModel } from './imageGen/prepareParams.js';
+import { IMAGE_GEN_MODE } from './imageGen/modes.js';
+import { NO_LOCAL_IMAGE_MODEL, queueableImageParams } from './imageGen/queueableParams.js';
 import { RENDER_TARGET, recordRenderPin } from '../lib/renderTargets.js';
-import { resolveImageCleaners } from '../lib/image/imageCleanDefaults.js';
 import { getStylePresetById } from '../lib/writersRoomStylePresets.js';
 import { ServerError } from '../lib/errorHandler.js';
 
@@ -68,40 +67,22 @@ export async function renderUniverseJobs(universeId, body, mapServiceError) {
   // (Phase 3) → the universe-bible pin in settings.renderDefaults → the
   // install default → external. body.cloudModel wins over
   // the record's imageModelId pin the same way.
-  const renderPin = recordRenderPin(universe);
-  const { mode, cloud } = resolveRenderTargetConfig(settings, RENDER_TARGET.UNIVERSE_BIBLE, {
+  const { mode, params: backendParams } = await queueableImageParams(settings, {
     mode: body.mode,
     model: body.cloudModel,
-    recordMode: renderPin.mode,
-    recordModel: renderPin.modelId,
+    pin: recordRenderPin(universe),
+    target: RENDER_TARGET.UNIVERSE_BIBLE,
     fallbackMode: IMAGE_GEN_MODE.EXTERNAL,
-    needsInputImages: false, // bible renders are text-to-image
+    usableInstallFallback: false,
+    localModelId: body.modelId ?? null,
+    noLocalModel: NO_LOCAL_IMAGE_MODEL,
+  }, {}, {
+    message: 'Batch render requires a queued image backend — switch image-gen mode in Media Gen Settings → Backend',
+    status: 400, code: 'WORLD_BUILDER_EXTERNAL_UNSUPPORTED',
   });
-
-  if (!QUEUEABLE_IMAGE_MODES.includes(mode)) {
-    throw new ServerError(
-      'Batch render requires a queued image backend — switch image-gen mode in Media Gen Settings → Backend',
-      { status: 400, code: 'WORLD_BUILDER_EXTERNAL_UNSUPPORTED' },
-    );
-  }
-
-  // Mirror the upfront validation /api/image-gen/generate does so a doomed
-  // batch fails before any jobs land in the queue.
-  if (cloud && !cloud.enabled) throw cloud.disabledError;
-  const localModel = mode === IMAGE_GEN_MODE.LOCAL
-    ? resolveLocalImageModel(settings, { modelId: body.modelId })
-    : null;
-  if (mode === IMAGE_GEN_MODE.LOCAL && !localModel.selectedModel) {
-    throw new ServerError('No local image-gen models are registered.', {
-      status: 400, code: 'IMAGE_GEN_UNKNOWN_MODEL',
-    });
-  }
 
   // Refuse a batch the media queue cannot hold (#8326) whole — before the
   // collection is provisioned or any render lands — rather than half-queue it.
-  const external = mode === IMAGE_GEN_MODE.EXTERNAL
-    ? (await import('./imageGen/external.js')).externalImageJobParams(settings, {})
-    : null;
   assertMediaQueueRoom(compiled.length);
 
   // Provision the collection up front so renders can be tagged as they
@@ -119,7 +100,6 @@ export async function renderUniverseJobs(universeId, body, mapServiceError) {
   });
 
   const runId = randomUUID();
-  const jobIds = [];
   // Map cfgScale → guidance the same way /api/image-gen/generate does. The
   // mediaJobQueue calls imageGen/local.generateImage() directly (not the
   // dispatcher), so without this mapping the Universe Builder UI's CFG control
@@ -146,18 +126,43 @@ export async function renderUniverseJobs(universeId, body, mapServiceError) {
     loraScales,
   };
 
-  // Parallel-indexed mapping from jobId → entryRef so the client can show a
-  // per-entry pending loader (MediaJobThumb-style) on the variation / sheet /
-  // canon row that owns this render. Only entries with a stable `id` carry an
-  // entryRef in `compiled` (the sanitizer mints ids on every write now, so
-  // legacy id-less records are the only gap).
-  const entryJobs = [];
+  const items = [];
+  for (const item of compiled) {
+    items.push({
+      ...backendParams,
+      ...applyImageVisualProfile({
+        ...baseParams,
+        prompt: item.prompt,
+        negativePrompt: item.negativePrompt || undefined,
+        ...(item.promptAdditions?.length ? { promptAdditions: item.promptAdditions } : {}),
+        // Tag every job so the completion hook can route the result back
+        // into the run's collection without us having to thread additional
+        // arguments through the queue. `entryRef` (when present — variations
+        // and composite sheets gain it once the universe has been written
+        // through the current sanitizer) lets the hook also append the
+        // rendered filename to the source variation/sheet/canon entry's
+        // `imageRefs[]` so the Universe Builder can show the latest render
+        // as an avatar next to each item. The pre-resolved `collection` +
+        // shared `runId` are passed so each per-item tag reuses them without
+        // re-provisioning the collection.
+        universeRun: await buildUniverseRunTag({
+          universeId: universe.id,
+          collection,
+          runId,
+          category: item.category,
+          label: item.label,
+          entryRef: item.entryRef,
+        }),
+      }, visualProfile),
+    });
+  }
   // Register the run BEFORE enqueueing any jobs — the queue may dispatch and
   // emit `completed` synchronously for the first job, and without prior
   // registration the completion hook can't coalesce the run's
   // emitRecordUpdated calls. `compiled.length` is the authoritative expected
   // count (each compiled item produces exactly one job below).
   registerUniverseBuilderRun({ runId, universeId: universe.id, jobCount: compiled.length });
+  let jobIds = [];
   const recordRun = () => svc.recordRun({
     id: runId,
     universeId: universe.id,
@@ -166,52 +171,25 @@ export async function renderUniverseJobs(universeId, body, mapServiceError) {
     promptCount: compiled.length,
     createdAt: new Date().toISOString(),
   });
-  for (const item of compiled) {
-    const params = applyImageVisualProfile({
-      ...baseParams,
-      prompt: item.prompt,
-      negativePrompt: item.negativePrompt || undefined,
-      ...(item.promptAdditions?.length ? { promptAdditions: item.promptAdditions } : {}),
-      // Tag every job so the completion hook can route the result back
-      // into the run's collection without us having to thread additional
-      // arguments through the queue. `entryRef` (when present — variations
-      // and composite sheets gain it once the universe has been written
-      // through the current sanitizer) lets the hook also append the
-      // rendered filename to the source variation/sheet/canon entry's
-      // `imageRefs[]` so the Universe Builder can show the latest render
-      // as an avatar next to each item. The pre-resolved `collection` +
-      // shared `runId` are passed so each per-item tag reuses them without
-      // re-provisioning the collection.
-      universeRun: await buildUniverseRunTag({
-        universeId: universe.id,
-        collection,
-        runId,
-        category: item.category,
-        label: item.label,
-        entryRef: item.entryRef,
-      }),
-    }, visualProfile);
-    // The queue dispatches directly to imageGen/{codex,local}.generateImage,
-    // bypassing imageGen/index.js's dispatcher that resolves cleaners for
-    // direct callers. Resolve here so the per-mode cleanC2PA + denoise
-    // settings apply to Universe Builder batch renders the same way they
-    // do for /api/image-gen/generate and pipeline renders.
-    const { cleanC2PA, denoise } = resolveImageCleaners(undefined, settings, mode);
-    const jobParams = cloud
-      ? { ...cloud.jobParams, cleanC2PA, denoise, ...params }
-      : external ? { ...external, cleanC2PA, denoise, ...params } : { pythonPath: localModel.pythonPath, modelId: localModel.selectedModel.id, cleanC2PA, denoise, ...params };
-    const queued = await enqueueJob({ kind: 'image', params: jobParams }).catch(async (err) => {
-      // Refused part-way (another producer filled the queue after the
-      // preflight): the rest will never be enqueued, so release them from the
-      // run's pending count, keep a run record for the renders that DID land,
-      // and say how many that was.
-      shrinkUniverseBuilderRun(runId, compiled.length - jobIds.length);
-      if (jobIds.length) await recordRun();
-      throw partialBatchAdmissionError(err, { admitted: jobIds.length, total: compiled.length, noun: 'renders' });
-    });
-    jobIds.push(queued.jobId);
-    if (item.entryRef) entryJobs.push({ jobId: queued.jobId, entryRef: item.entryRef });
-  }
+  const queued = await enqueueImageBatch(items, {
+    noun: 'renders',
+    // Keep a run record for the renders that DID land.
+    onPartial: (jobs) => {
+      jobIds = jobs.map((job) => job.jobId);
+      return recordRun();
+    },
+  }).catch((err) => {
+    // The rest will never be enqueued, so release them from the run's pending count.
+    shrinkUniverseBuilderRun(runId, compiled.length - jobIds.length);
+    throw err;
+  });
+  jobIds = queued.map((job) => job.jobId);
+  // Parallel-indexed mapping from jobId → entryRef so the client can show a
+  // per-entry pending loader (MediaJobThumb-style) on the variation / sheet /
+  // canon row that owns this render. Only entries with a stable `id` carry an
+  // entryRef in `compiled` (the sanitizer mints ids on every write now, so
+  // legacy id-less records are the only gap).
+  const entryJobs = compiled.flatMap(({ entryRef }, index) => (entryRef ? [{ jobId: jobIds[index], entryRef }] : []));
 
   const run = await recordRun();
 

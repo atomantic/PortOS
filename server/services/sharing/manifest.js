@@ -15,18 +15,21 @@
  */
 
 import { randomUUID } from 'crypto';
-import { join } from 'path';
+import { basename, join } from 'path';
 import { readdir, rename, stat, unlink } from 'fs/promises';
 import { PATHS, atomicWrite, readJSONFile, ensureDir } from '../../lib/fileUtils.js';
 import { createKeyCachedQueue } from '../../lib/createKeyCachedQueue.js';
-import { createFileWorkFence } from '../../lib/fileWriteQueue.js';
 import { isPlainObject } from '../../lib/objects.js';
 import { SHARING_SCHEMA_VERSION } from './version.js';
 import { universeCollectionNameFor, seriesCollectionNameFor } from '../mediaCollections.js';
 import { UNKNOWN_INSTANCE_ID } from '../instanceIdentity.js';
 import { isStr } from '../../lib/textUtils.js';
 import { isTopLevelEntryName } from '../../lib/pathSafety.js';
+import { codedError } from '../../lib/codedError.js';
+import { mapWithConcurrency } from '../../lib/mapWithConcurrency.js';
+import { withoutLocalPaths } from '../../lib/sharing/withoutLocalPaths.js';
 import { readBucketJson } from './bucketRead.js';
+import { ERR_PATH_UNUSABLE } from './buckets.js';
 
 export const MANIFEST_KIND = Object.freeze(['series', 'universe', 'media', 'media-annotations']);
 
@@ -38,12 +41,8 @@ export function annotationManifestFilename(senderInstanceId) {
   return `annotations-${safeId}.json`;
 }
 
-// Cursor files serialize per bucket; the shared fence lets a live restore drain
-// every bucket's in-flight write and hold new ones until the transfer settles.
-const cursorWrites = createFileWorkFence();
-const queueBucketCursor = createKeyCachedQueue();
-const queueCursorWrite = (bucketId, work) => queueBucketCursor(bucketId, () => cursorWrites.run(work));
-export const withLiveRestore = (restore) => cursorWrites.exclusive(() => restore());
+// Cursor files serialize per bucket.
+const queueCursorWrite = createKeyCachedQueue();
 
 const cursorPath = (bucketId) => join(PATHS.data, 'sharing', 'cursors', `${bucketId}.json`);
 
@@ -318,11 +317,57 @@ export function manifestFilename(manifest) {
   return `${ts}-${senderSlug}-${manifest.id}.json`;
 }
 
+// An export and `swapManifestHashes` can both rewrite the same subscription manifest in place.
+const queueManifestWrite = createKeyCachedQueue();
+
 export async function writeManifest(bucketPath, manifest) {
   await ensureDir(join(bucketPath, 'manifests'));
   const filename = manifestFilename(manifest);
-  await atomicWrite(join(bucketPath, 'manifests', filename), manifest);
+  await queueManifestWrite(bucketPath, () => atomicWrite(join(bucketPath, 'manifests', filename), withoutLocalPaths(manifest)));
   return filename;
+}
+
+const ARCHIVED_MANIFESTS = join('.archive', 'manifests');
+
+async function readManifestStrict(bucketPath, path) {
+  const manifest = await readBucketJson(bucketPath, path);
+  if (isPlainObject(manifest)) return manifest;
+  throw codedError(`PortOS cannot read ${basename(path)} in this bucket. Let the folder finish syncing, or remove that file, and try again.`, ERR_PATH_UNUSABLE);
+}
+
+/**
+ * Every manifest in a bucket, the archived ones too, as `{ path, manifest }`. It throws when one cannot be read:
+ * a caller that deletes a shared file must know about everything that still names it.
+ */
+export async function readAllManifests(bucketPath) {
+  const paths = [];
+  for (const folder of ['manifests', ARCHIVED_MANIFESTS]) {
+    const names = await readdir(join(bucketPath, folder)).catch((err) => {
+      if (folder === ARCHIVED_MANIFESTS && err.code === 'ENOENT') return [];
+      throw codedError('PortOS cannot read the shares in this bucket. Connect its drive or start its sync app, and try again.', ERR_PATH_UNUSABLE);
+    });
+    // A drive without macOS file attributes gets a `._name.json` next to every file.
+    paths.push(...names.filter((name) => name.endsWith('.json') && !name.startsWith('.')).map((name) => join(bucketPath, folder, name)));
+  }
+  return mapWithConcurrency(paths, CLASSIFY_CONCURRENCY, async (path) => ({ path, manifest: await readManifestStrict(bucketPath, path) }));
+}
+
+// Anyone with the folder can write a manifest, so `assetRefs` can hold anything.
+const refList = (value) => (Array.isArray(value) ? value : []);
+
+/** Every asset ref of a manifest; `named` adds its collection's items, which can carry a hash too. */
+export const manifestRefs = (manifest, { named = false } = {}) => [...refList(manifest.assetRefs), ...(named ? refList(manifest.collection?.items) : [])];
+
+/** Point the manifests of `senderInstanceId` at new blobs. The manifest id stays, so recipients who have it do nothing. */
+export async function swapManifestHashes(bucketPath, senderInstanceId, hashes) {
+  for (const { path, manifest } of await readAllManifests(bucketPath)) {
+    if (manifest.senderInstanceId !== senderInstanceId || !manifestRefs(manifest).some((ref) => hashes.has(ref?.hash))) continue;
+    await queueManifestWrite(bucketPath, async () => {
+      const current = await readManifestStrict(bucketPath, path);
+      const assetRefs = manifestRefs(current).map((ref) => (hashes.has(ref?.hash) ? { ...ref, hash: hashes.get(ref.hash) } : ref));
+      await atomicWrite(path, { ...current, assetRefs });
+    });
+  }
 }
 
 export async function readManifest(bucketPath, filename) {
@@ -478,7 +523,7 @@ export async function pruneBucketManifests(bucket, opts = {}) {
   if (owned.length <= maxManifests) {
     return { archived: 0, kept: owned.length, ownedTotal: owned.length, skippedForeign, skippedReason: null };
   }
-  const archiveDir = join(bucket.path, '.archive', 'manifests');
+  const archiveDir = join(bucket.path, ARCHIVED_MANIFESTS);
   await ensureDir(archiveDir);
   const toArchive = owned.slice(0, owned.length - maxManifests);
   for (const filename of toArchive) markPruning(bucket.id, filename);

@@ -24,7 +24,10 @@ vi.mock('../lib/maintenanceAdmission.js', async (importOriginal) => {
   const root = io.mkdtempSync(join(tmpdir(), 'maintenance-workflow-'));
   const entry = { io, root, closed: false };
   coordinatorTestRoots.push(entry);
-  entry.maintenance = actual.createMaintenanceAdmission(root, { io, makeId: randomUUID, assertWrite: path => {
+  // Exactly the 1 GiB agent disk headroom: spawns must not depend on this machine's free space.
+  const headroom = { bsize: 4096, bavail: 262144 };
+  const fixedIo = { ...io, statfsSync: () => headroom, promises: { ...io.promises, statfs: async () => headroom } };
+  entry.maintenance = actual.createMaintenanceAdmission(root, { io: fixedIo, makeId: randomUUID, assertWrite: path => {
     // Domain suites mock fs/UUIDs wholesale. Keep the journal private and real.
     if (entry.closed || path !== join(root, 'workflow-maintenance')) throw new Error('Unexpected maintenance test path');
   } });

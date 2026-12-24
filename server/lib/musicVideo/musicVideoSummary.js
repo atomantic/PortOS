@@ -14,7 +14,7 @@
 import { isLayeredComposition, sceneTakeProblems } from './musicVideoLayers.js';
 import { latestMusicVideoReviewDraft } from './musicVideoReviewDraft.js';
 import { supersededStillsCheckpoint } from './musicVideoAutonomous.js';
-import { currentRun, selectCurrentStage, shotsFacts } from './musicVideoStageSelection.js';
+import { currentRun, selectCurrentStage, stageDoneState } from './musicVideoStageSelection.js';
 
 export { currentRun };
 import { isSafeHref } from '../isSafeHref.js';
@@ -46,38 +46,14 @@ function isLyricAlignStale(project) {
 }
 
 
-// Plan comes before Look, so the storyboard gate's art prerequisite does not hold Plan open (mirrors the client's deriveStages).
-const ART_APPROVAL_PROBLEM = /^Review and approve the current art direction/;
-
 const nonEmptyString = (v) => (typeof v === 'string' && v.trim() ? v.trim() : null);
 const imageSrc = (assetId) => (/^(https?:|data:|blob:)/i.test(assetId) || assetId.startsWith('/') ? assetId : `/data/images/${assetId}`);
 const imageFallback = (assetId) => (assetId.includes('.') ? null : `/data/images/${assetId}.png`);
 
-// Song is done once its lyrics are in and their timing verified, or the song
-// is an explicit instrumental — mirrors the client's lyricSetupState.
-function lyricsReady(project, readiness) {
-  const draft = project.productionReview?.draft || {};
-  const instrumental = draft.lyricsMode === 'instrumental';
-  const lines = (project.lyricCues || []).filter((cue) => nonEmptyString(cue?.text)).length;
-  const alignment = readiness?.alignment?.status || (instrumental ? 'instrumental' : draft.timingStatus === 'verified' ? 'verified' : 'provisional');
-  const verified = alignment === 'verified' || alignment === 'instrumental';
-  return Boolean(readiness?.storyboard?.approved) || ((instrumental || lines > 0) && verified);
-}
-
-// The first step not yet done; a live production run pins Make. Footage, run and shot-sheet rules are shared with the client.
-function currentStage(project, readiness, run) {
-  const scenes = project.scenes || [];
-  const planned = Boolean(readiness?.storyboard?.approved);
-  const { produceDone, liveRun } = shotsFacts(project, { planned, run });
-  return selectCurrentStage(project, {
-    setup: Boolean(project.trackId || project.uploadedAudioFilename) && Boolean(project.audioAnalysis) && lyricsReady(project, readiness),
-    'cast-sets': Boolean(readiness?.art?.approved),
-    board: !project.storyboardReopenedAt && (planned || (scenes.length > 0 && Boolean(readiness) && !(readiness.storyboard?.problems || []).some((text) => !ART_APPROVAL_PROBLEM.test(text)))),
-    produce: produceDone,
-    // A render made before later scene edits no longer counts as the final video — mirrors the client's isFinalRenderStale.
-    review: Boolean(project.renderHistoryId) && project.renderDependencyState?.status !== 'stale',
-    publish: Object.keys(project.publishKit?.posts || {}).length > 0,
-  }, { liveRun });
+// The first step not yet done; a live production run pins Make. The `done` map is shared with the client.
+function currentStage(project, readiness) {
+  const { done, liveRun } = stageDoneState(project, readiness, { published: Object.keys(project.publishKit?.posts || {}).length > 0 });
+  return selectCurrentStage(done, { liveRun });
 }
 
 function projectPreview(project) {
@@ -183,8 +159,8 @@ export function compareMusicVideoProjectsBy(sort) {
 
 /**
  * Bounded projection of one project. `readiness` is the server's
- * `productionReadiness(project)` (approvals decide the stage, and only the
- * server computes them). Nested objects keep the shape of the full record so
+ * `productionReadiness(project)` (the storyboard's problems and lyric timing
+ * feed the stage, and only the server computes them). Nested objects keep the shape of the full record so
  * the project card reads a summary and a full project the same way.
  */
 export function summarizeMusicVideoProject(project, readiness) {
@@ -203,7 +179,7 @@ export function summarizeMusicVideoProject(project, readiness) {
     isCompleted: isMusicVideoCompleted(project),
     // The one primary release link the card offers; Publish still lists every posted platform.
     releaseUrl: releaseUrlOf(project),
-    stage: currentStage(project, readiness, run),
+    stage: currentStage(project, readiness),
     runStatus: project.autonomousRun?.status || run?.status || null,
     runInterrupted: Boolean(project.autonomousRun?.interrupted || project.castAndSets?.interrupted || run?.interrupted),
     runAwaiting: project.autonomousRun?.status === 'awaiting-approval' && !supersededStillsCheckpoint(project, readiness),

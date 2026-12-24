@@ -21,6 +21,7 @@ import { musicVideoShotModelInput } from '../../lib/musicVideo/musicVideoShotPro
 import { slotTakeNote } from '../../lib/musicVideo/musicVideoTakeNote.js';
 import { isLayeredComposition, sceneVisualLayer } from '../../lib/musicVideo/musicVideoLayers.js';
 import { clipLengthShortfall, falSceneTake, runwaySceneTake, sceneRenderShot } from '../../lib/musicVideo/musicVideoShotTiming.js';
+import { withMusicVideoHouseRules } from '../productionRules/houseRules.js';
 import { VIDEO_GEN_MODE } from '../videoGen/modes.js';
 import { hostedClipBodyFields, hostedClipRequest } from '../../lib/hostedVideoClipFields.js';
 
@@ -35,8 +36,18 @@ async function silentMusicVideoMotionPrompt(prompt, project, scene) {
     visualDirection(project?.visualSpec)].filter(Boolean), keep: [scene?.direction?.motionClause] });
 }
 
-/** Rewrites `params.prompt` for the shot and returns the labeled additions the composer put around it. */
-export async function composeShotPrompt({ body, params, project, scene, prepared, performance, backend, greybox }) {
+/** Rewrites `params.prompt` for the shot, the owner's house rules last, and returns the labeled additions put around it. */
+export async function composeShotPrompt(input) {
+  const { body, params, scene } = input;
+  const promptAdditions = await composeShotText(input);
+  const ruled = await withMusicVideoHouseRules({ prompt: params.prompt, promptAdditions }, {
+    kind: 'clip', projectId: body.musicVideo.projectId, scene, off: body.musicVideo.houseRules === false,
+  });
+  params.prompt = ruled.prompt;
+  return ruled.promptAdditions;
+}
+
+async function composeShotText({ body, params, project, scene, prepared, performance, backend, greybox }) {
   const { musicVideo } = body;
   // A take that hears nothing (no lip-sync or supplied song audio) gets plain physical
   // motion: the model would act out song cues and look words instead of reading them.

@@ -82,7 +82,6 @@ function parseTargetsParam(rawTargets, backend, modelId) {
 
 export default function LocalLlmPlayground() {
   const [searchParams, setSearchParams] = useSearchParams();
-  const quickStart = searchParams.get('quickstart') === '1';
   const activeMode = searchParams.get('mode') === 'compare' ? 'compare' : 'chat';
   const setActiveMode = (mode) => {
     if (mode === activeMode) return;
@@ -113,7 +112,7 @@ export default function LocalLlmPlayground() {
 
   const [selectedTargets, setSelectedTargets] = useState(linkedTargets);
   const [runMode, setRunMode] = useState('round-robin');
-  const [prompt, setPrompt] = useState(() => quickStart ? 'In one short sentence, tell me what a lighthouse does.' : DEFAULT_PROMPT);
+  const [prompt, setPrompt] = useState(DEFAULT_PROMPT);
   const [systemPrompt, setSystemPrompt] = useState('');
   const [temperature, setTemperature] = useState(0.3);
   const [maxTokens, setMaxTokens] = useState(1000);
@@ -411,7 +410,6 @@ export default function LocalLlmPlayground() {
           )}
           actions={(
             <>
-              {quickStart && <Link className="min-h-11 inline-flex items-center px-3 text-sm text-port-accent underline" to="/capabilities">Back to Quick Start</Link>}
               <Link
                 to="/models/llms"
                 className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-port-card border border-port-border text-xs text-gray-400 hover:text-white transition-colors"

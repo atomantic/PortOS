@@ -1,6 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { mkdtemp, rm, readdir, readFile, mkdir, writeFile } from 'fs/promises';
-import { existsSync } from 'fs';
+import { mkdtemp, rm, readdir, readFile } from 'fs/promises';
 import { tmpdir } from 'os';
 import { join } from 'path';
 
@@ -9,7 +8,7 @@ import { join } from 'path';
 // fresh per-test TMP before chatgptImport.js is (re-)loaded.
 let TMP;
 let createMemoryEntryMock;
-let updateMemoryEntryMock;
+let updateWithMock;
 let queryMock;
 let memoryStore;
 
@@ -18,19 +17,15 @@ let importConversations;
 let extractMessages;
 let formatTranscript;
 let readArchivedConversation;
-let deleteMemoryAssets;
-let extractAssetFileNames;
-let ASSETS_DIR;
 
 describe('chatgptImport service', () => {
   beforeEach(async () => {
     TMP = await mkdtemp(join(tmpdir(), 'portos-chatgpt-'));
     // Re-require the module so it picks up the new TMP
     vi.resetModules();
-    ASSETS_DIR = join(TMP, 'imports', 'assets');
     vi.doMock('../lib/fileUtils.js', async () => {
       const actual = await vi.importActual('../lib/fileUtils.js');
-      return { ...actual, PATHS: { ...actual.PATHS, brain: TMP, brainImportAssets: ASSETS_DIR } };
+      return { ...actual, PATHS: { ...actual.PATHS, brain: TMP } };
     });
     // In-memory `memories` collection backing create/update/query, so
     // `importConversations`' upsert-by-sourceRef lookup sees prior calls in the
@@ -43,8 +38,11 @@ describe('chatgptImport service', () => {
         memoryStore.set(id, record);
         return record;
       }),
-      updateMemoryEntry: vi.fn(async (id, data) => {
-        const record = { ...memoryStore.get(id), ...data, id };
+      updateWith: vi.fn(async (_type, id, fn) => {
+        const fresh = memoryStore.get(id);
+        const updates = fresh && await fn({ ...fresh });
+        if (!updates) return null;
+        const record = { ...fresh, ...updates, id };
         memoryStore.set(id, record);
         return record;
       }),
@@ -58,11 +56,9 @@ describe('chatgptImport service', () => {
     extractMessages = mod.extractMessages;
     formatTranscript = mod.formatTranscript;
     readArchivedConversation = mod.readArchivedConversation;
-    deleteMemoryAssets = mod.deleteMemoryAssets;
-    extractAssetFileNames = mod.__test.extractAssetFileNames;
     const storage = await import('./brain/brainStorage.js');
     createMemoryEntryMock = storage.createMemoryEntry;
-    updateMemoryEntryMock = storage.updateMemoryEntry;
+    updateWithMock = storage.updateWith;
     queryMock = storage.query;
   });
 
@@ -305,13 +301,134 @@ describe('chatgptImport service', () => {
       expect(second.results[0].status).toBe('updated');
       expect(second.results[0].memoryId).toBe(memoryId);
       expect(createMemoryEntryMock).toHaveBeenCalledTimes(1);
-      expect(updateMemoryEntryMock).toHaveBeenCalledTimes(1);
-      const updatedContent = updateMemoryEntryMock.mock.calls[0][1].content;
-      expect(updatedContent).toContain('4, revised');
+      expect(updateWithMock).toHaveBeenCalledTimes(1);
+      expect(memoryStore.get(memoryId).content).toContain('4, revised');
 
       // The archive on disk reflects the newer transcript, not the original.
       const archived = await readArchivedConversation('conv-1.json');
       expect(archived.transcript).toContain('4, revised');
+    });
+
+    describe('importing a newer revision of an edited conversation', () => {
+      const NEWER_TIME = 1800000000;
+      const newerConversation = () => {
+        const conv = sampleConversation({ update_time: NEWER_TIME, title: 'Renamed in ChatGPT' });
+          conv.mapping.n3 = {
+          id: 'n3',
+          parent: 'n2',
+          children: [],
+          message: { id: 'm3', author: { role: 'user' }, content: { content_type: 'text', parts: ['And 3+3?'] } }
+        };
+        conv.current_node = 'n3';
+        return conv;
+      };
+      const importFirst = async (conversation = sampleConversation()) => {
+        const { results } = await importConversations(parseExport([conversation]));
+        return memoryStore.get(results[0].memoryId);
+      };
+      const edit = (memory, changes) => memoryStore.set(memory.id, { ...memoryStore.get(memory.id), ...changes });
+      const importNewer = () => importConversations(parseExport([newerConversation()]));
+      const removeArchive = () => rm(join(TMP, 'imports', 'chatgpt', 'conv-1.json'));
+
+      it('keeps the edited title, text and tags, stores the new archive, and is unchanged the second time', async () => {
+        const memory = await importFirst();
+        const mine = { title: 'My title', content: `${memory.content}\n\nMy note.`, tags: [...memory.tags, 'mine'] };
+        edit(memory, mine);
+
+        expect((await importNewer()).results[0].status).toBe('updated');
+        const kept = memoryStore.get(memory.id);
+        expect(kept).toMatchObject({ ...mine, sourceUpdatedAt: new Date(NEWER_TIME * 1000).toISOString() });
+        expect((await readArchivedConversation('conv-1.json')).transcript).toContain('And 3+3?');
+
+        expect(await importNewer()).toMatchObject({ updated: 0, unchanged: 1 });
+        expect(memoryStore.get(memory.id)).toEqual(kept);
+      });
+
+      it('updates the text when only the title was edited', async () => {
+        const memory = await importFirst();
+        edit(memory, { title: 'My title' });
+        await importNewer();
+        expect(memoryStore.get(memory.id).title).toBe('My title');
+        expect(memoryStore.get(memory.id).content).toContain('And 3+3?');
+      });
+
+      // The edit form's textarea turns CRLF into LF when only the title is changed.
+      it('gives an unedited conversation the new title and text, even a long one saved with other line endings', async () => {
+        const long = sampleConversation();
+        long.mapping.n2.message.content.parts = [`4\r\n${'x'.repeat(20000)}`];
+        const memory = await importFirst(long);
+        edit(memory, { content: memory.content.replace(/\r\n/g, '\n') });
+        const newer = newerConversation();
+        newer.mapping.n2.message.content.parts = ['4, revised'];
+        await importConversations(parseExport([newer]));
+        expect(memoryStore.get(memory.id).title).toBe('Renamed in ChatGPT');
+        expect(memoryStore.get(memory.id).content).toContain('4, revised');
+      });
+
+      it('compares with the record as it is at the time of the write', async () => {
+        const memory = await importFirst();
+        // The edit lands after the import has listed the memories.
+        queryMock.mockImplementationOnce(async () => {
+          const listed = [{ ...memory }];
+          edit(memory, { content: 'Written while the import ran.' });
+          return listed;
+        });
+        await importNewer();
+        expect(memoryStore.get(memory.id).content).toBe('Written while the import ran.');
+      });
+
+      it('reports a memory deleted during the import as skipped, and writes nothing', async () => {
+        const memory = await importFirst();
+        queryMock.mockImplementationOnce(async () => {
+          memoryStore.delete(memory.id);
+          return [memory];
+        });
+        const result = await importNewer();
+        expect(result).toMatchObject({ imported: 0, updated: 0, skipped: 1, archived: 0 });
+        expect(result.results[0]).toMatchObject({ status: 'skipped', reason: 'deleted' });
+        expect(memoryStore.size).toBe(0);
+        expect((await readArchivedConversation('conv-1.json')).transcript).not.toContain('And 3+3?');
+      });
+
+      describe('with no archive of the imported revision on this machine', () => {
+        it('updates an unedited text, cut or not, and keeps the title', async () => {
+          for (const answer of ['4', 'x'.repeat(20000)]) {
+            memoryStore.clear();
+            const conv = sampleConversation();
+            conv.mapping.n2.message.content.parts = [answer];
+            const memory = await importFirst(conv);
+            await removeArchive();
+            const newer = newerConversation();
+            newer.mapping.n2.message.content.parts = [answer];
+            await importConversations(parseExport([newer]));
+            expect(memoryStore.get(memory.id).title).toBe('Hello world');
+            expect(memoryStore.get(memory.id).content).toContain('Messages: 3');
+          }
+        });
+
+        it.each([
+          ['on top', (content) => `My note.\n\n${content}`],
+          ['in the middle', (content) => content.replace('2+2', 'two plus two')],
+          ['below', (content) => `${content}\n\nMy note.`],
+        ])('keeps a text edited %s', async (_where, change) => {
+          const memory = await importFirst();
+          await removeArchive();
+          const content = change(memory.content);
+          edit(memory, { content });
+          await importNewer();
+          expect(memoryStore.get(memory.id).content).toBe(content);
+        });
+
+        // Archives do not sync: a peer's newer text arrives while this machine still has the older archive.
+        it('treats an archive of another revision as no archive', async () => {
+          const memory = await importFirst();
+            const content = memory.content.replace(/Updated: .*/, `Updated: ${new Date(1750000000 * 1000).toISOString()}`);
+          edit(memory, { content, sourceUpdatedAt: new Date(1750000000 * 1000).toISOString() });
+          await importNewer();
+          expect(memoryStore.get(memory.id).content).toContain('And 3+3?');
+          expect(memoryStore.get(memory.id).title).toBe('Hello world');
+        });
+      });
     });
   });
 
@@ -345,164 +462,6 @@ describe('chatgptImport service', () => {
 
     it('returns null for a well-formed name with no matching file', async () => {
       expect(await readArchivedConversation('does-not-exist.json')).toBeNull();
-    });
-  });
-
-  describe('extractAssetFileNames', () => {
-    it('pulls flat asset filenames out of markdown content', () => {
-      const content = [
-        '![cat](/data/brain-imports/file-abc.png)',
-        '[🔊 voice](/data/brain-imports/file-def.mp3)',
-        'Some text with a [📎 doc](/data/brain-imports/file-ghi.pdf).',
-      ].join('\n');
-      const names = extractAssetFileNames(content);
-      expect([...names].sort()).toEqual(['file-abc.png', 'file-def.mp3', 'file-ghi.pdf']);
-    });
-
-    it('ignores unrelated urls and rejects path-traversal segments', () => {
-      const content = [
-        '![ext](https://example.com/x.png)',
-        '![evil](/data/brain-imports/../../../etc/passwd)',
-        '![ok](/data/brain-imports/file-ok.png)',
-      ].join('\n');
-      expect([...extractAssetFileNames(content)]).toEqual(['file-ok.png']);
-    });
-
-    it('rejects non-asset-charset tails (query strings, url-encoded dots) the basename guard let through', () => {
-      // Both names below contain no bare `/`, `\\`, or literal `..`, so they
-      // passed the looser prior `!includes()` guard — but neither can name a
-      // real on-disk asset. The flat-charset anchor is what rejects them, so
-      // this pins the hardening (it would fail under the prior guard).
-      const content = [
-        '![q](/data/brain-imports/file-q.png?sig=abc)',  // query-string tail
-        '![pct](/data/brain-imports/file%2e%2e.png)',    // url-encoded dots (not literal `..`)
-        '![ok](/data/brain-imports/file-ok2.png)',
-      ].join('\n');
-      expect([...extractAssetFileNames(content)]).toEqual(['file-ok2.png']);
-    });
-
-    it('rejects a literal `..` name the charset alone would admit (join → parent dir)', () => {
-      // The flat charset includes `.`, so `..` / `a..b` match it — but `..`
-      // resolves to the parent dir under join(). The explicit `..` reject keeps
-      // the guard a true superset of the prior path-traversal check.
-      const content = [
-        '![dd](/data/brain-imports/..)',
-        '![seg](/data/brain-imports/a..b.png)',
-        '![ok](/data/brain-imports/file-ok3.png)',
-      ].join('\n');
-      expect([...extractAssetFileNames(content)]).toEqual(['file-ok3.png']);
-    });
-
-    it('returns an empty set for non-string / asset-free content', () => {
-      expect(extractAssetFileNames(null).size).toBe(0);
-      expect(extractAssetFileNames('plain memory text').size).toBe(0);
-    });
-  });
-
-  describe('deleteMemoryAssets', () => {
-    const writeAsset = async (name) => {
-      await mkdir(ASSETS_DIR, { recursive: true });
-      await writeFile(join(ASSETS_DIR, name), 'x');
-    };
-
-    it('removes the archived transcript and orphaned assets of a deleted import', async () => {
-      await importConversations(parseExport([sampleConversation()])); // writes conv-1.json archive
-      await writeAsset('file-a.png');
-      await writeAsset('file-b.mp3');
-      expect(existsSync(join(TMP, 'imports', 'chatgpt', 'conv-1.json'))).toBe(true);
-
-      await deleteMemoryAssets({
-        id: 'mem-1',
-        source: 'chatgpt-import',
-        sourceRef: 'conv-1.json',
-        content: '![a](/data/brain-imports/file-a.png)\n[🔊](/data/brain-imports/file-b.mp3)',
-      }, []);
-
-      expect(existsSync(join(TMP, 'imports', 'chatgpt', 'conv-1.json'))).toBe(false);
-      expect(existsSync(join(ASSETS_DIR, 'file-a.png'))).toBe(false);
-      expect(existsSync(join(ASSETS_DIR, 'file-b.mp3'))).toBe(false);
-    });
-
-    it('keeps the images of a conversation whose story is in the Writers Room', async () => {
-      await writeAsset('file-a.png');
-      const memory = { id: 'mem-1', source: 'chatgpt-import', sourceRef: 'gone.json', content: '![a](/data/brain-imports/file-a.png)' };
-      await deleteMemoryAssets(memory, [], { keepAssets: true });
-      expect(existsSync(join(ASSETS_DIR, 'file-a.png'))).toBe(true);
-    });
-
-    it('keeps an asset that a surviving import memory still references', async () => {
-      await writeAsset('file-shared.png');
-      await writeAsset('file-solo.png');
-
-      await deleteMemoryAssets({
-        id: 'mem-1',
-        source: 'chatgpt-import',
-        sourceRef: 'gone.json',
-        content: '![s](/data/brain-imports/file-shared.png)\n![x](/data/brain-imports/file-solo.png)',
-      }, [{ id: 'mem-2', sourceRef: 'other.json', content: '![still](/data/brain-imports/file-shared.png)' }]);
-
-      // Shared asset survives (another memory uses it); solo asset is removed.
-      expect(existsSync(join(ASSETS_DIR, 'file-shared.png'))).toBe(true);
-      expect(existsSync(join(ASSETS_DIR, 'file-solo.png'))).toBe(false);
-    });
-
-    it('keeps an asset a survivor references only in its full archive transcript (beyond truncated content)', async () => {
-      await writeAsset('file-tail.png');
-      // Write a survivor's archive whose TRANSCRIPT references the asset, while
-      // the survivor's stored `content` (passed below) does NOT — simulating a
-      // link that fell past the memory's truncation point.
-      await importConversations(parseExport([sampleConversation({
-        id: 'survivor-conv',
-        mapping: {
-          n1: { id: 'n1', parent: null, message: { id: 'm-a', author: { role: 'user' }, content: { parts: ['![tail](/data/brain-imports/file-tail.png)'] }, create_time: 1700000000 } },
-        },
-        current_node: 'n1',
-      })]));
-
-      await deleteMemoryAssets({
-        id: 'mem-del',
-        source: 'chatgpt-import',
-        sourceRef: 'gone.json',
-        content: '![t](/data/brain-imports/file-tail.png)',
-      }, [{ id: 'mem-survivor', source: 'chatgpt-import', sourceRef: 'survivor-conv.json', content: 'no asset link here' }]);
-
-      // The survivor's archive still links the asset, so it must NOT be unlinked.
-      expect(existsSync(join(ASSETS_DIR, 'file-tail.png'))).toBe(true);
-    });
-
-    it('keeps the archived transcript when a surviving memory shares its sourceRef (same export imported twice)', async () => {
-      await importConversations(parseExport([sampleConversation()])); // writes conv-1.json archive
-      expect(existsSync(join(TMP, 'imports', 'chatgpt', 'conv-1.json'))).toBe(true);
-
-      await deleteMemoryAssets({
-        id: 'mem-1',
-        source: 'chatgpt-import',
-        sourceRef: 'conv-1.json',
-        content: '',
-      }, [{ id: 'mem-2', source: 'chatgpt-import', sourceRef: 'conv-1.json', content: '' }]);
-
-      // A duplicate import points at the same archive — it must survive so the
-      // surviving memory's "View full conversation" still resolves.
-      expect(existsSync(join(TMP, 'imports', 'chatgpt', 'conv-1.json'))).toBe(true);
-    });
-
-    it('is a no-op for non-import memories', async () => {
-      await writeAsset('file-keep.png');
-      await deleteMemoryAssets({
-        id: 'mem-1',
-        source: undefined,
-        content: '![x](/data/brain-imports/file-keep.png)',
-      }, []);
-      expect(existsSync(join(ASSETS_DIR, 'file-keep.png'))).toBe(true);
-    });
-
-    it('tolerates already-missing files without throwing', async () => {
-      await expect(deleteMemoryAssets({
-        id: 'mem-1',
-        source: 'chatgpt-import',
-        sourceRef: 'never-written.json',
-        content: '![x](/data/brain-imports/never-written.png)',
-      }, [])).resolves.toBeUndefined();
     });
   });
 });

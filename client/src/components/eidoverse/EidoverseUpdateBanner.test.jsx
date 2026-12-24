@@ -259,7 +259,8 @@ describe('Eidoverse out-of-date advisory', () => {
     const onUpdated = vi.fn();
     renderBanner({ onUpdated });
 
-    expect(await screen.findByRole('status', { name: 'App operation status' })).toHaveTextContent('Pulling Eidoverse Worlds...');
+    expect(await screen.findByRole('status', { name: 'App operation status' })).toBeInTheDocument();
+    expect(screen.getAllByText('Pulling Eidoverse Worlds...').some((node) => node.getAttribute('role') === 'status')).toBe(true);
     expect(screen.queryByRole('button', { name: /Update Eidoverse/ })).toBeNull();
 
     await act(async () => { useAppOperation.mock.calls.at(-1)[0].onComplete(); });

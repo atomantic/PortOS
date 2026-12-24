@@ -404,7 +404,7 @@ describe('AutonomousRunPanel stage output', () => {
     await act(async () => {
       listeners.get('music-video:autonomous')({ projectId: 'mv-1', run: running('exporting'), project: { id: 'mv-1', autonomousRun: running('exporting') } });
     });
-    expect(screen.getByRole('status').textContent).toContain('Exporting the M4A');
+    expect(screen.getByRole('status').textContent).toContain('Exporting the WAV');
   });
 });
 
@@ -732,5 +732,19 @@ describe('orchestrated mode', () => {
     expect(screen.getByText('Earlier decisions (1)')).toBeTruthy();
     // The orchestrator approves planning, so the run offers no grant chips.
     expect(screen.queryByLabelText('Art', { selector: '#mv-run-auto-approve-art' })).toBeNull();
+  });
+});
+
+describe('a run waiting out a maintenance hold', () => {
+  const waiting = (over) => ({ autonomousRun: baseRun({ stages: stages({ style: { status: 'running', step: 'maintenance' } }), ...over }) });
+  const panel = (project) => <MemoryRouter><AutonomousRunPanel project={{ id: 'mv-1', ...project }} auto={{ busy: false }} /></MemoryRouter>;
+
+  it('says that it waits, and no longer once stopped or interrupted', () => {
+    const { rerender } = render(panel(waiting()));
+    expect(screen.getByText(/Waiting for maintenance to end/)).toBeTruthy();
+    rerender(panel(waiting({ status: 'stopped' })));
+    expect(screen.queryByText(/Waiting for maintenance to end/)).toBeNull();
+    rerender(panel(waiting({ interrupted: true })));
+    expect(screen.queryByText(/Waiting for maintenance to end/)).toBeNull();
   });
 });

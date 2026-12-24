@@ -14,6 +14,7 @@ import Drawer from '../Drawer';
 import InlineConfirmRow from '../ui/InlineConfirmRow';
 import DraftNumber from '../ui/DraftNumber';
 import toast from '../ui/Toast';
+import SentPromptPanel from './SentPromptPanel';
 import VideoMaskPainter from './VideoMaskPainter';
 
 const PLAN_DEBOUNCE_MS = 250;
@@ -293,6 +294,12 @@ export default function VideoEraseDrawer({
               onChange={(e) => setPrompt(e.target.value)}
               className="w-full px-2.5 py-1.5 text-xs bg-port-bg border border-port-border rounded text-white"
             />
+            {method === 'fal-void' && !prompt.trim() && plan?.emptyPrompt && (
+              <div className="mt-1.5 text-[11px]">
+                <p className="mb-1 text-port-text-muted">If empty, PortOS sends:</p>
+                <SentPromptPanel sentPrompt={plan.emptyPrompt.sentPrompt} additions={plan.emptyPrompt.promptAdditions} initiallyExpanded />
+              </div>
+            )}
           </div>
         </div>
 

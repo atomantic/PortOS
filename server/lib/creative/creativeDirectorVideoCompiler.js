@@ -15,24 +15,20 @@ import { GROK_VIDEO_DURATIONS } from '../grokVideoClip.js';
 import { REACTOR_MIN_CLIP_SECONDS, REACTOR_MAX_CLIP_SECONDS, REACTOR_MAX_PROMPT_LENGTH, REACTOR_ASPECTS } from '../reactorVideoClip.js';
 import { GEMINI_WEB_ASPECTS } from '../geminiWebVideo.js';
 import { GENERATION_MODE_LABELS, VIDEO_BACKENDS_WITHOUT_NEGATIVE_PROMPT } from '../generationModes.js';
-import { hostedVideoClipOptions } from '../hostedVideoClipOptions.js';
-import { FAL_DEFAULT_IMAGE_VIDEO_MODEL, FAL_DEFAULT_TEXT_VIDEO_MODEL } from '../falVideoModels.js';
-import { RUNWAY_DEFAULT_IMAGE_VIDEO_MODEL } from '../runwayVideoModels.js';
-import { HIGGSFIELD_DEFAULT_VIDEO_MODEL } from '../higgsfieldVideoModels.js';
-import { GOOGLE_DEFAULT_VIDEO_MODEL } from '../googleVideoModels.js';
-import { VIVIX_DEFAULT_VIDEO_MODEL } from '../video/vivixVideoModels.js';
-import { normalizeRenderPinValue } from '../renderTargets.js';
+import { hostedClipLengths, videoShotClipOptions } from '../hostedVideoClipOptions.js';
+import { GENERATION_KEY_DEFS, HOSTED_CHOSEN_SECONDS_MAX } from './creativeCommissionSpec.js';
 
-export function videoShotClipOptions(pin, hasImage = false) {
-  const { mode, modelId } = pin ?? {};
-  const defaults = {
-    fal: hasImage ? FAL_DEFAULT_IMAGE_VIDEO_MODEL : FAL_DEFAULT_TEXT_VIDEO_MODEL,
-    runway: RUNWAY_DEFAULT_IMAGE_VIDEO_MODEL,
-    higgsfield: HIGGSFIELD_DEFAULT_VIDEO_MODEL,
-    google: GOOGLE_DEFAULT_VIDEO_MODEL,
-    vivix: VIVIX_DEFAULT_VIDEO_MODEL,
-  };
-  return hostedVideoClipOptions(mode, normalizeRenderPinValue(modelId) || defaults[mode]);
+/** The lengths of one hosted clip the Creative Director may choose from, shortest first. Empty when the catalog names none. */
+export const hostedLengthChoices = (pin, hasImage = false) => hostedClipLengths(pin, hasImage)
+  .filter((seconds) => seconds <= HOSTED_CHOSEN_SECONDS_MAX);
+
+/** Whether a commission's length is set to "Creative Director chooses", so each plan step says its own. */
+export const directorChoosesLength = (project) => project?.directive?.constraints?.generation?.durationMode === 'auto';
+
+/** The length a plan step asked for, within what a commission may be, or the project's own when it named none. */
+export function chosenLengthSeconds(project, wanted) {
+  const { min, max } = GENERATION_KEY_DEFS.targetDurationSeconds;
+  return Number(wanted) > 0 ? Math.min(max, Math.max(min, Number(wanted))) : project.targetDurationSeconds;
 }
 
 export function validateVideoShot(project, scene, isFirst, {

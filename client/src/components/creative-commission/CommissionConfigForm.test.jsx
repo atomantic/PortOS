@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { fireEvent, render as rtlRender, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from '../../lib/router/index.js';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import toast from '../ui/Toast';
 import CommissionConfigForm from './CommissionConfigForm.jsx';
 import { dailySketchSetForm, patchFormState, toForm, toPayload, validateForm } from './commissionForm.js';
 
@@ -9,6 +10,13 @@ const api = vi.hoisted(() => ({
   listMusicEngines: vi.fn(), getProviders: vi.fn(), getSketchWriter: vi.fn(), getSettings: vi.fn(),
   listImageModels: vi.fn(), listVideoModels: vi.fn(),
   listUniverseNames: vi.fn(), listUniverseStyles: vi.fn(), listMoodBoardNames: vi.fn(),
+  getCatalogIngredientCards: vi.fn(), listCatalogIngredients: vi.fn(),
+}));
+vi.mock('../ui/Toast');
+vi.mock('../../services/apiCatalog.js', () => ({
+  getCatalogIngredientCards: api.getCatalogIngredientCards,
+  listCatalogIngredients: api.listCatalogIngredients,
+  listCatalogIngredientsForRef: vi.fn(async () => []),
 }));
 vi.mock('../../services/apiMusic.js', () => ({ listMusicEngines: api.listMusicEngines }));
 vi.mock('../../services/apiCreativeCommission.js', () => ({ getSketchWriter: api.getSketchWriter }));
@@ -198,8 +206,54 @@ describe('CommissionConfigForm video duration controls', () => {
     });
     expect(screen.getByLabelText('Video length')).toHaveValue('auto');
     expect(screen.queryByLabelText('Duration (sec)')).not.toBeInTheDocument();
+    expect(screen.getByText(/at most 10 seconds on a cloud backend/)).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText('Video length'), { target: { value: 'manual' } });
     expect(screen.getByLabelText('Duration (sec)')).toHaveValue(10);
+  });
+
+  describe('with a chosen local model', () => {
+    const onSave = vi.fn();
+    function StoredHarness({ generation }) {
+      const [form, setForm] = useState(toForm({
+        brief: { intent: 'a drifting city' },
+        generation: { durationMode: 'manual', targetDurationSeconds: 60, quality: 'high', videoMode: 'local', ...generation },
+      }));
+      return <CommissionConfigForm form={form} patchForm={(path, value) => setForm((prev) => patchFormState(prev, path, value))} saving={false} onSave={onSave} />;
+    }
+    beforeEach(() => {
+      vi.clearAllMocks();
+      api.listVideoModels.mockResolvedValue([
+        { id: 'example-listed', name: 'Example Listed', frameOptions: [107, 243, 362], fpsOptions: [24] },
+        { id: 'example-open', name: 'Example Open' },
+      ]);
+    });
+
+    it('opens a longer stored length, refuses it at the save and saves the lowered one', async () => {
+      render(<StoredHarness generation={{ videoModelId: 'example-listed' }} />);
+      expect(await screen.findByText('Example Listed makes at most 15 seconds.')).toBeInTheDocument();
+      const field = screen.getByLabelText('Duration (sec)');
+      expect(field).toHaveValue(60);
+      expect(field).toHaveAttribute('max', '15');
+      expect(field).toBeInvalid();
+      fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+      expect(onSave).not.toHaveBeenCalled();
+      expect(toast.error).toHaveBeenCalledWith('Example Listed makes at most 15 seconds. Enter a shorter duration or choose another model.');
+      fireEvent.change(field, { target: { value: '15' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+      expect(onSave).toHaveBeenCalledOnce();
+    });
+
+    it.each([
+      ['a model without a frame list', { videoModelId: 'example-open' }],
+      ['the default model', { videoModelId: null }],
+      ['a hosted backend', { videoMode: 'grok', videoModelId: null }],
+    ])('keeps the wide range for %s', async (_what, generation) => {
+      render(<StoredHarness generation={generation} />);
+      await waitFor(() => expect(api.listVideoModels).toHaveBeenCalled());
+      expect(screen.getByLabelText('Duration (sec)')).toHaveAttribute('max', '600');
+      fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+      expect(onSave).toHaveBeenCalledOnce();
+    });
   });
 });
 
@@ -276,5 +330,33 @@ describe('CommissionConfigForm sketch set', () => {
 
     fireEvent.change(screen.getByLabelText('Texts'), { target: { value: '4' } });
     expect(validateForm(latest)).toBe('Choose 1 to 8 sketches in total');
+  });
+});
+
+describe('CommissionConfigForm catalog entries', () => {
+  it('names stored entries, marks a deleted one, and adds and removes up to the limit', async () => {
+    const stored = ['ing-1', 'ing-2', 'ing-3', 'ing-4', 'ing-5', 'ing-6', 'gone'];
+    api.getCatalogIngredientCards.mockResolvedValue(stored.slice(0, 6).map((id) => ({ id, name: `Entry ${id}`, payload: {} })));
+    api.listCatalogIngredients.mockResolvedValue({ items: [{ id: 'new-1', name: 'Lighthouse', type: 'place', payload: {} }, { id: 'new-2', name: 'Keeper', type: 'character', payload: {} }] });
+    let saved;
+    function SeedHarness() {
+      const [form, setForm] = useState(toForm({ brief: { intent: 'x', seedRefs: stored } }));
+      saved = toPayload(form).brief.seedRefs;
+      return <CommissionConfigForm form={form} patchForm={(path, value) => setForm((prev) => patchFormState(prev, path, value))} saving={false} onSave={() => {}} />;
+    }
+    render(<SeedHarness />);
+    expect(await screen.findByText('Entry ing-1')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Remove Missing entry (gone)' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Add entries' }));
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'Select Keeper' }));
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Select Lighthouse' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Add Selected' }));
+    expect(saved.slice(0, 6)).toEqual(stored.slice(0, 6));
+    expect(saved.slice(6).sort()).toEqual(['new-1', 'new-2']);
+    expect(saved).toHaveLength(8);
+    expect(screen.getByRole('button', { name: 'Add entries' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Remove Keeper' }));
+    expect(saved).not.toContain('new-2');
+    expect(screen.getByRole('button', { name: 'Add entries' })).toBeEnabled();
   });
 });

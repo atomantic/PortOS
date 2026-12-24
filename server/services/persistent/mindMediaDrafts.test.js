@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { evaluateMindMediaDraft, assertMindMediaDispatch, queueMindMediaDraft } from './mindMediaDrafts.js';
+import { assertCreativePlayRender, evaluateMindMediaDraft, assertMindMediaDispatch, queueMindMediaDraft } from './mindMediaDrafts.js';
 import { describeMindMediaBackends, mergeMindMediaPolicy } from '../../lib/persistent/mindMediaPolicy.js';
 
 const deps = vi.hoisted(() => ({ config: vi.fn(), image: vi.fn(), video: vi.fn(), propose: vi.fn() }));
@@ -73,6 +73,44 @@ describe('Mind media draft admission', () => {
       configure(policy);
       await expect(queueMindMediaDraft(params)).rejects.toMatchObject({ code: 'MIND_MEDIA_HELD' });
     }
+    expect(deps.propose).not.toHaveBeenCalled();
+  });
+
+  it('renders a creative-play sketch on this machine only, while its own switch and the local rule allow it', async () => {
+    const creativeSketch = { sketchId: 'sketch-1' };
+    const settings = (enabled, mediaPolicy) => deps.config.mockResolvedValue({ persistentMindWakeSignals: { mediaPolicy, signals: { 'creative-play': { enabled } } } });
+    const draft = { kind: 'image', prompt: 'A kiln at dawn', standalone: true };
+    const held = { code: 'MIND_MEDIA_HELD' };
+    deps.image.mockResolvedValue({ body: { jobId: 'image-job' } });
+    deps.video.mockResolvedValue({ jobId: 'clip-job' });
+
+    // The switch for other standalone drafts stays off, and stays closed to them.
+    settings(true);
+    await expect(queueMindMediaDraft({ ...draft, creativeSketch })).resolves.toMatchObject({ mediaJobId: 'image-job', backend: 'local' });
+    expect(deps.image).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ mode: 'local' }), {}, { mindResearch: true, mindMediaOrigin: { standalone: true }, creativeSketch });
+    await expect(queueMindMediaDraft({ ...draft, kind: 'video', creativeSketch })).resolves.toMatchObject({ mediaJobId: 'clip-job' });
+    expect(deps.video).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ backend: 'local', creativeSketch }), {}, { mindResearch: true, mindMediaOrigin: { standalone: true } });
+    await expect(queueMindMediaDraft(draft)).rejects.toMatchObject(held);
+
+    // A hosted provider the user allowed for other drafts is still closed to play.
+    settings(true, { standalone: true, image: { fal: 'allow' }, video: { fal: 'allow' } });
+    for (const kind of ['image', 'video']) {
+      await expect(queueMindMediaDraft({ ...draft, kind, backend: 'fal', creativeSketch })).rejects.toMatchObject(held);
+      await expect(assertMindMediaDispatch({ kind }, { mode: 'fal', mindResearch: true, mindMediaOrigin: { standalone: true }, creativeSketch })).rejects.toMatchObject(held);
+    }
+
+    // Off again before the render starts, or the local rule off: nothing renders, and nothing is proposed instead.
+    const job = [{ kind: 'image' }, { mode: 'local', mindResearch: true, mindMediaOrigin: { standalone: true }, creativeSketch }];
+    settings(true);
+    await expect(assertMindMediaDispatch(...job)).resolves.toBeUndefined();
+    await expect(assertCreativePlayRender('image')).resolves.toBeUndefined();
+    for (const off of [() => settings(false), () => settings(true, { image: { local: 'off' } }), () => settings(true, { image: { local: 'review' } })]) {
+      off();
+      await expect(assertMindMediaDispatch(...job)).rejects.toMatchObject(held);
+      await expect(assertCreativePlayRender('image')).rejects.toMatchObject(held);
+      await expect(queueMindMediaDraft({ ...draft, creativeSketch })).rejects.toMatchObject(held);
+    }
+    expect(deps.image).toHaveBeenCalledOnce();
     expect(deps.propose).not.toHaveBeenCalled();
   });
 

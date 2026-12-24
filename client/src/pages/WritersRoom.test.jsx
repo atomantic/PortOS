@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { Link, MemoryRouter, Route, Routes } from '../lib/router/index.js';
+import { Link, MemoryRouter, Route, Routes, useNavigate } from '../lib/router/index.js';
 
 vi.mock('../components/threads/AddToThreadButton.jsx', () => ({ default: ({ kind, id }) => <button type="button" data-testid="thread-add" data-kind={kind} data-id={id}>Add to thread</button> }));
 vi.mock('../services/apiBrainThreads.js', async (importOriginal) => ({ ...(await importOriginal()), listThreads: vi.fn(async () => ({ threads: [] })) }));
@@ -41,7 +41,7 @@ describe('WritersRoom empty state', () => {
     );
 
     const main = screen.getByRole('region', { name: 'Work editor' });
-    expect(within(main).getByText('Create a work or pick one from the library to start writing.')).toBeInTheDocument();
+    expect(await within(main).findByText('Create a work or pick one from the library to start writing.')).toBeInTheDocument();
     expect(within(main).queryByText(/Write for 10/)).toBeNull();
 
     fireEvent.click(screen.getByRole('button', { name: 'New folder' }));
@@ -150,5 +150,56 @@ describe('WritersRoom open work failures', () => {
     getWritersRoomWork.mockResolvedValueOnce({ id: 'w9', title: 'Harbor draft', drafts: [], activeDraftVersionId: null });
     renderAt('/writers-room/works/w9');
     expect(await screen.findByRole('link', { name: 'Harbor conversation' })).toHaveAttribute('href', '/brain/memory/memories/mem-1');
+  });
+});
+
+describe('WritersRoom library opening', () => {
+  function BackButton() {
+    const navigate = useNavigate();
+    return <button type="button" onClick={() => navigate(-1)}>Go back</button>;
+  }
+  const renderAt = (entries) => render(
+    <MemoryRouter initialEntries={entries} initialIndex={entries.length - 1}>
+      <BackButton />
+      <Routes>
+        <Route path="/elsewhere" element={<div>Elsewhere page</div>} />
+        <Route path="/writers-room" element={<WritersRoom />} />
+        <Route path="/writers-room/works/:workId" element={<WritersRoom />} />
+      </Routes>
+    </MemoryRouter>,
+  );
+
+  it('opens the most recently edited work when the URL names none', async () => {
+    listWritersRoomWorks.mockResolvedValueOnce({ items: [{ id: 'new', title: 'Newest' }, { id: 'old', title: 'Older' }], total: 2, nextCursor: null });
+    getWritersRoomWork.mockResolvedValueOnce({ id: 'new', title: 'Newest' });
+    renderAt(['/writers-room']);
+    expect(await screen.findByText('Editing Newest')).toBeInTheDocument();
+    expect(getWritersRoomWork).toHaveBeenCalledWith('new', expect.anything());
+    expect(screen.queryByText('No work selected')).toBeNull();
+  });
+
+  it('keeps a work named in the URL over the most recently edited one', async () => {
+    listWritersRoomWorks.mockResolvedValueOnce({ items: [{ id: 'new', title: 'Newest' }], total: 1, nextCursor: null });
+    getWritersRoomWork.mockResolvedValueOnce({ id: 'old', title: 'Older' });
+    renderAt(['/writers-room/works/old']);
+    expect(await screen.findByText('Editing Older')).toBeInTheDocument();
+    expect(getWritersRoomWork).not.toHaveBeenCalledWith('new', expect.anything());
+  });
+
+  it('replaces the bare library URL so Back leaves the page instead of looping', async () => {
+    listWritersRoomWorks.mockResolvedValueOnce({ items: [{ id: 'new', title: 'Newest' }], total: 1, nextCursor: null });
+    getWritersRoomWork.mockResolvedValueOnce({ id: 'new', title: 'Newest' });
+    renderAt(['/elsewhere', '/writers-room']);
+    expect(await screen.findByText('Editing Newest')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Go back' }));
+    expect(await screen.findByText('Elsewhere page')).toBeInTheDocument();
+  });
+
+  it('does not treat a failed library load as having no works', async () => {
+    listWritersRoomWorks.mockRejectedValueOnce(new Error('offline'));
+    renderAt(['/writers-room']);
+    expect(await screen.findByText("Couldn't load your works")).toBeInTheDocument();
+    expect(screen.queryByText('No work selected')).toBeNull();
+    expect(getWritersRoomWork).not.toHaveBeenCalled();
   });
 });

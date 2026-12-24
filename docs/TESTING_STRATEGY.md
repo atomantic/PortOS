@@ -35,6 +35,7 @@ Accordingly, PortOS optimizes for:
    - Do **not** block PRs on stylistic/organizational ratchets (such as `flatDirectorySprawl` or class-string UI/a11y conventions) or on ephemeral CI `test temp leak guard` exits in throwaway containers; enforce those on `schedule` or via `npm run audit:health`.
 5. **No re-escalation of ordinary feature PRs or client-only edits to full-repo CI.**
    - Colocated test files do not count toward `MAX_CHANGED_CODE_FILES`, and no application source runs every test, however many files import it. That includes `client/src/App.jsx`, `server/index.js` and `server/lib/schemaVersions.js`.
+   - A file known only by name (Python under `scripts/` or `server/`, a `.sh`, `.ps1` or `.cmd` script, a `.githooks/` file, `.env.example`) runs the tests that name it, and the full suite only when none does. Gate-tooling suites do not count, because they name paths as planner fixtures. `docker/` and `scripts/ci-*.sh` are not covered by this rule.
    - A manifest, build, lint or test configuration change runs only its own workspace's suite when the whole pull request is inside that workspace. An edit in `server/lib/` still runs both suites, because the client imports those files.
    - Weekly Dependabot npm updates are grouped per workspace in `.github/dependabot.yml` to avoid repeated back-to-back lockfile cache and test-memo invalidations.
 6. **Retire low-value / brittle tests rather than preserving test count.**
@@ -45,7 +46,7 @@ Accordingly, PortOS optimizes for:
 8. **No tests that only reach a changed source on ordinary PRs.**
    - Replayed on 130 failed pull requests from December 2 to 23, 2026, this rule stops 6.1 pull requests a day; running every test that reaches a changed source stopped 9.4. Of the 13 real bugs, 7 still fail on the pull request, 3 need the complete matrix either way, and 3 now fail on `main`. None of those 3 could lose data.
    - The cost: a pull request that one of these tests stopped was green again in 9 minutes (median), and a red `main` takes about 30.
-   - `main` runs them minutes after the merge, and no release ships without the complete matrix. Local `npm run pregate` still runs the sibling tests and the tests within two imports before each push.
+   - `main` runs them minutes after the merge, and no release ships without the complete matrix. `npm run pregate -- --tests` runs the sibling tests and the tests within two imports on request.
    - The exceptions are in `scripts/lib/ciPlanRiskRules.js`. `DELETION_RE` searches each changed server source for code that deletes files, rows or git work. It is a heuristic: it misses a deletion behind a helper with another name, so widen it when `main` shows one. `IRREVERSIBLE_RULES` lists the rest: git worktrees, which can hold unmerged work; migrations, seeds and database schema; backup, restore and the shared file writers; the updater; sign-in, host control, secrets and the screening of public content; sync with other installs; and posts, messages, approvals and spending in the owner's name. Add a path only when a bug there leaves damage that a later commit cannot repair, not because its tests failed on `main`.
 
 ## How a Test Earns Its Place

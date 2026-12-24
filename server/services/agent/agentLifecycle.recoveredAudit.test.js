@@ -49,7 +49,7 @@ vi.mock('./agentWorktreeCleanup.js', () => ({
     return [];
   }),
   resolveTaskResumePatch: vi.fn(async () => ({})),
-  releaseRetryHold: vi.fn(async () => ({})), spawnMergeRecoveryTask: vi.fn(),
+  releaseRetryHold: vi.fn(async () => ({})),
 }));
 vi.mock('../../lib/db.js', () => ({ ensureSchema: vi.fn(), query: vi.fn(async (_sql, values) => {
   fixture.trace.push('quality');
@@ -78,10 +78,10 @@ vi.mock('./agentProcessProbe.js', async importOriginal => ({
 vi.mock('./agentManagement.js', () => ({ handleOrphanedTask: vi.fn() }));
 // handleAgentCompletion launches retirement from its finally block without
 // returning it; keep the real work but own the promise so teardown can drain it.
-vi.mock('./agentRepoStateVerification.js', async importOriginal => {
+vi.mock('./agentReleasedCompletion.js', async importOriginal => {
   const actual = await importOriginal();
-  return { ...actual, resumeAgentCompletionRetirement: vi.fn(agentId => {
-    const run = actual.resumeAgentCompletionRetirement(agentId);
+  return { ...actual, finishReleasedCompletion: vi.fn(agentId => {
+    const run = actual.finishReleasedCompletion(agentId);
     fixture.retirements.push(run);
     return run;
   }) };

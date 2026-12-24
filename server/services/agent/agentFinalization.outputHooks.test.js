@@ -664,7 +664,7 @@ describe('recovery output-hook dispatch (#3182)', () => {
         expectedMetadata: { claimedBy: task.metadata.claimedBy, claimedAt: task.metadata.claimedAt,
           lastSpawnedAt: task.metadata.lastSpawnedAt, totalSpawnCount: task.metadata.totalSpawnCount },
       });
-      expect(completeAgent).toHaveBeenCalledWith(persistedAgent.id, expect.objectContaining({ success: false, deliveryRecoveryOwned: true }));
+      expect(completeAgent).toHaveBeenCalledWith(persistedAgent.id, expect.objectContaining({ success: false }));
       expect(resolveFailedTaskUpdate).not.toHaveBeenCalled();
       expect(addTask).not.toHaveBeenCalled();
     } finally { forge.mockRestore(); gitRead.mockRestore(); }
@@ -851,33 +851,6 @@ describe('recovery output-hook dispatch (#3182)', () => {
     } finally { isProgrammaticIoTaskType.mockReturnValue(true); }
   });
 
-  it('records successful execution with a timestamp fence while cleanup remains pending', async () => {
-    const { recordTaskTypeFailure, recordTaskTypeSuccess } = await import('../taskSchedule.js');
-    const taskOutcome = { status: 'incomplete', reason: 'Only checkout retirement remains.', recovery: { mode: 'cleanup' } };
-    isProgrammaticIoTaskType.mockReturnValue(false);
-    persistedAgent.metadata = { isWorktree: true };
-    const completedAt = '2026-10-28T10:00:00.000Z';
-    completeAgent.mockResolvedValueOnce({ completedAt, result: { cleanupPending: true, taskOutcome } });
-    try {
-      await finalizeAgent({ agentId: 'agent-example', task: TASK, success: true, exitCode: 0,
-        finalSummary: JSON.stringify({ summary: 'Cleanup retained.', taskOutcome }) });
-      expect(recordTaskTypeFailure).not.toHaveBeenCalled();
-      expect(recordTaskTypeSuccess).toHaveBeenCalledWith('example-output-hook', 'app-example', { notAfter: completedAt });
-    } finally { isProgrammaticIoTaskType.mockReturnValue(true); }
-  });
-
-  it('keeps a replayed finalize of its own cleanup handoff pending and recovery-owned', async () => {
-    isProgrammaticIoTaskType.mockReturnValue(false);
-    persistedAgent.metadata = { isWorktree: true };
-    const task = { ...TASK, status: 'in_progress', metadata: { ...TASK.metadata,
-      deliveryRecovery: 'cleanup', deliveryRecoveryAgentId: 'agent-example' } };
-    try {
-      await finalizeAgent({ agentId: 'agent-example', task, success: true, exitCode: 0, outputBuffer: '' });
-      expect(completeAgent).toHaveBeenLastCalledWith('agent-example', expect.objectContaining({
-        deliveryRecoveryOwned: true, cleanupPending: true }));
-    } finally { isProgrammaticIoTaskType.mockReturnValue(true); }
-  });
-
   it('fails a cleanly exited run the provider refused and records the interruption', async () => {
     isProgrammaticIoTaskType.mockReturnValue(false);
     try {
@@ -890,26 +863,29 @@ describe('recovery output-hook dispatch (#3182)', () => {
     } finally { isProgrammaticIoTaskType.mockReturnValue(true); }
   });
 
-  it.each(['saved', 'pinned-claim'])('retains a %s cleanup handoff when its run is recovered after a crash', async mode => {
+  // The provider process died after the run reported delivered work with only its
+  // checkout left. Its successful exit settles the task; a failed exit does not
+  // earn the claim, so the work is retried.
+  it.each([[true, 0], [false, 1]])('settles a recovered run that reported only cleanup left (exited cleanly=%s)', async (success, exitCode) => {
     const { mkdtemp, writeFile, rm } = await import('node:fs/promises');
     const { tmpdir } = await import('node:os');
     const workspacePath = await mkdtemp(join(tmpdir(), 'cleanup-restart-'));
     isProgrammaticIoTaskType.mockReturnValue(false);
-    const taskOutcome = { status: 'incomplete', reason: 'Only preservation remains.', recovery: { mode: 'cleanup' } };
-    const task = { ...TASK, status: 'in_progress', description: 'Preserve the delivered checkout.', priority: 'MEDIUM', metadata: { ...TASK.metadata, ...(mode === 'saved'
-      ? { deliveryRecovery: 'cleanup', deliveryRecoveryAgentId: 'agent-example' } : {}) } };
-    persistedAgent.metadata = { workspacePath, ...(mode === 'saved' ? { isWorktree: true }
-      : { isWorktree: false, claimPicksOwnBranch: false, claimBranch: 'claim/issue-42', claimBranches: ['claim/issue-42'] }) };
+    const taskOutcome = { status: 'incomplete', reason: 'Only the checkout remains.', recovery: { mode: 'cleanup' } };
+    const task = { ...TASK, status: 'in_progress', description: 'Deliver the change.', priority: 'MEDIUM' };
+    persistedAgent.metadata = { workspacePath, isWorktree: false, claimPicksOwnBranch: false,
+      claimBranch: 'claim/issue-42', claimBranches: ['claim/issue-42'] };
     try {
       await writeFile(join(workspacePath, '.agent-done-agent-example'), JSON.stringify({ taskOutcome }));
-      await retireDeadAgent({ agent: persistedAgent, task, success: mode === 'pinned-claim', exitCode: mode === 'pinned-claim' ? 0 : 1, duration: 1000 });
-      expect(updateTask).toHaveBeenLastCalledWith(TASK.id, expect.objectContaining({ status: 'in_progress',
-        metadata: expect.objectContaining({ deliveryRecovery: 'cleanup', deliveryRecoveryAgentId: 'agent-example' }) }), TASK.taskType, {
-        expectedStatus: 'in_progress',
-        expectedTask: { description: task.description, priority: task.priority, metadata: task.metadata },
-        recoveryOwner: { id: 'agent-example', startedAt: '2026-09-10T00:00:00Z' },
-      });
-      expect(completeAgent).toHaveBeenLastCalledWith('agent-example', expect.objectContaining({ success: false, cleanupPending: true }));
+      expect(await retireDeadAgent({ agent: persistedAgent, task, success, exitCode, duration: 1000 })).toMatchObject({ success, deliveryHeld: !success });
+      expect(completeAgent).toHaveBeenLastCalledWith('agent-example', expect.objectContaining({ success,
+        taskOutcome: { status: success ? 'completed' : 'incomplete', reason: taskOutcome.reason } }));
+      if (success) expect(updateTask).not.toHaveBeenCalled();
+      else {
+        expect(updateTask).toHaveBeenCalledWith(TASK.id, expect.objectContaining({ status: 'in_progress',
+          metadata: expect.objectContaining({ retryPendingCleanup: 'agent-example' }) }), TASK.taskType, expect.anything());
+        expect(updateTask).toHaveBeenLastCalledWith(TASK.id, expect.objectContaining({ status: 'pending' }), TASK.taskType, expect.anything());
+      }
     } finally {
       isProgrammaticIoTaskType.mockReturnValue(true);
       await rm(workspacePath, { recursive: true, force: true });

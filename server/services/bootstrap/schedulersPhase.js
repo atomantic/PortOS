@@ -34,6 +34,7 @@ import { startScreenshotsGc } from '../screenshotsGc.js';
 import { startContinuityReportFrameGc } from '../continuityAudit/reportFrameGc.js';
 import { initBridge as initBrainMemoryBridge } from '../brain/brainMemoryBridge.js';
 import { initBrainAskErasure } from '../brain/brainAskSources.js';
+import { initConversationErasure } from '../brain/conversationErasure.js';
 import { initDrillCache } from '../meatspace/meatspacePostDrillCache.js';
 import { registerPostReminderSchedule } from '../meatspace/meatspacePostReminder.js';
 import { registerAutobiographyReminderSchedule } from '../autobiographyReminder.js';
@@ -65,6 +66,8 @@ export function startBackgroundSchedulers({ io, armHostedSessions }) {
   initBrainMemoryBridge();
   // Deleting a Brain record also blanks its copies in saved Ask conversations.
   initBrainAskErasure();
+  // Deleting an imported conversation on another machine also removes its text and images here.
+  void initConversationErasure();
   // Load any on-disk POST drill cache into memory. Does NOT trigger LLM calls —
   // cache fill only happens on explicit user request (see meatspacePostRoutes.js).
   initDrillCache().catch(err => logBootstrapFailure('❌ POST drill cache init failed', err));
