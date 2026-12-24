@@ -731,7 +731,7 @@ async function generateManagedAppImprovementTask(app, state, { ignoreTaskId = nu
   // stealing the request means inheriting its card, because the on-demand drain
   // will never see that request again. See `finishPreflightDispatch`.
   let stolenCardId = null;
-  // A stolen request's run parameters (a quota-burn or maintenance step's
+  // A stolen request's run parameters (a maintenance step's
   // `params`), forwarded exactly as the on-demand drain forwards them.
   let stolenRunOverrides = null;
   let stolenRequest = null;

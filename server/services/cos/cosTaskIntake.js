@@ -6,7 +6,7 @@
  * carry; this module says which reach `metadata`, and how. `cosTaskIntake.test.js` fails
  * when a schema field is added without a mapping here or an explicit non-metadata verdict.
  *
- * Internal producers (autopilot gaps, investigations, quota burn, Brain repo-intake)
+ * Internal producers (autopilot gaps, investigations, scheduled steps, Brain repo-intake)
  * pass fields the HTTP schema never sees; they are mapped here too so every non-raw
  * producer converges on one persist contract. The read-side twin is
  * `sanitizeTaskMetadata` (`lib/cos/cosValidation.js`).
@@ -127,12 +127,11 @@ export function buildTaskMetadata(taskData, taskType, { now = Date.now() } = {})
   if (Number.isSafeInteger(swarmCount) && swarmCount >= SWARM_COUNT_MIN && swarmCount <= SWARM_COUNT_MAX) {
     metadata.swarmCount = swarmCount;
   }
-  // Quota-burn provenance: which family's window this task spends, which window refuses
-  // first, which burn step and on-demand request asked. The built-in lane stamps these via
-  // `lib/scheduledStepOrigin.js` through the RAW path in `cosTaskStore.js#addTask`; a
-  // custom-job burn arrives here. Both spread the SAME block so the lanes cannot carry
-  // different provenance (mapping keys one at a time let `quotaBurnStepId` reach disk but
-  // not the agent). `scheduledStepOrigin.js` owns the why of each field.
+  // Step provenance: which provider family, step, on-demand request and maintenance run
+  // asked. The built-in lane stamps these via `lib/scheduledStepOrigin.js` through the RAW
+  // path in `cosTaskStore.js#addTask`; a custom-job step arrives here. Both
+  // spread the SAME block so the lanes cannot carry different provenance (mapping keys one
+  // at a time let `quotaBurnStepId` reach disk but not the agent). `scheduledStepOrigin.js` owns the why of each field.
   Object.assign(metadata, stepTaskMetadata(stepProvenance(taskData)));
   if (planOnly) {
     // Plan-and-file is a single bounded CoS action; the bundled plan-task command is

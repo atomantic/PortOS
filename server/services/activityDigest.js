@@ -417,8 +417,12 @@ async function draftDigest(draft, { recordRun }) {
     if (draft.erased) {
       digest = await readDigest(date);
       narrative = null;
+    } else if (!digest.eventCount) {
+      // No local events does not mean the day is empty: journal entries sync
+      // between machines, the Timeline does not. Keep the section another
+      // machine wrote. An erase that removed this day's events still clears it.
+      return;
     }
-    // With no events this clears a stale section from a previous draft.
     await writeDigestSection(date, digest, narrative);
   });
   // Its own run may have started after the erase removed the others.

@@ -317,7 +317,7 @@ describe('repository discovery from the CLI', () => {
   });
 
   it.each([
-    ['Quota Burn', 'models-ai'], ['/devtools/quota-burn', 'models-ai'], ['quota-burn', 'models-ai'], ['mood-boards', 'story-studio'],
+    ['Usage', 'models-ai'], ['/devtools/usage', 'models-ai'], ['usage', 'models-ai'], ['mood-boards', 'story-studio'],
   ])('prints the whole area for the page %s', async (query, id) => {
     const result = await run('--area', query);
     expect(result.status, result.stderr).toBe(0);

@@ -7,7 +7,7 @@
 
 import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js';
 import { FINISHED_OUTPUT_ADMISSION_MS } from '../../lib/backupPublicationWait.js';
-import { createFileWorkFence } from '../../lib/fileWriteQueue.js';
+import { createFileWorkFence, createFileWriteQueue } from '../../lib/fileWriteQueue.js';
 import { deleteMemoryAssets } from '../chatgptImport.js';
 import { brainEvents, finishErasure, listErasures } from './brainStorage.js';
 import { hasLinkedRecord } from './threadLinks.js';
@@ -16,8 +16,13 @@ import { hasLinkedRecord } from './threadLinks.js';
 // conversation that is deleted meanwhile. So a removal waits for the imports that run, and new ones for it.
 const importedFiles = createFileWorkFence();
 
+// Imports also run one at a time: each reads the memories it saw before its loop, and both write the same
+// `<assetId>.part` temp files, so a second import that overlapped the first would save its conversations twice
+// and fail its ZIP rename.
+const queueImport = createFileWriteQueue();
+
 /** Runs a ChatGPT import, from the look at the stored files to the last saved memory. */
-export const whileImporting = importedFiles.run;
+export const whileImporting = (work) => importedFiles.run(() => queueImport(work));
 
 async function removeFiles(conversation) {
   // A Writers Room draft opened from this conversation can hold links to its images.

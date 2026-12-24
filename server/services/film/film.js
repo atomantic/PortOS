@@ -5,7 +5,7 @@
  * Reads only; assemble.js does the joining.
  */
 import { join } from 'node:path';
-import { blenderRenderFrame, blenderShotFrameRange, normalizeBlenderRecord } from '../../lib/musicVideo/musicVideoBlender.js';
+import { blenderPlayableRender, blenderRenderFrame, blenderShotFrameRange, normalizeBlenderRecord } from '../../lib/musicVideo/musicVideoBlender.js';
 import {
   blenderCompositedHandlePattern, blenderCompositedHandlesDir, blenderFinalsSignature, blenderFramesDir,
   blenderHandleFramePattern, blenderShotVideo, readBlenderRenders,
@@ -127,7 +127,7 @@ function planSegments(film, { first, last, frame, pickQuality, padEndBlack = fal
       if (!q) {
         segments.push({ shotId: shot.id, source: null, offsetFrames: 0, frames: bodyTo - bodyFrom, direct: false });
       } else {
-        const render = renders[shot.id][q];
+        const render = blenderPlayableRender(renders[shot.id][q]);
         const whole = bodyFrom === range.startFrame && bodyTo === range.endFrame;
         segments.push({
           shotId: shot.id,
@@ -162,7 +162,8 @@ function planSegments(film, { first, last, frame, pickQuality, padEndBlack = fal
 
 /**
  * The segments of a work-in-progress cut at `quality`: every shot in film
- * order, its shot video when it has one and black frames when it does not.
+ * order, its shot video when it has one and black frames when it does not. A
+ * render that did not finish still has its last finished video.
  * `missing` and `stale` name the shots the cut is not final for.
  */
 export function planBlenderCut(film, quality) {
@@ -179,8 +180,8 @@ export function planBlenderCut(film, quality) {
     last,
     frame,
     pickQuality: (shot) => {
-      const render = renders[shot.id]?.[quality];
-      if (!render?.complete) { missing.push(shot.id); return null; }
+      const render = blenderPlayableRender(renders[shot.id]?.[quality]);
+      if (!render) { missing.push(shot.id); return null; }
       if (render.stale) stale.push(shot.id);
       return quality;
     },
@@ -213,11 +214,13 @@ export function planBlenderFinal(film) {
   const problems = film.problems.length ? film.problems : missingHandles;
   if (plan.missing.length || plan.stale.length || problems.length || !film.shots.length) {
     const shadowless = plan.stale.filter((id) => film.renders[id]?.final?.staleReasons?.length === 1 && film.renders[id].final.staleReasons[0] === 'shadows');
-    const changed = plan.stale.filter((id) => !shadowless.includes(id));
+    const unfinished = plan.stale.filter((id) => !film.renders[id]?.final?.complete);
+    const changed = plan.stale.filter((id) => !shadowless.includes(id) && !unfinished.includes(id));
     const list = (ids) => `${ids.slice(0, 8).join(', ')}${ids.length > 8 ? ', ...' : ''}`;
     const parts = [
       plan.missing.length ? `${plan.missing.length} without a final render (${list(plan.missing)})` : null,
       changed.length ? `${changed.length} changed since their final render (${list(changed)})` : null,
+      unfinished.length ? `${unfinished.length} whose last render did not finish (${list(unfinished)})` : null,
       shadowless.length ? `${shadowless.length} dropped shadows (shadow pool overflow), re-render them (${list(shadowless)})` : null,
       ...problems,
     ].filter(Boolean);
@@ -233,9 +236,10 @@ export function planBlenderFinal(film) {
 /**
  * The segments of the song window `[startSec, endSec)` at the final frame
  * size: each shot's best video (a current final, else its preview fitted up,
- * else an out-of-date final), cut to the window, with black where the film has
- * no shot. Throws 409 MUSIC_VIDEO_BLENDER_SHOTS_NOT_READY naming a shot in the
- * window that has no video at all.
+ * else an out-of-date final, else the last finished video of an unfinished
+ * render), cut to the window, with black where the film has no shot. Throws
+ * 409 MUSIC_VIDEO_BLENDER_SHOTS_NOT_READY naming a shot in the window that has
+ * no video at all.
  */
 export function planBlenderWindow(film, { startSec, endSec }) {
   const { settings, renders } = film;
@@ -252,7 +256,8 @@ export function planBlenderWindow(film, { startSec, endSec }) {
     pickQuality: (shot, required) => {
       const final = renders[shot.id]?.final;
       const preview = renders[shot.id]?.preview;
-      const quality = final?.complete && !final.stale ? 'final' : preview?.complete ? 'preview' : final?.complete ? 'final' : null;
+      const quality = final?.complete && !final.stale ? 'final' : preview?.complete ? 'preview' : final?.complete ? 'final'
+        : final?.lastFinished ? 'final' : preview?.lastFinished ? 'preview' : null;
       if (!quality && required) missing.push(shot.id);
       return quality;
     },

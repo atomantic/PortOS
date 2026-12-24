@@ -71,14 +71,6 @@ describe('isHostControlRoute (#16018)', () => {
     }
   });
 
-  it('gates the Quota Burn reads, which can scrape provider TUIs (#24002)', () => {
-    for (const path of ['/api/quota-burn', '/api/quota-burn/catalog']) {
-      expect(READ_ACCESS_BY_MOUNT[readAccessMountFor(path)], path).toBe('operator');
-      expect(isHostControlRoute('GET', path), path).toBe(true);
-      expect(isHostControlRoute('HEAD', `${path.toUpperCase()}/`), path).toBe(true);
-    }
-  });
-
   it('gates the Feature Agents reads and the private per-app agent reads (#24003)', () => {
     for (const path of [
       '/api/feature-agents', '/api/feature-agents/example-agent', '/api/feature-agents/example-agent/runs',

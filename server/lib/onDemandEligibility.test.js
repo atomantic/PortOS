@@ -56,9 +56,4 @@ describe('resolveStepAvailability', () => {
     expect(resolveStepAvailability(step(builtin('pr-reviewer')), {})?.code)
       .toBe(STEP_UNAVAILABLE.MISSING_APP);
   });
-
-  it('leaves an un-migrated legacy step on its migration reason', () => {
-    const legacy = { id: 's1', enabled: true, taskRef: null, unavailable: { code: STEP_UNAVAILABLE.LEGACY_UNMIGRATED, reason: 'waiting' } };
-    expect(resolveStepAvailability(legacy, catalog)).toEqual(legacy.unavailable);
-  });
 });

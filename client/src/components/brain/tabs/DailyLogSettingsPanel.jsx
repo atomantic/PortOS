@@ -70,6 +70,9 @@ export default function DailyLogSettingsPanel({
         Re-sync all entries now
       </button>
       <p className="text-[10px] text-gray-600">
+        In a note, PortOS changes only its own marked part. Your other text stays.
+      </p>
+      <p className="text-[10px] text-gray-600">
         Entries embed into the Chief-of-Staff memory system automatically so agents can search
         across daily logs.
       </p>
