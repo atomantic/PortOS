@@ -48,6 +48,22 @@ import {
 const MIN_REVIEW_COMPLETION = 0.75;
 const APPLIED_NUMERACY_MASTERY = { minSamples: 3, accuracy: 0.8, completion: 0.75 };
 
+// Strict protocol-domain allowlist derived directly from POST_BENCHMARK_PROTOCOL
+// so benchmark domain splits never admit arbitrary keys.
+const BENCHMARK_DOMAIN_SET = new Set(
+  POST_BENCHMARK_PROTOCOL.forms.flatMap((form) => form.tasks.map((task) => task.domain))
+);
+const BENCHMARK_TASK_TYPE_DOMAIN = new Map(
+  POST_BENCHMARK_PROTOCOL.forms.flatMap((form) => form.tasks.map((task) => [task.type, task.domain]))
+);
+
+function benchmarkTaskDomain(task) {
+  if (typeof task?.module === 'string' && BENCHMARK_DOMAIN_SET.has(task.module)) {
+    return task.module;
+  }
+  return BENCHMARK_TASK_TYPE_DOMAIN.get(task?.type) ?? null;
+}
+
 /**
  * Aggregate complexity-level evidence for Applied Numeracy. Its rungs measure
  * representation changes, units, and multi-step transforms rather than larger
@@ -339,16 +355,34 @@ export async function getPostProgress({ days = 90, history } = {}) {
   const domainMap = new Map();   // module -> Map(date -> metric bucket)
   const drillMap = new Map();    // type   -> Map(date -> metric bucket)
   // Protocol-scoped series (issue #4442): pushed through the SAME date-bucket
-  // aggregator as byDomain/byDrill below, under a single constant key, so a
-  // benchmark trend is "filter + reuse the existing bucketer" rather than a
-  // bespoke Map/ensure/finalize block. Only sessions run under the CURRENT
-  // POST_BENCHMARK_PROTOCOL contribute, so the trend never blends across a
-  // protocol/scorer version change or with ordinary Quick/Test/Train
-  // sessions. `excludedCount` surfaces what was left out (benchmark runs
-  // under a retired version) so the UI can say so rather than silently
-  // under-counting.
+  // aggregator as byDomain/byDrill below, computed over ALL history (matching
+  // `streak`) so monthly/quarterly retests never lose their baseline when the
+  // caller requests a 30-day or 90-day window. Only sessions run under the
+  // CURRENT POST_BENCHMARK_PROTOCOL contribute, so the trend never blends
+  // across a protocol/scorer version change or with ordinary Quick/Test/Train
+  // sessions. `excludedCount` surfaces what was left out (benchmark runs under
+  // a retired version) so the UI can say so rather than silently under-counting.
   const benchmarkMap = new Map();
+  const benchmarkDomainMap = new Map();
   let benchmarkExcludedCount = 0;
+
+  for (const s of allSessions) {
+    const date = recordDayKey(s, timezone);
+    if (!date) continue;
+    const compat = benchmarkCompatibility(s);
+    if (compat === 'compatible') {
+      pushMetricSeries(benchmarkMap, 'benchmark', date, s.score, null, null);
+      for (const task of s.tasks || []) {
+        const domain = benchmarkTaskDomain(task);
+        if (!domain) continue;
+        const acc = deriveTaskAccuracy(task);
+        const resp = deriveTaskAvgResponseMs(task);
+        pushMetricSeries(benchmarkDomainMap, domain, date, task.score, acc, resp);
+      }
+    } else if (compat === 'legacy') {
+      benchmarkExcludedCount += 1;
+    }
+  }
 
   const ensureDay = (date) => {
     let d = dayMap.get(date);
@@ -363,13 +397,6 @@ export async function getPostProgress({ days = 90, history } = {}) {
     day.sessions += 1;
     day.minutes += (s.durationMs || 0) / 60000;
     if (typeof s.score === 'number' && !Number.isNaN(s.score)) day.scores.push(s.score);
-
-    const compat = benchmarkCompatibility(s);
-    if (compat === 'compatible') {
-      pushMetricSeries(benchmarkMap, 'benchmark', date, s.score, null, null);
-    } else if (compat === 'legacy') {
-      benchmarkExcludedCount += 1;
-    }
 
     const sessionAccs = [];
     const sessionResp = [];
@@ -420,6 +447,7 @@ export async function getPostProgress({ days = 90, history } = {}) {
 
   const benchmarkByDay = (finalizeMetricSeries(benchmarkMap).benchmark || [])
     .map(({ date, score, count }) => ({ date, score, sessions: count }));
+  const benchmarkByDomain = finalizeMetricSeries(benchmarkDomainMap);
 
   const sessionMs = sessions.reduce((sum, s) => sum + (s.durationMs || 0), 0);
   const trainingMs = training.reduce((sum, e) => sum + (e.totalMs || 0), 0);
@@ -473,6 +501,7 @@ export async function getPostProgress({ days = 90, history } = {}) {
         protocolVersion: POST_BENCHMARK_PROTOCOL.protocolVersion,
         scorerVersion: POST_BENCHMARK_PROTOCOL.scorerVersion,
         byDay: benchmarkByDay,
+        byDomain: benchmarkByDomain,
         excludedCount: benchmarkExcludedCount,
       },
     },

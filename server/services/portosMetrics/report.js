@@ -21,6 +21,8 @@ import {
   LLM_DRILL_TYPES,
   MATH_DRILL_TYPES,
   MEMORY_DRILL_TYPES,
+  POST_BENCHMARK_DOMAINS,
+  POST_BUILTIN_DOMAINS,
   RHETORIC_DRILL_TYPES,
 } from '../../lib/post/postDrillTypes.js';
 import { MORSE_DRILL_TYPES } from '../../lib/morseModes.js';
@@ -43,6 +45,7 @@ const BUILTIN_DRILL_TYPES = new Set([
   ...RHETORIC_DRILL_TYPES,
 ]);
 const COGNITIVE_DRILL_TYPE_SET = new Set(COGNITIVE_DRILL_TYPES);
+const BUILTIN_DOMAIN_SET = new Set(POST_BUILTIN_DOMAINS);
 const SKILL_REVIEW_INTERVALS_DAYS = [7, 30, 90];
 const LEARN_INTERVALS_DAYS = [1, 3, 7, 30, 90];
 
@@ -210,26 +213,96 @@ export function summarizeRecallHorizons(mastery) {
   return { skills, learn, memory };
 }
 
+function summarizeBenchmarkSeries(rows) {
+  const list = Array.isArray(rows) ? rows : [];
+  const sessions = list.reduce((sum, row) => {
+    if (finite(row?.sessions)) return sum + row.sessions;
+    if (finite(row?.count)) return sum + row.count;
+    return sum + (finite(row?.score) ? 1 : 0);
+  }, 0);
+  const scored = list
+    .filter((row) => typeof row?.date === 'string' && finite(row?.score))
+    .sort((a, b) => a.date.localeCompare(b.date));
+  const firstDate = scored.length ? scored[0].date : null;
+  const latestDate = scored.length ? scored[scored.length - 1].date : null;
+  const firstScore = scored.length ? round(scored[0].score) : null;
+  const latestScore = scored.length ? round(scored[scored.length - 1].score) : null;
+  const deltaFromFirst = scored.length >= 2 && firstScore != null && latestScore != null
+    ? latestScore - firstScore
+    : null;
+  return { sessions, firstDate, latestDate, latestScore, deltaFromFirst };
+}
+
 /**
  * Protocol-scoped fixed-form benchmark summary from `progress.series.benchmark`.
  */
 export function summarizeBenchmark(benchmark) {
   if (!benchmark || typeof benchmark !== 'object') return null;
-  const byDay = Array.isArray(benchmark.byDay) ? benchmark.byDay : [];
-  const sessions = byDay.reduce((sum, row) => sum + (finite(row?.sessions) ? row.sessions : 0), 0);
-  const scored = byDay
-    .filter((row) => typeof row?.date === 'string' && finite(row?.score))
-    .sort((a, b) => a.date.localeCompare(b.date));
-  const firstScore = scored.length ? round(scored[0].score) : null;
-  const latestScore = scored.length ? round(scored[scored.length - 1].score) : null;
+  const overall = summarizeBenchmarkSeries(benchmark.byDay);
+  const rawByDomain = benchmark.byDomain && typeof benchmark.byDomain === 'object' ? benchmark.byDomain : {};
+  const byDomain = {};
+  for (const domain of POST_BENCHMARK_DOMAINS) {
+    const domainSummary = summarizeBenchmarkSeries(rawByDomain[domain]);
+    byDomain[domain] = {
+      sessions: domainSummary.sessions,
+      latestScore: domainSummary.latestScore,
+      deltaFromFirst: domainSummary.deltaFromFirst,
+    };
+  }
   return {
     protocolId: typeof benchmark.protocolId === 'string' ? benchmark.protocolId : null,
     protocolVersion: finite(benchmark.protocolVersion) ? benchmark.protocolVersion : null,
     scorerVersion: typeof benchmark.scorerVersion === 'string' ? benchmark.scorerVersion : null,
-    sessions,
-    latestScore,
-    deltaFromFirst: scored.length >= 2 && firstScore != null && latestScore != null ? latestScore - firstScore : null,
+    sessions: overall.sessions,
+    firstDate: overall.firstDate,
+    latestDate: overall.latestDate,
+    latestScore: overall.latestScore,
+    deltaFromFirst: overall.deltaFromFirst,
     excludedCount: nonNegInt(benchmark.excludedCount),
+    byDomain,
+  };
+}
+
+/**
+ * Aggregate-only cross-domain transfer rollup built from the protocol benchmark
+ * domain splits and the allowlisted trained domains in `series.byDomain`.
+ */
+export function summarizeTransfer(benchmark, byDomain) {
+  const summary = benchmark && typeof benchmark === 'object' && Array.isArray(benchmark.byDay)
+    ? summarizeBenchmark(benchmark)
+    : benchmark;
+  const benchmarkDomainDeltas = {};
+  for (const domain of POST_BENCHMARK_DOMAINS) {
+    const delta = summary?.byDomain?.[domain]?.deltaFromFirst;
+    benchmarkDomainDeltas[domain] = finite(delta) ? delta : null;
+  }
+
+  const trainedDomains = new Set();
+  if (byDomain && typeof byDomain === 'object') {
+    for (const [domain, points] of Object.entries(byDomain)) {
+      if (!BUILTIN_DOMAIN_SET.has(domain) || !Array.isArray(points)) continue;
+      if (points.some((point) => typeof point?.date === 'string')) {
+        trainedDomains.add(domain);
+      }
+    }
+  }
+
+  const allDeltasPresent = POST_BENCHMARK_DOMAINS.every((domain) => finite(benchmarkDomainDeltas[domain]));
+  const bothBenchmarkDomainsImproved = allDeltasPresent
+    ? POST_BENCHMARK_DOMAINS.every((domain) => benchmarkDomainDeltas[domain] > 0)
+    : null;
+
+  const untrainedDeltas = POST_BENCHMARK_DOMAINS
+    .filter((domain) => !trainedDomains.has(domain))
+    .map((domain) => benchmarkDomainDeltas[domain])
+    .filter(finite);
+  const untrainedDomainBenchmarkDelta = round(mean(untrainedDeltas));
+
+  return {
+    benchmarkDomainDeltas,
+    trainedDomainsCount: trainedDomains.size,
+    bothBenchmarkDomainsImproved,
+    untrainedDomainBenchmarkDelta,
   };
 }
 
@@ -303,6 +376,7 @@ export function buildPortosMetricsReport({ engagement, progress, outputs, genera
   } else {
     const memorySummary = summarizeMemory(progress.mastery?.memoryItems);
     const skillRetention = summarizeSkillRetention(progress.mastery?.reviews);
+    const benchmark = summarizeBenchmark(progress.series?.benchmark);
     post = {
       ...engagement.post,
       learning: {
@@ -323,7 +397,8 @@ export function buildPortosMetricsReport({ engagement, progress, outputs, genera
         skillRetention,
         skillRetentionPct: skillRetention.status === 'ok' ? skillRetention.retentionPct : null,
         recallHorizons: summarizeRecallHorizons(progress.mastery),
-        benchmark: summarizeBenchmark(progress.series?.benchmark),
+        benchmark,
+        transfer: summarizeTransfer(benchmark, progress.series?.byDomain),
       },
     };
   }

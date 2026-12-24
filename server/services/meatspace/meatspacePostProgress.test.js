@@ -327,6 +327,76 @@ describe('getPostProgress — protocol-scoped benchmark series', () => {
     const p = await getPostProgress({ days: 90 });
     expect(p.series.benchmark.byDay).toEqual([{ date: d, score: 70, sessions: 2 }]);
   });
+
+  it('retains compatible benchmark baselines and legacy exclusions older than the 30-day window and splits by protocol domain', async () => {
+    const baselineDay = daysAgo(45);
+    const retestDay = daysAgo(1);
+    const legacyDay = daysAgo(60);
+    const doublingTask = (score) => ({
+      module: 'mental-math',
+      type: 'doubling-chain',
+      score,
+      accuracy: score / 100,
+      avgResponseMs: 1200,
+    });
+    const switchingTask = (score) => ({
+      module: 'cognitive',
+      type: 'task-switching',
+      score,
+      accuracy: score / 100,
+      avgResponseMs: 900,
+    });
+    const nonProtocolTask = {
+      module: 'private-custom-domain',
+      type: 'custom-secret',
+      score: 99,
+    };
+
+    state.sessions = [
+      {
+        date: legacyDay,
+        durationMs: 60000,
+        score: 50,
+        tasks: [doublingTask(50), switchingTask(50)],
+        benchmark: { ...currentBenchmark(), scorerVersion: 'post-deterministic-v1' },
+      },
+      {
+        date: baselineDay,
+        durationMs: 60000,
+        score: 70,
+        tasks: [doublingTask(68), switchingTask(72), nonProtocolTask],
+        benchmark: currentBenchmark(),
+      },
+      {
+        date: retestDay,
+        durationMs: 60000,
+        score: 86,
+        tasks: [doublingTask(84), switchingTask(88)],
+        benchmark: currentBenchmark(),
+      },
+    ];
+
+    const p = await getPostProgress({ days: 30 });
+    // Windowed series still clips to 30 days.
+    expect(p.series.byDay).toHaveLength(1);
+    expect(p.series.byDay[0].date).toBe(retestDay);
+
+    // Benchmark series preserves all-time history across the 45-day span.
+    expect(p.series.benchmark.byDay).toEqual([
+      { date: baselineDay, score: 70, sessions: 1 },
+      { date: retestDay, score: 86, sessions: 1 },
+    ]);
+    expect(p.series.benchmark.excludedCount).toBe(1);
+    expect(p.series.benchmark.byDomain['mental-math']).toEqual([
+      { date: baselineDay, score: 68, accuracy: 0.68, avgResponseMs: 1200, count: 1 },
+      { date: retestDay, score: 84, accuracy: 0.84, avgResponseMs: 1200, count: 1 },
+    ]);
+    expect(p.series.benchmark.byDomain.cognitive).toEqual([
+      { date: baselineDay, score: 72, accuracy: 0.72, avgResponseMs: 900, count: 1 },
+      { date: retestDay, score: 88, accuracy: 0.88, avgResponseMs: 900, count: 1 },
+    ]);
+    expect(p.series.benchmark.byDomain['private-custom-domain']).toBeUndefined();
+  });
 });
 
 describe('practice of a memorized text', () => {

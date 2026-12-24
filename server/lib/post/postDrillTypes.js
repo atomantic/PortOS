@@ -5,6 +5,33 @@
  * A leaf (no imports): service modules re-export the lists they used to own and the client's `meatspace/post/constants.js` re-exports them, so each vocabulary has one definition.
  */
 
+// Canonical coarse POST module/domain vocabularies kept in this leaf so
+// metrics and validation can strictly allowlist domain keys without pulling in
+// service orchestration.
+export const POST_MODULES = Object.freeze([
+  'mental-math',
+  'llm-drills',
+  'cognitive',
+  'memory',
+  'learn',
+]);
+
+export const POST_TRAINING_DOMAINS = Object.freeze([
+  'morse',
+  'rhetoric',
+]);
+
+export const POST_BUILTIN_DOMAINS = Object.freeze([
+  ...POST_MODULES,
+  ...POST_TRAINING_DOMAINS,
+]);
+
+// Fixed domains covered by POST_BENCHMARK_PROTOCOL forms.
+export const POST_BENCHMARK_DOMAINS = Object.freeze([
+  'mental-math',
+  'cognitive',
+]);
+
 // Mental math drill types.
 export const MATH_DRILL_TYPES = Object.freeze([
   'doubling-chain',
