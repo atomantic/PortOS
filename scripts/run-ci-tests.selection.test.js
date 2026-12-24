@@ -38,8 +38,8 @@ it('hands Vitest the selection as a file, sliced by the runner for the matrix sh
   const fixture = mkdtempSync(join(tmpdir(), 'portos-related-shard-'));
   try {
     installFakeNpm(fixture, REPORTING_NPM);
-    // The planner fans both scoped modes out (ci-test-plan.js fansOut), so
-    // each must hand Vitest its slice rather than run the whole selection twice.
+    // The planner fans a large selection out (runnerShardCount in lib/ciPlanOutput.js), so
+    // each shard must hand Vitest its slice rather than run the whole selection twice.
     // Related mode reaches this same handoff after planTestMemo widens the
     // selection; that union is pinned in lib/testMemoRunner.sharding.test.js and its
     // parity with `vitest related` on the fixture graph below, without walking

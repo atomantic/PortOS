@@ -2,7 +2,7 @@
  * Story canon and writing wire versions: universes, pipeline series and issues, authors, the ingredient catalog, Story Builder and Writers Room.
  *
  * One domain slice of `PORTOS_SCHEMA_VERSIONS` (`server/lib/schemaVersions.js` composes every slice in the shipped key order).
- * Bump a value here, never in the composer, so a routine bump runs scoped CI instead of the full matrix; a NEW category also needs its composer entry.
+ * Bump a value here, never in the composer; a NEW category also needs its composer entry.
  */
 
 export const STORY_CANON_SCHEMA_VERSIONS = Object.freeze({

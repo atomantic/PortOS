@@ -6,9 +6,6 @@ const execFileAsync = promisify(execFile);
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { buildCiTestPlan } from './ci-test-plan.js';
-import { collectPlanInputs } from './lib/ciPlanInputs.js';
-import { collectPregateInputs } from './lib/pregateGitState.js';
 import { parseArgs } from './pregate.js';
 
 import { REPO_ROOT, PREGATE_CLI_FILES, DEFAULT_OPTIONS, usePregateFixture } from './lib/pregateTestFixtures.js';
@@ -118,35 +115,6 @@ describe('the gate end to end', { timeout: PREGATE_CLI_TIMEOUT_MS }, () => {
     expect(result.stdout).toBe('');
   });
 
-  it('passes an uncommitted new test through the planner override', () => {
-    const root = mkdtempSync(join(tmpdir(), 'portos-pregate-'));
-    const git = (...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim();
-    const test = 'server/services/example/newBehavior.test.js';
-    try {
-      git('init', '-q');
-      git('config', 'core.hooksPath', join(root, 'empty-hooks'));
-      writeFileSync(join(root, 'README.md'), 'fixture\n');
-      git('add', '--all');
-      git('-c', 'user.name=Example Contributor', '-c', 'user.email=contributor@example.com',
-        '-c', 'commit.gpgsign=false', 'commit', '-qm', 'fixture');
-      const base = git('rev-parse', 'HEAD');
-      mkdirSync(dirname(join(root, test)), { recursive: true });
-      writeFileSync(join(root, test), "import { it } from 'vitest';\nit('works', () => {});\n");
-
-      const { changedFiles, workingTreeFiles } = collectPregateInputs(base, git('rev-parse', 'HEAD^{tree}'), { cwd: root });
-      const inputs = collectPlanInputs({ baseSha: base, changedFiles, cwd: root });
-      const plan = buildCiTestPlan(inputs.changedFiles, {
-        trackedFiles: inputs.trackedFiles,
-        pathContractTests: inputs.pathContractTests,
-      });
-
-      expect(workingTreeFiles).toContain(test);
-      expect(plan.server.files).toContain(test);
-    } finally {
-      rmSync(root, { recursive: true, force: true });
-    }
-  });
-
   it('refuses a base this checkout cannot resolve instead of planning against nothing', () => {
     const run = () => execFileSync(
       process.execPath,
@@ -214,7 +182,7 @@ describe('the gate end to end', { timeout: PREGATE_CLI_TIMEOUT_MS }, () => {
 // success, and even a read-only `git status` can refresh the caller's index.
 describe('pregate hidden-content invocation', { timeout: PREGATE_CLI_TIMEOUT_MS }, () => {
   const fixture = usePregateFixture();
-  const { trackedPath, clean, hidden, git, write, run, snapshot, prepareWindowsInventory, prepareGuardFixture } = fixture;
+  const { trackedPath, clean, hidden, git, write, copyModule, run, snapshot, prepareGuardFixture } = fixture;
 
   it('scans and lints by default, and leaves every guard and test to hosted CI', () => {
     prepareGuardFixture();
@@ -238,6 +206,14 @@ describe('pregate hidden-content invocation', { timeout: PREGATE_CLI_TIMEOUT_MS 
     expect(run('--tests').status).toBe(1);
   });
 
+  it('runs an uncommitted new test', () => {
+    const test = 'server/services/example/newBehavior.test.js';
+    write(test, 'export {};\n');
+    const result = run('--tests', '--plan-only');
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.stdout).toMatch(new RegExp(`• server tests: [^\\n]*\\n {4}${test}\\n`));
+  });
+
   it('runs the unreferenced-module gate before optional validation stages', () => {
     write('scripts/repo-health-audit.js', `
       if (JSON.stringify(process.argv.slice(2)) !== '["--section","hygiene","--fail-on","unreferenced"]') {
@@ -253,8 +229,7 @@ describe('pregate hidden-content invocation', { timeout: PREGATE_CLI_TIMEOUT_MS 
   });
 
   it('enforces import growth against the selected base even when the old release ref is selected', () => {
-    copyFileSync(join(REPO_ROOT, 'scripts/lib/importGrowth.js'), join(fixture.root, 'scripts/lib/importGrowth.js'));
-    copyFileSync(join(REPO_ROOT, 'lib/guardCorpus.js'), join(fixture.root, 'lib/guardCorpus.js'));
+    copyModule('scripts/lib/importGrowth.js');
     // Exercise the real guard in a child stage against a real Git base. Each
     // existing suite gains enough leaves to exceed the configured limit (importGrowth
     // also requires a minimum server test-file count to avoid a truncated walk).
@@ -502,7 +477,6 @@ describe('pregate hidden-content invocation', { timeout: PREGATE_CLI_TIMEOUT_MS 
   });
 
   it('preserves binary, empty-file, and stdin-like path findings for untracked additions', () => {
-    prepareWindowsInventory();
     const emptyPath = 'docs/empty\u200B.md';
     write(emptyPath, '');
     write('docs/payload.bin', Buffer.from([0, 1, 2]));

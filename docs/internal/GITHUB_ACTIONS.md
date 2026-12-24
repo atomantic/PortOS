@@ -37,9 +37,12 @@ to restore. The lint, browser, Windows, macOS and native jobs check out unseeded
 
 ## Test selection
 
-`scripts/ci-test-plan.js` and `scripts/lib/ciPlan*.js` own the impact rules.
-For a PR, the planner uses the merge-base diff. `pullRequestSuitePlan` selects the
-changed tests, the contracts and the guards, then adds the nearest tests from
+`scripts/ci-test-plan.js` and `scripts/lib/ciPlan*.js` own the plan of a run.
+`ci.yml` names the tier (`CI_EVENT_TIER`), and the planner has one function for each:
+`pullRequestPlan`, `pushPlan` and `completePlan`.
+
+A pull request's plan comes from its merge-base diff. It selects the changed tests, the
+contracts and the guards, then adds the nearest tests from
 `scripts/lib/nearestTests.js` until a suite's one runner is full
 (`MAX_TARGETED_TEST_FILES`, and `PR_DB_TEST_FILES` for the serial database suite).
 It reads no module graph: `git grep` narrows the files that can name a changed one,
@@ -49,12 +52,12 @@ or a reason code none of them holds any more, at any import distance. A client m
 that only one page uses counts as part of that page, so all of the page's suites run.
 An unknown, deleted or widely imported file does not widen the plan. `ci.yml`, its
 composite actions, dependency manifests and test, lint or build configuration still
-require full CI. A manifest or configuration change needs only its own workspace's
-suite when the whole diff is inside `client/`, or inside `server/` but not
-`server/lib/`. DB adapter, schema, migration and restore paths also select the live
-restore probe against `portos_test`.
+run both whole suites, without the browser and native jobs. A manifest or
+configuration change needs only its own workspace's suite when the whole diff is
+inside `client/`, or inside `server/` but not `server/lib/`. DB adapter, schema,
+migration and restore paths also select the live restore probe against `portos_test`.
 
-The push to `main` runs every test in both primary suites.
+The push to `main` runs every server test and every happy-dom client test.
 
 When tests fail, the job runs those files a second time (`scripts/lib/ownFailures.js`).
 A failure that does not come back is flaky and does not count. The job then passes
@@ -131,12 +134,9 @@ session. Route suites mount the gates on their own apps, so nothing else fails w
 `server/index.js` stops mounting one. Client lint and production
 build run together in the combined `Lint & build` (`lint`) job.
 
-A pull request plan has one job per selected workspace. `npm run pregate -- --full`
-still traces a scoped diff through the module graph, and runs over-budget explicit
-or related selections (125 server or 400 client tests) as the shards CI used to
-start for them, one after another.
-A matrix uses `fail-fast: false`, so sibling shards finish and their results
-remain visible when one fails.
+A pull request plan has one job per selected workspace, unless the tests it edits
+exceed one runner (125 server or 400 client files). A matrix uses `fail-fast: false`,
+so sibling shards finish and their results remain visible when one fails.
 
 ### Browser tests
 
@@ -144,22 +144,25 @@ The browser job owns the server suites in `scripts/lib/browserSuites.js`.
 Register a suite that calls `resolveTestChrome()` and use `browserSuiteCanRun()`
 so missing required prerequisites fail the browser job. Primary unit runs set
 `PORTOS_CI_BROWSER_OWNER=unit` to exclude those suites. The seven Chrome shards
-(`FULL_BROWSER_SHARD_COUNT` in `scripts/lib/browserSuites.js`) own disjoint files. PR smoke excludes cases tagged `[fidelity]`; full hosted CI
-runs those cases and still leaves the explicitly tagged `[local-performance]`
-case to local fidelity runs. Render settings, tolerances and cleanup assertions
-apply in both profiles.
+(`FULL_BROWSER_SHARD_COUNT` in `scripts/lib/browserSuites.js`) own disjoint files.
+The smoke profile (a `cold-smoke` dispatch, and local pregate) excludes cases tagged
+`[fidelity]`; full hosted CI runs those cases and still leaves the explicitly tagged
+`[local-performance]` case to local fidelity runs. Render settings, tolerances and
+cleanup assertions apply in both profiles.
 
-A multi-shard browser plan is pre-filtered in the impact job
+The browser plan is pre-filtered in the impact job
 (`scripts/lib/browserShardPrune.js`): it restores the merged browser memo
 read-only, installs `ffmpeg` and plans each shard under the browser job's own
 keyed environment and profile, then drops the shards with nothing left to run.
 `browser_shard_count`, and so `CI_SHARD` and the shard memo lineages, never
 changes; the merged-memo publish uses the full count. If every shard is covered,
-a run the Full CI Gate reads keeps its first shard so the job still reports
-`success`, and any other pull request skips the browser job. A missing memo or
-tool, or any error, keeps the planned shards.
+the first one still runs, because the Full CI Gate needs the job to report
+`success`. A missing memo or tool, or any error, keeps the planned shards.
 
-## Native jobs on a push to `main`
+## Native jobs
+
+The schedule, a manual dispatch and a release start every job below. A pull request
+and a push to `main` start none (`native` in the plan).
 
 Windows runs the curated `WINDOWS_CONTRACT_TESTS` on one runner. They cover
 CLI/TUI launch and exact prompt submission, cmd and PowerShell quoting, process
@@ -169,26 +172,18 @@ stand-ins. Broad functional coverage stays on the primary jobs.
 macOS runs `MACOS_NATIVE_TESTS` on `macos-latest` and first probes a real
 launchd job with `darwinAgentSupervisor.py --probe`. For a local reproduction
 on macOS, `npm run pregate -- --tests` runs the same live probe and test file
-when selected.
-The native job is limited to changes to the supervision path, native
-dependencies, test harness and CI configuration. Server manifest/lockfile
-diffs proven platform-neutral by the dependency classifier do not queue a
-Mac; uncertain diffs (including unproven overrides) still do. The primary
-Linux jobs, required native checks when selected, and full scheduled,
-dispatched and release coverage are unchanged.
+when a supervision source changed.
 Linux containment uses real bubblewrap. Docker containment and SuperCollider
 use native Docker engines, with SuperCollider on amd64 and arm64. Node minimum
-coverage installs the workspaces on the oldest supported Node. See the
-registries, path rules and live-suite import closures in `scripts/lib/ciPlanRules.js`
-and `scripts/lib/ciPlanInputs.js` for the corresponding PR triggers.
+coverage installs the workspaces on the oldest supported Node.
 
-A push to `main` runs the primary suite and selects native jobs from the
-two-tree diff against the newest green push or scheduled `main` run
-(`CI_GATED_BASE_SHA` from `scripts/ci-base-sha.js`). Lookup, fetch or diff
-failure selects every native job. A native-gated push produces no
-`Full CI Gate`. Scheduled, manually dispatched and release CI run the full
-coverage. On `main`, the in-flight push run finishes while only the newest
-pending push waits. Scheduled runs have their own concurrency group.
+## A push to `main`
+
+A push runs the database suite when a database source or test changed since the
+newest green push or scheduled `main` run (`CI_GATED_BASE_SHA` from
+`scripts/ci-base-sha.js`). If the lookup, the fetch or the diff fails, it runs too.
+A push produces no `Full CI Gate`. On `main`, the in-flight push run finishes while
+only the newest pending push waits. Scheduled runs have their own concurrency group.
 
 ### CI for generated snapshot pushes
 
@@ -196,7 +191,7 @@ A push changing only generated-data paths currently defined in
 `GENERATED_DATA_RULES` (`.quality.json`) can run only impact and `CI Gate` when
 the newest green run is its first parent. The planner checks the complete
 two-tree diff with renames disabled. An empty or unreadable diff, another
-changed path or an unverifiable first-parent result keeps the full plan.
+changed path or an unverifiable first-parent result keeps both suites.
 A generated-only PR also skips test jobs. These runs publish no
 `Full CI Gate` and cannot close a main-health alert.
 
@@ -223,8 +218,8 @@ allowlists (`getGuardTests()` in `scripts/lib/ciPlanRules.js` lists the guard se
 Server guards and explicitly registered cross-install checks and doc-parity
 tests run even on ordinary documentation-only PRs. Client guards ride
 client JS/JSX changes. The repo-scan guard detects common unregistered
-tree scanners. Gate-tooling tests follow their owner paths or relevant
-source closures and run in full plans.
+tree scanners. A pull request runs a gate-tooling test only for a change to its
+owner paths or relevant source closure. A push to `main` runs all of them.
 
 The scheduled Linux server job enforces a 4-second per-guard budget.
 Dispatch the hosted enforcement pass with

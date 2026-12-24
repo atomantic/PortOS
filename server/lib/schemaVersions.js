@@ -6,8 +6,7 @@
  * The number flows through every outbound `portosMeta.schemaVersions`; receivers reject ahead-mismatches (sender too new) or behind-mismatches (sender too old for a forward-only field).
  * Absent categories default to 0; live record pushes also enforce the per-category minimums below.
  *
- * The NUMBERS live in the domain slices under `./schemaVersions/` (#17460): a bump edits only its slice, so CI selects the related tests instead of
- * escalating to the full matrix that a change to this composer still triggers (`scripts/lib/ciPlanRules.js`). This file owns the category registry
+ * The NUMBERS live in the domain slices under `./schemaVersions/` (#17460): a routine bump edits only its slice. This file owns the category registry
  * and its shipped key order (`syncOrchestrator` compares a stored snapshot by `JSON.stringify`), so a NEW category is added here and in its slice.
  */
 

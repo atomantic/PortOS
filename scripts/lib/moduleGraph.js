@@ -1,10 +1,9 @@
 /**
- * The repository's one JS module graph for test selection: specifier extraction, relative resolution and closures.
+ * The repository's one JS module graph: specifier extraction, relative resolution and closures.
  *
- * `scripts/ci-test-plan.js` (DB, browser, client and gated-job closures plus
- * the dynamic-aware reach report in `importReach.js`) and `scripts/pregate.js`
- * (`referrersOf`) both read edges from here, so a specifier shape or resolver
- * fix cannot land in only one selector (#16998).
+ * The nearest tests, the repository hygiene audit, the import-scope guards and
+ * the reach report in `importReach.js` all read edges from here, so a specifier
+ * shape or resolver fix cannot land in only one of them (#16998).
  *
  * - Extraction is the tokenizer in `sourceTokens.js`: comments, quoted
  *   fixtures and template text cannot fake an edge, and two declarations on
@@ -16,14 +15,14 @@
  * - A computed `import(expr)` is inconclusive unless `BOUNDED_DYNAMIC_IMPORTS`
  *   enumerates its targets; callers fail closed on an inconclusive closure.
  *
- * Builtins only: the planner imports this before `npm ci`. A graph owns its
- * caches for one collection; never retain one across collections, because
- * local pregate must see the next edit.
+ * Builtins only: the CI planner imports this before `npm ci`. A graph owns its
+ * caches for one collection; never retain one across collections, because the
+ * next one must see the next edit.
  */
 
 import { posix } from 'node:path';
 import { GUARD_CHECK_DIRS } from './guardScanners.js';
-import { MOCK_CALL_RE, moduleImports, moduleMockCalls } from './sourceTokens.js';
+import { moduleImports } from './sourceTokens.js';
 
 export const MODULE_SOURCE_RE = /\.[cm]?[jt]sx?$/i;
 const TYPESCRIPT_RE = /\.[cm]?ts$/i;
@@ -85,8 +84,6 @@ export function resolveModuleCandidates(fromRel, spec, known) {
     ...RESOLVE_EXTENSIONS.map((extension) => `${path}/index${extension}`)].filter((candidate) => known.has(candidate));
 }
 
-const NO_DEPENDENCIES = Object.freeze({ dependencies: [], inconclusive: false });
-
 /**
  * A lazily evaluated graph over the repo-relative `files`. `readText(rel)`
  * returns the source, or null/throws when it cannot be read.
@@ -99,11 +96,6 @@ const NO_DEPENDENCIES = Object.freeze({ dependencies: [], inconclusive: false })
  * - `closure(entries, dependenciesFor)`: sorted members reachable from
  *   `entries` (themselves included), or null when any member is unreadable or
  *   any edge is inconclusive, so a partial walk can never look complete.
- * - `suiteClosure(suite)`: the test-view closure of one suite, stopping at each
- *   module its own sealed `vi.mock` calls replace (the module itself stays a
- *   member, its subtree does not unless another edge reaches it). A mock prunes
- *   only while nothing in the walked closure can load the module behind it;
- *   otherwise the full subtree is walked.
  */
 export function createModuleGraph(files, readText) {
   const known = new Set(files);
@@ -111,8 +103,6 @@ export function createModuleGraph(files, readText) {
   const specifiers = new Map();
   const staticEdges = new Map();
   const testEdges = new Map();
-  const mockCalls = new Map();
-  const escapes = new Map();
 
   const read = (file) => {
     if (!sources.has(file)) {
@@ -187,54 +177,5 @@ export function createModuleGraph(files, readText) {
     return inconclusive ? null : [...seen].sort();
   };
 
-  const mockCallsOf = (file) => {
-    if (!mockCalls.has(file)) {
-      mockCalls.set(file, MOCK_CALL_RE.test(read(file))
-        ? moduleMockCalls(read(file), { jsx: !TYPESCRIPT_RE.test(file) })
-        : { calls: [], opaque: false });
-    }
-    return mockCalls.get(file);
-  };
-  // Modules `file` can load for real despite a mock: null when it may be any module.
-  const mockEscapes = (file) => {
-    if (!escapes.has(file)) {
-      const { calls, opaque } = mockCallsOf(file);
-      const { statics, deferred } = specifiersOf(file);
-      // A query names a second module instance that the registry does not replace.
-      const specs = [...calls.filter(({ sealed }) => !sealed).map(({ spec }) => spec),
-        ...[...statics, ...deferred].filter((spec) => /[?#]/.test(spec))];
-      escapes.set(file, opaque ? null : new Set(specs.flatMap((spec) => resolveModuleCandidates(file, spec, known))));
-    }
-    return escapes.get(file);
-  };
-  // `importActual` and a mock without a sealed factory load the real module with no import edge.
-  const suiteDependencies = (file) => {
-    const { dependencies, inconclusive } = testDependencies(file);
-    return { dependencies: [...dependencies, ...(mockEscapes(file) ?? [])], inconclusive };
-  };
-  const sealedMocks = (suite) => {
-    const sealed = mockCallsOf(suite).calls.filter((call) => call.sealed && !/[?#]/.test(call.spec))
-      .map(({ spec }) => resolveModuleCandidates(suite, spec, known));
-    return new Set(sealed.filter((candidates) => candidates.length === 1).flat());
-  };
-  const suiteClosure = (suite) => {
-    try {
-      for (let sealed = sealedMocks(suite); ;) {
-        const members = closure([suite], (file) => (sealed.has(file) ? NO_DEPENDENCIES : suiteDependencies(file)));
-        if (members === null || sealed.size === 0) return members;
-        const walked = members.filter((file) => MODULE_SOURCE_RE.test(file) && !sealed.has(file)).map(mockEscapes);
-        const kept = walked.includes(null) ? [] : [...sealed].filter((file) => !walked.some((real) => real.has(file)));
-        if (kept.length === sealed.size) return members;
-        sealed = new Set(kept);
-      }
-    } catch {
-      return null;
-    }
-  };
-
-  const readTextSafely = (file) => {
-    try { return read(file); } catch { return null; }
-  };
-
-  return { files, known, readText: readTextSafely, specifiersOf, staticDependencies, testDependencies, closure, suiteClosure };
+  return { files, known, specifiersOf, staticDependencies, testDependencies, closure };
 }

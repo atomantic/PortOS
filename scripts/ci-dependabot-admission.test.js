@@ -492,7 +492,7 @@ describe('Dependabot maintainer release and auto-admission integration', () => {
     // The live jobs install and execute dependencies only after their
     // admission-bearing prerequisite succeeds (the default Actions status check).
     for (const job of ['supercollider-live', 'docker-containment-live']) {
-      expect(ci[job]).toMatch(new RegExp(`^    if: fromJSON\\(needs\\.impact\\.outputs\\.plan\\)\\.${job.replaceAll('-', '_')}$`, 'm'));
+      expect(ci[job]).toContain('\n    if: fromJSON(needs.impact.outputs.plan).native\n');
       expect(ci[job]).not.toContain('node scripts/ci-dependabot-admission.js');
     }
     expect(workflow('ci')).not.toContain('pull_request_target:');

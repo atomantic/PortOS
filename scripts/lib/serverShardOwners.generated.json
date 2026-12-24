@@ -43,7 +43,6 @@
     "scripts/run-ci-tests.launcherIntegration.test.js": 4,
     "scripts/run-ci-tests.memoShards.test.js": 2,
     "scripts/run-ci-tests.selection.test.js": 2,
-    "scripts/runCiTestsClientFixture.test.js": 2,
     "scripts/setup-voice.ps1.test.js": 2,
     "scripts/setup-voice.test.js": 1,
     "scripts/update-headless-checkout.test.js": 4,

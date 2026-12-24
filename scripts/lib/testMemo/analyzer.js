@@ -84,7 +84,6 @@ export function createTestMemoAnalyzer({ fs, workspaceRel, env = {}, platform = 
   };
   return {
     analyzeTest: (testRel, options) => analyzeTest(a, testRel, options),
-    relatedSelectionInfo: (testRel, options) => relatedSelectionInfo(a, testRel, options),
     closureOf: (entry, testRel, stop, options) => closureOf(a, entry, testRel, stop, options),
     fileHash: (rel) => fileHash(a, rel),
     moduleDigest: (rel) => moduleDigest(a, rel),
@@ -359,12 +358,6 @@ function analyzeTest(a, testRel, { baseClosure, recorded = null, digests = null,
     get hasOpenReads() { return walked().hasOpenReads; },
     narrowed,
   };
-}
-
-/** Selection facts without constructing memo keys or the workspace floor. */
-function relatedSelectionInfo(a, testRel, { stopOnUncertainty }) {
-  const { members, inputs, unresolvedEdges, hasOpenReads } = closureOf(a, testRel, testRel, null, { stopOnUncertainty });
-  return { closure: members, inputs, edgesResolved: unresolvedEdges.length === 0, hasOpenReads };
 }
 
 function recordedKeyVerdict(a, testRel, recorded, fixtures, baseClosure, served, readCoverage) {

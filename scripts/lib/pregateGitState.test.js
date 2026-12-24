@@ -9,15 +9,13 @@ import { REPO_ROOT, usePregateFixture } from './pregateTestFixtures.js';
 
 describe('pregate worktree and dependency checks', () => {
   const fixture = usePregateFixture();
-  const { trackedPath, clean, git, write, run, prepareWindowsInventory } = fixture;
+  const { trackedPath, clean, git, write, run } = fixture;
 
   // Exercise the real branch and working-tree inventory before stage dispatch.
   // Pregate can provision fresh links (#16802) without repairing the source install.
   it.each(['matching', 'stale', 'stale-with-lock-edit', 'stale-with-manifest-edit',
     'missing-package', 'unreadable-package', 'dangling', 'missing-link', 'unlinked'])(
     'checks %s linked dependencies read-only before executing stages', (state) => {
-      // The server lockfile selects the native Windows job.
-      prepareWindowsInventory();
       const lock = version => JSON.stringify({ packages: {
         '': {}, 'node_modules/express': { version },
         'node_modules/optional-platform-package': { version: '1.0.0', optional: true },
@@ -179,7 +177,6 @@ await linkWorktreeDependencies(process.argv[2], process.argv[3]);\n`);
   });
 
   it('diagnoses a production-only install before spawning development checks', () => {
-    prepareWindowsInventory();
     write('server/package-lock.json', JSON.stringify({ packages: {
       '': {}, 'node_modules/vitest': { version: '5.0.4', dev: true },
     } }));

@@ -27,7 +27,7 @@ Accordingly, PortOS optimizes for:
    - Do **not** add new real-Chromium browser tests for UI controls, modals, tooltips, social-card/PDF previews, or layout polish when happy-dom or manual fix-forward suffices.
 2. **No native/container platform jobs on ordinary PRs.**
    - Windows native contracts, macOS launchd supervision, Linux/Docker containment live, SuperCollider native (`amd64`/`arm64`), and Node minimum compatibility run on `schedule`, `workflow_dispatch`, and `release`.
-   - Do **not** couple containment or live-runtime job selection to shared Vitest harness files (`server/vitest.setup.js`, `scripts/vitestCiPool.js`) that cause unrelated PRs to trigger container builds.
+   - Do **not** select one of these jobs from a diff. A plan starts all of them or none (`native` in `scripts/ci-test-plan.js`).
 3. **Direct-path DB gating on PRs, not transitive closure.**
    - Ordinary PRs run `DB tests` only when direct DB-risk paths (`DB_RISK_RULES` or `*.db.test.js`) change—not because a shared server helper sits inside a 3,700-file transitive import graph. They run the schema and migration tests (`DB_SCHEMA_TEST_RE`) and the nearest database tests, at most 30 files, because that suite runs one file at a time. A push to `main` with such a path runs the whole database suite, and `schedule` and `release` always do.
 4. **Separate correctness/security guards from stylistic ratchets.**
@@ -35,7 +35,7 @@ Accordingly, PortOS optimizes for:
    - A guard that `main` enforces runs on the PRs that can break it, so the author fixes it before it turns `main` red. The client a11y and UI guards take 15 s. In their first eight hours off the PR gate they turned `main` red three times, and one of those failed four other pull requests.
    - Do **not** block PRs on organizational ratchets (such as `flatDirectorySprawl`) or on ephemeral CI `test temp leak guard` exits in throwaway containers; enforce those on `schedule` or via `npm run audit:health`.
 5. **No re-escalation of ordinary feature PRs or client-only edits to full-repo CI.**
-   - Colocated test files do not count toward `MAX_CHANGED_CODE_FILES`, and no application source runs every test, however many files import it. That includes `client/src/App.jsx`, `server/index.js` and `server/lib/schemaVersions.js`.
+   - No application source runs every test, however many files import it. That includes `client/src/App.jsx`, `server/index.js` and `server/lib/schemaVersions.js`.
    - An unknown, deleted or widely imported file, a wide change and a CI script do not widen it either: they run the tests nearest to them. A file without imports (Python, a shell script, a hook, a template) runs the tests that name it.
    - A manifest, build, lint or test configuration change runs only its own workspace's suite when the whole pull request is inside that workspace. An edit in `server/lib/` still runs both suites, because the client imports those files.
    - Weekly Dependabot npm updates are grouped per workspace in `.github/dependabot.yml` to avoid repeated back-to-back lockfile cache and test-memo invalidations.

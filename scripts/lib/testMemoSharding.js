@@ -5,7 +5,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import * as nodePath from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { FULL_SUITE_SHARDS } from './ciPlanOutput.js';
-import { isClientBrowserSuite } from './importReach.js';
+import { isClientBrowserSuite } from './browserSuites.js';
 import { workspaceOf } from './workspaceTests.js';
 
 /** Vitest's `BaseSequencer.calculateShardRange`: the [start, end) slice of `count` hash-sorted files for shard `index` of `total`. */

@@ -21,20 +21,13 @@ import { loadFactsCache } from './testMemo/factsCache.js';
 import { serverTestSelectors } from './workspaceTests.js';
 
 /**
- * Which shards still run once the memo has answered.
- *
- * `remaining` maps a shard index to the number of suites it would still run; a
- * shard it does not name is kept. When every shard is covered, `retainOne` keeps
- * the first so the `browser` job's result stays `success` for `Full CI Gate`;
- * otherwise the job is skipped.
- *
- * @param {{ shards: number[], remaining: Map<number, number>, retainOne: boolean }} input
- * @returns {{ shards: number[], browser: boolean }}
+ * Which shards still run once the memo has answered: `remaining` maps a shard index to the number of suites
+ * it would still run, and a shard it does not name is kept. When the memo covers them all the first one stays,
+ * so the `browser` job's `success` stays available to `Full CI Gate` and the merged-memo publish.
  */
-export function selectBrowserShards({ shards, remaining, retainOne }) {
+export function selectBrowserShards(shards, remaining) {
   const active = shards.filter((index) => remaining.get(index) !== 0);
-  if (active.length > 0) return { shards: active, browser: true };
-  return retainOne ? { shards: shards.slice(0, 1), browser: true } : { shards, browser: false };
+  return active.length > 0 ? active : shards.slice(0, 1);
 }
 
 /**
@@ -83,9 +76,8 @@ const parseJson = (text, label) => {
 
 /**
  * `ci-test-plan.js --prune-browser-shards`: reads the impact plan from `env` and
- * writes `browser_shards` (and `plan`, when the browser job is dropped) as step
- * outputs only when it changed the matrix. ci.yml falls back to the planner's
- * outputs when this writes none, including when it throws.
+ * writes `browser_shards` as a step output only when it changed the matrix. ci.yml
+ * falls back to the planner's output when this writes none, including when it throws.
  */
 export function pruneBrowserShardsFromEnv(env = process.env, { repoRoot = process.cwd(), remainingFor = browserShardsRemaining } = {}) {
   const plan = parseJson(env.CI_PLAN, 'CI_PLAN');
@@ -104,20 +96,14 @@ export function pruneBrowserShardsFromEnv(env = process.env, { repoRoot = proces
     console.log('🧠 Browser shard pre-filter: the memo cannot answer for every shard; keeping the planned shards.');
     return null;
   }
-  // A pull request the Full CI Gate does not read may skip the job outright; every other run
-  // keeps one shard so the job's `success` and the merged-memo publish stay available.
-  const retainOne = env.GITHUB_EVENT_NAME !== 'pull_request' || env.CI_FULL_GATE_ELIGIBLE === 'true';
-  const selected = selectBrowserShards({ shards, remaining, retainOne });
-  if (selected.browser && selected.shards.length === shards.length) {
+  const selected = selectBrowserShards(shards, remaining);
+  if (selected.length === shards.length) {
     console.log(`🧠 Browser shard pre-filter: the memo covers none of the ${shards.length} planned shards; keeping them all.`);
     return selected;
   }
-  const summary = selected.browser
-    ? `Browser shards ${JSON.stringify(selected.shards)} of ${shardCount} still need to run; the memo covers the rest.`
-    : `Every browser shard of ${shardCount} is covered by the memo; the browser job is skipped.`;
+  const summary = `Browser shards ${JSON.stringify(selected)} of ${shardCount} run; the memo covers the rest.`;
   console.log(`🧠 Browser shard pre-filter: ${summary}`);
-  if (selected.browser) writeStepOutput('browser_shards', JSON.stringify(selected.shards));
-  else writeStepOutput('plan', JSON.stringify({ ...plan, browser: false }));
+  writeStepOutput('browser_shards', JSON.stringify(selected));
   writeStepSummary(`- Browser shard pre-filter: ${summary}`);
   return selected;
 }

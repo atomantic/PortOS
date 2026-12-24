@@ -2,15 +2,13 @@ import * as nodeFs from 'node:fs';
 import * as nodePath from 'node:path';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { createModuleGraph } from './moduleGraph.js';
 const execFileAsync = promisify(execFile);
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, posix, win32 } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { afterEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import {
-  countServerRelatedTests,
   listRepositoryFiles,
   SERVER_HEAVY_SHARD_OWNERS,
   serverShardSlice,
@@ -19,21 +17,17 @@ import {
   vitestShardSlice,
   writeSelectionFile,
 } from './testMemoRunner.js';
-import { isClientBrowserSuite } from './importReach.js';
+import { isClientBrowserSuite } from './browserSuites.js';
 import { CLIENT_HEAVY_SHARD_OWNERS } from './testMemoSharding.js';
 import { computeTestMemoKeys } from './testMemo/analyzer.js';
 import { createDiskFs } from './testMemo.js';
-import { FULL_SUITE_SHARDS, MAX_TARGETED_TEST_FILES, shardIndexes } from './ciPlanOutput.js';
+import { FULL_SUITE_SHARDS, shardIndexes } from './ciPlanOutput.js';
 import { listWorkspaceTests, toRepoPath } from './workspaceTests.js';
-import { FILES, writeRepo } from './testMemoRunner.testFixtures.js';
 import { numpyVenvSuites } from '../run-ci-tests.js';
 
 const repoRootDir = fileURLToPath(new URL('../..', import.meta.url));
 
 describe('test inventory and sharding', () => {
-  let root;
-  afterEach(() => { if (root) rmSync(root, { recursive: true, force: true }); });
-
   it('hashes the forward-slashed root-relative path on every platform, like Vitest', () => {
     // pathe's resolve slashes before the slice, so a Windows root yields the same tail as a POSIX one.
     expect(vitestShardHashInput('server/lib/x.test.js', { repoRoot: '/repo', scope: 'server', path: posix })).toBe('/lib/x.test.js');
@@ -54,7 +48,7 @@ describe('test inventory and sharding', () => {
     const count = FULL_SUITE_SHARDS.client;
     const pinned = (file) => Number.isInteger(CLIENT_HEAVY_SHARD_OWNERS[file]);
     const shardOptions = (index) => ({ repoRoot: '/repo', scope: 'client', index, count });
-    const slices = shardIndexes('full', count).map((index) => serverShardSlice(files, shardOptions(index)));
+    const slices = shardIndexes(count).map((index) => serverShardSlice(files, shardOptions(index)));
     expect(slices.flat().sort()).toEqual([...files].sort());
     expect(new Set(slices.flat()).size).toBe(files.length);
 
@@ -98,7 +92,7 @@ describe('test inventory and sharding', () => {
     const files = [...heavy, ...extras];
     const count = FULL_SUITE_SHARDS.server;
     const shardOptions = (index) => ({ repoRoot: '/repo', scope: 'server', index, count });
-    const slices = shardIndexes('full', count).map((index) => serverShardSlice(files, shardOptions(index)));
+    const slices = shardIndexes(count).map((index) => serverShardSlice(files, shardOptions(index)));
     expect(slices.flat().sort()).toEqual([...files].sort());
     for (const [file, owner] of Object.entries(SERVER_HEAVY_SHARD_OWNERS)) {
       expect(slices[owner - 1], file).toContain(file);
@@ -119,7 +113,7 @@ describe('test inventory and sharding', () => {
     const files = listWorkspaceTests(scope, { repoRoot, env: { PORTOS_CI_BROWSER_OWNER: 'unit' } })
       .map((file) => toRepoPath(scope, file));
     const count = FULL_SUITE_SHARDS.server;
-    const slices = shardIndexes('full', count).map((index) => serverShardSlice(files, { repoRoot, scope, index, count }));
+    const slices = shardIndexes(count).map((index) => serverShardSlice(files, { repoRoot, scope, index, count }));
     expect(slices.flat().sort()).toEqual([...files].sort());
 
     const heavy = Object.keys(SERVER_HEAVY_SHARD_OWNERS);
@@ -181,49 +175,4 @@ describe('test inventory and sharding', () => {
     }).get(serverSuite).floor;
     expect(serverFloor, serverFloor.reason).toMatchObject({ memoizable: true, key: expect.any(String), reasons: [] });
   });
-
-  it('counts server related tests by diff-dependent reach without cold open-read inflation (#23360)', () => {
-    root = mkdtempSync(join(tmpdir(), 'portos-count-related-'));
-    const data = 'server/lib/config.json';
-    const leaf = 'server/lib/leaf.js';
-    const unimported = 'server/lib/unimported.js';
-    const files = {
-      ...FILES,
-      [data]: '{"ok":true}\n',
-      [leaf]: 'export const leaf = 1;\n',
-      [unimported]: 'export const orphan = 1;\n',
-      'server/lib/leaf.test.js': "import { it } from 'vitest';\nimport './leaf.js';\n",
-      'server/lib/mockOnly.test.js': "import { vi } from 'vitest';\nvi.mock('./leaf.js', () => ({ leaf: 2 }));\n",
-      'server/lib/dataReader.js': "import { readFileSync } from 'node:fs';\nexport const cfg = readFileSync(new URL('./config.json', import.meta.url), 'utf8');\n",
-      'server/lib/dataUser.test.js': "import './dataReader.js';\n",
-      'server/lib/openRead.test.js': [
-        "import { readFileSync } from 'node:fs';",
-        "import { join } from 'node:path';",
-        'export const read = (name) => readFileSync(join(import.meta.dirname, "sub", name), "utf8");',
-        'export const load = (spec) => import(spec);',
-      ].join('\n'),
-      'server/lib/explicit.db.test.js': "import { it } from 'vitest';\n",
-    };
-    writeRepo(root, files);
-
-    const trackedFiles = Object.keys(files);
-    for (const extra of [{}, { trackedFiles }]) {
-      expect(countServerRelatedTests({ sources: ['server/lib/__nonexistent__.js'], files: [] }, root, 126, extra)).toBe(0);
-      expect(countServerRelatedTests({ sources: [unimported], files: [] }, root, 126, extra)).toBe(0);
-      expect(countServerRelatedTests({ sources: [leaf], files: [] }, root, 126, extra)).toBe(2);
-      expect(countServerRelatedTests({ sources: [data], files: [] }, root, 126, extra)).toBe(1);
-      expect(countServerRelatedTests({ sources: [data], files: ['server/lib/explicit.db.test.js', 'server/lib/c.test.js'] }, root, 126, extra)).toBe(2);
-      expect(countServerRelatedTests({ sources: [leaf], files: [] }, root, 1, extra)).toBe(1);
-    }
-
-    // Real repository verification: share one tracked list & module graph across all 4 queries.
-    const cap = MAX_TARGETED_TEST_FILES + 1;
-    const repoTracked = listRepositoryFiles(repoRootDir);
-    const repoGraph = createModuleGraph(repoTracked, (rel) => readFileSync(join(repoRootDir, ...rel.split('/')), 'utf8'));
-    const sharedRepo = { trackedFiles: repoTracked, graph: repoGraph };
-    expect(countServerRelatedTests({ sources: ['server/routes/__nonexistent_leaf__.js'], files: [] }, repoRootDir, cap, sharedRepo)).toBe(0);
-    expect(countServerRelatedTests({ sources: ['server/routes/agentActivity.js'], files: [] }, repoRootDir, cap, sharedRepo)).toBe(1);
-    expect(countServerRelatedTests({ sources: ['server/lib/http/mimeTypes.json'], files: [] }, repoRootDir, cap, sharedRepo)).toBe(cap);
-    expect(countServerRelatedTests({ sources: ['server/lib/jsonIo.js'], files: [] }, repoRootDir, cap, sharedRepo)).toBe(cap);
-  }, 60_000);
 });

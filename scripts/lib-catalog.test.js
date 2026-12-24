@@ -365,7 +365,7 @@ describe('auto-discovery', () => {
   it.each([
     ['repo for model', 'repoForModel'],
     ['bucket for', 'bucketFor'],
-    ['browser suites in', 'browserSuitesIn'],
+    ['request origin from', 'requestOriginFrom'],
     ['separator for', 'separatorFor'],
   ])('ranks the exact name "%s" (%s) first although it contains a filler word', (query, name) => {
     const [first] = searchCatalog([query], { cache: repoCache });

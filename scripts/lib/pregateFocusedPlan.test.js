@@ -470,7 +470,7 @@ describe('focused CLI selection', () => {
   const { trackedPath, clean, git, write, prepareGuardFixture } = fixture;
   const run = (...args) => fixture.run('--tests', ...args);
 
-  it.each(['tracked', 'untracked', 'missing'])('plans and runs Python changes with a %s contract', (contractState) => {
+  it.each(['tracked', 'untracked'])('plans and runs Python changes with a %s contract', (contractState) => {
     prepareGuardFixture();
     rmSync(join(fixture.root, 'server/lib/helper.js'));
     const script = 'scripts/ml/sample_runner.py';
@@ -493,13 +493,6 @@ describe('focused CLI selection', () => {
     const result = run();
     expect(result.status, result.stderr).toBe(0);
     const selections = readFileSync(join(fixture.root, '.cache/test-selections'), 'utf8').trim().split('\n').flatMap(JSON.parse);
-    if (contractState === 'missing') {
-      expect(result.stdout).toContain(`no test names this file: ${script}`);
-      expect(readFileSync(join(fixture.root, '.cache/lint-mode'), 'utf8')).toBe('full');
-      expect(selections).toContain(clientGuard);
-      return;
-    }
-    expect(result.stdout).toContain('tests that name the changed files');
     expect(readFileSync(join(fixture.root, '.cache/lint-mode'), 'utf8')).toBe('files');
     expect(result.stdout).not.toContain('▶️ client tests');
     expect(selections).toContain(wrapper);
@@ -520,7 +513,6 @@ describe('focused CLI selection', () => {
 
     const result = run('--plan-only');
     expect(result.status, result.stderr).toBe(0);
-    expect(result.stdout).toContain('tests that name the changed files');
     expect(result.stdout).toContain(owner);
   });
 
@@ -582,10 +574,13 @@ describe('focused CLI selection', () => {
     }
   });
 
-  it.each([false, true])('keeps focused Git work bounded and reserves the planner subprocess for full mode (dirty: %s)', (dirty) => {
-    git('update-ref', 'refs/remotes/origin/development', fixture.base);
+  it.each([false, true])('keeps focused Git work bounded (dirty: %s)', (dirty) => {
+    // A test for the name search to read.
+    write('server/lib/unrelated.test.js', 'export {};\n');
+    git('add', '--all');
+    git('commit', '-qm', 'unrelated test');
+    git('update-ref', 'refs/remotes/origin/development', 'HEAD');
     git('symbolic-ref', 'refs/remotes/origin/HEAD', 'refs/remotes/origin/development');
-    mkdirSync(join(fixture.root, 'client/src'), { recursive: true });
     write('client/src/example.js', 'export const example = true;\n');
     git('add', 'client/src/example.js');
     git('commit', '-qm', 'focused source change');
@@ -600,19 +595,16 @@ describe('focused CLI selection', () => {
         const original = childProcess[name];
         childProcess[name] = (command, args, options) => {
           if (command === 'git') console.log('fixture-git ' + args[0]);
-          if (command === process.execPath && args[0]?.endsWith('ci-test-plan.js')) console.log('fixture-planner');
           return original(command, args, options);
         };
       }
       syncBuiltinESMExports();
     `;
-    const invoke = (...args) => spawnSync(process.execPath, [
-      '--import', `data:text/javascript,${encodeURIComponent(preload)}`, 'scripts/pregate.js', ...(args.includes('--full') ? [] : ['--tests']), '--skip-lint', ...args,
+    const focused = spawnSync(process.execPath, [
+      '--import', `data:text/javascript,${encodeURIComponent(preload)}`, 'scripts/pregate.js', '--tests', '--skip-lint',
     ], { cwd: fixture.root, encoding: 'utf8' });
-    const focused = invoke();
     expect(focused.status, focused.stderr).toBe(0);
     expect(focused.stdout).toContain('Planning against origin/development');
-    expect(focused.stdout).not.toContain('fixture-planner');
     const gitCommands = focused.stdout.split('\n').filter(line => line.startsWith('fixture-git '));
     expect(gitCommands).toHaveLength(dirty ? 9 : 6);
     expect(gitCommands.filter(cmd => cmd === 'fixture-git grep')).toHaveLength(dirty ? 2 : 1);
@@ -623,9 +615,6 @@ describe('focused CLI selection', () => {
     const head = git('rev-parse', 'HEAD').slice(0, 9);
     expect(focused.stdout).toContain(`Validating working tree ${tree} at HEAD ${head}.`);
     expect(focused.stdout).toContain('Pregate passed');
-    const full = invoke('--full', '--plan-only');
-    expect(full.status, full.stderr).toBe(0);
-    expect(full.stdout).toContain('fixture-planner');
   });
 
   it.each([false, true])('keeps both import hops with tracked and dirty paths (grep failure: %s)', (grepFailure) => {

@@ -162,7 +162,7 @@ describe('trusted CI test-memo cache reuse', () => {
         // The full count, not the pruned `browser_shards`: pruned shards still own memo lineages.
         shardsOutput: 'browser_shard_count',
         shardsInput: 'shard-count',
-        ifExpr: `${defaultBranchGate} && needs.impact.result == 'success' && needs.browser.result == 'success' && fromJSON(needs.impact.outputs.plan).full && fromJSON(needs.impact.outputs.plan).browser && !(${coldDispatch})`,
+        ifExpr: `${defaultBranchGate} && needs.impact.result == 'success' && needs.browser.result == 'success' && fromJSON(needs.impact.outputs.plan).native && !(${coldDispatch})`,
       },
     ];
 
@@ -214,7 +214,7 @@ describe('trusted CI test-memo cache reuse', () => {
     }
   });
 
-  it('skips all publish-merged-memo-* runners on .quality.json snapshot pushes and skips browser on cold dispatches', () => {
+  it('publishes a merged memo only for a suite that ran whole on the default branch, and none for the browser on a cold dispatch', () => {
     const evalJobIf = (jobId, ctx) => {
       const expr = jobs[jobId].match(/^ {4}if: (.+)$/m)?.[1];
       expect(expr, `${jobId} should declare a job-level if`).toBeTruthy();
@@ -238,8 +238,9 @@ describe('trusted CI test-memo cache reuse', () => {
     });
 
     const publishJobs = ['publish-merged-memo-server', 'publish-merged-memo-client', 'publish-merged-memo-browser'];
-    const fullPlan = { full: true, server_mode: 'full', client_mode: 'full', browser: true };
-    const snapshotPlan = { full: false, server_mode: 'skip', client_mode: 'skip', browser: false, snapshot_scoped: true };
+    const fullPlan = { native: true, server_mode: 'full', client_mode: 'full' };
+    const pushPlan = { ...fullPlan, native: false };
+    const snapshotPlan = { native: false, server_mode: 'skip', client_mode: 'skip' };
 
     // .quality.json snapshot push to main allocates 0 publish-merged-memo-* runners.
     const snapshotCtx = {
@@ -248,9 +249,11 @@ describe('trusted CI test-memo cache reuse', () => {
     };
     expect(publishJobs.filter((id) => evalJobIf(id, snapshotCtx))).toEqual([]);
 
-    // Full push to main runs all three publishers when their suite succeeds.
-    const fullPushCtx = { github: { event_name: 'push' }, needs: makeNeeds(fullPlan, {}) };
-    expect(publishJobs.filter((id) => evalJobIf(id, fullPushCtx))).toEqual(publishJobs);
+    // A push runs no browser job, so only the two unit suites have shards to merge. The schedule runs all three.
+    const pushCtx = { github: { event_name: 'push' }, needs: makeNeeds(pushPlan, { browser: 'skipped' }) };
+    expect(publishJobs.filter((id) => evalJobIf(id, pushCtx))).toEqual(['publish-merged-memo-server', 'publish-merged-memo-client']);
+    const scheduleCtx = { github: { event_name: 'schedule' }, needs: makeNeeds(fullPlan, {}) };
+    expect(publishJobs.filter((id) => evalJobIf(id, scheduleCtx))).toEqual(publishJobs);
 
     // Pull requests never publish merged memos.
     const prCtx = { github: { event_name: 'pull_request' }, needs: makeNeeds(fullPlan, {}) };

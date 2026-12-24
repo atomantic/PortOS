@@ -54,7 +54,7 @@ export function reachesChrome(a, roots, walk) {
 }
 
 /** Fold the facts of `members` (and, when walking, of everything they reach) into one verdict. */
-export function gather(a, roots, { walk, testRel = null, stop = null, followMockOnly = true, served = null, stopOnUncertainty = false }) {
+export function gather(a, roots, { walk, testRel = null, stop = null, followMockOnly = true, served = null }) {
   const g = {
     members: new Set(),
     inputs: new Set(),
@@ -110,11 +110,6 @@ export function gather(a, roots, { walk, testRel = null, stop = null, followMock
     if ((visited.get(rel) ?? 0) & context) continue;
     visited.set(rel, (visited.get(rel) ?? 0) | context);
     g.members.add(rel);
-    // Both flags are monotonic and each selects a cold related test on its own.
-    // A sizing pass can skip the rest of the closure once either is known.
-    if (stopOnUncertainty && (f.unresolvedEdges.length > 0 || f.openReads.size > 0)) {
-      return { members: g.members, inputs: g.inputs, unresolvedEdges: f.unresolvedEdges, hasOpenReads: f.openReads.size > 0 };
-    }
     for (const side of f.sideModules) {
       if (f.dataModules.has(side) && f.unresolvedEdges.length === 0) g.inputs.add(side);
       else stack.push({ rel: side, walkEdges: true, configEdge });
@@ -270,6 +265,6 @@ function addBrowserInputs(a, g, testRel, served) {
   }
 }
 
-export function closureOf(a, entry, testRel = entry, stop = null, { followMockOnly = true, stopOnUncertainty = false } = {}) {
-  return gather(a, [entry], { walk: true, testRel, stop, followMockOnly, stopOnUncertainty });
+export function closureOf(a, entry, testRel = entry, stop = null, { followMockOnly = true } = {}) {
+  return gather(a, [entry], { walk: true, testRel, stop, followMockOnly });
 }

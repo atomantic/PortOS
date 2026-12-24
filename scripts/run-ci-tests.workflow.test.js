@@ -71,9 +71,9 @@ describe('ci.yml shard wiring', () => {
     }
   });
 
-  it('runs one Windows job when the planner selects native contracts', () => {
+  it('runs one Windows job over the planned native contracts', () => {
     const job = CI_JOBS['windows-server'];
-    expect(job).toContain('if: fromJSON(needs.impact.outputs.plan).windows\n');
+    expect(job).toContain('if: fromJSON(needs.impact.outputs.plan).native\n');
     expect(job).not.toMatch(/^ {4}strategy:/m);
     expect(job).toContain('CI_TEST_MODE: files');
     expect(job).toContain('CI_TEST_FILES: ${{ toJSON(fromJSON(needs.impact.outputs.plan).windows_files) }}');
@@ -126,7 +126,7 @@ describe('ci.yml shard wiring', () => {
 
   it('runs the planner-selected browser suites on their own job with prerequisites required (#10312)', () => {
     const body = CI_JOBS.browser;
-    expect(body).toContain('if: fromJSON(needs.impact.outputs.plan).browser\n');
+    expect(body).toContain('if: fromJSON(needs.impact.outputs.plan).native\n');
     const start = body.indexOf('- name: Run cross-workspace browser suites');
     expect(start).toBeGreaterThan(0);
     const step = body.slice(start, body.indexOf('- name:', start + 1));
@@ -193,9 +193,9 @@ describe('ci.yml shard wiring', () => {
     expect(positions.every((position) => position > 0)).toBe(true);
     expect(positions).toEqual([...positions].sort((a, b) => a - b));
 
-    // Non-browser, one-shard browser and cold-timing runs skip every pre-filter step.
+    // Runs without the browser job and cold-timing runs skip every pre-filter step.
     const decide = step(names[0]);
-    expect(decide).toContain('fromJSON(steps.plan.outputs.plan).browser && fromJSON(steps.plan.outputs.browser_shards)[1] != null');
+    expect(decide).toContain('fromJSON(steps.plan.outputs.plan).native && ');
     expect(decide).toContain("!(github.event_name == 'workflow_dispatch' && contains(fromJSON('[\"cold-smoke\",\"cold-full\"]'), inputs.browser_timing))");
     for (const name of names.slice(1)) expect(step(name), name).toContain("steps.browser-prefilter.outputs.run == 'true'");
 
@@ -222,18 +222,16 @@ describe('ci.yml shard wiring', () => {
     expect(prune).toContain('run: node scripts/ci-test-plan.js --prune-browser-shards');
     for (const name of names.slice(1)) expect(step(name), name).toContain('continue-on-error: true');
 
-    // The planning env is the browser test step's keyed environment and profile, plus the Full CI Gate eligibility.
+    // The planning env is the browser test step's keyed environment and profile.
     const test = CI_JOBS.browser.slice(CI_JOBS.browser.indexOf('- name: Run cross-workspace browser suites'));
     for (const name of ['PORTOS_TEST_MEMO_DIR', 'PORTOS_CI_BROWSER_OWNER', 'PORTOS_REQUIRE_BROWSER_SUITES', 'PORTOS_TEST_QUIET']) {
       expect(prune).toContain(test.match(new RegExp(`^ +${name}: .+$`, 'm'))[0].trim());
     }
     const profile = (text, plan) => text.match(/^ +PORTOS_BROWSER_TEST_PROFILE: (.+)$/m)[1].replaceAll(plan, 'PLAN');
     expect(profile(prune, 'steps.plan.outputs.plan')).toBe(profile(CI_JOBS.browser, 'needs.impact.outputs.plan'));
-    const eligibility = CI_JOBS['full-gate'].match(/^ +if: \$\{\{ !cancelled\(\) && needs\.impact\.result == 'success' && (.+?) && !\(github\.event_name == 'workflow_dispatch'/m)[1];
-    expect(prune.match(/CI_FULL_GATE_ELIGIBLE: \$\{\{ (.+) \}\}$/m)[1].replaceAll('steps.plan.outputs.plan', 'needs.impact.outputs.plan')).toBe(eligibility);
 
-    // The pruned outputs win; the planner's are the fallback, and the shard count is never pruned.
-    expect(impact).toContain('plan: ${{ steps.browser-prune.outputs.plan || steps.plan.outputs.plan }}');
+    // The pruned matrix wins; the planner's is the fallback, and the plan and the shard count are never pruned.
+    expect(impact).toContain('plan: ${{ steps.plan.outputs.plan }}');
     expect(impact).toContain('browser_shards: ${{ steps.browser-prune.outputs.browser_shards || steps.plan.outputs.browser_shards }}');
     expect(impact).toContain('browser_shard_count: ${{ steps.plan.outputs.browser_shard_count }}');
   });
@@ -267,7 +265,6 @@ describe('ci.yml shard wiring', () => {
     expect(jobs.browser).toContain("github.event_name == 'pull_request' && !fromJSON(needs.impact.outputs.plan).release_version_changed && inputs.full != true && 'smoke' || 'full'");
     expect(jobs.database).not.toContain('Run cross-workspace browser suites');
     expect(jobs.gate).toContain('CI_GATE_RESULT_BROWSER: ${{ needs.browser.result }}');
-    expect(jobs['full-gate']).toContain("(github.event_name != 'pull_request' || fromJSON(needs.impact.outputs.plan).release_version_changed || inputs.full == true)");
     expect(jobs.gate).toContain('CI_GATE_RESULT_LINUX_CONTAINMENT:');
     expect(jobs.gate).toContain('CI_GATE_RESULT_WINDOWS_SERVER:');
   });

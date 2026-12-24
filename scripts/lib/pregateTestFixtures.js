@@ -8,32 +8,16 @@ import { cp } from 'node:fs/promises';
 import { delimiter, dirname, join, relative } from 'node:path';
 import { destroyGitSandbox, makeGitSandbox } from '../../server/lib/gitTestRepo.js';
 import { staticImportClosure, toModuleKey } from '../../server/lib/staticImportGraph.js';
-import { WINDOWS_CONTRACT_TESTS } from './ciPlanRules.js';
 import { BROWSER_SUITES } from './browserSuites.js';
 
 export const REPO_ROOT = join(import.meta.dirname, '..', '..');
-export const PREGATE_CLI_FILES = [
-  'lib/gitMergeTree.js', 'scripts/pregate.js', 'scripts/checkNodeVersion.js',
-  'scripts/scan-diff-hidden-content.js', 'scripts/ci-test-plan.js', 'scripts/release-version-change.js',
-  'scripts/lib/moduleCatalog.js', 'scripts/ci-base-sha.js', 'server/lib/staticImportGraph.js',
-  'scripts/lib/directInvocation.js', 'scripts/lib/serverLintSurface.js', 'scripts/lib/importReach.js',
-  'scripts/lib/moduleGraph.js', 'scripts/lib/ciPlanRules.js', 'scripts/lib/ciPlanRiskRules.js',
-  'server/lib/apiRouteCallerAllowlist.js', 'scripts/lib/ciPlanDependencies.js', 'scripts/lib/ciPlanOutput.js',
-  'scripts/lib/ciPlanInputs.js', 'scripts/lib/browserServedFiles.js', 'scripts/lib/workspaceTests.js',
-  'scripts/lib/browserFidelity.js', 'scripts/lib/browserTestProfiles.js', 'scripts/lib/githubOutput.js',
-  'scripts/lib/dbTestFiles.js', 'scripts/lib/guardScanners.js', 'scripts/lib/trackedFiles.js',
-  'lib/trackedFiles.js', 'lib/gitWorktree.js', 'scripts/lib/browserSuites.js', 'scripts/lib/sourceTokens.js',
-  'scripts/lib/workspaceDependencies.js', 'scripts/lib/pregateTreeStability.js', 'scripts/lib/pregateGitState.js',
-  'scripts/lib/pregateProcessGroup.js', 'scripts/lib/pregateTestSlot.js', 'scripts/lib/pregateStages.js', 'scripts/lib/pregateFocusedPlan.js',
-  'scripts/lib/nearestTests.js', 'scripts/lib/removedWording.js', 'scripts/lib/testMemoSharding.js',
-  'scripts/lib/guardBudget.js', 'scripts/lib/actionlint.js', 'scripts/run-actionlint.js',
-  'scripts/lib/shellcheck.js', 'scripts/lib/compositeActions.js', 'scripts/run-shellcheck.js',
-  'scripts/lib/ruff.js', 'scripts/run-ruff.js', 'ruff.toml', 'scripts/lib/testChrome.js',
-  'scripts/lib/cosWorkerBudget.js', 'scripts/vitestCiPool.js', 'scripts/migrations/shippedPromptHistory.js',
-  'server/lib/aiToolkit/internal/windowsSafeSpawn.js', 'server/lib/diffHiddenContentScan.js',
-  'server/lib/modelAbuseGuard.js', 'server/lib/textUtils.js', 'server/lib/workspaceTestCacheRoots.js',
-  'server/lib/yamlLoad.js',
-];
+const modulesOf = (entry) => [...staticImportClosure(join(REPO_ROOT, entry)).files].map((file) => toModuleKey(relative(REPO_ROOT, file)));
+
+/** What the real CLI and the scripts its first stages start load, for a fixture repository to run them. */
+export const PREGATE_CLI_FILES = [...new Set([
+  ...['scripts/pregate.js', 'scripts/scan-diff-hidden-content.js', 'scripts/run-actionlint.js', 'scripts/run-shellcheck.js', 'scripts/run-ruff.js'].flatMap(modulesOf),
+  'ruff.toml',
+])];
 
 export const planWith = (overrides = {}) => ({
   full: false,
@@ -43,12 +27,9 @@ export const planWith = (overrides = {}) => ({
   lint: { mode: 'skip', files: [] },
   browser: { files: [] },
   db: false,
-  windows: false,
   build: false,
   smoke: false,
-  linuxContainment: false,
-  supercolliderLive: false,
-  dockerContainmentLive: false,
+  native: false,
   macosNative: false,
   ...overrides,
 });
@@ -71,6 +52,12 @@ export function usePregateFixture() {
     mkdirSync(dirname(join(root, path)), { recursive: true });
     writeFileSync(join(root, path), content);
   };
+  const copy = (path) => {
+    mkdirSync(dirname(join(root, path)), { recursive: true });
+    copyFileSync(join(REPO_ROOT, path), join(root, path));
+  };
+  /** Copy a real module and everything it imports. */
+  const copyModule = (entry) => modulesOf(entry).forEach(copy);
   const run = (...args) => spawnSync(process.execPath, ['scripts/pregate.js', '--base', base, ...args], {
     cwd: root, encoding: 'utf8',
     env: { ...process.env, PATH: `${join(scratch, 'fake-bin')}${delimiter}${process.env.PATH}` },
@@ -90,30 +77,16 @@ export function usePregateFixture() {
     git('config', 'maintenance.auto', 'false');
     git('config', 'gc.auto', '0');
     // Copy the real builtin-only entrypoints so REPO_ROOT targets this fixture.
-    // Docs-only changes select no test owners; full plans still have a native inventory.
-    // Full local planning can also size a scoped server plan through the launcher.
-    const { files: launcherModules } = staticImportClosure(join(REPO_ROOT, 'scripts/lib/testMemoRunner.js'));
-    for (const path of new Set([
-      ...PREGATE_CLI_FILES, 'scripts/lib/githubActionsApi.js',
-      ...[...launcherModules].map((path) => toModuleKey(relative(REPO_ROOT, path))),
-    ])) {
-      mkdirSync(dirname(join(root, path)), { recursive: true });
-      copyFileSync(join(REPO_ROOT, path), join(root, path));
-    }
+    PREGATE_CLI_FILES.forEach(copy);
     write('scripts/repo-health-audit.js', 'export {};\n');
     // The real npm script and its Windows shim, so the harness exercises what `npm run pregate` runs.
     write('package.json', JSON.stringify({ type: 'module', scripts: { pregate: JSON.parse(readFileSync(join(REPO_ROOT, 'package.json'), 'utf8')).scripts.pregate } }) + '\n');
-    copyFileSync(join(REPO_ROOT, 'exec.cmd'), join(root, 'exec.cmd'));
+    copy('exec.cmd');
     write('.gitignore', 'node_modules\n/.cache/\n');
     for (const workspace of ['', 'client', 'server']) {
       mkdirSync(join(root, workspace, 'node_modules'), { recursive: true });
       write(join(workspace, 'package-lock.json'), JSON.stringify({ packages: { '': {} } }));
     }
-    write('server/lib/bufferedSpawn.test.js', '// Native inventory fixture\n');
-    // Keep the live restore closure resolvable so unrelated fixture edits do
-    // not select the DB job through the planner's fail-closed path.
-    mkdirSync(join(root, 'server/services'), { recursive: true });
-    write('server/services/backupDatabaseDump.restore.live.test.js', '// Live restore inventory fixture\n');
     mkdirSync(join(root, 'docs'));
     write(trackedPath, clean);
     git('add', '--all');
@@ -141,18 +114,6 @@ export function usePregateFixture() {
   afterAll(async () => {
     if (template?.scratch) await destroyGitSandbox(template.scratch);
   });
-
-  // Only cases that select Windows need its complete tracked inventory.
-  // Putting it in the common template would also select unrelated guards.
-  function prepareWindowsInventory() {
-    for (const path of WINDOWS_CONTRACT_TESTS) {
-      mkdirSync(dirname(join(root, path)), { recursive: true });
-      write(path, '// Native inventory fixture\n');
-    }
-    git('add', '--all');
-    git('commit', '-qm', 'native contract inventory fixture');
-    base = git('rev-parse', 'HEAD');
-  }
 
   function prepareGuardFixture({ browser = false } = {}) {
     // This fixture guard (selected by the socket inventory rule) pins a header failure at the CLI boundary; the real
@@ -218,6 +179,6 @@ export function usePregateFixture() {
     set root(value) { root = value; },
     get base() { return base; },
     set base(value) { base = value; },
-    trackedPath, clean, hidden, git, write, run, snapshot, prepareWindowsInventory, prepareGuardFixture,
+    trackedPath, clean, hidden, git, write, copyModule, run, snapshot, prepareGuardFixture,
   };
 }

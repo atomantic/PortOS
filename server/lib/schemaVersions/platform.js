@@ -2,7 +2,7 @@
  * Federation-infrastructure wire versions: memory, media-library, CoS and Eidoverse manifests, app quality, Meatspace snapshots and peer capabilities.
  *
  * One domain slice of `PORTOS_SCHEMA_VERSIONS` (`server/lib/schemaVersions.js` composes every slice in the shipped key order).
- * Bump a value here, never in the composer, so a routine bump runs scoped CI instead of the full matrix; a NEW category also needs its composer entry.
+ * Bump a value here, never in the composer; a NEW category also needs its composer entry.
  */
 
 export const PLATFORM_SCHEMA_VERSIONS = Object.freeze({

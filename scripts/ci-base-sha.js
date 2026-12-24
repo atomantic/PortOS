@@ -3,10 +3,10 @@
 /**
  * Resolve the commit a pull-request CI run diffs against, reading it out of the checkout instead of the event payload.
  *
- * On a push to `main` it also resolves the last green main commit the native jobs gate against. ZERO external dependencies: this runs before `npm ci` in every test job.
+ * On a push to `main` it also resolves the last green main commit, which the planner compares the push with. ZERO external dependencies: this runs before `npm ci` in every test job.
  *
  * actions/checkout builds a `pull_request` run from `refs/pull/<n>/merge`, a merge commit whose FIRST parent is the base-branch commit GitHub merged into. Reading it beats `github.event.pull_request.base.sha`: it needs no history (`merge-base(HEAD^1, HEAD)` is HEAD^1 by construction, so `fetch-depth: 2` suffices for the impact plan's `<base>...HEAD` diff), and it cannot drift (the payload's `base.sha` is the base tip when the event fired, while GitHub rebuilds the merge ref when the base moves, so a three-dot diff would attribute base-branch commits to the pull request).
- * Non-pull_request runs force the complete suite (`CI_FORCE_FULL`), so they need no base. The impact job of a push to `main` opts in with `CI_GATED_BASE_LOOKUP=true` and gets `CI_GATED_BASE_SHA`: the head of the newest successful push or schedule CI run, fetched at depth 1, so the planner can skip the native single-purpose jobs whose inputs that green tree already proved. Any failure exports nothing, which runs them all.
+ * Every other event runs whole suites, so it needs no base. The impact job of a push to `main` opts in with `CI_GATED_BASE_LOOKUP=true` and gets `CI_GATED_BASE_SHA`: the head of the newest successful push or schedule CI run, fetched at depth 1, so the planner can skip the database job when no database source changed since that green tree, and every job of a push that only refreshed generated data. Any failure exports nothing, which runs them all.
  */
 
 import { spawnSync } from 'node:child_process';
@@ -59,14 +59,14 @@ export function pickGatedBaseSha(listing) {
 }
 
 /**
- * The last green main commit, fetched into this checkout, or null when this run did not opt in or the lookup or fetch failed (null runs every native job).
+ * The last green main commit, fetched into this checkout, or null when this run did not opt in or the lookup or fetch failed (null runs the database job).
  */
 export async function resolveGatedBaseSha({ env = process.env, fetchImpl = globalThis.fetch, git = runGit } = {}) {
   if (env.CI_GATED_BASE_LOOKUP !== 'true') return null;
   const token = env.GITHUB_TOKEN;
   const repository = env.GITHUB_REPOSITORY;
   if (!token || !repository) {
-    console.warn('⚠️ Gated-base lookup requested without GITHUB_TOKEN and GITHUB_REPOSITORY; every native job runs');
+    console.warn('⚠️ Gated-base lookup requested without GITHUB_TOKEN and GITHUB_REPOSITORY; the database job runs');
     return null;
   }
   const api = env.GITHUB_API_URL || 'https://api.github.com';
@@ -80,16 +80,16 @@ export async function resolveGatedBaseSha({ env = process.env, fetchImpl = globa
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     listing = await response.json();
   } catch (err) {
-    console.warn(`⚠️ Could not list green main CI runs (${err.message}); every native job runs`);
+    console.warn(`⚠️ Could not list green main CI runs (${err.message}); the database job runs`);
     return null;
   }
   const sha = pickGatedBaseSha(listing);
   if (!sha) {
-    console.log('⏭️ No successful push or schedule CI run on main to gate against; every native job runs');
+    console.log('⏭️ No successful push or schedule CI run on main to gate against; the database job runs');
     return null;
   }
   if (!git(['fetch', '--no-tags', '--depth=1', 'origin', sha]) || !git(['cat-file', '-e', `${sha}^{commit}`])) {
-    console.warn(`⚠️ Could not fetch last green main commit ${sha}; every native job runs`);
+    console.warn(`⚠️ Could not fetch last green main commit ${sha}; the database job runs`);
     return null;
   }
   return sha;
@@ -122,7 +122,7 @@ async function main() {
   const gatedBaseSha = await resolveGatedBaseSha();
   if (gatedBaseSha) {
     writeStepEnv('CI_GATED_BASE_SHA', gatedBaseSha);
-    console.log(`📌 Native jobs gate on the diff since the last green main run: ${gatedBaseSha}`);
+    console.log(`📌 Last green main run, compared with this push: ${gatedBaseSha}`);
     const predecessor = resolvePredecessorGreenSha({ gatedBaseSha });
     if (predecessor) {
       writeStepEnv('CI_PREDECESSOR_GREEN_SHA', predecessor);
