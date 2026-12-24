@@ -1,8 +1,10 @@
 import { FAL_SEEDVR2_TARGET_RESOLUTIONS } from '../../../../server/lib/video/videoGenRequestFields.js';
 import { formatUsd } from '../../lib/formatters';
+import { Link } from '../../lib/router/index.js';
+import ListLoadError from '../ui/ListLoadError';
 
 export default function FalSeedvr2UpscalePanel({
-  targetResolution, onTargetResolutionChange, musicVideo, readiness: { plan, loading, error },
+  targetResolution, onTargetResolutionChange, musicVideo, readiness: { plan, loading, error, retry },
 }) {
   return (
     <div className="p-2 border border-port-border rounded space-y-1 text-[11px] text-gray-400">
@@ -11,9 +13,12 @@ export default function FalSeedvr2UpscalePanel({
         {FAL_SEEDVR2_TARGET_RESOLUTIONS.map((resolution) => <option key={resolution}>{resolution}</option>)}
       </select>
       {loading && <p>Checking fal.ai readiness…</p>}
-      {error && <p role="alert" className="text-port-error">{error}</p>}
+      {error && <ListLoadError what="the fal.ai readiness check" error={error} onRetry={retry} />}
       {plan && !plan.runtime?.installed && (
-        <p role="alert" className="text-port-warning">{plan.runtime?.reason || 'Configure FAL_KEY in Settings → Credentials.'}</p>
+        <p role="alert" className="text-port-warning">
+          {plan.runtime?.reason || 'fal.ai has no API key.'}{' '}
+          <Link to="/settings/credentials" className="underline text-port-accent">Open Settings → Credentials</Link>
+        </p>
       )}
       {musicVideo && plan?.runtime?.installed && plan.estimatedCostUsd == null && (
         <p role="alert" className="text-port-warning">The selected clip could not be measured for a cost estimate.</p>

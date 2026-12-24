@@ -1,7 +1,8 @@
 import { formatBytes } from '../../lib/formatters';
+import ListLoadError from '../ui/ListLoadError';
 
 export default function LtxUpscaleOption({
-  selected, onSelect, readiness: { plan, loading, error, ready, adapterMissing, reason, downloading, downloadFrame, downloadAdapter },
+  selected, onSelect, readiness: { plan, loading, error, retry, ready, adapterMissing, reason, downloading, downloadFrame, downloadAdapter },
 }) {
   const dlPct = typeof downloadFrame?.progress === 'number' ? Math.round(downloadFrame.progress * 100) : null;
   return (
@@ -30,7 +31,7 @@ export default function LtxUpscaleOption({
           <span className="block text-[11px] text-gray-500">2× via a GPU model — adds detail rather than resizing pixels.</span>
         </label>
         {loading && <span className="block text-[11px] text-gray-500 mt-1">Checking readiness…</span>}
-        {error && <span role="status" className="block text-[11px] text-port-error mt-1">{error}</span>}
+        {error && <ListLoadError what="the LTX-2.5 readiness check" error={error} onRetry={retry} className="mt-1" />}
         {reason && (
           <div className="text-[11px] text-port-warning mt-1">
             <span id="upscale-method-ltx-reason">{reason}</span>
