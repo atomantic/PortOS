@@ -110,6 +110,25 @@ describe.runIf(runDb)('machine-local draft workbench', () => {
     await expect(decideSketch(second.id, { action: 'restore' })).rejects.toMatchObject({ code: 'IDEA_DRAFT_CONFLICT' });
   });
 
+  it('takes an earlier version up again, parks the newer one, and counts on from the highest version', async () => {
+    const idea = source();
+    const first = await queueIdeaDraft(idea, config);
+    await settleSketch(first.id, { status: 'ready', output: 'The better page.' });
+    const second = await decideSketch(first.id, { action: 'revise', feedback: 'Shorter.' });
+    await settleSketch(second.id, { status: 'ready', output: 'The shorter page.' });
+
+    expect(await decideSketch(first.id, { action: 'restore' })).toMatchObject({ status: 'ready', output: 'The better page.' });
+    expect(await readSketch(second.id)).toMatchObject({ status: 'parked', output: 'The shorter page.' });
+    await expect(queueIdeaDraft(idea, config)).rejects.toMatchObject({ code: 'IDEA_DRAFT_CONFLICT' });
+    const third = await decideSketch(first.id, { action: 'revise', feedback: 'Quieter.' });
+    expect(third).toMatchObject({ version: 3, parent_id: first.id });
+
+    // The version that is being written now is not taken away.
+    await claimNightlyDraft('2026-01-08');
+    await expect(decideSketch(first.id, { action: 'restore' })).rejects.toMatchObject({ code: 'IDEA_DRAFT_CONFLICT' });
+    expect(await readSketch(third.id)).toMatchObject({ status: 'running' });
+  });
+
   it('does not dispatch or expose work from a different instance', async () => {
     const draft = await queueIdeaDraft(source(), config);
     identity.id = 'other-instance';
