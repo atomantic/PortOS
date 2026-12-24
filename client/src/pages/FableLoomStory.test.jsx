@@ -10,6 +10,16 @@ const toastMocks = vi.hoisted(() => ({ error: vi.fn(), success: vi.fn(), warning
 vi.mock('../components/threads/AddToThreadButton.jsx', () => ({ default: ({ kind, id }) => <button type="button" data-testid="thread-add" data-kind={kind} data-id={id}>Add to thread</button> }));
 vi.mock('../components/ui/Toast', () => ({ default: toastMocks }));
 
+const socketHandlers = vi.hoisted(() => new Map());
+vi.mock('../services/socket', () => ({
+  default: {
+    on: (event, fn) => { socketHandlers.set(event, [...(socketHandlers.get(event) || []), fn]); },
+    off: (event, fn) => { socketHandlers.set(event, (socketHandlers.get(event) || []).filter((h) => h !== fn)); },
+    emit: vi.fn(),
+    connected: true,
+  },
+}));
+
 vi.mock('../services/apiStoryboards.js', () => ({
   listStoryboards: vi.fn(async () => []),
   makeStoryboardFromFableLoom: vi.fn(),
@@ -21,6 +31,7 @@ vi.mock('../services/apiFableLoom.js', () => ({
   getLoom: vi.fn(),
   startLoomFalVideo: vi.fn(),
   listLoomFalVideos: vi.fn(),
+  listLoomMediaJobs: vi.fn(),
   cancelLoomFalVideo: vi.fn(),
   updateLoomEpisode: vi.fn(),
   updateLoom: vi.fn(),
@@ -103,6 +114,11 @@ vi.mock('../components/fableloom/LoomMediaJobWatchers', () => ({
             Simulate image failure
           </button>
         )}
+        {image?.jobId && (
+          <button type="button" onClick={() => onTerminal('node-1', 'image', image.jobId, { status: 'completed', filename: 'finished.png' })}>
+            Simulate image completion
+          </button>
+        )}
         {falVideo?.jobId && (
           <button
             type="button"
@@ -161,7 +177,7 @@ vi.mock('../components/fableloom/LoomValidationPanel', () => ({
   },
 }));
 
-import { addLoomNode, getLoom, weaveLoomEpisode, updateLoomEpisode, updateLoomNode, startLoomFalVideo, listLoomFalVideos } from '../services/apiFableLoom.js';
+import { addLoomNode, getLoom, weaveLoomEpisode, updateLoomEpisode, updateLoomNode, startLoomFalVideo, listLoomFalVideos, listLoomMediaJobs } from '../services/apiFableLoom.js';
 import { getUniverse } from '../services/apiUniverseBuilder.js';
 import { getPipelineSeries } from '../services/apiPipeline.js';
 import { listStoryboards, makeStoryboardFromFableLoom } from '../services/apiStoryboards.js';
@@ -204,6 +220,7 @@ const renderEditor = (initialEntry = '/fableloom/loom-1') => render(
 
 beforeEach(() => {
   listLoomFalVideos.mockReset().mockResolvedValue([]);
+  listLoomMediaJobs.mockReset().mockResolvedValue([]);
   vi.clearAllMocks();
   getLoom.mockResolvedValue(loom());
   getUniverse.mockResolvedValue(null);
@@ -535,6 +552,55 @@ describe('FableLoomStory node moves', () => {
     await user.click(await screen.findByRole('button', { name: 'Canvas move node' }));
     await waitFor(() => expect(updateLoomNode).toHaveBeenCalledWith('loom-1', 'ep-1', 'node-1', { pos: { x: 500, y: 600 } }));
     expect(screen.getByTestId('canvas-node-pos')).toHaveTextContent('{"x":500,"y":600}');
+  });
+});
+
+describe('FableLoomStory changes made elsewhere', () => {
+  const at = (second, nodeFields = {}, episodeFields = {}) => loom({
+    updatedAt: `2026-01-01T00:00:0${second}.000Z`,
+    episodes: [episode({ nodes: [{ id: 'node-1', title: 'Threshold', prose: 'x', transitions: [], pos: { x: 1, y: 2 }, ...nodeFields }], ...episodeFields })],
+  });
+  const announce = (id = 'loom-1') => act(async () => { socketHandlers.get('fableloom:changed').forEach((fn) => fn({ id })); });
+
+  it('shows a newer story, keeps unsaved text, and ignores older stories and other looms', async () => {
+    getLoom.mockResolvedValue(at(2));
+    const user = userEvent.setup();
+    renderEditor('/fableloom/loom-1/ep-1');
+    await user.click(await screen.findByRole('button', { name: 'Edit episode' }));
+    await user.type(await screen.findByLabelText('Title'), ' draft');
+
+    getLoom.mockResolvedValue(at(3, { image: 'elsewhere.png' }, { synopsis: 'Changed elsewhere.' }));
+    await announce('loom-2');
+    expect(getLoom).toHaveBeenCalledTimes(1);
+    await announce();
+    await waitFor(() => expect(screen.getByTestId('canvas-image-filename')).toHaveTextContent('elsewhere.png'));
+    expect(screen.getByLabelText('Title')).toHaveValue('The First Door draft');
+    expect(screen.getByLabelText('Synopsis (feeds the weave)')).toHaveValue('Changed elsewhere.');
+
+    getLoom.mockResolvedValue(at(1, { image: 'stale.png' }));
+    await announce();
+    await waitFor(() => expect(getLoom).toHaveBeenCalledTimes(3));
+    expect(screen.getByTestId('canvas-image-filename')).toHaveTextContent('elsewhere.png');
+  });
+
+  it('keeps a card where it was dropped while its save is under way', async () => {
+    updateLoomNode.mockReturnValue(new Promise(() => {}));
+    getLoom.mockResolvedValue(at(1));
+    renderEditor('/fableloom/loom-1/ep-1');
+    await userEvent.setup().click(await screen.findByRole('button', { name: 'Canvas move node' }));
+    getLoom.mockResolvedValue(at(2, { image: 'elsewhere.png' }));
+    await announce();
+    await waitFor(() => expect(screen.getByTestId('canvas-image-filename')).toHaveTextContent('elsewhere.png'));
+    expect(screen.getByTestId('canvas-node-pos')).toHaveTextContent('{"x":500,"y":600}');
+  });
+
+  it('reads the story again when the answer to an own save is older than what is on screen', async () => {
+    getLoom.mockResolvedValue(at(3, { image: 'elsewhere.png' }));
+    renderEditor('/fableloom/loom-1/ep-1');
+    await screen.findByText('Episode validation');
+    await act(async () => { validationPanel.onLoomUpdate(at(2)); });
+    await waitFor(() => expect(getLoom).toHaveBeenCalledTimes(2));
+    expect(screen.getByTestId('canvas-image-filename')).toHaveTextContent('elsewhere.png');
   });
 });
 
@@ -1008,6 +1074,34 @@ describe('FableLoomStory scene media lifecycle', () => {
     await waitFor(() => expect(screen.getByTestId('canvas-video-status')).toHaveTextContent('running'));
     expect(listLoomFalVideos).toHaveBeenCalledWith('loom-1', 'ep-1', { silent: true });
     expect(screen.getByRole('button', { name: 'Simulate fal.ai completion' })).toBeInTheDocument();
+  });
+
+  it('picks up a scene image and main clip the media queue still renders, but no hold or exit clip', async () => {
+    getLoom.mockResolvedValue(loom({ episodes: [episode()] }));
+    const job = (jobId, kind, role, status) => ({ jobId, nodeId: 'node-1', kind, role, status });
+    listLoomMediaJobs.mockResolvedValue([job('job-hold', 'video', 'hold', 'running'), job('job-exit', 'video', 'exit', 'queued')]);
+    const first = renderEditor('/fableloom/loom-1/ep-1');
+    await waitFor(() => expect(listLoomMediaJobs).toHaveBeenCalledWith('loom-1', 'ep-1', { silent: true }));
+    expect(screen.getByTestId('canvas-video-status')).toHaveTextContent('idle');
+    first.unmount();
+
+    listLoomMediaJobs.mockResolvedValue([job('job-image', 'image', null, 'queued'), job('job-clip', 'video', 'entry', 'running')]);
+    renderEditor('/fableloom/loom-1/ep-1');
+    await waitFor(() => expect(screen.getByTestId('canvas-image-status')).toHaveTextContent('queued'));
+    expect(screen.getByTestId('canvas-video-status')).toHaveTextContent('running');
+
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Simulate image completion' }));
+    expect(screen.getByTestId('canvas-image-filename')).toHaveTextContent('finished.png');
+    expect(screen.getByTestId('canvas-image-status')).toHaveTextContent('idle');
+  });
+
+  it('leaves the result of a batch render to the story the server saved', async () => {
+    getLoom.mockResolvedValue(loom({ episodes: [episode({ nodes: [{ id: 'node-1', title: 'Threshold', image: 'own.png', transitions: [] }] })] }));
+    listLoomMediaJobs.mockResolvedValue([{ jobId: 'job-image', nodeId: 'node-1', kind: 'image', role: 'image', status: 'running' }]);
+    renderEditor('/fableloom/loom-1/ep-1');
+    await userEvent.setup().click(await screen.findByRole('button', { name: 'Simulate image completion' }));
+    expect(screen.getByTestId('canvas-image-status')).toHaveTextContent('idle');
+    expect(screen.getByTestId('canvas-image-filename')).toHaveTextContent('own.png');
   });
 
   // Uniquely catches the fal.ai browser handoff, which has no server compile, losing a

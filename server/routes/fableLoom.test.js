@@ -22,6 +22,7 @@ vi.mock('../services/fableLoom/index.js', () => ({
   cancelFalVideoAutomation: vi.fn(),
   getFalVideoAutomation: vi.fn(),
   listActiveFalVideoAutomations: vi.fn(),
+  listEpisodeMediaJobs: vi.fn(),
   getFableLoomEditorialAutopilot: vi.fn(),
   getLatestFableLoomEditorialAutopilot: vi.fn(),
   getLoom: vi.fn(),
@@ -328,6 +329,15 @@ describe('FableLoom routes', () => {
     expect(canceled.status).toBe(200);
     expect(canceled.body.status).toBe('canceled');
     expect(fableLoom.cancelFalVideoAutomation).toHaveBeenCalledWith('loom-1', 'ep-1', 'node-1', 'fal-job-1');
+  });
+
+  it('lists the media queue jobs of an episode', async () => {
+    const jobs = [{ jobId: 'job-1', nodeId: 'node-1', kind: 'image', role: null, status: 'queued' }];
+    fableLoom.listEpisodeMediaJobs.mockReturnValueOnce(jobs);
+    const listed = await request(makeApp()).get('/api/fableloom/loom-1/episodes/ep-1/media-jobs');
+    expect(listed.status).toBe(200);
+    expect(listed.body).toEqual(jobs);
+    expect(fableLoom.listEpisodeMediaJobs).toHaveBeenCalledWith('loom-1', 'ep-1');
   });
 
   it('rejects an empty fal.ai scene prompt before browser automation starts', async () => {

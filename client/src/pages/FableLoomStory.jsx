@@ -31,6 +31,7 @@ import ListLoadError from '../components/ui/ListLoadError';
 import PageSkeleton from '../components/ui/PageSkeleton';
 import PageHeader from '../components/PageHeader';
 import TabPills, { TabPanel } from '../components/ui/TabPills';
+import { useSocketResource } from '../hooks/useSocketResource';
 import { useAsyncAction } from '../hooks/useAsyncAction';
 import { useConfirmDelete } from '../hooks/useConfirmDelete';
 import useFableLoomAiRun from '../hooks/useFableLoomAiRun';
@@ -71,6 +72,7 @@ import {
   updateLoomNode,
   startLoomFalVideo,
   listLoomFalVideos,
+  listLoomMediaJobs,
   cancelLoomFalVideo,
   weaveLoomEpisode,
 } from '../services/apiFableLoom.js';
@@ -87,6 +89,8 @@ import useRecordTitle from '../hooks/useRecordTitle.js';
 const headerActionBase = 'flex min-h-[44px] items-center gap-1 rounded border px-2.5 py-2 text-xs pointer-fine:sm:min-h-[36px] sm:py-1.5';
 const headerActionClass = `${headerActionBase} border-port-border hover:border-port-accent`;
 const headerPlayClass = `${headerActionBase} border-port-accent bg-port-accent text-port-on-accent`;
+
+const LOOM_EVENTS = ['fableloom:changed'];
 
 // A new still needs its own approval, as it does on the server.
 const withSceneImage = (image, imageJobId) => (scene) => ({
@@ -123,6 +127,8 @@ export default function FableLoomStory({ view = 'graph' }) {
   // this so the graph card and editor rail display one shared lifecycle and the
   // socket hook mounts exactly once per job.
   const [mediaJobs, setMediaJobs] = useState({});
+  const mediaJobsRef = useRef(mediaJobs);
+  mediaJobsRef.current = mediaJobs;
   const [imageComposer, setImageComposer] = useState(null);
   const [notFound, setNotFound] = useState(false);
   // A non-404 read failure (offline, 5xx) is retryable; only a real 404 means the loom is gone.
@@ -132,9 +138,36 @@ export default function FableLoomStory({ view = 'graph' }) {
   // `loom.id !== loomId` renders the skeleton and the load effect would not re-run.
   const activeLoomIdRef = useRef(loomId);
   activeLoomIdRef.current = loomId;
+  const loomRef = useRef(loom);
+  loomRef.current = loom;
+  // The server names every changed story, also one changed by a finished render, another tab or an agent.
+  const { data: changedLoom, refetch: rereadLoom } = useSocketResource(
+    () => getLoom(loomId, { silent: true }),
+    { events: LOOM_EVENTS, resourceKey: loomId, matchesEvent: (change) => change?.id === loomId, immediate: false },
+  );
   const applyLoomUpdate = useCallback((next) => {
-    if (next?.id && next.id === activeLoomIdRef.current) setLoom(next);
+    if (!next?.id || next.id !== activeLoomIdRef.current) return;
+    // The answer to an own save can arrive after a later change was read.
+    if (next.updatedAt < loomRef.current?.updatedAt) rereadLoom();
+    setLoom(next);
+  }, [rereadLoom]);
+  // Card positions that are on screen and not saved yet, by scene id.
+  const unsavedPositionsRef = useRef(new Map());
+  // Only a newer story replaces the one on screen, which may already show a render or a move that is being saved.
+  const applyNewerLoom = useCallback((next) => {
+    if (next?.id !== activeLoomIdRef.current) return;
+    const positions = unsavedPositionsRef.current;
+    setLoom((prev) => (prev?.id === next.id && !(next.updatedAt > prev.updatedAt) ? prev : {
+      ...next,
+      episodes: next.episodes.map((item) => ({
+        ...item,
+        nodes: item.nodes.map((scene) => (positions.has(scene.id) ? { ...scene, pos: positions.get(scene.id) } : scene)),
+      })),
+    }));
   }, []);
+  useEffect(() => {
+    if (changedLoom) applyNewerLoom(changedLoom);
+  }, [changedLoom, applyNewerLoom]);
   const [setupOpen, setSetupOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
@@ -161,15 +194,16 @@ export default function FableLoomStory({ view = 'graph' }) {
     setNotFound(false);
     setLoadError(null);
     setMediaJobs({});
+    unsavedPositionsRef.current.clear();
     getLoom(loomId, { silent: true })
-      .then((l) => { if (!canceled) setLoom(l); })
+      .then((l) => { if (!canceled) applyNewerLoom(l); })
       .catch((err) => {
         if (canceled) return;
         if (err?.status === 404 || err?.code === 'NOT_FOUND') setNotFound(true);
         else setLoadError(err || new Error('Request failed'));
       });
     return () => { canceled = true; };
-  }, [loomId, reloadCount]);
+  }, [loomId, reloadCount, applyNewerLoom]);
 
   const linkedSeriesId = loom?.seriesId || null;
   useEffect(() => {
@@ -305,6 +339,11 @@ export default function FableLoomStory({ view = 'graph' }) {
     }
     if (progress.status === 'canceled') return;
     if (progress.status !== 'completed') return;
+    if (mediaJobsRef.current[targetNodeId]?.[kind]?.role) {
+      // A batch render: the server keeps an image or clip the author chose since, so the story read decides.
+      setSceneMediaJob(targetNodeId, kind, null);
+      return;
+    }
 
     if (kind === 'image') {
       applySceneMedia(targetNodeId, withSceneImage(progress.filename, jobId));
@@ -492,28 +531,34 @@ export default function FableLoomStory({ view = 'graph' }) {
     return canceled;
   }, [episodeId, loom, scopeMediaJob]);
 
-  // Reload recovery: the server keeps fal.ai browser jobs in memory, so ask it
-  // which ones are still active for this episode and reattach their watchers.
+  // Reload recovery: ask the server which fal.ai browser jobs and media queue
+  // jobs are still active for this episode and reattach their watchers.
   const hydratedLoomId = loom?.id;
   const hydrateEpisodeId = !seriesPlanOpen && hydratedLoomId ? episodeId : null;
   useEffect(() => {
     if (!hydratedLoomId || !hydrateEpisodeId) return undefined;
     let canceled = false;
-    listLoomFalVideos(hydratedLoomId, hydrateEpisodeId, { silent: true })
-      .then((active) => {
-        if (canceled || !Array.isArray(active)) return;
-        setMediaJobs((prev) => {
-          let next = prev;
-          for (const job of active) {
-            if (prev[job.nodeId]?.video?.jobId) continue;
-            next = { ...next, [job.nodeId]: { ...next[job.nodeId], video: { ...job, jobId: job.id } } };
-          }
-          return next;
-        });
-      })
-      .catch(() => {
-        // Reattach is best-effort; starting a render still reports its own state.
+    const adopt = (active) => {
+      if (canceled || !Array.isArray(active)) return;
+      setMediaJobs((prev) => {
+        let next = prev;
+        for (const { kind, ...job } of active) {
+          if (prev[job.nodeId]?.[kind]?.jobId) continue;
+          next = { ...next, [job.nodeId]: { ...next[job.nodeId], [kind]: job } };
+        }
+        return next;
       });
+    };
+    const ignoreFailure = () => {
+      // Reattach is best-effort; starting a render still reports its own state.
+    };
+    listLoomFalVideos(hydratedLoomId, hydrateEpisodeId, { silent: true })
+      .then((active) => adopt(active.map((job) => ({ ...job, kind: 'video', jobId: job.id }))))
+      .catch(ignoreFailure);
+    // Hold and exit clips are left out: a finished job in the video slot becomes the scene's main clip.
+    listLoomMediaJobs(hydratedLoomId, hydrateEpisodeId, { silent: true })
+      .then((active) => adopt(active.filter(({ kind, role }) => kind === 'image' || !role || role === 'entry')))
+      .catch(ignoreFailure);
     return () => { canceled = true; };
   }, [hydratedLoomId, hydrateEpisodeId]);
 
@@ -609,8 +654,11 @@ export default function FableLoomStory({ view = 'graph' }) {
       })),
     }));
     placeNode(pos);
+    unsavedPositionsRef.current.set(movedNodeId, pos);
     // A failed save toasts (request default) and the node returns to the server-held position.
-    updateLoomNode(loomId, episode.id, movedNodeId, { pos }).catch(() => placeNode(savedPos));
+    updateLoomNode(loomId, episode.id, movedNodeId, { pos }).catch(() => placeNode(savedPos)).finally(() => {
+      if (unsavedPositionsRef.current.get(movedNodeId) === pos) unsavedPositionsRef.current.delete(movedNodeId);
+    });
   };
 
   if (loadError) {
