@@ -492,6 +492,9 @@ describe('Film', () => {
       target: 'film', draftId: 'wr-draft-1', contentHash: 'hash-now', soundtrackRevision: 's1', finishingRevision: 'f1',
     }, { silent: true }));
     expect(await screen.findByRole('link', { name: 'Open Journey · Full film' })).toBeInTheDocument();
+    // The new cut moves the older ones down, so one stale cut waits behind the button.
+    expect(staleBadges()).toHaveLength(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Show all 5 cuts' }));
     expect(staleBadges()).toHaveLength(2);
   });
 
