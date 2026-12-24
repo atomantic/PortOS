@@ -127,6 +127,9 @@ export default function GoalDetailPanel({ goal: treeGoal, allGoals, evidence, on
         </div>
       </div>
 
+      {/* Always on the page: a live region is read out only when its text changes. */}
+      <p role="status" className="sr-only">{s.resultStatus}</p>
+
       <UnsavedChangesConfirm
         guard={editGuard}
         when={!s.saving}
