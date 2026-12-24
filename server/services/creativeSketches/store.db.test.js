@@ -258,7 +258,7 @@ describe.runIf(runDb)('machine-local draft workbench', () => {
       expect(spread.feedback).toHaveBeenLastCalledWith('commission-1', { runId: 'run-1', sketchId: sketch.id, rating: 'up', note: 'The wet light.' });
       await rateSketch(sketch.id, { rating: 'good', tags: ['keep-anchors'] });
       expect(spread.feedback).toHaveBeenLastCalledWith('commission-1', expect.objectContaining({ sketchId: sketch.id, tags: ['keep-anchors'] }));
-      expect(spread.annotate).toHaveBeenLastCalledWith('image:a.png', { rating: 'good' });
+      expect(spread.annotate).toHaveBeenLastCalledWith('image:a.png', { rating: 'good' }, { quiet: true });
       expect(await rateSketch(sketch.id, { rating: null, note: '' })).toMatchObject({ rating: null, note: null, rated_at: null });
       expect(spread.clear).toHaveBeenCalledExactlyOnceWith('commission-1', sketch.id);
       expect(spread.mind).not.toHaveBeenCalled();
@@ -297,7 +297,7 @@ describe.runIf(runDb)('machine-local draft workbench', () => {
       ]);
       spread.mind.mockResolvedValueOnce({ error: 'The Mind is busy' });
       expect(await rateSketch(own.id, { rating: 'good' })).toMatchObject({ rating: 'good' });
-      expect(spread.annotate).toHaveBeenCalledWith('video:v1', { rating: 'good' });
+      expect(spread.annotate).toHaveBeenCalledWith('video:v1', { rating: 'good' }, { quiet: true });
       expect(logged.mock.calls).toEqual([[expect.stringMatching(/the Mind: The Mind is busy/)]]);
       spread.annotate.mockRejectedValueOnce(new Error('disk full'));
       expect(await rateSketch(made.id, { rating: 'bad' })).toMatchObject({ rating: 'bad' });
@@ -319,7 +319,7 @@ describe.runIf(runDb)('machine-local draft workbench', () => {
         'Owner took back the rating of your sketch "Low tide".',
       ]);
       expect(new Set(spread.mind.mock.calls.map(([event]) => event.id)).size).toBe(3);
-      expect(spread.annotate).toHaveBeenCalledWith('video:v1', { rating: 'bad', note: 'Too busy.' });
+      expect(spread.annotate).toHaveBeenCalledWith('video:v1', { rating: 'bad', note: 'Too busy.' }, { quiet: true });
       expect(spread.feedback).not.toHaveBeenCalled();
     });
   });

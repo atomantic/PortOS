@@ -247,25 +247,48 @@ export async function requeueSketch(id) {
 const inOrder = createKeyCachedQueue();
 
 /** Save the user's reaction, then copy it to each store that already learns from one. The saved reaction stands when a copy fails. */
-export const rateSketch = (id, { tags, ...input }) => inOrder(id, async () => {
+export const rateSketch = (id, input) => inOrder(id, () => saveReaction(id, input));
+
+const NOTE_MAX = 1000; // As creativeSketchRatingSchema.
+
+/**
+ * A like or dislike given on the media item itself, here or on another machine of the user, is one of the sketch
+ * that made it, and goes on to its commission or the Mind. The last word counts, so an older one changes nothing.
+ */
+export async function takeMediaRating({ key, rating, note, before, at }) {
+  const { rows } = await query('SELECT id FROM creative_sketches WHERE media_key = $1 AND instance_id = $2', [key, await owner()]);
+  for (const { id } of rows) {
+    await inOrder(id, async () => {
+      const current = await readSketch(id);
+      const words = note ? note.slice(0, NOTE_MAX) : current.note;
+      // One that was taken back may have been replaced here since.
+      if (rating === null ? current.rating !== before : current.rating === rating && current.note === words) return;
+      if (current.rated_at >= new Date(at)) return;
+      await saveReaction(id, { rating, note: words }, { ratedOnMediaAt: at });
+    });
+  }
+}
+
+async function saveReaction(id, { tags, ...input }, { ratedOnMediaAt = null } = {}) {
   const instanceId = await owner();
   const { sketch, before } = await withTransaction(async client => {
     const { rows: [current] } = await client.query('SELECT rating, note FROM creative_sketches WHERE id = $1 AND instance_id = $2 FOR UPDATE', [id, instanceId]);
     if (!current) throw missing();
     const { rating, note } = { ...current, ...input };
     const { rows: [saved] } = await client.query(`UPDATE creative_sketches SET rating = $2, note = $3,
-        rated_at = CASE WHEN $2::text IS NULL AND $3::text IS NULL THEN NULL ELSE NOW() END WHERE id = $1 RETURNING *`, [id, rating, note || null]);
+        rated_at = CASE WHEN $2::text IS NULL AND $3::text IS NULL THEN NULL ELSE COALESCE($4::timestamptz, NOW()) END WHERE id = $1 RETURNING *`,
+    [id, rating, note || null, ratedOnMediaAt]);
     return { sketch: saved, before: current };
   });
   await announce([id]);
   const copyTo = (place, copy) => copy().catch(err => console.error(`❌ Reaction to idea ${id} was saved but not copied to ${place}: ${err.message}`));
-  if (/^(image|video):/.test(sketch.media_key ?? '')) {
-    await copyTo('its media item', async () => (await import('../mediaAnnotations.js')).setAnnotation(sketch.media_key, input));
+  if (!ratedOnMediaAt && /^(image|video):/.test(sketch.media_key ?? '')) {
+    await copyTo('its media item', async () => (await import('../mediaAnnotations.js')).setAnnotation(sketch.media_key, input, { quiet: true }));
   }
   if (sketch.source === 'commission' && sketch.run_id) await copyTo('its commission run', () => rateCommissionRun(sketch, tags));
   if (sketch.source === 'mind' && (sketch.rating || sketch.note || before.rating || before.note)) await copyTo('the Mind', () => tellMind(sketch));
   return sketch;
-});
+}
 
 async function rateCommissionRun({ id: sketchId, source_id: commissionId, run_id: runId, rating, note }, tags) {
   const { submitCommissionFeedback, clearCommissionFeedback, ERR_NOT_FOUND } = await import('../creativeCommissions/store.js');
