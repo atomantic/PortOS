@@ -4,6 +4,8 @@ import {
   POST_TOPICS, TOPIC_IDS, TOPIC_UI, DOMAINS, DRILL_TO_DOMAIN, composedSessionDrillTypes,
   appliedNumeracyAnswerCorrect,
   effectiveCognitiveDrillConfig,
+  isMemorySpotCheckDue,
+  isMemoryItemDue,
 } from './constants';
 
 describe('domainLabel', () => {
@@ -274,6 +276,28 @@ describe('effectiveCognitiveDrillConfig', () => {
 
   it('tolerates a missing stored config', () => {
     expect(effectiveCognitiveDrillConfig(undefined, null)).toEqual({});
+  });
+});
+
+describe('isMemorySpotCheckDue / isMemoryItemDue', () => {
+  it('derives the next recurring due date for legacy verified items while preserving spotCheckCompletedAt', () => {
+    const legacyVerified = {
+      mastery: {
+        retention: {
+          status: 'mastered',
+          masteredAt: '2026-05-01T00:00:00.000Z',
+          spotCheckAt: '2026-06-01T00:00:00.000Z',
+          spotCheckCompletedAt: '2026-06-01T00:00:00.000Z',
+        },
+      },
+      schedule: { intervalDays: 31, nextReview: '2026-06-01T00:00:00.000Z' },
+    };
+
+    expect(isMemorySpotCheckDue(legacyVerified, Date.parse('2026-06-01T00:00:00.000Z'))).toBe(false);
+    expect(isMemorySpotCheckDue(legacyVerified, Date.parse('2026-08-01T00:00:00.000Z'))).toBe(false);
+    expect(isMemorySpotCheckDue(legacyVerified, Date.parse('2026-08-02T00:00:00.000Z'))).toBe(true);
+    expect(isMemoryItemDue(legacyVerified, Date.parse('2026-08-02T00:00:00.000Z'))).toBe(true);
+    expect(legacyVerified.mastery.retention.spotCheckCompletedAt).toBe('2026-06-01T00:00:00.000Z');
   });
 });
 

@@ -10,7 +10,7 @@ import { STEM_MODES } from './music/demucsStemModes.js';
 import { MUSIC_CODE_MAX } from './musicCodeLimits.js';
 import { musicVideoLyricCueSchema } from './musicVideo/musicVideoValidation.js';
 import { MUSCRIPTOR_MODELS } from './muscriptorModels.js';
-import { paginationQuerySchema } from './queryValidation.js';
+import { listViewSchema, paginationQuerySchema } from './queryValidation.js';
 
 const titleField = z.string().trim().min(1).max(tracks.TITLE_MAX);
 
@@ -87,13 +87,28 @@ export const audioUploadSchema = z.object({
   lyrics: lyricsField.optional().default(''),
 });
 
+const trackIdField = z.string().trim().regex(tracks.TRACK_ID_RE, 'Expected a library track id');
+
+// `trackId` imports the song as a new take of that track instead of a new track.
 export const youtubeImportSchema = z.object({
   url: z.string().trim().regex(YOUTUBE_VIDEO_URL_RE, YOUTUBE_URL_INVALID_MESSAGE),
+  trackId: trackIdField.optional(),
 });
 
 export const sunoImportSchema = z.object({
   url: z.string().trim().regex(SUNO_SONG_URL_RE, SUNO_URL_INVALID_MESSAGE),
+  trackId: trackIdField.optional(),
 });
+
+export const trackMergeSchema = z.strictObject({ intoTrackId: trackIdField });
+
+// The owner's judgement of one take. An absent field keeps the stored value;
+// `rating: null` and an empty note or title clear it.
+export const trackRenderPatchSchema = z.strictObject({
+  rating: z.enum(tracks.RENDER_RATINGS).nullable().optional(),
+  note: z.string().max(tracks.RENDER_NOTE_MAX).optional(),
+  title: z.string().trim().max(tracks.TITLE_MAX).optional(),
+}).refine((p) => Object.values(p).some((value) => value !== undefined), { message: 'patch must include at least one field' });
 
 export const chiptuneGenerateSchema = z.object({
   prompt: z.string().trim().min(1, 'prompt is required').max(tracks.PROMPT_MAX),
@@ -183,9 +198,13 @@ export const chimeraSchema = z.object({
   vibrato: z.number().min(0).max(100),
 });
 
-// `?view=summary` swaps the full records for picker-sized rows (id, title, artist,
-// durationSec, audioFilename, createdAt); the default stays the full record array.
-export const trackListQuerySchema = paginationQuerySchema.extend({ view: z.enum(['summary']).optional(), q: z.string().trim().max(200).optional() });
+// Picker-sized rows (id, title, artist, durationSec, audioFilename, createdAt) unless
+// `view=full` asks for the records; `view=takes` is one row per rated take, narrowed by `rating`.
+export const trackListQuerySchema = paginationQuerySchema.extend({
+  view: z.enum([...listViewSchema.options, 'takes']).default('summary'),
+  rating: z.enum(tracks.RENDER_RATINGS).optional(),
+  q: z.string().trim().max(200).optional(),
+});
 
 export const trackRenderQuerySchema = z.object({ renderId: z.string().trim().min(1).max(tracks.RENDER_ID_MAX).optional() }).strict();
 export const trackAnalyzeSchema = z.object({ refresh: z.boolean().optional() }).strict();

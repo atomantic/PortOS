@@ -6,15 +6,17 @@ The [Film page](../../pages/Film.jsx) hosts the script-driven Film suite.
 | --- | --- |
 | `FilmLibrary.jsx`, `FilmWorkspace.jsx`, `filmDockLayout.js` | The film list and the editor workspace. |
 | `shell/FilmLibraryPage.jsx`, `shell/FilmImportNotices.jsx` | New-screenplay and import shell; import notices. |
-| `shell/FilmDraftActions.jsx`, `shell/FilmProjectMenu.jsx`, `shell/FilmBundleMenu.jsx` | Header actions and layout menu; the Project popover (rename, status, versions, delete once archived); bundle export. |
+| `shell/FilmDraftActions.jsx`, `shell/FilmProjectMenu.jsx` | Header (Save while unsaved, script/rehearse, Project, layout menu); the Project popover (rename, status, links; Version, Share with bundle export, and Open; delete once archived). |
 | `shell/useFilmWorkSettings.js`, `undo/useFilmBodyEdits.js` | Poster and picture-style saves; labelled script edits with undo. |
 | `FilmScriptEditor.jsx`, `FilmChapters.jsx` | Screenplay and chapter editing and cut export. |
 | `FilmShotsPanel.jsx`, `FilmShotEditor.jsx`, `FilmShotPrompt.jsx`, `FilmStagePanel.jsx` | Shot list, takes, prompts and stage preview. |
+| `versions/FilmVersionList.jsx`, `versions/FilmVersionChanges.jsx`, `versions/filmVersionText.js` | The version list, the header's changes since the parent version, and the stretches Play changes runs. |
 | `compare/FilmCompareTransport.jsx` | Shared Film Compare clock, playback controls and timed clip panes. |
 | `refine/FilmClipRefinement.jsx`, `refine/FilmReferenceTake.jsx`, `refine/FilmReferenceFrames.jsx` | Refine clip: edit one take, or borrow its motion through Runway Creative and compare the result across the cut. |
 | `FilmStillsBatch.jsx`, `FilmClipsBatch.jsx`, `FilmBatchQueue.jsx`, `FilmStoryboardPicks.jsx` | Batch shot generation and storyboard take selection. |
 | `FilmSoundtrackPanel.jsx`, `FilmLookStudioPanel.jsx`, `FilmPrevizPanel.jsx` | Soundtrack, finishing and 3D blocking. |
 | `soundtrack/FilmAudioSources.jsx`, `soundtrack/filmAudioSources.js`, `soundtrack/FilmTakes.jsx` | Source chooser for a cue, its role filter, and the takes a track keeps. |
+| `soundtrack/FilmFollowShots.jsx`, `soundtrack/useFollowShots.js` | The Follow shots switch, its shots without sound, and the built file rehearsal plays. |
 | `soundtrack/FilmVoiceRead.jsx`, `soundtrack/FilmCodeSource.jsx`, `soundtrack/FilmAudioCueGeneration.jsx` | Local voice reads, the code studio drawer and Runway Creative audio. |
 | `soundtrack/FilmElevenLabsRead.jsx`, `soundtrack/SpokenLine.jsx`, `soundtrack/FilmMusicModel.jsx`, `soundtrack/FilmSunoSource.jsx` | Other hosted and local sources: ElevenLabs reads, the shared line editor, music models and Suno. |
 | `study/FilmSceneStudy.jsx`, `study/StudyFrames.jsx`, `study/studyFrames.js` | Scene Study from Shots or Development. Preview a single Grok or Runway render, inspect a gallery clip, and keep timecoded references without replacing takes. |

@@ -1,5 +1,5 @@
 // Prepare, generate and audition a Runway workspace audio candidate against Film's saved shot range.
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link } from '../../../lib/router/index.js';
 import { formatBytes, formatCount } from '../../../lib/formatters.js';
 import { useSingleFlight } from '../../../hooks/useSingleFlight.js';
@@ -10,6 +10,7 @@ import { previewFilmAudioCue, actOnFilmAudioCue } from '../../../services/apiFil
 import { resolveSoundtrackCues, soundtrackTrackKey, takeLengthNote, takeLimitReason, trackTakesRole } from '../../../lib/filmScript.js';
 import { filmSpokenLines } from '../../../../../server/lib/film/filmScript.js';
 import { filmCuePictureStale, filmShotRange } from '../../../../../server/lib/film/soundtrack/cuePicture.js';
+import useSwapFocus from '../../../hooks/useSwapFocus.js';
 
 const button = 'port-studio-btn';
 const field = 'min-h-7 min-w-0 rounded border border-port-border bg-port-bg px-1.5 text-xs pointer-coarse:min-h-11';
@@ -111,13 +112,13 @@ export default function FilmAudioCueGeneration({ request = null, auditioningFile
     ? onAuditionTake({ key: chosenTrack, role: destination.role, startSec: resolveSoundtrackCues({ scenes: shots }, [destination])[0].startSec }, take)
     : onAudition(candidate, gain));
   const attach = (fields) => { onStopAudition(); void action('attach', { ...snapshot, label: cueName, gain, ...fields }); };
-  const section = useRef(null);
+  const section = useSwapFocus(open || !!candidate);
   useEffect(() => {
     if (!request) return;
     section.current?.focus();
     if (!candidate) void discover();
   }, []);
-  if (!open && !candidate) return <button type="button" className={button} disabled={!shots.length} onClick={() => {
+  if (!open && !candidate) return <button ref={section} type="button" className={button} disabled={!shots.length} onClick={() => {
     setStart(shotId ?? shots[0].sceneId); setEnd(shotId ?? shots[0].sceneId); setOpen(true); void discover();
   }}>Generate audio for shot range</button>;
   return (

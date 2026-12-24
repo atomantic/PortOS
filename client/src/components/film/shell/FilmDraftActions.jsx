@@ -1,19 +1,15 @@
-// The Film header's action cluster: status, script and version buttons, cuts, bundle export and the layout menu.
+// The Film header's action cluster: status, Save while there are unsaved changes, the script button, the Project menu and the layout menu.
+import { useCallback, useRef } from 'react';
 import { formatCount } from '../../../lib/formatters.js';
-import { Link } from '../../../lib/router/index.js';
 import DockLayoutMenu from '../../ui/dock/DockLayoutMenu.jsx';
 import FilmChapters from '../FilmChapters.jsx';
 import { hasUnsavedDefaultTake } from '../filmTakes.js';
 import { FILM_LAYOUT_PRESETS } from '../filmDockLayout.js';
 import FilmProjectMenu from './FilmProjectMenu.jsx';
-import FilmBundleMenu from './FilmBundleMenu.jsx';
-import ProjectReviewButton from '../../projectReview/ProjectReviewButton.jsx';
-import { downloadBlob } from '../../../lib/downloadBlob.js';
+import FilmVersionChanges from '../versions/FilmVersionChanges.jsx';
 import {
-  Aperture, BookOpen, Box, Clapperboard, FileText, Film as FilmIcon, FolderOpen, List, Music, Sparkles, Users, Zap,
+  Aperture, BookOpen, Box, Camera, Clapperboard, FileText, Film as FilmIcon, FolderOpen, List, Music, Sparkles, Users, Zap,
 } from '../../icons';
-
-const editPath = (id) => `/writers-room/works/${encodeURIComponent(id)}`;
 
 const FILM_PANEL_META = [
   { id: 'shots', title: 'Shots', icon: List },
@@ -21,6 +17,7 @@ const FILM_PANEL_META = [
   { id: 'script', title: 'Script', icon: FileText },
   { id: 'timeline', title: 'Timeline', icon: FilmIcon },
   { id: 'takes', title: 'Takes & Prompt', icon: Sparkles },
+  { id: 'camera', title: 'Camera', icon: Camera },
   { id: 'blocking', title: 'Blocking', icon: Box },
   { id: 'effects', title: 'Effects', icon: Zap },
   { id: 'look', title: 'Film Look', icon: Aperture },
@@ -28,14 +25,23 @@ const FILM_PANEL_META = [
   { id: 'guide', title: 'Guide', icon: BookOpen },
   { id: 'soundtrack', title: 'Soundtrack', icon: Music },
   { id: 'development', title: 'Development', icon: FolderOpen },
+  { id: 'coverage', title: 'Plan coverage', icon: Camera },
 ];
 
 export default function FilmDraftActions({
   work, workId, draft, rename, setRename, busy, slotsBusy, revision, script, ready, selected, plan, playingShotRef, shotId,
-  takes, castLoaded, soundtrack, finishing, stillJobs, clipJobs, developmentCount, dock,
-  onView, onOpenCast, onFocusPanel, onSwitchVersion, onReplaceBody,
+  takes, soundtrack, finishing, stillJobs, clipJobs, developmentCount, dock,
+  onView, onFocusPanel, onSwitchVersion, onReplaceBody, onChangeRequest,
 }) {
   const { title } = work;
+  const projectRef = useRef(null);
+  // Save leaves the header once nothing is unsaved; a keyboard user on it moves to Project instead of the page body.
+  const saveRef = useCallback((node) => () => {
+    if (node.ownerDocument.activeElement === node) projectRef.current?.focus();
+  }, []);
+  const panels = developmentCount == null ? FILM_PANEL_META : FILM_PANEL_META.map((panel) => (
+    panel.id === 'development' ? { ...panel, title: `${panel.title} · ${formatCount(developmentCount)}` } : panel
+  ));
   return (
     <>
       <span
@@ -48,8 +54,21 @@ export default function FilmDraftActions({
             ? 'Unsaved changes · Save before creating a version or preparing media.'
             : 'Saved in Writers Room'}
       </span>
-      <FilmProjectMenu work={work} draft={draft} renaming={rename} setRenaming={setRename} busy={busy} slotsBusy={slotsBusy}
-        revision={revision} stillJobs={stillJobs} clipJobs={clipJobs} onSwitchVersion={onSwitchVersion} />
+      {(draft.dirty || draft.saving) && (
+        // aria-disabled rather than disabled: a disabled button drops keyboard focus while the save runs.
+        <button
+          ref={saveRef}
+          type="button"
+          className="port-studio-btn port-studio-btn-primary"
+          aria-disabled={busy || undefined}
+          onClick={() => { if (!busy) draft.handleSave(); }}
+        >
+          {draft.saving ? 'Saving…' : 'Save script'}
+        </button>
+      )}
+      {revision && <FilmVersionChanges key={`changes:${revision.id}`} workId={workId} draftId={revision.id} drafts={work.drafts}
+        onPlay={(shotIds) => onChangeRequest({ type: 'play', shotIds })}
+        onCompare={(change) => onChangeRequest({ type: 'compare', shotId: change.shotId, before: change.before, after: change.after })} />}
       {script ? (
         <button
           type="button"
@@ -68,52 +87,18 @@ export default function FilmDraftActions({
           Read &amp; edit script
         </button>
       )}
-      <button
-        type="button"
-        className={`port-studio-btn ${draft.dirty ? 'port-studio-btn-primary' : ''}`}
-        disabled={!draft.dirty || busy}
-        onClick={draft.handleSave}
-      >
-        {draft.saving ? 'Saving…' : 'Save script'}
-      </button>
-      <button
-        type="button"
-        className="port-studio-btn"
-        disabled={slotsBusy}
-        onClick={() => draft.handleSnapshot()}
-      >
-        New version
-      </button>
-      <button
-        type="button"
-        className="port-studio-btn"
-        aria-expanded={castLoaded}
-        onClick={onOpenCast}
-      >
-        Cast
-      </button>
-      <button type="button" className="port-studio-btn" title="Open the Development library" onClick={() => onFocusPanel('development')}>
-        <FolderOpen size={14} aria-hidden="true" /> Artifacts{developmentCount != null && ' · ' + formatCount(developmentCount)}
-      </button>
-      <button
-        type="button"
-        className="port-studio-btn"
-        onClick={() => downloadBlob(draft.body, `${title}.fountain`, 'text/plain')}
-      >
-        Export .fountain
-      </button>
-      <FilmChapters key={revision?.id} workId={workId} workTitle={title} body={draft.body} plan={plan} disabled={busy}
-        revision={revision} auditioning={hasUnsavedDefaultTake(plan.scenes, takes)} cutDisabled={draft.dirty || busy || soundtrack.busy || finishing.busy}
-        onChange={onReplaceBody} onJump={(id) => onView(id, script)} onHoldShots={finishing.available ? finishing.holdShots : null} />
-      <ProjectReviewButton kind="film" targetId={workId} title={title} />
-      <FilmBundleMenu workId={workId} developmentCount={developmentCount} disabled={slotsBusy} />
-      <Link to={editPath(workId)} className="port-studio-btn max-lg:hidden" title="Edit in Writers Room">
-        Writers Room
-      </Link>
+      <FilmProjectMenu work={work} draft={draft} renaming={rename} setRenaming={setRename} busy={busy} slotsBusy={slotsBusy}
+        revision={revision} stillJobs={stillJobs} clipJobs={clipJobs} developmentCount={developmentCount}
+        summaryRef={projectRef} onSwitchVersion={onSwitchVersion}
+        chapters={(
+          <FilmChapters key={revision?.id} workId={workId} workTitle={title} body={draft.body} plan={plan} disabled={busy}
+            revision={revision} auditioning={hasUnsavedDefaultTake(plan.scenes, takes)} cutDisabled={draft.dirty || busy || soundtrack.busy || finishing.busy}
+            onChange={onReplaceBody} onJump={(id) => onView(id, script)} onHoldShots={finishing.available ? finishing.holdShots : null} />
+        )} />
       <DockLayoutMenu
         presets={FILM_LAYOUT_PRESETS}
         activePresetId={dock.activePresetId}
-        panels={FILM_PANEL_META}
+        panels={panels}
         onApplyPreset={dock.applyPreset}
         onFocusPanel={onFocusPanel}
         onResetLayout={dock.resetLayout}

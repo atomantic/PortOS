@@ -845,6 +845,23 @@ describe('<DawStudio>', () => {
     await waitFor(() => expect(patchDawSession.mock.calls.at(-1)[1].groups).toEqual([]), { timeout: 2000 });
   });
 
+  it('keeps the keyboard in the bounce dialog from Bounce to Cancel bounce to Done (#25938)', async () => {
+    const user = userEvent.setup();
+    getDawSession.mockResolvedValue(session());
+    bounceDawSession.mockResolvedValue({ jobId: 'job-1' });
+    let frame = { latest: null, closed: false };
+    useSseProgress.mockImplementation((url) => (url ? frame : { latest: null, closed: false }));
+    renderAt(`/music/daw/${SESSION_ID}`);
+    fireEvent.click(await screen.findByRole('button', { name: 'Bounce' }));
+    const dialog = within(await screen.findByRole('dialog'));
+    dialog.getByRole('button', { name: 'Bounce' }).focus();
+    await user.keyboard('{Enter}');
+    expect(await dialog.findByRole('button', { name: 'Cancel bounce' })).toHaveFocus();
+    frame = { latest: { type: 'complete', result: { audioFilename: 'mix.wav', durationSec: 8 } }, closed: true };
+    fireEvent.change(dialog.getByLabelText('Format'), { target: { value: 'flac' } });
+    expect(await dialog.findByRole('button', { name: 'Done' })).toHaveFocus();
+  });
+
   it('saves pending edits, bounces stems of the loop range, and opens the Track details panel inside the DAW', async () => {
     getDawSession.mockResolvedValue({ ...session(), loopRange: { startSec: 2, endSec: 6 } });
     getTrack.mockResolvedValue({ id: 'track-9', title: 'Bounced Track', artist: 'Test Artist', prompt: 'Warm keys', lyrics: '', audioFilename: 'mix.flac', renders: [] });

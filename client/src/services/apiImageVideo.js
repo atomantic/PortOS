@@ -582,8 +582,10 @@ export const deleteTimelineProject = (id, options = {}) => request(`/video-timel
   method: 'DELETE',
   ...options,
 });
-export const renderTimelineProject = (id, options = {}) => request(`/video-timeline/projects/${encodeURIComponent(id)}/render`, {
+// `again` renders a cut that has not changed since its last render (409 RENDER_UNCHANGED without it).
+export const renderTimelineProject = (id, { again = false } = {}, options = {}) => request(`/video-timeline/projects/${encodeURIComponent(id)}/render`, {
   method: 'POST',
+  body: JSON.stringify({ again }),
   ...options,
 });
 export const cancelTimelineRender = (jobId, options = {}) => request(`/video-timeline/${encodeURIComponent(jobId)}/cancel`, {

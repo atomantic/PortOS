@@ -22,7 +22,9 @@ import { formatDurationSec, formatTimecode, timeAgo } from '../../../lib/formatt
 import {
   createDawSession, deleteDawSession, importDawBundle, openDawTrackProject,
 } from '../../../services/apiDaw.js';
-import { getTrack, listMusicLibrary } from '../../../services/apiTracks.js';
+import { getTrack, listMusicLibrary, updateTrackRender } from '../../../services/apiTracks.js';
+import TrackTakeJudgement from '../TrackTakeJudgement';
+import toast from '../../ui/Toast';
 import { FIELD_CLASS, GHOST_BTN, LABEL_CLASS, PRIMARY_BTN } from '../designerStyles';
 import { LANGUAGE_LABELS, LIBRARY_DEMOS } from '../codePanelLanguages';
 import { LANE_KIND_LABELS } from './dawArrangement.js';
@@ -31,7 +33,7 @@ import { isLibraryAudioName } from './dawWav.js';
 import { useDawSessionList } from './useDawSessionList.js';
 import { useAnnotationMap } from '../../../hooks/useMediaAnnotations';
 import {
-  CREATIVE_ANNOTATION_KINDS as RATED, dawProjectAnnotationKey, trackAnnotationKey, trackTakeAnnotationKey,
+  CREATIVE_ANNOTATION_KINDS as RATED, dawProjectAnnotationKey, trackAnnotationKey,
 } from '../../../lib/creativeAnnotationKeys.js';
 import CreativeRating from '../../media/CreativeRating';
 import RatingFilterChips from '../../media/RatingFilterChips';
@@ -60,15 +62,13 @@ const BROWSER_TABS = [
   { id: 'bundles', label: 'Bundles' },
 ];
 
-const BROWSER_RATING_KINDS = [RATED.dawProject, RATED.track, RATED.trackTake];
+const BROWSER_RATING_KINDS = [RATED.dawProject, RATED.track];
 
-/** Track ids whose song or any take carries `rating` — a rated take makes its track worth finding. */
+/** Track ids whose song carries `rating`. Takes keep their own thumbs on the track. */
 function trackIdsRated(annotations, rating) {
   const ids = new Set();
   for (const [key, entry] of Object.entries(annotations)) {
-    if (entry.rating !== rating) continue;
-    if (key.startsWith(`${RATED.track}:`)) ids.add(key.slice(RATED.track.length + 1));
-    else if (key.startsWith(`${RATED.trackTake}:`)) ids.add(key.slice(RATED.trackTake.length + 1).split('~')[0]);
+    if (entry.rating === rating && key.startsWith(`${RATED.track}:`)) ids.add(key.slice(RATED.track.length + 1));
   }
   return ids;
 }
@@ -81,7 +81,7 @@ const matchesEngine = (filter, kinds) => {
   return kinds.includes(filter);
 };
 
-function TrackTakesDrawer({ trackId, hasSession, busy, onOpenTake, onAddTake, ratings }) {
+function TrackTakesDrawer({ trackId, hasSession, busy, onOpenTake, onAddTake }) {
   const [state, setState] = useState({ status: 'loading', track: null, error: '' });
   useEffect(() => {
     let live = true;
@@ -90,6 +90,14 @@ function TrackTakesDrawer({ trackId, hasSession, busy, onOpenTake, onAddTake, ra
       .catch((err) => live && setState({ status: 'error', track: null, error: err?.message || 'Could not load takes' }));
     return () => { live = false; };
   }, [trackId]);
+
+  // Resolves true once stored, so the note box knows it may show the saved text.
+  const annotate = async (render, changes) => {
+    const res = await updateTrackRender(trackId, render.id, changes, { silent: true })
+      .catch((err) => { toast.error(err.message || 'Failed to save the take'); return null; });
+    if (res?.track) setState((current) => ({ ...current, track: res.track }));
+    return Boolean(res?.track);
+  };
 
   if (state.status === 'loading') return <p role="status" className="px-3 py-1.5 text-[11px] text-port-text-muted">Loading takes…</p>;
   if (state.status === 'error') return <p role="alert" className="px-3 py-1.5 text-[11px] text-port-error">{state.error}</p>;
@@ -107,8 +115,7 @@ function TrackTakesDrawer({ trackId, hasSession, busy, onOpenTake, onAddTake, ra
             <span className="min-w-0 truncate text-port-text">
               {name}
             </span>
-            <CreativeRating annotationKey={trackTakeAnnotationKey(trackId, render.id)} annotations={ratings.annotations}
-              onUpdate={ratings.updateAnnotation} label={name} />
+            <TrackTakeJudgement render={render} onAnnotate={(changes) => annotate(render, changes)} />
             <span className="flex items-center gap-1">
               <button type="button" className="port-studio-btn text-[11px]" aria-label={`Open in DAW, ${name}`} disabled={busy} onClick={() => onOpenTake(trackId, render.id)}>
                 Open in DAW
@@ -476,7 +483,6 @@ function BrowserBody({
                               trackId={item.trackId}
                               hasSession={Boolean(currentSessionId && onAddTakeToSession)}
                               busy={!!busyKey}
-                              ratings={ratings}
                               onOpenTake={(trackId, renderId) => handleOpenTrack(trackId, renderId)}
                               onAddTake={(take) => runAction(`take:${take.renderId}`, async () => {
                                 await onAddTakeToSession(take);

@@ -12,7 +12,7 @@ vi.mock('../creativeCommissions/store.js', () => ({ listCommissions: async () =>
 vi.mock('../creativeSketches/store.js', () => ({ listSketches: async () => [] }));
 vi.mock('../mediaAnnotations.js', () => ({ listAnnotations: async () => { if (fake.annotationsError) throw fake.annotationsError; return fake.annotations; } }));
 vi.mock('../tracks/index.js', () => ({
-  getTrack: async (id) => { if (fake.trackError) throw fake.trackError; return { id, title: 'Night drive', renders: [{ id: 'r-1', prompt: 'slow synth take' }] }; },
+  getTrack: async (id) => { if (fake.trackError) throw fake.trackError; return { id, title: 'Night drive', prompt: 'slow synth song' }; },
 }));
 vi.mock('../moodBoard/index.js', () => ({ listBoards: async () => [] }));
 vi.mock('../musicVideo/projects/projects.js', () => ({ listProjectFields: async () => [] }));
@@ -155,15 +155,15 @@ describe('learning', () => {
     expect(await learn()).toMatchObject({ status: 'learned', newReactions: 5 });
   });
 
-  it('does not move past a bare thumb on a take whose store cannot be read', async () => {
-    fake.annotations = { 'track-take:t-1~r-1': { own: { starred: false, rating: 'bad', note: '', updatedAt: new Date(Date.UTC(2026, 0, day + 1)).toISOString() }, others: [] } };
+  it('does not move past a bare thumb on a track whose store cannot be read', async () => {
+    fake.annotations = { 'track:t-1': { own: { starred: false, rating: 'bad', note: '', updatedAt: new Date(Date.UTC(2026, 0, day + 1)).toISOString() }, others: [] } };
     react(5);
     fake.trackError = new Error('db down');
     await expect(learn()).rejects.toMatchObject({ code: 'TASTE_EVIDENCE_UNAVAILABLE' });
     expect(runPromptThroughProvider).not.toHaveBeenCalled();
     fake.trackError = null;
     expect(await learn()).toMatchObject({ status: 'learned', newReactions: 6 });
-    expect(fake.prompts.at(-1).prompt).toContain('slow synth take');
+    expect(fake.prompts.at(-1).prompt).toContain('slow synth song');
   });
 
   it('does not learn again what the user deleted, and tells the model so', async () => {

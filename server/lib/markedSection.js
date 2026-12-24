@@ -31,6 +31,11 @@ function regionRegExp({ start, end }) {
   return new RegExp(`(?:\\n{1,2})?${escapeRegExp(start)}[\\s\\S]*?${escapeRegExp(end)}`);
 }
 
+/** Whether `content` holds a complete region for these markers. */
+export function hasMarkedSection(content, markers) {
+  return typeof content === 'string' && regionRegExp(markers).test(content);
+}
+
 /**
  * Replace (or insert, or remove) the marker-delimited section in `content`.
  *

@@ -16,17 +16,23 @@ import { useVideoFileSrc } from '../../hooks/useVideoFileSrc.js';
  * player — missing-media fallback, Retry, cache-bust, open-in-new-tab all live
  * there, so this component hand-rolls nothing).
  *
- * Click targets are deliberately split. The poster sits INSIDE the card's
- * <Link>, so clicking the artwork navigates to the project like the rest of the
- * card. The play button is a SIBLING of that link, not a descendant: nesting a
- * <button> inside an <a> is invalid HTML and would make "play" ambiguous with
- * "navigate". It's a small centered badge, so the bulk of the poster still
- * navigates.
+ * With `to`, the poster is a link and the box takes the project's aspect ratio.
+ * Without it the preview is a `ProjectCard` cover: it fills the card's picture box
+ * and the card's title link covers it.
+ *
+ * Click targets are deliberately split. The play button and audio player are
+ * SIBLINGS of the link, not descendants (nesting a control inside an <a> is
+ * invalid HTML), and `z-10` keeps them above the card's stretched link.
  */
 export default function ProjectPreview({ project, to }) {
   const [playing, setPlaying] = useState(false);
   const preview = selectProjectPreview(project);
-  const aspectClass = previewAspectClass(project?.aspectRatio);
+  const aspectClass = to ? previewAspectClass(project?.aspectRatio) : 'h-full w-full';
+  // The player covers the card's title link, so its controls stay usable.
+  const playerClass = to ? aspectClass : `relative z-10 ${aspectClass}`;
+  const frameClass = to ? 'rounded bg-port-bg border border-port-border' : '';
+  const mutedText = to ? 'text-port-text-muted' : 'text-gray-400';
+  const Frame = to ? Link : 'div';
 
   // The card keeps its identity across list updates (the grid keys on project
   // id, and start/pause patch a project in place), so this instance outlives a
@@ -51,7 +57,7 @@ export default function ProjectPreview({ project, to }) {
     // early would autoplay the unresolved guess and flash "media missing".
     if (resolving) {
       return (
-        <div className={`${aspectClass} rounded overflow-hidden bg-port-bg border border-port-border flex items-center justify-center text-port-text-muted text-xs`}>
+        <div className={`${playerClass} ${frameClass} overflow-hidden flex items-center justify-center ${mutedText} text-xs`}>
           loading…
         </div>
       );
@@ -62,7 +68,7 @@ export default function ProjectPreview({ project, to }) {
         src={resolvedSrc}
         onRetry={retryResolve}
         label={`${project?.name || 'Project'} — ${preview.label}`}
-        aspectClass={aspectClass}
+        aspectClass={playerClass}
         autoPlay
       />
     );
@@ -76,29 +82,28 @@ export default function ProjectPreview({ project, to }) {
   if (preview.kind === 'audio') {
     const durationSuffix = preview.durationSec ? ` · ${Math.round(preview.durationSec)}s` : '';
     return (
-      <div className={`relative ${aspectClass} rounded overflow-hidden bg-port-bg border border-port-border flex flex-col items-center justify-center gap-2 p-3`}>
-        <Link
-          to={to}
-          className="flex flex-col items-center gap-1 text-port-text-muted hover:text-white focus:outline-none focus:ring-2 focus:ring-port-accent rounded"
-          aria-label={`Open ${project?.name || 'project'}`}
+      <div className={`relative ${aspectClass} ${frameClass} overflow-hidden flex flex-col items-center justify-center gap-2 p-3`}>
+        <Frame
+          {...(to ? { to, 'aria-label': `Open ${project?.name || 'project'}` } : {})}
+          className={`flex flex-col items-center gap-1 ${mutedText} hover:text-white focus:outline-none focus:ring-2 focus:ring-port-accent rounded`}
         >
           <Music className="w-6 h-6 text-port-accent" aria-hidden="true" />
           <span className="text-[10px]">{preview.label}{durationSuffix}</span>
-        </Link>
+        </Frame>
         <audio
           controls
           preload="none"
           src={preview.src}
           aria-label={`${project?.name || 'Project'} — ${preview.label}`}
-          className="w-full max-w-[95%]"
+          className="relative z-10 w-full max-w-[95%]"
         />
       </div>
     );
   }
 
   return (
-    <div className={`relative ${aspectClass} rounded overflow-hidden bg-port-bg border border-port-border`}>
-      <Link to={to} className="block w-full h-full" aria-label={`Open ${project?.name || 'project'}`}>
+    <div className={`relative ${aspectClass} ${frameClass} overflow-hidden`}>
+      <Frame {...(to ? { to, 'aria-label': `Open ${project?.name || 'project'}` } : {})} className="block w-full h-full">
         {preview.kind === 'image' && (
           <MediaImage
             src={preview.src}
@@ -125,19 +130,19 @@ export default function ProjectPreview({ project, to }) {
           />
         )}
         {preview.kind === 'none' && (
-          <div className="w-full h-full flex flex-col items-center justify-center gap-1 text-port-text-muted text-xs">
+          <div className={`w-full h-full flex flex-col items-center justify-center gap-1 ${mutedText} text-xs`}>
             <Film className="w-4 h-4 opacity-50" aria-hidden="true" />
             <span>no render yet</span>
           </div>
         )}
-      </Link>
+      </Frame>
       {preview.kind === 'video' && (
         <button
           type="button"
           onClick={() => setPlaying(true)}
           aria-label={`Play ${preview.label}`}
           title={`Play ${preview.label}`}
-          className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 always-dark absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-10 h-10 flex items-center justify-center rounded-full bg-black/60 text-white hover:bg-black/80 focus:outline-none focus:ring-2 focus:ring-port-accent"
+          className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 always-dark absolute z-10 top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-10 h-10 flex items-center justify-center rounded-full bg-black/60 text-white hover:bg-black/80 focus:outline-none focus:ring-2 focus:ring-port-accent"
         >
           <Play className="w-4 h-4" aria-hidden="true" />
         </button>

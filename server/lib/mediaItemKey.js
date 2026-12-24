@@ -43,8 +43,6 @@ export const isValidKey = (key) => parseKey(key) !== null;
 export const CREATIVE_ANNOTATION_KINDS = Object.freeze({
   // A music library track (the song as a whole): `track:<trackId>`.
   track: 'track',
-  // One take of a track: `track-take:<trackId>~<renderId>`.
-  trackTake: 'track-take',
   // A DAW project (arrangement session): `daw-project:<sessionId>`.
   dawProject: 'daw-project',
   // One generated HTML page: `html-page:<runId>~<pageIndex>~<generation>` (see htmlPageAnnotationRef).

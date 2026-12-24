@@ -12,12 +12,14 @@ import ConfirmButtonPair from '../ui/ConfirmButtonPair.jsx';
 import { groupIconForKind } from './spriteGroupIcons.js';
 import useSpriteRecordCrud from '../../hooks/useSpriteRecordCrud.js';
 import { timeAgo } from '../../lib/formatters.js';
+import useSwapFocus from '../../hooks/useSwapFocus.js';
 
 export default function SpriteDetailHeader({ record, onRenamed, onDeleted }) {
   const {
     mode, name, setName, busy, error, cancel, startRename, startDelete, saveRename, runDelete,
   } = useSpriteRecordCrud(record, { onRenamed, onDeleted });
   const Icon = groupIconForKind(record.kind);
+  const renameRef = useSwapFocus(mode === 'rename');
 
   return (
     <div className="space-y-2">
@@ -60,6 +62,7 @@ export default function SpriteDetailHeader({ record, onRenamed, onDeleted }) {
           <div className="flex-1 min-w-0 flex items-center gap-1.5">
             <h2 className="text-lg font-semibold text-white truncate">{record.name}</h2>
             <button
+              ref={renameRef}
               type="button"
               onClick={startRename}
               aria-label={`Rename ${record.name}`}

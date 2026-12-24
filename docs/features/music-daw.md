@@ -58,6 +58,11 @@ project, or import/export project bundles.
   prompts/lyrics, audio/chiptune/drawn generators, upload/Suno/library imports,
   take history (switch, load code, arrange on timeline, remix, send to Music
   Video), stems, synced lyrics, and MIDI transcription right inside the DAW.
+- **One track per idea.** Each take takes a thumb, a note and a name.
+  **Compare** plays two takes from the same second with one switch. **Merge into
+  another track** moves every take, repoints albums and DAW projects, and
+  deletes the emptied track; it refuses while a Music Video, game, video project
+  or Code Animation plays that track. A rating or note syncs with the track.
 - **AI code editor** in a PortOS Synth, SuperCollider, Tone.js, or Strudel lane
   writes or revises its source through the selected model writer. Review the
   proposed source and choose **Apply to lane** to replace it in one undoable
@@ -188,4 +193,6 @@ running bounce.
 
 **Suno** in the header opens the DAW-to-Suno drawer: bounce the loop range as
 an audio ingredient, send it to Suno as a private draft, and bring a Suno result
-back as a tempo-matched lane. See [DAW to Suno](suno-mcp.md#daw-to-suno).
+back as a tempo-matched lane. An import is a new take of the open track or a new
+song. A new song that shares a track's title (number suffix aside) or lyrics
+offers once to become a take of it. See [DAW to Suno](suno-mcp.md#daw-to-suno).

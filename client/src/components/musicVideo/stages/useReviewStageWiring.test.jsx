@@ -97,7 +97,7 @@ describe('MusicVideo render control (#1760)', () => {
     sseState.latest = { type: 'progress', progress: 0.375 };
     await selectProject(PROJECT_WITH_CLIP.id);
     await openStage('review');
-    expect(screen.getByText('Rendering 38%')).toBeInTheDocument();
+    expect(screen.getByText('38%')).toBeInTheDocument();
     // The header offers no second render while this one is in flight — it shows the progress.
     expect(screen.getByRole('button', { name: 'Rendering… 38%' })).toBeDisabled();
     await openStage('setup');
@@ -107,7 +107,7 @@ describe('MusicVideo render control (#1760)', () => {
     sseState.latest = { type: 'status', message: 'Finishing output' };
     forceRerender();
     await openStage('review');
-    expect(screen.getByText('Rendering 38%')).toBeInTheDocument();
+    expect(screen.getByText('38%')).toBeInTheDocument();
     await selectProject(other.id);
     sseState.latest = { type: 'complete', result: { id: 'rh-9' } };
     // The server persists the render result before it emits the terminal
@@ -195,7 +195,7 @@ describe('MusicVideo render control (#1760)', () => {
     sseState.latest = { type: 'progress', progress: 0.5 };
     await openProject({ ...PROJECT_WITH_CLIP, status: 'rendering' }, 'review');
     await screen.findAllByRole('button', { name: 'Cancel render' });
-    await waitFor(() => expect(screen.getByText('Rendering 50%')).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText('50%')).toBeInTheDocument());
     expect(getMusicVideoActiveRender).toHaveBeenCalledWith('mv-1', { silent: true });
     // A page load only READS the render — it never starts one.
     expect(renderMusicVideoProject).not.toHaveBeenCalled();
@@ -210,7 +210,7 @@ describe('MusicVideo render control (#1760)', () => {
     const reattach = await screen.findByRole('button', { name: 'Reattach to the final render' });
     fireEvent.click(reattach);
     await screen.findAllByRole('button', { name: 'Cancel render' });
-    await waitFor(() => expect(screen.getByText('Rendering 25%')).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText('25%')).toBeInTheDocument());
     expect(renderMusicVideoProject).not.toHaveBeenCalled();
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Reattach to the final render' })).not.toBeInTheDocument());
   });

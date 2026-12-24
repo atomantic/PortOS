@@ -303,7 +303,7 @@ describe('backup snapshot admission for media completion', () => {
     renderFinishes(failed);
     try {
       await waitFor(() => failures.count === 1);
-      await settle();
+      await waitFor(() => errorLog.mock.calls.length > 0);
       expect(errorLog).toHaveBeenCalledWith(expect.stringContaining(`media-job [${failed.slice(0, 8)}] terminal handler failed:`));
       // The abandoned publication holds nothing: a cut opens at once and sees no half-written outcome.
       const release = await boundary.acquireBackupSnapshotCut({ timeoutMs: 50 });

@@ -91,11 +91,11 @@ describe('mediaAnnotations service (multi-author)', () => {
   });
 
   it('rates and notes the other creative outputs and lists them by kind', async () => {
-    await svc.setAnnotation('track-take:trk-1~r-2', { rating: 'bad', note: 'Drums too busy' });
+    await svc.setAnnotation('track:trk-1', { rating: 'bad', note: 'Drums too busy' });
     await svc.setAnnotation('html-page:htmlpages-1~0', { rating: 'good' });
-    const takes = await svc.listAnnotations({ kind: 'track-take' });
-    expect(Object.keys(takes)).toEqual(['track-take:trk-1~r-2']);
-    expect(takes['track-take:trk-1~r-2'].own).toMatchObject({ rating: 'bad', note: 'Drums too busy' });
+    const songs = await svc.listAnnotations({ kind: 'track' });
+    expect(Object.keys(songs)).toEqual(['track:trk-1']);
+    expect(songs['track:trk-1'].own).toMatchObject({ rating: 'bad', note: 'Drums too busy' });
     await expect(svc.setAnnotation('song:trk-1', { rating: 'good' })).rejects.toMatchObject({ code: svc.ERR_VALIDATION });
   });
 

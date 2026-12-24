@@ -1,5 +1,5 @@
 /**
- * What a rated creative output (a track, a take, a DAW project, an HTML page or a
+ * What a rated creative output (a track, a DAW project, an HTML page or a
  * Code Animation generation) is, so a rating or note on it can be read as taste
  * evidence beside the rated images and videos.
  *
@@ -16,7 +16,7 @@ const text = (value) => (typeof value === 'string' ? value.trim() : '');
 const joined = (parts) => parts.map(text).filter(Boolean).join('. ');
 
 export const CREATIVE_KIND_DOMAIN = Object.freeze({
-  [K.track]: 'music', [K.trackTake]: 'music', [K.dawProject]: 'music',
+  [K.track]: 'music', [K.dawProject]: 'music',
   [K.htmlPage]: 'image', [K.codeAnimation]: 'video',
 });
 
@@ -43,22 +43,16 @@ const missingAsNull = (err) => {
 
 const trackLink = (trackId) => `/music/tracks/${encodeURIComponent(trackId)}`;
 
-async function trackSubjects(refs, kind) {
+async function trackSubjects(ids) {
   const { getTrack } = await import('./tracks/index.js');
-  const ids = [...new Set(refs.map((ref) => splitRef(ref)[0]))];
-  const tracks = new Map(await Promise.all(ids.map(async (id) => [id, await getTrack(id).catch(missingAsNull)])));
-  return refs.map((ref) => {
-    const [trackId, renderId] = splitRef(ref);
-    const track = tracks.get(trackId);
-    if (!track) return [ref, null];
-    const take = kind === K.trackTake ? (track.renders || []).find((r) => r.id === renderId) : null;
-    if (kind === K.trackTake && !take) return [ref, null];
-    const engine = take ? (take.codeProvenance?.language || take.engine || take.source) : track.engine;
-    return [ref, {
-      subject: joined([track.title, take?.prompt || track.prompt, engine && `Engine: ${engine}`]),
-      link: trackLink(trackId),
+  return Promise.all(ids.map(async (id) => {
+    const track = await getTrack(id).catch(missingAsNull);
+    if (!track) return [id, null];
+    return [id, {
+      subject: joined([track.title, track.prompt, track.engine && `Engine: ${track.engine}`]),
+      link: trackLink(id),
     }];
-  });
+  }));
 }
 
 async function dawSubjects(refs) {
@@ -109,8 +103,7 @@ async function codeAnimationSubjects(refs) {
 }
 
 const READERS = {
-  [K.track]: (refs) => trackSubjects(refs, K.track),
-  [K.trackTake]: (refs) => trackSubjects(refs, K.trackTake),
+  [K.track]: trackSubjects,
   [K.dawProject]: dawSubjects,
   [K.htmlPage]: htmlPageSubjects,
   [K.codeAnimation]: codeAnimationSubjects,

@@ -9,7 +9,6 @@ import { ANNOTATION_REF_SEPARATOR as SEP, CREATIVE_ANNOTATION_KINDS as K, htmlPa
 export { CREATIVE_ANNOTATION_KINDS } from '../../../server/lib/mediaItemKey.js';
 
 export const trackAnnotationKey = (trackId) => `${K.track}:${trackId}`;
-export const trackTakeAnnotationKey = (trackId, renderId) => `${K.trackTake}:${trackId}${SEP}${renderId}`;
 export const dawProjectAnnotationKey = (sessionId) => `${K.dawProject}:${sessionId}`;
 /** `index` is the page's 0-based position in its run; `page` names the generation in that slot. */
 export const htmlPageAnnotationKey = (runId, index, page) => `${K.htmlPage}:${htmlPageAnnotationRef(runId, index, page)}`;

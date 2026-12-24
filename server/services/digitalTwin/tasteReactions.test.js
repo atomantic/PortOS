@@ -69,12 +69,11 @@ describe('readTasteReactions', () => {
     expect(stateOf(sources, 'annotation').count).toBe(4);
   });
 
-  it('reads ratings on tracks, takes, DAW projects, HTML pages and animations from their own stores', async () => {
+  it('reads ratings on tracks, DAW projects, HTML pages and animations from their own stores', async () => {
     const rated = (rating, note = '') => ({ own: { starred: false, rating, note, updatedAt: day(6) }, others: [] });
     stores.listAnnotations.mockResolvedValue({
       'track:t-1': rated('good'),
-      'track-take:t-1~r-2': rated('bad', 'Too busy in the drums'),
-      'daw-project:s-1': rated('good'),
+      'daw-project:s-1': rated('good', 'Tight groove'),
       'html-page:htmlpages-1~1': rated('bad'),
       // Page 1 was rated, then regenerated: the rating stays evidence but no longer links to the new page.
       'html-page:htmlpages-1~0~old': rated('bad'),
@@ -82,7 +81,7 @@ describe('readTasteReactions', () => {
       'track:gone': rated('good'),
     });
     creative.getTrack.mockImplementation(async (id) => (id === 't-1'
-      ? { id, title: 'Night drive', prompt: 'warm synth pop', engine: 'suno', renders: [{ id: 'r-2', prompt: 'faster take', codeProvenance: { language: 'synth' } }] }
+      ? { id, title: 'Night drive', prompt: 'warm synth pop', engine: 'suno' }
       : null));
     creative.getDawSession.mockResolvedValue({ id: 's-1', title: 'Sketch', lanes: [{ name: 'Bass' }] });
     creative.getRun.mockResolvedValue({ id: 'htmlpages-1', modelId: 'm-1', themes: ['a', 'a pricing page'], pages: [{ finishedAt: '2026-12-01T00:00:00Z' }, {}] });
@@ -91,13 +90,12 @@ describe('readTasteReactions', () => {
     const rows = Object.fromEntries(reactions.map((row) => [row.key, [row.verdict, row.domain, row.subject, row.link]]));
     expect(rows).toEqual({
       'track:t-1': ['like', 'music', 'Night drive. warm synth pop. Engine: suno', '/music/tracks/t-1'],
-      'track-take:t-1~r-2': ['dislike', 'music', 'Night drive. faster take. Engine: synth', '/music/tracks/t-1'],
       'daw-project:s-1': ['like', 'music', 'Sketch. Lanes: Bass', '/music/daw/s-1'],
       'html-page:htmlpages-1~1': ['dislike', 'image', 'a pricing page. Model: m-1', '/html-pages/gallery/htmlpages-1/2'],
       'html-page:htmlpages-1~0~old': ['dislike', 'image', 'a. Model: m-1. An earlier attempt, since regenerated', null],
       'code-animation:job-1': ['like', 'video', 'Orbit. planets circle a lamp', '/code-animation/job-1'],
     });
-    expect(byKey(reactions, 'track-take:t-1~r-2').note).toBe('Too busy in the drums');
+    expect(byKey(reactions, 'daw-project:s-1').note).toBe('Tight groove');
     expect(stores.listAssetPrompts).not.toHaveBeenCalled();
   });
 

@@ -52,6 +52,25 @@ function Harness() {
 describe('DockWorkspace', () => {
   afterEach(() => cleanup());
 
+  it('opens a narrow dock on initialMobilePanel unless a focus request names another panel', () => {
+    const width = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(420);
+    try {
+      const panels = ['shots', 'stage', 'script'].map(id => ({ id, title: id, content: <p>{id} content</p> }));
+      const dock = (extra) => <DockWorkspace layout={createDockPane('main', ['shots', 'stage', 'script'])} panels={panels}
+        onLayoutChange={() => {}} {...extra} />;
+      render(dock({ initialMobilePanel: 'stage' }));
+      expect(screen.getByRole('tab', { name: 'stage' })).toHaveAttribute('aria-selected', 'true');
+      cleanup();
+      render(dock({ initialMobilePanel: 'stage', panelRequest: { panelId: 'script' } }));
+      expect(screen.getByRole('tab', { name: 'script' })).toHaveAttribute('aria-selected', 'true');
+      cleanup();
+      render(dock());
+      expect(screen.getByRole('tab', { name: 'shots' })).toHaveAttribute('aria-selected', 'true');
+    } finally {
+      width.mockRestore();
+    }
+  });
+
   it('honors repeated header focus requests in a narrow dock without locking tab changes', () => {
     const width = vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(420);
     try {

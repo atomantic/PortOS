@@ -4,8 +4,7 @@
  * Mirrors the image/video gen MediaCard: an inline player, the prompt + the
  * generation metadata (engine / model / duration) as badges, and opt-in actions
  * (open the detail modal, make this render active, remix from its settings,
- * open in the DAW, download, delete). `rating` is an optional node (the take's
- * good/bad rating and note) shown under the badges. The ACTIVE render — the one the top-level track pointer
+ * open in the DAW, rate and annotate, download, delete). The ACTIVE render — the one the top-level track pointer
  * plays — is highlighted and labelled. Action callbacks are opt-in: pass only
  * the ones the parent wants rendered.
  */
@@ -14,6 +13,7 @@ import { useRef, useState } from 'react';
 import { Maximize2, Sparkles, Download, Trash2, CheckCircle2, Music2, Upload, Film, AudioWaveform } from '../icons';
 import InlineConfirmRow from '../ui/InlineConfirmRow';
 import { focusGroup } from '../../lib/a11yKeyboard';
+import TrackTakeJudgement from './TrackTakeJudgement';
 import { formatTimecode, timeAgo } from '../../lib/formatters';
 import { trackAudioUrl } from '../../services/apiTracks.js';
 import { renderSourceLabel, sunoRenderHref } from '../../lib/trackProvenance';
@@ -27,7 +27,7 @@ export default function TrackRenderCard({
   onDelete,
   onSendToVideo,
   onOpenInDaw,
-  rating = null,
+  onAnnotate,
 }) {
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const deleteRef = useRef(null);
@@ -44,9 +44,10 @@ export default function TrackRenderCard({
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-1.5 min-w-0">
           {isUpload
-            ? <Upload size={13} className="text-port-text-muted shrink-0" aria-hidden="true" />
+            ? <Upload size={13} className="text-gray-500 shrink-0" aria-hidden="true" />
             : <Music2 size={13} className="text-port-accent shrink-0" aria-hidden="true" />}
           <span className="text-[11px] text-port-text-muted truncate" title={audioFilename}>
+            {render.title ? <span className="text-port-text">{render.title} · </span> : null}
             {createdAt ? timeAgo(createdAt) : audioFilename}
           </span>
         </div>
@@ -62,23 +63,23 @@ export default function TrackRenderCard({
       </audio>
 
       {prompt ? (
-        <p className="text-[11px] text-port-text line-clamp-2" title={prompt}>{prompt}</p>
+        <p className="text-[11px] text-gray-300 line-clamp-2" title={prompt}>{prompt}</p>
       ) : (
-        <p className="text-[11px] text-port-text-muted italic">{sourceLabel ? `Imported from ${sourceLabel}` : isUpload ? 'Uploaded audio' : 'No prompt'}</p>
+        <p className="text-[11px] text-gray-600 italic">{sourceLabel ? `Imported from ${sourceLabel}` : isUpload ? 'Uploaded audio' : 'No prompt'}</p>
       )}
 
       <div className="flex flex-wrap gap-1 text-[9px]">
         {sourceLabel ? (
           songHref
-            ? <a href={songHref} target="_blank" rel="noreferrer" className="px-1.5 py-0.5 bg-port-border text-port-text rounded hover:underline">{sourceLabel}</a>
-            : <span className="px-1.5 py-0.5 bg-port-border text-port-text rounded">{sourceLabel}</span>
+            ? <a href={songHref} target="_blank" rel="noreferrer" className="px-1.5 py-0.5 bg-port-border text-gray-300 rounded hover:underline">{sourceLabel}</a>
+            : <span className="px-1.5 py-0.5 bg-port-border text-gray-300 rounded">{sourceLabel}</span>
         ) : null}
         {engine ? <span className="px-1.5 py-0.5 bg-port-accent/20 text-port-accent rounded">{engine}</span> : null}
-        {modelId ? <span className="px-1.5 py-0.5 bg-port-border text-port-text-muted rounded truncate max-w-[140px]" title={modelId}>{modelId}</span> : null}
-        {durationSec ? <span className="px-1.5 py-0.5 bg-port-border text-port-text-muted rounded">{formatTimecode(durationSec)}</span> : null}
+        {modelId ? <span className="px-1.5 py-0.5 bg-port-border text-gray-400 rounded truncate max-w-[140px]" title={modelId}>{modelId}</span> : null}
+        {durationSec ? <span className="px-1.5 py-0.5 bg-port-border text-gray-400 rounded">{formatTimecode(durationSec)}</span> : null}
       </div>
 
-      {rating}
+      {onAnnotate ? <TrackTakeJudgement render={render} onAnnotate={(changes) => onAnnotate(render, changes)} /> : null}
 
       {confirmingDelete && onDelete ? (
         <InlineConfirmRow
@@ -100,7 +101,7 @@ export default function TrackRenderCard({
             <button
               type="button"
               onClick={() => onOpen(render)}
-              className="flex-1 min-w-0 px-1.5 py-1 bg-port-border hover:bg-port-border/70 text-port-text text-[10px] pointer-coarse:min-h-11 rounded flex items-center justify-center gap-1"
+              className="flex-1 min-w-0 px-1.5 py-1 bg-port-border hover:bg-port-border/70 text-white text-[10px] pointer-coarse:min-h-11 rounded flex items-center justify-center gap-1"
               title="View details"
             >
               <Maximize2 className="w-3 h-3 shrink-0" /> <span className="truncate">Details</span>
@@ -149,7 +150,7 @@ export default function TrackRenderCard({
           <a
             href={trackAudioUrl(audioFilename)}
             download
-            className="shrink-0 px-1.5 py-1 bg-port-border hover:bg-port-border/70 text-port-text text-[10px] rounded flex items-center justify-center"
+            className="shrink-0 px-1.5 py-1 bg-port-border hover:bg-port-border/70 text-white text-[10px] rounded flex items-center justify-center"
             title="Download"
             aria-label="Download"
           >

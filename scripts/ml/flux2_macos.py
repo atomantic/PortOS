@@ -69,11 +69,11 @@ def _resolve_pipeline_cls(use_kv: bool):
         try:
             from diffusers import Flux2KleinKVPipeline
         except ImportError:
+            # The marker makes the server re-check the runtime, so the page offers the update.
+            print("USER_ERROR:torch_runtime_broken", file=sys.stderr, flush=True)
             print(
-                "❌ Multi-reference editing requires diffusers with "
-                "Flux2KleinKVPipeline. Re-run "
-                "`INSTALL_FLUX2=1 FLUX2_FORCE_REINSTALL=1 bash scripts/setup-image-video.sh` "
-                "to pick up the latest diffusers HEAD.",
+                "❌ Multi-reference editing needs a newer image runtime (Flux2KleinKVPipeline). "
+                "Open Create → Image, pick this model and use Update runtime.",
                 file=sys.stderr,
             )
             sys.exit(65)

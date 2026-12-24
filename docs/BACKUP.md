@@ -99,8 +99,9 @@ completeness, a fresh SHA-256 check of every manifest data file, and an rsync
 dry run against an empty temporary directory. The dry run plans a transfer
 without copying media. The report shows how many manifest files were checked.
 For older snapshots without recorded exclusion metadata, current defaults are
-shown for reference. PortOS dumps exclude row data from `restore_receipts` and
-`media_assets`. Time Machine and other external backups have their own
+shown for reference. PortOS dumps exclude row data from `restore_receipts`,
+`media_assets` and `conversation_text`, the full-text index of imported
+conversations, which PortOS rebuilds from the archives. Time Machine and other external backups have their own
 verification procedures.
 
 Database replay needs a local Docker engine in Linux container mode, with the
@@ -235,8 +236,10 @@ evidence. See
 2. Preview the database restore. PortOS checks the dump, its checksum when
    available, and the target database. If the restore cannot find `psql`,
    install a compatible PostgreSQL client or set
-   `PORTOS_PSQL=/path/to/psql` in the server environment. If the target
-   version check fails, fix connectivity or version access and preview again.
+   `PORTOS_PSQL=/path/to/psql` as described in
+   [Change a Server Setting](TROUBLESHOOTING.md#change-a-server-setting). If the
+   target version check fails, fix connectivity or version access and preview
+   again.
 3. Confirm when ready for a **full replacement** of PortOS database contents.
    Current records and tables absent from the dump are removed. The reset
    and replay happen in one transaction. After replay, PortOS upgrades the

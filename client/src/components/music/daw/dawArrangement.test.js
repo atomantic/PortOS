@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   arrangementSeconds, audibleLaneIds, barSeconds, clipEnvelope, duplicateClip, emptyHistory, HISTORY_LIMIT, pushHistory,
-  redoHistory, sessionPatch, setClipRate, snapSeconds, splitClip, toggleClipLoop, trimClipEnd, trimClipStart, undoHistory,
+  redoHistory, rewriteHistory, sessionPatch, setClipRate, snapSeconds, splitClip, toggleClipLoop, trimClipEnd, trimClipStart, undoHistory,
 } from './dawArrangement.js';
 
 const clip = (fields = {}) => ({
@@ -102,5 +102,13 @@ describe('history and saving', () => {
     const patch = sessionPatch({ ...session(), id: 'daw-x', createdAt: 'then', updatedAt: 'now', deleted: false, sampleRate: 48000 });
     for (const key of ['id', 'createdAt', 'updatedAt', 'deleted', 'sampleRate']) expect(patch).not.toHaveProperty(key);
     expect(patch).toHaveProperty('lanes');
+  });
+});
+
+describe('rewriteHistory', () => {
+  it('changes every undo step so undo cannot bring the old value back', () => {
+    const renamed = rewriteHistory({ past: ['old'], present: 'old', future: ['other'] }, (step) => (step === 'old' ? 'new' : step));
+    expect(renamed).toEqual({ past: ['new'], present: 'new', future: ['other'] });
+    expect(undoHistory(renamed).present).toBe('new');
   });
 });

@@ -108,7 +108,7 @@ export default function GraphToolbar({
           gapsOpen ? 'bg-port-warning/30' : 'bg-port-warning/20'
         }`}
       >
-        <AlertTriangle size={14} /> Gaps <span className="text-[10px] opacity-80">{gapCount}</span>
+        <AlertTriangle size={14} /> Gaps <span className="text-[10px]">{gapCount}</span>
       </button>
       <button
         type="button"

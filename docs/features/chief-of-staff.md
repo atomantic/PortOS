@@ -66,7 +66,7 @@ tasks per core over 15 minutes. High memory use alone is not reported.
   together by the button. With **Clear caches automatically** on, CoS clears them itself when
   space is low. That setting is off by default, needs the CoS domain set to Execute, and runs
   at most every six hours.
-- **Items that need a decision** (shut-down iOS simulators, simulator runtimes the selected
+- Items under **Needs your decision** (shut-down iOS simulators, simulator runtimes the selected
   Xcode does not use, and models of 1 GB or more) are never cleared automatically.
 
 The cache list is fixed in `server/lib/hostCaches.js`. A cache is skipped while its tool may be

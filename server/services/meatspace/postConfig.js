@@ -121,13 +121,12 @@ const DEFAULT_CONFIG = {
   // excluded: auto-enabling them would queue provider calls the user hasn't
   // consented to (see AGENTS.md's AI Provider Usage Policy) — a user who wants
   // wit/verbal drills in every session adds `llm-drills` here explicitly.
-  // `memory` is intentionally NOT a default: composed memory practice is opt-in,
-  // so existing installs keep exactly their prior daily session mix. Legacy
-  // installs that persisted the old
-  // `['mental-math']` default are upgraded to this by migration 159.
-  // `learn` is listed because adding cards is the opt-in: with none due it
-  // contributes no drill. Migration 508 adds it to saved configs.
-  sessionModules: ['mental-math', 'cognitive', 'learn'],
+  // `memory` and `learn` are listed with due-only guards: each contributes a
+  // drill to composed sessions only when an enabled item or card is due, and
+  // either can be disabled in Practice Plan or removed from `sessionModules`.
+  // Legacy installs that persisted the old `['mental-math']` default are
+  // upgraded by migration 159; migration 508 added `learn`.
+  sessionModules: ['mental-math', 'cognitive', 'memory', 'learn'],
   // Quick-session target presets are persisted so a user's chosen budget is
   // stable across launcher visits and refreshes. The client mirrors these
   // four values; validation rejects anything outside the supported presets.

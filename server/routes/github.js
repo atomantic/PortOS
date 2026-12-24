@@ -3,7 +3,9 @@ import { asyncHandler, ServerError } from '../lib/errorHandler.js';
 import { validateRequest } from '../lib/validateRequest.js';
 import { githubRepoUpdateSchema, githubSecretSchema, githubAccountCreateSchema, githubAccountUpdateSchema,
   githubNotificationsQuerySchema, githubNotificationsSyncSchema, githubNotificationsClearSchema, githubNotificationMuteSchema, githubNotificationActionSchema, githubDeploymentReviewSchema, GITHUB_NOTIFICATION_THREAD_ID_RE,
-  githubNotificationCadenceSchema, githubAuditApplySchema, githubNotificationAgentRunSchema, githubNotificationPullRequestActionSchema } from '../lib/githubValidation.js';
+  githubNotificationCadenceSchema, githubAuditApplySchema, githubNotificationAgentRunSchema, githubNotificationPullRequestActionSchema, githubSignInJobParamsSchema, githubSignInStartSchema } from '../lib/githubValidation.js';
+import { assertCancelResult } from '../lib/cancelResponse.js';
+import { attachGitHubSignInClient, cancelGitHubSignIn, startGitHubSignIn } from '../services/github/githubSignIn.js';
 import * as githubService from '../services/github/github.js';
 import * as githubAccounts from '../services/github/githubAccounts.js';
 import * as githubNotifications from '../services/github/githubNotifications.js';
@@ -157,6 +159,27 @@ router.delete('/accounts/:id', asyncHandler(async (req, res) => {
  */
 router.get('/accounts/:id/status', asyncHandler(async (req, res) => {
   res.json(await githubAccounts.getAccountStatus(req.params.id));
+}));
+
+/**
+ * Sign gh in from the UI (`gh auth login --web` on github.com or a configured account's host). The device
+ * code streams over SSE; whoever approves it decides which login the host's gh holds, so the whole flow is
+ * operator-only (the /api/github mount).
+ */
+router.post('/sign-in', asyncHandler(async (req, res) => {
+  const { host } = validateRequest(githubSignInStartSchema, req.body ?? {});
+  const job = await startGitHubSignIn(host);
+  res.status(job.adopted ? 200 : 202).json(job);
+}));
+
+router.get('/sign-in/:jobId/events', asyncHandler(async (req, res) => {
+  const { jobId } = validateRequest(githubSignInJobParamsSchema, req.params);
+  if (!attachGitHubSignInClient(jobId, res)) throw new ServerError('No such sign-in in progress', { status: 404, code: 'NOT_FOUND' });
+}));
+
+router.post('/sign-in/:jobId/cancel', asyncHandler(async (req, res) => {
+  const { jobId } = validateRequest(githubSignInJobParamsSchema, req.params);
+  res.json(assertCancelResult(cancelGitHubSignIn(jobId), { notFoundMessage: 'No such sign-in in progress' }));
 }));
 
 /**

@@ -15,6 +15,7 @@ import OverflowMenu from '../ui/OverflowMenu';
 import Pill from '../ui/Pill';
 import InfiniteScrollFooter from '../ui/InfiniteScrollFooter';
 import ProductionContainment from './ProductionContainment';
+import useSwapFocus from '../../hooks/useSwapFocus.js';
 
 export const NEW_PACKAGE_PATH = '/code-animation/production?new=package';
 const DEFAULT_FILM_SECONDS = 60;
@@ -22,13 +23,13 @@ const filmPath = id => `/code-animation/production/films/${id}/shots`;
 const projectPath = item => (item.kind === 'film' ? filmPath(item.id) : `/code-animation/production/${item.id}`);
 
 /** Names the film inline, then opens its workspace. Nothing renders and no AI is called. */
-function NewFilmForm({ busy, onCreate, onCancel }) {
+function NewFilmForm({ busy, onCreate, onCancel, ref }) {
   const [title, setTitle] = useState('');
   return <form aria-label="New film" className="flex min-w-0 flex-wrap items-end gap-2 rounded-lg border border-port-accent/50 bg-port-bg p-3"
     onSubmit={event => { event.preventDefault(); onCreate(title.trim() || 'Untitled film'); }}>
     <div className="min-w-0 flex-1 basis-56">
       <label htmlFor="new-film-title" className="mb-1 block text-xs text-port-text-muted">Film title</label>
-      <input id="new-film-title" value={title} maxLength={200} disabled={busy} placeholder="Untitled film"
+      <input ref={ref} id="new-film-title" value={title} maxLength={200} disabled={busy} placeholder="Untitled film"
         onChange={event => setTitle(event.target.value)} className="min-h-[44px] w-full rounded border border-port-border bg-port-card px-3 py-2 text-sm" />
     </div>
     <button type="submit" className="port-btn port-btn-primary min-h-[44px]" disabled={busy}>{busy ? 'Creating…' : 'Create film'}</button>
@@ -71,6 +72,7 @@ export default function ProductionHome() {
   const [creating, setCreating] = useState(false);
   const listEmpty = projects.loaded && !projects.loading && !projects.error && projects.items.length === 0;
   const showForm = creating || listEmpty;
+  const newFilmRef = useSwapFocus(showForm);
 
   const newFilm = title => act(async () => {
     const film = await createFilm({ title, timeline: { durationSec: DEFAULT_FILM_SECONDS, fps: 24 } }, { silent: true });
@@ -99,7 +101,7 @@ export default function ProductionHome() {
     <section className="min-w-0 space-y-3 rounded-xl border border-port-border bg-port-card p-4">
       <div className="flex flex-wrap items-center gap-2">
         <h2 className="mr-auto text-base font-semibold">Productions</h2>
-        {!showForm && <button type="button" className="port-btn port-btn-primary min-h-[44px]" disabled={busy} onClick={() => setCreating(true)}>
+        {!showForm && <button ref={newFilmRef} type="button" className="port-btn port-btn-primary min-h-[44px]" disabled={busy} onClick={() => setCreating(true)}>
           <Plus size={16} aria-hidden="true" /> New film
         </button>}
         <FilePickerButton accept=".zip,application/zip" disabled={busy} onChange={importBundle} ariaLabel="Import Production Film bundle"
@@ -108,7 +110,7 @@ export default function ProductionHome() {
         </FilePickerButton>
         <OverflowMenu label="More ways to start" items={moreItems} />
       </div>
-      {showForm && <NewFilmForm busy={busy} onCreate={newFilm} onCancel={listEmpty ? null : () => setCreating(false)} />}
+      {showForm && <NewFilmForm ref={newFilmRef} busy={busy} onCreate={newFilm} onCancel={listEmpty ? null : () => setCreating(false)} />}
       {listEmpty && <p className="text-sm text-port-text-muted">No productions yet. Start a film above, or import a film bundle.</p>}
       {projects.items.length > 0 && <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-3">
         {projects.items.map(item => <ProjectCard key={item.id} item={item} />)}

@@ -14,11 +14,17 @@ vi.mock('./pipeline/musicLibrary.js', () => ({
 vi.mock('./tracks/index.js', () => ({
   createTrack: vi.fn(async (input) => ({ id: 'track-new', ...input })),
   listTracks: vi.fn(async () => []),
+  getTrack: async (id) => (await listTracks()).find((track) => track.id === id) ?? null,
+  buildRenderAppend: (track, input) => {
+    const render = { id: 'render-new', ...input };
+    return { render, renders: [...(track.renders || []), render] };
+  },
   mutateTrackRenders: async (id, change) => {
     const current = (await listTracks()).find((track) => track.id === id);
     if (!current) return null;
     const mutation = change(current);
-    return mutation ? updateTrack(id, mutation.patch) : current;
+    if (!mutation) return current;
+    return updateTrack(id, mutation.renders ? { ...mutation.patch, renders: mutation.renders } : mutation.patch);
   },
   updateTrack: vi.fn(async (id, patch) => ({ id, ...patch })),
 }));
@@ -400,12 +406,16 @@ describe('startSunoImport through the PortOS Browser', () => {
   });
   afterEach(() => { vi.useRealTimers(); });
 
-  // Run the clock until the import ends, letting its file work finish between steps. Resolves the seconds it took.
+  // Run the clock until the import ends. Resolves the seconds it took. Time passes only while no file request is
+  // in flight: a real disk is not on the fake clock, and a busy one would count against the import.
+  const fileWorkPending = () => process.getActiveResourcesInfo().some((name) => name.startsWith('FSReq'));
   async function runToEnd() {
     const started = Date.now();
     const ended = () => broadcastSse.mock.calls.some(([, { type }]) => type !== 'progress');
     while (!ended() && Date.now() - started < 60_000) {
-      for (let turn = 0; turn < 5; turn += 1) await new Promise((resolve) => { setImmediate(resolve); });
+      do {
+        for (let turn = 0; turn < 5; turn += 1) await new Promise((resolve) => { setImmediate(resolve); });
+      } while (fileWorkPending());
       await vi.advanceTimersByTimeAsync(100);
     }
     return (Date.now() - started) / 1000;

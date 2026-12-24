@@ -1,9 +1,9 @@
 /**
  * Live PM2 log tail for one process over the shared socket: owns the
  * `logs:subscribe`/`line`/`subscribed`/`error` lifecycle, per-`processName` frame filtering, and a
- * 1000-line ring buffer.
+ * ring buffer.
  *
- * Pass `appId` so an app with its own PM2_HOME streams from the right home. Returns `{ logs,
+ * The buffer holds 1000 lines, or `lines` when that is more. Pass `appId` so an app with its own PM2_HOME streams from the right home. Returns `{ logs,
  * subscribed, status, statusDetail, retry, clear }`; `status` is
  * `connecting`/`live`/`closed`/`error`/`disconnected`, shared by every consumer — a
  * closed/errored/disconnected stream keeps its lines and `retry()` resubscribes once (#9959). Use
@@ -15,7 +15,8 @@ import socket from '../services/socket';
 
 // Ring-buffer cap. `pm2 logs` replays the tail on subscribe and then streams
 // live, so an unbounded array grows without limit on a chatty process.
-const MAX_LINES = 1000;
+const MIN_BUFFER_LINES = 1000;
+const bufferLimit = (lines) => Math.max(MIN_BUFFER_LINES, lines);
 // Batch window. The server emits one `logs:line` event PER LINE, and each lands
 // in its own socket task that React won't auto-batch — so a compiling desktop
 // app (or the 200-500 line tail replay on subscribe) would otherwise be one
@@ -59,7 +60,7 @@ const createEntry = (processName, lines, appId) => ({
   appId,
   lines,
   consumers: new Set(), // Set<{ onLine, onStatus, onReset }>
-  buffer: [], // shared tail buffer for late joiners, capped at MAX_LINES
+  buffer: [], // shared tail buffer for late joiners, capped at bufferLimit(lines)
   status: CONNECTING,
   detail: null, // human-readable reason for a terminal status
 });
@@ -81,7 +82,8 @@ const subscribeEntry = (entry) => {
 
 const appendToEntry = (entry, payload) => {
   entry.buffer.push(payload);
-  if (entry.buffer.length > MAX_LINES) entry.buffer.splice(0, entry.buffer.length - MAX_LINES);
+  const limit = bufferLimit(entry.lines);
+  if (entry.buffer.length > limit) entry.buffer.splice(0, entry.buffer.length - limit);
   entry.consumers.forEach((consumer) => consumer.onLine(payload));
 };
 
@@ -223,10 +225,7 @@ export function useProcessLogs(processName, options = {}) {
       if (pendingRef.current.length === 0) return;
       const incoming = pendingRef.current;
       pendingRef.current = [];
-      setLogs(prev => {
-        const combined = [...prev, ...incoming];
-        return combined.length > MAX_LINES ? combined.slice(-MAX_LINES) : combined;
-      });
+      setLogs(prev => [...prev, ...incoming].slice(-bufferLimit(lines)));
     };
     const queueLine = (entry) => {
       pendingRef.current.push(entry);

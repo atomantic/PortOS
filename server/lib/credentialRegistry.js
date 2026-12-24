@@ -17,7 +17,9 @@
 //      write-only management here for keys resolved through settings.js;
 //   3. tag `feature` when an instance-feature id from instanceFeatureRegistry
 //      stays dark without it;
-//   4. set `keyFile` to the accepted extension (e.g. '.json') when the provider
+//   4. set `readsEnvFile: true` only when the consumer reads the key from the
+//      repo `.env` itself; PortOS does not load that file for anyone else;
+//   5. set `keyFile` to the accepted extension (e.g. '.json') when the provider
 //      hands out the key as a downloaded file, so the card offers a file picker.
 // Presence and source only. Never the value, and not a masked prefix either.
 
@@ -287,6 +289,8 @@ export const CREDENTIALS = Object.freeze([
     id: 'stitch', label: 'Google Stitch', privateStore: true,
     unlocks: 'Daily PortOS Metrics reporting to your Stitch Loop workspace. Sign in with Google on the reporting card; a key is only a fallback.',
     tier: 'none',
+    // Its reporter reads STITCH_API_KEY from the install `.env` itself.
+    readsEnvFile: true,
     getUrl: 'https://stitch.withgoogle.com', envVars: Object.freeze(['STITCH_API_KEY']),
     settingsPath: 'portosMetricsStitch.apiKey', configurePath: '/insights/portos-metrics',
     feature: 'stitch-loop',

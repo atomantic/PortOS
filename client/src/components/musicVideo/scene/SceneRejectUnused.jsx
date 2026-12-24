@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Loader2, X } from '../../icons';
 import { takeControl, TAKE_SLOT } from '../../../lib/musicVideoTakes.js';
+import useSwapFocus from '../../../hooks/useSwapFocus.js';
 
 const BTN = 'inline-flex min-h-[44px] items-center gap-1 rounded px-2 py-1 text-xs disabled:opacity-50 pointer-fine:sm:min-h-0';
 
@@ -16,6 +17,7 @@ export const unusedTakeCount = (scene) => (Array.isArray(scene?.takes) ? scene.t
  */
 export default function SceneRejectUnused({ scene, busy = false, pending = null, onReject }) {
   const [confirming, setConfirming] = useState(false);
+  const swapRef = useSwapFocus(confirming);
   const count = unusedTakeCount(scene);
   const saving = Boolean(pending?.has(takeControl.rejectUnused(scene)));
   if (!count || !onReject) return null;
@@ -33,10 +35,10 @@ export default function SceneRejectUnused({ scene, busy = false, pending = null,
             className={`${BTN} bg-port-error/20 text-port-error`}>
             <X size={12} aria-hidden="true" /> Reject {count}
           </button>
-          <button type="button" onClick={() => setConfirming(false)} className={`${BTN} border border-port-border`}>Cancel</button>
+          <button ref={swapRef} type="button" onClick={() => setConfirming(false)} className={`${BTN} border border-port-border`}>Cancel</button>
         </>
       ) : (
-        <button type="button" disabled={busy} onClick={() => setConfirming(true)}
+        <button ref={swapRef} type="button" disabled={busy} onClick={() => setConfirming(true)}
           className={`${BTN} border border-port-border`} title="Keep only the frames and clip in use on this shot; the rest stay available to other shots">
           <X size={12} aria-hidden="true" /> Reject unused ({count})
         </button>

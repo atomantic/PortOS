@@ -38,6 +38,7 @@ vi.mock('../lib/fileUtils.js', async importOriginal => ({
   atomicWrite: vi.fn(),
 }));
 vi.mock('./calendarApiSync.js', () => ({ syncOutlookCalendarApi: vi.fn() }));
+vi.mock('./activityDigest.js', () => ({ refreshDigestsAfterErase: vi.fn(async () => {}) }));
 vi.mock('./humanActivity.js', () => ({
   calendarActivityCandidates: vi.fn(() => []),
   recordEvents: vi.fn(),
@@ -61,6 +62,7 @@ import { toUserDayKey } from '../lib/activeDays.js';
 import { eraseSources } from './askConversations.js';
 import { autoLogTouchpoints, deleteAutoTouchpoints } from './tribe.js';
 import { deleteEvents } from './humanActivity.js';
+import { refreshDigestsAfterErase } from './activityDigest.js';
 import { pushSyncEvents } from './calendarGoogleSync.js';
 import { apiSyncAccount, apiDiscoverCalendars } from './calendarGoogleApiSync.js';
 import { getAccount, listAccounts } from './calendarAccounts.js';
@@ -184,9 +186,11 @@ describe('purgeDisabledSubcalendars — cache and derived store erasure (#18229)
       ],
     });
 
+    deleteEvents.mockResolvedValueOnce({ deleted: 1, days: ['2026-07-04'] });
     const result = await purgeDisabledSubcalendars(ACCOUNT_ID);
     expect(result).toEqual({ purged: 3, remaining: 3 });
     expect(atomicWrite.mock.calls.at(-1)[1].events.map(e => e.id)).toEqual(['1', '2', '6']);
+    expect(refreshDigestsAfterErase).toHaveBeenCalledExactlyOnceWith(['2026-07-04']);
     expect(deleteEvents).toHaveBeenCalledWith({
       accountId: ACCOUNT_ID,
       source: 'calendar',

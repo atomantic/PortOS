@@ -10,7 +10,7 @@
  * panel, region or dialog, so a rename is one edit here and a namesake elsewhere breaks nothing.
  * Wait for one with `await waitFor(helper)`; a `queryBy` helper also serves absence checks.
  */
-import { expect, vi } from 'vitest';
+import { beforeAll, expect, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from '../lib/router/index.js';
 import { mockApi } from './mockApi.js';
@@ -58,6 +58,10 @@ vi.mock('../services/apiBrainIdeas.js', (importOriginal) => mockApi(importOrigin
   getIdeaSuggestions: vi.fn(async () => ({ ideas: [] })),
 }));
 vi.mock('../services/apiMediaJobs.js', async (importOriginal) => ({ ...(await importOriginal()), runMediaJobNext: vi.fn() }));
+
+// The page loads its editor on demand (Film.lazyWorkspace.test.jsx covers that). Loading it here keeps a
+// cold module graph out of the first test's 5 s lookup.
+beforeAll(() => import('../components/film/FilmWorkspace'));
 
 // The 3D viewport needs WebGL; this stand-in reports the frame the Film clock asked it to draw.
 vi.mock('../components/musicVideo/PrevizCanvas.jsx', () => ({
@@ -198,14 +202,19 @@ export const panel = (key) => within(screen.getByRole('tabpanel', { name: PANELS
 
 // The header has no landmark role; its bar is the only one on the page.
 const header = () => within(document.querySelector('.port-studio-bar'));
-export const saveScriptButton = () => header().getByRole('button', { name: 'Save script' });
+// Shown only while there are unsaved changes.
+export const saveScriptButton = () => header().queryByRole('button', { name: 'Save script' });
 export const saveScript = () => fireEvent.click(saveScriptButton());
 export const newVersionButton = () => header().getByRole('button', { name: 'New version' });
 export const rehearseButton = () => header().getByRole('button', { name: 'Rehearse' });
 export const allDraftsLink = () => header().getByRole('link', { name: /All drafts/ });
 export const savedStatus = () => header().getByText('Saved in Writers Room');
-export const activeVersion = () => header().getByLabelText('Active version');
-export const switchVersion = (id) => fireEvent.change(activeVersion(), { target: { value: id } });
+// The Project popover's version switcher: the button names the active version and opens the list.
+export const activeVersion = () => header().getByRole('button', { name: /^Active version/ });
+export const switchVersion = (label) => {
+  if (activeVersion().getAttribute('aria-expanded') !== 'true') fireEvent.click(activeVersion());
+  fireEvent.click(within(header().getByRole('list', { name: 'Versions' })).getByRole('button', { name: new RegExp(label) }));
+};
 export const openProjectMenu = async () => fireEvent.click(await screen.findByText('Project', { selector: 'summary' }));
 export const openChapters = async (work, path = '/film/example/script') => {
   if (work) open(path, work);
@@ -247,7 +256,7 @@ const STEPS = { next: 'Next shot', previous: 'Previous shot' };
 export const stepShot = (direction) => fireEvent.click(panel('shots').getByRole('button', { name: STEPS[direction] }));
 export const stillsButton = (count) => panel('shots').getByRole('button', { name: `Stills for shots without a picture (${count})` });
 export const stillsBatch = () => within(panel('shots').getByRole('region', { name: 'Render stills' }));
-export const queueStrip = (noun) => within(panel('shots').getByRole('status', { name: `${noun} in the queue` }));
+export const queueStrip = (noun) => within(panel('shots').getByRole('status', { name: `${noun} in the queue` }).parentElement);
 export const retryFailed = (strip) => fireEvent.click(strip.getByRole('button', { name: 'Retry failed' }));
 export const cancelQueued = (strip) => {
   fireEvent.click(strip.getByRole('button', { name: 'Cancel queued' }));
