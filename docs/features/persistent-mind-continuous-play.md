@@ -1,10 +1,10 @@
 # Persistent Mind operating controls
 
-Open **Chief of Staff → Persistent Mind** and review **Mind Context**. The default playbook uses the operator's instructions. **Continuous play** can add a maturity-aware operating phase and a custom instruction block. Preview the composed instructions before saving. Saving a playbook does not start inference.
+Open **Chief of Staff → Mind** and review its **Context** tab. The default role, **Use my own instructions**, uses the operator's instructions. **Steward Eidoverse** can add a maturity-aware operating phase and a custom instruction block. Save first, then check **Effective context preview** under **Context → Inspect context** before you start the Mind. It shows the saved settings that the next wake will use. Saving a playbook does not start inference.
 
 ## Context and thinking presets
 
-Set the host's permitted context range before enabling mind-adjustable context on a supported local provider. Review the current value and the machine's memory headroom in Mind Context. The operator's ceiling and runtime limits bound requests. Adjusting configuration is separate from starting a model turn.
+The grant **Allow mind to adjust local model context (numCtx)** under **Mind → Tools** lets the Mind change its context window inside a limit that PortOS works out from the machine's memory and GPU. The grant works only with a local API provider. Adjusting configuration is separate from starting a model turn.
 
 Use the thinking profile to select the provider and model the Mind may use. Self-directed selection applies only within the enabled local thinking presets and their operator-configured limits. Review the current profile and recent activity to see the chosen route.
 
@@ -16,7 +16,7 @@ Give the Mind only the task and managed-app grants you intend it to use. Review 
 
 ## Creative play
 
-**Chief of Staff → Persistent Mind → Wake inputs → Creative play** lets the Mind use a quiet wake for something of its own. It starts off and needs the **Create tasks** grant. A wake that offers it carries two starting points from your mood boards, ideas and unfinished work, what you like and avoid, your last five ratings with their notes, and the open questions about your taste. The Mind may then make one sketch, join an idea to a mood board, ask one question about your taste, or do nothing. Doing nothing is a good result.
+**Chief of Staff → Mind → Wake inputs → Creative play** lets the Mind use a quiet wake for something of its own. It starts off and needs the **Create tasks** grant. A wake that offers it carries two starting points from your mood boards, ideas and unfinished work, what you like and avoid, your last five ratings with their notes, and the open questions about your taste. The Mind may then make one sketch, join an idea to a mood board, ask one question about your taste, or do nothing. Doing nothing is a good result.
 
 - Sketches go to the Ideas feed (**Create → Creative Commissions**), where a like, a dislike or a note reaches the Mind on a later wake. A question waits on **Digital Twin → Taste**, where you answer it or choose **Do not ask again**. One you leave alone goes away after two weeks.
 - Pictures and clips render on this machine only, behind every other render, and only while the local image or video rule under **Render providers** allows it. A text needs no render.
@@ -33,14 +33,14 @@ The `sandbox.models` tool lists approved routes. `sandbox.delegate` takes the ta
 
 ## Persistent Mind phone calls
 
-Configure one recipient in **Settings → Voice → FaceTime Audio** and attach the call host on that Mac. Verify the audio route with a test call. Enable **voice.call-user** under **Mind → Tools** only if you want the Mind to call that recipient. The grant starts off. The model supplies a reason and opening line. PortOS supplies the configured recipient.
+Configure one recipient in **Settings → Voice → FaceTime Audio** and attach the call host on that Mac. Verify the audio route with a test call. Turn on **Allow mind to call you on FaceTime Audio** under **Mind → Tools** only if you want the Mind to call that recipient. The grant starts off. The model supplies a reason and opening line. PortOS supplies the configured recipient.
 
 Open Mind activity to see whether a call was placed or suppressed. A connected voice tab, quiet hours, an active call, the shared call budget or a missing call host can suppress it. The Mind receives a completed call's transcript on hangup. Critical-notification escalation uses its own opt-in setting and shares the call budget. See [Voice Mode](./voice.md) and [Chief of Staff](./chief-of-staff.md).
 
 ## Development maintainer
 
-The maintainer role is opt-in per install. Preview it in Mind context settings,
-select the managed repositories and cadence, then grant only the required
+The maintainer role is opt-in per install. Preview it under
+**Mind → Context → Role & playbook**, select the managed repositories and cadence, then grant only the required
 tools for those apps. Any Mind provider can run the role; a local API model
 keeps curation free, and the Mind never switches itself to a paid route.
 Configure coding access separately. Check the effective context before
@@ -84,7 +84,7 @@ the Mind's choice, or authorize an action.
 
 ## Provider usage on wake
 
-Turn on **Include provider usage on wake** in Mind’s wake inputs to give the selected model this instance’s last saved subscription readings and reset times. Update those readings on **Models → Usage**. Wakes never refresh a provider to collect this context. Readings are for planning, not permission to spend. In particular, a Grok Build CLI reading does not establish that a given video render will use the same included allowance rather than a separate or metered route.
+Turn on the **Provider usage** switch under **Wake inputs** to give the selected model this instance’s last saved subscription readings and reset times. Update those readings on **Models → Usage**. Wakes never refresh a provider to collect this context. Readings are for planning, not permission to spend. In particular, a Grok Build CLI reading does not establish that a given video render will use the same included allowance rather than a separate or metered route.
 
 Use **Check saved rule** to run a read-only preview against the Grok media executable, without a generation request. The example uses more than 50% normally, or at least 5% within 24 hours of the weekly reset. There is no automatic render action from this preview; it is not a grant.
 
