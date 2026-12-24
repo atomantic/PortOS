@@ -24,7 +24,7 @@ function boostConfidenceDimension(meta, dimension) {
   applyConfidenceDimensions(meta, { [dimension]: Math.min(1, current + CONFIDENCE_BOOST) });
 }
 
-export async function generateEnrichmentQuestion(category, providerOverride, modelOverride, skipIndices = [], { structuredOnly = false } = {}) {
+export async function generateEnrichmentQuestion(category, providerOverride, modelOverride, skipIndices = [], { structuredOnly = false, dimension } = {}) {
   const config = ENRICHMENT_CATEGORIES[category];
   if (!config) {
     throw new Error(`Unknown enrichment category: ${category}`);
@@ -34,10 +34,18 @@ export async function generateEnrichmentQuestion(category, providerOverride, mod
   const questionsAnswered = enrichment.questionsAnswered?.[category] || 0;
   const skipped = new Set(skipIndices);
 
-  // Predefined questions first, in order. A skipped one stays open for the next session.
+  // The named dimension's open ratings come first, then predefined questions in order, then the
+  // other ratings. A skipped one stays open for the next session.
   const answeredIndexes = answeredQuestionIndexes(enrichment, category);
+  const ratings = enrichment.scaleQuestionsAnswered || {};
+  const scaleQuestions = SCALE_QUESTIONS.filter(q => q.category === category);
+  const structuredAnswered = answeredIndexes.length + scaleQuestions.filter(q => q.id in ratings).length;
+  // Skipped ratings arrive as negative indices: -(scaleIndex+1)
+  const isOpenScale = (q, i) => !(q.id in ratings) && !skipped.has(-(i + 1));
+  const dimensionIndex = scaleQuestions.findIndex((q, i) => q.dimension === dimension && isOpenScale(q, i));
+
   const questionIndex = config.questions.findIndex((_, i) => !answeredIndexes.includes(i) && !skipped.has(i));
-  if (questionIndex !== -1) {
+  if (dimensionIndex === -1 && questionIndex !== -1) {
     return {
       questionId: generateId(),
       category,
@@ -49,11 +57,7 @@ export async function generateEnrichmentQuestion(category, providerOverride, mod
     };
   }
 
-  // Then the category's unanswered scale questions. Skipped ones arrive as negative indices: -(scaleIndex+1)
-  const ratings = enrichment.scaleQuestionsAnswered || {};
-  const scaleQuestions = SCALE_QUESTIONS.filter(q => q.category === category);
-  const structuredAnswered = answeredIndexes.length + scaleQuestions.filter(q => q.id in ratings).length;
-  const scaleIndex = scaleQuestions.findIndex((q, i) => !(q.id in ratings) && !skipped.has(-(i + 1)));
+  const scaleIndex = dimensionIndex !== -1 ? dimensionIndex : scaleQuestions.findIndex(isOpenScale);
   if (scaleIndex !== -1) {
     const sq = scaleQuestions[scaleIndex];
     return {
@@ -279,7 +283,7 @@ export async function processEnrichmentAnswer(data) {
   // Branch for scale questions
   if (data.questionType === 'scale') return processScaleAnswer(data);
 
-  const { category, question, answer, providerOverride, modelOverride } = data;
+  const { category, question, answer, dimension, providerOverride, modelOverride } = data;
   const config = ENRICHMENT_CATEGORIES[category];
 
   if (!config) {
@@ -310,10 +314,10 @@ export async function processEnrichmentAnswer(data) {
   }
 
   // Provider work finishes before admission; only the durable publication drains.
-  return withBackupAssetPublication(() => withMetaLock(() => persistEnrichmentAnswer(category, config, question, formattedContent)));
+  return withBackupAssetPublication(() => withMetaLock(() => persistEnrichmentAnswer(category, config, question, formattedContent, dimension)));
 }
 
-async function persistEnrichmentAnswer(category, config, question, formattedContent) {
+async function persistEnrichmentAnswer(category, config, question, formattedContent, requestedDimension) {
   const target = await readTargetForAppend(config, formattedContent);
   if (target.duplicate) {
     // Same answer already applied: no second block, no counter bump.
@@ -338,7 +342,10 @@ async function persistEnrichmentAnswer(category, config, question, formattedCont
     career_skills: 'conscientiousness',
     taste: 'openness'
   };
-  const dimension = categoryToDimension[category];
+  // The caller may name another dimension the category rates (e.g. one of the Big Five).
+  const dimension = SCALE_QUESTIONS.some(q => q.category === category && q.dimension === requestedDimension)
+    ? requestedDimension
+    : categoryToDimension[category];
   if (dimension) {
     boostConfidenceDimension(meta, dimension);
   }

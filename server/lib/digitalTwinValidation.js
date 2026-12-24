@@ -99,6 +99,8 @@ export const enrichmentQuestionInputSchema = z.object({
   providerOverride: z.string().optional(),
   modelOverride: z.string().optional(),
   skipIndices: z.array(z.number().int()).optional(),
+  // The confidence dimension to ask about first; one the category does not rate is ignored.
+  dimension: z.string().optional(),
   // Serve only predefined/scale questions; answer { exhausted: true } instead
   // of calling a provider once they run out (an automatic load, #14445).
   structuredOnly: z.boolean().optional()
@@ -113,6 +115,8 @@ export const enrichmentAnswerInputSchema = z.object({
   scaleValue: z.number().int().min(1).max(5).optional(),
   questionType: z.enum(['text', 'scale']).default('text'),
   scaleQuestionId: z.string().optional(),
+  // The dimension a text answer raises, in place of the category's default one.
+  dimension: z.string().optional(),
   providerOverride: z.string().optional(),
   modelOverride: z.string().optional()
 }).refine(

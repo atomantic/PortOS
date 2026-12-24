@@ -43,7 +43,7 @@ describe('NextActionBanner question load', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
     expect(await screen.findByText('Describe a formative memory.')).toBeInTheDocument();
-    expect(getDigitalTwinEnrichQuestion).toHaveBeenLastCalledWith('core_memories', undefined, undefined, undefined, { silent: true, structuredOnly: true });
+    expect(getDigitalTwinEnrichQuestion).toHaveBeenLastCalledWith('core_memories', undefined, undefined, undefined, { silent: true, structuredOnly: true, dimension: 'identity' });
   });
 
   it('still advances to the next gap when the category is exhausted (null answer)', async () => {
@@ -53,7 +53,7 @@ describe('NextActionBanner question load', () => {
     renderBanner();
 
     expect(await screen.findByText('What do you value most?')).toBeInTheDocument();
-    await waitFor(() => expect(getDigitalTwinEnrichQuestion).toHaveBeenLastCalledWith('values', undefined, undefined, undefined, { silent: true, structuredOnly: true }));
+    await waitFor(() => expect(getDigitalTwinEnrichQuestion).toHaveBeenLastCalledWith('values', undefined, undefined, undefined, { silent: true, structuredOnly: true, dimension: 'values' }));
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
@@ -110,11 +110,11 @@ describe('NextActionBanner question load', () => {
 
     const generate = await screen.findByRole('button', { name: 'Generate a follow-up question with Example Provider' });
     expect(getDigitalTwinEnrichQuestion).toHaveBeenCalledTimes(1);
-    expect(getDigitalTwinEnrichQuestion).toHaveBeenLastCalledWith('core_memories', undefined, undefined, undefined, { silent: true, structuredOnly: true });
+    expect(getDigitalTwinEnrichQuestion).toHaveBeenLastCalledWith('core_memories', undefined, undefined, undefined, { silent: true, structuredOnly: true, dimension: 'identity' });
 
     fireEvent.click(generate);
     expect(await screen.findByText('A generated follow-up?')).toBeInTheDocument();
-    expect(getDigitalTwinEnrichQuestion).toHaveBeenLastCalledWith('core_memories', undefined, undefined, undefined, { silent: true, structuredOnly: false });
+    expect(getDigitalTwinEnrichQuestion).toHaveBeenLastCalledWith('core_memories', undefined, undefined, undefined, { silent: true, structuredOnly: false, dimension: 'identity' });
   });
 
   it('keeps the skipped questions out of the generated follow-up request', async () => {
@@ -128,7 +128,7 @@ describe('NextActionBanner question load', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Skip' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Generate a follow-up question with Example Provider' }));
     expect(await screen.findByText('A generated follow-up?')).toBeInTheDocument();
-    expect(getDigitalTwinEnrichQuestion).toHaveBeenLastCalledWith('core_memories', undefined, undefined, [0], { silent: true, structuredOnly: false });
+    expect(getDigitalTwinEnrichQuestion).toHaveBeenLastCalledWith('core_memories', undefined, undefined, [0], { silent: true, structuredOnly: false, dimension: 'identity' });
   });
 });
 
@@ -168,5 +168,23 @@ describe('NextActionBanner copy prompt', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Copy prompt' }));
 
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Clipboard unavailable'));
+  });
+});
+
+describe('NextActionBanner named dimension (#26509)', () => {
+  beforeEach(() => { vi.clearAllMocks(); });
+
+  it('asks for and credits the gap dimension, reloading when another takes its place in one category', async () => {
+    const gap = (dimension) => [{ dimension, confidence: 0.2, suggestedCategory: 'personality_assessments' }];
+    getDigitalTwinEnrichQuestion.mockResolvedValue({ questionId: 'q1', question: 'A question?', questionIndex: 0 });
+    submitDigitalTwinEnrichAnswer.mockResolvedValue({ ok: true });
+    const view = renderBanner({ gaps: gap('extraversion') });
+
+    fireEvent.change(await screen.findByLabelText('Your answer'), { target: { value: 'An answer.' } });
+    fireEvent.click(screen.getByRole('button', { name: /Submit/ }));
+    await waitFor(() => expect(submitDigitalTwinEnrichAnswer).toHaveBeenCalledWith(expect.objectContaining({ dimension: 'extraversion' })));
+
+    view.rerender(<MemoryRouter><NextActionBanner gaps={gap('neuroticism')} status={{}} traits={{ openness: 0.5 }} /></MemoryRouter>);
+    await waitFor(() => expect(getDigitalTwinEnrichQuestion.mock.lastCall[4]).toMatchObject({ dimension: 'neuroticism' }));
   });
 });
