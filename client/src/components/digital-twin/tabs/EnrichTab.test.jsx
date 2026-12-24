@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter } from '../../../lib/router/index.js';
+import { Link, MemoryRouter, Route, Routes } from '../../../lib/router/index.js';
 
 vi.mock('../../../services/apiDigitalTwin.js', () => ({
   getDigitalTwinEnrichProgress: vi.fn(),
@@ -550,4 +550,40 @@ it('asks before Back or Skip drops a typed answer', async () => {
   await user.click(screen.getByRole('button', { name: /Back to categories/ }));
   await user.click(await screen.findByRole('button', { name: 'Discard' }));
   expect(await screen.findByRole('button', { name: /Core Memories/ })).toBeInTheDocument();
+});
+
+it('asks before a page change drops the suggested documents, and not after they are saved', async () => {
+  vi.clearAllMocks();
+  getProviders.mockResolvedValue({ providers: [{ id: 'example', enabled: true, defaultModel: 'm' }] });
+  getDigitalTwinEnrichProgress.mockResolvedValue({ categories: {} });
+  getDigitalTwinEnrichQuestion.mockResolvedValue({ questionId: 'q1', question: 'Which memory?', questionType: 'text' });
+  analyzeWritingSamples.mockResolvedValue({ suggestedContent: '# Style', analysis: {} });
+  saveDigitalTwinImport.mockResolvedValue({});
+  const user = userEvent.setup();
+  render(
+    <MemoryRouter initialEntries={['/twin']}>
+      <Link to="/other">Leave</Link>
+      <Routes>
+        <Route path="/twin" element={<EnrichTab />} />
+        <Route path="/other" element={<p>Other page</p>} />
+      </Routes>
+    </MemoryRouter>,
+  );
+  await user.click(await screen.findByRole('button', { name: /Analyze Your Writing/i }));
+  fireEvent.change(await screen.findByLabelText('Writing sample 1'), { target: { value: 'x'.repeat(60) } });
+  await waitFor(() => expect(screen.getByTestId('picker')).toHaveTextContent('example'));
+  await user.click(screen.getByRole('button', { name: /Analyze Writing/ }));
+  await screen.findByRole('button', { name: 'Save Writing Style' });
+  await user.click(screen.getByRole('link', { name: 'Leave' }));
+  await user.click(await screen.findByRole('button', { name: 'Keep them' }));
+  // The document is out of view here, and would be lost all the same.
+  await user.click(screen.getByRole('button', { name: 'Core Memories' }));
+  await screen.findByText('Which memory?');
+  await user.click(screen.getByRole('link', { name: 'Leave' }));
+  await user.click(await screen.findByRole('button', { name: 'Keep them' }));
+  await user.click(screen.getByRole('button', { name: 'Back to categories' }));
+  await user.click(screen.getByRole('button', { name: 'Save Writing Style' }));
+  await waitFor(() => expect(screen.queryByText('Preview content')).toBeNull());
+  await user.click(screen.getByRole('link', { name: 'Leave' }));
+  expect(await screen.findByText('Other page')).toBeInTheDocument();
 });

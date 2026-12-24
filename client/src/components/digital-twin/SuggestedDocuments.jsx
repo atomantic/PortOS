@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { FileText, Save, RefreshCw } from '../icons';
 import { saveDigitalTwinImport } from '../../services/apiDigitalTwin.js';
 import toast from '../ui/Toast';
+import UnsavedChangesConfirm from '../ui/UnsavedChangesConfirm';
 import useSwapFocus from '../../hooks/useSwapFocus.js';
 
 // The documents left after `saved` was written: a second suggestion under the
@@ -21,6 +22,19 @@ const withKeys = (documents) => {
     return { doc, key: `${n}\n${text}` };
   });
 };
+
+/** The question before suggested documents are lost. `draft` is the tab's `useDraftExit`, dirty while any is left. */
+export function SuggestedDocumentsExit({ draft }) {
+  return (
+    <UnsavedChangesConfirm
+      guard={draft.exit}
+      question="Discard the suggested documents that you did not save?"
+      cancelText="Keep them"
+      label="Discard the suggested documents"
+      onDiscard={draft.discard}
+    />
+  );
+}
 
 // `onChange` receives an updater for the parent's document list.
 export default function SuggestedDocuments({ source, documents, onChange }) {
