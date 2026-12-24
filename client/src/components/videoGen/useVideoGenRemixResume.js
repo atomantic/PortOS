@@ -28,6 +28,7 @@ function hostedClipParams(record) {
     mode: provider, videoMode: record.mode, modelId: derived ? undefined : modelId,
     duration: pickedLength ? record.duration : undefined, resolution: record.resolution,
     generateAudio: record.generateAudio, seed: record.seed, seconds: record.seconds, aspect: record.aspect,
+    continueFromClipId: record.continueFromClipId,
   };
 }
 
