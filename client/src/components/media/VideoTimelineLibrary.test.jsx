@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import VideoTimelineLibrary from './VideoTimelineLibrary';
 
 const tracks = [
@@ -38,7 +38,7 @@ function renderLibrary() {
   return { ...view, addBed, play, pause, audio: view.container.querySelector('audio') };
 }
 
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 describe('Timeline audio library', () => {
   it('pairs each library tab with the active panel when selected', () => {
@@ -108,6 +108,30 @@ describe('Timeline audio library', () => {
     pause.mockClear();
     unmount();
     expect(pause.mock.instances).toContain(reopenedAudio);
+  });
+
+  it('reads an unknown length from the file before adding it, once per file', async () => {
+    const readers = [];
+    vi.stubGlobal('Audio', class { constructor() { readers.push(this); } });
+    const { addBed } = renderLibrary();
+    const [known, unknown] = screen.getAllByRole('button', { name: 'Add' });
+
+    fireEvent.click(known);
+    expect(addBed).toHaveBeenLastCalledWith(tracks[0], 3, 10);
+    expect(readers).toHaveLength(0);
+
+    fireEvent.click(unknown);
+    fireEvent.click(unknown);
+    expect(readers).toHaveLength(1);
+    expect(readers[0].src).toBe('/data/music/music-2.mp3');
+    await act(async () => { readers[0].duration = 162.63; readers[0].onloadedmetadata(); });
+    expect(addBed).toHaveBeenCalledTimes(2);
+    expect(addBed).toHaveBeenLastCalledWith({ ...tracks[1], durationSec: 162.63 }, 3, 10);
+
+    // Unreadable: added without a length, so the editor uses its default.
+    fireEvent.click(unknown);
+    await act(async () => { readers[1].onerror(); });
+    expect(addBed).toHaveBeenLastCalledWith(tracks[1], 3, 10);
   });
 
   it('filters audio tracks by title, filename, or artist', () => {
