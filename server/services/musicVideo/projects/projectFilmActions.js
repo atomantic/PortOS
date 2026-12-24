@@ -13,6 +13,7 @@
 import { randomUUID } from 'node:crypto';
 import { ServerError } from '../../../lib/errorHandler.js';
 import { normalizeBlenderRecord } from '../../../lib/musicVideo/musicVideoBlender.js';
+import { houseRulesOff } from '../../../lib/productionRules/houseRules.js';
 import { updateTrack } from '../../tracks/index.js';
 import { cloneProjectWith, createProjectWith, getProject, getStoredProjectRecord, getProjectSummariesByIds, listCompletionCandidateIds, updateProject } from './projects.js';
 
@@ -86,11 +87,15 @@ export async function cloneProject(id, options = {}) {
   // A footage adaptation leaves the film behind: its shots become footage.
   const film = cloneOptions.variant === 'video-generation' ? null : await forkBlenderFilm(id);
   const writeSong = film ? (await import('../blender/owner.js')).writeBlenderSong : null;
-  return cloneProjectWith(id, { ...cloneOptions, id: film?.id ?? `mv-${randomUUID()}`, blenderFilm: Boolean(film) }, {
+  const clone = await cloneProjectWith(id, { ...cloneOptions, id: film?.id ?? `mv-${randomUUID()}`, blenderFilm: Boolean(film) }, {
     // The copied song.json names the source project; publish the fork only after its own is written.
     finish: writeSong ? (project) => writeSong(project, normalizeBlenderRecord(project.blender).settings) : null,
     rollback: () => film?.discard(),
   });
+  // The switch is kept beside the rules, not in the project record.
+  const { loadProductionRules, setProjectHouseRules } = await import('../../productionRules/store.js');
+  if (houseRulesOff(await loadProductionRules(), `music-video:${id}`)) await setProjectHouseRules(`music-video:${clone.id}`, true);
+  return clone;
 }
 
 /**

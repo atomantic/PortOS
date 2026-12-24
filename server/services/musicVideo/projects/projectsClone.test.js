@@ -18,6 +18,8 @@ const { writeBlenderSong } = await import('../blender/owner.js');
 const { blenderSrcDir, blenderSongFile, blenderWorkspaceDir } = await import('../../film/workspace.js');
 const { musicVideoFilmOwner } = await import('../blender/owner.js');
 const { emitRecordUpdated } = await import('../../sharing/recordEvents.js');
+const { loadProductionRules, setProjectHouseRules } = await import('../../productionRules/store.js');
+const { houseRulesOff } = await import('../../../lib/productionRules/houseRules.js');
 afterAll(cleanupTempDataRoots);
 beforeEach(() => vi.clearAllMocks());
 
@@ -45,6 +47,16 @@ describe('project clone film transaction', () => {
     expect(clone.blender.sceneMap.example).toBe(clone.scenes[0].sceneId);
     expect(clone.blender.sceneMap.example).not.toBe(source.scenes[0].sceneId);
     expect(emitRecordUpdated).toHaveBeenLastCalledWith('musicVideoProject', clone.id);
+  });
+
+  it('keeps the house rules off in a new version of a video that renders without them', async () => {
+    const source = await sourceProject({ film: false });
+    const plain = await filmActions.cloneProject(source.id);
+    await setProjectHouseRules(`music-video:${source.id}`, true);
+    const clone = await filmActions.cloneProject(source.id);
+    const rules = await loadProductionRules();
+    expect(houseRulesOff(rules, `music-video:${clone.id}`)).toBe(true);
+    expect(houseRulesOff(rules, `music-video:${plain.id}`)).toBe(false);
   });
 
   it('rejects and removes the copied film and live clone when rewriting its song fails', async () => {
