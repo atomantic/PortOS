@@ -5,32 +5,37 @@ import toast from '../ui/Toast';
 
 // The documents left after `saved` was written: a second suggestion under the
 // same filename now replaces it.
-export const withoutSaved = (documents, saved) => documents
+const withoutSaved = (documents, saved) => documents
   .filter((doc) => doc !== saved)
   .map((doc) => (doc.filename === saved.filename ? { ...doc, replaces: true } : doc));
 
-export default function SuggestedDocuments({ source, documents, onSaved }) {
+// `onChange` receives an updater for the parent's document list.
+export default function SuggestedDocuments({ source, documents, onChange }) {
   const [saving, setSaving] = useState(false);
 
   const handleSave = async (doc) => {
     setSaving(true);
     const result = await saveDigitalTwinImport(source, doc, { silent: true })
-      .catch((e) => ({ error: e.message }));
-    if (result.error) {
+      .catch((e) => ({ error: e.message, code: e.code }));
+    if (result.code === 'CONFLICT') {
+      // The document appeared after the analysis: ask with "Replace".
+      toast.warning(`${doc.filename} already exists. Press Replace to overwrite it.`);
+      onChange((current) => current.map((d) => (d === doc ? { ...d, replaces: true } : d)));
+    } else if (result.error) {
       toast.error(result.error);
     } else {
       toast.success(`Document "${doc.title || doc.filename}" ${doc.replaces ? 'replaced' : 'saved'}`);
-      onSaved(doc);
+      onChange((current) => withoutSaved(current, doc));
     }
     setSaving(false);
   };
 
   return (
     <div className="space-y-3">
-      {documents.map((doc, i) => {
+      {documents.map((doc) => {
         const Icon = doc.replaces ? RefreshCw : Save;
         return (
-          <div key={`${doc.filename}-${i}`} className="p-4 bg-port-bg rounded-lg border border-port-border">
+          <div key={`${doc.filename}\n${doc.content}`} className="p-4 bg-port-bg rounded-lg border border-port-border">
             <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
               <div className="flex flex-wrap items-center gap-2 min-w-0">
                 <FileText className="w-4 h-4 shrink-0 text-port-text-muted" />

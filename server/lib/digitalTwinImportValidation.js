@@ -10,6 +10,8 @@ export const importSaveSchema = z.object({
     content: z.string().min(1),
     title: z.string().optional(),
     category: z.string().optional(),
+    // Set by the "Replace" button. Without it the save never overwrites.
+    replaces: z.boolean().optional(),
   }),
 });
 

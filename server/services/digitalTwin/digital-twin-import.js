@@ -482,7 +482,12 @@ export async function saveImportAsDocument(source, suggestedDoc, { createOnly = 
   const filename = documentFilenameSchema.parse(suggestedDoc.filename);
 
   // Check if document already exists
-  const existingDoc = createOnly ? null : (await loadMeta()).documents.find(d => d.filename === filename);
+  let existingDoc = null;
+  if (!createOnly) {
+    // On a case-insensitive disk the file may be listed under another spelling.
+    const target = (await findExistingDocument(filename))?.filename ?? filename;
+    existingDoc = (await loadMeta()).documents.find(d => d.filename === target);
+  }
 
   if (existingDoc) {
     // Update existing document

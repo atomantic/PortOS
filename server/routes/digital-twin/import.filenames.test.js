@@ -87,9 +87,14 @@ describe('Digital Twin document filename boundary (#11271)', () => {
 
     const updatedContent = '# Revised synthetic profile\n';
     const updated = await request(app).post('/api/digital-twin/import/save').send({
-      source: 'synthetic', suggestedDoc: { ...suggestedDoc('Profile Notes.MD'), content: updatedContent },
+      source: 'synthetic', suggestedDoc: { ...suggestedDoc('Profile Notes.MD'), content: updatedContent, replaces: true },
     });
     expect(updated.status).toBe(200);
+    // A plain Save never overwrites: the tab turns the refusal into "Replace".
+    const refused = await request(app).post('/api/digital-twin/import/save')
+      .send({ source: 'synthetic', suggestedDoc: suggestedDoc('Profile Notes.MD') });
+    expect(refused.status).toBe(409);
+    expect(refused.body.code).toBe('CONFLICT');
     expect(updated.body.document.id).toBe(first.body.document.id);
     expect(readFileSync(join(twinDir, 'Profile Notes.MD'), 'utf8')).toBe(updatedContent);
 

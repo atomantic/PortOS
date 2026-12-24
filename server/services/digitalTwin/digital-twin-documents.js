@@ -84,19 +84,23 @@ function documentWritePath(filename) {
   return filePath;
 }
 
-const fileExists = (filePath) => stat(filePath).then(() => true, (err) => {
-  if (err.code === 'ENOENT') return false;
-  throw err;
-});
+const statIfPresent = (filePath) => stat(filePath)
+  .catch((err) => { if (err.code === 'ENOENT') return null; throw err; });
 
-// What saving under `filename` would overwrite: null when there is no file. The
-// name is matched ignoring case as a fallback, because macOS and Windows open
-// VALUES.md for values.md and a second metadata row must not be added for it.
+// What saving under `filename` would overwrite: null when there is no file.
+// macOS and Windows open VALUES.md for values.md, so a row spelled differently
+// is returned when both names reach the same file. A case-sensitive disk holds
+// two files there, and the requested name is kept.
 export async function findExistingDocument(filename) {
-  if (!await fileExists(documentWritePath(filename))) return null;
+  const file = await statIfPresent(documentWritePath(filename));
+  if (!file) return null;
   const docs = documentRecords(await loadMeta()).filter(usableDocument);
-  const doc = docs.find(d => d.filename === filename)
-    ?? docs.find(d => d.filename.toLowerCase() === filename.toLowerCase());
+  let doc = docs.find(d => d.filename === filename);
+  if (!doc) {
+    const other = docs.find(d => d.filename.toLowerCase() === filename.toLowerCase());
+    const otherFile = other && await statIfPresent(documentWritePath(other.filename));
+    if (otherFile && otherFile.ino === file.ino && otherFile.dev === file.dev) doc = other;
+  }
   return { filename: doc?.filename ?? filename, title: doc?.title };
 }
 
@@ -109,7 +113,7 @@ async function createDocumentLeased(data, operatorAuthored, createOnly = false) 
   const meta = structuredClone(await loadMeta());
 
   // A file with no meta entry is an orphan from a failed earlier create; adopt it.
-  const fileExisted = await fileExists(filePath);
+  const fileExisted = Boolean(await statIfPresent(filePath));
   if (fileExisted && (createOnly || documentRecords(meta).some(d => d?.filename === data.filename))) {
     throw new ServerError(`Document ${data.filename} already exists`, { status: 409, code: 'CONFLICT' });
   }

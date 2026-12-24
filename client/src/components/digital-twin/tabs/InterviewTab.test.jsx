@@ -163,4 +163,18 @@ describe('InterviewTab suggested replacements', () => {
     await waitFor(() => expect(screen.queryByText('# Revised values')).toBeNull());
     expect(saveDigitalTwinImport).toHaveBeenCalledWith('interview', doc, { silent: true });
   });
+
+  it('asks with Replace when a Save finds the document already there', async () => {
+    const doc = { filename: 'NEW.md', title: 'New', content: '# New' };
+    analyzeAssessment.mockResolvedValue({ analysisResult: { suggestedDocuments: [doc] }, gaps: [] });
+    saveDigitalTwinImport.mockRejectedValueOnce(Object.assign(new Error('exists'), { code: 'CONFLICT' }));
+    renderTab();
+    fireEvent.change(screen.getByLabelText('Personality assessment'), { target: { value: 'Example assessment. '.repeat(5) } });
+    fireEvent.click(screen.getByRole('button', { name: 'Analyze' }));
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Save' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Replace' }));
+    await waitFor(() => expect(screen.queryByText('# New')).toBeNull());
+    expect(saveDigitalTwinImport).toHaveBeenLastCalledWith('interview', { ...doc, replaces: true }, { silent: true });
+  });
 });

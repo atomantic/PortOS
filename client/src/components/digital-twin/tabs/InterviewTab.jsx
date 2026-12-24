@@ -23,7 +23,7 @@ import useDefaultModel, { defaultModelSelection } from '../../../hooks/useDefaul
 import { pickedSelection } from '../../../lib/providers/providerModels';
 import { DefaultModelRunsOn } from '../../models/DefaultModelWidget';
 import InterviewAnalysisCard from '../InterviewAnalysisCard';
-import SuggestedDocuments, { withoutSaved } from '../SuggestedDocuments';
+import SuggestedDocuments from '../SuggestedDocuments';
 import { ENRICHMENT_CATEGORIES } from '../constants';
 import { formatCount } from '../../../lib/formatters';
 import { MAX_ANALYSIS_INPUT_CHARS } from '../../../../../server/lib/digitalTwin/inputLimits.js';
@@ -91,11 +91,8 @@ export default function InterviewTab({ onRefresh }) {
     setAnalyzing(false);
   };
 
-  const handleReplaced = (saved) => {
-    setAnalysisResult((prev) => prev && ({
-      ...prev,
-      suggestedDocuments: withoutSaved(prev.suggestedDocuments, saved),
-    }));
+  const updateSuggestions = (update) => {
+    setAnalysisResult((prev) => prev && ({ ...prev, suggestedDocuments: update(prev.suggestedDocuments) }));
     onRefresh?.();
   };
 
@@ -188,7 +185,7 @@ export default function InterviewTab({ onRefresh }) {
               <SuggestedDocuments
                 source="interview"
                 documents={analysisResult.suggestedDocuments}
-                onSaved={handleReplaced}
+                onChange={updateSuggestions}
               />
             </div>
           )}

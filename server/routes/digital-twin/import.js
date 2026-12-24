@@ -67,7 +67,9 @@ router.post('/import/analyze', asyncHandler(async (req, res) => {
  */
 router.post('/import/save', asyncHandler(async (req, res) => {
   const { source, suggestedDoc } = validateRequest(importSaveSchema, req.body);
-  const document = await digitalTwinService.saveImportAsDocument(source, suggestedDoc);
+  const document = await digitalTwinService.saveImportAsDocument(source, suggestedDoc, {
+    createOnly: suggestedDoc.replaces !== true,
+  });
   res.json({ document, message: 'Document saved successfully' });
 }));
 

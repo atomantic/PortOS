@@ -22,7 +22,7 @@ import {
 import toast from '../../ui/Toast';
 import TwinProviderPicker from '../TwinProviderPicker.jsx';
 import RunAgainAlert from '../RunAgainAlert';
-import SuggestedDocuments, { withoutSaved } from '../SuggestedDocuments';
+import SuggestedDocuments from '../SuggestedDocuments';
 import { startingSelection } from '../../../lib/providers/providerModels.js';
 import { formatBytes } from '../../../lib/formatters';
 import FilePickerButton from '../../ui/FilePickerButton';
@@ -149,11 +149,8 @@ export default function ImportTab() {
     setImportingSpotifyBrowser(false);
   };
 
-  const handleSaved = (saved) => {
-    setAnalysisResult(prev => prev && ({
-      ...prev,
-      suggestedDocuments: withoutSaved(prev.suggestedDocuments, saved)
-    }));
+  const updateSuggestions = (update) => {
+    setAnalysisResult(prev => prev && ({ ...prev, suggestedDocuments: update(prev.suggestedDocuments) }));
   };
 
   const handleReset = () => {
@@ -538,7 +535,7 @@ export default function ImportTab() {
               <SuggestedDocuments
                 source={selectedSource.id}
                 documents={analysisResult.suggestedDocuments}
-                onSaved={handleSaved}
+                onChange={updateSuggestions}
               />
             </div>
           )}
