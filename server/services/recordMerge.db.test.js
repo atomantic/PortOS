@@ -30,7 +30,7 @@ const runDb = requireDbOrSkip('services/recordMerge.db.test', ready, health.erro
 
 const universeIds = new Set();
 const ingredientIds = new Set();
-const storyId = `story-${randomUUID()}`;
+const storyId = `loom-${randomUUID()}`;
 afterAll(async () => {
   if (ready) {
     await query('DELETE FROM fableloom_stories WHERE id = $1', [storyId]);
@@ -128,18 +128,34 @@ describe.skipIf(!runDb)('mergeUniverses catalog links', () => {
     }
   });
 
-  it('changes nothing while a story still uses the folded universe, and finishes once it does not', async () => {
+  it('moves the stories and voices of the folded universe, with the ids of the characters they name', async () => {
     const { survivorId, loserId } = await twins();
-    await linked('character', 'Example Guest', [[loserId, 'owner']]);
-    await query("INSERT INTO fableloom_stories (id, name, universe_id, data) VALUES ($1, 'Example story', $2, '{}'::jsonb)", [storyId, loserId]);
-    const read = async () => [await getUniverse(survivorId), await getUniverse(loserId), await linksOf(survivorId), await linksOf(loserId)];
-    const before = await read();
-
-    await expect(mergeUniverses(survivorId, loserId)).rejects.toMatchObject({ code: 'UNIVERSE_PRIMITIVES_IN_USE' });
-    expect(await read()).toEqual(before);
-
-    await query('DELETE FROM fableloom_stories WHERE id = $1', [storyId]);
-    await mergeUniverses(survivorId, loserId);
-    expect(await linksOf(survivorId)).toEqual(before[3]);
+    const { updateUniverse } = await import('./universeBuilder.js');
+    const { getVoiceProfile, sanitizeVoiceProfile, persistVoiceProfile } = await import('./voice/profiles.js');
+    const { writeRaw, readRaw } = await import('./fableLoom/store.js');
+    const { sanitizeLoom } = await import('./fableLoom/sanitize.js');
+    await updateUniverse(survivorId, () => ({ characters: [{ id: 'chr-kept', name: 'Example Hero' }] }));
+    await updateUniverse(loserId, () => ({ characters: [{ id: 'chr-folded', name: 'Example Hero' }, { id: 'chr-own', name: 'Example Guest' }] }));
+    await writeRaw(storyId, sanitizeLoom({ id: storyId, name: 'Example story', universeId: loserId, protagonistCharacterId: 'chr-folded', episodes: [] }));
+    const voice = async (universeId, characterId, status) => {
+      const profile = sanitizeVoiceProfile({ id: randomUUID(), binding: { universeId, characterId }, kind: 'designed', engine: 'qwen3-tts', approval: { status } });
+      await persistVoiceProfile(profile);
+      return profile.id;
+    };
+    const kept = await voice(survivorId, 'chr-kept', 'approved');
+    const second = await voice(loserId, 'chr-folded', 'approved');
+    const guest = await voice(loserId, 'chr-own', 'approved');
+    try {
+      const { cascade } = await mergeUniverses(survivorId, loserId);
+      expect(cascade.linkedRecords).toEqual([{ label: 'FableLoom story', plural: 'FableLoom stories', count: 1 }, { label: 'voice profile', count: 2 }]);
+      expect(await readRaw(storyId)).toMatchObject({ universeId: survivorId, protagonistCharacterId: 'chr-kept' });
+      const after = async (id) => { const { binding, approval } = await getVoiceProfile(id); return [binding, approval.status]; };
+      expect(await after(kept)).toEqual([{ universeId: survivorId, characterId: 'chr-kept' }, 'approved']);
+      expect(await after(second)).toEqual([{ universeId: survivorId, characterId: 'chr-kept' }, 'retired']);
+      expect(await after(guest)).toEqual([{ universeId: survivorId, characterId: 'chr-own' }, 'approved']);
+      await expect(getUniverse(loserId)).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    } finally {
+      await query('DELETE FROM voice_profiles WHERE id = ANY($1)', [[kept, second, guest]]);
+    }
   });
 });

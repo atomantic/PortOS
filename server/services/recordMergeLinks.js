@@ -4,6 +4,18 @@
  */
 import { isFileBackend } from '../lib/pgFileFacade.js';
 
+/**
+ * `value` with every string that is a key of the Map `ids` replaced by its entry, at any depth. A folded canon
+ * entry or outfit is named by its id alone, which no other text equals. `value` itself when it names none of them.
+ */
+export function replaceIds(value, ids) {
+  if (typeof value === 'string') return ids.get(value) ?? value;
+  if (!value || typeof value !== 'object') return value;
+  const entries = Object.entries(value).map(([key, item]) => [key, replaceIds(item, ids)]);
+  if (entries.every(([key, item]) => item === value[key])) return value;
+  return Array.isArray(value) ? entries.map(([, item]) => item) : Object.fromEntries(entries);
+}
+
 const UNIVERSE_LINKS = [
   {
     label: 'Writers Room work',
@@ -30,8 +42,32 @@ const UNIVERSE_LINKS = [
     find: async (id) => (await (await import('./musicVideo/projects/projects.js')).listProjects({ stored: true }))
       .filter((project) => project.concept?.universeId === id),
     // Sent along, the project's own copy of the style stays; the id alone would copy the kept universe's.
-    move: async ({ id, concept: { universeStyle } }, universeId) => (await import('./musicVideo/projects/projects.js'))
-      .updateProject(id, { concept: { universeId, ...(universeStyle == null ? {} : { universeStyle }) } }),
+    move: async ({ id, concept: { universeStyle, subjects } }, universeId, canonIds) => (await import('./musicVideo/projects/projects.js'))
+      .updateProject(id, { concept: { universeId, ...(universeStyle == null ? {} : { universeStyle }),
+        ...(replaceIds(subjects, canonIds) === subjects ? {} : { subjects: replaceIds(subjects, canonIds) }) } }),
+  },
+  {
+    label: 'FableLoom story',
+    plural: 'FableLoom stories',
+    find: async (id) => (await (await import('./fableLoom/records.js')).listLoomSummaries()).filter((loom) => loom.universeId === id),
+    move: async ({ id }, universeId, canonIds) => (await import('./fableLoom/records.js'))
+      .mutateLoom(id, (loom) => ({ ...replaceIds(loom, canonIds), universeId })),
+  },
+  {
+    label: 'voice profile',
+    // Voice profiles have no file backend.
+    find: async (id) => (isFileBackend() ? [] : (await (await import('./voice/profiles.js')).listVoiceProfiles({ universeId: id }))
+      .map((profile) => ({ id: profile.id, name: profile.label || 'Voice profile', characterId: profile.binding.characterId }))),
+    move: async ({ id, characterId }, universeId, canonIds) => (await import('./voice/profiles.js'))
+      .moveVoiceProfile(id, { universeId, characterId: replaceIds(characterId, canonIds) }),
+  },
+  {
+    label: 'trained LoRA',
+    find: async (id) => (await (await import('./loras.js')).listLoras())
+      .filter(({ character }) => character?.universeId === id)
+      .map(({ filename, name, character }) => ({ id: filename, name, character })),
+    move: async ({ id, character }, universeId, canonIds) => (await import('./loras.js'))
+      .patchLoraSidecar(id, { character: { ...replaceIds(character, canonIds), universeId } }),
   },
   {
     label: 'storyboard',
@@ -172,12 +208,38 @@ export async function findLinks(kind, id) {
 export const countLinks = (links) => [...Map.groupBy(links, ({ link }) => link)]
   .map(([{ label, plural }, rows]) => ({ label, ...(plural ? { plural } : {}), count: rows.length }));
 
-/** Move each record to `toId`. Returns the ones that could not be moved, as `{ id, name, error }`. */
-export async function moveLinks(links, toId) {
+/**
+ * Move each record to `toId`. `canonIds` maps the ids of folded canon entries to the kept ones.
+ * Returns the ones that could not be moved, as `{ id, name, error }`.
+ */
+export async function moveLinks(links, toId, canonIds = new Map()) {
   const failed = [];
   for (const { link, row } of links) {
-    await link.move(row, toId)
+    await link.move(row, toId, canonIds)
       .catch((err) => failed.push({ id: row.id, name: row.name, error: err?.message || String(err) }));
   }
   return failed;
+}
+
+/**
+ * Give a series to the kept universe. Its issues and stories go first: a series that moved is no longer
+ * found under the folded universe, so a second merge would not reach them.
+ */
+export async function moveSeriesToUniverse(id, universeId, canonIds) {
+  if (canonIds.size) {
+    const [{ listIssuesForSeries, updateStageWithLatest }, { listLoomSummaries, mutateLoom }] = await Promise.all([
+      import('./pipeline/issues.js'), import('./fableLoom/records.js'),
+    ]);
+    const names = (value) => replaceIds(value, canonIds) !== value;
+    for (const issue of await listIssuesForSeries(id, { withHistory: false })) {
+      if (names(issue.stages?.audio?.lines)) {
+        await updateStageWithLatest(issue.id, 'audio', ({ lines }) => ({ lines: replaceIds(lines, canonIds) }));
+      }
+    }
+    for (const loom of await listLoomSummaries({ seriesId: id })) {
+      await mutateLoom(loom.id, (current) => (names(current) ? replaceIds(current, canonIds) : null));
+    }
+  }
+  const { updateSeries } = await import('./pipeline/series.js');
+  return updateSeries(id, ({ characterArcs }) => ({ universeId, characterArcs: replaceIds(characterArcs, canonIds) }));
 }

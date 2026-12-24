@@ -397,6 +397,34 @@ async function promoteAtomically(profileId, buildProfile) {
 }
 
 /**
+ * Give a profile to another character, for a universe merge. A character speaks with one approved
+ * voice, so where the receiver has one already, this one is retired and stays in its list.
+ */
+export function moveVoiceProfile(id, { universeId, characterId }) {
+  return queueVoiceProfileLifecycle(id, async () => {
+    const current = await getVoiceProfileRequired(id);
+    return withTransaction(async (client) => {
+      const { rows } = await client.query(
+        "SELECT 1 FROM voice_profiles WHERE universe_id = $1 AND character_id = $2 AND approval_status = 'approved' AND id <> $3",
+        [universeId, characterId, id],
+      );
+      const next = sanitizeVoiceProfile({
+        ...current,
+        binding: { universeId, characterId },
+        ...(rows.length && current.approval.status === 'approved' ? { approval: { ...current.approval, status: 'retired' } } : {}),
+        updatedAt: timestamp(),
+      });
+      await client.query(
+        `UPDATE voice_profiles SET universe_id = $2, character_id = $3, approval_status = $4, data = $5::jsonb, updated_at = $6
+         WHERE id = $1`,
+        [id, universeId, characterId, next.approval.status, toPgJson(next), next.updatedAt],
+      );
+      return next;
+    });
+  });
+}
+
+/**
  * Create a candidate Voice Design profile without changing the approved character voice.
  */
 export async function createVoiceDesignCandidate({
@@ -569,7 +597,8 @@ export function promoteFineTunedProfile({ profileId, ...details } = {}, resolveC
       ...current,
       id,
       version: current ? current.version + 1 : 1,
-      binding: { universeId, characterId },
+      // The profile can have moved to another universe since its training began.
+      binding: current?.binding ?? { universeId, characterId },
       label: current?.label || null,
       kind: 'fine-tuned',
       engine: 'qwen3-tts',

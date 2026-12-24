@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterAll } from 'vitest';
-import { mkdtempSync, rmSync, mkdirSync } from 'node:fs';
+import { mkdtempSync, rmSync, mkdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { mockNoPeerSync, mockNoPeers, makePathsProxy } from '../lib/mockPathsDataRoot.js';
@@ -38,6 +38,7 @@ const directorSvc = await import('./creativeDirector/local.js');
 const scheduleSvc = await import('./taskSchedule.js');
 const loomSvc = await import('./fableLoom/records.js');
 const settingsSvc = await import('./settings.js');
+const { findLorasByCharacter } = await import('./characterLoraResolver.js');
 
 afterAll(() => rmSync(TEST_DATA_ROOT, { recursive: true, force: true }));
 
@@ -375,6 +376,47 @@ describe('recordMerge — mergeUniverses (integration)', () => {
     expect(film.directive.constraints.universeId).toBe(survivor.id);
     expect(film.videoDraft.sources).toEqual([{ kind: 'universe', id: survivor.id }]);
     expect((await scheduleSvc.getTaskInterval('universe-bible-images')).taskMetadata).toMatchObject({ universeId: survivor.id, maxEntries: 3 });
+  });
+
+  const chr = (n) => `chr-${n}`;
+  it('names the kept character in every record that named the folded one', async () => {
+    const survivor = await universeSvc.createUniverse({ name: 'W', characters: [
+      { id: chr('kept'), name: 'Ada', wardrobes: [{ id: 'wd-kept', name: 'Coat' }] },
+    ] });
+    const loser = await universeSvc.createUniverse({ name: 'W',
+      characters: [
+        { id: chr('folded'), name: 'Ada', wardrobes: [{ id: 'wd-same', name: 'coat' }, { id: 'wd-new', name: 'Gown' }] },
+        { id: chr('guest'), name: 'Bly', relationshipLinks: [{ targetCharacterId: chr('folded'), type: 'sibling' }] },
+      ],
+      objects: [{ id: 'obj-watch', name: 'Watch', attachments: [{ characterId: chr('folded'), role: 'keepsake' }] }] });
+    const series = await seriesSvc.createSeries({ name: 'Child', universeId: loser.id, characterArcs: [{ characterId: chr('folded'), characterName: 'Ada', want: 'home' }] });
+    const issue = await issuesSvc.createIssue({ seriesId: series.id, title: 'One' });
+    await issuesSvc.updateStage(issue.id, 'audio', { lines: [{ id: 'line-001', characterId: chr('folded'), text: 'Hello.' }, { id: 'line-002', characterId: chr('guest'), text: 'Hi.' }] });
+    const scene = { id: 'node-1', title: 'Quay', visualCanon: { characterAppearances: [{ characterId: chr('folded'), wardrobeId: 'wd-new' }] } };
+    const ownStory = await loomSvc.createLoom({ name: 'Own', universeId: loser.id, protagonistCharacterId: chr('folded'), protagonistWardrobeId: 'wd-same' });
+    await loomSvc.mutateLoom(ownStory.id, (loom) => ({ ...loom, episodes: [{ id: 'ep-1', nodes: [scene] }] }));
+    const seriesStory = await loomSvc.createLoom({ name: 'Of the series', seriesId: series.id, protagonistCharacterId: chr('folded') });
+    const video = await musicVideoSvc.createProject({ name: 'Video', concept: { universeId: loser.id, subjects: [{ id: 'mvc-1', kind: 'character', name: 'Ada', canonId: chr('folded') }] } });
+    mkdirSync(join(TEST_DATA_ROOT, 'loras'), { recursive: true });
+    writeFileSync(join(TEST_DATA_ROOT, 'loras', 'lora-ada.safetensors'), 'x');
+    const character = { entryId: chr('folded'), entryKind: 'characters', universeId: loser.id, name: 'Ada' };
+    writeFileSync(join(TEST_DATA_ROOT, 'loras', 'lora-ada.safetensors.metadata.json'), JSON.stringify({ filename: 'lora-ada.safetensors', source: 'trained', character }));
+
+    await merge.mergeUniverses(survivor.id, loser.id, {});
+
+    const merged = await universeSvc.getUniverse(survivor.id);
+    expect(merged.characters.map(({ id }) => id)).toEqual([chr('kept'), chr('guest')]);
+    expect(merged.characters[0].wardrobes.map(({ id }) => id)).toEqual(['wd-kept', 'wd-new']);
+    expect(merged.characters[1].relationshipLinks[0].targetCharacterId).toBe(chr('kept'));
+    expect(merged.objects[0].attachments[0].characterId).toBe(chr('kept'));
+    expect((await seriesSvc.getSeries(series.id)).characterArcs[0]).toMatchObject({ characterId: chr('kept'), want: 'home' });
+    expect((await issuesSvc.getIssue(issue.id)).stages.audio.lines.map(({ characterId }) => characterId)).toEqual([chr('kept'), chr('guest')]);
+    const moved = await loomSvc.getLoom(ownStory.id);
+    expect(moved).toMatchObject({ universeId: survivor.id, protagonistCharacterId: chr('kept'), protagonistWardrobeId: 'wd-kept' });
+    expect(moved.episodes[0].nodes[0].visualCanon.characterAppearances).toEqual([expect.objectContaining({ characterId: chr('kept'), wardrobeId: 'wd-new' })]);
+    expect(await loomSvc.getLoom(seriesStory.id)).toMatchObject({ universeId: null, protagonistCharacterId: chr('kept') });
+    expect((await musicVideoSvc.getProject(video.id)).concept.subjects[0].canonId).toBe(chr('kept'));
+    expect(await findLorasByCharacter({ entryId: chr('kept') })).toEqual([expect.objectContaining({ character: { ...character, entryId: chr('kept'), universeId: survivor.id } })]);
   });
 
   it('keeps the loser while one of those records cannot be moved, and a second merge finishes it', async () => {
