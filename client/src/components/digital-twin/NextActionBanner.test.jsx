@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { act, render, screen, fireEvent, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from '../../lib/router/index.js';
 
@@ -223,6 +223,44 @@ describe('NextActionBanner named dimension (#26509)', () => {
 
     view.rerender(<MemoryRouter><NextActionBanner gaps={gap('neuroticism')} status={{}} traits={{ openness: 0.5 }} /></MemoryRouter>);
     await waitFor(() => expect(getDigitalTwinEnrichQuestion.mock.lastCall[4]).toMatchObject({ dimension: 'neuroticism' }));
+  });
+});
+
+describe('NextActionBanner submit shortcut', () => {
+  it('saves an answer once while the shortcut repeats, keeps it after a failure and works for the next question', async () => {
+    vi.clearAllMocks();
+    getDigitalTwinEnrichQuestion
+      .mockResolvedValueOnce({ questionId: 'q1', question: 'First question?', questionIndex: 0 })
+      .mockResolvedValueOnce({ questionId: 'q2', question: 'Second question?', questionIndex: 1 })
+      .mockResolvedValue({ questionId: 'q3', question: 'Third question?', questionIndex: 2 });
+    let settle;
+    submitDigitalTwinEnrichAnswer.mockImplementation(() => new Promise((resolve, reject) => { settle = { resolve, reject }; }));
+    const user = userEvent.setup();
+    renderBanner();
+    const submit = '{Control>}{Enter}{Enter}{/Control}';
+
+    const field = await screen.findByLabelText('Your answer');
+    await user.type(field, 'An answer.');
+    // Both events arrive before React renders the save.
+    act(() => {
+      for (let i = 0; i < 2; i++) field.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', ctrlKey: true, bubbles: true }));
+    });
+    await user.keyboard(submit);
+    expect(submitDigitalTwinEnrichAnswer).toHaveBeenCalledTimes(1);
+    expect(field).toHaveFocus();
+    expect(screen.getByRole('button', { name: 'Skip' })).toBeDisabled();
+
+    await act(async () => settle.reject(new Error('provider down')));
+    expect(field).toHaveValue('An answer.');
+    await user.keyboard(submit);
+    expect(submitDigitalTwinEnrichAnswer).toHaveBeenCalledTimes(2);
+
+    await act(async () => settle.resolve({ ok: true }));
+    expect(await screen.findByText('Second question?')).toBeInTheDocument();
+    await user.type(screen.getByLabelText('Your answer'), 'Another.');
+    await user.keyboard(submit);
+    expect(submitDigitalTwinEnrichAnswer).toHaveBeenCalledTimes(3);
+    await act(async () => settle.resolve({ ok: true }));
   });
 });
 

@@ -62,6 +62,8 @@ export default function NextActionBanner({ gaps, status, traits, onRefresh }) {
   const [questionError, setQuestionError] = useState(null);
   const [providerName, setProviderName] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  // Two shortcut presses can arrive before `submitting` renders.
+  const submittingRef = useRef(false);
   // Skipped questions per category. An answer can put another gap first and bring this
   // category back later, so the lists last until the Overview is opened again.
   const skippedRef = useRef({});
@@ -136,12 +138,13 @@ export default function NextActionBanner({ gaps, status, traits, onRefresh }) {
   }, [activeCategory, activeDimension, isListBased, loadQuestion]);
 
   const handleSubmit = async () => {
-    if (!question) return;
+    if (!question || submittingRef.current) return;
     const isScale = question.questionType === 'scale';
 
     if (isScale && scaleValue == null) return;
     if (!isScale && !answer.trim()) return;
 
+    submittingRef.current = true;
     setSubmitting(true);
 
     const payload = {
@@ -162,6 +165,7 @@ export default function NextActionBanner({ gaps, status, traits, onRefresh }) {
 
     const result = await submitDigitalTwinEnrichAnswer(payload).catch(() => null);
     if (!result) {
+      submittingRef.current = false;
       setSubmitting(false);
       return;
     }
@@ -170,6 +174,7 @@ export default function NextActionBanner({ gaps, status, traits, onRefresh }) {
     setScaleValue(null);
     onRefresh?.();
     await loadQuestion(activeCategory, activeDimension);
+    submittingRef.current = false;
     setSubmitting(false);
   };
 
@@ -346,6 +351,7 @@ export default function NextActionBanner({ gaps, status, traits, onRefresh }) {
                   ref={viewRef}
                   aria-label="Your answer"
                   aria-describedby={questionId}
+                  readOnly={submitting}
                   value={answer}
                   onChange={(e) => setAnswer(e.target.value)}
                   onKeyDown={handleKeyDown}
@@ -366,7 +372,8 @@ export default function NextActionBanner({ gaps, status, traits, onRefresh }) {
                   </button>
                   <button
                     onClick={handleSkip}
-                    className="px-3 py-1.5 text-gray-400 hover:text-white text-sm flex items-center gap-1.5"
+                    disabled={submitting}
+                    className="px-3 py-1.5 text-gray-400 hover:text-white text-sm flex items-center gap-1.5 disabled:opacity-50"
                   >
                     <SkipForward size={14} />
                     Skip
