@@ -16,7 +16,9 @@ export default function InfiniteScrollFooter({ hasMore, loading, error, onLoadMo
     }, { rootMargin: '200px' });
     if (sentinel.current) observer.observe(sentinel.current);
     return () => observer.disconnect();
-  }, [autoLoad, hasMore, loading, error, onLoadMore]);
+    // `label` counts what is left. A list that grows without a loading state changes only that, and a footer that is
+    // still in view then needs a new observer to report itself again.
+  }, [autoLoad, hasMore, loading, error, onLoadMore, label]);
   // Never the browser's scroll anchor: it would hold the footer in place and carry the reader past every new row.
   return <div ref={sentinel} style={{ overflowAnchor: 'none' }} className="col-span-full py-3 text-center">
     {error && <p role="alert" className="mb-2 text-sm text-port-error">{(typeof error === 'string' ? error : error.message) || 'Unable to load results'}</p>}
