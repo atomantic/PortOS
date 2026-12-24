@@ -33,6 +33,7 @@ beforeEach(() => {
     if (url === CLIP) return new Response('clip');
     if (url.endsWith('/status')) return api.status();
     if (url.endsWith('/cancel')) { api.cancels += 1; return new Response(null, { status: 202 }); }
+    if (api.refuseSubmit) return new Response(null, { status: 401 });
     api.submits += 1;
     return Response.json({ request_id: 'hf-1' });
   }));
@@ -137,6 +138,28 @@ describe('a hosted video render accepted before a restart', () => {
     await expect(retryMediaJob(mediaJobQueue.getJob(id), {})).resolves.toMatchObject({ jobId: id, retriedFrom: id });
     await settles(id, 'completed');
     expect(api).toMatchObject({ submits: 1, cancels: 0 });
+  });
+
+  it('is collected by the board\'s Retry failed before a newer failure of the same shot is paid for', async () => {
+    const shot = { ...params, musicVideo: { projectId: 'mv-1', sceneId: 's1' } };
+    const failWithRefusedKey = async () => {
+      const { jobId } = await mediaJobQueue.enqueueJob({ kind: 'video', params: shot });
+      await settles(jobId, 'failed');
+      return jobId;
+    };
+    api.status = () => new Response(null, { status: 401 });
+    const accepted = await failWithRefusedKey();
+    api.refuseSubmit = true;
+    const refused = await failWithRefusedKey();
+    api.refuseSubmit = false;
+    api.status = never;
+    const { retryFailedSceneJobs } = await import('../musicVideo/sceneJobBatch.js');
+    await expect(retryFailedSceneJobs({ id: 'mv-1', scenes: [{ sceneId: 's1' }] })).resolves.toEqual({ retried: 1, skipped: 1, failed: 0 });
+    await settles(accepted, 'running');
+    expect(mediaJobQueue.getJob(refused).status).toBe('failed');
+    api.status = done;
+    await settles(accepted, 'completed');
+    expect(api.submits).toBe(1);
   });
 
   it('does not wait for a hold or a schedule that only delays new submits', async () => {

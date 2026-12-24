@@ -66,7 +66,7 @@ export {
 } from './limits.js';
 export { mediaJobEvents, getRunningJob, listJobs } from './state.js';
 export {
-  updateJobResult, resumeMediaJobCompletions, removeArchivedJob, removeFailedCanceledJobs,
+  updateJobResult, resumeMediaJobCompletions, canCheckAgain, removeArchivedJob, removeFailedCanceledJobs,
   MEDIA_QUEUE_FLUSH_TIMEOUT_MS, flushMediaJobQueue,
 } from './persistence.js';
 export { attachSseClient } from './sse.js';
