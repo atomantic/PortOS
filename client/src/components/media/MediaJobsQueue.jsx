@@ -335,7 +335,7 @@ function MediaJobsQueueBody({ kind, recentLimit = 10, className = '', hideWhenEm
           </span>
         </div>
         <div className="flex flex-wrap items-center justify-end gap-1">
-          {practiceOffer && live.length > 0 && <RenderPracticeOffer />}
+          {practiceOffer && live.some((job) => job.status === 'running') && <RenderPracticeOffer />}
           {(clearingQueued || (confirmClearQueued && canClearQueued)) ? (
             <ConfirmButtonPair prompt="Cancel all queued jobs?" confirmText="Cancel jobs" cancelText="Keep jobs"
               className="flex-wrap justify-end" responsiveTouchTargets busy={clearingQueued} busyText="Canceling jobs…"

@@ -48,6 +48,15 @@ const runningJob = (kind = 'image', id = 'job-running-1') => ({
   params: { prompt: 'Example render', modelId: 'flux-dev' },
 });
 
+const queuedJob = (kind = 'image', id = 'job-queued-1') => ({
+  id,
+  kind,
+  status: 'queued',
+  position: 1,
+  queuedAt: '2026-12-23T10:01:00Z',
+  params: { prompt: 'Queued render', modelId: 'flux-dev' },
+});
+
 const failedJob = (kind = 'image', id = 'job-failed-1') => ({
   id,
   kind,
@@ -79,7 +88,7 @@ describe('MediaJobsQueue — RenderPracticeOffer', () => {
     vi.useRealTimers();
   });
 
-  it('omits RenderPracticeOffer by default even when live jobs exist', async () => {
+  it('omits RenderPracticeOffer by default even when running jobs exist', async () => {
     listQueueMediaJobs.mockResolvedValue([runningJob('image')]);
     render(<MemoryRouter initialEntries={['/media/image']}><MediaJobsQueue kind="image" /></MemoryRouter>);
     await screen.findByText(/Example render/);
@@ -88,7 +97,7 @@ describe('MediaJobsQueue — RenderPracticeOffer', () => {
     expect(postMock.reportPostFunnelStep).not.toHaveBeenCalled();
   });
 
-  it('shows RenderPracticeOffer when practiceOffer is enabled and live jobs exist', async () => {
+  it('shows RenderPracticeOffer when practiceOffer is enabled and a running job exists', async () => {
     listQueueMediaJobs.mockResolvedValue([runningJob('image')]);
     render(<MemoryRouter initialEntries={['/media/image']}><MediaJobsQueue kind="image" practiceOffer /></MemoryRouter>);
     const link = await screen.findByRole('link', { name: 'One-minute drill' });
@@ -98,7 +107,16 @@ describe('MediaJobsQueue — RenderPracticeOffer', () => {
     expect(postMock.reportPostFunnelStep).toHaveBeenCalledWith('shown', 'render');
   });
 
-  it('hides RenderPracticeOffer when practiceOffer is enabled but no live jobs exist', async () => {
+  it('hides RenderPracticeOffer when practiceOffer is enabled but only queued jobs exist', async () => {
+    listQueueMediaJobs.mockResolvedValue([queuedJob('image')]);
+    render(<MemoryRouter initialEntries={['/media/image']}><MediaJobsQueue kind="image" practiceOffer /></MemoryRouter>);
+    await screen.findByText(/Queued render/);
+    await flush();
+    expect(screen.queryByRole('link', { name: 'One-minute drill' })).toBeNull();
+    expect(postMock.reportPostFunnelStep).not.toHaveBeenCalled();
+  });
+
+  it('hides RenderPracticeOffer when practiceOffer is enabled but no running jobs exist', async () => {
     listQueueMediaJobs.mockResolvedValue([failedJob('image')]);
     render(<MemoryRouter initialEntries={['/media/image']}><MediaJobsQueue kind="image" practiceOffer /></MemoryRouter>);
     await screen.findByText(/1 failed/);
