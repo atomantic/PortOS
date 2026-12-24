@@ -681,6 +681,18 @@ describe('LoomNodeEditor scene media', () => {
     expect(updateLoomNode).toHaveBeenCalledWith('loom-1', 'ep-1', 'n1', expect.objectContaining({ protagonistPresence: 'offscreen' }), { silent: true });
   });
 
+  it('shows one presence for a live scene, the one that its picture and its conversation use', async () => {
+    const user = userEvent.setup();
+    updateLoomNode.mockResolvedValue({ id: 'loom-1' });
+    renderCanonicalEditor('onscreen');
+    await user.click(screen.getByLabelText('Live conversation window (off-screen voice)'));
+
+    expect(screen.getByLabelText('Protagonist presence')).toHaveValue('offscreen');
+    expect(screen.getByLabelText('Visual protagonist presence')).toHaveValue('offscreen');
+    await user.click(screen.getByLabelText('Live conversation window (off-screen voice)'));
+    expect(screen.getByLabelText('Visual protagonist presence')).toHaveValue('onscreen');
+  });
+
   it('displays production readiness findings for unsafe hold loop dialogue', () => {
     const nodes = makeNodes([existingPath]);
     nodes[0].interactionWindow = { enabled: true, protagonistCharacterId: 'char-1' };

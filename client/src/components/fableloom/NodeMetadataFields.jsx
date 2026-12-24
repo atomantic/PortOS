@@ -119,7 +119,8 @@ export default function NodeMetadataFields({
             <select
               className={fieldClass}
               aria-label="Visual protagonist presence"
-              value={form.protagonistPresence || ''}
+              // A live conversation has its own presence, which decides while it is on.
+              value={(form.interactionWindow?.enabled ? scenePresence : form.protagonistPresence) || ''}
               onChange={(event) => setScenePresence(event.target.value)}
             >
               <option value="">
