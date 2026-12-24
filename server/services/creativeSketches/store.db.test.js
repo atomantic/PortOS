@@ -266,8 +266,23 @@ describe.runIf(runDb)('machine-local draft workbench', () => {
       const [sketch] = await insertSketches([image({ status: 'ready' })]);
       spread.feedback.mockRejectedValueOnce(Object.assign(new Error('gone'), { code: 'NOT_FOUND' }));
       expect(await rateSketch(sketch.id, { rating: 'bad' })).toMatchObject({ rating: 'bad' });
-      spread.feedback.mockRejectedValueOnce(new Error('database down'));
-      await expect(rateSketch(sketch.id, { rating: 'good' })).rejects.toThrow('database down');
+    });
+
+    it('keeps the reaction and makes the other copies when one copy fails, and names the failed one in the log', async () => {
+      const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const [own, made] = await insertSketches([
+        image({ source: 'mind', sourceId: null, runId: null, status: 'ready', mediaKey: 'video:v1' }), image({ status: 'ready', mediaKey: 'image:a.png' }),
+      ]);
+      spread.mind.mockResolvedValueOnce({ error: 'The Mind is busy' });
+      expect(await rateSketch(own.id, { rating: 'good' })).toMatchObject({ rating: 'good' });
+      expect(spread.annotate).toHaveBeenCalledWith('video:v1', { rating: 'good' });
+      expect(logged.mock.calls).toEqual([[expect.stringMatching(/the Mind: The Mind is busy/)]]);
+      spread.annotate.mockRejectedValueOnce(new Error('disk full'));
+      expect(await rateSketch(made.id, { rating: 'bad' })).toMatchObject({ rating: 'bad' });
+      expect(spread.feedback).toHaveBeenCalledWith('commission-1', expect.objectContaining({ sketchId: made.id, rating: 'down' }));
+      expect(logged).toHaveBeenLastCalledWith(expect.stringMatching(/its media item: disk full/));
+      logged.mockRestore();
+      await expect(rateSketch(randomUUID(), { rating: 'good' })).rejects.toMatchObject({ status: 404 });
     });
 
     it('tells the Mind about each rating of its own sketch, also when the user takes it back', async () => {
