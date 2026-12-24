@@ -278,7 +278,7 @@ export default function CollectionPickerShell({
           aria-label={newCollectionPlaceholder}
           maxLength={80}
           disabled={busy}
-          className="flex-1 bg-port-bg border border-port-border rounded px-2 py-1 text-[11px] text-white focus:outline-none focus:border-port-accent disabled:opacity-50"
+          className="min-w-0 flex-1 bg-port-bg border border-port-border rounded px-2 py-1 text-[11px] text-white focus:outline-none focus:border-port-accent disabled:opacity-50"
         />
         <button
           type="submit"
