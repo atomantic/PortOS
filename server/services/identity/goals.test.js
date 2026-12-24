@@ -24,8 +24,8 @@ vi.mock('../settings.js', async (importOriginal) => ({
 }));
 
 vi.mock('../provider/providers.js', () => ({
-  getActiveProvider: vi.fn(async () => ({ id: 'p1', apiType: 'openai', defaultModel: 'm1' })),
-  getProviderById: vi.fn(async () => ({ id: 'p1', apiType: 'openai', defaultModel: 'm1' }))
+  getActiveProvider: vi.fn(async () => ({ id: 'p1', type: 'api', defaultModel: 'm1' })),
+  getProviderById: vi.fn(async () => ({ id: 'p1', type: 'api', defaultModel: 'm1' }))
 }));
 
 vi.mock('../meatspace/meatspaceCalendar.js', () => ({ getActivities: vi.fn(async () => []) }));

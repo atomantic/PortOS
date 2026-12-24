@@ -1,0 +1,44 @@
+/**
+ * One prompt that holds the user's own data (stories, goals, health), sent to the provider the user
+ * chose, whatever its type.
+ */
+
+import { isApiProvider } from '../lib/provider/providerTypes.js';
+import { startAIOp } from './aiStatusEvents.js';
+import { callProviderAISimple } from './aiProvider.js';
+
+/**
+ * Send the prompt to the chosen provider and to no other. The run record keeps neither it nor the
+ * answer. An API provider takes the bounded request, the only one that applies `temperature` and
+ * `maxTokens`; every other type takes a normal run. Without an `effort` the provider's saved one
+ * applies. Without an `op`, progress stays silent unless the call is slow or fails.
+ *
+ * @returns {Promise<{ text: string } | { error: string }>} an error names the provider that failed
+ */
+export async function runPrivatePrompt({ provider, model, effort, prompt, source, temperature, maxTokens, op, opLabel }) {
+  const providerName = provider.name || provider.id;
+  const failed = (message) => ({ error: `${providerName} failed: ${message}` });
+
+  if (isApiProvider(provider)) {
+    const { text, error } = await callProviderAISimple(provider, model, prompt, {
+      source, persistContent: false, temperature, max_tokens: maxTokens, effort, op, opLabel,
+    });
+    return error ? failed(error) : { text };
+  }
+
+  // Loaded on use: the goals and insights services are imported widely and need none of the runner until then.
+  const { runPromptThroughProvider } = await import('./promptRunner.js');
+  const label = opLabel || `Calling ${providerName}…`;
+  const status = startAIOp({
+    op: op || `ai-call:${provider.id}`, label, providerId: provider.id, providerName, model, silent: !op,
+  });
+  return runPromptThroughProvider({
+    provider, model, effort, prompt, source, persistContent: false, allowFallback: false, allowModelCorrection: true,
+  }).then(({ text }) => {
+    status.complete(`${label.replace(/…$/, '')} done`);
+    return { text };
+  }, (err) => {
+    status.error(err.message);
+    return failed(err.message);
+  });
+}
