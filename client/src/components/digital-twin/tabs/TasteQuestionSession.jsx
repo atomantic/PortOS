@@ -17,6 +17,7 @@ export default function TasteQuestionSession({
   onDoneExploring, onSkip, onSubmit, ref, reviewButtonRef,
 }) {
   const headingId = useId();
+  const questionId = useId();
   const { Icon, color } = tasteSectionAppearance(section?.id);
 
   // Section complete
@@ -154,7 +155,7 @@ export default function TasteQuestionSession({
                 {currentQuestion?.isFollowUp ? 'Follow-up — based on your previous answer' : 'Core Question'}
               </span>
             )}
-            <h3 className="text-xl text-white mt-2">{currentQuestion?.text}</h3>
+            <h3 id={questionId} className="text-xl text-white mt-2">{currentQuestion?.text}</h3>
             <TasteContextSources sources={currentQuestion?.identityContextUsed} />
           </div>
 
@@ -163,6 +164,7 @@ export default function TasteQuestionSession({
               // Remount per question so autoFocus returns to the answer box.
               key={currentQuestion?.questionId}
               aria-label="Your answer"
+              aria-describedby={questionId}
               value={answer}
               onChange={(e) => onAnswerChange(e.target.value)}
               placeholder="Share your thoughts... be as specific as possible."

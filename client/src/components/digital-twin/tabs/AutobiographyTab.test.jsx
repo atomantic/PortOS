@@ -391,6 +391,16 @@ describe('AutobiographyTab keyboard focus', () => {
     expect(button('Write a Story')).toHaveFocus();
   });
 
+  it('reads the question with the text field, and the next one after Skip', async () => {
+    const user = await open();
+    await pressControl(user, button('Write a Story'));
+    expect(await screen.findByLabelText('Your story')).toHaveAccessibleDescription('First one?');
+    getAutobiographyPrompt.mockResolvedValue({ id: 'p2', themeId: 'childhood', themeLabel: 'Childhood', text: 'Second one?' });
+    await pressControl(user, button('Skip'));
+    expect(await screen.findByText('Second one?')).toHaveAttribute('role', 'status');
+    expect(button('Skip')).toHaveFocus();
+  });
+
   it('goes to the new follow-up questions, and to the list after a delete', async () => {
     generateAutobiographyFollowUps.mockResolvedValue({ followUps: ['New question?'], followUpsGeneratedAt: '2026-01-04T00:00:00.000Z' });
     deleteAutobiographyStory.mockResolvedValue({ success: true });

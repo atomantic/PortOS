@@ -1,5 +1,5 @@
 import ProgressBar from '../../ui/ProgressBar.jsx';
-import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import { useState, useEffect, useCallback, useId, useMemo, useRef } from 'react';
 import { useSearchParams } from '../../../lib/router/index.js';
 import {Sparkles,
   ChevronRight,
@@ -94,6 +94,7 @@ function WritingAnalysisFields({ analysis }) {
 }
 
 export default function EnrichTab({ onRefresh }) {
+  const questionId = useId();
   const [searchParams, setSearchParams] = useSearchParams();
   const [progress, setProgress] = useState(null);
   // A failed progress read must not render as "0/10 categories complete".
@@ -485,7 +486,7 @@ export default function EnrichTab({ onRefresh }) {
               <span className="text-xs text-gray-500 uppercase tracking-wider">
                 {currentQuestion.questionType === 'scale' ? 'Rate This Statement' : currentQuestion.isGenerated ? 'AI Generated Follow-up' : 'Core Question'}
               </span>
-              <h3 className="text-xl text-white mt-2">{currentQuestion.question}</h3>
+              <h3 id={questionId} className="text-xl text-white mt-2">{currentQuestion.question}</h3>
               <div className="mt-2"><TwinContextChip context={currentQuestion.context} /></div>
             </div>
 
@@ -503,6 +504,7 @@ export default function EnrichTab({ onRefresh }) {
                 <>
                   <textarea
                     aria-label="Your answer"
+                    aria-describedby={questionId}
                     readOnly={submitting}
                     value={answer}
                     onChange={(e) => setAnswer(e.target.value)}

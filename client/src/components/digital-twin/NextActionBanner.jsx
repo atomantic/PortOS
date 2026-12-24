@@ -1,4 +1,4 @@
-import { Fragment, useState, useEffect, useCallback, useRef } from 'react';
+import { Fragment, useId, useState, useEffect, useCallback, useRef } from 'react';
 import { useNavigate } from '../../lib/router/index.js';
 import {
   Sparkles,
@@ -52,6 +52,7 @@ function nextGapDimension(gaps, category, dimension) {
 
 export default function NextActionBanner({ gaps, status, traits, onRefresh }) {
   const navigate = useNavigate();
+  const questionId = useId();
   const [question, setQuestion] = useState(null);
   const [answer, setAnswer] = useState('');
   const [scaleValue, setScaleValue] = useState(null);
@@ -328,7 +329,7 @@ export default function NextActionBanner({ gaps, status, traits, onRefresh }) {
             </div>
           ) : question ? (
             <Fragment key={question.questionId}>
-              <p className="text-sm text-gray-300 mb-3">{question.question}</p>
+              <p id={questionId} className="text-sm text-gray-300 mb-3">{question.question}</p>
               {question.questionType === 'scale' ? (
                 <div className="mb-2">
                   <ScaleInput
@@ -344,6 +345,7 @@ export default function NextActionBanner({ gaps, status, traits, onRefresh }) {
                 <textarea
                   ref={viewRef}
                   aria-label="Your answer"
+                  aria-describedby={questionId}
                   value={answer}
                   onChange={(e) => setAnswer(e.target.value)}
                   onKeyDown={handleKeyDown}

@@ -108,6 +108,7 @@ describe('TasteTab session transitions', () => {
     if (nextQuestion) {
       expect(await screen.findByRole('heading', { name: nextQuestion.text })).toBeInTheDocument();
       expect(screen.getByRole('textbox', { name: 'Your answer' })).toHaveValue('');
+      expect(screen.getByRole('textbox', { name: 'Your answer' })).toHaveAccessibleDescription(nextQuestion.text);
       expect(screen.getByRole('button', { name: 'Skip' })).toBeDisabled();
     } else {
       expect(await screen.findByText('All questions for this section are complete.')).toBeInTheDocument();
