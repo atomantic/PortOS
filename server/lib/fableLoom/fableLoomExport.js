@@ -13,6 +13,7 @@ import {
   inspectEpisodeProductionReadiness, resolveFableLoomProtagonistPresence,
   sanitizeInteractionWindow, validateAudioOccupancy,
 } from './fableLoomPlayback.js';
+import { resolveSceneClips } from './fableLoomClips.js';
 import { trimTo } from '../textUtils.js';
 
 export const FABLELOOM_EXPORT_SCHEMA_VERSION = '1.0.0';
@@ -72,7 +73,7 @@ export function inspectFableLoomExport(loom, episodes, universe) {
 /** Explicit source references, never filenames reconstructed from a history id. */
 export function fableLoomExportAssetRequests(node) {
   const assets = node.playbackAssets;
-  const entryId = assets?.entryVideoHistoryId || node.videoHistoryId || null;
+  const entryId = resolveSceneClips(node).entry;
   const holds = node.isEnding || asFableLoomPlaybackMode(node.playbackMode) === 'cut'
     ? [] : (assets?.holdLoopVideoHistoryIds?.length ? assets.holdLoopVideoHistoryIds : [entryId]);
   return [

@@ -10,6 +10,7 @@ import { analyzeEpisodeShots } from './fableLoomShots.js';
 import { computeGraphLayers } from './fableLoomGraph.js';
 import { EFFORT_LEVELS } from '../provider/providerModels.js';
 import { validateAudioOccupancy } from './fableLoomPlayback.js';
+import { resolveSceneClips } from './fableLoomClips.js';
 import { QUEUEABLE_IMAGE_MODES, VIDEO_GEN_MODES } from '../generationModes.js';
 import { isNonBlankStr } from '../textUtils.js';
 import { isPlainObject } from '../objects.js';
@@ -412,7 +413,7 @@ function buildNodePlannedAssets({
   const planned = [];
   const nodeBase = { nodeId: node.id, nodeTitle: node.title || node.id };
   const existingStill = isNonBlankStr(node.image) ? node.image : null;
-  const existingEntryVideo = isNonBlankStr(assets?.entryVideoHistoryId) ? assets.entryVideoHistoryId : (isNonBlankStr(node.videoHistoryId) ? node.videoHistoryId : null);
+  const existingEntryVideo = resolveSceneClips(node).entry;
 
   // 1. Image still asset
   const imageAssetId = `asset-${node.id}-still`;
