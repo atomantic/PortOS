@@ -362,7 +362,7 @@ export default function IdentityTab({ onRefresh }) {
             <div className="mt-3">
               <ChronotypeScheduleEditor
                 chronotype={chronotype}
-                onSaved={(next) => { setChronotype(next); onRefresh?.(); }}
+                onSaved={async (next) => { setChronotype(next); await loadData(); onRefresh?.(); }}
               />
             </div>
           )}

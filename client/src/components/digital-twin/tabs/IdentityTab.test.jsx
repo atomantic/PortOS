@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from '../../../lib/router/index.js';
 
@@ -186,11 +186,22 @@ describe('IdentityTab chronotype sleep schedule', () => {
   };
 
   it('saves the usual wake and sleep times and shows the re-derived chronotype', async () => {
-    updateChronotypeSchedule.mockResolvedValue({
+    getIdentityStatus.mockResolvedValueOnce({ sections: { genome: { status: 'active' }, chronotype: { status: 'pending' } } });
+    getIdentityStatus.mockResolvedValue({ sections: { genome: { status: 'active' }, chronotype: { status: 'active' } } });
+    const saved = {
       ...CHRONOTYPE, type: 'Definite Morning',
       behavioralData: { preferredWakeTime: '05:30', preferredSleepTime: '21:30' },
-    });
-    await editSchedule();
+    };
+    updateChronotypeSchedule.mockResolvedValue(saved);
+    getChronotype.mockResolvedValue(saved);
+    renderTab();
+    const card = (await screen.findByRole('heading', { name: 'Chronotype' })).closest('.justify-between');
+    expect(within(card).getByText('Pending')).toBeInTheDocument();
+    expect(screen.getByText('1/5 sections active')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Edit sleep schedule' }));
+    fireEvent.change(screen.getByLabelText('Usual wake time'), { target: { value: '05:30' } });
+    fireEvent.change(screen.getByLabelText('Usual sleep time'), { target: { value: '21:30' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
 
     await waitFor(() => expect(updateChronotypeSchedule).toHaveBeenCalledWith(
       { preferredWakeTime: '05:30', preferredSleepTime: '21:30' }, { silent: true },
@@ -198,6 +209,8 @@ describe('IdentityTab chronotype sleep schedule', () => {
     expect(await screen.findByText('Definite Morning')).toBeInTheDocument();
     expect(screen.getByText('Usual schedule: wake 05:30 · sleep 21:30')).toBeInTheDocument();
     expect(screen.queryByLabelText('Usual wake time')).toBeNull();
+    expect(within(card).getByText('Active')).toBeInTheDocument();
+    expect(screen.getByText('2/5 sections active')).toBeInTheDocument();
   });
 
   it('keeps the typed times and shows the server message when the save is refused', async () => {
@@ -236,10 +249,12 @@ describe('IdentityTab chronotype sleep schedule clear', () => {
   });
 
   it('sends an emptied time as null and shows it cleared', async () => {
-    updateChronotypeSchedule.mockResolvedValue({
+    const cleared = {
       type: 'Intermediate', confidence: 0.3, geneticMarkers: {}, caffeineMarkers: {},
       behavioralData: { preferredSleepTime: '23:00' }, recommendations: {},
-    });
+    };
+    updateChronotypeSchedule.mockResolvedValue(cleared);
+    getChronotype.mockResolvedValue(cleared);
     renderTab();
     fireEvent.click(await screen.findByRole('button', { name: 'Edit sleep schedule' }));
     fireEvent.change(screen.getByLabelText('Usual wake time'), { target: { value: '' } });
@@ -249,6 +264,36 @@ describe('IdentityTab chronotype sleep schedule clear', () => {
       { preferredWakeTime: null, preferredSleepTime: '23:00' }, { silent: true },
     ));
     expect(await screen.findByText('Usual schedule: wake — · sleep 23:00')).toBeInTheDocument();
+  });
+
+  it('clears both times with no genome markers and drops the Chronotype badge from Active', async () => {
+    const cleared = {
+      type: 'intermediate', confidence: 0, geneticMarkers: {}, caffeineMarkers: {},
+      behavioralData: {}, recommendations: {},
+    };
+    getIdentityStatus.mockResolvedValueOnce({ sections: { chronotype: { status: 'active' } } });
+    getIdentityStatus.mockResolvedValue({ sections: { chronotype: { status: 'pending' } } });
+    updateChronotypeSchedule.mockResolvedValue(cleared);
+    getChronotype.mockResolvedValueOnce({
+      type: 'Intermediate', confidence: 0.3, geneticMarkers: {}, caffeineMarkers: {},
+      behavioralData: { preferredWakeTime: '07:00', preferredSleepTime: '23:00' }, recommendations: {},
+    });
+    getChronotype.mockResolvedValue(cleared);
+    renderTab();
+    const card = (await screen.findByRole('heading', { name: 'Chronotype' })).closest('.justify-between');
+    expect(within(card).getByText('Active')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Edit sleep schedule' }));
+    fireEvent.change(screen.getByLabelText('Usual wake time'), { target: { value: '' } });
+    fireEvent.change(screen.getByLabelText('Usual sleep time'), { target: { value: '' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+    await waitFor(() => expect(updateChronotypeSchedule).toHaveBeenCalledWith(
+      { preferredWakeTime: null, preferredSleepTime: null }, { silent: true },
+    ));
+    expect(await screen.findByText('No usual wake or sleep time set')).toBeInTheDocument();
+    expect(within(card).getByText('Pending')).toBeInTheDocument();
+    expect(within(card).queryByText('Active')).toBeNull();
+    expect(screen.getByText('0/5 sections active')).toBeInTheDocument();
   });
 });
 
@@ -268,7 +313,9 @@ it('moves keyboard focus into the sleep schedule and back to its button', async 
   updateChronotypeSchedule.mockRejectedValueOnce(new Error('offline'));
   await pressControl(user, screen.getByRole('button', { name: 'Save' }));
   expect(screen.getByRole('button', { name: 'Save' })).toHaveFocus();
-  updateChronotypeSchedule.mockResolvedValueOnce({ ...EMPTY_CHRONOTYPE, behavioralData: { preferredWakeTime: '07:00' } });
+  const saved = { ...EMPTY_CHRONOTYPE, behavioralData: { preferredWakeTime: '07:00' } };
+  updateChronotypeSchedule.mockResolvedValueOnce(saved);
+  getChronotype.mockResolvedValueOnce(saved);
   await user.keyboard('{Enter}');
   expect(screen.getByRole('button', { name: 'Edit sleep schedule' })).toHaveFocus();
 });
