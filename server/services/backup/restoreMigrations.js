@@ -139,13 +139,3 @@ export async function supersedeConfigForRestoredLegacySlice(snapshotLegacyConfig
   );
   if (parked) console.log(`📦 Restored snapshot predates config.json; moved the newer CoS config aside to ${parkedAs}`);
 }
-
-/**
- * A folder restore keeps the live ledger, which already records migration 359, so a quota-burn plan
- * from before it would stay in a form nothing can run. The migration leaves a converted plan alone.
- */
-export async function convertRestoredQuotaBurnPlan(scope) {
-  if (scope && scope !== 'cos' && scope !== 'cos/quota-burn.json') return;
-  const { default: migration } = await import('../../../scripts/migrations/359-quota-burn-task-references.js');
-  await migration.up({ rootDir: dirname(PATHS.data) });
-}

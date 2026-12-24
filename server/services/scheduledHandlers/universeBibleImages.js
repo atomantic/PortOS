@@ -6,8 +6,8 @@
  * prompts itself and enqueues them on the media job queue, exactly as the
  * Universe Builder's "Render" button does. The quota a render spends is the
  * CLOUD IMAGE backend's (codex `image_gen`, grok `image_gen`, agy
- * `generate_image`), which is why a Quota Burn step's render backend defaults to
- * the burning family's own mode. Run from CoS → Schedule there is no family to
+ * `generate_image`), which is why the render backend of a step that names a provider
+ * family defaults to that family's own mode. Run from CoS → Schedule there is no family to
  * pin to, so an unset backend falls through to the universe-bible render-target
  * ladder — see `resolveRenderMode`. Both paths go through this one
  * implementation; see `scheduledHandlers/index.js`.
@@ -160,15 +160,13 @@ function dedupeByLabel(rows) {
  *
  * An explicit `params.mode` always wins. Otherwise `family` decides:
  *
- *   - A QUOTA BURN passes one, and a family with no cloud image mode of its own
+ *   - A scheduled step may pass one, and a family with no cloud image mode of its own
  *     (`claude` — it renders no images) must NOT silently fall through to the
- *     install default: the renders would spend a DIFFERENT provider's image quota
- *     while this family's window expires unused and its dispatch cap is charged
- *     for the privilege. Pinning the backend to the burning family is the entire
- *     point, so a family that can't be pinned needs an explicit `params.mode` or
- *     nothing happens.
- *   - An ORDINARY SCHEDULED RUN passes none. There is no window to protect, so
- *     an unset backend behaves like every other render PortOS enqueues.
+ *     install default: the renders would spend a DIFFERENT provider's image quota.
+ *     A family that can't be pinned needs an explicit `params.mode` or nothing
+ *     happens.
+ *   - An ORDINARY SCHEDULED RUN passes none, so an unset backend behaves like
+ *     every other render PortOS enqueues.
  */
 export function resolveRenderMode({ params, family } = {}) {
   if (typeof params?.mode === 'string' && params.mode) return { mode: params.mode };

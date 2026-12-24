@@ -7,8 +7,8 @@
  * `countPending` is side-effect free and makes NO AI provider call (AGENTS.md: no
  * cold-bootstrap LLM calls); its opaque `context` goes back to `run`, which must work
  * with `context: undefined`. `run` alone may spend and reports `dispatched: false` with a
- * `reason` when it declines, so a quota caller does not charge its dispatch cap.
- * A present `family` (Quota Burn via `scheduledStepInvoke.js`) pins work to that subscription
+ * `reason` when it declines.
+ * A present `family` (a scheduled step via `scheduledStepInvoke.js`) pins work to that subscription
  * (`providerPick.js`); absent means an ordinary scheduled run. Modules are lazy-imported
  * so probing types does not load the universe store and media queue.
  */

@@ -1,13 +1,13 @@
 /**
- * The Quota Burn page and the schedule's on-demand lane must give the SAME
+ * A scheduled step and the schedule's on-demand lane must give the SAME
  * answer about the SAME task, rung for rung (#6405).
  *
  * Both sides read one ladder now (`evaluateOnDemandEligibility`), but they fill
- * its inputs from different places — the page through
+ * its inputs from different places — the step through
  * `getScheduledStepCatalog`, dispatch through the live schedule — and that is
  * where a drift would reappear. So this suite runs BOTH real implementations
- * over one mocked world and asserts they agree: the page's `reason` is exactly
- * the error `triggerOnDemandTask` refuses with, and a step the page clears is a
+ * over one mocked world and asserts they agree: the step's `reason` is exactly
+ * the error `triggerOnDemandTask` refuses with, and a step the catalog clears is a
  * request the schedule actually queues.
  *
  * It exists as its own file because no single module owns the contract: the

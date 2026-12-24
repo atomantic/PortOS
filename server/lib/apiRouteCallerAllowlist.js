@@ -156,7 +156,7 @@ export const UNCALLED_ROUTE_ALLOWLIST = Object.freeze({
     'POST /api/code-animation/projects/:id/sound-assets',
     // docs/features/development-watchdog.md: read the last saved maintenance scan.
     'GET /api/cos/mind/maintainer/watchdog',
-    // docs/QUOTA-BURN.md: CLI-only maintenance resume and pending-step re-pinning.
+    // docs/features/chief-of-staff.md#maintenance-runs: CLI-only maintenance resume and pending-step re-pinning.
     'POST /api/cos/schedule/maintenance-runs/:id/resume',
     'PATCH /api/cos/schedule/maintenance-runs/:id/steps/:stepId',
     // docs/STORAGE.md: advisory backend migration check.

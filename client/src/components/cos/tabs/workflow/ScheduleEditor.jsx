@@ -151,7 +151,7 @@ function JobScheduleForm({ node, timezone, onSaved }) {
   );
 }
 
-// System automations (backups, syncs, updates, Quota Burn, loops) keep their cadence in their own
+// System automations (backups, syncs, updates, loops) keep their cadence in their own
 // settings, so the timeline shows what it read and links to the page that owns the setting.
 function AutomationDetails({ node }) {
   return (

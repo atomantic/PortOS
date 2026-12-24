@@ -3,9 +3,9 @@
  * scheduled task type nor a System task (`buildAutomationNodes`, `collectSystemAutomations`).
  *
  * The timeline used to draw only task types and autonomous jobs, so backups, automatic updates,
- * sync schedulers, reminders, Quota Burn and AI loops ran on a clock nobody could see. This module
- * reads them from their own registries (the event scheduler, Quota Burn's config and run log, the
- * loop store) and shapes them as read-only `automation` nodes the projection already understands.
+ * sync schedulers, reminders and AI loops ran on a clock nobody could see. This module
+ * reads them from their own registries (the event scheduler, the loop store) and shapes
+ * them as read-only `automation` nodes the projection already understands.
  */
 
 import { getScheduledEvents } from './eventScheduler.js';
@@ -72,9 +72,9 @@ function automationNode({ id, label, source, description, cron = null, recurrenc
 /**
  * Build automation nodes from already-read sources (pure; the test seam).
  *
- * @param {{ events?: object[], quotaBurn?: { enabled: boolean, intervalMs: number, lastRunAt: number|null }|null, loops?: object[] }} sources
+ * @param {{ events?: object[], loops?: object[] }} sources
  */
-export function buildAutomationNodes({ events = [], quotaBurn = null, loops = [] } = {}) {
+export function buildAutomationNodes({ events = [], loops = [] } = {}) {
   const nodes = [];
   for (const event of events) {
     if (!event?.id || event.active === false) continue;
@@ -94,21 +94,6 @@ export function buildAutomationNodes({ events = [], quotaBurn = null, loops = []
       nextRunAt: toIso(event.nextRunAt),
       lastRun: toIso(event.lastRunAt),
       runCount: event.runCount || 0,
-    }));
-  }
-
-  if (quotaBurn?.enabled && Number.isFinite(quotaBurn.intervalMs) && quotaBurn.intervalMs > 0) {
-    const nextMs = quotaBurn.lastRunAt ? quotaBurn.lastRunAt + quotaBurn.intervalMs : Date.now();
-    nodes.push(automationNode({
-      id: 'quota-burn',
-      label: 'Quota Burn check',
-      source: 'quotaBurnRunner',
-      description: 'Checks provider quota and queues burn work when spare quota would otherwise expire.',
-      intervalMs: quotaBurn.intervalMs,
-      nextRunAt: toIso(nextMs),
-      lastRun: toIso(quotaBurn.lastRunAt),
-      spawnsAgents: true,
-      link: '/devtools/quota-burn',
     }));
   }
 
@@ -139,18 +124,8 @@ export function buildAutomationNodes({ events = [], quotaBurn = null, loops = []
  * unreadable loop store still leaves backups and updates on the timeline.
  */
 export async function collectSystemAutomations() {
-  const [quotaBurn, loops] = await Promise.all([
-    import('./quotaBurnStore.js')
-      .then(async ({ getQuotaBurnConfig, getQuotaBurnRuns }) => {
-        const [config, runs] = await Promise.all([getQuotaBurnConfig(), getQuotaBurnRuns().catch(() => [])]);
-        const previous = Array.isArray(runs) ? runs.find(entry => entry?.trigger === 'scheduled' && entry.at) : null;
-        const lastRunAt = previous ? Date.parse(previous.lastAt || previous.at) : NaN;
-        return { enabled: config?.enabled === true, intervalMs: (config?.checkIntervalMinutes || 0) * 60_000, lastRunAt: Number.isFinite(lastRunAt) ? lastRunAt : null };
-      })
-      .catch(err => { console.log(`⏭️ Timeline: Quota Burn schedule unreadable (${err.message})`); return null; }),
-    import('./loops.js')
-      .then(({ getLoops }) => getLoops())
-      .catch(err => { console.log(`⏭️ Timeline: loops unreadable (${err.message})`); return []; }),
-  ]);
-  return buildAutomationNodes({ events: getScheduledEvents(), quotaBurn, loops });
+  const loops = await import('./loops.js')
+    .then(({ getLoops }) => getLoops())
+    .catch(err => { console.log(`⏭️ Timeline: loops unreadable (${err.message})`); return []; });
+  return buildAutomationNodes({ events: getScheduledEvents(), loops });
 }

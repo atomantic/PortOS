@@ -114,7 +114,7 @@ export function scheduleTaskSettingsSchema(taskType) {
 // A manual maintenance run names the app, the provider and the model up front
 // (AGENTS.md AI-policy: the click IS the consent). Any enabled CLI/TUI provider
 // is accepted — one outside every subscription family runs unfamilied, see
-// `maintenanceRun.js#manualBurnFamily` — so the family check belongs to the
+// `maintenanceRun.js#familyPin` — so the family check belongs to the
 // service's live provider gate, not to this schema. Blank effort inherits each
 // scheduled task's saved effort.
 export const maintenanceRunStartSchema = z.object({

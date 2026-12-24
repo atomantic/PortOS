@@ -289,8 +289,8 @@ const skipped = (gate, { reason = null, cli = null, remedy = null, detail = null
 export async function prepareManagedAppImprovementTask(taskType, app, state, {
   skipPreconditions = false,
   ignoreTaskId = null,
-  // An on-demand request this call is serving (a user Run, a quota-burn or
-  // maintenance step), whichever lane picked it up. Exempts it from the
+  // An on-demand request this call is serving (a user Run or a maintenance
+  // step), whichever lane picked it up. Exempts it from the
   // scheduled lane's audit-applicability gate.
   onDemand = false,
   onDemandOrigin = null,
@@ -333,11 +333,9 @@ export async function prepareManagedAppImprovementTask(taskType, app, state, {
   const metadata = buildImprovementTaskMetadata(taskType, app, interval, taskSchedule, appOverride);
 
   // Per-INVOCATION run parameters, layered on top of the schedule + per-app
-  // metadata the task saved. A quota-burn step is the caller that needs them: a
-  // step migrated from an issues-only burn preset pins `fileIssues: true`
-  // explicitly, so it keeps filing even against an audit type whose shipped
-  // scheduled default is `false` — migration must never silently turn an
-  // issues-only burn into code-writing work.
+  // metadata the task saved. A maintenance step is the caller that needs them: an
+  // issues-only run pins `fileIssues: true` explicitly, so it keeps filing even
+  // against an audit type whose shipped scheduled default is `false`.
   //
   // It has to land HERE, before the mode decision and the prompt render below.
   // The post-generation stamp both on-demand engines apply
@@ -358,8 +356,8 @@ export async function prepareManagedAppImprovementTask(taskType, app, state, {
   // provider call to be told "not applicable"; execution is recorded so the
   // cadence advances. An on-demand request is not gated here — whether the
   // drain or idle review serves it: a manual Run is an explicit choice, and the
-  // automated on-demand callers (maintenance runs, quota-burn steps) gate in
-  // `resolveScheduledStep` before they queue. `runInapplicableAudit` is the
+  // automated on-demand caller (maintenance runs) gates in
+  // `resolveScheduledStep` before it queues. `runInapplicableAudit` is the
   // user's recorded override from the schedule form.
   if (!skipPreconditions && !onDemand && isAuditTaskType(taskType) && metadata.runInapplicableAudit !== true
     && await skipInapplicableAudit(app, taskType, taskSchedule)) return skipped('audit-inapplicable');

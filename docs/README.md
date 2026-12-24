@@ -6,7 +6,6 @@ Start with the [quick start](../README.md) and [product surface map](features/pr
 
 - [Install and configure PortOS](SETUP.md) covers first launch, private Tailscale access, HTTPS, and AI providers.
 - [AI providers](AI_PROVIDERS.md) explains how harnesses, services, models, and presets fit together. See [model access](AI_PROVIDERS.md#model-access) for scoping provider catalogs, [model tiers](AI_PROVIDERS.md#model-tiers) for tier routing, and [Prompt Manager](features/prompt-manager.md) for reusable templates.
-- [Quota Burn](QUOTA-BURN.md) explains automated consumption of expiring subscription CLI quotas.
 - [Digital Twin](features/digital-twin.md), [Brain](features/brain-system.md), [Privacy Center](features/privacy-center.md), and [operational goals](GOALS_OPERATIONAL.md) cover personal context, capture, privacy, and briefings.
 - [Voice Mode](features/voice.md) covers voice setup, the call console, realtime calls, and FaceTime Audio.
 - [Messages security](features/messages-security.md) and [Stacker News](features/stacker-news.md) cover comms channels and community moderation.

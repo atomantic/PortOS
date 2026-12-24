@@ -187,5 +187,4 @@ Add its default prompt and run `node scripts/regen-prompt-integrity-snapshot.js`
 after changing prompt defaults. Register configurable audits in
 `server/lib/auditCatalog.js`. For a filing-only task, add a preset in
 `server/lib/workTracker.js` and use `{trackerInstructions}` in its prompt.
-Add its workflow stage in `server/services/workflow.js`. See the
-[Quota Burn guide](QUOTA-BURN.md) for how audit presets feed schedules.
+Add its workflow stage in `server/services/workflow.js`.

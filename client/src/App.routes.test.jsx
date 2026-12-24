@@ -105,6 +105,8 @@ describe('previous-path redirects', () => {
     ['/objects', '/catalog/objects', 'CreativeLibrary'],
     ['/imessage/chat%3Bexample?keep=1#msg', '/messages/imessage/chat%3Bexample?keep=1#msg', 'Messages'],
     ['/devtools/agents', '/devtools/processes/agents', 'ProcessesPage'],
+    ['/devtools/quota-burn', '/cos/schedule', 'ChiefOfStaff'],
+    ['/devtools/quota-burn/grok', '/cos/schedule', 'ChiefOfStaff'],
     ['/media/threejs', '/3d/threejs', 'ThreejsModels'],
     ['/media/threejs/example-model?image=example.png#preview', '/3d/threejs/example-model?image=example.png#preview', 'ThreejsModelDetail'],
     ['/media/3d/example-model', '/3d/example-model', 'Media3DDetail'],

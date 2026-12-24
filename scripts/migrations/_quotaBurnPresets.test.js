@@ -3,19 +3,10 @@ import {
   AUDIT_CONTRACT_HEADING,
   QUOTA_BURN_PROMPT_PRESETS,
   matchStoredAuditPreset,
-  findQuotaBurnPreset,
   upgradeStoredAuditPrompt,
-} from './quotaBurnPresets.js';
-import { QUOTA_BURN_BOUNDS, QUOTA_BURN_JOB_TYPE, normalizeQuotaBurnJob } from './quotaBurnConfig.js';
-import { quotaBurnConfigUpdateSchema } from './quotaBurnValidation.js';
-
-// The params an `agent-prompt` step carries into its conversion.
-const AGENT_PROMPT_PARAMS = ['appId', 'prompt', 'useWorktree', 'openPR', 'simplify', 'noCodeOutput', 'discardWorktree'];
-
-const presetJob = (preset) => ({
-  id: 'j1', enabled: true, label: preset.label, jobType: preset.jobType, model: null, providerId: null,
-  params: { appId: 'app-1', ...preset.params },
-});
+} from './_quotaBurnPresets.js';
+import { AUDIT_TASK_TYPES } from '../../server/lib/auditCatalog.js';
+import { AUDIT_TASK_TYPE_BY_PRESET_ID } from './_quotaBurnLegacySteps.js';
 
 describe('QUOTA_BURN_PROMPT_PRESETS', () => {
   // "One problem per issue" without the exception kept filing every light finding
@@ -30,7 +21,7 @@ describe('QUOTA_BURN_PROMPT_PRESETS', () => {
   });
 
   it('keeps the security preset mission recognizable while adding trust-boundary assessment to its contract', () => {
-    const preset = findQuotaBurnPreset('security-audit');
+    const preset = QUOTA_BURN_PROMPT_PRESETS.find(({ id }) => id === 'security-audit');
     const prompt = preset.params.prompt;
     const contract = prompt.slice(prompt.indexOf(AUDIT_CONTRACT_HEADING));
     expect(contract).toContain('attacker control');
@@ -41,43 +32,6 @@ describe('QUOTA_BURN_PROMPT_PRESETS', () => {
     // A previously saved, untouched mission remains eligible for the old conversion.
     const oldContract = contract.replace(/\nUse the target's risk model[\s\S]*?do not re-file unchanged ones\.\n/, '\n');
     expect(matchStoredAuditPreset(prompt.slice(0, prompt.indexOf(AUDIT_CONTRACT_HEADING)) + oldContract)).toBe(preset);
-  });
-
-  it('exposes unique ids with a label, a summary, and a real prompt', () => {
-    expect(QUOTA_BURN_PROMPT_PRESETS.length).toBeGreaterThan(0);
-    const ids = QUOTA_BURN_PROMPT_PRESETS.map((preset) => preset.id);
-    expect(new Set(ids).size).toBe(ids.length);
-    for (const preset of QUOTA_BURN_PROMPT_PRESETS) {
-      expect(preset.label.trim()).not.toBe('');
-      expect(preset.summary.trim()).not.toBe('');
-      expect(preset.params.prompt.trim().length).toBeGreaterThan(200);
-    }
-  });
-
-  it('only seeds agent-prompt steps, with params that job type reads', () => {
-    for (const preset of QUOTA_BURN_PROMPT_PRESETS) {
-      expect(preset.jobType).toBe(QUOTA_BURN_JOB_TYPE.AGENT_PROMPT);
-      // A param the job type does not read is dead weight the runner ignores —
-      // the preset would look configured and behave as if it were not.
-      expect(Object.keys(preset.params).filter((key) => !AGENT_PROMPT_PARAMS.includes(key))).toEqual([]);
-    }
-  });
-
-  it('survives job normalization with the prompt intact', () => {
-    // The normalizer slices strings at `paramLength.max`. A preset that grew past
-    // it would be stored truncated — mid-sentence, with nothing on screen saying
-    // so — which is exactly the failure this bound makes silent.
-    for (const preset of QUOTA_BURN_PROMPT_PRESETS) {
-      expect(preset.params.prompt.length).toBeLessThanOrEqual(QUOTA_BURN_BOUNDS.paramLength.max);
-      const normalized = normalizeQuotaBurnJob(presetJob(preset));
-      expect(normalized).not.toBeNull();
-      expect(normalized.params.prompt).toBe(preset.params.prompt);
-    }
-  });
-
-  it('passes the config PUT schema, so a preset job can actually be saved', () => {
-    const body = { families: { claude: { jobs: QUOTA_BURN_PROMPT_PRESETS.map(presetJob) } } };
-    expect(() => quotaBurnConfigUpdateSchema.parse(body)).not.toThrow();
   });
 
   it('configures audit presets to read the app checkout in place and land nothing', () => {
@@ -159,15 +113,6 @@ describe('QUOTA_BURN_PROMPT_PRESETS', () => {
     }
   });
 
-  it('keeps real headroom under the param length bound', () => {
-    // Not a duplicate of the truncation assertion above: that one passed at
-    // 7999/8000, one character from silently slicing the redaction and
-    // "change no code" rules off the END of every stored preset job. A bound a
-    // sentence away from binding is a bound that will bind on the next edit.
-    for (const preset of QUOTA_BURN_PROMPT_PRESETS) {
-      expect(preset.params.prompt.length).toBeLessThanOrEqual(QUOTA_BURN_BOUNDS.paramLength.max * 0.8);
-    }
-  });
 });
 
 describe('upgradeStoredAuditPrompt', () => {
@@ -256,10 +201,9 @@ describe('matchStoredAuditPreset', () => {
   });
 });
 
-describe('findQuotaBurnPreset', () => {
-  it('finds a known preset and returns null for anything else', () => {
-    expect(findQuotaBurnPreset(QUOTA_BURN_PROMPT_PRESETS[0].id)).toBe(QUOTA_BURN_PROMPT_PRESETS[0]);
-    expect(findQuotaBurnPreset('nope')).toBeNull();
-    expect(findQuotaBurnPreset(undefined)).toBeNull();
+describe('the scheduled audit each preset converts to', () => {
+  it('names an active audit type for every preset', () => {
+    expect(Object.keys(AUDIT_TASK_TYPE_BY_PRESET_ID).sort()).toEqual(QUOTA_BURN_PROMPT_PRESETS.map(({ id }) => id).sort());
+    for (const type of Object.values(AUDIT_TASK_TYPE_BY_PRESET_ID)) expect(AUDIT_TASK_TYPES.has(type), type).toBe(true);
   });
 });

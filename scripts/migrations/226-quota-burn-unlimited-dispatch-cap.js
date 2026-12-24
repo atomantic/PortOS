@@ -3,9 +3,8 @@
  * "unlimited" (-1), the new default.
  *
  * Background:
- *   The dispatch cap is now opt-in — see "The dispatch cap is opt-in" in
- *   `docs/QUOTA-BURN.md` for why a count-based ceiling protected nothing the
- *   live-number gates don't already.
+ *   The dispatch cap became opt-in: a count-based ceiling protected nothing the
+ *   live quota readings did not already.
  *
  *   Changing the default alone would not reach an existing install. Every
  *   install that has ever SAVED a burn plan has the number 5 written into
@@ -25,7 +24,9 @@
 
 import { join } from 'path';
 import { atomicWrite, readJSONFile } from '../../server/lib/fileUtils.js';
-import { QUOTA_BURN_UNLIMITED_DISPATCHES } from '../../server/lib/quota/quotaBurnConfig.js';
+
+/** The stored value meaning the window is not counted at all. */
+const UNLIMITED_DISPATCHES = -1;
 
 /** The default this release replaces. Only this exact value is rewritten. */
 const PREVIOUS_DEFAULT_CAP = 5;
@@ -42,15 +43,14 @@ export function liftDispatchCaps(config) {
   const families = { ...source };
   const lifted = Object.keys(families).filter((id) => families[id]?.maxDispatchesPerWindow === PREVIOUS_DEFAULT_CAP);
   for (const id of lifted) {
-    families[id] = { ...families[id], maxDispatchesPerWindow: QUOTA_BURN_UNLIMITED_DISPATCHES };
+    families[id] = { ...families[id], maxDispatchesPerWindow: UNLIMITED_DISPATCHES };
   }
   return { config: { ...config, families }, lifted };
 }
 
 export default {
   async up({ rootDir }) {
-    // Read and write exactly as `quotaBurnStore.js` does, so an install that
-    // never opens the page again is left with a byte-identical file shape.
+    // `atomicWrite` with the parsed object keeps the file shape the store wrote.
     const configFile = join(rootDir, 'data', 'cos', 'quota-burn.json');
     const config = await readJSONFile(configFile, null, { allowArray: false });
     if (!config) {

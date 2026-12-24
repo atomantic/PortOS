@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
   STEP_PROVENANCE_FIELDS,
-  burnPlanOwnsTask,
   hasStepProvenance,
   normalizeStepProvenance,
   onDemandRequestMetadata,
@@ -15,8 +14,8 @@ const provenance = (overrides = {}) => ({ family: 'grok', stepId: 'step-1', ...o
 describe('normalizeStepProvenance', () => {
   it('keeps the family, step, limiting reset, the three override pins and the run params', () => {
     // The params ride here because they have to reach the PROMPT: the on-demand
-    // engines hand them to the generator as `runOverrides`, which is what lets a
-    // migrated issues-only burn pin `fileIssues: true` explicitly (#6381).
+    // engines hand them to the generator as `runOverrides`, which is what lets an
+    // issues-only run pin `fileIssues: true` explicitly (#6381).
     expect(normalizeStepProvenance(provenance({
       limitingResetAt: 1700000000000,
       overrides: { providerId: 'grok-tui', model: 'm', effort: 'high', params: { fileIssues: true, maxEntries: 5 } },
@@ -30,8 +29,8 @@ describe('normalizeStepProvenance', () => {
 
   it('carries a manual maintenance run id through, and omits it on an automatic burn', () => {
     // The only hop where the request's run id survives into task metadata — the
-    // engines spread the normalized block. Dropping it would put the burn plan
-    // back to walking on a manual run's completions with the suite still green.
+    // engines spread the normalized block. Dropping it would stop the run's ladder
+    // from advancing.
     expect(normalizeStepProvenance(provenance({ maintenanceRunId: 'maint-1' })).maintenanceRunId).toBe('maint-1');
     expect(normalizeStepProvenance(provenance())).not.toHaveProperty('maintenanceRunId');
     expect(onDemandRequestMetadata({ id: 'demand-9', origin: 'quota-burn', burn: provenance({ maintenanceRunId: 'maint-1' }) }))
@@ -43,10 +42,8 @@ describe('normalizeStepProvenance', () => {
     expect(block.overrides.params).toEqual({ fileIssues: true });
   });
 
-  it('rejects a block that cannot attribute the burn', () => {
-    // The step is always required — without it the run log cannot say what ran —
-    // and so is an attribution: an AUTOMATIC burn has only its family, so a block
-    // with no family and no run id credits a provider refusal to nobody.
+  it('rejects a block that cannot attribute the step', () => {
+    // The step is always required, and so is an attribution: a family or a run id.
     expect(normalizeStepProvenance({ stepId: 'step-1' })).toBeNull();
     expect(normalizeStepProvenance({ family: 'grok' })).toBeNull();
     expect(normalizeStepProvenance({ maintenanceRunId: 'maint-1' })).toBeNull();
@@ -63,8 +60,7 @@ describe('normalizeStepProvenance', () => {
   it('accepts a family-less MANUAL run, attributed by its run id alone', () => {
     const block = normalizeStepProvenance({ stepId: 'step-1', maintenanceRunId: 'maint-1' });
     expect(block).toMatchObject({ stepId: 'step-1', maintenanceRunId: 'maint-1' });
-    // Omitted, never a placeholder: a synthetic family would send this run's
-    // refusals to the denial ledger of a subscription it never touched.
+    // Omitted, never a placeholder: the run touched no subscription.
     expect(block).not.toHaveProperty('family');
     const metadata = onDemandRequestMetadata({ id: 'demand-9', origin: 'quota-burn', burn: block });
     expect(metadata.quotaBurnMaintenanceRunId).toBe('maint-1');
@@ -72,8 +68,6 @@ describe('normalizeStepProvenance', () => {
     // Still cooldown-exempt: the ladder's own steps must not queue behind the
     // app cooldown every other CoS task on that app re-stamps.
     expect(hasStepProvenance(metadata)).toBe(true);
-    // And still not the burn PLAN's to walk or wait for.
-    expect(burnPlanOwnsTask(metadata)).toBe(false);
   });
 
   it('nulls an unreadable limiting reset rather than passing NaN downstream', () => {
@@ -97,7 +91,7 @@ describe('onDemandRequestMetadata', () => {
       .toEqual({ onDemand: true, onDemandOrigin: null });
   });
 
-  it('stamps the burn provenance and request identity a burn task must carry', () => {
+  it('stamps the provenance and request identity a scheduled step\'s task must carry', () => {
     expect(onDemandRequestMetadata({
       id: 'demand-7',
       origin: 'quota-burn',
@@ -135,7 +129,7 @@ describe('onDemandRequestMetadata', () => {
   });
 });
 
-describe('the quota-burn provenance block', () => {
+describe('the step provenance block', () => {
   it('reads a task written by the PREVIOUS release, whose keys are flat markdown strings', () => {
     // The compatibility case the whole block exists to survive: a COS-TASKS.md
     // round-trip hands every scalar back as a string, and a task queued (or
@@ -167,8 +161,7 @@ describe('the quota-burn provenance block', () => {
   it('projects EVERY persisted provenance field onto the agent', () => {
     // The regression this uniquely catches: a field that reaches disk but never
     // reaches the agent record is invisible — `quotaBurnStepId` was persisted
-    // for a release without the runner's completion continuation or the denial
-    // ledger being able to read it. Driving both sides off the one table means a
+    // for a release without the completion continuation being able to read it. Driving both sides off the one table means a
     // new row cannot be half-applied, and this asserts the table IS both sides.
     const persisted = stepTaskMetadata({
       family: 'grok', limitingResetAt: 1700000000000, stepId: 'step-1', requestId: 'demand-7', maintenanceRunId: 'maint-1',
@@ -182,9 +175,7 @@ describe('the quota-burn provenance block', () => {
   });
 
   it('projects a field the task never carried as null, and coerces a round-tripped reset', () => {
-    // `quotaBurnDenials.js` reads `taskQuotaBurnLimitingResetAt` off the agent to
-    // decide how long a refused family stays blocked, and the value may have come
-    // back through markdown as a string.
+    // An older task's value may have come back through markdown as a string.
     expect(stepAgentMetadata({ quotaBurnFamily: 'grok', quotaBurnLimitingResetAt: '1700000000000' })).toEqual({
       taskQuotaBurnFamily: 'grok',
       taskQuotaBurnLimitingResetAt: 1700000000000,

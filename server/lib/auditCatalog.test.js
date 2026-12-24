@@ -1,6 +1,4 @@
 import { describe, it, expect } from 'vitest';
-import { AUDIT_TASK_TYPE_BY_PRESET_ID } from './quota/quotaBurnLegacyConversion.js';
-import { QUOTA_BURN_PROMPT_PRESETS } from './quota/quotaBurnPresets.js';
 import { requireSlashdoSubmoduleInCi } from './testHelper.js';
 import { LIGHT_FINDINGS_BATCH_EXCEPTION } from './dispatchLabels.js';
 import {
@@ -60,11 +58,6 @@ describe('AUDIT_DEFINITIONS', () => {
       );
       expect(def.filing.planCommitMessage, taskType).toContain('propose');
     }
-  });
-
-  it('maps each historical quota-burn preset onto an active domain', () => {
-    expect(Object.keys(AUDIT_TASK_TYPE_BY_PRESET_ID).sort()).toEqual(QUOTA_BURN_PROMPT_PRESETS.map(({ id }) => id).sort());
-    for (const type of Object.values(AUDIT_TASK_TYPE_BY_PRESET_ID)) expect(AUDIT_TASK_TYPES.has(type)).toBe(true);
   });
 
   it('defaults new audit types to file-issues and existing do-work types to implement', () => {
@@ -178,17 +171,6 @@ describe('FILE_ISSUES_DELIVERY_SETTINGS', () => {
   // every one of those successful runs as a missed deliverable (#3102).
   it('does not pin worktreeChangesExpected — the resolved tracker owns it', () => {
     expect(FILE_ISSUES_DELIVERY_SETTINGS).not.toHaveProperty('worktreeChangesExpected');
-  });
-
-  // The legacy burn presets are the OTHER definition of this posture (their
-  // `AUDIT_PARAMS`, copied into a job at pick time). They stay compatibility-only
-  // inputs to the migration, so they are not deduped into this constant — but
-  // they must not disagree with it while both exist.
-  it('agrees with the legacy quota-burn audit presets', () => {
-    const { fileIssues: _fileIssues, ...runShape } = FILE_ISSUES_DELIVERY_SETTINGS;
-    for (const preset of QUOTA_BURN_PROMPT_PRESETS) {
-      expect(preset.params, preset.id).toMatchObject(runShape);
-    }
   });
 });
 
@@ -358,7 +340,7 @@ describe('AUDIT_SUGGESTED_AFTER', () => {
   });
 });
 
-it('keeps the quota-burn maintenance preset on registered tasks in the advisory order', async () => {
+it('keeps the maintenance ladder on registered tasks in the advisory order', async () => {
   const { MAINTENANCE_TASK_ORDER } = await import('./maintenanceSequence.js');
   const { DEFAULT_TASK_INTERVALS } = await import('../services/taskScheduleRegistry.js');
   for (const [index, taskType] of MAINTENANCE_TASK_ORDER.entries()) {

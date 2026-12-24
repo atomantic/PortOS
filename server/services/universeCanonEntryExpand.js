@@ -76,7 +76,7 @@ export function applyCanonEntryExpansion(kind, target, content) {
  * updated fields when the entry was (or became) locked, mirroring
  * `expandUniverseCharacter` so a caller can treat the two identically.
  *
- * No route exposes this yet: its only caller is the quota-burn describe job.
+ * No route exposes this yet: its only caller is the `universe-bible-describe` handler.
  * The character expand has a ✨ button because a writer iterates on the cast by
  * hand; places and objects reached the same capability through the automation
  * that needed it. Wiring a route + button is the obvious follow-up, and with the

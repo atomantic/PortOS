@@ -203,7 +203,7 @@ describe('nav contract — generated section child navigation', () => {
       ['Connect', ['AI Services', 'Fallbacks', 'Harnesses', 'Providers', 'Runtimes']],
       ['Evaluate', ['Comparison', 'Performance', 'Playground']],
       ['Library', ['3D', 'Embeddings', 'LoRAs', 'Media', 'Model Library']],
-      ['Operate', ['Quota Burn', 'Status', 'Subscriptions', 'Usage']],
+      ['Operate', ['Status', 'Subscriptions', 'Usage']],
       ['Policies', ['Abuse Guard', 'Code Reviewers', 'Decision Classifiers']],
     ]);
   });

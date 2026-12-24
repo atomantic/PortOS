@@ -32,7 +32,7 @@ const SOURCE_COPY = {
 
 const METHOD_LABEL = { cli: 'CLI', tui: 'TUI', api: 'API' };
 
-/** Every harness whose vendor bills a subscription quota the Quota Burn page tracks. */
+/** Every harness whose vendor bills a subscription quota the Usage page shows. */
 const QUOTA_TRACKED = new Set(['claude', 'codex', 'grok', 'antigravity']);
 
 function GuideList({ title, items, tone }) {
@@ -235,7 +235,7 @@ export default function HarnessCard({
             )}
 
             {QUOTA_TRACKED.has(harness.id) && (
-              <Link to="/devtools/quota-burn" className="text-port-accent hover:underline inline-flex items-center gap-1">
+              <Link to="/devtools/usage" className="text-port-accent hover:underline inline-flex items-center gap-1">
                 <Gauge className="w-3 h-3" aria-hidden="true" /> Quota
               </Link>
             )}

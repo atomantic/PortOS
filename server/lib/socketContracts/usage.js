@@ -16,11 +16,6 @@ export const USAGE_SOCKET_CONTRACTS = {
     summary: 'Invalidate quota cards after a background scrape settles, including failures; no account or quota data.',
     payloadSchema: { type: 'object', properties: {}, additionalProperties: false },
   },
-  'quota-burn:changed': {
-    direction: 'server-to-client',
-    summary: 'Invalidate the Quota Burn page after a run-log row or a run-once completion changed; no run data.',
-    payloadSchema: { type: 'object', properties: {}, additionalProperties: false },
-  },
   'usage:fleet-billing-updated': {
     direction: 'server-to-client',
     summary: 'Invalidate subscription quota selection after the fleet billing setting changes; no billing or quota data.',

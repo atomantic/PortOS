@@ -8,13 +8,10 @@
  * intact but unrunnable — until this migration points each step at a scheduled
  * task the user owns.
  *
- * The decision itself is NOT here. `lib/quotaBurnLegacyConversion.js` owns it,
- * and the live compat path (`services/quotaBurnConversion.js`, for a payload an
- * older client still PUTs) reads the same module: two conversions would drift
- * the first time either was tightened, and the drift would land as a duplicated
- * automation or a silently downgraded reference. This file is the adapter — it
- * reads two JSON files, creates the custom jobs the conversion asked for, and
- * writes the rewritten plan.
+ * `_quotaBurnLegacySteps.js` decides what each step becomes. This file is the
+ * adapter: it reads two JSON files, creates the custom jobs the conversion asked
+ * for, and writes the rewritten plan. Quota Burn has since been removed; the
+ * custom jobs this creates stay usable as on-demand System Tasks.
  *
  * **Gated on its INPUT, and ships no seed.** `data/cos/quota-burn.json` is
  * DERIVED from the install's own records, so per AGENTS.md it must never ship a
@@ -37,11 +34,7 @@
 import { readFile } from 'fs/promises';
 import { join } from 'path';
 import { atomicWrite } from '../../server/lib/fileCore.js';
-import { normalizeQuotaBurnJob } from '../../server/lib/quota/quotaBurnConfig.js';
-import {
-  applyQuotaBurnStepConversion,
-  planQuotaBurnStepConversion,
-} from '../../server/lib/quota/quotaBurnLegacyConversion.js';
+import { planLegacyStepConversion, readLegacyStep } from './_quotaBurnLegacySteps.js';
 
 const QUOTA_BURN_PATH = join('data', 'cos', 'quota-burn.json');
 const JOBS_PATH = join('data', 'cos', 'autonomous-jobs.json');
@@ -103,8 +96,8 @@ export default {
     for (const [familyId, family] of Object.entries(config.families)) {
       const jobs = Array.isArray(family?.jobs) ? family.jobs : [];
       jobs.forEach((raw, index) => {
-        const step = normalizeQuotaBurnJob(raw, index);
-        const outcome = step ? planQuotaBurnStepConversion(step, { familyId }) : null;
+        const step = readLegacyStep(raw, index);
+        const outcome = step ? planLegacyStepConversion(step, { familyId }) : null;
         if (outcome) {
           pending.push({ familyId, index, step, outcome });
           return;
@@ -139,7 +132,6 @@ export default {
     }
 
     for (const { familyId, index, step, outcome } of pending) {
-      const converted = applyQuotaBurnStepConversion(step, outcome);
       const raw = config.families[familyId].jobs[index];
       // Written onto the STORED object so anything this migration does not know
       // about (a field a newer PortOS added, a key a user hand-edited in) rides
@@ -148,9 +140,9 @@ export default {
       // ledger, the dispatch records and the converted task's own id all key on,
       // and leaving it to a positional fallback would move it the first time a
       // step ahead of it was deleted.
-      Object.assign(raw, { id: step.id, taskRef: converted.taskRef, overrides: converted.overrides, params: converted.overrides.params, unavailable: null });
+      Object.assign(raw, { id: step.id, taskRef: outcome.taskRef, overrides: outcome.overrides, params: outcome.overrides.params, unavailable: null });
       delete raw.jobType;
-      const names = outcome.customJob ? `custom task ${outcome.customJob.id}` : `scheduled task ${converted.taskRef.taskType}`;
+      const names = outcome.customJob ? `custom task ${outcome.customJob.id}` : `scheduled task ${outcome.taskRef.taskType}`;
       console.log(`🔁 ${QUOTA_BURN_PATH}: ${familyId}/${step.id} now references ${names}`);
     }
 
@@ -158,12 +150,6 @@ export default {
     console.log(`💾 ${QUOTA_BURN_PATH}: previous plan saved to ${BACKUP_PATH}`);
     await writeJson(planPath, config);
 
-    // A converted built-in reference is only RUNNABLE where the target app has
-    // that scheduled task switched on — the shared availability ladder decides
-    // that, not this migration, and enabling a task type here would silently arm
-    // a recurring automation the user never asked for. Said once, so a step that
-    // shows as unavailable on the Quota Burn page has an explanation.
-    console.log(`ℹ️ ${QUOTA_BURN_PATH}: a converted step runs once its target app has that scheduled task enabled`);
     if (unconverted) console.log(`✋ ${QUOTA_BURN_PATH}: left ${unconverted} step(s) that name no convertible work`);
     return { converted: pending.length, customTasks: pending.filter(({ outcome }) => outcome.customJob).length, unconverted };
   },

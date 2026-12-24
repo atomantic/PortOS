@@ -9,8 +9,8 @@
  *
  *   The key format changed this release. It used to be the EXACT reset epoch:
  *     `${familyId}:${normalizeResetAt(limit).epochMs}`
- *   and is now that epoch rounded to the hour (`windowKey` in
- *   `server/services/quotaBurn.js`), so a provider that reports its reset a few
+ *   and is now that epoch rounded to the hour (by the Quota Burn
+ *   service, since removed), so a provider that reports its reset a few
  *   seconds differently between two reads lands in one bucket instead of two.
  *
  *   Same file, same path, different keys — so without this migration an

@@ -171,7 +171,7 @@ const AGENT_CALLER_POLICY = 'agent-harness';
 
 /**
  * AI Assignments promises a Schedule task whose pinned provider was DELETED the
- * system default. A quota burn exists to spend one family, so it stops instead,
+ * system default. A scheduled step names its own provider, so it stops instead,
  * and so does every other pick. A combination stops as well: null from the lookup
  * does not tell a deleted part from one that is only turned off.
  */

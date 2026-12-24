@@ -262,7 +262,7 @@ export async function getWorkflowGraph({ horizonHours = 24, from = new Date(), c
     });
   }
 
-  // System automations (backups, updates, syncs, Quota Burn, loops): read-only tracks so every
+  // System automations (backups, updates, syncs, loops): read-only tracks so every
   // clock-driven automation is visible beside the tasks it competes with for the machine.
   nodes.push(...automations);
 

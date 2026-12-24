@@ -3,7 +3,8 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'fs/promises';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import migration, { liftDispatchCaps } from './226-quota-burn-unlimited-dispatch-cap.js';
-import { normalizeQuotaBurnConfig, QUOTA_BURN_UNLIMITED_DISPATCHES } from '../../server/lib/quota/quotaBurnConfig.js';
+
+const UNLIMITED_DISPATCHES = -1;
 
 const family = (overrides = {}) => ({
   enabled: true,
@@ -21,7 +22,7 @@ describe('liftDispatchCaps', () => {
   it('rewrites the old default of 5 to the unlimited sentinel', () => {
     const { config, lifted } = liftDispatchCaps({ enabled: true, families: { grok: family() } });
     expect(lifted).toEqual(['grok']);
-    expect(config.families.grok.maxDispatchesPerWindow).toBe(QUOTA_BURN_UNLIMITED_DISPATCHES);
+    expect(config.families.grok.maxDispatchesPerWindow).toBe(UNLIMITED_DISPATCHES);
     // Everything else about the family survives verbatim.
     expect(config.families.grok).toMatchObject({ enabled: true, resetWithinHours: 24, priority: 0 });
   });
@@ -46,15 +47,6 @@ describe('liftDispatchCaps', () => {
   it('reports no change on a config with no families block', () => {
     const config = { enabled: false };
     expect(liftDispatchCaps(config)).toEqual({ config, lifted: [] });
-  });
-
-  it('produces a config the normalizer keeps as unlimited', () => {
-    // The sentinel sits below the field's own minimum, so a generic clamp would
-    // fold it back up to 1 and silently reinstate a cap — guard against that
-    // regression from the migration's side too.
-    const { config } = liftDispatchCaps({ enabled: true, families: { grok: family() } });
-    expect(normalizeQuotaBurnConfig(config).families.grok.maxDispatchesPerWindow)
-      .toBe(QUOTA_BURN_UNLIMITED_DISPATCHES);
   });
 });
 
@@ -82,7 +74,7 @@ describe('migration 226 up()', () => {
     await expect(migration.up({ rootDir })).resolves.toMatchObject({ ok: true, lifted: ['grok'] });
 
     const after = JSON.parse(await readFile(configPath(), 'utf-8'));
-    expect(after.families.grok.maxDispatchesPerWindow).toBe(QUOTA_BURN_UNLIMITED_DISPATCHES);
+    expect(after.families.grok.maxDispatchesPerWindow).toBe(UNLIMITED_DISPATCHES);
   });
 
   it('is idempotent — a second run leaves the file byte-identical', async () => {

@@ -31,7 +31,7 @@ import {
   resolveIdentityRestore, identityChangedError, verifySnapshotFiles, restoreIdleTimeoutMs, snapshotFilterSpelling, transferWithIdentityFence,
 } from './restoreVerify.js';
 import {
-  adoptRestoredLegacyLedger, convertRestoredQuotaBurnPlan, migrationLedgerGap, readSnapshotMigrationLedger, snapshotLegacyCosConfig,
+  adoptRestoredLegacyLedger, migrationLedgerGap, readSnapshotMigrationLedger, snapshotLegacyCosConfig,
   snapshotLegacyLedger, supersedeConfigForRestoredLegacySlice,
 } from './restoreMigrations.js';
 
@@ -210,7 +210,7 @@ async function planRestore({ snapshotDir, currentSource }, snapshotId, { subdirF
   const idleTimeoutMs = restoreIdleTimeoutMs(verification.largestFileBytes);
   return {
     snapshotId, srcDir, subdirFilter, filter: effectiveFilter, manifestSha256, verification, restoresCosFiles, flags, idleTimeoutMs,
-    credentials, identity, legacyStores, legacyLedger, ledgerGap, migratesOnStart: installedLedger !== null,
+    credentials, identity, legacyStores, legacyLedger, ledgerGap,
     readIdentity: () => resolveIdentityRestore(snapshotIdentity, adoptIdentity),
   };
 }
@@ -285,8 +285,6 @@ async function applyRestore(plan) {
       const restoredLegacyLedger = plan.legacyLedger && await adoptRestoredLegacyLedger(plan.legacyLedger);
       const restoredLegacy = await convertRestoredLegacySplitStores(plan.legacyStores);
       if (legacyCosConfig) await supersedeConfigForRestoredLegacySlice(legacyCosConfig);
-      // Otherwise the migrations of this start convert the plan, in their order.
-      if (!plan.migratesOnStart) await convertRestoredQuotaBurnPlan(scope);
       console.log(`💾 Restore complete: snapshot ${snapshotId}, ${changedFiles.length} files changed`);
       return restoreReport(plan, { changedFiles, typeConflicts, restoredLegacy, restoredLegacyLedger, dryRun: false });
     } finally {

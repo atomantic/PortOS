@@ -127,7 +127,7 @@ export async function listUniverseSummaries({ includePremise = false, includeLat
 /**
  * Every live universe as `{ id, name }` — a label and nothing else.
  *
- * Backs pickers that only need to name a universe (the Quota Burn job form).
+ * Backs pickers that only need to name a universe.
  * Same motivation as `listUniverseStyles` below: the PG backend projects in SQL,
  * so this never ships the bibles / categories / composite sheets / run history
  * that make `listUniverses()` a multi-megabyte read. Reach for this instead of

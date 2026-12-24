@@ -13,7 +13,7 @@ import { tmpdir } from 'os';
 import { join } from 'path';
 
 import migration from './359-quota-burn-task-references.js';
-import { QUOTA_BURN_PROMPT_PRESETS, AUDIT_CONTRACT_HEADING } from '../../server/lib/quota/quotaBurnPresets.js';
+import { QUOTA_BURN_PROMPT_PRESETS, AUDIT_CONTRACT_HEADING } from './_quotaBurnPresets.js';
 
 const uxPreset = QUOTA_BURN_PROMPT_PRESETS.find((preset) => preset.id === 'ux-audit');
 const docsPreset = QUOTA_BURN_PROMPT_PRESETS.find((preset) => preset.id === 'docs-audit');

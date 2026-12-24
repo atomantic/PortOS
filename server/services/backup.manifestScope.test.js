@@ -380,24 +380,19 @@ describe('restoreSnapshot manifest verification', () => {
       });
     });
 
-    it('converts a restored legacy quota-burn plan to task references, once', async () => {
+    it('leaves a restored plan of the removed Quota Burn feature as it was saved', async () => {
       await seedSnapshot();
+      const errors = [vi.spyOn(console, 'error'), vi.spyOn(console, 'warn')];
       // rsync is faked, so stand in for its transfer of the snapshot plan.
       await realFs.mkdir(PATHS.cos, { recursive: true });
-      await realFs.writeFile(liveQuotaBurnPath(), legacyPlan);
-
-      await finishRestore({ dryRun: false, subdirFilter: 'cos' });
-      const converted = JSON.parse(await realFs.readFile(liveQuotaBurnPath(), 'utf8')).families.grok.jobs[0];
-      expect(converted).toMatchObject({ taskRef: { kind: 'custom', jobId: 'job-burn-grok-step-1' } });
-
-      // A second restore of the same snapshot finds the job it created last time.
-      await realFs.writeFile(liveQuotaBurnPath(), legacyPlan);
-      spawn.mockReset();
-      await finishRestore({ dryRun: false, subdirFilter: 'cos' });
-      const jobs = JSON.parse(await realFs.readFile(liveJobsPath(), 'utf8')).jobs;
-      expect(jobs.filter(job => job.id === 'job-burn-grok-step-1')).toHaveLength(1);
-      expect(JSON.parse(await realFs.readFile(liveQuotaBurnPath(), 'utf8')).families.grok.jobs[0].taskRef)
-        .toEqual({ kind: 'custom', jobId: 'job-burn-grok-step-1' });
+      for (const plan of [legacyPlan, '{ not a plan']) {
+        await realFs.writeFile(liveQuotaBurnPath(), plan);
+        spawn.mockReset();
+        await finishRestore({ dryRun: false, subdirFilter: 'cos' });
+        expect(await realFs.readFile(liveQuotaBurnPath(), 'utf8')).toBe(plan);
+      }
+      await expect(realFs.access(liveJobsPath())).rejects.toMatchObject({ code: 'ENOENT' });
+      for (const spy of errors) { expect(spy).not.toHaveBeenCalled(); spy.mockRestore(); }
     });
   });
 

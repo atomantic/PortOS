@@ -79,6 +79,15 @@ describe('retired feature data', () => {
     expect(existsSync(join(PATHS.data, 'insights/narrative.json'))).toBe(true);
   });
 
+  it('removes the Quota Burn files but not the in-flight record the universe bible handlers use', async () => {
+    for (const name of ['quota-burn', 'quota-burn-runs', 'quota-burn-denials', 'quota-burn-inflight', 'maintenance-runs']) writeData(`cos/${name}.json`, '{}');
+
+    expect(await removeRetiredFeatureData('quota-burn', { db: fakeDb() })).toMatchObject({ dirsRemoved: 3, tablesDropped: 0 });
+    for (const [name, kept] of [['quota-burn', false], ['quota-burn-runs', false], ['quota-burn-denials', false], ['quota-burn-inflight', true], ['maintenance-runs', true]]) {
+      expect(existsSync(join(PATHS.data, `cos/${name}.json`)), name).toBe(kept);
+    }
+  });
+
   it('removes a file-only feature without touching the database', async () => {
     writeData('agents/accounts.json', '{"accounts":[]}');
     const db = fakeDb();

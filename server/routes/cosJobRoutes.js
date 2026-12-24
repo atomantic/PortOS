@@ -195,7 +195,7 @@ router.post('/jobs/:id/trigger', writeOriginScope, asyncHandler(async (req, res)
     // The generator's own field projection — the app scope, the git-workflow
     // options, the provider/model/effort pins, the job:spawned markers and the
     // no-change-success contract — so a manual trigger queues exactly what the
-    // scheduled path emits. Shared with the quota-burn lane
+    // scheduled path emits. Shared with the scheduled-step lane
     // (`scheduledStepInvoke.js`), which layers a different approval posture on top.
     ...generated,
     ...(reaimed ? { description: `${generated.description} — ${reaimed}` } : {}),

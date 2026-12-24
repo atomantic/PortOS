@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { hoursUntilReset, normalizeResetAt, parseHumanReset } from './quotaReset.js';
+import { normalizeResetAt, parseHumanReset } from './quotaReset.js';
 
 // The adapter-facing half: every provider adapter runs its CLI's reset string
 // through this, so `resetsAt` is ISO 8601 on the wire and the Usage page can
@@ -58,7 +58,7 @@ describe('quota reset normalization', () => {
 
   it('uses null as the explicit unknown sentinel', () => {
     expect(normalizeResetAt({ resetsAt: null }, { now })).toEqual({ epochMs: null, source: 'unknown' });
-    expect(hoursUntilReset({ resetsAt: 'not a date' }, { now })).toBeNull();
+    expect(normalizeResetAt({ resetsAt: 'not a date' }, { now }).epochMs).toBeNull();
   });
 
   it('parses a local provider reset when a timezone is supplied', () => {
@@ -69,8 +69,7 @@ describe('quota reset normalization', () => {
   // In-tree adapters now hand this an ISO instant, so the cases below are the
   // BACKWARD-COMPAT path: a limit off an older federated peer still carries the
   // raw CLI string. Both shapes defeat a bare `Date.parse` — claude's " at " +
-  // glued meridiem returns NaN (every window would read as "no reset time", so
-  // the family never burns), and a year-less string resolves to 2001.
+  // glued meridiem returns NaN (every window would read as "no reset time"), and a year-less string resolves to 2001.
   it('parses the claude panel shape — " at " separator and a glued meridiem', () => {
     expect(normalizeResetAt({ resetsAt: 'Jul 27 at 1:59pm', timezone: 'America/Los_Angeles' }, { now }))
       .toEqual({ epochMs: Date.parse('2026-07-27T20:59:00.000Z'), source: 'parsed' });
@@ -94,7 +93,6 @@ describe('quota reset normalization', () => {
     const { epochMs, source } = normalizeResetAt({ resetsAt: 'August 10, 06:07', timezone: 'UTC' }, { now });
     expect(source).toBe('parsed');
     expect(epochMs).toBe(Date.parse('2026-08-10T06:07:00.000Z'));
-    expect(hoursUntilReset({ resetsAt: 'August 10, 06:07', timezone: 'UTC' }, { now })).toBeCloseTo(354.1, 0);
   });
 
   it('rolls a year-less reset that already passed to next year', () => {
@@ -107,6 +105,5 @@ describe('quota reset normalization', () => {
   it('keeps a reset that just passed in the past rather than pushing it a year out', () => {
     const justPassed = normalizeResetAt({ resetsAt: 'Jul 26 at 11:30am', timezone: 'UTC' }, { now });
     expect(justPassed.epochMs).toBe(Date.parse('2026-07-26T11:30:00.000Z'));
-    expect(hoursUntilReset({ resetsAt: 'Jul 26 at 11:30am', timezone: 'UTC' }, { now })).toBeCloseTo(-0.5, 5);
   });
 });

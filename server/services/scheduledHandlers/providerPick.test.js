@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { isUnfamiliedBurn, noProviderReason, providerForFamily } from './providerPick.js';
+import { isUnfamilied, noProviderReason, providerForFamily } from './providerPick.js';
 
 const cliProviders = [
   { id: 'grok-cli', type: 'cli', enabled: true },
@@ -133,10 +133,10 @@ describe('an explicit pin outside every subscription family', () => {
   it('does not relax anything for a familied caller', () => {
     expect(providerForFamily(providers, { familyId: 'claude', providerId: 'claude-ollama-tui' })).toBeNull();
     expect(providerForFamily(providers, { familyId: 'claude', providerId: 'claude-ollama-tui', unfamilied: true })).toBeNull();
-    expect(isUnfamiliedBurn({ id: 'claude' })).toBe(false);
-    expect(isUnfamiliedBurn({ id: 'claude', unfamilied: true })).toBe(false);
-    expect(isUnfamiliedBurn(undefined)).toBe(false);
-    expect(isUnfamiliedBurn({ id: null, unfamilied: true })).toBe(true);
+    expect(isUnfamilied({ id: 'claude' })).toBe(false);
+    expect(isUnfamilied({ id: 'claude', unfamilied: true })).toBe(false);
+    expect(isUnfamilied(undefined)).toBe(false);
+    expect(isUnfamilied({ id: null, unfamilied: true })).toBe(true);
   });
 });
 

@@ -4,7 +4,7 @@ import { tmpdir } from 'os';
 import { join } from 'path';
 
 import migration from './294-agents-md-quota-burn-presets.js';
-import { QUOTA_BURN_PROMPT_PRESETS } from '../../server/lib/quota/quotaBurnPresets.js';
+import { QUOTA_BURN_PROMPT_PRESETS } from './_quotaBurnPresets.js';
 
 const writeJson = (path, value) => writeFileSync(path, `${JSON.stringify(value, null, 2)}\n`);
 const readJson = (path) => JSON.parse(readFileSync(path, 'utf8'));

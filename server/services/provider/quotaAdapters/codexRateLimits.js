@@ -74,7 +74,7 @@ function codexLimitEntry(scopeKey, window, now) {
     resetsAt: Number.isFinite(window.resets_at) ? new Date(window.resets_at * 1000).toISOString() : null,
     timezone: null,
     // How long this window's allowance lasts — stated exactly by the telemetry,
-    // so quota-burn ranks it without inferring from the scope word (a plan whose
+    // so its age limit is known without inferring from the scope word (a plan whose
     // primary window is 7h must not be read as the 5h `session` default). See
     // `lib/quota/quotaWindows.js`; omitted when the payload doesn't state it, which
     // falls back to that classifier.

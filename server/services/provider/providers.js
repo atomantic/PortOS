@@ -37,7 +37,7 @@ export async function listProviders() {
  *
  * SELECTING versus EXECUTING: a caller OFFERING a choice (picker, task-model
  * allowlist, model menus, comparison inventory) must use this one. A caller
- * EXECUTING, ACCOUNTING or WRITING (runner, quota burn, usage reconciliation, harness
+ * EXECUTING, ACCOUNTING or WRITING (runner, usage reconciliation, harness
  * catalog refresh) must use {@link listProviders}: the policy is about what a human
  * may pick next, and narrowing a write path would persist a truncated catalog that no
  * refresh restores until the policy is cleared. Two methods rather than a flag so the

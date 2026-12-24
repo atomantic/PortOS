@@ -1,12 +1,10 @@
 /**
- * The ONE path a scheduled step takes to run its work. Maintenance runs and quota
- * burns both dispatch through it.
+ * The ONE path a scheduled step takes to run its work. Maintenance runs dispatch
+ * through it.
  *
  * A step REFERENCES a scheduled task the user already owns (`taskRef`), so running it
- * means invoking that task the way anything
- * else does, never re-implementing it (which would walk past canonical task generation
- * and its gates). A step still carrying a legacy `jobType` resolves to
- * `LEGACY_UNMIGRATED` and is refused, never executed.
+ * means invoking that task the way anything else does, never re-implementing it (which
+ * would walk past canonical task generation and its gates).
  *
  * Three reference shapes, three canonical invocations:
  *
@@ -14,37 +12,35 @@
  *                           { origin: SCHEDULED_STEP, burn })`. Acceptance is
  *                           ASYNCHRONOUS; step provenance rides on the request.
  *   built-in PROGRAMMATIC -> `scheduledHandlers.runScheduledHandler` directly with the
- *                           burning `family`, so the render backend stays pinned to the
- *                           subscription being drained (the request queue would drop
- *                           `family` and spend the wrong provider).
+ *                           step's `family`, so the render backend stays pinned to that
+ *                           subscription (the request queue would drop `family` and
+ *                           spend the wrong provider).
  *   CUSTOM app job        -> generate with `autonomousJobs.generateTaskFromJob`,
  *                           then queue with `addTask`.
  *
- * A custom burn queues work through the safety-kind approval gate. The scheduler
+ * A custom step queues work through the safety-kind approval gate. The scheduler
  * handles the queued task, and a blocked twin remains blocked.
  *
- * `force` means "the user clicked play": it bypasses the QUOTA gates in
- * `quotaBurn.js#evaluateFamily` and lets a programmatic handler relax its own in-flight
- * cooldown. It never relaxes task eligibility, approval, target scope, enabled state,
+ * `force` means "the user clicked play": it lets a programmatic handler relax its own
+ * in-flight cooldown. It never relaxes task eligibility, approval, target scope, enabled state,
  * the master Improve gate or the duplicate checks: those decide whether the work may run
  * at all, and a duplicate is the same work twice.
  */
 
 import {
+  STEP_REF_KIND,
   STEP_UNAVAILABLE,
   enabledAppIdsByTaskType,
   resolveStepAvailability,
 } from '../lib/onDemandEligibility.js';
-import { QUOTA_BURN_TASK_REF_KIND } from '../lib/quota/quotaBurnTaskRefKind.js';
 import { isAuditTaskType } from '../lib/auditCatalog.js';
 import { generatedJobTaskFields } from '../lib/autonomousJobTask.js';
 import { isProgrammaticScheduledTaskType } from '../lib/taskTargetScope.js';
 import { ON_DEMAND_ORIGINS } from './taskScheduleConstants.js';
 
 const declined = (reason) => ({ dispatched: false, reason });
-/** What a log line calls the thing being spent — a family, or nothing at all. */
-const burnLabel = (family) => family?.id || 'no subscription family';
-const noWork = (detail) => ({ count: 0, detail });
+/** Who asked, for a log line and the queued task's context. */
+const stepCaller = (maintenanceRunId) => (maintenanceRunId ? `Maintenance run ${maintenanceRunId}` : 'Scheduled step');
 // `Object.hasOwn` so a reference naming an inherited key like `constructor` resolves to nothing.
 const entryOf = (map, key) => (map && Object.hasOwn(map, key) ? map[key] : null);
 
@@ -55,7 +51,7 @@ const entryOf = (map, key) => (map && Object.hasOwn(map, key) ? map[key] : null)
  * improvementEnabled }`.
  *
  * The built-in entry is the `entry` shape `evaluateOnDemandEligibility` reads, so the
- * page's verdict comes from the ladder that decides dispatch. The instance-FEATURE gate
+ * verdict comes from the ladder that decides dispatch. The instance-FEATURE gate
  * is its own field so the ladder can say which switch is off. `eligible` excludes a type
  * another automation owns (`userInvokable: false`) and non-agent custom jobs.
  * `appIds` is the ACTIVE apps with the type on, so a removed app resolves as wrong-scope.
@@ -63,8 +59,8 @@ const entryOf = (map, key) => (map && Object.hasOwn(map, key) ? map[key] : null)
  * CLOSED).
  *
  * Entries also carry their source record and the catalog the `queued` on-demand set, all
- * from ONE snapshot: `loadSchedule()` is uncached, so per-step reads made the status
- * probe pay its full cost per step. Manual maintenance catalogs bypass built-in cadence
+ * from ONE snapshot: `loadSchedule()` is uncached, so per-step reads would pay its full
+ * cost per step. Manual maintenance catalogs bypass built-in cadence
  * switches without changing saved settings.
  */
 export async function getScheduledStepCatalog({ manual = false } = {}) {
@@ -125,7 +121,7 @@ const onDemandKey = (taskType, appId) => `${taskType}::${appId ?? ''}`;
 const queuedOnDemandKeys = (schedule) =>
   new Set((schedule?.onDemandRequests || []).map((request) => onDemandKey(request.taskType, request.appId)));
 
-/** Whether a custom app job is something a burn may invoke: `shell` and `script` jobs spend no provider quota. Jobs without `type` are agent jobs. */
+/** Whether a custom app job is something a step may invoke: `shell` and `script` jobs spend no provider quota. Jobs without `type` are agent jobs. */
 export function isInvokableCustomJob(job) {
   return Boolean(job) && (!job.type || job.type === 'agent');
 }
@@ -141,7 +137,7 @@ export async function resolveScheduledStep(step, catalog = null, { explicit = fa
   if (unavailable) return { unavailable };
 
   const ref = step.taskRef;
-  if (ref.kind === QUOTA_BURN_TASK_REF_KIND.CUSTOM) {
+  if (ref.kind === STEP_REF_KIND.CUSTOM) {
     // An EMPTY catalog (failed read) passes the resolver; dispatch can't run on overrides
     // alone with no saved settings to inherit.
     const job = entryOf(resolvedCatalog.custom, ref.jobId)?.job;
@@ -156,7 +152,6 @@ export async function resolveScheduledStep(step, catalog = null, { explicit = fa
     return { unavailable: { code: STEP_UNAVAILABLE.UNKNOWN_TASK, reason: `scheduled task "${ref.taskType}" could not be read` } };
   }
   const effective = effectiveSettings(step, interval);
-  // Here so the probe and the runner agree an inapplicable audit is not ready work.
   const notApplicable = explicit ? null : await notApplicableReason(ref, effective.params);
   if (notApplicable) return { unavailable: { code: STEP_UNAVAILABLE.NOT_APPLICABLE, reason: notApplicable } };
   return {
@@ -192,50 +187,10 @@ export function effectiveSettings(step, saved) {
   };
 }
 
-/**
- * `countPending(reference) -> { count, detail, context? }`: the probe contract the runner
- * and the status page share. Side-effect free: no writes, no enqueues, no AI provider call
- * (the status page calls it per step on every load).
- *
- *   - an eligible AI agent task reports ONE ready unit;
- *   - an ineligible, disabled, dangling or ALREADY-ACTIVE task reports zero with the reason;
- *   - a programmatic handler reports its own backlog and may return an opaque `context`
- *     for `run` to reuse.
- */
-export async function countScheduledStepPending({ step, family, catalog = null } = {}) {
-  const resolved = await resolveScheduledStep(step, catalog);
-  if (resolved.unavailable) return noWork(resolved.unavailable.reason);
-
-  if (resolved.kind === 'programmatic') {
-    const { countScheduledHandlerPending } = await import('./scheduledHandlers/index.js');
-    return countScheduledHandlerPending({
-      taskType: resolved.ref.taskType,
-      params: resolved.effective.params,
-      job: resolved.effective,
-      family,
-    });
-  }
-
-  // Both agent lanes need a provider in the burning family, else the runner must move on
-  // rather than dispatch onto another subscription.
-  const picked = await resolveStepProvider(resolved.effective, family);
-  if (picked.error) return noWork(picked.error);
-
-  if (resolved.kind === 'custom') {
-    const active = await activeCustomJobReason(resolved.job);
-    return active ? noWork(active) : { count: 1, detail: `ready to queue "${resolved.job.name}" via ${picked.provider.id}` };
-  }
-
-  const queued = await queuedOnDemandReason(resolved.catalog?.queued, resolved.ref.taskType, resolved.ref.appId);
-  return queued
-    ? noWork(queued)
-    : { count: 1, detail: `ready to run scheduled task "${resolved.ref.taskType}" via ${picked.provider.id}` };
-}
-
 /** The provider an agent lane will spend, or `{ error }`. Programmatic handlers resolve their own from `family`. */
 async function resolveStepProvider(effective, family) {
-  const { resolveBurnStepProvider } = await import('./scheduledHandlers/providerPick.js');
-  return resolveBurnStepProvider({ job: { providerId: effective.providerId }, family });
+  const { resolveFamilyProvider } = await import('./scheduledHandlers/providerPick.js');
+  return resolveFamilyProvider({ job: { providerId: effective.providerId }, family });
 }
 
 /**
@@ -254,8 +209,8 @@ async function activeCustomJobReason(job) {
 }
 
 /**
- * Whether this built-in task already has an on-demand request waiting; otherwise two burn
- * cycles stack requests and `addTask` dedup only catches it after the cap was charged.
+ * Whether this built-in task already has an on-demand request waiting; otherwise two
+ * evaluations stack requests and only `addTask` dedup catches it.
  */
 async function queuedOnDemandReason(queued, taskType, appId) {
   const pending = queued instanceof Set
@@ -269,24 +224,22 @@ async function queuedOnDemandReason(queued, taskType, appId) {
 }
 
 /**
- * Invoke one burn step. Returns the registry's dispatch shape
+ * Invoke one step. Returns the registry's dispatch shape
  * `{ dispatched, summary?, reason?, detail?, awaiting? }`.
  *
- * A decline is reported, never thrown: work that failed to start must not charge the cap.
- * `awaiting` marks a dispatch not yet accepted, so the runner reserves instead of charging
- * (`quotaBurnAcceptance.js`). The master Improve switch is refused HERE for all three lanes
- * so a burn can't spend while CoS improvement is off.
+ * A decline is reported, never thrown. `awaiting` marks a dispatch not yet accepted. The
+ * master Improve switch is refused HERE for all three lanes so a step can't spend while CoS
+ * improvement is off.
  */
-export async function invokeScheduledStep({ step, family, candidate, context, force = false, catalog = null, maintenanceRunId = null } = {}) {
-  // A forced run is the user clicking this one step: like a manual Run, it is an
+export async function invokeScheduledStep({ step, family, context, force = false, catalog = null, maintenanceRunId = null } = {}) {
   // A forced run is an explicit choice; not refused as not-applicable.
   const resolved = await resolveScheduledStep(step, catalog, { explicit: force });
   // The code lets a caller tell "does not apply" (skipped) from a refusal to hold on.
   if (resolved.unavailable) return { ...declined(resolved.unavailable.reason), code: resolved.unavailable.code };
 
   if (resolved.kind === 'programmatic') return runProgrammaticStep({ resolved, family, context, force });
-  if (resolved.kind === 'custom') return runCustomJobStep({ resolved, step, family, candidate, maintenanceRunId });
-  return runBuiltinTaskStep({ resolved, step, family, candidate, maintenanceRunId });
+  if (resolved.kind === 'custom') return runCustomJobStep({ resolved, step, family, maintenanceRunId });
+  return runBuiltinTaskStep({ resolved, step, family, maintenanceRunId });
 }
 
 /** A programmatic handler runs INLINE: no agent, no slot. `family` pins the render backend (see `scheduledHandlers/index.js`). */
@@ -305,14 +258,13 @@ async function runProgrammaticStep({ resolved, family, context, force }) {
 /**
  * A built-in agent task goes through the schedule's on-demand lane, so every gate is
  * enforced by `triggerOnDemandTask` via `evaluateOnDemandEligibility`, the same ladder
- * `resolveScheduledStep` ran. `force` is NOT passed: it means "past the quota gates".
+ * `resolveScheduledStep` ran. `force` is NOT passed: it relaxes none of those gates.
  */
-async function runBuiltinTaskStep({ resolved, step, family, candidate, maintenanceRunId }) {
+async function runBuiltinTaskStep({ resolved, step, family, maintenanceRunId }) {
   // Re-checked HERE: a forced run skips the probe and `triggerOnDemandTask` appends
-  // unconditionally, so two forced clicks would double-queue and double-charge.
+  // unconditionally, so two forced clicks would double-queue.
   const queued = await queuedOnDemandReason(resolved.catalog?.queued, resolved.ref.taskType, resolved.ref.appId);
   if (queued) return declined(queued);
-
 
   const picked = await resolveStepProvider(resolved.effective, family);
   if (picked.error) return declined(picked.error);
@@ -321,12 +273,10 @@ async function runBuiltinTaskStep({ resolved, step, family, candidate, maintenan
   const request = await triggerOnDemandTask(resolved.ref.taskType, resolved.ref.appId, {
     origin: ON_DEMAND_ORIGINS.SCHEDULED_STEP,
     burn: {
-      // Omitted, not null, when no subscription window is spent (`maintenanceRunId` attributes).
+      // Omitted, not null, when no subscription is spent (`maintenanceRunId` attributes).
       ...(family.id ? { family: family.id } : {}),
       stepId: step.id,
-      limitingResetAt: candidate?.limitingResetAt ?? null,
-      // Set only by a MANUAL maintenance run: keeps the quota-burn loop from walking its plan
-      // on this agent's completion.
+      // Attributes the task to its run; `maintenanceRun.js` walks its ladder by it.
       ...(maintenanceRunId ? { maintenanceRunId } : {}),
       overrides: {
         // The RESOLVED provider, not the step's pin, so an unpinned step lands on this family.
@@ -335,24 +285,18 @@ async function runBuiltinTaskStep({ resolved, step, family, candidate, maintenan
         effort: resolved.effective.effort,
         ...(resolved.effective.executionOptions !== undefined ? { executionOptions: resolved.effective.executionOptions } : {}),
         // Run params, handed to the generator as `runOverrides` before the mode banner and
-        // prompt are built (carries a migrated issues-only burn's `fileIssues: true`). The
-        // generator merges saved global/app metadata itself; resending defaults here would
-        // overwrite app-specific claim filters.
+        // prompt are built. The generator merges saved global/app metadata itself; resending
+        // defaults here would overwrite app-specific claim filters.
         params: step.overrides?.params || {},
       },
     },
   });
   if (request?.error) return declined(request.error);
 
-  // Shared by the quota-burn loop and MANUAL maintenance runs; key the wording on provenance
-  // so a maintenance dispatch doesn't read as quota-burn activity.
-  console.log(maintenanceRunId
-    ? `🧹 Maintenance run ${maintenanceRunId} requested scheduled task ${resolved.ref.taskType} (${request.id})`
-    : `🔥 Quota-burn requested scheduled task ${resolved.ref.taskType} for ${burnLabel(family)} (${request.id})`);
+  console.log(`🧹 ${stepCaller(maintenanceRunId)} requested scheduled task ${resolved.ref.taskType} (${request.id})`);
   return {
     dispatched: true,
-    // The only lane with asynchronous acceptance: the runner reserves instead of charging and
-    // settles when the request joins its task (`quotaBurnAcceptance.js`).
+    // The only lane with asynchronous acceptance.
     awaiting: { requestId: request.id },
     summary: `Requested "${resolved.ref.taskType}"${resolved.ref.appId ? ` for ${resolved.ref.appId}` : ''}`,
     detail: {
@@ -369,9 +313,9 @@ async function runBuiltinTaskStep({ resolved, step, family, candidate, maintenan
 
 /**
  * A custom app job is generated by the job's generator and queued with `addTask`, carrying
- * the step's overrides, burn provenance and any configured safety-kind hold.
+ * the step's overrides, step provenance and any configured safety-kind hold.
  */
-async function runCustomJobStep({ resolved, step, family, candidate, maintenanceRunId }) {
+async function runCustomJobStep({ resolved, step, family, maintenanceRunId }) {
   // `addTask` dedup catches a QUEUED twin but not one mid-spawn; a forced run has no probe.
   const active = await activeCustomJobReason(resolved.job);
   if (active) return declined(active);
@@ -393,10 +337,7 @@ async function runCustomJobStep({ resolved, step, family, candidate, maintenance
   const persisted = await addTask({
     // Shared field projection with the manual endpoint; what follows deliberately overrides it.
     ...generatedJobTaskFields(generated),
-    // Names who asked for it, so a maintenance dispatch doesn't read as a quota-burn spend.
-    context: maintenanceRunId
-      ? `Maintenance run ${maintenanceRunId}: ${resolved.job.name}`
-      : `Quota burn (${burnLabel(family)}): ${resolved.job.name}`,
+    context: `${stepCaller(maintenanceRunId)}: ${resolved.job.name}`,
     approvalRequired,
     ...(approvalRequired ? { approvalReason: `safety-kind:${safety.kind}` } : {}),
     // Step overrides win over the job's saved pins; an unpinned step lands on THIS family.
@@ -408,7 +349,6 @@ async function runCustomJobStep({ resolved, step, family, candidate, maintenance
     // `quotaBurnRequestId`: that records the ASYNC hop and a fake one would corrupt a join.
     // Omit, never placeholder.
     ...(family.id ? { quotaBurnFamily: family.id } : {}),
-    quotaBurnLimitingResetAt: candidate?.limitingResetAt ?? null,
     quotaBurnStepId: step.id,
     ...(maintenanceRunId ? { quotaBurnMaintenanceRunId: maintenanceRunId } : {}),
   }, 'internal', { suppressDequeue: true });
@@ -417,10 +357,7 @@ async function runCustomJobStep({ resolved, step, family, candidate, maintenance
   // A blocked twin stays blocked: reviving is the manual endpoint's explicit retry.
   if (persisted.duplicate) return declined(`an identical "${resolved.job.name}" task is already ${persisted.status}`);
 
-  // Same attribution rule as the built-in lane.
-  console.log(maintenanceRunId
-    ? `🧹 Maintenance run ${maintenanceRunId} queued custom job ${resolved.job.id} as task ${persisted.id}`
-    : `🔥 Quota-burn queued custom job ${resolved.job.id} as task ${persisted.id} for ${burnLabel(family)}`);
+  console.log(`🧹 ${stepCaller(maintenanceRunId)} queued custom job ${resolved.job.id} as task ${persisted.id}`);
   return {
     dispatched: true,
     summary: `Queued "${resolved.job.name}" via ${picked.provider.id}`,

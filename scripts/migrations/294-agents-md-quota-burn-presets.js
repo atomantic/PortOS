@@ -17,7 +17,7 @@
 import { readFile } from 'fs/promises';
 import { writeJsonAtomic } from './_lib.js';
 import { join } from 'path';
-import { QUOTA_BURN_PROMPT_PRESETS } from '../../server/lib/quota/quotaBurnPresets.js';
+import { QUOTA_BURN_PROMPT_PRESETS } from './_quotaBurnPresets.js';
 
 const QUOTA_BURN_PATH = join('data', 'cos', 'quota-burn.json');
 

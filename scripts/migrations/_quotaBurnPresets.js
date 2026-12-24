@@ -1,51 +1,15 @@
 /**
- * Ready-made work prompts for `agent-prompt` burn jobs.
+ * The audit prompts the retired Quota Burn page shipped, and the rule that recognizes a stored copy.
  *
- * FROZEN compatibility-and-migration input (#6381). `QUOTA_BURN_PROMPT_PRESETS` — ready-made
- * single-focus audit prompts for `agent-prompt` burn jobs (UX, a11y, mobile, failure paths, perf, test
- * gaps, dead code, data safety, docs, security), each filing GitHub issues and changing no code.
- * Templates: picking one COPIES its prompt into the job, so editing them never rewrites a configured
- * job. `findQuotaBurnPreset(id)`; `matchStoredAuditPreset` is migration 305's recognition rule (match
- * the MISSION half, gated on the shipped contract anchors + headings) and `upgradeStoredAuditPrompt`
- * is the refresh built on it.
+ * Read only by migrations 294, 305 and 359, for an install that upgrades past them. A preset was
+ * COPIED into a job's `params.prompt`, so a stored prompt names no preset and has to be recognized:
+ * `matchStoredAuditPreset` matches the MISSION half (what to audit, stable) and gates on the shipped
+ * contract, and `upgradeStoredAuditPrompt` is migration 305's refresh built on it.
  *
- * A burn window is a use-it-or-lose-it budget, and the thing it is worst at is
- * open-ended "do something useful" work: an agent with a vague prompt spends a
- * whole window rediscovering the repo. These presets are the opposite — each is
- * ONE narrow audit dimension (the single-focus form of `/do:better --issues`)
- * that reads real code, files decision-complete GitHub issues, and changes
- * nothing. That shape suits an unattended window: the output is a queue another
- * agent can drain later, so a burn that lands at 3am needs no review to be safe.
- *
- * TEMPLATES, not references. Picking a preset COPIES its prompt into the job's
- * own `params.prompt`, which the user then edits freely. Nothing on disk points
- * back at a preset id, so editing the text here never rewrites a configured job
- * on any install and there is no migration to write — the cost is that an
- * improved prompt reaches existing jobs only when the user re-picks the preset.
- *
- * A contract change that must reach EXISTING jobs therefore needs a migration.
- * Two exist, and the second supersedes the first's matching rule:
- *
- * - Migration 294 (#4852, the CLAUDE.md → AGENTS.md rename) matched a stored
- *   prompt byte-for-byte against a reconstructed prior render. That rule turned
- *   out to be too strict to be useful: a job seeded two contract revisions ago
- *   matches no single reconstructed render, so 294 skipped every real job on
- *   this install as "user-edited" and they kept running a prompt that predated
- *   the dispatch-label guidance entirely — which is why a whole quota-burn
- *   backlog arrived with no `model:`/`effort:` routing on it.
- * - Migration 305 matches on the MISSION half instead (everything above
- *   `## How to run this audit`, the part that says WHAT to audit) and replaces
- *   the contract half, which is the part this file owns and revises. That rule
- *   is `matchStoredAuditPreset` below, shared with #6381's conversion so
- *   "still a shipped preset" means one thing. Copy that
- *   migration for the next contract edit rather than 294's.
- *
- * Pure module: strings only, no I/O. `routes/quotaBurn.js` serves the list in
- * the config catalog; the client's preset picker applies one to a job row.
+ * Do not edit a mission: a stored prompt would stop matching and convert to a custom task instead.
  */
 
-import { MANDATORY_DISPATCH_HINT_GUIDANCE } from '../dispatchLabels.js';
-import { QUOTA_BURN_JOB_TYPE } from './quotaBurnConfig.js';
+import { MANDATORY_DISPATCH_HINT_GUIDANCE } from '../../server/lib/dispatchLabels.js';
 
 /** Params every audit preset sets, and why they differ from the job defaults. */
 const AUDIT_PARAMS = Object.freeze({
@@ -188,7 +152,7 @@ const auditPreset = ({ id, label, summary, labels, dedupeSearch, mission }) => O
   id,
   label,
   summary,
-  jobType: QUOTA_BURN_JOB_TYPE.AGENT_PROMPT,
+  jobType: 'agent-prompt',
   params: Object.freeze({ ...AUDIT_PARAMS, prompt: `${mission.trim()}\n\n${auditContract({ id, labels, dedupeSearch })}\n` }),
 });
 
@@ -671,11 +635,6 @@ Provide the exact current string, where it appears (\`file.jsx:LINE\`), and the
 proposed replacement text with rationale.`,
   }),
 ]);
-
-/** Look up a preset by id. Returns `null` for an unknown id — never throws. */
-export function findQuotaBurnPreset(id) {
-  return QUOTA_BURN_PROMPT_PRESETS.find((preset) => preset.id === id) || null;
-}
 
 /**
  * Sentences every shipped render of the contract has carried. A stored prompt

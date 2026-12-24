@@ -144,17 +144,6 @@ export function sanitizeQuotaCards(raw) {
   return out;
 }
 
-/**
- * Does this card carry numbers to act on?
- *
- * The one question every `pending` consumer actually asks. `pending` means
- * "this machine's scrape is in flight" — which, since a federated peer's
- * reading can fill the meters meanwhile, no longer implies "empty". Consumers
- * that need a number (the burn gate) or that choose between a spinner and
- * meters ask this instead of re-deriving it from the flag.
- */
-export const cardHasReading = (card) => Boolean(card?.limits?.length || card?.metrics?.length);
-
 /** The most recent `fetchedAt` in a set of cards, or null when none parses. */
 export const latestFetchedAt = (cards) => (Array.isArray(cards) ? cards : []).reduce((latest, card) => {
   const ms = parseTsMs(card?.fetchedAt);

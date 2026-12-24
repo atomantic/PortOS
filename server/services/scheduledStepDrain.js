@@ -26,9 +26,8 @@ export const sequenceStepShapeReason = (job) => (
  * resolve to a perpetual `claim-issue`), or `{ drained: true }` when the backlog
  * is empty and the step counts as done.
  *
- * Shared by the quota-burn sequence and the manual maintenance run: the drain is
- * the one step whose completion is decided by a probe rather than by an agent
- * finishing, and two probes would drift on which filters they honor.
+ * The drain is the one step whose completion is decided by a probe rather than by
+ * an agent finishing.
  */
 export async function probeSequenceDrain(job, { catalog, ignoreTaskId = null }) {
   const { resolveScheduledStep } = await import('./scheduledStepInvoke.js');
