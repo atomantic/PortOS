@@ -35,6 +35,10 @@ const round = (seconds) => Math.round(seconds * DAW_SAMPLE_RATE) / DAW_SAMPLE_RA
 
 export const beatSeconds = ({ bpm, timeSignature }) => (60 / bpm) * (4 / timeSignature[1]);
 export const barSeconds = (session) => beatSeconds(session) * session.timeSignature[0];
+// Bar lines are stored rounded to a sample, so a time that sits on one can read a hair beside it.
+export const BAR_SLOP = 1e-3;
+/** The number of the bar at `seconds`, counted from 1. */
+export const barNumberAt = (seconds, session) => Math.floor(seconds / barSeconds(session) + BAR_SLOP) + 1;
 
 /** Where audio stops: the session's bars or its last clip, whichever ends later. */
 export function arrangementSeconds(session, synthSeconds = {}) {

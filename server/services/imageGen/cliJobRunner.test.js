@@ -47,10 +47,20 @@ it('probes the Windows Grok shim using the prepared command with shell disabled'
   });
 });
 
-it('reports the spawn error message without the Error wrapper', async () => {
-  bufferedSpawn.mockResolvedValueOnce({ error: new Error('ENOENT') });
+it('sanitizes ENOENT, EACCES, and generic spawn probe errors', async () => {
+  bufferedSpawn.mockResolvedValueOnce({ error: Object.assign(new Error('spawn grok ENOENT'), { code: 'ENOENT' }) });
   await expect(checkGrokConnection()).resolves.toEqual({
-    connected: false, mode: 'grok', reason: 'Grok CLI not found (ENOENT)',
+    connected: false, mode: 'grok', reason: 'Grok CLI is not installed or not in PATH',
+  });
+
+  bufferedSpawn.mockResolvedValueOnce({ error: Object.assign(new Error('spawn grok EACCES'), { code: 'EACCES' }) });
+  await expect(checkGrokConnection()).resolves.toEqual({
+    connected: false, mode: 'grok', reason: 'Grok CLI is not executable',
+  });
+
+  bufferedSpawn.mockResolvedValueOnce({ error: new Error('spawn grok EPERM') });
+  await expect(checkGrokConnection()).resolves.toEqual({
+    connected: false, mode: 'grok', reason: 'Grok CLI could not be started (EPERM)',
   });
 });
 

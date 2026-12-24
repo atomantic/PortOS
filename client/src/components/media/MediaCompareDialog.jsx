@@ -3,6 +3,7 @@ import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp } from '../icons';
 import { buildSettingsDiff } from '../../lib/mediaSettingsDiff.js';
 import Modal from '../ui/Modal.jsx';
 import SideBySideDiff from '../ui/SideBySideDiff.jsx';
+import { isAssembledVideo } from '../../../../server/lib/video/assembledVideo.js';
 import { hydrateMediaItem } from './mediaDetail.js';
 import MediaComparePane from './MediaComparePane.jsx';
 import useCompareVideoTransport from './useCompareVideoTransport.js';
@@ -84,7 +85,7 @@ function SideActions({ item, starred, onToggleStar, onRemix, onOpen }) {
   return (
     <>
       <button type="button" className={BUTTON} aria-pressed={starred} onClick={() => onToggleStar(item)}>{starred ? 'Unfavorite' : 'Favorite'}</button>
-      <button type="button" className={BUTTON} onClick={() => onRemix(item)}>Remix</button>
+      {!isAssembledVideo(item) && <button type="button" className={BUTTON} onClick={() => onRemix(item)}>Remix</button>}
       <button type="button" className={BUTTON} onClick={() => onOpen(item)}>Open</button>
     </>
   );

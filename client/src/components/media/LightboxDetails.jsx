@@ -44,14 +44,20 @@ export function UsedIn({ usages, onClose }) {
   );
 }
 
-// The media an upload was made from, each a link to it in Media History.
+// The media an upload was made from, each a link to it in Media History, or the timeline a video was rendered from.
 export function MadeFrom({ item, onClose }) {
-  if (!item.sourceKeys?.length) return null;
+  const timelineId = item.raw?.timelineProjectId;
+  if (!item.sourceKeys?.length && !timelineId) return null;
   return (
     <div>
       <span className="block mb-1 text-port-text-muted uppercase tracking-wide">Made from</span>
       <ul className="space-y-1">
-        {item.sourceKeys.map((key) => (
+        {timelineId && (
+          <li>
+            <Link to={`/media/timeline/${encodeURIComponent(timelineId)}`} onClick={onClose} className="text-port-accent hover:underline">Open timeline</Link>
+          </li>
+        )}
+        {item.sourceKeys?.map((key) => (
           <li key={key}>
             <Link to={`/media/history?preview=${encodeURIComponent(key)}`} onClick={onClose} className="text-port-accent break-all hover:underline">
               {key.slice(key.indexOf(':') + 1)}

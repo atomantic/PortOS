@@ -1,0 +1,45 @@
+/**
+ * Undo list for an editor that holds its own state: the value before each edit, newest last. Shared by the Film script
+ * and the Timeline editor.
+ *
+ * `record(label, value)` remembers the state from before an edit and returns the entry's id, so a toast can undo exactly
+ * that edit. `undo()` hands the newest state to `restore`. `clear()`, or a change of `baseline`, empties the list: call it
+ * when the state changed outside the editor, so an undo can never overwrite that change.
+ */
+import { useCallback, useEffect, useRef, useState } from 'react';
+
+export const UNDO_LIMIT = 30;
+
+export default function useUndoStack({ baseline, restore }) {
+  const stack = useRef([]);
+  const nextId = useRef(0);
+  // What the page shows; the ref answers several calls within one event.
+  const [entries, setEntries] = useState([]);
+  const latest = useRef({});
+  latest.current = { restore };
+
+  const replace = useCallback((next) => {
+    stack.current = next;
+    setEntries(next);
+  }, []);
+  const clear = useCallback(() => { if (stack.current.length) replace([]); }, [replace]);
+
+  useEffect(() => { clear(); }, [baseline, clear]);
+
+  const record = useCallback((label, value) => {
+    nextId.current += 1;
+    replace([...stack.current, { id: nextId.current, label, value }].slice(-UNDO_LIMIT));
+    return nextId.current;
+  }, [replace]);
+
+  /** Restore the newest entry (or only the entry `id`, when it is still the newest). Returns whether anything was undone. */
+  const undo = useCallback((id) => {
+    const top = stack.current.at(-1);
+    if (!top || (id !== undefined && top.id !== id)) return false;
+    replace(stack.current.slice(0, -1));
+    latest.current.restore(top.value);
+    return true;
+  }, [replace]);
+
+  return { count: entries.length, label: entries.at(-1)?.label, record, undo, clear };
+}
