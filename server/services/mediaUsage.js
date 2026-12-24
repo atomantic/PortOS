@@ -10,7 +10,9 @@
  * file is covered without registering it here. Snapshot and pool fields
  * (unused takes, revisions, histories) are not uses and are skipped; a record
  * that names its chosen take with `selectedTakeId` (a storyboard panel) still
- * counts that one take.
+ * counts that one take. Those other takes are the index's `candidates` instead
+ * (mediaUsageCandidates.js): what a record holds in a place where it now uses
+ * something else. A usage row that is only such a take carries `spare: true`.
  *
  * Built on demand and cached until a source table or file changes (a cheap
  * count/updated_at fingerprint), so repeat reads cost one small query. A Writers
@@ -27,6 +29,8 @@ import { threadRefUrl } from '../lib/threadRefKinds.js';
 import { canonicalIngredientMapping } from './catalogDB/identitySql.js';
 import { writersRoomEvents } from './writersRoomEvents.js';
 import { registerDbRestoreCacheReset } from './backup/dbRestoreCacheResets.js';
+import { filmCandidates, musicVideoCandidates, spareCatalogRows, storyboardCandidates } from './mediaUsageCandidates.js';
+import { musicVideoGuideReferenceId, musicVideoLinkedReferenceId } from '../lib/musicVideo/musicVideoConditioning.js';
 
 const IMAGE_EXT = /\.(png|jpe?g|webp|gif|avif|heic)$/i;
 // Fields that hold candidates, snapshots or logs rather than what a record uses
@@ -69,7 +73,7 @@ const filmTakeRole = (path, data, id) => {
   if (typeof shot?.shotId !== 'string') return null;
   const role = `Shot ${shot.shotId} take${shot.earlier ? ' (earlier version)' : ''}`;
   // An earlier version's shot may no longer exist in the active script, so it links to the film.
-  return { role, href: shot.earlier ? null : `/film/${enc(id)}/shot/${enc(shot.shotId)}` };
+  return { role, href: shot.earlier ? null : `/film/${enc(id)}/shot/${enc(shot.shotId)}`, ...(shot.spare ? { spare: true } : {}) };
 };
 
 /**
@@ -85,8 +89,8 @@ const table = (name, { titleSql = 'name', dataSql = 'data', liveSql = 'deleted =
 
 const USAGE_SOURCES = Object.freeze([
   { source: 'music-video', label: 'Music video', ...table('music_video_projects', { titleSql: "NULLIF(data->>'name', '')" }),
-    href: (id) => `/music-video/${enc(id)}`, locate: musicVideoRole },
-  { source: 'storyboard', label: 'Storyboard', ...table('storyboards'), href: urlFor('storyboard', '/storyboards'), locate: storyboardPanel },
+    href: (id) => `/music-video/${enc(id)}`, locate: musicVideoRole, candidates: musicVideoCandidates },
+  { source: 'storyboard', label: 'Storyboard', ...table('storyboards'), href: urlFor('storyboard', '/storyboards'), locate: storyboardPanel, candidates: storyboardCandidates },
   { source: 'universe', label: 'Universe', ...table('universes'), href: urlFor('universe', '/universes') },
   { source: 'mood-board', label: 'Mood board', ...table('mood_boards'), href: (id) => `/mood-boards/${enc(id)}` },
   { source: 'fableloom', label: 'FableLoom', ...table('fableloom_stories'), href: urlFor('fableloom', '/fableloom') },
@@ -119,7 +123,26 @@ const USAGE_SOURCES = Object.freeze([
     fingerprint: `SELECT (SELECT count(*) || ':' || COALESCE(max(updated_at)::text, '') FROM writers_room_works WHERE deleted = FALSE)
       || '|' || (SELECT count(*) || ':' || COALESCE(md5(string_agg(v.id || ':' || COALESCE(v.content_hash, ''), ',' ORDER BY v.id)), '')
         FROM writers_room_draft_versions v JOIN writers_room_works w ON w.id = v.work_id WHERE w.deleted = FALSE)`,
-    href: (id) => `/film/${enc(id)}`, locate: filmTakeRole },
+    href: (id) => `/film/${enc(id)}`, locate: filmTakeRole, candidates: filmCandidates },
+  { source: 'album', label: 'Album', ...table('albums', { titleSql: 'title' }), href: (id) => `/music/albums/${enc(id)}` },
+  { source: 'artist', label: 'Artist', ...table('artists'), href: (id) => `/music/artists/${enc(id)}` },
+  { source: 'author', label: 'Author', ...table('authors'), href: (id) => `/authors/${enc(id)}` },
+  { source: 'track', label: 'Track', ...table('tracks', { titleSql: 'title' }), href: urlFor('track', '/music') },
+  { source: 'game', label: 'Game', ...table('games', { liveSql: 'TRUE' }), href: (id) => `/game/${enc(id)}` },
+  { source: 'world', label: 'World', ...table('world_projects'), href: (id) => `/world-builder/${enc(id)}` },
+  { source: 'image-to-3d', label: '3D model', ...table('image_to_3d_models'), href: (id) => `/3d/${enc(id)}` },
+  { source: 'blender-model', label: 'Blender model', ...table('blender_models'), href: (id) => `/3d/blender/${enc(id)}` },
+  { source: 'threejs-model', label: '3D model', ...table('threejs_models'), href: (id) => `/3d/threejs/${enc(id)}` },
+  { source: 'lora-training', label: 'LoRA training', ...table('lora_training_runs', { titleSql: "NULLIF(data->>'name', '')", liveSql: 'TRUE' }), href: () => '/models/loras' },
+  { source: 'story-builder', label: 'Story Builder', ...table('story_builder_sessions', { titleSql: "NULLIF(data->>'title', '')" }), href: urlFor('story-builder', '/story-builder') },
+  // Continuity stills have no clock of their own, so the text of the rows is the stamp.
+  { source: 'continuity', label: 'Continuity bible', sql: "SELECT id::text AS id, NULLIF(data->>'name', '') AS title, jsonb_build_object('scopeKind', scope_kind, 'scopeId', scope_id, 'entity', data) AS data FROM continuity_entities",
+    fingerprint: `SELECT count(*) || ':' || COALESCE(md5(string_agg(md5(data::text), ',' ORDER BY id)), '') FROM continuity_entities`,
+    href: () => null, locate: (_path, data) => ({ href: threadRefUrl(data.scopeKind === 'film' ? 'work' : data.scopeKind, data.scopeId, { workKind: 'screenplay' }) }) },
+  { source: 'sketch', label: 'Sketch', ...table('creative_sketches', {
+    titleSql: 'title', dataSql: "jsonb_build_object('mediaKey', media_key, 'seed', seed, 'request', request)",
+    liveSql: "status NOT IN ('failed', 'superseded') AND rating IS DISTINCT FROM 'bad'" }), href: urlFor('creative.sketch', '/creative-commission') },
+  { source: 'storyboard-recipe', label: 'Storyboard recipe', ...table('storyboard_recipes'), href: () => '/storyboards' },
   { source: 'catalog', label: 'Catalog', ...table('catalog_ingredients', { titleSql: 'name', dataSql: "jsonb_build_object('type', type, 'payload', payload)" }),
     href: () => null, catalog: true },
   // Its own source, not part of `music-video`: a caller that vets boards itself still learns of a cut.
@@ -188,12 +211,13 @@ export function mediaKeyOf(value, videos) {
   return IMAGE_EXT.test(base) ? `image:${base}` : null;
 }
 
-/** Every media key a record's JSON names, with the path it was found at. */
-function collectMediaRefs(data, videos) {
+/** Every media key a record's JSON names, with the path it was found at. `onText` sees each string as well. */
+export function collectMediaRefs(data, videos, onText) {
   const found = [];
   const walk = (value, path) => {
     if (path.length > MAX_DEPTH || value == null) return;
     if (typeof value === 'string') {
+      onText?.(value);
       const key = mediaKeyOf(value, videos);
       if (key) found.push({ key, path });
       return;
@@ -260,33 +284,47 @@ function addSliceEntry(entries, seen, key, usage) {
   entries.push({ key, usage });
 }
 
+// A shot's pick of a catalog image names it by a hashed reference id, not by its file.
+const CATALOG_PICK = /^mvr-(?:linked|guide)-/;
+const PICKS_CATALOG = ['music-video', 'music-video-cut'];
+
 function extractUsageSourceEntries(spec, rows, videos) {
   const entries = [];
+  const candidates = [];
+  const catalogPicks = new Set();
   const seen = new Set();
+  const onText = PICKS_CATALOG.includes(spec.source) ? (value) => { if (CATALOG_PICK.test(value)) catalogPicks.add(value); } : undefined;
   for (const row of rows) {
     const data = parseData(row.data);
     if (!data || typeof data !== 'object') continue;
     const title = typeof row.title === 'string' && row.title.trim() ? row.title.trim() : null;
-    for (const { key, path } of collectMediaRefs(data, videos)) {
+    const placeAt = (path) => spec.locate?.(path, data, row.id) || {};
+    for (const { ref, kind, by, state, role = null, href } of spec.candidates?.(data, placeAt) || []) {
+      const key = mediaKeyOf(ref, videos);
+      // A picture's name is never a clip's: the slot says which kind the take is.
+      if (!key || (kind && !key.startsWith(`${kind}:`))) continue;
+      candidates.push({ key, place: { ref, source: spec.source, label: spec.label, id: row.id, title, role, href: href || spec.href(row.id), state, by: mediaKeyOf(by, videos) } });
+    }
+    for (const { key, path } of collectMediaRefs(data, videos, onText)) {
       if (spec.catalog) {
         addSliceEntry(entries, seen, key, { source: 'catalog', label: catalogLabel(data.type), id: row.id, title, role: null, href: catalogHref(data.type, row.id, null) });
         continue;
       }
-      const place = spec.locate?.(path, data, row.id) || {};
+      const place = placeAt(path);
       addSliceEntry(entries, seen, key, {
         source: spec.source, label: spec.label, id: row.id, title,
-        role: place.role || null, href: place.href || spec.href(row.id),
+        role: place.role || null, href: place.href || spec.href(row.id), ...(place.spare ? { spare: true } : {}),
       });
     }
   }
-  return entries;
+  return { entries, candidates, catalogPicks };
 }
 
 async function fetchCatalogMediaRows() {
   // Attached Casting / Environments / Objects media, reported on the canonical
   // (merged) record so a merge never shows the same person twice.
   const identity = canonicalIngredientMapping('m.ingredient_id');
-  const { rows } = await query(`SELECT m.media_key, m.kind, m.role, i.id, i.name, i.type
+  const { rows } = await query(`SELECT m.media_key, m.kind, m.role, m.library, m.created_at, i.id, i.name, i.type
     FROM catalog_ingredient_media m
     ${identity.joins}
     JOIN catalog_ingredients i ON i.id = ${identity.id}
@@ -296,17 +334,23 @@ async function fetchCatalogMediaRows() {
 
 function extractCatalogMediaEntries(rows, videos) {
   const entries = [];
+  const candidates = [];
   const seen = new Set();
+  const spares = spareCatalogRows(rows);
   for (const row of rows) {
     const key = mediaKeyOf(row.media_key, videos);
     if (!key) continue;
     const place = catalogMediaPlace(row.type, row.kind, row.role);
-    addSliceEntry(entries, seen, key, {
+    const usage = {
       source: 'catalog', label: catalogLabel(row.type), id: row.id, title: row.name || null,
       role: place.role, href: catalogHref(row.type, row.id, place.tab),
-    });
+    };
+    const spare = spares.get(row);
+    // `ref` and `mediaKind` name the row to take off the record when its file is deleted.
+    if (spare) candidates.push({ key, place: { ...usage, ref: row.media_key, state: spare.state, by: mediaKeyOf(spare.by, videos), mediaKind: row.kind } });
+    addSliceEntry(entries, seen, key, spare ? { ...usage, spare: true } : usage);
   }
-  return entries;
+  return { entries, candidates };
 }
 
 async function fetchVideoTimelineRows() {
@@ -326,7 +370,7 @@ function extractVideoTimelineEntries(projects, videos) {
       });
     }
   }
-  return entries;
+  return { entries };
 }
 
 // Merge order matches the original sequential buildIndex: USAGE_SOURCES, then
@@ -373,15 +417,25 @@ export async function usageSourceStamp(source) {
 
 function mergeSlices(slicesByKey) {
   const index = {};
+  const candidates = {};
   const seen = new Set();
+  const picks = new Set(PICKS_CATALOG.flatMap((source) => [...(slicesByKey.get(source)?.catalogPicks || [])]));
+  const picked = (key) => {
+    const file = key.slice(key.indexOf(':') + 1);
+    return picks.has(musicVideoLinkedReferenceId(file)) || picks.has(musicVideoGuideReferenceId(file));
+  };
   for (const source of ALL_SOURCES) {
     const slice = slicesByKey.get(source.key);
     if (!slice) continue;
     for (const { key, usage } of slice.entries) {
       addUsage(index, seen, key, usage);
     }
+    for (const { key, place } of slice.candidates || []) {
+      // A sheet a shot picked stays, even with a newer sheet on the record.
+      (candidates[key] ||= []).push(source.key === CATALOG_MEDIA_KEY && picked(key) ? { ...place, state: 'kept' } : place);
+    }
   }
-  return index;
+  return { index, candidates };
 }
 
 async function buildIndex(fp, snapshot) {
@@ -410,15 +464,17 @@ async function buildIndex(fp, snapshot) {
   sourcesToRefresh.forEach((source, i) => {
     nextSlices.set(source.key, {
       stamp: fp.sources.get(source.key),
-      entries: source.extract(fetchedRows[i], videos),
+      ...source.extract(fetchedRows[i], videos),
       // Titles of records whose files are not all known yet (Film: a synced script still on its way).
       pending: fetchedRows[i].filter((row) => row.textPending).map((row) => row.title),
+      unread: fetchedRows[i].filter((row) => row.textPending || row.earlierTextPending).map((row) => row.title),
     });
   });
 
   return {
-    index: mergeSlices(nextSlices),
+    ...mergeSlices(nextSlices),
     pendingFilmTitles: nextSlices.get('film')?.pending ?? [],
+    unreadFilmTitles: nextSlices.get('film')?.unread ?? [],
     videos,
     videoHistoryStamp: fp.videoHistory,
     slices: nextSlices,
@@ -462,11 +518,15 @@ export async function getMediaUsageIndex() {
   return (await readUsage()).index;
 }
 
-/** The index plus `pendingFilmTitles`, both from the same build. */
-async function readUsage() {
+/**
+ * The index, `candidates` (`{ key: [{ ref, source, label, id, title, role, href, state, by }] }`, see mediaUsageCandidates.js) and
+ * `pendingFilmTitles` (the active text is not on this machine yet) and `unreadFilmTitles` (any saved version's is not), all from
+ * the same build.
+ */
+export async function readUsage() {
   // The file backend and test runners have no Postgres to scan (the same
   // escape hatch as mediaAssetIndex), so nothing reads as used there.
-  if (isFileBackend()) return { index: {}, pendingFilmTitles: [] };
+  if (isFileBackend()) return { index: {}, candidates: {}, pendingFilmTitles: [], unreadFilmTitles: [] };
   const fp = await fingerprint();
   if (cached?.stamp === fp.overall) return cached;
   if (building?.stamp === fp.overall) return building.promise;
@@ -480,7 +540,7 @@ async function readUsage() {
   const promise = buildIndex(fp, snapshot).then((result) => {
     if (builtGeneration === generation && seq >= latestPublishedSeq) {
       latestPublishedSeq = seq;
-      cached = { stamp: fp.overall, index: result.index, pendingFilmTitles: result.pendingFilmTitles };
+      cached = { stamp: fp.overall, index: result.index, candidates: result.candidates, pendingFilmTitles: result.pendingFilmTitles, unreadFilmTitles: result.unreadFilmTitles };
       cachedVideos = result.videos;
       cachedVideoHistoryStamp = result.videoHistoryStamp;
       sourceCache = result.slices;
@@ -493,19 +553,26 @@ async function readUsage() {
   return promise;
 }
 
+/** Changes when a record that can use media changes; null when that cannot be told. Deleting a video alone leaves it as it was. */
+export async function usageStamp() {
+  const stamps = [...(await fingerprint()).sources.values()];
+  return stamps.includes(null) ? null : JSON.stringify(stamps);
+}
+
 const describe = (u) => [u.title ? `${u.label} "${u.title}"` : u.label, u.role].filter(Boolean).join(' ');
 
 /**
  * Refuse to delete files something still uses, unless the caller overrides.
  * 409 `MEDIA_IN_USE` carries the usages so the UI can list them. `ignoreSources`
  * skips users the caller already vets itself (the asset manager checks music videos).
+ * `ignoreSpare` lets go of a file that records only hold as an earlier take (media cleanup).
  * A file with no known use is refused too, with empty `usages`, while a script's
  * synced text is not on this machine yet.
  */
-export async function assertMediaKeysDeletable(keys, { force = false, ignoreSources = [] } = {}) {
+export async function assertMediaKeysDeletable(keys, { force = false, ignoreSources = [], ignoreSpare = false } = {}) {
   if (force) return;
   const { index, pendingFilmTitles } = await readUsage();
-  const usages = [...new Set(keys)].flatMap((key) => index[key] || []).filter((u) => !ignoreSources.includes(u.source));
+  const usages = [...new Set(keys)].flatMap((key) => index[key] || []).filter((u) => !ignoreSources.includes(u.source) && !(ignoreSpare && u.spare));
   if (!usages.length) {
     if (!pendingFilmTitles.length || ignoreSources.includes('film')) return;
     const others = pendingFilmTitles.length > 1 ? ` and ${pendingFilmTitles.length - 1} more` : '';

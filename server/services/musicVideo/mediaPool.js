@@ -248,7 +248,10 @@ export function forgetPoolAssets(project, keys) {
     return takes.length === scene.takes.length ? scene : { ...scene, takes };
   });
   const assetMarks = Object.fromEntries(Object.entries(project.assetMarks || {}).filter(([key]) => !gone.has(key)));
-  return { project: { ...project, scenes, assetMarks }, removed };
+  const cast = project.castAndSets;
+  const castAndSets = cast?.images && { ...cast, images: Object.fromEntries(Object.entries(cast.images).map(([key, image]) => [key,
+    Array.isArray(image?.history) ? { ...image, history: image.history.filter((id) => !gone.has(`image:${id}`)) } : image])) };
+  return { project: { ...project, scenes, assetMarks, ...(castAndSets ? { castAndSets } : {}) }, removed };
 }
 
 /** Each media key `after` selects that `before` did not, with its local file or history entry (null when gone).

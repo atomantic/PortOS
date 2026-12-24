@@ -12,6 +12,7 @@ import FilmVersionList from '../versions/FilmVersionList.jsx';
 import useMounted from '../../../hooks/useMounted';
 import { Link, useNavigate } from '../../../lib/router/index.js';
 import { downloadBlob } from '../../../lib/downloadBlob.js';
+import { unusedMediaPath } from '../../../lib/unusedMediaPath.js';
 import ProjectReviewButton from '../../projectReview/ProjectReviewButton.jsx';
 import { STATUS_LABELS } from '../../writers-room/labels.js';
 import { deleteWritersRoomWork } from '../../../services/apiWritersRoom';
@@ -114,6 +115,7 @@ export default function FilmProjectMenu({ work, draft, renaming, setRenaming, bu
         </MenuSection>
         <MenuSection title="Open">
           <Link to={`/writers-room/works/${encodeURIComponent(work.id)}`} className="port-studio-btn" title="Edit in Writers Room">Open in Writers Room</Link>
+          <Link to={unusedMediaPath('film', work.id)} className="port-studio-btn" title="Takes and files this film does not use, to look through and delete">Unused takes</Link>
         </MenuSection>
         {draft.status === 'archived' && (confirmingDelete ? (
           <ConfirmButtonPair

@@ -1,6 +1,7 @@
 // Zod request schemas for the image gallery read routes.
 
 import { z } from '../schema/index.js';
+import { mediaProjectSchema } from '../mediaGenerationValidation.js';
 
 export const galleryQuerySchema = z.object({
   limit: z.coerce.number().int().min(1).max(200).default(50),
@@ -22,6 +23,9 @@ export const galleryQuerySchema = z.object({
   universeId: z.string().min(1).max(255).optional(),
   entryCategory: z.string().min(1).max(255).optional(),
   entryKind: z.string().min(1).max(255).optional(),
+  // Only media nothing uses (services/mediaUnused.js); `project` narrows it to one record.
+  use: z.enum(['unused', 'replaced', 'unlinked']).optional(),
+  project: mediaProjectSchema.optional(),
 });
 
 export const galleryLookupSchema = z.object({ filenames: z.array(z.string().min(1).max(255)).max(200) });

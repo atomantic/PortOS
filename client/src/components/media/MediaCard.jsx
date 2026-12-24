@@ -4,6 +4,7 @@ import MediaImage from '../MediaImage';
 import AddToCollectionMenu from './AddToCollectionMenu';
 import MediaHostsChip from './MediaHostsChip';
 import MediaUsageChip from './MediaUsageChip';
+import UnusedNote from './unused/UnusedNote';
 import PinToMoodBoardMenu from './PinToMoodBoardMenu';
 import { AssetReferenceFeedback, useAssetReferenceCopy } from './AssetReferenceActions.jsx';
 import { isAssembledVideo } from '../../../../server/lib/video/assembledVideo.js';
@@ -290,8 +291,9 @@ function MediaCardMetadata({ item, isVideo, hosts, usages, hideActions }) {
           </span>
         )}
         <MediaHostsChip entry={hosts} disabled={hideActions} />
-        <MediaUsageChip usages={usages} />
+        {!item.raw?.unused && <MediaUsageChip usages={usages} />}
       </div>
+      {item.raw?.unused && <UnusedNote places={item.raw.unused} />}
       {Array.isArray(item.loraNames) && item.loraNames.length > 0 && (
         <div className="flex flex-wrap items-center gap-1 text-[9px]" title={item.loraNames.map(loraDisplayName).join(', ')}>
           <Wand2 className="w-2.5 h-2.5 text-purple-300 shrink-0" />

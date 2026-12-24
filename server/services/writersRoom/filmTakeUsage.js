@@ -14,7 +14,7 @@ import { isFilmPosterFile } from '../../lib/writersRoomValidation.js';
 import { filmDefaultTake, filmScript } from '../../lib/film/filmScript.js';
 import { writersRoomStore } from './store.js';
 import { wrDraftPath } from './_shared.js';
-import { isActiveTextPending } from './workManifest.js';
+import { isDraftTextPending } from './workManifest.js';
 
 const TAKE_NOTE = '[[TAKE';
 const WORK_CONCURRENCY = 8;
@@ -29,10 +29,22 @@ async function readBody(workId, draftId) {
   }
 }
 
-/** `[{ shotId, file, earlier }]` for one draft's body; every take counts, rejected ones included. */
+/** The takes a shot plays or shows: its first still and its first clip that are not rejected. */
+export const chosenTakes = (shot) => [filmDefaultTake(shot, { kind: 'still' }), shot.takes.find((take) => take.video && take.review !== 'rejected') ?? null];
+
+/**
+ * `[{ shotId, file, earlier, spare? }]` for one draft's body; every take counts, rejected ones included. `spare` is on a
+ * take the shot does not use: `by` is the file it uses of that kind, or null for a rejected take with no other.
+ */
 function draftTakes(body, earlier) {
   if (!body.toUpperCase().includes(TAKE_NOTE)) return [];
-  return filmScript(body).scenes.flatMap((shot) => shot.takes.map((take) => ({ shotId: shot.sceneId, file: take.filename, earlier })));
+  return filmScript(body).scenes.flatMap((shot) => {
+    const [still, clip] = chosenTakes(shot);
+    return shot.takes.map((take) => {
+      const by = take.video ? clip : still;
+      return { shotId: shot.sceneId, file: take.filename, earlier, ...(take === by ? {} : { spare: { by: by?.filename ?? null } }) };
+    });
+  });
 }
 
 async function buildWorkTakeUsageRow(work) {
@@ -40,11 +52,13 @@ async function buildWorkTakeUsageRow(work) {
   const drafts = Array.isArray(work.drafts) ? work.drafts.filter((d) => typeof d?.id === 'string') : [];
   const bodies = await Promise.all(drafts.map((d) => readBody(work.id, d.id)));
   const shots = [];
-  const listed = new Set();
+  const listed = new Map();
   const add = (take) => {
     const dedupe = `${take.shotId}\n${take.file}`;
-    if (listed.has(dedupe)) return;
-    listed.add(dedupe);
+    const held = listed.get(dedupe);
+    // Any saved version that uses the take keeps it, so switching back never lands on a deleted file.
+    if (held) { if (!take.spare) delete held.spare; return; }
+    listed.set(dedupe, take);
     shots.push(take);
   };
   // Active first so its takes win the dedupe against the same take in an older version.
@@ -53,19 +67,23 @@ async function buildWorkTakeUsageRow(work) {
   // The chosen poster is a use too, so deleting it from the gallery asks first.
   const posterFile = isFilmPosterFile(work.posterFile) ? work.posterFile : null;
   // A synced work whose text has not landed may use files these bodies do not name yet.
-  const activeAt = drafts.findIndex((d) => d.id === work.activeDraftVersionId);
-  const textPending = activeAt >= 0 && isActiveTextPending(work, bodies[activeAt]);
-  if (!shots.length && !posterFile && !textPending) return null;
+  const pending = drafts.filter((d, i) => isDraftTextPending(d, bodies[i]));
+  const textPending = pending.some((d) => d.id === work.activeDraftVersionId);
+  const earlierTextPending = pending.some((d) => d.id !== work.activeDraftVersionId);
+  // Finishing, blocking and soundtrack slots can name a gallery file that no take note does.
+  const edits = drafts.flatMap(({ finishing, previz, soundtrack }) => [finishing, previz, soundtrack].filter(Boolean));
+  if (!shots.length && !posterFile && !pending.length && !edits.length) return null;
   return {
     id: work.id, title: typeof work.title === 'string' ? work.title : null,
-    data: { shots, ...(posterFile ? { posterFile } : {}) },
+    data: { shots, ...(posterFile ? { posterFile } : {}), ...(edits.length ? { edits } : {}) },
     ...(textPending ? { textPending } : {}),
+    ...(earlierTextPending ? { earlierTextPending } : {}),
   };
 }
 
 /**
- * `[{ id, title, data: { shots, posterFile? }, textPending? }]` for each live work with a take note in any draft, a chosen
- * poster, or an active text that is not on this machine yet (`textPending`).
+ * `[{ id, title, data: { shots, posterFile?, edits? }, textPending?, earlierTextPending? }]` for each live work with a take note in
+ * any draft, a chosen poster, or a text that is not on this machine yet: the active one (`textPending`) or an older version's.
  */
 export async function listFilmTakeUsageRows() {
   const works = await writersRoomStore().listWorks();
@@ -84,7 +102,7 @@ export async function listFilmTakeOutcomes() {
     const body = activeDraftVersionId ? await readBody(id, activeDraftVersionId) : '';
     if (!body.toUpperCase().includes(TAKE_NOTE)) return null;
     const takes = filmScript(body).scenes.flatMap((shot) => {
-      const used = [filmDefaultTake(shot, { kind: 'still' }), shot.takes.find((take) => take.video && take.review !== 'rejected')];
+      const used = chosenTakes(shot);
       return shot.takes.map((take) => ({
         sceneId: shot.sceneId, kind: take.video ? 'video' : 'image',
         assetId: take.video ? take.filename.replace(/\.[^.]+$/, '') : take.filename,

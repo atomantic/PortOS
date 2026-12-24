@@ -169,6 +169,11 @@ const catalogReferenceId = musicVideoCatalogReferenceId;
 
 /** A linked catalog asset's id, from its whole filename: long names can share any prefix. */
 export const musicVideoLinkedReferenceId = (mediaKey) => `mvr-linked-${fnv1a64(mediaKey)}`;
+/** The reference id a shot stores for a cast guide image it picked. */
+export const musicVideoGuideReferenceId = (mediaKey) => {
+  const id = `mvr-guide-${mediaKey}`;
+  return id.length <= 128 ? id : `mvr-guide-${fnv1a64(mediaKey)}`;
+};
 
 /**
  * Virtual choices resolved from the catalog on read, never published copies of
@@ -311,7 +316,7 @@ export function musicVideoCastGuideReferences(project, scene, castMedia) {
       const v = m.library?.variant || {};
       const detail = v.label || (Number.isInteger(v.age) ? `age ${v.age}` : v.era || '');
       return {
-        id: `mvr-guide-${m.mediaKey}`.length <= 128 ? `mvr-guide-${m.mediaKey}` : `mvr-guide-${fnv1a64(m.mediaKey)}`,
+        id: musicVideoGuideReferenceId(m.mediaKey),
         imageId: m.mediaKey,
         role: 'character',
         label: `${name}${detail ? ` · ${detail}` : ''}`.slice(0, 120),

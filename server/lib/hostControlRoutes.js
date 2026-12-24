@@ -176,6 +176,7 @@ export const READ_ACCESS_BY_MOUNT = Object.freeze({
   '/api/media/collections': 'open',
   '/api/media/holders': 'open',
   '/api/media/sketches': 'open',
+  '/api/media/unused': 'open',
   '/api/media/usages': 'open',
   // Private memories and graph (#23349).
   '/api/memory': 'operator',

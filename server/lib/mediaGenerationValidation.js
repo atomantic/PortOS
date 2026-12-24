@@ -59,6 +59,16 @@ export const mediaUsageLookupSchema = z.object({
   keys: z.array(z.string().min(1).max(512)).max(MEDIA_USAGE_LOOKUP_MAX),
 }).strict();
 
+// `<source>:<id>` of a usage record (services/mediaUsage.js), such as `music-video:<id>`.
+export const mediaProjectSchema = z.string().regex(/^[a-z0-9-]{1,40}:[A-Za-z0-9_.:-]{1,200}$/);
+
+// GET /api/media/unused and POST /api/media/unused/delete. The client sends a large cleanup in batches of this size.
+export const UNUSED_MEDIA_DELETE_MAX = 50;
+export const unusedMediaQuerySchema = z.object({ project: mediaProjectSchema.optional() });
+export const unusedMediaDeleteSchema = z.object({
+  keys: z.array(z.string().regex(/^(?:image|video):[^/]{1,500}$/)).min(1).max(UNUSED_MEDIA_DELETE_MAX),
+}).strict();
+
 // #16150: extend a hosted clip. A Music Video caller names the take it extends, and its house rules follow the prompt unless `houseRules` is false.
 export const videoExtendBodySchema = z.object({
   direction: z.enum(['after', 'before']).optional(),

@@ -312,9 +312,9 @@ export async function listAssets({ limit, offset = 0, videos, typed = false, ord
   return result.rows.map(row => typed ? { kind: row.kind, data: shape(row.data) } : shape(rowToAsset(row)));
 }
 
-/** Image gallery identities without materializing metadata or file sizes. */
-export async function listGalleryImageRefs() {
-  const { rows } = await query("SELECT ref FROM media_assets WHERE kind = 'image'");
+/** Image gallery identities without materializing metadata or file sizes. `visibleOnly` leaves hidden images out. */
+export async function listGalleryImageRefs({ visibleOnly = false } = {}) {
+  const { rows } = await query(`SELECT ref FROM media_assets WHERE kind = 'image'${visibleOnly ? ' AND NOT is_hidden' : ''}`);
   return rows.map(row => row.ref);
 }
 

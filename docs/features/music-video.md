@@ -116,6 +116,23 @@ An agent can upload a clip or still made in another app and file it under a shot
 in one call; its skill has the command. Media History shows what the file was
 made from.
 
+### Clean up unused takes
+
+**Clean up unused** in Assets opens Media History's **Unused** filter for this video. Film has the same link in its
+**Project** menu, and the filter's project list also holds storyboards and catalog items. It lists two kinds of files:
+
+- **Other takes**: takes of a shot, panel or sheet that now uses another one, and files marked bad. Each card links to
+  that place and shows the picture used there now.
+- **In no project**: files that no record names, and that you did not put in a collection of your own.
+
+Takes of a shot with nothing chosen, ★ ingredients, sheets rated good, finished videos and files a queued render reads
+are never listed. **Select all** also leaves out favorites and files rated good. A file is checked again right before it
+is deleted. Files go to the Trash, so empty it to free the space. A file that another of your machines owns is kept, so
+clean up there. Nothing is deleted while a saved version of a film is still syncing.
+
+Cleanup goes by the records on this machine. If you use a file on another machine, let that machine sync before you clean
+up here.
+
 ### Repair baseline
 
 When a take is right except for one fault, pin it in **Compare takes**. Later

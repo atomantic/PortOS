@@ -235,6 +235,15 @@ export async function selectPanelTake(id, panelId, takeId) {
   return board;
 }
 
+/** Drop every take whose image is in `files`, except the take a panel shows. */
+export async function removeUnusedPanelTakes(id, files) {
+  await mutateStoryboard(id, (draft) => {
+    for (const panel of draft.beats.flatMap((beat) => beat.panels)) {
+      panel.takes = panel.takes.filter((t) => t.id === panel.selectedTakeId || !files.has(t.image));
+    }
+  });
+}
+
 export async function removePanelTake(id, panelId, takeId) {
   const { board } = await mutateStoryboard(id, (draft) => {
     const { panel } = findPanel(draft, panelId);

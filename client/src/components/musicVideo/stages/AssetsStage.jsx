@@ -1,6 +1,6 @@
 import TakeMediaImage from '../TakeMediaImage.jsx';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
-import { useSearchParams } from '../../../lib/router/index.js';
+import { Link, useSearchParams } from '../../../lib/router/index.js';
 import { Activity, Ban, Bookmark, Check, Film, FolderInput, Image as ImageIcon, Library, Pencil, Search, Star, Trash2, Undo2 } from '../../icons';
 import { findCapturedMakingOfItem } from '../MakingOfCaptureContext.js';
 import { useSocketResource } from '../../../hooks/useSocketResource.js';
@@ -14,6 +14,7 @@ import { shotNumbers as numberShots } from '../shot/ShotStepper.jsx';
 import { addMusicVideoLibraryMedia, deleteMusicVideoPoolAssets, getMusicVideoMediaPool, importMusicVideoPool, listMusicVideoProjectPicker, markMusicVideoPoolAssets, searchMusicVideoLibrary, searchMusicVideoMediaPool, selectMusicVideoSceneTake } from '../../../services/apiMusicVideo.js';
 import { takeImageUrl, takeThumbUrl, takeClipUrl } from '../../../lib/musicVideoTakes.js';
 import { formatCount } from '../../../lib/formatters.js';
+import { unusedMediaPath } from '../../../lib/unusedMediaPath.js';
 import useMounted from '../../../hooks/useMounted.js';
 import { ownWrite } from '../../../services/socketWriteOrigin.js';
 
@@ -348,6 +349,9 @@ export default function AssetsStage({ board }) {
             <button type="button" onClick={() => { setImported(null); setLibrarySearch(true); }} className={ACTION}>
               <Library size={14} aria-hidden="true" />Add from the media library
             </button>
+            <Link to={unusedMediaPath('music-video', projectId)} title="Every take this video does not use, to look through and delete" className={ACTION}>
+              <Trash2 size={14} aria-hidden="true" />Clean up unused
+            </Link>
           </div>
         )}
         {imported && <p role="status" className="text-xs text-port-success">{imported}</p>}
