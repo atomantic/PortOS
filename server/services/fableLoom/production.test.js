@@ -42,7 +42,8 @@ const queueMocks = vi.hoisted(() => {
       for (const handler of listeners.get(event) || []) handler(payload);
     },
   };
-  return { enqueueJob: vi.fn(), cancelJob: vi.fn(), listQueueJobs: () => [], mediaJobEvents };
+  return { enqueueJob: vi.fn(), cancelJob: vi.fn(), listQueueJobs: () => [], mediaJobEvents,
+    listJobs: vi.fn(() => []), checkRemoteRequestAgain: vi.fn(), canCheckAgain: (job) => job.status === 'failed' && Boolean(job.remoteRequest) };
 });
 const settingsMocks = vi.hoisted(() => ({ getSettings: vi.fn() }));
 const mediaModelMocks = vi.hoisted(() => ({
@@ -208,6 +209,7 @@ describe('fableLoom production service', () => {
     });
     imageSidecarMocks.readImageSidecar.mockReset();
     imageSidecarMocks.readImageSidecar.mockResolvedValue({ metadata: {} });
+    queueMocks.listJobs.mockReturnValue([]);
     let nextJobId = 1;
     queueMocks.enqueueJob.mockImplementation(() => ({ jobId: `job-${nextJobId++}`, position: 1, status: 'queued' }));
     queueMocks.cancelJob.mockResolvedValue({ ok: true, status: 'canceled' });
@@ -1005,6 +1007,47 @@ describe('fableLoom production service', () => {
     expect(run.error).toBe(message);
     expect(run.assets.find(({ nodeId }) => nodeId === 'node-2')).toMatchObject({ status: 'failed', error: message });
     expect(queueMocks.enqueueJob).toHaveBeenCalledTimes(1);
+  });
+
+  describe('a clip that its provider accepted and that never arrived', () => {
+    const clipBatch = { videoMode: 'runway', assetTypes: ['video_entry'], nodeIds: ['node-1'] };
+    const queuedClips = () => queueMocks.enqueueJob.mock.calls.filter(([job]) => job.kind === 'video');
+    let loom;
+    async function failClip({ accepted = true } = {}) {
+      loom = structuredClone(sampleLoom);
+      loom.episodes[0].nodes.forEach((node) => { node.image = 'example-frame.png'; });
+      records.getLoom.mockImplementation(async () => structuredClone(loom));
+      settingsMocks.getSettings.mockResolvedValue({ videoGen: { runway: { apiKey: 'example-key' } } });
+      const run = await startEpisodeProductionBatch('loom-1', 'ep-1', clipBatch);
+      await vi.waitFor(() => expect(queuedClips()).toHaveLength(1));
+      const job = { id: 'job-1', status: 'failed', ...queuedClips()[0][0], ...(accepted ? { remoteRequest: { request: {}, meta: {} } } : {}) };
+      queueMocks.listJobs.mockReturnValue([job]);
+      queueMocks.checkRemoteRequestAgain.mockImplementation(async (id) => ({ jobId: id, status: 'queued' }));
+      queueMocks.mediaJobEvents.emit('failed', { ...job, error: 'This render may be billed' });
+      await vi.waitFor(() => expect(run.status).toBe('failed'));
+      return run;
+    }
+
+    it.each(['Resume', 'a new batch'])('is checked again by %s without a new request', async (action) => {
+      const failed = await failClip();
+      const run = action === 'Resume' ? resumeEpisodeProductionBatch(failed.id) : await startEpisodeProductionBatch('loom-1', 'ep-1', clipBatch);
+      await vi.waitFor(() => expect(run.summary.queued).toBe(1));
+      expect(queueMocks.checkRemoteRequestAgain).toHaveBeenCalledExactlyOnceWith('job-1');
+      await finishBatch(run);
+      expect(queuedClips()).toHaveLength(1);
+    });
+
+    it.each(['the prompt changed', 'the start image changed', 'the job has no open request'])('is rendered again when %s', async (reason) => {
+      const run = await failClip({ accepted: reason !== 'the job has no open request' });
+      if (reason === 'the prompt changed') loom.episodes[0].nodes[0].videoPrompt = 'A calmer clip';
+      if (reason === 'the start image changed') {
+        await writeFile(join(imagesDir, 'other-frame.png'), 'synthetic image fixture');
+        loom.episodes[0].nodes[0].image = 'other-frame.png';
+      }
+      resumeEpisodeProductionBatch(run.id);
+      await vi.waitFor(() => expect(queuedClips()).toHaveLength(2));
+      expect(queueMocks.checkRemoteRequestAgain).not.toHaveBeenCalled();
+    });
   });
 
   it('advances to the next dependency stage only after queue jobs complete', async () => {

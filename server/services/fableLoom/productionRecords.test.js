@@ -10,6 +10,7 @@ const queue = vi.hoisted(() => {
   return {
     jobs: [],
     listQueueJobs: () => queue.jobs,
+    listJobs: () => [],
     enqueueJob: vi.fn(),
     cancelJob: vi.fn(),
     mediaJobEvents: {

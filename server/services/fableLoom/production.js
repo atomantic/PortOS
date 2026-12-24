@@ -14,9 +14,10 @@ import { basename } from 'node:path';
 import { ServerError } from '../../lib/errorHandler.js';
 import { IMAGE_GEN_MODE } from '../imageGen/modes.js';
 import { VIDEO_GEN_MODE } from '../videoGen/modes.js';
-import { cancelJob, enqueueJob, mediaJobEvents } from '../mediaJobQueue/index.js';
+import { cancelJob, checkRemoteRequestAgain, enqueueJob, mediaJobEvents } from '../mediaJobQueue/index.js';
 import { nowIso } from '../../lib/primitives/nowIso.js';
 import {
+  collectableClipJobId,
   effectiveParameters,
   finishedRendersSaved,
   liveProductionJobs,
@@ -246,6 +247,17 @@ async function advanceRun(runId) {
       continue;
     }
     if (run.cancelRequested || run.status !== 'in_progress') break;
+    const paidJobId = job.kind === 'video' && collectableClipJobId(run, asset.id, job.params);
+    if (paidJobId) {
+      // The batch listens first: the check can end before the queue answers.
+      _jobToAsset.set(paidJobId, { runId, assetId: asset.id });
+      if (await checkRemoteRequestAgain(paidJobId)) {
+        asset.jobId = paidJobId;
+        asset.status = 'queued';
+        continue;
+      }
+      _jobToAsset.delete(paidJobId);
+    }
     const visualConditioning = enrichConditioning(job.params.visualConditioning, job, asset);
     if (visualConditioning) job.params.visualConditioning = visualConditioning;
     const enqueued = await enqueueJob({
