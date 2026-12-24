@@ -29,6 +29,13 @@ const renderTab = (project, onProjectUpdate = () => {}) =>
 beforeEach(() => { vi.clearAllMocks(); });
 
 describe('OverviewTab render configuration', () => {
+  it('opens the finished video in Media History', () => {
+    renderTab({ ...baseProject, finalVideoId: 'final-1' });
+    for (const name of ['final-1', 'Open in Media History']) {
+      expect(screen.getByRole('link', { name })).toHaveAttribute('href', '/media/history?preview=video%3Afinal-1');
+    }
+  });
+
   it('shows a requested Grok backend instead of the unrelated local fallback model', () => {
     renderTab({ ...baseProject, modelId: 'local-fallback', renderBackend: { video: { mode: 'grok' } } });
     expect(screen.getByText('Requested video backend')).toBeVisible();

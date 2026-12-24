@@ -233,7 +233,7 @@ function CreativeDirectorProject({ id, basePath }) {
       case 'start': case 'resume': return handleAction(status.next.id);
       case 'edit-draft': return setEditingDraft(true);
       case 'goto': return goTo(status.next.tab);
-      case 'open-final': return navigate(`/media/history?selected=${encodeURIComponent(project.finalVideoId)}`);
+      case 'open-final': return navigate(`/media/history?preview=${encodeURIComponent(`video:${project.finalVideoId}`)}`);
       default: return undefined;
     }
   };

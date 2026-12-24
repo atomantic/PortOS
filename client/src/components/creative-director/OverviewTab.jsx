@@ -165,7 +165,7 @@ export default function OverviewTab({ project, onProjectUpdate, onAsyncWorkQueue
 
   const collectionLink = `/media/collections/${project.collectionId}`;
   const final = project.finalVideoId
-    ? <Link to={`/media/history?selected=${project.finalVideoId}`} className="text-port-accent">{project.finalVideoId}</Link>
+    ? <Link to={`/media/history?preview=${encodeURIComponent(`video:${project.finalVideoId}`)}`} className="text-port-accent">{project.finalVideoId}</Link>
     : <span className="text-port-text-muted">not yet rendered</span>;
 
   // Inline render of the produced media (#2702). The final cut is the only thing
@@ -217,7 +217,7 @@ export default function OverviewTab({ project, onProjectUpdate, onAsyncWorkQueue
           </div>
           {project.finalVideoId && <VideoGifExport key={project.finalVideoId} videoId={project.finalVideoId} />}
           {project.finalVideoId && (
-            <Link to={`/media/history?selected=${project.finalVideoId}`} className="text-port-accent text-xs">
+            <Link to={`/media/history?preview=${encodeURIComponent(`video:${project.finalVideoId}`)}`} className="text-port-accent text-xs">
               Open in Media History
             </Link>
           )}
