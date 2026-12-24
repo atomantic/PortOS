@@ -4,11 +4,21 @@
  */
 import { describe, it, expect, vi } from 'vitest';
 // The scaffold registers the mocks, so it loads before any mocked module.
-import { PROJECT_WITH_CLIP, PROJECT_ANALYZED, MV_ROUTES, LocationProbe, NavTo, editResult, installMusicVideoPageHooks } from '../../../test/musicVideoPageMocks.jsx';
-import { render, screen, fireEvent, within, act, waitFor } from '@testing-library/react';
-import { MemoryRouter } from '../../../lib/router/index.js';
+import {
+  LocationProbe, NavTo, editResult, installMusicVideoPageHooks, closeShotButton, draftExcerptPreview, finalRenderPreview, locationReadout, modalDialog, nextShotButton,
+  previewPanel, previewSourceField, projectSelect, renderMV, PROJECT_WITH_CLIP, PROJECT_ANALYZED, inertAround, exportProjectBundleItem, projectActionsButton,
+  projectActionsMenu, projectSettingsItem,
+} from '../../../test/musicVideoPageMocks.jsx';
+import { screen, fireEvent, within, act, waitFor } from '@testing-library/react';
 import { getMusicVideoProject, listMusicVideoProjects, renderMusicVideoExcerpt, splitMusicVideoAudioLayer, undoMusicVideoBoardEdit, updateMusicVideoProject, updateMusicVideoScene, uploadMusicVideoAudioLayer } from '../../../services/apiMusicVideo.js';
 import { filmLookPreset } from '../../../lib/filmLook.js';
+import { locator } from '../../../test/locator.js';
+
+const effectsRegion = locator('Role', 'region', { name: 'Effects' });
+const timelineRegion = locator('Role', 'region', { name: 'Timeline' });
+const loopRangeButton = locator('Role', 'button', { name: 'Loop Range' }, timelineRegion);
+const recordButton = locator('Role', 'button', { name: 'Record' }, timelineRegion);
+const undoSplitAudioLayerButton = locator('Role', 'button', { name: 'Undo split audio layer' }, timelineRegion);
 
 // The effects library's canvas thumbnails need a real 2D context.
 vi.mock('../../../../../server/lib/musicVideo/musicVideoGlitchCanvas.js', () => ({ createMusicVideoGlitchPainter: () => () => {} }));
@@ -23,14 +33,9 @@ const PROJECT = {
     { sceneId: 's1', order: 0, startSec: 0, endSec: 4, prompt: 'Close on the skates', referenceImageId: 'frame-a.png', videoHistoryId: 'test-clip' },
   ],
 };
-const renderAt = (path) => render(
-  <MemoryRouter initialEntries={[path]}>
-    <LocationProbe />
-    <NavTo to="/music-video/mv-1/editor?play=excerpt:fixture" />
-    <NavTo to="/music-video/mv-2/editor" />
-    {MV_ROUTES}
-  </MemoryRouter>,
-);
+const renderAt = (path) => renderMV(path, <><LocationProbe /><NavTo to="/music-video/mv-1/editor?play=excerpt:fixture" /><NavTo to="/music-video/mv-2/editor" /></>);
+
+const songClock = (container) => container.querySelector('[data-song-clock]');
 
 describe('MusicVideo editor page', () => {
   // Uniquely catches the editor losing its own route for the open shot: a tapped clip must open the
@@ -40,55 +45,55 @@ describe('MusicVideo editor page', () => {
     renderAt('/music-video/mv-1/editor');
     const heading = await screen.findByRole('heading', { level: 2, name: PROJECT.name });
     const header = within(heading.closest('header'));
-    expect(header.getByRole('combobox', { name: 'Project' })).toHaveValue(PROJECT.id);
-    fireEvent.click(header.getByRole('button', { name: 'Project actions' }));
-    const menu = within(screen.getByRole('menu', { name: 'Project actions' }));
-    expect(menu.getByRole('menuitem', { name: 'Export project bundle (preview)' })).toBeEnabled();
-    expect(menu.getByRole('menuitem', { name: 'Project settings' })).toBeInTheDocument();
+    expect(projectSelect.get(header)).toHaveValue(PROJECT.id);
+    projectActionsButton.click(header);
+    const menu = projectActionsMenu.get();
+    expect(exportProjectBundleItem.get(within(menu))).toBeEnabled();
+    expect(projectSettingsItem.get(within(menu))).toBeInTheDocument();
     fireEvent.keyDown(window, { key: 'Escape' });
     expect(await header.findByRole('button', { name: 'Editor layout' })).toBeInTheDocument();
-    const timeline = await screen.findByRole('region', { name: 'Timeline' });
+    const timeline = await timelineRegion.find();
     const clips = within(within(timeline).getByRole('group', { name: 'Shots' })).getAllByRole('button');
     expect(clips.map((clip) => clip.getAttribute('data-scene-id'))).toEqual(['s1', 's2']);
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(modalDialog.query()).not.toBeInTheDocument();
 
     await act(async () => { fireEvent.click(clips[1]); });
-    expect(screen.getByTestId('loc')).toHaveTextContent('/music-video/mv-1/editor/scene/s2');
+    expect(locationReadout.get()).toHaveTextContent('/music-video/mv-1/editor/scene/s2');
     // The shot opens in the slide-in drawer over the editor; the timeline keeps the page.
     const shot = screen.getByRole('dialog', { name: 'Shot 2' });
-    await waitFor(() => expect(within(shot).getByRole('button', { name: 'Close shot' })).toBeInTheDocument());
-    expect(timeline.closest('[inert]')).toHaveAttribute('aria-hidden', 'true');
+    await waitFor(() => expect(closeShotButton.get(within(shot))).toBeInTheDocument());
+    expect(inertAround(timeline)).toHaveAttribute('aria-hidden', 'true');
     expect(clips[1]).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getByText('Editor', { selector: 'h3' })).toBeInTheDocument();
 
-    await act(async () => { fireEvent.click(within(shot).getByRole('button', { name: 'Close shot' })); });
-    expect(screen.getByTestId('loc')).toHaveTextContent(/\/music-video\/mv-1\/editor$/);
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-    expect(screen.getByRole('region', { name: 'Timeline' })).toBeInTheDocument();
+    await act(async () => { closeShotButton.click(within(shot)); });
+    expect(locationReadout.get()).toHaveTextContent(/\/music-video\/mv-1\/editor$/);
+    expect(modalDialog.query()).not.toBeInTheDocument();
+    expect(timelineRegion.get()).toBeInTheDocument();
   });
 
   it('moves the playhead on timeline next/previous shot buttons without opening the shot drawer', async () => {
     listMusicVideoProjects.mockResolvedValue([PROJECT]);
     renderAt('/music-video/mv-1/editor');
-    const timeline = await screen.findByRole('region', { name: 'Timeline' });
+    const timeline = await timelineRegion.find();
     const next = within(timeline).getByRole('button', { name: 'Next shot on timeline' });
     const previous = within(timeline).getByRole('button', { name: 'Previous shot on timeline' });
     await waitFor(() => expect(next).toBeEnabled());
 
     await act(async () => { fireEvent.click(next); });
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-    expect(screen.getByTestId('loc')).toHaveTextContent(/\/music-video\/mv-1\/editor$/);
+    expect(modalDialog.query()).not.toBeInTheDocument();
+    expect(locationReadout.get()).toHaveTextContent(/\/music-video\/mv-1\/editor$/);
     await waitFor(() => expect(previous).toBeEnabled());
 
     await act(async () => { fireEvent.click(previous); });
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-    expect(screen.getByTestId('loc')).toHaveTextContent(/\/music-video\/mv-1\/editor$/);
+    expect(modalDialog.query()).not.toBeInTheDocument();
+    expect(locationReadout.get()).toHaveTextContent(/\/music-video\/mv-1\/editor$/);
   });
 
   it('opens the docked Shot inspector tab and launches the Shot Studio drawer from it', async () => {
     listMusicVideoProjects.mockResolvedValue([PROJECT]);
     renderAt('/music-video/mv-1/editor');
-    await screen.findByRole('region', { name: 'Timeline' });
+    await timelineRegion.find();
 
     await act(async () => { fireEvent.click(screen.getByRole('tab', { name: 'Shot' })); });
     const openStudio = await screen.findByRole('button', { name: 'Open Shot Studio' });
@@ -115,25 +120,25 @@ describe('MusicVideo editor page', () => {
         ...PROJECT, excerpts: [{ id: 'fixture', startSec: 2, endSec: 9, status: 'complete', filename: 'fixture.mp4' }],
       }]);
       renderAt('/music-video/mv-1/editor?play=excerpt:fixture');
-      const video = await screen.findByLabelText('Draft excerpt preview');
-      const preview = screen.getByRole('complementary', { name: 'Preview' });
-      const timeline = screen.getByRole('region', { name: 'Timeline' });
+      const video = await draftExcerptPreview.find();
+      const preview = previewPanel.get();
+      const timeline = timelineRegion.get();
       const stage = [...observers.keys()].find((element) => element.parentElement?.role === 'tabpanel' &&
         element.contains(preview) && element.contains(timeline));
       expect(stage).toBeDefined();
       const resizeStage = (width) => act(() => observers.get(stage)([{ target: stage, contentRect: { width } }]));
 
       resizeStage(899);
-      expect(screen.queryByRole('region', { name: 'Effects' })).not.toBeInTheDocument();
+      expect(effectsRegion.query()).not.toBeInTheDocument();
       resizeStage(900);
-      const effects = screen.getByRole('region', { name: 'Effects' });
+      const effects = effectsRegion.get();
       expect(effects).not.toHaveClass('w-[24rem]');
       expect(preview.parentElement).not.toHaveClass('min-w-[20rem]');
-      expect(screen.getByLabelText('Draft excerpt preview')).toBe(video);
+      expect(draftExcerptPreview.get()).toBe(video);
 
       resizeStage(320);
       expect(effects).not.toBeInTheDocument();
-      expect(screen.getByLabelText('Draft excerpt preview')).toBe(video);
+      expect(draftExcerptPreview.get()).toBe(video);
     } finally {
       vi.unstubAllGlobals();
     }
@@ -148,8 +153,8 @@ describe('MusicVideo editor page', () => {
     listMusicVideoProjects.mockResolvedValue([fixture]);
     renderAt('/music-video/mv-1/editor');
     await screen.findByRole('option', { name: 'Final render' });
-    fireEvent.change(screen.getByLabelText('Preview source'), { target: { value: 'final' } });
-    const video = await screen.findByLabelText('Final render preview');
+    fireEvent.change(previewSourceField.get(), { target: { value: 'final' } });
+    const video = await finalRenderPreview.find();
     Object.defineProperties(video, {
       readyState: { value: 4, configurable: true },
       duration: { value: 15, configurable: true },
@@ -157,7 +162,7 @@ describe('MusicVideo editor page', () => {
     fireEvent.loadedMetadata(video);
     const playhead = screen.getByLabelText('Playhead time');
     const group = screen.getByRole('group', { name: 'In/out range' });
-    const next = screen.getByRole('button', { name: 'Next shot' });
+    const next = nextShotButton.get();
     fireEvent.click(next); // Skip the cold open to the song's first shot.
     fireEvent.click(next);
     expect(video.currentTime).toBeCloseTo(lead + 4, 5);
@@ -166,7 +171,7 @@ describe('MusicVideo editor page', () => {
     video.currentTime = lead + 5;
     await waitFor(() => expect(playhead).toHaveTextContent('0:05.00'));
     fireEvent.click(within(group).getByRole('button', { name: 'Set Out' }));
-    const loop = within(group).getByRole('button', { name: 'Loop Range' });
+    const loop = loopRangeButton.get(within(group));
     await waitFor(() => expect(loop).toBeEnabled());
     fireEvent.click(loop);
     Object.defineProperty(video, 'paused', { value: false, configurable: true });
@@ -182,14 +187,14 @@ describe('MusicVideo editor page', () => {
     };
     listMusicVideoProjects.mockResolvedValue([fixture, { ...PROJECT, id: 'mv-2', name: 'Second project' }]);
     renderAt('/music-video/mv-1/editor?play=excerpt:fixture');
-    const video = await screen.findByLabelText('Draft excerpt preview');
+    const video = await draftExcerptPreview.find();
     const playhead = screen.getByLabelText('Playhead time');
     await waitFor(() => expect(playhead).toHaveTextContent('0:02.00'));
     const setIn = screen.getByRole('button', { name: 'Set In' });
     const setOut = screen.getByRole('button', { name: 'Set Out' });
     const clear = screen.getByRole('button', { name: 'Clear Range' });
     const renderDraft = screen.getByRole('button', { name: 'Render Draft' });
-    const loop = screen.getByRole('button', { name: 'Loop Range' });
+    const loop = loopRangeButton.get();
     expect(renderDraft).toBeDisabled();
     fireEvent.click(setIn);
     fireEvent.click(setOut);
@@ -220,10 +225,10 @@ describe('MusicVideo editor page', () => {
     expect(await screen.findByRole('button', { name: 'Render excerpt' })).toBeDisabled();
     fireEvent.click(screen.getByRole('button', { name: 'go-/music-video/mv-1/editor?play=excerpt:fixture' }));
     expect(await screen.findByText('In 0:02.000 · Out 0:07.125 · 5.125s')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Loop Range' })).toHaveAttribute('aria-pressed', 'true');
+    expect(loopRangeButton.get()).toHaveAttribute('aria-pressed', 'true');
     fireEvent.click(screen.getByRole('button', { name: 'go-/music-video/mv-2/editor' }));
     await screen.findByRole('heading', { level: 2, name: 'Second project' });
-    expect(screen.getByRole('button', { name: 'Loop Range' })).toHaveAttribute('aria-pressed', 'false');
+    expect(loopRangeButton.get()).toHaveAttribute('aria-pressed', 'false');
     expect(screen.getByRole('button', { name: 'Clear Range' })).toBeDisabled();
     expect(screen.queryByRole('slider', { name: 'In point' })).not.toBeInTheDocument();
     expect(renderMusicVideoExcerpt).toHaveBeenCalledTimes(1);
@@ -255,15 +260,15 @@ describe('MusicVideo editor page', () => {
         excerpts: [{ id: 'fixture', startSec: 0, endSec: 12, status: 'complete', filename: 'fixture.mp4' }],
       }]);
       renderAt('/music-video/mv-1/editor?play=excerpt:fixture');
-      const video = await screen.findByLabelText('Draft excerpt preview');
+      const video = await draftExcerptPreview.find();
       Object.defineProperties(video, {
         readyState: { value: 4, configurable: true },
         videoWidth: { value: 1280, configurable: true },
         videoHeight: { value: 720, configurable: true },
       });
 
-      const preview = screen.getByRole('complementary', { name: 'Preview' });
-      const timeline = screen.getByRole('region', { name: 'Timeline' });
+      const preview = previewPanel.get();
+      const timeline = timelineRegion.get();
       const stage = [...observers.keys()].find((element) => element.parentElement?.role === 'tabpanel'
         && element.contains(preview) && element.contains(timeline));
       expect(stage).toBeDefined();
@@ -298,7 +303,7 @@ describe('MusicVideo editor page', () => {
       const inShotLane = within(timeline).getByRole('button', { name: /In-shot effects of Shot 1/ });
       fireEvent.click(inShotLane);
       expect(screen.getByRole('tab', { name: 'Effects' })).toHaveAttribute('aria-selected', 'true');
-      expect(screen.getByRole('region', { name: 'Effects' })).toBeVisible();
+      expect(effectsRegion.get()).toBeVisible();
     } finally {
       toDataURL.mockRestore();
       vi.unstubAllGlobals();
@@ -314,7 +319,7 @@ describe('MusicVideo editor page', () => {
       listMusicVideoProjects.mockResolvedValue([{ ...PROJECT, audioLayers: [{ ...VOICE, muted: true }] }]);
       const { container } = renderAt('/music-video/mv-1/editor?play=animatic');
       const solo = await screen.findByRole('button', { name: 'Solo sky line' });
-      const song = container.querySelector('[data-song-clock]');
+      const song = songClock(container);
       fireEvent.click(solo);
       expect(song.muted).toBe(true);
       expect(solo).toHaveAttribute('aria-pressed', 'true');
@@ -342,9 +347,9 @@ describe('MusicVideo editor page', () => {
     it('cancels a pending microphone request and stops the stream even if permission arrives late', async () => {
       listMusicVideoProjects.mockResolvedValue([PROJECT]);
       const { container } = renderAt('/music-video/mv-1/editor?play=animatic');
-      const timeline = within(await screen.findByRole('region', { name: 'Timeline' }));
-      const record = timeline.getByRole('button', { name: 'Record' });
-      const song = container.querySelector('[data-song-clock]');
+      const timeline = within(await timelineRegion.find());
+      const record = recordButton.get(timeline);
+      const song = songClock(container);
       const mic = Promise.withResolvers();
       const stop = vi.fn();
       const recorder = vi.fn();
@@ -356,9 +361,9 @@ describe('MusicVideo editor page', () => {
         expect(song.muted).toBe(true);
         const cancel = timeline.getByRole('button', { name: 'Cancel recording on timeline' });
         expect(cancel).toBe(record);
-        expect(cancel.closest('[inert]')).toBeNull();
+        expect(inertAround(cancel)).toBeNull();
         fireEvent.click(cancel);
-        expect(timeline.getByRole('button', { name: 'Record' })).toBe(record);
+        expect(recordButton.get(timeline)).toBe(record);
         expect(song.muted).toBe(false);
         await act(async () => mic.resolve({ getTracks: () => [{ stop }] }));
         expect(stop).toHaveBeenCalledTimes(1);
@@ -372,9 +377,9 @@ describe('MusicVideo editor page', () => {
     it('records only while the preview runs silently, releases the mic and keeps the take through a failed save', async () => {
       listMusicVideoProjects.mockResolvedValue([PROJECT]);
       const { container } = renderAt('/music-video/mv-1/editor?play=animatic');
-      const timeline = within(await screen.findByRole('region', { name: 'Timeline' }));
-      const record = timeline.getByRole('button', { name: 'Record' });
-      const song = container.querySelector('[data-song-clock]');
+      const timeline = within(await timelineRegion.find());
+      const record = recordButton.get(timeline);
+      const song = songClock(container);
       let paused = true;
       Object.defineProperties(song, {
         readyState: { value: 4 }, paused: { get: () => paused },
@@ -402,9 +407,9 @@ describe('MusicVideo editor page', () => {
         fireEvent.click(record);
         const stopRecording = await timeline.findByRole('button', { name: 'Stop recording on timeline' });
         expect(stopRecording).toBe(record);
-        expect(stopRecording.closest('[inert]')).toBeNull();
-        expect(container.querySelector('[data-song-clock]').closest('[inert]')).not.toBeNull();
-        expect(timeline.getByRole('slider', { name: 'Seek' }).closest('[inert]')).not.toBeNull();
+        expect(inertAround(stopRecording)).toBeNull();
+        expect(inertAround(songClock(container))).not.toBeNull();
+        expect(inertAround(timeline.getByRole('slider', { name: 'Seek' }))).not.toBeNull();
         expect(screen.getByRole('button', { name: 'Stop recording' })).toBeEnabled();
         const announced = await screen.findByText('Recording', { selector: '[role="status"]' });
         song.currentTime = 4.325;
@@ -439,10 +444,10 @@ describe('MusicVideo editor page', () => {
       listMusicVideoProjects.mockResolvedValue([withUndo]);
       undoMusicVideoBoardEdit.mockResolvedValue({ undone: 'split audio layer', edit: editResult(withUndo.scenes, [], { project: { boardUndo: null, audioLayers: [VOICE] } }) });
       renderAt('/music-video/mv-1/editor');
-      const timeline = await screen.findByRole('region', { name: 'Timeline' });
-      await act(async () => { fireEvent.click(within(timeline).getByRole('button', { name: 'Undo split audio layer' })); });
+      const timeline = await timelineRegion.find();
+      await act(async () => { undoSplitAudioLayerButton.click(within(timeline)); });
       expect(undoMusicVideoBoardEdit).toHaveBeenCalledTimes(1);
-      await waitFor(() => expect(within(screen.getByRole('region', { name: 'Timeline' })).queryByRole('button', { name: /^Undo/ })).toBeNull());
+      await waitFor(() => expect(within(timelineRegion.get()).queryByRole('button', { name: /^Undo/ })).toBeNull());
     });
 
     // Uniquely catches the button staying stuck on a step the server dropped as refused.
@@ -452,16 +457,16 @@ describe('MusicVideo editor page', () => {
         code: 'BOARD_CHANGED_SINCE_EDIT', context: { boardUndo: { count: 1, label: 'delete shot' } },
       }));
       renderAt('/music-video/mv-1/editor');
-      const timeline = await screen.findByRole('region', { name: 'Timeline' });
-      await act(async () => { fireEvent.click(within(timeline).getByRole('button', { name: 'Undo split audio layer' })); });
-      await waitFor(() => expect(within(screen.getByRole('region', { name: 'Timeline' })).getByRole('button', { name: 'Undo delete shot' })).toBeInTheDocument());
+      const timeline = await timelineRegion.find();
+      await act(async () => { undoSplitAudioLayerButton.click(within(timeline)); });
+      await waitFor(() => expect(within(timelineRegion.get()).getByRole('button', { name: 'Undo delete shot' })).toBeInTheDocument());
     });
 
     it('binds Cmd/Ctrl+Z to Board Undo, leaving typing targets alone', async () => {
       listMusicVideoProjects.mockResolvedValue([withUndo]);
       undoMusicVideoBoardEdit.mockResolvedValue({ undone: 'split audio layer', edit: editResult(withUndo.scenes, [], { project: { boardUndo: UNDO } }) });
       renderAt('/music-video/mv-1/editor');
-      await screen.findByRole('region', { name: 'Timeline' });
+      await timelineRegion.find();
       const field = document.createElement('input');
       document.body.appendChild(field);
       fireEvent.keyDown(field, { key: 'z', ctrlKey: true });
@@ -478,15 +483,15 @@ describe('MusicVideo editor page', () => {
       const right = { ...VOICE, id: 'layer-2', startSec: 5, inSec: 1, durationSec: 1 };
       splitMusicVideoAudioLayer.mockResolvedValue({ edit: editResult(PROJECT.scenes, [], { project: { audioLayers: [left, right], boardUndo: UNDO } }) });
       renderAt('/music-video/mv-1/editor');
-      const timeline = await screen.findByRole('region', { name: 'Timeline' });
+      const timeline = await timelineRegion.find();
       const block = within(timeline).getByRole('slider', { name: /^Audio layer sky line/ });
       fireEvent.pointerDown(block, { clientX: 90, pointerId: 1, button: 0 });
       fireEvent.pointerUp(block, { clientX: 90, pointerId: 1 });
       getMusicVideoProject.mockClear();
       await act(async () => { fireEvent.click(within(timeline).getByRole('button', { name: /Split at playhead/ })); });
       expect(splitMusicVideoAudioLayer).toHaveBeenCalledWith('mv-1', 'layer-1', expect.any(Number), expect.objectContaining({ silent: true }));
-      await waitFor(() => expect(within(screen.getByRole('region', { name: 'Timeline' })).getAllByRole('slider', { name: /^Audio layer sky line/ })).toHaveLength(2));
-      expect(within(screen.getByRole('region', { name: 'Timeline' })).getByRole('button', { name: 'Undo split audio layer' })).toBeInTheDocument();
+      await waitFor(() => expect(within(timelineRegion.get()).getAllByRole('slider', { name: /^Audio layer sky line/ })).toHaveLength(2));
+      expect(undoSplitAudioLayerButton.get(within(timelineRegion.get()))).toBeInTheDocument();
       expect(getMusicVideoProject).not.toHaveBeenCalled();
     });
   });
