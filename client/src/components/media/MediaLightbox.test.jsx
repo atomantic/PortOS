@@ -938,6 +938,31 @@ describe('MediaLightbox note save status', () => {
     expect(screen.queryByText('Saving…')).toBeNull();
     expect(screen.getByText('Saves automatically')).toBeInTheDocument();
   });
+
+  it('keeps a note whose save failed, also after closing the viewer, and saves it on Retry', async () => {
+    vi.useFakeTimers();
+    const save = vi.fn().mockResolvedValue({ ok: false });
+    const view = () => <MediaLightbox item={imageItem} onClose={() => {}} annotation={{ note: 'old' }} onAnnotationChange={save} />;
+    const first = render(view());
+    fireEvent.change(screen.getByLabelText('Note'), { target: { value: 'reshoot at dusk' } });
+    await act(async () => vi.advanceTimersByTimeAsync(3000));
+    expect(save).toHaveBeenCalledExactlyOnceWith({ note: 'reshoot at dusk' });
+    expect(screen.getByText('Not saved')).toBeInTheDocument();
+    expect(screen.getByLabelText('Note')).toHaveValue('reshoot at dusk');
+    first.unmount();
+
+    save.mockClear();
+    render(view());
+    expect(screen.getByLabelText('Note')).toHaveValue('reshoot at dusk');
+    await act(async () => vi.advanceTimersByTimeAsync(600));
+    save.mockResolvedValue({ ok: true });
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(screen.getByLabelText('Note')).toHaveFocus();
+    await act(async () => vi.advanceTimersByTimeAsync(600));
+    expect(save).toHaveBeenCalledTimes(2);
+    expect(screen.getByText('Saved')).toBeInTheDocument();
+    vi.useRealTimers();
+  });
 });
 
 describe('MediaLightbox delete and hide', () => {
