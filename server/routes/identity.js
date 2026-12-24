@@ -151,7 +151,7 @@ router.post('/goals/:id/milestones', asyncHandler(async (req, res) => {
   res.status(201).json(milestone);
 }));
 
-// PUT /api/digital-twin/identity/goals/:id/milestones/:milestoneId/complete — Complete milestone
+// PUT /api/digital-twin/identity/goals/:id/milestones/:milestoneId/complete — Switch a milestone between done and open
 router.put('/goals/:id/milestones/:milestoneId/complete', asyncHandler(async (req, res) => {
   const milestone = await identityService.completeMilestone(req.params.id, req.params.milestoneId);
   if (!milestone) {

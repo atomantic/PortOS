@@ -20,9 +20,9 @@ export default function GoalMilestones({
             <div key={ms.id} className="space-y-1">
               <div className="flex items-center gap-2 text-sm">
                 <button
-                  onClick={() => !ms.completedAt && handleCompleteMilestone(ms.id)}
-                  disabled={ms.completedAt || milestoneActions?.has(`milestone:${ms.id}`)}
-                  aria-label={ms.completedAt ? `${ms.title} — completed` : `Mark ${ms.title} complete`}
+                  onClick={() => handleCompleteMilestone(ms.id)}
+                  disabled={milestoneActions?.has(`milestone:${ms.id}`)}
+                  aria-label={ms.completedAt ? `Mark ${ms.title} incomplete` : `Mark ${ms.title} complete`}
                   className={`port-hit-target-24 pointer-coarse:min-h-11 pointer-coarse:min-w-11 w-4 h-4 rounded border flex items-center justify-center shrink-0 ${
                     ms.completedAt
                       ? 'bg-port-success/20 border-port-success text-port-success'

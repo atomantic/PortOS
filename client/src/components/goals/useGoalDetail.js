@@ -307,8 +307,8 @@ export function useGoalDetail({ goal: treeGoal, allGoals, onClose, onRefresh }) 
     onRefresh();
   };
 
-  const handleComplete = async () => {
-    await runGoalUpdate('complete-goal', () => updateGoal(goal.id, { status: 'completed' }));
+  const handleToggleComplete = async () => {
+    await runGoalUpdate('goal-status', () => updateGoal(goal.id, { status: goal.status === 'active' ? 'completed' : 'active' }));
   };
 
   const handleAddMilestone = async () => {
@@ -530,7 +530,7 @@ export function useGoalDetail({ goal: treeGoal, allGoals, onClose, onRefresh }) 
     handleGeneratePhases, handleAcceptPhases,
     handleDecompose, handleAcceptDecomposition, handleCompleteMilestoneTask,
     handleCheckIn, handleSchedule, handleRemoveSchedule, handleReschedule,
-    handleDelete, handleComplete,
+    handleDelete, handleToggleComplete,
     handleAddMilestone, handleCompleteMilestone,
     handleLinkActivity, handleAddProgress, resetProgressForm, handleDeleteProgress,
     handleUnlinkActivity, handleLinkCalendar, handleUnlinkCalendar,
