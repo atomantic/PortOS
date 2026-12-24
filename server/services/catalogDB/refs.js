@@ -17,7 +17,7 @@
 
 import { query, withTransaction } from '../../lib/db.js';
 import { resolveRefs } from '../catalog/catalogRefResolver.js';
-import { assertCatalogIdentityWritable, assertCatalogAssociationRemovable, assertCatalogRelationRemovable } from './identityAccess.js';
+import { assertCatalogIdentityWritable, assertCatalogIdentitiesWritable, assertCatalogAssociationRemovable, assertCatalogRelationRemovable } from './identityAccess.js';
 import { survivingIngredientPredicate } from './identitySql.js';
 import { announceAssetsChanged, announceRefsChanged, rowToRef, rowToSource, rowToIngredient, MEMBERS_CTE } from './shared.js';
 import { INGREDIENT_LIGHT_COLS } from './ingredients.js';
@@ -42,6 +42,27 @@ export async function linkIngredientToSource(ingredientId, scrapId, span = null,
      VALUES (catalog_resolve_ingredient_id($1), $2, $3::jsonb)
      ON CONFLICT (ingredient_id, scrap_id) ${preserveExisting ? 'DO NOTHING' : 'DO UPDATE SET span = EXCLUDED.span'}`,
     [ingredientId, scrapId, span ? toPgJson(span) : null],
+  );
+}
+
+export async function linkIngredientsToSourcesBatch(links = [], { client, preserveExisting = false, skipWritableCheck = false } = {}) {
+  if (!links.length) return;
+  if (!skipWritableCheck) {
+    await assertCatalogIdentitiesWritable([...new Set(links.map((link) => link.ingredientId))], { client });
+  }
+  const exec = client ? client.query.bind(client) : query;
+  await exec(
+    `INSERT INTO catalog_ingredient_sources (ingredient_id, scrap_id, span)
+     SELECT DISTINCT ON (catalog_resolve_ingredient_id(t.ingredient_id), t.scrap_id)
+            catalog_resolve_ingredient_id(t.ingredient_id), t.scrap_id, t.span
+       FROM unnest($1::text[], $2::text[], $3::jsonb[]) WITH ORDINALITY AS t(ingredient_id, scrap_id, span, ord)
+      ORDER BY catalog_resolve_ingredient_id(t.ingredient_id), t.scrap_id, t.ord DESC
+     ON CONFLICT (ingredient_id, scrap_id) ${preserveExisting ? 'DO NOTHING' : 'DO UPDATE SET span = EXCLUDED.span'}`,
+    [
+      links.map((link) => link.ingredientId),
+      links.map((link) => link.scrapId),
+      links.map((link) => (link.span ? toPgJson(link.span) : null)),
+    ],
   );
 }
 
@@ -113,6 +134,40 @@ export async function linkIngredientToRef(ingredientId, refKind, refId, role, { 
   // universe collection (catalogUniverseFiling.js).
   announceAssetsChanged(ingredientId, client);
   announceRefsChanged(refKind, refId, client);
+}
+
+export async function linkIngredientsToRefsBatch(links = [], { client, skipWritableCheck = false } = {}) {
+  if (!links.length) return;
+  if (!skipWritableCheck) {
+    await assertCatalogIdentitiesWritable([...new Set(links.map((link) => link.ingredientId))], { client });
+  }
+  const exec = client ? client.query.bind(client) : query;
+  await exec(
+    `INSERT INTO catalog_ingredient_refs (ingredient_id, ref_kind, ref_id, role)
+     SELECT DISTINCT catalog_resolve_ingredient_id(ingredient_id), ref_kind, ref_id, role
+       FROM unnest($1::text[], $2::text[], $3::text[], $4::text[]) AS links(ingredient_id, ref_kind, ref_id, role)
+     ON CONFLICT (ingredient_id, ref_kind, ref_id, role) DO UPDATE
+       SET deleted = false, deleted_at = NULL`,
+    [
+      links.map((link) => link.ingredientId),
+      links.map((link) => link.refKind),
+      links.map((link) => link.refId),
+      links.map((link) => link.role),
+    ],
+  );
+  const seenIngredients = new Set();
+  const seenTargets = new Set();
+  for (const { ingredientId, refKind, refId } of links) {
+    if (!seenIngredients.has(ingredientId)) {
+      seenIngredients.add(ingredientId);
+      announceAssetsChanged(ingredientId, client);
+    }
+    const targetKey = `${refKind}\0${refId}`;
+    if (!seenTargets.has(targetKey)) {
+      seenTargets.add(targetKey);
+      announceRefsChanged(refKind, refId, client);
+    }
+  }
 }
 
 // Catalog ingredient `type` → series ref role (#1761). Anything outside this

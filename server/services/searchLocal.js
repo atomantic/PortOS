@@ -131,8 +131,8 @@ const SOURCES = [
   {
     id: 'rounds', label: 'Rounds', icon: 'ListMusic', type: 'round',
     load: async () => {
-      const { listRounds } = await import('./rounds.js');
-      return { records: await listRounds() };
+      const { listRoundSummaries } = await import('./rounds.js');
+      return { records: await listRoundSummaries() };
     },
     title: (r) => r.title,
     fields: (r) => [r.artist],

@@ -35,7 +35,7 @@ import { killWithEscalation } from '../../../lib/killWithEscalation.js';
 import { newLocalServerKey } from '../../../lib/localServerKeyToken.js';
 import { whisperRequestPathArgs } from '../../../lib/voice/whisperRequestPath.js';
 import {
-  inspectVoiceAsset,
+  inspectVoiceAssetAsync,
   isVoiceAssetUsable,
   pinnedVoiceModelSha256,
   whisperModelUrl,
@@ -109,16 +109,16 @@ export async function ensureAlignmentModel({
   modelDir = alignModelDir(),
   download,
   expectedSha256 = ALIGN_MODEL_SHA256,
-  inspect = inspectVoiceAsset,
+  inspect = inspectVoiceAssetAsync,
   writeReceipt = writeVoiceAssetReceipt,
   onDownloadProgress = null,
 } = {}) {
   const target = join(modelDir, ALIGN_MODEL_FILE);
-  if (isVoiceAssetUsable(inspect('whisper', target).state)) return target;
+  if (isVoiceAssetUsable((await inspect('whisper', target)).state)) return target;
   if (
     configuredModelPath
     && /large/i.test(basename(configuredModelPath))
-    && isVoiceAssetUsable(inspect('whisper', configuredModelPath).state)
+    && isVoiceAssetUsable((await inspect('whisper', configuredModelPath)).state)
   ) {
     return configuredModelPath;
   }

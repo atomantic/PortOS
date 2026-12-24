@@ -1,0 +1,17 @@
+name: Known-bad composite action fixture
+description: Unquoted expansion inside a bash run step triggers SC2086. CI proves run-shellcheck.js rejects it; not executed.
+
+inputs:
+  target:
+    description: Example input.
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Unquoted expansion
+      shell: bash
+      env:
+        TARGET: ${{ inputs.target }}
+      run: |
+        echo $TARGET

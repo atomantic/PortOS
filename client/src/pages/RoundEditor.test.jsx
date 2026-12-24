@@ -173,3 +173,131 @@ describe('RoundEditor unsaved-changes guard', () => {
     expect(await screen.findByText('analysis-workbench')).toBeTruthy();
   });
 });
+
+describe('RoundEditor lazy partner loading', () => {
+  const summary = (id, title) => ({
+    id, title, artist: '', key: 'D minor', tempo: 76, rhythmShapeId: '',
+    learned: false, builtIn: false, layerCount: 2,
+    createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z',
+  });
+
+  const fullWithPartner = (id, title, { lyrics = '', score = '', partnerRoundIds = [] } = {}) => ({
+    ...song(id, title),
+    key: 'D minor',
+    score,
+    sections: lyrics ? [{ id: `sec-${id}`, label: 'Verse', lyrics }] : [],
+    partnerRoundIds,
+  });
+
+  it('resolves partner chips from summaries without fetching full partner rounds when stack is closed', async () => {
+    api.getRound.mockReset().mockImplementation((id) => Promise.resolve({
+      round: fullWithPartner(id, 'Song A', { lyrics: 'Primary lyrics', partnerRoundIds: ['b'] }),
+    }));
+    api.listRounds.mockReset().mockResolvedValue({
+      rounds: [summary('a', 'Song A'), summary('b', 'Partner B')],
+    });
+
+    render(<MemoryRouter initialEntries={['/rounds/a']}><Harness /></MemoryRouter>);
+    expect(await screen.findByRole('link', { name: 'Partner B' })).toBeTruthy();
+    expect(api.getRound).toHaveBeenCalledTimes(1);
+    expect(api.getRound).toHaveBeenCalledWith('a', { silent: true });
+  });
+
+  it('lazily loads full partner details via getRound when ?stack=1 is opened and degrades gracefully on failure', async () => {
+    api.getRound.mockReset().mockImplementation((id) => {
+      if (id === 'a') {
+        return Promise.resolve({
+          round: fullWithPartner('a', 'Song A', { lyrics: 'Primary lyrics', partnerRoundIds: ['b', 'c'] }),
+        });
+      }
+      if (id === 'b') {
+        return Promise.resolve({
+          round: fullWithPartner('b', 'Partner B', { lyrics: 'Partner B full lyrics' }),
+        });
+      }
+      return Promise.reject(new Error('Partner C unavailable'));
+    });
+    api.listRounds.mockReset().mockResolvedValue({
+      rounds: [summary('a', 'Song A'), summary('b', 'Partner B'), summary('c', 'Partner C')],
+    });
+
+    render(<MemoryRouter initialEntries={['/rounds/a?stack=1']}><Harness /></MemoryRouter>);
+
+    // Partner B's full lyrics appear once getRound('b') resolves.
+    expect(await screen.findByText('Partner B full lyrics')).toBeTruthy();
+    // Partner C failed to fetch, but still renders its summary card/link gracefully.
+    expect(screen.getAllByRole('link', { name: 'Partner C' }).length).toBeGreaterThanOrEqual(1);
+    // Primary + both partners were fetched.
+    expect(api.getRound).toHaveBeenCalledWith('a', { silent: true });
+    expect(api.getRound).toHaveBeenCalledWith('b', { silent: true });
+    expect(api.getRound).toHaveBeenCalledWith('c', { silent: true });
+  });
+
+  it('clears stale full partner records when reopening the stack and a deferred refresh fails', async () => {
+    let bCalls = 0;
+    let cCalls = 0;
+    let resolveSecondB;
+    let rejectSecondC;
+
+    api.getRound.mockReset().mockImplementation((id) => {
+      if (id === 'a') {
+        return Promise.resolve({
+          round: fullWithPartner('a', 'Song A', { lyrics: 'Primary lyrics', partnerRoundIds: ['b', 'c'] }),
+        });
+      }
+      if (id === 'b') {
+        bCalls += 1;
+        if (bCalls === 1) {
+          return Promise.resolve({
+            round: fullWithPartner('b', 'Partner B', { lyrics: 'Initial Partner B lyrics' }),
+          });
+        }
+        return new Promise((resolve) => {
+          resolveSecondB = () => resolve({
+            round: fullWithPartner('b', 'Partner B', { lyrics: 'Updated Partner B lyrics' }),
+          });
+        });
+      }
+      cCalls += 1;
+      if (cCalls === 1) {
+        return Promise.resolve({
+          round: fullWithPartner('c', 'Partner C', { lyrics: 'Stale Partner C lyrics' }),
+        });
+      }
+      return new Promise((_, reject) => {
+        rejectSecondC = () => reject(new Error('Partner C refresh failed'));
+      });
+    });
+    api.listRounds.mockReset().mockResolvedValue({
+      rounds: [summary('a', 'Song A'), summary('b', 'Partner B'), summary('c', 'Partner C')],
+    });
+
+    render(<MemoryRouter initialEntries={['/rounds/a?stack=1']}><Harness /></MemoryRouter>);
+
+    // First open loads full records for both partners.
+    expect(await screen.findByText('Initial Partner B lyrics')).toBeTruthy();
+    expect(screen.getByText('Stale Partner C lyrics')).toBeTruthy();
+
+    // Close the stack, then reopen it on the same round while the refresh is still pending.
+    fireEvent.click(screen.getByRole('button', { name: /Hide stack/i }));
+    await waitFor(() => expect(screen.queryByText('Initial Partner B lyrics')).toBeNull());
+
+    fireEvent.click(screen.getByRole('button', { name: /Stack parts/i }));
+    await waitFor(() => expect(bCalls).toBe(2));
+    expect(cCalls).toBe(2);
+
+    // While the deferred refresh is in flight, neither stale full record is rendered.
+    expect(screen.queryByText('Initial Partner B lyrics')).toBeNull();
+    expect(screen.queryByText('Stale Partner C lyrics')).toBeNull();
+    expect(screen.getAllByRole('link', { name: 'Partner C' }).length).toBeGreaterThanOrEqual(1);
+
+    // Partner B succeeds with fresh data; Partner C rejects and must stay on summary fallback.
+    resolveSecondB();
+    rejectSecondC();
+
+    expect(await screen.findByText('Updated Partner B lyrics')).toBeTruthy();
+    expect(screen.queryByText('Initial Partner B lyrics')).toBeNull();
+    expect(screen.queryByText('Stale Partner C lyrics')).toBeNull();
+    expect(screen.getAllByRole('link', { name: 'Partner C' }).length).toBeGreaterThanOrEqual(1);
+  });
+});

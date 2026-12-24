@@ -92,6 +92,25 @@ function resolvePlainScalar(text) {
  * @returns {unknown}
  */
 export function loadYaml(input) {
+  return parseYaml(input, null);
+}
+
+/**
+ * Parse a YAML document like `loadYaml` and return a `WeakMap` of 1-based source
+ * line metadata for every parsed mapping and sequence. For block, quoted, and
+ * plain string scalars, `lineMap[i]` records the 1-based starting physical line
+ * of decoded logical line `i` (a folded logical line spanning multiple physical
+ * lines maps to its starting physical line).
+ * @param {string} input
+ * @returns {{ value: unknown, locations: WeakMap<object, object> }}
+ */
+export function loadYamlWithLocations(input) {
+  const locations = new WeakMap();
+  const value = parseYaml(input, locations);
+  return { value, locations };
+}
+
+function parseYaml(input, locations) {
   let src = String(input);
   if (src.length !== 0) {
     if (!isEol(src.charCodeAt(src.length - 1))) src += '\n';
@@ -104,12 +123,17 @@ export function loadYaml(input) {
   let lineIndent = 0;
   let firstTabInLine = -1;
   let depth = 0;
+  let lastNodeLoc = null;
+
+  const setNodeLoc = (startLine, isBlock = false, lineMap = null) => {
+    lastNodeLoc = { line: startLine, isBlock, lineMap };
+  };
 
   const fail = (reason, at = pos) => {
     const before = src.slice(0, at);
     const lineNumber = (before.match(/\r\n|\r|\n/g) || []).length + 1;
     const column = at - Math.max(before.lastIndexOf('\n'), before.lastIndexOf('\r'));
-    throw Object.assign(new Error(`${reason} (${lineNumber}:${column})`), { reason });
+    throw Object.assign(new Error(`${reason} (${lineNumber}:${column})`), { reason, line: lineNumber });
   };
   const unsupported = (feature) => fail(`YAML ${feature} are not supported`);
 
@@ -184,6 +208,8 @@ export function loadYaml(input) {
     let c = charAt(pos);
     if (isWsOrEol(c) || isFlowIndicator(c) || '#&*!|>\'"%@`'.includes(String.fromCharCode(c))) return NONE;
     if ((c === 0x3F || c === 0x2D) && (isWsOrEol(charAt(pos + 1)) || (withinFlow && isFlowIndicator(charAt(pos + 1))))) return NONE;
+    const startLine = line + 1;
+    const lineMap = locations ? [startLine] : null;
     let text = '';
     let captureStart = pos;
     let captureEnd = pos;
@@ -211,7 +237,11 @@ export function loadYaml(input) {
         break;
       }
       if (pendingBreak) {
-        text += capture(captureStart, captureEnd, false) + foldedBreaks(line - breakLine);
+        const breaks = line - breakLine;
+        text += capture(captureStart, captureEnd, false) + foldedBreaks(breaks);
+        if (lineMap && breaks > 1) {
+          for (let b = breaks - 1; b >= 1; b -= 1) lineMap.push(line + 1 - (b - 1));
+        }
         captureStart = captureEnd = pos;
         pendingBreak = false;
       }
@@ -220,11 +250,14 @@ export function loadYaml(input) {
       c = charAt(pos);
     }
     text += capture(captureStart, captureEnd, false);
+    if (text && locations) setNodeLoc(startLine, false, lineMap);
     return text ? text : NONE;
   }
 
   function readSingleQuotedScalar() {
     if (charAt(pos) !== 0x27) return NONE;
+    const startLine = line + 1;
+    const lineMap = locations ? [startLine] : null;
     let text = '';
     pos += 1;
     let captureStart = pos;
@@ -234,12 +267,19 @@ export function loadYaml(input) {
       if (c === 0x27) {
         text += capture(captureStart, pos, true);
         pos += 1;
-        if (charAt(pos) !== 0x27) return text;
+        if (charAt(pos) !== 0x27) {
+          if (locations) setNodeLoc(startLine, false, lineMap);
+          return text;
+        }
         captureStart = pos;
         pos += 1;
         captureEnd = pos;
       } else if (isEol(c)) {
-        text += capture(captureStart, captureEnd, true) + foldedBreaks(skipSeparationSpace(false));
+        const breaks = skipSeparationSpace(false);
+        text += capture(captureStart, captureEnd, true) + foldedBreaks(breaks);
+        if (lineMap && breaks > 1) {
+          for (let b = breaks - 1; b >= 1; b -= 1) lineMap.push(line + 1 - (b - 1));
+        }
         captureStart = captureEnd = pos;
       } else if (pos === lineStart && atDocumentSeparator()) {
         fail('unexpected end of the document within a single quoted scalar');
@@ -254,6 +294,8 @@ export function loadYaml(input) {
 
   function readDoubleQuotedScalar() {
     if (charAt(pos) !== 0x22) return NONE;
+    const startLine = line + 1;
+    const lineMap = locations ? [startLine] : null;
     let text = '';
     pos += 1;
     let captureStart = pos;
@@ -263,6 +305,7 @@ export function loadYaml(input) {
       if (c === 0x22) {
         text += capture(captureStart, pos, true);
         pos += 1;
+        if (locations) setNodeLoc(startLine, false, lineMap);
         return text;
       }
       if (c === 0x5C) {
@@ -273,7 +316,9 @@ export function loadYaml(input) {
         if (isEol(c)) {
           skipSeparationSpace(false);
         } else if (ESCAPES.has(escapeChar)) {
-          text += ESCAPES.get(escapeChar);
+          const escaped = ESCAPES.get(escapeChar);
+          text += escaped;
+          if (lineMap && escaped === '\n') lineMap.push(line + 1);
           pos += 1;
         } else if (HEX_ESCAPE_LENGTH[escapeChar]) {
           let code = 0;
@@ -283,14 +328,20 @@ export function loadYaml(input) {
             if (digit < 0) fail('expected hexadecimal character');
             code = (code << 4) + digit;
           }
-          text += charFromCodepoint(code);
+          const ch = charFromCodepoint(code);
+          text += ch;
+          if (lineMap && ch === '\n') lineMap.push(line + 1);
           pos += 1;
         } else {
           fail('unknown escape sequence');
         }
         captureStart = captureEnd = pos;
       } else if (isEol(c)) {
-        text += capture(captureStart, captureEnd, true) + foldedBreaks(skipSeparationSpace(false));
+        const breaks = skipSeparationSpace(false);
+        text += capture(captureStart, captureEnd, true) + foldedBreaks(breaks);
+        if (lineMap && breaks > 1) {
+          for (let b = breaks - 1; b >= 1; b -= 1) lineMap.push(line + 1 - (b - 1));
+        }
         captureStart = captureEnd = pos;
       } else if (pos === lineStart && atDocumentSeparator()) {
         fail('unexpected end of the document within a double quoted scalar');
@@ -306,6 +357,8 @@ export function loadYaml(input) {
   function readBlockScalar(nodeIndent) {
     let c = charAt(pos);
     if (c !== 0x7C && c !== 0x3E) return NONE;
+    const headerLine = line + 1;
+    const lineMap = locations ? [] : null;
     const folding = c === 0x3E;
     let chomping = CHOMP_CLIP;
     let detectedIndent = false;
@@ -359,19 +412,38 @@ export function loadYaml(input) {
         else if (chomping === CHOMP_CLIP && didReadContent) text += '\n';
         break;
       }
+      let addedNewlines = 0;
       if (!folding) {
-        text += '\n'.repeat(didReadContent ? 1 + emptyLines : emptyLines);
+        addedNewlines = didReadContent ? 1 + emptyLines : emptyLines;
+        text += '\n'.repeat(addedNewlines);
       } else if (isWhiteSpace(c)) {
         // More-indented lines keep their breaks, except before the first content line.
         atMoreIndented = true;
-        text += '\n'.repeat(didReadContent ? 1 + emptyLines : emptyLines);
+        addedNewlines = didReadContent ? 1 + emptyLines : emptyLines;
+        text += '\n'.repeat(addedNewlines);
       } else if (atMoreIndented) {
         atMoreIndented = false;
-        text += '\n'.repeat(emptyLines + 1);
+        addedNewlines = emptyLines + 1;
+        text += '\n'.repeat(addedNewlines);
       } else if (emptyLines === 0) {
         if (didReadContent) text += ' ';
       } else {
-        text += '\n'.repeat(emptyLines);
+        addedNewlines = emptyLines;
+        text += '\n'.repeat(addedNewlines);
+      }
+      if (lineMap) {
+        const contentLine = line + 1;
+        if (!didReadContent) {
+          for (let offset = addedNewlines; offset >= 1; offset -= 1) {
+            lineMap.push(contentLine - offset);
+          }
+          lineMap.push(contentLine);
+        } else if (addedNewlines > 0) {
+          for (let offset = addedNewlines - 1; offset >= 1; offset -= 1) {
+            lineMap.push(contentLine - offset);
+          }
+          lineMap.push(contentLine);
+        }
       }
       didReadContent = true;
       detectedIndent = true;
@@ -383,11 +455,14 @@ export function loadYaml(input) {
       }
       text += capture(start, pos, false);
     }
+    if (locations) {
+      const startLine = lineMap.length > 0 ? lineMap[0] : headerLine + 1;
+      setNodeLoc(startLine, true, lineMap.length > 0 ? lineMap : [startLine]);
+    }
     return text;
   }
 
-  /** Add one key/value; keys stringify like a JS property name, and duplicates are refused. */
-  function storePair(target, keyNode, value, keyPos) {
+  function normalizeMappingKey(keyNode) {
     let key = keyNode;
     if (Array.isArray(key)) {
       key = key.map((item) => {
@@ -396,7 +471,12 @@ export function loadYaml(input) {
       });
     }
     if (isPlainObject(key)) key = '[object Object]';
-    key = String(key);
+    return String(key);
+  }
+
+  /** Add one key/value; keys stringify like a JS property name, and duplicates are refused. */
+  function storePair(target, keyNode, value, keyPos) {
+    const key = normalizeMappingKey(keyNode);
     const mapping = target ?? {};
     if (Object.hasOwn(mapping, key)) fail('duplicated mapping key', keyPos);
     // An own `__proto__` data property, never the prototype setter.
@@ -407,9 +487,11 @@ export function loadYaml(input) {
   function readFlowCollection(nodeIndent) {
     let c = charAt(pos);
     if (c !== 0x5B && c !== 0x7B) return NONE;
+    const startLine = line + 1;
     const isMapping = c === 0x7B;
     const terminator = isMapping ? 0x7D : 0x5D;
     const result = isMapping ? {} : [];
+    const meta = locations ? (isMapping ? { line: startLine, keys: new Map() } : { line: startLine, items: [] }) : null;
     let readNext = true;
     pos += 1;
     c = charAt(pos);
@@ -418,6 +500,10 @@ export function loadYaml(input) {
       c = charAt(pos);
       if (c === terminator) {
         pos += 1;
+        if (locations) {
+          locations.set(result, meta);
+          setNodeLoc(startLine, false, null);
+        }
         return result;
       }
       if (!readNext) fail('missed comma between flow collection entries');
@@ -425,21 +511,54 @@ export function loadYaml(input) {
       if (c === 0x3F && isWsOrEol(charAt(pos + 1))) unsupported('explicit mapping keys');
       const entryLine = line;
       const entryPos = pos;
+      const keyLine = entryLine + 1;
       const keyNode = composeNode(nodeIndent, FLOW_IN, false, true);
+      const keyLoc = keyNode === NONE ? { line: keyLine, isBlock: false, lineMap: null } : lastNodeLoc;
       const key = keyNode === NONE ? null : keyNode;
       skipSeparationSpace(true);
       c = charAt(pos);
       let isPair = false;
       let value = null;
+      let valueLoc = { line: keyLine, isBlock: false, lineMap: null };
       if (line === entryLine && c === 0x3A) {
         isPair = true;
         pos += 1;
         skipSeparationSpace(true);
         const valueNode = composeNode(nodeIndent, FLOW_IN, false, true);
-        if (valueNode !== NONE) value = valueNode;
+        if (valueNode !== NONE) {
+          value = valueNode;
+          valueLoc = lastNodeLoc ?? valueLoc;
+        }
       }
-      if (isMapping) storePair(result, key, value, entryPos);
-      else result.push(isPair ? storePair(null, key, value, entryPos) : key);
+      if (isMapping) {
+        storePair(result, key, value, entryPos);
+        if (meta) {
+          meta.keys.set(normalizeMappingKey(key), {
+            keyLine,
+            valueLine: valueLoc.line,
+            isBlock: Boolean(valueLoc.isBlock),
+            lineMap: valueLoc.lineMap ?? null,
+          });
+        }
+      } else if (isPair) {
+        const pairObj = storePair(null, key, value, entryPos);
+        result.push(pairObj);
+        if (meta) {
+          locations.set(pairObj, {
+            line: keyLine,
+            keys: new Map([[normalizeMappingKey(key), {
+              keyLine,
+              valueLine: valueLoc.line,
+              isBlock: Boolean(valueLoc.isBlock),
+              lineMap: valueLoc.lineMap ?? null,
+            }]]),
+          });
+          meta.items.push({ line: keyLine, isBlock: false, lineMap: null });
+        }
+      } else {
+        result.push(key);
+        if (meta) meta.items.push(keyLoc ?? { line: keyLine, isBlock: false, lineMap: null });
+      }
       skipSeparationSpace(true);
       c = charAt(pos);
       readNext = c === 0x2C;
@@ -453,26 +572,39 @@ export function loadYaml(input) {
 
   function readBlockSequence(nodeIndent) {
     if (firstTabInLine !== -1) return NONE;
+    const startLine = line + 1;
     const items = [];
+    const meta = locations ? { line: startLine, items: [] } : null;
     let detected = false;
     let c = charAt(pos);
     while (c !== 0) {
       if (firstTabInLine !== -1) fail('tab characters must not be used in indentation', firstTabInLine);
       if (c !== 0x2D || !isWsOrEol(charAt(pos + 1))) break;
+      const dashLine = line + 1;
       detected = true;
       pos += 1;
       if (skipSeparationSpace(true) && lineIndent <= nodeIndent) {
         items.push(null);
+        if (meta) meta.items.push({ line: dashLine, isBlock: false, lineMap: null });
         c = charAt(pos);
         continue;
       }
       const entryLine = line;
       const item = composeNode(nodeIndent, BLOCK_IN, false, true);
       items.push(item === NONE ? null : item);
+      if (meta) {
+        meta.items.push(item === NONE
+          ? { line: dashLine, isBlock: false, lineMap: null }
+          : (lastNodeLoc ?? { line: dashLine, isBlock: false, lineMap: null }));
+      }
       skipSeparationSpace(true);
       c = charAt(pos);
       if ((line === entryLine || lineIndent > nodeIndent) && c !== 0) fail('bad indentation of a sequence entry');
       if (lineIndent < nodeIndent) break;
+    }
+    if (detected && locations) {
+      locations.set(items, meta);
+      setNodeLoc(startLine, false, null);
     }
     return detected ? items : NONE;
   }
@@ -483,7 +615,9 @@ export function loadYaml(input) {
    */
   function readBlockMapping(nodeIndent, flowIndent) {
     if (firstTabInLine !== -1) return NONE;
+    const startLine = line + 1;
     const mapping = {};
+    const meta = locations ? { line: startLine, keys: new Map() } : null;
     let detected = false;
     let c = charAt(pos);
     while (c !== 0) {
@@ -494,6 +628,7 @@ export function loadYaml(input) {
         fail('incomplete explicit mapping pair; a key node is missed; or followed by a non-tabulated empty line');
       }
       const keyPos = pos;
+      const keyLine = entryLine + 1;
       const keyNode = composeNode(flowIndent, FLOW_OUT, false, true);
       if (keyNode === NONE) break;
       if (line !== entryLine) {
@@ -514,10 +649,25 @@ export function loadYaml(input) {
       detected = true;
       const valueNode = composeNode(nodeIndent, BLOCK_OUT, true, false);
       storePair(mapping, keyNode, valueNode === NONE ? null : valueNode, keyPos);
+      if (meta) {
+        const valueLoc = valueNode === NONE
+          ? { line: keyLine, isBlock: false, lineMap: null }
+          : (lastNodeLoc ?? { line: keyLine, isBlock: false, lineMap: null });
+        meta.keys.set(normalizeMappingKey(keyNode), {
+          keyLine,
+          valueLine: valueLoc.line,
+          isBlock: Boolean(valueLoc.isBlock),
+          lineMap: valueLoc.lineMap ?? null,
+        });
+      }
       skipSeparationSpace(true);
       c = charAt(pos);
       if ((line === entryLine || lineIndent > nodeIndent) && c !== 0) fail('bad indentation of a mapping entry');
       if (lineIndent < nodeIndent) break;
+    }
+    if (detected && locations) {
+      locations.set(mapping, meta);
+      setNodeLoc(startLine, false, null);
     }
     return detected ? mapping : NONE;
   }

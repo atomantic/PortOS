@@ -133,3 +133,47 @@ describe('planMusicVideoRoughCut keeps timed shots in place and names what is mi
     expect(plan.clips[0]).toMatchObject({ sceneId: 'fit', frameFit: 'black' });
   });
 });
+
+// The render plan refuses a film whose song or media no longer matches what it may cut, before any picture is planned.
+describe('planMusicVideoRender refuses a changed song and media its mode does not allow', () => {
+  const geometry = { width: 768, height: 512, fps: 24, numFrames: 96 };
+  beforeEach(() => vi.resetAllMocks());
+
+  it('refuses a film whose beat grid was made from an earlier song master', async () => {
+    await expect(planMusicVideoRender({
+      uploadedAudioFilename: 'master.wav',
+      audioAnalysis: { masterFilename: 'previous-master.wav' },
+      scenes: [],
+    })).rejects.toMatchObject({ code: 'SONG_AUDIO_CHANGED', context: { masterFilename: 'master.wav', analysisStale: true } });
+  });
+
+  it('plans a draft with a cutaway in place of a stale performance take', async () => {
+    loadHistory.mockResolvedValue([
+      { id: 'perf-clip', filename: 'performance.mp4', ...geometry },
+      { id: 'cutaway-clip', filename: 'cutaway.mp4', ...geometry },
+    ]);
+    const plan = await planMusicVideoRender({
+      uploadedAudioFilename: 'master.wav',
+      scenes: [{
+        sceneId: 'sung', shotMode: 'performance', videoHistoryId: 'perf-clip', startSec: 0, endSec: 4,
+        takes: [
+          { kind: 'video', assetId: 'perf-clip', shotInstruction: { shotMode: 'performance' } },
+          { kind: 'video', assetId: 'cutaway-clip', shotInstruction: { shotMode: 'cutaway' } },
+        ],
+      }],
+    }, { draft: true });
+
+    expect(plan.clips).toEqual([expect.objectContaining({ sceneId: 'sung' })]);
+    expect(JSON.stringify(plan.clips[0])).toContain('cutaway.mp4');
+    expect(JSON.stringify(plan.clips[0])).not.toContain('performance.mp4');
+  });
+
+  it('refuses a code-only film that holds a video clip', async () => {
+    loadHistory.mockResolvedValue([{ id: 'clip', filename: 'clip.mp4', ...geometry }]);
+    await expect(planMusicVideoRender({
+      uploadedAudioFilename: 'master.wav',
+      mediaMode: 'code-only',
+      scenes: [{ sceneId: 'shot', videoHistoryId: 'clip', startSec: 0, endSec: 4 }],
+    })).rejects.toMatchObject({ code: 'MUSIC_VIDEO_MEDIA_POLICY' });
+  });
+});

@@ -27,6 +27,7 @@ runs:
         PG_MAJOR: ${{ inputs.pg-major }}
         INCLUDE_POSTGRES: ${{ inputs.include-postgres }}
       run: |
+        # shellcheck source=/dev/null
         . /etc/os-release
         toolset=ffmpeg
         if [[ "$INCLUDE_POSTGRES" == true ]]; then

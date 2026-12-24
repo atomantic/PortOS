@@ -79,10 +79,23 @@ describe('synthesizePiper', () => {
     expect(spawnOverride).not.toHaveBeenCalled();
   });
 
+  it('rejects without spawning when aborted during async pre-flight checks', async () => {
+    const controller = new AbortController();
+    spawnOverride = vi.fn(() => makeFakeChild());
+
+    const promise = synthesizePiper('hello', { piper: { voicePath } }, controller.signal);
+    controller.abort();
+
+    await expect(promise).rejects.toThrow('piper synthesis aborted');
+    expect(spawnOverride).not.toHaveBeenCalled();
+  });
+
   it('reports the native signal instead of an exit code of null', async () => {
     const child = makeFakeChild();
-    spawnOverride = vi.fn(() => child);
+    const spawned = Promise.withResolvers();
+    spawnOverride = vi.fn(() => { spawned.resolve(); return child; });
     const spoken = synthesizePiper('hello', { piper: { voicePath } });
+    await spawned.promise;
     child.emit('close', null, 'SIGABRT');
     await expect(spoken).rejects.toThrow('piper killed by SIGABRT');
   });
@@ -91,8 +104,10 @@ describe('synthesizePiper', () => {
     const controller = new AbortController();
     for (let i = 0; i < 3; i++) {
       const child = makeFakeChild();
-      spawnOverride = vi.fn(() => child);
+      const spawned = Promise.withResolvers();
+      spawnOverride = vi.fn(() => { spawned.resolve(); return child; });
       const promise = synthesizePiper('hello', { piper: { voicePath } }, controller.signal);
+      await spawned.promise;
       expect(getEventListeners(controller.signal, 'abort')).toHaveLength(1);
       child.emit('close', 1);
       await expect(promise).rejects.toThrow('piper exited 1');
@@ -103,9 +118,11 @@ describe('synthesizePiper', () => {
   it('escalates an aborting child that has not exited after rejecting synthesis', async () => {
     vi.useFakeTimers();
     const child = Object.assign(makeFakeChild(), { exitCode: null, signalCode: null });
-    spawnOverride = vi.fn(() => child);
+    const spawned = Promise.withResolvers();
+    spawnOverride = vi.fn(() => { spawned.resolve(); return child; });
     const controller = new AbortController();
     const promise = synthesizePiper('hello', { piper: { voicePath } }, controller.signal);
+    await spawned.promise;
 
     controller.abort();
     await expect(promise).rejects.toThrow('piper synthesis aborted');
@@ -158,9 +175,11 @@ describe('synthesizePiper', () => {
   // before finishing its read of stdin.
   it('rejects cleanly instead of crashing when piper closes stdin before reading it (EPIPE)', async () => {
     const child = makeFakeChild();
-    spawnOverride = vi.fn(() => child);
+    const spawned = Promise.withResolvers();
+    spawnOverride = vi.fn(() => { spawned.resolve(); return child; });
 
     const promise = synthesizePiper('hello world', { piper: { voice: 'test-voice', voicePath } });
+    await spawned.promise;
 
     // Emitting 'error' on stdin must not throw synchronously — that would mean
     // no listener was attached and Node would treat it as an uncaught error.
@@ -177,9 +196,11 @@ describe('synthesizePiper', () => {
 
   it('rejects cleanly when the piper binary fails to spawn at all (ENOENT)', async () => {
     const child = makeFakeChild();
-    spawnOverride = vi.fn(() => child);
+    const spawned = Promise.withResolvers();
+    spawnOverride = vi.fn(() => { spawned.resolve(); return child; });
 
     const promise = synthesizePiper('hello world', { piper: { voice: 'test-voice', voicePath } });
+    await spawned.promise;
 
     child.emit('error', Object.assign(new Error('spawn piper ENOENT'), { code: 'ENOENT' }));
 
@@ -190,9 +211,11 @@ describe('synthesizePiper', () => {
   // so this stdout-streaming path only applies elsewhere.
   it.skipIf(IS_WIN)('resolves with the synthesized WAV bytes on a clean exit', async () => {
     const child = makeFakeChild();
-    spawnOverride = vi.fn(() => child);
+    const spawned = Promise.withResolvers();
+    spawnOverride = vi.fn(() => { spawned.resolve(); return child; });
 
     const promise = synthesizePiper('hello world', { piper: { voice: 'test-voice', voicePath } });
+    await spawned.promise;
     child.stdout.emit('data', Buffer.from('RIFFwav'));
     child.emit('close', 0);
 

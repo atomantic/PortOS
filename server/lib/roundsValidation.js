@@ -363,6 +363,43 @@ const sanitizePartnerIds = (arr, selfId) => {
 // seed context (every song reads back builtIn: false).
 const NO_BUILTIN_IDS = new Set();
 
+// Count valid non-empty layers without allocating sanitized layer objects or UUIDs,
+// matching `sanitizeList(raw.layers, sanitizeLayer, LAYERS_MAX).length`.
+const hasNonEmptyText = (v) => typeof v === 'string' && v.trim().length > 0;
+const countLayers = (arr) => {
+  if (!Array.isArray(arr)) return 0;
+  let count = 0;
+  for (const l of arr) {
+    if (l && typeof l === 'object' && (hasNonEmptyText(l.label) || hasNonEmptyText(l.part) || hasNonEmptyText(l.notes))) {
+      count += 1;
+      if (count >= LAYERS_MAX) break;
+    }
+  }
+  return count;
+};
+
+// Lightweight card/picker projection for list endpoints and local search. Avoids
+// sanitizing or serializing heavy fields (lyrics, sheet-music scores, scoreParts,
+// vocal recordings/pitch tracks, references, notes, notation, progress).
+export const summarizeRound = (raw, builtinIds = NO_BUILTIN_IDS) => {
+  if (!raw || typeof raw !== 'object') return null;
+  const id = trimTo(raw.id, ID_MAX_LENGTH);
+  if (!id) return null;
+  return {
+    id,
+    title: trimTo(raw.title, TITLE_MAX_LENGTH) || 'Untitled round',
+    artist: trimTo(raw.artist, ARTIST_MAX_LENGTH),
+    key: trimTo(raw.key, KEY_MAX_LENGTH),
+    tempo: sanitizeTempo(raw.tempo),
+    rhythmShapeId: trimTo(raw.rhythmShapeId, ID_MAX_LENGTH),
+    learned: raw.learned === true,
+    builtIn: builtinIds.has(id),
+    layerCount: countLayers(raw.layers),
+    createdAt: typeof raw.createdAt === 'string' ? raw.createdAt : new Date().toISOString(),
+    updatedAt: typeof raw.updatedAt === 'string' ? raw.updatedAt : new Date().toISOString(),
+  };
+};
+
 // Project a stored or inbound record onto the canonical song shape. Used on
 // read (defends hand-edited JSON) and on write (normalizes the input).
 // `builtinIds` is the caller's bundled-default id set (services/rounds.js

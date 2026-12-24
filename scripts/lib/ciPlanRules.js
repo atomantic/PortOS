@@ -41,8 +41,10 @@ export const PROMPT_STAGE_GUARD = 'scripts/generate-prompt-stage-call-sites.test
 // CLIENT_LINT_RE and SERVER_LINT_RE live in scripts/lib/serverLintSurface.js
 // so the planner and the runner cannot drift, and so a pregate fixture can stub
 // the lint runner without unloading the planner.
-export const isLintSurface = (path) => CLIENT_LINT_RE.test(path) || SERVER_LINT_RE.test(path)
-  || selectShellFiles([path]).length > 0 || selectWorkflowFiles([path]).length > 0
+const hasShellFile = (shellFiles, path) => (shellFiles instanceof Set ? shellFiles.has(path) : shellFiles.includes(path));
+export const isLintSurface = (path, { shellFiles = null } = {}) => CLIENT_LINT_RE.test(path) || SERVER_LINT_RE.test(path)
+  || (shellFiles ? hasShellFile(shellFiles, path) : selectShellFiles([path]).length > 0)
+  || selectWorkflowFiles([path]).length > 0
   || selectPythonFiles([path]).length > 0;
 const EXECUTABLE_RE = /\.(?:cjs|css|html|js|jsx|json|mjs|sql|ts|tsx|ya?ml)$/i;
 export const MAX_CHANGED_CODE_FILES = 100;

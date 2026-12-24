@@ -23,6 +23,7 @@ import {
   isServerRunnerFile, isSharedClientDependency, isTestFile, sourceReferencePattern, uniqueSorted,
 } from './ciPlanRules.js';
 import { DEPENDENCY_MANIFEST_RE, classifyDependencyChange } from './ciPlanDependencies.js';
+import { selectShellFiles } from './shellcheck.js';
 
 /**
  * Repository-relative static import closure of `entries` over `graph`, or
@@ -349,6 +350,14 @@ export function collectPlanInputs({ baseSha, forceFull = false, changedFiles, ga
   const getGraph = () => (moduleGraph ??= createModuleGraph(dependencyFiles, (path) => readFileSync(join(cwd, path), 'utf8')));
 
   const normalizedChanged = collectedChangedFiles.filter(Boolean);
+  const presentSet = new Set(presentFiles);
+  // Inspect shebangs of present changed files once here so focused PR plans can
+  // select newly added extensionless POSIX shell scripts while keeping the plan
+  // builder itself pure over path data.
+  const shellFiles = selectShellFiles(
+    normalizedChanged.filter((path) => presentSet.has(path)),
+    { repoRoot: cwd },
+  );
   const earlyExit = isEarlyExitDiff(normalizedChanged, { forceFull, dependencyChanges, ciTier });
 
   let pathContractTests = {};
@@ -454,7 +463,7 @@ export function collectPlanInputs({ baseSha, forceFull = false, changedFiles, ga
 
   if (onModuleGraph && moduleGraph) onModuleGraph(moduleGraph);
 
-  return { changedFiles: collectedChangedFiles, trackedFiles: presentFiles, pathContractTests,
+  return { changedFiles: collectedChangedFiles, trackedFiles: presentFiles, shellFiles, pathContractTests,
     clientDependencies, clientTestDependencies, dbLiveRestoreInputs, browserDependencies, dependencyChanges,
     linuxContainmentInputs, supercolliderLiveInputs, dockerContainmentLiveInputs, serverReach, clientReach, clientBrowserReach,
     gatedChangedFiles, gatedDependencyChanges };

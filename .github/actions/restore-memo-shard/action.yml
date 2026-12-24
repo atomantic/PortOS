@@ -30,8 +30,10 @@ runs:
     - name: Park shard ${{ inputs.shard }}
       if: steps.restore.outcome == 'success'
       shell: bash
+      env:
+        SHARD: ${{ inputs.shard }}
       run: |
         if [ -d "$RUNNER_TEMP/portos-test-memo" ]; then
           mkdir -p "$RUNNER_TEMP/portos-test-memo-shards"
-          mv "$RUNNER_TEMP/portos-test-memo" "$RUNNER_TEMP/portos-test-memo-shards/${{ inputs.shard }}"
+          mv "$RUNNER_TEMP/portos-test-memo" "$RUNNER_TEMP/portos-test-memo-shards/$SHARD"
         fi

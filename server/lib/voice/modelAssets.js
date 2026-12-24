@@ -30,7 +30,8 @@
 // re-verify sha256 so a same-size replacement cannot keep a valid receipt.
 
 import { sha256File } from '../fileCore.js';
-import { existsSync, readFileSync, renameSync, statSync, writeFileSync, unlinkSync } from 'node:fs';
+import { readFileSync, renameSync, statSync, writeFileSync, unlinkSync } from 'node:fs';
+import { readFile, stat } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
 
 export const VOICE_ASSET_RECEIPT_VERSION = 1;
@@ -52,12 +53,23 @@ export const piperConfigProblem = (text) => {
   return `phoneme_id_map uses keys that are not single code points (${examples}${invalid.length > 8 ? ', …' : ''}); this voice needs a newer Piper runtime`;
 };
 
-const fileSize = (path) => {
+const isMissingErr = (err) => err?.code === 'ENOENT' || err?.code === 'ENOTDIR';
+
+const statFileSync = (path) => {
   try {
     const st = statSync(path);
-    return st.isFile() ? st.size : null;
-  } catch {
-    return null;
+    return { missing: false, size: st.isFile() ? st.size : null };
+  } catch (err) {
+    return { missing: isMissingErr(err), size: null };
+  }
+};
+
+const statFileAsync = async (path) => {
+  try {
+    const st = await stat(path);
+    return { missing: false, size: st.isFile() ? st.size : null };
+  } catch (err) {
+    return { missing: isMissingErr(err), size: null };
   }
 };
 
@@ -65,12 +77,13 @@ const readText = (path) => {
   try { return readFileSync(path, 'utf8'); } catch { return null; }
 };
 
+const readTextAsync = (path) => readFile(path, 'utf8').catch(() => null);
+
 const expectedFiles = (kind, primaryPath) => (kind === 'piper'
   ? [primaryPath, piperSidecarPath(primaryPath)]
   : [primaryPath]);
 
-const readReceipt = (primaryPath) => {
-  const text = readText(voiceAssetReceiptPath(primaryPath));
+const parseReceiptText = (text) => {
   if (text === null) return { present: false };
   try {
     const parsed = JSON.parse(text);
@@ -81,34 +94,9 @@ const readReceipt = (primaryPath) => {
   }
 };
 
-/**
- * Cheap, read-only readiness check — stat + one small JSON read, no hashing, no
- * network. Safe to call from boot and from every status poll.
- */
-// Receipt-independent half: are the files themselves usable? Returns null when
-// they are, else the missing/incomplete verdict.
-const structuralProblem = (kind, primaryPath) => {
-  if (!VOICE_ASSET_KINDS.includes(kind)) throw new Error(`unknown voice asset kind: ${kind}`);
-  if (!primaryPath || !existsSync(primaryPath)) return { state: 'missing', reason: 'primary file absent' };
-  const files = expectedFiles(kind, primaryPath);
-  const sizes = files.map(fileSize);
-  if (!(sizes[0] > 0)) return { state: 'incomplete', reason: 'primary file empty' };
-  if (kind === 'piper') {
-    if (sizes[1] === null) return { state: 'incomplete', reason: 'sidecar config missing' };
-    const text = readText(files[1]);
-    const reason = text === null ? 'sidecar config unreadable' : piperConfigProblem(text);
-    if (reason) return { state: 'incomplete', reason };
-  }
-  return null;
-};
+const readReceipt = (primaryPath) => parseReceiptText(readText(voiceAssetReceiptPath(primaryPath)));
 
-export const inspectVoiceAsset = (kind, primaryPath) => {
-  const problem = structuralProblem(kind, primaryPath);
-  if (problem) return problem;
-  const files = expectedFiles(kind, primaryPath);
-  const sizes = files.map(fileSize);
-
-  const { present, receipt } = readReceipt(primaryPath);
+const evaluateReceipt = (files, sizes, { present, receipt }) => {
   if (!present) return { state: 'unverified', reason: 'no completion receipt' };
   if (!receipt) return { state: 'incomplete', reason: 'completion receipt unreadable' };
   for (let i = 0; i < files.length; i += 1) {
@@ -116,6 +104,71 @@ export const inspectVoiceAsset = (kind, primaryPath) => {
     if (!entry || entry.size !== sizes[i]) return { state: 'incomplete', reason: `${basename(files[i])} does not match its receipt` };
   }
   return { state: 'verified', reason: '' };
+};
+
+/**
+ * Cheap, read-only readiness check — stat + one small JSON read, no hashing, no
+ * network. Safe to call from boot and from every status poll.
+ */
+// Receipt-independent half: are the files themselves usable? Returns
+// `{ problem, files, sizes }` so callers reuse the stat sizes without repeating statSync.
+const structuralProblem = (kind, primaryPath) => {
+  if (!VOICE_ASSET_KINDS.includes(kind)) throw new Error(`unknown voice asset kind: ${kind}`);
+  if (!primaryPath) return { problem: { state: 'missing', reason: 'primary file absent' }, files: [], sizes: [] };
+  const files = expectedFiles(kind, primaryPath);
+  const primary = statFileSync(files[0]);
+  if (primary.missing) return { problem: { state: 'missing', reason: 'primary file absent' }, files, sizes: [] };
+  if (!(primary.size > 0)) return { problem: { state: 'incomplete', reason: 'primary file empty' }, files, sizes: [primary.size] };
+  if (kind === 'piper') {
+    const sidecar = statFileSync(files[1]);
+    if (sidecar.size === null) return { problem: { state: 'incomplete', reason: 'sidecar config missing' }, files, sizes: [primary.size, null] };
+    const text = readText(files[1]);
+    const reason = text === null ? 'sidecar config unreadable' : piperConfigProblem(text);
+    if (reason) return { problem: { state: 'incomplete', reason }, files, sizes: [primary.size, sidecar.size] };
+    return { problem: null, files, sizes: [primary.size, sidecar.size] };
+  }
+  return { problem: null, files, sizes: [primary.size] };
+};
+
+export const inspectVoiceAsset = (kind, primaryPath) => {
+  const { problem, files, sizes } = structuralProblem(kind, primaryPath);
+  if (problem) return problem;
+  return evaluateReceipt(files, sizes, readReceipt(primaryPath));
+};
+
+/**
+ * Non-blocking equivalent of `inspectVoiceAsset` for runtime HTTP routes and
+ * synthesis turns. Preserves exact `{ state, reason }` verdicts.
+ */
+export const inspectVoiceAssetAsync = async (kind, primaryPath) => {
+  if (!VOICE_ASSET_KINDS.includes(kind)) throw new Error(`unknown voice asset kind: ${kind}`);
+  if (!primaryPath) return { state: 'missing', reason: 'primary file absent' };
+  const files = expectedFiles(kind, primaryPath);
+  const receiptPath = voiceAssetReceiptPath(primaryPath);
+
+  if (kind === 'piper') {
+    const [primary, sidecar] = await Promise.all([
+      statFileAsync(files[0]),
+      statFileAsync(files[1]),
+    ]);
+    if (primary.missing) return { state: 'missing', reason: 'primary file absent' };
+    if (!(primary.size > 0)) return { state: 'incomplete', reason: 'primary file empty' };
+    if (sidecar.size === null) return { state: 'incomplete', reason: 'sidecar config missing' };
+    const [sidecarText, receiptText] = await Promise.all([
+      readTextAsync(files[1]),
+      readTextAsync(receiptPath),
+    ]);
+    const reason = sidecarText === null ? 'sidecar config unreadable' : piperConfigProblem(sidecarText);
+    if (reason) return { state: 'incomplete', reason };
+    return evaluateReceipt(files, [primary.size, sidecar.size], parseReceiptText(receiptText));
+  }
+
+  const primary = await statFileAsync(files[0]);
+  if (primary.missing) return { state: 'missing', reason: 'primary file absent' };
+  if (!(primary.size > 0)) return { state: 'incomplete', reason: 'primary file empty' };
+
+  const receiptText = await readTextAsync(receiptPath);
+  return evaluateReceipt(files, [primary.size], parseReceiptText(receiptText));
 };
 
 /** True when the state is usable for synthesis / transcription. */
@@ -155,11 +208,11 @@ export const verifyVoiceAssetHashes = async (kind, primaryPath) => {
 export const writeVoiceAssetReceipt = async (kind, primaryPath) => {
   // Structure only: a stale receipt from the previous install must not block
   // recording the replacement that was just promoted over it.
-  const problem = structuralProblem(kind, primaryPath);
+  const { problem, files: expected, sizes } = structuralProblem(kind, primaryPath);
   if (problem) throw new Error(`cannot record completion for ${basename(primaryPath || '')}: ${problem.reason}`);
   const files = [];
-  for (const file of expectedFiles(kind, primaryPath)) {
-    files.push({ name: basename(file), size: fileSize(file), sha256: await sha256File(file) });
+  for (let i = 0; i < expected.length; i += 1) {
+    files.push({ name: basename(expected[i]), size: sizes[i], sha256: await sha256File(expected[i]) });
   }
   const receiptPath = voiceAssetReceiptPath(primaryPath);
   const tmpPath = join(dirname(receiptPath), `.${basename(receiptPath)}.${process.pid}.tmp`);

@@ -360,6 +360,40 @@ describe('pregate hidden-content invocation', { timeout: PREGATE_CLI_TIMEOUT_MS 
     ]);
   });
 
+  it('runs shellcheck in focused pregate for a newly added extensionless POSIX sh script and ignores non-shell extensionless files', () => {
+    prepareGuardFixture();
+    const newScript = 'scripts/my-tool';
+    const nonShell = 'scripts/my-notes';
+    write(newScript, '#!/bin/sh\necho "$1"\n');
+    write(nonShell, 'plain text notes\n');
+    const preload = `
+      import childProcess from 'node:child_process';
+      import { appendFileSync } from 'node:fs';
+      import { syncBuiltinESMExports } from 'node:module';
+      const { spawnSync } = childProcess;
+      childProcess.spawnSync = (command, args, ...options) => {
+        if (command === 'shellcheck') {
+          appendFileSync('.cache/shellcheck-calls', JSON.stringify([command, ...args]) + '\\n');
+          return { status: 0, stdout: 'ShellCheck - shell script analysis tool\\nversion: 0.11.0\\n' };
+        }
+        return spawnSync(command, args, ...options);
+      };
+      syncBuiltinESMExports();
+    `;
+    const result = spawnSync(process.execPath, ['scripts/pregate.js', '--base', fixture.base], {
+      cwd: fixture.root, encoding: 'utf8', env: {
+        ...process.env,
+        NODE_OPTIONS: `--import=data:text/javascript,${encodeURIComponent(preload)}`,
+      },
+    });
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.stdout).toContain('shell lint (shellcheck) passed');
+    expect(readFileSync(join(fixture.root, '.cache/shellcheck-calls'), 'utf8').trim().split('\n').map(JSON.parse)).toEqual([
+      ['shellcheck', '--version'],
+      ['shellcheck', newScript],
+    ]);
+  });
+
   it.each(['committed', 'staged', 'unstaged', 'untracked'])(
     'rejects %s hidden content without changing files or staging state', (state) => {
       const path = state === 'untracked' ? 'docs/untracked note.md' : trackedPath;

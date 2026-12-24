@@ -77,7 +77,8 @@ export function workflowLintSelected(plan) {
 
 /** Does the plan lint any eligible shell script? A full plan lints them all. */
 export function shellLintSelected(plan) {
-  return plan.lint.mode === 'full' || (plan.lint.mode === 'files' && selectShellFiles(plan.lint.files).length > 0);
+  return plan.lint.mode === 'full'
+    || (plan.lint.mode === 'files' && (Boolean(plan.shellLint) || selectShellFiles(plan.lint.files).length > 0));
 }
 
 /** Does the plan lint any eligible Python file? A full plan lints them all. */

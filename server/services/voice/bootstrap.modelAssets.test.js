@@ -58,10 +58,18 @@ describe('Piper voice with an ONNX but no sidecar (#9808)', () => {
   });
   afterAll(() => rmSync(home.dir, { recursive: true, force: true }));
 
-  it('is not reported as a ready voice', () => {
-    const models = verifyModels(cfg());
+  it('is not reported as a ready voice', async () => {
+    const models = await verifyModels(cfg());
     expect(models.ttsVoice).toBeNull();
     expect(models.ttsVoiceState).toBe('incomplete');
+  });
+
+  it('reports missing instead of throwing when the selected Piper voicePath is blank', async () => {
+    const models = await verifyModels(cfg({
+      tts: { engine: 'piper', piper: { voicePath: '' } },
+    }));
+    expect(models.ttsVoice).toBeNull();
+    expect(models.ttsVoiceState).toBe('missing');
   });
 
   it('repairs the voice once when overlapping downloads request the same voice', async () => {
