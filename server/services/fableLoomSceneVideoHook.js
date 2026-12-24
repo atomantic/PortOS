@@ -26,7 +26,7 @@ const hook = createMediaJobImageHook({
       nodeId: tag.nodeId,
       role: tag.role || null,
       transitionId: tag.transitionId || null,
-      replaces: tag.replaces || null,
+      replaces: tag.replaces,
     }
     : null),
   serializeKey: ({ loomId }) => loomId,

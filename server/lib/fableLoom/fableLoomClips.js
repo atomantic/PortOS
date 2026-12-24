@@ -45,6 +45,23 @@ export function sceneClipSlots(node) {
   ];
 }
 
+/**
+ * What a scene has now where one render belongs: an image or clip, null when it is still missing, or
+ * undefined when the scene has no such place, because it or its path was deleted or it became a cut.
+ */
+export function sceneRender(node, { role, transitionId = null }) {
+  if (role === 'image') return node && (node.image || null);
+  return node && sceneClipSlots(node)
+    .find((slot) => slot.role === role && (slot.transition?.id || null) === transitionId)?.videoHistoryId;
+}
+
+/** True when the scene got another image or clip after a render was planned to go where `replaces` was. */
+export function sceneRenderChanged(node, { role, transitionId, replaces }) {
+  const current = sceneRender(node, { role, transitionId });
+  if (!current || current === replaces) return false;
+  return !(role === 'hold' && resolveSceneClips(node).holds.includes(replaces));
+}
+
 /** The playback phase a scene opens in. */
 export function initialPlaybackPhase(node) {
   if (!node || node.isEnding) return 'ended';

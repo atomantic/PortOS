@@ -19,7 +19,7 @@ import { videoBackendJobParams } from '../videoGen/backendPin.js';
 import { REACTOR_MODEL_ID, validateReactorRequest } from '../videoGen/reactor.js';
 import { VIDEO_GEN_MODE } from '../videoGen/modes.js';
 import { fableLoomImageCapabilities, fableLoomVideoCapabilities } from './visualConditioning.js';
-import { sceneClipSlots } from '../../lib/fableLoom/fableLoomClips.js';
+import { sceneRender, sceneRenderChanged } from '../../lib/fableLoom/fableLoomClips.js';
 import { findEpisode } from './records.js';
 import {
   RENDER_NEEDS_INPUT_IMAGES,
@@ -30,11 +30,6 @@ import {
   resolveVideoBackend,
   conditionRequest,
 } from './productionConditioning.js';
-
-function imageInputForNode(run, asset) {
-  const imageAsset = run.assets.find((candidate) => candidate.type === 'image' && candidate.nodeId === asset.nodeId);
-  return resolveImageInputPath(imageAsset?.result?.filename || null);
-}
 
 function jobProvenanceFields(run, asset, conditioned) {
   return {
@@ -202,11 +197,12 @@ const sceneNow = async (run, asset) => (
   findEpisode(await loadRunLoom(run), run.episodeId)?.nodes.find((node) => node.id === asset.nodeId)
 );
 
-/** What the scene has in this asset's place now, if it got there after the plan was made. */
-function addedSincePlan(node, asset) {
-  const current = asset.type === 'image' ? node?.image : sceneClipSlots(node)
-    .find(({ role, transition }) => role === asset.role && (transition?.id || null) === asset.transitionId)?.videoHistoryId;
-  return current && current !== asset.existingAssetId ? current : null;
+/** Why the scene, as it is now, needs nothing for this asset any more, or null. */
+function skipReasonNow(node, asset) {
+  if (sceneRender(node, asset) === undefined) return 'The scene no longer needs this. It or its path was changed or deleted.';
+  return sceneRenderChanged(node, { ...asset, replaces: asset.existingAssetId })
+    ? 'The scene got this while the batch was running.'
+    : null;
 }
 
 async function prepareVideoJob(run, asset, node) {
@@ -216,8 +212,8 @@ async function prepareVideoJob(run, asset, node) {
     ? localVideoModel(settings, run.render)
     : hostedVideoConditioningModel(backend);
   const capability = fableLoomVideoCapabilities({ backend, model });
-  const requestedSourceImagePath = imageInputForNode(run, asset);
-  const clip = shotClipLength(backend, node?.shot?.durationSeconds, { model });
+  const requestedSourceImagePath = resolveImageInputPath(node.image);
+  const clip = shotClipLength(backend, node.shot?.durationSeconds, { model });
   const conditioned = await conditionRequest(run, asset, 'video', capability, {
     sourceImagePath: requestedSourceImagePath, clipSeconds: clip?.seconds,
   });
@@ -237,11 +233,7 @@ async function prepareVideoJob(run, asset, node) {
 export async function prepareJob(run, asset) {
   if (asset.type === 'dialogue') return null;
   const node = await sceneNow(run, asset);
-  const added = addedSincePlan(node, asset);
-  if (added) {
-    asset.result = { filename: added, existing: true };
-    asset.skipReason = 'The scene got this while the batch was running.';
-    return null;
-  }
+  asset.skipReason = skipReasonNow(node, asset);
+  if (asset.skipReason) return null;
   return asset.type === 'image' ? prepareImageJob(run, asset) : prepareVideoJob(run, asset, node);
 }

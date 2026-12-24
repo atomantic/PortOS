@@ -18,7 +18,7 @@ import { autoSubscribeRecordToAllPeers, emitRecordDeleted, emitRecordUpdated } f
 import { isValidLoomId, listRaw, listSummaries, queueLoomWrite, readRaw, writeRaw } from './store.js';
 import { LOOM_LIMITS } from './limits.js';
 import { isSafeVideoHistoryId } from '../../lib/fableLoom/fableLoomPlayback.js';
-import { resolveSceneClips, withMainClip, withPlaybackClip } from '../../lib/fableLoom/fableLoomClips.js';
+import { resolveSceneClips, sceneRenderChanged, withMainClip, withPlaybackClip } from '../../lib/fableLoom/fableLoomClips.js';
 import { FABLELOOM_LEGACY_PARTICIPATION_MODE, asFableLoomAudienceConnection, asFableLoomParticipationMode } from '../../lib/fableLoom/fableLoomParticipation.js';
 import { mergeFableLoomRenderSettings } from '../../lib/fableLoom/fableLoomProduction.js';
 import { isStr, trimTo } from '../../lib/textUtils.js';
@@ -437,17 +437,33 @@ export function deleteNodeTransition(loomId, episodeId, nodeId, transitionId) {
 }
 
 /**
+ * Puts one finished render on its scene. Null when the scene is gone, or when `slot.replaces` says what a
+ * batch planned to replace and the scene has something else there by now: the user's choice stays.
+ */
+async function attachRender(loomId, episodeId, nodeId, slot, attach) {
+  let attached = false;
+  const updated = await mutateLoom(loomId, (loom) => {
+    const episode = loom.episodes.find((e) => e.id === episodeId);
+    const node = episode?.nodes.find((n) => n.id === nodeId);
+    if (!node || (slot.replaces !== undefined && sceneRenderChanged(node, slot))) return null;
+    attach(node);
+    attached = true;
+    episode.updatedAt = new Date().toISOString();
+    return loom;
+  }).catch(() => null);
+  if (!attached) return null;
+  return updated?.episodes.find((e) => e.id === episodeId)?.nodes.find((n) => n.id === nodeId) ?? null;
+}
+
+/**
  * Durable image attach for the media-job completion hook: files a finished
  * render onto its node, even when the editor unmounted mid-render. Returns the
  * updated node (or null when the loom/episode/node has since been deleted —
  * the hook logs and moves on rather than erroring).
  */
-export async function attachNodeImage(loomId, episodeId, nodeId, { filename, jobId, visualConditioning = null }) {
+export async function attachNodeImage(loomId, episodeId, nodeId, { filename, jobId, visualConditioning = null, replaces }) {
   if (!isValidLoomId(loomId) || !isSafeImageFilename(filename)) return null;
-  const updated = await mutateLoom(loomId, (loom) => {
-    const episode = loom.episodes.find((e) => e.id === episodeId);
-    const node = episode?.nodes.find((n) => n.id === nodeId);
-    if (!node) return null;
+  return attachRender(loomId, episodeId, nodeId, { role: 'image', replaces }, (node) => {
     node.image = filename;
     node.imageJobId = isStr(jobId) ? jobId : null;
     node.visualConditioning = visualConditioning;
@@ -473,10 +489,7 @@ export async function attachNodeImage(loomId, episodeId, nodeId, { filename, job
       };
     }
     if (node.visualCanon) node.visualCanon.storyboardImageApproved = false;
-    episode.updatedAt = new Date().toISOString();
-    return loom;
-  }).catch(() => null);
-  return updated?.episodes.find((e) => e.id === episodeId)?.nodes.find((n) => n.id === nodeId) ?? null;
+  });
 }
 
 /**
@@ -486,15 +499,9 @@ export async function attachNodeImage(loomId, episodeId, nodeId, { filename, job
  */
 export async function attachNodeVideo(loomId, episodeId, nodeId, { videoHistoryId, visualConditioning = null }) {
   if (!isValidLoomId(loomId) || !isSafeVideoHistoryId(videoHistoryId)) return null;
-  const updated = await mutateLoom(loomId, (loom) => {
-    const episode = loom.episodes.find((e) => e.id === episodeId);
-    const node = episode?.nodes.find((n) => n.id === nodeId);
-    if (!node) return null;
+  return attachRender(loomId, episodeId, nodeId, {}, (node) => {
     Object.assign(node, withMainClip(node, videoHistoryId, visualConditioning));
-    episode.updatedAt = new Date().toISOString();
-    return loom;
-  }).catch(() => null);
-  return updated?.episodes.find((e) => e.id === episodeId)?.nodes.find((n) => n.id === nodeId) ?? null;
+  });
 }
 
 /**
@@ -503,14 +510,7 @@ export async function attachNodeVideo(loomId, episodeId, nodeId, { videoHistoryI
  */
 export async function attachNodePlaybackAsset(loomId, episodeId, nodeId, clip = {}) {
   if (!isValidLoomId(loomId) || !isSafeVideoHistoryId(clip.videoHistoryId)) return null;
-  const updated = await mutateLoom(loomId, (loom) => {
-    const episode = loom.episodes.find((e) => e.id === episodeId);
-    const node = episode?.nodes.find((n) => n.id === nodeId);
-    if (!node) return null;
+  return attachRender(loomId, episodeId, nodeId, clip, (node) => {
     Object.assign(node, withPlaybackClip(node, { role: 'entry', ...clip }));
-    episode.updatedAt = new Date().toISOString();
-    return loom;
-  }).catch(() => null);
-
-  return updated?.episodes.find((e) => e.id === episodeId)?.nodes.find((n) => n.id === nodeId) ?? null;
+  });
 }
