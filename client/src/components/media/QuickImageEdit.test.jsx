@@ -31,6 +31,18 @@ describe('QuickImageEdit', () => {
     previewImagePrompt.mockReset().mockResolvedValue({ reviewedPromptDigest: 'b'.repeat(64), sentPrompt: 'Edit the reference image: make the jacket red. Keep everything else.', promptAdditions: [{ id: 'preserve', label: 'Preserve the rest', text: 'Keep everything else.' }], reviewedReferenceDigest: 'a'.repeat(64), reviewedReferenceImage: 'data:image/png;base64,eA==' });
   });
 
+  it('keeps an instruction that was not sent when the viewer closes or shows another item', () => {
+    const item = { key: 'image:a.png', filename: 'a.png' };
+    const first = render(<QuickImageEdit item={item} />);
+    fireEvent.change(screen.getByLabelText('What should change?'), { target: { value: 'make the jacket red' } });
+    first.unmount();
+    const other = render(<QuickImageEdit item={{ key: 'image:b.png', filename: 'b.png' }} />);
+    expect(screen.getByLabelText('What should change?')).toHaveValue('');
+    other.unmount();
+    render(<QuickImageEdit item={item} />);
+    expect(screen.getByLabelText('What should change?')).toHaveValue('make the jacket red');
+  });
+
   it('shows server additions and the exact full prompt while sending authored text on the default render', async () => {
     generateImage.mockResolvedValue({ position: 2 });
     const onDone = vi.fn();
