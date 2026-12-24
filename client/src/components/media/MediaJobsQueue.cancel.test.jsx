@@ -1,3 +1,4 @@
+import { toast, getVideoGenModelContext, getTopazJobStatus, cancelTopazRemoteJob, recoverTopazJob, listLorasFull, listImageModels, getGpuQuietHours, socketEmit, emitSocket } from './MediaJobsQueue.testFixtures.jsx';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -15,7 +16,6 @@ const previewMediaJobRetry = vi.fn();
 const resumeMediaHold = vi.fn();
 const listMediaHolds = vi.fn();
 const bypassMediaJobGpuQuietHours = vi.fn();
-const getGpuQuietHours = vi.fn();
 vi.mock('../../services/apiMediaJobs.js', () => ({
   listQueueMediaJobs: (...a) => listQueueMediaJobs(...a),
   cancelMediaJob: (...a) => cancelMediaJob(...a),
@@ -30,46 +30,6 @@ vi.mock('../../services/apiMediaJobs.js', () => ({
   resumeMediaHold: (...a) => resumeMediaHold(...a),
   listMediaHolds: (...a) => listMediaHolds(...a),
 }));
-
-const toast = vi.hoisted(() => Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn() }));
-vi.mock('../ui/Toast', () => ({ default: toast }));
-
-const getVideoGenModelContext = vi.fn();
-const getTopazJobStatus = vi.fn();
-const cancelTopazRemoteJob = vi.fn();
-const recoverTopazJob = vi.fn();
-vi.mock('../../services/apiImageVideo.js', () => ({
-  getVideoGenModelContext: (...a) => getVideoGenModelContext(...a),
-  getVideoHistoryItem: vi.fn(async () => ({ filename: 'source.mp4' })),
-  getTopazJobStatus: (...a) => getTopazJobStatus(...a),
-  cancelTopazRemoteJob: (...a) => cancelTopazRemoteJob(...a),
-  recoverTopazJob: (...a) => recoverTopazJob(...a),
-  listLorasFull: (...a) => listLorasFull(...a),
-  listImageModels: (...a) => listImageModels(...a),
-}));
-const listLorasFull = vi.fn();
-const listImageModels = vi.fn();
-vi.mock('../../services/apiSystem.js', async (importOriginal) => ({
-  ...(await importOriginal()),
-  getSettings: vi.fn(async () => ({})),
-  getGpuQuietHours: (...args) => getGpuQuietHours(...args),
-}));
-
-const socketHandlers = vi.hoisted(() => new Map());
-const socketEmit = vi.hoisted(() => vi.fn());
-vi.mock('../../services/socket', () => ({
-  default: {
-    emit: socketEmit,
-    on: (event, handler) => {
-      if (!socketHandlers.has(event)) socketHandlers.set(event, new Set());
-      socketHandlers.get(event).add(handler);
-    },
-    off: (event, handler) => socketHandlers.get(event)?.delete(handler),
-  },
-}));
-const emitSocket = (event, payload) => {
-  for (const handler of socketHandlers.get(event) ?? []) handler(payload);
-};
 
 import MediaJobsQueue from './MediaJobsQueue';
 import { MemoryRouter } from '../../lib/router/index.js';
