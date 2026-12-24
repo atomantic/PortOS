@@ -30,8 +30,6 @@ import { compileFableLoomVisualRequest, fableLoomVideoCapabilities } from './vis
 
 import { FAL_H3_MAX_FREE_URL } from '../../lib/falVideoConstants.js';
 
-export { FAL_H3_MAX_FREE_URL };
-
 const FAL_RENDER_TIMEOUT_MS = 20 * 60 * 1000;
 const FAL_CONTROL_TIMEOUT_MS = 2 * 60 * 1000;
 const FAL_RESULT_POLL_MS = 2000;

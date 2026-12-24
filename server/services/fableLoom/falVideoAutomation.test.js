@@ -41,6 +41,7 @@ vi.mock('./records.js', () => ({
 }));
 
 import { listActiveRenders } from '../renderActivity.js';
+import { FAL_H3_MAX_FREE_URL } from '../../lib/falVideoConstants.js';
 import { hostedVideoConditioningModel } from '../../lib/generationModes.js';
 import { plannedAssetPrompt } from '../../lib/fableLoom/fableLoomProduction.js';
 import { compileFableLoomVisualRequest, fableLoomVideoCapabilities } from './visualConditioning.js';
@@ -50,7 +51,6 @@ import {
   _resetFalVideoAutomations,
   cancelFalVideoAutomation,
   listActiveFalVideoAutomations,
-  FAL_H3_MAX_FREE_URL,
   getFalVideoAutomation,
   startFalVideoAutomation,
 } from './falVideoAutomation.js';

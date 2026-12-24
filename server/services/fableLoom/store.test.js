@@ -4,7 +4,7 @@
  * NODE_ENV=test selects the file backend (collectionStore over a real
  * tmpdir). Focused on the id-only projections added for the tombstone-sweep
  * hydration fix — `listIds`/`listLiveIds` (tombstoneGc's orphan-sweep
- * listers, re-exported through fableLoom/index.js) and
+ * listers) and
  * `listTombstoneIdsBefore` (the candidate scan `pruneTombstonedLooms` uses in
  * records.js). The pre-existing readRaw/listRaw/writeRaw/deleteRaw surface is
  * already exercised end-to-end through the service layer in records.test.js.

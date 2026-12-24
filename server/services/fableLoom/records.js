@@ -16,7 +16,7 @@ import { ServerError } from '../../lib/errorHandler.js';
 import { findLinkedSeries, findLinkedUniverse } from './linkedRecords.js';
 import { autoSubscribeRecordToAllPeers, emitRecordDeleted, emitRecordUpdated } from '../sharing/recordEvents.js';
 import { isValidLoomId, listRaw, listSummaries, queueLoomWrite, readRaw, writeRaw } from './store.js';
-import { LOOM_LIMITS } from './limits.js';
+import { LOOM_LIMITS } from '../../lib/fableLoom/fableLoomLimits.js';
 import { isSafeVideoHistoryId } from '../../lib/fableLoom/fableLoomPlayback.js';
 import { resolveSceneClips, sceneRenderChanged, sceneTakesChoice, withFiledRenderRecord, withMainClip, withPlaybackClip, withSettledMainClip } from '../../lib/fableLoom/fableLoomClips.js';
 import { FABLELOOM_LEGACY_PARTICIPATION_MODE, asFableLoomAudienceConnection, asFableLoomParticipationMode, opensLiveAnswers } from '../../lib/fableLoom/fableLoomParticipation.js';
