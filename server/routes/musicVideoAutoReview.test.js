@@ -135,11 +135,10 @@ const { mediaJobEvents } = await import('../services/mediaJobQueue/index.js');
 const { __testing: autoReviewBackground } = await import('../services/musicVideo/production/autoReviewService.js');
 // The real journal: the data root is this suite's temporary one.
 const { maintenance } = await import('../lib/maintenanceAdmission.js');
-const { registerReconciliation } = await import('../services/musicVideo/autonomous/autonomousReconcile.js');
+const { onAutoReviewEvent } = await import('../services/musicVideo/autonomous/autonomousReconcile.js');
 const { __autonomousProcessId } = await import('../services/musicVideo/processPins.js');
 
 registerAutoReviewCompletionListeners();
-registerReconciliation(() => {});
 const app = express();
 app.use(express.json());
 app.use('/api/music-video', musicVideoRoutes);
@@ -771,13 +770,18 @@ describe('a maintenance hold that starts while the draft renders (#26150)', () =
   });
 
   it('leaves an autonomous run revising its footage running', async () => {
+    const events = [];
+    const onReview = (event) => events.push(event);
+    musicVideoEvents.on('auto-review', onReview);
     const { projectId } = await heldDraft((id, reviewId) => projects.mutateProjectRecord(id, (current) => ({ project: { ...current,
       autonomousRun: { id: 'mvauto-example', status: 'running', processId: __autonomousProcessId(), stage: 'produce',
         stages: { produce: { status: 'running', step: 'final-revision' } }, output: { finalAutoReviewId: reviewId } } } })));
-    expect((await projects.getProject(projectId)).autonomousRun).toMatchObject({ status: 'running' });
-    expect((await projects.getProject(projectId)).autonomousRun.errorCode).toBeUndefined();
-    // Only the parked case matters here; the film render after the review is not under test.
-    await projects.mutateProjectRecord(projectId, (current) => ({ project: { ...current, autonomousRun: null } }));
+    musicVideoEvents.off('auto-review', onReview);
+    // What the run's listener does with each report, awaited so a parking write has landed.
+    for (const event of events) await onAutoReviewEvent(event);
+    const { autonomousRun } = await projects.getProject(projectId);
+    expect(autonomousRun.status).toBe('running');
+    expect(autonomousRun.errorCode).toBeUndefined();
   });
 
   it.each([['stop', 'stopped'], ['cancel', 'canceled']])('%s ends the wait, and the run stays %s after the hold', async (action, status) => {
