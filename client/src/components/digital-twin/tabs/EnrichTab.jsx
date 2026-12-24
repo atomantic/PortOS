@@ -19,10 +19,12 @@ import {
   submitDigitalTwinEnrichAnswer,
 } from '../../../services/apiDigitalTwin.js';
 import toast from '../../ui/Toast';
+import InlineConfirmRow from '../../ui/InlineConfirmRow';
 import ListLoadError from '../../ui/ListLoadError';
 import useProviderList from '../../../hooks/useProviderList';
 import useDraftExit from '../../../hooks/useDraftExit.js';
 import UnsavedChangesConfirm from '../../ui/UnsavedChangesConfirm';
+import { useConfirmDelete } from '../../../hooks/useConfirmDelete';
 import useSwapFocus from '../../../hooks/useSwapFocus.js';
 import TwinProviderPicker from '../TwinProviderPicker.jsx';
 import RunAgainAlert from '../RunAgainAlert';
@@ -144,6 +146,7 @@ export default function EnrichTab({ onRefresh }) {
   const [writingAnalysis, setWritingAnalysis] = useState(null);
   // Asked in every view: an open category hides the document, and leaving there loses it too.
   const writingDraft = useDraftExit(writingAnalysis?.documents.length > 0);
+  const { isConfirming, requestDelete, cancelDelete, confirmDelete } = useConfirmDelete();
   const writingExit = <SuggestedDocumentsExit draft={writingDraft} />;
   const [writingError, setWritingError] = useState(null);
   const analyzeRef = useSwapFocus(Boolean(writingError));
@@ -799,7 +802,7 @@ export default function EnrichTab({ onRefresh }) {
 
               <button
                 ref={analyzeRef}
-                onClick={analyzeWriting}
+                onClick={writingAnalysis?.documents.length > 0 ? () => requestDelete('document') : analyzeWriting}
                 disabled={analyzingWriting}
                 className="port-btn port-btn-primary min-h-[44px] flex gap-2 py-3"
               >
@@ -816,6 +819,17 @@ export default function EnrichTab({ onRefresh }) {
                 )}
               </button>
             </div>
+
+            {isConfirming('document') && writingAnalysis?.documents.length > 0 && (
+              <InlineConfirmRow
+                tone="warning"
+                question="Replace the document below? You did not save it."
+                confirmText="Replace it"
+                cancelText="Keep it"
+                onConfirm={() => confirmDelete(analyzeWriting)}
+                onCancel={cancelDelete}
+              />
+            )}
 
             {writingError && (
               <RunAgainAlert onRun={analyzeWriting}>
