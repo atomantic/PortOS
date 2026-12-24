@@ -99,6 +99,10 @@ export function pickDaySumPoints(points, getValue) {
   return bySrc.get(bestSrc);
 }
 
+// Hours slept, also for a night recorded without stages. XML imports before
+// unstaged sleep counted stored `totalSleep: 0` beside the `asleep` hours.
+const sleepHours = (p) => p.totalSleep || p.asleep || 0;
+
 // === Metric Queries ===
 
 /**
@@ -199,14 +203,14 @@ export async function getDailyAggregates(metricName, from, to) {
       // *sources* the same night must not be summed together — #8450).
       const sleepPoints = points.filter(p => p.totalSleep !== undefined);
       if (sleepPoints.length > 0) {
-        const chosen = pickDaySumPoints(sleepPoints, (p) => (p.deep ?? 0) + (p.rem ?? 0) + (p.core ?? 0));
+        const chosen = pickDaySumPoints(sleepPoints, sleepHours);
         const deep = chosen.reduce((s, p) => s + (p.deep ?? 0), 0);
         const rem = chosen.reduce((s, p) => s + (p.rem ?? 0), 0);
         const core = chosen.reduce((s, p) => s + (p.core ?? 0), 0);
         const awake = chosen.reduce((s, p) => s + (p.awake ?? 0), 0);
         results.push({
           date: dateStr,
-          value: Math.round((deep + rem + core) * 100) / 100,
+          value: Math.round(chosen.reduce((s, p) => s + sleepHours(p), 0) * 100) / 100,
           deep, rem, core, awake
         });
       }

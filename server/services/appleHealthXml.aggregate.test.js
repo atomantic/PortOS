@@ -196,4 +196,15 @@ describe('metric names from a real export', () => {
     expect(await total('heart_rate_variability_sdnn')).toBe(45);
     expect(await getAvailableMetrics()).toContainEqual({ name: 'heart_rate_variability_sdnn', dayCount: 1 });
   });
+
+  it('counts sleep recorded without stages, from an export and from Health Auto Export', async () => {
+    const night = (value) => `<Record type="HKCategoryTypeIdentifierSleepAnalysis" sourceName="Watch" startDate="${day} 00:30:00 -0800" endDate="${day} 07:30:00 -0800" value="HKCategoryValueSleepAnalysis${value}"/>`;
+    await importXml(night('AsleepUnspecified'));
+    expect(await total('sleep_analysis')).toBe(7);
+    await importXml(night('Asleep'));
+    expect(await total('sleep_analysis')).toBe(7);
+
+    await ingestHealthData({ data: { metrics: [{ name: 'sleep_analysis', data: [{ date: `${day} 00:00:00 -0800`, totalSleep: 7.2, deep: 0, rem: 0, core: 0 }] }] } });
+    expect(await total('sleep_analysis')).toBe(7.2);
+  });
 });
