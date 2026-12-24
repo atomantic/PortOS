@@ -292,9 +292,9 @@ export default function DawWorkspace({ sessionId, initialPanel = null }) {
     navigate(dawSessionPath(id), options.focusPanel ? { state: { focusPanel: options.focusPanel } } : undefined);
   }, [navigate]);
 
-  const openTrackPanel = useCallback((trackId) => {
+  const openTrackPanel = useCallback((trackId, takeFocus = false) => {
     if (trackId) setTrackOverrideId(trackId);
-    dock.showPanel('track');
+    dock.showPanel('track', takeFocus);
   }, [dock]);
 
   const openCodeForLane = useCallback((laneId, synthTrack = null) => {

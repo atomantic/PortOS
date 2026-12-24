@@ -984,6 +984,7 @@ describe('<DawStudio>', () => {
     // Opening the saved track focuses the in-DAW Track panel instead of navigating away.
     fireEvent.click(within(done.closest('div')).getByRole('button', { name: 'the track' }));
     expect(await screen.findByDisplayValue('Bounced Track')).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Track' })).toHaveFocus();
     expect(screen.getByTestId('location')).toHaveTextContent(`/music/daw/${SESSION_ID}`);
     fireEvent.change(screen.getByLabelText('Title'), { target: { value: 'Bounced Track v2' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save track' }));

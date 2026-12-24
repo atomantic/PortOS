@@ -175,7 +175,7 @@ export default function DawBounceDialog({ open, onClose, session, live, flush, o
           <span role="status">{result && `Bounced ${formatTimecode(result.durationSec)}${result.loudness ? ` · ${formatLoudness(result.loudness)}` : ''}.`}</span>
           {result?.trackId && (
             onOpenTrack
-              ? <> Saved to <button type="button" className="text-port-accent hover:underline" onClick={() => { close(); onOpenTrack(result.trackId); }}>the track</button>.</>
+              ? <> Saved to <button type="button" className="text-port-accent hover:underline" onClick={(event) => { close(); onOpenTrack(result.trackId, event.detail === 0); }}>the track</button>.</>
               : <> Saved to <Link className="text-port-accent hover:underline" to={`/music/daw/track/${encodeURIComponent(result.trackId)}`}>the track</Link>.</>
           )}
         </p>
