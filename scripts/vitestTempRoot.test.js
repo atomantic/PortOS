@@ -48,6 +48,23 @@ describe('real workspace runner temp lifecycle', () => {
     }
   });
 
+  it('leaves an inherited run root in place when a nested run ends while its owner is alive', () => {
+    const host = mkdtempSync(join(tmpdir(), 'vrt-'));
+    recordTempRootOwner(host);
+    try {
+      const enclosing = join(host, 'pvt-outer');
+      mkdirSync(enclosing);
+      writeOwnerFile(enclosing);
+      const { args, options } = createVitestTempFixture(host, workspace, 'expect(true).toBe(true);', SERVER_CONFIGS['vitest.config.js']);
+      options.env.PORTOS_TEST_TEMP_ROOT = enclosing;
+      const result = spawnSync(process.execPath, args, options);
+      expect(result.status, `${result.stdout}\n${result.stderr}`).toBe(0);
+      expect(existsSync(enclosing)).toBe(true);
+    } finally {
+      rmSync(host, { recursive: true, force: true });
+    }
+  }, 25000);
+
   owned.it('reuses config ownership on reimport and reclaims it after interruption, preserving a live owner', async () => {
     const host = mkdtempSync(join(tmpdir(), 'vrt-'));
     recordTempRootOwner(host);

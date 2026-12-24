@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { isWorktreeRoot } from '../server/lib/dataRoot.js';
 import { treeEntryPath, walkTreeSync } from '../server/lib/walkTree.js';
 import { HELD_ENV, acquireLocalTestSlot } from './lib/localTestAdmission.js';
-import { OWNER_FILE, killTestProcessesUnder, waitForVitestWatchdog } from './lib/vitestStaleRunRoots.js';
+import { OWNER_FILE, isOwnedByAnotherRun, killTestProcessesUnder, waitForVitestWatchdog } from './lib/vitestStaleRunRoots.js';
 
 const CODE_ROOT = fileURLToPath(new URL('../', import.meta.url));
 
@@ -288,7 +288,8 @@ function reportLeakedEntries(root, entries) {
 }
 
 export function cleanupRunTempRoot(root = process.env.PORTOS_TEST_TEMP_ROOT, options = {}) {
-  if (!root) return;
+  // Only the owner stops processes under a root and removes it.
+  if (!root || isOwnedByAnotherRun(root)) return;
   const { contain = killTestProcessesUnder, reportPath, records, platform = process.platform } = options;
   const settlement = containRunProcesses(root, { contain, reportPath, records, platform });
   if (settlement.unsettled) {

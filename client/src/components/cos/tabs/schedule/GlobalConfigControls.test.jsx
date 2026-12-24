@@ -1,5 +1,7 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render as renderView, screen, fireEvent, cleanup, act } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { useState } from 'react';
 import { MemoryRouter } from '../../../../lib/router/index.js';
 
 const render = (ui) => renderView(ui, { wrapper: MemoryRouter });
@@ -31,6 +33,7 @@ vi.mock('../../../../hooks/useToolUseModelIds.js', () => ({
 }));
 
 import GlobalConfigControls from './GlobalConfigControls';
+import TaskConfigDrawer from './TaskConfigDrawer';
 
 const BASE_CONFIG = {
   type: 'cron',
@@ -43,15 +46,14 @@ const BASE_CONFIG = {
   status: {},
 };
 
-// The real `onUpdate` (ScheduleTab's handleUpdateTask) is async, and several
-// handlers here attach a rejection handler to what it returns — so the default
-// mock must resolve a promise, not `undefined`.
+// The real `onUpdate` (ScheduleTab's handleUpdateTask) is async. Most checks here
+// read the request that a control sends, so the default save stays in flight.
 function openOverrides(section) {
   const trigger = screen.queryByRole('button', { name: section });
   if (trigger) fireEvent.click(trigger);
 }
 
-function renderControls({ taskMetadata, onUpdate = vi.fn(async () => {}), taskType = 'feature-ideas', config: extraConfig = {}, setUpdating = () => {}, providers = [], openSections = true } = {}) {
+function renderControls({ taskMetadata, onUpdate = vi.fn(() => new Promise(() => {})), taskType = 'feature-ideas', config: extraConfig = {}, setUpdating = () => {}, providers = [], openSections = true } = {}) {
   render(
     <GlobalConfigControls
       taskType={taskType}
@@ -60,7 +62,6 @@ function renderControls({ taskMetadata, onUpdate = vi.fn(async () => {}), taskTy
       onTrigger={() => {}}
       providers={providers}
       apps={[{ id: 'example', name: 'Example App' }]}
-      updating={false}
       setUpdating={setUpdating}
       allTaskTypes={['feature-ideas']}
     />
@@ -272,7 +273,6 @@ describe('GlobalConfigControls — issue exclude labels', () => {
     const onUpdate = renderControls({
       taskType: 'claim-issue',
       taskMetadata: { issueAuthorFilter: 'self', issueExcludeLabels: ['good first issue'] },
-      onUpdate: vi.fn().mockResolvedValue(undefined),
     });
     const input = screen.getByLabelText('Leave issues with these labels for humans');
     expect(input).toHaveValue('good first issue');
@@ -289,7 +289,6 @@ describe('GlobalConfigControls — issue exclude labels', () => {
     const onUpdate = renderControls({
       taskType: 'claim-work',
       taskMetadata: { issueExcludeLabels: ['good first issue'] },
-      onUpdate: vi.fn().mockResolvedValue(undefined),
     });
     const input = screen.getByLabelText('Leave issues with these labels for humans');
 
@@ -648,6 +647,17 @@ it('persists leave-open for claim-issue while keeping configured reviews availab
    expect(screen.getByTestId('reviewer-picker')).toBeInTheDocument();
 });
 
+it('lets only a claim review after the merge, explains it and keeps its reviewer picker', () => {
+   const taskMetadata = { useWorktree: false, openPR: false, claimFlow: true, prCompletion: 'merge-then-review' };
+   renderControls({ taskType: 'claim-issue', taskMetadata });
+   expect(prSelect()).toHaveValue('merge-then-review');
+   expect(screen.getByText(/The configured reviewers then read the merged change/)).toBeInTheDocument();
+   expect(screen.getByTestId('reviewer-picker')).toBeInTheDocument();
+   cleanup();
+   renderControls({ taskMetadata: { useWorktree: true, openPR: true } });
+   expect(screen.queryByRole('option', { name: 'Merge, then review' })).not.toBeInTheDocument();
+});
+
 it('persists merge-on-green for claim-issue and hides the reviewer picker', () => {
    const taskMetadata = { useWorktree: false, openPR: false, claimFlow: true };
    const onUpdate = renderControls({ taskType: 'claim-issue', taskMetadata });
@@ -672,10 +682,60 @@ it('offers and saves twelve parallel claim workers without dropping other metada
 describe('GlobalConfigControls — unsaved blur-buffered drafts', () => {
   it.each(['Custom labels', 'Summary / byline'])('reports %s as unsaved before it blurs', (label) => {
     const onDirtyChange = vi.fn();
-    render(<GlobalConfigControls taskType="feature-ideas" config={{ type: 'on-demand' }} providers={[]} updating={false} setUpdating={() => {}} onUpdate={vi.fn()} onTrigger={vi.fn()} onDirtyChange={onDirtyChange} />);
+    render(<GlobalConfigControls taskType="feature-ideas" config={{ type: 'on-demand' }} providers={[]} setUpdating={() => {}} onUpdate={vi.fn()} onTrigger={vi.fn()} onDirtyChange={onDirtyChange} />);
     fireEvent.click(screen.getByRole('button', { name: /Prompt & dependencies/ }));
     expect(onDirtyChange).toHaveBeenLastCalledWith(false);
     fireEvent.change(screen.getByLabelText(new RegExp(label)), { target: { value: 'example' } });
     expect(onDirtyChange).toHaveBeenLastCalledWith(true);
+  });
+});
+
+describe('GlobalConfigControls — a tap that leaves a text field and presses another control', () => {
+  const LABELS = 'Leave issues with these labels for humans';
+  // The real owner applies the server's answer before `onUpdate` resolves.
+  function mountWithHeldSaves() {
+    const held = [];
+    const onUpdate = vi.fn((_type, patch) => new Promise((resolve) => {
+      held.push((ok) => act(async () => { if (ok) onUpdate.apply(patch); resolve(ok); }));
+    }));
+    function Owner() {
+      const [config, setConfig] = useState({ ...BASE_CONFIG, taskMetadata: { claimFlow: true } });
+      onUpdate.apply = (patch) => setConfig((current) => ({ ...current, ...patch }));
+      return <TaskConfigDrawer open taskType="claim-issue" config={config} onUpdate={onUpdate} onTrigger={() => {}} onClose={() => {}} providers={[]}
+        apps={[{ id: 'example', name: 'Example App' }]} allTaskTypes={['claim-issue']} />;
+    }
+    renderView(<MemoryRouter initialEntries={['/?taskTab=global']}><Owner /></MemoryRouter>);
+    openOverrides(/^Issue filters/);
+    openOverrides(/^Swarm, branches & agent options/);
+    return { held, sent: () => onUpdate.mock.calls.map(([, patch]) => patch.taskMetadata) };
+  }
+  const editLabelsThenNudge = async () => {
+    await userEvent.type(screen.getByLabelText(LABELS), 'hold');
+    await userEvent.click(screen.getByRole('button', { name: /stall|nudge/i }));
+  };
+  const nudge = () => screen.getByRole('button', { name: /stall|nudge/i });
+
+  it('saves both in order, shows both at once and holds Run until the last save', async () => {
+    const { held, sent } = mountWithHeldSaves();
+    await editLabelsThenNudge();
+    expect(sent()).toEqual([{ claimFlow: true, issueExcludeLabels: ['hold'] }]);
+    expect(nudge()).toHaveAttribute('aria-pressed', 'false');
+    await held[0](true);
+    expect(sent()[1]).toEqual({ claimFlow: true, issueExcludeLabels: ['hold'], stallNudge: false });
+    expect(screen.getByRole('button', { name: 'Run on App' })).toBeDisabled();
+    await held[1](true);
+    expect(screen.getByLabelText(LABELS)).toHaveValue('hold');
+    expect(nudge()).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.getByRole('button', { name: 'Run on App' })).toBeEnabled();
+  });
+
+  it('goes back to the stored labels when their save fails, and still saves the second change without them', async () => {
+    const { held, sent } = mountWithHeldSaves();
+    await editLabelsThenNudge();
+    await held[0](false);
+    expect(sent()[1]).toEqual({ claimFlow: true, stallNudge: false });
+    await held[1](true);
+    expect(screen.getByLabelText(LABELS)).toHaveValue('');
+    expect(nudge()).toHaveAttribute('aria-pressed', 'false');
   });
 });

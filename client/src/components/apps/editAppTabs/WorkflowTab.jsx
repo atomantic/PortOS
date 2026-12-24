@@ -2,7 +2,7 @@ import { Link } from '../../../lib/router/index.js';
 import { BarChart3, GitBranch, GitMerge, GitPullRequest, ShieldCheck } from '../../icons';
 import { PORTOS_APP_ID } from '../../../services/apiCore';
 import LimitedTextarea from '../../ui/LimitedTextarea.jsx';
-import { PR_COMPLETION_OPTIONS, prCompletionMerges, prCompletionOption } from '../../cos/constants';
+import { TASK_PR_COMPLETION_OPTIONS, prCompletionMerges, prCompletionOption } from '../../cos/constants';
 import AppAuditPrioritiesEditor from '../AppAuditPrioritiesEditor';
 import { WORK_TRACKER_LABELS, WORK_TRACKER_OPTIONS, appUsesJira } from '../constants';
 import { DEPLOYMENT_MODEL_LIMIT } from '../editAppValidation';
@@ -103,7 +103,7 @@ export default function WorkflowTab({
           onChange={e => setFormData(prev => ({ ...prev, defaultPrCompletion: e.target.value }))}
           className="w-full rounded border border-port-border bg-port-bg px-3 py-2 text-sm text-white focus:border-port-accent focus:outline-hidden disabled:opacity-40"
         >
-          {PR_COMPLETION_OPTIONS.map(option => (
+          {TASK_PR_COMPLETION_OPTIONS.map(option => (
             <option key={option.value} value={option.value}>{option.label}</option>
           ))}
         </select>

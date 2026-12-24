@@ -30,6 +30,7 @@ import {
 } from '../../promptSections/claimOnDemand.js';
 import { CONTRIBUTION_SECURITY_POLICY } from '../../../lib/contributionSecurityPolicy.js';
 import { mandatoryDispatchHintGuidance } from '../../../lib/dispatchLabels.js';
+import { claimReviewTiming } from '../../../lib/prDisposition.js';
 
 function claimCheckout(forge) {
   const github = forge === 'github';
@@ -261,6 +262,9 @@ const CLAIM_SELF_REVIEW = `## Phase 5 — Validate and self-review
 
 Follow the repository's changelog convention, then review your own diff for reuse, correctness, edge cases and unnecessary complexity. Fix findings and run the applicable validation before publication. Commit all fixes. If accepted findings or tests remain unresolved, preserve the claim and checkout and stop without publishing.`;
 
+// The section itself comes with the completion contract, so a customized claim prompt gets it too.
+const CLAIM_REVIEW_AFTER_MERGE = 'The configured reviewers (`{reviewers}`) read this change after its merge. Read **Review after the merge** below now: it names the one kind of change that they read before you publish.';
+
 function claimPublication(forge, { review, leaveOpen, draft }) {
   const github = forge === 'github';
   const change = github ? 'PR' : 'MR';
@@ -276,11 +280,13 @@ Before pushing, validate final HEAD per repo docs. PortOS: where \`git config co
 
 Push \`claim/issue-\${NUM}\`, verify upstream is current, open the ${change} with ${create}. Use \`Closes #\${NUM}\` (or \`Refs #\${NUM}\` plus Remaining for partial work); verify the trailer.${draft ? ` Verify ${draftCheck}; if not, preserve the claim and report failure.` : ''} This flow does NOT touch PLAN.md.
 
-${review ? `${claimPublishedReview(forge)}
+${review === 'before' ? `${claimPublishedReview(forge)}
 
 ` : ''}${github ? buildGithubRequiredCiWait('<pr-number>') : 'Wait for the hosting provider\'s required CI on the exact published head by inspecting the MR pipeline.'} Record that full SHA as \`CI_VERIFIED_HEAD\`, and confirm the ${change} head and local HEAD still equal it before any merge. ${buildClaimCheckRecovery(forge, leaveOpen)} Do not treat an empty provider-required check set as a failure.
 
-${leaveOpen ? `After configured review and CI are satisfied, leave the ${change} open for human handoff. Report its URL, exact head, review and CI state; preserve the issue, claim markers, branch and worktree. Do not merge, close the issue, or retire an unmerged checkout.` : github ? CLAIM_GITHUB_MERGE : buildClaimMergeSection('gitlab')}`;
+${leaveOpen ? `After configured review and CI are satisfied, leave the ${change} open for human handoff. Report its URL, exact head, review and CI state; preserve the issue, claim markers, branch and worktree. Do not merge, close the issue, or retire an unmerged checkout.` : github ? CLAIM_GITHUB_MERGE : buildClaimMergeSection('gitlab')}${review === 'after' ? `
+
+Once the ${change} is MERGED, follow **Review after the merge** before Phase 7.` : ''}`;
 }
 
 const CLAIM_NOT_EPIC = `## Phase 1b — Epic decomposition (not applicable)
@@ -299,7 +305,7 @@ function forgeClaimPreparation({ forge, target, prCompletion, preverified, nonEp
   const policy = prCompletion === 'draft' ? 'draft (leave open)' : prCompletion;
   const intro = `[Claim Issue: {appName}] ${pinned ? `Selected ${github ? 'GitHub' : 'GitLab'} issue #${target}` : `Select an open ${github ? 'GitHub' : 'GitLab'} issue`}
 
-Effective PR completion policy: ${policy}. Execute preparation and current-need checks, epic handling if needed, claim, implementation, validation, publication, and ${leaveOpen ? 'human handoff' : 'confirmed merge and supported retirement'} in that order${leaveOpen ? '' : ', repeating implementation through merge one PR per slice until the issue is resolved'}. All edits happen in the claim worktree.`;
+Effective PR completion policy: ${policy}. Execute preparation and current-need checks, epic handling if needed, claim, implementation, validation, publication, and ${leaveOpen ? 'human handoff' : `confirmed merge${review === 'after' ? ', review of the merged change' : ''} and supported retirement`} in that order${leaveOpen ? '' : ', repeating implementation through merge one PR per slice until the issue is resolved'}. All edits happen in the claim worktree.`;
   const selectionExit = pinned
     ? 'For a collision, failed lookup, ineligible target or completed epic, stop this run; never select another unrelated issue. An eligible child of the selected epic is the sole exception.'
     : 'For an ineligible candidate or collision, resume the queue selection. Stop when no eligible work remains.';
@@ -331,12 +337,13 @@ export function composeClaimIssuePrompt({ forge = 'github', target = null, prCom
   // Jira selects the publication forge from the target repository. Tracking a
   // ticket fixes its handoff policy regardless of a GitHub/GitLab PR mode.
   const jira = forge === 'jira';
-  const review = jira || prCompletion !== 'merge-on-green';
+  const review = jira ? 'before' : claimReviewTiming(prCompletion);
   const leaveOpen = jira || prCompletion === 'leave-open' || prCompletion === 'draft';
   const provisioned = !jira && Boolean(target) && preverified === true && nonEpic === true && serverCheckout === true;
   const preparation = jira ? JIRA_CLAIM.preparation
     : forgeClaimPreparation({ forge, target, prCompletion, preverified, nonEpic, serverCheckout, commentsClear, linkedWorkClear, forgeContext, linkedItems }, review, leaveOpen);
-  const validation = review ? claimLocalReview(forge) : CLAIM_SELF_REVIEW;
+  const validation = review === 'before' ? claimLocalReview(forge)
+    : [CLAIM_SELF_REVIEW, ...(review === 'after' ? [CLAIM_REVIEW_AFTER_MERGE] : [])].join('\n\n');
   // Jira numbers publication as the next step within its local-review phase.
   const delivery = jira ? validation + '\n' + JIRA_CLAIM.publication : [
     validation,

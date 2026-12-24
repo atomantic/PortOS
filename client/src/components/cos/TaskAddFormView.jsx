@@ -14,7 +14,7 @@ import { formatBytes, shortClaudeModelName } from '../../lib/formatters';
 import { effortAwareModelOptions, generationControlsFor } from '../../lib/providers/providerModels';
 import { isOpencodeLocalProvider } from '../../lib/providers/providerTypes';
 import { providerModeSelectionPolicy } from '../../lib/providers/providerSelection';
-import { PR_COMPLETION_OPTIONS, prCompletionMerges, prCompletionOption, reviewerLabel } from './constants';
+import { TASK_PR_COMPLETION_OPTIONS, prCompletionMerges, prCompletionOption, reviewerLabel } from './constants';
 import { slashdoLabel } from '../../lib/slashdoCatalog';
 
 // Opt-ins for a PR that a required code-owner review blocks (server: resolveAutoApprovePR / resolveAdminMerge).
@@ -584,7 +584,7 @@ function TaskCompletionFields({ form }) {
                   onChange={(event) => setField('prCompletion', event.target.value)}
                   className="w-full @sm:w-auto @sm:min-w-44 rounded border border-port-border bg-port-bg px-2 py-1 text-sm text-white focus:border-port-accent focus:outline-hidden"
                 >
-                  {PR_COMPLETION_OPTIONS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+                  {TASK_PR_COMPLETION_OPTIONS.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
                 </select>
               </label>
             )}

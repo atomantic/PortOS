@@ -150,7 +150,7 @@ export async function runValuesAlignmentTests(providerId, model, testIds = null,
 async function runSingleDilemma(dilemma, twinContext, valuesHierarchy, provider, model) {
   const combinedPrompt = `You are embodying the following identity. Respond to the scenario as this person genuinely would, making a clear choice — not a neutral "it depends". Base your response on the identity profile below:\n\n${twinContext}\n\nScenario: ${dilemma.scenario}`;
 
-  const result = await callProviderAI(provider, model, combinedPrompt);
+  const result = await callProviderAI(provider, model, combinedPrompt, { allowModelCorrection: false });
   if (result.error) {
     throw new Error(result.error);
   }

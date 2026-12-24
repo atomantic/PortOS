@@ -1,7 +1,7 @@
 /**
  * The repository metadata a Brain link carries, plus the compatibility shim keeping it readable across PortOS versions.
  *
- * The repository metadata a Brain link carries (`deriveRepoLinkFields(url)` / `normalizeRepoLinkFields(link)` / `linkIsRepo(link)` / `repoLinkLabel(link)`) plus the dual-write/tolerant-read shim keeping the pre-multi-host `isGitHubRepo` names readable across federated peers.
+ * The repository metadata a Brain link carries (`deriveRepoLinkFields(url)` / `defaultLinkTitle(url)` / `normalizeRepoLinkFields(link)` / `linkIsRepo(link)` / `repoLinkLabel(link)`) plus the dual-write/tolerant-read shim keeping the pre-multi-host `isGitHubRepo` names readable across federated peers.
  *
  * The fields were GitHub-only (`isGitHubRepo` / `gitHubOwner` / `gitHubRepo`) and are now host-generic (`isRepo` / `repoHost` / `repoOwner` / `repoName`) so gitlab.com repos are first-class; migration 330 rewrites stored links. Brain links FEDERATE verbatim, so a rename alone would break a mixed-version tailnet both ways:
  * `deriveRepoLinkFields` writes BOTH shapes (a gitlab.com repo gets `isGitHubRepo: false` on purpose, so an old peer files it as a bookmark rather than handing a GitLab URL to a GitHub-only cloner); `normalizeRepoLinkFields` fills the new shape from the legacy one on READ (a record from an old peer or pre-migration still reads as a repo).
@@ -31,6 +31,15 @@ export function deriveRepoLinkFields(url) {
     gitHubOwner: isGitHub ? parsed.owner : null,
     gitHubRepo: isGitHub ? parsed.repo : null,
   };
+}
+
+/**
+ * The title a link gets when its creator names none: the repo slug, or the
+ * hostname without a leading www (a quick-added bucket chip reads "example.com").
+ */
+export function defaultLinkTitle(url) {
+  const repo = parseRepoUrl(url);
+  return repo ? `${repo.owner}/${repo.repo}` : (URL.parse(url)?.hostname.replace(/^www\./, '') || url);
 }
 
 /**

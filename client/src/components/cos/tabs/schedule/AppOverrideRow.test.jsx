@@ -408,6 +408,14 @@ describe('AppOverrideRow — enabled toggle', () => {
   });
 });
 
+it('offers the review after the merge to a claim only', () => {
+  renderRow({ taskType: 'claim-issue', globalTaskMetadata: { claimFlow: true, openPR: false } });
+  expect(screen.getByRole('option', { name: 'Merge, then review' })).toBeInTheDocument();
+  cleanup();
+  renderRow({ globalTaskMetadata: { openPR: true } });
+  expect(screen.queryByRole('option', { name: 'Merge, then review' })).not.toBeInTheDocument();
+});
+
 it('allows an app to override the claim PR handoff policy', async () => {
    const onUpdate = renderRow({ taskType: 'claim-issue', globalTaskMetadata: { claimFlow: true, openPR: false, prCompletion: 'leave-open' } });
    expect(screen.getByRole('option', { name: 'Inherit (Leave PR open)' })).toBeInTheDocument();

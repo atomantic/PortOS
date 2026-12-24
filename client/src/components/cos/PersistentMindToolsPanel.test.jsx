@@ -18,6 +18,7 @@ vi.mock('../../services/apiAgents.js', () => ({
 vi.mock('../../services/apiProviders.js', () => ({ getProviders: api.getProviders }));
 vi.mock('../ui/Toast');
 
+import toast from '../ui/Toast';
 import PersistentMindTools from './PersistentMindToolsPanel';
 
 const response = (overrides = {}) => ({
@@ -320,6 +321,55 @@ describe('PersistentMindTools', () => {
     await waitFor(() => expect(api.updateCosConfig).toHaveBeenCalledWith({
       persistentMindCapabilities: { toolExposureAllSchemas: true },
     }, { silent: true }));
+  });
+
+  describe('a tap that leaves the retention field and presses another control', () => {
+    const holdSaves = () => {
+      const held = [];
+      api.updateCosConfig.mockImplementation(() => new Promise((resolve, reject) => { held.push({ resolve, reject }); }));
+      return held;
+    };
+    const sent = () => api.updateCosConfig.mock.calls.map(([config]) => config.persistentMindCapabilities);
+    const settle = (run) => act(async () => run());
+    const editRetentionThenTap = async (name) => {
+      await act(async () => { renderPage(); });
+      const retention = await screen.findByLabelText('Retention window (extra turns)');
+      await userEvent.click(retention);
+      fireEvent.change(retention, { target: { value: '5' } });
+      await userEvent.click(screen.getByRole('checkbox', { name }));
+      return retention;
+    };
+
+    it('saves the retention window first and then the checkbox', async () => {
+      const held = holdSaves();
+      const retention = await editRetentionThenTap(/Send every schema/);
+      expect(screen.getByRole('checkbox', { name: /Send every schema/ })).toBeChecked();
+      expect(sent()).toEqual([{ toolExposureRetentionTurns: 5 }]);
+      await settle(() => held[0].resolve({ success: true }));
+      expect(sent()[1]).toEqual({ toolExposureAllSchemas: true });
+      await settle(() => held[1].resolve({ success: true }));
+      expect(retention).toHaveValue(5);
+      expect(screen.getByRole('checkbox', { name: /Send every schema/ })).toBeChecked();
+    });
+
+    it('still saves the checkbox when the retention save fails', async () => {
+      const held = holdSaves();
+      await editRetentionThenTap(/Send every schema/);
+      await settle(() => held[0].reject(new Error('Not saved')));
+      expect(toast.error).toHaveBeenCalledWith('Not saved');
+      expect(sent()[1]).toEqual({ toolExposureAllSchemas: true });
+      await settle(() => held[1].resolve({ success: true }));
+      expect(screen.getByRole('checkbox', { name: /Send every schema/ })).toBeChecked();
+    });
+
+    it('keeps a grant that was saved while the retention save was still running', async () => {
+      const held = holdSaves();
+      const retention = await editRetentionThenTap('Allow mind to manage saved tool recipes');
+      await settle(() => held[1].resolve({ persistentMindCapabilities: { ...response().capabilities, manageToolRecipes: true } }));
+      await settle(() => held[0].resolve({ success: true }));
+      expect(screen.getByRole('checkbox', { name: 'Allow mind to manage saved tool recipes' })).toBeChecked();
+      expect(retention).toHaveValue(5);
+    });
   });
 
   it('keeps the failure visible instead of presenting an empty inventory', async () => {

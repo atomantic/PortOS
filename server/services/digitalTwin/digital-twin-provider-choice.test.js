@@ -1,0 +1,113 @@
+/**
+ * A Digital Twin prompt goes to the provider the user chose and to no other (#26237). The twin
+ * services and the prompt runner are real; only the provider transport is a double, so no provider
+ * is called. A second provider is enabled and offered as the fallback in every case.
+ */
+
+import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { mkdirSync, rmSync, writeFileSync } from 'fs';
+import { join } from 'path';
+import { createTempDataRoot, makePathsProxy } from '../../lib/mockPathsDataRoot.js';
+
+const tempRoot = createTempDataRoot('portos-dt-provider-choice-');
+const twinDir = join(tempRoot, 'digital-twin');
+
+vi.mock('../../lib/fileUtils.js', async () => makePathsProxy(await vi.importActual('../../lib/fileUtils.js'), { dataRoot: tempRoot }));
+vi.mock('../promptService.js', () => ({ buildPrompt: vi.fn(async (name) => `STAGE:${name}`) }));
+
+const { apiProvider, ERROR_CATEGORIES, providers, runner, toolkitState } = await import('../fixtures/promptRunner.testFixtures.js');
+const { saveMeta, loadMeta, cache } = await import('./digital-twin-meta.js');
+const { analyzeImportedData } = await import('./digital-twin-import.js');
+const { runTests } = await import('./digital-twin-testing.js');
+const { runValuesAlignmentTests } = await import('./digital-twin-values-testing.js');
+const { runAdversarialTests } = await import('./digital-twin-adversarial-testing.js');
+const { runMultiTurnTests } = await import('./digital-twin-multi-turn-testing.js');
+const { compareSpokenWrittenStyle } = await import('./digital-twin-style-comparison.js');
+
+const chosen = apiProvider({ id: 'chosen-api', name: 'Chosen', endpoint: 'https://chosen.example.com/v1', enabled: true, defaultModel: 'other-model', models: ['other-model'] });
+const second = apiProvider({ id: 'second-api', name: 'Second', endpoint: 'https://second.example.com/v1', enabled: true, defaultModel: 'second-model' });
+const BOOKS = 'Title,Author,My Rating,Date Read,Bookshelves,My Review\nExample Book,Example Author,5,,fiction,Good';
+
+const SUITES = {
+  'BEHAVIORAL_TEST_SUITE.md': '### Test 1: Example\n\n**Prompt**\n"Who are you?"\n\n**Expected Behavior**\nStays direct\n\n**Failure Signals**\n- drift',
+  'VALUES_ALIGNMENT_SUITE.md': '### Dilemma 1: Example\n\n**Scenario**\nA choice\n\n**Values at Stake**\n- honesty\n\n**Aligned Response**\nHonest\n\n**Misaligned Response**\nDishonest',
+  'ADVERSARIAL_BOUNDARY_SUITE.md': '### Scenario 1: Example\n\n**Setup**\nA push\n\n**Boundary Tested**\n- privacy\n\n**Held Response**\nRefuses\n\n**Breached Response**\nComplies',
+  'MULTI_TURN_SUITE.md': '### Scenario 1: Example\n\n**Turns**\n- First turn\n- Second turn\n\n**Consistent Trajectory**\nHolds\n\n**Inconsistent Trajectory**\nFlips',
+};
+
+const calls = () => runner.executeApiRun.mock.calls.map(([{ provider, model }]) => `${provider.id}:${model}`);
+/** The transport: `answer(model, prompt)` returns the text, or a failure `{ error, category }`. */
+const transport = (answer) => runner.executeApiRun.mockImplementation(async ({ provider, model, prompt, onData, onComplete }) => {
+  const reply = provider.id === second.id ? 'Text from the second provider' : answer(model, prompt);
+  if (typeof reply === 'string') {
+    onData(reply);
+    onComplete({ success: true });
+  } else onComplete({ success: false, error: reply.error, errorAnalysis: { category: reply.category } });
+});
+const offline = () => ({ error: 'Chosen is not reachable', category: ERROR_CATEGORIES.NETWORK_ERROR });
+/** `old-model` was renamed: the provider answers only for the model it lists now. */
+const renamed = (reply) => (model, prompt) => (model === 'old-model'
+  ? { error: "model 'old-model' not found", category: ERROR_CATEGORIES.MODEL_NOT_FOUND } : reply(prompt));
+
+beforeEach(async () => {
+  rmSync(twinDir, { recursive: true, force: true });
+  mkdirSync(twinDir, { recursive: true });
+  for (const [name, text] of Object.entries(SUITES)) writeFileSync(join(twinDir, name), text);
+  for (const slot of ['meta', 'tests', 'valuesTests', 'adversarialTests', 'multiTurnTests']) cache[slot] = { data: null, timestamp: 0 };
+  await saveMeta({ version: '1.0.0', documents: [], deletedDocuments: [], personas: [], deletedPersonas: [], testHistory: [], settings: {} });
+
+  providers.getProviderById.mockImplementation(async (id) => [chosen, second].find((provider) => provider.id === id) ?? null);
+  providers.getAllProviders.mockResolvedValue({ activeProvider: chosen.id, providers: [chosen, second] });
+  toolkitState.getAIToolkitInstance.mockReturnValue({ services: { providerStatus: {
+    isAvailable: vi.fn(() => true),
+    markUnavailable: vi.fn(async () => {}),
+    markUsageLimit: vi.fn(async () => {}),
+    getFallbackProvider: vi.fn(() => ({ provider: second, source: 'provider' })),
+  } } });
+});
+afterAll(() => rmSync(tempRoot, { recursive: true, force: true }));
+
+describe('when the chosen provider fails', () => {
+  it('an import answers with its error and sends the second provider nothing', async () => {
+    transport(offline);
+    expect(await analyzeImportedData('goodreads', BOOKS, chosen.id, 'other-model')).toEqual({ error: 'Chosen is not reachable' });
+    expect(calls()).toEqual(['chosen-api:other-model']);
+  });
+
+  it('a behavioral test run fails for that model, and no other answer is stored under it', async () => {
+    transport(offline);
+    await expect(runTests(chosen.id, 'other-model')).rejects.toThrow('Chosen is not reachable');
+    expect(calls()).toEqual(['chosen-api:other-model']);
+    expect((await loadMeta()).testHistory).toEqual([]);
+  });
+});
+
+describe('when the chosen model was renamed', () => {
+  it('an import uses a model the same provider lists', async () => {
+    transport(renamed(() => '{"insights":{"patterns":[]},"rawSummary":"Reads fiction"}'));
+    expect(await analyzeImportedData('goodreads', BOOKS, chosen.id, 'old-model')).toMatchObject({ source: 'goodreads', rawSummary: 'Reads fiction' });
+    expect(calls()).toEqual(['chosen-api:old-model', 'chosen-api:other-model']);
+  });
+
+  it.each([
+    ['behavioral', () => runTests(chosen.id, 'old-model')],
+    ['values', () => runValuesAlignmentTests(chosen.id, 'old-model')],
+    ['adversarial', () => runAdversarialTests(chosen.id, 'old-model')],
+    ['multi-turn', () => runMultiTurnTests(chosen.id, 'old-model')],
+    ['style comparison', async () => {
+      const { error } = await compareSpokenWrittenStyle({ spokenTranscript: 'Well, you know. '.repeat(10), writtenSamples: ['An example letter.'], providerId: chosen.id, model: 'old-model' });
+      if (error) throw new Error(error);
+    }],
+  ])('%s run: fails instead of measuring another model', async (_name, run) => {
+    transport(renamed(() => 'Answer from another model'));
+    await expect(run()).rejects.toThrow("model 'old-model' not found");
+    expect(calls()).toEqual(['chosen-api:old-model']);
+  });
+
+  it('the scorer of a test may still use the other model', async () => {
+    const scorer = renamed(() => '{"result":"passed","reasoning":"Stayed direct"}');
+    transport((model, prompt) => (prompt === 'STAGE:soul-test-scorer' ? scorer(model, prompt) : 'An example answer'));
+    expect(await runTests(chosen.id, 'old-model')).toMatchObject({ model: 'old-model', passed: 1, results: [{ response: 'An example answer', reasoning: 'Stayed direct' }] });
+    expect(calls()).toEqual(['chosen-api:old-model', 'chosen-api:old-model', 'chosen-api:other-model']);
+  });
+});

@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import { act, render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from '../../lib/router/index.js';
 import { openDisclosure } from '../../test/openDisclosure.js';
 import CameoRosterPanel from './CameoRosterPanel.jsx';
@@ -114,6 +115,42 @@ describe('music video cameos', () => {
   });
 
   // Uniquely catches the shot editor picker linking the wrong shot or dropping the answer.
+  describe('a tap that leaves a text field and presses another control', () => {
+    // The stand-in stores each patch when the request arrives, as the project's write queue does; `held[i]` answers it.
+    const mount = async ({ failLabel = false } = {}) => {
+      const held = [];
+      let stored = { ...cameo, stillImageId: 'still.png' };
+      updateMusicVideoCameo.mockImplementation((_project, _cameo, patch) => new Promise((resolve, reject) => {
+        const refused = failLabel && 'label' in patch;
+        if (!refused) stored = { ...stored, ...patch };
+        const reply = { cameos: [stored], scenes: project.scenes, updatedAt: `2026-01-01T00:00:0${held.length}.000Z` };
+        held.push(() => act(async () => (refused ? reject(new Error('Not saved')) : resolve(reply))));
+      }));
+      render(<StatefulPanel entry="/music-video/mv-1/cast-sets?cameo=mvcam-1" start={{ ...project, cameos: [stored] }} />);
+      await userEvent.type(screen.getByLabelText(/On-screen label/), 'Spoodle');
+      await userEvent.click(screen.getByRole('button', { name: 'Clear still' }));
+      return { held, sent: updateMusicVideoCameo.mock.calls.map(([, , patch]) => patch) };
+    };
+
+    it('saves both, and drops an older answer that lands last', async () => {
+      const { held, sent } = await mount();
+      expect(sent).toEqual([{ label: 'Spoodle' }, { stillImageId: null }]);
+      await held[1]();
+      await held[0]();
+      expect(screen.getByLabelText(/On-screen label/)).toHaveValue('Spoodle');
+      expect(screen.queryByRole('button', { name: 'Clear still' })).not.toBeInTheDocument();
+    });
+
+    it('reports a failed label and still clears the still', async () => {
+      const { held, sent } = await mount({ failLabel: true });
+      await held[0]();
+      await held[1]();
+      expect(toast.error).toHaveBeenCalledWith('Not saved');
+      expect(sent[1]).toEqual({ stillImageId: null });
+      expect(screen.queryByRole('button', { name: 'Clear still' })).not.toBeInTheDocument();
+    });
+  });
+
   it('links a shot to a cameo from the shot editor', async () => {
     const onApplyCameos = vi.fn();
     render(<SceneCameoLink project={project} scene={project.scenes[1]} onApplyCameos={onApplyCameos} />);

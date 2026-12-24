@@ -13,6 +13,8 @@ import { PATHS } from './fileUtils.js';
 export const LOCAL_REVIEW_BRIDGE_SCRIPT = join(PATHS.root, 'server/scripts/run-local-code-review.mjs');
 export const LOCAL_REVIEW_LIFECYCLE_GUIDE = join(PATHS.root, 'docs/internal/LOCAL_REVIEW_LIFECYCLE.md');
 export const LOCAL_REVIEW_LIFECYCLE_SCRIPT = join(PATHS.root, 'server/scripts/local-review-lifecycle.mjs');
+/** Shell word for the diff a review after the merge reads: a file in the claim worktree's private Git directory. */
+export const MERGED_CHANGE_PATH = '"$(git rev-parse --git-path portos-merged-change.diff)"';
 
 /** Preserve a claim's enforced review policy at the bridge boundary. */
 export function localReviewBridgeRequest(request, cwd) {

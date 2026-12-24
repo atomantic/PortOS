@@ -129,3 +129,53 @@ it('bounds a custom-home native read and releases its shared slot for a fresh re
   expect(mocks.spawn).not.toHaveBeenCalled();
   expect(vi.getTimerCount()).toBe(0);
 });
+
+it('honors a shorter caller timeoutMs on listProcessesStrict while keeping the shared read on the 15s deadline', async () => {
+  const stalled = client();
+  mocks.clients.push(stalled);
+  const pending = listProcessesStrict(null, { timeoutMs: 3_500 });
+  await vi.advanceTimersByTimeAsync(3_500);
+  expect(await pending).toBeNull();
+  expect(stalled.disconnect).not.toHaveBeenCalled();
+
+  await vi.advanceTimersByTimeAsync(11_500);
+  expect(stalled.disconnect).toHaveBeenCalledOnce();
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+it('isolates interactive 3.5s wait when a 15s caller starts first and PM2 responds after 3.5s', async () => {
+  const slow = client();
+  mocks.clients.push(slow);
+  const background = listProcessesStrict();
+  await vi.advanceTimersByTimeAsync(0);
+  const interactive = listProcessesStrict(null, { timeoutMs: 3_500 });
+
+  await vi.advanceTimersByTimeAsync(3_500);
+  expect(await interactive).toBeNull();
+  expect(slow.disconnect).not.toHaveBeenCalled();
+
+  await vi.advanceTimersByTimeAsync(1_500);
+  slow.list.mock.calls[0][0](null, [{ name: 'example-api', pm2_env: { status: 'online' } }]);
+  expect(await background).toEqual([expect.objectContaining({ name: 'example-api', status: 'online' })]);
+  expect(slow.disconnect).toHaveBeenCalledOnce();
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+it('preserves the 15s read budget for a maintenance caller joining an interactive 3.5s read', async () => {
+  const slow = client();
+  mocks.clients.push(slow);
+  const interactive = listProcessesStrict(null, { timeoutMs: 3_500 });
+  await vi.advanceTimersByTimeAsync(0);
+  const maintenance = listProcessesStrict();
+
+  await vi.advanceTimersByTimeAsync(3_500);
+  expect(await interactive).toBeNull();
+  expect(slow.disconnect).not.toHaveBeenCalled();
+
+  await vi.advanceTimersByTimeAsync(1_500);
+  slow.list.mock.calls[0][0](null, [{ name: 'example-launcher', pm2_env: { status: 'online' } }]);
+  expect(await maintenance).toEqual([expect.objectContaining({ name: 'example-launcher', status: 'online' })]);
+  expect(slow.list).toHaveBeenCalledTimes(1);
+  expect(slow.disconnect).toHaveBeenCalledOnce();
+  expect(vi.getTimerCount()).toBe(0);
+});

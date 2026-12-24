@@ -67,18 +67,20 @@ function installImageMode(settings, target, needsInputImages) {
   return needsInputImages && !isEditCapableMode(derived) ? null : derived;
 }
 
+const withoutSavedMode = (settings) => ({ ...settings, imageGen: { ...settings?.imageGen, mode: null } });
+
 /**
- * The install rung for a surface that takes a usable fallback (#26101). A saved cloud provider that
- * is switched off counts as no saved mode, and any free backend that can run the request comes
- * before `pickUsableMode`'s tail, so a paid provider the user never chose renders only when nothing
- * free can. A surface without the fallback reads `installImageMode` and refuses the switched-off one.
+ * The install rung for a surface that takes a usable fallback (#26101). A saved provider that cannot
+ * run (switched off, or External with no URL, #26233) counts as no saved mode, and any free backend
+ * that can run the request comes before `pickUsableMode`'s tail, so a paid provider the user never
+ * chose renders only when nothing free can. A surface without the fallback reads `installImageMode`
+ * and refuses the saved one.
  */
 function fallbackInstallMode(settings, target, needsInputImages) {
   const install = installImageMode(settings, target, needsInputImages);
   if (HOSTED_FIRST_TARGETS.includes(target)) return install;
-  const switchedOff = CLOUD_IMAGE_GEN_MODES.includes(install) && !isModeUsable(settings, install);
-  if (install && !switchedOff) return install;
-  const unsaved = { ...settings, imageGen: { ...settings?.imageGen, mode: null } };
+  if (install && isModeUsable(settings, install)) return install;
+  const unsaved = withoutSavedMode(settings);
   // Local is always "usable", so ask the derived default whether its settings alone name a runtime.
   const localReady = resolveDefaultImageMode({ imageGen: { local: settings?.imageGen?.local } }) === IMAGE_GEN_MODE.LOCAL;
   return installImageMode(unsaved, target, needsInputImages)
@@ -95,16 +97,15 @@ export function pickUsableMode(settings, candidates = []) {
 /**
  * The queue-capable image mode for a render request: the per-request override (a cloud backend only while enabled), else the install default when it can run (a saved External with an endpoint included), else the `pickUsableMode` tail.
  * A requested External stays exact so callers can report a missing endpoint or unsupported inputs.
- * The install rung is `fallbackInstallMode`'s, except that an image-input request never defaults to
- * External (saved or derived): it takes no input images, and this ladder never sent such a request
- * there before #23018. A saved External is honoured for a text-only request.
+ * The install rung is `fallbackInstallMode`'s. External takes no input images, so for a request that
+ * carries them a saved External counts as no saved mode; it is honoured for a text-only request.
  */
 export function resolveQueueImageMode(requested, settings, { needsInputImages } = {}) {
   assertInputImagesFact('resolveQueueImageMode', needsInputImages);
   if (requested === IMAGE_GEN_MODE.LOCAL || requested === IMAGE_GEN_MODE.EXTERNAL) return requested;
   if (CLOUD_IMAGE_GEN_MODES.includes(requested) && isModeUsable(settings, requested)) return requested;
-  const install = fallbackInstallMode(settings, null, needsInputImages);
-  return pickUsableMode(settings, [needsInputImages && install === IMAGE_GEN_MODE.EXTERNAL ? null : install]);
+  const savedTakesNoImages = needsInputImages && settings?.imageGen?.mode === IMAGE_GEN_MODE.EXTERNAL;
+  return pickUsableMode(settings, [fallbackInstallMode(savedTakesNoImages ? withoutSavedMode(settings) : settings, null, needsInputImages)]);
 }
 
 /** The user's saved per-surface pins for one render target (#3231 Phase 2), `settings.renderDefaults[target]` normalized: the `'auto'` sentinel and blanks collapse to null ("no pin"). */

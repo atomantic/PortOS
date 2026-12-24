@@ -257,17 +257,24 @@ export const AGENT_OPTIONS = [
 
 export const PR_COMPLETION_OPTIONS = [
   { value: 'review-then-merge', label: 'Review then merge', description: 'PortOS automatically merges after configured reviewers and required checks pass for the current PR head. CI waits use the pending-merge coordinator without keeping an agent running.' },
+  { value: 'merge-then-review', label: 'Merge, then review', claimOnly: true, description: 'The agent merges once required checks pass. The configured reviewers then read the merged change, and what they find gets its own fix PR. Changes that migrate or delete your data, or handle credentials, are still reviewed first.' },
   { value: 'merge-on-green', label: 'Merge on green CI', description: 'PortOS automatically merges after required checks pass for the current PR head, without external review. Repository admission checks still apply.' },
   { value: 'leave-open', label: 'Leave PR open', description: 'Open the PR and stop so you can inspect and merge it yourself.' },
   { value: 'draft', label: 'Leave a draft PR', description: 'Open a draft PR and leave it for you to review and merge.' }
 ];
+
+// Only an issue claim's own agent is still running after its merge, so every other task form leaves out the review that follows it.
+export const TASK_PR_COMPLETION_OPTIONS = PR_COMPLETION_OPTIONS.filter(option => !option.claimOnly);
 
 export const prCompletionOption = (value) => PR_COMPLETION_OPTIONS.find(option => option.value === value);
 
 export { DEFAULT_PR_COMPLETION, resolveUseAutoMerge, resolveAutoApprovePR, resolveAdminMerge, resolveManualTaskRunShape };
 
 // Leave-open and draft policies hand the PR to a human, so auto-merge has nothing to do.
-export const prCompletionMerges = (value) => value === 'review-then-merge' || value === 'merge-on-green';
+export const prCompletionMerges = (value) => ['review-then-merge', 'merge-then-review', 'merge-on-green'].includes(value);
+
+// Whether a claim under this policy runs its configured reviewers and merges its own PR.
+export const prCompletionReviews = (value) => value === 'review-then-merge' || value === 'merge-then-review';
 
 // WHO reviews a PR action's change — orthogonal to `PR_COMPLETION_OPTIONS`
 // above, which decides whether a review happens at all. The values come from

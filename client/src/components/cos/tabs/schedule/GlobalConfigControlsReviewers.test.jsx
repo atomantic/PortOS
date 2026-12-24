@@ -41,7 +41,7 @@ const BASE_CONFIG = {
   status: {},
 };
 
-function renderControls({ taskMetadata, onUpdate = vi.fn(async () => {}), taskType = 'claim-work', setUpdating = () => {} } = {}) {
+function renderControls({ taskMetadata, onUpdate = vi.fn(() => new Promise(() => {})), taskType = 'claim-work', setUpdating = () => {} } = {}) {
   render(
     <GlobalConfigControls
       taskType={taskType}
@@ -50,7 +50,6 @@ function renderControls({ taskMetadata, onUpdate = vi.fn(async () => {}), taskTy
       onTrigger={() => {}}
       providers={[]}
       apps={[]}
-      updating={false}
       setUpdating={setUpdating}
       allTaskTypes={['claim-work']}
     />

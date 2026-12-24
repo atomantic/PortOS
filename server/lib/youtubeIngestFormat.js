@@ -45,28 +45,15 @@ export function parseVideoMetadata(json) {
 }
 
 /**
- * Decide what the ingest index should record for the Obsidian mirror.
+ * Where the ingest index says a video's Obsidian note is.
  *
- * `putIngest` MERGES (`{...existing, ...patch}`), so writing an explicit
- * `obsidian: null` erases `prior.obsidian.path` — stranding the existing note
- * where `deleteIngest` can never unlink it, and letting the next re-ingest mint a
- * second note at a fresh dated path. That is exactly the orphan the note-path
- * reuse in `runIngest` exists to prevent.
- *
- * So a mirror that was ATTEMPTED and FAILED keeps the old pointer. This became
- * reachable when `updateNote` gained a TRANSIENT failure (NOTE_EVICTED, #3706):
- * a note iCloud has offloaded is refused, and the ingest reports that as the
- * same `null` a hard failure gives — so without this, one evicted note would
- * silently orphan itself on the next ingest.
- *
- * Nulling out is still correct when no mirror was attempted at all (no vault
- * configured / autoSync off): there is no attempt whose failure we'd be papering
- * over, and an explicit null is the honest record.
+ * Only a run that wrote a note replaces the pointer. The earlier note still
+ * exists when the mirror failed (an evicted iCloud note is refused, #3706) or
+ * was not attempted (no vault configured), and a lost pointer would strand it
+ * where `deleteIngest` can never reach it.
  */
-export function resolveObsidianPointer({ written, vaultId, notePath, prior }) {
-  if (written) return { path: written, vaultId };
-  if (notePath && prior?.obsidian) return prior.obsidian;
-  return null;
+export function resolveObsidianPointer({ written, vaultId, prior }) {
+  return written ? { path: written, vaultId } : prior?.obsidian ?? null;
 }
 
 // Characters that are illegal or hostile in a filename on macOS/Windows, plus

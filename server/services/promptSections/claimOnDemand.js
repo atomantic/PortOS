@@ -333,14 +333,19 @@ const DYNAMIC_CLAIM_HEADINGS = [
   {
     name: 'claim-local-reviewer-procedure',
     pattern: /(?:^|\n)(## Local Reviewer Procedure\n[\s\S]*?)(?=\n## |$)/,
-    matchesShipped: (body) => body.includes('Configured provider and local-model reviews run before standalone CLI reviewers.'),
+    matchesShipped: (body) => body.includes('Configured provider and local-model reviews run before standalone CLI reviewers.')
+      || body.includes('Run each configured local reviewer once on the merged change'),
     // The CLI-outcome report carries a run-id slot filled after staging, so it stays inline.
     inlineTail: (body) => {
       const at = body.indexOf(CLI_REVIEW_OUTCOME_HEADING);
       return at === -1 ? '' : body.slice(at);
     },
-    pointer: (_body, path, tail) =>
-      `## Local Reviewer Procedure\n\nWhen Phase 5 runs local reviewers, READ \`${path}\` and execute each configured reviewer command in order.${tail ? `\n\n${tail}` : ''}`,
+    pointer: (body, path, tail) => {
+      const [when, how] = body.includes('once on the merged change')
+        ? ['When the configured reviewers read the merged change', 'run each reviewer command once.']
+        : ['When Phase 5 runs local reviewers', 'execute each configured reviewer command in order.'];
+      return `## Local Reviewer Procedure\n\n${when}, READ \`${path}\` and ${how}${tail ? `\n\n${tail}` : ''}`;
+    },
   },
   {
     name: 'claim-comment-gate',

@@ -1,6 +1,7 @@
 import { installTestHooks, renderRuntimes, specPresets, llamaReady } from './LocalLlmRuntimesView.testFixtures.jsx';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { getLocalLlmStatus, getLocalLlmCatalog, getManagedInklingRuntimeStatus, } from '../../services/apiLocalLlm.js';
 import { getFleetLlmHost, stopFleetLlmHost } from '../../services/apiProviders';
 import socket from '../../services/socket';
@@ -48,6 +49,65 @@ describe('LocalLlmRuntimesView runtime servers', () => {
     fireEvent.blur(field);
 
     await waitFor(() => expect(patchSettingsSlice).toHaveBeenCalledWith('localLlm.llama', { idleMinutes: 30 }));
+  });
+
+  describe('a tap that leaves the idle window and presses another control', () => {
+    const mount = async () => {
+      const { getMtplxServerStatus, startMtplxServer } = await import('../../services/apiLocalLlm.js');
+      const { patchSettingsSlice } = await import('../../services/apiSystem.js');
+      const stored = { installed: true, running: false, supported: true, cachedModels: ['Example/Qwen-MTP'], idleMinutes: 0, keepLoaded: false };
+      const held = [];
+      getMtplxServerStatus.mockImplementation(async () => ({ ...stored }));
+      startMtplxServer.mockResolvedValue({ online: true });
+      patchSettingsSlice.mockImplementation((_slice, patch) => new Promise((resolve, reject) => {
+        held.push((ok) => act(async () => {
+          if (!ok) { reject(new Error('Not saved')); return; }
+          Object.assign(stored, patch);
+          resolve({});
+        }));
+      }));
+      await renderRuntimes();
+      const card = screen.getByRole('heading', { name: 'Local Runtime Servers' }).closest('div.bg-port-card');
+      const row = within(within(card).getByText('MTPLX').closest('div.flex.flex-col'));
+      fireEvent.click(row.getByText('Startup & residency'));
+      const field = row.getByLabelText('Idle release');
+      await userEvent.click(field);
+      fireEvent.change(field, { target: { value: '30' } });
+      return { row, field, held, start: startMtplxServer, readStatus: getMtplxServerStatus, sent: () => patchSettingsSlice.mock.calls.map(([, patch]) => patch) };
+    };
+
+    it('saves the window and then Keep loaded', async () => {
+      const { row, field, held, sent } = await mount();
+      await userEvent.click(row.getByLabelText('Keep MTPLX loaded'));
+      expect(sent()).toEqual([{ idleMinutes: 30 }]);
+      await held[0](true);
+      expect(sent()[1]).toEqual({ keepLoaded: true });
+      await held[1](true);
+      expect(field).toHaveValue(30);
+      expect(row.getByLabelText('Keep MTPLX loaded')).toBeChecked();
+    });
+
+    it('goes back to the stored window when it fails, and still saves Keep loaded', async () => {
+      const { row, field, held, sent } = await mount();
+      await userEvent.click(row.getByLabelText('Keep MTPLX loaded'));
+      await held[0](false);
+      expect(field).toHaveValue(0);
+      await held[1](true);
+      expect(sent()).toEqual([{ idleMinutes: 30 }, { keepLoaded: true }]);
+      expect(row.getByLabelText('Keep MTPLX loaded')).toBeChecked();
+    });
+
+    it('starts the server once, after the window is saved, and shows that window before the next status read', async () => {
+      const { row, field, held, start, readStatus } = await mount();
+      readStatus.mockImplementation(() => new Promise(() => {}));
+      const button = row.getByRole('button', { name: /^Start/ });
+      await userEvent.click(button);
+      await userEvent.click(button);
+      expect(start).not.toHaveBeenCalled();
+      await held[0](true);
+      expect(start).toHaveBeenCalledOnce();
+      expect(field).toHaveValue(30);
+    });
   });
 
   it('shows an exported backend conflict without a success toast', async () => {

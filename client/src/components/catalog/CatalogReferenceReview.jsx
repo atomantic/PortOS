@@ -9,7 +9,7 @@ import { REFERENCE_REVIEW_WRITE_STATUSES, referenceReviewStatus } from '../../..
 
 const FEEDBACK_LIMIT = 2000;
 
-export default function CatalogReferenceReview({ ingredientId, media, readOnly, saving, onSave, onChanged, revision, blockedReason }) {
+export default function CatalogReferenceReview({ ingredientId, media, readOnly, saving, savingDetails, onSave, onChanged, revision, blockedReason }) {
   const id = useId();
   const mounted = useMounted();
   const inFlight = useRef(false);
@@ -35,7 +35,7 @@ export default function CatalogReferenceReview({ ingredientId, media, readOnly, 
     }
   }, []);
   const render = async () => {
-    if (inFlight.current || dirty || saving || jobId || blockedReason) return;
+    if (inFlight.current || dirty || saving || savingDetails || jobId || blockedReason) return;
     inFlight.current = true;
     setStarting(true); setError('');
     try {
@@ -67,7 +67,7 @@ export default function CatalogReferenceReview({ ingredientId, media, readOnly, 
       }}
         className="min-h-11 rounded border border-port-border px-3 text-port-accent disabled:opacity-40">Save review</button>
       {open && <ModelInputPreview preview={preview} prompt={feedback} />}
-      <button type="button" onClick={render} disabled={overLimit || !!blockedReason || dirty || saving || starting || !!jobId || !feedback.trim() || !preview.preview || !!preview.error}
+      <button type="button" onClick={render} disabled={overLimit || !!blockedReason || dirty || saving || savingDetails || starting || !!jobId || !feedback.trim() || !preview.preview || !!preview.error}
         className="min-h-11 w-full rounded border border-port-border px-3 text-port-accent disabled:opacity-40">{starting || jobId ? 'Refining…' : 'Refine as new version'}</button>
       {dirty && <p className="text-port-warning">Save the review before refining.</p>}
       {blockedReason && <p role="status" className="text-port-warning">{blockedReason}</p>}

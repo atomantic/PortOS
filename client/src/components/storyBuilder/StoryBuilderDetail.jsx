@@ -98,8 +98,6 @@ export default function StoryBuilderDetail({ storyId, stepParam }) {
         title={session.title}
         actions={(
           <div className="flex flex-wrap items-center justify-end gap-2">
-            <CreativeRating annotationKey={storySessionAnnotationKey(session.id)} annotations={ratings.annotations}
-              onUpdate={ratings.updateAnnotation} label={session.title} />
             <Link to="/story-builder" aria-label="All stories" className="inline-flex items-center py-2 text-xs text-port-text-muted hover:text-port-accent">
               ← All stories
             </Link>
@@ -285,7 +283,12 @@ export default function StoryBuilderDetail({ storyId, stepParam }) {
                 onSessionFields={applySessionFields}
                 onUniverseUpdate={setUniverse}
               />
-              {/* After the step panel so the persistent stage keeps its height. */}
+              {/* After the step panel so the persistent stage keeps its height. The rating
+                  wrapped in the header and pushed the step actions below a narrow window (#26270). */}
+              <div className="mt-4 flex flex-wrap items-center justify-end gap-2">
+                <CreativeRating annotationKey={storySessionAnnotationKey(session.id)} annotations={ratings.annotations}
+                  onUpdate={ratings.updateAnnotation} label={session.title} />
+              </div>
               <RecordThreadsStrip kind="story-builder" id={session.id} label={session.title} className="mt-4" />
             </div>
           </TabPanel>

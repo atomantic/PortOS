@@ -70,6 +70,7 @@ import { createSettingsStore } from '../lib/settingsStore.js';
 import { cleanupYtDlpTemp, downloadAudioToTempMp3 } from './ytdlpAudioImport.js';
 import { downloadVideoIntoLibrary } from './videoDownload.js';
 import { assertYoutubeVideoUrl } from '../lib/youtubeUrlAssert.js';
+import { defaultLinkTitle } from '../lib/repoLinkFields.js';
 // The pure half of the ingest — yt-dlp metadata normalization, the Obsidian
 // note body, the CoS agent prompt, and the index's Obsidian-pointer rule — lives
 // in lib/ so it is unit-testable without this module's spawn/store graph (#6015).
@@ -419,6 +420,13 @@ const buildNotePath = (settings, meta, capturedAt) => {
   return folder ? `${folder}/${filename}` : filename;
 };
 
+// ─── Saved link ────────────────────────────────────────────────────────────
+
+const describeVideo = ({ channel, durationSec }) => [channel, formatSecondsClock(durationSec)].filter(Boolean).join(' · ');
+
+// The text on a saved link belongs to the user unless PortOS put it there.
+const refreshText = (current, next, writtenByPortOS) => (!current || writtenByPortOS.includes(current) ? next : current);
+
 // ─── Job orchestration ─────────────────────────────────────────────────────
 
 // jobId -> { id, clients, lastPayload, process, canceled }
@@ -610,7 +618,7 @@ export async function startYoutubeIngest({
           if (settings.autoSync) {
             if (notePath && !written) warn('The transcript was saved in PortOS, but its Obsidian note could not be written');
             if (kept) warn('The Obsidian note was kept as it is: its transcript no longer matches what PortOS wrote, so the new one is only in PortOS');
-            landed.obsidian = resolveObsidianPointer({ written, vaultId, notePath, prior });
+            landed.obsidian = resolveObsidianPointer({ written, vaultId, prior });
           }
         } else {
           // Not fatal — the user still gets the link record, the activity event,
@@ -693,19 +701,23 @@ export async function startYoutubeIngest({
       const existingLink = priorLink || await brainStorage.getLinkByUrl(url).catch(() => null);
       const linkFields = {
         title: meta.title,
-        description: [meta.channel, formatSecondsClock(meta.durationSec)].filter(Boolean).join(' · '),
+        description: describeVideo(meta),
         linkType: 'reference',
         tags: ['youtube', ...cleanTags],
       };
       if (linkNote) linkFields.note = linkNote;
-      // A reused link still has to pick up THIS ingest's tags and the resolved
-      // title/channel — otherwise tags typed on a re-ingest are silently dropped
-      // and a link first saved as a bare URL keeps its hostname title forever.
+      // A reused link still has to pick up THIS ingest's tags, and the video's
+      // title and channel when it was saved as a bare URL or described by the
+      // previous ingest. Decided on the fresh record, so an edit the user makes
+      // while the ingest runs is kept too.
       const link = existingLink
-        ? (await brainStorage.updateLink(existingLink.id, {
+        ? (await brainStorage.updateLinkWith(existingLink.id, (fresh) => ({
           ...linkFields,
-          tags: [...new Set([...(existingLink.tags || []), ...linkFields.tags])],
-        }).catch(() => existingLink)) || existingLink
+          title: refreshText(fresh.title, linkFields.title, [defaultLinkTitle(fresh.url), prior?.title]),
+          description: refreshText(fresh.description, linkFields.description, [describeVideo(prior ?? {})]),
+          linkType: refreshText(fresh.linkType, linkFields.linkType, ['other']),
+          tags: [...new Set([...(fresh.tags || []), ...linkFields.tags])],
+        })).catch(() => existingLink)) || existingLink
         : await createLinkFromUrl(url, { ...linkFields, autoClone: false });
 
       // Machine-local consumption log, so the video shows on the Timeline next
@@ -759,12 +771,11 @@ export async function startYoutubeIngest({
         taskId = task?.id || null;
       }
 
-      // Artifact keys are written only for the switches this run actually ran.
-      // putIngest merges over any prior record, so re-ingesting a video for its
-      // audio alone must not null out the transcript entry whose file is still
-      // sitting on disk — absent means "this run didn't touch it", not "gone".
-      // Within a switch that DID run, an explicit null is meaningful (transcript
-      // requested but the video had no captions), so it is written.
+      // An artifact key is written only when this run wrote that file. putIngest
+      // merges over any prior record, so re-ingesting a video for its audio
+      // alone, or when it has no captions any more, must not null out the entry
+      // of a transcript or note that still exists — absent means "this run didn't
+      // touch it", not "gone".
       const record = await putIngest(meta.videoId, {
         url,
         title: meta.title,
@@ -772,7 +783,8 @@ export async function startYoutubeIngest({
         channelUrl: meta.channelUrl,
         durationSec: meta.durationSec,
         publishedAt: meta.publishedAt,
-        ...(captureTranscript ? { transcript: landed.transcript, obsidian: landed.obsidian } : {}),
+        ...(landed.transcript ? { transcript: landed.transcript } : {}),
+        ...(landed.obsidian ? { obsidian: landed.obsidian } : {}),
         ...(downloadVideo ? { video: landed.video } : {}),
         ...(ingestAudio ? { audio: landed.audio } : {}),
         ...(prompt ? { taskId, agentPrompt: prompt } : {}),
@@ -796,7 +808,8 @@ export async function startYoutubeIngest({
       if (landed.transcript || landed.obsidian || landed.video || landed.audio) {
         await putIngest(resolvedVideoId, {
           url,
-          ...(landed.transcript ? { transcript: landed.transcript, obsidian: landed.obsidian } : {}),
+          ...(landed.transcript ? { transcript: landed.transcript } : {}),
+          ...(landed.obsidian ? { obsidian: landed.obsidian } : {}),
           ...(landed.video ? { video: landed.video } : {}),
           ...(landed.audio ? { audio: landed.audio } : {}),
           tags: cleanTags,

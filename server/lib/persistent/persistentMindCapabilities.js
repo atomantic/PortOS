@@ -13,7 +13,7 @@
 import { z } from '../schema/index.js';
 import { normalizeSandboxDelegationConfig, sandboxDelegationConfigSchema } from '../sandboxDelegation.js';
 import { EFFORT_LEVELS } from '../provider/providerModels.js';
-import { PR_COMPLETION_VALUES } from '../prDisposition.js';
+import { TASK_PR_COMPLETION_VALUES } from '../prDisposition.js';
 import {
   normalizePortosSemanticToolGrants,
   portosSemanticToolGrantsSchema,
@@ -356,7 +356,7 @@ export const persistentMindTaskRequestSchema = z.object({
   // would change the canonical fingerprint of an older implementation request
   // and could queue it twice after an install upgrades.
   planOnly: z.boolean().optional(),
-  prCompletion: z.enum(PR_COMPLETION_VALUES).optional(),
+  prCompletion: z.enum(TASK_PR_COMPLETION_VALUES).optional(),
   // Advisory by default. A task declares only the checks its acceptance
   // criteria require; this lets docs-only work proceed when code dependencies
   // are absent while still failing closed for required validation.

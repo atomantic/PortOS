@@ -187,6 +187,10 @@ export default function LocalLlmRuntimesView({ view } = {}) {
   }, [selectedRuntime, setConfirmAction]);
   const llamaBusy = actionInProgress?.endsWith('-llama');
   const activeBundles = descriptors.filter(({ id, kind }) => kind === 'bundle' && statuses[id]?.operation);
+  // The tap that leaves the idle window can press the next control, so that save does not switch the card
+  // off. A runtime action waits for it instead: a start reads the stored window.
+  const idleSave = useRef(null);
+  const afterIdleSave = (action) => (idleSave.current ? idleSave.current.then(action) : action());
   const runRuntimeAction = (id, action, payload) => {
     if (busy) return;
     const { api, kind, copy } = LOCAL_RUNTIME_DESCRIPTORS[id];
@@ -194,11 +198,11 @@ export default function LocalLlmRuntimesView({ view } = {}) {
     if (id === 'llama' && action !== 'upgrade') {
       const failureMessage = `Failed to ${action} ${action === 'install' ? 'llama.cpp' : 'llama-server'}`;
       const options = { silent: true };
-      return runAction(key, async () => {
+      return runAction(key, () => afterIdleSave(async () => {
         const result = await (action === 'start' ? api.start(payload, options) : api[action](options));
         if (!result?.success) throw new Error(result?.message || result?.error || failureMessage);
         return result;
-      }, action === 'start'
+      }), action === 'start'
         ? (result) => `llama-server started (PID ${result.pid}) on port ${payload.port}`
         : copy[action], {
         onError: (err) => {
@@ -218,7 +222,7 @@ export default function LocalLlmRuntimesView({ view } = {}) {
         return result;
       });
     }
-    const invoke = () => action === 'start' ? api.start(payload ?? {}) : api[action]();
+    const invoke = () => afterIdleSave(() => (action === 'start' ? api.start(payload ?? {}) : api[action]()));
     return runAction(key, invoke, copy?.[action]).then(() => loadRuntime(id));
   };
   const runtimeAction = (id, action, payload) => {
@@ -302,16 +306,22 @@ export default function LocalLlmRuntimesView({ view } = {}) {
   // The idle window is a plain settings write for the PM2-managed daemons;
   // only what happens when it elapses differs (llama.cpp unloads in place on
   // its next start; MTPLX and Slotstream are stopped and lazily restarted).
-  const saveIdleWindow = (runtime, minutes) => runAction(
-    `runtime-idle-${runtime}`,
-    () => patchSettingsSlice(`localLlm.${runtime}`, { idleMinutes: minutes }),
-    minutes === 0
-      ? `${LOCAL_RUNTIME_DESCRIPTORS[runtime].label} will stay loaded while idle`
-      : `${LOCAL_RUNTIME_DESCRIPTORS[runtime].label} releases its model after ${minutes} idle minute${minutes === 1 ? '' : 's'}`
-  ).then(() => loadRuntime(runtime));
+  const saveIdleWindow = (runtime, minutes) => {
+    const { label } = LOCAL_RUNTIME_DESCRIPTORS[runtime];
+    const save = afterIdleSave(() => patchSettingsSlice(`localLlm.${runtime}`, { idleMinutes: minutes })).then(() => {
+      mergeRuntimeStatus(runtime, { idleMinutes: minutes });
+      toast.success(minutes === 0
+        ? `${label} will stay loaded while idle`
+        : `${label} releases its model after ${minutes} idle minute${minutes === 1 ? '' : 's'}`);
+      loadRuntime(runtime);
+    }, () => {}); // the request has shown its error, and the field goes back to the stored window
+    idleSave.current = save;
+    save.then(() => { if (idleSave.current === save) idleSave.current = null; });
+    return save;
+  };
   const toggleKeepLoaded = (runtime, nextPinned) => runAction(
     `runtime-keep-loaded-${runtime}`,
-    () => patchSettingsSlice(`localLlm.${runtime}`, { keepLoaded: nextPinned }),
+    () => afterIdleSave(() => patchSettingsSlice(`localLlm.${runtime}`, { keepLoaded: nextPinned })),
     nextPinned
       ? `${LOCAL_RUNTIME_DESCRIPTORS[runtime].label} is pinned and will stay loaded`
       : `${LOCAL_RUNTIME_DESCRIPTORS[runtime].label} will follow idle and pressure release policies`
