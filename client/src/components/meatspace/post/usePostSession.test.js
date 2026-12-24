@@ -1485,3 +1485,126 @@ describe('usePostSession — run-generation guard for deferred saves', () => {
     });
   });
 });
+
+describe('usePostSession — finishEarly()', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    sessionStorage.clear();
+  });
+
+  const twoDrills = [
+    { type: 'multiplication', config: {}, timeLimitSec: 60 },
+    { type: 'powers', config: {}, timeLimitSec: 60 },
+  ];
+
+  it('transitions a between-drills scored run with completed drills to complete, computes score, and saves only completed drills', async () => {
+    generatePostDrill.mockResolvedValueOnce({
+      type: 'multiplication',
+      config: {},
+      questions: [{ prompt: '6 × 7', expected: 42 }],
+    });
+    submitPostSession.mockResolvedValueOnce({ id: 'partial-scored', score: 95, tasks: [{ type: 'multiplication', score: 95 }] });
+
+    const { result } = renderHook(() => usePostSession());
+    await act(async () => {
+      await result.current.startSession({ drills: twoDrills });
+    });
+    act(() => { result.current.submitAnswer('42'); });
+    expect(result.current.state).toBe('between-drills');
+    expect(result.current.drillResults).toHaveLength(1);
+
+    let finished;
+    act(() => { finished = result.current.finishEarly(); });
+
+    expect(finished).toBe(true);
+    expect(result.current.state).toBe('complete');
+    expect(result.current.sessionScore).toBeGreaterThan(0);
+
+    const snapshot = JSON.parse(sessionStorage.getItem('post.activeRun'));
+    expect(snapshot.state).toBe('complete');
+    expect(snapshot.runCompletedAt).toBeTruthy();
+    expect(snapshot.drillResults).toHaveLength(1);
+
+    await act(async () => {
+      await result.current.saveSession({});
+    });
+    expect(submitPostSession).toHaveBeenCalledTimes(1);
+    expect(submitPostSession.mock.calls[0][0].tasks).toHaveLength(1);
+    expect(submitPostSession.mock.calls[0][0].tasks[0].type).toBe('multiplication');
+    expect(result.current.state).toBe('saved');
+  });
+
+  it('transitions a between-drills training run to complete and submits only completed attempts', async () => {
+    generatePostDrill.mockResolvedValueOnce({
+      type: 'multiplication',
+      config: {},
+      questions: [{ prompt: '3 × 9', expected: 27 }],
+    });
+    submitTrainingRun.mockResolvedValueOnce({ id: 'partial-training', attempts: [] });
+
+    const { result } = renderHook(() => usePostSession());
+    await act(async () => {
+      await result.current.startSession({ drills: twoDrills, training: true });
+    });
+    act(() => { result.current.submitAnswer('27'); });
+    act(() => { result.current.acknowledgeAnswer(); });
+    expect(result.current.state).toBe('between-drills');
+
+    let finished;
+    act(() => { finished = result.current.finishEarly(); });
+    expect(finished).toBe(true);
+    expect(result.current.state).toBe('complete');
+
+    await act(async () => {
+      await result.current.saveSession({});
+    });
+    expect(submitTrainingRun).toHaveBeenCalledTimes(1);
+    expect(submitTrainingRun.mock.calls[0][0].attempts).toHaveLength(1);
+    expect(submitTrainingRun.mock.calls[0][0].completedAt).toBeTruthy();
+  });
+
+  it('is a no-op for fixed benchmark runs', async () => {
+    generatePostDrill.mockResolvedValueOnce({
+      type: 'multiplication',
+      config: {},
+      questions: [{ prompt: '4 × 4', expected: 16 }],
+    });
+
+    const { result } = renderHook(() => usePostSession());
+    await act(async () => {
+      await result.current.startSession({
+        drills: twoDrills,
+        benchmark: { protocolId: 'post-foundation-battery', protocolVersion: 1, scorerVersion: 'v1', formId: 'a' },
+      });
+    });
+    act(() => { result.current.submitAnswer('16'); });
+    expect(result.current.state).toBe('between-drills');
+
+    let finished;
+    act(() => { finished = result.current.finishEarly(); });
+    expect(finished).toBe(false);
+    expect(result.current.state).toBe('between-drills');
+  });
+
+  it('is a no-op when not in between-drills or when no drills are completed', async () => {
+    generatePostDrill.mockResolvedValueOnce({
+      type: 'multiplication',
+      config: {},
+      questions: [{ prompt: '5 × 5', expected: 25 }],
+    });
+
+    const { result } = renderHook(() => usePostSession());
+    // idle
+    let finished;
+    act(() => { finished = result.current.finishEarly(); });
+    expect(finished).toBe(false);
+
+    // drilling (0 completed drills)
+    await act(async () => {
+      await result.current.startSession({ drills: twoDrills });
+    });
+    act(() => { finished = result.current.finishEarly(); });
+    expect(finished).toBe(false);
+    expect(result.current.state).toBe('drilling');
+  });
+});
