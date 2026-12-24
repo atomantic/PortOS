@@ -105,6 +105,22 @@ export function keepKeyboardControl() {
 /** True while a disabled control still holds the keyboard's place, so focus returns to it when it is enabled again. */
 export const awaitsKeyboardControl = () => Boolean(control?.isConnected && isDisabled(control));
 
+/**
+ * Call before `block` leaves the page. When the keyboard is on a control in it and nothing else takes focus in the same
+ * change, the nearest element around it that stays gets it: a screen reader reads on from there and not from the page's top.
+ */
+export function keepPlaceAround(block) {
+  if (!control || !block.contains(control) || (!nothingFocused() && document.activeElement !== control)) return;
+  const around = place.filter((node) => !block.contains(node));
+  queueMicrotask(() => {
+    if (block.isConnected || !nothingFocused()) return;
+    const next = around.find((node) => node.isConnected);
+    if (!next?.closest('main, [role="dialog"]')) return;
+    if (next.tabIndex < 0) focusGroup(next);
+    else next.focus({ preventScroll: true });
+  });
+}
+
 /** True when a question that appears now takes focus: the last press came from the keyboard, and its user is not typing in a field. */
 export function questionTakesFocus() {
   const focused = document.activeElement;
