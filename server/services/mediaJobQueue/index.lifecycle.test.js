@@ -577,6 +577,20 @@ describe('mediaJobQueue', () => {
     expect(mediaJobQueue.getJob(jobId).result.filename).toBe('cancel.png');
   });
 
+  it('makes no second image when a canceled check still reports a failure', async () => {
+    stubs.generateImage.mockResolvedValue({});
+    const verdict = Promise.withResolvers();
+    stubs.verifyImage.mockReturnValue(verdict.promise);
+    const { jobId } = await mediaJobQueue.enqueueJob({ kind: 'image', params: { prompt: 'A hand', verifyImage: true } });
+    await waitFor(() => stubs.generateImage.mock.calls.length === 1);
+    imageGenEvents.emit('completed', { generationId: jobId, filename: 'late.png' });
+    await waitFor(() => stubs.verifyImage.mock.calls.length === 1);
+    expect(await mediaJobQueue.cancelJob(jobId)).toMatchObject({ ok: true });
+    verdict.resolve({ verdict: 'fail', summary: 'Extra fingers' });
+    await waitFor(() => mediaJobQueue.getJob(jobId).status === 'completed');
+    expect(mediaJobQueue.listJobs().map((job) => job.id)).toEqual([jobId]);
+  });
+
   it('completes a finished profiled image when cancel aborts its verification', async () => {
     stubs.generateImageCodex.mockResolvedValue({});
     stubs.finishVisualProfile.mockImplementation(async ({ result }) => ({ ...result, filename: 'example-finished.png' }));
