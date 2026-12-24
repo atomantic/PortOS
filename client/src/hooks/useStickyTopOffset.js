@@ -1,3 +1,10 @@
+/**
+ * Registers a `sticky top-0` bar's height on its nearest vertical scroll container via
+ * `--port-sticky-owner-top-offset` without leaking to outer or sibling scrollers.
+ *
+ * Use when: Ancestor-scrolled sticky top toolbars and headers.
+ */
+
 import { useEffect, useState } from 'react';
 
 const SCROLLABLE_OVERFLOW = new Set(['auto', 'scroll', 'overlay']);
