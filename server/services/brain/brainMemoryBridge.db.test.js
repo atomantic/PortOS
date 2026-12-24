@@ -23,7 +23,8 @@ import { replaceMarkedSection } from '../../lib/markedSection.js';
 import { DEFAULT_MEMORY_CONFIG } from '../memory/memoryConfig.js';
 import { archiveMemory, createMemory, getMemoryVersions, purgeMemory, updateMemory, upsertBrainMemory } from '../memory/memoryDB.js';
 import { generateMemoryEmbedding } from '../memory/memoryEmbeddings.js';
-import { bridgeKey, brainRecordToMemory, refreshDailyLogMemories } from './brainMemoryBridge.js';
+import { repointBrainMemoryScraps } from '../catalogDB/scraps.js';
+import { adoptBrainMemories, bridgeKey, brainRecordToMemory, refreshDailyLogMemories } from './brainMemoryBridge.js';
 import * as journal from './brainJournal.js';
 
 let dbReady = false;
@@ -147,5 +148,53 @@ describe.skipIf(!runDb)('the history of a Daily Log memory (#26184)', () => {
     await refreshDailyLogMemories();
     expect(await versions(mirror)).toEqual(cleaned);
     await purgeMemory(ordinary.id);
+  });
+});
+
+describe.skipIf(!runDb)('the memory copies of two records that became one', () => {
+  const ids = ['adopt-test-old', 'adopt-test-kept', 'adopt-test-lone', 'adopt-test-survivor'];
+  const keys = ids.map((id) => bridgeKey('memories', id));
+  const [person, other, scrap] = ['00000000-0000-4000-8000-000000026541', '00000000-0000-4000-8000-000000026542', 'scr-adopt-test-26541'];
+  const clean = async () => {
+    await query('DELETE FROM memories WHERE id IN (SELECT memory_id FROM brain_memory_links WHERE bridge_key = ANY($1))', [keys]);
+    await query('DELETE FROM brain_memory_links WHERE bridge_key = ANY($1)', [keys]);
+    await query('DELETE FROM tribe_people WHERE id = ANY($1)', [[person, other]]);
+    await query('DELETE FROM catalog_scraps WHERE id = $1', [scrap]);
+  };
+  afterAll(async () => { await clean(); });
+
+  it('moves tribe links, memory links and scraps to the survivor, and can run again', async () => {
+    await clean();
+    const copy = (key, content) => upsertBrainMemory(key, brainRecordToMemory('memories', { title: 'Example', content }), vector);
+    const old = await copy(keys[0], 'Old copy');
+    const kept = await copy(keys[1], 'Kept copy');
+    const lone = await copy(keys[2], 'Lone copy');
+    await query("INSERT INTO tribe_people (id, name) VALUES ($1, 'Example A'), ($2, 'Example B')", [person, other]);
+    const link = (who, memory, note) => query('INSERT INTO tribe_memory_links (person_id, memory_id, note) VALUES ($1, $2, $3)', [who, memory, note]);
+    await link(person, old.id, 'from the old copy');
+    await link(person, kept.id, 'from the kept copy');
+    await link(other, lone.id, 'only here');
+    await query("INSERT INTO memory_links (source_id, target_id) VALUES ($1, $2)", [old.id, lone.id]);
+    await query("INSERT INTO catalog_scraps (id, raw_text, metadata) VALUES ($1, 'text', $2)",
+      [scrap, { brainType: 'memories', brainId: ids[0] }]);
+    const aliases = new Map([[ids[0], ids[1]], [ids[2], ids[3]]]);
+
+    for (let round = 0; round < 2; round += 1) {
+      await adoptBrainMemories(aliases);
+      await repointBrainMemoryScraps(aliases);
+    }
+
+    const links = async (memory) => (await query('SELECT note FROM tribe_memory_links WHERE memory_id = $1 ORDER BY note', [memory])).rows.map((r) => r.note);
+    expect(await links(kept.id)).toEqual(['from the kept copy\nfrom the old copy']);
+    expect((await query('SELECT target_id FROM memory_links WHERE source_id = $1', [kept.id])).rows).toEqual([{ target_id: lone.id }]);
+    expect((await query('SELECT 1 FROM memories WHERE id = $1', [old.id])).rows).toEqual([]);
+    // A survivor without a copy of its own takes the old one over, with its links.
+    const rows = (await query('SELECT bridge_key, memory_id FROM brain_memory_links WHERE bridge_key = ANY($1) ORDER BY bridge_key', [keys])).rows;
+    expect(rows.filter((r) => r.bridge_key !== keys[0])).toEqual([
+      { bridge_key: keys[1], memory_id: kept.id },
+      { bridge_key: keys[3], memory_id: lone.id },
+    ]);
+    expect(await links(lone.id)).toEqual(['only here']);
+    expect((await query("SELECT metadata->>'brainId' AS id FROM catalog_scraps WHERE id = $1", [scrap])).rows).toEqual([{ id: ids[1] }]);
   });
 });

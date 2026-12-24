@@ -838,11 +838,22 @@ describe('Brain Routes', () => {
 
     it('should return 404 if not found', async () => {
       brainStorage.getMemoryEntryById.mockResolvedValue(null);
+      brainStorage.getMemoryEntries.mockResolvedValue([]);
 
       const response = await request(app).get('/api/brain/memories/mem-999');
 
       expect(response.status).toBe(404);
     });
+    it('answers an id that a merge replaced with the entry that holds it now', async () => {
+      brainStorage.getMemoryEntryById.mockResolvedValue(null);
+      brainStorage.getMemoryEntries.mockResolvedValue([{ id: 'kept', conversationMerge: { ids: ['old'] } }]);
+
+      const response = await request(app).get('/api/brain/memories/old');
+
+      expect(response.status).toBe(200);
+      expect(response.body.id).toBe('kept');
+    });
+
   });
 
   describe('POST /api/brain/memories', () => {

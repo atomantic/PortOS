@@ -178,3 +178,13 @@ export async function deleteScrap(id, { hard = false } = {}) {
   }
   return { success: true, id };
 }
+
+/** Brain memory records became one: scraps ingested from an old id (`[oldId, survivorId]`) name the survivor. */
+export async function repointBrainMemoryScraps(aliases) {
+  await query(
+    `UPDATE catalog_scraps
+     SET metadata = jsonb_set(metadata, '{brainId}', ($1::jsonb) -> (metadata->>'brainId')), updated_at = NOW()
+     WHERE metadata->>'brainType' = 'memories' AND ($1::jsonb) ? (metadata->>'brainId')`,
+    [toPgJson(Object.fromEntries(aliases))],
+  );
+}

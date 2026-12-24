@@ -81,7 +81,7 @@ export async function repointThreads(fromRef, intoRef) {
   for (const { id } of await readLinkingThreads(fromRef)) {
     await brainStorage.updateWith('threads', id, ({ refs }) => ({
       refs: refs.some((ref) => sameRef(ref, intoRef)) ? refs.filter((ref) => !sameRef(ref, fromRef))
-        : refs.map((ref) => (sameRef(ref, fromRef) ? intoRef : ref)),
+        : refs.map((ref) => (sameRef(ref, fromRef) ? { ...ref, ...intoRef } : ref)),
     }));
   }
 }

@@ -176,12 +176,11 @@ describe('deleting an imported conversation', () => {
     const deletedAt = later();
     await syncedDelete(id, deletedAt);
     await settled();
-    const newId = await importConversation('again', ['again-1']);
-    expect(newId).not.toBe(id);
+    // The id follows from the conversation, so the import outranks the tombstone it replaces.
+    expect(await importConversation('again', ['again-1'])).toBe(id);
     const before = await filesNow();
 
     await syncedDelete(id, deletedAt);
-    await syncedDelete(id, later(120_000));
     await settled();
 
     expect(await missingFrom(before)).toEqual([]);
