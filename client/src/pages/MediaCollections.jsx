@@ -86,7 +86,7 @@ function HiddenEmptyLine({ count, onShow }) {
   return (
     <div ref={useKeepFocusPlace()} className="text-xs text-port-text-muted">
       {count} empty {count === 1 ? 'collection' : 'collections'} hidden.{' '}
-      <button type="button" onClick={onShow} className="text-port-accent hover:underline">
+      <button type="button" onClick={onShow} className="pointer-coarse:min-h-11 pointer-coarse:px-2 text-port-accent hover:underline">
         Show
       </button>
     </div>
@@ -362,7 +362,7 @@ export default function MediaCollections() {
           disabled={organizing || joining || deleting}
           onClick={handleOrganize}
           title="File existing project media using saved project records and render history"
-          className="px-3 py-2 rounded-lg border border-port-border bg-port-card hover:bg-port-border text-sm disabled:opacity-40"
+          className="pointer-coarse:min-h-11 px-3 py-2 rounded-lg border border-port-border bg-port-card hover:bg-port-border text-sm disabled:opacity-40"
         >
           {organizing ? 'Organizing…' : 'Auto-organize'}
         </button>
@@ -375,7 +375,7 @@ export default function MediaCollections() {
               setSelectedIds(new Set());
             }}
             disabled={deleting}
-            className="px-3 py-2 rounded-lg border border-port-border bg-port-card hover:bg-port-border text-sm disabled:opacity-40"
+            className="pointer-coarse:min-h-11 px-3 py-2 rounded-lg border border-port-border bg-port-card hover:bg-port-border text-sm disabled:opacity-40"
           >
             Select collections
           </button>
@@ -433,7 +433,7 @@ export default function MediaCollections() {
               setSelectedIds(null);
               setJoinedName('');
             }}
-            className="px-3 py-2 rounded-lg border border-port-border hover:bg-port-border text-sm disabled:opacity-40"
+            className="pointer-coarse:min-h-11 px-3 py-2 rounded-lg border border-port-border hover:bg-port-border text-sm disabled:opacity-40"
           >
             Cancel selection
           </button>
@@ -449,13 +449,13 @@ export default function MediaCollections() {
           id="collection-sort"
           value={sort}
           onChange={(e) => updateParams({ sort: e.target.value === DEFAULT_COLLECTION_SORT ? '' : e.target.value })}
-          className="bg-port-card border border-port-border rounded-lg px-3 py-2 text-sm text-port-text focus:outline-none focus:border-port-accent"
+          className="pointer-coarse:min-h-11 bg-port-card border border-port-border rounded-lg px-3 py-2 text-sm text-port-text focus:outline-none focus:border-port-accent"
         >
           {COLLECTION_SORTS.map((s) => (
             <option key={s.id} value={s.id}>{s.label}</option>
           ))}
         </select>
-        <label htmlFor="collection-hide-empty" className="flex items-center gap-2 text-sm text-port-text-muted px-1 py-2 cursor-pointer whitespace-nowrap">
+        <label htmlFor="collection-hide-empty" className="pointer-coarse:min-h-11 flex items-center gap-2 text-sm text-port-text-muted px-1 py-2 cursor-pointer whitespace-nowrap">
           <input
             id="collection-hide-empty"
             type="checkbox"
