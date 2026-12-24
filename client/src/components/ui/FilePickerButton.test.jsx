@@ -52,6 +52,14 @@ describe('FilePickerButton', () => {
     expect(input.multiple).toBe(true);
   });
 
+  it('ties a refused file to its error on the input itself', () => {
+    render(<FilePickerButton onChange={vi.fn()} aria-invalid="true" aria-describedby="pick-error" ariaLabel="Pick">Pick</FilePickerButton>);
+    const input = screen.getByLabelText('Pick');
+    expect(input.getAttribute('aria-invalid')).toBe('true');
+    expect(input.getAttribute('aria-describedby')).toBe('pick-error');
+    expect(screen.getByText('Pick').hasAttribute('aria-describedby')).toBe(false);
+  });
+
   it('clears the input after a sync handler so the same file can be re-picked', async () => {
     const onChange = vi.fn();
     render(<FilePickerButton onChange={onChange} ariaLabel="Pick">Pick</FilePickerButton>);

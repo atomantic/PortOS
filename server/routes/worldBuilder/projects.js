@@ -4,7 +4,7 @@
  * Writes need operator authority through the default-deny host-control gate.
  */
 import { Router } from '../../lib/http/index.js';
-import { ServerError, asyncHandler, failValidation } from '../../lib/errorHandler.js';
+import { ServerError, asyncHandler } from '../../lib/errorHandler.js';
 import { validateRequest } from '../../lib/validateRequest.js';
 import {
   addWorldConceptSchema, buildAllWorldConceptsSchema, createWorldProjectSchema, editWorldItemSchema, followUpWorldRunSchema, patchWorldConceptSchema, patchWorldProjectSchema, setWorldConceptModelSchema,
@@ -82,19 +82,13 @@ router.put('/projects/:id/roles', asyncHandler(async (req, res) => {
   await answer(res, await setWorldRoles(req.params.id, patch));
 }));
 
-function runInput(body) {
-  const parsed = startWorldRunSchema.safeParse(body ?? {});
-  if (!parsed.success) failValidation(parsed);
-  return parsed.data;
-}
-
 router.post('/projects/:id/runs/compose', asyncHandler(async (req, res) => {
-  const input = runInput(req.body);
+  const input = validateRequest(startWorldRunSchema, req.body ?? {});
   res.json(await (await orchestrator()).composeWorldRun(req.params.id, input));
 }));
 
 router.post('/projects/:id/runs', asyncHandler(async (req, res) => {
-  const input = runInput(req.body);
+  const input = validateRequest(startWorldRunSchema, req.body ?? {});
   await answer(res, await (await orchestrator()).startWorldRun(req.params.id, input));
 }));
 

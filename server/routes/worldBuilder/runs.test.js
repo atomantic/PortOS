@@ -642,7 +642,7 @@ describe('World Builder asset build (#25620)', () => {
   it('names the invalid field and never spends a call for missing input', async () => {
     const bad = await request(app).post(`${BASE}/${ID}/runs`).send({ kind: 'prepare', target: { type: 'concept' } });
     expect(bad.status).toBe(400);
-    expect(bad.body.error).toContain('target.catalogId');
+    expect(bad.body.context.details).toEqual([expect.objectContaining({ path: 'target.catalogId' })]);
     world.media.lamp = [];
     const empty = await request(app).post(`${BASE}/${ID}/runs`).send({ kind: 'prepare', target: lamp });
     expect(empty.body.code).toBe('WORLD_CONCEPT_EMPTY');
