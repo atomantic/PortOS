@@ -169,7 +169,7 @@ export async function queueDueInstallWideImprovementTasks({
   for (const { taskType, reason } of runnable) {
     if (!isProgrammaticScheduledTaskType(taskType) || reason !== TASK_READINESS_REASON.CRON_DUE) continue;
     const config = await taskSchedule.claimProgrammaticCron(taskType, now, { hasActiveTask });
-    if (config) runClaimedHandler(taskType, config).catch(err => console.error(`❌ ${taskType} could not run: ${err.message}`));
+    if (config) runClaimedHandler(taskType, config).catch(err => console.error(`❌ Scheduled task ${taskType} could not run: ${err.message}`));
   }
 
   let queued = 0;
