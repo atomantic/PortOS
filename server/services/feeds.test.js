@@ -448,14 +448,14 @@ describe('refreshFeed', () => {
   });
 
   it('returns an error when the feed id is unknown', async () => {
-    expect(await feeds.refreshFeed('missing')).toEqual({ error: 'Feed not found' });
+    expect(await feeds.refreshFeed('missing')).toEqual({ error: 'Feed not found', code: 'NOT_FOUND' });
   });
 
   it('returns an error when the fetch fails', async () => {
     fetchMock.mockResolvedValueOnce(makeResponse({ body: RSS_FIXTURE }));
     const { feed } = await feeds.addFeed('https://example.com/rss');
     fetchMock.mockResolvedValueOnce(null);
-    expect(await feeds.refreshFeed(feed.id)).toEqual({ error: 'Could not fetch feed' });
+    expect(await feeds.refreshFeed(feed.id)).toEqual({ error: 'Could not fetch feed', code: 'FEED_FETCH_FAILED' });
   });
 });
 

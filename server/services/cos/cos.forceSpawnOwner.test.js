@@ -174,7 +174,7 @@ describe('forceSpawnTask — stale running holder (#14039)', () => {
     sweep.taskAfter = { ...pendingTask(), status: 'blocked', metadata: { lastOrphanedAgentId: HOLDER_ID, blockedCategory: 'orphan-cooldown' } };
     vi.mocked(updateTask).mockResolvedValueOnce({ statusChanged: true });
 
-    expect(await forceSpawnTask(TASK_ID)).toEqual({ error: 'Task changed while its dead agent was being retired' });
+    expect(await forceSpawnTask(TASK_ID)).toEqual({ error: 'Task changed while its dead agent was being retired', code: 'TASK_CHANGED' });
     expect(taskReadyEmits(emit)).toEqual([]);
   });
 
@@ -191,7 +191,7 @@ describe('forceSpawnTask — stale running holder (#14039)', () => {
     sweep.provesDead = true;
     sweep.taskAfter = { ...pendingTask(), ...after };
 
-    expect(await forceSpawnTask(TASK_ID)).toEqual({ error });
+    expect(await forceSpawnTask(TASK_ID)).toEqual({ error, code: 'TASK_NOT_PENDING' });
 
     expect(updateTask).not.toHaveBeenCalled();
     expect(taskReadyEmits(emit)).toEqual([]);
@@ -201,7 +201,7 @@ describe('forceSpawnTask — stale running holder (#14039)', () => {
     sweep.provesDead = true;
     vi.mocked(getTaskById).mockResolvedValueOnce(pendingTask()).mockResolvedValueOnce(null);
 
-    expect(await forceSpawnTask(TASK_ID)).toEqual({ error: 'Task not found' });
+    expect(await forceSpawnTask(TASK_ID)).toEqual({ error: 'Task not found', code: 'NOT_FOUND' });
     expect(taskReadyEmits(emit)).toEqual([]);
   });
 
@@ -287,19 +287,19 @@ describe('forceSpawnTask — spawn budget', () => {
     vi.mocked(updateTask).mockClear();
     vi.mocked(getTaskById).mockResolvedValueOnce(queued(atCap, 'in_progress'));
     expect(await forceSpawnTask(TASK_ID, { resetSpawnBudget: true })).toEqual({
-      error: 'No stopped run of this task is left in agent history; inspect its checkout before retrying' });
+      error: 'No stopped run of this task is left in agent history; inspect its checkout before retrying', code: 'ORPHAN_RESET_REFUSED' });
     expect(updateTask).not.toHaveBeenCalled();
   });
 
   it('refuses an explicit reset while a live agent owns the stopped task, or once the store finds it changed', async () => {
     persisted.agents = { [HOLDER_ID]: holder() };
     vi.mocked(getTaskById).mockResolvedValueOnce(queued(atCap, 'in_progress'));
-    expect(await forceSpawnTask(TASK_ID, { resetSpawnBudget: true })).toEqual({ error: `Agent ${HOLDER_ID} still owns this task` });
+    expect(await forceSpawnTask(TASK_ID, { resetSpawnBudget: true })).toEqual({ error: `Agent ${HOLDER_ID} still owns this task`, code: 'TASK_OWNER_HELD' });
 
     persisted.agents = {};
     vi.mocked(getTaskById).mockResolvedValueOnce(queued(atCap));
     vi.mocked(updateTask).mockResolvedValueOnce({ statusChanged: true });
-    expect(await forceSpawnTask(TASK_ID, { resetSpawnBudget: true })).toEqual({ error: 'Task or ownership changed before spawn budget reset' });
+    expect(await forceSpawnTask(TASK_ID, { resetSpawnBudget: true })).toEqual({ error: 'Task or ownership changed before spawn budget reset', code: 'TASK_CHANGED' });
 
     expect(vi.mocked(updateTask)).toHaveBeenCalledTimes(1);
     expect(taskReadyEmits(emit)).toEqual([]);

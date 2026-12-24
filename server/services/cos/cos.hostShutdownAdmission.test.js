@@ -79,7 +79,7 @@ describe('CoS admission under host shutdown (#14170)', () => {
     markHostShuttingDown();
     const result = await forceSpawnTask('task-run-now', { resetSpawnBudget: true });
 
-    expect(result).toEqual({ error: expect.stringContaining('shutting down') });
+    expect(result).toEqual({ error: expect.stringContaining('shutting down'), code: 'HOST_SHUTTING_DOWN' });
     expect(getTaskById).not.toHaveBeenCalled();
     expect(taskReadyEmits(emit)).toEqual([]);
   });

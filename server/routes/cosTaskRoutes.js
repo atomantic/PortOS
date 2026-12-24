@@ -663,23 +663,9 @@ router.post('/tasks/:id/spawn', asyncHandler(async (req, res) => {
   const { resetSpawnBudget } = validateRequest(cosTaskSpawnBodySchema, req.body ?? {});
   const result = await forceSpawnTask(req.params.id, { resetSpawnBudget });
   if (result.error) {
-    const message = String(result.error);
-    let status = 400;
-    let code = 'SPAWN_FAILED';
-    if (result.code === 'TASK_OWNER_HELD' || result.code === 'SPAWN_BUDGET_EXHAUSTED') {
-      status = 409;
-      code = result.code;
-    } else if (/not found/i.test(message)) {
-      status = 404;
-      code = 'NOT_FOUND';
-    } else if (/not pending/i.test(message)) {
-      status = 409;
-      code = 'TASK_NOT_PENDING';
-    } else if (/no available agent slots/i.test(message)) {
-      status = 429;
-      code = 'NO_CAPACITY';
-    }
-    throw new ServerError(result.error, { status, code });
+    // Status and code come from forceSpawnTask's code, never its message text.
+    const status = result.code === 'NOT_FOUND' ? 404 : result.code === 'NO_CAPACITY' ? 429 : 409;
+    throw new ServerError(result.error, { status, code: result.code || 'SPAWN_REFUSED' });
   }
 
   // Force-spawn is repeatable (spawn, it fails, spawn again), so each press is

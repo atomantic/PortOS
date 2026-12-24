@@ -24,7 +24,25 @@ export const COS_API_CONTRACTS = {
   },
   '/api/cos/jobs/:id/trigger': {
     post: summarized('Run an autonomous job now', 'The queued agent task, or the shell or script run outcome', {
-      errors: { ...validationFailure('Invalid form values'), ...jobNotFound, 409: { description: 'The task could not be queued now' } },
+      errors: {
+        ...validationFailure('Invalid form values'),
+        ...jobNotFound,
+        409: { description: 'The task could not be queued now or started', 'x-portos-error-codes': ['JOB_NOT_QUEUED', 'JOB_SPAWN_REFUSED'] },
+        502: { description: 'The shell or script job failed to execute', 'x-portos-error-codes': ['JOB_EXECUTION_FAILED'] },
+      },
+    }),
+  },
+  '/api/cos/tasks/:id/spawn': {
+    post: summarized('Run a CoS task now', 'Success flag and the task id; the task starts on the next dispatch', {
+      errors: {
+        ...validationFailure('Invalid spawn request'),
+        ...notFound('Task not found'),
+        409: {
+          description: 'The task cannot run now; the message names why',
+          'x-portos-error-codes': ['TASK_NOT_PENDING', 'TASK_OWNER_HELD', 'SPAWN_BUDGET_EXHAUSTED', 'COS_NOT_RUNNING', 'COS_PAUSED', 'RUNNER_UNREACHABLE', 'APPROVAL_REQUIRED', 'PREFLIGHT_NOT_SPAWNABLE', 'PROVIDER_UNRESOLVED', 'TASK_LEASE_LIVE', 'ORPHAN_RESET_REFUSED', 'TASK_CHANGED', 'HOST_SHUTTING_DOWN', 'SPAWN_REFUSED'],
+        },
+        429: { description: 'No agent slot is free', 'x-portos-error-codes': ['NO_CAPACITY'] },
+      },
     }),
   },
   '/api/cos/tasks': {
