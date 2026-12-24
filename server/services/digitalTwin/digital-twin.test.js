@@ -1821,6 +1821,12 @@ Forgets the budget and recommends lodging that exceeds it.
       expect(await missingFor({ 'NOTES.md': soul })).toEqual(['values', 'non_negotiables', 'error_intolerance']);
     });
 
+    it('does not count a section whose fields the wizard left as Not specified (#26794)', async () => {
+      const skipped = ['## Communication Style', '', '- **Preferred Tone**: Not specified', '- **Verbosity**: Not specified', '## Decision Making', '- **Decision Speed**: Not specified'].join('\n');
+      expect(await missingFor({ 'NOTES.md': skipped })).toEqual(SECTIONS);
+      expect(await missingFor({ 'NOTES.md': skipped.replace('Not specified', 'Calm') })).not.toContain('communication');
+    });
+
     it('should return suggestions for missing sections', async () => {
       await setupMetaFile(makeMeta());
 

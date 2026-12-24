@@ -75,5 +75,7 @@ describe('SoulWizard document', () => {
     const { content } = createDigitalTwinDocument.mock.calls[0][0];
     expect(content).toContain('**Name:** Ada Lumen\n');
     expect(content).not.toContain('**Role');
+    expect(content).not.toContain('Not specified');
+    expect(content).not.toMatch(/Preferred Tone|Risk Tolerance/);
   });
 });

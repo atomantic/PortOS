@@ -108,6 +108,12 @@ export default function SoulWizard({ onComplete, onCancel }) {
   const isStepFilled = (s) => s.fields.some(f => formData[s.id]?.[f.id]?.trim());
   const canProceed = () => isStepFilled(step);
 
+  const filledLines = (fields, format) => fields
+    .filter(([, value]) => value?.trim())
+    .map(([label, value]) => format(label, value))
+    .join('\n');
+  const listItem = (label, value) => `- **${label}**: ${value}`;
+
   const generateSoulDocument = () => {
     const { identity = {}, values = {}, communication = {}, decisions = {}, boundaries = {} } = formData;
 
@@ -115,10 +121,7 @@ export default function SoulWizard({ onComplete, onCancel }) {
 
 ## Identity
 
-${[['Name', identity.name], ['Role', identity.role], ['One-liner', identity.oneLiner]]
-    .filter(([, value]) => value?.trim())
-    .map(([label, value]) => `**${label}:** ${value}`)
-    .join('\n')}
+${filledLines([['Name', identity.name], ['Role', identity.role], ['One-liner', identity.oneLiner]], (label, value) => `**${label}:** ${value}`)}
 
 ## Core Values
 
@@ -128,15 +131,11 @@ ${values.value3 ? `3. **${values.value3}**` : ''}
 
 ## Communication Style
 
-- **Preferred Tone**: ${communication.tone || 'Not specified'}
-- **Feedback Preference**: ${communication.feedback || 'Not specified'}
-- **Verbosity**: ${communication.verbosity || 'Not specified'}
+${filledLines([['Preferred Tone', communication.tone], ['Feedback Preference', communication.feedback], ['Verbosity', communication.verbosity]], listItem)}
 
 ## Decision Making
 
-- **Decision Speed**: ${decisions.speed || 'Not specified'}
-- **Approach**: ${decisions.approach || 'Not specified'}
-- **Risk Tolerance**: ${decisions.risk || 'Not specified'}
+${filledLines([['Decision Speed', decisions.speed], ['Approach', decisions.approach], ['Risk Tolerance', decisions.risk]], listItem)}
 
 ## Non-Negotiables
 
