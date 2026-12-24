@@ -297,6 +297,13 @@ async function analyzeWithPrompt(prompt, providerId, model, source, parsedData) 
   return parseImportAnalysisResponse(result.text || '', source, parsedData, prompt) ?? { error: UNREADABLE_REPLY };
 }
 
+// Empty lists and blank strings, at any depth, are nothing to show.
+function hasContent(value) {
+  if (typeof value === 'string') return value.trim().length > 0;
+  if (value && typeof value === 'object') return Object.values(value).some(hasContent);
+  return typeof value === 'number';
+}
+
 /**
  * Parse AI response for import analysis. `null` when the reply holds no
  * insights, documents or summary: that is no result, not an empty one.
@@ -316,9 +323,10 @@ function parseImportAnalysisResponse(response, source, parsedData, promptToStrip
   });
 
   const insights = isPlainObject(parsed?.insights) ? parsed.insights : {};
-  const suggestedDocuments = Array.isArray(parsed?.suggestedDocuments) ? parsed.suggestedDocuments : [];
+  const suggestedDocuments = (Array.isArray(parsed?.suggestedDocuments) ? parsed.suggestedDocuments : [])
+    .filter((doc) => typeof doc?.content === 'string' && doc.content.trim());
   const rawSummary = typeof parsed?.rawSummary === 'string' ? parsed.rawSummary : '';
-  if (!Object.keys(insights).length && !suggestedDocuments.length && !rawSummary.trim()) return null;
+  if (![insights, suggestedDocuments, rawSummary].some(hasContent)) return null;
 
   return {
     source,
