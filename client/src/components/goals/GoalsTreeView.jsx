@@ -25,6 +25,8 @@ import {
   labelOpacityForDistance,
   orbitDistanceLimits
 } from './goalTreeScene';
+import useDraftExit from '../../hooks/useDraftExit.js';
+import UnsavedChangesConfirm from '../ui/UnsavedChangesConfirm';
 import GoalDetailPanel, { CATEGORY_CONFIG, HORIZON_OPTIONS, GOAL_TYPE_CONFIG, DEFAULT_NEW_GOAL } from './GoalDetailPanel';
 import OrganizePanel from './OrganizePanel';
 import { useGoalOrganize, useGoalCreate } from '../../hooks/useGoalOrganize';
@@ -271,6 +273,8 @@ export default function GoalsTreeView({ data, onRefresh, selectedGoalId }) {
   const [showNewGoal, setShowNewGoal] = useState(false);
   const [newGoal, setNewGoal] = useState({ ...DEFAULT_NEW_GOAL });
   const { isCreating, createGoal } = useGoalCreate(onRefresh);
+  // Opening and closing a goal keeps this view and its form.
+  const newGoalDraft = useDraftExit(showNewGoal && !isCreating && Boolean(newGoal.title.trim() || newGoal.description.trim()), { scopePath: GOALS_TREE_PATH });
   const { organizing, orgSuggestion, applyingOrg, requestOrganize, applySuggestion, dismiss, organizeButtonRef } = useGoalOrganize(onRefresh);
   const defaultModel = useDefaultModel();
   const selection = defaultModelSelection(defaultModel);
@@ -492,6 +496,7 @@ export default function GoalsTreeView({ data, onRefresh, selectedGoalId }) {
                     Cancel
                   </button>
                 </div>
+                <UnsavedChangesConfirm guard={newGoalDraft.exit} question="Discard the new goal you started?" label="Discard the new goal" onDiscard={newGoalDraft.discard} variant="box" />
               </div>
             )}
             {(data?.flat?.length ?? 0) >= 2 && (

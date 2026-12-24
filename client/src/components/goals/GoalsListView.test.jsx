@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, act, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter, Routes, Route, useLocation, useParams } from '../../lib/router/index.js';
+import { Link, MemoryRouter, Routes, Route, useLocation, useParams } from '../../lib/router/index.js';
 import { stubSequentialLayout, pressKey, pressKeyTimes, dndAnnouncement } from '../../test/dndKeyboardDrag';
 
 const { toastError, toastSuccess, organizeGoals, createGoal, applyGoalOrganization, updateGoal, getSettings, getActiveProvider } = vi.hoisted(() => ({
@@ -108,6 +108,7 @@ const renderList = async (onRefresh = vi.fn(), { path = '/goals/list', data = DA
         <Route path="/goals/list/:goalId" element={<RoutedList onRefresh={onRefresh} data={data} />} />
       </Routes>
       <LocationProbe />
+      <Link to="/elsewhere">Leave goals</Link>
     </MemoryRouter>,
   );
   await act(async () => {});
@@ -569,4 +570,23 @@ it('keeps the keyboard in the list when the goal it was on is deleted', async ()
   act(() => screen.getByRole('button', { name: /^Restore the boat/ }).focus());
   rerender(list([GOALS[0]]));
   expect(screen.getByRole('group', { name: 'Goals' })).toHaveFocus();
+});
+
+it('asks before a typed new goal is dropped by leaving or by another sub-goal, and keeps it while goals are opened', async () => {
+  const user = userEvent.setup();
+  await renderList(vi.fn(), { path: '/goals/list?new=1' });
+  const title = screen.getByLabelText('New goal title');
+  await user.type(title, 'Half typed');
+  await user.click(screen.getByRole('button', { name: /^Restore the boat/ }));
+  expect(currentPath()).toBe('/goals/list/g2');
+  expect(screen.getByLabelText('New goal title')).toHaveValue('Half typed');
+
+  for (const leave of [screen.getByText('Leave goals'), screen.getByRole('button', { name: 'Add sub-goal under Restore the boat' })]) {
+    await user.click(leave);
+    await user.click(screen.getByRole('button', { name: 'Keep editing' }));
+    expect(screen.getByLabelText('New goal title')).toHaveValue('Half typed');
+  }
+  await user.click(screen.getByText('Leave goals'));
+  await user.click(screen.getByRole('button', { name: 'Discard' }));
+  expect(currentPath()).toBe('/elsewhere');
 });
