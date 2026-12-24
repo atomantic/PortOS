@@ -74,6 +74,7 @@ import {
   getBrainLink,
   getBrainLinks,
   getBrainBuckets,
+  updateBrainLink,
   studyBrainLink,
   reorderBrainBuckets,
   reorderBrainLinks,
@@ -505,6 +506,29 @@ describe('LinksTab unavailable collection', () => {
     expect(screen.getByText(/may be out of date/)).toBeTruthy();
     expect(screen.getByText('repo-a')).toBeTruthy();
     expect(screen.getByPlaceholderText(/Search links/).value).toBe('repo-a');
+  });
+});
+
+describe('LinksTab editing', () => {
+  it('opens the note as another tab saved it, not as this tab first read it', async () => {
+    const opened = link('a', 'cloned', { note: 'old' });
+    getBrainLinks.mockResolvedValue({ links: [opened] });
+    getBrainLink.mockResolvedValue({ ...opened, note: 'saved in the other tab', updatedAt: '2026-01-02T00:00:00.000Z' });
+    await renderTab();
+    await invalidate('a');
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+    expect(screen.getByLabelText(/Why are you saving this/)).toHaveValue('saved in the other tab');
+  });
+
+  it('saves only the changed field, so a URL changed in another tab stays', async () => {
+    const opened = link('a', 'cloned', { note: '' });
+    getBrainLinks.mockResolvedValue({ links: [opened] });
+    updateBrainLink.mockResolvedValue({ ...opened, note: 'why' });
+    await renderTab();
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+    fireEvent.change(screen.getByLabelText(/Why are you saving this/), { target: { value: 'why' } });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Save' })); });
+    expect(updateBrainLink).toHaveBeenCalledWith('a', { note: 'why' }, { silent: true });
   });
 });
 

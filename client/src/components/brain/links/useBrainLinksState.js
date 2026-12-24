@@ -40,9 +40,9 @@ export function normalizeUrl(raw) {
 
 const LINK_EVENTS = ['brain:links:changed'];
 
-// The fields the background clone and its post-clone intake write. The event read
-// merges ONLY these onto the record it already has, so a response that was
-// already in flight when the user renamed a link or dragged its chip cannot
+// The fields the background clone and its post-clone intake write. An event read
+// that is not newer than the record it already has merges ONLY these, so a response
+// that was already in flight when the user renamed a link or dragged its chip cannot
 // revert that edit with a pre-edit snapshot of the whole record. All five are
 // server-owned; nothing in this tab edits them locally.
 const CLONE_PROGRESS_FIELDS = ['cloneStatus', 'cloneError', 'localPath', 'malwareScan', 'repoStudy'];
@@ -72,6 +72,8 @@ export default function useBrainLinksState({ onRefresh } = {}) {
   const [search, setSearch] = useState('');
   const [editingId, setEditingId] = useState(null);
   const [editForm, setEditForm] = useState({});
+  // The form as it was opened. Only what differs from it is saved.
+  const [openedForm, setOpenedForm] = useState({});
   const [confirmingDeleteId, setConfirmingDeleteId] = useState(null);
   const [scanningId, setScanningId] = useState(null);
   // The one repo whose "Update & study" form is open, if any.
@@ -127,8 +129,9 @@ export default function useBrainLinksState({ onRefresh } = {}) {
       setBuckets(changes.buckets);
       return;
     }
-    // Merge only server-owned progress fields so a late read cannot undo a
-    // local rename or bucket drag. Completed clones still receive scan updates.
+    // A newer record was saved elsewhere (another tab, another machine): take all of
+    // it, or the next edit here starts from old text. From any other read, merge only
+    // the progress fields, so a late one cannot undo a local rename or bucket drag.
     setLinks((prev) => {
       const byId = new Map(changes.updates.map((update) => [update.id, update]));
       let changed = false;
@@ -137,6 +140,11 @@ export default function useBrainLinksState({ onRefresh } = {}) {
         const result = byId.get(link.id);
         byId.delete(link.id);
         if (result?.gone) { changed = true; continue; }
+        if (result?.fresh && Date.parse(result.fresh.updatedAt) > Date.parse(link.updatedAt)) {
+          changed = true;
+          next.push(result.fresh);
+          continue;
+        }
         const patch = result?.fresh ? cloneProgressPatch(result.fresh, link) : null;
         if (!patch) { next.push(link); continue; }
         changed = true;
@@ -252,14 +260,16 @@ export default function useBrainLinksState({ onRefresh } = {}) {
 
   const handleEdit = useCallback((link) => {
     setEditingId(link.id);
-    setEditForm({
+    const form = {
       url: link.url,
       title: link.title,
       description: link.description || '',
       note: link.note || '',
       linkType: link.linkType,
       tags: link.tags?.join(', ') || '',
-    });
+    };
+    setEditForm(form);
+    setOpenedForm(form);
   }, []);
 
   const handleSaveEdit = useCallback(async (linkId) => {
@@ -269,14 +279,12 @@ export default function useBrainLinksState({ onRefresh } = {}) {
       return;
     }
 
-    const updates = {
+    // The other fields show the link as it was opened, which can be old by now.
+    const updates = Object.fromEntries(Object.entries({
+      ...editForm,
       url,
-      title: editForm.title,
-      description: editForm.description,
-      note: editForm.note,
-      linkType: editForm.linkType,
-      tags: editForm.tags ? editForm.tags.split(',').map((t) => t.trim()).filter(Boolean) : [],
-    };
+      tags: editForm.tags.split(',').map((t) => t.trim()).filter(Boolean),
+    }).filter(([key]) => editForm[key] !== openedForm[key]));
 
     const result = await updateBrainLink(linkId, updates, { silent: true }).catch((err) => {
       if (err.message?.includes('already exists')) {
@@ -293,7 +301,7 @@ export default function useBrainLinksState({ onRefresh } = {}) {
       setEditForm({});
       setLinks((prev) => prev.map((link) => (link.id === result.id ? result : link)));
     }
-  }, [editForm]);
+  }, [editForm, openedForm]);
 
   const handleCancelEdit = useCallback(() => {
     setEditingId(null);
