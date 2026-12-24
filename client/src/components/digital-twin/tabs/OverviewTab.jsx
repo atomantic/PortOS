@@ -69,9 +69,10 @@ export default function OverviewTab({ status, settings, onRefresh, onSettingsCha
   const selectedProvider = pickedProvider
     ?? (providers[0] ? { providerId: providers[0].id, model: providers[0].defaultModel } : null);
   const [showWizard, setShowWizard] = useState(false);
-  const [traits, setTraits] = useState(null);
+  // Undefined until read, so the banner below cannot take "not loaded" for "no traits" or "no gaps".
+  const [traits, setTraits] = useState();
   const [confidence, setConfidence] = useState(null);
-  const [gaps, setGaps] = useState([]);
+  const [gaps, setGaps] = useState();
   // A failed insights read keeps whatever loaded before and surfaces a Retry
   // instead of rendering as an empty personality map / no gaps.
   const [insightsError, setInsightsError] = useState(null);
@@ -240,12 +241,14 @@ export default function OverviewTab({ status, settings, onRefresh, onSettingsCha
   return (
     <div className="space-y-6">
       {/* Next Action Banner */}
-      <NextActionBanner
-        gaps={gaps}
-        status={status}
-        traits={traits}
-        onRefresh={handleBannerRefresh}
-      />
+      {traits !== undefined && gaps && (
+        <NextActionBanner
+          gaps={gaps}
+          status={status}
+          traits={traits}
+          onRefresh={handleBannerRefresh}
+        />
+      )}
 
       {/* Health Score Card */}
       <div className="bg-port-card rounded-lg border border-port-border p-6">
@@ -386,7 +389,7 @@ export default function OverviewTab({ status, settings, onRefresh, onSettingsCha
       </div>
 
       {/* Gap Recommendations */}
-      {gaps.length > 0 && (
+      {gaps?.length > 0 && (
         <GapRecommendations gaps={gaps} maxDisplay={3} />
       )}
 
@@ -626,7 +629,7 @@ export default function OverviewTab({ status, settings, onRefresh, onSettingsCha
         </button>
 
         <button
-          onClick={() => navigate(gaps[0]?.suggestedCategory ? `/digital-twin/enrich?category=${gaps[0].suggestedCategory}` : '/digital-twin/enrich')}
+          onClick={() => navigate(gaps?.[0]?.suggestedCategory ? `/digital-twin/enrich?category=${gaps[0].suggestedCategory}` : '/digital-twin/enrich')}
           className="flex items-center gap-3 sm:gap-4 p-4 min-h-[72px] bg-port-card rounded-lg border border-port-border hover:border-port-accent transition-colors"
         >
           <div className="p-2.5 sm:p-3 rounded-lg bg-port-warning/20 shrink-0">

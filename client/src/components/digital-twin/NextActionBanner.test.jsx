@@ -132,6 +132,30 @@ describe('NextActionBanner question load', () => {
   });
 });
 
+describe('NextActionBanner without analyzed traits', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    getDigitalTwinEnrichQuestion.mockResolvedValue({ questionId: 'q1', question: 'Describe a formative memory.', questionIndex: 0 });
+  });
+
+  // The shape getDigitalTwinStatus returns: completedCategories is a count.
+  const renderWith = (completedCategories) => renderBanner({
+    traits: null, gaps: [GAPS[0]], status: { enrichmentProgress: { completedCategories, totalCategories: 14 } },
+  });
+
+  it('asks the question of the gap once an enrichment category is complete', async () => {
+    renderWith(1);
+    expect(await screen.findByText('Describe a formative memory.')).toBeInTheDocument();
+    expect(screen.queryByText(/Get started/)).toBeNull();
+  });
+
+  it('suggests an assessment while no category is complete', async () => {
+    renderWith(0);
+    expect(await screen.findByText(/Get started with a personality assessment/)).toBeInTheDocument();
+    expect(screen.queryByText('Describe a formative memory.')).toBeNull();
+  });
+});
+
 describe('NextActionBanner copy prompt', () => {
   beforeEach(() => { vi.clearAllMocks(); });
   afterEach(() => { vi.unstubAllGlobals(); });
