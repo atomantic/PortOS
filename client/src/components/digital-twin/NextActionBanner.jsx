@@ -43,12 +43,11 @@ For each topic, ask follow-up questions to get concrete examples, not just abstr
 After the interview, summarize your findings in a structured format I can paste back into my profile system.`;
 }
 
-// The next gap of another category, or `from` when there is none: a same-category
+// The next gap of another category, or this one when there is none: a same-category
 // gap has nothing left to ask either.
-function nextGapIndex(gaps, from) {
-  const exhausted = gaps?.[from]?.suggestedCategory;
-  const next = gaps?.findIndex((g, i) => i > from && g.suggestedCategory && g.suggestedCategory !== exhausted) ?? -1;
-  return next === -1 ? from : next;
+function nextGapDimension(gaps, category, dimension) {
+  const from = gaps.findIndex(g => g.dimension === dimension);
+  return gaps.find((g, i) => i > from && g.suggestedCategory && g.suggestedCategory !== category)?.dimension ?? dimension;
 }
 
 export default function NextActionBanner({ gaps, status, traits, onRefresh }) {
@@ -67,25 +66,22 @@ export default function NextActionBanner({ gaps, status, traits, onRefresh }) {
   const skippedRef = useRef({});
   const [copied, copyPrompt] = useCopied();
 
-  const [currentGapIdx, setCurrentGapIdx] = useState(0);
+  // Named, not numbered: the list changes under the card. Null is the first gap.
+  const [currentDimension, setCurrentDimension] = useState(null);
 
   const hasTraits = traits && Object.keys(traits).length > 0;
   const hasEnrichment = status?.enrichmentProgress?.completedCategories > 0;
   const hasGaps = gaps && gaps.length > 0;
 
-  // Use currentGapIdx to allow advancing past exhausted categories
-  const activeGap = hasGaps ? gaps[currentGapIdx] || null : null;
+  // Another gap than the first is active once the categories before it are exhausted
+  const activeGap = hasGaps ? gaps.find(g => g.dimension === currentDimension) ?? gaps[0] : null;
   const activeCategory = activeGap?.suggestedCategory;
   const activeDimension = activeGap?.dimension;
   const isListBased = activeCategory && ENRICHMENT_CATEGORIES[activeCategory]?.listBased;
 
-  // Reset gap index when the actual gap categories change (stable dep, not array reference)
-  const gapKey = gaps?.map(g => g.suggestedCategory).join(',') || '';
-  useEffect(() => {
-    setCurrentGapIdx(0);
-    setQuestion(null);
-    setQuestionError(null);
-  }, [gapKey]);
+  // Start again when another gap comes first
+  const firstGapKey = hasGaps ? `${gaps[0].suggestedCategory}:${gaps[0].dimension}` : '';
+  useEffect(() => { setCurrentDimension(null); }, [firstGapKey]);
 
   // Guards against an older in-flight request overwriting state after a newer
   // one has already resolved (e.g. activeCategory changes again mid-fetch).
@@ -119,7 +115,7 @@ export default function NextActionBanner({ gaps, status, traits, onRefresh }) {
     }
     if (!q) {
       // Category exhausted — advance to the next gap with available questions
-      setCurrentGapIdx(prev => nextGapIndex(gapsRef.current, prev));
+      setCurrentDimension(nextGapDimension(gapsRef.current ?? [], category, dimension));
       setQuestion(null);
       setLoading(false);
       return;
@@ -130,8 +126,11 @@ export default function NextActionBanner({ gaps, status, traits, onRefresh }) {
     setLoading(false);
   }, []);
 
-  // Load a question for the active gap's category (only for Q&A categories)
+  // Load a question for the active gap's category (only for Q&A categories). A change of another gap
+  // keeps the question and a half-written answer.
   useEffect(() => {
+    setQuestion(null);
+    setQuestionError(null);
     if (activeCategory && !isListBased) loadQuestion(activeCategory, activeDimension);
   }, [activeCategory, activeDimension, isListBased, loadQuestion]);
 
@@ -178,7 +177,7 @@ export default function NextActionBanner({ gaps, status, traits, onRefresh }) {
     const idx = question.questionType === 'scale' ? -(question.scaleIndex + 1) : question.questionIndex;
     // Fallback/generated questions have no index — treat skip as category exhaustion
     if (idx == null) {
-      setCurrentGapIdx(prev => nextGapIndex(gaps, prev));
+      setCurrentDimension(nextGapDimension(gaps, activeCategory, activeDimension));
       setQuestion(null);
       return;
     }
@@ -252,58 +251,6 @@ export default function NextActionBanner({ gaps, status, traits, onRefresh }) {
   }
 
   // Mode 2: Gaps exist - inline question or navigate prompt
-  // If all Q&A gaps are exhausted (activeGap is null), show continuation prompt for weakest dimension
-  if (!activeGap) {
-    const weakestGap = gaps[0];
-    const weakestLabel = DIMENSION_LABELS[weakestGap?.dimension] || weakestGap?.dimension;
-    const prompt = weakestGap ? buildContinuationPrompt(weakestGap.dimension, weakestGap) : null;
-
-    return (
-      <div className="bg-gradient-to-r from-port-accent-2/10 to-port-accent-2/5 border border-port-accent-2/30 rounded-lg p-5">
-        <div className="flex items-start gap-3">
-          <MessageSquare className="w-5 h-5 text-port-accent-2 mt-0.5 shrink-0" />
-          <div className="flex-1">
-            <h2 className="text-white font-medium mb-1">Deepen: {weakestLabel}</h2>
-            <p className="text-sm text-gray-400 mb-3">
-              All enrichment questions answered. Copy this prompt into ChatGPT or Claude to explore <span className="text-white font-medium">{weakestLabel}</span> further:
-            </p>
-            {prompt && (
-              <div className="relative mb-3">
-                <pre className="text-xs text-gray-300 bg-port-bg border border-port-border rounded-lg p-3 pr-10 whitespace-pre-wrap break-words max-h-32 overflow-y-auto">
-                  {prompt}
-                </pre>
-                <button
-                  onClick={() => copyPrompt(prompt)}
-                  className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center absolute top-2 right-2 p-1.5 text-gray-400 hover:text-white bg-port-bg rounded"
-                  title="Copy prompt" aria-label="Copy prompt"
-                >
-                  {copied ? <Check size={14} className="text-port-success" /> : <Copy size={14} />}
-                </button>
-                <InlineStatus icon={null} className="sr-only">{copied ? 'Copied to clipboard' : ''}</InlineStatus>
-              </div>
-            )}
-            <div className="flex items-center gap-3">
-              <button
-                onClick={() => navigate('/digital-twin/interview')}
-                className="px-4 py-2 bg-port-accent-2 text-port-on-accent-2 rounded-lg text-sm hover:bg-port-accent-2/80 flex items-center gap-2"
-              >
-                Import Results
-                <ArrowRight size={14} />
-              </button>
-              <button
-                onClick={() => navigate('/digital-twin/test')}
-                className="px-4 py-2 bg-port-card text-white rounded-lg text-sm border border-port-border hover:border-port-accent flex items-center gap-2"
-              >
-                Run Tests
-                <ArrowRight size={14} />
-              </button>
-            </div>
-          </div>
-        </div>
-      </div>
-    );
-  }
-
   const urgency = getUrgencyBadge(activeGap.confidence);
   const dimensionLabel = DIMENSION_LABELS[activeGap.dimension] || activeGap.dimension;
 
