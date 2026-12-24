@@ -54,7 +54,7 @@ it('formats ENOENT spawn errors into plain language and moves raw output to tech
   expect(res).toEqual({
     connected: false,
     mode: 'grok',
-    reason: 'Grok is not installed on this machine. Install it or choose another provider in Settings.',
+    reason: 'Grok is not installed on this machine. Install it under Models → Harnesses, or choose another provider.',
     technicalDetail: 'spawn grok ENOENT',
   });
   expect(res.reason).not.toMatch(/spawn|ENOENT/i);
@@ -67,7 +67,7 @@ it('formats EACCES spawn errors into plain language with technicalDetail', async
   expect(res).toEqual({
     connected: false,
     mode: 'grok',
-    reason: 'Grok could not be run because permission was denied. Check its permissions or path in Settings.',
+    reason: 'Grok could not be run because permission was denied. Check its permissions or path in Media Gen Settings.',
     technicalDetail: 'spawn grok EACCES',
   });
 });
@@ -78,7 +78,7 @@ it('formats generic spawn errors into plain language with technicalDetail', asyn
   expect(res).toEqual({
     connected: false,
     mode: 'grok',
-    reason: 'Grok could not be started on this machine. Check its path in Settings.',
+    reason: 'Grok could not be started on this machine. Check its path in Media Gen Settings.',
     technicalDetail: 'unexpected failure',
   });
 });
@@ -89,7 +89,7 @@ it('formats probe timeouts into plain language with technicalDetail', async () =
   expect(res).toEqual({
     connected: false,
     mode: 'grok',
-    reason: 'Grok took too long to respond. Try refreshing or check its configuration in Settings.',
+    reason: 'Grok took too long to respond. Try refreshing or check its configuration in Media Gen Settings.',
     technicalDetail: expect.stringContaining('--version timed out'),
   });
 });
@@ -100,7 +100,7 @@ it('formats non-zero probe exits into plain language with technicalDetail', asyn
   expect(res).toEqual({
     connected: false,
     mode: 'grok',
-    reason: 'Grok reported an error during the readiness check. Check its configuration in Settings.',
+    reason: 'Grok reported an error during the readiness check. Check its configuration in Media Gen Settings.',
     technicalDetail: expect.stringContaining('exited with code 2: invalid config flag'),
   });
 });
