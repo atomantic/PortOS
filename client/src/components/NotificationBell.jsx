@@ -18,8 +18,8 @@ const NotificationContext = createContext(null);
 
 // Desktop and mobile use the same feed. Updating it only renders the bells.
 export function NotificationBellProvider({ children }) {
-  useEngagementReminderToast();
   const { notifications, markAsRead, markAllAsRead, removeNotification } = useNotifications();
+  useEngagementReminderToast(notifications);
   const value = useMemo(() => ({
     notifications, markAsRead, markAllAsRead, removeNotification,
   }), [notifications, markAsRead, markAllAsRead, removeNotification]);
