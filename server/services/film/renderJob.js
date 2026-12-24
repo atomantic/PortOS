@@ -28,7 +28,7 @@ import {
   blenderCompositedHandleName, blenderCompositedHandlesDir, blenderFilmOptions, blenderFrameName, blenderFramePattern, blenderFramesDir, blenderHandleFrameName, blenderHandleFrameParts, blenderLayerFrameName,
   blenderLayerFramePattern, blenderLayerFramesDir, blenderLayerHandleFrameName, blenderLayersRoot, blenderRenderFile, blenderSheetName,
   blenderSheetsFile, blenderShotPoster, blenderShotVideo, blenderStillThumbnail, blenderStillsFile,
-  countBlenderFrames, countBlenderHandleFrames, hasShadowOverflow, isBlenderRenderCurrent, isListedSheet, isListedStill, writeBlenderRender,
+  countBlenderFrames, countBlenderHandleFrames, hasShadowOverflow, isBlenderRenderCurrent, isListedSheet, isListedStill, readBlenderLastFinished, writeBlenderRender,
 } from './renderIndex.js';
 
 const STILLS_KEPT = 24;
@@ -427,6 +427,8 @@ export async function runBlenderShotRender(entry, { owner, shotId, quality, forc
         }
       }
       await mkdir(framesDir, { recursive: true });
+      // The old video stays playable until this render replaces it.
+      const lastFinished = await readBlenderLastFinished(owner, shotId, quality, previous);
       meta = {
         // A code shot records its module closure now. A Blender shot keeps the whole tree until the
         // driver reports the modules it actually imported, so a partial plate stays conservative.
@@ -436,6 +438,7 @@ export async function runBlenderShotRender(entry, { owner, shotId, quality, forc
         width: frame.width, height: frame.height, fps: settings.fps,
         samples: frame.samples, engine: settings.engine, blenderVersion: tool?.version ?? null, device: null,
         startedAt: new Date(started).toISOString(), finishedAt: null, durationMs: null, complete: false,
+        ...(lastFinished ? { lastFinished } : {}),
       };
       await writeBlenderRender(owner, shotId, quality, meta);
     }
@@ -572,8 +575,9 @@ export async function runBlenderShotRender(entry, { owner, shotId, quality, forc
     if (shadows.overflow) {
       console.log(`⚠️ Blender film shot ${shotId} ${quality} render overflowed the EEVEE shadow pool${shadows.poolMb ? ` (${shadows.poolMb} MB)` : ''}: shadows are missing, so the render is not current`);
     }
+    const { lastFinished: _replaced, ...finished } = meta;
     await writeBlenderRender(owner, shotId, quality, {
-      ...meta, blenderVersion: codeShot ? null : (result.events.start?.blender || tool?.version || null),
+      ...finished, blenderVersion: codeShot ? null : (result.events.start?.blender || tool?.version || null),
       device: codeShot ? null : (result.events.start?.device || null),
       finishedAt: new Date().toISOString(), durationMs: Date.now() - started, complete: true,
     });
