@@ -580,6 +580,7 @@ export default function PostTab({ tab = 'launcher', subtab, mode }) {
             )}
             <PostSessionLauncher
               config={config}
+              onConfigChange={setConfig}
               recentSessions={recentSessions}
               stats={stats}
               statsWeek={statsWeek}

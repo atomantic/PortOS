@@ -66,6 +66,14 @@ export const COGNITIVE_DRILL_TYPES = Object.freeze([
   'flanker',
 ]);
 
+// Opt-in executive-control subset of COGNITIVE_DRILL_TYPES (disabled by default
+// so existing composed sessions keep their established length).
+export const EXECUTIVE_CONTROL_TYPES = Object.freeze([
+  'task-switching',
+  'go-no-go',
+  'flanker',
+]);
+
 // Recall practice on the user's own Learn cards (`services/meatspace/meatspacePostLearn.js`).
 export const LEARN_DRILL_TYPES = Object.freeze(['learn-cards']);
 

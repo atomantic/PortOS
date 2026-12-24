@@ -12,7 +12,7 @@ export { POST_SUPPORTED_MEMORY_TYPES as MEMORY_DRILL_TYPES } from '../../../../.
 export { LEARN_DRILL_TYPES } from '../../../../../server/lib/post/postDrillTypes.js';
 // Deterministic cognitive drills (no LLM), backed by generators in
 // server/services/meatspace/meatspacePostCognitive.js.
-export { COGNITIVE_DRILL_TYPES } from '../../../../../server/lib/post/postDrillTypes.js';
+export { COGNITIVE_DRILL_TYPES, EXECUTIVE_CONTROL_TYPES } from '../../../../../server/lib/post/postDrillTypes.js';
 
 // Cognitive drills that have a progressive difficulty ladder — reaction-time is
 // the one cognitive drill with no ladder, so its stored config always runs
