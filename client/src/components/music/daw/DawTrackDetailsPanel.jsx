@@ -659,7 +659,7 @@ export default function DawTrackDetailsPanel({
 
           {activeFilename && (
             <>
-              <TrackStems key={JSON.stringify([persisted.id, activeFilename])} track={persisted} onSaved={setTrack} />
+              <TrackStems key={JSON.stringify([persisted.id, activeFilename])} track={persisted} />
               <TrackSyncedLyricsPanel key={`${persisted.id}/${activeFilename}`} trackId={persisted.id} audioFilename={activeFilename} hasLyrics={Boolean(persisted.lyrics?.trim())} />
             </>
           )}
