@@ -120,7 +120,7 @@ export const startBackgroundServices = ({ spawnerReady, io, httpsEnabled, port }
 
   // Inbox recovery is deferred until after initSyncLog() (see the ensureSelf chain
   // in runBootSequence) — it mutates inbox entries, which are now synced brain
-  // records, so its updateInboxLog() calls append to sync_log.jsonl and MUST run
+  // records, so its inbox writes append to sync_log.jsonl and MUST run
   // after the log's currentSeq is loaded, or they'd write low/duplicate sequence
   // numbers and corrupt peer cursors.
   recoverStuckAnalyses().catch(err => logBootstrapFailure('❌ Writers Room recovery failed', err));

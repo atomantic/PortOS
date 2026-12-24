@@ -25,7 +25,7 @@ import { transitionInbox, INBOX_EVENTS } from '../../lib/brainInboxTransitions.j
 import { v4 as uuidv4 } from '../../lib/uuid.js';
 import { askOwnTextDecision, measureOwnTextDecision, resolveOwnTextMode } from '../ownTextDecisions.js';
 import { classifierOutputSchema } from '../../lib/brainSchemas.js';
-import { isRefileSource, recordFields, refileFields } from './brainRefile.js';
+import { isRefileSource, recordFields, refileFields, withCapturedText } from './brainRefile.js';
 
 const BRAIN_DESTINATION_DECISION_ID = 'brain-destination';
 
@@ -518,10 +518,11 @@ async function fileToDestination(destination, extracted, title) {
  * Title to file an inbox entry under. Not every entry carries a classification —
  * a URL filed to Links skipped the classifier, and so does every capture taken
  * while auto-classify is off — so fall back to the captured text (bounded to the
- * 200-char record-title limit) before the last-resort placeholder.
+ * 200-char record-title limit) before the last-resort placeholder. After a failed
+ * classification the stored title only says that it failed.
  */
 function entryTitle(inboxLog) {
-  return inboxLog.classification?.title
+  return (!inboxLog.error && inboxLog.classification?.title)
     || inboxLog.capturedText?.trim().slice(0, 200)
     || 'Untitled';
 }
@@ -534,8 +535,9 @@ export async function resolveReview(inboxLogId, destination, editedExtracted) {
   const { outcome, entry } = await transitionInboxEntry(inboxLogId, INBOX_EVENTS.RESOLVE, {
     conflictMessage: 'Inbox entry is not in needs_review status',
     buildUpdates: async (inboxLog) => {
-      const extracted = { ...inboxLog.classification?.extracted, ...editedExtracted };
-      filedRecord = await fileToDestination(destination, extracted, entryTitle(inboxLog));
+      const title = entryTitle(inboxLog);
+      const extracted = withCapturedText(destination, { ...inboxLog.classification?.extracted, ...editedExtracted }, title, inboxLog.capturedText);
+      filedRecord = await fileToDestination(destination, extracted, title);
       return {
         classification: {
           ...inboxLog.classification,
@@ -575,8 +577,11 @@ export async function fixClassification(inboxLogId, newDestination, updatedField
       const carried = previousId && isRefileSource(previousDestination)
         ? await carriedFields(inboxLog, previousDestination, previousId, newDestination)
         : {};
-      const extracted = { ...inboxLog.classification?.extracted, ...carried, ...updatedFields };
-      newRecord = await fileToDestination(newDestination, extracted, entryTitle(inboxLog));
+      const title = entryTitle(inboxLog);
+      const fields = { ...inboxLog.classification?.extracted, ...carried, ...updatedFields };
+      // Text the user cleared on the old record stays cleared.
+      const extracted = Object.keys(carried).length ? fields : withCapturedText(newDestination, fields, title, inboxLog.capturedText);
+      newRecord = await fileToDestination(newDestination, extracted, title);
 
       // Mark old record as archived (soft delete by adding archived flag)
       if (previousId && previousDestination) {
@@ -745,15 +750,21 @@ export async function markInboxSentToCatalog(ids) {
 }
 
 /**
- * Update inbox entry (edit captured text)
+ * Update inbox entry (edit captured text). What the classifier read from the old text of an entry still in review goes
+ * with it: filing would otherwise store the old text, without the edit.
  */
 export async function updateInboxEntry(inboxLogId, updates) {
-  const previous = await storage.getInboxLogById(inboxLogId);
-  const updated = await storage.updateInboxLog(inboxLogId, updates);
+  let previous = null;
+  const updated = await storage.updateWith('inbox', inboxLogId, (fresh) => {
+    previous = fresh;
+    if (fresh.status !== 'needs_review' || !fresh.classification || updates.capturedText === fresh.capturedText) return updates;
+    const { title: _title, extracted: _extracted, cleanedUp: _cleanedUp, thoughts: _thoughts, ...classification } = fresh.classification;
+    return { ...updates, classification };
+  });
   if (!updated) {
     return null;
   }
-  if (updated.capturedText !== previous?.capturedText) await forgetDestinationExample(previous?.capturedText);
+  if (updated.capturedText !== previous.capturedText) await forgetDestinationExample(previous.capturedText);
 
   console.log(`🧠 Updated inbox entry text: ${inboxLogId}`);
   return updated;

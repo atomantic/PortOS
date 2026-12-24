@@ -147,13 +147,6 @@ export async function createInboxLog(entry) {
 }
 
 /**
- * Update inbox log entry (partial merge — returns null if absent/tombstoned).
- */
-export async function updateInboxLog(id, updates) {
-  return update('inbox', id, updates);
-}
-
-/**
  * Delete inbox log entry (tombstones in place for sync convergence).
  */
 export async function deleteInboxLog(id) {

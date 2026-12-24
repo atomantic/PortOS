@@ -83,6 +83,19 @@ export function recordFields(destination, extracted, title) {
   return target.fields(validation.success ? validation.data : extracted, title);
 }
 
+/**
+ * `extracted` with the capture itself as the record's text, when that text would be empty and no other field holds all
+ * of the capture: the classifier failed or was off, or it extracted for another destination.
+ */
+export function withCapturedText(destination, extracted, title, capturedText) {
+  const text = capturedText?.trim();
+  const textKey = DESTINATIONS[destination]?.textKey;
+  if (!text || !textKey) return extracted;
+  const record = recordFields(destination, extracted, title);
+  if (record[textKey] || Object.values(record).some((value) => typeof value === 'string' && value.includes(text))) return extracted;
+  return { ...extracted, [textKey]: text };
+}
+
 /** Whether a filed record of this destination can be read back. */
 export const isRefileSource = (destination) => destination === 'links' || Object.hasOwn(DESTINATIONS, destination);
 
