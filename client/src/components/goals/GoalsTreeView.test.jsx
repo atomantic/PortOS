@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, act, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter, Route, Routes, useParams } from '../../lib/router/index.js';
+import { Link, MemoryRouter, Route, Routes, useParams } from '../../lib/router/index.js';
 
 // The DOM test environment has no WebGL context. Render the controls mock
 // alongside the canvas marker, skipping the scene's three.js objects (the
@@ -109,7 +109,9 @@ const renderTree = async (data = DATA, selectedGoalId, { browserPick, activeProv
       <Routes>
         <Route path="/goals/tree" element={tree} />
         <Route path="/goals/tree/:goalId" element={tree} />
+        <Route path="/other" element={<p>Other page</p>} />
       </Routes>
+      <Link to="/other">Leave goals</Link>
     </MemoryRouter>,
   );
   await act(async () => {});
@@ -333,4 +335,17 @@ it('returns the keyboard to Add after a goal is created', async () => {
   await user.type(screen.getByLabelText('New goal title'), 'Example{Enter}');
   expect(screen.queryByLabelText('New goal title')).toBeNull();
   expect(screen.getByRole('button', { name: 'Add' })).toHaveFocus();
+});
+
+it('asks before a typed new goal is dropped by leaving the page', async () => {
+  const user = userEvent.setup();
+  await renderTree();
+  await user.click(screen.getByRole('button', { name: 'Add' }));
+  await user.type(screen.getByLabelText('New goal description'), 'Half typed');
+  await user.click(screen.getByText('Leave goals'));
+  await user.click(screen.getByRole('button', { name: 'Keep editing' }));
+  expect(screen.getByLabelText('New goal description')).toHaveValue('Half typed');
+  await user.click(screen.getByText('Leave goals'));
+  await user.click(screen.getByRole('button', { name: 'Discard' }));
+  expect(screen.getByText('Other page')).toBeInTheDocument();
 });

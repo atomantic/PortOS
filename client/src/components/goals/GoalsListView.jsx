@@ -15,6 +15,8 @@ import { GOALS_LIST_PATH, NEW_GOAL_PARAM, goalDetailPath, restingGoalLabel } fro
 import OrganizePanel from './OrganizePanel';
 import { useGoalOrganize, useGoalCreate } from '../../hooks/useGoalOrganize';
 import SearchField from '../ui/SearchField';
+import useDraftExit from '../../hooks/useDraftExit.js';
+import UnsavedChangesConfirm from '../ui/UnsavedChangesConfirm';
 import useSwapFocus from '../../hooks/useSwapFocus.js';
 import useSearchQuery from '../../hooks/useSearchQuery';
 import EmptyState from '../EmptyState';
@@ -297,6 +299,8 @@ export default function GoalsListView({ data, onRefresh, selectedGoalId }) {
   const [newGoal, setNewGoal] = useState({ ...DEFAULT_NEW_GOAL });
   const [quickAdd, setQuickAdd] = useState('');
   const { isCreating, createGoal, quickAddGoal } = useGoalCreate(onRefresh);
+  // Opening and closing a goal keeps this view and its form.
+  const newGoalDraft = useDraftExit(showNewGoal && !isCreating && Boolean(newGoal.title.trim()), { scopePath: GOALS_LIST_PATH });
   const { organizing, orgSuggestion, applyingOrg, requestOrganize, applySuggestion, dismiss, organizeButtonRef } = useGoalOrganize(onRefresh);
   const [draggedGoal, setDraggedGoal] = useState(null);
   const { announcement, registerControl, announceMove } = useReorderFeedback();
@@ -362,11 +366,11 @@ export default function GoalsListView({ data, onRefresh, selectedGoalId }) {
     navigate(goal.id === selectedGoalId ? GOALS_LIST_PATH : goalDetailPath(goal.id));
   };
 
-  const handleAddChild = (parentId, trigger) => {
+  const handleAddChild = (parentId, trigger) => newGoalDraft.leave(() => {
     newGoalTriggerRef.current = trigger;
     setNewGoal({ ...DEFAULT_NEW_GOAL, parentId });
     setShowNewGoal(true);
-  };
+  });
 
   const handleCreateGoal = async () => {
     if (await createGoal(newGoal)) {
@@ -564,6 +568,7 @@ export default function GoalsListView({ data, onRefresh, selectedGoalId }) {
                 </button>
               </div>
             </div>
+            <UnsavedChangesConfirm guard={newGoalDraft.exit} question="Discard the new goal you started?" label="Discard the new goal" onDiscard={newGoalDraft.discard} variant="box" />
           </div>
         )}
 
