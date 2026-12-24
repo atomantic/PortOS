@@ -11,7 +11,7 @@ import { normalizeTombstones, mergeTombstones, isTombstoned, pruneTombstones, to
 import { compareNewerWins, parseTsMs } from '../lwwTimestamp.js';
 import { mergeTasteMemory } from './tasteMemory.js';
 import { answeredAfter, answerStamp } from './tasteSections.js';
-import { answeredQuestionIndexes } from './enrichmentQuestions.js';
+import { ENRICHMENT_CATEGORIES, answeredQuestionIndexes, withoutTextAnswers } from './enrichmentQuestions.js';
 
 /** LWW for single objects — remote wins when its timestamp is strictly newer. */
 export function mergeObjectLWW(local, remote, timestampField = 'updatedAt') {
@@ -381,8 +381,7 @@ function mergeEnrichment(local, remote) {
     merged.scaleQuestionsAnswered = Object.fromEntries(answers);
   }
 
-  const serialized = canonicalStringify(merged);
-  return { merged: JSON.parse(serialized), changed: serialized !== canonicalStringify(l) };
+  return JSON.parse(canonicalStringify(merged));
 }
 
 function mergeTraits(local, remote) {
@@ -676,10 +675,13 @@ export function mergeMeta(local, remote) {
     merged.deletedPersonas = deletedPersonas; changed = true;
   }
 
-  if (isPlainObject(remote.enrichment)) {
-    const e = mergeEnrichment(local.enrichment, remote.enrichment);
-    merged.enrichment = e.merged;
-    changed ||= e.changed;
+  if (isPlainObject(remote.enrichment) || isPlainObject(local.enrichment)) {
+    const deleted = (filename) => isTombstoned(deletedDocuments, filename, null, 'filename') && !documents.some((doc) => doc.filename === filename);
+    // A peer that still has the answers of a deleted document would bring them back.
+    const enrichment = Object.keys(ENRICHMENT_CATEGORIES)
+      .filter((category) => deleted(ENRICHMENT_CATEGORIES[category].targetDoc))
+      .reduce(withoutTextAnswers, isPlainObject(remote.enrichment) ? mergeEnrichment(local.enrichment, remote.enrichment) : local.enrichment);
+    if (canonicalStringify(enrichment) !== canonicalStringify(local.enrichment)) { merged.enrichment = enrichment; changed = true; }
   }
 
   if (isPlainObject(remote.traits)) {

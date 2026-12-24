@@ -416,7 +416,7 @@ export default function DocumentsTab({ onRefresh }) {
                   )}
                   {confirmingDelete ? (
                     <ConfirmButtonPair
-                      prompt="Delete?"
+                      prompt={selectedDoc.enrichCategory ? 'Delete? Its Enrich questions can be answered again.' : 'Delete?'}
                       onConfirm={() => handleDelete(selectedDoc.id)}
                       onCancel={() => setConfirmingDelete(false)}
                     />

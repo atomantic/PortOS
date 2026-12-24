@@ -116,6 +116,33 @@ describe('mergeMeta enrichment (mergeEnrichment remoteNewer on lastSession)', ()
   });
 });
 
+describe('mergeMeta answers of a deleted Enrich document (#26712)', () => {
+  const answered = {
+    completedCategories: ['communication', 'values'], lastSession: null,
+    questionsAnswered: { values: 4, communication: 3 }, answeredQuestions: { values: [0, 1, 2], communication: [0, 1, 2] },
+    redirectedAnswers: { values: { boundaries: 1 } }, scaleQuestionsAnswered: { 'val-1': 4 },
+  };
+  const doc = { id: 'd', filename: 'VALUES.md', createdAt: '2026-01-01T00:00:00.000Z' };
+  const deleted = {
+    documents: [], deletedDocuments: [{ filename: 'VALUES.md', deletedAt: '2026-02-01T00:00:00.000Z' }],
+    enrichment: {
+      completedCategories: ['communication'], lastSession: null, questionsAnswered: { values: 1, communication: 3 },
+      answeredQuestions: { communication: [0, 1, 2] }, redirectedAnswers: {}, scaleQuestionsAnswered: { 'val-1': 4 },
+    },
+  };
+
+  it('does not take them back from a peer, and drops them there', () => {
+    const peer = { documents: [doc], enrichment: answered };
+    expect(mergeMeta(deleted, peer)).toMatchObject({ changed: false, merged: { enrichment: deleted.enrichment } });
+    expect(mergeMeta(peer, deleted).merged.enrichment).toEqual(deleted.enrichment);
+  });
+
+  it('keeps them once the document exists again', () => {
+    const again = { documents: [{ ...doc, createdAt: '2026-03-01T00:00:00.000Z' }], enrichment: answered };
+    expect(mergeMeta(deleted, again).merged.enrichment.questionsAnswered.values).toBe(4);
+  });
+});
+
 describe('mergeMeta answered enrichment questions (#26299)', () => {
   const twin = (count, answered) => ({
     enrichment: {

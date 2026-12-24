@@ -218,6 +218,30 @@ export function answeredQuestionIndexes(enrichment, category) {
   return (ENRICHMENT_CATEGORIES[category]?.questions ?? []).slice(0, answered).map((_, index) => index);
 }
 
+/** The category whose answers are written to `filename`, or undefined. */
+export const enrichCategoryOf = (filename) =>
+  Object.keys(ENRICHMENT_CATEGORIES).find((category) => ENRICHMENT_CATEGORIES[category].targetDoc === filename);
+
+/**
+ * `enrichment` without the text answers of a category whose document is deleted, so Enrich asks them again.
+ * The ratings stay, because they live on in the traits, and `questionsAnswered` goes on counting them.
+ */
+export function withoutTextAnswers(enrichment, category) {
+  const without = (map) => {
+    const { [category]: _removed, ...rest } = map;
+    return rest;
+  };
+  const next = { ...enrichment };
+  for (const key of ['questionsAnswered', 'answeredQuestions', 'redirectedAnswers']) {
+    if (next[key]) next[key] = without(next[key]);
+  }
+  const ratings = enrichment.scaleQuestionsAnswered ?? {};
+  const rated = SCALE_QUESTIONS.filter(q => q.category === category && q.id in ratings).length;
+  if (rated) next.questionsAnswered = { ...next.questionsAnswered, [category]: rated };
+  if (Array.isArray(next.completedCategories)) next.completedCategories = next.completedCategories.filter((name) => name !== category);
+  return next;
+}
+
 // The confidence dimension each category's text answers raise. List-based categories raise none.
 export const CATEGORY_DIMENSIONS = {
   personality_assessments: 'openness',

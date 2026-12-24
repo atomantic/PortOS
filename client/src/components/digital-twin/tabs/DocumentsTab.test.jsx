@@ -136,6 +136,20 @@ describe('DocumentsTab inline editing and deep link', () => {
   });
 });
 
+describe('DocumentsTab delete question (#26712)', () => {
+  it.each([
+    ['an Enrich document', { enrichCategory: 'values' }, 'Delete? Its Enrich questions can be answered again.'],
+    ['another document', {}, 'Delete?'],
+  ])('for %s', async (_name, extra, question) => {
+    getDigitalTwinDocuments.mockResolvedValue([DOC]);
+    getDigitalTwinDocument.mockResolvedValue({ ...DOC, ...extra });
+    const user = userEvent.setup();
+    renderTab(vi.fn(), '/digital-twin/documents?doc=doc-1');
+    await user.click(await screen.findByRole('button', { name: 'Delete' }));
+    expect(screen.getByRole('group', { name: question })).toBeInTheDocument();
+  });
+});
+
 describe('DocumentsTab unsaved edits and weight slider', () => {
   const OTHER = { ...DOC, id: 'doc-2', title: 'Other Doc', content: 'other' };
   beforeEach(() => {
