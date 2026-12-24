@@ -297,7 +297,6 @@ describe('FableLoom visual conditioning compiler', () => {
     const loom = loomWith({
       ...lockedBinding,
       storyboardImageApproved: false,
-      characterAppearances: [{ characterId: 'missing-character' }],
     });
     await expect(compileFableLoomVisualRequest({
       tag: { loomId: loom.id, episodeId: 'episode-1', nodeId: 'shot' }, kind: 'video',

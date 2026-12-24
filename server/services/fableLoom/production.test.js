@@ -525,6 +525,22 @@ describe('fableLoom production service', () => {
       expect(names((await button('codex', own)).referenceImagePaths)).toEqual([...PICTURES.slice(0, 3), 'example-frame.png']);
     });
 
+    it.each([
+      ['a character', 'draft', ({ visualCanon }) => { visualCanon.characterAppearances[0].characterId = 'gone'; }, /character "gone"/],
+      ['a location', 'draft', ({ visualCanon }) => { visualCanon.placeId = 'gone'; }, /place "gone"/],
+      ['a prop', 'draft', ({ visualCanon }) => { visualCanon.objectIds = ['gone']; }, /object "gone"/],
+      ['an outfit', 'locked', ({ visualCanon }) => { visualCanon.characterAppearances[0].wardrobeId = 'gone'; }, /wardrobe "gone"/],
+      ['the protagonist', 'draft', (scene, loom) => { scene.visualCanon = null; loom.protagonistCharacterId = 'gone'; }, /protagonist "gone"/],
+    ])('are refused by the plan and the scene button alike when %s was deleted (%s)', async (_what, canon, change, reason) => {
+      useScene({ mode: 'codex', canon });
+      const loom = await records.getLoom();
+      change(loom.episodes[0].nodes[1], loom);
+      const plan = await planEpisodeProduction('loom-1', 'ep-1', { imageMode: 'codex' });
+      const { reasons } = plan.plannedAssets.find(({ type, nodeId }) => type === 'image' && nodeId === 'node-2').readiness;
+      expect(reasons).toEqual([expect.stringMatching(reason)]);
+      await expect(button('codex')).rejects.toMatchObject({ status: 409, message: reasons.join(' ') });
+    });
+
     it('block the plan when a locked scene needs more of them than the provider takes', async () => {
       useScene({ mode: 'runway', model: 'gen4_image', cast: 3, canon: 'locked' });
       const still = async () => (await planEpisodeProduction('loom-1', 'ep-1', { imageMode: 'runway' }))

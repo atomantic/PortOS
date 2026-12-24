@@ -17,6 +17,7 @@ import {
   matchCharactersInText, matchObjectsInText, matchPlacesInText,
 } from '../../lib/scenePrompt.js';
 import { resolveSceneCast } from '../../lib/fableLoom/fableLoomCast.js';
+import { sceneCanonBlockers } from '../../lib/fableLoom/fableLoomProduction.js';
 import { resolveContinuitySources } from '../../lib/fableLoom/fableLoomGraph.js';
 import { IMAGE_GEN_PROVIDER_CAPABILITIES } from '../../lib/image/imageGenCapabilities.js';
 import { CLOUD_IMAGE_GEN_MODES, VIDEO_BACKENDS_WITHOUT_NEGATIVE_PROMPT } from '../../lib/generationModes.js';
@@ -81,31 +82,12 @@ const bindScene = ({ node, episode, universe, loom }) => {
   const boundObjects = declared
     ? (declared.objectIds || []).map((id) => objectMap.get(id)).filter(Boolean)
     : matchObjectsInText(sourceText, objects);
-  const missing = declared ? [
-    ...appearances.filter((item) => !characterMap.has(item.characterId)).map((item) => ({ role: 'character', bindingId: item.characterId, reason: 'binding-not-found' })),
-    ...appearances.filter((item) => {
-      const character = characterMap.get(item.characterId);
-      return item.wardrobeId && character && !character.wardrobes?.some((wardrobe) => wardrobe.id === item.wardrobeId);
-    }).map((item) => ({ role: 'wardrobe', bindingId: item.wardrobeId, reason: 'binding-not-found' })),
-    ...(declared.placeId && !boundPlace ? [{ role: 'environment', bindingId: declared.placeId, reason: 'binding-not-found' }] : []),
-    ...(declared.objectIds || []).filter((id) => !objectMap.has(id)).map((id) => ({ role: 'object', bindingId: id, reason: 'binding-not-found' })),
-    ...(loom?.protagonistCharacterId && !characterMap.has(loom.protagonistCharacterId)
-      ? [{ role: 'protagonist', bindingId: loom.protagonistCharacterId, reason: 'binding-not-found' }]
-      : []),
-    ...(protagonistPresence !== 'offscreen'
-      && loom?.protagonistWardrobeId
-      && characterMap.has(loom.protagonistCharacterId)
-      && !characterMap.get(loom.protagonistCharacterId).wardrobes?.some((wardrobe) => wardrobe.id === loom.protagonistWardrobeId)
-      ? [{ role: 'protagonist-wardrobe', bindingId: loom.protagonistWardrobeId, reason: 'binding-not-found' }]
-      : []),
-  ] : [];
   return {
     declared: Boolean(declared),
     appearances,
     boundCharacters,
     boundPlace,
     boundObjects,
-    missing,
     protagonistId,
     protagonistPresence,
     protagonistWardrobeId: loom?.protagonistWardrobeId || null,
@@ -158,16 +140,12 @@ const allocateAssets = (candidates, capability) => {
 // concatenates them in step order, so the manifest's omission order and the
 // locked-failure wording match one inline pass.
 const bindingConditioning = ({ bindings, locked, kind, capability }) => {
-  const omitted = [
-    ...bindings.missing,
-    ...bindings.offscreenAppearances.map((appearance) => ({
-      role: 'character',
-      bindingId: appearance.characterId,
-      reason: 'protagonist-offscreen',
-    })),
-  ];
+  const omitted = bindings.offscreenAppearances.map((appearance) => ({
+    role: 'character',
+    bindingId: appearance.characterId,
+    reason: 'protagonist-offscreen',
+  }));
   const failures = [];
-  if (locked && bindings.missing.length) failures.push('one or more stable bindings no longer resolve');
   // A locked clip starts from the scene's approved image, which already shows the whole cast.
   if (kind === 'image' && locked && bindings.boundCharacters.length > 1 && !capability.multiCharacterPreservation) {
     failures.push(`backend does not declare multi-character preservation for ${bindings.boundCharacters.length} characters`);
@@ -342,6 +320,9 @@ export async function compileFableLoomVisualRequest({
   // scene carrying explicit canon bindings must resolve the canon it names.
   if (!universe && !node.visualCanon) return null;
   if (!universe) throw new ServerError('FableLoom linked universe not found', { status: 409, code: 'FABLELOOM_UNIVERSE_UNAVAILABLE' });
+
+  const canonBlockers = sceneCanonBlockers({ loom, node, universe });
+  if (canonBlockers.length) throw new ServerError(canonBlockers.join(' '), { status: 409, code: 'FABLELOOM_CANON_CONDITIONING_UNAVAILABLE' });
 
   const bindings = bindScene({ node, episode, universe, loom });
   const locked = bindings.declared && node.visualCanon.mode !== 'draft';
