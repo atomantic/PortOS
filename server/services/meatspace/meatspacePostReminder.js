@@ -50,7 +50,7 @@ const scheduler = createDailyReminderScheduler({
     await replaceByMetadata('actionId', 'product:daily-post', {
       type: NOTIFICATION_TYPES.DAILY_POST_REMINDER,
       title: "Today's POST is still open",
-      description: "You haven't completed a Power On Self Test session today — a quick one keeps your streak alive.",
+      description: "A short Power On Self Test session is ready when you are.",
       priority: PRIORITY_LEVELS.LOW,
       link: '/post/launcher?start=one&from=reminder',
       metadata: { actionId: 'product:daily-post', occurrence: todayStr },
