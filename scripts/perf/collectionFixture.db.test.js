@@ -36,17 +36,20 @@ afterAll(async () => {
   if (clientDist) await rm(clientDist, { recursive: true, force: true });
 });
 
+// A route's error body names the cause; the status alone does not (#26315).
+const readOk = async (response, path) => {
+  const body = await response.text();
+  expect(response.status, path + ' responded: ' + body.slice(0, 2000)).toBe(200);
+  return JSON.parse(body);
+};
+
 describe('isolated fixture using real collection routes and storage', () => {
   it('pages PostgreSQL media and projected inbox data, then removes only its resources', async context => {
     if (!available) return context.skip();
     const beforeSchemas = await schemas();
     const beforeRoots = await roots();
     const fixture = await startCollectionFixture({ clientDist });
-    const get = async path => {
-      const response = await fetch(fixture.url + path);
-      expect(response.status).toBe(200);
-      return response.json();
-    };
+    const get = async path => readOk(await fetch(fixture.url + path), path);
     try {
       expect((await get('/__fixture/ready')).cardinalities).toMatchObject({ images: 2400, videos: 1200, messages: 4000 });
       const page = await get('/api/image-gen/gallery?limit=7&offset=0&media=true&kind=all&summary=true&hidden=false');
@@ -61,10 +64,10 @@ describe('isolated fixture using real collection routes and storage', () => {
       expect(Buffer.byteLength(JSON.stringify(compact))).toBeLessThan(60 * 2048);
       expect(compact.items.every(item => item.data.compact && item.data.prompt.length <= 512)).toBe(true);
       const image = compact.items.find(item => item.kind === 'image').data;
-      const lookup = await fetch(fixture.url + '/api/image-gen/gallery/lookup', { method: 'POST',
-        headers: { 'content-type': 'application/json' }, body: JSON.stringify({ filenames: [image.filename] }) });
-      expect(lookup.status).toBe(200);
-      expect((await lookup.json())[0].prompt.length).toBeGreaterThanOrEqual(8192);
+      const lookupPath = '/api/image-gen/gallery/lookup';
+      const lookup = await readOk(await fetch(fixture.url + lookupPath, { method: 'POST',
+        headers: { 'content-type': 'application/json' }, body: JSON.stringify({ filenames: [image.filename] }) }), lookupPath);
+      expect(lookup[0].prompt.length).toBeGreaterThanOrEqual(8192);
       // The lazy-detail read the lightbox actually makes on open (#8341): the
       // group always carries the opened filename's own full record.
       const variants = await get('/api/image-gen/' + encodeURIComponent(image.filename) + '/variants');
