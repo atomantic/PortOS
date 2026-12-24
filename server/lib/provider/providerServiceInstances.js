@@ -8,6 +8,7 @@ import { harnessById } from './providerHarnesses.js';
 import { CONNECTION_CREDENTIAL_ENV_VARS } from './providerConnections.js';
 import { connectionDtoSchema, connectionHasCredentials, toConnectionDto } from './providerGraphRecords.js';
 import { isNonBlankStr } from '../textUtils.js';
+import { scrubHomePath } from '../homePath.js';
 import { collapseSplashModelAliases } from '../splashRuntime.js';
 import {
   CATALOG_STRATEGIES,
@@ -317,7 +318,12 @@ export function toServiceDto(connection, { bindingCount = 0, credentialSource = 
   const resolved = definition === undefined ? (base.definitionId ? serviceDefinitionById(base.definitionId) : null) : definition;
   return serviceDtoSchema.parse({
     ...base,
-    ...(resolved?.id === 'splash' ? { catalog: { ...base.catalog, models: collapseSplashModelAliases(base.catalog.models) } } : {}),
+    catalog: {
+      ...base.catalog,
+      // Raw command or probe output, scrubbed on read so stored errors are covered too.
+      error: scrubHomePath(base.catalog.error),
+      ...(resolved?.id === 'splash' ? { models: collapseSplashModelAliases(base.catalog.models) } : {}),
+    },
     definition: resolved ? presentServiceDefinition(resolved) : null,
     credentialSource,
     bindingCount,
