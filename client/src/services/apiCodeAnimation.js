@@ -14,8 +14,9 @@ import { createBlenderFilmApi } from './apiBlenderFilm.js';
 
 // `kind` narrows to films or source packages; `sort: 'updated'` returns the most recently edited head (`limit` rows
 // plus the filtered `total`) and takes no cursor.
-export const listCodeAnimationProjects = ({ cursor, signal, limit = 50, kind, sort } = {}) =>
-  request(`/code-animation/projects?${new URLSearchParams({ limit, ...(cursor ? { cursor } : {}), ...(kind ? { kind } : {}), ...(sort ? { sort } : {}) })}`, { signal, silent: true });
+// `rating` ('good' | 'bad') keeps the page to productions the user rated that way.
+export const listCodeAnimationProjects = ({ cursor, signal, limit = 50, kind, sort, rating } = {}) =>
+  request(`/code-animation/projects?${new URLSearchParams({ limit, ...(cursor ? { cursor } : {}), ...(kind ? { kind } : {}), ...(sort ? { sort } : {}), ...(rating ? { rating } : {}) })}`, { signal, silent: true });
 export const createCodeAnimationProject = (input, options) => request('/code-animation/projects', { method: 'POST', body: JSON.stringify(input), ...options });
 export const getCodeAnimationProject = (id, options) => request(`/code-animation/projects/${encodeURIComponent(id)}`, options);
 export const deleteCodeAnimationProject = (id, options) => request(`/code-animation/projects/${encodeURIComponent(id)}`, { method: 'DELETE', ...options });
@@ -75,8 +76,9 @@ export const cancelCodeAnimationGeneration = (id, options) => request(`/code-ani
   ...options,
 });
 
-export const listCodeAnimationJobPage = ({ cursor, signal, limit = 50 } = {}) =>
-  request(`/code-animation/jobs?${new URLSearchParams({ limit, ...(cursor ? { cursor } : {}) })}`,
+// `rating` ('good' | 'bad') keeps the page to generations the user rated that way.
+export const listCodeAnimationJobPage = ({ cursor, signal, limit = 50, rating = null } = {}) =>
+  request(`/code-animation/jobs?${new URLSearchParams({ limit, ...(cursor ? { cursor } : {}), ...(rating ? { rating } : {}) })}`,
     { signal, silent: true });
 
 // `version` is the poster's mtime from the jobs page; the server caches each URL forever.

@@ -5,7 +5,6 @@ import {
   Settings,
   Calendar,
   Clock,
-  Compass,
   GraduationCap,
   Bot,
   Newspaper,
@@ -37,7 +36,6 @@ const TAB_PRESENTATION = {
   schedule: { icon: Clock },
   workflow: { icon: ChartGantt },
   digest: { icon: Calendar },
-  gsd: { icon: Compass },
   learning: { icon: GraduationCap },
   memory: { icon: Brain },
   mind: { icon: MessageCircle },
@@ -419,7 +417,7 @@ export const SWARM_COUNT_OPTIONS = [
   { value: 0, label: 'Off (one issue per run)', description: 'Claim and ship a single issue per scheduled run (default)' },
   ...Array.from({ length: 11 }, (_, index) => {
     const value = index + 2;
-    return { value, label: `${value} in parallel`, description: `Claim and ship up to ${value} independent issues per run, merges serialized` };
+    return { value, label: `${value} in parallel`, description: `Claim and ship up to ${value} independent issues per run; each merges as soon as it is ready` };
   })
 ];
 

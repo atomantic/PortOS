@@ -16,8 +16,9 @@ keyword/intent/id match and accepts only packaged `media/<sha256>.<ext>` URLs.
 Phases are `entry | hold | exit | ended`. Entry plays once. A decision loops
 its hold. A cut takes its automatic continuation on media end. A selected edge
 may play its exit before entering the target. Use typed entry, ordered holds
-and transition-keyed exits, with legacy `videoHistoryId` as entry/hold fallback.
-Missing playback mode defaults to `decision`.
+and transition-keyed exits. A decision without a hold loops its entry clip.
+Hold and exit clips belong to decision scenes: cuts and endings play their entry
+clip only. Missing playback mode defaults to `decision`.
 
 ## Live input and commitment
 

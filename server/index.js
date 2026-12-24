@@ -18,6 +18,7 @@ import { getBuildIdentity } from './lib/buildIdentity.js';
 import { httpCompression } from './lib/httpCompression.js';
 import { PORTS } from './lib/ports.js';
 import { isSmokeBoot, usesInstallSidecars } from './lib/runtimeEnv.js';
+import { installLocalServerKeyFetch } from './lib/localServerKeys.js';
 import { installUpgradeFallback } from './lib/upgradeFallback.js';
 
 import authRoutes from './routes/auth.js';
@@ -37,6 +38,9 @@ import { errorMiddleware } from './lib/errorHandler.js';
 import { setHttpsEnabledAtBoot } from './lib/httpsState.js';
 import { JSON_BODY_LIMIT } from './lib/uploadLimits.js';
 import { configureTailcatIngress } from './services/tailcatIngress.js';
+
+// Before any service can call a local model server PortOS launched with a key.
+installLocalServerKeyFetch();
 
 const systemHealthRoutes = createLazyRouter(() => import('./routes/systemHealth.js'));
 const shellBootstrapRoutes = createLazyRouter(() => import('./routes/shellBootstrap.js'));
@@ -64,7 +68,6 @@ const historyRoutes = createLazyRouter(() => import('./routes/history.js'));
 const commandsRoutes = createLazyRouter(() => import('./routes/commands.js'));
 const gitRoutes = createLazyRouter(() => import('./routes/git.js'));
 const usageRoutes = createLazyRouter(() => import('./routes/usage.js'));
-const quotaBurnRoutes = createLazyRouter(() => import('./routes/quotaBurn.js'));
 const screenshotsRoutes = createLazyRouter(() => import('./routes/screenshots.js'));
 const shellRoutes = createLazyRouter(() => import('./routes/shell.js'));
 const itermRoutes = createLazyRouter(() => import('./routes/iterm.js'), { featureId: 'iterm' });
@@ -78,7 +81,6 @@ const featureAgentsRoutes = createLazyRouter(() => import('./routes/featureAgent
 const memoryRoutes = createLazyRouter(() => import('./routes/memory.js'));
 const userActionsRoutes = createLazyRouter(() => import('./routes/userActions.js'));
 const featurePrioritiesRoutes = createLazyRouter(() => import('./routes/featurePriorities.js'));
-const skillsRoutes = createLazyRouter(() => import('./routes/skills.js'));
 const apiDocsRoutes = createLazyRouter(() => import('./routes/apiDocs.js'));
 const browserRoutes = createLazyRouter(() => import('./routes/browser.js'));
 const backupRoutes = createLazyRouter(() => import('./routes/backup.js'));
@@ -107,7 +109,6 @@ const remoteDesktopRoutes = createLazyRouter(() => import('./routes/remoteDeskto
 const remoteDesktopViewerRoutes = createLazyRouter(() => import('./routes/remoteDesktopViewer.js'));
 const agentActivityRoutes = createLazyRouter(() => import('./routes/agentActivity.js'));
 const feedsRoutes = createLazyRouter(() => import('./routes/feeds.js'));
-const gsdRoutes = createLazyRouter(() => import('./routes/gsd.js'), { featureId: 'gsd' });
 const catalogRoutes = createLazyRouter(() => import('./routes/catalog.js'));
 const catalogSheetRoutes = createLazyRouter(() => import('./routes/catalogSheets.js'));
 const tribeRoutes = createLazyRouter(() => import('./routes/tribe.js'));
@@ -370,7 +371,6 @@ app.use('/api/history', historyRoutes);
 app.use('/api/commands', commandsRoutes);
 app.use('/api/git', gitRoutes);
 app.use('/api/usage', usageRoutes);
-app.use('/api/quota-burn', quotaBurnRoutes);
 app.use('/api/screenshots', screenshotsRoutes);
 app.use('/api/shell', shellRoutes);
 app.use('/api/iterm', itermRoutes);
@@ -402,7 +402,6 @@ app.use('/api/image-clean', imageCleanRoutes);
 app.use('/api/agents/activity', agentActivityRoutes);
 // Existing running agents routes (process management)
 app.use('/api/agents', agentsRoutes);
-app.use('/api/cos/gsd', gsdRoutes);
 app.use('/api/cos', cosRoutes);
 app.use('/api/feature-agents', featureAgentsRoutes);
 app.use('/api/feeds', feedsRoutes);
@@ -412,7 +411,6 @@ app.use('/api/memory', memoryRoutes);
 app.use('/api/tribe', tribeRoutes);
 app.use('/api/user-actions', userActionsRoutes);
 app.use('/api/feature-priorities', featurePrioritiesRoutes);
-app.use('/api/skills', skillsRoutes);
 app.use('/api/timeline', timelineRoutes);
 app.use('/api/imessage', imessageRoutes);
 app.use('/api/contacts', contactsRoutes);

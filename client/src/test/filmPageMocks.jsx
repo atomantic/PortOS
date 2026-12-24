@@ -230,6 +230,8 @@ export const fullCutButton = () => header().getByRole('button', { name: 'Prepare
 export const exportButtons = () => header().getAllByRole('button', { name: 'Export timeline (.otio)' });
 export const cutLink = (name) => header().getByRole('link', { name: `Open ${name}` });
 export const staleBadges = () => header().queryAllByText('Stale');
+// One side of the Shot editor's take comparison, 'Left' or 'Right'.
+export const compareSide = (dialog, side) => within(dialog.getByRole('region', { name: `${side} take` }));
 export const screenplay = () => within(screen.getByRole('region', { name: 'Screenplay' }));
 export const shotText = (id = 'pier') => screenplay().getByLabelText(`Shot ${id} text`);
 export const editButton = () => screenplay().getByRole('button', { name: 'Edit shot pier' });

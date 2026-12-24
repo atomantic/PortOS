@@ -1,4 +1,3 @@
-import { Suspense } from 'react';
 import { lazyWithReload } from '../lib/lazyWithReload';
 import { useParams } from '../lib/router/index.js';
 import { Heart } from '../components/icons';
@@ -10,7 +9,8 @@ import PageHeader from '../components/PageHeader';
 import GroupedRouteTabsHeader from '../components/ui/GroupedRouteTabsHeader';
 import { useInstanceFeatures } from '../hooks/useInstanceFeatures.js';
 import { buildPageNavGroups } from '../lib/pageNavTabs.js';
-import BrailleSpinner from '../components/BrailleSpinner';
+import PageSkeleton from '../components/ui/PageSkeleton';
+import TabbedSectionOutlet from '../components/TabbedSectionOutlet';
 
 // Lazy-load tab bodies so opening one tab doesn't pull in all eleven (GenomeTab
 // in particular is heavy). The page itself is already a lazy route chunk.
@@ -86,9 +86,13 @@ export default function MeatSpace() {
       <div
         className="flex-1 overflow-auto p-3 sm:p-6 print:overflow-visible print:p-0"
       >
-        <Suspense fallback={<div className="flex justify-center py-12"><BrailleSpinner text="Loading" /></div>}>
+        <TabbedSectionOutlet
+          label={TABS.find((item) => item.id === activeTab)?.label || activeTab}
+          resetKey={activeTab}
+          fallback={<PageSkeleton header="none" label="Loading health section" cards={3} sidebar={false} />}
+        >
           {renderTabContent()}
-        </Suspense>
+        </TabbedSectionOutlet>
       </div>
     </div>
   );

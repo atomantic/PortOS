@@ -67,25 +67,30 @@ export async function listRunningCodeAnimationJobIds() {
   return rows.map(({ id }) => id);
 }
 
-export async function listCodeAnimationJobPage({ limit, cursor }) {
+/** `ids`, when given, keeps the page to those jobs (a rating filter); null pages every job. */
+export async function listCodeAnimationJobPage({ limit, cursor, ids = null }) {
   const { rows } = await query(
     `SELECT id, status, COALESCE(NULLIF(title, ''), LEFT(concept, 120)) AS title,
             provider_id AS "providerId", model, created_at AS "createdAt"
        FROM code_animation_jobs
       WHERE ($1::timestamptz IS NULL OR (created_at, id) < ($1::timestamptz, $2::text))
+        AND ($4::text[] IS NULL OR id = ANY($4::text[]))
       ORDER BY created_at DESC, id DESC
       LIMIT $3`,
-    [cursor?.createdAt ?? null, cursor?.id ?? null, limit + 1],
+    [cursor?.createdAt ?? null, cursor?.id ?? null, limit + 1, ids],
   );
   return rows;
 }
 
-export async function countCodeAnimationJobs() {
+/** `ids`, when given, counts only those jobs, as `listCodeAnimationJobPage` pages them. */
+export async function countCodeAnimationJobs({ ids = null } = {}) {
   const { rows } = await query(
     `SELECT COUNT(*)::integer AS total,
             COUNT(*) FILTER (WHERE status = 'running')::integer AS running,
             COUNT(*) FILTER (WHERE status = 'completed')::integer AS completed
-       FROM code_animation_jobs`,
+       FROM code_animation_jobs
+      WHERE ($1::text[] IS NULL OR id = ANY($1::text[]))`,
+    [ids],
   );
   return rows[0];
 }

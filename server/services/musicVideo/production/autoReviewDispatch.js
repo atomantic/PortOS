@@ -31,26 +31,21 @@ import { loadSceneCastMedia } from '../cast/castGuideMedia.js';
 import { resolveVideoMode } from '../../videoGen/modes.js';
 const unavailable = (reason) => ({ reason });
 
-/** `resolveRenderTargetConfig` options for a standalone frame: the project's image pin, then the MUSIC_VIDEO target, then the install default. */
-export function frameRouteOptions(project, { needsInputImages }) {
-  const pin = recordRenderPin(project);
-  return {
-    recordMode: pin.mode, recordModel: pin.modelId, fallbackMode: IMAGE_GEN_MODE.EXTERNAL, usableInstallFallback: true, needsInputImages,
-  };
-}
-
 /**
- * The frame route a standalone run renders on (`frameRouteOptions`). A frame takes input images
- * even with no scene conditioning: `dispatchFrame` adds the panel's cast references and the
- * project's style references after the route is chosen, so the route is resolved for them (#23018).
+ * The frame route a standalone run renders on: the project's image pin, then the MUSIC_VIDEO
+ * target, then the install default. A frame takes input images even with no scene conditioning:
+ * `dispatchFrame` adds the panel's cast references and the project's style references after the
+ * route is chosen, so the route is resolved for them (#23018).
  */
 async function frameRoute(project, env) {
   const [{ resolveRenderTargetConfig }, { selectLocalImageModelFromSettings }] = await Promise.all([
     import('../../imageGen/cloudProviderConfig.js'),
     import('../../imageGen/prepareParams.js'),
   ]);
-  const resolved = resolveRenderTargetConfig(env.settings, RENDER_TARGET.MUSIC_VIDEO,
-    frameRouteOptions(project, { needsInputImages: true }));
+  const pin = recordRenderPin(project);
+  const resolved = resolveRenderTargetConfig(env.settings, RENDER_TARGET.MUSIC_VIDEO, {
+    recordMode: pin.mode, recordModel: pin.modelId, fallbackMode: IMAGE_GEN_MODE.EXTERNAL, usableInstallFallback: true, needsInputImages: true,
+  });
   if (!QUEUEABLE_IMAGE_MODES.includes(resolved.mode)) {
     return unavailable(`The ${resolved.mode} image backend is unavailable for unattended rendering — pin a queued frame backend, or generate this frame on the board`);
   }

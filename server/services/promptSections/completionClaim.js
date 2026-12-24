@@ -162,12 +162,12 @@ export function buildCodeOwnerBlockSection({ autoApprove = false, adminMerge = f
 
 export function buildMergeAdmissionSection(agentId, { review = true, autoMerge = false, mergeHandoff = false, swarmClaim = false, autoApprove = false, adminMerge = false } = {}) {
   const section = buildMergeAdmissionBody(agentId, { review, mergeHandoff, swarmClaim });
-  return [section, autoMerge && !swarmClaim ? AUTO_MERGE_SECTION : '', buildCodeOwnerBlockSection({ autoApprove, adminMerge })]
+  return [section, autoMerge ? AUTO_MERGE_SECTION : '', buildCodeOwnerBlockSection({ autoApprove, adminMerge })]
     .filter(Boolean).join('\n\n');
 }
 
 function buildMergeAdmissionBody(agentId, { review, mergeHandoff, swarmClaim }) {
-  const swarmPolicy = 'When Phase A selects multiple issues, only the swarm parent may merge. Follow the serialized Phase C queue. Do not enable native auto-merge or hand pending merges to PortOS for any PR/MR in the batch.';
+  const swarmPolicy = 'When Phase A selects multiple issues, each PR/MR is merged by the agent that ships it, as soon as its configured review and required CI pass: a child merges its own without waiting for a sibling, and the parent merges the combined one when this run ships ONE. Do not hand pending merges to PortOS for any PR/MR in the batch.';
   if (!agentId) return [
     '## Hosting-provider merge authority',
     ...(swarmClaim ? [swarmPolicy] : []),
@@ -180,8 +180,8 @@ function buildMergeAdmissionBody(agentId, { review, mergeHandoff, swarmClaim }) 
     'Use only the authenticated account and exact repository/PR assigned to this task. Missing authorization or an ambiguous target means stop and report it; never invent a parent, borrow another run’s identity, or change repository protection.',
     'GitHub/GitLab repository rules decide merge eligibility. Complete the target repository’s documented validation and requested reviews, then use its normal merge API/CLI pinned to the current PR head (--match-head-commit <sha> on GitHub). Do not use admin/bypass flags or wait for any extra PortOS admission, attestation or certificate. An empty provider-required check set is not itself a failure; do not invent expected workflows beyond repository policy.',
     'Main may move continuously. Do not rebase, push, repeat CI or restart review merely because the base advanced. Resolve actual conflicts or an enforced up-to-date requirement; validate substantive changes and retain applicable review evidence.',
-    swarmClaim ? swarmPolicy
-      : 'Native provider auto-merge is allowed when the API accepts it. Enabled/queued is pending, not MERGED: retain responsibility and observe the provider’s final result. A confirmed MERGED state for the exact repository/PR establishes delivery, including auto-merge; API errors or unreadable state never establish success.',
+    ...(swarmClaim ? [swarmPolicy] : []),
+    'Native provider auto-merge is allowed when the API accepts it. Enabled/queued is pending, not MERGED: retain responsibility and observe the provider’s final result. A confirmed MERGED state for the exact repository/PR establishes delivery, including auto-merge; API errors or unreadable state never establish success.',
     'After confirmed delivery, use the supported cleanup service for the exact local target. Preserve active owners, dirty/untracked/unique content and protected refs. PortOS holds no merge lease for this run. Never infer local removal from a remote branch deletion.',
   ].join('\n');
 }
@@ -215,7 +215,7 @@ export function buildClaimFlowCompletionSection({ isTui = false, sentinelPath = 
     ownershipSection, '',
     ...(workflowScopeSection ? [workflowScopeSection, ''] : []),
     ...(!prStaysOpen ? [
-      ...(!swarmClaim ? [buildAutoMergeHandoffInstructions('"<PR_URL>"', { review: !isMergeOnGreen, mergeHandoff }), ''] : []),
+      buildAutoMergeHandoffInstructions('"<PR_URL>"', { review: !isMergeOnGreen, mergeHandoff: mergeHandoff && !swarmClaim }), '',
       buildMergeAdmissionSection(agentId, { review: !isMergeOnGreen, autoMerge, autoApprove, adminMerge, mergeHandoff, swarmClaim }), '',
     ] : []),
     '## Claim Workflow Handoff',
@@ -224,7 +224,7 @@ export function buildClaimFlowCompletionSection({ isTui = false, sentinelPath = 
       'Complete implementation, configured reviews, publication, and CI checks as usual. Once those gates pass, leave the PR/MR open, report its URL and review/CI results, and preserve the claim markers, issue state, branch, and worktree for the human handoff. This is a successful completion; do not wait for a human or require MERGED status. Apply this policy to every child claim in a swarm.',
       '',
     ] : isMergeOnGreen ? [
-      `PR completion policy: MERGE ON GREEN (no code review). This overrides any code review or reviewer requirement in the claim prompt and delegated slashdo commands. Do not invoke external or local code reviewers. Complete implementation, publication, and CI checks as usual. ${swarmClaim ? 'In a multi-issue swarm, children stop after publication and the parent owns merge, issue closure, and cleanup through Phase C. If Phase A selects one issue, follow the normal single-issue merge flow.' : 'Once CI checks pass, merge the PR/MR, close the issue/ticket, and clean up.'}`,
+      `PR completion policy: MERGE ON GREEN (no code review). This overrides any code review or reviewer requirement in the claim prompt and delegated slashdo commands. Do not invoke external or local code reviewers. Complete implementation, publication, and CI checks as usual. Once CI checks pass, merge the PR/MR, close the issue/ticket, and clean up.${swarmClaim ? ' In a multi-issue swarm, each child that ships its own PR/MR does this for it without waiting for a sibling.' : ''}`,
       '',
     ] : []),
     'This is a self-managed claim flow: the claim prompt above owns its worktree, branch, PR/MR, review, merge or human-handoff, and cleanup. Follow its phase-specific exit conditions; do NOT stop after a code commit or hand the lifecycle back to PortOS.',

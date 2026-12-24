@@ -1467,4 +1467,16 @@ describe('autonomousJobs', () => {
       expect(merged.lastRun).toBe('2026-01-01T00:00:00.000Z')
     })
   })
+
+  describe('retired Skill Curator job', () => {
+    it('drops a stored copy, even an enabled one, so the scheduler never fires it', async () => {
+      const { mergeWithDefaults } = await import('./autonomousJobs/defaults.js')
+      const { data, dirty } = mergeWithDefaults({
+        version: 1,
+        jobs: [{ id: 'job-skill-curator', enabled: true, type: 'script', scriptHandler: 'skill-curator' }],
+      })
+      expect(dirty).toBe(true)
+      expect(data.jobs.map(job => job.id)).not.toContain('job-skill-curator')
+    })
+  })
 })

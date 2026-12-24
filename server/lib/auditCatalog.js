@@ -8,12 +8,10 @@ import { isTruthyMeta } from './metadataFlags.js';
 import { renderOrPrependSection } from './promptSectionRenderer.js';
 /**
  * Shared catalog of scheduled AUDIT task types — the ones that can either
- * implement a fix or just file tracker issues, matching the quota-burn
- * single-focus audit presets.
+ * implement a fix or just file tracker issues.
  *
- * Pure module: strings + lookups, no I/O. Quota-burn presets stay templates
- * that get COPIED into a job; this catalog is the scheduled-task counterpart
- * (toggleable at dispatch via `taskMetadata.fileIssues`).
+ * Pure module: strings + lookups, no I/O. The mode is toggleable at dispatch via
+ * `taskMetadata.fileIssues`.
  */
 
 /**

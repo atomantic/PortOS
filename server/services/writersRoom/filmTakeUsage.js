@@ -14,6 +14,7 @@ import { isFilmPosterFile } from '../../lib/writersRoomValidation.js';
 import { filmDefaultTake, filmScript } from '../../lib/film/filmScript.js';
 import { writersRoomStore } from './store.js';
 import { wrDraftPath } from './_shared.js';
+import { isActiveTextPending } from './workManifest.js';
 
 const TAKE_NOTE = '[[TAKE';
 const WORK_CONCURRENCY = 8;
@@ -51,11 +52,21 @@ async function buildWorkTakeUsageRow(work) {
   drafts.forEach((d, i) => { if (d.id !== work.activeDraftVersionId) draftTakes(bodies[i], true).forEach(add); });
   // The chosen poster is a use too, so deleting it from the gallery asks first.
   const posterFile = isFilmPosterFile(work.posterFile) ? work.posterFile : null;
-  if (!shots.length && !posterFile) return null;
-  return { id: work.id, title: typeof work.title === 'string' ? work.title : null, data: { shots, ...(posterFile ? { posterFile } : {}) } };
+  // A synced work whose text has not landed may use files these bodies do not name yet.
+  const activeAt = drafts.findIndex((d) => d.id === work.activeDraftVersionId);
+  const textPending = activeAt >= 0 && isActiveTextPending(work, bodies[activeAt]);
+  if (!shots.length && !posterFile && !textPending) return null;
+  return {
+    id: work.id, title: typeof work.title === 'string' ? work.title : null,
+    data: { shots, ...(posterFile ? { posterFile } : {}) },
+    ...(textPending ? { textPending } : {}),
+  };
 }
 
-/** `[{ id, title, data: { shots, posterFile? } }]` for each live work with a take note in any draft or a chosen poster. */
+/**
+ * `[{ id, title, data: { shots, posterFile? }, textPending? }]` for each live work with a take note in any draft, a chosen
+ * poster, or an active text that is not on this machine yet (`textPending`).
+ */
 export async function listFilmTakeUsageRows() {
   const works = await writersRoomStore().listWorks();
   const rows = await mapWithConcurrency(works, WORK_CONCURRENCY, buildWorkTakeUsageRow);

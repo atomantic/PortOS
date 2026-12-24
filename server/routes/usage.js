@@ -168,8 +168,8 @@ router.put('/provider-classes', asyncHandler(async (req, res) => {
 // A regular operator read never blocks on a slow reading. A cached
 // one is served immediately (and revalidated behind the response); a cold one
 // comes back as a `pending: true` card the UI renders as "reading…" and polls.
-// Holding an HTTP response open for a 10-20s PTY spawn is what made this page —
-// and Quota Burn — look broken, and it is the shape that trips proxy timeouts.
+// Holding an HTTP response open for a 10-20s PTY spawn is what made this page
+// look broken, and it is the shape that trips proxy timeouts.
 // `?refresh=1` requires host control and waits for a live reading. Other
 // callers only read saved observations.
 //

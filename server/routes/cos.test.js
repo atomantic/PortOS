@@ -74,9 +74,7 @@ vi.mock('../services/cos/cosAgentIndex.js', () => ({
   getCompletedAgentPage: vi.fn()
 }));
 vi.mock('../services/cos/cosAgentFeedback.js', () => ({
-  getPendingAgentFeedback: vi.fn(),
-  submitAgentFeedback: vi.fn(),
-  getFeedbackStats: vi.fn()
+  submitAgentFeedback: vi.fn()
 }));
 vi.mock('../services/cos/cosAgentArchive.js', () => ({
   clearCompletedAgents: vi.fn()
@@ -161,7 +159,7 @@ import { clearCompletedAgents } from '../services/cos/cosAgentArchive.js';
 import { evaluateTasks } from '../services/cos/cosTaskGenerator.js';
 import { getBriefing, getWhileAwayActivity, listBriefings, } from '../services/cos/cosReports.js';
 import { getCompletedAgentPage } from '../services/cos/cosAgentIndex.js';
-import { getPendingAgentFeedback, submitAgentFeedback } from '../services/cos/cosAgentFeedback.js';
+import { submitAgentFeedback } from '../services/cos/cosAgentFeedback.js';
 import { getHealthStatus, runHealthCheck } from '../services/cos/cosHealthMonitor.js';
 import { isPaused, isRunning, pause, resume, start, stop, updateConfig } from '../services/cos/cos.js';
 import * as agentOrchestrator from '../services/agent/agentOrchestrator.js';
@@ -1579,23 +1577,6 @@ describe('CoS Routes', () => {
 
       expect(response.status).toBe(200);
       expect(clearCompletedAgents).toHaveBeenCalledOnce();
-    });
-  });
-
-  describe('GET /api/cos/agents/feedback/pending', () => {
-    it('returns the durable count and the reconciled eligible agent projection', async () => {
-      getPendingAgentFeedback.mockResolvedValue({
-        count: 1,
-        agents: [{ id: 'agent-001', status: 'completed', metadata: { taskType: 'user' } }],
-        unavailable: [{ agentId: 'agent-old', availability: 'unavailable', unavailableReason: 'deleted' }],
-      });
-
-      const response = await request(app).get('/api/cos/agents/feedback/pending');
-
-      expect(response.status).toBe(200);
-      expect(response.body).toMatchObject({ count: 1 });
-      expect(response.body.agents).toEqual([{ id: 'agent-001', status: 'completed', metadata: { taskType: 'user' } }]);
-      expect(response.body.unavailable).toEqual([{ agentId: 'agent-old', availability: 'unavailable', unavailableReason: 'deleted' }]);
     });
   });
 

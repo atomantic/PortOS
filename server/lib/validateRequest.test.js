@@ -1,6 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
 import { failValidation, sendErrorResponse } from './errorHandler.js';
-import { quotaBurnConfigUpdateSchema } from './quota/quotaBurnValidation.js';
 import { z } from './schema/index.js';
 import { validateRequest } from './validateRequest.js';
 
@@ -55,24 +54,6 @@ describe('validateRequest', () => {
     expect(() => failValidation(parsed)).toThrow(expect.objectContaining({
       message: 'Validation failed',
       context: body.context,
-    }));
-  });
-
-  it('reports only the executionOptions issue when a quota burn job transform fails', () => {
-    const body = {
-      families: {
-        codex: {
-          jobs: [{ taskRef: { kind: 'builtin', taskType: 'claim-issue' }, executionOptions: 5, drain: true }],
-        },
-      },
-    };
-
-    expect(() => validateRequest(quotaBurnConfigUpdateSchema, body)).toThrow(expect.objectContaining({
-      status: 400,
-      code: 'VALIDATION_ERROR',
-      context: {
-        details: [{ path: 'families.codex.jobs.0.executionOptions', message: 'executionOptions must be an object' }],
-      },
     }));
   });
 });

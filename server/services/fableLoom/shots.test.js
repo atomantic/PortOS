@@ -18,6 +18,7 @@ vi.mock('../pipeline/series.js', () => ({ getSeries: async () => null }));
 const { createLoom, addEpisode, addNode, updateNode, getLoom } = await import('./records.js');
 const { _resetFableLoomBackend } = await import('./store.js');
 const { runEpisodeShotAutopilot, applyEpisodeShots } = await import('./shots.js');
+const { CONTINUITY_CODES, analyzeEpisodeContinuity } = await import('../../lib/fableLoom/fableLoomContinuity.js');
 beforeEach(() => { rmSync(join(TEST_DATA_ROOT, 'fableloom'), { recursive: true, force: true }); _resetFableLoomBackend(); runStagedLLM.mockReset(); startAIOp.mockReset().mockReturnValue(aiStatus); Object.values(aiStatus).forEach(mock => mock.mockClear()); resolveStageRoute.mockReset().mockResolvedValue({ provider: { id: 'test-provider', timeout: 300000 } }); });
 afterAll(() => rmSync(TEST_DATA_ROOT, { recursive: true, force: true }));
 const shot = (title, dialogue = []) => ({ title, durationSeconds: 8, action: 'A courier watches the gate.', framing: 'Medium static shot', dialogue, imagePrompt: 'Courier at the gate', videoPrompt: 'Courier waits.' });
@@ -63,6 +64,7 @@ describe('timed shot autopilot', () => {
   });
   it('applies a reviewed split with preserved choices, quiet loop and untouched later episode', async () => {
     const { loom, ep, groups } = await setup();
+    await updateNode(loom.id, ep, groups[0].sceneId, { interactionWindow: { enabled: true, protagonistCharacterId: 'char-1' } });
     groups[0].shots[0].durationSeconds = 9;
     groups[0].shots[0].dialogue = [{ speaker: 'Courier', text: 'We can open the northern gate now or take the long road around before the guards come back.' }];
     mockPlan(groups);
@@ -75,6 +77,9 @@ describe('timed shot autopilot', () => {
     expect(nodes[0].transitions[0].targetNodeId).toBe(nodes[1].id);
     expect(nodes[1].transitions.map(t => t.targetNodeId)).toEqual(nodes.slice(2).map(n => n.id));
     expect(nodes[1].playbackMode).toBe('decision');
+    expect(nodes.map((node) => node.interactionWindow?.enabled ?? false)).toEqual([false, true, false, false]);
+    expect(analyzeEpisodeContinuity({ episode: saved.episodes[0], loom: saved }).findings.map(({ code }) => code))
+      .not.toContain(CONTINUITY_CODES.INTERACTION_ON_ENDING_OR_CUT);
     expect(nodes[0].shot.durationSeconds).toBe(10);
     expect(nodes[0].shot.dramaticSceneId).toBe(nodes[1].shot.dramaticSceneId);
     expect(result.validation.stats.ready).toBe(true);

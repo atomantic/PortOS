@@ -96,7 +96,6 @@ export const READ_ACCESS_BY_MOUNT = Object.freeze({
   '/api/continuous-video': 'open',
   '/api/cos': 'open',
   // Planning documents read from managed host repositories (#19495).
-  '/api/cos/gsd': 'operator',
   '/api/creative-commission': 'open',
   '/api/creative-director': 'open',
   // Sketches quote private notes, boards and the user's own reactions.
@@ -206,8 +205,6 @@ export const READ_ACCESS_BY_MOUNT = Object.freeze({
   '/api/provider-fallbacks': 'open',
   '/api/providers': 'open',
   '/api/providers/comparison': 'open',
-  // Reads scrape provider TUIs on demand and expose burn plans, task catalog and runs (#24002).
-  '/api/quota-burn': 'operator',
   '/api/rapid-reader': 'open',
   '/api/remote-desktop': 'operator',
   // Review queues, pending message drafts and migration diagnostics (#23349).
@@ -225,7 +222,6 @@ export const READ_ACCESS_BY_MOUNT = Object.freeze({
   '/api/shell': 'open',
   // The Signal Safe Storage keychain secret and the database it decrypts.
   '/api/signal': 'operator',
-  '/api/skills': 'open',
   '/api/spotify': 'operator',
   '/api/sprites': 'open',
   '/api/stacker-news': 'operator',
@@ -323,9 +319,7 @@ export const HOST_CONTROL_GET_ROUTES = Object.freeze([
   // A CoS agent record and its full prompt.txt, including machine-local runs (#23091).
   'GET /api/cos/agents/:id',
   'GET /api/cos/agents/:id/prompt',
-  // Pending-feedback runs (`/agents/completed` already matches `/agents/:id`), live process stats, job prompts and commands, and
-  // task, incident and branch detail (#23946).
-  'GET /api/cos/agents/feedback/pending',
+  // Live process stats, job prompts and commands, and task, incident and branch detail (#23946).
   'GET /api/cos/agents/:id/stats',
   'GET /api/apps/:id/agents',
   'GET /api/cos/jobs',
@@ -406,8 +400,6 @@ export const HOST_CONTROL_GET_ROUTES = Object.freeze([
   'GET /api/backup/snapshots/:snapshotId/download',
   // The directory picker lists any readable host directory, not a PortOS record.
   'GET /api/scaffold/directories',
-  // The skill index's external directories are host filesystem paths (#23950).
-  'GET /api/skills/config',
   // Status of a Topaz upscale, part of the gated host upscale workflow (#11076).
   'GET /api/video-gen/upscale/topaz/jobs/:jobId/status',
   // DCP packaging progress, reports and the package's host location.
@@ -443,6 +435,9 @@ export const HOST_CONTROL_GET_ROUTES = Object.freeze([
   'GET /api/browser/logs',
   // Browser configuration includes private host filesystem paths.
   'GET /api/browser/config',
+  // Filled post drafts: a picture of the signed-in account page, and each read may reconnect to its tab (#26131).
+  'GET /api/music-video/:id/making-of/x-drafts',
+  'GET /api/music-video/:id/publish/drafts',
   'GET /api/harnesses/update-reference',
   // The private FableLoom package an export produced.
   'GET /api/fableloom/:id/export/:jobId/download',

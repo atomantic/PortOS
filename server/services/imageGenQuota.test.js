@@ -209,13 +209,6 @@ describe('getImageGenQuota', () => {
     expect(await getImageGenQuota({ enabledModes: [], now })).toBe(null);
   });
 
-  it('marks the card unburnable so quota-burn never targets it', async () => {
-    // These cards carry no measurable headroom; a 0%-left image meter must not
-    // read to the quota-burn candidate feed as capacity to spend down.
-    await recordImageGenOutcome({ mode: 'agy', ok: true, at: now });
-    expect((await getImageGenQuota({ enabledModes: ['agy'], now })).burnable).toBe(false);
-  });
-
   it('surfaces a real 0%-left meter with the provider-stated reset', async () => {
     await recordImageGenOutcome({ mode: 'agy', ok: false, error: AGY_429, at: now });
     const card = await getImageGenQuota({ enabledModes: ['agy'], now });

@@ -6,7 +6,6 @@ Start with the [quick start](../README.md) and [product surface map](features/pr
 
 - [Install and configure PortOS](SETUP.md) covers first launch, private Tailscale access, HTTPS, and AI providers.
 - [AI providers](AI_PROVIDERS.md) explains how harnesses, services, models, and presets fit together. See [model access](AI_PROVIDERS.md#model-access) for scoping provider catalogs, [model tiers](AI_PROVIDERS.md#model-tiers) for tier routing, and [Prompt Manager](features/prompt-manager.md) for reusable templates.
-- [Quota Burn](QUOTA-BURN.md) explains automated consumption of expiring subscription CLI quotas.
 - [Digital Twin](features/digital-twin.md), [Brain](features/brain-system.md), [Privacy Center](features/privacy-center.md), and [operational goals](GOALS_OPERATIONAL.md) cover personal context, capture, privacy, and briefings.
 - [Voice Mode](features/voice.md) covers voice setup, the call console, realtime calls, and FaceTime Audio.
 - [Messages security](features/messages-security.md) and [Stacker News](features/stacker-news.md) cover comms channels and community moderation.
@@ -26,7 +25,7 @@ Start with the [quick start](../README.md) and [product surface map](features/pr
 
 ### Optional features
 
-Enable GSD project planning and [Docker containment](CONTAINMENT.md) in **Settings → Features**. These features start disabled.
+Enable [Docker containment](CONTAINMENT.md) in **Settings → Features**. It starts disabled.
 
 [JIRA](features/jira-sprint-manager.md) and DataDog are disabled on unconfigured installs. Their features can turn on automatically when an integration is configured, or you can set them explicitly in **Settings → Features**.
 
@@ -48,7 +47,7 @@ Enable GSD project planning and [Docker containment](CONTAINMENT.md) in **Settin
 - [Storage](STORAGE.md) and [port assignments](PORTS.md) describe the local deployment.
 - [Local LLM runtimes](features/local-llm-runtimes.md) covers MTPLX, vLLM, SGLang and llama-server, including Slotstream, Splash, mkserve, oMLX, and Claude Ollama. See [dedicated host setup](features/fleet-llm-host.md) for private fleet inference.
 - [App Wizard](features/app-wizard.md) registers or creates a managed app and explains its [update lifecycle](features/app-wizard.md#update-a-managed-app). See [managed-app forge accounts](MANAGED_APP_FORGE_ACCOUNTS.md) to configure a separate GitHub identity or [managed-app visitors](features/managed-visitors.md) to set up scoped visitor access.
-- [Agent skills](features/agent-skills.md) and [Agent Tools (MCP)](features/agent-context.md) cover discovery, editing, curation, and context access.
+- [Agent Tools (MCP)](features/agent-context.md) covers context access.
 - [Self-improvement audits](features/self-improvement-audits.md) explains scheduled checks and Deep mode. The [development watchdog](features/development-watchdog.md), [Autofixer](features/autofixer.md), and [autonomous job reliability](features/autonomous-job-reliability.md) cover maintainer scans, crash recovery, and durable jobs.
 - [Chief of Staff](features/chief-of-staff.md), [Persistent Mind](features/persistent-mind-continuous-play.md) (see [CPU-only local mind](features/grok-box-local-mind.md) and [Persistent Mind admin workspace](PERSISTENT_MIND_ADMIN_WORKSPACE.md)), and [peer administration](features/peer-administration.md) cover agent work and federation. [Tailcat peers](features/tailcat-peers.md) explains the private alternative for owned installs that cannot join your tailnet, and [federated media providers](FEDERATED_MEDIA_PROVIDERS.md) covers media offloading.
 - [Overlapping scheduled issue batches](features/scheduled-claim-batches.md) explains how to run parallel GitHub claim batches within CoS agent limits.

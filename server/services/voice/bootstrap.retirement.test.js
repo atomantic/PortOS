@@ -26,6 +26,11 @@ vi.mock('net', () => ({ createServer: () => {
   };
   return server;
 } }));
+// The managed server's key has its own suite (whisperServerKey.test.js).
+vi.mock('../../lib/voice/whisperRequestPath.js', () => ({ whisperRequestPathArgs: vi.fn(async () => []) }));
+vi.mock('../../lib/localServerKeys.js', () => ({
+  readLocalServerKey: () => '', publishLocalServerKey: vi.fn(async () => {}), clearLocalServerKey: vi.fn(async () => {}),
+}));
 vi.mock('./llm.js', () => ({ isToolCapable: vi.fn(), isReasoningModel: vi.fn() }));
 vi.mock('./modelProvisioners.js', async (importOriginal) => {
   const actual = await importOriginal();

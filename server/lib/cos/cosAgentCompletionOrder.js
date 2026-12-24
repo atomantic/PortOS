@@ -3,21 +3,20 @@
  *
  * Wire format + projection rule for the CoS archive completion-order sidecar
  * (`data/cos/agents/index.order.json`). `projectArchivedAgent` reduces an archived record to its
- * completion timestamp plus a completed / still-needs-feedback bitfield; `encodeCompletionOrder` /
+ * completion timestamp plus a completed / success / handoff bitfield; `encodeCompletionOrder` /
  * `decodeCompletionOrder` round-trip the versioned document, decoding anything unrecognized as empty
  * so the readers repair it by re-reading the day. Shared by the runtime index and the one-shot
  * backfill migration so the two cannot drift.
  *
  * `data/cos/agents/index.json` maps agentId → YYYY-MM-DD and nothing else, so
  * ordering a page of completed runs meant reading every `metadata.json` in each
- * visited day. The sidecar this module encodes carries the two facts the readers
- * actually need — when a run completed, and whether its archived record is still
- * an unrated feedback target — so pagination and the feedback badge answer from
- * memory and hydrate only the rows they return.
+ * visited day. The sidecar this module encodes carries the facts the readers
+ * actually need, so pagination and aggregates answer from memory and hydrate
+ * only the rows they return.
  *
  * Pure so the runtime index (`server/services/cos/cosAgentCompletionIndex.js`) and
  * the one-shot backfill (`scripts/migrations/406-…`) cannot drift on the
- * encoding or on what "eligible" means.
+ * encoding.
  *
  * The projection is DERIVED: every entry is rebuildable from the metadata it
  * describes, so an absent, truncated, or unrecognized-version file decodes to an
@@ -25,7 +24,6 @@
  */
 
 import { isAgentHandoff } from '../agent/agentOutcome.js';
-import { hasValidAgentFeedback, isAgentFeedbackTarget } from './cosAgentFeedback.js';
 
 /** Bumped when the encoded tuple changes shape; an unknown version decodes as absent. */
 export const COMPLETION_ORDER_VERSION = 2;
@@ -33,7 +31,7 @@ export const COMPLETION_ORDER_VERSION = 2;
 // A compact bitfield rather than named keys: this file carries one entry per
 // archived run, and a 10k-run install pays for every byte of key repetition.
 export const COMPLETION_FLAG_COMPLETED = 1;
-export const COMPLETION_FLAG_FEEDBACK_ELIGIBLE = 2;
+// Bit 2 is retired (it marked a run awaiting a rating). Do not reuse it: stored sidecars still set it.
 export const COMPLETION_FLAG_SUCCESS = 4;
 export const COMPLETION_FLAG_HANDOFF = 8;
 
@@ -49,7 +47,6 @@ export function projectArchivedAgent(agent) {
   return {
     completedAt: typeof record.completedAt === 'string' ? record.completedAt : null,
     completed: record.status === 'completed',
-    feedbackEligible: isAgentFeedbackTarget(record) && !hasValidAgentFeedback(record),
     // Filter + aggregate facts (#17309): while-away stats, app history and task-id lookups answer
     // from these without parsing metadata.json. Descriptions and transcripts stay out on purpose.
     startedAt: typeof record.startedAt === 'string' ? record.startedAt : null,
@@ -65,7 +62,7 @@ export function projectArchivedAgent(agent) {
 /** True when two projections say the same thing — the write-skip check. */
 export function sameCompletionProjection(a, b) {
   return !!a && !!b && a.completedAt === b.completedAt
-    && a.completed === b.completed && a.feedbackEligible === b.feedbackEligible
+    && a.completed === b.completed
     && a.startedAt === b.startedAt && a.taskId === b.taskId && a.app === b.app && a.taskApp === b.taskApp
     && a.success === b.success && a.handoff === b.handoff && a.resultDuration === b.resultDuration;
 }
@@ -77,7 +74,6 @@ export function encodeCompletionOrder(projections) {
     entries[agentId] = [
       entry.completedAt || null,
       (entry.completed ? COMPLETION_FLAG_COMPLETED : 0)
-        | (entry.feedbackEligible ? COMPLETION_FLAG_FEEDBACK_ELIGIBLE : 0)
         | (entry.success ? COMPLETION_FLAG_SUCCESS : 0)
         | (entry.handoff ? COMPLETION_FLAG_HANDOFF : 0),
       entry.startedAt ?? null,
@@ -110,7 +106,6 @@ export function decodeCompletionOrder(raw) {
     projections.set(agentId, {
       completedAt: completedAt || null,
       completed: (flags & COMPLETION_FLAG_COMPLETED) !== 0,
-      feedbackEligible: (flags & COMPLETION_FLAG_FEEDBACK_ELIGIBLE) !== 0,
       startedAt, taskId, app, taskApp, resultDuration,
       success: (flags & COMPLETION_FLAG_SUCCESS) !== 0,
       handoff: (flags & COMPLETION_FLAG_HANDOFF) !== 0,

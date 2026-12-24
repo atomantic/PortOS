@@ -120,6 +120,35 @@ describe('/api/feeds', () => {
     expect((await api('get', `/items?feedId=${feed.id}`)).body).toHaveLength(3);
   });
 
+  it('answers 502 FEED_FETCH_FAILED when a subscribed feed cannot be reached or parsed, and 404 for an unknown feed', async () => {
+    const feed = await subscribe(rss('Down', ['d1']));
+
+    fetchPublicText.mockResolvedValueOnce(null);
+    const down = await api('post', `/${feed.id}/refresh`);
+    expect(down.status).toBe(502);
+    expect(down.body).toMatchObject({ code: 'FEED_FETCH_FAILED', error: 'Could not fetch feed' });
+
+    fetchPublicText.mockResolvedValueOnce('<html>not a feed</html>');
+    expect((await api('post', `/${feed.id}/refresh`)).status).toBe(502);
+
+    const unknown = await api('post', '/f9/refresh');
+    expect(unknown.status).toBe(404);
+    expect(unknown.body).toMatchObject({ code: 'NOT_FOUND', error: 'Feed not found' });
+  });
+
+  it('answers 404 NOT_FOUND when the feed is removed while its refresh is fetching', async () => {
+    const feed = await subscribe(rss('Vanishing', ['v1']));
+
+    fetchPublicText.mockImplementationOnce(async () => {
+      expect((await api('delete', `/${feed.id}`)).status).toBe(200);
+      return rss('Vanishing', ['v1', 'v2']);
+    });
+    const res = await api('post', `/${feed.id}/refresh`);
+
+    expect(res.status).toBe(404);
+    expect(res.body).toMatchObject({ code: 'NOT_FOUND', error: 'Feed not found' });
+  });
+
   it('removes a feed together with its items, and answers 404 for unknown feeds and items', async () => {
     const feed = await subscribe(rss('Gone', ['g1']));
     expect((await api('delete', `/${feed.id}`)).body).toEqual({ removed: true });

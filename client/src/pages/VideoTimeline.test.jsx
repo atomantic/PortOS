@@ -106,7 +106,7 @@ describe('VideoTimeline page', () => {
 
   it('renders projects and duration when loaded', async () => {
     listTimelineProjects.mockResolvedValueOnce([
-      { id: 'proj-1', name: 'Cyberpunk Chase', updatedAt: new Date(Date.now() - 2 * 86_400_000).toISOString(), clips: [{ id: 'clip-1', type: 'clip', clipId: 'clip-1', durationSec: 10 }] },
+      { id: 'proj-1', name: 'Cyberpunk Chase', updatedAt: '2026-03-05T09:07:00', clips: [{ id: 'clip-1', type: 'clip', clipId: 'clip-1', durationSec: 10 }] },
     ]);
     render(
       <MemoryRouter>
@@ -119,7 +119,7 @@ describe('VideoTimeline page', () => {
     expect(screen.getByText('Cyberpunk Chase')).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Open Cyberpunk Chase' })).toHaveAttribute('href', '/media/timeline/proj-1');
     expect(screen.getByText('1 clip')).toBeInTheDocument();
-    expect(screen.getByText('edited 2d ago')).toBeInTheDocument();
+    expect(screen.getByText(/^edited .*2026.*9:07/)).toBeInTheDocument();
     expect(screen.queryByText(/No timeline projects yet/)).not.toBeInTheDocument();
   });
 

@@ -165,7 +165,7 @@ describe.skipIf(!chrome)('DockWorkspace browser geometry, drag, resize and theme
                               { id: 'w-apps', label: 'Managed Apps' },
                               { id: 'w-activity', label: 'Recent Activity' },
                             ],
-                            renderWidget: (w) => h('div', { className: 'text-xs text-port-text-muted' }, 'Widget body: ' + w.id),
+                            renderWidget: (w) => h('div', { className: 'text-xs text-port-text-muted' }, 'Widget body: ' + w.id, h('button', { type: 'button' }, 'Refresh')),
                           })
                         ),
                       }),
@@ -491,6 +491,94 @@ describe.skipIf(!chrome)('DockWorkspace browser geometry, drag, resize and theme
         await mkdir(process.env.PORTOS_DOCK_SCREENSHOTS, { recursive: true });
         await page.screenshot({ path: join(process.env.PORTOS_DOCK_SCREENSHOTS, 'daw-lumen-glass-day.png') });
       }
+    } finally {
+      await page.close();
+    }
+  }, 30000);
+
+  // #26143: a frame that moves in the page to come before its panel must not take a panel along. A moved iframe loads again.
+  it.each([
+    ['DAW', '/music/daw/daw-demo', 'Mixer', 'Code'],
+    ['Film', '/film/film-demo', 'Timeline', 'Stage'],
+    ['Dashboard', '/dashboard-dock', 'Chief of Staff', 'System Health'],
+  ])('goes from a tab into its panel and reloads no panel in the %s', async (_name, route, moved, target) => {
+    const page = await fixture.browser.newPage({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' });
+    try {
+      await wireRoutes(page);
+      await page.goto(`${fixture.origin}dock-test?route=${route}&theme=classic-midnight`, { waitUntil: 'networkidle' });
+      const arrange = page.getByRole('button', { name: `Arrange ${moved}` });
+      await arrange.waitFor();
+      const loads = () => page.evaluate(() => window.panelLoads);
+      const panelCount = await page.evaluate(() => {
+        window.panelLoads = 0;
+        const layers = document.querySelectorAll('.port-dock-layer');
+        for (const layer of layers) {
+          const frame = document.createElement('iframe');
+          frame.style.display = 'none';
+          frame.onload = () => { window.panelLoads += 1; };
+          layer.append(frame);
+        }
+        return layers.length;
+      });
+      await expect.poll(loads).toBe(panelCount);
+
+      const selected = () => page.evaluate(() => {
+        const { textContent, ariaSelected } = document.activeElement;
+        return ariaSelected === 'true' && textContent;
+      });
+      const tabToPanel = async () => {
+        const buttons = await page.evaluate(() => {
+          window.itsPanel = document.getElementById(document.activeElement.getAttribute('aria-controls'));
+          return document.activeElement.closest('[data-pane-id]').querySelectorAll('button:not([role="tab"])').length;
+        });
+        for (let i = 0; i <= buttons; i += 1) await page.keyboard.press('Tab');
+        return page.evaluate(() => window.itsPanel.contains(document.activeElement));
+      };
+
+      await arrange.focus();
+      await page.keyboard.press('Enter');
+      await page.getByRole('menuitem', { name: `Into ${target}` }).press('Enter');
+      await expect.poll(selected).toContain(moved);
+      expect(await tabToPanel()).toBe(true);
+      await page.getByRole('tab', { name: moved }).press('ArrowLeft');
+      await expect.poll(selected).not.toBe(false);
+      expect(await selected()).not.toContain(moved);
+      expect(await tabToPanel()).toBe(true);
+
+      // With the mouse: select the moved panel again and drag it out into a column of its own.
+      const tab = await page.getByRole('tab', { name: moved }).boundingBox();
+      const canvas = await page.locator('.port-dock-canvas').boundingBox();
+      await page.mouse.move(tab.x + tab.width / 2, tab.y + tab.height / 2);
+      await page.mouse.down();
+      await page.mouse.up();
+      await expect.poll(() => page.getByRole('tab', { name: moved }).getAttribute('aria-selected')).toBe('true');
+      await page.mouse.down();
+      await page.mouse.move(canvas.x + 5, canvas.y + canvas.height / 2, { steps: 10 });
+      await page.mouse.up();
+      await expect.poll(async () => (await page.getByRole('tab', { name: moved }).boundingBox()).x).toBeLessThan(canvas.x + 20);
+      expect(await page.getByRole('tabpanel', { name: moved }).isVisible()).toBe(true);
+      expect(await loads()).toBe(panelCount);
+    } finally {
+      await page.close();
+    }
+  }, 30000);
+
+  // #26144: 640×360 is a 1280×720 window at 200% zoom.
+  it.each([[1280, 800, false], [640, 360, true]])('gives the DAW panels the window at %d×%d', async (width, height, scrolls) => {
+    const page = await fixture.browser.newPage({ viewport: { width, height }, reducedMotion: 'reduce' });
+    try {
+      await wireRoutes(page);
+      await page.goto(`${fixture.origin}dock-test?route=/music/daw/daw-demo&theme=classic-midnight`);
+      const laneHeader = page.locator('[data-daw-lane] > div').first();
+      await laneHeader.waitFor();
+      const overflow = await page.locator('.port-studio-bar').evaluate((bar) => bar.parentElement.scrollHeight - bar.parentElement.clientHeight);
+      expect(overflow > 0).toBe(scrolls);
+      await page.locator('.port-studio-bar').hover({ position: { x: 5, y: 5 } });
+      await page.mouse.wheel(0, 1000);
+      await expect.poll(async () => {
+        const lane = await laneHeader.boundingBox();
+        return lane.y >= 0 && lane.y + lane.height <= height;
+      }).toBe(true);
     } finally {
       await page.close();
     }

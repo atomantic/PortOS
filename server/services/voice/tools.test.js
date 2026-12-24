@@ -1,3 +1,4 @@
+import { DIGEST_MARKERS } from '../../lib/brain/activityDigestSection.js';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 
 const { listMusicVideoProjectNames } = vi.hoisted(() => ({ listMusicVideoProjectNames: vi.fn() }));
@@ -220,6 +221,21 @@ describe('private voice read authority', () => {
   ])('refuses %s without host authority', async (name) => {
     await expect(dispatchTool(name, {}, { hasHostControl: async () => false }))
       .rejects.toMatchObject({ status: 403, code: 'HOST_CONTROL_FORBIDDEN' });
+  });
+});
+
+describe('daily_log_read', () => {
+  const digest = `${DIGEST_MARKERS.start}\nCall with Example Person\n${DIGEST_MARKERS.end}`;
+  const read = (content) => {
+    vi.mocked(journal.getJournal).mockResolvedValueOnce({ content, segments: [] });
+    return dispatchTool('daily_log_read', { date: '2026-01-02' }, { hasHostControl: async () => true });
+  };
+
+  it('keeps digest lines that may come from Google away from the voice model (#26115)', async () => {
+    expect((await read(`Morning note\n\n${digest}`)).content).toBe('Morning note');
+    const onlyDigest = await read(digest);
+    expect(onlyDigest).toMatchObject({ empty: true, summary: expect.stringContaining('Google') });
+    expect(JSON.stringify(onlyDigest)).not.toContain('Example Person');
   });
 });
 

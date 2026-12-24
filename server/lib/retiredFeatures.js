@@ -83,6 +83,36 @@ export const RETIRED_FEATURES = Object.freeze([
     dataDirs: Object.freeze(['brain/digests.jsonl', 'brain/reviews.jsonl']),
     tables: Object.freeze([]),
   }),
+  Object.freeze({
+    id: 'agent-rating-requests',
+    label: 'Agent run rating requests',
+    retiredIn: 'v10.0.0',
+    description: 'The list of finished agent runs that were waiting for a rating. Ratings you gave stay on their runs.',
+    dataDirs: Object.freeze([]),
+    tables: Object.freeze(['cos_pending_agent_feedback']),
+  }),
+  Object.freeze({
+    id: 'agent-skills',
+    label: 'Agent Skills library',
+    retiredIn: 'v10.0.0',
+    description: 'Procedural skills (SKILL.md directories) written by you or the Persistent Mind, with their usage record, archive and change history.',
+    dataDirs: Object.freeze(['skills']),
+    tables: Object.freeze([]),
+  }),
+  // Not listed: cos/quota-burn-inflight.json, which the universe bible handlers still use
+  // (services/scheduledHandlers/universeInFlight.js).
+  Object.freeze({
+    id: 'quota-burn',
+    label: 'Quota Burn',
+    retiredIn: 'v10.0.0',
+    description: 'The saved plan, run history and quota records of the removed Quota Burn page. Maintenance runs on the Schedule page replace it.',
+    dataDirs: Object.freeze([
+      'cos/quota-burn.json', 'cos/quota-burn-runs.json', 'cos/quota-burn-pending.json',
+      'cos/quota-burn-dispatches.json', 'cos/quota-burn-completions.json', 'cos/quota-burn-denials.json',
+      'cos/quota-burn.pre-305.json', 'cos/quota-burn.pre-359.json',
+    ]),
+    tables: Object.freeze([]),
+  }),
 ]);
 
 export const RETIRED_FEATURE_IDS = Object.freeze(RETIRED_FEATURES.map(({ id }) => id));

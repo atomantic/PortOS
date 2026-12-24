@@ -18,7 +18,7 @@ import {
   imageModeCandidates as candidatesFor, isModeUsable, pickUsableMode, renderTargetDefaults,
 } from './renderModeLadder.js';
 
-// The order cases below resolve text-only renders; the input-image fact is tested per caller in server/test/imageBackendCallers.test.js.
+// The order cases below resolve text-only renders; the input-image fact is tested over the job builder in server/services/imageGen/queueableParams.safety.test.js.
 const imageModeCandidates = (settings, target, record) => candidatesFor(settings, target, record, { needsInputImages: false });
 import { IMAGE_GEN_MODE } from './generationModes.js';
 import { RENDER_TARGET } from './renderTargets.js';

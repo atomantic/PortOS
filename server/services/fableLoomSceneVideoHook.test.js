@@ -64,6 +64,7 @@ describe('fableLoomSceneVideoHook', () => {
       role: 'exit',
       videoHistoryId: 'video-exit',
       transitionId: 'tr-1',
+      replaces: undefined,
       visualConditioning: { version: 1, status: 'locked' },
     });
   });
@@ -92,6 +93,18 @@ describe('fableLoomSceneVideoHook', () => {
     }));
     await hook.__testing.settled();
     expect(attachNodePlaybackAsset.mock.calls.map(([,,, fields]) => fields.videoHistoryId)).toEqual(['older', 'newer']);
+  });
+
+  it('keeps a newer scene render when an older batch entry clip finishes after it', async () => {
+    mediaJobEvents.emit('completed', completedVideoJob({
+      id: 'scene-render', queuedAt: '2026-01-01T00:00:01.000Z', params: { fableLoom: tag() },
+    }));
+    mediaJobEvents.emit('completed', completedVideoJob({
+      id: 'batch-entry', queuedAt: '2026-01-01T00:00:00.000Z', params: { fableLoom: tag({ role: 'entry' }) },
+    }));
+    await hook.__testing.settled();
+    expect(attachNodeVideo).toHaveBeenCalledTimes(1);
+    expect(attachNodePlaybackAsset).not.toHaveBeenCalled();
   });
 
   it('ignores image jobs and videos without a complete destination tag', async () => {

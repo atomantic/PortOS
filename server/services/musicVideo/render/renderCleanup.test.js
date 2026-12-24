@@ -2,6 +2,7 @@ import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../../../lib/mockPathsDataRoot.js';
+import { isAssembledVideo } from '../../../lib/video/assembledVideo.js';
 
 const root = () => lazyTempDataRoot('mv-render-cleanup-');
 vi.mock('../../../lib/paths.js', async load => makePathsProxy(await load(), { dataRoot: root }));
@@ -581,4 +582,14 @@ describe('seeked mode final renders', () => {
       expect((await renderCleanup.getPreviousFinal('example-project'))?.id).toBe('previous');
     },
   );
+});
+
+// The client offers no Remix for a video that a renderer put together: its prompt is only a file label.
+it('has the client know every renderer whose videos no model made from a prompt', () => {
+  const writers = ['videoTimeline/local.js', 'htmlComposition/index.js', 'codeAnimation/filmCut.js', 'codeAnimation/blenderRender.js', 'creativeDirector/videoComposition.js'];
+  const fixed = writers.map((file) => /modelId: '([^']+)'/.exec(readFileSync(join(import.meta.dirname, '../..', file), 'utf8'))?.[1]);
+  expect(renderCleanup.FINAL_MODELS.size).toBeGreaterThan(1);
+  for (const modelId of [...renderCleanup.FINAL_MODELS, ...fixed]) {
+    expect(isAssembledVideo({ kind: 'video', modelId }), String(modelId)).toBe(true);
+  }
 });

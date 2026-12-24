@@ -2,6 +2,11 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import MakingOfStage from './MakingOfStage.jsx';
 import * as api from '../../../services/apiMusicVideo.js';
+import { locator } from '../../../test/locator.js';
+import { cancelButton } from '../../../test/musicVideoControls.js';
+
+const fixingCharacterHeightDriftButton = locator('Role', 'button', { name: 'Fixing character height drift' });
+const partOneTextText = locator('Text', 'Part one text.');
 
 vi.mock('../../../services/apiMusicVideo.js', () => ({
   createMusicVideoMakingOfPost: vi.fn(),
@@ -84,6 +89,12 @@ const baseProject = {
   },
 };
 
+const renderStage = (board) => render(
+  <MakingOfStage
+    board={{ project: baseProject, onEditShot: vi.fn(), openPreview: vi.fn(), onCaptureMakingOf: vi.fn(), onMakingOfStorySaved: vi.fn(), ...board }}
+  />,
+);
+
 describe('MakingOfStage', () => {
   it('renders staged posts with thread parts, filters captured media by role/tag, and creates a new post', async () => {
     const onMakingOfStorySaved = vi.fn();
@@ -99,17 +110,7 @@ describe('MakingOfStage', () => {
       },
     });
 
-    render(
-      <MakingOfStage
-        board={{
-          project: baseProject,
-          onEditShot: vi.fn(),
-          openPreview: vi.fn(),
-          onCaptureMakingOf,
-          onMakingOfStorySaved,
-        }}
-      />,
-    );
+    renderStage({ onCaptureMakingOf, onMakingOfStorySaved });
 
     expect(screen.getByRole('heading', { name: 'Fixing character height drift' })).toBeTruthy();
     expect(screen.getByText('Part 1 of 2')).toBeTruthy();
@@ -134,17 +135,7 @@ describe('MakingOfStage', () => {
       story: { version: 1, items: [baseProject.makingOfStory.items[1]], posts: [{ ...baseProject.makingOfStory.posts[0], itemIds: [] }] },
     });
 
-    render(
-      <MakingOfStage
-        board={{
-          project: baseProject,
-          onEditShot: vi.fn(),
-          openPreview: vi.fn(),
-          onCaptureMakingOf: vi.fn(),
-          onMakingOfStorySaved,
-        }}
-      />,
-    );
+    renderStage({ onMakingOfStorySaved });
 
     fireEvent.click(screen.getByRole('button', { name: 'Remove Giant character scale bug' }));
     fireEvent.click(screen.getByRole('button', { name: 'Remove' }));
@@ -172,17 +163,7 @@ describe('MakingOfStage', () => {
       manualPublication: true,
     });
 
-    render(
-      <MakingOfStage
-        board={{
-          project: baseProject,
-          onEditShot: vi.fn(),
-          openPreview: vi.fn(),
-          onCaptureMakingOf: vi.fn(),
-          onMakingOfStorySaved,
-        }}
-      />,
-    );
+    renderStage({ onMakingOfStorySaved });
 
     // Choose an image for Part 1 via the per-part media selector.
     const part1Picker = screen.getByLabelText('Add image or video to part 1 of Fixing character height drift');
@@ -204,7 +185,7 @@ describe('MakingOfStage', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Delete post Fixing character height drift' }));
     expect(discard.isConnected).toBe(false);
     expect(screen.getByRole('button', { name: 'Delete post' })).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    cancelButton.click();
 
     // Paste the top-level X post link and click Record (just like Publish).
     const urlInput = screen.getByLabelText('Link to the top-level Fixing character height drift post');
@@ -233,17 +214,7 @@ describe('MakingOfStage', () => {
       publishKit: { posts: { x: { url: 'https://x.com/example/status/9001' } } },
     };
 
-    render(
-      <MakingOfStage
-        board={{
-          project: publishedProject,
-          onEditShot: vi.fn(),
-          openPreview: vi.fn(),
-          onCaptureMakingOf: vi.fn(),
-          onMakingOfStorySaved: vi.fn(),
-        }}
-      />,
-    );
+    renderStage({ project: publishedProject });
 
     const toggle = screen.getByRole('checkbox', { name: /Append closing post linking to published X video/i });
     expect(toggle.checked).toBe(true);
@@ -333,12 +304,12 @@ describe('MakingOfStage', () => {
 
     // Posted card starts collapsed (title + published link visible, body hidden); staged card starts expanded.
     const doneToggle = screen.getByRole('button', { name: 'Already posted breakdown' });
-    const stagedToggle = screen.getByRole('button', { name: 'Fixing character height drift' });
+    const stagedToggle = fixingCharacterHeightDriftButton.get();
     expect(doneToggle.getAttribute('aria-expanded')).toBe('false');
     expect(screen.queryByText('Hidden posted body text.')).toBeNull();
     expect(screen.getByRole('link', { name: /https:\/\/x\.com\/example\/status\/77/ })).toBeTruthy();
     expect(stagedToggle.getAttribute('aria-expanded')).toBe('true');
-    expect(screen.getByText('Part one text.')).toBeTruthy();
+    expect(partOneTextText.get()).toBeTruthy();
 
     // Expanding the posted card reveals its body; collapsing the staged card hides its body.
     fireEvent.click(doneToggle);
@@ -347,7 +318,7 @@ describe('MakingOfStage', () => {
 
     fireEvent.click(stagedToggle);
     expect(stagedToggle.getAttribute('aria-expanded')).toBe('false');
-    expect(screen.queryByText('Part one text.')).toBeNull();
+    expect(partOneTextText.query()).toBeNull();
 
     // Re-expand the staged card, then mark it posted -> folds automatically.
     fireEvent.click(stagedToggle);
@@ -372,7 +343,7 @@ describe('MakingOfStage', () => {
         }}
       />,
     );
-    expect(screen.getByRole('button', { name: 'Fixing character height drift' }).getAttribute('aria-expanded')).toBe('false');
-    expect(screen.queryByText('Part one text.')).toBeNull();
+    expect(fixingCharacterHeightDriftButton.get().getAttribute('aria-expanded')).toBe('false');
+    expect(partOneTextText.query()).toBeNull();
   });
 });

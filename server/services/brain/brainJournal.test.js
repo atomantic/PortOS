@@ -27,14 +27,27 @@ vi.mock('../userTimezone.js', () => ({
   getUserTimezone: () => Promise.resolve('UTC'),
 }));
 
-vi.mock('../obsidian.js', () => ({
-  getVaultById: vi.fn(),
-  // The update-then-create ordering lives inside the real upsertNote and is
-  // tested against a real vault in obsidian.test.js — from the journal's side
-  // the contract is just 'mirror this markdown to this vault path'.
-  upsertNote: vi.fn(),
-  deleteNote: vi.fn(),
-}));
+// Reading and rewriting real notes is covered in brainJournal.storage.test.js.
+// Here the adapter is a fake vault: `upsertNote` and `deleteNote` stand for the
+// write and the unlink that an `editNote` ends in.
+const { vaultNotes } = vi.hoisted(() => ({ vaultNotes: new Map() }));
+vi.mock('../obsidian.js', () => {
+  const upsertNote = vi.fn();
+  const deleteNote = vi.fn();
+  const editNote = async (vaultId, path, edit) => {
+    const current = vaultNotes.get(path) ?? null;
+    const next = edit(current);
+    if (next === current) return true;
+    if (next === null) {
+      vaultNotes.delete(path);
+      return deleteNote(vaultId, path);
+    }
+    if (await upsertNote(vaultId, path, next) === null) return false;
+    vaultNotes.set(path, next);
+    return true;
+  };
+  return { getVaultById: vi.fn(), upsertNote, deleteNote, editNote };
+});
 
 // brainJournal now delegates entry storage to brainStorage's `journals` entity
 // store. Back it with an in-memory date→record map so the journal logic (segment
@@ -110,6 +123,7 @@ describe('brainJournal', () => {
     journalRecords.clear();
     clock.n = 0;
     journal._clearObsidianLocationsCacheForTest();
+    vaultNotes.clear();
     vi.clearAllMocks();
   });
 
@@ -379,7 +393,7 @@ describe('brainJournal', () => {
       await journal.syncToObsidian(entry);
 
       // Both syncs go through the SAME call — whether the note already existed
-      // is upsertNote's problem (covered against a real vault in obsidian.test.js),
+      // is the adapter's problem (covered against a real vault),
       // not something the journal branches on.
       expect(obsidian.upsertNote).toHaveBeenCalledTimes(2);
       const [vaultIdArg, pathArg, markdownArg] = obsidian.upsertNote.mock.calls[0];
