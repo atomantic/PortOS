@@ -1108,11 +1108,11 @@ describe('mediaJobQueue', () => {
   describe('Grok output-unavailable refusal across a restart (#26222)', () => {
     const jobsOnDisk = () => JSON.parse(readFileSync(join(tempDataDir, 'media-jobs.json'), 'utf8')).jobs;
 
+    // The provider itself refuses here. A `failed` event sent once the job reads `running` can come
+    // before the queue listens, because it saves that state first.
     it('keeps errorCode on a refused restricted render so retry still refuses after restart', async () => {
-      stubs.generateVideo.mockImplementation(() => new Promise(() => {}));
-      const { jobId } = await mediaJobQueue.enqueueJob({ kind: 'video', params: { mode: 'local', prompt: 'draft', mindResearch: true } });
-      await waitFor(() => mediaJobQueue.getJob(jobId)?.status === 'running');
-      videoGenEvents.emit('failed', { generationId: jobId, error: 'This Grok build cannot save clips', code: GROK_OUTPUT_UNAVAILABLE_CODE });
+      stubs.generateVideoGrok.mockRejectedValueOnce(Object.assign(new Error('This Grok build cannot save clips'), { code: GROK_OUTPUT_UNAVAILABLE_CODE }));
+      const { jobId } = await mediaJobQueue.enqueueJob({ kind: 'video', params: { mode: 'grok', prompt: 'draft', mindResearch: true } });
       await waitFor(() => jobsOnDisk().some((job) => job.id === jobId && job.status === 'failed'));
 
       await importFresh();
@@ -1129,10 +1129,8 @@ describe('mediaJobQueue', () => {
     });
 
     it('writes no errorCode key for a job that failed without a code', async () => {
-      stubs.generateVideo.mockImplementation(() => new Promise(() => {}));
-      const { jobId } = await mediaJobQueue.enqueueJob({ kind: 'video', params: { mode: 'local', prompt: 'plain' } });
-      await waitFor(() => mediaJobQueue.getJob(jobId)?.status === 'running');
-      videoGenEvents.emit('failed', { generationId: jobId, error: 'Render failed without a provider code' });
+      stubs.generateVideoGrok.mockRejectedValueOnce(new Error('Render failed without a provider code'));
+      const { jobId } = await mediaJobQueue.enqueueJob({ kind: 'video', params: { mode: 'grok', prompt: 'plain' } });
       await waitFor(() => jobsOnDisk().some((job) => job.id === jobId && job.status === 'failed'));
 
       const saved = jobsOnDisk().find((job) => job.id === jobId);
