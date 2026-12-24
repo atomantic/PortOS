@@ -15,6 +15,7 @@ import {
   updateEidoverseWorldsSource,
   updateInstanceFeature,
   updateInstanceFeatureGroup,
+  updateNavDomains,
 } from '../../services/apiSystem.js';
 
 // How the current value was decided, so a user who never touched the toggle can
@@ -54,7 +55,7 @@ const SourceChoiceButton = ({ active, children, disabled = false, onClick }) => 
 );
 
 export function InstanceFeaturesTab() {
-  const { features, groups, error, reload } = useInstanceFeatures();
+  const { features, groups, domains, error, reload } = useInstanceFeatures();
   const [savingId, setSavingId] = useState(null);
   const [eidoverseDrawerOpen, setEidoverseDrawerOpen] = useState(false);
   const [updatingEidoverseSource, setUpdatingEidoverseSource] = useState(false);
@@ -73,7 +74,21 @@ export function InstanceFeaturesTab() {
       return null;
     });
 
-    if (result) publishInstanceFeatures(result.features, { featureId: feature.id, enabled, groups: result.groups });
+    if (result) publishInstanceFeatures(result.features, { featureId: feature.id, enabled, groups: result.groups, domains: result.domains });
+    setSavingId(null);
+  };
+
+  const handleDomainToggle = async (domain) => {
+    if (!domain?.id || savingId) return;
+    const enabled = !domain.enabled;
+    setSavingId(`domain:${domain.id}`);
+
+    const result = await updateNavDomains({ [domain.id]: enabled }, { silent: true }).catch((err) => {
+      toast.error(err.message || `Could not update ${domain.label}`);
+      return null;
+    });
+
+    if (result) publishInstanceFeatures(result.features, { groups: result.groups, domains: result.domains });
     setSavingId(null);
   };
 
@@ -90,7 +105,7 @@ export function InstanceFeaturesTab() {
       return null;
     });
 
-    if (result) publishInstanceFeatures(result.features, { featureId: feature.id, enabled, groups: result.groups });
+    if (result) publishInstanceFeatures(result.features, { featureId: feature.id, enabled, groups: result.groups, domains: result.domains });
     setSavingId(null);
   };
 
@@ -109,7 +124,7 @@ export function InstanceFeaturesTab() {
       return null;
     });
 
-    if (result) publishInstanceFeatures(result.features, { groups: result.groups });
+    if (result) publishInstanceFeatures(result.features, { groups: result.groups, domains: result.domains });
     setSavingId(null);
   };
 
@@ -364,6 +379,40 @@ export function InstanceFeaturesTab() {
 
   return (
     <div className="space-y-6 max-w-3xl">
+      {Array.isArray(domains) && domains.length > 0 && (
+        <section aria-labelledby="sidebar-domains-heading" className="space-y-3">
+          <div>
+            <h2 id="sidebar-domains-heading" className="text-lg font-semibold text-white">Sidebar domains</h2>
+            <p className="text-sm text-gray-400 mt-1">
+              Choose which optional domains appear in the sidebar and the ⌘K palette. Hiding a domain only changes navigation visibility — background sync, reminders, metrics, and direct links stay active.
+            </p>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            {domains.map((domain) => (
+              <div
+                key={domain.id}
+                className="flex items-start justify-between gap-4 bg-port-card border border-port-border rounded-lg p-3.5"
+              >
+                <div className="min-w-0">
+                  <h3 className="text-sm font-semibold text-white">{domain.label}</h3>
+                  <p className="text-xs text-gray-400 mt-1">{domain.description}</p>
+                  <p className={`text-xs mt-1.5 ${domain.enabled ? 'text-port-success' : 'text-gray-500'}`}>
+                    {domain.enabled ? 'Shown in navigation' : 'Hidden from navigation'}
+                  </p>
+                </div>
+                <ToggleSwitch
+                  enabled={domain.enabled}
+                  onChange={() => handleDomainToggle(domain)}
+                  disabled={savingId !== null}
+                  ariaLabel={`${domain.enabled ? 'Hide' : 'Show'} ${domain.label} in navigation`}
+                  className="mt-1 shrink-0"
+                />
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
       <div>
         <h2 className="text-lg font-semibold text-white">Instance features</h2>
         <p className="text-sm text-gray-400 mt-1">

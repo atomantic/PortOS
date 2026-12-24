@@ -81,7 +81,7 @@ export default function CmdKSearch({ open: controlledOpen, setOpen: controlledSe
   const [pickingTheme, setPickingTheme] = useState(false);
   const themeBackRef = useRef(null);
   const [manifest, setManifest] = useState(null);
-  const { isFeatureEnabled } = useInstanceFeatures();
+  const { isFeatureEnabled, isDomainEnabled } = useInstanceFeatures();
   const cosTasksFeature = (manifest?.nav ?? BUNDLED_NAV).find(({ id }) => id === 'nav.cos.tasks')?.feature;
   const { data: cosStatus, updateData: updateCosStatus } = useSocketResource(
     ({ signal }) => getCosStatus({ signal, silent: true }),
@@ -278,8 +278,8 @@ export default function CmdKSearch({ open: controlledOpen, setOpen: controlledSe
   // so filtering it on the server would leave ⌘K offering hidden pages until a
   // reload. Applying the gate at render keeps it live with the Features toggle.
   const gatedNav = useMemo(
-    () => (manifest ? filterNavByFeatures(manifest.nav, isFeatureEnabled) : []),
-    [manifest, isFeatureEnabled],
+    () => (manifest ? filterNavByFeatures(manifest.nav, isFeatureEnabled, isDomainEnabled) : []),
+    [manifest, isFeatureEnabled, isDomainEnabled],
   );
 
   const shellCommands = useMemo(() => filterNavByFeatures([

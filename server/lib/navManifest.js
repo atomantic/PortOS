@@ -37,6 +37,15 @@ import { LOCAL_MODEL_ENGINES, TABS, WORKSPACES } from './ui/copyGlossary.js';
 // kinds of drift, because a stale key here would silently un-gate a section
 // with every other assertion still green.
 export const SECTION_FEATURE = new Map([
+  [WORKSPACES.health.label, 'health'],
+  [WORKSPACES.brainTraining.label, 'post'],
+]);
+
+// Optional top-level sidebar domains whose visibility can be tailored by
+// missions or Settings > Features without altering functional instance features.
+// Keys must be real section labels and values must be ids declared in
+// NAV_DOMAINS in server/lib/instanceFeatureRegistry.js.
+export const SECTION_DOMAIN = new Map([
   ['Brain', 'brain'],
   ['Calendar', 'calendar'],
   [WORKSPACES.chiefOfStaff.label, 'cos'],
@@ -46,7 +55,7 @@ export const SECTION_FEATURE = new Map([
   [WORKSPACES.health.label, 'health'],
   ['Models', 'models'],
   ['Identity', 'identity'],
-  [WORKSPACES.brainTraining.label, 'post'],
+  [WORKSPACES.brainTraining.label, 'brain-training'],
 ]);
 
 export const PROVIDERS_PAGE_PATH = '/ai/presets';
@@ -488,7 +497,13 @@ const RAW_NAV_COMMANDS = [
 // stays reachable when opened directly.
 export const NAV_COMMANDS = RAW_NAV_COMMANDS.map((cmd) => {
   const feature = cmd.feature || SECTION_FEATURE.get(cmd.section);
-  return feature ? { ...cmd, feature } : cmd;
+  const domain = SECTION_DOMAIN.get(cmd.section);
+  if (!feature && !domain) return cmd;
+  return {
+    ...cmd,
+    ...(feature ? { feature } : {}),
+    ...(domain ? { domain } : {}),
+  };
 });
 
 export const {

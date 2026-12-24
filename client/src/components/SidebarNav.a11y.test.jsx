@@ -9,6 +9,7 @@ import SidebarNav from './SidebarNav.jsx';
 
 const featureMock = vi.hoisted(() => ({
   isFeatureEnabled: vi.fn(() => true),
+  isDomainEnabled: vi.fn(() => true),
   features: undefined,
 }));
 
@@ -20,6 +21,7 @@ vi.mock('./voice/VoiceToggleButton', () => ({ default: () => null }));
 vi.mock('../hooks/useInstanceFeatures.js', () => ({
   useInstanceFeatures: () => ({
     isFeatureEnabled: featureMock.isFeatureEnabled,
+    isDomainEnabled: featureMock.isDomainEnabled,
     features: featureMock.features,
   }),
 }));
@@ -30,6 +32,7 @@ vi.mock('./useSidebarMusicVideos.js', () => ({ useSidebarMusicVideos: () => [] }
 
 beforeEach(() => {
   featureMock.isFeatureEnabled.mockImplementation(() => true);
+  featureMock.isDomainEnabled.mockImplementation(() => true);
   featureMock.features = undefined;
 });
 
@@ -485,12 +488,14 @@ describe('SidebarNav accessibility', () => {
       }
     });
 
-    it('shows Manage domains with hidden count and omits the More divider when all More domains are hidden', () => {
-      const enabled = new Set(['create', 'models']);
-      featureMock.isFeatureEnabled.mockImplementation((id) => !id || enabled.has(id));
+    it('shows Manage domains with hidden count and omits the More divider when nav domains are hidden while functional features stay on', () => {
+      const visibleDomains = new Set(['create', 'models']);
+      // Functional features (including post and health) stay enabled.
+      featureMock.isFeatureEnabled.mockImplementation(() => true);
+      featureMock.isDomainEnabled.mockImplementation((id) => !id || visibleDomains.has(id));
       featureMock.features = [
-        { id: 'create', enabled: true },
-        { id: 'models', enabled: true },
+        { id: 'post', enabled: true },
+        { id: 'health', enabled: true },
       ];
 
       renderNav('/');
@@ -500,12 +505,14 @@ describe('SidebarNav accessibility', () => {
       expect(manageLink).toHaveAttribute('href', '/settings/features');
       expect(manageLink).toHaveTextContent('8 hidden');
 
-      // Core + active mission sections remain visible; disabled domains and More divider are hidden.
+      // Core + active mission sections remain visible; hidden domains (including Health & Brain Training) and More divider are hidden.
       expect(within(nav).getByRole('link', { name: 'Dashboard' })).toBeInTheDocument();
       expect(within(nav).getByRole('link', { name: 'Create' })).toBeInTheDocument();
       expect(within(nav).getByRole('link', { name: 'Models' })).toBeInTheDocument();
       expect(within(nav).queryByRole('link', { name: 'Brain' })).not.toBeInTheDocument();
       expect(within(nav).queryByRole('link', { name: 'Dev Tools' })).not.toBeInTheDocument();
+      expect(within(nav).queryByRole('link', { name: 'Health' })).not.toBeInTheDocument();
+      expect(within(nav).queryByRole('link', { name: 'Brain Training' })).not.toBeInTheDocument();
       expect(within(nav).queryByText('More')).not.toBeInTheDocument();
     });
   });

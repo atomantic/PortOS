@@ -28,7 +28,7 @@ import {
   localRowHref,
 } from '../lib/navPresentation.js';
 import { WORKSPACES } from '../../../server/lib/ui/copyGlossary.js';
-import { getNavCommandForPath, getSectionNavGroups, getSectionNavTabForPath, NAV_SHELL_ROUTES, PREVIOUS_PATHS, SECTION_FEATURE } from '../lib/navShell.js';
+import { getNavCommandForPath, getSectionNavGroups, getSectionNavTabForPath, NAV_SHELL_ROUTES, PREVIOUS_PATHS, SECTION_DOMAIN, SECTION_FEATURE } from '../lib/navShell.js';
 import { useSidebarApps } from '../hooks/useSidebarApps.js';
 import { useSidebarMusicVideos } from './useSidebarMusicVideos.js';
 import { useSidebarSeries } from './useSidebarSeries.js';
@@ -78,6 +78,7 @@ const navRowForPath = (path) => {
     ...(landing ? { workspace: true, end: true, activePathPrefix: `/${segment}` } : {}),
     section: command.section,
     feature: command.feature,
+    domain: command.domain,
     ...(command.navGroup ? { navGroup: command.navGroup } : {}),
     // A dynamic row keeps its own record-list grandchildren, so it stays at
     // section level even when its manifest entry names a hub parent.
@@ -99,6 +100,7 @@ const pathWithinRow = (pathname, rowPath) => (
 const sectionNavItem = (section) => {
   const { defaultTo, icon } = SECTION_PRESENTATION[section];
   const feature = SECTION_FEATURE.get(section);
+  const domain = SECTION_DOMAIN.get(section);
   const children = presentedNavRows
     .filter((row) => row.section === section && !row.single && !row.parentPath)
     .concat(LOCAL_SECTION_ROWS[section] || [])
@@ -127,7 +129,7 @@ const sectionNavItem = (section) => {
   const groups = sectionGroups.length > 0 && ungrouped.length > 0
     ? [{ label: '', children: ungrouped }, ...sectionGroups]
     : sectionGroups;
-  return { label: section, feature, children, groups, defaultTo, icon };
+  return { label: section, feature, domain, children, groups, defaultTo, icon };
 };
 
 const mainRows = ['/', '/review', '/eidoverse'].map(navRowForPath);
@@ -338,15 +340,19 @@ export default function SidebarNav({ collapsed, setCollapsed, mobileOpen, closeM
     );
     dismissFlyout({ restoreFocus });
   });
-  const { features, isFeatureEnabled } = useInstanceFeatures();
+  const { features, isFeatureEnabled, isDomainEnabled } = useInstanceFeatures();
+  const isSectionVisible = useCallback((section) => (
+    isFeatureEnabled(SECTION_FEATURE.get(section))
+    && (typeof isDomainEnabled === 'function' ? isDomainEnabled(SECTION_DOMAIN.get(section)) : true)
+  ), [isFeatureEnabled, isDomainEnabled]);
   const hiddenDomainCount = useMemo(() => {
     if (features === null) return 0;
     let count = 0;
-    for (const featureId of SECTION_FEATURE.values()) {
-      if (!isFeatureEnabled(featureId)) count += 1;
+    for (const section of SECTION_DOMAIN.keys()) {
+      if (!isSectionVisible(section)) count += 1;
     }
     return count;
-  }, [features, isFeatureEnabled]);
+  }, [features, isSectionVisible]);
   const workingSet = useNavWorkingSet();
   const { pin, unpin, isPinned, pinnedPaths, recentPaths } = workingSet;
   const savedPaths = useMemo(
@@ -382,11 +388,11 @@ export default function SidebarNav({ collapsed, setCollapsed, mobileOpen, closeM
   // a row pinned before the user disabled its feature stops resolving too.
   const manifestEntryByPath = useMemo(() => {
     const map = new Map();
-    filterNavByFeatures([...commandByPath.values()], isFeatureEnabled).forEach((c) => {
+    filterNavByFeatures([...commandByPath.values()], isFeatureEnabled, isDomainEnabled).forEach((c) => {
       map.set(c.path, { path: c.path, label: c.label, section: c.section, icon: NAV_PRESENTATION[c.path]?.icon || Navigation });
     });
     return map;
-  }, [isFeatureEnabled]);
+  }, [isFeatureEnabled, isDomainEnabled]);
 
   // Build dynamic nav items with app children + record-list grandchildren
   // (Series, Universes, Music Video projects): each dynamic row lists its
@@ -429,10 +435,11 @@ export default function SidebarNav({ collapsed, setCollapsed, mobileOpen, closeM
     // whole section (POST) or just its tagged rows (DataDog, JIRA), and a
     // section left with no navigable child disappears with them. Sections that
     // lose nothing keep their identity so the memo below doesn't reallocate.
-    const hasVisibleBelowMore = SECTIONS_BELOW_MORE.some((section) => isFeatureEnabled(SECTION_FEATURE.get(section)));
+    const hasVisibleBelowMore = SECTIONS_BELOW_MORE.some((section) => isSectionVisible(section));
     const gatedItems = navItems.flatMap((item) => {
       if (item.moreLabel && !hasVisibleBelowMore) return [];
       if (!isFeatureEnabled(item.feature)) return [];
+      if (typeof isDomainEnabled === 'function' && !isDomainEnabled(item.domain)) return [];
       if (!Array.isArray(item.children)) return [item];
       const children = item.children.filter((child) => isFeatureEnabled(child.feature));
       if (children.length === item.children.length) return [item];
@@ -474,7 +481,7 @@ export default function SidebarNav({ collapsed, setCollapsed, mobileOpen, closeM
       }
       return item;
     });
-  }, [sidebarApps, pipelineSeries, universes, musicVideos, isFeatureEnabled]);
+  }, [sidebarApps, pipelineSeries, universes, musicVideos, isFeatureEnabled, isDomainEnabled, isSectionVisible]);
 
   // Flat path -> { path, label, icon } lookup over every leaf nav row, so the
   // Pinned/Recent sections render a stored path with its real label + icon.

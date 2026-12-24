@@ -6,6 +6,7 @@ import { parse } from '@babel/parser';
 import {
   NAV_COMMANDS,
   NAV_FEATURE_IDS,
+  SECTION_DOMAIN,
   SECTION_FEATURE,
   getNavCommandForPath,
   getNavPageForPath,
@@ -22,7 +23,7 @@ import {
   getNavAliasMap,
   resolveNavCommand,
 } from './navSearchMetadata.js';
-import { INSTANCE_FEATURE_IDS } from './instanceFeatureRegistry.js';
+import { INSTANCE_FEATURE_IDS, NAV_DOMAIN_IDS } from './instanceFeatureRegistry.js';
 import { PORTOS_APP_ID } from './appIdentity.js';
 import { LOCAL_MODEL_ENGINES, TABS, WORKSPACES } from './ui/copyGlossary.js';
 
@@ -192,8 +193,8 @@ describe('nav contract — generated section child navigation', () => {
 
   it('keeps moved Providers and Usage destinations in the Models child nav', () => {
     expect(getSectionNavTabs('Models').filter((tab) => ['providers', 'usage'].includes(tab.id))).toEqual([
-      { id: 'providers', label: 'Providers', to: '/ai/presets', feature: 'models', navGroup: 'Connect' },
-      { id: 'usage', label: 'Usage', to: '/devtools/usage', feature: 'models', navGroup: 'Operate' },
+      { id: 'providers', label: 'Providers', to: '/ai/presets', navGroup: 'Connect' },
+      { id: 'usage', label: 'Usage', to: '/devtools/usage', navGroup: 'Operate' },
     ]);
     expect(getSectionNavTabs('Settings').some((tab) => tab.id === 'providers')).toBe(false);
   });
@@ -275,7 +276,7 @@ describe('nav contract — generated section child navigation', () => {
 // they still hold on the old pill — has to keep landing on the same page.
 describe('nav contract — Models → Runtimes', () => {
   it('is a Models section tab at its canonical path', () => {
-    expect(getSectionNavTabs('Models')).toContainEqual({ id: 'llms-runtimes', label: 'Runtimes', to: '/models/llms-runtimes', feature: 'models', navGroup: 'Connect' });
+    expect(getSectionNavTabs('Models')).toContainEqual({ id: 'llms-runtimes', label: 'Runtimes', to: '/models/llms-runtimes', navGroup: 'Connect' });
   });
 
   it.each(['runtimes', 'llm runtimes', 'local runtimes', 'llama server'])(
@@ -340,9 +341,18 @@ describe('nav contract — instance-feature gating', () => {
       const inSection = NAV_COMMANDS.filter((c) => c.section === section);
       expect(inSection.length, `no commands in section "${section}"`).toBeGreaterThan(0);
       expect(INSTANCE_FEATURE_IDS, `unregistered feature "${featureId}"`).toContain(featureId);
-      expect(inSection.every((c) => INSTANCE_FEATURE_IDS.includes(c.feature))).toBe(true);
-      expect(inSection.some((c) => c.feature === featureId)).toBe(true);
+      expect(inSection.every((c) => c.feature === featureId)).toBe(true);
     }
+  });
+
+  it('every SECTION_DOMAIN key is a live section carrying a registered nav domain', () => {
+    for (const [section, domainId] of SECTION_DOMAIN) {
+      const inSection = NAV_COMMANDS.filter((c) => c.section === section);
+      expect(inSection.length, `no commands in section "${section}"`).toBeGreaterThan(0);
+      expect(NAV_DOMAIN_IDS, `unregistered nav domain "${domainId}"`).toContain(domainId);
+      expect(inSection.every((c) => c.domain === domainId)).toBe(true);
+    }
+    expect([...SECTION_DOMAIN.values()].sort()).toEqual([...NAV_DOMAIN_IDS].sort());
   });
 
   it('gates the DataDog, JIRA, and GSD feature pages', () => {
@@ -362,16 +372,17 @@ describe('nav contract — instance-feature gating', () => {
   // FaceTime Audio under the `comms` group. Nav gating stays
   // per-entry (unlike Health's whole-section SECTION_FEATURE gate) because
   // Comms holds ungated siblings — Inbox, Drafts, Contacts.
-  it('gates the iMessage, Signal, X and Stacker News pages on their own instance features and inherits comms for sibling Comms pages', () => {
+  it('gates the iMessage, Signal, X and Stacker News pages on their own instance features', () => {
     const byId = Object.fromEntries(NAV_COMMANDS.map((c) => [c.id, c.feature]));
     expect(byId['nav.messages.imessage']).toBe('imessage');
     expect(byId['nav.messages.imessage-settings']).toBe('imessage');
     expect(byId['nav.messages.signal']).toBe('signal');
     expect(byId['nav.x']).toBe('x');
     expect(byId['nav.stacker-news']).toBe('stacker-news');
-    // Sibling Comms pages inherit the section-level comms domain gate.
-    expect(byId['nav.messages.contacts']).toBe('comms');
-    expect(byId['nav.messages.inbox']).toBe('comms');
+    // Contacts spans both networks (and every other message source) so it stays
+    // ungated even though it lives in the same Comms section.
+    expect(byId['nav.messages.contacts']).toBeUndefined();
+    expect(byId['nav.messages.inbox']).toBeUndefined();
   });
 
   it('gates the complete Health section and MortalLoom settings', () => {
@@ -381,19 +392,20 @@ describe('nav contract — instance-feature gating', () => {
     expect(byId['nav.settings.mortalloom']).toBe('health');
   });
 
-  it('leaves core shell pages untagged while gating optional domain sections', () => {
+  it('leaves ungated pages untagged by feature and keeps core shell pages free of domain gates', () => {
     const gated = NAV_COMMANDS.filter((c) => c.feature).map((c) => c.id);
+    const domainGated = NAV_COMMANDS.filter((c) => c.domain).map((c) => c.id);
     expect(gated).toContain('nav.devtools.jira');
     expect(gated).not.toContain('nav.dashboard');
-    expect(gated).not.toContain('nav.review-hub');
-    expect(gated).not.toContain('nav.apps');
-    expect(gated).not.toContain('nav.goals');
-    expect(gated).not.toContain('nav.settings.general');
-    expect(gated).not.toContain('nav.settings.features');
+    expect(gated).not.toContain('nav.devtools.image-clean');
+    for (const coreId of ['nav.dashboard', 'nav.review-hub', 'nav.apps', 'nav.goals', 'nav.settings.general', 'nav.settings.features']) {
+      expect(gated).not.toContain(coreId);
+      expect(domainGated).not.toContain(coreId);
+    }
     expect(NAV_COMMANDS.find((c) => c.id === 'nav.devtools.image-clean')).toMatchObject({
       path: '/devtools/image-clean',
       section: 'Dev Tools',
-      feature: 'devtools',
+      domain: 'devtools',
       navGroup: 'Utilities',
     });
   });

@@ -77,7 +77,11 @@ export const shellBootstrapResponse = open({
 // --- Settings (`routes/settings.js`) ----------------------------------------
 
 export const settingsResponse = open({ theme: z.unknown().optional(), timezone: z.unknown().optional() });
-export const instanceFeaturesResponse = open({ features: z.array(z.unknown()), groups: z.array(z.unknown()) });
+export const instanceFeaturesResponse = open({
+  features: z.array(z.unknown()),
+  groups: z.array(z.unknown()),
+  domains: z.array(z.unknown()).optional(),
+});
 
 // --- Notifications (`routes/notifications.js`) -------------------------------
 

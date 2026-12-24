@@ -6,11 +6,9 @@ import {
   FIRST_RUN_MISSIONS,
   FIRST_RUN_PATH,
   FIRST_RUN_QUERY_PARAM,
-  OPTIONAL_DOMAIN_FEATURE_IDS,
-  featuresToDisable,
-  featuresToEnable,
+  OPTIONAL_NAV_DOMAIN_IDS,
   getActiveMissionId,
-  missionFeatureUpdates,
+  missionDomainMap,
   parseFirstRunQueryParam,
   shouldShowFirstRunCard,
 } from './firstRunMissions.js';
@@ -25,35 +23,36 @@ describe('firstRunMissions data', () => {
     ]);
   });
 
-  it('only names known Settings → Features ids, never auto-detected integrations', () => {
-    const enabledIds = [...new Set(FIRST_RUN_MISSIONS.flatMap((m) => m.features))];
-    const disabledIds = [...new Set(FIRST_RUN_MISSIONS.flatMap((m) => m.disabledFeatures))];
-    const allIds = [...new Set([...enabledIds, ...disabledIds])];
+  it('partitions only navigation domain ids, never functional instance features', () => {
+    const visibleIds = [...new Set(FIRST_RUN_MISSIONS.flatMap((m) => m.domains))];
+    const hiddenIds = [...new Set(FIRST_RUN_MISSIONS.flatMap((m) => m.hiddenDomains))];
+    const allIds = [...new Set([...visibleIds, ...hiddenIds])];
 
     expect(allIds.sort()).toEqual([
       'brain',
+      'brain-training',
       'calendar',
       'comms',
       'cos',
       'create',
       'devtools',
-      'gsd',
       'health',
       'identity',
       'models',
-      'post',
     ]);
+    expect(allIds).not.toContain('post');
+    expect(allIds).not.toContain('gsd');
     expect(allIds).not.toContain('datadog');
     expect(allIds).not.toContain('jira');
     expect(allIds).not.toContain('eidoverse');
     expect(allIds).not.toContain('facetime');
 
-    // Every mission explicitly partitions all optional domain features into enabled or disabled.
+    // Every mission explicitly partitions all optional nav domains into visible or hidden.
     for (const mission of FIRST_RUN_MISSIONS) {
-      const enabledSet = new Set(mission.features);
-      const disabledSet = new Set(mission.disabledFeatures);
-      for (const domainId of OPTIONAL_DOMAIN_FEATURE_IDS) {
-        expect(enabledSet.has(domainId) !== disabledSet.has(domainId)).toBe(true);
+      const visibleSet = new Set(mission.domains);
+      const hiddenSet = new Set(mission.hiddenDomains);
+      for (const domainId of OPTIONAL_NAV_DOMAIN_IDS) {
+        expect(visibleSet.has(domainId) !== hiddenSet.has(domainId)).toBe(true);
       }
     }
   });
@@ -79,60 +78,34 @@ describe('parseFirstRunQueryParam', () => {
   });
 });
 
-describe('featuresToEnable / featuresToDisable / missionFeatureUpdates', () => {
-  const knowledge = FIRST_RUN_MISSIONS.find((m) => m.id === 'personal-knowledge');
+describe('missionDomainMap / getActiveMissionId', () => {
   const creative = FIRST_RUN_MISSIONS.find((m) => m.id === 'creative-studio');
 
-  it('writes only matching features that are not already on', () => {
-    expect(featuresToEnable(knowledge, [
-      { id: 'brain', enabled: true },
-      { id: 'calendar', enabled: true },
-      { id: 'health', enabled: false },
-      { id: 'identity', enabled: true },
-    ])).toEqual(['health']);
-    expect(featuresToEnable(knowledge, [
-      { id: 'brain', enabled: true },
-      { id: 'calendar', enabled: true },
-      { id: 'health', enabled: true },
-      { id: 'identity', enabled: true },
-    ])).toEqual([]);
-    expect(featuresToEnable(knowledge, [])).toEqual(['brain', 'calendar', 'health', 'identity']);
-    expect(featuresToEnable(creative, [
-      { id: 'create', enabled: true },
-      { id: 'models', enabled: true },
-    ])).toEqual([]);
+  it('builds a complete boolean map across all optional nav domains for atomic updates', () => {
+    expect(missionDomainMap(creative)).toEqual({
+      brain: false,
+      calendar: false,
+      cos: false,
+      comms: false,
+      create: true,
+      devtools: false,
+      health: false,
+      models: true,
+      identity: false,
+      'brain-training': false,
+    });
   });
 
-  it('disables only listed disabledFeatures that are not already off', () => {
-    const mostlyOff = OPTIONAL_DOMAIN_FEATURE_IDS.map((id) => ({
+  it('identifies the active mission when current navDomains match its scope', () => {
+    const creativeState = OPTIONAL_NAV_DOMAIN_IDS.map((id) => ({
       id,
-      enabled: id === 'brain' || id === 'devtools' || id === 'create',
-    }));
-    expect(featuresToDisable(creative, mostlyOff)).toEqual(['brain', 'devtools']);
-    expect(featuresToDisable(creative, [])).toEqual(creative.disabledFeatures);
-  });
-
-  it('combines enable and disable updates for a mission', () => {
-    const state = OPTIONAL_DOMAIN_FEATURE_IDS.map((id) => ({
-      id,
-      enabled: id === 'models' || id === 'brain',
-    }));
-    expect(missionFeatureUpdates(creative, state)).toEqual([
-      { id: 'create', enabled: true },
-      { id: 'brain', enabled: false },
-    ]);
-  });
-
-  it('identifies the active mission when current features match its domain scope', () => {
-    const creativeState = OPTIONAL_DOMAIN_FEATURE_IDS.map((id) => ({
-      id,
-      enabled: creative.features.includes(id),
+      enabled: creative.domains.includes(id),
     }));
     expect(getActiveMissionId(creativeState)).toBe('creative-studio');
 
-    // All domains enabled matches no scoped mission.
-    const allEnabled = OPTIONAL_DOMAIN_FEATURE_IDS.map((id) => ({ id, enabled: true }));
-    expect(getActiveMissionId(allEnabled)).toBe(null);
+    // All domains visible matches no scoped mission.
+    const allVisible = OPTIONAL_NAV_DOMAIN_IDS.map((id) => ({ id, enabled: true }));
+    expect(getActiveMissionId(allVisible)).toBe(null);
     expect(getActiveMissionId(null)).toBe(null);
   });
 });

@@ -780,4 +780,55 @@ describe('Settings routes — instance feature participation', () => {
     expect(unknown.body.code).toBe('VALIDATION_ERROR');
     expect(malformed.body.code).toBe('VALIDATION_ERROR');
   });
+
+  it('updates navDomains and hideFirstRunCard atomically via PUT /api/settings/features/domains without mutating instanceFeatures', async () => {
+    store.instanceFeatures = { post: { enabled: true }, health: { enabled: true } };
+
+    const res = await request(buildApp())
+      .put('/api/settings/features/domains')
+      .send({
+        domains: {
+          create: true,
+          models: true,
+          health: false,
+          'brain-training': false,
+          devtools: false,
+        },
+        hideFirstRunCard: true,
+      });
+
+    expect(res.status).toBe(200);
+    expect(store.hideFirstRunCard).toBe(true);
+    expect(store.navDomains).toMatchObject({
+      create: { enabled: true },
+      models: { enabled: true },
+      health: { enabled: false },
+      'brain-training': { enabled: false },
+      devtools: { enabled: false },
+    });
+    expect(store.instanceFeatures).toEqual({ post: { enabled: true }, health: { enabled: true } });
+    expect(res.body.domains).toContainEqual(expect.objectContaining({ id: 'health', enabled: false }));
+    expect(res.body.domains).toContainEqual(expect.objectContaining({ id: 'brain-training', enabled: false }));
+    expect(res.body.features).toContainEqual(expect.objectContaining({ id: 'post', enabled: true }));
+    expect(res.body.features).toContainEqual(expect.objectContaining({ id: 'health', enabled: true }));
+  });
+
+  it('rejects malformed or unknown domain updates on PUT /api/settings/features/domains', async () => {
+    const empty = await request(buildApp())
+      .put('/api/settings/features/domains')
+      .send({ domains: {} });
+    const unknown = await request(buildApp())
+      .put('/api/settings/features/domains')
+      .send({ domains: { 'not-a-domain': false } });
+    const malformed = await request(buildApp())
+      .put('/api/settings/features/domains')
+      .send({ domains: { create: 'false' } });
+
+    expect(empty.status).toBe(400);
+    expect(unknown.status).toBe(400);
+    expect(malformed.status).toBe(400);
+    expect(empty.body.code).toBe('VALIDATION_ERROR');
+    expect(unknown.body.code).toBe('VALIDATION_ERROR');
+    expect(malformed.body.code).toBe('VALIDATION_ERROR');
+  });
 });

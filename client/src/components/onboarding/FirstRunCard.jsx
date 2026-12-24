@@ -19,13 +19,13 @@ import {
   FIRST_RUN_QUERY_PARAM,
   FIRST_RUN_SESSION_KEY,
   getActiveMissionId,
-  missionFeatureUpdates,
+  missionDomainMap,
   parseFirstRunQueryParam,
   setFirstRunCardVisible,
   shouldShowFirstRunCard,
 } from '../../lib/firstRunMissions.js';
 import { safeReadSession, safeWriteSession } from '../../lib/safeStorage.js';
-import { getSettings, updateInstanceFeature, updateSettings } from '../../services/apiSystem.js';
+import { getSettings, updateNavDomains, updateSettings } from '../../services/apiSystem.js';
 
 const MISSION_ICONS = { Brain, Clapperboard, ListChecks, Monitor };
 const CAPABILITY_EVENTS = ['capabilities:changed'];
@@ -120,7 +120,7 @@ export function MissionCard() {
   const { pathname } = useLocation();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
-  const { features } = useInstanceFeatures();
+  const { domains, reload } = useInstanceFeatures();
   const [settingsLoaded, setSettingsLoaded] = useState(false);
   const [hideSetting, setHideSetting] = useState(false);
   const [sessionDismissed, setSessionDismissed] = useState(
@@ -177,27 +177,19 @@ export function MissionCard() {
   const pickMission = (mission) => {
     if (busy || !mission) return;
     setBusy(true);
-    const updates = missionFeatureUpdates(mission, features);
-    updates.reduce(
-      (chain, { id, enabled }) => chain.then((prev) => (
-        updateInstanceFeature(id, enabled, { silent: true })
-          .then((result) => result || prev)
-      )),
-      Promise.resolve(null),
-    )
+    updateNavDomains(missionDomainMap(mission), { hideFirstRunCard: true, silent: true })
       .then((result) => {
-        if (result?.features) publishInstanceFeatures(result.features, { groups: result.groups });
+        if (result?.features) {
+          publishInstanceFeatures(result.features, { groups: result.groups, domains: result.domains });
+        }
+        setHideSetting(true);
+        hideForSession();
+        navigate(mission.to);
       })
       .catch((err) => {
         toast.error(err.message || 'Could not update those domains');
-      })
-      .then(persistChoice)
-      .catch((err) => {
-        toast.error(err.message || 'Could not save that preference');
-      })
-      .finally(() => {
-        hideForSession();
-        navigate(mission.to);
+        setBusy(false);
+        reload().catch(() => null);
       });
   };
 
@@ -227,7 +219,7 @@ export function MissionCard() {
 
   if (!visible) return null;
 
-  const activeMissionId = getActiveMissionId(features);
+  const activeMissionId = getActiveMissionId(domains);
 
   return (
     <section

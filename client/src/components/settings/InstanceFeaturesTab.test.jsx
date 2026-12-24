@@ -6,6 +6,7 @@ const mock = vi.hoisted(() => ({
   getInstanceFeatures: vi.fn(),
   updateInstanceFeature: vi.fn(),
   updateInstanceFeatureGroup: vi.fn(),
+  updateNavDomains: vi.fn(),
   installEidoverseFeature: vi.fn(),
   updateEidoverseWorldsSource: vi.fn(),
   getStitchReporting: vi.fn(),
@@ -14,6 +15,7 @@ const mock = vi.hoisted(() => ({
 vi.mock('../../services/apiSystem.js', async (importOriginal) => ({
   ...(await importOriginal()),
   updateInstanceFeatureGroup: mock.updateInstanceFeatureGroup,
+  updateNavDomains: mock.updateNavDomains,
   installEidoverseFeature: mock.installEidoverseFeature,
   updateEidoverseWorldsSource: mock.updateEidoverseWorldsSource,
   getStitchReporting: mock.getStitchReporting,
@@ -22,6 +24,7 @@ vi.mock('../../services/apiAppShell.js', async (importOriginal) => ({
   ...(await importOriginal()),
   getInstanceFeatures: mock.getInstanceFeatures,
   updateInstanceFeature: mock.updateInstanceFeature,
+  updateNavDomains: mock.updateNavDomains,
 }));
 
 import { INSTANCE_FEATURES_CHANGED } from '../../constants/events.js';
@@ -103,6 +106,10 @@ describe('InstanceFeaturesTab', () => {
     __resetInstanceFeatureCache();
     mock.getInstanceFeatures.mockResolvedValue({ features: [POST_FEATURE] });
     mock.updateInstanceFeature.mockResolvedValue({ features: [{ ...POST_FEATURE, enabled: false, source: 'explicit' }] });
+    mock.updateNavDomains.mockResolvedValue({
+      features: [POST_FEATURE],
+      domains: [{ id: 'brain-training', label: 'Brain Training', description: 'Brain Training navigation.', enabled: false }],
+    });
     mock.installEidoverseFeature.mockResolvedValue({
       features: [{
         ...EIDOVERSE_FEATURE,
@@ -553,6 +560,29 @@ describe('InstanceFeaturesTab', () => {
       expect(screen.getByRole('switch', { name: 'Enable FaceTime Audio on this instance' })).toBeInTheDocument();
       // No group toggle or group heading rendered — there's no group record to render one from.
       expect(screen.queryByRole('switch', { name: /the Comms feature group/ })).not.toBeInTheDocument();
+    });
+  });
+
+  describe('sidebar domains', () => {
+    it('renders Sidebar domains separately from Instance features and toggles them via updateNavDomains', async () => {
+      mock.getInstanceFeatures.mockResolvedValue({
+        features: [POST_FEATURE],
+        domains: [
+          { id: 'brain-training', label: 'Brain Training', description: 'Brain Training navigation.', enabled: true },
+        ],
+      });
+      render(<InstanceFeaturesTab />);
+
+      const domainToggle = await screen.findByRole('switch', { name: 'Hide Brain Training in navigation' });
+      expect(screen.getByRole('heading', { name: 'Sidebar domains' })).toBeInTheDocument();
+      expect(screen.getByRole('switch', { name: 'Disable POST on this instance' })).toBeInTheDocument();
+
+      fireEvent.click(domainToggle);
+      await waitFor(() => {
+        expect(mock.updateNavDomains).toHaveBeenCalledWith({ 'brain-training': false }, { silent: true });
+      });
+      expect(mock.updateInstanceFeature).not.toHaveBeenCalled();
+      expect(await screen.findByRole('switch', { name: 'Show Brain Training in navigation' })).toBeInTheDocument();
     });
   });
 });

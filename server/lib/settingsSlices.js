@@ -30,7 +30,7 @@ import { backupConfigSchema } from './backupValidation.js';
 import { sharingSettingsPatchSchema } from './sharingValidation.js';
 import {
   locationSettingsSchema, hideFirstRunCardSchema, networkSetupPreferenceSchema, settingsEmbeddingsSchema, memoryClassifierSettingsSchema, defaultModelSettingsSchema,
-  apiAccessSettingsSchema, instanceFeatureSettingsSchema, instanceFeatureGroupSettingsSchema,
+  apiAccessSettingsSchema, instanceFeatureSettingsSchema, instanceFeatureGroupSettingsSchema, navDomainSettingsSchema,
 } from './instanceSettingsValidation.js';
 import { featurePrioritySettingsSchema } from './featurePriorityValidation.js';
 import { layeredIntelligenceSettingsSchema } from './appValidation.js';
@@ -79,6 +79,7 @@ export const SETTINGS_SLICE_VALIDATORS = [
   ['codeAnimationExecutionArmed', codeAnimationExecutionArmedSchema.nullable()],
   ['instanceFeatures', instanceFeatureSettingsSchema],
   ['instanceFeatureGroups', instanceFeatureGroupSettingsSchema],
+  ['navDomains', navDomainSettingsSchema],
   ['featurePriorities', featurePrioritySettingsSchema],
   ['agentContext', agentContextSettingsSchema],
   ['tasteMemory', tasteMemorySettingsSchema],

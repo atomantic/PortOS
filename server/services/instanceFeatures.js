@@ -5,9 +5,11 @@ import {
   INSTANCE_FEATURES,
   INSTANCE_FEATURE_IDS,
   INSTANCE_FEATURE_GROUPS,
+  NAV_DOMAINS,
   resolveInstanceFeature,
   resolveInstanceFeatureGroups,
   resolveInstanceFeatures as resolveRegistryInstanceFeatures,
+  resolveNavDomains,
   storedInstanceFeatureGroupEnabled,
   storedInstanceFeatureOverride,
 } from '../lib/instanceFeatureRegistry.js';
@@ -78,9 +80,10 @@ const DETECTORS = {
 
 const FEATURE_BY_ID = new Map(INSTANCE_FEATURES.map((feature) => [feature.id, feature]));
 const GROUP_BY_ID = new Map(INSTANCE_FEATURE_GROUPS.map((group) => [group.id, group]));
+const DOMAIN_BY_ID = new Map(NAV_DOMAINS.map((domain) => [domain.id, domain]));
 const DETECTOR_IDS = new Set(Object.keys(DETECTORS));
 
-export { resolveInstanceFeatureGroups };
+export { resolveInstanceFeatureGroups, resolveNavDomains };
 
 // One feature's detector: `true`/`false` when it answered, `null` when the
 // feature has no detector or the probe threw — so the caller falls back to
@@ -155,7 +158,10 @@ export async function getInstanceFeatures({ includeSetup = true } = {}) {
   const groups = corrupt
     ? INSTANCE_FEATURE_GROUPS.map((group) => ({ ...group, enabled: false }))
     : resolveInstanceFeatureGroups(settings);
-  return { features, groups };
+  const domains = corrupt
+    ? NAV_DOMAINS.map((domain) => ({ ...domain, enabled: false }))
+    : resolveNavDomains(settings);
+  return { features, groups, domains };
 }
 
 export async function updateEidoverseWorldsRepo(worldsRepoUrl, worldsBranch) {
@@ -266,6 +272,7 @@ export async function updateInstanceFeature(featureId, enabled) {
   return {
     features: await attachSetupStatus(resolveInstanceFeatures(settings, { detected }), settings),
     groups: resolveInstanceFeatureGroups(settings),
+    domains: resolveNavDomains(settings),
   };
 }
 
@@ -291,5 +298,59 @@ export async function updateInstanceFeatureGroup(groupId, enabled) {
   return {
     features: await attachSetupStatus(resolveInstanceFeatures(settings, { detected }), settings),
     groups: resolveInstanceFeatureGroups(settings),
+    domains: resolveNavDomains(settings),
+  };
+}
+
+// Atomically updates one or more sidebar navigation domain visibility flags
+// (and optionally `hideFirstRunCard`) in a single `updateSettingsWith` write.
+// Deliberately leaves `settings.instanceFeatures` untouched so choosing a
+// mission or hiding a sidebar domain never disables functional features such
+// as POST reminders/metrics or Health sync.
+export async function updateNavDomains(domainUpdates, { hideFirstRunCard } = {}) {
+  const entries = Object.entries(domainUpdates || {}).filter(([, value]) => value !== undefined);
+  if (entries.length === 0) {
+    throw new ServerError('At least one navigation domain update is required', { status: 400, code: 'VALIDATION_ERROR' });
+  }
+  for (const [domainId, enabled] of entries) {
+    if (!DOMAIN_BY_ID.has(domainId)) {
+      throw new ServerError(`Unknown navigation domain: ${domainId}`, { status: 404, code: 'NOT_FOUND' });
+    }
+    if (typeof enabled !== 'boolean') {
+      throw new ServerError(`Navigation domain "${domainId}" enabled value must be a boolean`, { status: 400, code: 'VALIDATION_ERROR' });
+    }
+  }
+
+  const settings = await updateSettingsWith((current) => {
+    const existing = isPlainObject(current.navDomains) ? current.navDomains : {};
+    const nextNavDomains = { ...existing };
+    for (const [domainId, enabled] of entries) {
+      const currentDomain = isPlainObject(existing[domainId]) ? existing[domainId] : {};
+      nextNavDomains[domainId] = { ...currentDomain, enabled };
+    }
+    return {
+      ...current,
+      navDomains: nextNavDomains,
+      ...(typeof hideFirstRunCard === 'boolean' ? { hideFirstRunCard } : {}),
+    };
+  }, { actor: 'user', skipUserAction: true });
+
+  const happenedAt = new Date().toISOString();
+  await recordUserAction({
+    type: 'nav-domains.update',
+    actor: 'user',
+    target: entries.map(([id]) => id).join(','),
+    summary: `Updated navigation domain visibility (${entries.length})`,
+    payload: { domains: Object.fromEntries(entries), ...(typeof hideFirstRunCard === 'boolean' ? { hideFirstRunCard } : {}) },
+    source: { service: 'instanceFeatures', fn: 'updateNavDomains' },
+    happenedAt,
+    dedupeKey: `nav-domains.update:${entries.map(([id, enabled]) => `${id}=${enabled}`).join(',')}:${happenedAt}`,
+  }).catch((error) => console.error(`❌ Failed to record nav-domains.update: ${error.message}`));
+
+  const detected = await detectFeatureConfiguration();
+  return {
+    features: await attachSetupStatus(resolveInstanceFeatures(settings, { detected }), settings),
+    groups: resolveInstanceFeatureGroups(settings),
+    domains: resolveNavDomains(settings),
   };
 }
