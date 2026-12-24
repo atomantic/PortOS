@@ -66,9 +66,12 @@ describe('FableLoom story-first readiness', () => {
     expect(fableLoomEpisodeOrderReadiness(loom, loom.episodes[1])).toMatchObject({
       ready: false,
       reason: 'Finish storyboard images for Episode 1 before generating Episode 2.',
-      blockedBy: { missingScenes: 1 },
     });
     expect(fableLoomMediaReadiness(loom, loom.episodes[1]).ready).toBe(false);
+
+    // An earlier episode that is not expanded yet blocks too, as image generation does.
+    loom.episodes[0] = { id: 'ep-1', number: 1, nodes: [] };
+    expect(fableLoomEpisodeOrderReadiness(loom, loom.episodes[1]).ready).toBe(false);
   });
 
   it('orders manual and AI work into one twelve-stage production sequence', () => {

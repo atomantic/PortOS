@@ -4,7 +4,7 @@
  * Ordered FableLoom readiness plus the twelve-stage producer workflow spanning foundation, challenges,
  * outlines, editorial, continuity, media, and final hosting.
  *
- * Media controls use this small mirror of the server's ordered beat-arc gate
+ * Media controls apply the server's ordered beat-arc and episode-order rules
  * so a human sees the same sequence everywhere: outline every episode,
  * validate the arc, author configured handoffs, then render storyboard stills.
  * The server remains authoritative for expansion and batch preflight.
@@ -13,71 +13,22 @@
 import { isNonBlankStr } from './textUtils';
 import { asArray } from '../../../server/lib/arrayUtils.js';
 import { sceneClipSlots } from '../../../server/lib/fableLoom/fableLoomClips.js';
-import { isStoryOutlineTeleplaySyncIssue } from '../../../server/lib/fableLoom/fableLoomOutline.js';
+import { computeGraphLayers } from '../../../server/lib/fableLoom/fableLoomGraph.js';
+import {
+  fableLoomPlotPointKind, isStoryOutlineTeleplaySyncIssue, listMissingFableLoomHandoffs,
+} from '../../../server/lib/fableLoom/fableLoomOutline.js';
+import { inspectEpisodeProductionOrder } from '../../../server/lib/fableLoom/fableLoomProduction.js';
 
 const reachableNodes = (episode) => {
-  const nodes = asArray(episode?.nodes);
-  const byId = new Map(nodes.map((node) => [node.id, node]));
-  if (!byId.has(episode?.startNodeId)) return [];
-  const ordered = [];
-  const seen = new Set();
-  const queue = [episode.startNodeId];
-  for (let index = 0; index < queue.length; index += 1) {
-    const nodeId = queue[index];
-    if (seen.has(nodeId)) continue;
-    const node = byId.get(nodeId);
-    if (!node) continue;
-    seen.add(nodeId);
-    ordered.push(node);
-    asArray(node.transitions).forEach((transition) => {
-      if (byId.has(transition?.targetNodeId) && !seen.has(transition.targetNodeId)) {
-        queue.push(transition.targetNodeId);
-      }
-    });
-  }
-  return ordered;
+  const byId = new Map(asArray(episode?.nodes).map((node) => [node.id, node]));
+  return computeGraphLayers(episode).layers.flat().map((id) => byId.get(id));
 };
-
-const playableChallenge = (item) => item?.kind === 'challenge'
-  || (item?.kind == null && /^challenge\s*(?:[-—:]|$)/i.test(item?.title?.trim() || ''));
 
 const nodeHasMotionDelivery = (node) => sceneClipSlots(node).every((slot) => slot.videoHistoryId);
 
-const deliveryHandoffsReady = (loom) => {
-  const episodes = asArray(loom?.episodes);
-  const plan = loom?.seriesPlan || {};
-  const options = plan.deliveryOptions || {};
-  if (options.overnightVoicemails === true) {
-    const messages = new Map(asArray(plan.interEpisodeVoicemails).map((item) => (
-      [`${item?.fromEpisodeId}::${item?.toEpisodeId}`, item]
-    )));
-    const missing = episodes.slice(0, -1).some((episode, index) => (
-      !isNonBlankStr(messages.get(`${episode.id}::${episodes[index + 1]?.id}`)?.transcript)
-    ));
-    if (missing) return false;
-  }
-  return options.nextSeasonTeaser !== true || isNonBlankStr(plan.nextSeasonTeaser?.transcript);
-};
-
 export function fableLoomEpisodeOrderReadiness(loom, episode) {
-  const episodes = asArray(loom?.episodes);
-  const currentIndex = episodes.findIndex((candidate) => candidate?.id === episode?.id);
-  if (currentIndex < 0) {
-    return { ready: false, reason: 'The selected episode is not present in the ordered loom.' };
-  }
-  for (const [index, priorEpisode] of episodes.slice(0, currentIndex).entries()) {
-    const missing = reachableNodes(priorEpisode).filter((node) => !isNonBlankStr(node.image));
-    if (missing.length) {
-      const priorNumber = priorEpisode.number || index + 1;
-      const currentNumber = episode.number || currentIndex + 1;
-      return {
-        ready: false,
-        reason: `Finish storyboard images for Episode ${priorNumber} before generating Episode ${currentNumber}.`,
-        blockedBy: { episodeId: priorEpisode.id, episodeNumber: priorNumber, missingScenes: missing.length },
-      };
-    }
-  }
-  return { ready: true, reason: '' };
+  const { ready, reason } = inspectEpisodeProductionOrder(loom, episode);
+  return { ready, reason: ready ? '' : reason };
 }
 
 export function fableLoomStoryReadiness(loom) {
@@ -100,28 +51,15 @@ export function fableLoomStoryReadiness(loom) {
     };
   }
 
-  const deliveryOptions = loom?.seriesPlan?.deliveryOptions || {};
-  if (deliveryOptions.overnightVoicemails === true) {
-    const voicemails = new Map(asArray(loom?.seriesPlan?.interEpisodeVoicemails)
-      .filter((item) => item?.fromEpisodeId && item?.toEpisodeId)
-      .map((item) => [`${item.fromEpisodeId}::${item.toEpisodeId}`, item]));
-    for (let index = 0; index < episodes.length - 1; index += 1) {
-      const from = episodes[index];
-      const to = episodes[index + 1];
-      const voicemail = voicemails.get(`${from.id}::${to.id}`);
-      if (!isNonBlankStr(voicemail?.transcript)) {
-        return {
-          ready: false,
-          reason: `Author the overnight voicemail from Episode ${from.number || index + 1} to Episode ${to.number || index + 2} before generating media.`,
-        };
-      }
-    }
+  const [handoff] = listMissingFableLoomHandoffs(loom);
+  if (handoff?.kind === 'voicemail') {
+    const { fromEpisode, toEpisode, index } = handoff;
+    return {
+      ready: false,
+      reason: `Author the overnight voicemail from Episode ${fromEpisode.number || index + 1} to Episode ${toEpisode.number || index + 2} before generating media.`,
+    };
   }
-
-  if (deliveryOptions.nextSeasonTeaser === true
-    && !isNonBlankStr(loom?.seriesPlan?.nextSeasonTeaser?.transcript)) {
-    return { ready: false, reason: 'Author the finale next-season teaser before generating media.' };
-  }
+  if (handoff) return { ready: false, reason: 'Author the finale next-season teaser before generating media.' };
 
   return { ready: true, reason: '' };
 }
@@ -147,7 +85,7 @@ export function fableLoomProductionWorkflow(loom, episode, {
 } = {}) {
   const episodes = asArray(loom?.episodes);
   const plotPoints = asArray(loom?.seriesPlan?.plotPoints);
-  const challenges = plotPoints.filter(playableChallenge);
+  const challenges = plotPoints.filter((item) => fableLoomPlotPointKind(item) === 'challenge');
   const reachable = episodes.flatMap(reachableNodes);
   const outlinesReady = episodes.length > 0
     && episodes.every((item) => item?.storyOutline?.validation?.status === 'valid');
@@ -165,7 +103,7 @@ export function fableLoomProductionWorkflow(loom, episode, {
   const imagesReady = reachable.length > 0 && reachable.every((node) => isNonBlankStr(node?.image));
   const motionReady = reachable.length > 0 && reachable.every(nodeHasMotionDelivery)
     && structural?.productionReadiness?.ready !== false;
-  const handoffsReady = deliveryHandoffsReady(loom);
+  const handoffsReady = listMissingFableLoomHandoffs(loom).length === 0;
   const continuityResults = episodes.map((item) => (
     continuityByEpisode?.[item.id] || (item.id === episode?.id ? continuityReview : null)
   ));
