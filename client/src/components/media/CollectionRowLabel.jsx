@@ -27,7 +27,7 @@ export default function CollectionRowLabel({ name }) {
           {badge}
         </span>
       )}
-      <span className="break-words text-left">{title}</span>
+      <span className="max-w-full break-words text-left">{title}</span>
     </span>
   );
 }
