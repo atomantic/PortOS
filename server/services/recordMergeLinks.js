@@ -103,7 +103,64 @@ function moveInProject(kind) {
   });
 }
 
-const LINKS = { universe: UNIVERSE_LINKS };
+const SERIES_LINKS = [
+  {
+    label: 'Writers Room work',
+    find: async (id) => (await (await import('./writersRoom/local.js')).listWorks())
+      .filter((work) => work.pipelineSeriesId === id).map((work) => ({ id: work.id, name: work.title, issueId: work.pipelineIssueId })),
+    move: async ({ id, issueId }, seriesId) => (await import('./writersRoom/local.js')).linkToPipeline(id, { seriesId, issueId }),
+  },
+  {
+    label: 'FableLoom story',
+    plural: 'FableLoom stories',
+    find: async (id) => (await import('./fableLoom/records.js')).listLoomSummaries({ seriesId: id }),
+    move: async ({ id }, seriesId) => (await import('./fableLoom/records.js')).updateLoom(id, { seriesId }),
+  },
+  {
+    label: 'creative commission',
+    find: async (id) => (await (await import('./creativeCommissions/store.js')).listCommissions())
+      .filter((commission) => commission.brief.constraints.seriesId === id),
+    move: async ({ id }, seriesId) => (await import('./creativeCommissions/store.js'))
+      .updateCommission(id, { brief: { constraints: { seriesId } } }),
+  },
+  {
+    label: 'Story Builder session',
+    find: async (id) => (await (await import('./storyBuilder/crud.js')).listStorySessions())
+      .filter((session) => session.seriesId === id).map((session) => ({ id: session.id, name: session.title })),
+    move: async ({ id }, seriesId) => (await import('./storyBuilder/crud.js')).updateStorySession(id, { seriesId }),
+  },
+  {
+    label: 'Creative Director project',
+    find: async (id) => (await (await import('./creativeDirector/local.js')).listProjects())
+      .filter((project) => namesInProject(project, 'series', id)),
+    move: moveInProject('series'),
+  },
+  {
+    label: 'Autopilot schedule',
+    find: async (id) => ((await (await import('./settings.js')).getSettings()).seriesAutopilot?.schedules || [])
+      .filter((schedule) => schedule.seriesId === id).map(() => ({ id, name: 'Autopilot schedule' })),
+    // A series has one schedule, so the kept one's own stays.
+    move: async ({ fromId }, seriesId) => (await import('./settings.js')).updateSettingsWith((settings) => {
+      const { schedules } = settings.seriesAutopilot;
+      const taken = schedules.some((schedule) => schedule.seriesId === seriesId);
+      return { ...settings, seriesAutopilot: { ...settings.seriesAutopilot,
+        schedules: schedules.flatMap((schedule) => (schedule.seriesId !== fromId ? [schedule] : taken ? [] : [{ ...schedule, seriesId }])) } };
+    }),
+  },
+  {
+    label: 'Catalog link',
+    // The catalog has no file backend.
+    find: async (id) => (isFileBackend() ? [] : (await (await import('./catalogDB/refs.js')).listIngredientsForRef('series', id))
+      .map(({ ingredient, role }) => ({ id: ingredient.id, name: ingredient.name, role }))),
+    move: async ({ id, role, fromId }, seriesId) => {
+      const { linkIngredientToRef, unlinkIngredientFromRef } = await import('./catalogDB/refs.js');
+      await linkIngredientToRef(id, 'series', seriesId, role);
+      await unlinkIngredientFromRef(id, 'series', fromId, role);
+    },
+  },
+];
+
+const LINKS = { universe: UNIVERSE_LINKS, series: SERIES_LINKS };
 
 /** Every live record that names `id`, as rows for `countLinks` and `moveLinks`. */
 export async function findLinks(kind, id) {

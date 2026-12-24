@@ -160,7 +160,7 @@ export default function MergeModal({ merge, setMerge, onExecute, onRepreview, on
         <div className="text-xs text-gray-400 border-t border-port-border pt-3">
           Cascade: {kind === 'universe'
             ? `${cascade.seriesToRepoint?.length || 0} child series re-pointed${linked} · ${pluralize(cascade.loserCollectionItemCount || 0, 'media item')} folded`
-            : `${pluralize(cascade.issuesToRepoint || 0, 'issue')} re-pointed · ${pluralize(cascade.loserCollectionItemCount || 0, 'media item')} folded`}
+            : `${pluralize(cascade.issuesToRepoint || 0, 'issue')} re-pointed${linked} · ${pluralize(cascade.loserCollectionItemCount || 0, 'media item')} folded`}
         </div>
       )}
 
