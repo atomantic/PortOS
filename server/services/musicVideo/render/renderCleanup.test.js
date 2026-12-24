@@ -6,7 +6,7 @@ import { isAssembledVideo } from '../../../lib/video/assembledVideo.js';
 
 const root = () => lazyTempDataRoot('mv-render-cleanup-');
 vi.mock('../../../lib/paths.js', async load => makePathsProxy(await load(), { dataRoot: root }));
-const state = { project: null, usedElsewhere: [], others: [], collections: [], timelines: [], director: [], boards: [], active: false, failHistory: false, failAfterHistory: false, failJournal: false, observeHistory: null, beforeStat: null, beforeUnlink: null, kitActive: false, jobs: [] };
+const state = { project: null, usedElsewhere: [], others: [], collections: [], timelines: [], director: [], boards: [], active: false, failHistory: false, failAfterHistory: false, failJournal: false, observeHistory: null, beforeStat: null, beforeUnlink: null, kitActive: false, dcpActive: false, usageError: null, jobs: [] };
 vi.mock('node:fs/promises', async load => {
   const actual = await load();
   return { ...actual,
@@ -29,9 +29,11 @@ vi.mock('../../../lib/fileUtils.js', async load => {
 });
 // The usage index reads PostgreSQL; only its answer matters here.
 vi.mock('../../mediaUsage.js', () => ({ assertMediaDeletable: async key => {
+  if (state.usageError) throw state.usageError;
   if (state.usedElsewhere.includes(key)) throw Object.assign(new Error('In use by X draft'), { code: 'MEDIA_IN_USE' });
 } }));
 vi.mock('../publishKit.js', () => ({ isPublishKitBuildActive: () => state.kitActive }));
+vi.mock('../dcp.js', async load => ({ ...await load(), isDcpActive: () => state.dcpActive }));
 vi.mock('../../mediaJobQueue/index.js', () => ({ listJobs: () => state.jobs }));
 vi.mock('../projects/projects.js', async original => ({
   ...await original(),
@@ -75,7 +77,7 @@ beforeEach(async () => {
   mkdirSync(PATHS.videos, { recursive: true });
   mkdirSync(PATHS.videoThumbnails, { recursive: true });
   state.project = { id: 'example-project', renderHistoryId: 'current' };
-  state.usedElsewhere = []; state.others = []; state.collections = []; state.timelines = []; state.director = []; state.active = false; state.failHistory = false; state.kitActive = false; state.jobs = [];
+  state.usedElsewhere = []; state.others = []; state.collections = []; state.timelines = []; state.director = []; state.active = false; state.failHistory = false; state.kitActive = false; state.dcpActive = false; state.usageError = null; state.jobs = [];
   state.boards = [];
   state.failAfterHistory = false; state.failJournal = false; state.observeHistory = null; state.beforeStat = null; state.beforeUnlink = null;
   vi.clearAllMocks();
@@ -348,12 +350,18 @@ describe('derived render retention', () => {
     expect(cleanupShotSegments).toHaveBeenCalledWith('example-project', { unusedLooks: true, reserved: true }, undefined);
   });
 
-  it('retains finals consumed by active publishing-kit builds and queued media jobs', async () => {
+  it('retains finals consumed by active publishing-kit and cinema-package builds, open production runs and queued media jobs', async () => {
     await seed([entry('current'), entry('old')]);
     state.kitActive = true;
     expect(await cleanupSupersededFinals('example-project', { replacementId: 'current' })).toBe(0);
     expect((await getRenderCleanup('example-project')).finals[0].reason).toMatch(/publishing-kit/);
     state.kitActive = false;
+    state.dcpActive = true;
+    expect(await cleanupSupersededFinals('example-project')).toBe(0);
+    state.dcpActive = false;
+    state.project.productionRuns = [{ status: 'running', finalRender: { jobId: 'old' } }];
+    expect(await cleanupSupersededFinals('example-project')).toBe(0);
+    delete state.project.productionRuns;
     state.jobs = [{ status: 'queued', params: { sourceId: 'old' } }];
     expect(await cleanupSupersededFinals('example-project')).toBe(0);
     expect(existsSync(join(PATHS.videos, 'old.mp4'))).toBe(true);
@@ -385,6 +393,14 @@ describe('derived render retention', () => {
     expect(await cleanupSupersededFinals('example-project')).toBe(1);
     expect((await loadHistory()).map(item => item.id)).toEqual(['current', 'attached']);
     expect([existsSync(join(PATHS.videos, 'attached.mp4')), existsSync(join(PATHS.videos, 'unused.mp4'))]).toEqual([true, false]);
+  });
+
+  it('retires nothing when the usage of a final cannot be read', async () => {
+    await seed([entry('current'), entry('old')]);
+    state.usageError = new Error('Usage index unavailable');
+    await expect(cleanupSupersededFinals('example-project')).rejects.toThrow('Usage index unavailable');
+    expect((await loadHistory()).map(item => item.id)).toEqual(['current', 'old']);
+    expect(existsSync(join(PATHS.videos, 'old.mp4'))).toBe(true);
   });
 
   it('retires nothing when mood-board ownership cannot be read, then rechecks on retry', async () => {
