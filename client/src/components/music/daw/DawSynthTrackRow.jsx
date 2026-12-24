@@ -8,6 +8,7 @@
  */
 
 import { useEffect, useRef, useState } from 'react';
+import { CLIP_LABEL } from '../designerStyles';
 import { fitCanvas } from '../studio/studioCanvas';
 import { studioColor } from '../studio/studioCode';
 import { dragTrackWindow, writeTrackWindows } from '../studio/trackWindows';
@@ -201,7 +202,7 @@ export default function DawSynthTrackRow({
         }}
       >
         <div
-          className={`isolate absolute inset-y-1 left-0 overflow-hidden rounded border ${selected ? 'border-white' : 'border-black/25'}`}
+          className={`isolate absolute inset-y-1 left-0 overflow-hidden rounded border ${selected ? 'border-port-text' : 'border-black/25'}`}
           style={{ width: spanPx, backgroundColor: `color-mix(in srgb, ${color} 18%, transparent)` }}
           onPointerUp={(event) => {
             if (event.button > 0 || event.target.closest('[data-synth-regions]')) return;
@@ -221,7 +222,7 @@ export default function DawSynthTrackRow({
               onEdit={canEditWindows ? commitWindows : null}
             />
           )}
-          <span className="pointer-events-none absolute left-1.5 top-0.5 truncate font-mono text-[10px] font-medium text-white/90 drop-shadow">
+          <span className={`${CLIP_LABEL} pointer-events-none absolute left-1 top-0.5 font-mono font-medium`}>
             {track.name}
           </span>
         </div>

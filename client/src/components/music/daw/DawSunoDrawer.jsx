@@ -95,6 +95,7 @@ export default function DawSunoDrawer({ open, onClose, session, live, flush, onE
   const [lastAction, setLastAction] = useState(null);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const [closeRefused, setCloseRefused] = useState(0); // How often Close was pressed during the current work.
   const [importJobId, setImportJobId] = useState(null);
   const [importedFrom, setImportedFrom] = useState(null); // The song ID whose button started the last import, or 'paste'.
   // The pressed import button only turns itself off, and focus waits for such a button. The step as its `key` replaces it instead,
@@ -143,6 +144,7 @@ export default function DawSunoDrawer({ open, onClose, session, live, flush, onE
     setLastAction(name);
     setError('');
     setNotice('');
+    setCloseRefused(0);
     try { await task(); }
     catch (err) { setError(err?.message || 'Something went wrong'); }
     finally { setBusy(null); }
@@ -250,12 +252,18 @@ export default function DawSunoDrawer({ open, onClose, session, live, flush, onE
             : <JobProgress label="Working…" percent={percent} barLabel="Suno progress" icon={importJobId ? undefined : null} />}
         </p>
       )}
+      {busy && closeRefused > 0 && (
+        // The key makes each press announce it again and bring it into view.
+        <p key={closeRefused} ref={(node) => node?.scrollIntoView?.({ block: 'nearest' })} role="alert" className="text-port-warning">
+          Suno is still working. Wait for it to finish{importJobId ? ', or cancel the import' : ''}.
+        </p>
+      )}
       {importJobId && <button ref={importRefAt('cancel')} type="button" className={SMALL_BTN} onClick={() => cancelTrackImport(importJobId).catch(() => {})}>Cancel import</button>}
     </>
   );
 
   return (
-    <Drawer open={open} onClose={busy ? () => {} : onClose} title="Suno" subtitle={session.title} size="md">
+    <Drawer open={open} onClose={busy ? () => setCloseRefused((times) => times + 1) : onClose} title="Suno" subtitle={session.title} size="md">
       <div className="space-y-5 text-sm text-gray-300">
         {!besideImport && status}
 

@@ -1,6 +1,8 @@
 // @vitest-environment node
 import { describe, expect, it } from 'vitest';
-import { findStudioSections, studioColor, studioLineSections, studioSectionColors, tokenizeStudioCode } from './studioCode';
+import { findStudioSections, studioColor, studioLineSections, studioSectionColors, studioTextColor, tokenizeStudioCode } from './studioCode';
+import { blend, contrastRatio, hslToRgb, parseTriple } from '../../../lib/chipContrast.js';
+import { THEMES } from '../../../themes/portosThemes.js';
 
 const SONG = `// drums first
 const kick = sound("kick*4").gain(0.8);
@@ -16,6 +18,18 @@ export default song({ bpm: 120 }, { kick, bass });
 `;
 
 const types = (line) => line.map((token) => `${token.type}:${token.text}`);
+
+it('reads on every theme when a track name or its notes take the lane color', () => {
+  for (const [id, { colors }] of Object.entries(THEMES)) {
+    for (let index = 0; index < 24; index += 1) {
+      const [, h, s, l, share] = studioTextColor(studioColor(index)).match(/hsl\((\d+) (\d+)% (\d+)%\) (\d+)%, rgb\(var\(--port-text\)\)/).map(Number);
+      const lane = hslToRgb({ h, s: s / 100, l: l / 100 });
+      const line = blend(lane, parseTriple(colors['--port-bg']), 0.12); // The wash behind a track's lines.
+      const text = blend(lane, parseTriple(colors['--port-text']), share / 100);
+      expect(contrastRatio(text, line), `${id}, track ${index + 1}`).toBeGreaterThanOrEqual(4.5);
+    }
+  }
+});
 
 describe('tokenizeStudioCode', () => {
   it('splits code into comments, strings, numbers, keywords, calls, methods and names per line', () => {
