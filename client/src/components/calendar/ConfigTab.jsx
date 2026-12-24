@@ -15,6 +15,7 @@ import ListLoadError from '../ui/ListLoadError';
 import BrailleSpinner from '../BrailleSpinner';
 import { FormField } from '../ui/FormField';
 import { useConfirmDelete } from '../../hooks/useConfirmDelete';
+import useSwapFocus from '../../hooks/useSwapFocus.js';
 import { useGoogleAuthStatus } from '../../hooks/useGoogleAuthStatus';
 import { useGoogleOAuthSetup } from '../../hooks/useGoogleOAuthSetup';
 import GoogleOAuthSetupSection, { GoogleWorkspaceAccessNote } from '../GoogleOAuthSetupSection';
@@ -54,6 +55,7 @@ function SubcalendarColor({ name, color, onSave }) {
 
 export default function ConfigTab({ accounts, setAccounts }) {
   const [showForm, setShowForm] = useState(false);
+  const addRef = useSwapFocus(showForm);
   const [form, setForm] = useState({ name: '', type: 'outlook-calendar', email: '' });
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState(null);
@@ -182,7 +184,9 @@ export default function ConfigTab({ accounts, setAccounts }) {
         <div className="flex items-center justify-between mb-3">
           <h2 className="text-lg font-semibold text-white">Calendar Accounts</h2>
           <button
+            ref={addRef}
             onClick={() => setShowForm(!showForm)}
+            aria-expanded={showForm}
             className="port-btn port-btn-primary flex gap-2"
           >
             <Plus size={16} />
@@ -261,7 +265,7 @@ export default function ConfigTab({ accounts, setAccounts }) {
                       <button
                         onClick={() => toggleExpand(account.id)}
                         aria-label={isExpanded ? `Collapse calendars for ${account.name}` : `Expand calendars for ${account.name}`}
-                        aria-expanded={isExpanded}
+                        aria-expanded={Boolean(isExpanded)}
                         className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-0.5 text-gray-500 hover:text-white shrink-0"
                       >
                         {isExpanded ? <ChevronDown size={16} /> : <ChevronRight size={16} />}

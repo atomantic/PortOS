@@ -1,26 +1,25 @@
 // Introduces the Mortal Loom connection for the named section.
 
-import { useState, useEffect } from 'react';
+import { useState } from 'react';
 import { Link } from '../lib/router/index.js';
 import { X, ExternalLink, Smartphone } from './icons';
+import useSwapFocus from '../hooks/useSwapFocus.js';
 import { safeReadStorage, safeWriteStorage } from '../lib/safeStorage';
 
 const APP_STORE_URL = 'https://apps.apple.com/app/id6760883701';
 const DISMISS_KEY = 'mortalloom-banner-dismissed-v1';
 
 export default function MortalLoomBanner({ section = 'this data' }) {
-  const [dismissed, setDismissed] = useState(true);
-
-  useEffect(() => {
-    setDismissed(safeReadStorage(DISMISS_KEY) === '1');
-  }, []);
+  const [dismissed, setDismissed] = useState(() => (safeReadStorage(DISMISS_KEY) === '1' ? 'before' : null));
+  const placeRef = useSwapFocus(dismissed);
 
   const handleDismiss = () => {
     safeWriteStorage(DISMISS_KEY, '1');
-    setDismissed(true);
+    setDismissed('now');
   };
 
-  if (dismissed) return null;
+  if (dismissed === 'before') return null;
+  if (dismissed) return <div ref={placeRef} role="group" aria-label="Notice dismissed" />;
 
   return (
     <div className="mx-4 sm:mx-6 mt-3 mb-1 rounded-xl border border-port-accent/30 bg-gradient-to-r from-port-accent/10 to-port-accent/5 px-4 py-3 flex items-start gap-3">
@@ -55,7 +54,7 @@ export default function MortalLoomBanner({ section = 'this data' }) {
       <button
         onClick={handleDismiss}
         className="shrink-0 -mt-3 -mr-3 min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-lg text-gray-500 hover:text-white transition-colors"
-        aria-label="Dismiss"
+        aria-label="Dismiss MortalLoom notice"
       >
         <X size={16} />
       </button>

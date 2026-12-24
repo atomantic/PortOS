@@ -8,6 +8,7 @@ import EmptyState from '../EmptyState';
 import { calendarDateFromParam, eventMinutesOnDay } from './calendarUtils';
 import { usePagedCollection } from '../../hooks/usePagedCollection';
 import useUrlParams from '../../hooks/useUrlParams';
+import useSwapFocus from '../../hooks/useSwapFocus.js';
 
 const PAGE_SIZE = 200;
 const EMPTY_EDIT_FORM = { durationMinutes: '', note: '', goalId: '' };
@@ -103,6 +104,18 @@ export default function ReviewTab({ accounts = [] }) {
     }
     refreshFirst();
   };
+
+  const sorted = [...events].sort((a, b) => {
+    if (a.isAllDay && !b.isAllDay) return -1;
+    if (!a.isAllDay && b.isAllDay) return 1;
+    return (a.startTime || '').localeCompare(b.startTime || '');
+  });
+  // The response's day-wide map is fresher than a row loaded on an earlier page.
+  const confirmationOf = event => review?.confirmations?.[reviewEventId(event)] ?? event.confirmation;
+  // After an answer the keyboard goes on to the next event that still needs one.
+  const next = editingEvent ? null : sorted.find(event => typeof confirmationOf(event)?.happened !== 'boolean');
+  const nextEventId = next && reviewEventId(next);
+  const reviewRef = useSwapFocus(`${nextEventId} ${review?.summary.unreviewed} ${editingEvent?.id}`);
 
   const isToday = date === localDateKey(new Date());
   const isSyncStale = review?.lastSyncAt
@@ -203,17 +216,10 @@ export default function ReviewTab({ accounts = [] }) {
           </div>
         )
       ) : (
-        <div className="space-y-2">
-          {[...events]
-            .sort((a, b) => {
-              if (a.isAllDay && !b.isAllDay) return -1;
-              if (!a.isAllDay && b.isAllDay) return 1;
-              return (a.startTime || '').localeCompare(b.startTime || '');
-            })
-            .map(event => {
-              const eventId = event.id || event.externalId;
-              // The response's day-wide map is fresher than a row loaded on an earlier page.
-              const confirmation = review.confirmations?.[eventId] ?? event.confirmation;
+        <div ref={nextEventId || editingEvent ? undefined : reviewRef} role="group" aria-label="Events of the day" className="space-y-2">
+          {sorted.map(event => {
+              const eventId = reviewEventId(event);
+              const confirmation = confirmationOf(event);
               const isConfirmed = confirmation?.happened === true;
               const isSkipped = confirmation?.happened === false;
               const isReviewed = isConfirmed || isSkipped;
@@ -278,6 +284,7 @@ export default function ReviewTab({ accounts = [] }) {
                     {!isReviewed && !isEditing && (
                       <div className="flex items-center gap-2 shrink-0">
                         <button
+                          ref={eventId === nextEventId ? reviewRef : undefined}
                           onClick={() => handleConfirm(event, true)}
                           disabled={confirming === eventId}
                           className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-1.5 rounded hover:bg-port-success/20 text-gray-500 hover:text-port-success transition-colors"
@@ -309,7 +316,7 @@ export default function ReviewTab({ accounts = [] }) {
 
                   {/* Edit form for goal-linked events */}
                   {isEditing && (
-                    <div className="mt-2 pt-2 border-t border-port-border space-y-2">
+                    <div ref={reviewRef} role="group" aria-label={`Log progress for ${event.title}`} className="mt-2 pt-2 border-t border-port-border space-y-2">
                       <div className="text-xs text-gray-400">Log progress for this event:</div>
                       <div className="flex flex-wrap gap-2">
                         <select
