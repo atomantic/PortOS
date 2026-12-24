@@ -28,7 +28,7 @@ import {
 import {
   resolvePlayRoute,
 } from './weave.js';
-import { findLinkedUniverse } from './linkedRecords.js';
+import { findLoomUniverse, findLoomUniverseId } from './linkedRecords.js';
 import { initialPlaybackPhase } from '../../lib/fableLoom/fableLoomClips.js';
 import {
   activeSessions, beginHostedSessionCreation, DEFAULT_SESSION_TTL_MINUTES,
@@ -104,14 +104,11 @@ export async function checkHostedSessionReadiness({ loomId, episodeId, loom: cus
   let ttsReady = true;
   let resolvedVoice = null;
   try {
-    let universe = null;
-    if (loom.universeId) {
-      universe = await findLinkedUniverse(loom.universeId);
-    }
+    const universe = await findLoomUniverse(loom);
     const protagonistChar = protagonistVoiceCharacter(loom, universe);
     if (protagonistChar) {
       resolvedVoice = await resolveCharacterVoice({
-        universeId: loom.universeId,
+        universeId: universe.id,
         characterId: protagonistChar.id,
         characterVoiceId: protagonistChar.voiceId,
         route: 'interactive',
@@ -199,6 +196,7 @@ export async function createHostedSession(loomId, episodeId, {
 
     // Run preflight readiness
     const preflight = await checkHostedSessionReadiness({ loomId, episodeId, loom, episode });
+    const universeId = await findLoomUniverseId(loom);
     // Preflight awaits disk and network state. A request admitted before a
     // full or targeted revocation must not mint credentials after it.
     if (creation.isRevoked()) {
@@ -244,7 +242,7 @@ export async function createHostedSession(loomId, episodeId, {
       id: sessionId,
       loomId,
       episodeId,
-      universeId: loom.universeId || null,
+      universeId,
       ownerSessionId,
       hashedToken,
       hashedHostToken,

@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { analyzeLoomPlaythroughs } from '../../lib/fableLoom/fableLoomPlaytest.js';
 import {
@@ -7,6 +7,9 @@ import {
   __testing,
 } from './editorial.js';
 import { sanitizeLoom } from './records.js';
+import * as pipelineSeries from '../pipeline/series.js';
+
+afterEach(() => vi.restoreAllMocks());
 
 const transition = (id, targetNodeId, intent) => ({ id, targetNodeId, intent, triggers: [] });
 
@@ -749,9 +752,15 @@ describe('editorial canon dependencies carry authored psychology (#6416)', () =>
   const loomWithUniverse = () => ({
     ...makeLoom(), universeId: 'universe-example', protagonistCharacterId: 'character-example',
   });
-  const load = (universe) => __testing.loadEditorialDependencies(loomWithUniverse(), {
+  const load = (universe, loom = loomWithUniverse()) => __testing.loadEditorialDependencies(loom, {
     getUniverseFn: async () => universe,
     listVoiceProfilesFn: async () => [],
+  });
+
+  it('reviews a story against the universe of its series', async () => {
+    vi.spyOn(pipelineSeries, 'getSeries').mockResolvedValue({ id: 'series-example', universeId: 'universe-example' });
+    const loom = { ...loomWithUniverse(), universeId: null, seriesId: 'series-example' };
+    expect((await load(authoredUniverse(), loom)).canonDigest).toContain('- Mara [protagonist]');
   });
 
   it('renders the same engines block the generation stages receive', async () => {

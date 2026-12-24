@@ -22,6 +22,8 @@ import {
 import * as records from './records.js';
 import * as universeBuilder from '../universeBuilder.js';
 import { ERR_NOT_FOUND, universeError } from '../universeBuilder/sanitize.js';
+import { getSeries } from '../pipeline/series.js';
+import { ERR_NOT_FOUND as SERIES_NOT_FOUND } from '../pipeline/seriesSanitize.js';
 import * as voiceProfiles from '../voice/profiles.js';
 import * as loras from '../loras.js';
 
@@ -69,6 +71,7 @@ const visualConditioningMocks = vi.hoisted(() => ({
 
 vi.mock('./records.js');
 vi.mock('../universeBuilder.js');
+vi.mock('../pipeline/series.js', () => ({ getSeries: vi.fn() }));
 vi.mock('../voice/profiles.js');
 vi.mock('../loras.js');
 vi.mock('../settings.js', () => settingsMocks);
@@ -1052,5 +1055,28 @@ describe('fableLoom production service', () => {
     universeBuilder.getUniverse.mockRejectedValue(Object.assign(new Error('down'), { status: 503 }));
     await expect(planEpisodeProduction('loom-1', 'ep-1')).rejects.toMatchObject({ status: 503 });
     await expect(reviewEpisodeContinuity('loom-1', 'ep-1')).rejects.toMatchObject({ status: 503 });
+  });
+
+  // The create form lets a person pick only a series (#26264).
+  it('plans and reviews a story that has its universe through its series', async () => {
+    const loom = { ...sampleLoom, universeId: null, seriesId: 'series-1', protagonistCharacterId: 'char-1' };
+    records.getLoom.mockResolvedValue(loom);
+    universeBuilder.getUniverse.mockImplementation(async (id) => (id === 'univ-1' ? sampleUniverse : { id, characters: [] }));
+    getSeries.mockResolvedValue({ id: 'series-1', universeId: 'univ-1' });
+    const findings = async () => JSON.stringify([
+      await planEpisodeProduction('loom-1', 'ep-1'), await reviewEpisodeContinuity('loom-1', 'ep-1'),
+    ]);
+    expect(await findings()).not.toContain('linked Universe is unavailable');
+
+    getSeries.mockRejectedValue(Object.assign(new Error('Series not found'), { code: SERIES_NOT_FOUND }));
+    expect(await findings()).toContain('linked Universe is unavailable');
+    getSeries.mockRejectedValue(Object.assign(new Error('down'), { status: 503 }));
+    await expect(planEpisodeProduction('loom-1', 'ep-1')).rejects.toMatchObject({ status: 503 });
+
+    // Its own link wins, also when the series links to another universe.
+    records.getLoom.mockResolvedValue({ ...loom, universeId: 'univ-1' });
+    getSeries.mockResolvedValue({ id: 'series-1', universeId: 'univ-2' });
+    expect(await findings()).not.toContain('linked Universe is unavailable');
+    expect(universeBuilder.getUniverse).not.toHaveBeenCalledWith('univ-2');
   });
 });

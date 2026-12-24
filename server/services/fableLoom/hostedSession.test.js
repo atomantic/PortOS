@@ -34,6 +34,7 @@ import * as tts from '../voice/tts.js';
 import * as stt from '../voice/stt.js';
 import * as voiceProfiles from '../voice/profiles.js';
 import * as universeBuilder from '../universeBuilder.js';
+import * as pipelineSeries from '../pipeline/series.js';
 import { registerFableLoomHostedNamespace } from '../../sockets/fableLoomHosted.js';
 import { registerSessionRevocation } from '../../sessionRevocation.js';
 
@@ -400,6 +401,26 @@ describe('fableLoom hostedSession', () => {
         signal: expect.any(AbortSignal),
         voice: 'character-1',
       });
+    });
+
+    it('speaks with the protagonist of a story that has its universe through its series', async () => {
+      vi.spyOn(records, 'getLoom').mockResolvedValue({ ...mockLoom, universeId: null, seriesId: 'series-1' });
+      vi.spyOn(pipelineSeries, 'getSeries').mockResolvedValue({ id: 'series-1', universeId: 'universe-1' });
+      vi.spyOn(universeBuilder, 'getUniverse').mockImplementation(async (id) => ({
+        id, characters: [{ id: 'character-1', voiceId: 'piper:example' }],
+      }));
+      const resolveVoice = vi.spyOn(voiceProfiles, 'resolveCharacterVoice').mockResolvedValue({ voiceId: 'piper:example' });
+      vi.spyOn(weave, 'playTurn').mockResolvedValue({ action: 'stay', narration: 'The signal is clear.', node: { id: 'node-start' } });
+      const speaker = expect.objectContaining({ universeId: 'universe-1', characterId: 'character-1' });
+
+      const { session, preflight } = await createHostedSession('loom-1', 'ep-1');
+      expect(preflight.checks.tts.voice).toBe('piper:example');
+      expect(session.universeId).toBe('universe-1');
+      expect(resolveVoice).toHaveBeenLastCalledWith(speaker);
+      resolveVoice.mockClear();
+      await startHostedListening(session.id);
+      await processHostedUtterance(session.id, { textMessage: 'Can you hear me?' });
+      expect(resolveVoice).toHaveBeenLastCalledWith(speaker);
     });
 
     it('splits a namespaced character preset before live synthesis', async () => {

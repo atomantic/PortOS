@@ -53,7 +53,7 @@ import { analyzeSeriesStoryOutlines } from '../lib/fableLoom/fableLoomOutline.js
 import {
   inspectEpisodeProductionReadiness,
 } from '../lib/fableLoom/fableLoomPlayback.js';
-import { getUniverse } from '../services/universeBuilder.js';
+import { findLoomUniverse } from '../services/fableLoom/linkedRecords.js';
 import {
   applyEpisodeShots,
   addEpisode,
@@ -266,7 +266,7 @@ router.get('/:id/episodes/:episodeId/validate', asyncHandler(async (req, res) =>
   const loom = await getLoom(req.params.id);
   const episode = loom?.episodes.find((e) => e.id === req.params.episodeId);
   if (!episode) throw new ServerError('Episode not found', { status: 404, code: 'NOT_FOUND' });
-  const universe = loom.universeId ? await getUniverse(loom.universeId).catch(() => null) : null;
+  const universe = await findLoomUniverse(loom);
   const graphAnalysis = analyzeEpisodeGraph(episode, {
     participationMode: loom.participationMode,
     requireAudienceIntroduction: episode.id === loom.episodes[0]?.id,

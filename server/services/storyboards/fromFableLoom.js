@@ -30,6 +30,7 @@ function panelFromNode(node, seconds) {
 
 export async function makeStoryboardFromFableLoom(loomId, episodeId, { via = [] } = {}) {
   const { getLoom } = await import('../fableLoom/records.js');
+  const { findLoomUniverseId } = await import('../fableLoom/linkedRecords.js');
   const loom = await getLoom(loomId);
   if (!loom) throw notFound('Story');
   const episode = loom.episodes.find((e) => e.id === episodeId);
@@ -42,7 +43,7 @@ export async function makeStoryboardFromFableLoom(loomId, episodeId, { via = [] 
     name: trimTo(name, L.name) || 'Untitled storyboard',
     logline: trimTo(episode.synopsis, L.logline),
     aspectRatio: STORYBOARD_ASPECT_RATIOS.includes(aspect) ? aspect : '16:9',
-    universeId: loom.universeId || null,
+    universeId: await findLoomUniverseId(loom),
   }, {
     beats: path.beats.map((beat) => ({
       title: trimTo(beat.title, L.beatTitle),
