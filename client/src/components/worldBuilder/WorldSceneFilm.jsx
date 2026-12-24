@@ -67,6 +67,11 @@ export default function WorldSceneFilm({ project, scene, filmId, arranged, onSav
               </button>
             )}
           {arranged && !watchable && <p className="text-xs text-port-text-muted">A preview is quick and a little rough. The final video is full size and takes longer.</p>}
+          {video && (
+            <p className="text-xs text-port-text-muted">
+              It is in <Link to={`/media/history?preview=${encodeURIComponent(`video:${video.videoId}`)}`} className="text-port-accent hover:underline">Media History</Link> too, so a shot of a music video can use it.
+            </p>
+          )}
         </div>
       )}
       {wait && <p className="text-xs text-port-text-muted">{wait}</p>}
