@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { pressControl } from '../../../test/pressControl.js';
-import { MemoryRouter } from '../../../lib/router/index.js';
+import { Link, MemoryRouter, Route, Routes } from '../../../lib/router/index.js';
 
 vi.mock('../../../services/apiDigitalTwin.js', () => ({
   getAutobiographyStats: vi.fn(),
@@ -30,6 +30,7 @@ vi.mock('../../../hooks/useDefaultModel', async (importOriginal) => ({
 }));
 vi.mock('../../models/DefaultModelWidget', () => ({ DefaultModelRunsOn: () => <span>Runs on pick-model</span> }));
 vi.mock('../../ui/Toast');
+vi.mock('../../../lib/clipboard', () => ({ copyToClipboard: vi.fn(async () => true) }));
 vi.mock('../StoryCraftPanel', () => ({ default: ({ stale }) => (stale ? <span>stale score</span> : null) }));
 
 import socket from '../../../services/socket';
@@ -445,4 +446,38 @@ it('keeps the edited text of one story when Edit is pressed on another, until th
   await user.click(screen.getByRole('button', { name: 'Edit' }));
   await user.click(screen.getByRole('button', { name: 'Discard' }));
   expect(screen.getByLabelText('Edit story')).toHaveValue('Later on');
+});
+
+it('asks before a woven narrative is dropped by a link or by the next Weave, and not after it was copied', async () => {
+  vi.clearAllMocks();
+  getAutobiographyStats.mockResolvedValue(null);
+  getAutobiographyConfig.mockResolvedValue(null);
+  getAutobiographyThemes.mockResolvedValue([]);
+  getAutobiographySuggestions.mockResolvedValue([]);
+  getAutobiographyStories.mockResolvedValue([STORY, { ...STORY, id: 'story-2', promptText: 'A follow-up?', parentStoryId: 'story-1' }]);
+  weaveAutobiographyNarrative.mockResolvedValue({ narrative: 'Woven text', storyCount: 2 });
+  const user = userEvent.setup();
+  render(
+    <MemoryRouter initialEntries={['/story']}>
+      <Link to="/other">Leave</Link>
+      <Routes>
+        <Route path="/story" element={<AutobiographyTab />} />
+        <Route path="/other" element={<p>Other page</p>} />
+      </Routes>
+    </MemoryRouter>,
+  );
+  const click = (name) => user.click(screen.getByRole('button', { name }));
+  await user.click(await screen.findByText('A question?'));
+  await click('Weave');
+  await screen.findByText('Woven text');
+  await click('Weave');
+  expect(weaveAutobiographyNarrative).toHaveBeenCalledTimes(1);
+  await click('Keep it');
+  await user.click(screen.getByRole('link', { name: 'Leave' }));
+  await click('Keep it');
+  expect(screen.getByText('Woven text')).toBeInTheDocument();
+
+  await click('Copy');
+  await user.click(screen.getByRole('link', { name: 'Leave' }));
+  expect(await screen.findByText('Other page')).toBeInTheDocument();
 });
