@@ -428,9 +428,12 @@ export async function analyzeImportedData(source, rawData, providerId, model) {
         return { error: 'No films found in Letterboxd export.' };
       }
       const topRated = parsedData.filter(f => f.rating >= 4).slice(0, 20);
+      // Without 20 such films, others from the file fill the list: a file can hold titles and years only.
+      const others = parsedData.filter(f => !(f.rating >= 4)).slice(0, 20 - topRated.length);
       const tags = [...new Set(parsedData.flatMap(f => f.tags || []))].slice(0, 15);
       dataDescription = `Film History (${parsedData.length} films):\n` +
         `Top-rated films: ${topRated.map(f => `"${f.title}" (${f.year}) - ${f.rating}/5`).join(', ')}\n` +
+        (others.length ? `Other films: ${others.map(f => `"${f.title}"${f.year ? ` (${f.year})` : ''} - ${f.rating ? `${f.rating}/5` : 'not rated'}`).join(', ')}\n` : '') +
         `Tags/themes: ${tags.join(', ')}\n` +
         `Sample reviews: ${parsedData.filter(f => f.review).slice(0, 3).map(f => `"${f.title}": ${f.review?.substring(0, 200)}...`).join('\n')}`;
       break;
@@ -541,7 +544,7 @@ export function getImportSources() {
       name: 'Letterboxd',
       description: 'Import film diary to analyze viewing preferences and aesthetic tastes',
       format: 'CSV',
-      sends: 'the titles, years and your ratings of up to 20 films you rated 4 or higher, up to 15 tags, and the start of up to three reviews',
+      sends: 'the titles, years and your ratings of up to 20 films, those you rated 4 or higher first, up to 15 tags, and the start of up to three reviews',
       instructions: 'Go to Settings > Import & Export > Export Your Data. Download the diary.csv or films.csv.'
     },
     {

@@ -98,6 +98,19 @@ describe('analyzeImportedData', () => {
     expect(dataDescription).toContain('A "quoted" review.\nPhantom Film,2024,5,Part two.');
   });
 
+  it('sends the film titles of a Letterboxd file without high ratings, and only the high ones when there are 20', async () => {
+    const describeFilms = async (csv) => {
+      await analyzeImportedData('letterboxd', csv, providerId, model);
+      return buildPrompt.mock.lastCall[1].dataDescription;
+    };
+    expect(await describeFilms(['Date,Name,Year', ...Array.from({ length: 25 }, (_, i) => `2025-01-01,Film ${i + 1},2001`)].join('\n')))
+      .toMatch(/Other films: "Film 1" \(2001\) - not rated, .*"Film 20" \(2001\) - not rated\n/);
+    expect(await describeFilms('Name,Year,Rating\nHigh,2001,4.5\nLow,2002,2.5\nNo Year,,'))
+      .toContain('Top-rated films: "High" (2001) - 4.5/5\nOther films: "Low" (2002) - 2.5/5, "No Year" - not rated\n');
+    expect(await describeFilms(['Name,Year,Rating', ...Array.from({ length: 20 }, () => 'High,2001,5'), 'Low,2002,2'].join('\n')))
+      .not.toContain('Low');
+  });
+
   it('aggregates both Spotify field formats by artist and track', async () => {
     const streams = [
       { artistName: 'First Artist', trackName: 'First Track', msPlayed: 1200000 },
