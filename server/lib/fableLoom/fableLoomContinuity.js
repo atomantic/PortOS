@@ -21,12 +21,11 @@ import { castWithoutIdentity, resolveSceneCast } from './fableLoomCast.js';
 import { resolveContinuitySources } from './fableLoomGraph.js';
 import { liveAnswersOff } from './fableLoomParticipation.js';
 import {
+  inspectWaitingClips,
   liveCharacterId,
   onscreenProtagonistRefusesAnswers,
   selectLiveVoice,
-  validateAudioOccupancy,
 } from './fableLoomPlayback.js';
-import { resolveSceneClips } from './fableLoomClips.js';
 import { characterIdentityPackReadiness } from '../story/storyBible.js';
 import { isNonBlankStr } from '../textUtils.js';
 
@@ -416,42 +415,41 @@ function evaluateNodeVoiceContinuity({
   }
 }
 
-function evaluateHoldLoopAudio({ node, interaction, assets, push }) {
-  for (const holdId of resolveSceneClips(node).holds) {
-    const occ = assets.audioOccupancy?.[holdId];
-    if (!occ) continue;
-    const validated = validateAudioOccupancy(occ);
-    if (validated.characterDialogue.length > 0) {
+function evaluateWaitingClipAudio({ node, interaction, push }) {
+  for (const { clipId, isMain, hasSpeech, hasBlockingEffects, isClipped, peakDb } of inspectWaitingClips(node)) {
+    const clip = isMain ? 'Main clip' : 'Hold loop';
+    const scene = `scene "${node.title || node.id}"`;
+    if (hasSpeech) {
       push({
         category: 'playback',
         severity: 'error',
         code: CONTINUITY_CODES.HOLD_LOOP_HAS_DIALOGUE,
-        message: `Hold loop "${holdId}" in scene "${node.title || node.id}" contains rendered dialogue and cannot be used for live interaction.`,
-        remediation: 'Remove dialogue from hold loop or render as separate entry clip.',
+        message: `${clip} "${clipId}" in ${scene} contains rendered dialogue and cannot be used for live interaction.`,
+        remediation: isMain ? 'Render a hold loop for this scene.' : 'Remove dialogue from hold loop or render as separate entry clip.',
         nodeId: node.id,
-        assetId: holdId,
+        assetId: clipId,
       });
     }
-    if (validated.effects.some((e) => e.blocking)) {
+    if (hasBlockingEffects) {
       push({
         category: 'playback',
         severity: interaction.enabled ? 'error' : 'warning',
         code: CONTINUITY_CODES.HOLD_LOOP_HAS_BLOCKING_EFFECTS,
-        message: `Hold loop "${holdId}" contains author-marked voice-blocking sound effects.`,
+        message: `${clip} "${clipId}" contains author-marked voice-blocking sound effects.`,
         remediation: 'Unmark blocking flag or adjust effect timing.',
         nodeId: node.id,
-        assetId: holdId,
+        assetId: clipId,
       });
     }
-    if (validated.clipping) {
+    if (isClipped) {
       push({
         category: 'playback',
         severity: 'error',
         code: CONTINUITY_CODES.HOLD_LOOP_HAS_CLIPPING,
-        message: `Hold loop "${holdId}" contains clipped audio${validated.peakDb !== undefined ? ` (peak ${validated.peakDb} dBFS)` : ''}.`,
-        remediation: 'Remaster the hold loop below digital full scale before enabling hosted interaction.',
+        message: `${clip} "${clipId}" contains clipped audio${peakDb !== undefined ? ` (peak ${peakDb} dBFS)` : ''}.`,
+        remediation: 'Remaster the clip below digital full scale before enabling hosted interaction.',
         nodeId: node.id,
-        assetId: holdId,
+        assetId: clipId,
       });
     }
   }
@@ -507,8 +505,8 @@ function evaluateLiveInteractionSafety({ node, loom, interaction, push }) {
   }
 }
 
-function evaluateNodePlaybackContinuity({ node, loom, interaction, assets, push }) {
-  evaluateHoldLoopAudio({ node, interaction, assets, push });
+function evaluateNodePlaybackContinuity({ node, loom, interaction, push }) {
+  evaluateWaitingClipAudio({ node, interaction, push });
   evaluateLiveInteractionSafety({ node, loom, interaction, push });
 }
 
@@ -564,7 +562,6 @@ export function analyzeEpisodeContinuity({
   for (const node of orderedNodes) {
     const visualCanon = node.visualCanon || {};
     const interaction = node.interactionWindow || {};
-    const assets = node.playbackAssets || {};
     const interactionProtagonistId = interaction.enabled && isNonBlankStr(interaction.protagonistCharacterId)
       ? interaction.protagonistCharacterId
       : null;
@@ -588,7 +585,7 @@ export function analyzeEpisodeContinuity({
     evaluateNodeVoiceContinuity({
       node, loom, universe, localVoiceProfiles, interaction, universeTerms, definedPronunciations, push,
     });
-    evaluateNodePlaybackContinuity({ node, loom, interaction, assets, push });
+    evaluateNodePlaybackContinuity({ node, loom, interaction, push });
   }
 
   const errorCount = findings.filter((f) => f.severity === 'error').length;
