@@ -96,7 +96,9 @@ const SLEEP_STAGE_MAP = {
   'hkcategoryvaluesleepanalysisasleepcore': 'core',
   'hkcategoryvaluesleepanalysisawake': 'awake',
   'hkcategoryvaluesleepanalysisinbed': 'inBed',
-  'hkcategoryvaluesleepanalysisasleep': 'asleep',  // Legacy pre-iOS 16
+  // Sleep without stages: the current name, and the one from before iOS 16.
+  'hkcategoryvaluesleepanalysisasleepunspecified': 'asleep',
+  'hkcategoryvaluesleepanalysisasleep': 'asleep',
 };
 
 // === Pure Functions ===
@@ -207,8 +209,7 @@ function accumulateAggregate(aggregates, dateStr, metricName, point) {
     return;
   }
   if (SLEEP_STAGES.includes(point.stage)) agg[point.stage] += point.durationHours || 0;
-  // totalSleep = meaningful sleep stages (deep + rem + core)
-  agg.totalSleep = agg.deep + agg.rem + agg.core;
+  agg.totalSleep = agg.deep + agg.rem + agg.core + agg.asleep;
 }
 
 // === Main Export ===
