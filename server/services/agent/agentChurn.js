@@ -26,6 +26,11 @@ export const CHURN_MIN_RUNS = 8;
 export const CHURN_SHORT_LIVED_RATIO = 0.7;
 export const RAPID_GAP_MS = 15 * 60 * 1000;
 
+// Coordinators whose repeated short runs are healthy: each run handles a new
+// item, so the churn rule never parks them. pr-reviewer is one: a review is
+// bound to its head commit and skipped once that commit is handled.
+export const CHURN_EXEMPT_COORDINATOR_TYPES = new Set(['pr-reviewer']);
+
 function median(values) {
   if (!values.length) return null;
   const sorted = [...values].sort((a, b) => a - b);
@@ -141,7 +146,10 @@ export async function observeAgentChurn(agent, task, {
   const appId = appIdOf(task);
   // A coordinator looping fast enough to be parked is a workflow fault; a burst
   // of quick user tasks is just a busy hour and nothing acts on it.
-  const looping = NON_COMMITTING_COORDINATOR_TASK_TYPES.has(analysisType);
+  // pr-reviewer is exempt: a review is bound to its head commit and skipped once
+  // that commit is handled, so back-to-back short reviews are new PRs, not a repeat.
+  const looping = NON_COMMITTING_COORDINATOR_TASK_TYPES.has(analysisType)
+    && !CHURN_EXEMPT_COORDINATOR_TYPES.has(analysisType);
   const summary = `CoS churn: ${taskType} ${churn.reason} (${churn.windowCompleted} runs in ${formatWindow(churn.windowMs)})`;
   if (looping) console.warn(`⚠️ agent churn: ${summary}`);
   else console.log(`🔁 ${summary}`);
