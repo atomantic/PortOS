@@ -15,6 +15,7 @@
 //   titleTooltip — optional hover text for the title (a compact string title is its own)
 //   titleBlockClassName — width floor of the title block (default `min-w-0`, which lets actions squeeze it away)
 //   subtitle   — optional descriptive tagline (hidden below `sm` to save space)
+//   subtitleOnMobile — keeps the subtitle below `sm`, for one that states the record's status
 //   actions    — optional ReactNode rendered right-aligned on the title row
 //                (counts, badges, `.port-btn` / `.port-btn-primary` /
 //                `.port-btn-secondary` buttons, or a compact tab control)
@@ -33,6 +34,7 @@ export default function PageHeader({
   title,
   titleTooltip,
   subtitle,
+  subtitleOnMobile = false,
   actions,
   compact = false,
   className = '',
@@ -58,7 +60,7 @@ export default function PageHeader({
             {subtitle && (
               <p className={compact
                 ? 'hidden xl:block text-xs text-port-text-muted leading-tight truncate'
-                : 'hidden sm:block text-xs text-port-text-muted leading-tight'}
+                : `${subtitleOnMobile ? '' : 'hidden sm:block '}text-xs text-port-text-muted leading-tight`}
                 title={typeof subtitle === 'string' && compact ? subtitle : undefined}>
                 {subtitle}
               </p>

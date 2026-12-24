@@ -77,6 +77,7 @@ function CommissionDetail({ id }) {
   const [form, setForm] = useState(() => toForm({}));
   const [saving, setSaving] = useState(false);
   const [running, setRunning] = useState(false);
+  const configRef = useRef(null);
   const { isConfirming, requestDelete, cancelDelete, confirmDelete } = useConfirmDelete();
 
   // Sync the form to the loaded record ONLY when the target id first resolves —
@@ -308,6 +309,7 @@ function CommissionDetail({ id }) {
           }
           icon={Sparkles}
           title={commission.name}
+          subtitleOnMobile
           subtitle={
             <span className="inline-flex items-center gap-2.5 flex-wrap">
               <span className={`text-[10px] uppercase px-1.5 py-0.5 rounded font-normal ${commission.enabled ? 'bg-port-success/20 text-port-success' : 'bg-gray-700 text-gray-400'}`}>
@@ -324,7 +326,9 @@ function CommissionDetail({ id }) {
             </span>
           }
           actions={
-            <div className="flex items-center gap-1">
+            <div className="flex flex-wrap items-center gap-1">
+              {/* Below `lg` the configuration comes after every render. */}
+              <button type="button" onClick={() => configRef.current.scrollIntoView()} className="port-btn port-btn-secondary lg:hidden">Configure</button>
               <button
                 onClick={handleRunNow}
                 disabled={running || !!runBlockedReason}
@@ -389,7 +393,7 @@ function CommissionDetail({ id }) {
         </section>
 
         {/* Configuration — the editable brief/schedule/generation. */}
-        <aside className="w-full lg:w-[380px] shrink-0 space-y-3">
+        <aside ref={configRef} className="scroll-mt-4 w-full lg:w-[380px] shrink-0 space-y-3">
           <h2 className="text-sm font-semibold text-gray-200">Configuration</h2>
           <div className="bg-port-card border border-port-border rounded-lg p-4 max-w-none">
             <CommissionConfigForm
