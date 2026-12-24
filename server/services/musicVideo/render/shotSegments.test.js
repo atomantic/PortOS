@@ -175,7 +175,6 @@ describe.skipIf(!hasFfmpeg)('shot segments', () => {
     expect(clean.segments[2].path).toBe(clean.segments[2].basePath);
   }, 60000);
 
-  // Protects both stage placement and selective invalidation through the public plan/render boundary.
   it('renders a shot again after its clip file was replaced under the same name', async () => {
     const saved = fixture.clips;
     const path = join(media, 'replaced.mp4');
@@ -189,6 +188,7 @@ describe.skipIf(!hasFfmpeg)('shot segments', () => {
     } finally { fixture.clips = saved; }
   });
 
+  // Protects both stage placement and selective invalidation through the public plan/render boundary.
   it('draws steady cards only in overlapping song look stages, or after a frame hold', async () => {
     const titleCard = { title: 'Song', style: 'mtv', startSec: 0, endSec: 0.75 };
     const input = project({ id: 'steady-title-segments', filmLook: { preset: 'vhs', grain: 0.4 }, titleCard });
