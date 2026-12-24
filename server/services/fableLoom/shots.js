@@ -7,9 +7,9 @@ import { analyzeEpisodeGraph } from '../../lib/fableLoom/fableLoomGraph.js';
 import { sceneTakesChoice } from '../../lib/fableLoom/fableLoomClips.js';
 import { analyzeStoryOutline, fableLoomEpisodeChallenges } from '../../lib/fableLoom/fableLoomOutline.js';
 import { findLoomUniverse } from './linkedRecords.js';
-import { startAIOp } from '../aiStatusEvents.js';
 import { runStagedLLM, resolveStageRoute } from '../stageRunner.js';
 import { getLoom, findEpisode, mutateLoom } from './records.js';
+import { createLoomAiStatus } from './weaveShared.js';
 
 const fingerprint = (loom, episode) => createHash('sha256').update(JSON.stringify({ episode, seriesPlan: loom.seriesPlan, protagonist: loom.protagonistCharacterId })).digest('hex');
 const requireSource = async (id, episodeId) => {
@@ -86,7 +86,7 @@ export async function applyEpisodeShots(id, episodeId, { sourceFingerprint, grou
 
 /** Checkpoints are supplied only by the local run service, never by HTTP callers. */
 export async function runEpisodeShotAutopilot(id, episodeId, options = {}) {
-  const status = options.operationId ? startAIOp({ op: 'fableloom-shots', label: 'Planning timed shots', operationId: options.operationId, localOnly: true, silent: true }) : null;
+  const status = createLoomAiStatus(options, { action: 'shots', label: 'Planning timed shots' });
   return planEpisodeShotAttempt(id, episodeId, options, status).then(result => {
     status?.complete(options.apply ? 'Timed shots applied' : 'Shot plan ready to preview', { shellReady: false });
     return result;

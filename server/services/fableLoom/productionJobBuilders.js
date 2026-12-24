@@ -66,12 +66,10 @@ async function prepareImageJob(run, asset) {
   const conditioned = await conditionRequest(run, asset, 'image', capability);
   const shared = buildSharedImageParams(run, asset, conditioned);
   const common = mode === IMAGE_GEN_MODE.LOCAL
-    ? localImageFields({ settings, localModel, conditioned, shared })
+    ? localImageFields({ settings, localModel, shared })
     : {
       ...(mode === IMAGE_GEN_MODE.CODEX && run.render.effort ? { effort: run.render.effort } : {}),
       ...shared,
-      // External renders from text alone.
-      initImagePath: (cloud && conditioned?.sourceImagePath) || null,
     };
   const job = await imageJob(target, applyImageVisualProfile(common, conditioned?.visualProfile));
   return {
@@ -105,9 +103,9 @@ function buildSharedImageParams(run, asset, conditioned) {
 }
 
 /** The local lane adds the model's sampler defaults and picks which image it edits from. */
-function localImageFields({ settings, localModel, conditioned, shared }) {
+function localImageFields({ settings, localModel, shared }) {
   const { referenceImagePaths } = shared;
-  const localInitImagePath = conditioned?.sourceImagePath || referenceImagePaths[0] || null;
+  const leadReferencePath = referenceImagePaths[0] || null;
   // An edit-only model takes the lead reference as its init image, which must not be sent twice.
   const selectedIsEditOnly = isEditOnly(localModel);
   return {
@@ -116,7 +114,7 @@ function localImageFields({ settings, localModel, conditioned, shared }) {
     quantize: settings.imageGen?.local?.quantize ?? '8',
     seed: randomInt(0, 2_147_483_647),
     ...shared,
-    ...(selectedIsEditOnly && localInitImagePath ? { initImagePath: localInitImagePath } : {}),
+    ...(selectedIsEditOnly && leadReferencePath ? { initImagePath: leadReferencePath } : {}),
     referenceImagePaths: selectedIsEditOnly ? referenceImagePaths.slice(1) : referenceImagePaths,
     referenceImageStrengths: shared.referenceImageStrengths.slice(selectedIsEditOnly ? 1 : 0),
   };

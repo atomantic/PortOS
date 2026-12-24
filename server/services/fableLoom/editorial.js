@@ -8,12 +8,9 @@
  * edits land; the autopilot composes the two bounded operations.
  */
 
-
 import { analyzeLoomPlaythroughs } from '../../lib/fableLoom/fableLoomPlaytest.js';
-import { ServerError } from '../../lib/errorHandler.js';
-import { startAIOp } from '../aiStatusEvents.js';
 import { runStageScopedInlineLLM } from '../stageRunner.js';
-import { getLoom, mutateLoom } from './records.js';
+import { mutateLoom } from './records.js';
 import { trimTo } from '../../lib/textUtils.js';
 import {
   assertEditorialDependenciesUnchanged,
@@ -43,31 +40,19 @@ import {
   diagnosticLines,
 } from './editorialDiagnostics.js';
 import {
-  aiShapeError,
   analysisStrings,
   applyFableLoomEditorialPatch,
   sanitizeEvaluation,
   sanitizePlaythroughReview,
 } from './editorialPatch.js';
+import { aiShapeError, createLoomAiStatus, requireLoom } from './weaveShared.js';
 
 export { collectFableLoomEditorialDiagnostics, applyFableLoomEditorialPatch };
 
 const AUTOPILOT_QUALITY_THRESHOLD = 8;
 
-const requireLoom = async (loomId) => {
-  const loom = await getLoom(loomId);
-  if (!loom) throw new ServerError('Loom not found', { status: 404, code: 'NOT_FOUND' });
-  return loom;
-};
-
 const runEditorialAi = (stage, prompt, route, { action, label, source }) => {
-  const status = route.operationId ? startAIOp({
-    op: `fableloom-${action}`,
-    label,
-    operationId: route.operationId,
-    localOnly: true,
-    silent: true,
-  }) : null;
+  const status = createLoomAiStatus(route, { action, label });
   const options = llmOptions(route, source);
   if (status) {
     options.onRunCreated = (runId, meta = {}) => status.update(
