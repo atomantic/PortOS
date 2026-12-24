@@ -15,6 +15,7 @@ import { GOALS_LIST_PATH, NEW_GOAL_PARAM, goalDetailPath } from './goalConstants
 import OrganizePanel from './OrganizePanel';
 import { useGoalOrganize, useGoalCreate } from '../../hooks/useGoalOrganize';
 import SearchField from '../ui/SearchField';
+import useSwapFocus from '../../hooks/useSwapFocus.js';
 import useSearchQuery from '../../hooks/useSearchQuery';
 import EmptyState from '../EmptyState';
 import useDefaultModel, { defaultModelSelection } from '../../hooks/useDefaultModel';
@@ -228,7 +229,7 @@ function GoalRow({ goal, evidence, depth, expandedIds, onToggle, onSelect, selec
 
           <button
             type="button"
-            onClick={() => onAddChild(goal.id)}
+            onClick={(e) => onAddChild(goal.id, e.currentTarget)}
             aria-label={`Add sub-goal under ${goal.title}`}
             className={`${parentDestinations.length <= 1 ? 'ml-auto @sm/goal-list:ml-0 ' : ''}min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-1 text-gray-600 hover:text-port-accent shrink-0`}
             title="Add sub-goal"
@@ -286,6 +287,7 @@ export default function GoalsListView({ data, onRefresh, selectedGoalId }) {
   const [searchQuery, setSearchQuery] = useSearchQuery();
   const [searchParams] = useSearchParams();
   const [showNewGoal, setShowNewGoal] = useState(() => searchParams.get(NEW_GOAL_PARAM) === '1');
+  const newGoalTriggerRef = useSwapFocus(showNewGoal);
   const [newGoal, setNewGoal] = useState({ ...DEFAULT_NEW_GOAL });
   const [quickAdd, setQuickAdd] = useState('');
   const { isCreating, createGoal, quickAddGoal } = useGoalCreate(onRefresh);
@@ -354,7 +356,8 @@ export default function GoalsListView({ data, onRefresh, selectedGoalId }) {
     navigate(goal.id === selectedGoalId ? GOALS_LIST_PATH : goalDetailPath(goal.id));
   };
 
-  const handleAddChild = (parentId) => {
+  const handleAddChild = (parentId, trigger) => {
+    newGoalTriggerRef.current = trigger;
     setNewGoal({ ...DEFAULT_NEW_GOAL, parentId });
     setShowNewGoal(true);
   };

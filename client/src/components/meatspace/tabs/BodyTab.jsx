@@ -11,6 +11,7 @@ import { localDateKey } from '../../../lib/formatters';
 import BodyCompChart from '../BodyCompChart';
 import BloodPressureCard from '../BloodPressureCard';
 import { useSingleFlight } from '../../../hooks/useSingleFlight';
+import useSwapFocus from '../../../hooks/useSwapFocus.js';
 
 const EMPTY_EYE_FORM = {
   date: '', leftSphere: '', leftCylinder: '', leftAxis: '',
@@ -51,6 +52,7 @@ export default function BodyTab() {
   const [showEyeForm, setShowEyeForm] = useState(false);
   const [eyeForm, setEyeForm] = useState(EMPTY_EYE_FORM);
   const [editingEyeId, setEditingEyeId] = useState(null);
+  const addEyeRef = useSwapFocus(showEyeForm || editingEyeId != null);
   const { isConfirming, requestDelete, cancelDelete, confirmDelete } = useConfirmDelete();
 
   const handleAddEye = useSingleFlight(async () => {
@@ -117,6 +119,7 @@ export default function BodyTab() {
           </div>
           {!showEyeForm && editingEyeId == null && (
             <button
+              ref={addEyeRef}
               onClick={() => { setShowEyeForm(true); setEyeForm({ ...EMPTY_EYE_FORM, date: localDateKey() }); }}
               className="flex items-center gap-1 px-2.5 py-1 border border-port-accent/40 rounded-lg text-xs text-port-accent hover:bg-port-accent/10 transition-colors pointer-coarse:min-h-11"
             >

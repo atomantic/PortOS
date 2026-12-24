@@ -1,6 +1,7 @@
 import ProgressBar from '../../ui/ProgressBar.jsx';
 import ConfirmButtonPair from '../../../components/ui/ConfirmButtonPair';
 import useConfirmDelete from '../../../hooks/useConfirmDelete';
+import useSwapFocus from '../../../hooks/useSwapFocus.js';
 import { useState, useRef } from 'react';
 import { Calendar, Pencil, Trash2 } from '../../icons';
 import { Link } from '../../../lib/router/index.js';
@@ -63,6 +64,7 @@ export default function CalendarTab() {
   const removingRef = useRef(new Set());
   // Identity key (see activityKey) of the activity whose edit form is open.
   const [editingKey, setEditingKey] = useState(null);
+  const activitiesRef = useSwapFocus(`${editingKey} ${data?.budgets?.length}`);
 
   const handleAddActivity = useSingleFlight(async (activity) => {
     const result = await addActivity(activity).catch(() => null);
@@ -271,7 +273,7 @@ export default function CalendarTab() {
           <h2 className="text-sm font-medium text-gray-400 uppercase tracking-wider">Activity Budget</h2>
           <AddActivityForm onAdd={handleAddActivity} />
         </div>
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-2">
+        <div ref={activitiesRef} role="group" aria-label="Activities" className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-2">
           {budgets.map((b, i) => {
             // Legacy rows only retain confirmation while the same row object is present.
             const confirmationTarget = isKey(b.id) ? b.id : b;

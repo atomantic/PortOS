@@ -13,6 +13,7 @@ import CollapsibleListItem from '../ui/CollapsibleListItem';
 import { FormField } from '../ui/FormField';
 import useConfirmDelete from '../../hooks/useConfirmDelete';
 import useChartColors from '../../hooks/useChartColors.js';
+import useSwapFocus from '../../hooks/useSwapFocus.js';
 import { formatMonthDay, formatPercent, formatWeight, localDateKey } from '../../lib/formatters.js';
 
 const EMPTY_FORM = {
@@ -64,6 +65,7 @@ export default function BodyCompChart() {
   const entries = Array.isArray(history) ? history : NO_ENTRIES;
   const setEntries = (update) => updateData(prev => update(Array.isArray(prev) ? prev : NO_ENTRIES));
   const [showForm, setShowForm] = useState(false);
+  const addRef = useSwapFocus(showForm);
   const [form, setForm] = useState(EMPTY_FORM);
   const [saving, setSaving] = useState(false);
   const [fieldErrors, setFieldErrors] = useState({});
@@ -252,6 +254,7 @@ export default function BodyCompChart() {
           <h3 className="text-sm font-medium text-gray-400 uppercase tracking-wider">Body Composition</h3>
           {!showForm && (
             <button
+              ref={addRef}
               type="button"
               onClick={openForm}
               className="flex items-center gap-1 px-2.5 py-1 border border-port-accent/40 rounded-lg text-xs text-port-accent hover:bg-port-accent/10 transition-colors pointer-coarse:min-h-11"
@@ -293,6 +296,7 @@ export default function BodyCompChart() {
         </h3>
         {!showForm && (
           <button
+            ref={addRef}
             type="button"
             onClick={openForm}
             className="flex items-center gap-1 px-2.5 py-1 border border-port-accent/40 rounded-lg text-xs text-port-accent hover:bg-port-accent/10 transition-colors pointer-coarse:min-h-11"

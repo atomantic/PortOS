@@ -11,6 +11,7 @@ export default function LifeEventsPanel({ events, onAdd, onToggle, onRemove }) {
   const [expanded, setExpanded] = useState(false);
   const [adding, setAdding] = useState(false);
   const addRef = useSwapFocus(adding);
+  const listRef = useSwapFocus(events.length);
 
   // Add form state
   const [name, setName] = useState('');
@@ -64,7 +65,7 @@ export default function LifeEventsPanel({ events, onAdd, onToggle, onRemove }) {
       {expanded && (
         <div className="px-4 pb-4 space-y-3">
           {/* Event list */}
-          <div className="space-y-1.5">
+          <div ref={listRef} role="group" aria-label="Life events" className="space-y-1.5">
             {events.map(event => {
               const style = EVENT_TYPE_STYLES[event.type] || EVENT_TYPE_STYLES.custom;
               return (

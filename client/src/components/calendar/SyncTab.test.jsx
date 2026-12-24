@@ -130,15 +130,15 @@ describe('Calendar sync lifecycle', () => {
     api.apiSyncGoogleCalendar.mockImplementationOnce(() => Promise.reject(new Error('Google OAuth not configured')))
       .mockImplementationOnce(() => new Promise(done => { resolve = done; }));
     const { rerender, unmount } = render(<SyncTab accounts={[{ ...account, type: 'google-calendar', syncMethod: 'google-api' }]} onRefresh={onRefresh} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Sync (API)' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Sync' }));
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith(expect.stringContaining('Google OAuth not configured')));
-    expect(screen.getByRole('button', { name: 'Sync (API)' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Sync' })).toBeEnabled();
     expect(screen.queryByText('Starting Google Calendar sync...')).toBeNull();
 
     rerender(<SyncTab accounts={[{ ...account, type: 'google-calendar' }]} onRefresh={onRefresh} />);
     expect(screen.getByRole('button', { name: 'Google setup required' })).toBeDisabled();
     rerender(<SyncTab accounts={[{ ...account, type: 'google-calendar', syncMethod: 'google-api' }]} onRefresh={onRefresh} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Sync (API)' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Sync' }));
     emit('started');
     emit('progress', { message: 'Fetching calendars' });
     expect(screen.getByText('Fetching calendars')).toBeTruthy();

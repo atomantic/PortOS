@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
-import { RefreshCw, AlertCircle, Trash2, TestTube, Calendar, CalendarDays } from '../icons';
+import { RefreshCw, AlertCircle, Trash2, TestTube, CalendarDays } from '../icons';
 import toast from '../ui/Toast';
 import { formatDateTime } from '../../lib/formatters';
 import {
@@ -102,7 +102,11 @@ export default function SyncTab({ accounts, onRefresh }) {
           />
         )}
         <div className="space-y-2">
-          {accounts.map((account) => (
+          {accounts.map((account) => {
+            const isGoogle = account.type === 'google-calendar';
+            const isSyncing = syncing[account.id] === 'syncing';
+            const needsSetup = isGoogle && account.syncMethod !== 'google-api';
+            return (
             <div
               key={account.id}
               className="flex flex-wrap items-center justify-between gap-3 p-4 bg-port-card rounded-lg border border-port-border"
@@ -122,35 +126,21 @@ export default function SyncTab({ accounts, onRefresh }) {
                     <AlertCircle size={14} /> Auth required
                   </span>
                 )}
-                {syncing[account.id] === 'syncing' ? (
-                  <div className="flex items-center gap-2 min-w-0">
-                    <RefreshCw size={16} className="text-port-accent animate-spin shrink-0" />
-                    {googleProgress[account.id] && account.type === 'google-calendar' && (
-                      <span className="text-xs text-gray-500 break-words">{googleProgress[account.id]}</span>
-                    )}
-                  </div>
-                ) : account.type === 'google-calendar' ? (
-                  <button
-                    onClick={() => handleGoogleSync(account)}
-                    disabled={!account.enabled || account.syncMethod !== 'google-api'}
-                    className="port-btn port-btn-tint flex items-center gap-1 px-3 py-1.5 rounded text-sm disabled:opacity-50"
-                    title={account.syncMethod === 'google-api' ? 'Sync via Google OAuth' : 'Switch to Google OAuth in Calendar Config'}
-                  >
-                    <Calendar size={14} /> {account.syncMethod === 'google-api' ? 'Sync (API)' : 'Google setup required'}
-                  </button>
-                ) : (
-                  <button
-                    onClick={() => handleSync(account.id)}
-                    disabled={!account.enabled}
-                    className="port-btn port-btn-tint flex items-center gap-1 px-3 py-1.5 rounded text-sm disabled:opacity-50"
-                    title="Sync calendar events"
-                  >
-                    <RefreshCw size={14} /> Sync
-                  </button>
+                {isSyncing && googleProgress[account.id] && isGoogle && (
+                  <span className="text-xs text-gray-500 break-words">{googleProgress[account.id]}</span>
                 )}
+                <button
+                  onClick={() => (isGoogle ? handleGoogleSync(account) : handleSync(account.id))}
+                  disabled={isSyncing || needsSetup || !account.enabled}
+                  className="port-btn port-btn-tint flex items-center gap-1 px-3 py-1.5 rounded text-sm disabled:opacity-50"
+                  title={needsSetup ? 'Switch to Google OAuth in Calendar Config' : isGoogle ? 'Sync via Google OAuth' : 'Sync calendar events'}
+                >
+                  <RefreshCw size={14} className={isSyncing ? 'animate-spin' : ''} /> {isSyncing ? 'Syncing…' : needsSetup ? 'Google setup required' : 'Sync'}
+                </button>
               </div>
             </div>
-          ))}
+            );
+          })}
         </div>
       </div>
 
@@ -160,7 +150,7 @@ export default function SyncTab({ accounts, onRefresh }) {
         <p className="text-sm text-gray-500 mb-3">
           Calendar API tokens extracted from browser sessions. These are shared with the Messages module.
         </p>
-        {tokenLoading ? (
+        {tokenLoading && !tokenStatus ? (
           <RefreshCw size={16} className="text-port-accent animate-spin" />
         ) : tokenError || !tokenStatus ? (
           <ListLoadError what="token status" error={tokenError} onRetry={fetchTokenStatus} />
