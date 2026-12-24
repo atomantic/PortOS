@@ -39,10 +39,10 @@ export function useBatchQueueActions({ noun, done, cancel, retry, onQueued }) {
 }
 
 /**
- * `rendering` is the set of shots with a queued or running job, `failedCount` how many shots a retry would re-queue.
+ * `rendering` is the set of shots with a queued or running job, `waitingCount` how many of the jobs Cancel queued drops, `failedCount` how many shots a retry would re-queue.
  * `practiceOffer` puts the one-minute drill link beside the strip, outside its live region.
  */
-export function BatchQueueStrip({ noun, rendering, failedCount, queue, practiceOffer = false }) {
+export function BatchQueueStrip({ noun, rendering, waitingCount, failedCount, queue, practiceOffer = false }) {
   if (rendering.size === 0 && failedCount === 0) return null;
   const { busy, confirmCancel, setConfirmCancel, cancelQueued, retryFailed } = queue;
   return (
@@ -56,10 +56,10 @@ export function BatchQueueStrip({ noun, rendering, failedCount, queue, practiceO
             {busy === 'retry' ? 'Retrying…' : 'Retry failed'}
           </button>
         )}
-        {confirmCancel ? (
-          <ConfirmButtonPair prompt={`Cancel the queued ${noun}s (${formatCount(rendering.size)} rendering or waiting)?`} confirmText="Cancel queued" cancelText="Keep" tone="warning" largeTouchTargets
+        {confirmCancel && waitingCount > 0 ? (
+          <ConfirmButtonPair prompt={`Cancel ${plural(waitingCount, `queued ${noun}`)}?`} confirmText="Cancel queued" cancelText="Keep" tone="warning" largeTouchTargets
             onConfirm={cancelQueued} onCancel={() => setConfirmCancel(false)} />
-        ) : rendering.size > 0 && (
+        ) : waitingCount > 0 && (
           <button type="button" className="port-studio-btn text-port-warning" disabled={busy !== null} onClick={() => setConfirmCancel(true)}>Cancel queued</button>
         )}
       </div>

@@ -117,6 +117,15 @@ it('quotes the batch again when a render of the film ends, and keeps the reason 
   previewFilmClips.mockReset();
 });
 
+it('offers Cancel queued only for clips that still wait, and counts those', () => {
+  const props = { workId: 'wr-1', revision: { id: 'wr-draft-1', contentHash: 'a'.repeat(64) }, scenes, stableIds, onQueued: vi.fn(), onOpenShot: vi.fn(), rendering: new Set(['A', 'B', 'C']) };
+  const { rerender } = render(<FilmClipsBatch {...props} waiting={[]} />);
+  expect(screen.queryByRole('button', { name: 'Cancel queued' })).toBeNull();
+  rerender(<FilmClipsBatch {...props} waiting={[{ jobId: 'j2', shotId: 'B' }, { jobId: 'j3', shotId: 'C' }]} />);
+  fireEvent.click(screen.getByRole('button', { name: 'Cancel queued' }));
+  expect(screen.getByText('Cancel 2 queued clips?')).toBeInTheDocument();
+});
+
 describe('FilmClipsBatch paid clips that never arrived (#26730)', () => {
   const paid = { shotId: 'B', heading: 'B', direction: 'The keeper turns' };
   const open = async (preview) => {

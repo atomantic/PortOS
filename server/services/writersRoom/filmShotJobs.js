@@ -69,10 +69,15 @@ export async function listFilmShotJobs(workId, kind, currentExpectation) {
   };
 }
 
-/** Cancel only this work's queued jobs of `kind` (running ones finish); the Render Queue's bulk cancel spans every project. */
+/**
+ * Cancel the queued jobs of `kind` that the board shows: this work's, of the open version or one it was made from (running
+ * ones finish). The Render Queue's bulk cancel spans every project.
+ */
 export async function cancelQueuedFilmShotJobs(workId, kind) {
-  const { cancelQueuedJobs } = await import('../mediaJobQueue/index.js');
-  return cancelQueuedJobs({ kind, match: job => job.params?.filmShot?.workId === workId });
+  const [{ cancelQueuedJobs }, { getWorkWithBody }] = await Promise.all([import('../mediaJobQueue/index.js'), import('./local.js')]);
+  const { manifest } = await getWorkWithBody(workId);
+  const lineage = draftLineage(manifest.drafts || [], manifest.activeDraftVersionId);
+  return cancelQueuedJobs({ kind, match: ({ params }) => params?.filmShot?.workId === workId && lineage.includes(params.filmShot.draftId) });
 }
 
 /** The id and every version it was made from, newest first (mirrors the client's `draftLineage`). */

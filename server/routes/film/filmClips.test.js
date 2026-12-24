@@ -259,6 +259,14 @@ describe('Film clips batch', () => {
     expect(state.jobs.map((job) => job.status)).toEqual(['running', 'canceled', 'failed', 'queued', 'queued']);
   });
 
+  it('leaves the queued clips of another version of the film alone when it cancels, as the board does not show them', async () => {
+    const { workId, snapshot } = await screenplay();
+    const other = videoJob('other-version', 'queued', workId, { draftVersionId: 'draft-of-a-sibling-version' }, 'A1');
+    state.jobs = [videoJob('wait', 'queued', workId, snapshot, 'A2'), other];
+    expect((await request(app).post(url(workId, '/cancel-queued'))).body).toEqual({ canceled: 1 });
+    expect(other.status).toBe('queued');
+  });
+
   it('skips retrying a failed clip for a shot that has a clip take now', async () => {
     const { workId, snapshot } = await screenplay();
     state.jobs = [videoJob('fail', 'failed', workId, snapshot, 'A3')];
