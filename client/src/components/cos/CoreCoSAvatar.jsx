@@ -155,6 +155,8 @@ export default function CoreCoSAvatar({ state = 'sleeping', speaking = false, ba
       <div ref={wrapRef} className="absolute inset-0">
         <canvas
           ref={canvasRef}
+          tabIndex={-1}
+          aria-hidden="true"
           data-testid="core-avatar-canvas"
           data-state={state}
           className="block w-full h-full"

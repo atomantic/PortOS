@@ -596,6 +596,7 @@ export default function GoalsTreeView({ data, onRefresh, selectedGoalId }) {
               onPointerDown={(e) => { dragStartRef.current = { x: e.clientX, y: e.clientY }; }}
               onPointerMissed={handlePointerMissed}
               style={{ background: 'rgb(var(--port-bg))', flex: 1, minHeight: 0 }}
+              ariaLabel="Interactive 3D goals graph viewport"
             >
               <GoalScene
                 graph={graph}

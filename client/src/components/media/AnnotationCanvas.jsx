@@ -179,6 +179,8 @@ function AnnotationCanvas({
       {dims && (
         <canvas
           ref={canvasRef}
+          role="img"
+          aria-label={isBlank ? 'Blank drawing canvas' : 'Image annotation drawing canvas'}
           width={dims.w}
           height={dims.h}
           onPointerDown={handlePointerDown}

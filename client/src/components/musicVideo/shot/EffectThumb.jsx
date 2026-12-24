@@ -98,5 +98,14 @@ export default function EffectThumb({ style, src = null, playing = false, classN
     return () => { cancelAnimationFrame(handle); paint(peak); };
   }, [style, src, playing, frames.length, loaded]);
 
-  return <canvas ref={canvasRef} width={WIDTH} height={HEIGHT} className={`block aspect-video w-full rounded-sm bg-black ${className}`} />;
+  return (
+    <canvas
+      ref={canvasRef}
+      role="img"
+      aria-label={style ? `${style} effect preview` : 'Effect preview'}
+      width={WIDTH}
+      height={HEIGHT}
+      className={`block aspect-video w-full rounded-sm bg-black ${className}`}
+    />
+  );
 }
