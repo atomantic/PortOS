@@ -1,6 +1,8 @@
 import { describe, it, expect, vi } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from '../../../lib/router/index.js';
+import { pressControl } from '../../../test/pressControl.js';
 
 const api = vi.hoisted(() => ({
   getProviders: vi.fn(),
@@ -60,7 +62,9 @@ describe('PersonalityTab Run gating on saved Options', () => {
     expect(run).toBeDisabled();
     expect(screen.getByText(/Save or revert/)).toHaveAttribute('role', 'status');
 
-    fireEvent.click(screen.getByRole('button', { name: 'Revert' }));
+    await pressControl(userEvent.setup(), screen.getByRole('button', { name: 'Revert' }));
+    expect(screen.getByRole('button', { name: 'Revert' })).toHaveFocus();
+    expect(screen.getByRole('button', { name: 'Revert' })).toHaveAttribute('aria-disabled', 'true');
     expect(screen.getByLabelText('History cap')).toHaveValue(200);
     expect(run).toBeEnabled();
 

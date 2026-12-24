@@ -1,6 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import VoiceStyleTab from './VoiceStyleTab';
+import useBusyControlFocus from '../../../hooks/useBusyControlFocus.js';
+import { updateDigitalTwinTraits } from '../../../services/apiDigitalTwin.js';
+import { pressControl } from '../../../test/pressControl.js';
 
 const { compareSpokenWrittenStyle, getSettings, getActiveProvider } = vi.hoisted(() => ({
   compareSpokenWrittenStyle: vi.fn(),
@@ -55,6 +59,23 @@ describe('VoiceStyleTab', () => {
       { spokenTranscript: TRANSCRIPT },
       { silent: true },
     ));
+  });
+
+  it('applies the voice profile once and keeps the keyboard on the button', async () => {
+    // `App` mounts the hook for every page.
+    const Page = () => { useBusyControlFocus(); return <VoiceStyleTab />; };
+    compareSpokenWrittenStyle.mockResolvedValue({ summary: 'Compared', suggestedCommunicationProfile: { formality: 3 } });
+    updateDigitalTwinTraits.mockResolvedValue({});
+    const user = userEvent.setup();
+    render(<Page />);
+    fireEvent.change(await screen.findByLabelText('Spoken transcript'), { target: { value: TRANSCRIPT } });
+    fireEvent.click(screen.getByRole('button', { name: 'Compare' }));
+    await pressControl(user, await screen.findByRole('button', { name: 'Apply to communication profile' }));
+    const applied = await screen.findByRole('button', { name: 'Applied' });
+    await waitFor(() => expect(applied).toHaveFocus());
+    expect(applied).toHaveAttribute('aria-disabled', 'true');
+    await user.keyboard('{Enter}');
+    expect(updateDigitalTwinTraits).toHaveBeenCalledTimes(1);
   });
 
   it('shows the shortened-context chip only when the server reports truncation', async () => {

@@ -98,7 +98,7 @@ export default function AppearanceTab({ onRefresh }) {
 
   const handleSave = async () => {
     const content = docDraft.trim();
-    if (!content) return;
+    if (!content || saved) return;
 
     setSaving(true);
     const res = await saveIdentityImageDocument(
@@ -247,9 +247,11 @@ export default function AppearanceTab({ onRefresh }) {
                   className="w-full px-4 py-3 bg-port-card border border-port-border rounded-lg text-white text-sm font-mono resize-y focus:outline-hidden focus:border-port-accent"
                 />
               </div>
+              {/* aria-disabled: the press leaves nothing to do, and `disabled` would drop the keyboard focus. */}
               <button
                 onClick={handleSave}
-                disabled={saving || saved || !docDraft.trim()}
+                disabled={saving || !docDraft.trim()}
+                aria-disabled={saved || undefined}
                 className="port-btn port-btn-primary flex gap-2 min-h-[44px]"
               >
                 {saved ? (

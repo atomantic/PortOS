@@ -141,6 +141,9 @@ describe('TasteMemory', () => {
     await userEvent.click(screen.getByRole('checkbox', { name: 'Learn on a schedule' }));
     await userEvent.click(screen.getByRole('button', { name: 'Save' }));
     expect(patchSettingsSlice).toHaveBeenCalledWith('tasteMemory', { ...settings, enabled: true }, { silent: true });
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Save' })).toHaveAttribute('aria-disabled', 'true'));
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(patchSettingsSlice).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -153,6 +156,24 @@ describe('TasteMemory keyboard focus', () => {
     await pressControl(user, button('Add'));
     await pressControl(user, button('Cancel'));
     expect(button('Add')).toHaveFocus();
+  });
+
+  it('stays on Save after the learning settings are saved, and says so', async () => {
+    const user = userEvent.setup();
+    await show();
+    await pressControl(user, button(/Schedule and model/));
+    await pressControl(user, screen.getByRole('checkbox', { name: 'Learn on a schedule' }), ' ');
+    await pressControl(user, button('Save'));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Learning settings saved'));
+    expect(button('Save')).toHaveFocus();
+  });
+
+  it('returns to Something else when an own answer to a question is cancelled', async () => {
+    const user = userEvent.setup();
+    await show({ entries: [entry('q1', { kind: 'question', text: 'Fog?', answers: [{ kind: 'like', text: 'Fog.' }] })] });
+    await pressControl(user, button('Something else'));
+    await pressControl(user, button('Cancel'));
+    expect(button('Something else')).toHaveFocus();
   });
 
   it('returns to the entry after a cancel and goes to the list after a delete or a move', async () => {
