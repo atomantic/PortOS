@@ -6,6 +6,7 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from '../../lib/router/index.js';
 
 import { UniverseSelector } from './UniverseBuilderPage.jsx';
+import useUniverseBucketActions from './useUniverseBucketActions.js';
 
 // Stand-in for the server's authoritative styleReferences list, keyed by
 // universe id. The delta endpoints append/filter THIS — not a client-held base
@@ -336,12 +337,24 @@ describe('useUniverseDraft', () => {
     expect(apiMocks.updateUniverse.mock.calls.at(-1)[1]).toEqual({ styleNotes: 'Typed during the save' });
   });
 
-  it('marks only the stored buckets as saved after a bucket action', async () => {
-    const { result } = renderDraft();
-    await waitFor(() => expect(result.current.draft.id).toBe('u1'));
-    act(() => result.current.updateDraft({ premise: 'Typed while the AI ran' }));
-    act(() => result.current.markCategoriesSaved({ heroes: { kind: 'characters', variations: [] } }, universe));
-    expect(result.current.isDraftDirty()).toBe(true);
+  it('keeps a premise typed while Generate ran marked as unsaved, and stores only that bucket', async () => {
+    const { result } = renderHook(() => {
+      const draft = useUniverseDraft({ selectedId: 'u1', goToWorld: vi.fn() });
+      return { draft, actions: useUniverseBucketActions({ ...draft, selectedId: 'u1', selectedIdRef: { current: 'u1' } }) };
+    });
+    await waitFor(() => expect(result.current.draft.draftReady).toBe(true));
+    let answer;
+    apiMocks.generateCategoryVariations.mockImplementation(() => new Promise((resolve) => { answer = resolve; }));
+    let running;
+    await act(async () => { running = result.current.actions.handleGenerateInCategory('heroes', 1); });
+    act(() => result.current.draft.updateDraft({ premise: 'Typed while the AI ran' }));
+    await act(async () => { answer({ variations: [{ label: 'Scout', prompt: 'p' }] }); await running; });
+    expect(apiMocks.updateUniverse).toHaveBeenCalledWith('u1', {
+      categories: { heroes: { kind: 'characters', variations: [{ label: 'Scout', prompt: 'p' }] } },
+    }, { silent: true });
+    expect(result.current.draft.isDraftDirty()).toBe(true);
+    await act(async () => { await result.current.draft.handleSave(); });
+    expect(apiMocks.updateUniverse.mock.calls.at(-1)[1]).toEqual({ premise: 'Typed while the AI ran' });
   });
 
   it('marks the draft dirty when the factual toggle flips and ships it with Save', async () => {
