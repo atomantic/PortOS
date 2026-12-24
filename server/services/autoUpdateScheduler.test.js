@@ -56,6 +56,7 @@ const { startAutoUpdateScheduler, runAutoUpdateTick, syncAutoUpdateSchedule, upd
   await import('./autoUpdateScheduler.js');
 
 const { __resetCiPassedCommitForTests } = await import('./ciPassedCommit.js');
+const { noteSystemActivity, resetSystemActivityNotifyForTests } = await import('./systemActivityNotify.js');
 
 const GREEN = 'b'.repeat(40);
 const LOCAL_TIP = 'c'.repeat(40);
@@ -982,5 +983,233 @@ describe('updater status invalidation', () => {
     expect(deps.watch.mock.calls[0][1]).toMatchObject({ persistent: true });
     __resetAutoUpdateSchedulerForTests();
     expect(watcher.close).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('activity-driven recheck after busy stand-down', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    resetSystemActivityNotifyForTests();
+  });
+
+  afterEach(() => {
+    __resetAutoUpdateSchedulerForTests();
+    resetSystemActivityNotifyForTests();
+    vi.useRealTimers();
+  });
+
+  it('starts the update as soon as the running agent finishes without waiting for the 5-minute timer, even with queued agents', async () => {
+    const watcher = { on: vi.fn().mockReturnThis(), close: vi.fn() };
+    deps.watch.mockReturnValue(watcher);
+    deps.git.mockImplementation(async (args) => (args[0] === 'rev-parse' ? { exitCode: 0, stdout: '.git' } : incomingMain(args)));
+    const io = recordingOperatorIo();
+    await startAutoUpdateScheduler(io);
+
+    deps.processing.mockResolvedValue({
+      activity: {
+        idle: false,
+        blockers: [
+          { kind: 'agents-running', label: '1 CoS agent running', count: 1 },
+          { kind: 'agents-queued', label: '2 CoS tasks queued', count: 2 },
+        ],
+      },
+    });
+    await expect(runAutoUpdateTick()).resolves.toMatchObject({ ran: false, reason: 'busy' });
+    expect(deps.selfUpdate).not.toHaveBeenCalled();
+
+    // Agent finishes while queued tasks remain; update should launch promptly.
+    deps.processing.mockResolvedValue({
+      activity: {
+        idle: false,
+        blockers: [{ kind: 'agents-queued', label: '2 CoS tasks queued', count: 2 }],
+      },
+    });
+    noteSystemActivity('agents', 'completion');
+    await vi.advanceTimersByTimeAsync(100);
+
+    expect(deps.selfUpdate).toHaveBeenCalledExactlyOnceWith({ io, mode: 'release', automatic: true });
+
+    // Once launched, the listener is removed so further activity causes no extra checks.
+    deps.processing.mockClear();
+    deps.readRepo.mockClear();
+    noteSystemActivity('agents', 'completion');
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(deps.processing).not.toHaveBeenCalled();
+    expect(deps.readRepo).not.toHaveBeenCalled();
+  });
+
+  it('does not start or fetch while a second operation is still running, then starts when it ends', async () => {
+    deps.processing.mockResolvedValue({
+      activity: {
+        idle: false,
+        blockers: [
+          { kind: 'agents-running', label: '1 CoS agent running', count: 1 },
+          { kind: 'media-running:video', label: '1 video render running', count: 1 },
+        ],
+      },
+    });
+    await expect(runAutoUpdateTick({ io: {} })).resolves.toMatchObject({ ran: false, reason: 'busy' });
+    deps.processing.mockClear();
+    deps.readRepo.mockClear();
+    deps.gh.mockClear();
+
+    // First operation ends, second is still running.
+    deps.processing.mockResolvedValue({
+      activity: {
+        idle: false,
+        blockers: [{ kind: 'media-running:video', label: '1 video render running', count: 1 }],
+      },
+    });
+    noteSystemActivity('agents', 'completion');
+    await vi.advanceTimersByTimeAsync(1000);
+
+    expect(deps.processing).toHaveBeenCalledTimes(1);
+    expect(deps.readRepo).not.toHaveBeenCalled();
+    expect(deps.gh).not.toHaveBeenCalled();
+    expect(deps.selfUpdate).not.toHaveBeenCalled();
+
+    // Second operation finishes; now the update starts.
+    deps.processing.mockResolvedValue(idleSnapshot);
+    noteSystemActivity('media', 'completion');
+    await vi.advanceTimersByTimeAsync(1000);
+
+    expect(deps.selfUpdate).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not trigger extra checks on activity when there is no update, during cooldown, or after another stand-down', async () => {
+    // 1. No update available
+    deps.status.mockResolvedValue({
+      currentVersion: '9.0.0', updateAvailable: false, latestRelease: { version: '9.0.0' }, installState: { outOfSync: false },
+    });
+    await expect(runAutoUpdateTick({ io: {} })).resolves.toMatchObject({ ran: false, reason: 'up-to-date' });
+    deps.processing.mockClear();
+    deps.readRepo.mockClear();
+    noteSystemActivity('agents', 'completion');
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(deps.processing).not.toHaveBeenCalled();
+    expect(deps.readRepo).not.toHaveBeenCalled();
+
+    // 2. Cooldown
+    deps.status.mockResolvedValue({
+      currentVersion: '9.0.0', updateAvailable: true, latestRelease: { version: '9.9.9' }, installState: { outOfSync: false },
+    });
+    deps.gateState.mockResolvedValue({
+      runtime: { armedAt: iso(Date.now() - 48 * HOUR), lastRunAt: iso(Date.now() - HOUR) },
+      lastUpdateResult: null,
+      updateInProgress: false,
+    });
+    await expect(runAutoUpdateTick({ io: {} })).resolves.toMatchObject({ ran: false, reason: 'cooldown' });
+    deps.processing.mockClear();
+    deps.readRepo.mockClear();
+    noteSystemActivity('agents', 'completion');
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(deps.processing).not.toHaveBeenCalled();
+    expect(deps.readRepo).not.toHaveBeenCalled();
+
+    // 3. Breaking change (major release)
+    deps.gateState.mockResolvedValue({
+      runtime: { armedAt: iso(Date.now() - 48 * HOUR), lastRunAt: null },
+      lastUpdateResult: null,
+      updateInProgress: false,
+    });
+    deps.status.mockResolvedValue({
+      currentVersion: '9.0.0', updateAvailable: true, latestRelease: { version: '10.0.0' }, installState: { outOfSync: false },
+    });
+    await expect(runAutoUpdateTick({ io: {} })).resolves.toMatchObject({ ran: false, reason: 'major-release' });
+    deps.processing.mockClear();
+    deps.readRepo.mockClear();
+    noteSystemActivity('agents', 'completion');
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(deps.processing).not.toHaveBeenCalled();
+    expect(deps.readRepo).not.toHaveBeenCalled();
+
+    // 4. Stood down for busy, then became major-release on recheck -> disarms listener.
+    deps.status.mockResolvedValue({
+      currentVersion: '9.0.0', updateAvailable: true, latestRelease: { version: '9.9.9' }, installState: { outOfSync: false },
+    });
+    deps.processing.mockResolvedValue({
+      activity: { idle: false, blockers: [{ kind: 'agents-running', label: '1 CoS agent running', count: 1 }] },
+    });
+    await expect(runAutoUpdateTick({ io: {} })).resolves.toMatchObject({ ran: false, reason: 'busy' });
+
+    deps.processing.mockResolvedValue(idleSnapshot);
+    deps.status.mockResolvedValue({
+      currentVersion: '9.0.0', updateAvailable: true, latestRelease: { version: '10.0.0' }, installState: { outOfSync: false },
+    });
+    noteSystemActivity('agents', 'completion');
+    await vi.advanceTimersByTimeAsync(100);
+    expect(deps.selfUpdate).not.toHaveBeenCalled();
+
+    deps.processing.mockClear();
+    deps.readRepo.mockClear();
+    noteSystemActivity('agents', 'completion');
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(deps.processing).not.toHaveBeenCalled();
+    expect(deps.readRepo).not.toHaveBeenCalled();
+  });
+
+  it('coalesces a burst of activity changes into one check at most once per second without git fetch or GitHub calls per change', async () => {
+    deps.settings.mockResolvedValue({ autoUpdate: { enabled: true, channel: 'main', minIntervalHours: 6 } });
+    deps.processing.mockResolvedValue({
+      activity: { idle: false, blockers: [{ kind: 'agents-running', label: '1 CoS agent running', count: 1 }] },
+    });
+    await expect(runAutoUpdateTick({ io: {} })).resolves.toMatchObject({ ran: false, reason: 'busy' });
+    deps.processing.mockClear();
+    deps.readRepo.mockClear();
+    deps.gh.mockClear();
+
+    // Burst 1 while still busy: 5 activity events coalesce into 1 activity read and 0 fetch/GitHub calls.
+    noteSystemActivity('llm', 'start');
+    noteSystemActivity('llm', 'completion');
+    noteSystemActivity('agents', 'queued');
+    noteSystemActivity('media', 'queued');
+    noteSystemActivity('agents', 'drained');
+    await vi.advanceTimersByTimeAsync(500);
+
+    expect(deps.processing).toHaveBeenCalledTimes(1);
+    expect(deps.readRepo).not.toHaveBeenCalled();
+    expect(deps.gh).not.toHaveBeenCalled();
+
+    // Burst 2 inside the 1-second throttle window: held back until 1s after the first check.
+    deps.processing.mockResolvedValue(idleSnapshot);
+    noteSystemActivity('llm', 'completion');
+    noteSystemActivity('agents', 'completion');
+    noteSystemActivity('agents', 'drained');
+    await vi.advanceTimersByTimeAsync(400);
+    expect(deps.processing).toHaveBeenCalledTimes(1);
+    expect(deps.readRepo).not.toHaveBeenCalled();
+    expect(deps.gh).not.toHaveBeenCalled();
+
+    // Once the 1-second window elapses, exactly one full check runs and launches the update.
+    await vi.advanceTimersByTimeAsync(200);
+    expect(deps.readRepo).toHaveBeenCalledTimes(1);
+    expect(deps.gh).toHaveBeenCalledTimes(1);
+    expect(deps.appUpdate).toHaveBeenCalledTimes(1);
+  });
+
+  it('removes the activity listener and cancels pending rechecks when automatic updates are turned off', async () => {
+    await syncAutoUpdateSchedule({ autoUpdate: { enabled: true } });
+    deps.processing.mockResolvedValue({
+      activity: { idle: false, blockers: [{ kind: 'agents-running', label: '1 CoS agent running', count: 1 }] },
+    });
+    await expect(runAutoUpdateTick({ io: {} })).resolves.toMatchObject({ ran: false, reason: 'busy' });
+    deps.processing.mockClear();
+    deps.readRepo.mockClear();
+
+    // Queue a coalesced check, then turn automatic updates off before it fires.
+    deps.processing.mockResolvedValue(idleSnapshot);
+    noteSystemActivity('agents', 'completion');
+    await syncAutoUpdateSchedule({ autoUpdate: { enabled: false } });
+    await vi.advanceTimersByTimeAsync(2000);
+
+    expect(deps.processing).not.toHaveBeenCalled();
+    expect(deps.readRepo).not.toHaveBeenCalled();
+    expect(deps.selfUpdate).not.toHaveBeenCalled();
+
+    // Subsequent activity events also do nothing.
+    noteSystemActivity('agents', 'completion');
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(deps.processing).not.toHaveBeenCalled();
+    expect(deps.selfUpdate).not.toHaveBeenCalled();
   });
 });
