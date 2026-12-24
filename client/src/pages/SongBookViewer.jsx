@@ -34,9 +34,8 @@
  *   `<TabSheetView>` so they stay on screen instead of scrolling away after
  *   bar 1).
  * - EDIT (?mode=edit): metadata form + font-mono content textarea with format
- *   select and live preview. Saves are explicit (single PATCH). The whole
- *   `content` object is always sent — the server fills nested content
- *   defaults, so `{ content: { text } }` alone would reset format to 'tab'.
+ *   select and live preview. Saves are explicit (single PATCH) and carry only
+ *   the changed fields, so a change made elsewhere since this page opened stays.
  *   Because the draft only reaches the server on Save, every exit out of edit
  *   mode goes through an unsaved-changes guard rather than dropping the draft
  *   silently — the View toggle in-page (#3902), and every route exit (the
@@ -92,6 +91,7 @@ import useChordPlayer from '../hooks/useChordPlayer';
 import useWakeLock from '../hooks/useWakeLock';
 import useUnsavedChangesGuard from '../hooks/useUnsavedChangesGuard';
 import { buildSongBookPatch, songBookDraftsEqual, SCROLL_DURATION_MIN, SCROLL_DURATION_MAX } from '../lib/songBookDraft.js';
+import { keepTyped } from '../lib/changedFields.js';
 import { transposeText } from '../lib/tabNotation.js';
 import { VOICING_INSTRUMENTS, toVoicingInstrument } from '../lib/chordShapes.js';
 import { safeReadStorage, safeWriteStorage } from '../lib/safeStorage.js';
@@ -399,32 +399,32 @@ export default function SongBookViewer() {
   useKeyboardShortcuts(!editing && !!song, isDrum ? drumShortcuts : sheetShortcuts);
 
   // --- Mutations
+  // Take a server record. A draft field the user has not edited follows it; an edited one keeps the edit.
+  const songRef = useRef(song);
+  songRef.current = song;
+  const adoptSong = useCallback((updated, submitted = toDraft(songRef.current)) => {
+    setSong(updated);
+    setDraft((prev) => (prev ? keepTyped(prev, submitted, toDraft(updated)) : prev));
+  }, []);
   const onStageChange = useCallback((stage) => {
     // PATCH just the stage (defaults-free partial). Helper toast owns the error
     // UI (no custom catch toast → no silent).
     updateSong(id, { stage })
-      .then((updated) => {
-        setSong(updated);
-        setDraft((prev) => (prev ? { ...prev, stage: updated.stage } : prev));
-      })
+      .then((updated) => adoptSong(updated))
       .catch(() => {});
-  }, [id]);
+  }, [id, adoptSong]);
 
   // A logged practice run advances `stage` server-side alongside `practice`, so
-  // the whole updated record replaces local state — and the edit draft's stage
-  // follows, or reopening Edit would save the pre-practice stage back over it.
+  // the whole updated record replaces local state and the edit draft follows it.
   const onPracticeLogged = useCallback((updated) => {
-    if (!updated) return;
-    setSong(updated);
-    setDraft((prev) => (prev ? { ...prev, stage: updated.stage } : prev));
-  }, []);
+    if (updated) adoptSong(updated);
+  }, [adoptSong]);
 
   const [save, saving] = useAsyncAction(async () => {
     const title = draft.title.trim();
     if (!title) { toast.error('Title is required'); return null; }
     const updated = await updateSong(id, buildSongBookPatch(draft, toDraft(song)), { silent: true });
-    setSong(updated);
-    setDraft(toDraft(updated));
+    adoptSong(updated, draft);
     toast.success('Song saved');
     return updated;
   }, { errorMessage: 'Failed to save song' });
