@@ -281,6 +281,7 @@ export default function DawWorkspace({ sessionId, initialPanel = null }) {
   const seconds = session ? arrangementSeconds(session, synthSeconds) : 0;
   const lane = session?.lanes.find((candidate) => candidate.id === selection?.laneId) ?? null;
   const clip = lane?.clips.find((candidate) => candidate.id === selection?.clipId) ?? null;
+  const saveRef = useSwapFocus(daw.save.status === 'error'); // "Retry save" goes away once it is pressed.
   // An undo can remove the clip or lane shown in the inspector: what it shows next takes the keyboard.
   const inspectorRef = useSwapFocus(clip?.id ?? lane?.id);
   const intelTarget = useMemo(() => intelTargetOf(session, selection), [session, selection]);
@@ -784,11 +785,13 @@ export default function DawWorkspace({ sessionId, initialPanel = null }) {
           <button type="button" className={ICON_BTN} aria-disabled={!daw.canRedo} onClick={daw.redo} aria-label="Redo" title="Redo (⇧⌘Z)">
             <Undo2 className="h-3.5 w-3.5 -scale-x-100" aria-hidden="true" />
           </button>
-          <span role="status" className={`px-1 text-[11px] ${daw.save.status === 'error' ? 'text-port-error' : 'text-port-text-muted'}`} title={daw.save.error}>
-            {daw.save.status === 'saving' && <Loader2 className="mr-1 inline h-3 w-3 animate-spin" />}
-            {SAVE_LABELS[daw.save.status]}
-          </span>
-          {daw.save.status === 'error' && <button type="button" className="port-studio-btn" onClick={daw.retrySave}>Retry save</button>}
+          <div ref={saveRef} role="group" aria-label="Save" className="flex items-center gap-1">
+            <span role="status" className={`px-1 text-[11px] ${daw.save.status === 'error' ? 'text-port-error' : 'text-port-text-muted'}`} title={daw.save.error}>
+              {daw.save.status === 'saving' && <Loader2 className="mr-1 inline h-3 w-3 animate-spin" />}
+              {SAVE_LABELS[daw.save.status]}
+            </span>
+            {daw.save.status === 'error' && <button type="button" className="port-studio-btn" onClick={daw.retrySave}>Retry save</button>}
+          </div>
           <button type="button" className="port-studio-btn port-studio-btn-primary" disabled={session.lanes.length >= 32} onClick={() => setAdding(true)}>
             <Plus className="h-3.5 w-3.5" aria-hidden="true" /> Add lane
           </button>
