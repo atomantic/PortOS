@@ -41,7 +41,8 @@ import {
   whisperModelUrl,
   writeVoiceAssetReceipt,
 } from '../../../lib/voice/modelAssets.js';
-import { getVoiceConfig, expandPath } from '../../voice/config.js';
+import { expandHome } from '../../../lib/paths.js';
+import { getVoiceConfig } from '../../voice/config.js';
 import { transcribe as sttTranscribe } from '../../voice/stt.js';
 import {
   explainSttFailure,
@@ -310,7 +311,7 @@ export async function resolveAlignmentTranscriber(deps = {}) {
   } = deps;
   const cfg = await voiceConfig().catch(() => null);
   const language = cfg?.stt?.language || 'en';
-  const configuredModelPath = cfg?.stt?.modelPath ? expandPath(cfg.stt.modelPath) : null;
+  const configuredModelPath = cfg?.stt?.modelPath ? expandHome(cfg.stt.modelPath) : null;
 
   const cli = await firstOnPath(WHISPER_CLI_NAMES, which);
   if (cli) {
