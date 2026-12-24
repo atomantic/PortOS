@@ -305,7 +305,7 @@ export async function refreshFeed(id) {
     return data;
   });
 
-  if (!result) return { error: 'Feed not found' };
+  if (!result) return { error: 'Feed not found', code: 'NOT_FOUND' };
   console.log(`🔄 Feed refreshed: ${result.feed.id} (+${result.newCount} new)`);
   return result;
 }
