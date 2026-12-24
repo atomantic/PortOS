@@ -490,7 +490,8 @@ describe('nav contract — instance-feature gating', () => {
     ['brain timeline', '/timeline'],
     ['training config', '/post/config'],
     ['brain training config', '/post/config'],
-  ])('reaches a disambiguated page by saying %j', (spoken, path) => {
+    ['brain songbook', '/songbook'],
+  ])('reaches a renamed or moved page by saying %j', (spoken, path) => {
     expect(resolveNavCommand(spoken)?.path).toBe(path);
   });
 

@@ -107,7 +107,7 @@ export const NAV_SEARCH_METADATA = Object.freeze({
   'nav.create.music-code-supercollider': { aliases: ['supercollider', 'super-collider', 'sclang'], keywords: ['supercollider', 'synthdef', 'scsynth', 'music code'] },
   'nav.create.music-artists': { aliases: ['music-artists', 'artists', 'artist', 'artist-persona', 'musician', 'band'], keywords: ['artist persona', 'musician', 'band', 'byline', 'portrait', 'genre', 'musical style', 'stage name'] },
   'nav.create.music-albums': { aliases: ['albums', 'album', 'music-albums', 'discography', 'lp', 'ep'], keywords: ['album', 'cover art', 'tracklist', 'release', 'discography', 'record'] },
-  'nav.brain.songbook': { aliases: ['songbook', 'song-book', 'tabs', 'chords', 'guitar-tabs'], keywords: ['guitar', 'tab', 'tablature', 'chord chart', 'lyrics', 'sheet music', 'repertoire', 'autoscroll'] },
+  'nav.brain.songbook': { aliases: ['songbook', 'song-book', 'brain-songbook', 'tabs', 'chords', 'guitar-tabs'], keywords: ['guitar', 'tab', 'tablature', 'chord chart', 'lyrics', 'sheet music', 'repertoire', 'autoscroll'] },
   'nav.brain.songbook.import': { aliases: ['import-songbook', 'songbook-import'] },
   'nav.media.settings': { aliases: ['media-settings', 'image-gen-settings', 'sd-settings', 'video-gen-settings'] },
   'nav.writers-room': { aliases: ['writers-room', 'writersroom', 'writer', 'write', 'studio', 'novel', 'story-studio'], keywords: ['prose', 'screenplay', 'story', 'draft', 'manuscript', 'literary', 'novel', 'short story'] },
