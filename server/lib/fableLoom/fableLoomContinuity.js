@@ -16,7 +16,7 @@
  */
 
 import { asArray } from '../arrayUtils.js';
-import { computeTopologicalNodeOrder } from './fableLoomProduction.js';
+import { computeTopologicalNodeOrder, isLockedCanon } from './fableLoomProduction.js';
 import { resolveContinuitySources } from './fableLoomGraph.js';
 import {
   resolveFableLoomProtagonistPresence,
@@ -148,12 +148,15 @@ function evaluateGraphReachabilityAndConvergence({ nodeById, unreachableNodeIds,
       'ambiguous-convergence': `has ${incomingCount} incoming paths without an explicit visual continuity source.`,
     }[reason];
     if (!problem || unreachableNodeIds.has(nodeId)) continue;
+    const node = nodeById.get(nodeId);
     push({
       category: 'graph',
-      severity: reason === 'ambiguous-convergence' ? 'info' : 'error',
+      severity: reason === 'ambiguous-convergence' && !isLockedCanon(node) ? 'info' : 'error',
       code: CONTINUITY_CODES.AMBIGUOUS_CONVERGENCE,
-      message: `Scene "${nodeById.get(nodeId).title || nodeId}" ${problem}`,
-      remediation: 'Set its continuity source to an earlier scene that leads into it.',
+      message: `Scene "${node.title || nodeId}" ${problem}`,
+      remediation: node.visualCanon
+        ? 'Set its continuity source to an earlier scene that leads into it.'
+        : 'No change is needed. To choose the scene its image follows, bind it to Universe canon.',
       nodeId,
     });
   }
