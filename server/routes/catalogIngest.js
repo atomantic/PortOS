@@ -343,6 +343,7 @@ router.post('/bulk-import', asyncHandler(async (req, res) => {
         )) {
           throw new ServerError('Imported scrap ID has different content; use a new scrap ID for edited provenance', { status: 409 });
         }
+        let linkedScrap = existingScrap;
         if (existingScrap) {
           plannedSourceLinks.push(
             existingScrap.id
@@ -358,9 +359,17 @@ router.post('/bulk-import', asyncHandler(async (req, res) => {
             metadata: s.metadata || { importedVia: 'bulk-import', format },
           };
           newScraps.push(planned);
-          if (s.id) scraps.set(s.id, { ...planned, deleted: false });
-          if (idlessKey) idlessScrapsByKey.set(idlessKey, { ...planned, deleted: false, __newScrapIndex: newScrapIndex });
+          linkedScrap = { ...planned, deleted: false, __newScrapIndex: newScrapIndex };
+          if (s.id) scraps.set(s.id, linkedScrap);
           plannedSourceLinks.push({ entryIndex: i, newScrapIndex });
+        }
+        // Record planned source membership for every linked scrap (including
+        // explicit IDs) so a later ID-less scrap on the same identified
+        // ingredient observes the earlier link, reuses it, and enforces the
+        // same metadata/title conflict check.
+        if (entry.id && linkedScrap) {
+          const linkedKey = JSON.stringify([entry.id, linkedScrap.rawText, linkedScrap.sourceKind]);
+          if (!idlessScrapsByKey.has(linkedKey)) idlessScrapsByKey.set(linkedKey, linkedScrap);
         }
       }
     }

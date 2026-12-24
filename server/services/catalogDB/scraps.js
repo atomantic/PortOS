@@ -88,7 +88,8 @@ export async function createScrapsBatch(scraps = [], { client } = {}) {
       originInstanceId,
     ],
   );
-  return result.rows.map(rowToScrap);
+  const byId = new Map(result.rows.map((row) => [row.id, rowToScrap(row)]));
+  return prepared.map((s) => byId.get(s.id));
 }
 
 /**

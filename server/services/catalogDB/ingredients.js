@@ -160,7 +160,8 @@ export async function createIngredientsBatch(items = [], { client, source = 'use
       originInstanceId,
     ],
   );
-  const created = result.rows.map(rowToIngredient);
+  const byId = new Map(result.rows.map((row) => [row.id, rowToIngredient(row)]));
+  const created = prepared.map((r) => byId.get(r.id));
   const src = REVISION_SOURCES.has(source) ? source : 'user';
   const cleanActor = actor ? String(actor).slice(0, 120) : null;
   await client.query(
