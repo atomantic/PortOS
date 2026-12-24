@@ -107,10 +107,6 @@ export const JSON_WRITEBACK_EXCEPTIONS = [
     "reason": "No non-strict write-back: the UI identity projection is tolerant; registration checks identity strictly before publishing."
   },
   {
-    "key": "skills/skillScanner.js :: cachePath ( )",
-    "reason": "Cache-only: scan verdicts are keyed by content hash and re-derived on a miss; a lost or unreadable cache costs one rescan."
-  },
-  {
     "key": "software/softwareAutoMaintenance.js :: path",
     "reason": "Ephemeral machine-local cooldown baselines: an unreadable file normalizes to empty and the next tick re-arms; it holds no user-authored records."
   },

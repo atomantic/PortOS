@@ -10,6 +10,7 @@ import {
   resolveFableLoomProtagonistPresence,
   resolvePlaybackPhaseAsset,
 } from '../../../../server/lib/fableLoom/fableLoomPlayback.js';
+import { initialPlaybackPhase, resolveSceneClips } from '../../../../server/lib/fableLoom/fableLoomClips.js';
 
 const findNode = (episode, id) => episode?.nodes.find((n) => n.id === id) || null;
 const hasPlayableStart = (episode) => !!findNode(episode, episode?.startNodeId);
@@ -32,17 +33,6 @@ const asPublic = (node, loom) => (node ? {
   endingLabel: node.endingLabel,
   choices: (node.transitions || []).map((t) => ({ id: t.id, intent: t.intent })),
 } : null);
-
-const initialPhaseForNode = (node) => {
-  if (!node) return 'ended';
-  if (node.isEnding) return 'ended';
-  if (node.playbackAssets?.entryVideoHistoryId) return 'entry';
-  if (node.playbackAssets?.holdLoopVideoHistoryIds?.length) return 'hold';
-  if (node.videoHistoryId) {
-    return node.playbackMode === 'cut' ? 'entry' : 'hold';
-  }
-  return 'hold';
-};
 
 const bestAvailablePreviewMode = (node, videoId, videoFailed) => {
   if (videoId && !videoFailed) return 'video';
@@ -86,7 +76,7 @@ export default function useLoomPlaybackState(loom, initialEpisode) {
     [episode.id, episode.startNodeId, loom.participationMode, loom.protagonistCharacterId],
   );
   const [scene, setScene] = useState(start);
-  const [playbackPhase, setPlaybackPhase] = useState(() => initialPhaseForNode(start));
+  const [playbackPhase, setPlaybackPhase] = useState(() => initialPlaybackPhase(start));
   const [activeHoldIndex, setActiveHoldIndex] = useState(0);
   const [pendingTransition, setPendingTransition] = useState(null);
   const [transcript, setTranscript] = useState(() => (start ? [{ role: 'scene', node: start }] : []));
@@ -267,7 +257,8 @@ export default function useLoomPlaybackState(loom, initialEpisode) {
     activeHoldIndex,
     transitionId: pendingTransition?.id || null,
   }), [scene, playbackPhase, activeHoldIndex, pendingTransition]);
-  const currentVideoId = currentAsset.videoHistoryId || scene?.videoHistoryId || null;
+  const clips = resolveSceneClips(scene);
+  const currentVideoId = currentAsset.videoHistoryId || clips.entry;
   const currentVideoFailed = failedVideoIds.has(currentVideoId);
   const activePreviewMode = previewMode === 'auto'
     ? bestAvailablePreviewMode(scene, currentVideoId, currentVideoFailed)
@@ -276,7 +267,7 @@ export default function useLoomPlaybackState(loom, initialEpisode) {
   const restart = () => {
     sessionGenerationRef.current += 1;
     setScene(start);
-    setPlaybackPhase(initialPhaseForNode(start));
+    setPlaybackPhase(initialPlaybackPhase(start));
     setActiveHoldIndex(0);
     setPendingTransition(null);
     setTranscript(start ? [{ role: 'scene', node: start }] : []);
@@ -318,7 +309,7 @@ export default function useLoomPlaybackState(loom, initialEpisode) {
     if (result.narration) additions.push({ role: 'narrator', text: result.narration });
     if (result.action === 'move' && result.node) {
       setScene(result.node);
-      setPlaybackPhase(initialPhaseForNode(result.node));
+      setPlaybackPhase(initialPlaybackPhase(result.node));
       setActiveHoldIndex(0);
       setPendingTransition(null);
       setFailedVideoIds(new Set());
@@ -342,7 +333,7 @@ export default function useLoomPlaybackState(loom, initialEpisode) {
     const history = [...transcript, { role: 'reader', text: choice.intent }];
     setTranscript(history);
 
-    const exitClipId = scene.playbackAssets?.exitByTransition?.[choice.id];
+    const exitClipId = clips.exits[choice.id];
     if (exitClipId && !failedVideoIds.has(exitClipId) && activePreviewMode === 'video') {
       setPendingTransition(choice);
       setPlaybackPhase('exit');
@@ -376,9 +367,8 @@ export default function useLoomPlaybackState(loom, initialEpisode) {
         enterHold();
       }
     } else if (playbackPhase === 'hold') {
-      const holdLoops = scene?.playbackAssets?.holdLoopVideoHistoryIds || [];
-      if (holdLoops.length > 1) {
-        setActiveHoldIndex((prev) => (prev + 1) % holdLoops.length);
+      if (clips.holds.length > 1) {
+        setActiveHoldIndex((prev) => (prev + 1) % clips.holds.length);
       }
     } else if (playbackPhase === 'exit') {
       commitExit();

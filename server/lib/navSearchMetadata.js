@@ -112,7 +112,6 @@ export const NAV_SEARCH_METADATA = Object.freeze({
   'nav.writers-room.guide': { aliases: ['writers-room-guide', 'writing-guide', 'writing-rules', 'word-count', 'length-targets'], keywords: ['microfiction', 'flash fiction', 'short story', 'novelette', 'novella', 'novel length', 'word count', 'character count', 'book length', 'craft', 'writing advice', 'emotional roadmap', 'documentation', 'help'] },
   'nav.settings.prompts': { aliases: ['prompts', 'prompt-stages'], keywords: ['stage', 'template', 'prompt manager'] },
   'nav.settings.prompts.variables': { aliases: ['prompt-variables'], keywords: ['variable', 'snippet', 'prompt manager'] },
-  'nav.settings.prompts.agent-skills': { aliases: ['agent-skills', 'skill-curator', 'procedural-skills'], keywords: ['skill', 'curator', 'pin', 'lock', 'archive', 'rollback', 'agentskills', 'prompt manager'] },
   'nav.settings.prompts.job-skills': { aliases: ['job-skills', 'prompt-job-skills'], keywords: ['job skill', 'autonomous job', 'skill template', 'prompt manager'] },
   'nav.settings.providers': { aliases: ['providers', 'ai-providers', 'presets', 'ai-presets', 'provider-presets'], keywords: ['preset', 'harness', 'service', 'model', 'effort', 'compose', 'compatibility matrix', 'default provider'] },
   'nav.settings.providers.new': { aliases: ['new-provider-preset', 'create-provider-preset'] },

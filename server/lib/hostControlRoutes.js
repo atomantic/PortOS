@@ -224,7 +224,6 @@ export const READ_ACCESS_BY_MOUNT = Object.freeze({
   '/api/shell': 'open',
   // The Signal Safe Storage keychain secret and the database it decrypts.
   '/api/signal': 'operator',
-  '/api/skills': 'open',
   '/api/spotify': 'operator',
   '/api/sprites': 'open',
   '/api/stacker-news': 'operator',
@@ -405,8 +404,6 @@ export const HOST_CONTROL_GET_ROUTES = Object.freeze([
   'GET /api/backup/snapshots/:snapshotId/download',
   // The directory picker lists any readable host directory, not a PortOS record.
   'GET /api/scaffold/directories',
-  // The skill index's external directories are host filesystem paths (#23950).
-  'GET /api/skills/config',
   // Status of a Topaz upscale, part of the gated host upscale workflow (#11076).
   'GET /api/video-gen/upscale/topaz/jobs/:jobId/status',
   // DCP packaging progress, reports and the package's host location.

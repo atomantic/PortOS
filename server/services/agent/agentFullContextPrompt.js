@@ -37,7 +37,7 @@ export async function buildFullContextPrompt({
   task, workspaceDir, worktreeInfo, taskFlags, skipDevContext,
   providerType, providerId, providerCommand, providerModel, leanMode, isTui, agentId,
   defaultReviewers, codeReviewDefaults, isFollowUpNeedingRecipes, localAgentLoopBody,
-  workflowScopeStagedPath, agentInstructionsSection, memorySection, digitalTwinSection, skillIndexSection, hostEnvironmentSection = '',
+  workflowScopeStagedPath, agentInstructionsSection, memorySection, digitalTwinSection, hostEnvironmentSection = '',
 }) {
   const orchestrationSection = buildOrchestrationDoctrineSection(task);
 
@@ -215,7 +215,7 @@ ${buildResumeSection(task, worktreeInfo)}` : '';
     task, workspaceDir, agentInstructionsSection, memorySection, digitalTwinSection, contextBlock,
     worktreeSection, pipelineSection, jiraSection, orchestrationSection,
     issueFilingSection, simplifySection, tuiCompletionSection,
-    reviewLoopSection, reviewLoopFollowUpSection, compactionSection, skillSection, skillIndexSection, hostEnvironmentSection,
+    reviewLoopSection, reviewLoopFollowUpSection, compactionSection, skillSection, hostEnvironmentSection,
     toolsSection, uiAuditRuntimeSection,
     completionBullet, completionInstructions, noChangeSuccess, completionMode,
   });
@@ -349,7 +349,7 @@ function buildFullAgentPrompt({
   task, workspaceDir, agentInstructionsSection, memorySection, digitalTwinSection, contextBlock,
   worktreeSection, pipelineSection, jiraSection, orchestrationSection,
   issueFilingSection, simplifySection, tuiCompletionSection,
-  reviewLoopSection, reviewLoopFollowUpSection, compactionSection, skillSection, skillIndexSection, hostEnvironmentSection,
+  reviewLoopSection, reviewLoopFollowUpSection, compactionSection, skillSection, hostEnvironmentSection,
   toolsSection, uiAuditRuntimeSection,
   completionBullet, completionInstructions, noChangeSuccess, completionMode,
 }) {
@@ -375,7 +375,7 @@ ${buildUnnecessaryDispatchSection(task)}
 ${reviewLoopSection}
 ${reviewLoopFollowUpSection}
 ${compactionSection}
-${skillSection ? `## Task-Type Skill Guidelines\n\n${skillSection}\n` : ''}${skillIndexSection ? `\n${skillIndexSection}\n` : ''}${hostEnvironmentSection ? `\n${hostEnvironmentSection}\n` : ''}${toolsSection ? `\n${toolsSection}\n` : ''}
+${skillSection ? `## Task-Type Skill Guidelines\n\n${skillSection}\n` : ''}${hostEnvironmentSection ? `\n${hostEnvironmentSection}\n` : ''}${toolsSection ? `\n${toolsSection}\n` : ''}
 ## Instructions
 1. Analyze the task requirements carefully
 2. Make necessary changes to complete the task

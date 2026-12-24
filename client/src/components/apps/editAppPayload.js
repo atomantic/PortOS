@@ -49,7 +49,6 @@ const PAYLOAD_FIELDS = [
   ['prReviewerAuthors', ['prReviewerAuthors'], f => f.prReviewerAuthors.split(/[,\s]+/).filter(Boolean)],
   ['trustedIssueAuthors', ['trustedIssueAuthors'], f => f.trustedIssueAuthors.split(/[,\s]+/).filter(Boolean)],
   ['publishQualitySnapshot', ['publishQualitySnapshot'], f => f.publishQualitySnapshot],
-  ['skillDiscovery', ['skillDiscovery'], f => f.skillDiscovery],
   // Empty string clears it, so audits fall back to the repository's docs.
   ['deploymentModel', ['deploymentModel'], f => trim(f.deploymentModel)],
   ['defaultUseWorktree', ['defaultUseWorktree', 'defaultOpenPR'], f => f.defaultUseWorktree],

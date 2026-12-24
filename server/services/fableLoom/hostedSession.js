@@ -29,11 +29,12 @@ import {
   resolvePlayRoute,
 } from './weave.js';
 import { findLinkedUniverse } from './linkedRecords.js';
+import { initialPlaybackPhase } from '../../lib/fableLoom/fableLoomClips.js';
 import {
   activeSessions, beginHostedSessionCreation, DEFAULT_SESSION_TTL_MINUTES,
   endHostedSession, MAX_SESSION_TTL_MINUTES, sanitizeHostedSession,
 } from './hostedSessionRegistry.js';
-import { cancelPendingSpeech, initialPhaseForNode } from './hostedSessionPlayback.js';
+import { cancelPendingSpeech } from './hostedSessionPlayback.js';
 import { protagonistVoiceCharacter } from './hostedSessionUtterance.js';
 
 export {
@@ -45,7 +46,7 @@ export {
 } from './hostedSessionRegistry.js';
 export {
   HOSTED_SPEECH_ACK_TIMEOUT_MS, abortHostedTurn, acknowledgeHostedSpeech,
-  initialPhaseForNode, releaseHostedSpeechOutput, revalidateLiveConversationGate,
+  releaseHostedSpeechOutput, revalidateLiveConversationGate,
   startHostedListening,
 } from './hostedSessionPlayback.js';
 export { processHostedUtterance } from './hostedSessionUtterance.js';
@@ -129,7 +130,7 @@ export async function checkHostedSessionReadiness({ loomId, episodeId, loom: cus
   if (startNode) {
     const asset = resolvePlaybackPhaseAsset({
       node: startNode,
-      phase: initialPhaseForNode(startNode),
+      phase: initialPlaybackPhase(startNode),
       activeHoldIndex: 0,
     });
     if (startNode.audienceConnection === 'connected' && !asset.safeForLiveVoice) {
@@ -250,7 +251,7 @@ export async function createHostedSession(loomId, episodeId, {
       status: 'active',
       audioTarget: FABLELOOM_AUDIO_TARGETS.includes(audioTarget) ? audioTarget : 'host',
       currentNodeId: startNode.id,
-      playbackPhase: initialPhaseForNode(startNode),
+      playbackPhase: initialPlaybackPhase(startNode),
       activeHoldIndex: 0,
       turnPhase: 'idle',
       transcript: [{
@@ -429,7 +430,7 @@ function commitHostedEpisodeSwitch(session, sessionId, episodeId, startNode, { i
   const now = new Date();
   session.episodeId = episodeId;
   session.currentNodeId = startNode.id;
-  session.playbackPhase = initialPhaseForNode(startNode);
+  session.playbackPhase = initialPlaybackPhase(startNode);
   session.activeHoldIndex = 0;
   session.turnPhase = 'idle';
   session.transcript = [{

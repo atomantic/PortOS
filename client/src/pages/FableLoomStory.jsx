@@ -60,6 +60,7 @@ import { universeStylePreset } from '../lib/universeStylePreset';
 import { LOOM_ORIENTATION, LOOM_STACK_WIDTH } from '../lib/loomLayout';
 import { asFableLoomRenderSettings } from '../../../server/lib/fableLoom/fableLoomProduction.js';
 import { fableLoomBoardPick } from '../../../server/lib/fableLoom/fableLoomBoard.js';
+import { withMainClip } from '../../../server/lib/fableLoom/fableLoomClips.js';
 import {
   addLoomEpisode,
   addLoomNode,
@@ -85,6 +86,14 @@ import useRecordTitle from '../hooks/useRecordTitle.js';
 const headerActionBase = 'flex min-h-[44px] items-center gap-1 rounded border px-2.5 py-2 text-xs pointer-fine:sm:min-h-[36px] sm:py-1.5';
 const headerActionClass = `${headerActionBase} border-port-border hover:border-port-accent`;
 const headerPlayClass = `${headerActionBase} border-port-accent bg-port-accent text-port-on-accent`;
+
+// A new still needs its own approval, as it does on the server.
+const withSceneImage = (image, imageJobId) => (scene) => ({
+  ...scene,
+  image,
+  imageJobId,
+  ...(scene.visualCanon ? { visualCanon: { ...scene.visualCanon, storyboardImageApproved: false } } : {}),
+});
 
 // Workspaces, drawers and modals that open on demand load their own chunk, so the story route
 // ships only the graph/board/outline views it lands on.
@@ -277,18 +286,12 @@ export default function FableLoomStory({ view = 'graph' }) {
     });
   }, []);
 
-  const applySceneMedia = useCallback((targetNodeId, patch, targetLoomId = activeLoomIdRef.current) => {
+  const applySceneMedia = useCallback((targetNodeId, change, targetLoomId = activeLoomIdRef.current) => {
     setLoom((prev) => (prev && prev.id === targetLoomId ? {
       ...prev,
       episodes: prev.episodes.map((item) => ({
         ...item,
-        nodes: item.nodes.map((scene) => (scene.id === targetNodeId ? {
-          ...scene,
-          ...patch,
-          ...(patch.image && scene.visualCanon ? {
-            visualCanon: { ...scene.visualCanon, storyboardImageApproved: false },
-          } : {}),
-        } : scene)),
+        nodes: item.nodes.map((scene) => (scene.id === targetNodeId ? change(scene) : scene)),
       })),
     } : prev));
   }, []);
@@ -303,9 +306,9 @@ export default function FableLoomStory({ view = 'graph' }) {
     if (progress.status !== 'completed') return;
 
     if (kind === 'image') {
-      applySceneMedia(targetNodeId, { image: progress.filename, imageJobId: jobId });
+      applySceneMedia(targetNodeId, withSceneImage(progress.filename, jobId));
     } else {
-      applySceneMedia(targetNodeId, { videoHistoryId: progress.videoHistoryId || jobId });
+      applySceneMedia(targetNodeId, (scene) => withMainClip(scene, progress.videoHistoryId || jobId));
     }
     setSceneMediaJob(targetNodeId, kind, null);
     toast.success(progress.source === 'fal-browser' ? 'Scene video ready from fal.ai' : `Scene ${label} ready`);
@@ -348,10 +351,7 @@ export default function FableLoomStory({ view = 'graph' }) {
     // the image onto the scene, so swap the preview immediately and do not
     // mount a watcher that would poll a nonexistent queue job.
     if (!queued.jobId && queued.filename) {
-      applySceneMedia(targetNode.id, {
-        image: queued.filename,
-        imageJobId: queued.generationId || null,
-      }, targetLoomId);
+      applySceneMedia(targetNode.id, withSceneImage(queued.filename, queued.generationId || null), targetLoomId);
       setJob(targetNode.id, 'image', null);
       toast.success('Scene image ready');
       return queued;
