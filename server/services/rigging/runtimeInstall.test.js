@@ -1,4 +1,4 @@
-import { lstatSync, renameSync, mkdirSync, mkdtempSync, existsSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { lstatSync, renameSync, mkdirSync, mkdtempSync, existsSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -34,7 +34,8 @@ const { acquireRigLane, releaseRigLane } = await import('./inFlight.js');
 
 const roots = [];
 const tempDir = (prefix) => {
-  const root = mkdtempSync(prefix);
+  // macOS's temp dir is a symlink; production code resolves the conda launcher.
+  const root = realpathSync(mkdtempSync(prefix));
   roots.push(root);
   return root;
 };
