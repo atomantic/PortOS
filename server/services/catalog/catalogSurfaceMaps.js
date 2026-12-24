@@ -222,7 +222,9 @@ async function runLocalDepth(item, source) {
     if (!result.ok) throw new Error(result.reason || result.code || 'the local depth model failed');
     // The same check as an image model's map: a flat or clipped estimate is kept but marked.
     const check = await checkSurfaceMap({ type: 'depth', imagePath, mapPath: outPath });
-    const saved = await saveUploadedGalleryImage(null, outPath, null, { model: DEPTH_MAP_MODEL.repository, revision: DEPTH_MAP_MODEL.revision });
+    const saved = await saveUploadedGalleryImage(null, outPath, null, {
+      model: DEPTH_MAP_MODEL.repository, revision: DEPTH_MAP_MODEL.revision, hidden: true,
+    });
     const sourceInfo = { mode: LOCAL_SURFACE_MAP_MODE, model: DEPTH_MAP_MODEL.name };
     await attachGeneratedMedia(item.id, saved.filename, {
       kind: 'reference', role: mapRole('depth'), library: { ...mapLibrary(source, 'depth', sourceInfo, check),

@@ -70,6 +70,10 @@ beforeAll(async () => {
     ($4, $11, 'reference', NULL, false), ($1, $12, 'audio', NULL, false)`,
   [...records, img('owned-portrait'), img('owned-remix'), img('owned-archived'), img('owned-detached'),
     img('cast-sheet'), img('set-plate'), img('loose'), `${key}-memo.wav`]);
+  // Surface maps are never filed; the same file held as a plain image elsewhere still is.
+  await query(`INSERT INTO catalog_ingredient_media (ingredient_id, media_key, kind, role) VALUES
+    ($1, $3, 'reference', 'map:depth'), ($2, $4, 'reference', 'map:normals'), ($2, $5, 'reference', 'map:mask')`,
+  [ids.set, ids.loose, img('set-depth'), img('loose-normals'), img('owned-portrait')]);
 });
 
 beforeEach(() => {
