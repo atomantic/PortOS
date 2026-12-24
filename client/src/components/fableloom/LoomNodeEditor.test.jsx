@@ -378,6 +378,34 @@ describe('LoomNodeEditor scene media', () => {
     );
   });
 
+  it('shows canon that was deleted from the Universe and lets the author remove it', async () => {
+    const user = userEvent.setup();
+    updateLoomNode.mockResolvedValue({ id: 'loom-1' });
+    const [node, ...rest] = makeNodes([existingPath]);
+    node.visualCanon = {
+      mode: 'locked', characterAppearances: [{ characterId: 'char-1' }, { characterId: 'char-gone' }], placeId: 'place-gone',
+      objectIds: ['object-gone'], continuitySourceNodeId: null, shotNotes: '', storyboardImageApproved: false,
+    };
+    render(
+      <MemoryRouter>
+        <LoomNodeEditor
+          loom={loom} episode={{ id: 'ep-1', startNodeId: 'n1', nodes: [node, ...rest] }} node={node}
+          universe={{ id: 'universe-1', characters: [{ id: 'char-1', name: 'Aria' }], places: [], objects: [] }}
+          onLoomUpdate={vi.fn()} onClearSelection={() => {}}
+        />
+      </MemoryRouter>,
+    );
+    const lastCanon = () => updateLoomNode.mock.lastCall[3].visualCanon;
+
+    await user.click(screen.getByRole('checkbox', { name: 'Missing Universe character (char-gone)' }));
+    expect(lastCanon().characterAppearances).toEqual([{ characterId: 'char-1' }]);
+    await user.click(screen.getByRole('checkbox', { name: 'Missing object (object-gone)' }));
+    expect(lastCanon().objectIds).toEqual([]);
+    expect(screen.getByRole('combobox', { name: 'Location' })).toHaveValue('place-gone');
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Location' }), '');
+    expect(lastCanon()).toMatchObject({ characterAppearances: [{ characterId: 'char-1' }], placeId: null, objectIds: [] });
+  });
+
   it('offers the canonical protagonist as a one-click visual-cast binding', async () => {
     const user = userEvent.setup();
     updateLoomNode.mockResolvedValue({ id: 'loom-1' });
