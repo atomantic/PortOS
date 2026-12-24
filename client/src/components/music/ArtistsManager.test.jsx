@@ -86,6 +86,13 @@ describe('<ArtistsManager> press & submission profile', () => {
     expect(copyToClipboard).toHaveBeenCalledWith('# Nova Vale\n', 'Profile copied');
   });
 
+  it('saves without a request when nothing was edited, because the server refuses an empty patch', async () => {
+    await renderAt('/music/artists/artist-1');
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Save' })); });
+    expect(updateArtist).not.toHaveBeenCalled();
+    expect(screen.getByLabelText('Full bio')).toHaveValue('Long bio.');
+  });
+
   it('keeps copying disabled while a save is in flight even if the form matches the old record', async () => {
     await renderAt('/music/artists/artist-1');
     let finishSave;

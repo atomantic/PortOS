@@ -163,9 +163,11 @@ export default function PersonaMasterDetail({
     const selectionAtSave = selectionRef.current;
     setSaving(true);
     const payload = { ...form, name };
+    const changes = changedFields(payload, baselineRef.current);
+    // The server refuses an empty patch: with nothing to send, the form takes the current record.
     const saved = await (isCreate
       ? createRecord(payload, { silent: true })
-      : updateRecord(selectedId, changedFields(payload, baselineRef.current), { silent: true }))
+      : Object.keys(changes).length ? updateRecord(selectedId, changes, { silent: true }) : Promise.resolve(selected))
       .catch((err) => {
         toast.error(err.message || `Failed to ${isCreate ? 'create' : 'save'} ${singular.toLowerCase()}`);
         return null;

@@ -215,7 +215,9 @@ export default function DawTrackDetailsPanel({
       onLinkTrack?.(created.id);
       return created;
     }
-    const updated = await updateTrack(persisted.id, changedFields(submitted, baselineRef.current), { silent: true })
+    const changes = changedFields(submitted, baselineRef.current);
+    // The server refuses an empty patch: with nothing to send, the form takes the current record.
+    const updated = await (Object.keys(changes).length ? updateTrack(persisted.id, changes, { silent: true }) : Promise.resolve(persisted))
       .catch((err) => { toast.error(err.message || 'Failed to save track'); return null; });
     setSaving(false);
     if (!updated) return null;
