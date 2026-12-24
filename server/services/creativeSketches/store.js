@@ -74,6 +74,13 @@ export async function insertFinishedSketches(sketches) {
   return rows;
 }
 
+/** Point the ideas of one track at the track it was merged into, so they still play. */
+export async function repointSketchTrack(fromTrackId, intoTrackId) {
+  const { rows } = await query('UPDATE creative_sketches SET media_key = $2 WHERE media_key = $1 RETURNING id',
+    [`track:${fromTrackId}`, `track:${intoTrackId}`]);
+  if (rows.length) await announce(rows.map(row => row.id));
+}
+
 /** Work a restart ended: a tune, which this process writes, and a render that never got its queue job. A queued job survives. */
 export async function failInterruptedSketches() {
   const { rows } = await query(`UPDATE creative_sketches SET status = 'failed', failure_reason = 'PortOS restarted before this sketch was finished.', updated_at = NOW()
