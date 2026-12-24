@@ -52,12 +52,14 @@ export default function ConflictsTab() {
   // detection is running fail-closed (every overwrite journals) but nothing
   // persists. Show it so an empty list can't read as "no conflicts".
   const [degraded, setDegraded] = useState(null);
+  const [refusal, setRefusal] = useState(null);
 
   const load = useCallback(async () => {
     setLoading(true);
-    const result = await listConflicts('pending', { silent: true })
+    const result = await listConflicts('pending', { silent: true, hostControlOptional: true })
       .then((res) => ({ res: Array.isArray(res?.conflicts) ? res : null }))
-      .catch(() => ({ res: null }));
+      .catch((err) => ({ res: null, refusal: err?.code === 'HOST_CONTROL_FORBIDDEN' ? err.message : null }));
+    setRefusal(result.refusal ?? null);
     setConflicts(result.res?.conflicts ?? null);
     setDegraded(result.res?.conflictDetection?.degraded ? result.res.conflictDetection : null);
     setLoading(false);
@@ -111,7 +113,7 @@ export default function ConflictsTab() {
 
   return (
     <div className="space-y-4">
-      {conflicts === null && <LoadFailedState title="Could not load pending conflicts." hint="Retry to try again." onRetry={load} />}
+      {conflicts === null && <LoadFailedState title="Could not load pending conflicts." hint={refusal ?? 'Retry to try again.'} onRetry={load} />}
       {degraded && (
         <div role="alert" className="bg-port-warning/10 border border-port-warning/40 rounded-lg px-3 py-2 text-sm text-port-warning">
           ⚠️ Conflict detection is degraded — {degraded.reason || 'the sync base-hash store is unreadable'}. Overwrites are still archived here fail-closed.

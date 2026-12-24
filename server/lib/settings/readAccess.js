@@ -7,7 +7,7 @@
  * for such a caller, so a new setting starts private. An operator reads the whole document, always without a saved key.
  */
 
-import { withoutPaths } from '../objects.js';
+import { openFields, withoutPaths } from '../objects.js';
 import { projectVoiceClientConfig } from '../voice/clientConfig.js';
 
 // `hidden` tells the boot smoke which values to look for in the other open reads (scripts/lib/openReadPrivacy.js).
@@ -83,8 +83,4 @@ export const SETTINGS_READ_ACCESS = Object.freeze({
 });
 
 /** The settings a caller without host control may read. */
-export const openSettings = (settings) => Object.fromEntries(Object.entries(settings).flatMap(([key, value]) => {
-  const access = Object.hasOwn(SETTINGS_READ_ACCESS, key) ? SETTINGS_READ_ACCESS[key] : 'operator';
-  if (access === 'operator') return [];
-  return [[key, access === 'open' ? value : access(value)]];
-}));
+export const openSettings = (settings) => openFields(settings, SETTINGS_READ_ACCESS);

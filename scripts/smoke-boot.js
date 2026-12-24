@@ -28,8 +28,8 @@
 // The root is removed on every exit path, success or failure.
 //
 // While the server runs without a password, checkOpenReads() proves that no open
-// read gives another device a value that Settings hides, private task text or
-// the data folder's path. Then checkSignIn() proves that it refuses callers
+// read gives another device a value that Settings or the app list hides, private
+// task text, an artist's contact details or the data folder's path. Then checkSignIn() proves that it refuses callers
 // without the password, and agents where the owner must approve.
 
 import { spawn } from 'child_process';

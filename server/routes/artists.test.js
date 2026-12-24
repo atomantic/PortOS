@@ -2,6 +2,7 @@ import { afterAll, describe, expect, it, vi } from 'vitest';
 import express from '../lib/http/index.js';
 import { request } from '../lib/testHelper.js';
 import { errorMiddleware } from '../lib/errorHandler.js';
+import { expectHostDetailsHidden } from '../test/helpers/hostControlTestHarness.js';
 import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../lib/mockPathsDataRoot.js';
 
 // Real artists service (file backend under the test runner) over a temp data root.
@@ -74,6 +75,23 @@ describe('artists routes', () => {
     expect(r.body.markdown).toContain('- Spotify: https://open.spotify.com/artist/x');
     expect(r.body.markdown).toContain('- Short bio: Makes songs.');
     expect((await api('get', '/artist-missing/submission-profile')).status).toBe(404);
+  });
+
+  it('keeps the contact email, the place and the notes for agents from another device', async () => {
+    const { body: { id } } = await api('post', '', {
+      name: 'Nova', bioShort: 'Makes songs.', contactEmail: 'HOST-nova@example.com', location: 'HOST-Example City', submissionNotes: 'HOST-Example note',
+    });
+    const hidden = (path) => expectHostDetailsHidden(['/api/artists', artistsRoutes], path, /HOST-/);
+
+    const { device: list } = await hidden('');
+    expect(list.find((artist) => artist.id === id)).toMatchObject({ name: 'Nova', bioShort: 'Makes songs.' });
+    expect((await hidden('?limit=500')).device.items.map((artist) => artist.id)).toContain(id);
+
+    const { device, operator } = await hidden(`/${id}/submission-profile`);
+    expect(device.markdown).toContain('- Short bio: Makes songs.');
+    expect(device.markdown).not.toMatch(/Contact email|Based in|Notes for agents/);
+    // Another device is not told that a value it cannot see is missing.
+    expect(device.missing).toEqual(operator.missing);
   });
 
   it('rejects a missing name and an empty patch without persisting anything', async () => {

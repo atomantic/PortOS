@@ -596,7 +596,7 @@ export const FEATURE_AREAS = Object.freeze([
       'server/services/{git,forge,repo,pm2,loops,dataManager,managed,xcode,workspaceContext,wslProjectPlacement}*',
       'server/lib/app!(leHealth*)',
       'server/lib/{git,forge,repo,scaffold}*',
-      'server/lib/{git,github}/**',
+      'server/lib/{apps,git,github}/**',
       'server/{routes,services}/{runner,remoteDesktop,screenshots,uploads}*',
       'server/services/{dataMaintenance,dataIntrospection,history,referenceRepos}*',
       'client/src/pages/{DevToolsDashboard,OperatorLedger,Templates,Uploads}*',

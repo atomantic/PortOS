@@ -25,6 +25,8 @@ The field list, caps, labels and grouping come from one spec, `SUBMISSION_FIELD_
 
 `profile` holds every field as text (empty when not filled). `missing` names the fields still empty; links count as one entry and the agent notes are optional. The Markdown header tells the agent to use the text as written and to leave an empty answer for the artist rather than invent credits, awards, premieres or rights. Nothing here drafts, rewrites or fills gaps with a model.
 
+On an install without a password, another device on the network can read the artist list and the profile, but not the contact email, the place ("based in") or the notes for agents.
+
 ## Limits
 
 - The profile is the artist's own statement. It does not certify eligibility, premiere status or rights; per-project festival details belong to the music video's festival packet ([#13949](https://github.com/atomantic/PortOS/issues/13949)).

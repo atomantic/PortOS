@@ -91,7 +91,8 @@ export const READ_ACCESS_BY_MOUNT = Object.freeze({
   // Reviewer identity and defaults reads probe forge hosts and local CLIs (#23947).
   '/api/code-review': 'operator',
   '/api/commands': 'open',
-  '/api/conflict-journal': 'open',
+  // Full snapshots of both versions of a record, with an artist's contact details (#26292).
+  '/api/conflict-journal': 'operator',
   '/api/contacts': 'operator',
   '/api/continuity': 'open',
   '/api/continuous-video': 'open',
@@ -281,6 +282,8 @@ export const HOST_CONTROL_GET_ROUTES = Object.freeze([
   // Runs `git remote get-url` on the host, and returns private reviewer usernames (#24003).
   'GET /api/apps/:id/work-tracker',
   'GET /api/apps/:id/claim-reviewers',
+  // Per-app task settings, with reviewer names and labels (#26292).
+  'GET /api/apps/:id/task-types',
   // Progress of a forge sign-in the operator started on the host.
   'GET /api/apps/:id/forge-auth/refresh/:jobId/events',
   // Reads files and planning metadata from managed host repositories (#19495).
@@ -310,6 +313,8 @@ export const HOST_CONTROL_GET_ROUTES = Object.freeze([
   'GET /api/cos/tasks/user',
   'GET /api/cos/tasks/internal',
   'GET /api/cos/tasks/:id',
+  // Saved task text (#26292).
+  'GET /api/cos/templates/popular',
   'GET /api/cos/briefings',
   'GET /api/cos/briefings/latest',
   'GET /api/cos/briefings/:date',
