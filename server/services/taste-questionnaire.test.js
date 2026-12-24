@@ -1027,6 +1027,37 @@ describe('`##` lines inside a taste answer (#26527)', () => {
     expect((await readDoc()).startsWith(crlf)).toBe(true);
   });
 
+  it('replaces the block of an edited answer in a CRLF document', async () => {
+    const taste = await import('./taste-questionnaire.js');
+    await submit(taste, LONG);
+    const added = '## My notes\r\n\r\nMy own words.\r\n';
+    await writeFile(docPath(), `${(await readDoc()).replaceAll('\n', '\r\n')}${added}`);
+    await submit(taste, 'Example Edited');
+
+    const body = await readDoc();
+    expect(body.match(/^### /gm)).toHaveLength(1);
+    expect(body).toContain(`${block(taste, 'movies-core-1', 'Example Edited').replaceAll('\n', '\r\n')}\r\n${added}`);
+    expect(body).not.toMatch(/Why it stays|last shot|[^\r]\n/);
+    await submit(taste, 'Example Edited');
+    expect(await readDoc()).toBe(body);
+  });
+
+  it('takes the answers of a reset section out of a CRLF document', async () => {
+    const taste = await import('./taste-questionnaire.js');
+    await submit(taste, LONG);
+    await submit(taste, 'Slow and quiet', 'movies-core-2');
+    await taste.submitAnswer('food', 'food-core-1', 'Example Dish');
+    const note = 'A note the user wrote.';
+    await writeFile(docPath(), (await readDoc()).replace('Slow and quiet\n', `Slow and quiet\n\n${note}\n`).replaceAll('\n', '\r\n'));
+
+    await taste.resetSection('movies');
+
+    const body = await readDoc();
+    expect(body).not.toMatch(/Example Film|Why it stays|last shot|Slow and quiet|[^\r]\n/);
+    expect(body).toContain(`${note}\r\n`);
+    expect(body).toContain('Example Dish\r\n');
+  });
+
   it('adds a synced block below the whole answer', async () => {
     const taste = await import('./taste-questionnaire.js');
     const sync = await import('./digitalTwin/digital-twin-sync.js');
