@@ -63,34 +63,35 @@ const dataTableHasAccessibleName = (node) => (
 );
 
 // Legacy already-scoped tables that do not yet declare a <caption>, aria-label,
-// or aria-labelledby (WCAG 2.2 SC 1.3.1, W3C H39). This allowlist only shrinks:
-// new tables should use `components/ui/DataTable.jsx` (or add a caption /
-// aria-labelledby) and each file must be removed here as its table is named.
-const UNNAMED_TABLES_ALLOWLIST = new Set([
-  'src/components/cos/MarkdownOutput.jsx',
-  'src/components/cos/PersistentMindContextBreakdown.jsx',
-  'src/components/dataManager/CosStoragePanel.jsx',
-  'src/components/film/refine/FilmReferenceFrames.jsx',
-  'src/components/insights/PortosMetricsOutputs.jsx',
-  'src/components/meatspace/post/DrillQuestionReview.jsx',
-  'src/components/meatspace/post/PostFunnel.jsx',
-  'src/components/meatspace/post/PostHistory.jsx',
-  'src/components/meatspace/tabs/BodyTab.jsx',
-  'src/components/meatspace/tabs/ExportTab.jsx',
-  'src/components/meatspace/tabs/SubstanceLogTabShell.jsx',
-  'src/components/models/DecisionEngineControls.jsx',
-  'src/components/models/EmbeddingHeadPanel.jsx',
-  'src/components/models/GuardCandidateCard.jsx',
-  'src/components/models/JevPanel.jsx',
-  'src/components/musicVideo/shot/ShotSheetPanel.jsx',
-  'src/components/settings/ModelCapabilityTests.jsx',
-  'src/components/settings/ModelThroughputReport.jsx',
-  'src/components/universe/CastIntegrityPanel.jsx',
-  'src/components/usage/ClaudeCodeModelTokensCard.jsx',
-  'src/components/usage/FleetUsageCard.jsx',
-  'src/components/usage/MonthlyUsageCard.jsx',
-  'src/components/usage/SubscriptionSavingsCard.jsx',
-  'src/pages/DataManager.jsx',
+// or aria-labelledby (WCAG 2.2 SC 1.3.1, W3C H39). Each entry records the
+// exact baseline count of unnamed tables in that file so a new unnamed table
+// added to an already-allowlisted file still fails the guard, and lowering the
+// count forces the baseline to be lowered or removed.
+const UNNAMED_TABLES_ALLOWLIST = new Map([
+  ['src/components/cos/MarkdownOutput.jsx', 1],
+  ['src/components/cos/PersistentMindContextBreakdown.jsx', 1],
+  ['src/components/dataManager/CosStoragePanel.jsx', 1],
+  ['src/components/film/refine/FilmReferenceFrames.jsx', 1],
+  ['src/components/insights/PortosMetricsOutputs.jsx', 1],
+  ['src/components/meatspace/post/DrillQuestionReview.jsx', 1],
+  ['src/components/meatspace/post/PostFunnel.jsx', 1],
+  ['src/components/meatspace/post/PostHistory.jsx', 1],
+  ['src/components/meatspace/tabs/BodyTab.jsx', 1],
+  ['src/components/meatspace/tabs/ExportTab.jsx', 2],
+  ['src/components/meatspace/tabs/SubstanceLogTabShell.jsx', 1],
+  ['src/components/models/DecisionEngineControls.jsx', 1],
+  ['src/components/models/EmbeddingHeadPanel.jsx', 1],
+  ['src/components/models/GuardCandidateCard.jsx', 1],
+  ['src/components/models/JevPanel.jsx', 2],
+  ['src/components/musicVideo/shot/ShotSheetPanel.jsx', 1],
+  ['src/components/settings/ModelCapabilityTests.jsx', 1],
+  ['src/components/settings/ModelThroughputReport.jsx', 1],
+  ['src/components/universe/CastIntegrityPanel.jsx', 1],
+  ['src/components/usage/ClaudeCodeModelTokensCard.jsx', 1],
+  ['src/components/usage/FleetUsageCard.jsx', 1],
+  ['src/components/usage/MonthlyUsageCard.jsx', 1],
+  ['src/components/usage/SubscriptionSavingsCard.jsx', 1],
+  ['src/pages/DataManager.jsx', 1],
 ]);
 
 describe('a11y conventions: tables', () => {
@@ -184,6 +185,7 @@ describe('a11y conventions: tables', () => {
     // Self-test probes: reject unnamed <table> and <DataTable>, accept caption / aria-label / aria-labelledby.
     expect(unnamedTablesIn('<table><thead><tr><th scope="col">A</th></tr></thead></table>')).toEqual([1]);
     expect(unnamedTablesIn('<table><caption /><thead><tr><th scope="col">A</th></tr></thead></table>')).toEqual([1]);
+    expect(unnamedTablesIn('<table></table>\n<table></table>')).toEqual([1, 2]);
     expect(unnamedTablesIn('<DataTable><tbody><tr><td>A</td></tr></tbody></DataTable>')).toEqual([1]);
     expect(unnamedTablesIn('<table><caption className="sr-only">Scores</caption></table>')).toEqual([]);
     expect(unnamedTablesIn('<table aria-label="Scores"></table>')).toEqual([]);
@@ -199,24 +201,37 @@ describe('a11y conventions: tables', () => {
       `${DATA_TABLE_PRIMITIVE} no longer renders <table> — has the primitive changed shape?`,
     ).toBeGreaterThanOrEqual(1);
 
-    // Anti-staleness check: every allowlisted file must still contain an unnamed table.
-    for (const allowed of UNNAMED_TABLES_ALLOWLIST) {
-      const src = maskedSourceOf(allowed);
-      expect(
-        unnamedTablesIn(src).length,
-        `${allowed} no longer has an unnamed <table> — remove it from UNNAMED_TABLES_ALLOWLIST`,
-      ).toBeGreaterThanOrEqual(1);
-    }
-
+    const foundByFile = new Map();
     const offenders = [];
     for (const file of trackedJsxFiles()) {
-      if (file === DATA_TABLE_PRIMITIVE || UNNAMED_TABLES_ALLOWLIST.has(file)) continue;
-      const src = maskedSourceOf(file);
-      for (const line of unnamedTablesIn(src)) offenders.push(`${file}:${line}`);
+      if (file === DATA_TABLE_PRIMITIVE) continue;
+      const lines = unnamedTablesIn(maskedSourceOf(file));
+      if (lines.length > 0) foundByFile.set(file, lines);
+      const allowed = UNNAMED_TABLES_ALLOWLIST.get(file) ?? 0;
+      if (lines.length > allowed) {
+        if (allowed === 0) {
+          for (const line of lines) offenders.push(`${file}:${line}`);
+        } else {
+          offenders.push(`${file}: ${lines.length} unnamed tables (baseline ${allowed}) at lines ${lines.join(', ')}`);
+        }
+      }
     }
     expect(
       offenders,
       `<table> or <DataTable> without an accessible name — use <DataTable caption="…"> (or ariaLabelledBy) from components/ui/DataTable.jsx, or add <caption className="sr-only"> / aria-labelledby (WCAG 1.3.1, H39):\n${offenders.join('\n')}`,
+    ).toEqual([]);
+
+    // Anti-staleness check: every allowlisted file must still have its exact baseline count.
+    const stale = [];
+    for (const [allowed, baseline] of UNNAMED_TABLES_ALLOWLIST) {
+      const actual = foundByFile.get(allowed)?.length ?? 0;
+      if (actual < baseline) {
+        stale.push(`${allowed}: now ${actual} unnamed table(s) (baseline ${baseline}) — lower or remove from UNNAMED_TABLES_ALLOWLIST`);
+      }
+    }
+    expect(
+      stale,
+      `Stale UNNAMED_TABLES_ALLOWLIST entries — lower the baseline count or remove the file:\n${stale.join('\n')}`,
     ).toEqual([]);
   });
 });
