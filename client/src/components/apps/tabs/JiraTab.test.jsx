@@ -136,6 +136,7 @@ describe('JiraTab', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Load the newer settings' }));
       expect(labels()).toHaveValue('from-another-tab');
       expect(screen.queryByText(/changed elsewhere/)).not.toBeInTheDocument();
+      expect(screen.getByRole('checkbox', { name: 'Enable JIRA Integration' })).toHaveFocus();
     });
   });
 
