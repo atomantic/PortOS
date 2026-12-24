@@ -2,6 +2,7 @@ import { useId } from 'react';
 import { ListTodo, Check, CircleDot, Trash2 } from '../icons';
 import InlineConfirmRow from '../ui/InlineConfirmRow';
 import { useConfirmDelete } from '../../hooks/useConfirmDelete';
+import useSwapFocus from '../../hooks/useSwapFocus.js';
 import { PRIORITY_BADGE } from './goalConstants';
 
 export default function GoalTodoList({
@@ -10,6 +11,7 @@ export default function GoalTodoList({
 }) {
   const statusId = useId();
   const { isConfirming, requestDelete, cancelDelete, confirmDelete } = useConfirmDelete();
+  const titleRef = useSwapFocus(goal.todos?.length ?? 0);
   return (
     <div>
       <div className="flex items-center gap-1 mb-2">
@@ -81,6 +83,7 @@ export default function GoalTodoList({
       <div className="space-y-1">
         <div className="flex gap-1">
           <input
+            ref={titleRef}
             type="text"
             value={newTodoTitle}
             onChange={e => setNewTodoTitle(e.target.value)}

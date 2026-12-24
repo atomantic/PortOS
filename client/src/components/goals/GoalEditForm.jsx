@@ -12,7 +12,7 @@ const WEEKDAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Satur
 
 export default function GoalEditForm({
   form, setForm, tagInput, setTagInput, addTag, removeTag,
-  toggleFeatureArea, parentOptions, saveEdit, saving, onCancel, isDirty = false
+  toggleFeatureArea, parentOptions, saveEdit, saving, onCancel, isDirty = false, titleRef
 }) {
   const [confirmingCancel, setConfirmingCancel] = useState(false);
   const preferredDaysId = useId();
@@ -44,6 +44,7 @@ export default function GoalEditForm({
     <div className="space-y-3">
       <FormField label="Title" labelClassName="text-xs text-gray-500">
         <input
+          ref={titleRef}
           type="text"
           value={form.title}
           onChange={e => setForm({ ...form, title: e.target.value })}

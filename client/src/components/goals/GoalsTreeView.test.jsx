@@ -324,3 +324,13 @@ it('organizes with the global default model only after submission, and omits pro
   await user.click(screen.getByRole('button', { name: 'Organize' }));
   expect(organizeGoals).toHaveBeenCalledWith({}, { silent: true });
 });
+
+it('returns the keyboard to Add after a goal is created', async () => {
+  createGoal.mockResolvedValue({ id: 'g-new' });
+  const user = userEvent.setup();
+  await renderTree();
+  await user.click(screen.getByRole('button', { name: 'Add' }));
+  await user.type(screen.getByLabelText('New goal title'), 'Example{Enter}');
+  expect(screen.queryByLabelText('New goal title')).toBeNull();
+  expect(screen.getByRole('button', { name: 'Add' })).toHaveFocus();
+});

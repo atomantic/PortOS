@@ -1,12 +1,14 @@
 import { Link2, Unlink } from '../icons';
 import ListLoadError from '../ui/ListLoadError';
+import useSwapFocus from '../../hooks/useSwapFocus.js';
 
 export default function GoalLinkedActivities({
   goal, pendingActions, activities, activitiesState, activitiesError, retryActivities, selectedActivity, setSelectedActivity,
   handleLinkActivity, handleUnlinkActivity
 }) {
+  const groupRef = useSwapFocus(goal.linkedActivities?.length ?? 0);
   return (
-    <div>
+    <div ref={groupRef} role="group" aria-label="Linked activities">
       <div className="flex items-center gap-1 mb-2">
         <Link2 className="w-3.5 h-3.5 text-gray-500" />
         <span className="text-xs font-medium text-gray-400">

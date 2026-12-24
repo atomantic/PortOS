@@ -7,6 +7,7 @@ import AddToThreadButton from '../threads/AddToThreadButton';
 import UnsavedChangesConfirm from '../ui/UnsavedChangesConfirm';
 import useUnsavedChangesGuard from '../../hooks/useUnsavedChangesGuard';
 import { useConfirmDelete } from '../../hooks/useConfirmDelete';
+import useSwapFocus from '../../hooks/useSwapFocus.js';
 import {
   CATEGORY_CONFIG, HORIZON_OPTIONS, GOAL_TYPE_CONFIG, GOAL_TYPE_OPTIONS, DEFAULT_NEW_GOAL
 } from './goalConstants';
@@ -54,6 +55,7 @@ export default function GoalDetailPanel({ goal: treeGoal, allGoals, evidence, on
   const editGuard = useUnsavedChangesGuard(s.isEditDirty && !s.saving);
   const { isConfirming, requestDelete, cancelDelete, confirmDelete } = useConfirmDelete();
 
+  const editRef = useSwapFocus(s.editing);
   const panelRef = useRef(null);
   const headingRef = useRef(null);
   const goalId = goal?.id;
@@ -135,6 +137,7 @@ export default function GoalDetailPanel({ goal: treeGoal, allGoals, evidence, on
 
       {s.editing ? (
         <GoalEditForm
+          titleRef={editRef}
           form={s.form}
           setForm={s.setForm}
           tagInput={s.tagInput}
@@ -336,6 +339,7 @@ export default function GoalDetailPanel({ goal: treeGoal, allGoals, evidence, on
           {/* Actions */}
           <div className="flex gap-2 pt-2 border-t border-port-border">
             <button
+              ref={editRef}
               onClick={s.startEdit}
               className="px-3 py-1.5 text-xs rounded bg-port-border text-gray-300 hover:bg-gray-600"
             >

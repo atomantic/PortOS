@@ -4,6 +4,7 @@ import {
 } from '../icons';
 import InlineConfirmRow from '../ui/InlineConfirmRow';
 import { useConfirmDelete } from '../../hooks/useConfirmDelete';
+import useSwapFocus from '../../hooks/useSwapFocus.js';
 import { PRIORITY_BADGE } from './goalConstants';
 import { DefaultModelRunsOn } from '../models/DefaultModelWidget';
 import { plural } from '../../lib/formatters';
@@ -26,6 +27,8 @@ export default function GoalPlanSection({
   handleAcceptDecomposition,
   schedulingBusy, handleSchedule, handleReschedule, handleRemoveSchedule
 }) {
+  const planRef = useSwapFocus(Boolean(proposedPhases));
+  const tasksRef = useSwapFocus(Boolean(proposedDecomposition));
   const { isConfirming, requestDelete, cancelDelete, confirmDelete } = useConfirmDelete();
   const notice = replacementNotice(goal.milestones);
   return (
@@ -43,6 +46,7 @@ export default function GoalPlanSection({
       {planOpen && (
         <div className="mt-2 space-y-2">
           <button
+            ref={planRef}
             onClick={handleGeneratePhases}
             disabled={!goal.targetDate || generatingPhases}
             className="port-btn port-btn-tint w-full px-3 py-1.5 text-xs rounded disabled:opacity-50 flex items-center justify-center gap-1"
@@ -161,6 +165,7 @@ export default function GoalPlanSection({
 
           {/* Decompose — milestones pre-populated with tasks */}
           <button
+            ref={tasksRef}
             onClick={handleDecompose}
             disabled={decomposing}
             className="w-full px-3 py-1.5 text-xs rounded bg-port-accent-2/20 text-port-accent-2 disabled:opacity-50 flex items-center justify-center gap-1"

@@ -2,12 +2,14 @@ import { NotebookPen, Plus, Clock, Trash2 } from '../icons';
 import { formatDurationMin, formatDateNumeric } from '../../lib/formatters';
 import InlineConfirmRow from '../ui/InlineConfirmRow';
 import { useConfirmDelete } from '../../hooks/useConfirmDelete';
+import useSwapFocus from '../../hooks/useSwapFocus.js';
 
 export default function GoalProgressLog({
   goal, showProgressForm, setShowProgressForm, progressForm, setProgressForm, progressSubmitting,
   handleAddProgress, resetProgressForm, handleDeleteProgress
 }) {
   const { isConfirming, requestDelete, cancelDelete, confirmDelete } = useConfirmDelete();
+  const toggleRef = useSwapFocus(`${showProgressForm} ${goal.progressLog?.length ?? 0}`);
   return (
     <div>
       <div className="flex items-center justify-between mb-2">
@@ -23,6 +25,7 @@ export default function GoalProgressLog({
           )}
         </div>
         <button
+          ref={toggleRef}
           type="button"
           aria-expanded={showProgressForm}
           onClick={() => setShowProgressForm(!showProgressForm)}

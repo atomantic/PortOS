@@ -552,3 +552,12 @@ describe('URL-backed search (#24350)', () => {
     expect(screen.getByTestId('search').textContent).not.toContain('q=');
   });
 });
+
+it('keeps the keyboard in the list when the goal it was on is deleted', async () => {
+  const list = (goals) => <MemoryRouter><GoalsListView data={{ roots: goals, flat: goals }} onRefresh={vi.fn()} /></MemoryRouter>;
+  const { rerender } = render(list(GOALS));
+  await act(async () => {});
+  act(() => screen.getByRole('button', { name: /^Restore the boat/ }).focus());
+  rerender(list([GOALS[0]]));
+  expect(screen.getByRole('group', { name: 'Goals' })).toHaveFocus();
+});
