@@ -31,6 +31,28 @@ import ScaleInput from '../ScaleInput';
 import TwinContextChip from '../TwinContextChip';
 import { formatCount, formatDateNumeric } from '../../../lib/formatters';
 
+// Writing-analysis values are raw model output. Keep only what renders as text:
+// a non-empty string or a finite number. Objects, booleans and null are dropped,
+// since React throws when an object is rendered as a child.
+function printable(value) {
+  if (typeof value === 'string') return value.trim() ? value : null;
+  if (typeof value === 'number' && Number.isFinite(value)) return value;
+  return null;
+}
+
+function printableList(value) {
+  if (!Array.isArray(value)) return null;
+  const items = value.map(printable).filter((item) => item !== null);
+  return items.length ? items : null;
+}
+
+// Numbers take the unit suffix; text is shown as written.
+function analysisStat(value, suffix = '') {
+  const shown = printable(value);
+  if (shown === null) return null;
+  return typeof shown === 'number' ? `${shown}${suffix}` : shown;
+}
+
 export default function EnrichTab({ onRefresh }) {
   const [searchParams, setSearchParams] = useSearchParams();
   const [progress, setProgress] = useState(null);
@@ -705,41 +727,57 @@ export default function EnrichTab({ onRefresh }) {
                   Analysis Results
                 </h4>
 
-                {writingAnalysis.analysis && (
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-3">
-                    {writingAnalysis.analysis.formality && (
-                      <div className="p-3 bg-port-bg rounded-lg">
-                        <div className="text-xs text-gray-500">Formality</div>
-                        <div className="text-white capitalize">{writingAnalysis.analysis.formality}</div>
-                      </div>
-                    )}
-                    {writingAnalysis.analysis.directness && (
-                      <div className="p-3 bg-port-bg rounded-lg">
-                        <div className="text-xs text-gray-500">Directness</div>
-                        <div className="text-white">{writingAnalysis.analysis.directness}/10</div>
-                      </div>
-                    )}
-                    {writingAnalysis.analysis.warmth && (
-                      <div className="p-3 bg-port-bg rounded-lg">
-                        <div className="text-xs text-gray-500">Warmth</div>
-                        <div className="text-white">{writingAnalysis.analysis.warmth}/10</div>
-                      </div>
-                    )}
-                    {writingAnalysis.analysis.humor && (
-                      <div className="p-3 bg-port-bg rounded-lg">
-                        <div className="text-xs text-gray-500">Humor</div>
-                        <div className="text-white capitalize">{writingAnalysis.analysis.humor}</div>
-                      </div>
-                    )}
-                  </div>
-                )}
+                {(() => {
+                  const analysis = writingAnalysis.analysis || {};
+                  const stats = [
+                    ['Formality', analysisStat(analysis.formality), 'capitalize'],
+                    ['Directness', analysisStat(analysis.directness, '/10')],
+                    ['Warmth', analysisStat(analysis.warmth, '/10')],
+                    ['Humor', analysisStat(analysis.humor), 'capitalize'],
+                    ['Avg sentence', analysisStat(analysis.avgSentenceLength, ' words')],
+                  ].filter(([, shown]) => shown !== null);
+                  const texts = [
+                    ['Vocabulary', printable(analysis.vocabulary)],
+                    ['Structure', printable(analysis.structure)],
+                    ['Punctuation habits', printable(analysis.punctuationHabits)],
+                    ['Overall Voice', printable(analysis.overallVoice)],
+                  ].filter(([, shown]) => shown !== null);
+                  const markers = printableList(analysis.distinctiveMarkers);
+                  return (
+                    <>
+                      {stats.length > 0 && (
+                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-3">
+                          {stats.map(([label, shown, cls = '']) => (
+                            <div key={label} className="p-3 bg-port-bg rounded-lg">
+                              <div className="text-xs text-gray-500">{label}</div>
+                              <div className={`text-white ${cls}`}>{shown}</div>
+                            </div>
+                          ))}
+                        </div>
+                      )}
 
-                {writingAnalysis.analysis?.overallVoice && (
-                  <div className="p-3 bg-port-bg rounded-lg">
-                    <div className="text-xs text-gray-500 mb-1">Overall Voice</div>
-                    <div className="text-white text-sm">{writingAnalysis.analysis.overallVoice}</div>
-                  </div>
-                )}
+                      {texts.map(([label, shown]) => (
+                        <div key={label} className="p-3 bg-port-bg rounded-lg">
+                          <div className="text-xs text-gray-500 mb-1">{label}</div>
+                          <div className="text-white text-sm">{shown}</div>
+                        </div>
+                      ))}
+
+                      {markers && (
+                        <div>
+                          <div className="text-xs text-gray-500 mb-1">Distinctive Markers</div>
+                          <div className="flex flex-wrap gap-1.5">
+                            {markers.map((marker, i) => (
+                              <span key={i} className="text-xs px-2 py-0.5 rounded-full bg-port-border/60 text-gray-300">
+                                {marker}
+                              </span>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                    </>
+                  );
+                })()}
 
                 <SuggestedDocuments
                   source="writing"

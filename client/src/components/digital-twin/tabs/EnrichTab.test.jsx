@@ -302,3 +302,74 @@ describe('EnrichTab context chip', () => {
     expect(screen.queryAllByTestId('twin-context-chip')).toHaveLength(count);
   });
 });
+
+describe('EnrichTab writing analysis results', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    getProviders.mockResolvedValue({ providers: [{ id: 'example', enabled: true, defaultModel: 'm' }] });
+    getDigitalTwinEnrichProgress.mockResolvedValue({ categories: {} });
+  });
+
+  const analyzeWith = async (analysis) => {
+    analyzeWritingSamples.mockResolvedValueOnce({ suggestedContent: '# Style', analysis });
+    render(<MemoryRouter><EnrichTab /></MemoryRouter>);
+    fireEvent.click(await screen.findByRole('button', { name: /Analyze Your Writing/i }));
+    fireEvent.change(await screen.findByLabelText('Writing sample 1'), { target: { value: 'x'.repeat(60) } });
+    await waitFor(() => expect(screen.getByTestId('picker')).toHaveTextContent('example'));
+    fireEvent.click(screen.getByRole('button', { name: /Analyze Writing/ }));
+    expect(await screen.findByText('Analysis Results')).toBeInTheDocument();
+  };
+
+  it('shows all ten writing analysis fields', async () => {
+    await analyzeWith({
+      formality: 'casual',
+      directness: 7,
+      warmth: 6,
+      humor: 'dry',
+      avgSentenceLength: 14,
+      vocabulary: 'Plain, some jargon.',
+      structure: 'Leads with the ask.',
+      punctuationHabits: 'Frequent em dashes.',
+      distinctiveMarkers: ['Short version:', 'worth a look'],
+      overallVoice: 'Direct and friendly.',
+    });
+    expect(screen.getByText('casual')).toBeInTheDocument();
+    expect(screen.getByText('7/10')).toBeInTheDocument();
+    expect(screen.getByText('6/10')).toBeInTheDocument();
+    expect(screen.getByText('dry')).toBeInTheDocument();
+    expect(screen.getByText('14 words')).toBeInTheDocument();
+    expect(screen.getByText('Plain, some jargon.')).toBeInTheDocument();
+    expect(screen.getByText('Leads with the ask.')).toBeInTheDocument();
+    expect(screen.getByText('Frequent em dashes.')).toBeInTheDocument();
+    expect(screen.getByText('Short version:')).toBeInTheDocument();
+    expect(screen.getByText('worth a look')).toBeInTheDocument();
+    expect(screen.getByText('Direct and friendly.')).toBeInTheDocument();
+  });
+
+  it('keeps the page up when fields have unexpected types, and drops those fields', async () => {
+    await analyzeWith({
+      formality: { level: 'casual' },
+      directness: true,
+      warmth: null,
+      humor: 'dry',
+      avgSentenceLength: 'about fourteen',
+      vocabulary: { text: 'plain' },
+      structure: '   ',
+      punctuationHabits: 42,
+      distinctiveMarkers: ['Short version:', { tic: 'x' }, null, 3],
+      overallVoice: ['two', 'parts'],
+    });
+    expect(screen.getByText('dry')).toBeInTheDocument();
+    expect(screen.getByText('about fourteen')).toBeInTheDocument();
+    expect(screen.queryByText('Formality')).toBeNull();
+    expect(screen.queryByText('Directness')).toBeNull();
+    expect(screen.queryByText('Warmth')).toBeNull();
+    expect(screen.queryByText('Vocabulary')).toBeNull();
+    expect(screen.queryByText('Structure')).toBeNull();
+    expect(screen.getByText('Punctuation habits')).toBeInTheDocument();
+    expect(screen.getByText('42')).toBeInTheDocument();
+    expect(screen.getByText('Short version:')).toBeInTheDocument();
+    expect(screen.getByText('3')).toBeInTheDocument();
+    expect(screen.queryByText('Overall Voice')).toBeNull();
+  });
+});

@@ -36,7 +36,7 @@ describe('InterviewTab gaps load', () => {
     getDigitalTwinEnrichProgress.mockResolvedValue({ categories: {} });
   });
 
-  it('shows an error with Retry, not "No gap data available", when the gaps read fails', async () => {
+  it('shows an error with Retry, not the no-weak-areas copy, when the gaps read fails', async () => {
     getDigitalTwinGaps
       .mockRejectedValueOnce(new Error('offline'))
       .mockResolvedValueOnce({ gaps: [{ dimension: 'openness', confidence: 0.2, suggestedCategory: null }] });
@@ -50,10 +50,12 @@ describe('InterviewTab gaps load', () => {
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
-  it('keeps the empty copy for a genuinely empty gap list', async () => {
+  it('says there are no weak areas, and does not ask for a calculation, when the gap list is genuinely empty', async () => {
     getDigitalTwinGaps.mockResolvedValue({ gaps: [] });
     renderTab();
-    expect(await screen.findByText(/No gap data available/i)).toBeInTheDocument();
+    expect(await screen.findByText(/No weak areas\. Your digital twin has strong confidence/)).toBeInTheDocument();
+    expect(screen.queryByText(/run confidence calculation/i)).toBeNull();
+    expect(screen.queryByText(/No gap data available/i)).toBeNull();
     await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
   });
 });
