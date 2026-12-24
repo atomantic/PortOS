@@ -8,6 +8,7 @@ import {
   musicVideoApproveFinalSchema,
   musicVideoColorMatchTakePatchSchema,
   musicVideoContinueShotSchema,
+  musicVideoFramePriceSchema,
   musicVideoLyricCutSchema,
   musicVideoPerformanceRepairSchema,
   musicVideoPoolUseSchema,
@@ -47,7 +48,7 @@ import { clipRefinementBodySchema, clipRefinementSourceIdSchema } from '../lib/m
 import { addProjectScene, updateScene, deleteScene, reorderProjectScenes, varyProjectWipes, splitProjectScene, cutProjectScenesOnLyrics, mergeProjectNextScene, mergeProjectPreviousScene, moveProjectSceneStart, moveProjectSceneEnd, undoProjectBoardEdit, appendSceneTakes, selectSceneTake, placeMediaPoolItem, reviewSceneTake, checkSceneTakePlate, rejectUnusedSceneTakes, swapProjectSceneFrames, moveSceneTake } from '../services/musicVideo/projects/projectBoardEdits.js';
 import { requireProject } from '../services/musicVideo/requireProject.js';
 import { approveFinal, upgradeApproved } from '../services/musicVideo/finalUpgrade.js';
-import { renderSceneClips, renderSceneFrames } from '../services/musicVideo/sceneCardRender.js';
+import { priceSceneFrames, renderSceneClips, renderSceneFrames } from '../services/musicVideo/sceneCardRender.js';
 import { takeAssetExists } from '../services/musicVideo/takeAsset.js';
 import { announceRunwayTakeSpend, renderedTakeCost } from '../services/musicVideo/render/renderSpend.js';
 import { takeRepairCheckSchema, takeRepairCompareSchema, takeRepairPinWriteSchema } from '../lib/film/takeRepair/takeRepairPinValidation.js';
@@ -284,6 +285,12 @@ router.post('/:id/scenes/:sceneId/frame', asyncHandler(async (req, res) => {
   const project = await requireProject(req.params.id);
   const options = validateRequest(musicVideoSceneFrameRenderSchema, req.body ?? {});
   res.json(await renderSceneFrames(project, { sceneId: req.params.sceneId, ...options }));
+}));
+
+router.post('/:id/scenes/frame-price', asyncHandler(async (req, res) => {
+  const project = await requireProject(req.params.id);
+  const { sceneIds } = validateRequest(musicVideoFramePriceSchema, req.body ?? {});
+  res.json(await priceSceneFrames(project, sceneIds));
 }));
 
 router.post('/:id/scenes/:sceneId/clip', asyncHandler(async (req, res) => {

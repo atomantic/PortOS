@@ -135,6 +135,11 @@ const musicVideoThenClipSchema = z.object({
   songAudio: z.boolean().optional(),
 }).strict();
 
+const musicVideoSceneIdListSchema = z.array(z.string().min(1).max(64)).min(1).max(200);
+
+// Price the start frames a batch would render. Nothing is queued.
+export const musicVideoFramePriceSchema = z.object({ sceneIds: z.array(z.string().min(1).max(64)).min(1).max(500) }).strict();
+
 export const musicVideoSceneFrameRenderSchema = z.object({
   slot: z.enum(['start', 'end']).optional(),
   select: z.boolean().optional(),
@@ -149,7 +154,6 @@ export const musicVideoSceneFrameRenderSchema = z.object({
   thenClip: musicVideoThenClipSchema.optional(),
 }).strict();
 
-const musicVideoSceneIdListSchema = z.array(z.string().min(1).max(64)).min(1).max(200);
 
 // A clip is either the video body the shot card already builds, or a short
 // form (`card` / `target`) the server expands. The video route re-validates

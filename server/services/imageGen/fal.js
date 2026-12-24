@@ -282,6 +282,13 @@ async function encodeInputImage(filePath, reviewedBytes = null) {
   return { dataUri: `data:${mime};base64,${bytes.toString('base64')}`, megapixels: (width * height) / FAL_MEGAPIXEL };
 }
 
+/** The summed size of a render's input images as fal.ai bills them. */
+export async function inputImageMegapixels(paths) {
+  let sum = 0;
+  for (const path of paths) sum += (await encodeInputImage(path)).megapixels;
+  return sum;
+}
+
 // The first image URL in a fal.ai image result. Curated models answer
 // `{ images: [{ url }] }`. Some listed endpoints answer `{ image: { url } }`
 // or a bare image string.

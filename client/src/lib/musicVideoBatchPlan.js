@@ -1,5 +1,5 @@
 /**
- * Pure Music Video batch helpers: `videoBatchPreview` cost estimate, `scenesWaitingForFrame`,
+ * Pure Music Video batch helpers: `videoBatchPreview` cost estimate, `frameBatchText`, `scenesWaitingForFrame`,
  * `videosButtonLabel`, `summarizeSceneRenders` and `batchSceneName`.
  *
  * Pure helpers for the Music Video missing-frame / missing-clip batches (#10153): `videoBatchPreview`
@@ -36,6 +36,15 @@ export function videosButtonLabel({ renderableCount, footageCount, waiting }) {
   if (waiting.length === 0) return base;
   const names = waiting.slice(0, 2).map(batchSceneName).join(', ');
   return `${base} (${waiting.length} waiting for a frame: ${names}${waiting.length > 2 ? ', …' : ''})`;
+}
+
+/** The confirm line for a frame batch; `price` is the server's `{ service, costUsd, unpriced }`, null until it answers. */
+export function frameBatchText(count, price) {
+  const text = `Generate ${pluralize(count, 'reference frame')}`;
+  if (!price?.service) return text;
+  const { service, costUsd, unpriced } = price;
+  if (unpriced === count) return `${text} on ${service} · price unknown`;
+  return `${text} on ${service} · est. ${formatUsd(costUsd)}${unpriced > 0 ? ` (${unpriced} unpriced)` : ''}`;
 }
 
 /** The name a confirm line gives a paid lane's backend. */

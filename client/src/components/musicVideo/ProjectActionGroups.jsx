@@ -1,5 +1,5 @@
 import { compactButtonClass as buttonCls } from './controlClasses.js';
-import { useId, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import useMusicVideoShotRenders from '../../hooks/useMusicVideoShotRenders.js';
 import { formatCount, formatTimecode, paidClipsText } from '../../lib/formatters.js';
 import ToggleChip from '../ui/ToggleChip.jsx';
@@ -13,7 +13,9 @@ import { MUSCRIPTOR_MODELS } from '../../lib/muscriptorModels.js';
 import { cutsFromPreviousSong, isLayeredComposition, isSelfDrawnLayer, sceneRenderReady, sceneVisualLayer } from '../../lib/musicVideoLayers.js';
 import { compositionDraft, RENDER_STYLES } from './compositionDraft.js';
 import { isFinalRenderCurrent, projectServicesSummary } from '../../lib/musicVideoStages.js';
-import { scenesWaitingForFrame, videoBatchPreview, videosButtonLabel } from '../../lib/musicVideoBatchPlan.js';
+import { frameBatchText, scenesWaitingForFrame, videoBatchPreview, videosButtonLabel } from '../../lib/musicVideoBatchPlan.js';
+import { priceMusicVideoFrames } from '../../services/apiMusicVideo.js';
+import ListLoadError from '../ui/ListLoadError.jsx';
 import useSwapFocus from '../../hooks/useSwapFocus.js';
 
 /**
@@ -192,6 +194,34 @@ export function PlanActions({ project, readiness = null, busy, onPlan, onAutoArr
   );
 }
 
+/** The count and price of a frame batch. A paid batch starts only once its price was asked for. */
+function FrameBatchConfirm({ project, frames, onGenerate, onCancel }) {
+  const count = frames.length;
+  const [price, setPrice] = useState(null);
+  const [error, setError] = useState(null);
+  const [attempt, setAttempt] = useState(0);
+  const sceneIds = frames.map((scene) => scene.sceneId).join(',');
+  useEffect(() => {
+    setPrice(null);
+    setError(null);
+    if (!sceneIds) return undefined;
+    let active = true;
+    priceMusicVideoFrames(project.id, sceneIds.split(','), { silent: true })
+      .then((next) => { if (active) setPrice(next); }, (err) => { if (active) setError(err); });
+    return () => { active = false; };
+  }, [project.id, project.imageMode, project.imageModelId, sceneIds, attempt]);
+  return (
+    <div role="group" aria-label="Confirm frame batch" className="flex w-full min-w-0 flex-wrap items-center gap-2 text-sm">
+      <span role="status" className="min-w-0 break-words">{count === 0
+        ? 'Nothing to generate — every scene has a frame or is already rendering'
+        : `${frameBatchText(count, price)}${price || error ? '' : ' · checking the price…'}`}</span>
+      {error && <ListLoadError what="the price" error={error} onRetry={() => setAttempt((n) => n + 1)} />}
+      {count > 0 && <button type="button" onClick={onGenerate} disabled={!price && !error} className="port-btn port-btn-primary">Generate</button>}
+      <button type="button" onClick={onCancel} className={buttonCls}>Cancel</button>
+    </div>
+  );
+}
+
 /**
  * The batch generators, with the image and video services they render on (a
  * project option, edited in Project settings › Project; `onEditServices` goes there).
@@ -264,13 +294,7 @@ export function GenerationActions({ project, videoSettings, sceneMedia, onEditSe
         <Video size={15} /> {videosButtonLabel({ renderableCount: renderableSceneCount, footageCount: footageScenes.length, waiting: waitingForFrame })}
       </button>
       {confirmFrames && (
-        <div role="group" aria-label="Confirm frame batch" className="flex w-full min-w-0 flex-wrap items-center gap-2 text-sm">
-          <span className="min-w-0 break-words">{confirmFrames.length > 0
-            ? `Generate ${confirmFrames.length} reference frame${confirmFrames.length === 1 ? '' : 's'}`
-            : 'Nothing to generate — every scene has a frame or is already rendering'}</span>
-          {confirmFrames.length > 0 && <button type="button" onClick={() => submit(sceneMedia.generateMissingFrames)} className="port-btn port-btn-primary">Generate</button>}
-          <button type="button" onClick={() => setConfirming(null)} className={buttonCls}>Cancel</button>
-        </div>
+        <FrameBatchConfirm project={project} frames={confirmFrames} onGenerate={() => submit(sceneMedia.generateMissingFrames)} onCancel={() => setConfirming(null)} />
       )}
       {confirmVideos && (
         <div role="group" aria-label="Confirm clip batch" className="flex w-full min-w-0 flex-wrap items-center gap-2 text-sm">

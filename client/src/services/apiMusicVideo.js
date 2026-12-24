@@ -16,6 +16,7 @@ export {
   trimMusicVideoClipToShot,
   updateMusicVideoTakeColorMatch,
   addMusicVideoScene,
+  priceMusicVideoFrames,
   renderMusicVideoSceneFrame,
   renderMusicVideoSceneClip,
   renderMusicVideoSequence,

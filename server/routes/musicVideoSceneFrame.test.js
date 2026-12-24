@@ -12,14 +12,15 @@ import express from '../lib/http/index.js';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { request } from '../lib/testHelper.js';
+import { buildFalImageRequest } from '../lib/falImageModels.js';
 import { errorMiddleware } from '../lib/errorHandler.js';
+import { musicVideoFrameGenSize } from '../lib/musicVideo/musicVideoAspect.js';
 import { makePathsProxy, lazyTempDataRoot, cleanupTempDataRoots } from '../lib/mockPathsDataRoot.js';
 
 const ROOT = () => lazyTempDataRoot('mv-scene-frame-route-test-');
 vi.mock('../lib/paths.js', async (importOriginal) => makePathsProxy(await importOriginal(), { dataRoot: ROOT }));
-vi.mock('../services/settings.js', () => ({
-  getSettings: vi.fn(async () => ({ imageGen: { mode: 'codex', codex: { enabled: true, codexPath: '/bin/codex' } } })),
-}));
+const settings = vi.hoisted(() => ({ imageGen: { mode: 'codex', codex: { enabled: true, codexPath: '/bin/codex' }, fal: { enabled: true, apiKey: 'example' } } }));
+vi.mock('../services/settings.js', () => ({ getSettings: vi.fn(async () => settings) }));
 
 const queue = vi.hoisted(() => ({ jobs: [] }));
 vi.mock('../services/mediaJobQueue/index.js', async (importOriginal) => {
@@ -130,5 +131,27 @@ describe('POST /:id/scenes/:sceneId/frame', () => {
     expect(res.status).toBe(422);
     expect(res.body.code).toBe('MUSIC_VIDEO_MEDIA_POLICY');
     expect(queue.jobs).toEqual([]);
+  });
+
+  describe('frame-price', () => {
+    const price = (sceneIds) => request(app).post(`/api/music-video/${project.id}/scenes/frame-price`).send({ sceneIds });
+
+    it('is what the paid model charges for frames of this size, and queues nothing', async () => {
+      const { scenes: [second] } = await projects.addProjectScenes(project.id, [{ label: 'Pier', prompt: 'The pier at noon', startSec: 8, endSec: 12 }]);
+      const sceneIds = [shot.sceneId, second.sceneId];
+      await projects.updateProject(project.id, { imageMode: 'fal', imageModelId: 'fal-ai/nano-banana-2' });
+      const { width, height } = musicVideoFrameGenSize(await projects.getProject(project.id));
+      const { estimatedCostUsd } = buildFalImageRequest({ modelId: 'fal-ai/nano-banana-2', prompt: 'x', width, height });
+      expect((await price(sceneIds)).body).toEqual({ service: 'fal.ai / Nano Banana 2', costUsd: estimatedCostUsd * 2, unpriced: 0 });
+
+      // A model fal lists but publishes no price for here.
+      await projects.updateProject(project.id, { imageMode: 'fal', imageModelId: 'fal-ai/example/text-to-image' });
+      expect((await price(sceneIds)).body).toEqual({ service: 'fal.ai / fal-ai/example/text-to-image', costUsd: 0, unpriced: 2 });
+      expect(queue.jobs).toEqual([]);
+    });
+
+    it('names no service when the frames cost no money', async () => {
+      expect((await price([shot.sceneId])).body).toEqual({ service: null, costUsd: 0, unpriced: 0 });
+    });
   });
 });
