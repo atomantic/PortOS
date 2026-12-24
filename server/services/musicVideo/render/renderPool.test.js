@@ -127,3 +127,44 @@ it('preserves a Seedance shot backend when explicitly supplying song audio', asy
   expect(await applyProjectRenderPool({ ...body(), backend: 'higgsfield', musicVideo: { ...body().musicVideo, songAudio: true } }))
     .toMatchObject({ backend: 'higgsfield', mode: 'image', _suppliedAudio: true });
 });
+
+// Each refusal a peer pool makes before any node is probed, proven on its own: a case removes only its own rule.
+describe('project render pool refusals, one rule per case', () => {
+  const refused = (request, message) => expect(applyProjectRenderPool(request))
+    .rejects.toMatchObject({ code: 'MUSIC_VIDEO_RENDER_POOL_UNAVAILABLE', message: expect.stringMatching(message) });
+
+  it('refuses a shot whose scene the project no longer has', async () => {
+    await refused({ ...body(), musicVideo: { projectId: 'project', sceneId: 'removed-scene' } }, /no longer in this project/);
+    expect(m.resolve).not.toHaveBeenCalled();
+  });
+
+  it('refuses a cloud backend, since a peer pool renders on local GPU models only', async () => {
+    await refused({ ...body(), backend: 'fal' }, /local GPU models only/);
+    expect(m.resolve).not.toHaveBeenCalled();
+  });
+
+  it('refuses a peer named in the request instead of the saved pool', async () => {
+    await refused({ ...body(), mediaProviderPeerId: 'peer-a' }, /saved project pool, not in the individual request/);
+    expect(m.resolve).not.toHaveBeenCalled();
+  });
+
+  it.each(['audioReactive', 'ltxReferences'])('refuses %s inputs, which cannot cross to peers', async (generationMode) => {
+    m.project.videoSettings.generationMode = generationMode;
+    await refused(body(), /cannot cross to peers/);
+    expect(m.resolve).not.toHaveBeenCalled();
+  });
+
+  it('refuses a continuation, which a peer cannot chain', async () => {
+    await refused({ ...body(), mode: 'extend', extendFromVideoId: 'prior-clip' }, /do not support video continuation or chain state/);
+    expect(m.resolve).not.toHaveBeenCalled();
+  });
+
+  it('refuses a Both pool with no local model chosen when no peer is eligible either', async () => {
+    m.project.videoSettings.renderPool.mode = 'both';
+    m.resolve.mockRejectedValue(new Error('not allowlisted'));
+    await expect(applyProjectRenderPool(body())).rejects.toMatchObject({
+      code: 'MUSIC_VIDEO_RENDER_POOL_UNAVAILABLE',
+      context: { reasons: expect.arrayContaining(['This Mac: select an explicit local model']) },
+    });
+  });
+});

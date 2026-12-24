@@ -13,14 +13,14 @@ import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy } from '../../..
 const ROOT = () => lazyTempDataRoot('mv-shot-segments-test-');
 vi.mock('../../../lib/paths.js', async (importOriginal) => makePathsProxy(await importOriginal(), { dataRoot: ROOT }));
 
-const fixture = { clips: [], audioPath: null, coldOpen: null };
+const fixture = { clips: [], audioPath: null, coldOpen: null, soundBed: null };
 vi.mock('./renderPlan.js', async (importOriginal) => {
   const actual = await importOriginal();
   return {
     ...actual,
     planMusicVideoRender: vi.fn(async () => ({
       ffmpeg: 'ffmpeg', audioPath: fixture.audioPath, composed: true, clips: fixture.clips.map((c) => ({ ...c })),
-      audioDurationSec: 3, soundBed: null, aspect: null, coldOpen: fixture.coldOpen,
+      audioDurationSec: 3, soundBed: fixture.soundBed, aspect: null, coldOpen: fixture.coldOpen,
     })),
   };
 });
@@ -45,7 +45,7 @@ const { assertRenderCleanupIdle } = await import('./renderCleanupActivity.js');
 const { musicVideoEvents } = await import('../events.js');
 const { applyFilmLookFinish } = await import('../filmLookFinish.js');
 const { planMusicVideoRender } = await import('./renderPlan.js');
-const { removeProjectSegments } = await import('./shotSegmentPaths.js');
+const { removeProjectSegments, sweepPartialSegments } = await import('./shotSegmentPaths.js');
 const { createProject, updateProject } = await import('../projects/projects.js');
 
 afterAll(cleanupTempDataRoots);
@@ -584,6 +584,68 @@ describe.skipIf(!hasFfmpeg)('cold open before the song', () => {
   }, 60000);
 });
 
+describe.skipIf(!hasFfmpeg)('sound mix of a finished film', () => {
+  // One pure tone per source. The tones sit far apart and none is a harmonic of another, so a
+  // band measures only its own source: the song, the sound bed, a timeline audio layer, a shot's sound.
+  const TONES = { song: 440, bed: 1000, layer: 2600, shot: 3700 };
+  const band = (path, freq) => {
+    const report = spawnSync('ffmpeg', ['-hide_banner', '-ss', '1.1', '-t', '0.8', '-i', path,
+      '-af', `bandpass=f=${freq}:t=h:w=150,bandpass=f=${freq}:t=h:w=150,volumedetect`, '-f', 'null', '-'], { encoding: 'utf8' });
+    return Number(/mean_volume: (-?[0-9.]+) dB/.exec(report.stderr)?.[1] ?? -200);
+  };
+  const levels = (path) => Object.fromEntries(Object.entries(TONES).map(([name, freq]) => [name, band(path, freq)]));
+  let sources;
+  beforeAll(() => {
+    sources = { bed: join(media, 'tone-bed.wav'), layer: join(media, 'tone-layer.wav'), shot: join(media, 'tone-shot.mp4') };
+    run(['-f', 'lavfi', '-i', `sine=frequency=${TONES.bed}:duration=3`, '-y', sources.bed]);
+    run(['-f', 'lavfi', '-i', `sine=frequency=${TONES.layer}:duration=3`, '-y', sources.layer]);
+    run(['-f', 'lavfi', '-i', 'testsrc2=s=320x180:r=24', '-f', 'lavfi', '-i', `sine=frequency=${TONES.shot}:duration=2`,
+      '-t', '2', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-shortest', '-y', sources.shot]);
+  });
+  afterEach(() => { fixture.soundBed = null; });
+
+  // Shot b plays its own sound from the sound clip, over song time 1-2 s; the bed runs under the whole
+  // song and the audio layer from 0.5 s to 2.5 s.
+  const film = async (name, base, { bed = true, layer = true, shot = true }) => {
+    const [a, b, c] = base;
+    const shotClip = { ...b, videoPath: sources.shot, ...(shot ? { clipSound: { volume: 1, musicLevel: 1 } } : {}) };
+    fixture.clips = [a, shotClip, c];
+    const layers = layer ? [{ layerId: 'tone', assetPath: sources.layer, offsetSec: 0, startSec: 0.5, durationSec: 2, volume: 1 }] : [];
+    fixture.soundBed = { path: bed ? sources.bed : null, volume: 1, layers };
+    const plan = await planShotSegments(project());
+    await renderMissingSegments(plan, { concurrency: 2 });
+    const out = join(ROOT(), `sound-mix-${name}.mp4`);
+    await stitchSegments(plan, out);
+    return levels(out);
+  };
+
+  it('mixes the song, bed, audio layer and shot sound into the film, and each source drops out alone', async () => {
+    const saved = fixture.clips;
+    try {
+      // Built here, not read from the fixture: earlier cases leave their own rate and mirror edits on it.
+      const base = [
+        footage('a', join(media, 'a.mp4'), { cutEffect: { enabled: true, style: 'dissolve', overlapSec: 0.5 }, transitionOut: 'vhs-glitch' }),
+        footage('b', join(media, 'b.mp4')),
+        footage('c', join(media, 'c.mp4')),
+      ];
+      const all = await film('all', base, {});
+      for (const name of Object.keys(TONES)) expect(all[name], `${name} is in the film`).toBeGreaterThan(-40);
+      const without = {
+        bed: await film('no-bed', base, { bed: false }),
+        layer: await film('no-layer', base, { layer: false }),
+        shot: await film('no-shot', base, { shot: false }),
+      };
+      // The song is the only source that stays when the other three are dropped, so it is checked as a whole below.
+      expect(without.bed.bed).toBeLessThan(all.bed - 20);
+      expect(without.layer.layer).toBeLessThan(all.layer - 20);
+      expect(without.shot.shot).toBeLessThan(all.shot - 20);
+      for (const [dropped, levelsWithout] of Object.entries(without)) {
+        for (const name of Object.keys(TONES).filter((n) => n !== dropped)) expect(Math.abs(levelsWithout[name] - all[name])).toBeLessThan(3);
+      }
+    } finally { fixture.clips = saved; }
+  }, 120000);
+});
+
 describe.skipIf(!hasFfmpeg)('pruneSegments time floor', () => {
   it('keeps a file written after the render started and still removes older unplanned ones', async () => {
     fixture.project = project({ id: 'mv-segments-floor-test' });
@@ -648,6 +710,15 @@ describe('cleanup after changing render styles', () => {
     await cleanupShotSegments(fixture.project.id);
     expect(existsSync(join(dir, 'superseded.mp4'))).toBe(false);
     expect(existsSync(join(dir, 'unfinished.partial.mp4'))).toBe(true);
+  });
+  it('a boot sweep removes only unfinished shot files, so a render resumed after a restart reuses the finished ones', async () => {
+    const dir = shotSegmentDir('mv-boot-sweep');
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, 'finished.mp4'), 'cache');
+    writeFileSync(join(dir, 'unfinished.partial.mp4'), 'partial');
+    await sweepPartialSegments();
+    expect(existsSync(join(dir, 'unfinished.partial.mp4'))).toBe(false);
+    expect(existsSync(join(dir, 'finished.mp4'))).toBe(true);
   });
 });
 
