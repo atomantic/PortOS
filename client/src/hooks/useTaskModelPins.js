@@ -10,7 +10,7 @@ import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { isCompositeProviderId } from '../lib/providers/providerRef.js';
 import { effortAwareModelOptions, effortSurvivingModel, mergeModelLists } from '../lib/providers/providerModels';
 import { resolveEffectiveProvider } from '../lib/providers/providerAssignments';
-import { requiresModelChoice } from '../../../server/lib/taskTargetScope.js';
+import { needsOwnProvider, requiresModelChoice } from '../../../server/lib/taskTargetScope.js';
 
 /**
  * Provider / model / effort pins for one CoS scheduled task, shared by the
@@ -107,12 +107,12 @@ export function useTaskModelPins({ taskType, config, providers, activeProviderId
     return write.done;
   }, [onUpdate, taskType, persisted, task]);
 
-  // A task that requires a choice never falls back to the active provider.
   const choiceRequired = requiresModelChoice(taskType);
+  const providerRequired = needsOwnProvider(taskType);
   const choiceMissing = choiceRequired && (!pins.providerId || !pins.model);
   const { provider, usingActive } = useMemo(
-    () => resolveEffectiveProvider(providers, pins.providerId, choiceRequired ? '' : activeProviderId),
-    [providers, pins.providerId, activeProviderId, choiceRequired]
+    () => resolveEffectiveProvider(providers, pins.providerId, providerRequired ? '' : activeProviderId),
+    [providers, pins.providerId, activeProviderId, providerRequired]
   );
 
   // Provider is the only one that clears its siblings outright: a model (and the
@@ -150,7 +150,7 @@ export function useTaskModelPins({ taskType, config, providers, activeProviderId
     ...pins,
     provider,
     effectiveProviderId: provider?.id || pins.providerId,
-    defaultProviderLabel: choiceRequired ? 'Choose a provider'
+    defaultProviderLabel: providerRequired ? 'Choose a provider'
       : usingActive ? `Default (active: ${provider.name})` : 'Default (active provider)',
     defaultModelLabel: choiceRequired ? 'Choose a model' : 'Default model',
     choiceMissing,
