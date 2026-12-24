@@ -52,7 +52,7 @@ function isScrollbarPress(event) {
   return x < 0 || x >= element.clientWidth;
 }
 
-export function useScrollRestoration(router, { location, historyAction }) {
+export function useScrollRestoration(router, { location, historyAction, preserveScroll }) {
   const history = useRef(null);
   useLayoutEffect(() => {
     if (!router.scrollRestoration) return;
@@ -71,6 +71,7 @@ export function useScrollRestoration(router, { location, historyAction }) {
     // A retained scroll surface needs an explicit reset on a new visit. With
     // REPLACE, page-owned surfaces survive tab changes, while the shared
     // document and padded shell preserve their position within the same page.
+    // A PUSH that asks for `preserveScroll` preserves both within the same page.
     if (!hash) {
       const saved = pop ? positions.get(key) : null;
       const retained = new Map(previous?.elements);
@@ -81,8 +82,10 @@ export function useScrollRestoration(router, { location, historyAction }) {
         if (!isDocument && (!main?.contains(element) || element.closest(OPT_OUT))) continue;
         const path = isDocument ? DOCUMENT_PATH : scrollPath(main, element);
         if (saved?.has(path)) continue;
-        const preserve = historyAction === 'REPLACE' && previous
-          && ((!isDocument && element !== main) || pathname === previous.location.pathname);
+        const samePage = pathname === previous?.location.pathname;
+        const preserve = previous && (historyAction === 'REPLACE'
+          ? samePage || (!isDocument && element !== main)
+          : preserveScroll && samePage);
         const top = preserve ? positions.get(previous.location.key)?.get(previousPath) ?? element.scrollTop : 0;
         if (top > 0) {
           pending.set(path, { top });
@@ -202,5 +205,5 @@ export function useScrollRestoration(router, { location, historyAction }) {
       document.removeEventListener('scroll', onScroll, true);
       stop();
     };
-  }, [router, location, historyAction]);
+  }, [router, location, historyAction, preserveScroll]);
 }

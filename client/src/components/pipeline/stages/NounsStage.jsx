@@ -219,7 +219,7 @@ export default function NounsStage({ issue, series, onStageUpdate }) {
       const next = new URLSearchParams(prev);
       next.set('settings', 'noun-image');
       return next;
-    });
+    }, { preserveScroll: true });
   }, [setSearchParams]);
   const closeSettings = useCallback(() => {
     setSearchParams((prev) => {

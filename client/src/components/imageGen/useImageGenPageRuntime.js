@@ -139,7 +139,7 @@ export function useImageGenPageRuntime() {
     const next = new URLSearchParams(previous);
     next.set('settings', '1');
     return next;
-  });
+  }, { preserveScroll: true });
   const closeSettings = () => setSearchParams((previous) => {
     const next = new URLSearchParams(previous);
     next.delete('settings');
