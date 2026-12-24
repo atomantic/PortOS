@@ -678,7 +678,7 @@ export default function MediaHistory() {
               {stitching ? 'Stitching…' : `Stitch ${selected.length}`}
             </button>
           )}
-          <button type="button" className="port-btn port-btn-secondary" onClick={() => { stitchToggleRef.current?.focus(); setStitchMode(false); setSelected([]); }}>Cancel</button>
+          <button type="button" className="port-btn port-btn-secondary" onClick={() => { stitchToggleRef.current?.focus({ preventScroll: true }); setStitchMode(false); setSelected([]); }}>Cancel</button>
         </div>
       )}
 
@@ -686,7 +686,7 @@ export default function MediaHistory() {
         <div className="sticky top-0 z-30 flex flex-wrap items-center gap-2 rounded-lg border border-port-border bg-port-card px-3 py-2 text-xs">
           <span role="status">{comparePair ? 'Two selected' : comparePicks.length === 2 ? 'Pick two of the same kind (images or videos) to compare' : 'Pick two images or two videos to compare'}</span>
           {comparePair && <button type="button" className="port-btn port-btn-primary" onClick={() => setComparing(true)}>Compare</button>}
-          <button type="button" className="port-btn port-btn-secondary" onClick={() => { compareToggleRef.current?.focus(); exitCompare(); }}>Cancel</button>
+          <button type="button" className="port-btn port-btn-secondary" onClick={() => { compareToggleRef.current?.focus({ preventScroll: true }); exitCompare(); }}>Cancel</button>
         </div>
       )}
 
@@ -704,7 +704,7 @@ export default function MediaHistory() {
           retryCollections={collectionsResource.retry}
           bulkBusy={bulkBusy}
           {...bulkActions}
-          exitSelectMode={() => { selectToggleRef.current?.focus(); exitSelect(); }}
+          exitSelectMode={() => { selectToggleRef.current?.focus({ preventScroll: true }); exitSelect(); }}
         />
       )}
 
