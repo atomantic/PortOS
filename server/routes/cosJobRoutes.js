@@ -26,18 +26,6 @@ const router = Router();
 // The incident ledger is only read here, so keep it out of the boot import closure.
 const loadIncidents = () => import('../services/autonomousJobs/incidents.js');
 
-// A markdown job-skill override replaces job.promptTemplate at run time, so the
-// UI needs to know when it is active and which prompt actually runs.
-async function promptOverrideFields(job) {
-  const override = await autonomousJobs.getJobPromptOverride(job);
-  if (!override) return { promptOverride: false };
-  // An unusable override (no prompt section) is ignored at run time: the job
-  // runs its own prompt, so there is no effectivePrompt to show instead.
-  return override.prompt === null
-    ? { promptOverride: true, promptOverrideSkill: override.skill, promptOverrideUnusable: true }
-    : { promptOverride: true, promptOverrideSkill: override.skill, effectivePrompt: override.prompt };
-}
-
 // A list row without the prompt text, which only the job editor and details panel read.
 const summaryJobFields = ({ promptTemplate: _promptTemplate, ...job }) => job;
 
@@ -60,7 +48,7 @@ router.get('/jobs', asyncHandler(async (req, res) => {
     const nextRun = computeNextJobRun(j, timezone);
     const incident = openIncidentByJob.get(j.id);
     return {
-      ...(summary ? summaryJobFields(j) : { ...j, ...await promptOverrideFields(j) }),
+      ...(summary ? summaryJobFields(j) : j),
       builtIn: isBuiltInJob(j.id),
       lockedFields: builtInLockedFields(j.id),
       hasGate: hasGate(j.id),
@@ -88,7 +76,7 @@ router.get('/jobs/:id', asyncHandler(async (req, res) => {
   if (!job) {
     throw new ServerError('Job not found', { status: 404, code: 'NOT_FOUND' });
   }
-  res.json({ ...job, ...await promptOverrideFields(job), builtIn: isBuiltInJob(job.id), lockedFields: builtInLockedFields(job.id) });
+  res.json({ ...job, builtIn: isBuiltInJob(job.id), lockedFields: builtInLockedFields(job.id) });
 }));
 
 // POST /api/cos/jobs - Create a new autonomous job

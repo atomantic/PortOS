@@ -20,12 +20,10 @@ const SCENARIOS = [
   [1440, 900, NAV_EXPANDED], [1280, 800, NAV_EXPANDED], [1024, 768, NAV_EXPANDED],
   [1024, 768, NAV_COLLAPSED], [768, 1024, NAV_COLLAPSED], [390, 844, 0], [320, 812, 0],
 ];
-// Entries are appended to `/prompts`; the job-skills row keeps a pre-route `?tab=`
-// link so the redirect is exercised in a real browser too.
+// Entries are appended to `/prompts`.
 const TABS = [
   ['stages', '/stages?stage=family-3-stage-1', 'Save'],
   ['variables', '/variables?var=var-6', 'Save'],
-  ['job-skills', '?tab=job-skills&skill=skill-5', 'Save'],
 ];
 
 describe.skipIf(!chrome)('Prompt Manager selection-first workspace geometry (#11142)', () => {
@@ -59,7 +57,7 @@ describe.skipIf(!chrome)('Prompt Manager selection-first workspace geometry (#11
           },
           load(id) {
             // 17 synthetic stage families (all collapsed but the selected one),
-            // 8+ variables and 8+ skills: the catalogues the audit measured.
+            // 8+ variables: the catalogues the audit measured.
             if (id === '\0prompt-api') return `
               const stages = {};
               for (let f = 1; f <= 17; f++) for (let s = 1; s <= 4; s++) {
@@ -67,16 +65,12 @@ describe.skipIf(!chrome)('Prompt Manager selection-first workspace geometry (#11
               }
               const variables = {};
               for (let v = 1; v <= 8; v++) variables['var-' + v] = { name: 'Variable ' + v, category: 'rules', content: 'example ' + v };
-              const skills = [];
-              for (let k = 1; k <= 8; k++) skills.push({ name: 'skill-' + k, jobId: 'job-' + k, hasTemplate: true });
               export const getPrompts = async () => ({ stages, systemStages: [] });
               export const getPrompt = async (name) => ({ name: stages[name].name, template: 'example template', variables: [] });
               export const getPromptVariables = async () => ({ variables });
-              export const getJobSkills = async () => ({ skills });
-              export const getJobSkill = async (name) => ({ content: '# ' + name, jobName: 'Job ' + name, jobId: 'job-' + name, category: 'maintenance', interval: 'daily' });
               const none = async () => ({});
               export const createPrompt = none, savePrompt = none, deletePrompt = none, previewPrompt = none, getPromptUsage = none,
-                createPromptVariable = none, savePromptVariable = none, deletePromptVariable = none, saveJobSkill = none, deleteJobSkill = none, previewJobSkill = none;
+                createPromptVariable = none, savePromptVariable = none, deletePromptVariable = none;
             `;
             if (id === '\0prompt-providers') return 'export const getProviders = async () => ({ providers: [], activeProvider: null });';
             if (id === '\0prompt-tabs-header') return 'export default function SettingsTabsHeader() { return null; }';

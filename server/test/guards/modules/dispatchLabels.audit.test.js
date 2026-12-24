@@ -3,8 +3,7 @@
  * instructions mention the independent model/effort vocabularies (and
  * contributor labels), or import the shared contract that does.
  *
- * Historical prompt snapshots, tests, and the monitoring-only
- * self-diagnostics summary are excluded on purpose.
+ * Historical prompt snapshots and tests are excluded on purpose.
  */
 import { lstatSync, readdirSync, } from 'node:fs';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
@@ -17,7 +16,6 @@ const SCAN_ROOTS = ['server', 'AGENTS.md', '.agents/skills'];
 const SKIP_DIR = new Set(['node_modules', 'data']);
 const SKIP_FILE = [
   /integrity\.snapshot\.json$/,
-  /selfDiagnostics\.js$/,
   /versions\.js$/,
   /\.test\.js$/,
 ];
@@ -90,7 +88,6 @@ describe('issue-create paths mention dispatch + contributor labels (#4351)', () 
     const rels = hits.map(({ file }) => relative(ROOT, file));
     expect(rels.some((r) => r.includes('workTracker.js'))).toBe(true);
     expect(rels).toContain(join('server', 'services', 'taskPromptDefaults', 'catalog', 'maintenance.js'));
-    expect(rels.some((r) => r.includes('selfDiagnostics.js'))).toBe(false);
   });
 
   it('each create site names both dispatch axes and good first issue, or imports the shared contract', () => {

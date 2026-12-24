@@ -481,6 +481,24 @@ describe('autonomousJobs', () => {
       expect(jobs.find(j => j.id === 'job-github-repo-maintenance')).toBeDefined()
     })
 
+    it('drops stored copies of the jobs retired in #25790 and keeps custom jobs', async () => {
+      const retired = ['job-self-diagnostics', 'job-portos-claim-workflow-audit', 'job-brain-parity-sweep', 'job-jira-app-maintenance', 'job-jira-ticket-implementation']
+      readJSONFile.mockResolvedValue({
+        version: 1,
+        lastUpdated: '2025-01-01T00:00:00.000Z',
+        jobs: [
+          ...retired.map(id => ({ id, name: id, category: 'retired', interval: 'daily', intervalMs: 86400000, enabled: true, priority: 'LOW', type: 'script', scriptHandler: id })),
+          { id: 'job-custom-keep', name: 'Custom keep', category: 'custom', interval: 'daily', intervalMs: 86400000, enabled: true, priority: 'LOW', type: 'agent', promptTemplate: 'mine' }
+        ]
+      })
+
+      const jobs = await getAllJobs()
+
+      for (const id of retired) expect(jobs.find(j => j.id === id), id).toBeUndefined()
+      expect(jobs.map(j => j.id)).toEqual(expect.arrayContaining(['job-custom-keep', 'job-eidoverse-projection']))
+      expect(jobs.find(j => j.id === 'job-eidoverse-projection')).toBeDefined()
+    })
+
     it('user-edited fields on a built-in job are NOT overwritten on restart', async () => {
       readJSONFile.mockResolvedValue({
         version: 1,
@@ -1430,12 +1448,10 @@ describe('autonomousJobs', () => {
   })
 
   describe('maintenance job metadata and upgrade safety', () => {
-    it('marks the four housekeeping jobs and syncs metadata without changing enabled or lastRun', async () => {
+    it('marks the housekeeping jobs and syncs metadata without changing enabled or lastRun', async () => {
       const { DEFAULT_JOBS, mergeWithDefaults } = await import('./autonomousJobs/defaults.js')
       const expectedIds = [
         'job-agent-data-cleanup',
-        'job-brain-parity-sweep',
-        'job-self-diagnostics',
         'job-system-health-check',
       ]
       for (const id of expectedIds) {

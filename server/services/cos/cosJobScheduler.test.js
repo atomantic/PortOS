@@ -412,8 +412,8 @@ describe('registerSingleJobSchedule', () => {
     vi.setSystemTime(new Date('2026-06-15T06:00:00Z'));
     try {
       const overdueClockJob = {
-        id: 'job-self-diagnostics',
-        name: 'Self-Diagnostics',
+        id: 'job-agent-data-cleanup',
+        name: 'Agent Data Cleanup',
         enabled: true,
         maintenance: true,
         interval: 'daily',
@@ -429,7 +429,7 @@ describe('registerSingleJobSchedule', () => {
       getJob.mockResolvedValueOnce(overdueClockJob);
       await registerSingleJobSchedule(overdueClockJob.id);
       expect(scheduleEvent).toHaveBeenCalledWith(
-        expect.objectContaining({ id: 'job:job-self-diagnostics', type: 'once' })
+        expect.objectContaining({ id: 'job:job-agent-data-cleanup', type: 'once' })
       );
       expect(scheduleEvent.mock.calls[0][0].delayMs).toBeGreaterThan(20 * 3_600_000);
 
@@ -439,7 +439,7 @@ describe('registerSingleJobSchedule', () => {
       getJob.mockResolvedValueOnce(overdueClockJob);
       await registerSingleJobSchedule(overdueClockJob.id, { onEnable: true });
       expect(scheduleEvent).toHaveBeenCalledWith(
-        expect.objectContaining({ id: 'job:job-self-diagnostics', type: 'once', delayMs: 1000 })
+        expect.objectContaining({ id: 'job:job-agent-data-cleanup', type: 'once', delayMs: 1000 })
       );
 
       // A maintenance job that ran recently (within one interval) still waits for its next slot.

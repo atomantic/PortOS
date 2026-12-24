@@ -11,7 +11,7 @@ import {
 } from '../lib/promptSystemStages.js';
 import {
   promptStageNameSchema, promptVariableKeySchema, promptStageCreateBodySchema, promptStageUpdateBodySchema,
-  promptVariableCreateBodySchema, promptVariableUpdateBodySchema, promptJobSkillBodySchema,
+  promptVariableCreateBodySchema, promptVariableUpdateBodySchema,
   promptPreviewBodySchema
 } from '../lib/promptValidation.js';
 
@@ -75,70 +75,6 @@ export function createPortOSPromptsRoutes(aiToolkit) {
   router.delete('/variables/:key', asyncHandler(async (req, res) => {
     await promptsService.deleteVariable(req.params.key);
     res.json({ success: true });
-  }));
-
-  // === Job Skill Templates (must be before /:stage wildcard) ===
-
-  // GET /api/prompts/skills/jobs - List all job skill templates
-  router.get('/skills/jobs', asyncHandler(async (req, res) => {
-    const { listJobSkillTemplates } = await import('../services/autonomousJobs.js');
-    const skills = await listJobSkillTemplates();
-    res.json({ skills });
-  }));
-
-  // GET /api/prompts/skills/jobs/:name - Get a job skill template
-  router.get('/skills/jobs/:name', asyncHandler(async (req, res) => {
-    const { loadJobSkillTemplate, LEGACY_JOB_SKILL_OVERRIDES, getJob } = await import('../services/autonomousJobs.js');
-    const content = await loadJobSkillTemplate(req.params.name);
-    if (!content) {
-      throw new ServerError('Job skill template not found', { status: 404, code: 'NOT_FOUND' });
-    }
-
-    // Find associated job ID
-    const jobId = Object.entries(LEGACY_JOB_SKILL_OVERRIDES).find(([, name]) => name === req.params.name)?.[0];
-    const job = jobId ? await getJob(jobId) : null;
-
-    res.json({
-      name: req.params.name,
-      jobId,
-      content,
-      jobName: job?.name || null,
-      category: job?.category || null,
-      interval: job?.interval || null
-    });
-  }));
-
-  // PUT /api/prompts/skills/jobs/:name - Update a job skill template
-  router.put('/skills/jobs/:name', asyncHandler(async (req, res) => {
-    const { content } = validateRequest(promptJobSkillBodySchema, req.body);
-    const { saveJobSkillTemplate } = await import('../services/autonomousJobs.js');
-    await saveJobSkillTemplate(req.params.name, content);
-    res.json({ success: true });
-  }));
-
-  // DELETE /api/prompts/skills/jobs/:name - Remove an override; the job runs its own prompt again
-  router.delete('/skills/jobs/:name', asyncHandler(async (req, res) => {
-    const { deleteJobSkillTemplate } = await import('../services/autonomousJobs.js');
-    const removed = await deleteJobSkillTemplate(req.params.name);
-    if (!removed) {
-      throw new ServerError('Job skill template not found', { status: 404, code: 'NOT_FOUND' });
-    }
-    res.json({ success: true });
-  }));
-
-  // GET /api/prompts/skills/jobs/:name/preview - Preview the effective prompt from a job skill
-  router.get('/skills/jobs/:name/preview', asyncHandler(async (req, res) => {
-    const { LEGACY_JOB_SKILL_OVERRIDES, getJob, getJobEffectivePrompt } = await import('../services/autonomousJobs.js');
-    const jobId = Object.entries(LEGACY_JOB_SKILL_OVERRIDES).find(([, name]) => name === req.params.name)?.[0];
-    if (!jobId) {
-      throw new ServerError('No job associated with this skill', { status: 404, code: 'NOT_FOUND' });
-    }
-    const job = await getJob(jobId);
-    if (!job) {
-      throw new ServerError('Associated job not found', { status: 404, code: 'NOT_FOUND' });
-    }
-    const prompt = await getJobEffectivePrompt(job);
-    res.json({ preview: prompt });
   }));
 
   // === Stage Routes (wildcard - must be after specific paths) ===

@@ -20,7 +20,6 @@ vi.mock('../services/cos/cos.js', () => ({
 vi.mock('../services/autonomousJobs.js', () => ({
   getAllJobs: vi.fn(),
   getJobStats: vi.fn(),
-  getJobPromptOverride: vi.fn(async () => null),
   getJob: vi.fn(),
   createJob: vi.fn(),
   updateJob: vi.fn(),
@@ -92,40 +91,6 @@ describe('CoS Job Routes', () => {
       expect(response.body.dataInputCatalog.map(({ id }) => id)).toContain('project-goals');
     });
 
-    it('flags only the job whose markdown override is active and exposes the prompt that runs', async () => {
-      autonomousJobs.getAllJobs.mockResolvedValue([
-        { id: 'j1', name: 'Overridden', promptTemplate: 'own prompt' },
-        { id: 'j2', name: 'Plain', promptTemplate: 'own prompt' },
-      ]);
-      autonomousJobs.getJobStats.mockResolvedValue({ total: 2 });
-      autonomousJobs.getJobPromptOverride.mockImplementation(async job => (
-        job.id === 'j1' ? { skill: 'datadog-error-monitor', prompt: 'override prompt' } : null
-      ));
-      hasGate.mockReturnValue(false);
-      getRegisteredGates.mockReturnValue([]);
-
-      const { body } = await request(app).get('/api/cos/jobs');
-
-      expect(body.jobs[0]).toMatchObject({ promptOverride: true, promptOverrideSkill: 'datadog-error-monitor', effectivePrompt: 'override prompt' });
-      expect(body.jobs[1].promptOverride).toBe(false);
-      expect(body.jobs[1]).not.toHaveProperty('effectivePrompt');
-      autonomousJobs.getJobPromptOverride.mockImplementation(async () => null);
-    });
-
-    it('flags an override with no usable section as unusable and exposes no override prompt', async () => {
-      autonomousJobs.getAllJobs.mockResolvedValue([{ id: 'j1', name: 'Overridden', promptTemplate: 'own prompt' }]);
-      autonomousJobs.getJobStats.mockResolvedValue({ total: 1 });
-      autonomousJobs.getJobPromptOverride.mockImplementation(async () => ({ skill: 'datadog-error-monitor', prompt: null }));
-      hasGate.mockReturnValue(false);
-      getRegisteredGates.mockReturnValue([]);
-
-      const { body } = await request(app).get('/api/cos/jobs');
-
-      expect(body.jobs[0]).toMatchObject({ promptOverride: true, promptOverrideUnusable: true, promptOverrideSkill: 'datadog-error-monitor' });
-      expect(body.jobs[0]).not.toHaveProperty('effectivePrompt');
-      autonomousJobs.getJobPromptOverride.mockImplementation(async () => null);
-    });
-
     it('projects the next run for rich recurrence jobs', async () => {
       const cronSchedule = { frequency: 'weekly', interval: 2, weekdays: [1], time: '02:00', anchorDate: '2026-08-31' };
       autonomousJobs.getAllJobs.mockResolvedValue([{ id: 'j1', name: 'Biweekly', cronSchedule }]);
@@ -148,13 +113,12 @@ describe('CoS Job Routes', () => {
         { id: 'j2', name: 'Plain', enabled: false, promptTemplate: 'own prompt' },
       ]);
       autonomousJobs.getJobStats.mockResolvedValue({ total: 2 });
-      autonomousJobs.getJobPromptOverride.mockImplementation(async () => ({ skill: 'datadog-error-monitor', prompt: 'override prompt' }));
       hasGate.mockReturnValue(false);
       getRegisteredGates.mockReturnValue([{ id: 'gate' }]);
       listJobIncidents.mockResolvedValueOnce([{ id: 'i1', jobId: 'j1', state: 'alerted', sampleError: 'boom' }]);
 
       const full = await request(app).get('/api/cos/jobs');
-      expect(full.body.jobs[0]).toMatchObject({ effectivePrompt: 'override prompt', promptTemplate: 'own prompt' });
+      expect(full.body.jobs[0]).toMatchObject({ promptTemplate: 'own prompt' });
       expect(full.body.jobs[0].openIncident.investigation).toBeDefined();
       expect(full.body).toHaveProperty('registeredGates');
 
@@ -168,11 +132,9 @@ describe('CoS Job Routes', () => {
         { id: 'j2', name: 'Plain', enabled: false },
       ]);
       for (const job of body.jobs) {
-        expect(job).not.toHaveProperty('effectivePrompt');
         expect(job).not.toHaveProperty('promptTemplate');
       }
       expect(body.jobs[0].openIncident).toEqual({ id: 'i1', jobId: 'j1', state: 'alerted', sampleError: 'boom' });
-      autonomousJobs.getJobPromptOverride.mockImplementation(async () => null);
     });
 
     it('rejects an unknown list view or query key', async () => {

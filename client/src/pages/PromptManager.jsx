@@ -8,13 +8,11 @@ import TabPills, { TabPanel } from '../components/ui/TabPills';
 import InlineConfirmRow from '../components/ui/InlineConfirmRow';
 import StagesEditor from '../components/prompts/StagesEditor';
 import VariablesEditor from '../components/prompts/VariablesEditor';
-import JobSkillsEditor from '../components/prompts/JobSkillsEditor';
 import { PROMPT_TABS, canonicalPromptsUrl } from '../components/prompts/promptTabs';
 
 const EDITORS = {
   stages: StagesEditor,
   variables: VariablesEditor,
-  'job-skills': JobSkillsEditor,
 };
 
 // The page keeps catalogue and editor side by side only while its own content
@@ -50,14 +48,13 @@ function PromptManagerTabs({ tab }) {
   const splitPane = pageWidth === 0 || pageWidth >= SPLIT_PANE_MIN_WIDTH;
   const stage = searchParams.get('stage');
   const variable = searchParams.get('var');
-  const skill = searchParams.get('skill');
 
   // Opening a record lands on its editor. In the narrow layout the catalogue
   // that was scrolled through unmounts and the editor takes its place; without
   // this the scroll offset of the old, longer content can be kept.
   useEffect(() => {
     pageRef.current?.scrollTo?.({ top: 0 });
-  }, [pageRef, tab, stage, variable, skill]);
+  }, [pageRef, tab, stage, variable]);
 
   // A clean editor has nothing to discard, so the question goes once the edit
   // is undone or saved.

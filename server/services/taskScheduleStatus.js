@@ -466,13 +466,6 @@ export async function getScheduleStatus({ failureParksOnly = false } = {}) {
       if (auditDoWorkRequiresWorktree(taskType)) {
         taskStatus.doWorkRequiresWorktree = true;
       }
-    } else if (taskType === 'user-action-review') {
-      // Not an audit-catalog type (no mode-contract injection — its
-      // alternative to filing issues is queueing CoS tasks, not editing code),
-      // but its deliverable posture is the same fileIssues toggle, so the
-      // schedule UI surfaces the switch the same way.
-      taskStatus.fileIssuesCapable = true;
-      taskStatus.defaultFileIssues = true;
     }
 
     // The global readiness check cannot see per-app parks. Roll up the enabled
