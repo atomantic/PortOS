@@ -10,6 +10,9 @@ import { normalizeFilmLook } from '../../lib/film/filmLook.js';
 import { normalizeTemplateEffects } from '../../lib/musicVideo/musicVideoTemplateEffects.js';
 import { stillMoveForCamera } from '../../lib/cameraMovements.js';
 import { withOwnSpan } from '../../lib/musicVideo/musicVideoLayers.js';
+import { plannedCutEffect, plannedTransitions } from '../../lib/musicVideo/musicVideoCutEffects.js';
+import { MUSIC_VIDEO_SHOT_GLITCH_LIMIT } from '../../lib/musicVideo/musicVideoTransitions.js';
+import { round3 } from '../../lib/primitives/roundNumber.js';
 import { MUSIC_VIDEO_EDGED_WIPES, sceneWipe, varyWipes } from '../../lib/musicVideo/musicVideoWipes.js';
 import { anchorShotsToSungLyrics, carryShotLocks, carryStoryboardApproval, dropStaleStoryboardRows, shotLocks } from './productionReview.js';
 import { cuesSungWithin, lyricAnchorOnset, lyricWordCuts, sungLyricTextWithin } from '../../lib/musicVideo/musicVideoLyricAnchors.js';
@@ -579,6 +582,30 @@ export function splitScene(project, sceneId, { backend = null, atSec = null } = 
   return applySceneSplit(project, sceneId, plan.pieces);
 }
 
+// The cut effect each shot's storyboard row plans, by scene id. A shot that never set its own plays it.
+const plannedCutEffects = (project) => {
+  const transitions = plannedTransitions(project.productionReview?.draft?.storyboard);
+  return (scene) => plannedCutEffect(transitions.get(scene.sceneId));
+};
+
+/** What `scene` plays on the cut out of it, its row's planned effect made its own. */
+const cutOutOf = (scene, planned) => ({ transitionOut: scene.transitionOut, wipeOut: scene.wipeOut,
+  cutEffect: scene.cutEffect === undefined ? planned : scene.cutEffect });
+
+/** `shot` with `out` on the cut out of it (`{}` is a plain cut). A null cut effect stops the one its row plans. */
+function withCutOut(shot, out, planned) {
+  const { transitionOut: _transition, wipeOut: _wipe, cutEffect: _effect, ...rest } = shot;
+  return { ...rest, ...(out.transitionOut ? { transitionOut: out.transitionOut } : {}), ...(out.wipeOut ? { wipeOut: out.wipeOut } : {}),
+    ...(out.cutEffect || planned ? { cutEffect: out.cutEffect || null } : {}) };
+}
+
+// The glitches of a shot that fall in `[startSec, endSec)` of the song, counted from `startSec`.
+const glitchesWithin = (scene, startSec, endSec) => (scene.glitches || [])
+  .map((glitch) => ({ ...glitch, atSec: round3((scene.startSec ?? 0) + glitch.atSec - startSec) }))
+  .filter(({ atSec }) => atSec >= 0 && atSec < endSec - startSec);
+
+const withGlitches = ({ glitches: _glitches, ...shot }, glitches) => ({ ...shot, ...(glitches.length ? { glitches: glitches.slice(0, MUSIC_VIDEO_SHOT_GLITCH_LIMIT) } : {}) });
+
 /** Apply a previously planned split, shared by the single-shot and pacing actions. */
 export function applySceneSplit(project, sceneId, plannedPieces, { preserveClip = false, needsBeat = false } = {}) {
   const scenes = project.scenes || [];
@@ -620,7 +647,12 @@ export function applySceneSplit(project, sceneId, plannedPieces, { preserveClip 
     const seeded = { ...fresh, ...splitSeedPatch(scene, { needsBeat }) };
     return { ...seeded, takes: ensureSceneTakes(seeded, now, 'manual') };
   };
-  const pieces = plannedPieces.map((piece, i) => withOwnSpan(buildPiece(piece, i)));
+  // The effect on the cut out of the shot stays on that cut, and each glitch at its moment in the song.
+  const planned = plannedCutEffects(project)(scene);
+  const pieces = plannedPieces.map((piece, i) => withOwnSpan(withGlitches(
+    withCutOut(buildPiece(piece, i), i === count - 1 ? cutOutOf(scene, planned) : {}, planned),
+    glitchesWithin(scene, piece.startSec, piece.endSec),
+  )));
 
   const nextScenes = [...scenes.slice(0, idx), ...pieces, ...scenes.slice(idx + 1)]
     .map((s, i) => ({ ...s, order: i }));
@@ -912,8 +944,11 @@ function joinScenes(project, idx, { keep, backend }) {
   const now = new Date().toISOString();
   const takes = absorbSceneTakes(kept, removed, now);
   const lyricText = [first.lyricText, second.lyricText].filter((t) => typeof t === 'string' && t.trim()).join(' / ').slice(0, 2000) || null;
+  const planned = plannedCutEffects(project);
+  // The joined shot is cut in as the first was and out as the second was; the cut between them is gone.
+  const cut = { ...withoutSlot(withCutOut(kept, cutOutOf(second, planned(second)), planned(kept)), ['transitionIn', 'wipeIn']), ...pickSlot(first, ['transitionIn', 'wipeIn']) };
   const merged = withoutSlot({
-    ...kept, startSec, endSec, lyricText, takes,
+    ...(timedSec(startSec) && timedSec(endSec) ? withGlitches(cut, [first, second].flatMap((scene) => glitchesWithin(scene, startSec, endSec))) : cut), startSec, endSec, lyricText, takes,
     ...(isPerformanceScene(kept) ? { videoHistoryId: null } : {}),
   }, ['lyricAnchor']);
   // The joined shot starts where the first did, so it is cut on the first one's word, if any.

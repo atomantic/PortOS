@@ -1707,3 +1707,27 @@ describe('a cut set by hand', () => {
     expect(applySceneUpdate(timed([[0, 8]]), 's0', { endSec: 6, beatAligned: false }).updated).not.toHaveProperty('pacingCut');
   });
 });
+
+describe('effects on a cut', () => {
+  const shot = (sceneId, startSec, endSec, extra) => ({ sceneId, order: 0, label: '', prompt: '', startSec, endSec, takes: [], ...extra });
+  const effects = (project) => project.scenes.map(({ transitionIn, wipeIn, wipeOut, cutEffect, glitches }) => ({ transitionIn, wipeIn: wipeIn?.style, wipeOut: wipeOut?.style, cutEffect: cutEffect === null ? null : cutEffect?.style, glitches: glitches?.map((g) => g.atSec) }));
+  const none = { transitionIn: undefined, wipeIn: undefined, wipeOut: undefined, cutEffect: undefined, glitches: undefined };
+
+  it('stay on their cut when the shot is split', () => {
+    const board = { scenes: [shot('a', 10, 18, { wipeIn: { style: 'iris' }, wipeOut: { style: 'heart' }, glitches: [{ atSec: 1, style: 'vhs-glitch' }, { atSec: 6, style: 'vhs-glitch' }] })] };
+    expect(effects(splitScene(board, 'a', { atSec: 14 }).project)).toEqual([{ ...none, wipeIn: 'iris', glitches: [1] }, { ...none, wipeOut: 'heart', glitches: [2] }]);
+  });
+
+  it('keep a dissolve planned on the storyboard on the last piece only', () => {
+    const board = { scenes: [shot('a', 0, 8)], productionReview: { draft: { storyboard: [{ id: 'row-a', sceneId: 'a', action: '', staging: '', camera: '', transition: 'Dissolve to the street', lyricCueIds: [] }] } } };
+    expect(effects(splitScene(board, 'a', { atSec: 4 }).project)).toEqual([{ ...none, cutEffect: null }, { ...none, cutEffect: 'dissolve' }]);
+  });
+
+  it.each([['next', (board) => mergeNextScene(board, 'a')], ['previous', (board) => mergePreviousScene(board, 'b')]])('keep the outer cuts when a shot is merged with the %s one', (_name, merge) => {
+    const board = { scenes: [
+      shot('a', 0, 4, { transitionIn: 'vhs-glitch', wipeOut: { style: 'star' }, glitches: [{ atSec: 1, style: 'vhs-glitch' }] }),
+      shot('b', 4, 8, { wipeIn: { style: 'iris' }, cutEffect: { style: 'fade-black' }, glitches: [{ atSec: 1, style: 'vhs-glitch' }] }),
+    ] };
+    expect(effects(merge(board).project)).toEqual([{ ...none, transitionIn: 'vhs-glitch', cutEffect: 'fade-black', glitches: [1, 5] }]);
+  });
+});
