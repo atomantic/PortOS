@@ -495,6 +495,27 @@ describe('CreativeCommissionDetail Run now gating', () => {
     expect(updateCommission.mock.calls[0][1].sketchSet.notes).toEqual(notes);
   });
 
+  it('does not send back a note that Run now used while the page was still reading the change', async () => {
+    const set = (notes) => ({ ...COMMISSION, brief: {}, schedule: { kind: 'DAILY', atLocalTime: '06:30' }, runs: [], sketchSet: { counts: { text: 1 }, notes } });
+    getCommission.mockResolvedValue(set(['First note', 'Second note']));
+    updateCommission.mockResolvedValue({});
+    let finishRun;
+    runCommissionNow.mockReturnValue(new Promise((resolve) => { finishRun = resolve; }));
+    await renderPage();
+    fireEvent.click(runButton());
+    // The run's own event starts a read, and the answer to Run now arrives before it.
+    let finishRead;
+    getCommission.mockReturnValueOnce(new Promise((resolve) => { finishRead = resolve; }));
+    getCommission.mockResolvedValue(set(['Second note']));
+    await fireSocket('commission:changed', {});
+    await act(async () => finishRun({ status: 'completed', sketchIds: ['s-1'], commission: set(['Second note']) }));
+    await act(async () => finishRead(set(['Second note'])));
+    fireEvent.click(screen.getByText('edit-name'));
+    fireEvent.click(screen.getByText('save-config'));
+    await waitFor(() => expect(updateCommission).toHaveBeenCalled());
+    expect(updateCommission.mock.calls[0][1].sketchSet.notes).toEqual(['Second note']);
+  });
+
   it('leaves a commission paused elsewhere paused when another field is saved', async () => {
     updateCommission.mockResolvedValue({ ...COMMISSION, enabled: false, name: 'Edited name' });
     await renderPage();
