@@ -80,7 +80,7 @@ vi.mock('./ResumeAgentModal', () => ({
         context: 'previous context',
         provider: 'claude',
         model: 'claude-opus-5',
-        effort: 'high',
+        effort: null,
         app: '',
         type: 'user',
       }).catch(() => {})}
@@ -310,7 +310,7 @@ describe('AgentsTab resume routing', () => {
 
     await waitFor(() => expect(resumeCosAgent).toHaveBeenCalledWith(
       'agent-paused',
-      expect.objectContaining({ provider: 'claude', model: 'claude-opus-5', effort: 'high' }),
+      expect.objectContaining({ provider: 'claude', model: 'claude-opus-5', effort: null }),
       { silent: true },
     ));
     expect(addCosTask).not.toHaveBeenCalled();
@@ -407,7 +407,7 @@ describe('AgentsTab resume routing', () => {
     await user.click(screen.getByRole('button', { name: 'Submit resume' }));
 
     await waitFor(() => expect(addCosTask).toHaveBeenCalledWith(
-      expect.objectContaining({ description: '[Resume] Finished work' }),
+      expect.objectContaining({ description: '[Resume] Finished work', effort: undefined }),
       { silent: true },
     ));
     expect(resumeCosAgent).not.toHaveBeenCalled();

@@ -69,7 +69,7 @@ export function planTimelineFinish(segments, { fps, width, height }) {
   for (const { index, endFrame } of shots) {
     const effect = cutEffects[index];
     if (!effect?.enabled || index === shots.length - 1) continue;
-    if (effect.style === 'beat-toggle') notes.push(`Segment ${index + 1}: the beat toggle into segment ${index + 2} is preview-only, so it plays as a cut.`);
+    if (effect.style === 'beat-toggle') notes.push(`Clip ${index + 1}: the beat toggle into clip ${index + 2} is preview-only, so it plays as a cut.`);
     if (effect.style !== 'dissolve') continue;
     const blend = planned.find((entry) => entry.style === 'dissolve' && entry.index === index);
     const outgoing = shots[index].segment;
@@ -81,7 +81,7 @@ export function planTimelineFinish(segments, { fps, width, height }) {
       && Number.isFinite(outgoing.sourceSec)
       && Math.round(outgoing.outSec * fps) + blend.afterFrames <= Math.floor(outgoing.sourceSec * fps + 1e-6);
     if (!fits) {
-      notes.push(`Segment ${index + 1}: the dissolve into segment ${index + 2} needs spare footage past both clips' trims, so it plays as a cut.`);
+      notes.push(`Clip ${index + 1}: the dissolve into clip ${index + 2} needs spare footage past both clips' trims, so it plays as a cut.`);
       continue;
     }
     dissolves.push({

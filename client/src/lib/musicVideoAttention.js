@@ -24,6 +24,7 @@
  */
 
 import { supersededStillsCheckpoint } from '../../../server/lib/musicVideo/musicVideoAutonomous.js';
+import { unattendedRunSetUp } from '../../../server/lib/musicVideo/musicVideoStageSelection.js';
 import { describeAutonomousWait } from './musicVideoAutonomous.js';
 import { RESUMABLE_RUN_STATUSES, changedFieldsText, currentProductionRun } from './musicVideoStages.js';
 
@@ -168,6 +169,7 @@ function songAudioItem(project) {
 
 // Approvals in the order they are given, with the tab (and editor) each is re-given on.
 // The animated proof is optional, so a proof approved on older inputs needs no attention.
+// Only an unattended run reads approvals, so without one set up there is nothing to say.
 const STALE_APPROVALS = [
   ['castAndSets', 'Cast & Sets check-in', 'cast-sets'],
   ['art', 'Art direction', 'cast-sets#mv-review-art'],
@@ -180,7 +182,7 @@ const STALE_APPROVALS = [
 // An approval the open step already shows (its checklist row, or the Cast & Sets
 // check-in card) is not repeated here.
 function staleApprovalItem(project, readiness, stage) {
-  if (currentProductionRun(project)?.status === 'running') return null;
+  if (currentProductionRun(project)?.status === 'running' || !unattendedRunSetUp(project)) return null;
   const stale = STALE_APPROVALS.filter(([key, , openTo]) => readiness?.[key]?.stale && openTo.split('#')[0] !== stage);
   if (!stale.length) return null;
   const describe = ([key, label]) => {

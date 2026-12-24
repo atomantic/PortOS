@@ -1,6 +1,7 @@
 // Shared visual clip offset scrubber and frame-accurate timing controls for Film and Music Video.
 
 import { useRef, useState } from 'react';
+import { MAX_VOLUME } from '../../../../server/lib/video/videoTimelineConstraints.js';
 import useFieldDraft from '../../hooks/useFieldDraft.js';
 import { CLIP_SPEED_FPS_RANGE, CLIP_TIMING_FPS, clipSpeedRate } from '../../lib/musicVideoLayers.js';
 import { Minus, Plus, RotateCcw, Scissors } from '../icons';
@@ -9,6 +10,12 @@ import ScreenTravelSelect from '../media/ScreenTravelSelect.jsx';
 const roundSec = (value) => Math.round(value * 100) / 100;
 const roundFrameSec = (sec, fps) => Math.round(Math.round(sec * fps) / fps * 1000) / 1000;
 const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
+
+// `300% · +9.5 dB`: 100% is the clip's recorded level, 0 dB.
+const clipLevelText = (volume) => {
+  const db = (20 * Math.log10(volume)).toFixed(1);
+  return volume > 0 ? `${Math.round(volume * 100)}% · ${volume > 1 ? '+' : ''}${db} dB` : '0% · off';
+};
 
 // The source a cut reads, in seconds on the playback clock (after any reverse, before speed). A
 // negative start holds the first frame for that long, so less footage is read.
@@ -363,7 +370,7 @@ export default function ShotClipTimingBar({
               id={`${idPrefix}-volume`}
               type="range"
               min="0"
-              max="100"
+              max={MAX_VOLUME * 100}
               step="5"
               disabled={disabled}
               value={Math.round(clipVolume * 100)}
@@ -372,7 +379,7 @@ export default function ShotClipTimingBar({
               onKeyUp={onSettleVolume}
               onBlur={onSettleVolume}
             />
-            <span className="w-9 tabular-nums">{Math.round(clipVolume * 100)}%</span>
+            <span className="min-w-[6.5rem] tabular-nums">{clipLevelText(clipVolume)}</span>
           </label>
         )}
       </div>

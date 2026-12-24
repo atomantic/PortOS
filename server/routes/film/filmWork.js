@@ -262,6 +262,13 @@ router.put('/works/:id/versions/:draftId/soundtrack', asyncHandler(async (req, r
   res.json(await saveDraftSoundtrack(req.params.id, req.params.draftId, data));
 }));
 
+// The built files a version's Follow shots tracks play in rehearsal, made now when its shots changed since the last build.
+router.post('/works/:id/versions/:draftId/soundtrack/follow-shots', asyncHandler(async (req, res) => {
+  validateRequest(emptyQuerySchema, req.query);
+  const { buildFollowShots } = await import('../../services/writersRoom/film/followShotsBuild.js');
+  res.json(await buildFollowShots(req.params.id, req.params.draftId));
+}));
+
 router.post('/works/:id/versions/:draftId/soundtrack/audio-cue/preview', asyncHandler(async (req, res) => {
   validateRequest(emptyQuerySchema, req.query);
   const input = validateRequest(filmCuePreviewSchema, req.body);

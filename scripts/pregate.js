@@ -17,7 +17,7 @@ import { dirname, join } from 'node:path';
 import { buildCiTestPlan } from './ci-test-plan.js';
 import { assertNodeVersion } from './checkNodeVersion.js';
 import { collectDependencyChanges, collectPathContractTests } from './lib/ciPlanInputs.js';
-import { isPythonScript, runnerForTest } from './lib/ciPlanRules.js';
+import { isKnownByName, runnerForTest } from './lib/ciPlanRules.js';
 import { isDirectlyInvoked } from './lib/directInvocation.js';
 import { downgradeFullPlan, focusedLocalPlan } from './lib/pregateFocusedPlan.js';
 import { checkPregateDependencies, collectPregateInputs, repoState, worktreeStatus } from './lib/pregateGitState.js';
@@ -133,10 +133,10 @@ async function resolveInitialPlan({ options, baseSha, changedFiles, indexFiles, 
   } else if (options.guardsOnly) {
     plan = { reason: 'structural guards', browser: { files: [] } };
   } else {
-    const pythonSources = changedFiles.filter(isPythonScript);
-    pathContractTests = collectPathContractTests(pythonSources, presentFiles, {
+    const namedSources = changedFiles.filter(isKnownByName);
+    pathContractTests = collectPathContractTests(namedSources, presentFiles, {
       cwd: REPO_ROOT,
-      testFiles: pythonSources.length ? presentFiles.filter(runnerForTest) : [],
+      testFiles: namedSources.length ? presentFiles.filter(runnerForTest) : [],
     });
     const { browserFiles, ...summary } = buildCiTestPlan(changedFiles, {
       trackedFiles: presentFiles,

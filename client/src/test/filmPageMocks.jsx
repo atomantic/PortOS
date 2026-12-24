@@ -10,7 +10,7 @@
  * panel, region or dialog, so a rename is one edit here and a namesake elsewhere breaks nothing.
  * Wait for one with `await waitFor(helper)`; a `queryBy` helper also serves absence checks.
  */
-import { expect, vi } from 'vitest';
+import { beforeAll, expect, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from '../lib/router/index.js';
 import { mockApi } from './mockApi.js';
@@ -58,6 +58,10 @@ vi.mock('../services/apiBrainIdeas.js', (importOriginal) => mockApi(importOrigin
   getIdeaSuggestions: vi.fn(async () => ({ ideas: [] })),
 }));
 vi.mock('../services/apiMediaJobs.js', async (importOriginal) => ({ ...(await importOriginal()), runMediaJobNext: vi.fn() }));
+
+// The page loads its editor on demand (Film.lazyWorkspace.test.jsx covers that). Loading it here keeps a
+// cold module graph out of the first test's 5 s lookup.
+beforeAll(() => import('../components/film/FilmWorkspace'));
 
 // The 3D viewport needs WebGL; this stand-in reports the frame the Film clock asked it to draw.
 vi.mock('../components/musicVideo/PrevizCanvas.jsx', () => ({

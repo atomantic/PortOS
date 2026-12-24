@@ -138,7 +138,7 @@ export async function emitOnDemandEmpty({ taskScheduleMod, request, targetApp, t
     reason = app?.layeredIntelligence?.lastRunReason || null;
   }
   if (outcome === 'idle' && request.taskType === 'pr-reviewer') {
-    reason = skip?.gate === 'security-preflight' ? skip.reason : null;
+    reason = ['security-preflight', 'review-withheld'].includes(skip?.gate) ? skip.reason : null;
   }
   // error-log-triage never produces an agent task of its own — its pass IS the
   // run — so toast what that pass did instead of "nothing to do".
@@ -180,7 +180,7 @@ export async function emitOnDemandEmpty({ taskScheduleMod, request, targetApp, t
   // either spawn engine from running this diagnostic as a task, and a retry has
   // to enter through the security scan again. The PR row paints from the
   // `preflightFailure` + `note` this stamps.
-  const securityFailure = request.taskType === 'pr-reviewer' && appId
+  const securityFailure = request.taskType === 'pr-reviewer' && appId && skip?.gate !== 'review-withheld'
     && reason?.startsWith('security-') && reason !== 'security-scan-report-pending';
   if (securityFailure) {
     // Minted when absent: an automated cadence run reaches the same failure with

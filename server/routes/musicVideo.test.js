@@ -233,34 +233,6 @@ describe('musicVideo routes', () => {
     });
   });
 
-  it('PUT /:id/finished-outside stamps the marker server-side, and clears it, without touching approvals', async () => {
-    svc.getProject.mockResolvedValue({ id: 'mv-1', name: 'A', renderHistoryId: 'final-1' });
-    const r = await request(app).put('/api/music-video/mv-1/finished-outside').send({ finished: true, note: 'Made in another editor' });
-    expect(r.status).toBe(200);
-    const patch = svc.updateProject.mock.calls[0][1];
-    expect(Object.keys(patch)).toEqual(['finishedOutside']);
-    expect(patch.finishedOutside).toEqual({ markedAt: expect.any(String), note: 'Made in another editor' });
-    expect(Number.isNaN(Date.parse(patch.finishedOutside.markedAt))).toBe(false);
-    expect(r.body.productionReadiness).toBeDefined();
-
-    await request(app).put('/api/music-video/mv-1/finished-outside').send({ finished: false });
-    expect(svc.updateProject.mock.calls[1][1]).toEqual({ finishedOutside: null });
-
-    // The client never chooses the timestamp.
-    const forged = await request(app).put('/api/music-video/mv-1/finished-outside').send({ finished: true, markedAt: '2020-01-01' });
-    expect(forged.status).toBe(400);
-  });
-
-  it('PUT /:id/finished-outside refuses to mark a project with no final render, but still clears one', async () => {
-    svc.getProject.mockResolvedValue({ id: 'mv-1', name: 'A', renderHistoryId: null });
-    const r = await request(app).put('/api/music-video/mv-1/finished-outside').send({ finished: true });
-    expect(r.status).toBe(409);
-    expect(svc.updateProject).not.toHaveBeenCalled();
-    const cleared = await request(app).put('/api/music-video/mv-1/finished-outside').send({ finished: false });
-    expect(cleared.status).toBe(200);
-    expect(svc.updateProject).toHaveBeenCalledWith('mv-1', { finishedOutside: null });
-  });
-
   it('PUT /:id/completion stamps the mark server-side, refuses complete without a final render, and clears it', async () => {
     svc.getProject.mockResolvedValue({ id: 'mv-1', name: 'A', renderHistoryId: 'final-1' });
     const r = await request(app).put('/api/music-video/mv-1/completion').send({ state: 'complete' });
@@ -663,23 +635,6 @@ describe('musicVideo routes', () => {
       expect(svc.updateProject).toHaveBeenCalledWith('mv-1', { renderHistoryId: 'existing-id', name: 'New Name' });
     });
 
-    it('after a refused PATCH, PUT /:id/finished-outside with finished: true still answers 409 MUSIC_VIDEO_NO_FINAL_RENDER', async () => {
-      // Simulate stored project never receiving the invalid renderHistoryId
-      let currentProject = { id: 'mv-1', name: 'A', renderHistoryId: null };
-      svc.getProject.mockImplementation(async () => currentProject);
-      resolveRenderVideoFile.mockResolvedValue(null);
-
-      // 1. Refused PATCH
-      const patchRes = await request(app).patch('/api/music-video/mv-1').send({ renderHistoryId: 'bogus' });
-      expect(patchRes.status).toBe(422);
-      expect(patchRes.body.code).toBe('MUSIC_VIDEO_RENDER_NOT_FOUND');
-      expect(svc.updateProject).not.toHaveBeenCalled();
-
-      // 2. finished-outside attempt
-      const putRes = await request(app).put('/api/music-video/mv-1/finished-outside').send({ finished: true });
-      expect(putRes.status).toBe(409);
-      expect(putRes.body.code).toBe('MUSIC_VIDEO_NO_FINAL_RENDER');
-    });
   });
 
   it('PATCH /:id accepts bounded project video-renderer settings', async () => {
