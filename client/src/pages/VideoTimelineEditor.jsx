@@ -4,6 +4,7 @@ import { BackLink, Link, useParams, useSearchParams } from '../lib/router/index.
 import { ArrowLeft, Loader2, Save, Settings as SettingsIcon, Undo2 } from '../components/icons';
 import MediaSettingsDrawer from '../components/settings/MediaSettingsDrawer';
 import PageSkeleton from '../components/ui/PageSkeleton';
+import ListLoadError from '../components/ui/ListLoadError';
 import LoadFailedState from '../components/ui/LoadFailedState';
 import InlineConfirmRow from '../components/ui/InlineConfirmRow';
 import UnsavedChangesConfirm from '../components/ui/UnsavedChangesConfirm';
@@ -38,7 +39,7 @@ function TimelineProjectEditor({ projectId }) {
   const {
     project, loading, error, refresh, lanes, selection, selected, metaFor, imageFor, library,
     setSelection, updateLanes, patchLane, moveSegment, cutSegment, removeFromLane, undoList, nameDraft, setNameDraft, renameProject, removeFinishing,
-    isSegmentMissing, isOverlayMissing, isBedMissing, bedName, save,
+    clipsStatus, retryClips, isSegmentMissing, isOverlayMissing, isBedMissing, bedName, save,
   } = useTimelineProjectData(projectId);
   useRecordTitle(project && project.id === projectId ? project.name : undefined);
   const filmWorkId = project?.source?.kind === 'film' ? project.source.workId : null;
@@ -308,6 +309,9 @@ function TimelineProjectEditor({ projectId }) {
                 )}
               </div>
             </div>
+            {clipsStatus.error && (
+              <ListLoadError what="the clips of this timeline" error={clipsStatus.error} onRetry={retryClips} retrying={clipsStatus.retrying} />
+            )}
             {unchanged && (
               <InlineConfirmRow
                 autoFocus
