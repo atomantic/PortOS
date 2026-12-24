@@ -184,11 +184,13 @@ async function collectTwinData() {
   return files;
 }
 
-// The stories file is `{ version, stories, ... }`; a bare array is the old shape.
-function countStories(stories) {
-  if (Array.isArray(stories)) return stories.length;
-  return Array.isArray(stories?.stories) ? stories.stories.length : 0;
+// The stories file is `{ version, stories, ... }`; a bare array is the old shape. Null without a list.
+function storyList(stories) {
+  const list = Array.isArray(stories) ? stories : stories?.stories;
+  return Array.isArray(list) ? list : null;
 }
+
+const goalList = (goals) => (Array.isArray(goals?.goals) ? goals.goals : null);
 
 /**
  * Build summary metadata from collected data
@@ -206,8 +208,8 @@ function buildSummary(data) {
     documentCount: docs.length,
     enabledDocuments: docs.filter(d => d.enabled).length,
     markdownFiles: Object.keys(mdDocs).length,
-    goalsCount: Array.isArray(goals?.goals) ? goals.goals.length : 0,
-    storiesCount: countStories(stories),
+    goalsCount: goalList(goals)?.length ?? 0,
+    storiesCount: storyList(stories)?.length ?? 0,
     genomeMarkers: countGenomeMarkers(genome),
     hasIdentity: !!identity,
     testHistoryCount: Array.isArray(meta.testHistory) ? meta.testHistory.length : 0,
@@ -483,6 +485,30 @@ export async function deleteSnapshot(id) {
   }));
 }
 
+// The fields of a goal that only the user changes.
+const GOAL_FIELDS = ['title', 'description', 'status', 'horizon', 'category', 'targetDate'];
+
+function storyName({ promptText, content }) {
+  if (promptText) return promptText;
+  const text = String(content ?? '').trim();
+  return text.length > 60 ? `${text.slice(0, 60).trimEnd()}…` : text;
+}
+
+/** Added, removed and changed records by id, as rows of names. No rows when a snapshot does not hold the list. */
+function compareRecords(label, before, after, { fields, name }) {
+  if (!before || !after) return [];
+  const old = new Map(before.map(record => [record.id, record]));
+  const kept = new Set(after.map(record => record.id));
+  const differs = (record) => old.has(record.id)
+    && fields.some(field => (old.get(record.id)[field] ?? null) !== (record[field] ?? null));
+  return [
+    [`${label} added`, after.filter(record => !old.has(record.id))],
+    [`${label} removed`, before.filter(record => !kept.has(record.id))],
+    [`${label} changed`, after.filter(differs)],
+  ].filter(([, records]) => records.length > 0)
+    .map(([field, records]) => ({ field, value: records.map(name) }));
+}
+
 /**
  * Compare two snapshots and return differences
  */
@@ -526,6 +552,13 @@ export async function compareSnapshots(id1, id2) {
   if (added.length > 0) diff.changes.push({ field: 'Documents added', value: added });
   if (removed.length > 0) diff.changes.push({ field: 'Documents removed', value: removed });
   if (modified.length > 0) diff.changes.push({ field: 'Documents modified', value: modified });
+
+  const [goals1, goals2] = [snap1, snap2].map(snap => goalList(snap.data?.['goals.json']));
+  const [stories1, stories2] = [snap1, snap2].map(snap => storyList(snap.data?.['autobiography/stories.json']));
+  diff.changes.push(
+    ...compareRecords('Goals', goals1, goals2, { fields: GOAL_FIELDS, name: goal => goal.title }),
+    ...compareRecords('Stories', stories1, stories2, { fields: ['content'], name: storyName }),
+  );
 
   // One change per trait; null on the side that does not have it
   const traits1 = new Map(traitRows(s1.traits));
