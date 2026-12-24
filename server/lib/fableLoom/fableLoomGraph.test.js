@@ -3,7 +3,6 @@ import {
   GRAPH_ISSUE_CODES,
   analyzeEpisodeGraph,
   computeGraphLayers,
-  describeGraphForPrompt,
   resolveContinuitySources,
 } from './fableLoomGraph.js';
 import { enumerateEpisodePlaythroughs, PLAYTEST_ISSUE_CODES } from './fableLoomPlaytest.js';
@@ -276,41 +275,5 @@ describe('an ending with outgoing paths', () => {
     const plan = buildEpisodeProductionPlan({ loom: { id: 'loom-1' }, episode: episode() });
     expect(plan.unreachableNodeIds).toEqual(['cellar']);
     expect(plan.plannedAssets.some(({ nodeId }) => nodeId === 'cellar')).toBe(false);
-  });
-});
-
-describe('describeGraphForPrompt', () => {
-  it('renders nodes with flags, prose, and intent lines', () => {
-    const text = describeGraphForPrompt(soundEpisode());
-    expect(text).toContain('[n1] The Gate (START)');
-    expect(text).toContain('[n4] The Vault (ENDING: Treasure found)');
-    expect(text).not.toContain('The Vault (ENDING: Treasure found) (DECISION LOOP)');
-    expect(text).toContain('-> path t1 to [n2] intent "enter the gate"');
-  });
-
-  it('truncates long prose and video direction at proseLimit', () => {
-    const ep = soundEpisode();
-    ep.nodes[0].prose = 'x'.repeat(500);
-    ep.nodes[0].videoPrompt = 'y'.repeat(500);
-    const text = describeGraphForPrompt(ep, { proseLimit: 100 });
-    expect(text).toContain(`${'x'.repeat(100)}…`);
-    expect(text).toContain(`Video: ${'y'.repeat(100)}…`);
-    expect(text).not.toContain('x'.repeat(101));
-    expect(text).not.toContain('y'.repeat(101));
-  });
-
-  it('includes trigger examples', () => {
-    const ep = soundEpisode();
-    ep.nodes[0].transitions[0].triggers = ['go in', 'open the gate'];
-    expect(describeGraphForPrompt(ep)).toContain('(triggers: go in; open the gate)');
-  });
-
-  it('renders connection flags only for helper stories', () => {
-    const ep = soundEpisode();
-    ep.nodes[0].audienceConnection = 'connected';
-    expect(describeGraphForPrompt(ep, { participationMode: 'helper' }))
-      .toContain('(START) (DECISION LOOP) (AUDIENCE CONNECTED)');
-    expect(describeGraphForPrompt(ep)).not.toContain('AUDIENCE CONNECTED');
-    expect(describeGraphForPrompt(ep)).not.toContain('AUDIENCE DISCONNECTED');
   });
 });

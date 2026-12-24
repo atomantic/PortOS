@@ -2,7 +2,8 @@
 
 import { randomUUID } from 'node:crypto';
 import { ServerError } from '../../lib/errorHandler.js';
-import { GRAPH_ISSUE_CODES, analyzeEpisodeGraph, describeGraphForPrompt } from '../../lib/fableLoom/fableLoomGraph.js';
+import { GRAPH_ISSUE_CODES, analyzeEpisodeGraph } from '../../lib/fableLoom/fableLoomGraph.js';
+import { describeGraphForPrompt } from '../../lib/fableLoom/fableLoomGraphPrompt.js';
 import { fableLoomCameraMovementCatalogForPrompt } from '../../lib/fableLoom/fableLoomCameraMovements.js';
 import {
   analyzeEpisodeOutline,
@@ -136,7 +137,7 @@ export async function generateEpisodeOutline(loomId, episodeId, {
     canonDigest: canonDigest || '(none — invent only what the premise needs)',
     episodeSequence: episodeSequenceDigest(loom, episode.id),
     currentGraph: episode.nodes.length
-      ? describeGraphForPrompt(episode, { proseLimit: 300, participationMode: loom.participationMode })
+      ? describeGraphForPrompt(episode, { proseLimit: 300, loom })
       : '(none — this episode has not been expanded yet)',
     currentOutline: episode.storyOutline
       ? describeStoryOutlineForPrompt(episode.storyOutline)
@@ -259,7 +260,7 @@ export async function weaveEpisode(loomId, episodeId, {
     canonDigest: canonDigest || '(none — invent what the story needs)',
     guidance: guidance || '(none)',
     existingGraph: episode.nodes.length
-      ? describeGraphForPrompt(episode, { proseLimit: 1200, participationMode: loom.participationMode })
+      ? describeGraphForPrompt(episode, { proseLimit: 1200, loom })
       : '(none — create the episode from the story context)',
     outlineDigest: expandFromOutline
       ? describeStoryOutlineForPrompt(episode.storyOutline)
@@ -386,7 +387,7 @@ export async function branchNode(loomId, episodeId, nodeId, {
     canonDigest: canonDigest || '(none — invent what the story needs)',
     graphDigest: describeGraphForPrompt(episode, {
       proseLimit: 200,
-      participationMode: loom.participationMode,
+      loom,
     }),
     sceneTitle: node.title || 'Untitled scene',
     sceneProse: node.prose || '(no prose yet)',

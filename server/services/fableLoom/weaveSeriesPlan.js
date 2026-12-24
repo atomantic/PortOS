@@ -3,7 +3,8 @@
 import { randomUUID } from 'node:crypto';
 import { ServerError } from '../../lib/errorHandler.js';
 import { renderCharacterEvolutionListForPrompt } from '../../lib/characterEvolution.js';
-import { analyzeEpisodeGraph, describeGraphForPrompt } from '../../lib/fableLoom/fableLoomGraph.js';
+import { analyzeEpisodeGraph } from '../../lib/fableLoom/fableLoomGraph.js';
+import { describeGraphForPrompt } from '../../lib/fableLoom/fableLoomGraphPrompt.js';
 import { checkEpisodeOutline, describeStoryOutlineForPrompt, fableLoomPlotPointKind } from '../../lib/fableLoom/fableLoomOutline.js';
 import { LOOM_LIMITS, fableLoomEvolutionEvidenceRefs, findEpisode, mutateLoom, setEpisodeHeading } from './records.js';
 import { editorialOutlineContent } from './sanitize.js';
@@ -59,7 +60,7 @@ const seriesTeleplayDigest = (loom) => loom.episodes.map((episode) => [
   episode.synopsis ? `Synopsis: ${trimTo(episode.synopsis, 500)}` : '',
   episode.storyOutline ? `Beat outline:\n${describeStoryOutlineForPrompt(episode.storyOutline)}` : 'Beat outline: (missing)',
   episode.nodes.length
-    ? describeGraphForPrompt(episode, { proseLimit: Infinity, participationMode: loom.participationMode })
+    ? describeGraphForPrompt(episode, { proseLimit: Infinity, loom })
     : '(no expanded teleplay scenes)',
 ].filter(Boolean).join('\n')).join('\n\n');
 

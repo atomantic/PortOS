@@ -5,7 +5,7 @@
 
 import { asArray } from '../../lib/arrayUtils.js';
 import { ServerError } from '../../lib/errorHandler.js';
-import { describeGraphForPrompt } from '../../lib/fableLoom/fableLoomGraph.js';
+import { describeGraphForPrompt } from '../../lib/fableLoom/fableLoomGraphPrompt.js';
 import { liveCharacterId } from '../../lib/fableLoom/fableLoomPlayback.js';
 import { describeStoryOutlineForPrompt } from '../../lib/fableLoom/fableLoomOutline.js';
 import { buildLoomPlaythroughPromptDigest } from '../../lib/fableLoom/fableLoomPlaytest.js';
@@ -135,7 +135,7 @@ export const teleplayDigest = (loom) => asArray(loom.episodes).map((episode) => 
   episode.nodes.length
     // Whole-series editing and approval need each scene's payoff, not just its
     // opening. The rendered-prompt budget below rejects oversized inputs.
-    ? describeGraphForPrompt(episode, { proseLimit: Infinity, participationMode: loom.participationMode })
+    ? describeGraphForPrompt(episode, { proseLimit: Infinity, loom })
     : '(no expanded teleplay scenes)',
 ].filter(Boolean).join('\n')).join('\n\n');
 

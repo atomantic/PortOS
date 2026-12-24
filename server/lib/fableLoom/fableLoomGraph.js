@@ -4,15 +4,13 @@
  * FableLoom branching-narrative graph analysis: `analyzeEpisodeGraph` (deterministic validation —
  * reachability, dead ends, dangling paths, intent hygiene), `computeGraphLayers` (BFS layering),
  * `computeIncomingScenes` and `resolveContinuitySources` (which scene comes before, for the plan,
- * the render, the continuity review and the scene editor),
- * `describeGraphForPrompt` (compact text rendering for LLM stages), `GRAPH_ISSUE_CODES`.
+ * the render, the continuity review and the scene editor), `GRAPH_ISSUE_CODES`.
  *
  * A FableLoom episode is a directed graph of scene nodes. Each node carries
  * prose plus a list of intent-triggered transitions (the reader expresses an
  * intent in free text; the play LLM matches it to a transition). Ending nodes
  * terminate a read-through. This module holds the deterministic (no-LLM)
- * validation, traversal, and prompt-rendering helpers shared by the service,
- * routes, and tests.
+ * validation and traversal helpers shared by the service, routes, and tests.
  *
  * Issue severities: 'error' blocks play (the graph cannot be read through
  * coherently); 'warning' is an authoring smell the UI surfaces but never
@@ -286,48 +284,4 @@ export function analyzeEpisodeGraph(episode, {
     warningCount: issues.filter((i) => i.severity === 'warning').length,
   };
   return { issues, stats };
-}
-
-/**
- * Render an episode graph as compact text for LLM prompts (generation context,
- * play turns, and the story review). One block per node:
- *
- *   [n1] Title (START) (ENDING: label)
- *   prose…
- *   Image: … / Video: … / Camera movement: …
- *   -> path t1 to [n2] intent "search the wreck" (triggers: poke around; investigate) (leads to: a hidden hold)
- *
- * `proseLimit` truncates each node's prose and prompts so a large graph stays inside the
- * stage's context window.
- */
-export function describeGraphForPrompt(episode, {
-  proseLimit = 400, participationMode = 'protagonist',
-} = {}) {
-  const nodes = asArray(episode?.nodes);
-  const lines = [];
-  for (const node of nodes) {
-    const flags = [
-      node.id === episode?.startNodeId ? 'START' : null,
-      node?.isEnding ? `ENDING${isNonBlankStr(node?.endingLabel) ? `: ${node.endingLabel}` : ''}` : null,
-      node?.isEnding ? null : (node?.playbackMode === 'cut' ? 'AUTO CUT' : 'DECISION LOOP'),
-      participationMode === 'helper'
-        ? (node?.audienceConnection === 'connected' ? 'AUDIENCE CONNECTED' : 'AUDIENCE DISCONNECTED')
-        : null,
-      node?.protagonistPresence === 'offscreen' ? 'PROTAGONIST OFF-SCREEN' : null,
-      node?.protagonistPresence === 'onscreen' ? 'PROTAGONIST ON-SCREEN' : null,
-    ].filter(Boolean);
-    lines.push(`[${node.id}] ${node.title || 'Untitled scene'}${flags.length ? ` (${flags.join(') (')})` : ''}`);
-    const prose = typeof node.prose === 'string' ? node.prose.trim() : '';
-    if (prose) lines.push(prose.length > proseLimit ? `${prose.slice(0, proseLimit)}…` : prose);
-    for (const [label, prompt] of [['Image', node.imagePrompt], ['Video', node.videoPrompt]]) {
-      if (isNonBlankStr(prompt)) lines.push(`${label}: ${prompt.length > proseLimit ? `${prompt.slice(0, proseLimit)}…` : prompt}`);
-    }
-    if (isNonBlankStr(node.cameraMovement)) lines.push(`Camera movement: ${node.cameraMovement}`);
-    for (const tr of asArray(node.transitions)) {
-      const triggers = asArray(tr?.triggers).filter(isNonBlankStr);
-      lines.push(`-> path ${tr?.id} to [${tr?.targetNodeId}] intent "${tr?.intent || ''}"${triggers.length ? ` (triggers: ${triggers.join('; ')})` : ''}${isNonBlankStr(tr?.description) ? ` (leads to: ${tr.description})` : ''}`);
-    }
-    lines.push('');
-  }
-  return lines.join('\n').trim();
 }
