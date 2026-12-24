@@ -241,6 +241,60 @@ describe('assertValidSchedule', () => {
   });
 });
 
+describe('resuming a commission synced from another machine (#26656)', () => {
+  // The schedule belongs to each machine, so a synced commission arrives with no time and switched off.
+  const syncedIn = () => {
+    const { next } = mergeCommissionRecord(null, {
+      id: 'commission-synced', name: 'From laptop', targetAbility: 'video',
+      brief: { intent: 'surreal', styleSpec: 'flat', constraints: {}, seedRefs: [] },
+      createdAt: '2026-06-01T00:00:00.000Z', updatedAt: '2026-06-06T00:00:00.000Z', briefUpdatedAt: '2026-06-06T00:00:00.000Z',
+    });
+    records.set(next.id, next);
+    return next;
+  };
+
+  it('refuses to resume it without a time and saves nothing', async () => {
+    const before = syncedIn();
+    await expect(updateCommission(before.id, { enabled: true })).rejects.toMatchObject({
+      code: ERR_VALIDATION, message: 'Set when this commission runs first.',
+    });
+    expect(await getCommission(before.id)).toMatchObject({ enabled: false, schedule: { atLocalTime: null } });
+    expect(records.get(before.id).updatedAt).toBe(before.updatedAt);
+  });
+
+  it.each([true, false])('refuses a patch with an unrunnable schedule (enabled: %s)', async (enabled) => {
+    const before = syncedIn();
+    await expect(updateCommission(before.id, { schedule: { kind: 'DAILY' }, enabled })).rejects.toMatchObject({ code: ERR_VALIDATION });
+    expect(await getCommission(before.id)).toMatchObject({ enabled: false, schedule: { atLocalTime: null } });
+  });
+
+  it('resumes once a time is saved, in a single patch with the schedule', async () => {
+    const before = syncedIn();
+    const resumed = await updateCommission(before.id, { schedule: { kind: 'DAILY', atLocalTime: '03:00' }, enabled: true });
+    expect(resumed).toMatchObject({ enabled: true, schedule: { kind: 'DAILY', atLocalTime: '03:00' } });
+    expect(await getCommission(before.id)).toMatchObject({ enabled: true, schedule: { atLocalTime: '03:00' } });
+  });
+
+  it('resumes a CUSTOM cron or RECURRENCE schedule without an atLocalTime', async () => {
+    const custom = syncedIn();
+    await expect(updateCommission(custom.id, { schedule: { kind: 'CUSTOM', cron: '0 4 * * *' }, enabled: true }))
+      .resolves.toMatchObject({ enabled: true });
+    const rule = { frequency: 'weekly', interval: 1, weekdays: [1], time: '05:00', anchorDate: '2026-08-31' };
+    records.clear();
+    const recurring = syncedIn();
+    await expect(updateCommission(recurring.id, { schedule: { kind: 'RECURRENCE', recurrence: rule }, enabled: true }))
+      .resolves.toMatchObject({ enabled: true, schedule: { kind: 'RECURRENCE' } });
+  });
+
+  it('lets a commission without a time be paused and edited while paused', async () => {
+    const before = syncedIn();
+    await expect(updateCommission(before.id, { enabled: false }))
+      .resolves.toMatchObject({ enabled: false });
+    await expect(updateCommission(before.id, { name: 'Renamed while paused' }))
+      .resolves.toMatchObject({ enabled: false, name: 'Renamed while paused' });
+  });
+});
+
 describe('createCommission', () => {
   it('mints an id, sanitizes, and persists', async () => {
     const rec = await createCommission(validInput());
@@ -1111,7 +1165,8 @@ describe('a sketch set on another machine', () => {
   });
 
   it('advances the brief clock only when the synced part of the set changes', async () => {
-    records.set('commission-sketches', origin());
+    // Enabled, so it needs a time to run; a sketch edit on an enabled commission with no time is refused.
+    records.set('commission-sketches', { ...origin(), schedule: { kind: 'DAILY', atLocalTime: '02:00' } });
     const local = await updateCommission('commission-sketches', { sketchSet: { ...sketchSet, notes: ['another'] } });
     expect(local.briefUpdatedAt).toBe('2026-01-01T00:00:00.000Z');
     const synced = await updateCommission('commission-sketches', { sketchSet: { ...sketchSet, explorePercent: 10 } });
