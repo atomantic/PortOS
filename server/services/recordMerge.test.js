@@ -11,6 +11,10 @@ vi.mock('../lib/fileUtils.js', async (importOriginal) =>
 vi.mock('./instances.js', () => mockNoPeers());
 vi.mock('./sharing/peerSync.js', () => mockNoPeerSync());
 
+// The catalog links live in PostgreSQL only (recordMerge.db.test.js moves them for real).
+const moveUniversePrimitives = vi.hoisted(() => vi.fn(async () => {}));
+vi.mock('./catalog/catalogPrimitives.js', () => ({ moveUniversePrimitives }));
+
 let uuidCounter = 0;
 vi.mock('node:crypto', async () => {
   const actual = await vi.importActual('node:crypto');
@@ -294,6 +298,25 @@ describe('recordMerge — mergeUniverses (integration)', () => {
     expect(result.merged).toBe(true);
     expect((await seriesSvc.getSeries(childB.id)).universeId).toBe(survivor.id);
     await expect(universeSvc.getUniverse(loser.id)).rejects.toMatchObject({ code: universeSvc.ERR_NOT_FOUND });
+  });
+
+  it('changes nothing when the loser could not be deleted, and moves its catalog links before deleting it', async () => {
+    const { survivor, loser } = await seed();
+    const child = await seriesSvc.createSeries({ name: 'Child', universeId: loser.id });
+    const before = await universeSvc.getUniverse(survivor.id);
+    moveUniversePrimitives.mockClear();
+    moveUniversePrimitives.mockRejectedValueOnce(Object.assign(new Error('in use'), { status: 409, code: 'UNIVERSE_PRIMITIVES_IN_USE' }));
+    await expect(merge.mergeUniverses(survivor.id, loser.id, {})).rejects.toMatchObject({ code: 'UNIVERSE_PRIMITIVES_IN_USE' });
+    expect(await universeSvc.getUniverse(survivor.id)).toEqual(before);
+    expect((await seriesSvc.getSeries(child.id)).universeId).toBe(loser.id);
+
+    moveUniversePrimitives.mockClear();
+    const liveAtMove = [];
+    moveUniversePrimitives.mockImplementation(async () => { liveAtMove.push((await universeSvc.getUniverse(loser.id)).id); });
+    await merge.mergeUniverses(survivor.id, loser.id, {});
+    expect(moveUniversePrimitives.mock.calls).toEqual([[loser.id, survivor.id, { rehearse: true }], [loser.id, survivor.id]]);
+    expect(liveAtMove).toEqual([loser.id, loser.id]);
+    moveUniversePrimitives.mockImplementation(async () => {});
   });
 
   it('refuses to execute with an unresolved scalar conflict', async () => {
