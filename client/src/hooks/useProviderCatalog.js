@@ -76,6 +76,7 @@ function listenForProviderChanges() {
  * picker/popover needs over it.
  *
  * - `presets` / `harnesses` / `services` / `bootstraps` — the raw catalog rows.
+ * - `activeProvider` — the install's active provider id, `null` for none.
  * - `compatiblePairs(harnessId)` — the enabled service instances a harness can
  *   be pointed at, narrowed by `compatibility`.
  * - `methodsFor(harnessId)` — the execution modes (`cli`/`tui`/`api`) that
@@ -104,7 +105,7 @@ function listenForProviderChanges() {
  *   the compose popover's `open`. Fetches once and keeps the result if
  *   `enabled` later goes false.
  * @returns {{
- *   harnesses: object[], services: object[], bootstraps: object[], presets: object[],
+ *   harnesses: object[], services: object[], bootstraps: object[], presets: object[], activeProvider: string|null|undefined,
  *   compatibility: Record<string, string[]>, effortLevels: Record<string, string[]>,
  *   effortLevelsByModel: Record<string, Record<string, string[]>>,
  *   loading: boolean, error: Error|null, retry: () => void,
@@ -219,6 +220,8 @@ export default function useProviderCatalog(enabled = true) {
     services: catalog.services,
     bootstraps: catalog.bootstraps,
     presets: catalog.presets,
+    // Undefined until the catalog is read: unknown is not "none active".
+    activeProvider: catalog.activeProvider,
     compatibility: catalog.compatibility,
     effortLevels: catalog.effortLevels,
     effortLevelsByModel: catalog.effortLevelsByModel,

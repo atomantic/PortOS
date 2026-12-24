@@ -59,6 +59,11 @@ scene is a Code Animation film. Share it as an asset pack ZIP
 model can be reused in another world, and Create › 3D lists the worlds that use
 it.
 
+Each job has a role on the Runs tab: a provider, model and effort, or blank for
+the active provider. A role whose provider cannot do its job says so, and its
+start buttons stay off until you pick another one. **Use one agent for all
+roles** saves one choice to every role that provider can do.
+
 [`scripts/world-builder-room-acceptance.js`](../../scripts/world-builder-room-acceptance.js)
 checks the Blender side against a real Blender in Trusted local mode. Pass
 `--executable` and `--out` (a new directory). Fixture models stand in for the

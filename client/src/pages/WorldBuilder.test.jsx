@@ -18,6 +18,7 @@ vi.mock('../services/apiWorldBuilder.js', () => ({
   saveWorldProposal: vi.fn(), getWorldScene: vi.fn(), createWorldScene: vi.fn(), refreshWorldSceneStarter: vi.fn(), addNewWorldSceneModels: vi.fn(), updateWorldSceneModel: vi.fn(),
   saveWorldDirection: vi.fn(), setWorldConceptModel: vi.fn(),
 }));
+vi.mock('../services/apiProviders.js', async (original) => ({ ...await original(), getProviderCatalog: vi.fn() }));
 vi.mock('../services/apiBlenderModels.js', () => ({ listBlenderModelSummaries: vi.fn(async () => ({ models: [
   { id: 'bmodel-lamp', name: 'Brass lamp', status: 'published' }, { id: 'bmodel-draft', name: 'Draft chair', status: 'draft' },
 ] })) }));
@@ -45,6 +46,8 @@ vi.mock('../services/apiMoodBoard.js', () => ({ listMoodBoardNames: vi.fn(async 
 import * as api from '../services/apiWorldBuilder.js';
 import { createCatalogIngredient } from '../services/apiCatalog';
 import { promoteFilm } from '../services/apiCodeAnimation.js';
+import { getProviderCatalog } from '../services/apiProviders.js';
+import { __resetProviderCatalogCache } from '../hooks/useProviderCatalog';
 import WorldBuilderRoutes from '../routes/WorldBuilderRoutes';
 
 const ID = 'world-1';
@@ -69,6 +72,9 @@ const location = () => screen.getByLabelText('Current location').textContent;
 beforeEach(() => {
   vi.clearAllMocks();
   socketHandlers.clear();
+  __resetProviderCatalogCache();
+  // No `activeProvider`: unknown, so nothing is refused unless a test says which is active.
+  getProviderCatalog.mockResolvedValue({ presets: [] });
   api.listWorldProjects.mockResolvedValue([project()]);
   api.getWorldProject.mockResolvedValue(project());
   api.updateWorldProject.mockImplementation(async (_id, patch) => project(patch));
@@ -801,5 +807,43 @@ describe('World Project workspace', () => {
     expect(await screen.findByText('Brief: Brief 1')).toBeInTheDocument();
     expect(screen.queryByText('Brief: Brief 2')).not.toBeInTheDocument();
     expect(screen.getByText('Brief: Brief 5')).toBeInTheDocument();
+  });
+
+  describe('when the active provider cannot do a job', () => {
+    const preset = (id, name, imageReview, authoringOneShot) => ({ id, name, type: 'cli', enabled: true, imageReview, authoringOneShot });
+    const world = project({ concepts: [], conceptItems: [], roles: {}, runs: [] });
+    const activate = (activeProvider) => getProviderCatalog.mockResolvedValue({ activeProvider, presets: [
+      preset('terminal', 'Example TUI', false, false), preset('example-cli', 'Example CLI', false, true), preset('able', 'Able CLI', true, true),
+    ] });
+
+    it('names the roles before a run, holds the start button, and fills every role one agent can do', async () => {
+      activate('terminal');
+      api.getWorldProject.mockResolvedValue(world);
+      api.setWorldRoles.mockResolvedValue(world);
+      renderAt(`/world-builder/${ID}/concepts`);
+      expect(await screen.findByText(/These roles need another provider: Concept, Modeler, .*Editor\./)).toBeInTheDocument();
+      await userEvent.type(screen.getByRole('textbox', { name: 'Brief' }), 'A porter.');
+      expect(screen.getByRole('button', { name: 'Design' })).toBeDisabled();
+      expect(screen.getByText('Example TUI, the active provider, cannot design concepts. Pick another one.')).toBeInTheDocument();
+      await userEvent.click(screen.getAllByRole('link', { name: 'Choose roles' })[0]);
+      expect(location()).toBe(`/world-builder/${ID}/runs`);
+      expect(screen.getByText('Example TUI, the active provider, cannot build models. Pick another one.')).toBeInTheDocument();
+
+      await userEvent.click(screen.getByRole('button', { name: 'One agent for all roles: none' }));
+      expect(screen.getByText(/Example CLI cannot do these roles, .*: Modeler, Assembler, Rigger, Reviewer\./)).toBeInTheDocument();
+      await userEvent.click(screen.getByRole('button', { name: 'Use one agent for all roles' }));
+      const agent = { providerId: 'example-cli', model: null, effort: 'high' };
+      expect(api.setWorldRoles).toHaveBeenCalledWith(ID, { concept: agent, animator: agent, director: agent, editor: agent }, { silent: true });
+    });
+
+    it('changes nothing when the active provider can do every job', async () => {
+      activate('able');
+      api.getWorldProject.mockResolvedValue(world);
+      renderAt(`/world-builder/${ID}/concepts`);
+      await userEvent.type(await screen.findByRole('textbox', { name: 'Brief' }), 'A porter.');
+      await waitFor(() => expect(getProviderCatalog).toHaveBeenCalled());
+      expect(screen.getByRole('button', { name: 'Design' })).toBeEnabled();
+      expect(screen.queryByRole('link', { name: 'Choose roles' })).toBeNull();
+    });
   });
 });

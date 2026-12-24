@@ -89,6 +89,7 @@ describe('GET /api/providers/catalog', () => {
     expect(compositeService.buildProviderCatalog).toHaveBeenCalledWith();
     expect(res.body.presets).toHaveLength(1);
     expect(res.body.presets[0]).toMatchObject({ id: 'claude-code', hasApiKey: true });
+    expect(res.body.activeProvider).toBe('claude-code');
     expect(JSON.stringify(res.body)).not.toContain('preset-secret');
   });
 });

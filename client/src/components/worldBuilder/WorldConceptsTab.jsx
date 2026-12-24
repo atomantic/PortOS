@@ -2,12 +2,15 @@ import { useState } from 'react';
 import { Link } from '../../lib/router/index.js';
 import { Bone, Box, Check, Plus, Search, Trash2 } from '../icons';
 import IngredientPicker from '../IngredientPicker';
+import RoleProblem from './RoleProblem';
 import WorldConceptDesign from './WorldConceptDesign';
+import useProviderCatalog from '../../hooks/useProviderCatalog';
 import FormField from '../ui/FormField';
 import InlineConfirmRow from '../ui/InlineConfirmRow';
 import useAsyncAction from '../../hooks/useAsyncAction';
 import { useSocketResource } from '../../hooks/useSocketResource';
 import { detailTabPath, libraryForType } from '../../lib/creativeLibraries';
+import { runRoleProblem } from '../../lib/worldBuilder.js';
 import { createCatalogIngredient } from '../../services/apiCatalog';
 import { listBlenderModelSummaries } from '../../services/apiBlenderModels.js';
 import { addWorldConcept, buildAllWorldConcepts, removeWorldConcept, setWorldConceptModel, startWorldRun, updateWorldConcept } from '../../services/apiWorldBuilder.js';
@@ -27,7 +30,7 @@ function readiness(item) {
   return parts.join(' · ');
 }
 
-function ConceptRow({ concept, busy, building, buildBlocker, published, onApprove, onBuild, onRig, onUseModel, onRemove }) {
+function ConceptRow({ concept, busy, building, buildBlocker, rigBlocker, published, onApprove, onBuild, onRig, onUseModel, onRemove }) {
   // `building` is null or the build or rig run on it: `{ kind, status }`, status 'queued' or 'running'.
   const [confirming, setConfirming] = useState(false);
   const { item } = concept;
@@ -72,8 +75,8 @@ function ConceptRow({ concept, busy, building, buildBlocker, published, onApprov
           </button>
         )}
         {concept.type !== 'place' && concept.blenderModelId && item.models > 0 && (
-          <button type="button" disabled={busy || Boolean(building) || Boolean(buildBlocker)} onClick={onRig}
-            title={buildBlocker || 'The rigger gives the model joints and the actions scenes use, then it is built and checked again'}
+          <button type="button" disabled={busy || Boolean(building) || Boolean(rigBlocker)} onClick={onRig}
+            title={rigBlocker || 'The rigger gives the model joints and the actions scenes use, then it is built and checked again'}
             className="port-btn port-btn-secondary text-xs">
             <Bone size={12} aria-hidden="true" />{building?.kind === 'rig' ? (building.status === 'queued' ? 'Queued' : 'Rigging') : concept.rigActions?.length ? 'Rig again' : 'Rig'}
           </button>
@@ -101,7 +104,15 @@ export default function WorldConceptsTab({ project, brief, setBrief, onSaved }) 
   const buildState = new Map((project.runs || []).filter((r) => (r.kind === 'build' || r.kind === 'rig') && (r.status === 'running' || r.status === 'queued'))
     .map((r) => [r.target?.catalogId, { kind: r.kind, status: r.status }]));
   const [buildAllResult, setBuildAllResult] = useState(null);
-  const buildBlocker = project.tool?.ready ? null : 'Building needs Blender in Trusted local mode';
+  const catalog = useProviderCatalog(true);
+  const toolBlocker = project.tool?.ready ? null : 'Building needs Blender in Trusted local mode';
+  const buildRoleBlocker = runRoleProblem(project, 'build', catalog);
+  const rigRoleBlocker = runRoleProblem(project, 'rig', catalog);
+  const buildBlocker = toolBlocker || buildRoleBlocker;
+  const rigBlocker = toolBlocker || rigRoleBlocker;
+  // One line for both when they are blocked for the same reason; a rig needs a built model that is not a place.
+  const canRig = items.some((c) => c.type !== 'place' && c.blenderModelId && c.item?.models > 0);
+  const roleBlockers = [...new Set([items.some((c) => c.approved) && buildRoleBlocker, canRig && rigRoleBlocker].filter(Boolean))];
   const library = libraryForType(type);
   // Published Blender models (Create > 3D, other worlds) a concept can use instead of building one.
   const blenderModels = useSocketResource(({ signal }) => listBlenderModelSummaries({ silent: true, signal }), { events: BLENDER_EVENTS });
@@ -165,9 +176,10 @@ export default function WorldConceptsTab({ project, brief, setBrief, onSaved }) 
               Build model has the modeler write a Python script from the concept's images, and Rig has the rigger add joints and actions to it; either then runs that script in Blender on this computer with your permissions (Trusted local). It is asked not to touch files or the network, but nothing stops it, so build only concepts whose images and text you trust.
             </p>
           )}
+          {roleBlockers.map((reason) => <RoleProblem key={reason} projectId={project.id} reason={reason} />)}
           <ul className="space-y-2" aria-label="Concepts">
             {items.map((concept) => (
-              <ConceptRow key={concept.catalogId} concept={concept} busy={busy} building={buildState.get(concept.catalogId) || null} buildBlocker={buildBlocker}
+              <ConceptRow key={concept.catalogId} concept={concept} busy={busy} building={buildState.get(concept.catalogId) || null} buildBlocker={buildBlocker} rigBlocker={rigBlocker}
                 onApprove={(approved) => run(() => updateWorldConcept(project.id, concept.catalogId, { approved }, { silent: true }))}
                 onBuild={() => run(() => startWorldRun(project.id, { kind: 'build', target: { type: 'concept', catalogId: concept.catalogId } }, { silent: true }))}
                 onRig={() => run(() => startWorldRun(project.id, { kind: 'rig', target: { type: 'concept', catalogId: concept.catalogId } }, { silent: true }))}

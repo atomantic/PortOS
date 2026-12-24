@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
 import ProviderModelSelector from '../ProviderModelSelector';
 import useProviderCatalog from '../../hooks/useProviderCatalog';
+import { canRunAgent } from '../../lib/worldBuilder.js';
 import { filterSelectableModels } from '../../lib/providers/providerModels';
 
 /**
@@ -12,8 +13,7 @@ import { filterSelectableModels } from '../../lib/providers/providerModels';
  */
 export default function WorldAgentPicker({ label, value, onChange, emptyLabel, capability = null, disabled = false }) {
   const { presets, loading } = useProviderCatalog(true);
-  const providers = useMemo(() => (presets || []).filter((p) => p.enabled && ['api', 'cli', 'tui'].includes(p.type)
-    && (!capability || p[capability] === true)), [presets, capability]);
+  const providers = useMemo(() => (presets || []).filter((p) => p.enabled && canRunAgent(p, capability)), [presets, capability]);
   const providerId = value?.providerId || '';
   const availableModels = useMemo(() => {
     const provider = providers.find((p) => p.id === providerId);
