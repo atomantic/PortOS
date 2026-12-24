@@ -38,7 +38,7 @@ function OverlayPicture({ overlay, src, opacity, selected, onMove }) {
       draggable={false}
       data-testid="overlay-preview"
       style={{ left: `${(x || 0) * 100}%`, top: `${(y || 0) * 100}%`, width: `${(overlay.width || 0.25) * 100}%`, opacity }}
-      className={`absolute ${selected ? 'cursor-move touch-none outline-2 outline-dashed outline-port-accent' : 'pointer-events-none'}`}
+      className={`absolute max-w-none ${selected ? 'cursor-move touch-none outline-2 outline-dashed outline-port-accent' : 'pointer-events-none'}`}
       {...(selected ? handlers : {})}
     />
   );
