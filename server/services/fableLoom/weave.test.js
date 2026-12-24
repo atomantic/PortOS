@@ -1929,6 +1929,23 @@ describe('an AI result and a save made while the model is working', () => {
     expect(loom.episodes[0].nodes[0]).toMatchObject({ image: 'gate.png', pos: { x: 40, y: 80 } });
   });
 
+  it('keeps a series plan draft when an outline is validated meanwhile', async () => {
+    const { loomId, episodeId } = await setup();
+    runStagedLLM.mockResolvedValueOnce({ content: generatedOutline(), runId: 'run-outline' });
+    await generateEpisodeOutline(loomId, episodeId);
+    answerAfter({
+      storyArc: 'An example arc.',
+      plotPoints: [{ title: 'Example beat', description: 'It happens.' }],
+      sideQuests: [{ title: 'Example thread', description: 'It runs.' }],
+    }, () => validateEpisodeOutline(loomId, episodeId));
+
+    await generateSeriesPlan(loomId);
+
+    const loom = await getLoom(loomId);
+    expect(loom.seriesPlan.storyArc).toBe('An example arc.');
+    expect(loom.episodes[0].storyOutline.validation.status).toBe('valid');
+  });
+
   const edits = [
     ['scene text', ({ loomId, episodeId, gate }) => updateNode(loomId, episodeId, gate.id, { prose: 'You leave.' })],
     ['a path', ({ loomId, episodeId, gate }) => updateNodeTransition(loomId, episodeId, gate.id, gate.transitions[0].id, { intent: 'flee' })],

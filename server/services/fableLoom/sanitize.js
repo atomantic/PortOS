@@ -349,6 +349,13 @@ const editorialVisualCanon = (visualCanon) => {
   return storyCanon;
 };
 
+/** The authored part of an outline: its validation result is not something the author wrote. */
+export const editorialOutlineContent = (outline) => (outline ? {
+  version: outline.version,
+  startKey: outline.startKey,
+  scenes: outline.scenes,
+} : null);
+
 /** The authored part of an episode: what the story says, without rendered media, positions or timestamps. */
 export const editorialEpisodeContent = (episode) => ({
   id: episode.id,
@@ -356,11 +363,7 @@ export const editorialEpisodeContent = (episode) => ({
   title: episode.title,
   synopsis: episode.synopsis,
   startNodeId: episode.startNodeId,
-  storyOutline: episode.storyOutline ? {
-    version: episode.storyOutline.version,
-    startKey: episode.storyOutline.startKey,
-    scenes: episode.storyOutline.scenes,
-  } : null,
+  storyOutline: editorialOutlineContent(episode.storyOutline),
   nodes: episode.nodes.map((node) => ({
     id: node.id,
     title: node.title,

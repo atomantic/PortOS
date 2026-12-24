@@ -6,6 +6,7 @@ import { renderCharacterEvolutionListForPrompt } from '../../lib/characterEvolut
 import { analyzeEpisodeGraph, describeGraphForPrompt } from '../../lib/fableLoom/fableLoomGraph.js';
 import { checkEpisodeOutline, describeStoryOutlineForPrompt, fableLoomPlotPointKind } from '../../lib/fableLoom/fableLoomOutline.js';
 import { LOOM_LIMITS, fableLoomEvolutionEvidenceRefs, findEpisode, mutateLoom } from './records.js';
+import { editorialOutlineContent } from './sanitize.js';
 import { isStr, trimTo } from '../../lib/textUtils.js';
 import { aiShapeError, requireLoom, createLoomAiStatus, runLoomAi } from './weaveShared.js';
 import { buildCanonDigest, storyContext, episodeSequenceDigest } from './weaveContext.js';
@@ -77,7 +78,7 @@ const seriesPlanGenerationFingerprint = (loom) => JSON.stringify({
   protagonistWardrobeLocked: loom.protagonistWardrobeLocked,
   seriesPlan: loom.seriesPlan,
   episodes: loom.episodes.map(({ id, number, title, synopsis, storyOutline }) => ({
-    id, number, title, synopsis, storyOutline,
+    id, number, title, synopsis, storyOutline: editorialOutlineContent(storyOutline),
   })),
 });
 
