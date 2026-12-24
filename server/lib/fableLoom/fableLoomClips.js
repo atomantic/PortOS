@@ -84,7 +84,7 @@ const clipIds = ({ videoHistoryId, playbackAssets }) => [
  * A hold loop goes where `replaces`, the loop it was planned from, is now, or else after the other loops.
  */
 export function withPlaybackClip(node, {
-  role, videoHistoryId, transitionId = null, replaces = null, audioOccupancy = null, provenance = null, visualConditioning = null,
+  role, videoHistoryId, transitionId = null, replaces = null, audioOccupancy = null, visualConditioning = null,
 }) {
   const current = node.playbackAssets || {};
   const assets = {
@@ -94,7 +94,6 @@ export function withPlaybackClip(node, {
     exitByTransition: { ...current.exitByTransition },
     audioOccupancy: { ...current.audioOccupancy },
     visualConditioningByAsset: { ...current.visualConditioningByAsset },
-    ...(provenance ? { provenance } : {}),
   };
   const next = { ...node, playbackAssets: assets, ...(visualConditioning ? { visualConditioning } : {}) };
   if (role === 'entry') {

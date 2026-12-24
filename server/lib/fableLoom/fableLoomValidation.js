@@ -306,7 +306,6 @@ export const playbackAssetsSchema = z.object({
   holdLoopVideoHistoryIds: z.array(z.string().max(200)).max(LOOM_LIMITS.HOLD_LOOPS_MAX).optional(),
   exitByTransition: z.record(z.string(), z.string().max(200)).optional(),
   audioOccupancy: z.record(z.string(), audioOccupancySchema).optional(),
-  provenance: z.record(z.string(), z.any()).nullable().optional(),
   visualConditioningByAsset: z.record(z.string().max(200), z.record(z.string(), z.any())).optional(),
 }).nullable();
 
