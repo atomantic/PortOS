@@ -574,6 +574,9 @@ it('asks before a page change drops the suggested documents, and not after they 
   await waitFor(() => expect(screen.getByTestId('picker')).toHaveTextContent('example'));
   await user.click(screen.getByRole('button', { name: /Analyze Writing/ }));
   await screen.findByRole('button', { name: 'Save Writing Style' });
+  await user.click(screen.getByRole('button', { name: /Analyze Writing/ }));
+  expect(analyzeWritingSamples).toHaveBeenCalledTimes(1);
+  await user.click(screen.getByRole('button', { name: 'Keep it' }));
   await user.click(screen.getByRole('link', { name: 'Leave' }));
   await user.click(await screen.findByRole('button', { name: 'Keep them' }));
   // The document is out of view here, and would be lost all the same.
