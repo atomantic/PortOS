@@ -337,6 +337,25 @@ describe('applyFableLoomEditorialPatch', () => {
     expect(__testing.diagnosticLines(diagnostics)).not.toContain('char-gone');
   });
 
+  it.each([
+    ['a deleted character', { characterAppearances: [{ characterId: 'gone' }] }, {}],
+    ['a deleted place', { placeId: 'gone' }, {}],
+    ['a deleted object', { objectIds: ['gone'] }, {}],
+    ['a deleted protagonist', {}, { protagonistCharacterId: 'gone' }],
+    ['a deleted outfit of the story', {}, { protagonistCharacterId: 'char-1', protagonistWardrobeId: 'gone' }],
+  ])('leaves %s to the author, because no patch can change what a story or scene binds', async (_label, canon, story) => {
+    const { loom } = applyFableLoomEditorialPatch(makeLoom(), {
+      episodes: [{ id: 'episode-example', storyOutline: completeOutline() }],
+    });
+    Object.assign(loom, story);
+    loom.episodes[0].nodes[0].visualCanon = { mode: 'draft', characterAppearances: [], objectIds: [], ...canon };
+    const universe = { id: 'universe-1', characters: [{ id: 'char-1', name: 'Mara', wardrobes: [] }], places: [], objects: [] };
+    const diagnostics = await collectFableLoomEditorialDiagnostics(loom, { universe, voiceProfiles: [] });
+    expect(diagnostics.episodes[0].continuity.passed).toBe(false);
+    expect(diagnostics.passed).toBe(true);
+    expect(__testing.diagnosticLines(diagnostics)).not.toContain('"gone"');
+  });
+
   it('rejects a continuity source that is not a direct incoming predecessor', () => {
     expect(() => applyFableLoomEditorialPatch(makeBoundLoom(), {
       episodes: [{
