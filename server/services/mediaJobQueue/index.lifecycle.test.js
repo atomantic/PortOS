@@ -518,6 +518,17 @@ describe('mediaJobQueue', () => {
     expect(mediaJobQueue.listJobs()).toHaveLength(3);
   });
 
+  it('makes no second image when the check passes', async () => {
+    stubs.generateImage.mockResolvedValue({});
+    stubs.verifyImage.mockResolvedValue({ verdict: 'pass' });
+    const { jobId } = await mediaJobQueue.enqueueJob({ kind: 'image', params: { prompt: 'A hand', verifyImage: true } });
+    await waitFor(() => stubs.generateImage.mock.calls.length === 1);
+    imageGenEvents.emit('completed', { generationId: jobId, filename: 'good.png' });
+    await waitFor(() => mediaJobQueue.getJob(jobId).status === 'completed');
+    expect(mediaJobQueue.getJob(jobId).result.verification).toEqual({ verdict: 'pass' });
+    expect(mediaJobQueue.listJobs().map((job) => job.id)).toEqual([jobId]);
+  });
+
   it('rerolls a render that named no seed with a seed every backend accepts', async () => {
     stubs.generateImage.mockResolvedValue({});
     stubs.verifyImage.mockResolvedValueOnce({ verdict: 'fail', summary: 'Extra fingers' }).mockResolvedValue({ verdict: 'pass' });
