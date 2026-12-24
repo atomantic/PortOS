@@ -18,7 +18,7 @@ import { hasPostActivityOnDay } from '../../lib/post/postStreak.js';
 import { getPostConfig, postConfigEvents } from './postConfig.js';
 import { getPostSessions } from './postSessionHistory.js';
 import { getAllTrainingEntries } from '../postTrainingLogStore.js';
-import { addNotification, NOTIFICATION_TYPES, PRIORITY_LEVELS } from '../notifications.js';
+import { replaceByMetadata, NOTIFICATION_TYPES, PRIORITY_LEVELS } from '../notifications.js';
 import { claimQueueDelivery } from '../reviewQueueDelivery.js';
 import { recordPostFunnelStep } from './meatspacePostFunnel.js';
 
@@ -46,7 +46,8 @@ const scheduler = createDailyReminderScheduler({
   notify: async ({ todayStr }) => {
     const delivery = await claimQueueDelivery('product:daily-post', 'scheduled', todayStr);
     if (!delivery.claimed) return;
-    await addNotification({
+    // The reminder of an earlier day says "today", so the new one takes its place.
+    await replaceByMetadata('actionId', 'product:daily-post', {
       type: NOTIFICATION_TYPES.DAILY_POST_REMINDER,
       title: "Today's POST is still open",
       description: "You haven't completed a Power On Self Test session today — a quick one keeps your streak alive.",

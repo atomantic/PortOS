@@ -38,6 +38,17 @@ describe('/api/digital-twin/autobiography', () => {
     expect((await api('get', '/stories')).body).toEqual([]);
   });
 
+  it('takes the story prompt out of the bell once a story is saved', async () => {
+    const { sendStoryPrompt } = await import('../services/autobiography.js');
+    const { addNotification, getNotifications } = await import('../services/notifications.js');
+    await sendStoryPrompt();
+    await addNotification({ type: 'agent_warning', title: 'Something else' });
+    expect(await getNotifications({ unreadOnly: true })).toHaveLength(2);
+    const saved = await api('post', '/stories', { promptId: 'custom', content: 'Once', customPromptText: 'What was your first job?' });
+    expect((await getNotifications({ unreadOnly: true })).map(({ title }) => title)).toEqual(['Something else']);
+    await api('delete', `/stories/${saved.body.id}`);
+  });
+
   it('persists a valid reminder time and refuses one the scheduler could not register', async () => {
     const bad = await api('put', '/config', { reminder: { enabled: true, time: '9am' } });
     expect(bad.status).toBe(400);

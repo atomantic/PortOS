@@ -26,6 +26,7 @@ vi.mock('../lib/fileUtils.js', async () => {
 // The prompt scheduler is the only reason autobiography.js touches these — none
 // of the tombstone paths call an AI provider or raise a notification.
 vi.mock('./notifications.js', () => ({
+  completeNotificationActions: vi.fn(async () => []),
   addNotification: vi.fn(),
   NOTIFICATION_TYPES: { AUTOBIOGRAPHY_PROMPT: 'autobiography_prompt' },
   PRIORITY_LEVELS: { LOW: 'low', MEDIUM: 'medium', HIGH: 'high', CRITICAL: 'critical' },

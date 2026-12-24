@@ -30,7 +30,7 @@ import {
   queueAutobiographyConfigWrite,
   queueAutobiographyStoriesWrite
 } from './autobiographyFileQueues.js';
-import { addNotification, NOTIFICATION_TYPES, PRIORITY_LEVELS } from './notifications.js';
+import { addNotification, completeNotificationActions, NOTIFICATION_TYPES, PRIORITY_LEVELS } from './notifications.js';
 import { parseLLMJSON } from './aiProvider.js';
 import { runPrivatePrompt } from './privatePrompt.js';
 import { assertChainFitsWindow } from './digitalTwin/autobiographyChainBudget.js';
@@ -420,7 +420,7 @@ export function getPromptById(promptId) {
  * Save a story for a given prompt
  */
 export async function saveStory({ promptId, content, parentStoryId, customPromptText }) {
-  return queueAutobiographyStoriesWrite(async () => {
+  const saved = await queueAutobiographyStoriesWrite(async () => {
     const data = await loadStories();
     const prompt = getPromptById(promptId);
 
@@ -478,6 +478,10 @@ export async function saveStory({ promptId, content, parentStoryId, customPrompt
 
     return story;
   });
+  // The story is what the prompt asked for. It is saved, so a failure here must not make the page send it again.
+  await completeNotificationActions(({ type }) => type === NOTIFICATION_TYPES.AUTOBIOGRAPHY_PROMPT)
+    .catch((err) => console.error(`❌ Story prompt could not be cleared from the bell: ${err.message}`));
+  return saved;
 }
 
 /**
