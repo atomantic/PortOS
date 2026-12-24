@@ -76,10 +76,8 @@ export default function NodeInteractionFields({
                       ? `${protagonistReference.sheetCount} character sheet${protagonistReference.sheetCount === 1 ? '' : 's'}`
                       : 'Needs character sheet'}
                   </span>
-                  <span className={protagonistReference.identityPackReady ? 'text-port-success' : 'text-port-warning'}>
-                    {protagonistReference.identityPackReady
-                      ? 'Identity pack ready'
-                      : `Identity pack missing ${protagonistReference.missingIdentityRoles.join(', ')}`}
+                  <span className={protagonistReference.identityPackIssue ? 'text-port-warning' : 'text-port-success'}>
+                    {protagonistReference.identityPackIssue || 'Identity pack ready'}
                   </span>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
