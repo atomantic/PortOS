@@ -19,7 +19,6 @@ vi.mock('../services/settings.js', () => ({
 }));
 vi.mock('../services/universeBuilder.js', () => ({ getUniverse: vi.fn() }));
 vi.mock('../services/fableLoom/index.js', () => ({
-  runEpisodeShotAutopilot: vi.fn(async () => ({ id: 'example-record' })),
   applyEpisodeShots: vi.fn(async () => ({ id: 'example-record' })),
   addEpisode: vi.fn(async () => ({ id: 'example-record' })),
   addNode: vi.fn(async () => ({ id: 'example-record' })),
