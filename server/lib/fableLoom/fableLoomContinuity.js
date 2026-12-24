@@ -42,6 +42,9 @@ export const CONTINUITY_CODES = Object.freeze({
   AMBIGUOUS_CONVERGENCE: 'AMBIGUOUS_CONVERGENCE',
   NO_APPROVED_VOICE_PROFILE: 'NO_APPROVED_VOICE_PROFILE',
   LIVE_VOICE_USE_OFF: 'LIVE_VOICE_USE_OFF',
+  LIVE_CHARACTER_NOT_CHOSEN: 'LIVE_CHARACTER_NOT_CHOSEN',
+  LIVE_CHARACTER_UNRESOLVED: 'LIVE_CHARACTER_UNRESOLVED',
+  LOCKED_CANON_WITHOUT_UNIVERSE: 'LOCKED_CANON_WITHOUT_UNIVERSE',
   MISSING_PRONUNCIATION_ANCHOR: 'MISSING_PRONUNCIATION_ANCHOR',
   HOLD_LOOP_HAS_DIALOGUE: 'HOLD_LOOP_HAS_DIALOGUE',
   HOLD_LOOP_HAS_BLOCKING_EFFECTS: 'HOLD_LOOP_HAS_BLOCKING_EFFECTS',
@@ -51,6 +54,16 @@ export const CONTINUITY_CODES = Object.freeze({
   DISCONNECTED_INTERACTION_CHANNEL: 'DISCONNECTED_INTERACTION_CHANNEL',
   UNREACHABLE_SCENE_CONTINUITY: 'UNREACHABLE_SCENE_CONTINUITY',
 });
+
+/** Errors that only the author can repair. The AI editor gets none of them and does not have to clear them. */
+export const AUTHOR_ONLY_CONTINUITY_CODES = Object.freeze([
+  CONTINUITY_CODES.MISSING_WARDROBE_REFERENCE,
+  CONTINUITY_CODES.NO_APPROVED_VOICE_PROFILE,
+  CONTINUITY_CODES.LIVE_VOICE_USE_OFF,
+  CONTINUITY_CODES.LIVE_CHARACTER_NOT_CHOSEN,
+  CONTINUITY_CODES.LIVE_CHARACTER_UNRESOLVED,
+  CONTINUITY_CODES.LOCKED_CANON_WITHOUT_UNIVERSE,
+]);
 
 /**
  * Universe terminology (character names/aliases, places, objects) that scene
@@ -245,9 +258,9 @@ function evaluateUniverseEntityBindings({ node, universe, visualCanon, push }) {
       if (!wardrobeExists) {
         push({
           category: 'visual',
-          severity: 'warning',
+          severity: 'error',
           code: CONTINUITY_CODES.MISSING_WARDROBE_REFERENCE,
-          message: `Bound wardrobe "${app.wardrobeId}" for character "${char.name || charId}" is not in Universe character wardrobes.`,
+          message: `Bound wardrobe "${app.wardrobeId}" for character "${char.name || charId}" in scene "${node.title || node.id}" is not in Universe character wardrobes.`,
           remediation: 'Select an approved wardrobe from Universe character sheet.',
           nodeId: node.id,
           characterId: charId,
@@ -309,39 +322,65 @@ function evaluatePredecessorWardrobeContinuity({ node, visualCanon, continuityBy
   }
 }
 
+/** The character a live conversation speaks as: chosen, in the Universe, and with a voice for live use. */
+function evaluateLiveCharacter({ node, universe, localVoiceProfiles, interaction, push }) {
+  const scene = `scene "${node.title || node.id}"`;
+  const charId = interaction.protagonistCharacterId;
+  if (!charId) {
+    push({
+      category: 'voice',
+      severity: 'error',
+      code: CONTINUITY_CODES.LIVE_CHARACTER_NOT_CHOSEN,
+      message: `Live conversation is on in ${scene}, but no character is chosen for it.`,
+      remediation: 'Choose the character who answers, or turn live conversation off.',
+      nodeId: node.id,
+    });
+    return;
+  }
+  const character = asArray(universe?.characters).find(({ id }) => id === charId);
+  if (!character) {
+    push({
+      category: 'voice',
+      severity: 'error',
+      code: CONTINUITY_CODES.LIVE_CHARACTER_UNRESOLVED,
+      message: `Live interaction protagonist "${charId}" in ${scene} is not in the linked Universe.`,
+      remediation: 'Choose an existing Universe character for the live conversation, or restore the missing one.',
+      nodeId: node.id,
+      characterId: charId,
+    });
+    return;
+  }
+  const { status } = selectLiveVoice(localVoiceProfiles, {
+    characterId: charId, universeId: universe.id, voiceId: character.voiceId,
+  });
+  if (status === 'live-use-off') {
+    push({
+      category: 'voice',
+      severity: 'error',
+      code: CONTINUITY_CODES.LIVE_VOICE_USE_OFF,
+      message: `Live interaction protagonist "${charId}" in ${scene} has an approved voice, but live use is off for it.`,
+      remediation: 'Qualify its interactive route in Voice Lab on the character sheet.',
+      nodeId: node.id,
+      characterId: charId,
+    });
+  } else if (status === 'missing') {
+    push({
+      category: 'voice',
+      severity: 'error',
+      code: CONTINUITY_CODES.NO_APPROVED_VOICE_PROFILE,
+      message: `Live interaction protagonist "${charId}" in ${scene} has no approved local voice profile in Voice Lab.`,
+      remediation: 'Create and approve a local voice profile for this character in Voice Lab.',
+      nodeId: node.id,
+      characterId: charId,
+    });
+  }
+}
+
 /** Voice Lab approval for live interaction, and pronunciation anchors in prose. */
 function evaluateNodeVoiceContinuity({
   node, universe, localVoiceProfiles, interaction, universeTerms, definedPronunciations, push,
 }) {
-  if (interaction.enabled && interaction.protagonistCharacterId) {
-    const charId = interaction.protagonistCharacterId;
-    const { status } = selectLiveVoice(localVoiceProfiles, {
-      characterId: charId,
-      universeId: universe?.id,
-      voiceId: asArray(universe?.characters).find(({ id }) => id === charId)?.voiceId,
-    });
-    if (status === 'live-use-off') {
-      push({
-        category: 'voice',
-        severity: 'warning',
-        code: CONTINUITY_CODES.LIVE_VOICE_USE_OFF,
-        message: `Live interaction protagonist "${charId}" has an approved voice, but live use is off for it.`,
-        remediation: 'Qualify its interactive route in Voice Lab on the character sheet.',
-        nodeId: node.id,
-        characterId: charId,
-      });
-    } else if (status === 'missing') {
-      push({
-        category: 'voice',
-        severity: 'warning',
-        code: CONTINUITY_CODES.NO_APPROVED_VOICE_PROFILE,
-        message: `Live interaction protagonist "${charId}" has no approved local voice profile in Voice Lab.`,
-        remediation: 'Create and approve a local voice profile for this character in Voice Lab.',
-        nodeId: node.id,
-        characterId: charId,
-      });
-    }
-  }
+  if (interaction.enabled) evaluateLiveCharacter({ node, universe, localVoiceProfiles, interaction, push });
 
   const sceneText = `${node.prose || ''} ${node.title || ''}`.toLowerCase();
   for (const term of universeTerms) {
@@ -503,6 +542,15 @@ export function analyzeEpisodeContinuity({
       evaluateSceneVisualCanonBindings({
         node, loom, universe, visualCanon, canonicalProtagonistId, canonicalWardrobeId,
         interactionProtagonistId, sceneProtagonistIds, protagonistPresence, push,
+      });
+    } else if (isLockedCanon(node)) {
+      push({
+        category: 'visual',
+        severity: 'error',
+        code: CONTINUITY_CODES.LOCKED_CANON_WITHOUT_UNIVERSE,
+        message: `Scene "${node.title || node.id}" is locked to Universe canon, but the story has no Universe.`,
+        remediation: 'Link a Universe in Story settings, or untick "Bind this shot to Universe canon".',
+        nodeId: node.id,
       });
     }
     evaluatePredecessorWardrobeContinuity({ node, visualCanon, continuityByNodeId, push });

@@ -325,6 +325,18 @@ describe('applyFableLoomEditorialPatch', () => {
     expect(locked.passed).toBe(false);
   });
 
+  it('finishes without the errors that only the author can repair, and does not send them to the editor', async () => {
+    const { loom } = applyFableLoomEditorialPatch(makeLoom(), {
+      episodes: [{ id: 'episode-example', storyOutline: completeOutline() }],
+    });
+    loom.episodes[0].nodes[0].interactionWindow = { enabled: true, protagonistCharacterId: 'char-gone' };
+    const diagnostics = await collectFableLoomEditorialDiagnostics(loom, { universe: {}, voiceProfiles: [] });
+    expect(diagnostics.episodes[0].continuity.passed).toBe(false);
+    expect(diagnostics.passed).toBe(true);
+    expect(__testing.compactEditorialDiagnostics(diagnostics).findings).toEqual([]);
+    expect(__testing.diagnosticLines(diagnostics)).not.toContain('char-gone');
+  });
+
   it('rejects a continuity source that is not a direct incoming predecessor', () => {
     expect(() => applyFableLoomEditorialPatch(makeBoundLoom(), {
       episodes: [{

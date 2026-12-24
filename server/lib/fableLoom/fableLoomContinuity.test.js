@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  AUTHOR_ONLY_CONTINUITY_CODES,
   CONTINUITY_CODES,
   analyzeEpisodeContinuity,
 } from './fableLoomContinuity.js';
@@ -285,6 +286,27 @@ describe('fableLoomContinuity', () => {
       }
     });
 
+    const live = (protagonistCharacterId) => ({ interactionWindow: { enabled: true, protagonistCharacterId } });
+    const linked = { ...graphUniverse, id: 'universe-1' };
+    const approvedVoice = { binding: { universeId: 'universe-1', characterId: 'char-elena' }, approval: { status: 'approved' } };
+    it.each([
+      ['NO_APPROVED_VOICE_PROFILE', live('char-elena'), linked, []],
+      ['LIVE_VOICE_USE_OFF', live('char-elena'), linked, [approvedVoice]],
+      ['LIVE_CHARACTER_NOT_CHOSEN', live(null), linked, []],
+      ['LIVE_CHARACTER_UNRESOLVED', live('char-gone'), linked, []],
+      ['MISSING_WARDROBE_REFERENCE', {
+        visualCanon: { mode: 'locked', characterAppearances: [{ characterId: 'char-elena', wardrobeId: 'gone' }] },
+      }, linked, []],
+      ['LOCKED_CANON_WITHOUT_UNIVERSE', { visualCanon: { mode: 'locked' } }, null, []],
+    ])('fails the review with %s where the production plan blocks the scene', (code, scene, universe, localVoiceProfiles) => {
+      const episode = { id: 'ep-1', startNodeId: 'a', nodes: [{ id: 'a', title: 'Gate', prose: 'A gate.', transitions: [], ...scene }] };
+      const review = analyzeEpisodeContinuity({ episode, universe, localVoiceProfiles });
+      expect(buildEpisodeProductionPlan({ episode, universe, localVoiceProfiles }).blockedAssetsCount).toBeGreaterThan(0);
+      expect(review.passed).toBe(false);
+      expect(review.findings).toMatchObject([{ code, severity: 'error', nodeId: 'a', message: expect.stringContaining('"Gate"') }]);
+      expect(AUTHOR_ONLY_CONTINUITY_CODES).toContain(code);
+    });
+
     it('reports canonical protagonist resolution and identity-pack readiness', () => {
       const episode = { id: 'ep-1', startNodeId: 'a', nodes: [{ id: 'a', title: 'A', transitions: [] }] };
       const codesFor = (loom, universe) => analyzeEpisodeContinuity({ loom, episode, universe })
@@ -340,12 +362,12 @@ describe('fableLoomContinuity', () => {
         ['finding-1', 'visual', 'warning', 'CANONICAL_IDENTITY_PACK_NOT_READY', null],
         ['finding-2', 'voice', 'info', 'MISSING_PRONUNCIATION_ANCHOR', 'a'],
         ['finding-3', 'visual', 'info', 'WARDROBE_DRIFT', 'b'],
-        ['finding-4', 'voice', 'warning', 'NO_APPROVED_VOICE_PROFILE', 'b'],
+        ['finding-4', 'voice', 'error', 'NO_APPROVED_VOICE_PROFILE', 'b'],
         ['finding-5', 'playback', 'error', 'INTERACTION_ON_ENDING_OR_CUT', 'b'],
         ['finding-6', 'playback', 'error', 'DISCONNECTED_INTERACTION_CHANNEL', 'b'],
       ]);
       expect(review.summary).toEqual({
-        totalFindings: 6, errors: 2, warnings: 2, info: 2,
+        totalFindings: 6, errors: 3, warnings: 1, info: 2,
         categoryCounts: { visual: 2, voice: 2, playback: 2, graph: 0 },
       });
     });

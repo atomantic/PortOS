@@ -4,12 +4,17 @@
  */
 
 import { asArray } from '../../lib/arrayUtils.js';
-import { analyzeEpisodeContinuity, CONTINUITY_CODES } from '../../lib/fableLoom/fableLoomContinuity.js';
+import {
+  analyzeEpisodeContinuity, AUTHOR_ONLY_CONTINUITY_CODES, CONTINUITY_CODES,
+} from '../../lib/fableLoom/fableLoomContinuity.js';
 import { analyzeEpisodeGraph } from '../../lib/fableLoom/fableLoomGraph.js';
 import { analyzeSeriesStoryOutlines } from '../../lib/fableLoom/fableLoomOutline.js';
 import { analyzeLoomPlaythroughs } from '../../lib/fableLoom/fableLoomPlaytest.js';
 import { analyzeCharacterEvolutionCoverage } from '../../lib/characterEvolutionCoverage.js';
 import { loadEditorialDependencies, loomCastIntegrityReport } from './editorialContext.js';
+
+const forEditor = (finding) => !AUTHOR_ONLY_CONTINUITY_CODES.includes(finding.code);
+const editorMustRepair = (finding) => finding.severity === 'error' && forEditor(finding);
 
 /** Assemble every deterministic series-level authoring/playthrough signal. */
 export async function collectFableLoomEditorialDiagnostics(
@@ -43,7 +48,9 @@ export async function collectFableLoomEditorialDiagnostics(
   });
   const graphErrors = episodes.reduce((total, episode) => total + episode.graph.stats.errorCount, 0);
   const graphWarnings = episodes.reduce((total, episode) => total + episode.graph.stats.warningCount, 0);
-  const continuityErrors = episodes.reduce((total, episode) => total + episode.continuity.summary.errors, 0);
+  const continuityErrors = episodes.reduce((total, episode) => (
+    total + episode.continuity.findings.filter(editorMustRepair).length
+  ), 0);
   const continuityWarnings = episodes.reduce((total, episode) => total + episode.continuity.summary.warnings, 0);
   const convergenceIssues = episodes.reduce((total, episode) => total + episode.continuity.findings.filter((finding) => (
     finding.severity === 'error' && finding.code === CONTINUITY_CODES.AMBIGUOUS_CONVERGENCE
@@ -118,7 +125,7 @@ export const diagnosticLines = (diagnostics) => {
     episode.graph.issues.forEach((issue) => {
       lines.push(`- [graph/${issue.severity}] episode=${episode.episodeId} node=${issue.nodeId || '-'} code=${issue.code}: ${issue.message}`);
     });
-    episode.continuity.findings.forEach((finding) => {
+    episode.continuity.findings.filter(forEditor).forEach((finding) => {
       lines.push(`- [continuity/${finding.severity}] episode=${episode.episodeId} node=${finding.nodeId || '-'} code=${finding.code}: ${finding.message} Fix: ${finding.remediation}`);
     });
     asArray(episode.playtest?.issues).forEach((issue) => {
@@ -160,7 +167,7 @@ export const compactEditorialDiagnostics = (diagnostics) => {
         suggestion: 'Repair the episode graph contract before another playthrough review.',
       }))),
     ...diagnostics.episodes.flatMap((episode) => episode.continuity.findings
-      .filter((finding) => finding.severity === 'error')
+      .filter(editorMustRepair)
       .map((finding) => ({
         severity: 'high',
         category: 'continuity',
@@ -238,7 +245,7 @@ export const continuityBlockers = (loom, { universe = null, voiceProfiles = [] }
     universe,
     localVoiceProfiles: voiceProfiles,
   }).findings
-    .filter((finding) => finding.severity === 'error')
+    .filter(editorMustRepair)
     .map((finding) => ({ episodeId: episode.id, ...finding })))
 );
 
