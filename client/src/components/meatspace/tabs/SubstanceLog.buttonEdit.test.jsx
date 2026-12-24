@@ -5,6 +5,7 @@ import toast from '../../ui/Toast';
 import AlcoholTab from './AlcoholTab';
 import NicotineTab from './NicotineTab';
 
+vi.mock('../../../hooks/useUserTimezone.js', () => ({ default: () => 'UTC' }));
 vi.mock('../../../services/apiMeatspace.js', { spy: true });
 vi.mock('../../../services/apiHealth.js', () => ({
   getAppleHealthCorrelation: vi.fn().mockResolvedValue(null),

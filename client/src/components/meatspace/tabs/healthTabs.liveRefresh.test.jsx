@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter } from '../../../lib/router/index.js';
 
+vi.mock('../../../hooks/useUserTimezone.js', () => ({ default: () => 'UTC' }));
 vi.mock('../../../services/socket', async () => {
   const { EventEmitter } = await import('node:events');
   return { default: new EventEmitter() };

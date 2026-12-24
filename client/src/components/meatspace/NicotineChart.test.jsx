@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 
+vi.mock('../../hooks/useUserTimezone.js', () => ({ default: () => 'UTC' }));
 vi.mock('../../services/apiMeatspace.js', () => ({
   getDailyNicotine: vi.fn(),
 }));
