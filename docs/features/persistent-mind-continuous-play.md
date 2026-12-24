@@ -21,7 +21,7 @@ Give the Mind only the task and managed-app grants you intend it to use. Review 
 - Sketches go to the Ideas feed (**Create → Creative Commissions**), where a like, a dislike or a note reaches the Mind on a later wake. A question waits on **Digital Twin → Taste**, where you answer it or choose **Do not ask again**. One you leave alone goes away after two weeks.
 - Pictures and clips render on this machine only, behind every other render, and only while the local image or video rule under **Render providers** allows it. A text needs no render.
 - **Times per day** (one to six) counts sketches and questions, a failed render included, so a restart does not reset it.
-- A wake gets no offer when a message, a saved post or a failed scheduled job waits, when the GPU has work, or while three ideas from the Mind have no like or dislike. Saved posts that the Mind leaves waiting therefore hold it back too.
+- A wake gets no offer when a message, a saved post that the Mind has the grants to act on or a failed scheduled job waits, when the GPU has work, or while three ideas from the Mind have no like or dislike. Saved posts that the Mind leaves waiting therefore hold it back too.
 
 It adds no model call: the offer is part of a wake that runs anyway. The wake input lives in `server/services/persistent/persistentMindCreativePlay.js`.
 
