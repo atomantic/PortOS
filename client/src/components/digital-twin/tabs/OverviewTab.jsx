@@ -69,7 +69,7 @@ export default function OverviewTab({ status, settings, onRefresh, onSettingsCha
   const selectedProvider = pickedProvider
     ?? (providers[0] ? { providerId: providers[0].id, model: providers[0].defaultModel } : null);
   const [showWizard, setShowWizard] = useState(false);
-  // Undefined until read, so the banner below cannot take "not loaded" for "no traits" or "no gaps".
+  // Undefined until read, so nothing below takes "not loaded" for "no traits" or "no gaps".
   const [traits, setTraits] = useState();
   const [confidence, setConfidence] = useState(null);
   const [gaps, setGaps] = useState();
@@ -375,18 +375,20 @@ export default function OverviewTab({ status, settings, onRefresh, onSettingsCha
       )}
 
       {/* Personality Traits & Confidence - New Phase 1 & 2 Components */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <PersonalityMap
-          traits={traits}
-          confidence={confidence}
-          providers={providers}
-          onAnalyze={loadTraitsAndConfidence}
-        />
-        <ConfidenceGauge
-          confidence={confidence}
-          onRecalculate={loadTraitsAndConfidence}
-        />
-      </div>
+      {traits !== undefined && (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+          <PersonalityMap
+            traits={traits}
+            confidence={confidence}
+            providers={providers}
+            onAnalyze={loadTraitsAndConfidence}
+          />
+          <ConfidenceGauge
+            confidence={confidence}
+            onRecalculate={loadTraitsAndConfidence}
+          />
+        </div>
+      )}
 
       {/* Gap Recommendations */}
       {gaps?.length > 0 && (

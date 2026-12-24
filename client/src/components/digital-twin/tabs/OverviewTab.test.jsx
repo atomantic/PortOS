@@ -105,6 +105,17 @@ describe('OverviewTab failed reads', () => {
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
+  it('does not report traits as never analyzed when they could not be read', async () => {
+    getDigitalTwinTraits.mockRejectedValueOnce(new Error('traits offline'));
+    renderTab();
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('traits offline');
+    expect(screen.queryByTestId('map')).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByTestId('map')).toHaveTextContent('traits');
+  });
+
   it('shows an error with Retry for a failed provider list instead of an empty picker', async () => {
     getProviders.mockRejectedValueOnce(new Error('providers down')).mockResolvedValueOnce({ providers: [{ id: 'example', enabled: true }] });
     renderTab();
