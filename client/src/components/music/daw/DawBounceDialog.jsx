@@ -169,16 +169,17 @@ export default function DawBounceDialog({ open, onClose, session, live, flush, o
       )}
       {synthProblem && !running && <p role="status" className="mt-3 text-xs text-port-warning">{synthProblem}</p>}
       {error && <p role="alert" className="mt-3 text-xs text-port-error">{error}</p>}
-      {result && (
-        <div className="mt-3 space-y-2 rounded border border-port-success/40 p-2 text-sm" role="status">
-          <p className="text-port-success">
-            Bounced {formatTimecode(result.durationSec)}{result.loudness ? ` · ${formatLoudness(result.loudness)}` : ''}.
-            {result.trackId && (
-              onOpenTrack
-                ? <> Saved to <button type="button" className="text-port-accent hover:underline" onClick={() => { close(); onOpenTrack(result.trackId); }}>the track</button>.</>
-                : <> Saved to <Link className="text-port-accent hover:underline" to={`/music/daw/track/${encodeURIComponent(result.trackId)}`}>the track</Link>.</>
-            )}
-          </p>
+      {/* The status is there before its text, and holds no buttons: a screen reader then reads the result once, without the downloads. */}
+      <div className={result ? 'mt-3 space-y-2 rounded border border-port-success/40 p-2 text-sm' : undefined}>
+        <p className="text-port-success">
+          <span role="status">{result && `Bounced ${formatTimecode(result.durationSec)}${result.loudness ? ` · ${formatLoudness(result.loudness)}` : ''}.`}</span>
+          {result?.trackId && (
+            onOpenTrack
+              ? <> Saved to <button type="button" className="text-port-accent hover:underline" onClick={() => { close(); onOpenTrack(result.trackId); }}>the track</button>.</>
+              : <> Saved to <Link className="text-port-accent hover:underline" to={`/music/daw/track/${encodeURIComponent(result.trackId)}`}>the track</Link>.</>
+          )}
+        </p>
+        {result && (
           <ul className="space-y-1">
             {files.map((file) => (
               <li key={file.audioFilename} className="flex items-center justify-between gap-2 text-xs text-gray-300">
@@ -187,8 +188,8 @@ export default function DawBounceDialog({ open, onClose, session, live, flush, o
               </li>
             ))}
           </ul>
-        </div>
-      )}
+        )}
+      </div>
 
       <div className="mt-4 flex justify-end gap-2">
         {running ? (
