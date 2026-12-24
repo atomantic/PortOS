@@ -8,7 +8,7 @@ import { readShellBootstrap } from '../services/shellBootstrap.js';
 import { useSocketResource } from '../hooks/useSocketResource';
 import { getCapabilities } from '../services/apiAppShell.js';
 import { safeReadJsonSession, safeWriteJsonSession } from '../lib/safeStorage.js';
-import Banner from './ui/Banner';
+import { AdvisoryBanner, useRegisterGlobalAdvisory } from './GlobalAdvisoryBar.jsx';
 
 const setupIsIncomplete = data => data?.setup?.complete === false;
 const CAPABILITY_EVENTS = ['capabilities:changed'];
@@ -44,9 +44,7 @@ export default function SetupBanner() {
   }, [onSetupPage, refetch]);
 
   const setup = setupState?.setup;
-  if (!setup || setup.complete || onSetupPage || suppressedByFirstRunCard) return null;
-
-  const caps = Array.isArray(setupState.capabilities) ? setupState.capabilities : [];
+  const caps = Array.isArray(setupState?.capabilities) ? setupState.capabilities : [];
   const network = caps.find((entry) => entry.id === 'network');
   const providers = caps.find((entry) => entry.id === 'providers');
   const nextNetwork = setupState?.network?.setup?.nextStep;
@@ -61,48 +59,72 @@ export default function SetupBanner() {
     providers?.setupComplete === true,
     providers?.summary || '',
   ].join(':');
-  if (dismissed === signature) return null;
+  const active = Boolean(
+    setup && !setup.complete && !onSetupPage && !suppressedByFirstRunCard && dismissed !== signature,
+  );
 
   const missing = [];
   if (network?.setupComplete !== true) missing.push(nextNetworkStep || 'Tailscale HTTPS');
   if (providers?.setupComplete !== true) missing.push('a ready AI provider');
-  const message = missing.length > 0
-    ? `Finish setup: ${missing.join(' and ')}.`
-    : `${setup.remaining} setup ${setup.remaining === 1 ? 'step needs' : 'steps need'} attention.`;
+  const message = active
+    ? (missing.length > 0
+      ? `Finish setup: ${missing.join(' and ')}.`
+      : `${setup.remaining} setup ${setup.remaining === 1 ? 'step needs' : 'steps need'} attention.`)
+    : '';
 
   const dismiss = () => {
     safeWriteJsonSession(DISMISSED_KEY, signature);
     setDismissed(signature);
   };
 
+  const actions = (
+    <div className="flex flex-row items-center gap-1.5 sm:gap-2">
+      <button
+        type="button"
+        onClick={() => navigate('/capabilities')}
+        className="min-h-[44px] whitespace-nowrap rounded bg-port-warning px-2.5 py-2 text-xs font-medium text-black hover:bg-port-warning/80 sm:px-3 pointer-fine:lg:min-h-0 lg:py-1"
+      >
+        Review setup
+      </button>
+      <button
+        type="button"
+        onClick={dismiss}
+        className="min-h-[44px] whitespace-nowrap rounded bg-gray-600 px-2.5 py-2 text-xs text-white hover:bg-gray-500 sm:px-3 pointer-fine:lg:min-h-0 lg:py-1"
+      >
+        Later
+      </button>
+    </div>
+  );
+
+  const coordinated = useRegisterGlobalAdvisory(
+    'setup-incomplete',
+    active
+      ? {
+          severity: 'warning',
+          order: 50,
+          tone: 'warning',
+          icon: CircleAlert,
+          role: 'status',
+          testId: 'setup-banner',
+          content: <span className="leading-snug">{message}</span>,
+          actions,
+        }
+      : null,
+  );
+
+  if (!active || coordinated) return null;
+
   return (
     <div className="shrink-0 px-3 pt-1 print:hidden">
-      <Banner
+      <AdvisoryBanner
         tone="warning"
         icon={CircleAlert}
-        align="center"
         role="status"
-        actions={(
-          <div className="flex flex-row items-center gap-1.5 sm:gap-2">
-            <button
-              type="button"
-              onClick={() => navigate('/capabilities')}
-              className="min-h-[44px] whitespace-nowrap rounded bg-port-warning px-2.5 py-2 text-xs font-medium text-black hover:bg-port-warning/80 sm:px-3 pointer-fine:lg:min-h-0 lg:py-1"
-            >
-              Review setup
-            </button>
-            <button
-              type="button"
-              onClick={dismiss}
-              className="min-h-[44px] whitespace-nowrap rounded bg-gray-600 px-2.5 py-2 text-xs text-white hover:bg-gray-500 sm:px-3 pointer-fine:lg:min-h-0 lg:py-1"
-            >
-              Later
-            </button>
-          </div>
-        )}
+        testId="setup-banner"
+        actions={actions}
       >
-        <span className="leading-tight line-clamp-2 sm:line-clamp-none">{message}</span>
-      </Banner>
+        <span className="leading-snug">{message}</span>
+      </AdvisoryBanner>
     </div>
   );
 }

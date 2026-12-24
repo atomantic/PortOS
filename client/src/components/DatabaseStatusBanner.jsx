@@ -11,7 +11,7 @@ import {
   setDatabaseChecking,
   subscribeDatabaseStatus,
 } from '../services/databaseStatus.js';
-import Banner from './ui/Banner';
+import { AdvisoryBanner, useRegisterGlobalAdvisory } from './GlobalAdvisoryBar.jsx';
 
 export const RECOVERY_POLL_INITIAL_MS = 5_000;
 export const RECOVERY_POLL_MAX_MS = 30_000;
@@ -67,7 +67,7 @@ export default function DatabaseStatusBanner() {
     };
   }, [unavailable]);
 
-  if (!unavailable || dismissed) return null;
+  const active = unavailable && !dismissed;
 
   const handleRetry = async () => {
     if (checking) return;
@@ -88,40 +88,70 @@ export default function DatabaseStatusBanner() {
     }
   };
 
+  const content = (
+    <>
+      <span>
+        PostgreSQL is unreachable. Database features are paused. Run{' '}
+        <code className="rounded bg-port-error/15 px-1 py-0.5 font-mono text-[11px]">npm run setup:db</code>{' '}
+        to start it.
+      </span>
+      {retryNote && <span className="ml-1.5 font-medium">{retryNote}</span>}
+    </>
+  );
+
+  const retryButton = (
+    <button
+      type="button"
+      onClick={handleRetry}
+      disabled={checking}
+      className="min-h-[44px] rounded border border-port-error/50 bg-port-bg/80 px-3 py-1.5 text-xs font-medium text-port-error transition-colors hover:bg-port-error/15 disabled:opacity-60 pointer-fine:lg:min-h-0 pointer-fine:lg:py-1"
+    >
+      {checking ? 'Retrying…' : 'Retry'}
+    </button>
+  );
+
+  const dismissButton = (
+    <button
+      type="button"
+      onClick={dismissDatabaseBanner}
+      aria-label="Dismiss database status banner"
+      className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded text-port-error/80 transition-colors hover:bg-port-error/15 hover:text-port-error pointer-fine:lg:min-h-7 pointer-fine:lg:min-w-7"
+    >
+      <X size={14} aria-hidden="true" />
+    </button>
+  );
+
+  const coordinated = useRegisterGlobalAdvisory(
+    'database-status',
+    active
+      ? {
+          severity: 'error',
+          order: 10,
+          tone: 'error',
+          icon: AlertTriangle,
+          role: 'alert',
+          testId: 'database-status-banner',
+          content,
+          actions: retryButton,
+          dismissAction: dismissButton,
+        }
+      : null,
+  );
+
+  if (!active || coordinated) return null;
+
   return (
-    <div className="shrink-0 px-3 pt-2 print:hidden" data-testid="database-status-banner">
-      <Banner
+    <div className="shrink-0 px-3 pt-2 print:hidden">
+      <AdvisoryBanner
         tone="error"
         icon={AlertTriangle}
-        align="center"
-        actions={(
-          <div className="flex items-center gap-1.5">
-            <button
-              type="button"
-              onClick={handleRetry}
-              disabled={checking}
-              className="min-h-[44px] rounded border border-port-error/50 bg-port-bg/80 px-3 py-1.5 text-xs font-medium text-port-error transition-colors hover:bg-port-error/15 disabled:opacity-60 pointer-fine:lg:min-h-0 pointer-fine:lg:py-1"
-            >
-              {checking ? 'Retrying…' : 'Retry'}
-            </button>
-            <button
-              type="button"
-              onClick={dismissDatabaseBanner}
-              aria-label="Dismiss database status banner"
-              className="inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded text-port-error/80 transition-colors hover:bg-port-error/15 hover:text-port-error pointer-fine:lg:min-h-7 pointer-fine:lg:min-w-7"
-            >
-              <X size={14} aria-hidden="true" />
-            </button>
-          </div>
-        )}
+        role="alert"
+        testId="database-status-banner"
+        actions={retryButton}
+        dismissAction={dismissButton}
       >
-        <span>
-          PostgreSQL is unreachable. Database features are paused. Run{' '}
-          <code className="rounded bg-port-error/15 px-1 py-0.5 font-mono text-[11px]">npm run setup:db</code>{' '}
-          to start it.
-        </span>
-        {retryNote && <span className="ml-1.5 font-medium">{retryNote}</span>}
-      </Banner>
+        {content}
+      </AdvisoryBanner>
     </div>
   );
 }
