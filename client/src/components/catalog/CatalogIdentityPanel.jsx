@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useSearchParams } from '../../lib/router/index.js';
 import CollapsibleSection from '../ui/CollapsibleSection';
+import FormAlert from '../ui/FormAlert';
 import InfiniteScrollFooter from '../ui/InfiniteScrollFooter';
 import { usePagedCollection } from '../../hooks/usePagedCollection';
 import useAsyncAction from '../../hooks/useAsyncAction';
@@ -116,7 +117,7 @@ function IdentityManager({ record, disabledReason, onChanged, onPendingChange })
             onCreated={operation => { history.setItems(items => [operation, ...items]); select({ identityOperation: operation.id, identitySource: null, identitySurvivor: null, identityAttempt: null }); }} />}
         </>}
       </>}
-      <form className="rounded border border-port-border p-3 space-y-3" onSubmit={event => { event.preventDefault(); importOperation(); }}>
+      <form className="rounded border border-port-border p-3 space-y-3" aria-describedby={importError ? 'identity-import-error' : undefined} onSubmit={event => { event.preventDefault(); importOperation(); }}>
         <h3 className="font-semibold text-sm">Import a coordinator’s proposal</h3>
         <p className="text-xs">On the source owner, enter the coordinator’s instance ID and operation ID. Import verifies the plan; it does not accept it.</p>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
@@ -124,7 +125,7 @@ function IdentityManager({ record, disabledReason, onChanged, onPendingChange })
           <div className="min-w-0"><label htmlFor="identity-import-operation" className="block text-xs mb-1">Operation ID</label><input id="identity-import-operation" className="w-full bg-port-bg rounded border border-port-border p-2" value={operationDraft} onChange={event => setOperationDraft(event.target.value)} disabled={importing} /></div>
         </div>
         <button type="submit" className={buttonClass} disabled={importing || !!disabledReason || !peerDraft.trim() || !operationDraft.trim()}>Import verified proposal</button>
-        {importError && <p role="alert" className="text-port-error">{importError}</p>}
+        <FormAlert id="identity-import-error" as="p" className="text-port-error">{importError}</FormAlert>
       </form>
       {operationId && <>
         <button type="button" className={buttonClass} onClick={() => select({ identityOperation: null })}>Close selected operation</button>

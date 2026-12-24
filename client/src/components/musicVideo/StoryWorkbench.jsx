@@ -1,6 +1,7 @@
 import LimitedTextarea, { isTextOverLimit } from '../ui/LimitedTextarea.jsx';
+import FormAlert from '../ui/FormAlert';
 import { inputClass as input } from './controlClasses.js';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { DefaultModelRunsOn } from '../models/DefaultModelWidget';
 import SentPromptPanel from '../media/SentPromptPanel.jsx';
 import useDefaultModel, { defaultModelSelection } from '../../hooks/useDefaultModel';
@@ -50,6 +51,7 @@ export default function StoryWorkbench({ project, disabled, onProject, onBoardCh
   const [sent, setSent] = useState(null);
   const [busy, setBusy] = useState(false);
   const [saving, setSaving] = useState(false);
+  const errorId = useId();
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const flight = useRef(false);
@@ -191,7 +193,7 @@ export default function StoryWorkbench({ project, disabled, onProject, onBoardCh
   const summaryOverLimit = isTextOverLimit(summary, SUMMARY_LIMIT);
   const canRun = !disabled && !busy && !summaryOverLimit && !isTextOverLimit(instruction, INSTRUCTION_LIMIT) && !!(summary.trim() || instruction.trim());
   return <section aria-label="Develop the story" aria-busy={busy} className="space-y-3 rounded-lg border border-port-border bg-port-card p-3">
-    <fieldset disabled={busy} className="min-w-0 space-y-3">
+    <fieldset disabled={busy} aria-describedby={error ? errorId : undefined} className="min-w-0 space-y-3">
     <h3 className="text-sm font-semibold">Develop the story</h3>
     {disabled && <p className="text-xs text-port-text-muted">Finish editing or saving story inputs before developing or applying a proposal.</p>}
     <label htmlFor="mv-story-summary" className="block text-xs text-port-text-muted">Story in your own words</label>
@@ -211,7 +213,7 @@ export default function StoryWorkbench({ project, disabled, onProject, onBoardCh
     <LimitedTextarea id="mv-story-instruction" className={input} rows={2} limit={INSTRUCTION_LIMIT} value={instruction} onChange={(e) => setInstruction(e.target.value)} placeholder="What should the assistant develop or change?" />
     <div className="flex flex-wrap gap-2"><button type="button" className={button} disabled={!canRun || messages.length >= 40} onPointerDown={keepNotesFocused} onClick={() => run()}>{busy ? 'Working…' : proposal ? 'Refine story' : 'Develop story'}</button>
       <button type="button" className={button} disabled={!canRun || messages.length >= 40} onPointerDown={keepNotesFocused} onClick={() => run(true)}>Preview prompt and context</button></div>
-    {error && <p role="alert" className="text-sm text-port-error">{error}</p>}{notice && <p role="status" className="text-sm text-port-text-muted">{notice}</p>}
+    <FormAlert as="p" id={errorId} className="text-sm text-port-error">{error}</FormAlert>{notice && <p role="status" className="text-sm text-port-text-muted">{notice}</p>}
     {sent && <SentPromptPanel {...sent} />}
     {proposal && <div className="space-y-3 border-t border-port-border pt-3">
       <div className="flex flex-wrap items-center justify-between gap-2"><h4 className="text-sm font-semibold">Review proposed changes</h4>

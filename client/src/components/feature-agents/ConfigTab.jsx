@@ -3,6 +3,7 @@ import { Save } from '../icons';
 import { AUTONOMY_OPTIONS, PRIORITY_OPTIONS } from './constants';
 import toast from '../ui/Toast';
 import { FormField } from '../ui/FormField';
+import FormAlert from '../ui/FormAlert';
 import DraftNumber from '../ui/DraftNumber';
 import { createFeatureAgent, updateFeatureAgent } from '../../services/apiAgents.js';
 import useProviderModels from '../../hooks/useProviderModels';
@@ -153,7 +154,7 @@ function ConfigForm({ agent, isCreate, apps, onSave }) {
   const selectCls = 'w-full min-w-0 bg-port-bg border border-port-border rounded px-3 py-2 text-sm text-white focus:outline-hidden focus:border-port-accent';
 
   return (
-    <form onSubmit={handleSubmit} className="space-y-6 max-w-3xl">
+    <form onSubmit={handleSubmit} aria-describedby={scheduleError ? 'feature-agent-schedule-error' : undefined} className="space-y-6 max-w-3xl">
       {isDirty && remoteChanged && (
         <p role="status" className="text-sm text-port-warning">
           The saved configuration changed while you were editing. Review your edits before saving.
@@ -227,7 +228,7 @@ function ConfigForm({ agent, isCreate, apps, onSave }) {
         {usingCron && (
           <div>
             <CronSchedulePicker value={form.schedule.cronExpression} onChange={value => set('schedule.cronExpression', value)} />
-            {scheduleError && <p className="mt-2 text-xs text-port-error" role="alert">{scheduleError}</p>}
+            <FormAlert id="feature-agent-schedule-error" as="p" className="mt-2 text-xs text-port-error">{scheduleError}</FormAlert>
             <p className="mt-2 text-xs text-gray-500">
               {form.schedule.timezone ? `Schedule timezone: ${form.schedule.timezone}.` : 'Uses this instance’s timezone when saved.'}
               {' '}Runs don’t overlap.

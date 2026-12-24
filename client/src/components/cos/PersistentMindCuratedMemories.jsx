@@ -4,6 +4,7 @@ import { Database, Plus } from '../icons';
 import { createPersistentMindMemory } from '../../services/apiAgents.js';
 import BrailleSpinner from '../BrailleSpinner';
 import Banner from '../ui/Banner';
+import FormAlert from '../ui/FormAlert';
 
 const EMPTY_MEMORY = {
   content: '', summary: '', type: 'observation', category: 'other', tags: [], importance: 0.5, protection: 'standard',
@@ -75,12 +76,12 @@ function MemoryCreator({ onCreated, limit }) {
     <form onSubmit={create} className="mt-3 rounded border border-port-border bg-port-bg/30 p-3">
       <label htmlFor={`${id}-content`} className="text-xs font-medium text-port-text">Add a durable memory</label>
       <div className="mt-1 flex flex-col gap-2 sm:flex-row">
-        <input id={`${id}-content`} value={draft.content} onChange={(event) => setDraft((current) => ({ ...current, content: event.target.value }))} placeholder="A stable fact, preference, decision, or context…" className="min-w-0 flex-1 rounded border border-port-border bg-port-bg px-3 py-2 text-sm text-port-text" />
+        <input id={`${id}-content`} aria-invalid={Boolean(error || overMindLimit(draft.content, limit)) || undefined} aria-describedby={error ? `${id}-error` : undefined} value={draft.content} onChange={(event) => setDraft((current) => ({ ...current, content: event.target.value }))} placeholder="A stable fact, preference, decision, or context…" className="min-w-0 flex-1 rounded border border-port-border bg-port-bg px-3 py-2 text-sm text-port-text" />
         <button type="submit" disabled={saving || !draft.content.trim() || overMindLimit(draft.content, limit)} title={overMindLimit(draft.content, limit) ? 'Memory exceeds the limit or limits are unavailable' : undefined} className="flex items-center justify-center gap-2 rounded border border-port-accent px-3 py-2 text-xs font-medium text-port-accent disabled:opacity-50"><Plus size={14} aria-hidden="true" /> {saving ? 'Adding…' : 'Add memory'}</button>
       </div>
       <MindInputCount value={draft.content} limit={limit} />
       <div className="mt-3"><MemoryProtectionSelect id={`${id}-protection`} value={draft.protection} disabled={saving} onChange={(protection) => setDraft((current) => ({ ...current, protection }))} /></div>
-      {error && <p role="alert" className="mt-2 text-xs text-port-error">{error}</p>}
+      <FormAlert id={`${id}-error`} as="p" className="mt-2 text-xs text-port-error">{error}</FormAlert>
     </form>
   );
 }

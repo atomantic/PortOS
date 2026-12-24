@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useId, useMemo, useState } from 'react';
 import { useSearchParams } from '../../lib/router/index.js';
 import { GitFork, Globe2, Home, ShieldCheck } from '../icons';
+import FormAlert from '../ui/FormAlert';
 import {
   listEidoverseControllers,
   listEidoverseFoundations,
@@ -504,7 +505,7 @@ export default function EidoverseFoundationsPanel() {
             edge back to that install, and promoting it publishes the edge rather than your name alone.
           </p>
         )}
-        <form className="mt-4 space-y-3" onSubmit={submitDraft}>
+        <form className="mt-4 space-y-3" aria-describedby={formError ? `${fieldId}-error` : undefined} onSubmit={submitDraft}>
           <div className="grid gap-3 sm:grid-cols-2">
             <div>
               <label htmlFor={`${fieldId}-id`} className="text-sm text-gray-300">Id (lowercase slug)</label>
@@ -567,7 +568,7 @@ export default function EidoverseFoundationsPanel() {
               <input id={`${fieldId}-notes`} className={fieldClass} value={draft.notes} onChange={mutateDraft('notes')} />
             </div>
           </div>
-          {formError && <p className="text-sm text-port-error" role="alert">{formError}</p>}
+          <FormAlert id={`${fieldId}-error`} as="p" className="text-sm text-port-error">{formError}</FormAlert>
           <div className="flex flex-wrap justify-end gap-2">
             <button type="button" className={secondaryButton} onClick={() => { setDraft(EMPTY_DRAFT); setFormError(''); }}>Clear</button>
             <button type="submit" className={primaryButton} disabled={saving}>{saving ? 'Saving…' : 'Record locally'}</button>

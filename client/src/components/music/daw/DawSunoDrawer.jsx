@@ -294,27 +294,30 @@ export default function DawSunoDrawer({ open, onClose, session, live, flush, onE
             </button>
           </div>
           {session.ingredients.length > 0 && (
-            <ul className="space-y-1">
-              {session.ingredients.map((item) => {
-                const range = `${formatTimecode(item.range.startSec)}–${formatTimecode(item.range.endSec)}`;
-                return (
-                <li key={item.id} className="flex flex-wrap items-center gap-2 rounded border border-port-border p-2">
-                  <label className="flex min-h-9 flex-1 items-center gap-2">
-                    <input type="radio" name="daw-suno-ingredient" checked={item.id === ingredient?.id} onChange={() => setIngredientId(item.id)} />
-                    {range} · {item.laneIds.length} lane{item.laneIds.length === 1 ? '' : 's'} · {formatDateTime(item.createdAt)}
-                  </label>
-                  <a className={SMALL_BTN} href={trackAudioUrl(item.audioFilename)} download aria-label={`Download ingredient ${range}`}><Download className="h-3 w-3" /> Download</a>
-                  <button type="button" className={`${SMALL_BTN} pointer-coarse:min-w-11`} aria-label={`Remove ingredient ${range}`} disabled={!!busy}
-                    onClick={(event) => {
-                      focusGroup(event.currentTarget.closest('section'));
-                      onEdit((current) => ({ ...current, ingredients: current.ingredients.filter((other) => other.id !== item.id) }));
-                    }}>
-                    <Trash2 className="h-3 w-3" />
-                  </button>
-                </li>
-                );
-              })}
-            </ul>
+            <fieldset className="border-0 p-0 m-0 min-w-0">
+              <legend className="sr-only">Ingredient</legend>
+              <ul className="space-y-1">
+                {session.ingredients.map((item) => {
+                  const range = `${formatTimecode(item.range.startSec)}–${formatTimecode(item.range.endSec)}`;
+                  return (
+                  <li key={item.id} className="flex flex-wrap items-center gap-2 rounded border border-port-border p-2">
+                    <label className="flex min-h-9 flex-1 items-center gap-2">
+                      <input type="radio" name="daw-suno-ingredient" checked={item.id === ingredient?.id} onChange={() => setIngredientId(item.id)} />
+                      {range} · {item.laneIds.length} lane{item.laneIds.length === 1 ? '' : 's'} · {formatDateTime(item.createdAt)}
+                    </label>
+                    <a className={SMALL_BTN} href={trackAudioUrl(item.audioFilename)} download aria-label={`Download ingredient ${range}`}><Download className="h-3 w-3" /> Download</a>
+                    <button type="button" className={`${SMALL_BTN} pointer-coarse:min-w-11`} aria-label={`Remove ingredient ${range}`} disabled={!!busy}
+                      onClick={(event) => {
+                        focusGroup(event.currentTarget.closest('section'));
+                        onEdit((current) => ({ ...current, ingredients: current.ingredients.filter((other) => other.id !== item.id) }));
+                      }}>
+                      <Trash2 className="h-3 w-3" />
+                    </button>
+                  </li>
+                  );
+                })}
+              </ul>
+            </fieldset>
           )}
         </section>
 

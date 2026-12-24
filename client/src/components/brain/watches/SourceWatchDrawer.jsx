@@ -1,6 +1,7 @@
 import { useId, useState } from 'react';
 import Drawer from '../../Drawer.jsx';
 import InlineConfirmRow from '../../ui/InlineConfirmRow.jsx';
+import FormAlert from '../../ui/FormAlert.jsx';
 import { formatDateTime } from '../../../lib/formatters.js';
 import { previewSourceWatch, removeSourceWatch, saveSourceWatch } from '../../../services/apiBrain.js';
 import { watchStatus } from './SourceWatchButton.jsx';
@@ -88,7 +89,7 @@ function SourceWatchForm({ sourceId, type, watch, onChange, onClose }) {
     }
   };
   return (
-    <form className="space-y-4 text-sm" onSubmit={event => {
+    <form className="space-y-4 text-sm" aria-describedby={error ? `${id}-error` : undefined} onSubmit={event => {
       event.preventDefault();
       if (!pending && validInterval && (!watch || dirty)) void runAction('save');
     }}>
@@ -112,7 +113,7 @@ function SourceWatchForm({ sourceId, type, watch, onChange, onClose }) {
         )}
         <label className="block space-y-1" htmlFor={`${id}-interval`}>
           Minutes between checks
-          <input id={`${id}-interval`} type="number" min={15} max={10080} required className={`${field} max-w-32`}
+          <input id={`${id}-interval`} type="number" min={15} max={10080} required aria-invalid={!validInterval || undefined} className={`${field} max-w-32`}
             value={current.intervalMinutes} onChange={e => update({ intervalMinutes: e.target.value })} />
         </label>
         <div className="grid gap-3 sm:grid-cols-2">
@@ -152,7 +153,7 @@ function SourceWatchForm({ sourceId, type, watch, onChange, onClose }) {
         <InlineConfirmRow question="Remove this watch and its alerts?" confirmText="Remove watch" confirmDisabled={Boolean(pending)}
           onConfirm={() => runAction('remove')} onCancel={() => setConfirmRemove(false)} />
       )}
-      {error && <p role="alert" className="text-port-error break-words">{error}</p>}
+      <FormAlert id={`${id}-error`} as="p" className="text-port-error break-words">{error}</FormAlert>
       {preview && (
         <section aria-label="Preview results" className="space-y-2 rounded border border-port-border p-3 break-words">
           <h3 className="font-medium">Saved baseline</h3>

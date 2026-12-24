@@ -30,6 +30,7 @@ import { listCatalogIngredients, getCatalogFacets, createCatalogIngredient, list
 import { listUniverseNames } from '../services/apiUniverseBuilder';
 import useListResource from '../hooks/useListResource';
 import ListLoadError from '../components/ui/ListLoadError';
+import { FormField } from '../components/ui/FormField';
 import SearchField from '../components/ui/SearchField';
 import { useCatalogTypes } from '../hooks/useCatalogTypes.jsx';
 import { usePagedCollection } from '../hooks/usePagedCollection';
@@ -311,13 +312,18 @@ export default function CreativeLibrary({ libraryId }) {
         {showForm && (
           <form onSubmit={handleCreate} className="p-3 bg-port-card border border-port-border rounded-lg flex flex-col gap-3">
             <div className="max-w-sm">
-              <label htmlFor="library-new-universe" className="block text-xs uppercase tracking-wider text-gray-500 mb-1">Owning universe &amp; style</label>
-              <select id="library-new-universe" value={form.universeId} required onChange={(event) => setForm((previous) => ({ ...previous, universeId: event.target.value }))}
-                className="w-full px-3 py-2 bg-port-bg border border-port-border rounded text-white text-sm">
-                <option value="">Choose a universe…</option>
-                {(ownerChoices || []).map((universe) => <option key={universe.id} value={universe.id}>{universe.name}</option>)}
-              </select>
-              {ownerLoadError && <p role="alert" className="text-xs text-port-error">Could not load universes. Close and reopen to retry.</p>}
+              <FormField
+                id="library-new-universe"
+                label="Owning universe & style"
+                labelClassName="block text-xs uppercase tracking-wider text-gray-500 mb-1"
+                error={ownerLoadError ? 'Could not load universes. Close and reopen to retry.' : undefined}
+              >
+                <select value={form.universeId} required onChange={(event) => setForm((previous) => ({ ...previous, universeId: event.target.value }))}
+                  className="w-full px-3 py-2 bg-port-bg border border-port-border rounded text-white text-sm">
+                  <option value="">Choose a universe…</option>
+                  {(ownerChoices || []).map((universe) => <option key={universe.id} value={universe.id}>{universe.name}</option>)}
+                </select>
+              </FormField>
               {ownerChoices?.length === 0 && <Link to="/universes/new" className="text-xs text-port-accent hover:underline">Create a universe</Link>}
               {joinStory && <p className="text-xs text-gray-400">Joins {joinStory.name}.</p>}
             </div>

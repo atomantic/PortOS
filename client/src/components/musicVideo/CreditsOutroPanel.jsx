@@ -1,4 +1,5 @@
 import LimitedTextarea from '../ui/LimitedTextarea.jsx';
+import FormAlert from '../ui/FormAlert';
 import { lazyWithReload } from '../../lib/lazyWithReload.js';
 import { Suspense, useEffect, useRef, useState } from 'react';
 import { Clapperboard, Plus, RotateCcw, X } from '../icons';
@@ -67,7 +68,7 @@ function CreditsAppearance({ project, credits, id, commit, onColorEdit, onColorC
   const bgId = credits.backgroundImageId || '';
   const hasMissingBg = Boolean(bgId) && !shotStills.some((shot) => shot.id === bgId);
   return (
-    <fieldset className="min-w-0 space-y-2 border-t border-port-border pt-2">
+    <fieldset className="min-w-0 space-y-2 border-t border-port-border pt-2" aria-describedby={imageError ? id('bg-image-error') : undefined}>
       <legend className="text-xs text-port-text-muted">Appearance</legend>
       <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,10rem),1fr))] gap-2">
         <div className="min-w-0">
@@ -90,7 +91,7 @@ function CreditsAppearance({ project, credits, id, commit, onColorEdit, onColorC
           onClick={() => { setImageError(false); setPicking(true); }}>
           Choose or upload background
         </button>
-        {imageError && <p role="alert" className="text-xs">Choose a PNG, JPEG or WebP image.</p>}
+        {imageError && <FormAlert as="p" id={id('bg-image-error')} className="text-xs">Choose a PNG, JPEG or WebP image.</FormAlert>}
       </div>
       {picking && (
         <Suspense fallback={<p role="status">Loading gallery…</p>}>
