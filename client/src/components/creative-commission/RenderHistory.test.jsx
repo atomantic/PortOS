@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from '../../lib/router/index.js';
 import { describe, expect, it, vi } from 'vitest';
@@ -199,5 +200,18 @@ describe('RenderHistory sketch sets', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Show 4 sketches' }));
     await waitFor(() => expect(onSketchesLoaded).toHaveBeenCalledWith(sketches));
     expect(api.listSketches).toHaveBeenCalledWith({ source: 'commission', runId: 'run-set', limit: 100 }, { silent: true });
+  });
+
+  it('offers the rest of a set that the page read only a part of', async () => {
+    api.listSketches.mockResolvedValue(sketches);
+    function Page() {
+      const [rows, setRows] = useState(sketches.slice(0, 2));
+      return <RenderHistory runs={[run]} feedback={[]} projectsById={new Map()} projectsLoading={false} onRate={vi.fn()} sketchesByRun={new Map([[run.id, rows]])} onSketchesLoaded={setRows} />;
+    }
+    render(<MemoryRouter><Page /></MemoryRouter>);
+    expect(screen.getAllByRole('heading', { level: 4 })).toHaveLength(2);
+    fireEvent.click(screen.getByRole('button', { name: 'Show all 4 sketches' }));
+    await waitFor(() => expect(screen.getAllByRole('heading', { level: 4 })).toHaveLength(4));
+    expect(screen.queryByRole('button', { name: 'Show all 4 sketches' })).toBeNull();
   });
 });
