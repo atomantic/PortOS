@@ -42,6 +42,11 @@ import { sortByLabel } from '../../lib/sortByLabel.js';
 //
 // `excludeId` is a single-item allow-list filter so BulkTargetPicker can hide
 // the current collection from its move/copy target list.
+//
+// `listFirst(record)` lists the rows it accepts above the rest, each part in
+// the usual order. The split is taken once per load, so a row the user ticks
+// keeps its place. A record created after the load is judged by `listFirst`
+// as it stands, so a new one that the caller ticks shows at the top.
 
 const DEFAULT_MENU_WIDTH = 260;
 const MENU_GAP = 6;
@@ -49,6 +54,12 @@ const SEARCH_THRESHOLD = 6;
 
 const loadCollectionSummaries = (options) => listMediaCollectionSummaries({}, options);
 const collectionTitle = (record) => splitCollectionName(record.name).title;
+
+// The ids of a loaded list, and which of them `listFirst` put first. Ids not in `known` came after the load.
+const leadSnapshot = (records, listFirst) => ({
+  known: new Set(records.map((r) => r.id)),
+  lead: new Set(records.filter((r) => listFirst(r)).map((r) => r.id)),
+});
 
 export default function CollectionPickerShell({
   anchorRef,
@@ -84,6 +95,7 @@ export default function CollectionPickerShell({
   // provenance and would misread a board that merely looks like one.
   getSortLabel = collectionTitle,
   searchPlaceholder = 'Search collections…',
+  listFirst = null,
 }) {
   const [collectionsState, setCollectionsState] = useState(collectionsProp ?? null);
   // A rejected uncontrolled read keeps `collectionsState` null and lands here, so the panel shows
@@ -93,6 +105,8 @@ export default function CollectionPickerShell({
   const [query, setQuery] = useState('');
   const [creating, setCreating] = useState(false);
   const [newName, setNewName] = useState('');
+  // Set once per load by the effect below and cleared when a load starts, so the split is not redone on each change.
+  const [leads, setLeads] = useState(null);
   const {
     triggerRef,
     popoverRef: menuRef,
@@ -135,6 +149,10 @@ export default function CollectionPickerShell({
     if (collectionsProp !== undefined) setCollectionsState(collectionsProp);
   }, [collectionsProp]);
 
+  useEffect(() => {
+    if (listFirst && collectionsState && leads == null) setLeads(leadSnapshot(collectionsState, listFirst));
+  }, [listFirst, collectionsState, leads]);
+
   // Auto-load only when uncontrolled (no `collections` prop) and no error. Mirrors the old
   // AddToCollectionMenu behavior of fetching when the popover opens.
   useEffect(() => {
@@ -142,6 +160,7 @@ export default function CollectionPickerShell({
     if (!open) return undefined;
     let cancelled = false;
     setLoadError(null);
+    setLeads(null);
     loadItems({ silent: true }).then(
       (data) => {
         if (cancelled) return;
@@ -166,8 +185,13 @@ export default function CollectionPickerShell({
     const matches = base.filter((record) => (
       matchHaystack(`${record.name || ''} ${record.description || ''}`.toLowerCase(), tokens)
     ));
-    return sortByLabel(matches, getSortLabel);
-  }, [collectionsState, query, excludeId, getSortLabel]);
+    const sorted = sortByLabel(matches, getSortLabel);
+    if (!listFirst) return sorted;
+    // Before the snapshot lands (the first render of a load), take the split from the list in hand.
+    const split = leads ?? leadSnapshot(collectionsState, listFirst);
+    const leadRow = (record) => (split.known.has(record.id) ? split.lead.has(record.id) : listFirst(record));
+    return [...sorted.filter(leadRow), ...sorted.filter((record) => !leadRow(record))];
+  }, [collectionsState, query, excludeId, getSortLabel, listFirst, leads]);
 
   const updateCollections = useCallback((updater) => {
     setCollectionsState((prev) => {

@@ -147,7 +147,7 @@ export default function NodeRuntimePanel({ onLaunch, busy = false }) {
 
       <div className="pt-3 border-t border-port-border">
         <div className="text-xs text-gray-500 uppercase tracking-wide mb-2">pm2</div>
-        <dl className="grid grid-cols-[auto,1fr] gap-x-3 gap-y-1 text-sm">
+        <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-sm">
           <dt className="text-gray-400">PortOS</dt>
           <dd className="font-mono text-white">
             {pm2.shipped || '—'}

@@ -54,7 +54,7 @@ export default function HostedCopyRow({ item }) {
 
   return (
     <div className="space-y-1.5">
-      <dl className="grid grid-cols-[auto,1fr] gap-x-3 gap-y-1">
+      <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
         <dt className="text-gray-500">{provider.idLabel}</dt>
         <dd className="text-gray-200 break-all">{remoteId}</dd>
         {removedAt && (

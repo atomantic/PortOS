@@ -120,12 +120,26 @@ describe('TimelineBlock — remove control', () => {
 });
 
 describe('TimelineBlock — heterogeneous segments', () => {
-  it('renders a still by its asset filename, thumbnailed from the gallery', () => {
-    renderBlock({ clip: { _key: 'still-key', type: 'still', assetKind: 'images', assetFile: 'plate.png', durationSec: 3 }, clipMeta: null });
+  it('names a still by its prompt, never by its file id, and keeps the file in the tooltip', () => {
+    const prompt = 'A lighthouse on a cliff in a storm, painted in heavy oil';
+    renderBlock({
+      clip: { _key: 'still-key', type: 'still', assetKind: 'images', assetFile: '4fb97a92-plate.png', durationSec: 3 },
+      clipMeta: null,
+      image: { filename: '4fb97a92-plate.png', prompt },
+    });
 
     expect(screen.getByText('still · 3.00s')).toBeInTheDocument();
+    expect(screen.getByText(prompt)).toBeInTheDocument();
+    expect(screen.queryByText('4fb97a92-plate.png')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Remove A lighthouse on a cliff in a storm,… from timeline' })).toBeInTheDocument();
+    expect(screen.getByTitle(`${prompt} · still · 3.00s · 4fb97a92-plate.png`)).toBeInTheDocument();
+    expect(document.querySelector('img')).toHaveAttribute('src', '/data/image-thumbnails/4fb97a92-plate.webp');
+  });
+
+  it('falls back to the file name when the picture record is not loaded', () => {
+    renderBlock({ clip: { _key: 'still-key', type: 'still', assetKind: 'images', assetFile: 'plate.png', durationSec: 3 }, clipMeta: null });
+
     expect(screen.getByText('plate.png')).toBeInTheDocument();
-    expect(document.querySelector('img')).toHaveAttribute('src', '/data/image-thumbnails/plate.webp');
     expect(screen.getByRole('button', { name: 'Remove plate.png from timeline' })).toBeInTheDocument();
   });
 

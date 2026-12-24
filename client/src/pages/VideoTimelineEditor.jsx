@@ -37,7 +37,7 @@ function TimelineProjectEditor({ projectId }) {
   const openSettings = () => setSearchParams(prev => { const next = new URLSearchParams(prev); next.set('settings', '1'); return next; });
   const closeSettings = () => setSearchParams(prev => { const next = new URLSearchParams(prev); next.delete('settings'); return next; });
   const {
-    project, loading, error, refresh, lanes, selection, selected, metaFor, library,
+    project, loading, error, refresh, lanes, selection, selected, metaFor, imageFor, library,
     setSelection, updateLanes, patchLane, moveSegment, removeFromLane, undoList, nameDraft, setNameDraft, renameProject, removeFinishing,
     isSegmentMissing, isOverlayMissing, isBedMissing, bedName, save,
   } = useTimelineProjectData(projectId);
@@ -340,6 +340,7 @@ function TimelineProjectEditor({ projectId }) {
             isOverlayMissing={isOverlayMissing}
             isBedMissing={isBedMissing}
             bedName={bedName}
+            imageFor={imageFor}
           />
 
           {ready && (
@@ -352,6 +353,7 @@ function TimelineProjectEditor({ projectId }) {
               onMove={moveClip}
               clipVolume={audio.clipVolume}
               metaFor={metaFor}
+              imageFor={imageFor}
               bedName={bedName}
               isSegmentMissing={isSegmentMissing}
               patchLane={patchLane}
