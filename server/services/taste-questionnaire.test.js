@@ -793,4 +793,28 @@ describe('resetting a section (#26505)', () => {
     const responses = await taste.getSectionResponses('movies');
     expect(responses.map((r) => r.answer)).toEqual(['Example Later Answer']);
   });
+
+  it('leaves another section\'s block and a live answer that starts like a reset one', async () => {
+    const taste = await import('./taste-questionnaire.js');
+    const sync = await import('./digitalTwin/digital-twin-sync.js');
+    const same = { source: 'personalized', generatedQuestion: 'Why that example?' };
+    await taste.submitAnswer('movies', 'movies-p25-x', 'Shared start', same);
+    await taste.submitAnswer('food', 'food-p25-x', 'Example Dish', same);
+    const before = (await sync.getDigitalTwinSnapshot()).data;
+    await taste.resetSection('movies');
+    expect(await readDoc()).toContain('Example Dish');
+
+    await taste.submitAnswer('movies', 'movies-p25-x', 'Shared start\nand more', same);
+    await sync.applyDigitalTwinRemote({ ...before, documents: {} });
+
+    expect(await readDoc()).toContain('Shared start\nand more');
+  });
+
+  it('never moves a reset back', async () => {
+    const taste = await import('./taste-questionnaire.js');
+    const resetAt = '2999-01-01T00:00:00.000Z';
+    await taste.applyTasteProfileMerge(() => ({ merged: { sections: { movies: { status: 'pending', responses: [], resetAt } } }, changed: true }));
+    await taste.resetSection('movies');
+    expect((await taste.readTasteSections()).movies.resetAt).toBe(resetAt);
+  });
 });

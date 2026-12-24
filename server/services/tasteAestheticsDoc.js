@@ -108,9 +108,10 @@ async function appendToAestheticsFile(sectionId, config, questionText, answer) {
 }
 
 /**
- * Take reset answers out of AESTHETICS.md. Each entry is `{ question, answers, wholeBlock }`:
+ * Take reset answers out of AESTHETICS.md. Each entry is `{ question, otherSections, answers, keep }`:
  * a block that still reads as one of `answers` loses only that, so text the user wrote below it stays.
- * With `wholeBlock`, a block the user changed goes up to the next heading.
+ * `keep` is the answer the question has now, whose block stays. Without one, a block the user changed
+ * goes up to the next heading. Blocks under an `otherSections` heading are not touched.
  */
 export const removeAestheticsAnswers = (entries) => publishAestheticsDoc(async () => {
   const targetPath = join(DIGITAL_TWIN_DIR, AESTHETICS_DOC);
@@ -122,25 +123,29 @@ export const removeAestheticsAnswers = (entries) => publishAestheticsDoc(async (
   return true;
 });
 
-function takeOutAnswer(document, { question, answers, wholeBlock }) {
+function takeOutAnswer(document, { question, otherSections, answers, keep }) {
   const heading = `### ${question}\n`;
   // Longest first: one answer can be the first lines of another.
-  const bodies = answers.map((answer) => `\n${answer}`).sort((a, b) => b.length - a.length);
+  const bodies = [...answers, ...(keep === undefined ? [] : [keep])]
+    .sort((a, b) => b.length - a.length).map((answer) => [`\n${answer}`, answer !== keep]);
   let content = document;
   let at = content.indexOf(heading);
   while (at > -1) {
     const start = at + heading.length;
-    const body = bodies.find((text) => content.startsWith(text, start)
+    const match = bodies.find(([text]) => content.startsWith(text, start)
       && [undefined, '\n'].includes(content[start + text.length]));
     let end = null;
-    if (body) end = start + body.length;
-    else if (wholeBlock) {
+    if (match) {
+      if (match[1]) end = start + match[0].length;
+    } else if (keep === undefined) {
       const next = content.slice(start).search(/^#{1,3} /m);
       end = next < 0 ? content.length : start + next;
     }
     const isHeading = at === 0 || content[at - 1] === '\n';
-    if (isHeading && end !== null) content = content.slice(0, at) + content.slice(end).replace(/^\n+/, '');
-    else at += 1;
+    const section = content.slice(0, at).match(/^## .*$/gm)?.at(-1)?.slice(3);
+    if (isHeading && end !== null && !otherSections.includes(section)) {
+      content = content.slice(0, at) + content.slice(end).replace(/^\n+/, '');
+    } else at += 1;
     at = content.indexOf(heading, at);
   }
   return content;

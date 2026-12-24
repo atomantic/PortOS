@@ -162,11 +162,13 @@ function resetAnswerEntries(sectionId, section, sides) {
   const current = new Map((section.responses || []).map((r) => [resolveQuestionText(sectionId, r), r.answer]));
   const stale = sides.flatMap((side) => side?.responses || []).filter((r) => !answeredAfter(r, section.resetAt));
   const questions = new Set([...sectionQuestionTexts(sectionId), ...stale.map((r) => resolveQuestionText(sectionId, r))]);
+  // Two sections can ask the same personalized question, so a block under another section's heading stays.
+  const otherSections = Object.entries(TASTE_SECTIONS).filter(([id]) => id !== sectionId).map(([, { label }]) => label);
   return [...questions].map((question) => ({
     question,
-    answers: stale.filter((r) => resolveQuestionText(sectionId, r) === question && r.answer !== current.get(question))
-      .map((r) => r.answer),
-    wholeBlock: !current.has(question),
+    otherSections,
+    answers: stale.filter((r) => resolveQuestionText(sectionId, r) === question).map((r) => r.answer),
+    keep: current.get(question),
   }));
 }
 
@@ -531,7 +533,8 @@ export async function resetSection(sectionId) {
     const before = profile.sections[sectionId];
     if (!before && !TASTE_SECTIONS[sectionId]) return;
     // Never earlier than an answer it clears: a peer with a fast clock may have stamped one ahead of this machine.
-    const resetAt = (before?.responses || []).map(answerStamp)
+    // Nor earlier than the reset before it.
+    const resetAt = [before?.resetAt, ...(before?.responses || []).map(answerStamp)]
       .reduce((latest, stamp) => (compareNewerWins(stamp, latest) ? stamp : latest), now());
     const section = { status: 'pending', responses: [], summary: null, resetAt };
     profile.sections[sectionId] = section;
