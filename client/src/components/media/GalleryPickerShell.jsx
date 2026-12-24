@@ -27,7 +27,7 @@ export default function GalleryPickerShell({
     >
       <div className="p-3 border-b border-port-border space-y-2">
         <div className="flex items-center justify-between gap-3">
-          <h2 className="text-sm font-medium text-white shrink-0">{title}</h2>
+          <h2 className="min-w-0 text-sm font-medium text-port-text">{title}</h2>
           <div className="flex items-center gap-2 shrink-0">
             {upload && (
               <FilePickerButton
