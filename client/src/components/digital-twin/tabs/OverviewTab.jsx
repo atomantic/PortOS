@@ -166,7 +166,8 @@ export default function OverviewTab({ status, settings, onRefresh, onSettingsCha
     // request() owns the failure toast, but the spinner must clear either way:
     // an uncaught rejection here left `saving` true, stranding the button
     // permanently disabled on "Saving..." with no way to retry.
-    const payload = { ...settingsForm, maxContextTokens: tokens };
+    // Only the fields of this panel: the form also holds the persona that was active when it opened.
+    const payload = { includePrivacyContext: settingsForm.includePrivacyContext, maxContextTokens: tokens };
     const ok = await updateDigitalTwinSettings(payload).then(saved => {
       onSettingsChange?.(saved);
       return true;
