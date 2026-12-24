@@ -911,6 +911,10 @@ describe('commission BRIEF federation (#2686)', () => {
     // Machine-local edit → brief clock preserved, so a peer's brief edit isn't
     // beaten by it (deterministic: the schedule path copies current.briefUpdatedAt).
     expect(afterSched.briefUpdatedAt).toBe(briefClock0);
+    // The editor saves its whole form, so the unchanged brief comes along with a new time.
+    const { name, targetAbility, brief, generation, feedbackWindow } = afterSched;
+    const afterForm = await updateCommission(created.id, { name, targetAbility, brief, generation, feedbackWindow, schedule: { kind: 'DAILY', atLocalTime: '09:15' } });
+    expect(afterForm.briefUpdatedAt).toBe(briefClock0);
     await updateCommission(created.id, { name: 'Renamed' });
     const afterName = records.get(created.id);
     // Federated edit → brief clock advances to the update moment (== updatedAt).
