@@ -5,9 +5,8 @@ import useHydratedPreviewRoute from './useHydratedPreviewRoute';
 import { fetchMediaRecord } from '../components/media/mediaDetail';
 
 vi.mock('../services/socket', () => ({ default: { on: vi.fn(), off: vi.fn() } }));
-vi.mock('./usePreviewRoute', () => ({
-  default: () => [{ kind: 'video', id: 'vid-1', key: 'video:vid-1' }, vi.fn()],
-}));
+const open = vi.hoisted(() => ({ item: null }));
+vi.mock('./usePreviewRoute', () => ({ default: () => [open.item, vi.fn()] }));
 vi.mock('../components/media/mediaDetail', async (orig) => ({
   ...(await orig()),
   fetchMediaRecord: vi.fn(),
@@ -20,6 +19,17 @@ const emit = (payload) => {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  open.item = { kind: 'video', id: 'vid-1', key: 'video:vid-1' };
+});
+
+it('follows Hide on the listed row, not the record read before it', async () => {
+  open.item = { ...open.item, hidden: false };
+  fetchMediaRecord.mockResolvedValue({ id: 'vid-1', prompt: 'full', hidden: false });
+  const { result, rerender } = renderHook(() => useHydratedPreviewRoute([]));
+  await waitFor(() => expect(result.current[0].prompt).toBe('full'));
+  open.item = { ...open.item, hidden: true };
+  rerender();
+  expect(result.current[0]).toMatchObject({ prompt: 'full', hidden: true });
 });
 
 it('refetches the open record when history changes for it, ignores other ids', async () => {

@@ -18,6 +18,7 @@ import { formatBytes, formatDateTime, formatDurationMs, formatDurationSec } from
 import { assetDownloadUrl } from '../../lib/standaloneDownload.js';
 import { isLowResVideo } from '../../lib/videoResolution.js';
 import { tileAriaLabel } from './tileAriaLabel';
+import HiddenMark from './HiddenMark';
 import { lazyWithReload } from '../../lib/lazyWithReload';
 
 const ImageCatalogMapsDialog = lazyWithReload(() => import('./ImageCatalogMapsDialog'));
@@ -144,7 +145,7 @@ function buildReferenceAndFileActions(item, {
       key: 'hide', placement: 'menu', group: 'File',
       icon: item.hidden ? EyeOff : Eye,
       label: item.hidden ? 'Unhide' : 'Hide',
-      title: item.hidden ? 'Unhide (move out of hidden section)' : 'Hide (move to hidden section)',
+      title: item.hidden ? 'Unhide (show it in Media History again)' : 'Hide (find it again under Hidden in Media History)',
       onClick: () => onToggleHidden(item),
     },
     canDelete && {
@@ -189,7 +190,7 @@ function MediaCardTile({ item, isVideo, prompt, disabled, onClick, onPreview, pr
   );
 }
 
-function MediaCardOverlays({ item, selectionLabel, selectionOrderId, onToggleStar, starred, rating, hasNote }) {
+function MediaCardOverlays({ item, selectionLabel, selectionOrderId, onToggleStar, starred, rating, hasNote, marksHidden }) {
   return (
     <>
       {selectionLabel != null && (
@@ -198,7 +199,7 @@ function MediaCardOverlays({ item, selectionLabel, selectionOrderId, onToggleSta
           {selectionLabel}
         </div>
       )}
-      {(onToggleStar || starred || hasNote || rating) && (
+      {(onToggleStar || starred || hasNote || rating || (marksHidden && item.hidden)) && (
         <div className="absolute bottom-1.5 left-1.5 flex items-center gap-1 pointer-events-none">
           {onToggleStar && (
             <button
@@ -236,6 +237,7 @@ function MediaCardOverlays({ item, selectionLabel, selectionOrderId, onToggleSta
               <MessageSquare className="w-3 h-3" aria-hidden="true" />
             </span>
           )}
+          {marksHidden && item.hidden && <HiddenMark />}
         </div>
       )}
       {/* The container is click-through so the tile stays clickable behind it,
@@ -341,6 +343,7 @@ function MediaCard({
   onCancelPendingDelete,
   pendingPeerName = null,
   onToggleHidden,
+  marksHidden = false, // a list of visible and hidden items tells the hidden ones apart
   selectionLabel = null, // e.g. "1", "2" — shown as the stitch order badge
   selected, // Toggle callers pass a boolean. One-shot pickers omit it.
   disabled = false,
@@ -420,7 +423,7 @@ function MediaCard({
           pressed={onClick && selected !== undefined ? Boolean(selected) : undefined}
           selectionOrderId={onClick && selected && selectionLabel != null ? selectionOrderId : undefined}
         />
-        <MediaCardOverlays item={item} selectionLabel={selectionLabel} selectionOrderId={selectionOrderId} onToggleStar={onToggleStar} starred={starred} rating={rating} hasNote={hasNote} />
+        <MediaCardOverlays item={item} selectionLabel={selectionLabel} selectionOrderId={selectionOrderId} onToggleStar={onToggleStar} starred={starred} rating={rating} hasNote={hasNote} marksHidden={marksHidden} />
       </div>
       <div className="p-2 space-y-1.5">
         <p className="text-[11px] text-gray-300 line-clamp-2" title={prompt}>{prompt}</p>

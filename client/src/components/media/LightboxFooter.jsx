@@ -229,7 +229,7 @@ export default function LightboxFooter({
           {onToggleHidden && hasRecord && (
             <button type="button" onClick={() => onToggleHidden(item)}
               aria-label={item.hidden ? 'Unhide' : 'Hide'}
-              title={item.hidden ? 'Unhide (move out of hidden section)' : 'Hide (move to hidden section)'}
+              title={item.hidden ? 'Unhide (show it in Media History again)' : 'Hide (find it again under Hidden in Media History)'}
               className={`${ICON_BUTTON} bg-port-border hover:bg-port-border/70 text-white`}>
               {item.hidden ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
             </button>
