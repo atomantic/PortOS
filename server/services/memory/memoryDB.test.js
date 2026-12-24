@@ -69,7 +69,7 @@ it('preserves the complete public memoryDB API across its decomposed modules', (
     'approveMemory', 'archiveMemory', 'countMemories', 'createMemory', 'getBrainMemoryLinks',
     'getGraphData', 'getMemories', 'getMemory', 'getMemoryIdsMissingEmbedding',
     'getMemoryVersion', 'getMemoryVersions', 'getStats', 'hybridSearchMemories',
-    'invalidateCaches', 'peekMemories', 'peekMemory', 'purgeMemory', 'recordMemoryAccess',
+    'invalidateCaches', 'listDailyLogDigestMemories', 'peekMemories', 'peekMemory', 'purgeMemory', 'recordMemoryAccess',
     'rejectMemory', 'reviewMindMemory', 'searchMemories', 'selectMindMemoryForReview',
     'updateMemory', 'updateMemoryEmbedding', 'upsertBrainMemory',
   ]);

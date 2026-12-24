@@ -131,6 +131,11 @@ export async function upsertBrainMemory(key, data, embedding, legacyId) {
   return updated;
 }
 
+export async function listDailyLogDigestMemories() {
+  const b = await getBackend();
+  return b.listDailyLogDigestMemories ? b.listDailyLogDigestMemories() : [];
+}
+
 export async function peekMemory(id) {
   const b = await getBackend();
   return b.peekMemory(id);

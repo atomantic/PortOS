@@ -65,6 +65,7 @@ export {
   invalidateCaches,
   selectMindMemoryForReview,
 } from './memoryMaintenanceDB.js';
+export { listDailyLogDigestMemories } from './dailyLogMemoriesDB.js';
 
 // =============================================================================
 // Write & Lifecycle CRUD Operations
@@ -212,7 +213,7 @@ export async function upsertBrainMemory(key, data, embedding = null, legacyId = 
       'SELECT memory_id FROM brain_memory_links WHERE bridge_key = $1 FOR UPDATE', [key]
     );
     const id = link.rows[0].memory_id;
-    let memory = await updateMemoryWithClient(client, id, { ...data, status: 'active' });
+    let memory = await updateMemoryWithClient(client, id, { status: 'active', ...data });
     const created = !memory;
     if (created) {
       memory = await insertMemory(client, data, embedding);
