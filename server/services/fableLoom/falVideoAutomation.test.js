@@ -382,6 +382,15 @@ describe('FableLoom fal.ai browser automation', () => {
     expect(mocks.connectOverCDP).not.toHaveBeenCalled();
   });
 
+  it('refuses a scene locked to canon until its image is approved, as every other provider does', async () => {
+    const loom = loomWithImage();
+    loom.episodes[0].nodes[0].visualCanon = { mode: 'locked', storyboardImageApproved: false };
+    mocks.getLoom.mockResolvedValue(loom);
+    await expect(startFalVideoAutomation('loom-1', 'ep-1', 'node-1', { prompt: 'The example door opens.' }))
+      .rejects.toMatchObject({ status: 409, code: 'FAL_SCENE_IMAGE_UNAPPROVED' });
+    expect(mocks.connectOverCDP).not.toHaveBeenCalled();
+  });
+
   it('keeps a finished clip in Media History instead of attaching it to a newly changed still', async () => {
     makeBrowser();
     mocks.getLoom

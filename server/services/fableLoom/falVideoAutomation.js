@@ -14,6 +14,7 @@ import { emitToOperatorsOn } from '../socketIo.js';
 import { randomUUID } from 'node:crypto';
 import { ServerError } from '../../lib/errorHandler.js';
 import { sleep } from '../../lib/fileUtils.js';
+import { LOCKED_STORYBOARD_APPROVAL_BLOCKER, needsStoryboardApproval } from '../../lib/fableLoom/fableLoomProduction.js';
 import { resolveGalleryImage } from '../../lib/pathSafety.js';
 import { getHealthStatus, launchBrowser } from '../browserService.js';
 import {
@@ -510,6 +511,9 @@ export async function startFalVideoAutomation(loomId, episodeId, nodeId, {
         status: 409,
         code: 'FAL_SCENE_IMAGE_REQUIRED',
       });
+    }
+    if (needsStoryboardApproval(node)) {
+      throw new ServerError(LOCKED_STORYBOARD_APPROVAL_BLOCKER, { status: 409, code: 'FAL_SCENE_IMAGE_UNAPPROVED' });
     }
 
     const job = {
