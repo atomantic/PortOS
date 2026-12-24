@@ -173,6 +173,15 @@ WALL_MARGIN_M = 0.15
 LOWEST_CAMERA_M = 0.2
 # The room left around the things in the open air when the whole scene is framed: this share of the wider way, at most so much.
 AREA_MARGIN, WIDEST_MARGIN_M = 0.15, 1.0
+# The framings of the whole scene that stand back from it: `establishing` holds the whole place, `wide` what stands and happens in it.
+OUTLOOKS = ("establishing", "wide")
+# An establishing shot in the open air: its lens; its height, at this share of what stands tallest there so that this rises
+# above the horizon, and between so much and so much for each meter it stands back; and how far from the middle of the
+# frame toward its edge the horizon may come at the top and the middle of the place at the bottom.
+ESTABLISHING_FOV_DEG, BELOW_THE_TOPS, ESTABLISHING_RISE, HORIZON_SHARE = 70.0, 0.4, (0.1, 0.2), 0.6
+# A shot aimed at a cast member's chest keeps what stands taller than a person would (a fin, ears) this much of their height
+# below its top edge, as long as the face stays above this share of the frame's lower half.
+OVERHEAD, LOWEST_FACE = 0.04, 0.45
 
 
 def _size(data, slug):
@@ -328,13 +337,27 @@ def body_toward(subject, side):
     return max(0.0, (abs(dx) * size["x"] + abs(dy) * size["y"]) / 2.0 - (sx * dx + sy * dy) - 0.2 * size["z"])
 
 
-def _looking_down(subject, distance, place):
+def _looking_down(subject, lies, distance, place):
     """How steeply a camera at this distance looks down (degrees): level at a cast member, and from where someone standing has their eyes at
-    a thing or someone who lies."""
-    share = subject["lies"] if subject["asset"] is not None and subject["asset"]["type"] == "character" else 1.0
+    a thing or someone who `lies`."""
+    share = lies if _in_the_cast(subject) else 1.0
     x, y, z = subject["point"]
     lift = max(-1.0, min(1.0, (STANDING_EYES_M - (z - place.ground(x, y))) / distance))
     return share * max(-STEEPEST_UP, min(STEEPEST_DOWN, math.degrees(math.asin(lift))))
+
+
+def _in_the_cast(subject):
+    return subject["asset"] is not None and subject["asset"]["type"] == "character"
+
+
+def _overhead(subject, kind, place):
+    """How far a shot aimed at the chest has to look higher, so that nothing on top of a cast member who is up is cut off."""
+    if kind not in ("medium", "dolly") or not _in_the_cast(subject):
+        return 0.0
+    asset, half = subject["asset"], held_height(subject["asset"], kind, place) / 2.0
+    chest, face = subject["spot"][2], _spot(asset, "face", place)[2]
+    over = asset["sizeMeters"]["z"] * (1.0 + OVERHEAD) - chest - half
+    return max(0.0, min(over, face - chest + LOWEST_FACE * half)) * (1.0 - subject["lies"])
 
 
 def _front(heading):
@@ -358,8 +381,8 @@ def _directed(data, entry, t, aspect, state, clip_end, place):
 
     `entry["view"]` is how kit/view.py has it stand for this shot: its `side` of the subject (degrees round, 0 toward
     -Y), `lift` (degrees higher), `near` (how much closer, with a lens as much wider unless the shot has its own),
-    `hand` (1 past the right shoulder, -1 past the left) and `aim` (see `subject_of`). Without it the camera keeps the
-    framing's own angle to the way the subject faces at `t`.
+    `hand` (1 past the right shoulder, -1 past the left), `lies` (how far down the subject gets in it) and `aim` (see
+    `subject_of`). Without it the camera keeps the framing's own angle to the way the subject faces at `t`.
     """
     kind, view, subject = entry["kind"], entry.get("view") or {}, subject_of(data, entry, state, place, t)
     if subject is None:
@@ -369,6 +392,7 @@ def _directed(data, entry, t, aspect, state, clip_end, place):
     begin, finish = MOVE_SCALE.get(entry.get("move") or "static", (1.0, 1.0))
     scale = begin + (finish - begin) * _ease(_progress(entry, t))
     tx, ty, tz = subject["point"]
+    tz += _overhead(subject, kind, place)
     # Someone small is filmed from their own height, not from above.
     lowest = max(0.03, min(LOWEST_CAMERA_M, tz - place.ground(tx, ty)))
     if kind == "over_shoulder":
@@ -393,17 +417,18 @@ def _directed(data, entry, t, aspect, state, clip_end, place):
         half = held_height(subject["asset"], kind, place) / 2.0 * scale
         distance = half / _tan_half_height(lens, aspect)
         side = view.get("side", subject["front"] + FRAMINGS[kind][2])
-        down = _looking_down(subject, distance, place)
-        up = math.radians(down + lift)
         away = distance + view.get("body", body_toward(subject, side))
         back = away * near if chosen else away
+        down = _looking_down(subject, view.get("lies", subject["lies"]), back, place)
+        up = math.radians(down + lift)
         fx, fy = _front(side)
         location = _inside(data["room"], (tx + fx * back * math.cos(up), ty + fy * back * math.cos(up), tz + back * math.sin(up)), place, lowest)
         dx, dy, dz = location[0] - tx, location[1] - ty, location[2] - tz
         stands = max(1e-3, math.hypot(dx, dy, dz))
-        misses = {"turn": abs(apart(math.degrees(math.atan2(dx, -dy)), subject["front"]) - FRAMINGS[kind][2]),
-                  "tilt": abs(math.degrees(math.asin(dz / stands)) - down), "larger": max(0.0, away / stands - 1.0)}
-        if subject["asset"] is not None and subject["asset"]["type"] == "character":
+        off = apart(math.degrees(math.atan2(dx, -dy)), subject["front"])
+        misses = {"turn": abs(off - FRAMINGS[kind][2]), "tilt": abs(math.degrees(math.asin(dz / stands)) - down),
+                  "larger": max(0.0, away / stands - 1.0), "behind": max(0.0, off - 90.0) if _in_the_cast(subject) else 0.0}
+        if _in_the_cast(subject):
             # Up against a wall the frame is smaller: it loses the feet, not the head.
             rise = half * (1.0 - 1.0 / (1.0 + misses["larger"]))
             tz += rise
@@ -423,8 +448,9 @@ def _tan_half_height(lens, aspect):
 
 def camera(data, entry, t, aspect, state=None, place=None):
     """`{location, target, lens, clipStart, clipEnd}` for the shot `entry` at time `t`; for a shot of one subject also by
-    how much it `misses` what the framing asks: degrees round the subject (`turn`) and up or down (`tilt`), and how much
-    `larger` the subject is where a wall holds the camera close (1 = twice as large).
+    how much it `misses` what the framing asks: degrees round the subject (`turn`), up or down (`tilt`) and past the side
+    of a cast member toward their back (`behind`), and how much `larger` the subject is where a wall holds the camera
+    close (1 = twice as large).
 
     `state` (portos_film/actions.state_at at `t`) is where the beats have the cast and props, so a directed
     shot follows its subject; without it each asset stands where it was placed. `place` is the `setting`.
@@ -451,9 +477,13 @@ def camera(data, entry, t, aspect, state=None, place=None):
     begin, finish = MOVE_SCALE.get(move or "static", (1.0, 1.0))
     scale = begin + (finish - begin) * p
     clip_start = CLIP_START_M
-    if kind == "wide":
+    afar = kind == "establishing" and outdoors
+    if afar:
+        (cx, cy), width, depth = (0.0, 0.0), room["widthM"], room["depthM"]
+        base = ground(cx, cy)
+    if kind in OUTLOOKS:
         eye = room["cameraHeightM"]
-        lens = chosen or lens_for_fov(room["fovDeg"], aspect)
+        lens = chosen or lens_for_fov(ESTABLISHING_FOV_DEG if afar else room["fovDeg"], aspect)
         # In the open air the camera may stand further round and higher (`view`, from kit/view.py).
         view = entry.get("view") or {}
         turn, lift = math.radians(view.get("turn", 0.0)), math.radians(view.get("lift", 0.0))
@@ -462,11 +492,17 @@ def camera(data, entry, t, aspect, state=None, place=None):
         # Stand back from the open front until the room's width fits the field of view.
         half_fov = math.atan((SENSOR_MM / 2.0) / lens)
         back = (across / 2.0) / math.tan(half_fov) if half_fov > 0 else along
-        if outdoors:
+        if outdoors and not afar:
             # Nothing cuts the top off there, so what stands tall has to fit too.
             back = max(back, height / 2.0 / _tan_half_height(lens, aspect))
-        away = along / 2.0 + back * ((1.0 - 0.08 * p) if move is None else scale)
-        location = (cx + math.sin(turn) * away, cy - math.cos(turn) * away, base + eye + math.tan(lift) * away)
+        drift = (1.0 - 0.08 * p) if move is None else scale
+        # From afar the middle of the place fits the frame, not its near edge.
+        away = back * drift if afar else along / 2.0 + back * drift
+        if afar:
+            lowest, highest = (rise * away for rise in ESTABLISHING_RISE)
+            eye = max(eye, min(highest, max(lowest, BELOW_THE_TOPS * room["heightM"])))
+        # From so far a third of the way up is as high.
+        location = (cx + math.sin(turn) * away, cy - math.cos(turn) * away, base + eye + math.tan(lift / 3.0 if afar else lift) * away)
         target = (cx, cy, base + (height / 2.0 if outdoors else eye))
     elif kind == "plan":
         lens = chosen or 35.0
@@ -492,7 +528,12 @@ def camera(data, entry, t, aspect, state=None, place=None):
     if outdoors and kind != "plan":
         # On a slope the camera keeps its height over the ground it stands on.
         x, y, z = location
-        location = (x, y, max(z, ground(x, y) + (room["cameraHeightM"] if kind == "wide" else LOWEST_CAMERA_M)))
+        location = (x, y, max(z, ground(x, y) + (room["cameraHeightM"] if kind in OUTLOOKS else LOWEST_CAMERA_M)))
+    if afar:
+        # It looks as far down at the middle of the place as keeps the horizon in the frame, and no less than keeps the middle in it.
+        distance, share = math.hypot(location[0] - cx, location[1] - cy), math.atan(HORIZON_SHARE * _tan_half_height(lens, aspect))
+        middle = math.atan2(location[2] - base, distance)
+        target = (cx, cy, location[2] - math.tan(max(min(middle, share), middle - share)) * distance)
     return {"location": location, "target": target, "lens": lens, "clipStart": clip_start, "clipEnd": clip_end}
 
 
