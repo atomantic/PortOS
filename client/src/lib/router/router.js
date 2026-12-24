@@ -49,6 +49,9 @@ export function createRouter({ history, routes = null, scrollRestoration = false
   let pendingPopRevert;
   // The blockers already answered for the Back/Forward that `proceed()` is replaying.
   let pendingRedo;
+  // Navigations asked for while a `stepBack` is under way: the browser goes back asynchronously, and an entry pushed
+  // before it has landed would be the one it leaves.
+  let afterStepBack = null;
   // Identifies the parked navigation, so a repeated or superseded `proceed()` does nothing.
   let parked;
 
@@ -100,6 +103,10 @@ export function createRouter({ history, routes = null, scrollRestoration = false
 
   // `passed` is set only when `proceed()` re-runs a parked navigation.
   function navigate(to, opts = {}, passed = new Set()) {
+    if (afterStepBack) {
+      afterStepBack.push(() => navigate(to, opts, passed));
+      return Promise.resolve();
+    }
     if (typeof to === 'number') {
       history.go(to);
       return Promise.resolve();
@@ -112,6 +119,7 @@ export function createRouter({ history, routes = null, scrollRestoration = false
     rejectExternalNavigation(to, nextLocation, history);
     const previous = visited[history.index - 1];
     if (opts.stepBack && previous && createPath(previous) === createPath(nextLocation)) {
+      afterStepBack = [];
       history.go(-1);
       return Promise.resolve();
     }
@@ -128,7 +136,14 @@ export function createRouter({ history, routes = null, scrollRestoration = false
     return Promise.resolve();
   }
 
-  const handlePop = ({ action, location, delta }) => {
+  const handlePop = (pop) => {
+    const waiting = afterStepBack ?? [];
+    afterStepBack = null;
+    applyPop(pop);
+    for (const run of waiting) run();
+  };
+
+  const applyPop = ({ action, location, delta }) => {
     if (pendingPopRevert) {
       if (location.key === pendingPopRevert.key) {
         const { finish } = pendingPopRevert;

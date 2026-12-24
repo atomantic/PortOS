@@ -108,4 +108,18 @@ describe('usePreviewRoute', () => {
     act(() => { router.navigate(-1); });
     expect(router.state.location.search).toBe('');
   });
+
+  it('closing leaves no entry behind: the next Back leaves the page', () => {
+    let setPreview;
+    const Page = () => { [, setPreview] = usePreviewRoute([FOO, BAR]); return null; };
+    const router = createMemoryRouter([{ path: '/before', element: null }, { path: '/x', element: <Page /> }], { initialEntries: ['/before', '/x?tab=cast'] });
+    render(<RouterProvider router={router} />);
+    for (const item of [FOO, BAR]) {
+      act(() => setPreview(item));
+      act(() => setPreview(null));
+      expect(router.state.location).toMatchObject({ pathname: '/x', search: '?tab=cast' });
+    }
+    act(() => { router.navigate(-1); });
+    expect(router.state.location.pathname).toBe('/before');
+  });
 });
