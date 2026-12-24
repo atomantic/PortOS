@@ -739,18 +739,18 @@ export function inspectNodeProductionReadiness(node, { universe = null, loom = n
   };
 }
 
-/**
- * Inspect all scenes in an episode for production readiness.
- */
+/** Inspect all scenes in an episode for production readiness. `findings` lists every scene's findings in scene order. */
 export function inspectEpisodeProductionReadiness(episode, { universe = null, loom = null } = {}) {
   const nodes = Array.isArray(episode?.nodes) ? episode.nodes : [];
   const nodeResults = {};
+  const findings = [];
   let totalErrors = 0;
   let totalWarnings = 0;
 
   for (const node of nodes) {
     const res = inspectNodeProductionReadiness(node, { universe, loom });
     nodeResults[node.id] = res;
+    findings.push(...res.findings.map((finding) => ({ ...finding, nodeId: node.id })));
     totalErrors += res.errorCount;
     totalWarnings += res.warningCount;
   }
@@ -759,6 +759,7 @@ export function inspectEpisodeProductionReadiness(episode, { universe = null, lo
     ready: totalErrors === 0,
     totalErrors,
     totalWarnings,
+    findings,
     nodeResults,
   };
 }
