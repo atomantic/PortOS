@@ -7,6 +7,7 @@ import toast from '../ui/Toast';
 import { abortHostedSpeech, playHostedSpeech, releaseDroppedHostedSpeech } from './hostedSpeechPlayback';
 import { audienceCanParticipate } from '../../../../server/lib/fableLoom/fableLoomParticipation.js';
 import {
+  answersRefusedBecause,
   publicNode,
   resolvePlaybackPhaseAsset,
 } from '../../../../server/lib/fableLoom/fableLoomPlayback.js';
@@ -236,6 +237,7 @@ export default function useLoomPlaybackState(loom, initialEpisode) {
   const ended = !!scene && (scene.isEnding || !scene.choices?.length);
   const audienceConnected = audienceCanParticipate(loom, scene);
   const automaticCut = movesOnByItself(loom, scene);
+  const answersRefused = ended ? null : answersRefusedBecause(loom, scene);
 
   // Resolve current active video asset and occupancy
   const currentAsset = useMemo(() => resolvePlaybackPhaseAsset({
@@ -404,7 +406,7 @@ export default function useLoomPlaybackState(loom, initialEpisode) {
       setPlayEpisodeId,
     },
     playback: {
-      start, scene, playbackPhase, ended, audienceConnected, automaticCut, currentAsset,
+      start, scene, playbackPhase, ended, audienceConnected, automaticCut, answersRefused, currentAsset,
       currentVideoId, currentVideoFailed, activePreviewMode, handleVideoEnded, handleVideoError,
     },
     turn: { transcript, scrollRef, message, setMessage, restart, sending, takePath, advanceCut, send },

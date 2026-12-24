@@ -148,6 +148,19 @@ describe('FableLoom story-first readiness', () => {
     expect(workflow.stages[11]).toMatchObject({ id: 'delivery', status: 'current' });
   });
 
+  it('needs only the main clip of a scene for the motion stage, because play and export need no other', () => {
+    const motionDone = (clips) => {
+      const nodes = [
+        { id: 'scene-1', playbackMode: 'decision', transitions: [{ id: 'path-1', targetNodeId: 'end' }], ...clips },
+        { id: 'end', isEnding: true, videoHistoryId: 'clip-end', transitions: [] },
+      ];
+      return fableLoomProductionWorkflow({ episodes: [{ id: 'ep-1', startNodeId: 'scene-1', nodes }] }, null)
+        .stages.find(({ id }) => id === 'motion').complete;
+    };
+    expect(motionDone({ videoHistoryId: 'clip-main' })).toBe(true);
+    expect(motionDone({ playbackAssets: { holdLoopVideoHistoryIds: ['clip-hold'], exitByTransition: { 'path-1': 'clip-exit' } } })).toBe(false);
+  });
+
   // Catches a run that reviewed only the plan, or a text that changed since, ticking off the review.
   it('takes the editorial review as done from its saved approval only', () => {
     const editorialDone = (nodes, editorialApprovedAt) => fableLoomProductionWorkflow(

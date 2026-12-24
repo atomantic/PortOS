@@ -3,7 +3,7 @@
 import { ServerError } from '../../lib/errorHandler.js';
 import { resolveStageRoute, runStagedLLM } from '../stageRunner.js';
 import { resolveLlmRoutePin } from '../../lib/llmRoutePin.js';
-import { publicNode } from '../../lib/fableLoom/fableLoomPlayback.js';
+import { answersRefusedBecause, publicNode } from '../../lib/fableLoom/fableLoomPlayback.js';
 import { audienceCanParticipate } from '../../lib/fableLoom/fableLoomParticipation.js';
 import { findEpisode, findNode, getLoom, mutateLoom } from './records.js';
 import {
@@ -82,11 +82,9 @@ export async function playTurn(loomId, episodeId, {
     });
   }
 
-  if (!audienceCanParticipate(loom, node)) {
-    throw new ServerError('The audience communication channel is not connected in this scene', {
-      status: 409,
-      code: 'AUDIENCE_DISCONNECTED',
-    });
+  const refusal = answersRefusedBecause(loom, node);
+  if (refusal) {
+    throw new ServerError("This scene takes no answers in the viewer's own words", { status: 409, code: refusal });
   }
 
   const choicesDigest = node.transitions.map((t) => [

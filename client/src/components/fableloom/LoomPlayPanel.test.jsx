@@ -37,9 +37,10 @@ const episode = {
       id: 'n1',
       title: 'The Gate',
       prose: 'You stand before it.',
+      audienceConnection: 'connected',
       transitions: [{ id: 't1', targetNodeId: 'n2', intent: 'enter the gate', triggers: [], description: '' }],
     },
-    { id: 'n2', title: 'Inside', prose: 'Torchlight.', isEnding: false, transitions: [{ id: 't2', targetNodeId: 'n1', intent: 'retreat', triggers: [], description: '' }] },
+    { id: 'n2', title: 'Inside', prose: 'Torchlight.', isEnding: false, audienceConnection: 'connected', transitions: [{ id: 't2', targetNodeId: 'n1', intent: 'retreat', triggers: [], description: '' }] },
   ],
 };
 
@@ -235,7 +236,7 @@ describe('LoomPlayPanel', () => {
       resolvedBy: 'choice',
       narration: '',
       ended: false,
-      node: { id: 'n2', title: 'Inside', prose: 'Torchlight.', isEnding: false, choices: [{ id: 't2', intent: 'retreat' }] },
+      node: { id: 'n2', title: 'Inside', prose: 'Torchlight.', isEnding: false, audienceConnection: 'connected', choices: [{ id: 't2', intent: 'retreat' }] },
     });
     render(<LoomPlayPanel loom={loom} episode={episode} />);
     await user.click(screen.getByRole('button', { name: 'Take path: enter the gate' }));
@@ -264,6 +265,23 @@ describe('LoomPlayPanel', () => {
     expect(payload.transitionId).toBeUndefined();
   });
 
+  it('offers every path but no text field in a scene whose typed answers are off', () => {
+    const [gate, inside] = episode.nodes;
+    const off = {
+      ...episode,
+      nodes: [{
+        ...gate,
+        audienceConnection: 'disconnected',
+        transitions: [...gate.transitions, { id: 't3', targetNodeId: 'n2', intent: '', triggers: [], description: '' }],
+      }, inside],
+    };
+    render(<LoomPlayPanel loom={loom} episode={off} />);
+    expect(screen.queryByLabelText('Your action')).not.toBeInTheDocument();
+    expect(screen.getByText(/Typed answers are off in this scene/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Take path: enter the gate' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Take path: Path 2' })).toBeInTheDocument();
+  });
+
   it('renders teleplay scenes monospaced', () => {
     render(<LoomPlayPanel loom={{ ...loom, format: 'teleplay' }} episode={episode} />);
     expect(screen.getByText('You stand before it.').className).toContain('font-mono');
@@ -276,7 +294,7 @@ describe('LoomPlayPanel', () => {
         action: 'move',
         narration: 'You step through.',
         ended: false,
-        node: { id: 'n2', title: 'Inside', prose: 'Torchlight.', isEnding: false, choices: [{ id: 't2', intent: 'retreat' }] },
+        node: { id: 'n2', title: 'Inside', prose: 'Torchlight.', isEnding: false, audienceConnection: 'connected', choices: [{ id: 't2', intent: 'retreat' }] },
       })
       .mockResolvedValueOnce({ action: 'stay', narration: 'You hesitate.', ended: false });
 
@@ -807,7 +825,7 @@ describe('LoomPlayPanel', () => {
         playbackAssets: { holdLoopVideoHistoryIds: ['hold-video'], exitByTransition: { t1: 'exit-video' } },
       }, episode.nodes[1]],
     };
-    const inside = { id: 'n2', title: 'Inside', prose: 'Torchlight.', choices: [{ id: 't2', intent: 'retreat' }] };
+    const inside = { id: 'n2', title: 'Inside', prose: 'Torchlight.', audienceConnection: 'connected', choices: [{ id: 't2', intent: 'retreat' }] };
     const move = { action: 'move', transitionId: 't1', narration: 'The hinges groan.', ended: false, node: inside };
     const gateVideo = () => screen.getByLabelText('The Gate');
     const playing = (id) => expect(gateVideo()).toHaveAttribute('src', expect.stringContaining(id));

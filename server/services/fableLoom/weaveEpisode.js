@@ -296,7 +296,7 @@ export async function weaveEpisode(loomId, episodeId, {
         const planned = paths.find((path) => path.intent === transition.intent) || (paths.length === 1 ? paths[0] : null);
         return { ...transition, intent: planned?.intent || transition.intent };
       }),
-    } : node;
+    } : { ...node, ...(opensLiveAnswers(loom, node) ? { audienceConnection: 'connected' } : {}) };
   });
   const remappedOutlineValidation = remappedOutline
     ? analyzeEpisodeOutline(loom, { ...episode, nodes }, remappedOutline)
