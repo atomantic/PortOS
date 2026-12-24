@@ -245,15 +245,19 @@ it('publishes a source sidecar with exact prompt and profile facts for optional 
   const result = await generateImage({ sdapiUrl: 'http://example.test', prompt: 'Exact source prompt', visualProfile: profile, visualProfileRevision: 'example-revision' });
   const write = atomicWrite.mock.calls.find(([path]) => path.endsWith(result.filename.replace('.png', '.metadata.json')));
   expect(write).toBeDefined();
-  expect(JSON.parse(write[1])).toMatchObject({ prompt: 'Exact source prompt', visualProfile: profile, visualProfileRevision: 'example-revision', mode: 'external' });
+  expect(write[1]).toMatchObject({ prompt: 'Exact source prompt', visualProfile: profile, visualProfileRevision: 'example-revision', mode: 'external' });
 });
 
-it('records this machine as origin, with a creation time, for a plain render with no profile sidecar', async () => {
+it('records what a plain render was made with, so the gallery can show and remix it', async () => {
   atomicWrite.mockClear();
-  fetchWithTimeout.mockImplementation(async url => response(url.endsWith('/txt2img') ? { images: ['aGVsbG8='] } : { sd_model_checkpoint: 'example-model' }));
-  const result = await generateImage({ sdapiUrl: 'http://example.test', prompt: 'Plain prompt' });
+  fetchWithTimeout.mockImplementation(async url => response(url.endsWith('/txt2img')
+    ? { images: ['aGVsbG8='], info: JSON.stringify({ seed: 987654 }) } : { sd_model_checkpoint: 'example-model' }));
+  const result = await generateImage({ sdapiUrl: 'http://example.test', prompt: 'Plain prompt', negativePrompt: 'fog', width: 640, height: 512, cfgScale: 5 });
   const write = atomicWrite.mock.calls.find(([path]) => path.endsWith(result.filename.replace('.png', '.metadata.json')));
-  expect(write?.[1]).toEqual({ originInstanceId: 'local-inst', createdAt: expect.any(String) });
+  expect(write?.[1]).toMatchObject({
+    originInstanceId: 'local-inst', createdAt: expect.any(String), mode: 'external', model: 'example-model',
+    prompt: 'Plain prompt', negativePrompt: 'fog', width: 640, height: 512, steps: 25, cfgScale: 5, seed: 987654,
+  });
 });
 
 it('fails a solid-fill render with DEGENERATE_FRAME and leaves no PNG behind', async () => {
