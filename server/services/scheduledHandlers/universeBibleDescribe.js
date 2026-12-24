@@ -94,11 +94,11 @@ export async function run({ params, job } = {}) {
   const providerId = job?.providerId || null;
   // Every attempted entry stays claimed, including ones the model declines to fill: at `full`
   // depth some fields legitimately stay blank, and the next run would re-pick the same handful.
-  const { picked, keys, total, recent, max, depth } = await claimBatch(params);
+  const { picked, keys, total, recent, max, depth, declined } = await claimBatch(params);
   if (!picked) {
     return {
       dispatched: false,
-      reason: recent ? recentlyStartedReason(recent, 'fill one in on its universe page') : 'every bible entry is already described',
+      reason: declined ?? (recent ? recentlyStartedReason(recent, 'fill one in on its universe page') : 'every bible entry is already described'),
     };
   }
 

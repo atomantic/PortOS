@@ -139,11 +139,11 @@ function dedupeByLabel(rows) {
 export async function run({ params } = {}) {
   const mode = typeof params?.mode === 'string' && params.mode ? params.mode : undefined;
 
-  const { picked, keys, total, recent, max } = await claimBatch(params);
+  const { picked, keys, total, recent, max, declined } = await claimBatch(params);
   if (!picked) {
     return {
       dispatched: false,
-      reason: recent ? recentlyStartedReason(recent, 'render one from its universe page') : 'no bible entries are missing images',
+      reason: declined ?? (recent ? recentlyStartedReason(recent, 'render one from its universe page') : 'no bible entries are missing images'),
     };
   }
 
