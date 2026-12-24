@@ -43,6 +43,7 @@ const { getCosTasks } = await import('./cosTaskStore.js');
 const { queueDependentsOfFinishedTask } = await import('./cosJobScheduler.js');
 const taskSchedule = await import('../taskSchedule.js');
 const { runScheduledHandler } = await import('../scheduledHandlers/index.js');
+const { emitLog } = await import('./cosEvents.js');
 const { invalidateCache, updateAppTaskTypeOverride } = await import('../apps.js');
 
 const APP = 'example-app';
@@ -443,6 +444,17 @@ describe('"Run after" outside the queue pass', () => {
     expect(runScheduledHandler.mock.calls.map(([run]) => run.taskType).sort())
       .toEqual(['music-video-autopilot', 'quality-audit-batch']);
     expect(active()).toEqual(['feature-ideas']);
+  });
+
+  it('logs why a due quality batch did not start where the Chief of Staff log shows it', async () => {
+    install({ 'quality-audit-batch': daily(8) });
+    runScheduledHandler.mockResolvedValueOnce({ dispatched: false, reason: 'Choose a provider and model' });
+    emitLog.mockClear();
+
+    await tick('01T08:00');
+
+    expect(emitLog.mock.calls.filter(([, message]) => message.startsWith('quality-audit-batch:')))
+      .toEqual([['info', 'quality-audit-batch: Choose a provider and model']]);
   });
 
   it('claims a claim-issue batch slot only once the dependency has finished', async () => {

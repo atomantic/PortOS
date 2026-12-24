@@ -3,13 +3,14 @@
  * cascading clears when the provider or model changes.
  *
  * Provider/model/effort pins for one CoS scheduled task: optimistic write per change (`'' → null` clears; a provider pick clears model, effort and speed, a model pick clears the effort only when the model has no tiers at all), rollback when
- * `onUpdate` resolves falsy, a `saving` flag to gate "Run Now", plus the derived `availableModels`, `effectiveProviderId` and `defaultProviderLabel` a `ProviderModelSelector` needs. Use for any surface that retargets a scheduled task's model.
+ * `onUpdate` resolves falsy, a `saving` flag to gate "Run Now", plus the derived `availableModels`, `effectiveProviderId`, `defaultProviderLabel`, `defaultModelLabel` and `choiceMissing` a `ProviderModelSelector` needs. Use for any surface that retargets a scheduled task's model.
  */
 
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { isCompositeProviderId } from '../lib/providers/providerRef.js';
 import { effortAwareModelOptions, effortSurvivingModel, mergeModelLists } from '../lib/providers/providerModels';
 import { resolveEffectiveProvider } from '../lib/providers/providerAssignments';
+import { requiresModelChoice } from '../../../server/lib/taskTargetScope.js';
 
 /**
  * Provider / model / effort pins for one CoS scheduled task, shared by the
@@ -35,7 +36,8 @@ import { resolveEffectiveProvider } from '../lib/providers/providerAssignments';
  * @param {function} params.onUpdate - `(taskType, settings) => Promise<boolean>`;
  *   resolving falsy (or rejecting) rolls the local selection back.
  * @returns {{providerId: string, model: string, effort: string, provider: object|undefined,
- *   effectiveProviderId: string, defaultProviderLabel: string, availableModels: string[],
+ *   effectiveProviderId: string, defaultProviderLabel: string, defaultModelLabel: string,
+ *   choiceMissing: boolean, availableModels: string[],
  *   saving: boolean, changeProvider: function, changeModel: function, changeEffort: function}}
  */
 export function useTaskModelPins({ taskType, config, providers, activeProviderId, onUpdate }) {
@@ -105,9 +107,12 @@ export function useTaskModelPins({ taskType, config, providers, activeProviderId
     return write.done;
   }, [onUpdate, taskType, persisted, task]);
 
+  // A task that requires a choice never falls back to the active provider.
+  const choiceRequired = requiresModelChoice(taskType);
+  const choiceMissing = choiceRequired && (!pins.providerId || !pins.model);
   const { provider, usingActive } = useMemo(
-    () => resolveEffectiveProvider(providers, pins.providerId, activeProviderId),
-    [providers, pins.providerId, activeProviderId]
+    () => resolveEffectiveProvider(providers, pins.providerId, choiceRequired ? '' : activeProviderId),
+    [providers, pins.providerId, activeProviderId, choiceRequired]
   );
 
   // Provider is the only one that clears its siblings outright: a model (and the
@@ -145,7 +150,10 @@ export function useTaskModelPins({ taskType, config, providers, activeProviderId
     ...pins,
     provider,
     effectiveProviderId: provider?.id || pins.providerId,
-    defaultProviderLabel: usingActive ? `Default (active: ${provider.name})` : 'Default (active provider)',
+    defaultProviderLabel: choiceRequired ? 'Choose a provider'
+      : usingActive ? `Default (active: ${provider.name})` : 'Default (active provider)',
+    defaultModelLabel: choiceRequired ? 'Choose a model' : 'Default model',
+    choiceMissing,
     availableModels,
     saving,
     changeProvider,

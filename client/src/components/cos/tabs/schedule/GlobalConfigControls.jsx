@@ -24,7 +24,7 @@ import IssueFilterSection from './IssueFilterSection';
 import ReviewerPolicySection from './ReviewerPolicySection';
 import SwarmAndAgentOptionsSection from './SwarmAndAgentOptionsSection';
 import TaskOverrides from './TaskOverrides';
-import { pipelineStages, IMPROVEMENT_DISABLED_TITLE, SAVING_TITLE, managedAgentOptionsFor } from './scheduleConstants';
+import { pipelineStages, IMPROVEMENT_DISABLED_TITLE, SAVING_TITLE, MODEL_CHOICE_TITLE, MODEL_CHOICE_SCHEDULE_HINT, managedAgentOptionsFor } from './scheduleConstants';
 
 export default function GlobalConfigControls({ taskType, config: savedConfig, onUpdate, onTrigger, category: _category, providers, providersLoaded = true, activeProviderId, apps, appsStatus, setUpdating, allTaskTypes, improvementDisabled, dataInputCatalog, onDirtyChange }) {
   // One queue for the whole form: the tap that leaves a text field also reaches the next control, and
@@ -96,7 +96,7 @@ export default function GlobalConfigControls({ taskType, config: savedConfig, on
   const runDisabledReason = improvementDisabled ? IMPROVEMENT_DISABLED_TITLE
     : busy ? SAVING_TITLE
     : edit.hasUnsavedSchedule || hasUnsavedPrompt ? 'Save or discard task changes before running.'
-    : qualityBatch && (!config.providerId || !config.model) ? 'Choose a provider and model first.' : '';
+    : pins.choiceMissing ? MODEL_CHOICE_TITLE : '';
 
   const activeFields = new Set(config.globalOverrideFields || []);
   const countOverrides = (...fields) => fields.filter((field) => activeFields.has(field)).length;
@@ -117,6 +117,9 @@ export default function GlobalConfigControls({ taskType, config: savedConfig, on
       {edit.rechecksOnDemand && <PerpetualStatusSummary config={config} status={status} />}
 
       <TaskCadenceFields config={scheduleConfig} edit={edit} />
+      {pins.choiceMissing && savedConfig.type === 'cron' && (
+        <p className="text-xs text-port-warning">{MODEL_CHOICE_SCHEDULE_HINT}</p>
+      )}
 
       {pipelineStages(config).length === 0 && (
         <>
