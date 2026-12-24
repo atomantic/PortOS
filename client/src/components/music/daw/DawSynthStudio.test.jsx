@@ -153,4 +153,46 @@ describe('<DawSynthStudio> MIDI import and export', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Export .mid' }));
     expect(downloadBlob).toHaveBeenCalledWith(expect.any(Uint8Array), 'Warm-Pad.mid', 'audio/midi');
   });
+
+  it('disables export when the compiled score is stale or compilation failed, while keeping import enabled', () => {
+    const editedSource = 'export default song({ title: "Edited", bpm: 120, bars: 1 }, { lead: note("d4") });';
+    openStudio({
+      lane: { id: 'lane-1', name: 'Synth Lead', synthSource: editedSource },
+      live: { ...compileLive(SAMPLE_SOURCE), status: 'error', error: 'SyntaxError' },
+    });
+
+    expect(screen.getByRole('button', { name: 'Export .mid' })).toBeDisabled();
+    expect(screen.getByLabelText('Import .mid')).toBeEnabled();
+  });
+
+  it('does not claim Undo restores the previous source when re-importing identical MIDI', async () => {
+    const bytes = midiBytes();
+    const { onChange: firstChange } = openStudio({ live: null });
+    const firstFile = new File([bytes], 'Same.mid', { type: 'audio/midi' });
+    fireEvent.change(screen.getByLabelText('Import .mid'), { target: { files: [firstFile] } });
+    await waitFor(() => expect(firstChange).toHaveBeenCalledTimes(1));
+    const generated = firstChange.mock.calls[0][0];
+
+    vi.clearAllMocks();
+    const secondChange = vi.fn();
+    render(
+      <DawSynthStudio
+        lane={{ id: 'lane-2', name: 'Synth Lead', synthSource: generated }}
+        live={compileLive(generated)}
+        engine={null}
+        playing={false}
+        maxLength={65536}
+        onSeek={vi.fn()}
+        onChange={secondChange}
+      />,
+    );
+    const toggles = screen.getAllByRole('button', { name: /Synth studio/ });
+    fireEvent.click(toggles.at(-1));
+    const inputs = screen.getAllByLabelText('Import .mid');
+    fireEvent.change(inputs.at(-1), { target: { files: [new File([bytes], 'Same.mid', { type: 'audio/midi' })] } });
+
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith(expect.stringContaining('already up to date')));
+    expect(toast.success).not.toHaveBeenCalledWith(expect.stringContaining('Undo restores'));
+    expect(secondChange).not.toHaveBeenCalled();
+  });
 });
