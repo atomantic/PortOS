@@ -270,7 +270,8 @@ export default function MediaAnnotate() {
   }, [savedStrokes, routeGuard]);
 
   const noun = isBlank ? 'Sketch' : 'Annotation';
-  const backPath = returnTo || '/media/history';
+  // Media History does not list sketches; the Annotate page does.
+  const backPath = returnTo || (isBlank ? '/media/annotate' : '/media/history');
   const backLabel = /^\/media\/history(\?|$)/.test(backPath) ? 'Media History' : 'Back';
 
   const handleSave = useCallback(async () => {
@@ -538,7 +539,7 @@ export default function MediaAnnotate() {
             <ImageOff className="w-8 h-8 mx-auto mb-2 text-gray-600" />
             Couldn't load this image. It may have been deleted or not yet synced from a peer.
             <div className="mt-3">
-              <Link to="/media/history" className="text-port-accent hover:underline">← Back to Media History</Link>
+              <BackLink to={backPath} className="inline-flex items-center text-port-accent hover:underline pointer-coarse:min-h-11">← {backLabel === 'Back' ? 'Back' : `Back to ${backLabel}`}</BackLink>
             </div>
           </div>
         ) : (
