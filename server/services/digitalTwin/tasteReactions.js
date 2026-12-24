@@ -283,7 +283,8 @@ export async function readTasteReactions({ since = null, limit = 60 } = {}) {
       const date = row.at || assets?.get(row.datedBy || row.mediaKey)?.createdAt || row.madeAt;
       return { ...row, at: isoTime(date), subject: text(row.subject) || text(asset?.prompt), note: text(row.note) };
     }).filter(inWindow);
-    sources.push({ source, state: 'ready', count: dated.length });
+    // A row whose own store failed is shown as far as it goes, but the source is not whole.
+    sources.push({ source, state: 'ready', count: dated.length, ...(rows.some((row) => row.unread) && { incomplete: true }) });
     // Without the text of the thing, only the user's own words still say something.
     found.push(...dated.filter((row) => row.subject || (row.strength === 3 && row.note)));
   }

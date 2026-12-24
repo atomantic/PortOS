@@ -130,8 +130,10 @@ export async function describeCreativeKeys(keys) {
   }
   const out = new Map();
   await Promise.all([...byKind].map(async ([kind, refs]) => {
+    let unread = false;
     const found = await READERS[kind](refs).catch((err) => {
       console.log(`🎨 Taste evidence: ${kind} items could not be read: ${err.message}`);
+      unread = true;
       return [];
     });
     const described = new Map(found);
@@ -141,6 +143,8 @@ export async function describeCreativeKeys(keys) {
         domain: CREATIVE_KIND_DOMAIN[kind],
         subject: trimTo(item?.subject || '', SUBJECT_MAX),
         link: item?.link ?? null,
+        // The store failed, not the record: the item may still say what it is later.
+        ...(unread && { unread: true }),
       });
     }
   }));

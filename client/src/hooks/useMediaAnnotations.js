@@ -220,7 +220,7 @@ export function useAnnotationMap({ kinds = null } = {}) {
     };
   }, [setAnnotations]);
 
-  return { annotations, annotationsRef, updateAnnotation, updateAnnotationsBulk };
+  return { annotations, loaded: data !== null, annotationsRef, updateAnnotation, updateAnnotationsBulk };
 }
 
 export function useMediaAnnotations() {

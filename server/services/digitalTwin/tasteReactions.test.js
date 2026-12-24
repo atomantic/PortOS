@@ -106,7 +106,15 @@ describe('readTasteReactions', () => {
     creative.getTrack.mockRejectedValue(new Error('db down'));
     const { reactions, sources } = await readTasteReactions();
     expect(reactions).toEqual([expect.objectContaining({ key: 'track:t-1', verdict: 'dislike', note: 'Flat mix', subject: '', link: null })]);
-    expect(stateOf(sources, 'annotation').state).toBe('ready');
+    expect(stateOf(sources, 'annotation')).toMatchObject({ state: 'ready', incomplete: true });
+  });
+
+  it('keeps a deleted creative item out of the way without marking its source incomplete', async () => {
+    stores.listAnnotations.mockResolvedValue({ 'track:gone': { own: { starred: false, rating: 'bad', note: '', updatedAt: day(6) }, others: [] } });
+    creative.getTrack.mockResolvedValue(null);
+    const { reactions, sources } = await readTasteReactions();
+    expect(reactions).toEqual([]);
+    expect(stateOf(sources, 'annotation')).toEqual({ source: 'annotation', state: 'ready', count: 1 });
   });
 
   it('reads a board as its composed look, its reference kit and its pins', async () => {

@@ -21,10 +21,12 @@ import BenchmarkFilmGallery from './BenchmarkFilmGallery';
 import toast from '../ui/Toast';
 import { jobStatusTone } from '../../lib/jobStatusTone.js';
 import { useAnnotationMap } from '../../hooks/useMediaAnnotations';
+import useRatedViewReconcile from '../../hooks/useRatedViewReconcile';
 import { CREATIVE_ANNOTATION_KINDS, codeAnimationAnnotationKey } from '../../lib/creativeAnnotationKeys.js';
 import CreativeRating from '../media/CreativeRating';
 import RatingFilterChips from '../media/RatingFilterChips';
 
+const animationKeyOf = (item) => codeAnimationAnnotationKey(item.id);
 const ANIMATION_RATING_KINDS = [CREATIVE_ANNOTATION_KINDS.codeAnimation];
 
 const STATUS = {
@@ -134,7 +136,7 @@ export default function CodeAnimationGallery() {
     return { ...page, meta: page.counts };
   }, [ratingFilter]);
   const gallery = usePagedCollection(fetchPage);
-  const { items, setItems, removeItem, refreshFirst, replaceFirst } = gallery;
+  const { items, setItems, removeItem, refreshFirst, replaceFirst, reconcileFirst } = gallery;
   useSocketSubscription('code-animation', { onResubscribe: replaceFirst });
   useEffect(() => {
     const refresh = (event) => {
@@ -176,6 +178,10 @@ export default function CodeAnimationGallery() {
   }, [items, setItems, mounted]);
 
   const ratings = useAnnotationMap({ kinds: ANIMATION_RATING_KINDS });
+  useRatedViewReconcile({
+    filter: ratingFilter, annotations: ratings.annotations, loaded: ratings.loaded,
+    keyOf: animationKeyOf, items, setItems, reconcile: reconcileFirst,
+  });
   const { isConfirming, requestDelete, cancelDelete, confirmDelete } = useConfirmDelete();
   const [canceling, setCanceling] = useState(() => new Set());
   const [deleting, setDeleting] = useState(() => new Set());
