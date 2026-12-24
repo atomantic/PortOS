@@ -54,10 +54,10 @@ const BRAIN_LEGACY_TYPES = ['people', 'projects', 'ideas', 'journals', 'links'];
 // Only metrics whose points expose a numeric `qty`/`Avg`/`value` are listed:
 // `getLatestMetricValues` can't extract sleep (stored as `totalSleep`), so sleep
 // is left to the dedicated health follow-up rather than perpetually reported absent.
-const HEALTH_METRICS = [
+export const HEALTH_METRICS = [
   ['resting_heart_rate', 'Resting heart rate', 'bpm'],
   ['heart_rate_variability_sdnn', 'Heart rate variability', 'ms'],
-  ['weight_body_mass', 'Body mass', ''],
+  ['body_mass', 'Body mass', ''],
   ['step_count', 'Daily steps', ''],
   ['vo2_max', 'VO₂ max', ''],
 ];

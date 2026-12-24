@@ -42,7 +42,7 @@ afterEach(async () => {
   tempDirs.length = 0;
 });
 
-const { pickDaySumPoints, getDailyAggregates, getMetrics } = await import('./appleHealthQuery.js');
+const { pickDaySumPoints, getDailyAggregates, getLatestMetricValues, getMetrics } = await import('./appleHealthQuery.js');
 
 const qty = (p) => p.qty ?? 0;
 
@@ -190,5 +190,32 @@ describe('default date range (#17357)', () => {
     const days = points.map(p => p.date.slice(0, 10));
     expect(days).toContain(localToday);
     expect(days).not.toContain(followingUtcDay);
+  });
+});
+
+describe('getLatestMetricValues', () => {
+  const day = (date, metrics) => writeFile(join(PATHS.health, `${date}.json`), JSON.stringify({ date, metrics }));
+
+  it('totals a summed metric over the newest day from one device, and keeps the last point of any other', async () => {
+    await day('2026-05-01', { step_count: [{ date: '2026-05-01 08:00:00', qty: 9000, origin: 'hae' }] });
+    await day('2026-05-02', {
+      step_count: [
+        { date: '2026-05-02 08:00:00', qty: 3000, src: 'Example phone', origin: 'xml' },
+        { date: '2026-05-02 09:00:00', qty: 2500, src: 'Example phone', origin: 'xml' },
+        { date: '2026-05-02 09:00:00', qty: 4000, src: 'Example watch', origin: 'xml' },
+      ],
+      resting_heart_rate: [{ date: '2026-05-02 08:00:00', qty: 60 }, { date: '2026-05-02 09:00:00', qty: 58 }],
+    });
+    const [{ value: charted }] = await getDailyAggregates('step_count', '2026-05-02', '2026-05-02');
+    expect(charted).toBe(5500);
+    expect(await getLatestMetricValues(['step_count', 'resting_heart_rate'])).toEqual({
+      step_count: { date: '2026-05-02', value: charted },
+      resting_heart_rate: { date: '2026-05-02', value: 58 },
+    });
+  });
+
+  it('finds body mass under the name another exporter gives it', async () => {
+    await day('2026-05-01', { weight_body_mass: [{ date: '2026-05-01 08:00:00', qty: 150 }] });
+    expect((await getLatestMetricValues(['body_mass'])).body_mass).toEqual({ date: '2026-05-01', value: 150 });
   });
 });
