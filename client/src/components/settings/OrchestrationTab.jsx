@@ -7,6 +7,7 @@ import ConfirmButtonPair from '../ui/ConfirmButtonPair';
 import InlineConfirmRow from '../ui/InlineConfirmRow';
 import UnsavedChangesConfirm from '../ui/UnsavedChangesConfirm';
 import useUnsavedChangesGuard from '../../hooks/useUnsavedChangesGuard.js';
+import useSwapFocus from '../../hooks/useSwapFocus.js';
 import { useConfirmDelete } from '../../hooks/useConfirmDelete';
 import ProviderModelSelector from '../ProviderModelSelector';
 import {
@@ -63,6 +64,7 @@ export default function OrchestrationTab() {
   const [providerError, setProviderError] = useState(false);
   const loadGeneration = useRef(0);
   const [editingProfile, setEditingProfile] = useState(null);
+  const editorRef = useSwapFocus(Boolean(editingProfile));
   const [baseline, setBaseline] = useState(null);
   const [pendingAction, setPendingAction] = useState(null);
   const [isNew, setIsNew] = useState(false);
@@ -205,7 +207,7 @@ export default function OrchestrationTab() {
   };
 
   return (
-    <div className="space-y-6 max-w-5xl">
+    <div ref={editorRef} role="group" aria-label={editingProfile ? 'Edit orchestration profile' : 'Orchestration profiles'} className="space-y-6 max-w-5xl">
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
           <h2 className="text-xl font-semibold text-white flex items-center gap-2">
