@@ -104,7 +104,7 @@ export function VariantSwitch({ item, variantGroup, onSelectVariant }) {
               type="button"
               onClick={() => { if (!isActive) onSelectVariant(entry.item); }}
               aria-pressed={isActive}
-              className={`flex-1 px-2 py-1.5 text-xs border-r border-port-border last:border-r-0 transition-colors ${
+              className={`pointer-coarse:min-h-11 flex-1 px-2 py-1.5 text-xs border-r border-port-border last:border-r-0 transition-colors ${
                 isActive
                   ? 'bg-port-accent text-port-on-accent cursor-default'
                   : 'bg-port-bg text-gray-300 hover:text-white hover:bg-port-border/50'

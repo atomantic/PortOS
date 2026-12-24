@@ -95,6 +95,16 @@ describe('ImageVerificationDetails', () => {
     });
   });
 
+  it('gives every control a full touch target, before and after a check', async () => {
+    const { rerender } = render(<ImageVerificationDetails item={{ filename: 'plain.png' }} />);
+    // A studio button has the size of its own.
+    const controls = () => [...screen.getAllByRole('button'), ...screen.getAllByRole('combobox')].filter(control => !control.matches('.port-studio-btn'));
+    for (const control of controls()) expect(control).toHaveClass('pointer-coarse:min-h-11');
+    rerender(<ImageVerificationDetails item={{ filename: 'defective.png', verification: { verdict: 'fail', summary: 'Extra finger' } }} />);
+    expect(screen.getByRole('button', { name: /Force Pass/ })).toBeInTheDocument();
+    for (const control of controls()) expect(control).toHaveClass('pointer-coarse:min-h-11');
+  });
+
   it('submits the configured provider and model to the API', async () => {
     const item = { filename: 'test-kimi.png', prompt: 'a cybernetic hand' };
     const onVerificationChange = vi.fn();

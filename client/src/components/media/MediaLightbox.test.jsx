@@ -1158,3 +1158,11 @@ describe('MediaLightbox keyboard shortcuts', () => {
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 });
+
+it('gives the switch between an image and its cleaned copy a full touch target', () => {
+  const item = normalizeImage({ filename: 'example.png', prompt: 'example' });
+  const cleaned = normalizeImage({ filename: 'cleaned.png', prompt: 'example' });
+  render(<MemoryRouter><MediaLightbox item={item} onClose={() => {}} onSelectVariant={() => {}}
+    variantGroup={{ group: [{ label: 'Original', item }, { label: 'Cleaned', item: cleaned }] }} /></MemoryRouter>);
+  for (const name of ['Original', 'Cleaned']) expect(screen.getByRole('button', { name })).toHaveClass('pointer-coarse:min-h-11');
+});
