@@ -29,7 +29,7 @@ export const SIGNAL_MAP = {
   clockGene: { beneficial: -1, typical: 0, concern: 1 },
   dec2: { beneficial: -1, typical: 0, concern: 1 },
   per2: { beneficial: -1, typical: 0, concern: 1 },
-  cry1: { beneficial: 1, typical: 0, concern: -1 },
+  cry1: { beneficial: -1, typical: 0, concern: 1 },
   mtnr1b: { beneficial: 0, typical: 0, concern: 1 }
 };
 
@@ -69,6 +69,14 @@ export const foundMarkers = (markers) =>
 /** True for a record derived before such markers were left out. */
 export const holdsMissingMarkers = (...markerMaps) =>
   markerMaps.some((markers) => !Object.values(markers ?? {}).every(isFound));
+
+/** True for sleep markers stored with another signal than their status has now, here or on a peer. */
+export const holdsOldSignals = (markers) => Object.entries(markers ?? {})
+  .some(([name, marker]) => Number.isFinite(marker?.signal) && (SIGNAL_MAP[name]?.[marker.status] ?? marker.signal) !== marker.signal);
+
+/** The found markers, each with the signal of its status. */
+export const withCurrentSignals = (markers) => Object.fromEntries(Object.entries(foundMarkers(markers))
+  .map(([name, marker]) => [name, { ...marker, signal: SIGNAL_MAP[name]?.[marker?.status] ?? marker?.signal }]));
 
 export function extractSleepMarkers(savedMarkers) {
   const results = {};

@@ -1,6 +1,8 @@
 import { getGenomeSummary } from '../genome.js';
 import { CHRONOTYPE_FILE, DEFAULT_CHRONOTYPE, loadJSON, saveJSON, queueDerivedIdentityWrite } from './store.js';
-import { MARKER_WEIGHTS, extractSleepMarkers, extractCaffeineMarkers, foundMarkers, holdsMissingMarkers } from './markers.js';
+import {
+  MARKER_WEIGHTS, extractSleepMarkers, extractCaffeineMarkers, foundMarkers, holdsMissingMarkers, holdsOldSignals, withCurrentSignals
+} from './markers.js';
 
 const SCHEDULE_TEMPLATES = {
   morning: {
@@ -84,7 +86,8 @@ export function computeChronotype(geneticMarkers, behavioralData) {
     composite = 0;
   }
 
-  // Classification
+  // Classification, by the score that is stored and shown: -0.55 + 0.30 is a hair below -0.25.
+  composite = Math.round(composite * 1000) / 1000;
   let type;
   if (composite < -0.25) {
     type = 'morning';
@@ -117,7 +120,7 @@ export function computeChronotype(geneticMarkers, behavioralData) {
     scores: {
       genetic: Math.round(geneticScore * 1000) / 1000,
       behavioral: Math.round(behavioralScore * 1000) / 1000,
-      composite: Math.round(composite * 1000) / 1000
+      composite
     }
   };
 }
@@ -169,11 +172,12 @@ export function computeRecommendations(type, caffeineMarkers, mtnr1bStatus, beha
 
 // === Service Functions ===
 
-const needsCorrection = (record) => holdsMissingMarkers(record.geneticMarkers, record.caffeineMarkers);
+const needsCorrection = (record) => holdsMissingMarkers(record.geneticMarkers, record.caffeineMarkers)
+  || holdsOldSignals(record.geneticMarkers);
 
 /**
- * The stored record. One that counted markers the genome file does not contain is derived again from
- * its other markers. It keeps its `derivedAt`: a newer derivation on a peer must still win the sync.
+ * The stored record. One that counted markers the genome file does not contain, or that holds a signal
+ * its marker no longer has, is derived again from the stored markers. It keeps its `derivedAt`: a newer derivation on a peer must still win the sync.
  */
 export async function readChronotype() {
   const existing = await loadJSON(CHRONOTYPE_FILE, DEFAULT_CHRONOTYPE);
@@ -183,7 +187,7 @@ export async function readChronotype() {
     if (!needsCorrection(latest)) return latest;
     const corrected = {
       ...latest,
-      ...chronotypeFields(foundMarkers(latest.geneticMarkers), foundMarkers(latest.caffeineMarkers), latest.behavioralData)
+      ...chronotypeFields(withCurrentSignals(latest.geneticMarkers), foundMarkers(latest.caffeineMarkers), latest.behavioralData)
     };
     await saveJSON(CHRONOTYPE_FILE, corrected);
     return corrected;
@@ -225,7 +229,7 @@ function writeChronotype({ withoutGenetics, initialize, overrides }) {
 
     // A machine without the genome still uses the markers synced from the one that has it.
     const useSyncedMarkers = !withoutGenetics && !genomeSummary?.uploaded;
-    const geneticMarkers = useSyncedMarkers ? foundMarkers(existing.geneticMarkers) : extractSleepMarkers(savedMarkers);
+    const geneticMarkers = useSyncedMarkers ? withCurrentSignals(existing.geneticMarkers) : extractSleepMarkers(savedMarkers);
     const caffeineMarkers = useSyncedMarkers ? foundMarkers(existing.caffeineMarkers) : extractCaffeineMarkers(savedMarkers);
     // A later derivation of a cleared record keeps its erasure stamp; real markers drop it.
     const geneticsClearedAt = withoutGenetics

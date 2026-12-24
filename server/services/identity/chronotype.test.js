@@ -106,6 +106,34 @@ it('clears a behavioral time sent as null and keeps one left out', async () => {
   expect(cleared).toMatchObject({ type: 'intermediate', confidence: 0 });
 });
 
+describe('the CRY1 marker (#26793)', () => {
+  const others = {
+    clockGene: { rsid: 'rs1801260', status: 'beneficial', signal: -1 },
+    per2: { rsid: 'rs35333999', status: 'beneficial', signal: -1 },
+    dec2: { rsid: 'rs57875989', status: 'beneficial', signal: -1 },
+    mtnr1b: { rsid: 'rs4753426', status: 'beneficial', signal: 0 },
+  };
+  const derivedAt = '2026-01-01T00:00:00.000Z';
+  const stored = (geneticMarkers) => ({ type: 'morning', confidence: 0.5, scores: { genetic: -0.85 }, behavioralData: {}, derivedAt, recommendations: { wakeTime: '06:00' }, geneticMarkers });
+
+  it.each([
+    ['concern', -1, 1, -0.25, 'intermediate'],
+    ['beneficial', 1, -1, -0.85, 'morning'],
+  ])('corrects a %s stored with the signal %i on the next read, without a genome here', async (status, old, signal, genetic, type) => {
+    h.chronotypeData = stored({ ...others, cry1: { rsid: 'rs2287161', status, signal: old } });
+    const corrected = await getChronotype();
+    expect(corrected).toMatchObject({ type, scores: { genetic }, derivedAt, geneticMarkers: { ...others, cry1: { signal } } });
+    expect(h.chronotypeData).toMatchObject({ type, geneticMarkers: { cry1: { signal } } });
+  });
+
+  it('leaves a record without it as it is', async () => {
+    h.chronotypeData = stored(others);
+    saveJSON.mockClear();
+    expect(await getChronotype()).toEqual(stored(others));
+    expect(saveJSON).not.toHaveBeenCalled();
+  });
+});
+
 describe('saved wake and sleep times (#26608)', () => {
   const bands = async () => Object.fromEntries((await getEnergySchedule()).zones.map(({ id, startMin, endMin }) => [id, [startMin, endMin]]));
 

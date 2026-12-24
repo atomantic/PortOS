@@ -106,7 +106,7 @@ describe('extractSleepMarkers', () => {
     expect(Object.keys(result)).toHaveLength(5);
     expect(result.clockGene.rsid).toBe('rs1801260');
     expect(result.clockGene.signal).toBe(-1); // beneficial → morning
-    expect(result.cry1.signal).toBe(1); // beneficial → evening (CRY1 is inverted)
+    expect(result.cry1.signal).toBe(-1); // beneficial → morning
     expect(result.mtnr1b.signal).toBe(1); // concern → evening
   });
 
@@ -120,7 +120,7 @@ describe('extractSleepMarkers', () => {
 
     expect(result).toEqual({
       clockGene: { rsid: 'rs1801260', genotype: 'AG', status: 'typical', signal: 0 },
-      cry1: { rsid: 'rs2287161', genotype: 'CT', status: 'concern', signal: -1 }
+      cry1: { rsid: 'rs2287161', genotype: 'CT', status: 'concern', signal: 1 }
     });
   });
 
@@ -167,12 +167,12 @@ describe('extractCaffeineMarkers', () => {
 describe('computeChronotype', () => {
   describe('genetic-only derivation', () => {
     it('should classify as morning when all markers show morning tendency', () => {
-      // beneficial sleep markers → morning signals, except CRY1 (inverted)
+      // beneficial sleep markers → morning signals
       const markers = {
         clockGene: { signal: -1 },  // beneficial = morning
         dec2: { signal: -1 },
         per2: { signal: -1 },
-        cry1: { signal: -1 },       // concern = morning
+        cry1: { signal: -1 },
         mtnr1b: { signal: 0 }       // beneficial = neutral
       };
 
@@ -661,7 +661,7 @@ describe('Integration: deriveChronotype', () => {
           ['rs1801260', 'beneficial', 'TT'],   // CLOCK — morning
           ['rs57875989', 'typical', 'GG'],       // DEC2 — neutral
           ['rs35333999', 'beneficial', 'CC'],    // PER2 — morning
-          ['rs2287161', 'concern', 'AG'],        // CRY1 — morning (inverted)
+          ['rs2287161', 'beneficial', 'CC'],     // CRY1 — morning
           ['rs4753426', 'concern', 'CG'],        // MTNR1B — evening
           ['rs762551', 'concern', 'AC'],         // CYP1A2 — slow
           ['rs73598374', 'typical', 'GG']        // ADA — typical

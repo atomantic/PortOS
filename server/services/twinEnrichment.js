@@ -30,7 +30,7 @@ import { createFileWriteQueue } from '../lib/fileWriteQueue.js';
 import { query, ensureSchema } from '../lib/db.js';
 import { getLocalParts } from '../lib/timezone.js';
 import { getUserTimezone } from './userTimezone.js';
-import { isStatedChronotype } from './identity/chronotype.js';
+import { isStatedChronotype, readChronotype } from './identity/chronotype.js';
 
 const DIR = PATHS.digitalTwin;
 const TASTE_OBSERVED_FILE = join(DIR, 'taste-observed.json');
@@ -501,8 +501,7 @@ export async function getObservedEvidence() {
   const [taste, chronotype, statedChronotype] = await Promise.all([
     getTasteEvidence(),
     getChronotypeEvidence(),
-    // Read-only comparison: this stated record is never written by this service.
-    readJSONFile(join(DIR, 'chronotype.json'), null),
+    readChronotype(),
   ]);
   // Reading the identity writes a default 'intermediate' record. Taken as a
   // stated value, it would produce a spurious divergence flag.
