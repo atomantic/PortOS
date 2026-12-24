@@ -171,6 +171,18 @@ describe('federation facades', () => {
     expect(feedbackRecords.get('cfeedback-run-A').note).toBe('newer');
   });
 
+  it('archives the local reaction that a newer one from another machine replaces', async () => {
+    const shared = { id: 'cfeedback-run-A', commissionId: 'c1', runId: 'run-A', rating: 'up', note: 'shared', at: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z' };
+    await mergeCommissionFeedbackFromSync([shared]);
+    const local = await recordFeedback({ commissionId: 'c1', runId: 'run-A', rating: 'down', note: 'written here' });
+    const remote = { ...local, rating: 'up', note: 'written there', updatedAt: '2099-01-01T00:00:00.000Z' };
+    await mergeCommissionFeedbackFromSync([remote], { source: { via: 'sync', peerId: 'peer-a' } });
+    expect(feedbackRecords.get(local.id).note).toBe('written there');
+    expect([...journalRecords.values()]).toMatchObject([
+      { recordId: local.id, status: 'pending', localSnapshot: { rating: 'down', note: 'written here' } },
+    ]);
+  });
+
   it('soft-deletes (tombstones) and prunes past a cutoff, then lists ids incl. deleted', async () => {
     await recordFeedback({ commissionId: 'c1', runId: 'run-A', rating: 'up' });
     const del = await deleteCommissionFeedback('cfeedback-run-A');
@@ -221,6 +233,7 @@ describe('federation facades', () => {
     await deleteCommissionFeedback('cfeedback-run-A');
     const restored = await restoreCommissionFeedback('cfeedback-run-A', { rating: 'down', note: 'restored' });
     expect(restored).toMatchObject({ deleted: false, rating: 'down', note: 'restored' });
+    expect(feedbackRecords.get('cfeedback-run-A')).toEqual(restored);
     expect(emitRecordUpdated).toHaveBeenCalledWith('commissionFeedback', 'cfeedback-run-A');
     expect(await restoreCommissionFeedback('cfeedback-missing', {})).toBeNull();
   });

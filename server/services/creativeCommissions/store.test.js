@@ -837,6 +837,18 @@ describe('commission BRIEF federation (#2686)', () => {
     expect(got.enabled).toBe(false);
   });
 
+  it('hands the local brief to the conflict journal before a newer one from another machine replaces it', async () => {
+    const local = sanitizeCommission({ id: 'commission-journal', name: 'Written here', brief: { intent: 'Mine' }, updatedAt: '2026-01-01T00:00:00.000Z' });
+    records.set(local.id, local);
+    conflictJournalMock.maybeJournalBeforeOverwrite.mockImplementationOnce(async (entry) => {
+      expect(entry).toMatchObject({ kind: 'creativeCommission', local: { name: 'Written here' }, remote: { name: 'Written there' } });
+      expect(records.get(local.id)).toBe(local);
+    });
+    await mergeCommissionsFromSync([{ ...local, name: 'Written there', briefUpdatedAt: '2026-02-01T00:00:00.000Z' }]);
+    expect(conflictJournalMock.maybeJournalBeforeOverwrite).toHaveBeenCalledOnce();
+    expect(records.get(local.id).name).toBe('Written there');
+  });
+
   it('a schedule-only edit does NOT advance the brief clock; a brief edit does', async () => {
     const created = await createCommission(validInput());
     const briefClock0 = records.get(created.id).briefUpdatedAt;
@@ -1095,6 +1107,7 @@ describe('a sketch set on another machine', () => {
     records.set('commission-sketches', origin());
     const restored = await restoreCommission('commission-sketches', { sketchSet: { counts: { text: 2 }, sources: [], explorePercent: 0 } });
     expect(restored.sketchSet).toEqual({ ...sketchSet, counts: { image: 0, clip: 0, synth: 0, text: 2 }, sources: [], explorePercent: 0 });
+    expect(records.get('commission-sketches')).toEqual(restored);
   });
 
   it('advances the brief clock only when the synced part of the set changes', async () => {
