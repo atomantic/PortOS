@@ -237,7 +237,7 @@ describe.runIf(runDb)('machine-local draft workbench', () => {
       await rateSketch(sketch.id, { rating: 'good', tags: ['keep-anchors'] });
       expect(spread.feedback).toHaveBeenLastCalledWith('commission-1', expect.objectContaining({ sketchId: sketch.id, tags: ['keep-anchors'] }));
       expect(spread.annotate).toHaveBeenLastCalledWith('image:a.png', { rating: 'good' });
-      expect(await rateSketch(sketch.id, { rating: null })).toMatchObject({ rating: null, rated_at: null });
+      expect(await rateSketch(sketch.id, { rating: null, note: '' })).toMatchObject({ rating: null, note: null, rated_at: null });
       expect(spread.clear).toHaveBeenCalledExactlyOnceWith('commission-1', sketch.id);
       expect(spread.mind).not.toHaveBeenCalled();
       expect(spread.emit).toHaveBeenLastCalledWith('creative-sketch:changed', { ids: [sketch.id] });
