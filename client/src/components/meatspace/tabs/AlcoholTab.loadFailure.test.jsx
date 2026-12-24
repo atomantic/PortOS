@@ -13,6 +13,7 @@ vi.mock('../../../services/apiMeatspace.js', () => ({
 vi.mock('../../../services/apiHealth.js', () => ({
   getAppleHealthCorrelation: vi.fn(),
 }));
+vi.mock('../../../services/apiSystem.js', () => ({ getSettings: vi.fn().mockResolvedValue({ timezone: 'America/Los_Angeles' }) }));
 vi.mock('../AlcoholChart', () => ({ default: () => null }));
 vi.mock('../AlcoholHrvCorrelation', () => ({ default: () => null }));
 vi.mock('../StandardDrinkCalculator', () => ({ default: () => null }));
@@ -145,4 +146,20 @@ it('leaves the drink editor open when the update rejects', async () => {
   await waitFor(() => expect(updateAlcoholDrink).toHaveBeenCalled());
   expect(screen.getByLabelText('Entry name')).toHaveValue('Corrected');
   expect(getDailyAlcohol.mock.calls.length).toBe(readsBeforeSave);
+});
+
+it('logs on the day it is in the configured timezone, also in a tab left open past midnight', async () => {
+  vi.useFakeTimers({ now: new Date('2026-07-02T04:00:00Z'), toFake: ['Date'] }); // 21:00 on July 1 in Los Angeles
+  getDailyAlcohol.mockResolvedValue([]);
+  getCustomDrinks.mockResolvedValue([{ name: 'Example Stout', oz: 12, abv: 5 }]);
+  logAlcoholDrink.mockReset().mockResolvedValue({ id: 'logged' });
+  render(<AlcoholTab />);
+  const quickAdd = await screen.findByRole('button', { name: /Example Stout/ });
+  await waitFor(() => expect(screen.getByLabelText('Date')).toHaveValue('2026-07-01'));
+
+  vi.setSystemTime(new Date('2026-07-02T15:00:00Z'));
+  fireEvent.click(quickAdd);
+  await waitFor(() => expect(logAlcoholDrink).toHaveBeenCalledTimes(1));
+  expect(logAlcoholDrink.mock.calls[0][0].date).toBe('2026-07-02');
+  vi.useRealTimers();
 });
