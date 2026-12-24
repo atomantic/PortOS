@@ -736,3 +736,86 @@ describe('black-ice-terminal heading color rule', () => {
     }
   });
 });
+
+describe('toggle switch non-text contrast and forced-colors contract', () => {
+  const entries = Object.values(THEMES);
+  const rawIndexCss = readFileSync(join(THEMES_DIR, '..', 'index.css'), 'utf8');
+  const toggleSwitchSource = readFileSync(join(THEMES_DIR, '..', 'components', 'ToggleSwitch.jsx'), 'utf8');
+  const NIGHT_OFF_TRACK = [75, 85, 99];
+  const WHITE = [255, 255, 255];
+
+  const parseControlBorder = (theme) => {
+    const raw = theme.tokens['--port-control-border'];
+    const resolved = raw.replace(
+      /var\((--port-[a-z0-9-]+)\)/g,
+      (_match, token) => theme.colors[token] ?? theme.tokens[token] ?? '',
+    );
+    const match = resolved.match(/rgb\(\s*(\d+)\s+(\d+)\s+(\d+)\s*(?:\/\s*([\d.]+))?\s*\)/);
+    expect(match, `--port-control-border not parseable in ${theme.id}: ${raw}`).toBeTruthy();
+    const [, r, g, b, alphaText] = match;
+    return {
+      rgb: [r, g, b].map(Number),
+      alpha: alphaText === undefined ? 1 : Number(alphaText),
+    };
+  };
+
+  it.each(entries.map((theme) => [theme.id, theme]))(
+    '%s: toggle on-state knob, off-state knob, and off-track border clear 3:1 non-text contrast',
+    (_id, theme) => {
+      const page = parseRgb(theme.colors['--port-bg']);
+      const card = parseRgb(theme.colors['--port-card']);
+      const minCard = minimumCardSurface(theme);
+
+      // 1. On-state knob (--port-on-*) vs filled semantic track
+      for (const [fillToken, inkToken] of FILLED_CONTROL_PAIRS) {
+        const ratio = contrastRatio(parseRgb(theme.colors[inkToken]), parseRgb(theme.colors[fillToken]));
+        expect(ratio, `on knob ${inkToken} vs ${fillToken} in ${theme.id}`).toBeGreaterThanOrEqual(NON_TEXT_CONTRAST);
+      }
+
+      // 2. Off-state knob vs off-state track over card, minCard, and page surfaces
+      const offKnob = theme.mode === 'day' ? card : WHITE;
+      const muted = parseRgb(theme.colors['--port-text-muted']);
+      const offTracks = theme.mode === 'day'
+        ? {
+            card: blendOver(muted, 0.7, card),
+            minCard: blendOver(muted, 0.7, minCard),
+            page: blendOver(muted, 0.7, page),
+          }
+        : { night: NIGHT_OFF_TRACK };
+      for (const [surfaceLabel, track] of Object.entries(offTracks)) {
+        const ratio = contrastRatio(offKnob, track);
+        expect(ratio, `off knob vs off track (${surfaceLabel}) in ${theme.id}`).toBeGreaterThanOrEqual(NON_TEXT_CONTRAST);
+      }
+
+      // 3. Off-state track border (--port-control-border) vs card, minCard, and page surfaces
+      const { rgb, alpha } = parseControlBorder(theme);
+      for (const [label, surface] of Object.entries({ card, minCard, page })) {
+        const composited = blendOver(rgb, alpha, surface);
+        const ratio = contrastRatio(composited, surface);
+        expect(ratio, `off track border vs ${label} in ${theme.id}`).toBeGreaterThanOrEqual(NON_TEXT_CONTRAST);
+      }
+    },
+  );
+
+  it('wires ToggleSwitch to .port-toggle-track and .port-toggle-knob with forced-colors outlines', () => {
+    const dayCss = readFileSync(join(THEMES_DIR, '..', 'styles', 'themes', 'day.css'), 'utf8');
+    expect(toggleSwitchSource).toContain('port-toggle-track');
+    expect(toggleSwitchSource).toContain('port-toggle-knob');
+    expect(toggleSwitchSource).not.toContain('bg-white');
+    expect(toggleSwitchSource).not.toContain('border-port-border/60');
+
+    expect(rawIndexCss).toMatch(/\.port-toggle-track\s*\{[^}]*border-color:\s*var\(--port-control-border\)/);
+    expect(rawIndexCss).toMatch(/\.port-toggle-knob\s*\{[^}]*border:\s*1px solid transparent/);
+    expect(dayCss).toMatch(
+      /html\[data-port-theme-mode="day"\]\s+\.port-toggle-track-off\s+\.port-toggle-knob\s*\{[^}]*background-color:\s*rgb\(var\(--port-card\)\)/,
+    );
+    for (const suffix of ['accent', 'accent-2', 'success', 'warning', 'error']) {
+      expect(rawIndexCss).toMatch(
+        new RegExp(`\\.bg-port-${suffix}\\s*>\\s*\\.port-toggle-knob\\s*\\{[^}]*background-color:\\s*rgb\\(var\\(--port-on-${suffix}\\)\\)`),
+      );
+    }
+    expect(rawIndexCss).toMatch(
+      /@media\s*\(forced-colors:\s*active\)\s*\{[\s\S]*?\.port-toggle-track,\s*\.port-toggle-knob\s*\{[^}]*border-color:\s*ButtonText/,
+    );
+  });
+});

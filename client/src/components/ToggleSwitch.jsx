@@ -18,13 +18,13 @@ const SIZES = {
 export default function ToggleSwitch({ enabled, onChange, disabled, ariaLabel, id, role = 'switch', size = 'md', activeColor = 'bg-port-accent', className = '', tabIndex, decorative = false }) {
   const s = SIZES[size] || SIZES.md;
   const knob = (
-    <span className={`inline-block ${s.knob} transform rounded-full bg-white transition-transform ${
+    <span className={`port-toggle-knob inline-block ${s.knob} transform rounded-full transition-transform ${
       enabled ? s.on : s.off
     }`} />
   );
-  const trackClass = `relative inline-flex ${s.track} items-center pointer-coarse:before:absolute pointer-coarse:before:-inset-2 rounded-full transition-colors shrink-0 ${
+  const trackClass = `port-toggle-track relative inline-flex ${s.track} items-center pointer-coarse:before:absolute pointer-coarse:before:-inset-2 rounded-full transition-colors shrink-0 ${
     enabled ? activeColor : 'port-toggle-track-off'
-  } border border-port-border/60 shadow-sm ${disabled ? 'opacity-50' : ''} ${className}`;
+  } border shadow-sm ${disabled ? 'opacity-50' : ''} ${className}`;
 
   // Decorative mode renders as a <span> so it can sit inside another <button>
   // without producing invalid nested-button HTML (which breaks tap on iOS Safari).

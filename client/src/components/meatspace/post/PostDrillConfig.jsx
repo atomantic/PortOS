@@ -1105,7 +1105,7 @@ export default function PostDrillConfig({ config, onSaved, onBack }) {
             onDisableAll={() => setAllCognitiveEnabled(false)}
           />
         </div>
-        <ToggleSwitch size="sm" enabled={cognitiveEnabled} onChange={() => setCognitiveEnabled(!cognitiveEnabled)} ariaLabel="Cognitive drills" activeColor={'bg-rose-400'} />
+        <ToggleSwitch size="sm" enabled={cognitiveEnabled} onChange={() => setCognitiveEnabled(!cognitiveEnabled)} ariaLabel="Cognitive drills" activeColor="bg-port-error" />
       </div>
 
       {cognitiveEnabled && (
@@ -1122,7 +1122,7 @@ export default function PostDrillConfig({ config, onSaved, onBack }) {
               enabled={executiveControlEnabled}
               onChange={toggleExecutiveControlPack}
               ariaLabel="Executive-control pack"
-              activeColor="bg-rose-400"
+              activeColor="bg-port-error"
             />
           </div>
           <div className={CARD_GRID}>
