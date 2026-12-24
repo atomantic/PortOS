@@ -169,4 +169,22 @@ describe('release.yml publication contract', () => {
     expect(yaml.match(/contents: write/g)).toHaveLength(1);
     expect(yaml).not.toMatch(/--force|git push[^\n]*\btag\b|git tag /);
   });
+
+  it('packages a deterministic archive and SHA256SUMS, attaches both, and attests provenance', () => {
+    const packageIdx = release.indexOf('- name: Package release archive and checksums');
+    const createIdx = release.indexOf('- name: Create Release');
+    const attestIdx = release.indexOf('- name: Attest build provenance');
+    expect(packageIdx).toBeGreaterThan(-1);
+    expect(createIdx).toBeGreaterThan(packageIdx);
+    expect(attestIdx).toBeGreaterThan(createIdx);
+
+    expect(release).toContain('git archive --format=tar --prefix="portos-${RELEASE_TAG}/" "$TARGET_SHA"');
+    expect(release).toContain('gzip -n > "$DIST_DIR/$ARCHIVE_NAME"');
+    expect(release).toContain('sha256sum "$ARCHIVE_NAME" > SHA256SUMS');
+    expect(release).toContain('sha256sum -c SHA256SUMS');
+    expect(release).toMatch(/gh release create "\$RELEASE_TAG"\s*\\\s*\n\s*"\$ARCHIVE_PATH"\s*\\\s*\n\s*"\$CHECKSUMS_PATH"/);
+    expect(release).toMatch(/uses: actions\/attest-build-provenance@[a-f0-9]{40} # v\d+\.\d+\.\d+/);
+    expect(release).toContain('${{ steps.package.outputs.archive_path }}');
+    expect(release).toContain('${{ steps.package.outputs.checksums_path }}');
+  });
 });
