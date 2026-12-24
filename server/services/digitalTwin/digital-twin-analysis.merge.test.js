@@ -26,7 +26,8 @@ vi.mock('./digital-twin-helpers.js', async () => {
 
 const { saveMeta, loadMeta } = await import('./digital-twin-meta.js');
 const { invalidateDigitalTwinCaches } = await import('./digital-twin-cache.js');
-const { analyzeTraits, calculateConfidence, updateTraits, mergeTraits, applyConfidenceDimensions } = await import('./digital-twin-analysis.js');
+const { analyzeTraits, calculateConfidence, updateTraits, mergeTraits, applyConfidenceDimensions, getGapRecommendations } = await import('./digital-twin-analysis.js');
+const { SCALE_QUESTIONS } = await import('../../lib/digitalTwin/enrichmentQuestions.js');
 
 const STORED_TRAITS = {
   bigFive: { O: 0.6, C: 0.5, E: 0.4, A: 0.7, N: 0.3 },
@@ -206,5 +207,25 @@ describe('readMeta schema failures', () => {
     expect(schemaWarnings).toHaveLength(1);
     expect(schemaWarnings[0][0]).toContain('traits.bigFive.O');
     warn.mockRestore();
+  });
+});
+
+describe('gap recommendations', () => {
+  it('sends a trait gap to questions whose ratings raise that trait, also for a saved list', async () => {
+    await saveMeta({
+      ...(await loadMeta()),
+      confidence: {
+        overall: 0,
+        dimensions: { extraversion: 0, agreeableness: 0 },
+        gaps: [{ dimension: 'extraversion', confidence: 0, suggestedCategory: 'communication' }],
+        lastCalculated: '2026-01-01T00:00:00.000Z',
+      },
+    });
+    const gaps = await getGapRecommendations();
+
+    expect(gaps).toHaveLength(2);
+    for (const { dimension, suggestedCategory } of gaps) {
+      expect(SCALE_QUESTIONS.some((q) => q.category === suggestedCategory && q.dimension === dimension)).toBe(true);
+    }
   });
 });

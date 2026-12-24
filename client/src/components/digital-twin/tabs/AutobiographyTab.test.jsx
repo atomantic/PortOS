@@ -322,3 +322,20 @@ describe('AutobiographyTab draft guards and story actions', () => {
     expect(screen.queryByText('Go Deeper')).toBeNull();
   });
 });
+
+describe('AutobiographyTab prompt interval', () => {
+  it('shows a saved 12 hours as 24 hours and does not offer 12', async () => {
+    vi.clearAllMocks();
+    getAutobiographyStats.mockResolvedValue({ totalStories: 0, totalWords: 0, byTheme: {} });
+    getAutobiographyConfig.mockResolvedValue({ enabled: true, intervalHours: 12 });
+    getAutobiographyStories.mockResolvedValue([]);
+    getAutobiographyThemes.mockResolvedValue([THEME]);
+    getAutobiographySuggestions.mockResolvedValue([]);
+    const user = userEvent.setup();
+    renderTab();
+
+    await user.click(await screen.findByRole('button', { name: 'Settings' }));
+    expect(screen.getByRole('option', { name: '24 hours' }).selected).toBe(true);
+    expect(screen.queryByRole('option', { name: '12 hours' })).toBeNull();
+  });
+});
