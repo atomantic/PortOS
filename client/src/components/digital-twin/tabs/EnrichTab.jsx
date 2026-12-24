@@ -25,7 +25,7 @@ import TwinProviderPicker from '../TwinProviderPicker.jsx';
 import RunAgainAlert from '../RunAgainAlert';
 import { startingSelection } from '../../../lib/providers/providerModels.js';
 
-import { ENRICHMENT_CATEGORIES, iconBadgeClasses } from '../constants';
+import { DIMENSION_LABELS, ENRICHMENT_CATEGORIES, iconBadgeClasses } from '../constants';
 import ListEnrichment from '../ListEnrichment';
 import ScaleInput from '../ScaleInput';
 import TwinContextChip from '../TwinContextChip';
@@ -106,6 +106,8 @@ export default function EnrichTab({ onRefresh }) {
 
   // Active session state
   const [activeCategory, setActiveCategory] = useState(null);
+  // The trait of the gap this session was opened for: its questions come first and its text answers raise it.
+  const [dimension, setDimension] = useState();
   const [currentQuestion, setCurrentQuestion] = useState(null);
   const [answer, setAnswer] = useState('');
   const [scaleValue, setScaleValue] = useState(null);
@@ -207,16 +209,16 @@ export default function EnrichTab({ onRefresh }) {
     onRefresh?.();
   };
 
-  const loadQuestion = useCallback(async (categoryId, skipList = []) => {
+  const loadQuestion = useCallback(async (categoryId, skipList = [], gapDimension) => {
     const requestId = ++questionRequestRef.current;
     setLoadingQuestion(true);
     setQuestionError(null);
-    const result = await getDigitalTwinEnrichQuestion(categoryId, undefined, undefined, skipList.length ? skipList : undefined, { silent: true })
+    const result = await getDigitalTwinEnrichQuestion(categoryId, undefined, undefined, skipList.length ? skipList : undefined, { silent: true, dimension: gapDimension })
       .then((question) => ({ question, error: null }), (error) => ({ question: null, error }));
     if (requestId !== questionRequestRef.current) return;
     setCurrentQuestion(result.question);
     if (result.error) {
-      setQuestionError({ error: result.error instanceof Error ? result.error : new Error('Request failed'), categoryId, skipList });
+      setQuestionError({ error: result.error instanceof Error ? result.error : new Error('Request failed'), categoryId, skipList, gapDimension });
     } else {
       setAnswer('');
       setScaleValue(null);
@@ -224,14 +226,15 @@ export default function EnrichTab({ onRefresh }) {
     setLoadingQuestion(false);
   }, []);
 
-  const startCategory = useCallback(async (categoryId) => {
+  const startCategory = useCallback(async (categoryId, gapDimension) => {
     const config = ENRICHMENT_CATEGORIES[categoryId];
     sessionRef.current += 1;
     setSkippedIndices([]);
     setActiveCategory(categoryId);
+    setDimension(gapDimension);
     // Only load question for non-list-based categories
     if (!config?.listBased) {
-      await loadQuestion(categoryId);
+      await loadQuestion(categoryId, [], gapDimension);
     }
   }, [loadQuestion]);
 
@@ -239,7 +242,8 @@ export default function EnrichTab({ onRefresh }) {
   useEffect(() => {
     const categoryParam = searchParams.get('category');
     if (categoryParam && ENRICHMENT_CATEGORIES[categoryParam] && !loading) {
-      startCategory(categoryParam);
+      const dimensionParam = searchParams.get('dimension');
+      startCategory(categoryParam, Object.hasOwn(DIMENSION_LABELS, dimensionParam) ? dimensionParam : undefined);
       // Clear the param so back navigation works cleanly
       setSearchParams({}, { replace: true });
     }
@@ -273,6 +277,7 @@ export default function EnrichTab({ onRefresh }) {
     } else {
       payload.questionType = 'text';
       payload.answer = answer.trim();
+      if (dimension) payload.dimension = dimension;
     }
 
     const result = await submitDigitalTwinEnrichAnswer(payload).catch(() => null);
@@ -285,7 +290,7 @@ export default function EnrichTab({ onRefresh }) {
     await loadData({ background: true });
 
     // Load next question, unless the user left this session meanwhile
-    if (session === sessionRef.current) await loadQuestion(activeCategory, skippedIndices);
+    if (session === sessionRef.current) await loadQuestion(activeCategory, skippedIndices, dimension);
     setSubmitting(false);
     onRefresh?.();
   };
@@ -299,7 +304,7 @@ export default function EnrichTab({ onRefresh }) {
     }
     const nextSkipped = [...skippedIndices, idx];
     setSkippedIndices(nextSkipped);
-    await loadQuestion(activeCategory, nextSkipped);
+    await loadQuestion(activeCategory, nextSkipped, dimension);
   };
 
   const exitCategory = () => {
@@ -307,6 +312,7 @@ export default function EnrichTab({ onRefresh }) {
     questionRequestRef.current += 1;
     setLoadingQuestion(false);
     setActiveCategory(null);
+    setDimension(undefined);
     setCurrentQuestion(null);
     setQuestionError(null);
     setAnswer('');
@@ -376,7 +382,7 @@ export default function EnrichTab({ onRefresh }) {
           <ListLoadError
             what="the next question"
             error={questionError.error}
-            onRetry={() => loadQuestion(questionError.categoryId, questionError.skipList)}
+            onRetry={() => loadQuestion(questionError.categoryId, questionError.skipList, questionError.gapDimension)}
           />
         ) : (
           <div className="p-4 bg-port-success/10 border border-port-success/30 rounded-lg">

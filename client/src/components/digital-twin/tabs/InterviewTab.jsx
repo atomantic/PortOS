@@ -24,7 +24,7 @@ import { pickedSelection } from '../../../lib/providers/providerModels';
 import { DefaultModelRunsOn } from '../../models/DefaultModelWidget';
 import InterviewAnalysisCard from '../InterviewAnalysisCard';
 import SuggestedDocuments from '../SuggestedDocuments';
-import { ENRICHMENT_CATEGORIES } from '../constants';
+import { ENRICHMENT_CATEGORIES, enrichGapPath } from '../constants';
 import { formatCount } from '../../../lib/formatters';
 import { MAX_ANALYSIS_INPUT_CHARS } from '../../../../../server/lib/digitalTwin/inputLimits.js';
 
@@ -94,10 +94,6 @@ export default function InterviewTab({ onRefresh }) {
   const updateSuggestions = (update) => {
     setAnalysisResult((prev) => prev && ({ ...prev, suggestedDocuments: update(prev.suggestedDocuments) }));
     onRefresh?.();
-  };
-
-  const navigateToEnrich = (categoryId) => {
-    navigate(`/digital-twin/enrich?category=${categoryId}`);
   };
 
   // Sort gaps by lowest confidence first
@@ -205,7 +201,7 @@ export default function InterviewTab({ onRefresh }) {
             {sortedGaps.map((gap) => (
               <button
                 key={gap.dimension}
-                onClick={() => gap.suggestedCategory && navigateToEnrich(gap.suggestedCategory)}
+                onClick={() => gap.suggestedCategory && navigate(enrichGapPath(gap))}
                 className="bg-port-card rounded-lg border border-port-border p-4 text-left hover:border-port-accent transition-colors"
               >
                 <div className="flex items-center justify-between mb-2">
@@ -269,7 +265,7 @@ export default function InterviewTab({ onRefresh }) {
               return (
                 <button
                   key={key}
-                  onClick={() => navigateToEnrich(key)}
+                  onClick={() => navigate(`/digital-twin/enrich?category=${key}`)}
                   className={`flex items-center gap-3 p-3 rounded-lg border transition-colors text-left hover:border-port-accent ${
                     isComplete ? 'border-port-success/30 bg-port-success/5' : 'border-port-border bg-port-card'
                   }`}

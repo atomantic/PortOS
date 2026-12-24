@@ -82,6 +82,10 @@ describe('Digital Twin enrichment provider admission', () => {
   });
 });
 
+it.each(['decision_making', 'decision_heuristics'])('raises Decision Making from an answer in %s', async (name) => {
+  expect(await processEnrichmentAnswer({ ...entry, category: name })).toMatchObject({ dimension: 'decision_making' });
+});
+
 describe('a generated follow-up question', () => {
   const enabled = { ...disabledProvider, enabled: true };
   const withAnswers = async (count) => {

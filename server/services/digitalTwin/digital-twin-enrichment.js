@@ -332,6 +332,7 @@ async function persistEnrichmentAnswer(category, config, question, formattedCont
     communication: 'communication',
     values: 'values',
     non_negotiables: 'boundaries',
+    decision_making: 'decision_making',
     decision_heuristics: 'decision_making',
     error_intolerance: 'boundaries',
     core_memories: 'identity',

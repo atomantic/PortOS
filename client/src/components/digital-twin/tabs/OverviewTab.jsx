@@ -32,6 +32,7 @@ import { modelOrProviderDefault, startingSelection } from '../../../lib/provider
 
 import {
   DOCUMENT_CATEGORIES,
+  enrichGapPath,
   getHealthColor,
   getHealthLabel
 } from '../constants';
@@ -637,7 +638,7 @@ export default function OverviewTab({ status, settings, onRefresh, onSettingsCha
         </button>
 
         <button
-          onClick={() => navigate(gaps?.[0]?.suggestedCategory ? `/digital-twin/enrich?category=${gaps[0].suggestedCategory}` : '/digital-twin/enrich')}
+          onClick={() => navigate(gaps?.[0] ? enrichGapPath(gaps[0]) : '/digital-twin/enrich')}
           className="flex items-center gap-3 sm:gap-4 p-4 min-h-[72px] bg-port-card rounded-lg border border-port-border hover:border-port-accent transition-colors"
         >
           <div className="p-2.5 sm:p-3 rounded-lg bg-port-warning/20 shrink-0">
