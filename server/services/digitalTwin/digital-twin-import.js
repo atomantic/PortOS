@@ -602,7 +602,7 @@ export async function analyzeAssessment(content, { providerId, model, effort } =
     documentsCreated: docsCreated,
     documentsUpdated: docsUpdated,
     documentsSkipped,
-    newDimensions: parsed.newDimensions || [],
+    newDimensions: [parsed.newDimensions].flat().filter((label) => typeof label === 'string' && label.trim()),
     confidenceDelta: { before: confidenceBefore, after: confidenceAfter },
     summary: parsed.summary || 'Analysis complete. Twin profile updated.',
     context

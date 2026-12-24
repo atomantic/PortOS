@@ -1,7 +1,14 @@
-import { FileText, TrendingUp, Layers, BarChart3 } from '../icons';
+import { FileText, Layers, BarChart3 } from '../icons';
 import CollapsibleSection from '../ui/CollapsibleSection';
+import { plural } from '../../lib/formatters';
 
-// Local wrapper so the four call sites below keep the card's rounded-border
+const SKIP_REASONS = {
+  invalid_filename: 'its file name is not allowed',
+  invalid_content: 'it had no content',
+  save_failed: 'it could not be saved',
+};
+
+// Local wrapper so the call sites below keep the card's rounded-border
 // chrome and `title`-named prop while the toggle behaviour (and aria-expanded)
 // comes from the shared primitive.
 function AnalysisSection({ title, icon, children, defaultOpen = false }) {
@@ -23,11 +30,12 @@ function AnalysisSection({ title, icon, children, defaultOpen = false }) {
 export default function InterviewAnalysisCard({ analysisResult }) {
   if (!analysisResult) return null;
 
-  const { traitsUpdated, documentsCreated, documentsUpdated, newDimensions, confidenceDelta, rawAnalysis } = analysisResult;
+  const { traitsUpdated, documentsCreated, documentsUpdated, documentsSkipped, newDimensions, confidenceDelta } = analysisResult;
 
   const traitCount = Object.keys(traitsUpdated || {}).length;
   const docsCreatedCount = (documentsCreated || []).length;
   const docsUpdatedCount = (documentsUpdated || []).length;
+  const docsSkippedCount = (documentsSkipped || []).length;
   const dimensionCount = (newDimensions || []).length;
 
   return (
@@ -49,9 +57,14 @@ export default function InterviewAnalysisCard({ analysisResult }) {
             {docsUpdatedCount} docs updated
           </span>
         )}
+        {docsSkippedCount > 0 && (
+          <span className="px-2 py-1 text-xs rounded-full bg-port-error/20 text-port-error border border-port-error/30">
+            {plural(docsSkippedCount, 'doc')} not saved
+          </span>
+        )}
         {dimensionCount > 0 && (
           <span className="px-2 py-1 text-xs rounded-full bg-port-accent-2/20 text-port-accent-2 border border-port-accent-2/30">
-            {dimensionCount} new dimensions
+            {plural(dimensionCount, 'new dimension')}
           </span>
         )}
         {confidenceDelta && confidenceDelta.after !== confidenceDelta.before && (
@@ -113,25 +126,16 @@ export default function InterviewAnalysisCard({ analysisResult }) {
 
         {dimensionCount > 0 && (
           <AnalysisSection title="New Dimensions" icon={Layers}>
-            <div className="space-y-2">
-              {newDimensions.map((dim, i) => (
-                <div key={i} className="bg-port-bg rounded p-2">
-                  <div className="font-medium text-port-accent-2 text-xs mb-1">{dim.name}</div>
-                  <div className="space-y-1">
-                    {dim.traits.map((t, j) => (
-                      <div key={j} className="text-xs text-gray-300">
-                        <span className="text-white">{t.trait}:</span> {t.expression}
-                      </div>
-                    ))}
-                  </div>
-                </div>
+            <ul className="flex flex-wrap gap-1">
+              {newDimensions.map((label, i) => (
+                <li key={i} className="px-2 py-0.5 text-xs bg-port-bg rounded text-gray-300">{label}</li>
               ))}
-            </div>
+            </ul>
           </AnalysisSection>
         )}
 
-        {(docsCreatedCount > 0 || docsUpdatedCount > 0) && (
-          <AnalysisSection title="Document Changes" icon={FileText}>
+        {(docsCreatedCount > 0 || docsUpdatedCount > 0 || docsSkippedCount > 0) && (
+          <AnalysisSection title="Document Changes" icon={FileText} defaultOpen={docsSkippedCount > 0}>
             <div className="space-y-1">
               {(documentsCreated || []).map((f, i) => (
                 <div key={`c-${i}`} className="text-xs text-port-success">+ {f}</div>
@@ -139,13 +143,12 @@ export default function InterviewAnalysisCard({ analysisResult }) {
               {(documentsUpdated || []).map((f, i) => (
                 <div key={`u-${i}`} className="text-xs text-port-warning">~ {f}</div>
               ))}
+              {(documentsSkipped || []).map(({ filename, reason }, i) => (
+                <div key={`s-${i}`} className="text-xs text-port-error break-words">
+                  {filename || 'Unnamed document'} skipped: {SKIP_REASONS[reason]}
+                </div>
+              ))}
             </div>
-          </AnalysisSection>
-        )}
-
-        {rawAnalysis && (
-          <AnalysisSection title="Analysis Summary" icon={TrendingUp} defaultOpen>
-            <p className="text-xs text-gray-300 whitespace-pre-wrap">{rawAnalysis}</p>
           </AnalysisSection>
         )}
       </div>
