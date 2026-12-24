@@ -16,7 +16,7 @@ import { characterIdentityPackReadiness } from '../../lib/story/storyBible.js';
 import {
   matchCharactersInText, matchObjectsInText, matchPlacesInText,
 } from '../../lib/scenePrompt.js';
-import { resolveFableLoomProtagonistPresence } from '../../lib/fableLoom/fableLoomPlayback.js';
+import { resolveSceneCast } from '../../lib/fableLoom/fableLoomCast.js';
 import { resolveContinuitySources } from '../../lib/fableLoom/fableLoomGraph.js';
 import { IMAGE_GEN_PROVIDER_CAPABILITIES, maxInputImages } from '../../lib/image/imageGenCapabilities.js';
 import { CLOUD_IMAGE_GEN_MODES, VIDEO_BACKENDS_WITHOUT_NEGATIVE_PROMPT } from '../../lib/generationModes.js';
@@ -67,41 +67,12 @@ const bindScene = ({ node, episode, universe, loom }) => {
   const characterMap = byId(characters);
   const placeMap = byId(places);
   const objectMap = byId(objects);
-  const protagonistIds = unique([
-    loom?.protagonistCharacterId,
-    node.interactionWindow?.protagonistCharacterId,
-  ].map(text));
-  const protagonistId = protagonistIds[0] || null;
-  const protagonistPresence = resolveFableLoomProtagonistPresence(node, loom);
-  const rawAppearances = declared
+  const named = declared
     ? declared.characterAppearances || []
     : matchCharactersInText(sourceText, characters).map((character) => ({ characterId: character.id }));
-  const hasCanonicalProtagonist = rawAppearances.some((appearance) => (
-    appearance?.characterId === loom?.protagonistCharacterId
-  ));
-  const appearancesWithImplicitProtagonist = loom?.protagonistCharacterId
-    && protagonistPresence !== 'offscreen'
-    && characterMap.has(loom.protagonistCharacterId)
-    && !hasCanonicalProtagonist
-    ? [...rawAppearances, { characterId: loom.protagonistCharacterId }]
-    : rawAppearances;
-  const appearancesWithBaselineWardrobe = appearancesWithImplicitProtagonist.map((appearance) => {
-    if (appearance?.characterId !== loom?.protagonistCharacterId || !loom?.protagonistWardrobeId) {
-      return appearance;
-    }
-    // A selected wardrobe is the default for the protagonist. A locked
-    // wardrobe also overrides a stale scene-local selection so a re-render
-    // cannot silently change clothes between episodes.
-    return loom.protagonistWardrobeLocked || !appearance.wardrobeId
-      ? { ...appearance, wardrobeId: loom.protagonistWardrobeId }
-      : appearance;
-  });
-  const offscreenAppearances = protagonistPresence === 'offscreen'
-    ? appearancesWithBaselineWardrobe.filter((appearance) => protagonistIds.includes(appearance?.characterId))
-    : [];
-  const appearances = appearancesWithBaselineWardrobe.filter(
-    (appearance) => !offscreenAppearances.includes(appearance),
-  );
+  const {
+    protagonistId, protagonistPresence, appearances, offscreenAppearances,
+  } = resolveSceneCast(named, { node, loom, characterById: characterMap });
   const boundCharacters = appearances.map((appearance) => ({ appearance, character: characterMap.get(appearance.characterId) }))
     .filter((item) => item.character);
   const boundPlace = declared

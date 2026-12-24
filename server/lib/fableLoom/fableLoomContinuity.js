@@ -17,6 +17,7 @@
 
 import { asArray } from '../arrayUtils.js';
 import { computeTopologicalNodeOrder, isLockedCanon } from './fableLoomProduction.js';
+import { resolveSceneCast } from './fableLoomCast.js';
 import { resolveContinuitySources } from './fableLoomGraph.js';
 import {
   liveCharacterId,
@@ -240,10 +241,14 @@ function evaluateProtagonistVisualBindings({
 }
 
 /** Every character, wardrobe, place and object a scene binds must exist in the Universe. */
-function evaluateUniverseEntityBindings({ node, universe, visualCanon, push }) {
-  for (const app of asArray(visualCanon.characterAppearances)) {
+function evaluateUniverseEntityBindings({ node, loom, universe, visualCanon, push }) {
+  const characterById = new Map(asArray(universe.characters).map((character) => [character.id, character]));
+  const { appearances } = node.visualCanon
+    ? resolveSceneCast(asArray(visualCanon.characterAppearances), { node, loom, characterById })
+    : { appearances: [] };
+  for (const app of appearances) {
     const charId = app.characterId;
-    const char = universe.characters?.find((c) => c.id === charId);
+    const char = characterById.get(charId);
     if (!char) {
       push({
         category: 'visual',
@@ -254,7 +259,7 @@ function evaluateUniverseEntityBindings({ node, universe, visualCanon, push }) {
         nodeId: node.id,
         characterId: charId,
       });
-    } else if (app.wardrobeId) {
+    } else if (app.wardrobeId && app.wardrobeId !== loom?.protagonistWardrobeId) {
       const wardrobeExists = Array.isArray(char.wardrobes) && char.wardrobes.some((w) => w.id === app.wardrobeId);
       if (!wardrobeExists) {
         push({

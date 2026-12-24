@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import { ServerError } from '../../lib/errorHandler.js';
 import { CLOUD_VIDEO_GEN_MODES, hostedVideoConditioningModel } from '../../lib/generationModes.js';
+import { analyzeEpisodeContinuity } from '../../lib/fableLoom/fableLoomContinuity.js';
+import { buildEpisodeProductionPlan } from '../../lib/fableLoom/fableLoomProduction.js';
 import { DEFAULT_REGISTRY } from '../../lib/mediaModels/catalogDefaults.js';
 import {
   compileFableLoomVisualRequest,
@@ -642,4 +644,38 @@ it('resolves a manual photography override once, preserves its finishing snapsho
   const off = await compileFableLoomVisualRequest({ ...args, visualProfileOverride: null });
   expect(off.prompt).not.toContain(profile.generation.lighting);
   expect(off.visualProfile).toBeNull();
+});
+
+// The plan and the review each had their own copy of who is in the picture and in which outfit.
+describe('the production plan and the continuity review judge the cast that a locked scene renders', () => {
+  const judge = async (story, scene, characters = universe.characters) => {
+    const loom = { ...loomWith({ mode: 'locked', objectIds: [], ...scene.visualCanon }), ...story };
+    const [episode] = loom.episodes;
+    const shot = episode.nodes.at(-1);
+    Object.assign(shot, { image: null, protagonistPresence: scene.protagonistPresence });
+    const linked = { ...universe, characters };
+    const plan = buildEpisodeProductionPlan({ loom, episode, universe: linked });
+    const review = analyzeEpisodeContinuity({ loom, episode, universe: linked });
+    return {
+      planned: plan.plannedAssets.find(({ nodeId, type }) => nodeId === 'shot' && type === 'image').status !== 'blocked',
+      passed: review.findings.every(({ severity, nodeId }) => severity !== 'error' || nodeId !== 'shot'),
+      rendered: await compileFableLoomVisualRequest({
+        ...deps(loom), loadUniverse: async () => linked,
+        tag: { loomId: 'loom-1', episodeId: 'episode-1', nodeId: 'shot' }, kind: 'image',
+        capability: fableLoomImageCapabilities({ mode: 'gemini' }), authoredPrompt: 'A cautious arrival',
+      }).then(() => true, () => false),
+    };
+  };
+  const deletedOutfit = { characterAppearances: [{ characterId: 'char-a', wardrobeId: 'deleted' }] };
+  it.each([
+    ['a deleted outfit', {}, { visualCanon: deletedOutfit }, false],
+    ['a deleted outfit that the locked outfit of the story replaces', {
+      protagonistCharacterId: 'char-a', protagonistWardrobeId: 'wardrobe-red', protagonistWardrobeLocked: true,
+    }, { visualCanon: deletedOutfit }, true],
+    ['a deleted outfit of a protagonist who is off screen', { protagonistCharacterId: 'char-a' }, {
+      visualCanon: deletedOutfit, protagonistPresence: 'offscreen',
+    }, true],
+  ])('%s', async (_label, story, scene, ready) => {
+    expect(await judge(story, scene)).toEqual({ planned: ready, passed: ready, rendered: ready });
+  });
 });
