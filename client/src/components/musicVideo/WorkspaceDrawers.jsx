@@ -77,6 +77,7 @@ export default function WorkspaceDrawers({
           onSelectTake={takes.selectTake}
           onReviewTake={takes.reviewTake}
           onMoveTake={takes.moveTake}
+          onDeleteTake={takes.deleteTake}
           onMarkTake={takes.markTake}
           onOpenPreview={openPreview}
           pendingOnly={contactSheetPendingOnly}

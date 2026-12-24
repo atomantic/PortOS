@@ -218,7 +218,7 @@ export default function SceneFrameColumn({
 }) {
   const { refs, setRefs, imageTarget, takeModel, setTakeModel, framesDefaultLabel } = rendering;
   const { refining, openRefine } = refine;
-  const { busy: takeBusy, pendingTakes, onSelectTake, onReviewTake, onSwap, assetMarks, onMarkTake, onCheckTake, checkingTakes, onMoveTake } = takes;
+  const { busy: takeBusy, pendingTakes, onSelectTake, onReviewTake, onSwap, assetMarks, onMarkTake, onCheckTake, checkingTakes, onMoveTake, onDeleteTake } = takes;
   const start = which === 'start';
   const imageId = frames[which];
   const reference = frames[refs[which]] ? refs[which] : '';
@@ -296,6 +296,7 @@ export default function SceneFrameColumn({
         onReview={(take, review) => onReviewTake?.(scene, take, review)}
         onOpenPreview={onOpenPreview} marks={assetMarks} onMark={onMarkTake}
         onCheck={onCheckTake ? (take) => onCheckTake(scene, take) : null} checking={checkingTakes}
+        onDelete={onDeleteTake ? (take, options) => onDeleteTake(scene, take, options) : null}
         onMove={onMoveTake ? (take, toSceneId) => onMoveTake(scene, take, toSceneId) : null} />
     </div>
   );

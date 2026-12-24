@@ -4,6 +4,9 @@ import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import SceneTakeStrip from './SceneTakeStrip.jsx';
 
+const lookup = vi.hoisted(() => vi.fn());
+vi.mock('../../../services/apiMedia.js', async (original) => ({ ...await original(), lookupMediaUsages: lookup }));
+
 const take = (takeId, assetId, extra = {}) => ({ takeId, kind: 'image', assetId, status: 'candidate', source: 'generated', ...extra });
 const scene = { sceneId: 's1', order: 0, referenceImageId: 'a.png', takes: [take('t1', 'a.png'), take('t2', 'b.png', { status: 'rejected' })] };
 const openTakeMenu = (scope = screen) => fireEvent.click(scope.getByRole('button', { name: 'More take actions' }));
@@ -301,4 +304,21 @@ it('shows a visible chip for each delivery shortfall and none for a clean take o
   unmount();
   render(<SceneTakeStrip scene={{ ...scene, takes: [cropped, take('t10', 'd.png')] }} kind="image" />);
   expect(screen.getAllByTestId('take-delivery-shortfall').map((el) => el.textContent)).toEqual(['Cropped from 1536x1024']);
+});
+
+// Uniquely catches Delete acting without its question, or on another take than the one pressed.
+it('asks before deleting a take, and forces only when a use was shown', async () => {
+  const onDelete = vi.fn();
+  const project = { id: 'mv-1', scenes: [scene] };
+  lookup.mockResolvedValueOnce({ items: {} })
+    .mockResolvedValueOnce({ items: { 'image:a.png': [{ source: 'music-video', id: 'mv-1', label: 'Music video', role: 'Shot 1', href: '/music-video/mv-1/scene/s1' }] } });
+  render(<SceneTakeStrip scene={scene} project={project} kind="image" onDelete={onDelete} />);
+  const [first, second] = screen.getAllByRole('button', { name: 'Delete' });
+  fireEvent.click(second);
+  fireEvent.click(await within(screen.getByRole('group', { name: 'Delete Take 2' })).findByRole('button', { name: 'Delete' }));
+  expect(onDelete.mock.calls).toEqual([[scene.takes[1], { force: false }]]);
+  fireEvent.click(first);
+  const question = within(screen.getByRole('group', { name: 'Delete Take 1' }));
+  fireEvent.click(await question.findByRole('button', { name: 'Delete' }));
+  expect(onDelete).toHaveBeenLastCalledWith(scene.takes[0], { force: true });
 });

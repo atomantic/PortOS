@@ -16,11 +16,11 @@ import { ServerError } from '../../../lib/errorHandler.js';
 import { isPreMusicShot } from '../../../lib/musicVideo/musicVideoColdOpen.js';
 import { digitalTwinEvents } from '../../digitalTwin/digitalTwinEvents.js';
 import { plateFrameRole } from '../../../lib/musicVideo/musicVideoPlateEvidence.js';
-import { fileAppendedTakes, markPoolAssets, projectTakeAssets } from '../mediaPool.js';
+import { fileAppendedTakes, forgetPoolAssets, markPoolAssets, projectTakeAssets } from '../mediaPool.js';
 import { getProject, getStoredProjectRecord, mutateProjectRecord, updateProjectForEdit } from './projects.js';
 import {
   appendSceneTakes as appendTakes, selectSceneTake as selectTake, rejectUnusedTakes, swapSceneFrames, reviewSceneTake as reviewTake,
-  plateCheckPrompt, plateCheckTake, recordTakePlateEvidence, moveSceneTake as moveTake,
+  plateCheckPrompt, plateCheckTake, recordTakePlateEvidence, moveSceneTake as moveTake, dropDeletedMedia,
 } from '../takes.js';
 import { applyBoardUndoEntry, isLayerOnlyUndoEntry, peekBoardUndo, popBoardUndo, recordBoardUndo, restoreBoardUndoEntry } from '../boardUndo.js';
 
@@ -479,6 +479,16 @@ export async function moveSceneTake(id, sceneId, takeId, { toSceneId }) {
   const { outcome, edit } = await editWrite(id, (current) => moveTake(current, sceneId, takeId, { toSceneId }));
   const { edit: result } = await withEditResult({}, edit);
   return { scene: presentedScene(result, sceneId, outcome.scene), target: presentedScene(result, toSceneId, outcome.target), take: outcome.take, edit: result };
+}
+
+/** Forget a deleted file on the shot it was deleted from, in use or not, and on this video's shots that only list it. Answers `{ scene, edit }`. */
+export async function dropDeletedSceneMedia(id, sceneId, { kind, assetId }) {
+  const { scene, edit } = await takeDecisionWrite(id, (current) => {
+    const dropped = dropDeletedMedia(current, sceneId, { kind, assetId });
+    const { project } = forgetPoolAssets(dropped.project, [`${kind}:${assetId}`]);
+    return { project, scene: project.scenes.find((entry) => entry.sceneId === sceneId) };
+  });
+  return { scene: presentedScene(edit, sceneId, scene), edit };
 }
 
 /** Reject every take of a shot that is not its selected frame, end frame or clip. Answers `{ scene, rejected, edit }`. */

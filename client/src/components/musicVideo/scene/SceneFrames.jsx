@@ -39,7 +39,7 @@ export default function SceneFrames({
   endFrames: endFramesAllowed, endFrameToggle, plainStill, generatingFrame, generatingEndFrame,
   onGenerateFrame, onGenerateEndFrame, onImageTargetChange, onEditLocal, onSave, onOpenPreview, shown = true,
   takeBusy, pendingTakes, onSelectTake, onReviewTake, onSwap, onImportTake, onContinueFromPrevious, onEndFromNext,
-  previousHasClip, nextHasFrame, onSwapFrames, assetMarks, onMarkTake, onMoveTake, onCheckTake, checkingTakes, onApplyCameos,
+  previousHasClip, nextHasFrame, onSwapFrames, assetMarks, onMarkTake, onMoveTake, onDeleteTake, onCheckTake, checkingTakes, onApplyCameos,
 }) {
   const endFrameOff = endFrameToggle && (plainStill || scene.endFrameOff === true);
   const endFrames = endFramesAllowed && !endFrameOff;
@@ -112,7 +112,7 @@ export default function SceneFrames({
     takes: {
       busy: takeBusy, pendingTakes, onSelectTake, onReviewTake, onSwap, onImportTake,
       onContinueFromPrevious, previousHasClip, onEndFromNext, nextHasFrame, keepStillAsEnd, setKeepStillAsEnd,
-      assetMarks, onMarkTake, onCheckTake, checkingTakes, onMoveTake,
+      assetMarks, onMarkTake, onCheckTake, checkingTakes, onMoveTake, onDeleteTake,
     },
   };
   const frameReferences = <SceneFrameReferences project={project} scene={scene} castMedia={castMedia} onReloadCastMedia={onReloadCastMedia}

@@ -52,6 +52,7 @@ export {
   endMusicVideoSceneFromNext,
   swapMusicVideoSceneFrames,
   moveMusicVideoSceneTake,
+  deleteMusicVideoSceneTake,
   rejectUnusedMusicVideoSceneTakes,
   reviewMusicVideoSceneTake,
   checkMusicVideoSceneTake,

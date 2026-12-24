@@ -4,12 +4,12 @@ import { act, renderHook } from '@testing-library/react';
 vi.mock('../../../services/apiMusicVideo.js', () => ({
   placeMusicVideoPoolItem: vi.fn(), selectMusicVideoSceneTake: vi.fn(), reviewMusicVideoSceneTake: vi.fn(),
   markMusicVideoPoolAssets: vi.fn(), getMusicVideoProject: vi.fn(), rejectUnusedMusicVideoSceneTakes: vi.fn(),
-  continueMusicVideoSceneFromPrevious: vi.fn(), checkMusicVideoSceneTake: vi.fn(), moveMusicVideoSceneTake: vi.fn(),
+  continueMusicVideoSceneFromPrevious: vi.fn(), checkMusicVideoSceneTake: vi.fn(), moveMusicVideoSceneTake: vi.fn(), deleteMusicVideoSceneTake: vi.fn(),
 }));
 vi.mock('../../ui/Toast');
 vi.mock('../../../services/socket.js', () => ({ default: { id: 'socket-example' } }));
 
-import { placeMusicVideoPoolItem, selectMusicVideoSceneTake, reviewMusicVideoSceneTake, getMusicVideoProject, rejectUnusedMusicVideoSceneTakes, continueMusicVideoSceneFromPrevious, checkMusicVideoSceneTake, moveMusicVideoSceneTake } from '../../../services/apiMusicVideo.js';
+import { placeMusicVideoPoolItem, selectMusicVideoSceneTake, reviewMusicVideoSceneTake, getMusicVideoProject, rejectUnusedMusicVideoSceneTakes, continueMusicVideoSceneFromPrevious, checkMusicVideoSceneTake, moveMusicVideoSceneTake, deleteMusicVideoSceneTake } from '../../../services/apiMusicVideo.js';
 import useMusicVideoTakes from './useMusicVideoTakes.js';
 import { takeControl } from '../../../lib/musicVideoTakes.js';
 
@@ -268,5 +268,29 @@ describe('useMusicVideoTakes moveTake', () => {
     expect(applyScenePatch).toHaveBeenCalledWith('mv-1', 's2', expect.objectContaining({ takes: [take] }));
     expect(applyScenePatch).toHaveBeenCalledWith('mv-1', 's1', expect.objectContaining({ takes: [] }));
     expect(result.current.pending.has(takeControl.move({ sceneId: 's1' }, take))).toBe(false);
+  });
+});
+
+describe('useMusicVideoTakes deleteTake', () => {
+  // Uniquely catches a deleted take staying on the card, or one whose delete is still pending or was refused leaving it.
+  it('takes the take off the shot only once its file is gone', async () => {
+    const take = { takeId: 't-a', kind: 'video', assetId: 'clip-a', status: 'candidate' };
+    const applyScenePatch = vi.fn();
+    const applyEdit = vi.fn();
+    const { result } = renderHook(() => useMusicVideoTakes({ project: { id: 'mv-1' }, applyScenePatch, applyEdit }));
+    const remove = (options) => act(() => result.current.deleteTake({ sceneId: 's1' }, take, options));
+
+    deleteMusicVideoSceneTake.mockResolvedValueOnce({ status: 'pending', peerName: 'Example Peer' });
+    await remove();
+    deleteMusicVideoSceneTake.mockRejectedValueOnce(Object.assign(new Error('In use'), { code: 'MEDIA_IN_USE' }));
+    await remove();
+    expect(applyScenePatch).not.toHaveBeenCalled();
+    expect(applyEdit).not.toHaveBeenCalled();
+
+    deleteMusicVideoSceneTake.mockResolvedValueOnce({ status: 'deleted', scene: { sceneId: 's1', takes: [] }, edit: { revision: 'r2' } });
+    await remove({ force: true });
+    expect(deleteMusicVideoSceneTake).toHaveBeenLastCalledWith('mv-1', 's1', 't-a', expect.objectContaining({ force: true }));
+    expect(applyEdit).toHaveBeenCalledWith('mv-1', { revision: 'r2' });
+    expect(result.current.pending.size).toBe(0);
   });
 });

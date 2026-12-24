@@ -12,6 +12,7 @@ import { assertMediaKeysDeletable } from '../mediaUsage.js';
 import { forgetPoolAssets, getMusicVideoMediaPool } from './mediaPool.js';
 import { KIND_OF_SLOT, isPoolDeletionReserved, reservePoolDeletion, usedKeys } from './mediaPoolWriteGuard.js';
 import { listProjects, mutateProjectRecord, withProjectMediaMutation } from './projects/projects.js';
+import { dropDeletedSceneMedia } from './projects/projectBoardEdits.js';
 import { requireProject } from './requireProject.js';
 
 /**
@@ -71,6 +72,31 @@ export function deleteMusicVideoPoolAssets(project, items, { force = false } = {
     // Music-video uses are the usedKeys check above; every other record is the cross-app index.
     await assertMediaKeysDeletable(keys, { force, ignoreSources: ['music-video'] });
     return items;
+  });
+}
+
+/**
+ * Delete the file of one take from the media library (the shot card's Delete): files go to the Trash on the machine that
+ * owns them. The shot's own selection never blocks it: the slot is left empty. A file any record uses, this shot
+ * included, is refused with 409 MEDIA_IN_USE unless `force`. Resolves the deleteMediaAnywhere result, with
+ * `{ scene, edit }` once the copy here is gone; without them (a delete waiting for its owner) the take stays.
+ */
+export async function deleteSceneTakeMedia(id, sceneId, takeId, { force = false } = {}) {
+  const project = await requireProject(id);
+  const take = project.scenes?.find((scene) => scene.sceneId === sceneId)?.takes?.find((entry) => entry.takeId === takeId);
+  if (!take) throw new ServerError('Take not found', { status: 404, code: 'NOT_FOUND' });
+  const item = { kind: KIND_OF_SLOT[take.kind], assetId: take.assetId };
+  await assertMediaKeysDeletable([assetKey(item)], { force });
+  const [{ deleteMediaAnywhere }, { withBackupAssetPublication }] = await Promise.all([
+    import('../mediaRemoteDelete.js'), import('../../lib/backupSnapshotBoundary.js')]);
+  return withBackupAssetPublication(async () => {
+    // A file that is already gone still has to leave the shot.
+    const result = await deleteMediaAnywhere(item.kind, item.assetId, { forgetInMusicVideos: false })
+      .catch((err) => { if (err?.code === 'NOT_FOUND') return { status: 'deleted' }; throw err; });
+    if (!poolCopyGone(result)) return result;
+    const dropped = await dropDeletedSceneMedia(id, sceneId, item);
+    await forgetDeletedMusicVideoAssets([assetKey(item)]);
+    return { ...result, ...dropped };
   });
 }
 

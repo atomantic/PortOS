@@ -1134,6 +1134,49 @@ describe('deleting a pool asset another app uses', () => {
   });
 });
 
+describe('deleting one take from its shot', () => {
+  const remove = (takeId, query = '') => request(app).delete(`${base()}/scenes/${sceneA.sceneId}/takes/${takeId}${query}`);
+  const shot = async () => (await reload()).scenes.find((scene) => scene.sceneId === sceneA.sceneId);
+
+  // Uniquely catches a delete from the shot card being blocked by the shot itself, or leaving its slot on a missing file.
+  it('refuses a used file until forced, then trashes it and empties the slot that used it', async () => {
+    for (const name of ['used.png', 'other.png']) seedImage(name);
+    const { body: { take } } = await addTake(sceneA.sceneId, { kind: 'image', assetId: 'used.png', source: 'generated' });
+    await addTake(sceneA.sceneId, { kind: 'image', assetId: 'other.png', source: 'generated' });
+    await addTake(sceneA.sceneId, { kind: 'endImage', assetId: 'used.png', source: 'generated' });
+    inUse.byKey = { 'image:used.png': [{ source: 'music-video', label: 'Music video', id: project.id }] };
+    try {
+      expect(await remove(take.takeId)).toMatchObject({ status: 409, body: { code: 'MEDIA_IN_USE' } });
+      expect(existsSync(join(ROOT(), 'images', 'used.png'))).toBe(true);
+      const forced = await remove(take.takeId, '?force=1');
+      expect(forced.status).toBe(200);
+      expect(forced.body).toMatchObject({ status: 'deleted', scene: { referenceImageId: null, endImageId: null }, edit: expect.any(Object) });
+    } finally {
+      inUse.byKey = {};
+    }
+    expect(existsSync(join(ROOT(), 'images', 'used.png'))).toBe(false);
+    expect((await shot()).takes.map((entry) => entry.assetId)).toEqual(['other.png']);
+    const { getCollection, musicVideoCollectionId } = await import('../services/mediaCollections.js');
+    expect((await getCollection(musicVideoCollectionId(project.id))).items.map((item) => item.ref)).not.toContain('used.png');
+    expect((await remove(take.takeId)).status).toBe(404);
+  });
+
+  // Uniquely catches a take leaving the shot while its file still waits for the machine that owns it, and a gone file keeping its take.
+  it('keeps a take whose delete is pending on its owner, and drops one whose file is already gone', async () => {
+    seedVideoHistory([{ id: 'their-clip', filename: 'their-clip.mp4' }]);
+    const { body: { take } } = await addTake(sceneA.sceneId, { kind: 'video', assetId: 'their-clip', source: 'generated' });
+    race.ownerAnswer = async () => ({ status: 'pending', pendingDelete: { peerId: 'peer-1' }, peerName: 'Example Peer' });
+    const pending = await remove(take.takeId);
+    expect(pending.body).toMatchObject({ status: 'pending', peerName: 'Example Peer' });
+    expect(pending.body.scene).toBeUndefined();
+    expect((await shot()).videoHistoryId).toBe('their-clip');
+
+    race.ownerAnswer = null;
+    seedVideoHistory([]);
+    expect((await remove(take.takeId)).body).toMatchObject({ status: 'deleted', scene: { videoHistoryId: null, takes: [] } });
+  });
+});
+
 describe('deleting a peer-owned pool asset', () => {
   // Uniquely catches a pool delete removing or forgetting an asset here before its owner has deleted it.
   it('keeps a pending asset and its takes, and forgets one the owner deleted', async () => {

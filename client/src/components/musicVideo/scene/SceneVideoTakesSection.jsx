@@ -489,6 +489,7 @@ export default function SceneVideoTakesSection({
             onOpenPreview={actions.onOpenPreview} marks={project?.assetMarks} onMark={actions.onMarkTake}
             onRefine={project?.id && !locked ? (take) => setRefineTarget({ projectId: project.id, sceneId: scene.sceneId, sourceId: take.assetId }) : null}
             refineDisabled={media.settingsSaving || !!media.generatingVideo}
+            onDelete={actions.onDeleteTake ? (take, options) => actions.onDeleteTake(scene, take, options) : null}
             onMove={actions.onMoveTake ? (take, toSceneId) => actions.onMoveTake(scene, take, toSceneId) : null}
             travel={layer === 'footage' ? {
               // The Blender film never reads a shot's Mirror, so only a trim is offered there.
