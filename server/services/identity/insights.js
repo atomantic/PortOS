@@ -1,13 +1,6 @@
-import {
-  CHRONOTYPE_FILE,
-  LONGEVITY_FILE,
-  GOALS_FILE,
-  DEFAULT_CHRONOTYPE,
-  DEFAULT_LONGEVITY,
-  DEFAULT_GOALS,
-  loadJSON
-} from './store.js';
-import { applyGoalTimeHorizons } from './longevity.js';
+import { GOALS_FILE, DEFAULT_GOALS, loadJSON } from './store.js';
+import { readChronotype } from './chronotype.js';
+import { applyGoalTimeHorizons, readStoredLongevity } from './longevity.js';
 import { getHorizonYears } from './goalHorizons.js';
 
 const INSIGHT_RULES = [
@@ -44,10 +37,10 @@ const INSIGHT_RULES = [
     category: 'lifestyle',
     evaluate({ chronotype }) {
       const mtnr1b = chronotype?.geneticMarkers?.mtnr1b;
-      if (!mtnr1b || mtnr1b.status === 'not_found') return null;
+      if (mtnr1b?.status !== 'concern') return null;
 
       const cutoff = chronotype?.recommendations?.lastMealCutoff;
-      if (!cutoff || mtnr1b.status !== 'concern') return null;
+      if (!cutoff) return null;
 
       return {
         severity: 'warning', title: 'Late Eating Risk',
@@ -198,8 +191,8 @@ const INSIGHT_RULES = [
 
 export async function getCrossInsights() {
   const [chronotype, storedLongevity, goalsData] = await Promise.all([
-    loadJSON(CHRONOTYPE_FILE, DEFAULT_CHRONOTYPE),
-    loadJSON(LONGEVITY_FILE, DEFAULT_LONGEVITY),
+    readChronotype(),
+    readStoredLongevity(),
     loadJSON(GOALS_FILE, DEFAULT_GOALS)
   ]);
 
