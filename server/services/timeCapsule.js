@@ -16,6 +16,8 @@ import { chronotypeBehavioralInputSchema } from '../lib/identityValidation.js';
 import { traitRows } from '../lib/digitalTwin/identityPortraitMarkdown.js';
 import { withBackupAssetPublication } from '../lib/backupSnapshotBoundary.js';
 import { createFileWriteQueue } from '../lib/fileWriteQueue.js';
+import { isMortalLoomEnabled } from './mortalLoomStore.js';
+import { DEFAULT_GOALS, GOALS_FILE, loadJSON } from './identity/store.js';
 
 const DIGITAL_TWIN_DIR = PATHS.digitalTwin;
 const SNAPSHOTS_DIR = join(DIGITAL_TWIN_DIR, 'snapshots');
@@ -134,6 +136,18 @@ function omitGeneticMarkerMaps(key, parsed) {
 }
 
 /**
+ * The goals document the Goals page shows while MortalLoom sync is on; `goals.json` can lag
+ * behind that store. Null when sync is off or the store cannot be read.
+ */
+async function readSyncedGoals() {
+  if (!(await isMortalLoomEnabled())) return null;
+  return loadJSON(GOALS_FILE, DEFAULT_GOALS, { strict: true }).catch((err) => {
+    console.warn(`⚠️ Time capsule used the local goals file: ${err.message}`);
+    return null;
+  });
+}
+
+/**
  * Collect all digital twin data files into a single snapshot payload
  */
 async function collectTwinData() {
@@ -152,6 +166,11 @@ async function collectTwinData() {
   await Promise.all(jsonTargets.map(async ({ key, path }) => {
     const { ok, value: parsed } = await readJSONFileStrict(path, null, { logError: false });
     if (!ok) console.warn(`⚠️ Time capsule skipped unreadable input: ${key}`);
+    const synced = key === 'goals.json' ? await readSyncedGoals() : null;
+    if (synced && (parsed || synced.goals.length > 0)) {
+      files[key] = synced;
+      return;
+    }
     if (parsed == null) return;
     if (key === 'genome.json') {
       const summary = summarizeGenomeForSnapshot(parsed);

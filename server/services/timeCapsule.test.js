@@ -1,7 +1,7 @@
 /**
  * Time capsule snapshot store — corrupt/missing files must not crash ops (#7010).
  */
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { chmodSync, statSync, mkdirSync, rmSync, writeFileSync, existsSync, readFileSync } from 'node:fs';
 import * as fsPromises from 'node:fs/promises';
 import { join } from 'node:path';
@@ -14,6 +14,12 @@ vi.mock('node:fs/promises', async (importOriginal) => {
 
 vi.mock('../lib/fileUtils.js', async (importOriginal) =>
   makePathsProxy(await importOriginal(), { dataRoot: () => lazyTempDataRoot('portos-time-capsule-') }));
+
+const ml = vi.hoisted(() => ({ enabled: false, goals: async () => null }));
+vi.mock('./mortalLoomStore.js', () => ({
+  isMortalLoomEnabled: async () => ml.enabled,
+  mlArrayIfEnabled: async () => ml.goals(),
+}));
 
 const { PATHS } = await import('../lib/fileUtils.js');
 const {
@@ -164,6 +170,47 @@ describe('createSnapshot', () => {
     const listed = await listSnapshots();
     expect(listed).toHaveLength(2);
     expect(listed.map(s => s.id).sort()).toEqual([a.id, b.id].sort());
+  });
+});
+
+describe('goals with MortalLoom sync (#26661)', () => {
+  const local = { birthDate: '1990-01-01', goals: [{ id: 'g1', title: 'Old title', status: 'active' }] };
+  const goalsFile = () => join(twinDir(), 'goals.json');
+  const capturedGoals = async () => (await getSnapshot((await createSnapshot('Example')).id)).data['goals.json'];
+  const titles = (doc) => doc.goals.map(goal => goal.title);
+  afterEach(() => { ml.enabled = false; ml.goals = async () => null; });
+
+  it('holds the synced goals, not the older local file', async () => {
+    writeFileSync(goalsFile(), JSON.stringify(local));
+    ml.enabled = true;
+    ml.goals = async () => [{ id: 'g1', title: 'New title' }, { id: 'g2', title: 'Only in MortalLoom' }];
+    const goals = await capturedGoals();
+    expect(titles(goals)).toEqual(['New title', 'Only in MortalLoom']);
+    expect(goals.birthDate).toBe('1990-01-01');
+
+    ml.goals = async () => [];
+    expect((await capturedGoals()).goals).toEqual([]);
+  });
+
+  it('leaves the file out when there are no goals anywhere', async () => {
+    ml.enabled = true;
+    ml.goals = async () => [];
+    expect(await capturedGoals()).toBeUndefined();
+  });
+
+  it('uses the local file, with one log line, when the store cannot be read', async () => {
+    writeFileSync(goalsFile(), JSON.stringify(local));
+    ml.enabled = true;
+    ml.goals = async () => { throw new Error('MortalLoom store unreadable for key: goals'); };
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    expect(await capturedGoals()).toEqual(local);
+    expect(warn.mock.calls).toEqual([[expect.stringContaining('used the local goals file')]]);
+    warn.mockRestore();
+  });
+
+  it('copies the local file unchanged with sync off', async () => {
+    writeFileSync(goalsFile(), JSON.stringify(local));
+    expect(await capturedGoals()).toEqual(local);
   });
 });
 
