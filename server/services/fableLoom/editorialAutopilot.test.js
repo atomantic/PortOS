@@ -42,6 +42,7 @@ const {
   publicFableLoomEditorialAutopilot,
   startFableLoomEditorialAutopilot,
 } = await import('./editorialAutopilot.js');
+const { LOOM_LIMITS } = await import('../../lib/fableLoom/fableLoomLimits.js');
 
 const remediation = (changed = true) => ({
   changed,
@@ -175,6 +176,33 @@ describe('FableLoom editorial autopilot', () => {
     });
     expect(remediateMock.mock.calls[2][1].guidance).toContain(second.message);
     expect(remediateMock.mock.calls[2][1].guidance).not.toContain(first.message);
+  });
+
+  it('sends whole findings only, also in a retry that needs room for the rejection', async () => {
+    const findings = Array.from({ length: 12 }, (_, index) => ({
+      severity: 'medium', category: 'coherence', episodeId: 'episode-example', nodeId: `scene-${index}`, pathId: null,
+      problem: `Finding ${index} ${'problem '.repeat(40)}`.trim(),
+      suggestion: `${'repair '.repeat(20)}end ${index}.`,
+    }));
+    remediateMock
+      .mockResolvedValueOnce(remediation(true))
+      .mockRejectedValueOnce(Object.assign(new Error('Unknown transition target'), { code: 'AI_RESPONSE_INVALID' }))
+      .mockResolvedValueOnce(remediation(true));
+    playtestMock
+      .mockResolvedValueOnce(playtest({ passed: false, findings }))
+      .mockResolvedValueOnce(playtest({ passed: true }));
+
+    const started = await startFableLoomEditorialAutopilot('loom-example', { maxRounds: 3 });
+    await waitForTerminal(started.id);
+
+    const [repair, retry] = remediateMock.mock.calls.slice(1).map(([, options]) => options.guidance);
+    expect(retry).toContain('Unknown transition target');
+    for (const guidance of [repair, retry]) {
+      expect(guidance.length).toBeLessThanOrEqual(LOOM_LIMITS.FEEDBACK_MAX);
+      const listed = guidance.split('\n').filter((line) => line.startsWith('[medium/coherence]'));
+      expect(listed.length).toBeGreaterThan(4);
+      listed.forEach((line, index) => expect(line.endsWith(`end ${index}.`)).toBe(true));
+    }
   });
 
   it('fails with useful remediation after exhausting invalid-response correction attempts', async () => {

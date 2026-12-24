@@ -323,7 +323,7 @@
     ]
   },
   "stages/fableloom-weave-episode.md": {
-    "current": "94f22c0807924dadf151341c30720c71",
+    "current": "4a33df3014ad5a49f76a43c28b597810",
     "retired": [
       "18a442e39b973e4074a0d595928a665d",
       "1b27f5b0073a304c21079aa6e2c71447",
@@ -332,7 +332,8 @@
       "990cdecf9e46fa049ae4aae27e3b172d",
       "abea2442af2be2039b70deee4919c00e",
       "b4d363db94fd8a9928fa977745c76ff9",
-      "e0f8d864caa8746912b56cd567f1c09d"
+      "e0f8d864caa8746912b56cd567f1c09d",
+      "94f22c0807924dadf151341c30720c71"
     ]
   },
   "stages/importer-arc-extract.md": {

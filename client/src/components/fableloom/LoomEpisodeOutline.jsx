@@ -12,8 +12,7 @@ import { useMemo } from 'react';
 import { ArrowRight, ChevronRight, Flag, Play, Waypoints } from '../icons';
 import LoomReferenceReview from './LoomReferenceReview';
 import { sceneProseClass } from './fieldStyles';
-
-const asArray = (value) => (Array.isArray(value) ? value : []);
+import { asArray } from '../../../../server/lib/arrayUtils.js';
 
 const orderEpisodeNodes = (episode) => {
   const nodes = asArray(episode?.nodes);

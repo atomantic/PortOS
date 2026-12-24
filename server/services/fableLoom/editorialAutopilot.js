@@ -22,7 +22,6 @@ import {
   shouldDiagnoseFableLoomEditorial,
 } from './editorialSelfImprove.js';
 import { requireLoom } from './weaveShared.js';
-import { trimTo } from '../../lib/textUtils.js';
 import { analyzeSeriesStoryOutlines } from '../../lib/fableLoom/fableLoomOutline.js';
 import { nowIso } from '../../lib/primitives/nowIso.js';
 
@@ -94,9 +93,15 @@ const findingSignature = (findings) => findings.map((finding) => [
   finding.problem,
 ].join('|')).sort().join('\n');
 
-const guidanceFromFindings = (findings, summary = '') => trimTo([
-  summary ? `Previous playthrough review: ${summary}` : '',
-  ...findings.map((finding) => [
+/** `intro`, then every finding that still fits in the guidance the next step accepts. A finding is never cut. */
+const guidanceWithFindings = (intro, findings) => findings.reduce((text, finding) => (
+  text.length + finding.length < LOOM_LIMITS.FEEDBACK_MAX ? `${text}\n${finding}` : text
+), intro).trim();
+
+/** What the editor is told: why its last response was rejected, then what the last playthrough review found. */
+const editorGuidance = ({ summary = '', findings = [] }, correction = '') => guidanceWithFindings(
+  [correction, summary && `Previous playthrough review: ${summary}`].filter(Boolean).join('\n\n'),
+  findings.map((finding) => [
     `[${finding.severity}/${finding.category}]`,
     `episode=${finding.episodeId || 'series'}`,
     `node=${finding.nodeId || '-'}`,
@@ -104,7 +109,7 @@ const guidanceFromFindings = (findings, summary = '') => trimTo([
     finding.problem,
     finding.suggestion ? `Fix: ${finding.suggestion}` : '',
   ].filter(Boolean).join(' ')),
-].filter(Boolean).join('\n'), 4000);
+);
 
 const routeOptions = (run) => ({
   ...(run.route.providerId ? { providerId: run.route.providerId } : {}),
@@ -112,12 +117,11 @@ const routeOptions = (run) => ({
   ...(run.route.effort ? { effort: run.route.effort } : {}),
 });
 
-const responseCorrectionGuidance = (guidance, error, attempt) => trimTo([
+const responseCorrection = (error, attempt) => [
   'The previous editor response was rejected before any story changes were saved.',
   `Validator feedback: ${errorMessage(error)}`,
   `Correction attempt ${attempt} of ${FABLELOOM_EDITORIAL_AUTOPILOT_LIMITS.MAX_RESPONSE_CORRECTIONS}. Re-read the exact episode, scene, and transition ids in the teleplay digest. Return a corrected, graph-safe patch using only those ids; do not omit the original editorial work.`,
-  guidance,
-].filter(Boolean).join('\n\n'), 5000);
+].join('\n\n');
 
 const invalidResponseExhaustedError = () => new ServerError(
   `Editorial autopilot could not obtain a graph-safe editor patch after ${FABLELOOM_EDITORIAL_AUTOPILOT_LIMITS.MAX_RESPONSE_CORRECTIONS + 1} attempts. Retry with a different model or repair the affected path manually, then restart autopilot.`,
@@ -127,13 +131,13 @@ const invalidResponseExhaustedError = () => new ServerError(
 const runRemediationStep = (
   run,
   round,
-  baseGuidance,
+  feedback,
   correctionAttempt = 0,
-  attemptGuidance = baseGuidance,
+  correction = '',
 ) => (
   evaluateAndRemediateFableLoom(run.loomId, {
     ...routeOptions(run),
-    guidance: attemptGuidance,
+    guidance: editorGuidance(feedback, correction),
   }).catch((error) => {
     if (run.cancelRequested || error?.code !== 'AI_RESPONSE_INVALID') throw error;
     touch(run, { invalidResponses: (run.invalidResponses || 0) + 1 });
@@ -152,9 +156,9 @@ const runRemediationStep = (
     return runRemediationStep(
       run,
       round,
-      baseGuidance,
+      feedback,
       nextCorrectionAttempt,
-      responseCorrectionGuidance(baseGuidance, error, nextCorrectionAttempt),
+      responseCorrection(error, nextCorrectionAttempt),
     );
   })
 );
@@ -218,7 +222,7 @@ const finishFailed = async (run, error) => {
   });
 };
 
-async function runRound(run, guidance) {
+async function runRound(run, feedback = {}) {
   const round = run.round + 1;
   const remediationStep = ((round - 1) * 2) + 1;
   touch(run, {
@@ -229,7 +233,7 @@ async function runRound(run, guidance) {
     correctionAttempt: 0,
     message: `Step ${remediationStep} of up to ${run.stepCount} · round ${round}: evaluating and remediating the complete series…`,
   });
-  const remediation = await runRemediationStep(run, round, guidance);
+  const remediation = await runRemediationStep(run, round, feedback);
   if (run.cancelRequested) return finishCanceled(run);
 
   const reviewStep = remediationStep + 1;
@@ -307,7 +311,7 @@ async function runRound(run, guidance) {
   touch(run, {
     message: `Round ${round} left ${residual.length} finding${residual.length === 1 ? '' : 's'}; preparing another repair pass.`,
   });
-  return runRound(run, guidanceFromFindings(residual, playtest.review?.summary));
+  return runRound(run, { findings: residual, summary: playtest.review?.summary });
 }
 
 // Planning is an explicit, bounded phase: finish the series contract before
@@ -326,7 +330,7 @@ async function runPlanning(run) {
   let planFindings = review.analysis.risks;
   for (let attempt = 1; planFindings.length && attempt <= run.maxRounds; attempt += 1) {
     touch(run, { currentStep: 'repair-plan', stepLabel: 'Refine series plan', message: 'Resolving planning findings before episode outlines…' });
-    await feedbackSeriesPlan(run.loomId, { ...options, feedback: trimTo(`Resolve these planning findings before scene production. Preserve the episode count and ids. Map every challenge to its intended episode with setup, decision, success, failure and recovery. Do not expand scenes.\n${planFindings.join('\n')}`, 4000) });
+    await feedbackSeriesPlan(run.loomId, { ...options, feedback: guidanceWithFindings('Resolve these planning findings before scene production. Preserve the episode count and ids. Map every challenge to its intended episode with setup, decision, success, failure and recovery. Do not expand scenes.', planFindings) });
     if (run.cancelRequested) return finishCanceled(run);
     touch(run, { round: attempt, currentStep: 'review-plan', stepLabel: 'Check repaired series plan', message: 'Confirming the series planning findings are resolved before drafting outlines…' });
     const checked = await reviewSeriesPlan(run.loomId, { ...options, planningOnly: true });
@@ -362,7 +366,7 @@ async function runPlanning(run) {
         break;
       }
       if (attempt === run.maxRounds) return finishPaused(run, 'round-limit', `Episode ${episode.number} still has planning findings. No teleplay or media was generated.`);
-      guidance = trimTo(`Revise the outline to resolve these findings while preserving the series plan and challenge contracts:\n${findings.join('\n')}`, 4000);
+      guidance = guidanceWithFindings('Revise the outline to resolve these findings while preserving the series plan and challenge contracts:', findings);
     }
   }
   loom = await requireLoom(run.loomId);
@@ -435,7 +439,7 @@ export async function startFableLoomEditorialAutopilot(loomId, {
   runs.set(run.id, run);
   latestRunByLoom.set(loomId, run.id);
   touch(run);
-  void (mode === 'planning' ? runPlanning(run) : runRound(run, ''))
+  void (mode === 'planning' ? runPlanning(run) : runRound(run))
     .catch((error) => (run.cancelRequested ? finishCanceled(run) : finishFailed(run, error)))
     .catch((error) => {
       console.error(`❌ FableLoom editorial autopilot terminal handling failed: ${error.message}`);
@@ -489,8 +493,6 @@ export const __testing = {
   boundedRounds,
   compactDeterministic,
   findingSignature,
-  guidanceFromFindings,
-  responseCorrectionGuidance,
   residualFindings,
   runs,
 };
