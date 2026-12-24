@@ -19,12 +19,11 @@ import { ON_DEMAND_ORIGINS, quietStartScopes } from '../taskScheduleConstants.js
 import { ensureExecutionRecord, loadSchedule, updateSchedule } from '../taskScheduleStore.js';
 import { cosEvents, emitLog } from './cosEvents.js';
 import { agentScheduledType } from './cosPerpetualRefill.js';
+import { quietStartTasks as tasks } from './quietStartState.js';
 import { canQueueImprovementTasks, isDaemonRunning, isImprovementEnabled, loadState } from './cosState.js';
 
 const timerId = taskType => `cos-quiet-start:${taskType}`;
 
-// taskType -> { due, startsAt, waitsFor }, for the tasks with the choice on and something to run for.
-const tasks = new Map();
 // Since when no agent work was seen, or null while there is some.
 let quietSince = null;
 let refreshing = null;
@@ -146,12 +145,6 @@ async function requestRuns(taskType, scopes, schedule) {
   });
   emitLog('info', `Agents are done and PortOS is quiet: starting ${taskType} for ${requested} target(s)`, { taskType });
   cosEvents.emit('cos:dequeue-requested');
-}
-
-/** When a task starts next, or what it waits for, for the schedule views. */
-export function getQuietStartView(taskType) {
-  const { startsAt = null, waitsFor = null } = tasks.get(taskType) ?? {};
-  return { nextRunAt: startsAt === null ? null : new Date(startsAt).toISOString(), waitsFor };
 }
 
 /** Listen for everything that can start, move or stop a quiet period. Called once at boot, before the daemon starts. */

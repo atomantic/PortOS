@@ -46,7 +46,7 @@ let m;
 async function boot() {
   vi.resetModules();
   m = {
-    ...await import('./cosQuietStart.js'), ...await import('./cosEvents.js'),
+    ...await import('./cosQuietStart.js'), ...await import('./quietStartState.js'), ...await import('./cosEvents.js'),
     ...await import('../eventScheduler.js'), ...await import('../systemActivityNotify.js'),
     ...await import('../taskSchedule.js'),
   };
