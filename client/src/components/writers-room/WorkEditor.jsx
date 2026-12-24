@@ -112,13 +112,13 @@ export default function WorkEditor({ work, onChange, onToggleExercise, exerciseO
   // Voice exemplars / anti-exemplars (#2179) — "the tuning fork" passages that
   // anchor the live-continuation prompt + the polish revision brief to the
   // chosen voice. Edited in the Voice drawer, persisted via updateWork on Save.
-  // Hoisted here (not inside the drawer body) so switching works re-seeds it and
-  // the drawer body can remount freely without losing in-progress edits.
-  const [voiceExemplars, setVoiceExemplars] = useState(work.voiceExemplars || []);
-  const [voiceAntiExemplars, setVoiceAntiExemplars] = useState(work.voiceAntiExemplars || []);
+  // Only the edited lists are held, and here rather than in the drawer body, so
+  // they survive a drawer remount and the work refreshes a prose save brings.
+  const [voiceEdits, setVoiceEdits] = useState({});
+  const voiceEditsRef = useRef(voiceEdits);
+  voiceEditsRef.current = voiceEdits;
   const [savingVoice, setSavingVoice] = useState(false);
-  useEffect(() => { setVoiceExemplars(work.voiceExemplars || []); }, [work.id, work.voiceExemplars]);
-  useEffect(() => { setVoiceAntiExemplars(work.voiceAntiExemplars || []); }, [work.id, work.voiceAntiExemplars]);
+  useEffect(() => { setVoiceEdits({}); }, [work.id]);
   // View mode (Edit | Read | Review) is URL-driven so it deep-links and
   // survives reloads. ?view=read → ProseReader; ?view=review → SyncedReview
   // (Phase 4 prose/script/media surface); default is the existing textarea.
@@ -184,26 +184,28 @@ export default function WorkEditor({ work, onChange, onToggleExercise, exerciseO
   // sending (the server prunes them too, but this keeps the round-tripped state
   // honest) and clear the drawer's dirty edits into the saved work.
   const saveVoice = async () => {
+    const submitted = voiceEditsRef.current;
+    if (Object.keys(submitted).length === 0) { setDrawer(null); return; }
     const startOwner = ownerKeyRef.current;
     const clean = (list) => (Array.isArray(list) ? list : [])
       .map((e) => ({ passage: (e.passage || '').trim(), note: (e.note || '').trim() }))
       .filter((e) => e.passage)
       .map((e) => (e.note ? e : { passage: e.passage }));
     setSavingVoice(true);
-    const updated = await updateWritersRoomWork(work.id, {
-      voiceExemplars: clean(voiceExemplars),
-      voiceAntiExemplars: clean(voiceAntiExemplars),
-    }, { silent: true }).catch((err) => {
+    const patch = Object.fromEntries(Object.entries(submitted).map(([key, list]) => [key, clean(list)]));
+    const updated = await updateWritersRoomWork(work.id, patch, { silent: true }).catch((err) => {
       if (mountedRef.current) toast.error(`Voice save failed: ${err.message}`);
       return null;
     });
     if (!mountedRef.current) return;
     setSavingVoice(false);
     if (publishMetadata(updated, ['voiceExemplars', 'voiceAntiExemplars'], startOwner)) {
-      setVoiceExemplars(updated.voiceExemplars || []);
-      setVoiceAntiExemplars(updated.voiceAntiExemplars || []);
       toast.success('Voice exemplars saved');
-      setDrawer(null);
+      // Text typed while the save ran stays open as an edit.
+      if (voiceEditsRef.current === submitted) {
+        setVoiceEdits({});
+        setDrawer(null);
+      }
     }
   };
 
@@ -469,10 +471,10 @@ export default function WorkEditor({ work, onChange, onToggleExercise, exerciseO
       <Drawer open={drawer === DRAWER.VOICE} onClose={() => setDrawer(null)} title="Voice exemplars" size="md">
         <Suspense fallback={<DrawerLoading />}>
           <WorkEditorVoicePanel
-            exemplars={voiceExemplars}
-            antiExemplars={voiceAntiExemplars}
-            onExemplarsChange={setVoiceExemplars}
-            onAntiExemplarsChange={setVoiceAntiExemplars}
+            exemplars={voiceEdits.voiceExemplars ?? work.voiceExemplars ?? []}
+            antiExemplars={voiceEdits.voiceAntiExemplars ?? work.voiceAntiExemplars ?? []}
+            onExemplarsChange={(list) => setVoiceEdits((edits) => ({ ...edits, voiceExemplars: list }))}
+            onAntiExemplarsChange={(list) => setVoiceEdits((edits) => ({ ...edits, voiceAntiExemplars: list }))}
             saving={savingVoice}
             onSave={saveVoice}
           />
