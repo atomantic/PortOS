@@ -38,7 +38,7 @@ const DATA = {
   flat: [
     { id: 'g1', title: 'Example apex', category: 'mastery', horizon: 'lifetime', goalType: 'apex' },
     { id: 'g2', title: 'Example practice', category: 'mastery', horizon: '5-year', parentId: 'g1' },
-    { id: 'g3', title: 'Example craft', category: 'creative', horizon: '3-year', parentId: 'g1' },
+    { id: 'g3', title: 'Example craft', category: 'creative', horizon: '3-year', parentId: 'g1', status: 'completed' },
   ],
 };
 
@@ -78,6 +78,9 @@ it('draws the goals and hovers, selects and clears them through pointer events',
 
   handle.pointer('pointermove', at('g2'));
   expect(tooltip()).toContain('Example practice');
+  expect(tooltip()).not.toContain('Completed');
+  handle.pointer('pointermove', at('g3'));
+  expect(tooltip()).toContain('Completed');
   handle.pointer('pointermove', { x: 5, y: 5 });
   expect(tooltip()).toBe('');
 

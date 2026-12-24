@@ -48,6 +48,11 @@ export const GOAL_TYPE_CONFIG = {
 
 export const GOAL_TYPE_OPTIONS = Object.entries(GOAL_TYPE_CONFIG).map(([value, cfg]) => ({ value, label: cfg.label }));
 
+const GOAL_STATUS_LABELS = { completed: 'Completed', paused: 'Paused', abandoned: 'Abandoned' };
+
+/** What to call a goal that is not active; null for an active one, or one without a status. */
+export const restingGoalLabel = ({ status }) => (!status || status === 'active' ? null : GOAL_STATUS_LABELS[status] ?? status);
+
 export const MAX_TAGS = 20;
 export const MAX_TAG_LENGTH = 50;
 

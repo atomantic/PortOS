@@ -11,7 +11,7 @@ import ReorderControls, { ReorderLiveRegion, useReorderFeedback } from '../ui/Re
 import { updateGoal } from '../../services/apiGoals.js';
 import GoalEvidence from './GoalEvidence';
 import GoalDetailPanel, { CATEGORY_CONFIG, HORIZON_OPTIONS, GOAL_TYPE_CONFIG, DEFAULT_NEW_GOAL } from './GoalDetailPanel';
-import { GOALS_LIST_PATH, NEW_GOAL_PARAM, goalDetailPath } from './goalConstants';
+import { GOALS_LIST_PATH, NEW_GOAL_PARAM, goalDetailPath, restingGoalLabel } from './goalConstants';
 import OrganizePanel from './OrganizePanel';
 import { useGoalOrganize, useGoalCreate } from '../../hooks/useGoalOrganize';
 import SearchField from '../ui/SearchField';
@@ -82,6 +82,7 @@ function GoalRow({ goal, evidence, depth, expandedIds, onToggle, onSelect, selec
   const hasChildren = goal.children?.length > 0;
   const isSelected = selectedId === goal.id;
   const isDragging = draggedId === goal.id;
+  const restingLabel = restingGoalLabel(goal);
 
   const { attributes, listeners, setNodeRef: setDragRef } = useDraggable({
     id: `drag-${goal.id}`,
@@ -165,7 +166,11 @@ function GoalRow({ goal, evidence, depth, expandedIds, onToggle, onSelect, selec
               <CatIcon className={`w-3.5 h-3.5 ${cat.color}`} />
             </span>
 
-            <span className="text-sm text-white truncate flex-1 min-w-0">{goal.title}</span>
+            <span className={`text-sm truncate flex-1 min-w-0 ${restingLabel ? 'text-port-text-muted' : 'text-port-text'}`}>{goal.title}</span>
+
+            {restingLabel && (
+              <span className="shrink-0 text-xs text-port-text-muted px-1.5 py-0.5 rounded border border-port-border">{restingLabel}</span>
+            )}
 
             {goal.goalType && goal.goalType !== 'standard' && (
               <span className={`shrink-0 text-xs px-1.5 py-0.5 rounded ${GOAL_TYPE_CONFIG[goal.goalType]?.bg} ${GOAL_TYPE_CONFIG[goal.goalType]?.color}`}>

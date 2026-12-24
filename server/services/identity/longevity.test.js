@@ -41,7 +41,7 @@ vi.mock('../meatspace/meatspaceCalendar.js', () => ({ getActivities: vi.fn(async
 
 const { computeTimeHorizons } = await import('./markers.js');
 const { applyFreshTimeHorizons, readLongevity, getLongevity, deriveLongevity, isStatedLongevity } = await import('./longevity.js');
-const { createGoal, getGoals, getGoalsTree, computeGoalUrgency } = await import('./goals.js');
+const { createGoal, updateGoal, getGoals, getGoalsTree, computeGoalUrgency } = await import('./goals.js');
 const { saveJSON } = await import('./store.js');
 
 // A stored snapshot whose horizons were computed a year before "now": at age 44
@@ -254,6 +254,23 @@ describe('goal urgency ranks on the re-derived horizons', () => {
 
     expect(data.goals[0].urgency).toBeCloseTo(0.7, 2);
     expect(saveJSON).not.toHaveBeenCalled();
+  });
+
+  it('gives a finished goal no urgency, also one stored earlier, and works it out again on reopen (#26788)', async () => {
+    const today = new Date().toISOString().slice(0, 10);
+    h.goalsData.goals = [
+      normalizedGoal({ id: 'done', status: 'completed', targetDate: today, urgency: 1 }),
+      normalizedGoal({ id: 'resting', status: 'paused', urgency: 1 }),
+      normalizedGoal({ id: 'open', targetDate: today, urgency: 0 }),
+      normalizedGoal({ id: 'no-status', status: undefined, urgency: 0 })
+    ];
+    const urgencies = goals => goals.map(goal => goal.urgency);
+    const expected = [null, null, 1, expect.closeTo(0.7, 2)];
+    expect(urgencies((await getGoalsTree()).flat)).toEqual(expected);
+    expect(urgencies((await getGoals()).goals)).toEqual(expected);
+
+    expect((await updateGoal('open', { status: 'completed' })).urgency).toBeNull();
+    expect((await updateGoal('open', { status: 'active' })).urgency).toBe(1);
   });
 
   it('getGoals refreshes the record\'s own timeHorizons copy too', async () => {

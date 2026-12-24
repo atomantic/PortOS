@@ -97,9 +97,12 @@ export function computeGoalFeasibility(goal, timeHorizons, activities) {
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-/** How pressing a goal is, from 0 to 1. `today` is the user's local day (`YYYY-MM-DD`), which a target date counts from. */
+/** A goal without a status counts as active. */
+const isActiveGoal = goal => !goal.status || goal.status === 'active';
+
+/** How pressing an active goal is, from 0 to 1; null for a finished or resting one. `today` is the user's local day (`YYYY-MM-DD`), which a target date counts from. */
 export function computeGoalUrgency(goal, timeHorizons, today) {
-  if (!timeHorizons || !goal.horizon) return null;
+  if (!isActiveGoal(goal) || !timeHorizons || !goal.horizon) return null;
 
   const horizonYears = getHorizonYears(goal.horizon, timeHorizons);
   const yearsRemaining = timeHorizons.yearsRemaining;
@@ -261,6 +264,7 @@ export async function getGoals(options) {
   // Left alone when the horizons can't be recomputed: an install with no birth date keeps
   // whatever it had rather than having its urgencies silently blanked.
   const { longevity, birth, dropped } = await loadLongevityFor(data);
+  for (const goal of data.goals) if (!isActiveGoal(goal)) goal.urgency = null;
   // Payload only: a read never writes, so the local mirror keeps its own date.
   data.birthDate = birth.birthDate;
   if (!birth.readable) data.birthDateUnreadable = true;
@@ -271,7 +275,7 @@ export async function getGoals(options) {
     // fresh urgencies with a stale `timeHorizons` and federate the stale one onward.
     data.timeHorizons = longevity.timeHorizons;
     for (const goal of data.goals) {
-      if (goal.status === 'active') goal.urgency = computeGoalUrgency(goal, longevity.timeHorizons, today);
+      if (isActiveGoal(goal)) goal.urgency = computeGoalUrgency(goal, longevity.timeHorizons, today);
     }
   }
 
@@ -297,7 +301,7 @@ export async function setBirthDate(birthDate) {
       // A newer birth-date edit owns its own derived metadata.
       if (fresh.birthDate !== birthDate) return fresh;
       for (const goal of fresh.goals) {
-        if (goal.status === 'active') goal.urgency = computeGoalUrgency(goal, longevity.timeHorizons, today);
+        if (isActiveGoal(goal)) goal.urgency = computeGoalUrgency(goal, longevity.timeHorizons, today);
       }
       fresh.lifeExpectancy = longevity.lifeExpectancy;
       fresh.timeHorizons = longevity.timeHorizons;
@@ -388,7 +392,7 @@ export async function updateGoal(goalId, updates) {
     goal.updatedAt = new Date().toISOString();
 
     // Recalculate urgency against the refreshed horizons; dropped ones clear it.
-    if (goals.timeHorizons || dropped) {
+    if (goals.timeHorizons || dropped || !isActiveGoal(goal)) {
       goal.urgency = computeGoalUrgency(goal, goals.timeHorizons, await userLocalToday());
     }
 
@@ -438,7 +442,7 @@ export async function getGoalsTree(options) {
   // Enrich goals with urgency, feasibility, velocity, and time tracking
   const enriched = goals.goals.map(goal => {
     const enrichedGoal = { ...goal };
-    if (goal.status === 'active' && longevity.timeHorizons) {
+    if (isActiveGoal(goal) && longevity.timeHorizons) {
       enrichedGoal.urgency = computeGoalUrgency(goal, longevity.timeHorizons, today);
       enrichedGoal.feasibility = computeGoalFeasibility(goal, longevity.timeHorizons, activities);
     }
