@@ -567,7 +567,7 @@ export async function startYoutubeIngest({
                 .catch((err) => { console.error(`📓 Obsidian sync failed for ${meta.videoId}: ${err.message}`); return null; })
               : null;
             if (notePath && !written) warn('The transcript was saved in PortOS, but its Obsidian note could not be written');
-            landed.obsidian = resolveObsidianPointer({ written, vaultId, notePath, prior });
+            landed.obsidian = resolveObsidianPointer({ written, vaultId, prior });
           }
         } else {
           // Not fatal — the user still gets the link record, the activity event,
@@ -720,12 +720,11 @@ export async function startYoutubeIngest({
         taskId = task?.id || null;
       }
 
-      // Artifact keys are written only for the switches this run actually ran.
-      // putIngest merges over any prior record, so re-ingesting a video for its
-      // audio alone must not null out the transcript entry whose file is still
-      // sitting on disk — absent means "this run didn't touch it", not "gone".
-      // Within a switch that DID run, an explicit null is meaningful (transcript
-      // requested but the video had no captions), so it is written.
+      // An artifact key is written only when this run wrote that file. putIngest
+      // merges over any prior record, so re-ingesting a video for its audio
+      // alone, or when it has no captions any more, must not null out the entry
+      // of a transcript or note that still exists — absent means "this run didn't
+      // touch it", not "gone".
       const record = await putIngest(meta.videoId, {
         url,
         title: meta.title,
@@ -733,7 +732,8 @@ export async function startYoutubeIngest({
         channelUrl: meta.channelUrl,
         durationSec: meta.durationSec,
         publishedAt: meta.publishedAt,
-        ...(captureTranscript ? { transcript: landed.transcript, obsidian: landed.obsidian } : {}),
+        ...(landed.transcript ? { transcript: landed.transcript } : {}),
+        ...(landed.obsidian ? { obsidian: landed.obsidian } : {}),
         ...(downloadVideo ? { video: landed.video } : {}),
         ...(ingestAudio ? { audio: landed.audio } : {}),
         ...(prompt ? { taskId, agentPrompt: prompt } : {}),
@@ -757,7 +757,8 @@ export async function startYoutubeIngest({
       if (landed.transcript || landed.obsidian || landed.video || landed.audio) {
         await putIngest(resolvedVideoId, {
           url,
-          ...(landed.transcript ? { transcript: landed.transcript, obsidian: landed.obsidian } : {}),
+          ...(landed.transcript ? { transcript: landed.transcript } : {}),
+          ...(landed.obsidian ? { obsidian: landed.obsidian } : {}),
           ...(landed.video ? { video: landed.video } : {}),
           ...(landed.audio ? { audio: landed.audio } : {}),
           tags: cleanTags,
