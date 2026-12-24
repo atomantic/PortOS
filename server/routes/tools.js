@@ -7,15 +7,17 @@
 import { toolIdSchema, registerToolSchema, updateToolSchema } from '../lib/toolsValidation.js';
 import { Router } from '../lib/http/index.js';
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';
+import { withoutPaths } from '../lib/objects.js';
+import { requestHasHostControl } from '../lib/requestOrigin.js';
 import { validateRequest } from '../lib/validateRequest.js';
 import * as toolsService from '../services/tools.js';
 
 const router = Router();
 
-// GET /api/tools - List all tools
+// GET /api/tools - List all tools. `config` holds host paths and service addresses, so only an operator reads it.
 router.get('/', asyncHandler(async (req, res) => {
   const tools = await toolsService.getTools();
-  res.json(tools);
+  res.json(requestHasHostControl(req) ? tools : tools.map((tool) => withoutPaths(tool, 'config')));
 }));
 
 // POST /api/tools - Register a new tool

@@ -218,8 +218,13 @@ router.post('/:id/publish-kit/cover-art/generate', asyncHandler(async (req, res)
 // with every platform's post history and ratings across projects.
 router.get('/publish/platforms', asyncHandler(async (req, res) => {
   const [platforms, history] = await Promise.all([getPublishPlatforms(), publishHistory()]);
-  // The remembered release answers hold the songwriter's legal name, so only the operator's form gets them.
-  if (!requestHasHostControl(req)) for (const platform of Object.values(platforms)) delete platform.defaults;
+  // The posting account and the remembered release answers (the songwriter's legal name) are for the operator's form.
+  if (!requestHasHostControl(req)) {
+    for (const platform of Object.values(platforms)) {
+      delete platform.account;
+      delete platform.defaults;
+    }
+  }
   res.json({ platforms, history });
 }));
 

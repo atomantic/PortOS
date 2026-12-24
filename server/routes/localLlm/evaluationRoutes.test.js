@@ -7,6 +7,7 @@ import { deleteAssessment, getAssessmentReport, runAssessment } from '../../serv
 import { startSweep } from '../../services/localModelAssessmentSweep.js';
 import { getCapabilityTestReport, getCapabilityTestResult, runCapabilityTest } from '../../services/modelCapabilityTests.js';
 import { deleteResult as deleteCapabilityTestResult } from '../../services/modelCapabilityTestStore.js';
+import { expectHostDetailsHidden } from '../../test/helpers/hostControlTestHarness.js';
 import evaluationRoutes from './evaluationRoutes.js';
 
 // asyncHandler emits to errorEvents on every route failure when `io` is set;
@@ -311,6 +312,27 @@ describe('GET /api/local-llm/capability-tests/result', () => {
     expect(res.status).toBe(200);
     expect(res.body).toEqual(stored);
     expect(getCapabilityTestResult).toHaveBeenCalledExactlyOnceWith('ollama', modelId, 'sandbox-repair');
+  });
+});
+
+describe('the sandbox folder of a repair run', () => {
+  const sandboxPath = '/example/HOST-sandboxes/run-1';
+  const stored = {
+    backend: 'ollama', modelId: 'example-model:7b', testId: 'sandbox-repair', verdict: 'passed',
+    detail: { verifyExitCode: 0, verifyCommand: 'python3 test.py', sandboxPath },
+  };
+
+  it('is for an operator only in the report', async () => {
+    getCapabilityTestReport.mockResolvedValue({ models: [{ modelId: stored.modelId, tests: [{ testId: stored.testId, result: stored }, { testId: 'story-outline', result: null }] }] });
+    const { device } = await expectHostDetailsHidden(['/api/local-llm', evaluationRoutes], '/capability-tests', /HOST-/);
+    expect(device.models[0].tests).toMatchObject([{ result: { verdict: 'passed', detail: { verifyExitCode: 0 } } }, { result: null }]);
+  });
+
+  it('is for an operator only in one result, also where the transcript quotes it', async () => {
+    getCapabilityTestResult.mockResolvedValue({ ...stored, output: `ok ${sandboxPath}/test.py`, transcript: `read ${sandboxPath}/main.py\n` });
+    const query = new URLSearchParams({ backend: stored.backend, modelId: stored.modelId, testId: stored.testId });
+    const { device } = await expectHostDetailsHidden(['/api/local-llm', evaluationRoutes], `/capability-tests/result?${query}`, /HOST-/);
+    expect(device).toMatchObject({ output: 'ok sandbox/test.py', transcript: 'read sandbox/main.py\n', detail: { verifyExitCode: 0 } });
   });
 });
 

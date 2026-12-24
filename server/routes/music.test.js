@@ -555,6 +555,7 @@ describe('music routes', () => {
     expect(mg.lyrics).toBe(false);
     expect(mg.customModels).toBe(true);
     expect(r.body.engines.find((e) => e.id === 'minimax-music3').autoDuration).toBe(true);
+    expect(JSON.stringify(r.body)).not.toMatch(/venvDefault|\/v\//);
   });
 
   it('GET /engines reports readiness per engine', async () => {

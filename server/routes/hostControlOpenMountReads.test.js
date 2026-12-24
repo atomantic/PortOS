@@ -80,6 +80,7 @@ const mounts = [
   ['/api/agents/activity', stub('/run-events/stats', '/run-events/run/:id')],
   ['/api/loops', stub('/', '/:id')],
   ['/api/notifications', stub('/')],
+  ['/api/providers', stub('/bootstraps')],
 ];
 
 const paths = [
@@ -90,7 +91,7 @@ const paths = [
   '/api/cos/jobs/example', '/api/cos/actionable-insights', '/api/cos/recent-tasks', '/api/cos/activity/today',
   '/api/cos/activity/while-away', '/api/cos/claude-changelog', '/api/apps/example/agents',
   '/api/agents/activity/run-events/stats', '/api/agents/activity/run-events/run/example',
-  '/api/loops', '/api/loops/example', '/api/notifications',
+  '/api/loops', '/api/loops/example', '/api/notifications', '/api/providers/bootstraps',
 ];
 
 beforeEach(() => {
