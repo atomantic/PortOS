@@ -298,3 +298,29 @@ it('exports the take that plays, and an update after a switch leaves no lane for
   expect(tracks).toHaveLength(1);
   expect(tracks[0]).toMatchObject({ assetFile: 'other.wav', startSec: 1, durationSec: 2, volume: 0.5 });
 });
+
+it('takes out the sound the film no longer has when a cut is updated, and keeps what was added in the timeline', async () => {
+  const work = (await request(app).post('/api/writers-room/works').send({ title: 'Example sound', kind: 'screenplay' })).body;
+  const base = `/api/writers-room/works/${work.id}`;
+  const saved = (await request(app).put(`${base}/draft`).send({ body: 'INT. ROOM\n[[SHOT a 5s]]\n[[TAKE a.png]]\nWait.' })).body;
+  const draft = saved.drafts.find(item => item.id === saved.activeDraftVersionId);
+  await Promise.all([['images', 'a.png'], ['music', 'song.wav'], ['music', 'film-dialogue-1.wav'], ['music', 'film-dialogue-2.wav'], ['music', 'mine.wav']].map(async ([area, name]) => {
+    await mkdir(join(ROOT(), area), { recursive: true });
+    await writeFile(join(ROOT(), area, name), 'fixture');
+  }));
+  const save = async (tracks, baseRevision) => (await request(app).put(`${base}/versions/${draft.id}/soundtrack`).send({ tracks, baseRevision })).body;
+  // A voice line render replaces its earlier stem, so the draft no longer names the old file.
+  const stem = (filename) => ({ role: 'dialogue', filename, source: 'abc' });
+  const before = await save([{ role: 'score', filename: 'song.wav' }, stem('film-dialogue-1.wav')], null);
+  const input = { draftId: draft.id, contentHash: draft.contentHash, soundtrackRevision: before.revision };
+  const cut = (await request(app).post(`${base}/film-chapter-cut`).send({ ...input, target: 'film' })).body;
+  const mine = { assetKind: 'music', assetFile: 'mine.wav', startSec: 0, durationSec: 4 };
+  const edited = (await request(app).patch(`/api/video-timeline/projects/${cut.id}`)
+    .send({ audio: { tracks: [...cut.audio.tracks, mine] }, expectedUpdatedAt: cut.updatedAt })).body;
+
+  const after = await save([stem('film-dialogue-2.wav')], before.revision);
+  const updated = await request(app).post(`${base}/film-cuts/${cut.id}/update`)
+    .send({ ...input, soundtrackRevision: after.revision, expectedUpdatedAt: edited.updatedAt });
+  expect(updated.status, JSON.stringify(updated.body)).toBe(200);
+  expect((await getProject(cut.id)).audio.tracks.map(track => track.assetFile)).toEqual(['film-dialogue-2.wav', 'mine.wav']);
+});

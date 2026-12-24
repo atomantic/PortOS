@@ -137,6 +137,8 @@ export const timelineSourceSchema = z.object({
   finishingRevision: z.string().max(128).nullable().optional(),
   // Whether Film gave the cut its name: false once the user typed one, absent on cuts made before this was recorded.
   namedByFilm: z.boolean().optional(),
+  // The music files Film placed, so an update can take them out again; absent on cuts made before they were recorded.
+  audioFiles: z.array(z.string().max(255)).optional(),
 }).strict();
 
 export const timelineFinishingSchema = z.object({
