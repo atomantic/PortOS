@@ -1,8 +1,8 @@
 /**
- * Shared accessible `<video>` wrapper that honors `prefers-reduced-motion`
- * (WCAG 2.2 SC 2.3.3 / SCR40) and renders a keyboard-focusable pause/play
- * toggle whenever native `controls` are omitted on an autoplaying or looping
- * video (WCAG 2.2 SC 2.2.2 / G4 / G186).
+ * Shared video wrapper honoring reduced motion and providing pause/play controls
+ * on autoplaying or looping videos without native controls.
+ *
+ * WCAG 2.2 SC 2.3.3 / SCR40 and SC 2.2.2 / G4 / G186.
  *
  * When `controls` is true, renders a bare `<video>` with no wrapper `<div>` so
  * parent flex and aspect-ratio layouts remain unchanged.
