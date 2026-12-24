@@ -21,6 +21,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Play, Pause, Square, Loader2, Volume2, AlertTriangle } from '../../icons';
 import Modal from '../../ui/Modal';
 import VoicePicker from '../../voice/VoicePicker';
+import { CaptionedAudio } from '../../media/CaptionedMedia.jsx';
 import toast from '../../ui/Toast';
 import ProgressBar from '../../ui/ProgressBar';
 import { formatDurationMs } from '../../../lib/formatters';
@@ -425,9 +426,15 @@ export default function ManuscriptReadAloud({ open, onClose, section }) {
       </div>
 
       {/* Hidden engine — playback is driven by the controls above. */}
-      <audio ref={audioRef} src={currentSrc} onEnded={onEnded} onTimeUpdate={onTimeUpdate} onError={onAudioError} className="hidden">
-        <track kind="captions" />
-      </audio>
+      <CaptionedAudio
+        ref={audioRef}
+        src={currentSrc}
+        mediaAlternativeLabel="Read-aloud audio alternative for the manuscript prose"
+        onEnded={onEnded}
+        onTimeUpdate={onTimeUpdate}
+        onError={onAudioError}
+        className="hidden"
+      />
     </Modal>
   );
 }

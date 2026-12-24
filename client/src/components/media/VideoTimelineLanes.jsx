@@ -95,6 +95,7 @@ export const TimelineBlock = memo(function TimelineBlock({
       {/* Enter clicks the native button; the keyboard sensor owns Space. */}
       <button
         type="button"
+        aria-pressed={isSelected}
         className={`absolute inset-0 h-full w-full text-left ${corners}`}
         title={`${caption} · ${length}${isStill && caption !== clip.assetFile ? ` · ${clip.assetFile}` : ''}`}
         onClick={() => onSelect(clip._key)}
@@ -171,6 +172,7 @@ export const LaneBlock = memo(function LaneBlock({
     <div style={style} className={`absolute h-6 group focus-within:z-10 ${isSelected || draggedSec !== null ? 'z-10' : ''}`}>
       <button
         type="button"
+        aria-pressed={isSelected}
         className={`absolute inset-0 h-full w-full rounded text-left cursor-grab active:cursor-grabbing select-none ${isSelected ? 'touch-none' : ''}`}
         title={entry.assetKind === 'images' && label !== entry.assetFile ? `${label} · ${entry.assetFile}` : entry.assetFile}
         onClick={() => onSelect(entry._key)}

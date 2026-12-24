@@ -4,6 +4,7 @@ import { Loader2, Mic, Sparkles, Wand2 } from '../../icons';
 import InlineConfirmRow from '../../ui/InlineConfirmRow';
 import toast from '../../ui/Toast';
 import VoicePicker from '../../voice/VoicePicker';
+import { CaptionedAudio } from '../../media/CaptionedMedia.jsx';
 import SpokenCheckChip, { countLinesNeedingListen } from '../SpokenCheckChip';
 import {
   extractPipelineAudioLines,
@@ -262,13 +263,15 @@ function AudioDialogueLine({ issueId, line, index, onStageUpdate }) {
             </div>
           ) : null}
           {line.audioFilename ? (
-            <audio aria-label="Dialogue line audio"
+            <CaptionedAudio
+              aria-label="Dialogue line audio"
               controls
               src={`/data/audio/${encodeURIComponent(line.audioFilename)}`}
-              className="mt-2 w-full max-w-md"
-            >
-              <track kind="captions" />
-            </audio>
+              captions={(textValue || line.text || line.verification?.heard || '').trim()}
+              showTranscriptToggle
+              wrapperClassName="mt-2 max-w-md space-y-1.5"
+              className="w-full"
+            />
           ) : null}
         </div>
         <div className="flex flex-col gap-1.5 w-full @min-[32rem]/audio-stage:w-28 @min-[32rem]/audio-stage:shrink-0">

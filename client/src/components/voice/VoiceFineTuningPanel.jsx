@@ -26,6 +26,7 @@ import {
 import { formatCount, formatPercent, timeAgo } from '../../lib/formatters';
 import DraftNumber from '../ui/DraftNumber';
 import InlineStatus from '../ui/InlineStatus';
+import { CaptionedAudio } from '../media/CaptionedMedia.jsx';
 
 const FINE_TUNE_EVENTS = ['voice:fine-tune:updated'];
 const QWEN3_STATUS_EVENTS = ['voice:qwen3:install-changed'];
@@ -52,15 +53,14 @@ function CheckpointRow({ job, checkpoint, active, disabled, promoting, error, on
         {Number.isFinite(checkpoint.loss) ? <span className="text-gray-500">loss {checkpoint.loss.toFixed(3)}</span> : null}
       </div>
       {checkpoint.auditionUrl ? (
-        <audio
+        <CaptionedAudio
           controls
           preload="none"
           src={checkpoint.auditionUrl}
+          captions={checkpoint.auditionText || undefined}
           aria-label={`Audition for ${label}`}
           className="h-8 w-full min-w-0 sm:flex-1"
-        >
-          <track kind="captions" />
-        </audio>
+        />
       ) : (
         <span className="text-[10px] text-gray-500 sm:flex-1">No audition sample</span>
       )}

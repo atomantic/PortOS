@@ -25,6 +25,7 @@ import { filmCoverageInput, filmShotRetimed } from '../../../../server/lib/video
 import { filmCoverageApply } from '../../../../server/lib/video/coveragePlanApply.js';
 import { hashString } from '../../lib/hashString.js';
 import VideoEditorWorkspace from '../videoEditor/VideoEditorWorkspace.jsx';
+import { CaptionedAudio } from '../media/CaptionedMedia.jsx';
 import { useEditorMonitor } from '../../hooks/useEditorMonitor.js';
 import useFilmTimelineAudio from './soundtrack/useFilmTimelineAudio.js';
 import useFollowShots from './soundtrack/useFollowShots.js';
@@ -1115,19 +1116,17 @@ export default function FilmWorkspace({
         </Suspense>
       )}
       {audioUrl && (
-        <audio
+        <CaptionedAudio
           ref={playback.voice}
           muted={monitor.quiet('scratch')}
           src={audioUrl}
           preload="auto"
           onLoadedMetadata={(e) => playback.sync(e.currentTarget, 0)}
           onError={() => playback.setError('This recording could not be opened.')}
-        >
-          <track kind="captions" />
-        </audio>
+        />
       )}
       {listeningTracks.map((track) => (
-        <audio
+        <CaptionedAudio
           key={`${soundtrackTrackKey(track)}:${track.filename}`}
           data-soundtrack={soundtrackTrackKey(track)}
           ref={(element) => {
@@ -1149,9 +1148,7 @@ export default function FilmWorkspace({
             playback.syncTrack(e.currentTarget, placedTracks.find((placed) => soundtrackTrackKey(placed) === soundtrackTrackKey(track)) ?? track);
           }}
           onError={() => playback.failTrack(track.filename)}
-        >
-          <track kind="captions" />
-        </audio>
+        />
       ))}
     </>
   );

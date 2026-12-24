@@ -86,15 +86,22 @@ export function useTimelineProjectData(projectId) {
   // collapsing the inspector to its empty hint. Read from a ref so refresh
   // needn't depend on lanes/selection (which would re-trigger the load-on-mount loop).
   const selectionRef = useRef({ lane: null, index: -1 });
+  // Polite live-region announcement for undo actions; the incrementing id lets
+  // consecutive identical labels re-announce reliably across screen readers.
+  const [undoAnnouncement, setUndoAnnouncement] = useState({ id: 0, message: '' });
   // The lanes before each edit. An undo is one more edit of the lanes, so it saves like one.
   const { count: undoCount, label: undoLabel, record: recordUndo, undo, clear: clearUndo } = useUndoStack({
-    restore: ({ lanes: before, select }) => {
+    restore: ({ lanes: before, select }, label) => {
       showLanes(before);
       queueSave(before);
       setSelection((sel) => {
         if (hasEntry(before, sel) && sel.key !== select?.key) return sel;
         return select ? { ...select } : null; // a new object, so the preview follows a moved clip back
       });
+      setUndoAnnouncement((prev) => ({
+        id: prev.id + 1,
+        message: label ? `Undid ${label}` : 'Undid last change',
+      }));
     },
   });
   const [libraryTab, setLibraryTab] = useState('clips');
@@ -619,7 +626,7 @@ export function useTimelineProjectData(projectId) {
     moveSegment,
     cutSegment,
     removeFromLane,
-    undoList: { count: undoCount, label: undoLabel, undo },
+    undoList: { count: undoCount, label: undoLabel, undo, announcement: undoAnnouncement },
     nameDraft,
     setNameDraft,
     renameProject,

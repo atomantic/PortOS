@@ -7,6 +7,7 @@ import { lazyWithReload } from '../../../lib/lazyWithReload.js';
 import { formatDurationSec, formatTimecode, libraryAudioName } from '../../../lib/formatters.js';
 import { takeLengthNote } from '../../../lib/filmScript.js';
 import { trackAudioUrl } from '../../../services/apiTracks.js';
+import { CaptionedAudio } from '../../media/CaptionedMedia.jsx';
 import FilePickerButton from '../../ui/FilePickerButton';
 import { describeTake, filmAudioSources } from './filmAudioSources.js';
 import FilmElevenLabsRead from './FilmElevenLabsRead.jsx';
@@ -42,8 +43,16 @@ function Review({ target, track, take, disabled, auditioning, broken, onLength, 
   return (
     <div role="group" aria-label={`Review take for ${target.label}`} className="space-y-1.5 rounded border border-port-accent/40 p-2">
       <p className="break-all font-semibold">{take.label || take.filename}{describeTake(take) && <span className="font-normal text-port-text-muted"> · {describeTake(take)}</span>}</p>
-      <audio controls preload="metadata" className="h-9 w-full max-w-sm" aria-label="Review take" src={trackAudioUrl(take.filename)}
-        onError={() => setUnreadable(true)} onLoadedMetadata={({ currentTarget: { duration } }) => (Number.isFinite(duration) && duration > 0 ? onLength(duration) : setNoLength(true))}><track kind="captions" /></audio>
+      <CaptionedAudio
+        controls
+        preload="metadata"
+        className="h-9 w-full max-w-sm"
+        aria-label="Review take"
+        src={trackAudioUrl(take.filename)}
+        captions={take.generation?.input || undefined}
+        onError={() => setUnreadable(true)}
+        onLoadedMetadata={({ currentTarget: { duration } }) => (Number.isFinite(duration) && duration > 0 ? onLength(duration) : setNoLength(true))}
+      />
       {take.generation && <details><summary>Exact input</summary><p className="whitespace-pre-wrap break-words">{take.generation.input}</p></details>}
       {lengthNote && <p role="status" className="text-port-warning">{lengthNote}</p>}
       {(broken || unreadable) && <p role="alert" className="text-port-error">This take is missing or could not play. Check the audio library and try again.</p>}

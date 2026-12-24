@@ -2,6 +2,7 @@ import { useId, useRef, useState } from 'react';
 import useFileObjectUrl from '../../hooks/useFileObjectUrl.js';
 import { formatTimecode } from '../../lib/formatters.js';
 import { Mic, Square, Trash2 } from '../icons';
+import { CaptionedAudio } from '../media/CaptionedMedia.jsx';
 import DockWorkspace from '../ui/dock/DockWorkspace.jsx';
 import { EditorAudioContext, useEditorAudio } from '../../hooks/useEditorMonitor.js';
 import useVoiceover from './useVoiceover.js';
@@ -23,8 +24,17 @@ function TakeReview({ voice, seek }) {
       <label htmlFor={id}>{target ? `Take for ${target.label}` : `Take at ${formatTimecode(startSec)}`}</label>
       <input id={id} className="min-h-8 w-40 max-w-full rounded border border-port-border bg-port-bg px-2" value={name}
         disabled={saving} maxLength={110} onChange={e => setName(e.target.value)} />
-      <audio ref={player} src={url || undefined} aria-label="Review recording" controls className="h-9 w-56 max-w-full"
-        onPlay={() => seek(startSec, false)}><track kind="captions" /></audio>
+      <CaptionedAudio
+        ref={player}
+        src={url || undefined}
+        captions={target?.script || target?.text || undefined}
+        aria-label="Review recording"
+        controls
+        showUnavailableNotice
+        wrapperClassName="flex flex-wrap items-center gap-2"
+        className="h-9 w-56 max-w-full"
+        onPlay={() => seek(startSec, false)}
+      />
       <button type="button" className="port-btn port-btn-primary" disabled={saving || !!voice.blocked}
         onClick={() => save(false)}>{saving ? 'Saving…' : !target ? 'Save as new track' : target.key ? 'Use this take' : 'Add to soundtrack'}</button>
       {target?.key && <button type="button" disabled={saving || !!voice.blocked} className={small} onClick={() => save(true)}>Keep as alternative</button>}

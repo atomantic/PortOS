@@ -3,6 +3,7 @@ import { Link } from '../../lib/router/index.js';
 import { AudioLines, Loader2, ArrowLeft, Check } from '../icons';
 import LimitedTextarea, { isTextOverLimit } from '../ui/LimitedTextarea.jsx';
 import InfiniteScrollFooter from '../ui/InfiniteScrollFooter';
+import { CaptionedAudio } from '../media/CaptionedMedia.jsx';
 import useAsyncAction from '../../hooks/useAsyncAction';
 import useMounted from '../../hooks/useMounted';
 import { setupVoiceStudio, cancelVoiceStudioSetup, unloadVoiceStudio, designStudioVoice, assignStudioVoice } from '../../services/apiVoice';
@@ -120,7 +121,14 @@ function VoiceProfilePanel({ selected, params, universeId, characterId, characte
     <div className="space-y-4">
       <h2 className="text-lg font-semibold break-words">{selected.label || selected.voiceId}</h2>
       {selected.sourceAssets?.[0] && <div className="space-y-2">
-        <audio controls preload="none" aria-label="Voice preview" className="w-full" src={audioUrl(`voice-profiles/${selected.id}/source/${selected.sourceAssets[0].filename}`)}><track kind="captions" /></audio>
+        <CaptionedAudio
+          controls
+          preload="none"
+          aria-label="Voice preview"
+          className="w-full"
+          src={audioUrl(`voice-profiles/${selected.id}/source/${selected.sourceAssets[0].filename}`)}
+          captions={selected.sourceAssets[0].transcript || undefined}
+        />
         <p className="text-sm break-words">{selected.sourceAssets[0].transcript}</p>
       </div>}
       {!selected.sourceAssets?.length && <p className="text-sm text-gray-400">This legacy profile has no saved reference preview.</p>}

@@ -66,6 +66,15 @@ describe('TimelineBlock — held last frame', () => {
     expect(screen.queryByTestId('hold-tail')).not.toBeInTheDocument();
     expect(screen.getByText('2.00s')).toBeInTheDocument();
   });
+
+  it('exposes aria-pressed state on the selection button', () => {
+    const { unmount } = renderBlock({ isSelected: false });
+    expect(screen.getByRole('button', { name: /A dramatic sunrise 2.00s/ })).toHaveAttribute('aria-pressed', 'false');
+    unmount();
+
+    renderBlock({ isSelected: true });
+    expect(screen.getByRole('button', { name: /A dramatic sunrise 2.00s/ })).toHaveAttribute('aria-pressed', 'true');
+  });
 });
 
 describe('TimelineBlock — a clip of a few pixels', () => {
@@ -361,9 +370,12 @@ describe('FloatingLane', () => {
     renderLane({ entries: [overlay(), overlay({ _key: 'ov-2', assetFile: 'badge.png' })], selectedKey: 'ov-2' });
     // Match the selected-only fill, not `border-port-accent` — every block
     // carries that as a `hover:` variant.
-    const fill = (name) => screen.getByRole('button', { name }).firstElementChild.className;
-    expect(fill('badge.png')).toContain('bg-port-accent/20');
-    expect(fill('logo.png')).not.toContain('bg-port-accent/20');
+    const selectedBtn = screen.getByRole('button', { name: 'badge.png' });
+    const unselectedBtn = screen.getByRole('button', { name: 'logo.png' });
+    expect(selectedBtn).toHaveAttribute('aria-pressed', 'true');
+    expect(unselectedBtn).toHaveAttribute('aria-pressed', 'false');
+    expect(selectedBtn.firstElementChild.className).toContain('bg-port-accent/20');
+    expect(unselectedBtn.firstElementChild.className).not.toContain('bg-port-accent/20');
   });
 });
 

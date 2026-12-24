@@ -4,6 +4,7 @@ import useAsyncAction from '../../../hooks/useAsyncAction';
 import { listVoiceProfiles, promoteVoicePreset, renderVoiceProfileBenchmark, createVoiceDesignCandidate, createClonedVoiceCandidate, promoteVoiceProfile, deleteVoiceProfile } from '../../../services/apiVoice';
 import { prepareProfilePlayback } from '../../../services/voiceProfileBenchmark';
 import VoiceFineTuningPanel from '../../voice/VoiceFineTuningPanel';
+import { CaptionedAudio } from '../../media/CaptionedMedia.jsx';
 import TabPills, { TabPanel } from '../../ui/TabPills';
 import InlineConfirmRow from '../../ui/InlineConfirmRow';
 import DraftNumber from '../../ui/DraftNumber';
@@ -231,15 +232,14 @@ export default function VoiceProfileSection({ universeId, entry, disabled }) {
                 <div key={line.filename} className="flex items-center gap-2">
                   <span className="w-4 shrink-0 text-[10px] text-gray-600">{index + 1}</span>
                   <span className="w-20 shrink-0 text-[10px] text-gray-400 truncate">{line.key}</span>
-                  <audio
+                  <CaptionedAudio
                     controls
                     preload="none"
                     src={`/data/${line.filename.split('/').map(encodeURIComponent).join('/')}`}
+                    captions={line.text || undefined}
                     aria-label={`Voice benchmark ${line.key || index + 1}`}
                     className="h-7 min-w-0 flex-1"
-                  >
-                    <track kind="captions" />
-                  </audio>
+                  />
                 </div>
               ))}
             </div>

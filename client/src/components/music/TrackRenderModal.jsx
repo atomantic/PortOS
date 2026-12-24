@@ -14,6 +14,7 @@ import Modal from '../ui/Modal';
 import InlineConfirmRow from '../ui/InlineConfirmRow';
 import TrackAudioAnalysis from './TrackAudioAnalysis.jsx';
 import SentPromptPanel from '../media/SentPromptPanel';
+import { CaptionedAudio } from '../media/CaptionedMedia.jsx';
 import TrackTakeJudgement from './TrackTakeJudgement';
 import useSwapFocus from '../../hooks/useSwapFocus.js';
 import { formatTimecode, timeAgo } from '../../lib/formatters';
@@ -64,9 +65,14 @@ export default function TrackRenderModal({ trackId, render, active = false, onCl
       </div>
 
       <div className="flex-1 overflow-auto px-5 py-4 space-y-4">
-        <audio aria-label="Rendered track audio" controls preload="metadata" src={trackAudioUrl(audioFilename)} className="w-full">
-          <track kind="captions" />
-        </audio>
+        <CaptionedAudio
+          aria-label="Rendered track audio"
+          controls
+          preload="metadata"
+          src={trackAudioUrl(audioFilename)}
+          captions={render.lyrics || undefined}
+          className="w-full"
+        />
 
         {onAnnotate && (
           <div key={render.id} className="space-y-2">

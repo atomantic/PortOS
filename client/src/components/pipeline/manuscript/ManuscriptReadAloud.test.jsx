@@ -84,4 +84,13 @@ describe('ManuscriptReadAloud segment review', () => {
     await waitFor(() => expect(screen.queryByText('Pause')).not.toBeInTheDocument());
     expect(toast.error).toHaveBeenCalledWith('Audio playback failed for this sentence');
   });
+
+  it('labels its audio player as a media alternative for the visible prose without empty track stubs', () => {
+    render(<ManuscriptReadAloud open onClose={() => {}} section={{ content: CONTENT, number: 1, stageId: 'draft' }} />);
+    const audio = document.querySelector('audio');
+    expect(audio).not.toBeNull();
+    expect(audio).toHaveAttribute('aria-label', 'Read-aloud audio alternative for the manuscript prose');
+    expect(audio).toHaveAttribute('aria-description', 'Read-aloud audio alternative for the manuscript prose');
+    expect(audio.querySelector('track')).toBeNull();
+  });
 });

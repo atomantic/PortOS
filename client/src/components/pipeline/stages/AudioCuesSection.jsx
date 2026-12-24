@@ -4,6 +4,7 @@ import { Loader2, Music, Sparkles, Wand2 } from '../../icons';
 import { musicEngineReadinessMessage } from '../../../../../server/lib/generationModes.js';
 import { generatePipelineAudioCues, patchPipelineAudioCuePrompt, renderPipelineAudioCue, renderPipelineAudioCueBatch } from '../../../services/apiPipeline.js';
 import toast from '../../ui/Toast';
+import { CaptionedAudio } from '../../media/CaptionedMedia.jsx';
 import AudioRenderProgress, { isAudioRenderActive } from './AudioRenderProgress';
 import { generatorUnavailableReason } from './audioGeneratorReadiness.js';
 import useSwapFocus from '../../../hooks/useSwapFocus.js';
@@ -297,13 +298,13 @@ export default function AudioCuesSection({ issueId, cues: stageCues, audioMode, 
                       <p className="mt-1 text-xs text-port-warning">{cueReadinessMessage}</p>
                     ) : null}
                     {cue.trackFilename ? (
-                      <audio aria-label="Cue track audio"
+                      <CaptionedAudio
+                        aria-label="Cue track audio"
                         controls
                         src={`/data/music/${encodeURIComponent(cue.trackFilename)}`}
+                        captions={promptValue?.trim() || cue.prompt?.trim() || undefined}
                         className="mt-2 w-full max-w-md"
-                      >
-                        <track kind="captions" />
-                      </audio>
+                      />
                     ) : null}
                   </div>
                   <div className="w-full flex flex-col gap-1.5 @min-[32rem]/audio-stage:w-28 @min-[32rem]/audio-stage:shrink-0">
