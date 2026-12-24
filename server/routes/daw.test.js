@@ -1,12 +1,12 @@
 /**
  * DAW routes, with real ffmpeg for every case that reads or writes audio.
  *
- * Cost (#25667): most of this file is the Synth renderer, not ffmpeg or a
- * fixture. The six demo cases each synthesize a whole song (55 to 116 s of
- * audio, about 3 to 6 s of JavaScript each on a developer machine, roughly
- * 28 of the file's 35 s), and renders run one at a time. Each demo is a
- * different song and each case asserts its full length, so there is nothing
- * to share or shorten without proving less.
+ * Cost (#25667, #26236): most of this file's time is the Synth renderer, not
+ * ffmpeg or a fixture. Each demo case bounces only the first 8 s of its song,
+ * which still proves the score is accepted and rendered at the expected
+ * length. Only "Kanal (Fable)", the cheapest demo, is bounced at full length
+ * to check the whole-score duration. Later bars of the other demos are not
+ * bounced here; songSynthScore.test.js covers their sound and ending.
  */
 import { randomUUID } from 'node:crypto';
 import { mkdir, readFile } from 'node:fs/promises';
@@ -315,12 +315,26 @@ const runQueued = (jobId) => bounceDaw({ jobId, ...jobs.get(jobId).params });
 const limiterFfmpeg = await findFfmpegWithLimiterLatency();
 
 describe.skipIf(!limiterFfmpeg)('bouncing Synth lanes from the score the browser compiled', () => {
-  it.each(SONG_SYNTH_DEMOS)('bounces the "$title" demo to a mix of its full length', async ({ song }) => {
+  const bounceDemo = async (song, range) => {
     const { id } = await create({ title: 'Synth demo', lanes: [synthLane('demo', song)] });
-    const queued = await api('post', `/sessions/${id}/bounce`, { format: 'wav', synthScores: { demo: browserScore(song) } });
+    const queued = await api('post', `/sessions/${id}/bounce`, { format: 'wav', ...(range && { range }), synthScores: { demo: browserScore(song) } });
     expect(queued.status).toBe(202);
-    const result = await runQueued(queued.body.jobId);
+    return runQueued(queued.body.jobId);
+  };
+
+  it.each(SONG_SYNTH_DEMOS)('bounces the first 8 s of the "$title" demo', async ({ song }) => {
     const { seconds } = validateStudioScore(browserScore(song), song).score;
+    expect(seconds).toBeGreaterThan(8);
+    const result = await bounceDemo(song, { startSec: 0, endSec: 8 });
+    expect(result.durationSec).toBeCloseTo(8, 3);
+    expect(await probeVideoDuration(join(PATHS.music, result.audioFilename))).toBeCloseTo(8, 2);
+  }, 60_000);
+
+  it('bounces the "Kanal (Fable)" demo to a mix of its full length', async () => {
+    const demo = SONG_SYNTH_DEMOS.find(({ id }) => id === 'kanal-fable');
+    if (!demo) throw new Error('SONG_SYNTH_DEMOS has no "kanal-fable" entry');
+    const { seconds } = validateStudioScore(browserScore(demo.song), demo.song).score;
+    const result = await bounceDemo(demo.song);
     expect(result.durationSec).toBeCloseTo(seconds, 3);
     expect(await probeVideoDuration(join(PATHS.music, result.audioFilename))).toBeCloseTo(seconds, 2);
   }, 120_000);
