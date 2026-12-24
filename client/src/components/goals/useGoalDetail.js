@@ -69,11 +69,10 @@ export function useGoalDetail({ goal: treeGoal, allGoals, onClose, onRefresh }) 
       ? previous : updatedGoal);
   };
   const [editing, setEditing] = useState(false);
-  // JSON of the form as startEdit seeded it; isEditDirty compares against it.
+  // JSON of the form as startEdit seeded it; isEditDirty and saveEdit compare against it.
   const editSnapshot = useRef('');
   const [saving, setSaving] = useState(false);
   const [form, setForm] = useState({});
-  const originalFeatureAreas = useRef([]);
   const [tagInput, setTagInput] = useState('');
   const [newMilestone, setNewMilestone] = useState({ title: '', targetDate: '' });
   const [milestoneSubmitting, setMilestoneSubmitting] = useState(false);
@@ -138,7 +137,6 @@ export function useGoalDetail({ goal: treeGoal, allGoals, onClose, onRefresh }) 
   });
 
   const startEdit = () => {
-    originalFeatureAreas.current = goal.featureAreas || [];
     const initial = {
       title: goal.title,
       description: goal.description || '',
@@ -162,34 +160,13 @@ export function useGoalDetail({ goal: treeGoal, allGoals, onClose, onRefresh }) 
 
   const saveEdit = async () => {
     if (saving) return;
-    // featureAreas handling (issue #2679):
-    //  - When the user did NOT touch the selector, OMIT featureAreas from the
-    //    PATCH. The whole editor sends a startEdit snapshot, so re-sending an
-    //    untouched featureAreas would let a stale value win the whole-record LWW
-    //    merge and clobber a concurrent featureAreas edit from a federated peer.
-    //    Omitting it lets the service preserve whatever is currently stored. (The
-    //    pre-#2679 editor never sent this field at all, so this restores that
-    //    immunity for the untouched case.)
-    //  - When the user DID change it, send the full array — INCLUDING any
-    //    forward-unknown ids preserved from startEdit (the known-id-only
-    //    multi-select leaves them untouched). The update schema accepts unknown
-    //    ids and getGoalFeatureAreas filters them at read time, so they are never
-    //    dropped.
-    const { featureAreas, ...rest } = form;
-    const original = originalFeatureAreas.current;
-    const current = featureAreas || [];
-    const featureAreasChanged =
-      current.length !== original.length ||
-      current.some((id, i) => id !== original[i]);
-    const payload = {
-      ...rest,
-      parentId: form.parentId || null,
-      targetDate: form.targetDate || null,
-      timeBlockConfig: form.timeBlockConfig || null
-    };
-    if (featureAreasChanged) {
-      payload.featureAreas = current;
-    }
+    // Send only what was edited here: the form is a snapshot from startEdit, so an
+    // untouched field would undo a change made meanwhile on another screen or peer.
+    // An edited featureAreas goes out whole, with ids this version does not know.
+    const seeded = JSON.parse(editSnapshot.current);
+    const payload = Object.fromEntries(Object.entries(form)
+      .filter(([key, value]) => JSON.stringify(value) !== JSON.stringify(seeded[key]))
+      .map(([key, value]) => [key, ['parentId', 'targetDate', 'timeBlockConfig'].includes(key) ? value || null : value]));
     setSaving(true);
     try {
       applyGoal(await updateGoal(goal.id, payload));

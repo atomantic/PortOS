@@ -112,6 +112,15 @@ describe('useGoalDetail saveEdit', () => {
     expect(updateGoal.mock.calls[0][1]).not.toHaveProperty('featureAreas');
   });
 
+  it('sends only the edited fields, so a change made elsewhere meanwhile survives', async () => {
+    const { result } = renderGoalDetail();
+    act(() => { result.current.startEdit(); });
+    act(() => { result.current.setForm(form => ({ ...form, targetDate: '2027-03-01' })); });
+    await act(async () => { await result.current.saveEdit(); });
+
+    expect(updateGoal).toHaveBeenCalledWith('goal-1', { targetDate: '2027-03-01' });
+  });
+
   it('keeps edit mode and form data when saving fails', async () => {
     updateGoal.mockRejectedValue(new Error('server exploded'));
     const { result, onRefresh } = renderGoalDetail();
