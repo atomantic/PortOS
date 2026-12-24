@@ -111,18 +111,22 @@ it('lies down and gets up again, through a seat when the rig can sit, on the bed
   expect(reader(0)).toMatchObject({ position: [-2, -1], up: 0, tip: null, layers: [] });
   // Halfway they sit on the edge of the bed; then they lie on it.
   expect(reader(1)).toMatchObject({ up: 0.25, tip: null, layers: [['sit', 1]] });
-  expect(reader(2)).toEqual({ position: [2, 0], up: 0.5, heading: 90, tip: { toward: 'back', deg: 90, share: 1 }, layers: [] });
+  expect(reader(2)).toEqual({ position: [2, 0], up: 0.5, heading: 90, tip: { toward: 'back', deg: 90, share: 1, limp: 0 }, layers: [] });
   expect(reader(4)).toMatchObject({ tip: null, layers: [['sit', 1]] });
   expect(reader(5)).toEqual({ position: [1, 0.4], up: 0, heading: 180, tip: null, layers: [] });
   expect(reader(8)).toMatchObject({ position: [1, 0.4], tip: { toward: 'left', deg: 90, share: 1 } });
   expect(reader(10)).toMatchObject({ tip: null, layers: [['sit', 1]] });
 
-  // A fish has no way to sit: it rolls over in one go, and goes limp as it does when its rig has a pose for that.
-  for (const [actions, layers] of [[['walk'], []], [['walk', 'lie'], [['lie', 0.5]]]]) {
-    const fish = scene.assets.map((asset) => (asset.slug === 'reader' ? { ...asset, actions } : asset));
-    const rolled = await play({ ...scene, assets: fish, beats: [beats[2], { kind: 'stand', actor: 'reader', start: 9, seconds: 2 }] }, [7, 10]);
-    for (const t of [7, 10]) expect(rolled.at[t].actors.reader).toMatchObject({ tip: { toward: 'left', deg: 45, share: 0.5 }, layers });
-  }
+  // A fish has no way to sit: it rolls over in one go.
+  const fish = async (actions, moments) => {
+    const assets = scene.assets.map((asset) => (asset.slug === 'reader' ? { ...asset, actions } : asset));
+    const rolled = await play({ ...scene, assets, beats: [beats[2], { kind: 'stand', actor: 'reader', start: 9, seconds: 2 }] }, moments);
+    return moments.map((t) => rolled.at[t].actors.reader);
+  };
+  for (const halfway of await fish(['walk'], [7, 10])) expect(halfway).toMatchObject({ tip: { toward: 'left', deg: 45, share: 0.5 }, layers: [] });
+  // With a pose for lying in its rig it goes limp first, so that it does not turn over on a fin that still stands out.
+  const limp = (await fish(['walk', 'lie'], [6.25, 7.25, 8, 9.75, 10.75])).map(({ tip, layers: [[action, value]] }) => [Math.round(tip.deg), action, Number(value.toFixed(2))]);
+  expect(limp).toEqual([[0, 'lie', 0.13], [40, 'lie', 1], [90, 'lie', 1], [40, 'lie', 1], [0, 'lie', 0.13]]);
 }, PY_TEST_TIMEOUT_MS);
 
 it('starts as the scene was arranged: lying, leaning or in the water, and comes out of it onto the beach', async () => {
@@ -172,7 +176,10 @@ over = lambda points: actions.sag(lambda rise: min(z - rise * y for _x, y, z in 
 beam = [(x, y, z) for x in (-0.2, 0.2) for y in (-1.0, 1.0) for z in (-0.2, 0.2)]
 lying = {"beam": beam, "knob": beam + [(0.0, -0.8, -0.4)], "fin": beam + [(0.8, 0.0, -0.5)], "pole": beam + [(0.0, 0.0, -3.0)]}
 down = lambda points: actions.settle(lambda left, back: min(z - left * x - back * y for x, y, z in points))
-print(json.dumps({"drags": {name: actions.drags(points) for name, points in bodies.items()}, "seal": over(bodies["seal"]), "backward": over(bodies["backward"]),
+# Head, trunk, two thighs, two shins and the arms, hands and feet of a person; a statue in one piece; something made of ten equal ones.
+builds = {"person": [10, 46, 10, 9.8, 5.2, 5, 3.1, 3, 1.7, 1.7, 0.5, 0.5, 2, 2], "statue": [7], "chain": [1] * 10, "nothing": []}
+print(json.dumps({"light": {name: actions.light(sizes) for name, sizes in builds.items()},
+                  "drags": {name: actions.drags(points) for name, points in bodies.items()}, "seal": over(bodies["seal"]), "backward": over(bodies["backward"]),
                   "lying": {name: down(points) for name, points in lying.items()}}))
 `;
 
@@ -187,6 +194,8 @@ it('lets a body that stands on one end only go down at the other, and leaves the
   // What lies comes down on the other side of its middle from whatever holds it up there, and stays level on a pole under it.
   const rises = { beam: [0, 0], knob: [0, 0.2 / 1.8], fin: [-0.3, 0], pole: [0, 0] };
   for (const [name, rise] of Object.entries(rises)) rise.forEach((n, i) => expect(out.lying[name][i], name).toBeCloseTo(n, 2));
+  // Under a person who lies on them the arms, hands and feet give way; what is all of a piece does not.
+  expect(out.light).toEqual({ person: [...Array(6).fill(false), ...Array(8).fill(true)], statue: [false], chain: Array(10).fill(false), nothing: [] });
 }, PY_TEST_TIMEOUT_MS);
 
 const SLOPE_SCRIPT = `
