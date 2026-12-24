@@ -29,7 +29,7 @@ const stored = vi.hoisted(() => ({
     completedCount: 1,
     totalSections: 2,
   },
-  longevity: { derivedAt: '2026-01-01T00:00:00.000Z', lifeExpectancy: { baseline: 79, adjusted: 86.5, longevityAdjustment: 5, cardiovascularAdjustment: 2.5 } },
+  longevity: { derivedAt: '2026-01-01T00:00:00.000Z', confidence: 0.5, lifeExpectancy: { baseline: 79, adjusted: 86.5, longevityAdjustment: 5, cardiovascularAdjustment: 2.5 } },
   stories: [
     { id: 's1', promptId: 'childhood-1', themeId: 'childhood', themeLabel: 'Childhood', promptText: 'What did the street look like?', content: 'Gravel and long shadows.', wordCount: 4, createdAt: '2026-01-02T00:00:00.000Z' },
     { id: 's2', promptId: 'custom', themeId: 'custom', themeLabel: 'Your Own Question', promptText: 'Which smell takes you home?', content: 'Cut grass.', wordCount: 2, createdAt: '2026-01-03T00:00:00.000Z' },
@@ -116,6 +116,24 @@ describe('POST /api/digital-twin/export', () => {
     expect(content).toContain('- Wake: 08:00 | Sleep: 23:00');
     expect(content).toContain('- Peak focus: 09:30–13:00');
     expect(await profile()).toContain('**Type**: intermediate (30% confidence)');
+  });
+
+  it('both exports name longevity only once the user has a birth date or a marker (#26659)', async () => {
+    const portrait = async () => (await request(makeApp()).post('/api/digital-twin/export').send({ format: 'legacy_portrait' })).body.content;
+    const profile = async () => (await unzip((await buildLegacyZip({})).buffer))['identity/profile.md'];
+    const stated = stored.longevity;
+    try {
+      // The default derivation: the population average, no birth date, no markers.
+      stored.longevity = { derivedAt: '2026-01-01T00:00:00.000Z', confidence: 0, timeHorizons: null, lifeExpectancy: { baseline: 78.5, adjusted: 78.5 } };
+      expect(await portrait()).not.toContain('## Longevity');
+      expect(await profile()).not.toContain('## Longevity');
+
+      stored.longevity = { ...stored.longevity, timeHorizons: { yearsRemaining: 40 } };
+      expect(await portrait()).toContain('## Longevity');
+      expect(await profile()).toContain('## Longevity');
+    } finally {
+      stored.longevity = stated;
+    }
   });
 
   it('individual returns files that each carry their content', async () => {

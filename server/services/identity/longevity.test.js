@@ -31,7 +31,7 @@ vi.mock('../genome.js', () => ({ getGenomeSummary: vi.fn(async () => ({ savedMar
 vi.mock('../meatspace/meatspaceCalendar.js', () => ({ getActivities: vi.fn(async () => []) }));
 
 const { computeTimeHorizons } = await import('./markers.js');
-const { applyFreshTimeHorizons, readLongevity, getLongevity, deriveLongevity } = await import('./longevity.js');
+const { applyFreshTimeHorizons, readLongevity, getLongevity, deriveLongevity, isStatedLongevity } = await import('./longevity.js');
 const { createGoal, getGoals, getGoalsTree, computeGoalUrgency } = await import('./goals.js');
 const { saveJSON } = await import('./store.js');
 
@@ -285,5 +285,19 @@ describe('goal urgency ranks on the re-derived horizons', () => {
 
     // No horizons anywhere is "unknown", not "zero urgency".
     expect(data.goals[0].urgency).toBe(0.42);
+  });
+});
+
+describe('isStatedLongevity (#26659)', () => {
+  const derivedAt = '2026-01-01T00:00:00.000Z';
+  it('is false for the default derivation, which has a derivedAt time but no data about the user', () => {
+    expect(isStatedLongevity({ derivedAt, confidence: 0, timeHorizons: null, lifeExpectancy: { baseline: 78.5, adjusted: 78.5 } })).toBe(false);
+    expect(isStatedLongevity(null)).toBe(false);
+  });
+  it('is true with a birth date (time horizons)', () => {
+    expect(isStatedLongevity({ derivedAt, confidence: 0, timeHorizons: { yearsRemaining: 40 } })).toBe(true);
+  });
+  it('is true with a genome marker (confidence above 0)', () => {
+    expect(isStatedLongevity({ derivedAt, confidence: 0.1, timeHorizons: null })).toBe(true);
   });
 });

@@ -73,6 +73,13 @@ export async function getLongevity() {
   });
 }
 
+/**
+ * True when the longevity record says something about the user: marker coverage
+ * (confidence) or a birth date (time horizons). The default derivation has neither
+ * and holds only the population average, so its figure is not a personal statement.
+ */
+export const isStatedLongevity = (record) => record?.confidence > 0 || !!record?.timeHorizons;
+
 export function deriveLongevity(birthDate, options) {
   return queueDerivedIdentityWrite(LONGEVITY_FILE, () => saveLongevity(birthDate, options));
 }
