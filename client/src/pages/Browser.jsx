@@ -173,6 +173,7 @@ export default function BrowserPage() {
         return { ...prev, downloads: { ...prev.downloads, files, ...(total > 0 && { total: total - removed }) } };
       }, { reconcilePending: true });
     }
+    return ok;
   }, [setStatus]);
 
   const [retryingDownloads, setRetryingDownloads] = useState(false);

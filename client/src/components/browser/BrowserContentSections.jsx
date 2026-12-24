@@ -1,7 +1,10 @@
+import { useRef, useState } from 'react';
 import { ChevronDown, ChevronRight, Download, FolderOpen, Monitor, Trash2 } from '../icons';
 import { browserDownloadUrl } from '../../services/apiSystem.js';
 import { formatBytes, formatCount, formatDateTime } from '../../lib/formatters';
+import { focusGroup } from '../../lib/a11yKeyboard';
 import ListLoadError from '../ui/ListLoadError';
+import InlineConfirmRow from '../ui/InlineConfirmRow';
 
 // Mirrors HOST_CONTROL_FORBIDDEN_MESSAGE; the status read stays open but omits
 // page and download listings for a caller without host control (#12488).
@@ -66,8 +69,23 @@ export function BrowserDownloadsSection({ status, showDownloads, setShowDownload
   const files = status?.downloads?.files ?? [];
   const total = status?.downloads?.total ?? files.length;
   const readError = status?.downloads?.error;
+  // One row asks at a time: the question is keyed by file name. The bin that opened it is the
+  // focus return target for Cancel and Escape.
+  const [confirmingName, setConfirmingName] = useState(null);
+  const [deletingName, setDeletingName] = useState(null);
+  const openerRef = useRef(null);
+  const sectionRef = useRef(null);
+  const confirmDelete = async (name) => {
+    setDeletingName(name);
+    const deleted = await handleDeleteDownload(name);
+    setDeletingName(null);
+    if (!deleted) return;
+    setConfirmingName(null);
+    // Move focus off the confirm button before its row unmounts, so it does not fall to the page body.
+    focusGroup(sectionRef.current);
+  };
   return (
-    <div className="bg-port-card border border-port-border rounded-xl overflow-hidden">
+    <div ref={sectionRef} className="bg-port-card border border-port-border rounded-xl overflow-hidden">
       <button
         type="button"
         aria-expanded={Boolean(showDownloads)}
@@ -134,14 +152,32 @@ export function BrowserDownloadsSection({ status, showDownloads, setShowDownload
                         <Download size={16} />
                       </a>
                       <button
-                        onClick={() => handleDeleteDownload(file.name)}
+                        type="button"
+                        onClick={(event) => {
+                          openerRef.current = event.currentTarget;
+                          setConfirmingName(file.name);
+                        }}
                         className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center p-1.5 rounded-md text-gray-400 hover:text-port-error hover:bg-port-border/50 transition-colors"
-                        title="Delete file" aria-label="Delete file"
+                        title="Delete file" aria-label={`Delete ${file.name}`}
                       >
                         <Trash2 size={16} />
                       </button>
                     </div>
                   </div>
+                  {confirmingName === file.name ? (
+                    <InlineConfirmRow
+                      className="mt-2"
+                      question={<>Delete <span className="break-all">{file.name}</span>?</>}
+                      description="This cannot be undone. The file is removed from the Downloads folder and does not go to the Bin."
+                      confirmText="Delete"
+                      confirmDisabled={deletingName === file.name}
+                      autoFocus
+                      dismissOnEscape
+                      returnFocusRef={openerRef}
+                      onConfirm={() => confirmDelete(file.name)}
+                      onCancel={() => setConfirmingName(null)}
+                    />
+                  ) : null}
                 </div>
               ))}
             </div>
