@@ -701,6 +701,34 @@ describe('mergeConfidence between a model\'s scores and the local estimate (#266
   });
 });
 
+describe('mergeConfidence between two model runs (#26708)', () => {
+  const run = (openness, scoredAt, extra) => ({ dimensions: { openness, values: 0.4 }, overall: 0, gaps: [], source: 'model', lastCalculated: scoredAt ?? '2026-01-01', ...(scoredAt && { scoredAt }), ...extra });
+
+  it('keeps the lower score of the newer run on both machines', () => {
+    const older = run(0.8, '2026-01-01', { lastCalculated: '2026-03-01' });
+    const newer = run(0.3, '2026-02-01');
+    expect(mergeConfidence(older, newer)).toEqual({ merged: newer, changed: true });
+    expect(mergeConfidence(newer, older)).toEqual({ merged: newer, changed: false });
+  });
+
+  it('keeps the answers given on both machines after one run', () => {
+    const a = run(0.45, '2026-01-01', { lastCalculated: '2026-01-02' });
+    const b = { ...run(0.3, '2026-01-01', { lastCalculated: '2026-01-03' }), dimensions: { openness: 0.3, values: 0.55 } };
+    const { merged } = mergeConfidence(a, b);
+    expect(merged).toMatchObject({ dimensions: { openness: 0.45, values: 0.55 }, overall: 0.5, scoredAt: '2026-01-01' });
+    expect(mergeConfidence(b, a).merged).toEqual(merged);
+    expect(mergeConfidence(merged, b).changed).toBe(false);
+  });
+
+  it('accepts a block without the time and gives both sides the known one', () => {
+    const timed = run(0.3, '2026-02-01');
+    const untimed = run(0.8, undefined);
+    const { merged } = mergeConfidence(timed, untimed);
+    expect(merged).toMatchObject({ dimensions: { openness: 0.8 }, scoredAt: '2026-02-01' });
+    expect(mergeConfidence(untimed, timed).merged).toEqual(merged);
+  });
+});
+
 describe('mergeMeta wires confidence', () => {
   it('brings over a peer\'s analyzed traits into a fresh local meta', () => {
     const local = { documents: [], confidence: { dimensions: {}, overall: 0, gaps: [], lastCalculated: '' } };

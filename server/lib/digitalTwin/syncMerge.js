@@ -218,11 +218,27 @@ function sinceReset(section, resetAt) {
   return { ...section, resetAt, responses, status: responses.length ? 'in_progress' : 'pending', summary: null, summaryAt: undefined, skippedFollowUpIds: [] };
 }
 
+// The newer of two summaries with a time, else the local one. The time goes with its text. Of two times
+// for one text, the earlier one converges and still flags the answers given after it.
+function pickSummary(local, remote) {
+  const localSummary = local.summary ?? null;
+  const remoteSummary = remote.summary ?? null;
+  if (localSummary === remoteSummary) {
+    return { summary: localSummary, summaryAt: [local.summaryAt, remote.summaryAt].filter(Boolean).sort()[0] };
+  }
+  const timed = local.summaryAt && remote.summaryAt;
+  const remoteWins = localSummary === null || (remoteSummary !== null && timed && (
+    compareNewerWins(remote.summaryAt, local.summaryAt)
+    || (!compareNewerWins(local.summaryAt, remote.summaryAt) && remoteSummary > localSummary)));
+  const winner = remoteWins ? remote : local;
+  return { summary: winner.summary, summaryAt: winner.summaryAt || undefined };
+}
+
 /**
  * Merge taste profiles. Within each section, responses union by questionId
  * (LWW on updatedAt||answeredAt) so answers given on either machine survive.
  * Skipped follow-up IDs also union. Section status takes the more-complete
- * value; a missing local summary is filled from remote, with its `summaryAt`. A section's `resetAt`
+ * value; the newer summary wins with its `summaryAt` (`pickSummary`). A section's `resetAt`
  * takes the newer of the two, and the side that had not seen it gives up its
  * older answers, status, summary and skips (`sinceReset`). The aesthetic memory
  * joins entry by entry (`mergeTasteMemory`). Top-level
@@ -264,10 +280,7 @@ export function mergeTaste(local, remote) {
       .sort((a, b) => (a.questionId < b.questionId ? -1 : a.questionId > b.questionId ? 1 : 0));
 
     const status = pickStatus(localSec.status, remoteSec.status);
-    const summary = localSec.summary ?? remoteSec.summary ?? null;
-    // The time goes with its summary. Of two times for one text, the earlier one converges and still flags.
-    const times = [localSec, remoteSec].filter((side) => side.summary === summary && side.summaryAt).map((side) => side.summaryAt);
-    const summaryAt = times.sort()[0];
+    const { summary, summaryAt } = pickSummary(localSec, remoteSec);
     const localSkips = Array.isArray(localSec.skippedFollowUpIds) ? localSec.skippedFollowUpIds : [];
     const storedSkips = Array.isArray(ours.skippedFollowUpIds) ? ours.skippedFollowUpIds : [];
     const remoteSkips = Array.isArray(remoteSec.skippedFollowUpIds) ? remoteSec.skippedFollowUpIds : [];
@@ -395,7 +408,10 @@ function mergeTraits(local, remote) {
  * side (advisory only — a local enrichment answer regenerates them). Key-presence
  * guarded: a peer that sends no confidence can't blank the local analysis.
  * A model's scores and the local estimate (`source`) are different measures, so
- * those never mix: the newer block wins whole, and the model's wins a tie.
+ * those never mix: the newer block wins whole, and the model's wins a tie. The
+ * same holds for two model runs, told apart by `scoredAt`: the newer run wins, so
+ * a lower score stays lower. A block without that time comes from an older version
+ * and merges as one run, which then has the time of the other side.
  */
 export function mergeConfidence(local, remote) {
   if (!isPlainObject(remote)) return { merged: local, changed: false };
@@ -405,6 +421,11 @@ export function mergeConfidence(local, remote) {
     const remoteWins = compareNewerWins(remote.lastCalculated, local.lastCalculated)
       || (remote.source === 'model' && !compareNewerWins(local.lastCalculated, remote.lastCalculated));
     return remoteWins ? { merged: remote, changed: true } : { merged: local, changed: false };
+  }
+
+  if (parseTsMs(local.scoredAt) !== null && parseTsMs(remote.scoredAt) !== null) {
+    if (compareNewerWins(remote.scoredAt, local.scoredAt)) return { merged: remote, changed: true };
+    if (compareNewerWins(local.scoredAt, remote.scoredAt)) return { merged: local, changed: false };
   }
 
   const lDims = isPlainObject(local.dimensions) ? local.dimensions : {};
@@ -426,11 +447,13 @@ export function mergeConfidence(local, remote) {
     : Array.isArray(local.gaps) ? local.gaps : [];
   const lastCalculated = remoteNewer ? remoteStamp : localStamp;
 
-  const merged = { ...local, dimensions, overall, gaps, lastCalculated };
+  const scoredAt = local.scoredAt ?? remote.scoredAt;
+
+  const merged = { ...local, dimensions, overall, gaps, lastCalculated, ...(scoredAt && { scoredAt }) };
   // gaps are derived from dimensions, so the dimension/overall/stamp checks
   // already cover any real change — no separate gaps comparison needed.
   if (!changed) {
-    changed = overall !== local.overall || lastCalculated !== (local.lastCalculated || '');
+    changed = overall !== local.overall || lastCalculated !== (local.lastCalculated || '') || scoredAt !== local.scoredAt;
   }
   return { merged, changed };
 }

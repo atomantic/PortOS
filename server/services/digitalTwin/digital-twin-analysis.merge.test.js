@@ -216,7 +216,8 @@ describe('confidence writes', () => {
     const meta = structuredClone(await loadMeta());
     expect(meta.confidence).toEqual(confidence);
     expect(await refreshLocalConfidence()).toEqual({ confidence });
-    expect(applyConfidenceDimensions(meta, { values: 0.95 }).source).toBe('model');
+    expect(confidence.scoredAt).toEqual(expect.any(String));
+    expect(applyConfidenceDimensions(meta, { values: 0.95 })).toMatchObject({ source: 'model', scoredAt: confidence.scoredAt });
 
     expect((await calculateConfidence()).confidence).not.toHaveProperty('source');
     invalidateDigitalTwinCaches();

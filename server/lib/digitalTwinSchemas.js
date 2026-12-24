@@ -328,7 +328,9 @@ export const confidenceSchema = z.object({
   gaps: z.array(gapRecommendationSchema),
   lastCalculated: z.string().datetime().optional(),
   // A model scored the dimensions. Absent: the local keyword estimate.
-  source: z.literal('model').optional()
+  source: z.literal('model').optional(),
+  // When that model ran. Answers given after it raise the scores and leave this time alone.
+  scoredAt: z.string().datetime().optional()
 });
 
 /** Mean of the numeric dimension scores, rounded to 2 decimals (0 when none). */
