@@ -3,6 +3,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 
 vi.mock('./mediaDetail.js', () => ({ hydrateMediaItem: async (item) => item }));
 const { default: MediaCompareDialog } = await import('./MediaCompareDialog.jsx');
+const { formatDateTime } = await import('../../lib/formatters.js');
 
 const video = (id, extra = {}) => ({ kind: 'video', key: `video:${id}`, id, downloadUrl: `/data/videos/${id}.mp4`, previewUrl: null,
   prompt: `Clip ${id}`, width: 1280, height: 720, raw: {}, ...extra });
@@ -52,6 +53,13 @@ describe('MediaCompareDialog', () => {
     render(<MediaCompareDialog items={[video('a', { modelId: 'timeline' }), video('b', { modelId: 'ltx' })]} {...handlers()} />);
     expect(within(await screen.findByRole('region', { name: 'Item A' })).queryByRole('button', { name: 'Remix' })).toBeNull();
     expect(within(screen.getByRole('region', { name: 'Item B' })).getByRole('button', { name: 'Remix' })).toBeInTheDocument();
+  });
+
+  it('dates both sides, so two renders of one film can be told apart', async () => {
+    const at = ['2026-01-02T15:04:00.000Z', '2026-01-03T15:04:00.000Z'];
+    render(<MediaCompareDialog items={[video('a', { createdAt: at[0] }), video('b', { createdAt: at[1] })]} {...handlers()} />);
+    expect(await screen.findByRole('region', { name: 'Item A' })).toHaveTextContent(formatDateTime(at[0]));
+    expect(screen.getByRole('region', { name: 'Item B' })).toHaveTextContent(formatDateTime(at[1]));
   });
 
   it('offers Favorite, Remix and Open per side, never Delete', async () => {

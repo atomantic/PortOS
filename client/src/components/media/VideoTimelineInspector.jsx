@@ -16,7 +16,7 @@ import { assetUrl, clampTrim, fitFadePatch, historySourceDuration, MAX_FADE_SEC,
 import { CLIP_TIMING_FPS, clipSpeedRate } from '../../lib/musicVideoLayers.js';
 
 /**
- * Commit-on-blur numeric input. The draft buffer is what lets the user type
+ * Numeric input that commits on blur and on Enter. The draft buffer is what lets the user type
  * "0." — committing per keystroke would round-trip each stroke through the
  * clamp and make that impossible.
  */
@@ -43,6 +43,7 @@ export const NumberField = memo(function NumberField({ id, label, value, step = 
         value={draft.value}
         onChange={draft.onChange}
         onBlur={draft.onBlur}
+        onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }}
         // The hint is described-by rather than nested in the label, or it
         // would be read as part of the field's name on every focus.
         aria-describedby={hintId}

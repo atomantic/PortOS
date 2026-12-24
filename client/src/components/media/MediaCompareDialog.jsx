@@ -1,5 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp } from '../icons';
+import { formatDateTime } from '../../lib/formatters.js';
 import { buildSettingsDiff } from '../../lib/mediaSettingsDiff.js';
 import Modal from '../ui/Modal.jsx';
 import SideBySideDiff from '../ui/SideBySideDiff.jsx';
@@ -230,7 +231,7 @@ export default function MediaCompareDialog({ items, annotations, onToggleStar, o
                 </MediaComparePane>
               ) : full.map((item, index) => (
                 <MediaComparePane key={item.key} ariaLabel={`Item ${SLOTS[index]}`} ratio={ratioOf(item)} title={SLOTS[index]}
-                  badges={[item.modelId]}
+                  badges={[item.modelId, formatDateTime(item.createdAt, null)]}
                   actions={<SideActions item={item} starred={Boolean(annotations[item.key]?.starred)} onToggleStar={onToggleStar} onRemix={onRemix} onOpen={onOpen} />}>
                   {isVideo
                     ? <video ref={transport.videoRef(index)} src={item.downloadUrl} poster={item.previewUrl || undefined} muted={index > 0 || transport.muted} playsInline preload="metadata"

@@ -398,6 +398,84 @@ describe('where an added clip goes (#26296)', () => {
   });
 });
 
+describe('loading a timeline that cannot be read', () => {
+  it('offers Retry after a failed load, which opens the timeline', async () => {
+    api.project = project({ segments: [clipSegment] });
+    api.getTimelineProject.mockRejectedValueOnce(Object.assign(new Error('Example failure'), { status: 500 }));
+    await renderEditor();
+    expect(screen.getByRole('alert')).toHaveTextContent('Example failure');
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByDisplayValue('Example Project')).toBeInTheDocument();
+  });
+
+  it('offers no Retry for a timeline that was deleted', async () => {
+    api.getTimelineProject.mockRejectedValue(Object.assign(new Error('Project not found'), { status: 404 }));
+    await renderEditor();
+    expect(screen.getByRole('alert')).toHaveTextContent('This timeline no longer exists.');
+    expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
+  });
+});
+
+describe('Enter in a field', () => {
+  it('saves a number and the name once each', async () => {
+    api.project = project({ segments: [clipSegment] });
+    api.updateTimelineProject.mockImplementation(async (_id, patch) => ({ updatedAt: 'u2', ...patch }));
+    await renderEditor();
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: /^A dramatic sunrise/ }));
+    const out = screen.getByLabelText('Out (s)');
+    await user.clear(out);
+    await user.type(out, '3{Enter}');
+    expect(screen.getByRole('button', { name: 'Undo trim of A dramatic sunrise' })).toBeInTheDocument();
+    await waitFor(() => expect(api.updateTimelineProject).toHaveBeenCalledOnce());
+
+    await user.type(screen.getByRole('textbox', { name: 'Project name' }), ' 2{Enter}');
+    await user.tab();
+    await waitFor(() => expect(api.updateTimelineProject).toHaveBeenCalledTimes(2));
+    expect(api.updateTimelineProject.mock.lastCall[1]).toEqual({ name: 'Example Project 2', expectedUpdatedAt: 'u2' });
+  });
+
+  it('renders only after the new name is saved', async () => {
+    api.project = project({ segments: [clipSegment] });
+    const rename = deferred();
+    api.updateTimelineProject.mockReturnValueOnce(rename.promise);
+    api.renderTimelineProject.mockResolvedValue(undefined);
+    await renderEditor();
+    const user = userEvent.setup();
+    await user.type(screen.getByRole('textbox', { name: 'Project name' }), ' 2');
+    await user.click(screen.getByRole('button', { name: 'Render' }));
+    expect(api.updateTimelineProject).toHaveBeenCalledOnce();
+    expect(api.renderTimelineProject).not.toHaveBeenCalled();
+    await act(async () => rename.resolve({ name: 'Example Project 2', updatedAt: 'u2' }));
+    await waitFor(() => expect(api.renderTimelineProject).toHaveBeenCalledOnce());
+  });
+});
+
+describe('the length of an added song', () => {
+  const addSong = async (name) => {
+    fireEvent.click(await screen.findByRole('tab', { name: /Audio/ }));
+    fireEvent.click(screen.getAllByRole('button', { name: 'Add' })[name === 'Song' ? 0 : 1]);
+    return screen.getByLabelText('Duration (s)').value;
+  };
+
+  it('is the song, cut to what is left of the timeline, and 10 s when it is unknown', async () => {
+    api.project = project({ segments: [{ ...stillSegment, durationSec: 148 }] });
+    api.music = { tracks: [{ filename: 'song.mp3', label: 'Song', durationSec: 180 }, { filename: 'bed.mp3', label: 'Bed', durationSec: null }] };
+    await renderEditor();
+    expect(await addSong('Song')).toBe('148.00');
+    expect(await addSong('Bed')).toBe('10.00');
+    fireEvent.change(screen.getByRole('slider', { name: 'Playhead position' }), { target: { value: '120' } });
+    expect(await addSong('Song')).toBe('28.00');
+  });
+
+  it('is the whole song on an empty timeline, up to the longest track a save accepts', async () => {
+    api.music = { tracks: [{ filename: 'song.mp3', label: 'Song', durationSec: 180 }, { filename: 'mix.mp3', label: 'Mix', durationSec: 900 }] };
+    await renderEditor();
+    expect(await addSong('Song')).toBe('180.00');
+    expect(await addSong('Mix')).toBe('600.00');
+  });
+});
+
 describe('audio track names', () => {
   it('shows a track by its own name, then its library title, then its file, and names an added track', async () => {
     const track = (over) => ({ ...bedEntry, ...over });
@@ -603,6 +681,8 @@ describe('timeline render jobs', () => {
       expect(router.state.location.pathname).toBe('/media/timeline/p1');
       expect(name).toHaveFocus();
       expect(name).toHaveValue('Half a na');
+      // A press on Render takes the focus from the field, which saves the name first.
+      await act(async () => name.blur());
       expect(screen.getByRole('link', { name: 'Open last render (just now)' }))
         .toHaveAttribute('href', '/media/history?preview=' + encodeURIComponent('video:rendered-clip'));
 

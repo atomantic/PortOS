@@ -1,5 +1,5 @@
 /**
- * URL-driven `[preview, setPreview]` via `?preview=<filename>`.
+ * URL-driven `[preview, setPreview, missing]` via `?preview=<filename>`. `missing`: the linked item no longer exists.
  *
  * Use when: Any page hosting `<MediaPreview>` — gives the preview a deep-link.
  */
@@ -8,8 +8,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from '../lib/router/index.js';
 import useGalleryPreviewResolver from './useGalleryPreviewResolver';
 
-// URL-driven MediaPreview state. Returns `[preview, setPreview]` with the same
-// shape every MediaPreview host already expects, but the source of truth is a
+// URL-driven MediaPreview state. Returns `[preview, setPreview, missing]`; the source of truth is a
 // `?preview=<filename>` query param so previews are deep-linkable, reload-safe,
 // and shareable. setPreview(null) drops the param; setPreview(item) writes the
 // item's key (falling back to its filename). Pages that mix multiple static
@@ -75,6 +74,8 @@ export default function usePreviewRoute(items, { paramName = 'preview', resolveI
     return () => { cancelled = true; };
   }, [previewParam, localPreview, alreadyResolved, resolver]);
   const preview = localPreview || (alreadyResolved ? resolved.item : null);
+  // Only a finished lookup says so: a failed one resolves nothing.
+  const missing = !localPreview && alreadyResolved && resolved.item === null;
 
   const setPreview = useCallback((item) => {
     const currentSearchParams = searchParamsRef.current;
@@ -95,5 +96,5 @@ export default function usePreviewRoute(items, { paramName = 'preview', resolveI
     setSearchParamsRef.current(next, { replace: wasOpen || !isOpen });
   }, [paramName]);
 
-  return [preview, setPreview];
+  return [preview, setPreview, missing];
 }

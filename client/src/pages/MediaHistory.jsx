@@ -16,6 +16,7 @@ import MediaBatchImport from '../components/media/MediaBatchImport';
 import MediaCompareDialog from '../components/media/MediaCompareDialog';
 import { comparablePair } from '../lib/mediaSettingsDiff';
 import FilePickerButton from '../components/ui/FilePickerButton';
+import Banner from '../components/ui/Banner';
 import SearchField from '../components/ui/SearchField';
 import useUrlParams from '../hooks/useUrlParams';
 import { UPLOAD_IMAGE_ACCEPT, validateImageFile } from '../lib/fileUpload';
@@ -152,7 +153,7 @@ export default function MediaHistory({ galleryRoute = false }) {
   // This page lists visible items only, so a hidden one leaves the list; a new
   // image copy cannot match a video-size filter.
   const actions = useMediaLibraryActions({ page, items, listsVisibleOnly: true, prependDerived: !videoSizeOverBytes });
-  const [preview, setPreview] = useHydratedPreviewRoute(items);
+  const [preview, setPreview, previewMissing] = useHydratedPreviewRoute(items);
   useMediaCompletionRefresh({ onImageCompleted: refresh, onVideoCompleted: refresh, refreshOnHolderChange: localOnly });
 
   useSocketEvent('media-collection:changed', (event) => {
@@ -297,6 +298,11 @@ export default function MediaHistory({ galleryRoute = false }) {
 
   return (
     <div className="space-y-4">
+      {previewMissing && (
+        <Banner align="center" actions={<button type="button" className="port-btn port-btn-secondary" onClick={() => setPreview(null)}>Dismiss</button>}>
+          This item is no longer in the media library.
+        </Banner>
+      )}
       <div className="flex items-center justify-between gap-2 flex-wrap">
         <div className="flex items-center gap-2 flex-wrap w-full sm:w-auto sm:flex-1 sm:min-w-[200px]">
           <SearchField

@@ -3,6 +3,7 @@ import { Link, useNavigate, useParams, useSearchParams } from '../lib/router/ind
 import { ArrowLeft, Loader2, Save, Settings as SettingsIcon, Undo2 } from '../components/icons';
 import MediaSettingsDrawer from '../components/settings/MediaSettingsDrawer';
 import PageSkeleton from '../components/ui/PageSkeleton';
+import LoadFailedState from '../components/ui/LoadFailedState';
 import InlineConfirmRow from '../components/ui/InlineConfirmRow';
 import UnsavedChangesConfirm from '../components/ui/UnsavedChangesConfirm';
 import { VideoTimelineInspector } from '../components/media/VideoTimelineInspector';
@@ -35,7 +36,7 @@ function TimelineProjectEditor({ projectId }) {
   const openSettings = () => setSearchParams(prev => { const next = new URLSearchParams(prev); next.set('settings', '1'); return next; });
   const closeSettings = () => setSearchParams(prev => { const next = new URLSearchParams(prev); next.delete('settings'); return next; });
   const {
-    project, loading, error, lanes, selection, selected, metaFor, library,
+    project, loading, error, refresh, lanes, selection, selected, metaFor, library,
     setSelection, updateLanes, patchLane, moveSegment, removeFromLane, undoList, nameDraft, setNameDraft, renameProject, removeFinishing,
     isSegmentMissing, isOverlayMissing, isBedMissing, bedName, save,
   } = useTimelineProjectData(projectId);
@@ -140,8 +141,10 @@ function TimelineProjectEditor({ projectId }) {
         />
       )}
       {!loading && !ready && (
-        <div className="text-center py-12">
-          <p className="text-port-error mb-3">{error || 'Project not found'}</p>
+        <div className="text-center">
+          {error?.status === 404
+            ? <LoadFailedState title="This timeline no longer exists." />
+            : <LoadFailedState title="Could not load the timeline" hint={error?.message} onRetry={refresh} />}
           <button
             type="button"
             onClick={() => navigate('/media/timeline')}
@@ -196,6 +199,7 @@ function TimelineProjectEditor({ projectId }) {
                   value={nameDraft}
                   onChange={(e) => setNameDraft(e.target.value)}
                   onBlur={(e) => renameProject(e.target.value)}
+                  onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }}
                   className="flex-1 min-w-0 sm:basis-80 bg-transparent text-white font-medium text-lg focus:outline-none focus:bg-port-card focus:px-2 rounded transition-all"
                 />
                 <span className="text-xs text-gray-500 hidden sm:inline truncate">
