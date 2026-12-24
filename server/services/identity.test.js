@@ -1592,6 +1592,31 @@ describe('Integration: organizeGoals', () => {
     expect(result.analysis).toContain('personal growth');
   });
 
+  it('names the categories to the model and returns only pillars that can be saved', async () => {
+    await createGoal({ title: 'Goal A' });
+    await createGoal({ title: 'Goal B' });
+    const { callProviderAISimple } = await import('./aiProvider.js');
+    const organize = async (suggestedSubApex) => {
+      callProviderAISimple.mockResolvedValue({ text: JSON.stringify({ apexGoal: {}, organization: [], suggestedSubApex }) });
+      return (await organizeGoals()).suggestedSubApex;
+    };
+
+    expect(await organize([
+      { title: '  ', category: 'health' },
+      { title: 'Good work', description: 'd'.repeat(2500), category: 'career' },
+      { title: 't'.repeat(300), category: 'health' },
+      { description: 'no title' },
+      { title: 'Third', category: 'family' },
+      { title: 'Fourth', category: 'family' },
+    ])).toEqual([
+      { title: 'Good work', description: 'd'.repeat(2000), category: 'legacy' },
+      { title: 't'.repeat(200), description: '', category: 'health' },
+      { title: 'Third', description: '', category: 'family' },
+    ]);
+    expect(await organize(undefined)).toEqual([]);
+    expect(callProviderAISimple.mock.calls[0].join(' ')).toContain('"creative"|"family"|"health"|"financial"|"legacy"|"mastery"');
+  });
+
   it('should throw when fewer than 2 active goals', async () => {
     await createGoal({ title: 'Only one' });
 
