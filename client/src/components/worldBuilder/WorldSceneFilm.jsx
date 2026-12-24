@@ -96,8 +96,9 @@ function Progress({ run, film, shots, busy, onStop }) {
   const joining = jobs.some((job) => job.kind === 'cut');
   return (
     <div className="space-y-2">
-      <p role="status" className="text-sm text-port-text">
-        {joining ? 'Joining the shots into one video.' : `Making ${run.final ? 'the final video' : 'a preview'}: ${done.length} of ${shots.length} shots done.`} You can leave this page.
+      <p className="text-sm text-port-text">
+        <span role="status">{joining ? 'Joining the shots into one video.' : `Making ${run.final ? 'the final video' : 'a preview'}.`} You can leave this page.</span>
+        {!joining && ` ${done.length} of ${shots.length} shots done.`}
       </p>
       <div className="flex items-center gap-3">
         <ProgressBar percent={total > 0 ? (at / total) * 100 : null} label="Film progress" className="min-w-0 flex-1" />

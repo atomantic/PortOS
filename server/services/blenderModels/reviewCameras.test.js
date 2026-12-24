@@ -71,7 +71,7 @@ plate.data.materials.append(paint)
 bpy.ops.wm.save_as_mainfile(filepath=${JSON.stringify(blend)})
 `);
     run('--python', join(dir, 'plate.py'));
-    writeFileSync(join(dir, 'job.json'), JSON.stringify({ mode: 'review', blend, out: dir, size: 64, looks: ['textured'], views: [byId(reviewViews(SIZE)).front] }));
+    writeFileSync(join(dir, 'job.json'), JSON.stringify({ mode: 'review', blend, out: dir, size: 64, looks: ['textured'], views: [byId(reviewViews(SIZE)).front], actions: { ids: [] } }));
     run('--python', fileURLToPath(new URL('./py/portos_model_driver.py', import.meta.url)), '--', join(dir, 'job.json'));
     const { dominant } = await sharp(await sharp(join(dir, 'front-textured.png')).extract({ left: 28, top: 28, width: 8, height: 8 }).toBuffer()).stats();
     expect(dominant.r).toBeGreaterThan(150);

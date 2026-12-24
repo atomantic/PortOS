@@ -78,6 +78,10 @@ vi.mock('../../services/blenderModels/review.js', () => ({
     if (!absolute) throw Object.assign(new Error('That review file is not on this machine'), { status: 404 });
     return { absolute };
   }),
+  readActionSheet: vi.fn(async (id) => {
+    const absolute = world.models[id].pictures?.['sheet-actions.jpg'];
+    return absolute ? { absolute, actions: world.models[id].actions } : null;
+  }),
 }));
 
 // The active provider can do none of the jobs, so every scene run here finds the API by itself.
@@ -999,6 +1003,22 @@ describe('World Builder scene', () => {
         expect([res.status, res.body.code], path).toEqual([409, 'WORLD_SCENE_NOTHING_MOVES']);
       }
       expect(world.rows.get('world-1').runs).toEqual([]);
+    });
+
+    it('shows the Animator what its cast can do, unless the model learned more after the scene took it', async () => {
+      const api = { providerId: 'api', model: null, effort: null };
+      world.rows.get('world-1').roles = { animator: api, reviewer: api };
+      const girl = world.models['bmodel-girl'];
+      girl.pictures = { 'sheet-actions.jpg': '/example/girl.jpg' };
+      const compose = async () => (await request(app).post(`${BASE}/runs/compose`).send({ kind: 'animate', brief: 'She sits down.' })).body;
+      const { images, prompt } = await compose();
+      expect(images.map((image) => image.label)).toEqual([expect.stringMatching(/^reader in motion, one row for each action, from the top: walk, sit, reach, carry\./)]);
+      expect(prompt).toContain('Choose the actions by what you see there.');
+      expect(prompt).not.toContain('off the map');
+      girl.actions = [...girl.actions, 'wave'];
+      const later = await compose();
+      expect(later.images).toEqual([]);
+      expect(later.prompt).not.toMatch(/wave|what you see there/);
     });
 
     it('animates from a brief: retries beats that fail the checks, reviews a close look at each saved one and redoes them on major findings', async () => {

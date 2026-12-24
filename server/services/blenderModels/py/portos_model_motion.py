@@ -60,8 +60,7 @@ class Rig:
         }
 
     def reset(self):
-        for bone in self.armature.pose.bones:
-            bone.matrix_basis = Matrix.Identity(4)
+        stand(self.armature)
 
     def displacements(self, values):
         """`{control id: world displacement}` of every bone in a pose, as Blender evaluates it."""
@@ -73,6 +72,12 @@ class Rig:
                                        @ self.armature.data.bones[bone_name(control["id"])].matrix_local.inverted())
             for control in self.controls
         }
+
+
+def stand(armature):
+    """Put every control back to its default."""
+    for bone in armature.pose.bones:
+        bone.matrix_basis = Matrix.Identity(4)
 
 
 def bone_name(control_id):
@@ -240,14 +245,17 @@ def probe(rig, control, action):
     return found
 
 
+def scene_corners():
+    """The corners of every mesh's own box, in the world, as the model is posed now."""
+    return [obj.matrix_world @ Vector(corner) for obj in bpy.context.scene.objects
+            if obj.type == "MESH" and not portos_bake.is_bake_only(obj) for corner in obj.bound_box]
+
+
 def scene_bounds():
-    low, high = Vector((math.inf,) * 3), Vector((-math.inf,) * 3)
-    for obj in bpy.context.scene.objects:
-        if obj.type == "MESH" and not portos_bake.is_bake_only(obj):
-            for corner in obj.bound_box:
-                point = obj.matrix_world @ Vector(corner)
-                low, high = Vector(map(min, low, point)), Vector(map(max, high, point))
-    return (low, high) if low.x <= high.x else (Vector(), Vector())
+    corners = scene_corners()
+    if not corners:
+        return Vector(), Vector()
+    return Vector(map(min, *corners)), Vector(map(max, *corners))
 
 
 class Part:

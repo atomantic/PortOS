@@ -155,8 +155,11 @@ vi.mock('../../services/blenderModels/build.js', async () => {
 });
 vi.mock('../../services/blenderModels/review.js', async () => {
   const { ServerError: Refusal } = await import('../../lib/errorHandler.js');
+  const actionsOf = (id, buildId) => blender.models.get(id).builds.find((b) => b.id === buildId)?.report?.checks?.motion?.actions?.map((action) => action.id) ?? [];
   return {
-    presentBlenderModelReviews: async (model) => [{ buildId: model.publishedBuildId, renderedAt: 'today', views: ['front', 'three-quarter'] }],
+    ACTION_SHEET: 'sheet-actions.jpg',
+    presentBlenderModelReviews: async (model) => [{ buildId: model.publishedBuildId, renderedAt: 'today', views: ['front', 'three-quarter'], actions: actionsOf(model.id, model.publishedBuildId) }],
+    readActionSheet: async (id, buildId) => (actionsOf(id, buildId).length ? { absolute: `/example/renders/${buildId}/sheet-actions.jpg`, actions: actionsOf(id, buildId) } : null),
     readBuildReport: vi.fn(async (id, buildId) => blender.models.get(id).builds.find((b) => b.id === buildId).report),
     resolveBlenderModelReviewFile: vi.fn(async (id, buildId, name) => {
       if (!blender.renders) throw new Refusal('That review file is not on this machine', { status: 404, code: 'NOT_FOUND' });
@@ -814,6 +817,7 @@ describe('World Builder asset build (#25620)', () => {
     expect(calls[1].screenshots).toEqual(['/example/images/front.png', '/example/images/side.png',
       ...['front', 'right', 'back', 'left', 'three-quarter'].map((view) => `/example/renders/${first.id}/${view}-textured.png`)]);
     expect(calls[1].prompt).toContain('7. render of the model from the three-quarter');
+    expect(calls[1].prompt).not.toContain('This model moves.');
     expect(calls[2].prompt).toContain('[major] shade: The shade is a cylinder');
     // The next round shows the modeler what it built, after the pictures it built from.
     expect(calls[2].screenshots).toEqual([...calls[0].screenshots, ...calls[1].screenshots.slice(2)]);
@@ -1103,6 +1107,14 @@ describe('World Builder asset build (#25620)', () => {
       expect(calls[1].prompt).toContain('rig-actions-missing: A cast member with hands needs walk, sit, reach, carry; missing or not evaluated: reach, carry.');
 
       const model = blender.models.get(KIM_MODEL);
+      // Every other render shows the model standing still, so the reviewer gets one with its actions.
+      expect(calls[2].screenshots.at(-1)).toBe(`/example/renders/${model.builds[2].id}/sheet-actions.jpg`);
+      expect(calls[2].prompt).toContain('render of the model in motion, one row for each action, from the top: walk, sit, reach, carry.');
+      expect(calls[2].prompt).toContain('Judge its actions from the render in motion alone.');
+      const { conceptItems } = (await request(app).get(`${BASE}/${ID}`)).body;
+      expect(conceptItems.find((c) => c.catalogId === 'kim').item.model.movement).toEqual({
+        picture: `/api/blender-models/${KIM_MODEL}/builds/${model.builds[2].id}/review/sheet-actions.jpg?v=today`, actions: ['walk', 'sit', 'reach', 'carry'],
+      });
       expect(lastRun().error ?? null).toBeNull();
       expect(model.publishedBuildId).toBe(model.builds[2].id);
       expect(model.files['model.py']).toBe(RIGGED_PY);
@@ -1321,12 +1333,13 @@ describe('World Builder asset build (#25620)', () => {
 
       const calls = runPromptThroughProvider.mock.calls.map(([args]) => args);
       expect(calls.map((c) => c.source)).toEqual(['world-builder-change', 'world-builder-change', 'world-builder-change-review', 'world-builder-change', 'world-builder-change-review']);
-      const pictures = (buildId) => ['front', 'right', 'back', 'left', 'three-quarter'].map((view) => `/example/renders/${buildId}/${view}-textured.png`);
+      const pictures = (buildId) => [...['front', 'right', 'back', 'left', 'three-quarter'].map((view) => `${view}-textured.png`), 'sheet-actions.jpg'].map((name) => `/example/renders/${buildId}/${name}`);
       const made = blender.models.get(KIM_MODEL).builds.slice(1).map((b) => b.id);
       // The modeler starts from the model as it is, and sees it; no map of the pictures it was built from.
       expect(calls[0].prompt).toContain('What to change: Make the legs longer.');
       expect(calls[0].prompt).toContain(RIGGED_PY.trim());
       expect(calls[0].prompt).toContain('2. the model before the change from the front');
+      expect(calls[0].prompt).toContain('7. the model before the change in motion, one row for each action');
       expect(calls[0].prompt).not.toMatch(/depth map|desk lamp/);
       expect(calls[0].screenshots).toEqual(['/example/images/kim-front.png', ...pictures(publishedBuildId)]);
       expect(calls[1].prompt).toContain('change-lost-motion: The model had walk, hand_left before the change.');

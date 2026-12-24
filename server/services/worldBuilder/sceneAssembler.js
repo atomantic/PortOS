@@ -15,7 +15,7 @@ import { resolveImageInputPath } from '../../lib/pathSafety.js';
 import { findingsBrief } from '../../lib/worldBuilder/worldBuilderRuns.js';
 import { getIngredient } from '../catalogDB/ingredients.js';
 import { listMediaForIngredient } from '../catalogDB/media.js';
-import { readRenders } from './assetBuilder.js';
+import { readMotion, readRenders } from './assetBuilder.js';
 import { placeMap } from './placeMap.js';
 import { conceptContext, worldLines } from './reviewLoop.js';
 import { applyWorldLayout, readWorldScene } from './sceneAssembly.js';
@@ -49,6 +49,16 @@ async function ofModel(project, asset, read) {
 export async function scenePlaceMap(project, { assets, room }) {
   const shell = room.outdoors === false ? null : assets.find((a) => a.slug === room.shell);
   return shell ? ofModel(project, shell, (id, buildId) => placeMap(id, buildId, shell.sizeMeters)) : null;
+}
+
+/** What the scene's assets look like playing the actions they have there, as images for a prompt. */
+export async function assetsInMotion(project, { assets }) {
+  const sheets = await Promise.all(assets.filter((a) => a.actions?.length).slice(0, MAX_ASSET_IMAGES).map(async (asset) => {
+    const sheet = await ofModel(project, asset, (id, buildId) => readMotion(id, buildId, asset.slug));
+    // The item's model can be newer than the scene's copy of it, and play more.
+    return sheet?.actions.every((id) => asset.actions.includes(id)) ? sheet : null;
+  }));
+  return sheets.filter(Boolean);
 }
 
 /** What a prompt says about reading that map. */

@@ -101,7 +101,8 @@ too heavy for the viewers. Ask for a bake in `describe()` and let the textures c
    traceback in `build.log`. Fix every `error` finding (`part-missing`, `bounds-oversized`, `triangles-over-budget`,
    `scale-negative`, `sweep-overlap`, `control-*`, `reimport-*` …), then the warnings, and build again. The numbers in `checks` say by how much.
 3. Compare. Each completed build is rendered from fixed views (`GET …/:id` lists `reviews`; wait for the `review` job).
-   Look at `sheet-textured.jpg` and `sheet-clay.jpg` beside every image in `src/refs/`, then plan a second pass:
+   Look at `sheet-textured.jpg` and `sheet-clay.jpg` beside every image in `src/refs/`, and for a model that moves at
+   `sheet-actions.jpg` (a row for each action, at 25, 50, 75 and 100% of it), then plan a second pass:
    `POST /api/blender-models/:id/differences` `{ "text", "partId"?, "referenceId"? }` for each thing missing or wrong.
    Save a close-up with `POST …/:id/cameras` `{ "label", "referenceId", "crop"?, "view" | "orbit" }`, then
    `POST …/builds/:buildId/review`. After rebuilding and looking again, close each with

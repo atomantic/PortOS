@@ -81,6 +81,10 @@ export const createFakeModelBlender = () => {
         onStdoutLine(line({ event: 'view', id: view.id, look }));
       }
     }
+    for (const name of job.actions.ids.flatMap((_id, row) => job.actions.moments.map((_t, column) => `action-${row}-${column}`))) {
+      writeFileSync(join(job.out, `${name}.png`), name);
+      onStdoutLine(line({ event: 'view', id: name, look: 'textured' }));
+    }
     if (control.reviewHold && !signal?.aborted) await Promise.race([control.reviewHold, new Promise((resolve) => signal?.addEventListener('abort', resolve, { once: true }))]);
     if (signal?.aborted) return { status: 'terminated', reason: 'canceled', exitCode: null, signal: null };
     onStdoutLine(line({ event: 'done', sec: 1 }));

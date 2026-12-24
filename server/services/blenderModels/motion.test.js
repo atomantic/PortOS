@@ -5,14 +5,16 @@
  * hinge axis 5 mm in from the back edge (PORTOS_FIXTURE_AXIS_INSET=0.005).
  */
 import { describe, expect, it } from 'vitest';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import sharp from 'sharp';
 import { execFileSync, spawnSync } from '../../lib/childProcess.js';
 import { PY_SUBPROCESS_TIMEOUT_MS, PY_TEST_TIMEOUT_MS, resolveTestPython } from '../../lib/testHelper.js';
 import { fileURLToPath } from 'node:url';
 import { BLENDER_MODEL_DRIVER_PREFIX, parseBlenderModelDriverLine } from './protocol.js';
 import { buildBlenderModelReport, collectBlenderModelFacts } from './report.js';
+import { reviewViews } from './reviewCameras.js';
 
 const recorded = (name) => JSON.parse(readFileSync(new URL(`./__fixtures__/${name}.events.json`, import.meta.url), 'utf8'));
 const clean = () => recorded('box_with_lid');
@@ -350,6 +352,30 @@ assert sorted(p.name for g in [p for pair in sweep.pairs for p in pair] for p in
 print("ok")`;
     expect(execFileSync(testPython, ['-c', script], { encoding: 'utf8', timeout: PY_SUBPROCESS_TIMEOUT_MS }).trim()).toBe('ok');
   }, PY_TEST_TIMEOUT_MS);
+
+  it.skipIf(!BLENDER)('pictures a real model at each moment of an action, framed by how far its parts reach', async () => {
+    const tmp = mkdtempSync(join(tmpdir(), 'blender-motion-pictures-'));
+    const [src, out, job] = ['src', 'out', 'job.json'].map((name) => join(tmp, name));
+    const run = (input) => {
+      writeFileSync(job, JSON.stringify({ src, out, ...input }));
+      execFileSync(BLENDER, ['--background', '--factory-startup', '--disable-autoexec', '--python-exit-code', '1', '--python', join(MODELS_PY, 'portos_model_driver.py'), '--', job], { timeout: 60_000 });
+    };
+    try {
+      mkdirSync(src);
+      copyFileSync(new URL('./__fixtures__/box_with_lid.py', import.meta.url), join(src, 'model.py'));
+      run({ mode: 'build', workspace: tmp, quality: 'draft', sweepSeconds: 5 });
+      const front = reviewViews({ x: 0.3, y: 0.2, z: 0.17 }).find((view) => view.id === 'front');
+      run({ mode: 'review', blend: join(out, 'model.blend'), size: 32, views: [], looks: [], actions: { ids: ['open'], moments: [0.05, 0.8], size: 200, view: front } });
+      // The box is 0.3 m wide; its lid stands 0.2 m high over the 0.15 m of the box once it is open.
+      const [shut, open] = await Promise.all([0, 1].map(async (column) => (await sharp(join(out, `action-0-${column}.png`)).trim().toBuffer({ resolveWithObject: true })).info));
+      expect(open.height).toBeGreaterThan(shut.height * 1.5);
+      expect(open.width).toBe(shut.width);
+      expect(open.height).toBeGreaterThan(170);
+      expect(open.height).toBeLessThan(196);
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  }, 130_000);
 
   it.skipIf(!BLENDER)('keeps a real Blender model publishable when portos_bake_only detail intersects a moving part sweep', () => {
     const tmp = mkdtempSync(join(tmpdir(), 'blender-motion-bake-only-'));

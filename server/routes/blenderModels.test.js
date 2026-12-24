@@ -71,6 +71,7 @@ const { keepReplacedSource } = await import('../services/blenderModels/replacedS
 const { recoverInterruptedBlenderModels } = await import('../services/modelRecovery.js');
 const { launchDetached } = await import('../lib/launchDetached.js');
 const { listActiveRenders } = await import('../services/renderActivity.js');
+const { encodeBlenderSheet } = await import('../services/film/encode.js');
 
 const app = express();
 app.use(express.json({ limit: '5mb' }));
@@ -356,6 +357,25 @@ describe('Blender Models: comparing builds with references', () => {
     expect((await request(app).get(api(id, '/builds/not-a-build/review/front-clay.png'))).status).toBe(404);
     // Nothing is written into the build's own folder.
     expect(readdirSync(join(workspace(id), 'builds', second)).sort()).toEqual(['build.log', 'model.blend', 'model.glb', 'report.json']);
+  });
+
+  it('shows what a model can do on one sheet, a row for each action, and has none for one that cannot move', async () => {
+    const id = await newModel();
+    await build(id);
+    expect((await state(id)).reviews[0].actions).toEqual([]);
+    const moving = readFileSync(new URL('../services/blenderModels/__fixtures__/box_with_lid.events.json', import.meta.url), 'utf8');
+    blender.fake.control.edit = () => JSON.parse(moving);
+    const { buildId } = await build(id);
+    const job = blender.fake.control.reviews.at(-1);
+    expect(job.actions).toEqual({ ids: ['open'], moments: [0.25, 0.5, 0.75, 1], size: 480, view: job.views.find((view) => view.id === 'three-quarter') });
+    expect((await state(id)).reviews[0]).toMatchObject({ buildId, actions: ['open'], sheets: ['sheet-textured.jpg', 'sheet-clay.jpg', 'sheet-actions.jpg'] });
+    expect((await request(app).get(api(id, `/builds/${buildId}/review/sheet-actions.jpg`))).status).toBe(200);
+    expect(readdirSync(join(workspace(id), 'renders', 'reviews', buildId)).filter((name) => name.startsWith('action-'))).toEqual([]);
+
+    // Without ffmpeg there is no sheet, so nothing claims one.
+    for (const _sheet of job.looks.concat('actions')) encodeBlenderSheet.mockRejectedValueOnce(new Error('ffmpeg is not installed'));
+    const { buildId: untiled } = await build(id);
+    expect((await state(id)).reviews[0]).toMatchObject({ buildId: untiled, actions: [], sheets: [] });
   });
 
   it('keeps the build when its review fails, and renders again on request without losing the last set', async () => {

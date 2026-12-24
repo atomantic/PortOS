@@ -395,7 +395,8 @@ describe('World Project workspace', () => {
       expect(api.startWorldRun).toHaveBeenCalledWith(ID, { kind: 'film' }, { silent: true });
       await now({ renders: rendered('preview', ['s010']) }, { status: 'running' });
       await says('code-animation:film', { projectId: 'film-9', kind: 'job', job: { id: 'j', kind: 'render', shotId: 's020', quality: 'preview', status: 'running', index: 24, total: 48 } });
-      expect(film.getByText('Making a preview: 1 of 2 shots done. You can leave this page.')).toBeInTheDocument();
+      expect(film.getByRole('status')).toHaveTextContent(/^Making a preview\. You can leave this page\.$/);
+      expect(film.getByText('1 of 2 shots done.')).toBeInTheDocument();
       expect(film.getByRole('progressbar', { name: 'Film progress' })).toHaveAttribute('aria-valuenow', '75');
       expect(screen.getAllByText('Making the film now. You can start this when it is done.')).toHaveLength(2);
 
@@ -1013,7 +1014,7 @@ describe('Assets', () => {
     expect(api.cancelWorldRun).toHaveBeenCalledWith(ID, 'job', { silent: true });
     await userEvent.click(await cast.findByRole('button', { name: 'Make the model' }));
     const model = { id: 'bmodel-1', buildId: 'one', renders: { 'three-quarter': '/data/sister-model.png', back: '/data/back.png' },
-      findings: [{ summary: 'The fins are short.', suggestedFix: 'Lengthen them.' }], earlier: [] };
+      movement: { picture: '/data/moves.jpg', actions: ['walk', 'look_up'] }, findings: [{ summary: 'The fins are short.', suggestedFix: 'Lengthen them.' }], earlier: [] };
     api.getWorldProject.mockResolvedValue(fish({ model, imageKey: 'sister.png' }));
     await changed();
     expect(await cast.findByRole('img', { name: '3D model' })).toHaveAttribute('src', model.renders['three-quarter']);
@@ -1024,6 +1025,9 @@ describe('Assets', () => {
     expect(drawer.getByText(/The fins are short/)).toBeInTheDocument();
     await userEvent.click(drawer.getByRole('button', { name: 'Back' }));
     expect(drawer.getByRole('img', { name: 'Model from the Back' })).toHaveAttribute('src', '/data/back.png');
+    await userEvent.click(drawer.getByRole('button', { name: 'Movement' }));
+    expect(drawer.getByRole('img', { name: 'Model in motion: walk and look up' })).toHaveAttribute('src', '/data/moves.jpg');
+    expect(drawer.getByText('look up')).toHaveStyle({ top: '50%' });
     await userEvent.click(drawer.getByRole('button', { name: 'Close item' }));
     expect(location()).toBe(`/world-builder/${ID}/assets`);
     expect(recordVisit(location(), [`/world-builder/${ID}/assets/fish`, `/world-builder/${ID}/runs`])).toEqual([location()]);
