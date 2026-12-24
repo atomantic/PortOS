@@ -3,6 +3,7 @@ import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from '../../lib/router/index.js';
 import { validateLoomEpisode, reviewLoomEpisodeContinuity, reviewLoomEpisode } from '../../services/apiFableLoom.js';
+import { inspectEpisodeProductionReadiness } from '../../../../server/lib/fableLoom/fableLoomPlayback.js';
 import LoomValidationPanel from './LoomValidationPanel';
 
 vi.mock('../../services/apiFableLoom.js');
@@ -87,12 +88,34 @@ describe('LoomValidationPanel', () => {
     });
   });
 
-  const readiness = { ready: false, totalErrors: 2, findings: [] };
-  const renderPanel = (loom, ep = episode, initial = '/?production=story') => render(
+  const talkingScene = { id: 'scene-talk', title: 'The call', transitions: [], interactionWindow: { enabled: true } };
+  const readiness = inspectEpisodeProductionReadiness({ nodes: [...episode.nodes, talkingScene] });
+  const renderPanel = (loom, ep = episode, initial = '/?production=story', onSelectNode = vi.fn()) => render(
     <MemoryRouter initialEntries={[initial]}>
-      <LoomValidationPanel loom={loom} episode={ep} onSelectNode={vi.fn()} />
+      <LoomValidationPanel loom={loom} episode={ep} onSelectNode={onSelectNode} />
     </MemoryRouter>,
   );
+
+  it('lists what keeps a scene from production, and opens that scene', async () => {
+    const user = userEvent.setup();
+    const onSelectNode = vi.fn();
+    const structural = {
+      stats: { automaticCutCount: 0, decisionCount: 0, reachableEndingCount: 1, endingCount: 1, maxDepth: 1 }, issues: [],
+    };
+    validateLoomEpisode.mockResolvedValue({ ...structural, productionReadiness: readiness });
+    const { unmount } = renderPanel({ id: 'loom-1', episodes: [episode] }, episode, undefined, onSelectNode);
+
+    const error = await screen.findByRole('button', { name: /no protagonist character is bound.*Select a protagonist character/ });
+    expect(screen.getByRole('button', { name: /No hold loop.*Generate or attach a hold loop/ })).toBeInTheDocument();
+    expect(screen.queryByText(/All scenes meet audio occupancy/)).not.toBeInTheDocument();
+    await user.click(error);
+    expect(onSelectNode).toHaveBeenCalledWith('scene-talk');
+    unmount();
+
+    validateLoomEpisode.mockResolvedValue({ ...structural, productionReadiness: inspectEpisodeProductionReadiness(episode) });
+    renderPanel({ id: 'loom-1', episodes: [episode] });
+    expect(await screen.findByText(/All scenes meet audio occupancy/)).toBeInTheDocument();
+  });
 
   it('keeps productionReadiness when the AI review result omits it', async () => {
     const user = userEvent.setup();
@@ -106,10 +129,10 @@ describe('LoomValidationPanel', () => {
       structural: { stats: { automaticCutCount: 0, decisionCount: 0, reachableEndingCount: 1, endingCount: 1, maxDepth: 1 }, issues: [] },
     });
     renderPanel({ id: 'loom-1', episodes: [episode] });
-    await screen.findByText('2 blocking error(s)');
+    await screen.findByText('1 blocking error(s)');
     await user.click(screen.getByRole('button', { name: /Review episode teleplay/ }));
     await screen.findByText('No narrative issues found.');
-    expect(screen.getByText('2 blocking error(s)')).toBeInTheDocument();
+    expect(screen.getByText('1 blocking error(s)')).toBeInTheDocument();
   });
 
   it('ignores an AI review response that lands after the loom changed', async () => {

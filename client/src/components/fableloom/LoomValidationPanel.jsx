@@ -148,23 +148,26 @@ export default function LoomValidationPanel({
     });
   }, { errorMessage: 'Story review failed' });
 
-  const findingRow = (item, key, nodeId) => (
-    <button
-      key={key}
-      type="button"
-      onClick={() => nodeId && onSelectNode(nodeId)}
-      disabled={!nodeId}
-      className={`w-full text-left flex items-start gap-2 text-xs rounded px-2 py-1.5 border border-port-border ${
-        nodeId ? 'hover:border-port-accent cursor-pointer' : 'cursor-default'
-      }`}
-    >
-      {severityIcon(item.severity)}
-      <span>
-        {item.message || item.problem}
-        {item.suggestion ? <span className="block text-port-text-muted mt-0.5">{item.suggestion}</span> : null}
-      </span>
-    </button>
-  );
+  const findingRow = (item, key, nodeId) => {
+    const advice = item.suggestion || item.remediation;
+    return (
+      <button
+        key={key}
+        type="button"
+        onClick={() => nodeId && onSelectNode(nodeId)}
+        disabled={!nodeId}
+        className={`w-full text-left flex items-start gap-2 text-xs rounded px-2 py-1.5 border border-port-border ${
+          nodeId ? 'hover:border-port-accent cursor-pointer' : 'cursor-default'
+        }`}
+      >
+        {severityIcon(item.severity)}
+        <span>
+          {item.message || item.problem}
+          {advice ? <span className="block text-port-text-muted mt-0.5">{advice}</span> : null}
+        </span>
+      </button>
+    );
+  };
 
   return (
     <div className="p-3 sm:p-4 space-y-3 sm:space-y-4">
@@ -255,7 +258,7 @@ export default function LoomValidationPanel({
                   {structural.productionReadiness.ready ? 'Ready for live voice' : `${structural.productionReadiness.totalErrors} blocking error(s)`}
                 </span>
               </div>
-              {structural.productionReadiness.findings?.length ? (
+              {structural.productionReadiness.findings.length ? (
                 <div className="space-y-1.5">
                   {structural.productionReadiness.findings.map((f, i) => findingRow(f, `pr-${i}`, f.nodeId))}
                 </div>
