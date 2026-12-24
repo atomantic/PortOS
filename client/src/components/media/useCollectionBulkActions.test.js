@@ -30,9 +30,9 @@ function setupHook({
   selectedItems = makeItems(50),
   pickerMode = null,
   isUnsorted = false,
+  collection = { id: 'col-source', name: 'Source', items: [] },
   updateAnnotationsBulk = vi.fn().mockResolvedValue({ ok: true, updatedCount: selectedItems.length, failedCount: 0 }),
 } = {}) {
-  const collection = { id: 'col-source', name: 'Source', items: [] };
   const setCollection = vi.fn();
   const setSelected = vi.fn();
   const setPickerMode = vi.fn();
@@ -139,6 +139,21 @@ describe('useCollectionBulkActions — O(1) bulk requests and chunking', () => {
     expect(mockAddMediaCollectionItem).not.toHaveBeenCalled();
     expect(exitSelectMode).toHaveBeenCalledTimes(1);
     expect(toast.success).toHaveBeenCalledWith('Copied 42 to "Target" (8 already there)');
+  });
+
+  it('adds to a collection without a source, rereads the list and keeps what failed', async () => {
+    const items = makeItems(1050);
+    mockBulkUpdateMediaCollectionItems
+      .mockResolvedValueOnce({ collection: { id: 'col-target' }, added: 990, removed: 0 })
+      .mockRejectedValueOnce(new Error('disk full'));
+    const { result, setSelected, exitSelectMode, refreshPage } = setupHook({ selectedItems: items, pickerMode: 'copy', collection: null });
+
+    await act(async () => { await result.current.bulkMoveOrCopy('col-target', 'Target'); });
+
+    expect(refreshPage).toHaveBeenCalledTimes(1);
+    expect([...setSelected.mock.calls[0][0].keys()]).toEqual(items.slice(1000).map((it) => it.key));
+    expect(exitSelectMode).not.toHaveBeenCalled();
+    expect(toast.error).toHaveBeenCalledWith('Added 990 to "Target" (10 already there); 50 failed: disk full');
   });
 
   it('bulkMoveOrCopy move of 50 items between real collections issues 2 bulk requests', async () => {

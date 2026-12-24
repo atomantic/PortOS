@@ -228,10 +228,10 @@ describe('MediaCollectionDetail — collection list loading', () => {
 });
 
 describe('MediaCollectionDetail — Unsorted view', () => {
-  it('shows no Search link, since Media History has no Unsorted filter', async () => {
+  it('links its Search to the Unsorted filter of Media History', async () => {
     renderUnsorted();
     await screen.findByText('b.png');
-    expect(screen.queryByRole('link', { name: 'Search' })).toBeNull();
+    expect(screen.getByRole('link', { name: 'Search' })).toHaveAttribute('href', '/media/history?collection=unsorted');
   });
 
   it('keeps Storage closed until the menu opens it', async () => {
