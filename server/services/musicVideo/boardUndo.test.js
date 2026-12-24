@@ -76,11 +76,11 @@ describe('Music Video board undo keeps approvals given since the edit', () => {
   });
 
   it('puts back an approval the edit itself cleared and drops one it created, keeping the rest', () => {
-    const before = { scenes: [shot('a'), shot('b')], productionReview: { shotApprovals: { a: lock('a1') } } };
-    const after = { scenes: [shot('a'), shot('b')], productionReview: { shotApprovals: { b: lock('b-edit') } } };
+    const before = { scenes: [shot('a'), shot('b')], productionReview: { shotApprovals: { a: lock('a1'), d: lock('d1') } } };
+    const after = { scenes: [shot('a'), shot('b')], productionReview: { shotApprovals: { b: lock('b-edit'), d: lock('d1') } } };
     const entry = undoOf(before, after);
-    const current = { scenes: [shot('a'), shot('b')], productionReview: { shotApprovals: { b: lock('b-edit'), c: lock('c-later') } } };
-    expect(applyBoardUndoEntry(current, entry).productionReview.shotApprovals).toEqual({ a: lock('a1'), c: lock('c-later') });
+    const current = { scenes: [shot('a'), shot('b')], productionReview: { shotApprovals: { b: lock('b-edit'), c: lock('c-later'), d: lock('d-later') } } };
+    expect(applyBoardUndoEntry(current, entry).productionReview.shotApprovals).toEqual({ a: lock('a1'), c: lock('c-later'), d: lock('d-later') });
   });
 
   it('keeps whole-board approvals and the song revision the edit left alone, restores the ones it changed', () => {
