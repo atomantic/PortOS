@@ -2,7 +2,7 @@ import { ISOLATED_SIDECARS_REASON, usesInstallSidecars } from '../../lib/runtime
 import { invalidateModelObservation } from '../modelObservation.js';
 // Voice stack health checks — whisper.cpp + LLM provider + (when active) Piper.
 
-import { existsSync } from 'fs';
+import { access } from 'fs/promises';
 import { join } from 'path';
 import { getVoiceConfig, voiceHome, PIPER_BIN_NAME, DEFAULT_VOICE_BACKEND } from './config.js';
 import { expandHome } from '../../lib/paths.js';
@@ -14,7 +14,9 @@ import { localEndpointPort } from '../../lib/localEndpoint.js';
 import { fetchWithTimeout } from '../../lib/fetchWithTimeout.js';
 import { checkSetup as checkFaceTimeSetup, blockingSetupFailure } from './facetimeBridge.js';
 import { isInstanceFeatureEnabled } from '../instanceFeatures.js';
-import { inspectVoiceAsset, isVoiceAssetUsable } from '../../lib/voice/modelAssets.js';
+import { inspectVoiceAssetAsync, isVoiceAssetUsable } from '../../lib/voice/modelAssets.js';
+
+const pathExists = (p) => access(p).then(() => true, () => false);
 
 const PROBE_TIMEOUT_MS = 1500;
 const CACHE_TTL_MS = 3000;
@@ -68,10 +70,14 @@ export const checkAll = async (cfg) => {
   if (voice.tts.engine === 'piper') {
     // CLI-mode piper has no server to probe — check binary + selected voice.
     const localPiper = join(voiceHome(), 'piper', PIPER_BIN_NAME);
-    const [hasBin, voicePath] = [existsSync(localPiper) || !!(await which('piper')), expandHome(voice.tts.piper?.voicePath || '')];
+    const voicePath = expandHome(voice.tts.piper?.voicePath || '');
     // A voice file that exists may still be a truncated download or lack its
     // .onnx.json sidecar — both fail at synthesis time, so neither is "ready".
-    const voiceAsset = voicePath ? inspectVoiceAsset('piper', voicePath) : { state: 'missing' };
+    const [hasLocalBin, voiceAsset] = await Promise.all([
+      pathExists(localPiper),
+      voicePath ? inspectVoiceAssetAsync('piper', voicePath) : Promise.resolve({ state: 'missing' }),
+    ]);
+    const hasBin = hasLocalBin || !!(await which('piper'));
     out.piper = hasBin && isVoiceAssetUsable(voiceAsset.state)
       ? { ok: true, state: 'ready' }
       : { ok: false, state: !hasBin ? 'no binary' : (voiceAsset.state === 'incomplete' ? 'voice incomplete' : 'voice missing') };

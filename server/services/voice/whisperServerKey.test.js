@@ -18,6 +18,7 @@ vi.mock('../../lib/childProcess.js', () => ({
 vi.mock('../../lib/voice/modelAssets.js', async (importOriginal) => ({
   ...(await importOriginal()),
   inspectVoiceAsset: () => ({ state: 'verified', reason: '' }),
+  inspectVoiceAssetAsync: async () => ({ state: 'verified', reason: '' }),
 }));
 
 // A stand-in PM2 that "runs" whisper-server as an HTTP listener with the same prefix routing.

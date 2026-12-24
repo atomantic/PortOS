@@ -2,6 +2,7 @@
 // provisioning. Piper (TTS) is spawned per-request in services/voice/tts.js.
 
 import { ISOLATED_SIDECARS_REASON, usesInstallSidecars } from '../../lib/runtimeEnv.js';
+import { access } from 'fs/promises';
 import * as fs from 'fs';
 import { execFile } from '../../lib/childProcess.js';
 import { promisify } from 'util';
@@ -19,7 +20,7 @@ import { getProviderById } from '../provider/providers.js';
 import { fetchWithTimeout } from '../../lib/fetchWithTimeout.js';
 import { whichFirst } from '../../lib/processEnv.js';
 import { PORTS } from '../../lib/ports.js';
-import { inspectVoiceAsset, isManagedVoiceAsset, isVoiceAssetUsable } from '../../lib/voice/modelAssets.js';
+import { inspectVoiceAssetAsync, isManagedVoiceAsset, isVoiceAssetUsable } from '../../lib/voice/modelAssets.js';
 import { createMutex } from '../../lib/asyncMutex.js';
 import { ServerError } from '../../lib/errorHandler.js';
 import { newLocalServerKey, redactLocalServerKeys } from '../../lib/localServerKeyToken.js';
@@ -142,9 +143,11 @@ const hasLocalPiperInstall = () => {
 // Thin re-export of the shared PATH probe so voice callers keep the local name.
 export const which = (bin) => whichFirst(bin);
 
+const pathExists = (p) => access(p).then(() => true, () => false);
+
 export const verifyBinaries = async (cfg) => {
   const piperLocal = join(voiceHome(), 'piper', PIPER_BIN_NAME);
-  const piperResolved = fs.existsSync(piperLocal) ? piperLocal : null;
+  const piperResolved = (await pathExists(piperLocal)) ? piperLocal : null;
   // Only search PATH when piper isn't locally installed — spawning `where`/`which` is expensive.
   const [whisper, piperOnPath] = await Promise.all([
     which('whisper-server'),
@@ -158,17 +161,24 @@ export const verifyBinaries = async (cfg) => {
 // (lib/voice/modelAssets.js) — a file that merely exists may be a truncated
 // download. `*State` carries the verdict ('verified' | 'unverified' |
 // 'incomplete' | 'missing') so callers can tell "repair me" from "install me".
-export const verifyModels = (cfg) => {
+export const verifyModels = async (cfg) => {
   const modelPath = expandHome(cfg.stt.modelPath);
-  const sttAsset = inspectVoiceAsset('whisper', modelPath);
+  const isPiper = cfg.tts.engine === 'piper';
+  const voicePath = isPiper ? expandHome(cfg.tts.piper?.voicePath || '') : null;
+  const mlPath = cfg.stt.coreml ? modelPath.replace(/\.bin$/, '-encoder.mlmodelc') : null;
+
+  const [sttAsset, voiceAsset, hasCoreml] = await Promise.all([
+    inspectVoiceAssetAsync('whisper', modelPath),
+    isPiper ? inspectVoiceAssetAsync('piper', voicePath) : Promise.resolve(null),
+    mlPath ? pathExists(mlPath) : Promise.resolve(false),
+  ]);
+
   const out = {
     sttModel: isVoiceAssetUsable(sttAsset.state) ? modelPath : null,
     sttModelState: sttAsset.state,
   };
 
-  if (cfg.tts.engine === 'piper') {
-    const voicePath = expandHome(cfg.tts.piper.voicePath);
-    const voiceAsset = inspectVoiceAsset('piper', voicePath);
+  if (isPiper) {
     out.ttsVoice = isVoiceAssetUsable(voiceAsset.state) ? voicePath : null;
     out.ttsVoiceState = voiceAsset.state;
   } else {
@@ -177,8 +187,7 @@ export const verifyModels = (cfg) => {
   }
 
   if (cfg.stt.coreml) {
-    const mlPath = modelPath.replace(/\.bin$/, '-encoder.mlmodelc');
-    out.coreml = fs.existsSync(mlPath) ? mlPath : null;
+    out.coreml = hasCoreml ? mlPath : null;
   }
   return out;
 };
@@ -240,7 +249,7 @@ export const downloadPiperVoice = async (voiceId, currentCfg) => {
     // Only a receipted pair is done. A bare .onnx may be a truncated download
     // (or lack its .onnx.json), and an unreceipted pair gets its receipt from the
     // script — so both go through setup instead of being skipped.
-    if (inspectVoiceAsset('piper', absVoicePath).state === 'verified') return { skipped: true, voicePath };
+    if ((await inspectVoiceAssetAsync('piper', absVoicePath)).state === 'verified') return { skipped: true, voicePath };
     // Re-use the existing setup script but force it into Piper-only mode. The
     // script already short-circuits whisper steps when the model/binary are
     // present, so this is cheap on repeat invocations.
@@ -250,7 +259,7 @@ export const downloadPiperVoice = async (voiceId, currentCfg) => {
       stt: { ...currentCfg.stt, engine: 'web-speech', coreml: false },
       tts: { engine: 'piper', piper: { voicePath } },
     });
-    const after = inspectVoiceAsset('piper', absVoicePath);
+    const after = await inspectVoiceAssetAsync('piper', absVoicePath);
     if (after.state !== 'verified') {
       throw new Error(`Piper voice ${voiceId} is still not usable after setup (${after.reason || after.state})`);
     }
@@ -304,7 +313,7 @@ const startWhisperProcess = async (cfg) => {
   const whisperBin = await which('whisper-server');
   if (!whisperBin) throw new Error('whisper-server not on PATH — run Save & Reconcile in Settings → Voice to install it');
   const modelPath = expandHome(cfg.stt.modelPath);
-  const modelAsset = inspectVoiceAsset('whisper', modelPath);
+  const modelAsset = await inspectVoiceAssetAsync('whisper', modelPath);
   if (modelAsset.state === 'missing') throw new Error(`whisper model missing: ${modelPath}`);
   if (!isVoiceAssetUsable(modelAsset.state)) {
     throw new Error(`whisper model incomplete: ${modelPath} (${modelAsset.reason}) — run Save & Reconcile in Settings → Voice to repair it`);
@@ -583,8 +592,7 @@ const planReconcile = async (cfg, { allowSetup = true, provisionMissing = true }
   // A retired-engine upgrade must wait for the user's Save & Reconcile action.
   // Do not turn a normal restart into a new binary/model download.
   if (!allowSetup && cfg.tts?.retiredEngine === 'kokoro') {
-    const bins = await verifyBinaries(cfg);
-    const models = verifyModels(cfg);
+    const [bins, models] = await Promise.all([verifyBinaries(cfg), verifyModels(cfg)]);
     if (bins.piperRequired && (!bins.piper || !models.ttsVoice)) {
       // Keep an already-provisioned speech recognizer available while TTS
       // waits for consent. No setup scripts or LLM preloads run on this path.
@@ -607,8 +615,7 @@ const planReconcile = async (cfg, { allowSetup = true, provisionMissing = true }
     }
   }
 
-  const bins = await verifyBinaries(cfg);
-  const models = verifyModels(cfg);
+  const [bins, models] = await Promise.all([verifyBinaries(cfg), verifyModels(cfg)]);
   const piperMissing = bins.piperRequired && (!bins.piper || !models.ttsVoice);
   const webSpeech = cfg.stt?.engine === 'web-speech';
   const coremlMissing = cfg.stt.coreml && !models.coreml;

@@ -10,12 +10,21 @@ vi.mock('fs', async (importOriginal) => {
     accessSync: vi.fn(() => { throw Object.assign(new Error('ENOENT'), { code: 'ENOENT' }); }),
   };
 });
+vi.mock('fs/promises', async (importOriginal) => {
+  const { existsSync: exists } = await import('fs');
+  return {
+    ...(await importOriginal()),
+    access: vi.fn(async (path) => {
+      if (!exists(path)) throw Object.assign(new Error('ENOENT'), { code: 'ENOENT' });
+    }),
+  };
+});
 const assetState = vi.hoisted(() => ({ override: null }));
 vi.mock('../../lib/voice/modelAssets.js', async (importOriginal) => {
   const { existsSync: exists } = await import('fs');
   return {
     ...(await importOriginal()),
-    inspectVoiceAsset: (kind, path) => {
+    inspectVoiceAssetAsync: async (kind, path) => {
       if (assetState.override) return assetState.override(kind, path);
       return exists(path) ? { state: 'verified', reason: '' } : { state: 'missing', reason: '' };
     },

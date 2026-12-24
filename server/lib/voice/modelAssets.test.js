@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs';
 import { createHash } from 'crypto';
 import { tmpdir } from 'os';
@@ -8,6 +8,7 @@ import {
   VOICE_MODEL_SHA256,
   WHISPER_HF_COMMIT,
   inspectVoiceAsset,
+  inspectVoiceAssetAsync,
   isManagedVoiceAsset,
   isVoiceAssetUsable,
   pinnedVoiceModelSha256,
@@ -98,6 +99,132 @@ describe('voice model asset completion contract', () => {
     expect(isManagedVoiceAsset(join(dir, 'voices', 'a.onnx'), join(dir, 'voices'))).toBe(true);
     expect(isManagedVoiceAsset(join(dir, 'mine', 'a.onnx'), join(dir, 'voices'))).toBe(false);
     expect(isManagedVoiceAsset(join(dir, 'voices', 'nested', 'a.onnx'), join(dir, 'voices'))).toBe(false);
+  });
+
+  it('keeps inspectVoiceAssetAsync in exact parity with inspectVoiceAsset across all states and edge cases', async () => {
+    const assertParity = async (kind, path) => {
+      const syncVerdict = inspectVoiceAsset(kind, path);
+      const asyncVerdict = await inspectVoiceAssetAsync(kind, path);
+      expect(asyncVerdict).toEqual(syncVerdict);
+      return asyncVerdict;
+    };
+
+    // Empty/missing paths
+    expect(await assertParity('piper', '')).toEqual({ state: 'missing', reason: 'primary file absent' });
+    expect(await assertParity('piper', onnx)).toEqual({ state: 'missing', reason: 'primary file absent' });
+    expect(await assertParity('whisper', join(dir, 'missing.bin'))).toEqual({ state: 'missing', reason: 'primary file absent' });
+
+    // Directory at primary path must be incomplete, not missing
+    const dirAsPrimary = join(dir, 'dir.onnx');
+    mkdirSync(dirAsPrimary);
+    expect(await assertParity('piper', dirAsPrimary)).toEqual({ state: 'incomplete', reason: 'primary file empty' });
+    expect(await assertParity('whisper', dirAsPrimary)).toEqual({ state: 'incomplete', reason: 'primary file empty' });
+
+    // Empty primary file
+    writeFileSync(onnx, '');
+    expect(await assertParity('piper', onnx)).toEqual({ state: 'incomplete', reason: 'primary file empty' });
+
+    // Missing sidecar, non-regular (directory) sidecar, invalid JSON sidecar, incompatible multi-codepoint sidecar
+    writeFileSync(onnx, 'onnx-bytes');
+    expect(await assertParity('piper', onnx)).toEqual({ state: 'incomplete', reason: 'sidecar config missing' });
+    mkdirSync(`${onnx}.json`);
+    expect(await assertParity('piper', onnx)).toEqual({ state: 'incomplete', reason: 'sidecar config missing' });
+    rmSync(`${onnx}.json`, { recursive: true, force: true });
+    writeFileSync(`${onnx}.json`, '{"audio":');
+    expect(await assertParity('piper', onnx)).toMatchObject({ state: 'incomplete' });
+    writeFileSync(`${onnx}.json`, RETRAINED);
+    expect(await assertParity('piper', onnx)).toMatchObject({ state: 'incomplete', reason: expect.stringMatching(/newer Piper runtime/) });
+
+    // Unverified (no receipt)
+    writeFileSync(`${onnx}.json`, CONFIG);
+    expect(await assertParity('piper', onnx)).toEqual({ state: 'unverified', reason: 'no completion receipt' });
+
+    // Corrupt receipt
+    writeFileSync(voiceAssetReceiptPath(onnx), '{not-json');
+    expect(await assertParity('piper', onnx)).toEqual({ state: 'incomplete', reason: 'completion receipt unreadable' });
+
+    // Verified
+    await writeVoiceAssetReceipt('piper', onnx);
+    expect(await assertParity('piper', onnx)).toEqual({ state: 'verified', reason: '' });
+
+    // Receipt size mismatch
+    writeFileSync(onnx, 'truncated');
+    expect(await assertParity('piper', onnx)).toEqual({ state: 'incomplete', reason: 'voice.onnx does not match its receipt' });
+
+    // Whisper unverified and verified
+    const whisperPath = join(dir, 'ggml.bin');
+    writeFileSync(whisperPath, 'whisper-bytes');
+    expect(await assertParity('whisper', whisperPath)).toEqual({ state: 'unverified', reason: 'no completion receipt' });
+    await writeVoiceAssetReceipt('whisper', whisperPath);
+    expect(await assertParity('whisper', whisperPath)).toEqual({ state: 'verified', reason: '' });
+
+    // Unknown kind
+    expect(() => inspectVoiceAsset('unknown', onnx)).toThrow('unknown voice asset kind: unknown');
+    await expect(inspectVoiceAssetAsync('unknown', onnx)).rejects.toThrow('unknown voice asset kind: unknown');
+  });
+
+  it('rejects non-regular or missing Piper sidecars without calling readFile and preserves receipt validation', async () => {
+    const mockStat = vi.fn();
+    const mockReadFile = vi.fn();
+    vi.resetModules();
+    vi.doMock('fs/promises', () => ({ stat: mockStat, readFile: mockReadFile }));
+    try {
+      const { inspectVoiceAssetAsync: mockedInspect } = await import('./modelAssets.js');
+      const primary = '/virtual/voice.onnx';
+      const sidecar = `${primary}.json`;
+      const receipt = `${primary}.portos-complete.json`;
+
+      // Non-regular sidecar (e.g. named pipe / FIFO): must reject without opening/reading it.
+      mockStat.mockImplementation(async (p) => {
+        if (p === primary) return { isFile: () => true, size: 10 };
+        if (p === sidecar) return { isFile: () => false, size: 0 };
+        throw Object.assign(new Error('ENOENT'), { code: 'ENOENT' });
+      });
+      await expect(mockedInspect('piper', primary)).resolves.toEqual({
+        state: 'incomplete',
+        reason: 'sidecar config missing',
+      });
+      expect(mockReadFile).not.toHaveBeenCalled();
+
+      // Missing sidecar: also must reject without calling readFile.
+      mockStat.mockImplementation(async (p) => {
+        if (p === primary) return { isFile: () => true, size: 10 };
+        throw Object.assign(new Error('ENOENT'), { code: 'ENOENT' });
+      });
+      await expect(mockedInspect('piper', primary)).resolves.toEqual({
+        state: 'incomplete',
+        reason: 'sidecar config missing',
+      });
+      expect(mockReadFile).not.toHaveBeenCalled();
+
+      // Regular sidecar with matching receipt: reads sidecar + receipt and returns verified.
+      const receiptJson = JSON.stringify({
+        version: 1,
+        files: [
+          { name: 'voice.onnx', size: 10 },
+          { name: 'voice.onnx.json', size: Buffer.byteLength(CONFIG) },
+        ],
+      });
+      mockStat.mockImplementation(async (p) => {
+        if (p === primary) return { isFile: () => true, size: 10 };
+        if (p === sidecar) return { isFile: () => true, size: Buffer.byteLength(CONFIG) };
+        throw Object.assign(new Error('ENOENT'), { code: 'ENOENT' });
+      });
+      mockReadFile.mockImplementation(async (p) => {
+        if (p === sidecar) return CONFIG;
+        if (p === receipt) return receiptJson;
+        throw Object.assign(new Error('ENOENT'), { code: 'ENOENT' });
+      });
+      await expect(mockedInspect('piper', primary)).resolves.toEqual({
+        state: 'verified',
+        reason: '',
+      });
+      expect(mockReadFile).toHaveBeenCalledWith(sidecar, 'utf8');
+      expect(mockReadFile).toHaveBeenCalledWith(receipt, 'utf8');
+    } finally {
+      vi.doUnmock('fs/promises');
+      vi.resetModules();
+    }
   });
 });
 

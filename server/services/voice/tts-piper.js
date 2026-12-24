@@ -2,7 +2,7 @@
 
 import { spawn } from '../../lib/childProcess.js';
 import { randomUUID } from 'crypto';
-import { existsSync, readFileSync, unlinkSync } from 'fs';
+import { access, readFile, unlink } from 'fs/promises';
 import { tmpdir } from 'os';
 import { delimiter, join } from 'path';
 import { piperVoiceTildePath, voiceHome, IS_WIN, PIPER_BIN_NAME } from './config.js';
@@ -10,25 +10,27 @@ import { expandHome } from '../../lib/paths.js';
 import { PIPER_VOICES, findPiperVoice } from './piper-voices.js';
 import { safeChildProcessOptions } from '../../lib/processEnv.js';
 import { killWithEscalation } from '../../lib/killWithEscalation.js';
-import { inspectVoiceAsset, isManagedVoiceAsset, isVoiceAssetUsable } from '../../lib/voice/modelAssets.js';
+import { inspectVoiceAssetAsync, isManagedVoiceAsset, isVoiceAssetUsable } from '../../lib/voice/modelAssets.js';
 
 const PIPER_TIMEOUT_MS = 30_000;
 const VOICES_DIR = join(voiceHome(), 'voices');
 const PIPER_BIN = join(voiceHome(), 'piper', PIPER_BIN_NAME);
 
 const voicePathFor = (id) => join(VOICES_DIR, `${id}.onnx`);
+const pathExists = (p) => access(p).then(() => true, () => false);
 
-export const synthesizePiper = (text, cfg, signal) => {
-  if (signal?.aborted) return Promise.reject(new Error('piper synthesis aborted'));
+export const synthesizePiper = async (text, cfg, signal) => {
+  if (signal?.aborted) throw new Error('piper synthesis aborted');
 
   const voiceId = cfg.piper.voice;
   const voicePath = expandHome(cfg.piper.voicePath || voicePathFor(voiceId));
-  const asset = inspectVoiceAsset('piper', voicePath);
+  const asset = await inspectVoiceAssetAsync('piper', voicePath);
+  if (signal?.aborted) throw new Error('piper synthesis aborted');
   if (!isVoiceAssetUsable(asset.state)) {
     const next = isManagedVoiceAsset(voicePath, VOICES_DIR)
       ? 'Open Settings → Voice and use Save & Reconcile to install or repair the selected voice.'
       : 'Choose a compatible voice in Settings → Voice, or replace the custom model and its config with a compatible pair.';
-    return Promise.reject(new Error(`Piper voice not usable (${asset.reason}). ${next}`));
+    throw new Error(`Piper voice not usable (${asset.reason}). ${next}`);
   }
 
   const rate = Math.max(0.25, Math.min(4, cfg.rate ?? 1.0));
@@ -44,17 +46,23 @@ export const synthesizePiper = (text, cfg, signal) => {
   const speakerId = cfg.piper.speakerId ?? catalog?.speakerId;
   if (speakerId != null) args.push('--speaker', String(speakerId));
 
+  const piperLib = join(voiceHome(), 'piper', 'lib');
+  const [hasLocalBin, hasPiperLib] = await Promise.all([
+    pathExists(PIPER_BIN),
+    pathExists(piperLib),
+  ]);
+  if (signal?.aborted) throw new Error('piper synthesis aborted');
+
   const started = Date.now();
 
   return new Promise((resolve, reject) => {
-    const piperBin = existsSync(PIPER_BIN) ? PIPER_BIN : 'piper';
-    const piperLib = join(voiceHome(), 'piper', 'lib');
+    const piperBin = hasLocalBin ? PIPER_BIN : 'piper';
     // Prepend piperLib onto existing DYLD_/LD_LIBRARY_PATH so users who rely
     // on other libraries (MKL, Metal plugins, locally-built deps) don't have
     // their paths clobbered. Piper's dylibs win first-match without erasing
     // the caller's environment.
     const env = { ...process.env };
-    if (existsSync(piperLib)) {
+    if (hasPiperLib) {
       env.DYLD_LIBRARY_PATH = process.env.DYLD_LIBRARY_PATH
         ? `${piperLib}${delimiter}${process.env.DYLD_LIBRARY_PATH}`
         : piperLib;
@@ -72,6 +80,8 @@ export const synthesizePiper = (text, cfg, signal) => {
     let settled = false;
     let escalation = null;
 
+    const cleanupTmp = () => (tmpFile ? unlink(tmpFile).catch(() => {}) : Promise.resolve());
+
     const settle = (fn) => (arg) => {
       if (settled) return;
       settled = true;
@@ -83,7 +93,7 @@ export const synthesizePiper = (text, cfg, signal) => {
     const _reject = settle(reject);
     // Clean up temp file on every rejection path (timeout, abort, error, non-zero exit).
     const doReject = (err) => {
-      if (tmpFile) try { unlinkSync(tmpFile); } catch { /* best effort */ }
+      void cleanupTmp();
       _reject(err);
     };
 
@@ -107,18 +117,18 @@ export const synthesizePiper = (text, cfg, signal) => {
     child.stdout.on('data', (c) => chunks.push(c));
     child.stderr.on('data', (c) => { errBuf += c.toString(); });
     child.on('error', (err) => { doReject(err); });
-    child.on('close', (code, signal) => {
+    child.on('close', (code, closeSignal) => {
       // The caller is rejected immediately on abort, but the child may still be running.
       clearTimeout(escalation);
       if (killed) return doReject(new Error('piper synthesis aborted'));
       if (code !== 0) {
-        const outcome = signal ? `killed by ${signal}` : `exited ${code}`;
+        const outcome = closeSignal ? `killed by ${closeSignal}` : `exited ${code}`;
         return doReject(new Error(`piper ${outcome}: ${errBuf.slice(0, 400)}`));
       }
       if (tmpFile) {
-        try { doResolve({ wav: readFileSync(tmpFile), latencyMs: Date.now() - started }); }
-        catch (err) { doReject(err); }
-        finally { try { unlinkSync(tmpFile); } catch { /* already gone */ } }
+        readFile(tmpFile)
+          .then((wav) => doResolve({ wav, latencyMs: Date.now() - started }), _reject)
+          .finally(cleanupTmp);
       } else {
         doResolve({ wav: Buffer.concat(chunks), latencyMs: Date.now() - started });
       }
@@ -141,16 +151,17 @@ export const synthesizePiper = (text, cfg, signal) => {
 // and is never returned: it discloses the host username and home directory on
 // open and public voice listings (#24421). Storing `path` in tilde form keeps
 // voice.tts.piper.voicePath portable across machines/users.
-export const listPiperVoices = async () => PIPER_VOICES.map((v) => {
+export const listPiperVoices = async () => Promise.all(PIPER_VOICES.map(async (v) => {
   const tildePath = piperVoiceTildePath(v.id);
+  const asset = await inspectVoiceAssetAsync('piper', voicePathFor(v.id));
   return {
     name: v.id,
     path: tildePath,
-    downloaded: isVoiceAssetUsable(inspectVoiceAsset('piper', voicePathFor(v.id)).state),
+    downloaded: isVoiceAssetUsable(asset.state),
     gender: v.gender,
     accent: v.accent,
     note: v.note,
     sizeMB: v.sizeMB,
     speakerId: v.speakerId,
   };
-});
+}));
