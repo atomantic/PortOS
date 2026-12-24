@@ -7,8 +7,9 @@
  * Same job contract as the YouTube import so the client drives both through one
  * slot: kickoff returns a jobId at once, the work runs detached, and progress
  * streams over SSE. Progress frames carry `{ percent, message }`, the message
- * being the line to show. Terminal frames: `{ type: 'complete', trackId, track, source, reused? }`,
- * `{ type: 'error', error }`, or `{ type: 'canceled' }`.
+ * being the line to show. Terminal frames: `{ type: 'complete', trackId, track, renderId, source, reused?, takeCandidate? }`,
+ * `{ type: 'error', error }`, or `{ type: 'canceled' }`. With a `trackId` the song
+ * becomes a new take of that track instead of a new track.
  */
 
 import { randomUUID } from 'crypto';
@@ -30,6 +31,8 @@ import { importUploadedTrack, MUSIC_UPLOAD_MAX_BYTES } from './pipeline/musicLib
 import { createTrack, listTracks, mutateTrackRenders } from './tracks/index.js';
 import { RENDER_SOURCES, selectRenderPatch } from './tracks/logic.js';
 import { trackedRenderMap } from './renderActivity.js';
+import { appendImportedTake, suggestTakeTarget } from './tracks/importTake.js';
+import { requireTrack } from './tracks/requireTrack.js';
 
 const AUDIO_TIMEOUT_MS = 5 * 60 * 1000;
 // The song's video carries a picture track too, so it may run well past the audio cap.
@@ -289,8 +292,9 @@ export function cancelSunoImport(jobId) {
  * Kick off a Suno song import. Throws 400 for a URL that isn't a Suno song
  * link; everything after that runs detached and reports over SSE.
  */
-export async function startSunoImport(url) {
+export async function startSunoImport(url, { trackId } = {}) {
   if (!isSunoSongUrl(url)) throw new ServerError(SUNO_URL_INVALID_MESSAGE, { status: 400, code: 'SUNO_URL_INVALID' });
+  if (trackId) await requireTrack(trackId);
 
   const jobId = randomUUID();
   const job = { id: jobId, status: 'running', clients: [], canceled: false, abort: new AbortController() };
@@ -312,13 +316,17 @@ export async function startSunoImport(url) {
       });
       try {
         // Match before any download. Takes imported before the id was recorded carry none.
-        const existing = liveTrackForSunoSong(await listTracks(), songId);
+        const library = await listTracks();
+        // The chosen track first, so its own take answers when another holds the song too.
+        const existing = liveTrackForSunoSong([...library.filter((t) => t.id === trackId), ...library], songId);
         signal.throwIfAborted();
-        const trackToReuse = existing ? await trackReadyForSunoSong(existing.id, songId) : null;
+        // Importing a take leaves every track's playing take alone.
+        const trackToReuse = existing && !trackId ? await trackReadyForSunoSong(existing.id, songId) : existing;
         signal.throwIfAborted();
-        if (trackToReuse && matchingSunoRender(trackToReuse, songId)) {
+        const reusedRender = matchingSunoRender(trackToReuse, songId);
+        if (reusedRender) {
           console.log(`⏭️ Suno import ${shortId(jobId)} already in the library — track=${shortId(trackToReuse.id)}`);
-          broadcastSse(job, { type: 'complete', trackId: trackToReuse.id, track: trackToReuse, source: 'suno', reused: true });
+          broadcastSse(job, { type: 'complete', trackId: trackToReuse.id, track: trackToReuse, renderId: reusedRender.id, source: 'suno', reused: true });
           return;
         }
         // The page only adds metadata; a page Suno won't serve still imports the audio.
@@ -358,17 +366,21 @@ export async function startSunoImport(url) {
         const durationSec = await probeVideoDuration(tempPath).catch(() => null);
         if (!durationSec) throw new Error('The file Suno sent back is not playable audio');
         const { filename } = await importUploadedTrack(tempPath, `${title}${ext}`);
-        const track = await createTrack({
-          title, lyrics: song.lyrics, prompt: song.style, audioFilename: filename, durationSec,
-          renders: [{
-            audioFilename: filename, durationSec, source: RENDER_SOURCES.SUNO,
-            prompt: song.style, authoredPrompt: song.style, lyrics: song.lyrics,
-            sunoSongId: songId,
-          }],
-        });
+        const take = {
+          audioFilename: filename, durationSec, source: RENDER_SOURCES.SUNO,
+          prompt: song.style, authoredPrompt: song.style, lyrics: song.lyrics,
+          sunoSongId: songId, ...(song.title ? { title: song.title } : {}),
+        };
+        let landed;
+        if (trackId) landed = await appendImportedTake(trackId, take);
+        else {
+          const track = await createTrack({ title, lyrics: song.lyrics, prompt: song.style, audioFilename: filename, durationSec, renders: [take] });
+          const takeCandidate = await suggestTakeTarget(track).catch(() => null);
+          landed = { track, renderId: track.renders?.[0]?.id, ...(takeCandidate ? { takeCandidate } : {}) };
+        }
 
-        console.log(`🎶 Suno import ${shortId(jobId)} complete — track=${shortId(track.id)}`);
-        broadcastSse(job, { type: 'complete', trackId: track.id, track, source: 'suno' });
+        console.log(`🎶 Suno import ${shortId(jobId)} complete — track=${shortId(landed.track.id)}`);
+        broadcastSse(job, { type: 'complete', trackId: landed.track.id, ...landed, source: 'suno' });
       } finally {
         releaseSong();
       }

@@ -9,7 +9,7 @@ import PageHeader from '../components/PageHeader';
 import GroupedRouteTabsHeader from '../components/ui/GroupedRouteTabsHeader';
 import { useInstanceFeatures } from '../hooks/useInstanceFeatures.js';
 import { buildPageNavGroups } from '../lib/pageNavTabs.js';
-import BrailleSpinner from '../components/BrailleSpinner';
+import PageSkeleton from '../components/ui/PageSkeleton';
 import TabbedSectionOutlet from '../components/TabbedSectionOutlet';
 
 // Lazy-load tab bodies so opening one tab doesn't pull in all eleven (GenomeTab
@@ -89,7 +89,7 @@ export default function MeatSpace() {
         <TabbedSectionOutlet
           label={TABS.find((item) => item.id === activeTab)?.label || activeTab}
           resetKey={activeTab}
-          fallback={<div className="flex justify-center py-12"><BrailleSpinner text="Loading" /></div>}
+          fallback={<PageSkeleton header="none" label="Loading health section" cards={3} sidebar={false} />}
         >
           {renderTabContent()}
         </TabbedSectionOutlet>

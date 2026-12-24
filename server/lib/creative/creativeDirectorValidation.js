@@ -8,6 +8,7 @@
 import { IMPORTER_CONTENT_TYPES, IMPORTER_SOURCE_CHAR_LIMIT } from '../importerContentTypes.js';
 import { voiceOverLinesSchema } from '../projectVoiceOver.js';
 import { z } from '../schema/index.js';
+import { listViewSchema } from '../queryValidation.js';
 import { filmLookSchema } from '../film/filmLookValidation.js';
 import { EFFORT_LEVELS } from '../provider/providerModels.js';
 import { ASPECT_RATIOS, QUALITIES, PROJECT_STATUSES, SCENE_STATUSES, PLAN_STEP_STATUSES, VIDEO_REVIEW_CHECKPOINTS } from './creativeDirectorPresets.js';
@@ -302,7 +303,8 @@ export const CREATIVE_DIRECTOR_IDS_BATCH_MAX = 100;
 // An empty/all-blank value reads as absent and the route falls through to the
 // full list.
 export const creativeDirectorProjectQuerySchema = z.object({
-  view: z.literal('summary').optional(),
+  // No default: `ids` reads stay full, every other list read is card rows.
+  view: listViewSchema.optional(),
   // 120 matches the per-record peer-sync `recordId` bound (peerSyncValidation.js), not
   // the helper's 64-char default: a locally-minted id is `cd-<uuid>` (39), but a
   // project that arrived from a peer may carry anything that contract accepts,
@@ -313,8 +315,8 @@ export const creativeDirectorProjectQuerySchema = z.object({
   offset: z.string().optional(),
 });
 
-// `?slim=1` strips the project detail down to its summary projection.
-export const creativeDirectorProjectSlimQuerySchema = z.object({ slim: z.string().optional() });
+// `?view=summary` (or `?slim=1`) strips the project detail down to its summary projection.
+export const creativeDirectorProjectSlimQuerySchema = z.object({ slim: z.string().optional(), view: listViewSchema.optional() });
 
 // Optional `?projectId=` on `GET /api/creative-director/tools` scopes budget
 // status to that project's daily `directive.constraints.budgetCap`.

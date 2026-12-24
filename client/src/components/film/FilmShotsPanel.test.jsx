@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { downloadBlob } from '../../lib/downloadBlob.js';
 import { filmSrt } from '../../lib/filmScript.js';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { FilmShotsPanel } from './FilmShotsPanel.jsx';
 
 const scene = (sceneId, startSec) => ({
@@ -140,5 +140,34 @@ describe('FilmShotsPanel notes (#24996)', () => {
     expect(screen.getByRole('option', { name: 'With notes (1)' })).toBeInTheDocument();
     expect(screen.getAllByRole('listitem')).toHaveLength(1);
     expect(screen.getByRole('list', { name: 'Shot list' })).toHaveTextContent('door');
+  });
+});
+
+describe('FilmShotsPanel Render shots fold (#25818)', () => {
+  const batch = { workId: 'wr-1', revision: null, stableIds: new Set(), blocked: 'Save first.', rendering: new Set(), failed: new Map(), onQueued: vi.fn() };
+  const scenes = [scene('door', 0), scene('table', 4)];
+  const panel = (extra) => <FilmShotsPanel plan={{ sections: [], duration: 8, issues: [] }} scenes={scenes} shot={scenes[0]} position={{ t: 0 }}
+    select={() => {}} blockedShots={new Set()} posters={new Map()} clips={batch} stills={batch} {...extra} />;
+  const fold = () => screen.getByText('Render shots', { selector: 'summary' }).closest('details');
+
+  it('stays closed while idle, opens for a render, stays closed once the user closes it and reopens for a failure', () => {
+    const { rerender } = render(panel());
+    expect(fold()).not.toHaveAttribute('open');
+    rerender(panel({ rendering: new Set(['door']) }));
+    expect(fold()).toHaveAttribute('open');
+    expect(screen.getByText('1 rendering', { selector: 'summary span' })).toBeInTheDocument();
+    act(() => { fold().open = false; fireEvent(fold(), new Event('toggle')); });
+    rerender(panel({ rendering: new Set(['door', 'table']) }));
+    expect(fold()).not.toHaveAttribute('open');
+    const failed = new Map([['table', { status: 'failed', shotId: 'table', error: 'provider said no' }]]);
+    rerender(panel({ rendering: new Set(['door']), clips: { ...batch, failed } }));
+    expect(fold()).toHaveAttribute('open');
+    expect(screen.getByText('1 rendering, 1 failed', { selector: 'summary span' })).toBeInTheDocument();
+  });
+
+  it('opens and says so when the render queue cannot be read', () => {
+    render(panel({ stills: { ...batch, loadError: 'offline' } }));
+    expect(fold()).toHaveAttribute('open');
+    expect(screen.getByText('queue unavailable', { selector: 'summary span' })).toBeInTheDocument();
   });
 });
