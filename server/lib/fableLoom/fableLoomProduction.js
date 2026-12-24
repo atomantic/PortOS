@@ -365,7 +365,7 @@ function evaluateNodeVisualAndConvergence({
 }
 
 function collectLiveInteractionBlockers({
-  node, assets, loom, universe, characterById, canonicalProtagonistId, localVoiceProfiles,
+  node, loom, universe, characterById, canonicalProtagonistId, localVoiceProfiles,
 }) {
   const blockers = [];
   const interactionCharacterId = node.interactionWindow.protagonistCharacterId;
@@ -389,12 +389,9 @@ function collectLiveInteractionBlockers({
     blockers.push(`Live interaction protagonist "${interactionCharacterId || 'unknown'}" has no approved voice binding.`);
   }
 
-  const holdIds = resolveSceneClips(node).holds;
-  if (!holdIds.length) {
-    blockers.push('Live interaction requires a dedicated hold loop asset.');
-  }
-  for (const holdId of holdIds) {
-    const occupancy = assets?.audioOccupancy?.[holdId];
+  // A missing hold loop is a clip to render, not a blocker. One that exists has to leave room for the voice.
+  for (const holdId of resolveSceneClips(node).holds) {
+    const occupancy = node.playbackAssets?.audioOccupancy?.[holdId];
     if (occupancy && !validateAudioOccupancy(occupancy).safeForLiveVoice) {
       blockers.push(`Hold loop "${holdId}" is not safe for live voice.`);
     }
@@ -557,7 +554,6 @@ export function buildEpisodeProductionPlan({
 
   const { characterById, canonicalProtagonistId, canonicalProtagonistBlockers } = resolveEpisodeProtagonistContext(loom, universe);
   for (const node of orderedNodes) {
-    const assets = node.playbackAssets || null;
     const {
       nodeBlockers, lockedCanon, temporalSourceNodeId, convergenceDetail,
     } = evaluateNodeVisualAndConvergence({
@@ -571,7 +567,7 @@ export function buildEpisodeProductionPlan({
 
     if (node.interactionWindow?.enabled) {
       nodeBlockers.push(...collectLiveInteractionBlockers({
-        node, assets, loom, universe, characterById, canonicalProtagonistId, localVoiceProfiles,
+        node, loom, universe, characterById, canonicalProtagonistId, localVoiceProfiles,
       }));
     }
 
