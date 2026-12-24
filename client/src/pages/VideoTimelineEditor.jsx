@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { Link, useNavigate, useParams, useSearchParams } from '../lib/router/index.js';
 import { ArrowLeft, Loader2, Save, Settings as SettingsIcon, Undo2 } from '../components/icons';
 import MediaSettingsDrawer from '../components/settings/MediaSettingsDrawer';
@@ -56,6 +57,14 @@ function TimelineProjectEditor({ projectId }) {
     projectId, project, hasSegments: segments.length > 0, flushForRender,
   });
   const [showLibrary, setShowLibrary] = useState(desktopTimelineLayout);
+  const toggleLibrary = () => {
+    const show = !showLibrary;
+    flushSync(() => setShowLibrary(show));
+    if (!show) return;
+    // Stacked, the library opens below the lanes and the inspector, out of sight on a phone.
+    const library = document.getElementById('timeline-library');
+    if (library.getBoundingClientRect().top > library.parentElement.getBoundingClientRect().top) library.scrollIntoView({ block: 'nearest' });
+  };
   const inspectorRef = useRef(null);
   const renderButtonRef = useSwapFocus(unchanged || !!renderJobId);
 
@@ -246,7 +255,7 @@ function TimelineProjectEditor({ projectId }) {
                 </button>
                 <button
                   type="button"
-                  onClick={() => setShowLibrary((v) => !v)}
+                  onClick={toggleLibrary}
                   aria-expanded={showLibrary}
                   aria-controls="timeline-library"
                   className="px-2 py-1.5 text-xs text-gray-400 hover:text-white border border-port-border rounded-md pointer-coarse:min-h-11"
