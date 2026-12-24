@@ -377,6 +377,20 @@ describe('the user\'s own changes', () => {
     expect(document).toContain('## What I like\n\n- Rain on tin roofs\n\nSince I was small.');
   });
 
+  it('replaces its title, lists and old summary in a document with CRLF line ends', async () => {
+    const path = join(twinDir, 'AESTHETICS.md');
+    await taste.submitAnswer('food', 'food-core-1', 'Smoky');
+    const old = '# Aesthetic Preferences\n\n## Taste Profile Summary\n\nGenerated text.\n\n---\n\n## Detailed Responses\n\nSmoky.\n';
+    await writeFile(path, old.replaceAll('\n', '\r\n'));
+    const { id } = await memory.addTasteEntry({ kind: 'like', domain: 'image', text: 'Window light.' });
+    const document = (await readFile(path, 'utf-8')).replace('- Images: Window light.\n', '- Images: Window light.\n- Rain on tin roofs\n');
+    await writeFile(path, document.replace(/\r?\n/g, '\r\n'));
+    await memory.updateTasteEntry(id, { text: 'Low window light.' });
+
+    expect((await readFile(path, 'utf-8')).replaceAll('\r\n', '\n')).toBe(
+      '# Aesthetic Preferences\n\n## What I like\n\n- Images: Low window light.\n- Rain on tin roofs\n\n## Detailed Responses\n\nSmoky.\n\n');
+  });
+
   it('replaces the generated summary of an older version once the memory has an entry', async () => {
     const old = '# Aesthetic Preferences\n\n## Taste Profile Summary\n\n### Unified Taste Profile\n\nGenerated text.\n\n---\n\n## Detailed Responses\n\n### Food\n\n**Q: What?**\n\nSmoky.\n\n';
     await taste.submitAnswer('food', 'food-core-1', 'Smoky');
