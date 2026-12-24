@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { X, ChevronLeft, ChevronRight, Loader2, Maximize2, Minimize2 } from '../icons';
+import { X, ChevronLeft, ChevronRight, Loader2, Maximize2, Minimize2, Star } from '../icons';
 import PromptRefineModal from './PromptRefineModal';
 import ImageVerificationDetails from './ImageVerificationDetails.jsx';
 import { PromptFromMediaModal } from './PromptFromMedia';
@@ -366,6 +366,18 @@ export default function MediaLightbox({
           >
             {fullScreen ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
           </button>
+          {/* Full screen hides the pane header and its star. */}
+          {fullScreen && onAnnotationChange && (
+            <button
+              type="button"
+              onClick={() => onAnnotationChange({ starred: !starred })}
+              className={`absolute top-2 right-16 z-30 min-h-[44px] min-w-[44px] flex items-center justify-center p-2 rounded-full text-black shadow-lg focus:outline-none focus:ring-2 focus:ring-port-accent ${starred ? 'bg-port-warning hover:bg-port-warning/85' : 'bg-white hover:bg-white/85'}`}
+              aria-label={starred ? 'Unfavorite' : 'Favorite'}
+              title={starred ? 'Unfavorite (s)' : 'Favorite (s)'}
+            >
+              <Star className={`w-4 h-4 ${starred ? 'fill-current' : ''}`} />
+            </button>
+          )}
           {fullScreen && (hasPrevious || hasNext) && (
             <div className="absolute bottom-2 left-1/2 -translate-x-1/2 text-[10px] uppercase tracking-wide text-white/50 select-none pointer-events-none">
               swipe to navigate

@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { useState } from 'react';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from '../../lib/router/index.js';
@@ -544,6 +545,26 @@ describe('MediaLightbox shortcuts after ordinary use', () => {
     await user.tab();
     expect(screen.getAllByRole('button', { name: 'Close' })[0]).toHaveFocus();
   });
+});
+
+it('shows the star in full screen, where S and a click both change it, and only where the host has stars', () => {
+  function Host() {
+    const [annotation, setAnnotation] = useState(null);
+    return <MediaLightbox item={imageItem} onClose={() => {}} annotation={annotation} onAnnotationChange={(patch) => setAnnotation((prior) => ({ ...prior, ...patch }))} />;
+  }
+  const star = (name) => screen.getByRole('button', { name });
+  const { unmount } = render(<Host />);
+  expect(screen.getAllByRole('button', { name: 'Favorite' })).toHaveLength(1);
+  fireEvent.click(star('Full screen'));
+  expect(star('Favorite').querySelector('.fill-current')).toBeNull();
+  fireEvent.keyDown(document.activeElement, { key: 's' });
+  expect(star('Unfavorite').querySelector('.fill-current')).not.toBeNull();
+  fireEvent.click(star('Unfavorite'));
+  expect(star('Favorite')).toBeInTheDocument();
+  unmount();
+  render(<MediaLightbox item={imageItem} onClose={() => {}} />);
+  fireEvent.click(star('Full screen'));
+  expect(screen.queryByRole('button', { name: 'Favorite' })).toBeNull();
 });
 
 describe('MediaLightbox route-changing actions', () => {
