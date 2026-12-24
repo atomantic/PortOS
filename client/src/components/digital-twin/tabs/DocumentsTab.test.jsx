@@ -165,7 +165,7 @@ describe('DocumentsTab unsaved edits and weight slider', () => {
     await user.type(await screen.findByLabelText('Soul document'), ' edited');
 
     await user.click(screen.getByRole('button', { name: /Other Doc/ }));
-    expect(screen.getByText('You have unsaved changes. Discard edits?')).toBeInTheDocument();
+    expect(screen.getByText('You have unsaved changes to this document. Discard edits?')).toBeInTheDocument();
     expect(screen.getByTestId('where')).toHaveTextContent('doc=doc-1');
     expect(screen.getByLabelText('Soul document')).toHaveValue('original edited');
 
@@ -174,7 +174,7 @@ describe('DocumentsTab unsaved edits and weight slider', () => {
     expect(screen.getByLabelText('Soul document')).toHaveValue('original edited');
 
     await user.click(screen.getByRole('button', { name: /Other Doc/ }));
-    await user.click(screen.getByRole('button', { name: 'Discard & switch' }));
+    await user.click(screen.getByRole('button', { name: 'Discard' }));
     await waitFor(() => expect(screen.getByTestId('where')).toHaveTextContent('doc=doc-2'));
     await waitFor(() => expect(screen.getByLabelText('Soul document')).toHaveValue('other'));
   });
@@ -186,10 +186,10 @@ describe('DocumentsTab unsaved edits and weight slider', () => {
     await user.click(await screen.findByRole('button', { name: /Core Values/ }));
     await user.type(await screen.findByLabelText('Soul document'), ' edited');
     await user.click(screen.getByRole('button', { name: /Other Doc/ }));
-    expect(screen.getByText('You have unsaved changes. Discard edits?')).toBeInTheDocument();
+    expect(screen.getByText('You have unsaved changes to this document. Discard edits?')).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'Save' }));
-    await waitFor(() => expect(screen.queryByText('You have unsaved changes. Discard edits?')).toBeNull());
+    await waitFor(() => expect(screen.queryByText('You have unsaved changes to this document. Discard edits?')).toBeNull());
   });
 
   it('switches immediately when the editor is clean', async () => {
@@ -577,4 +577,35 @@ it('asks before a half-typed title is dropped by another document or by a naviga
   await user.click(screen.getByText('Leave'));
   await user.click(screen.getByRole('button', { name: 'Discard' }));
   expect(await screen.findByText('Other page')).toBeInTheDocument();
+});
+
+it('asks before Back, or a link to another document, drops the edits of the open one', async () => {
+  getDigitalTwinDocuments.mockResolvedValue([DOC, { ...DOC, id: 'doc-2', title: 'Other Doc' }]);
+  getDigitalTwinDocument.mockImplementation(async (id) => (id === 'doc-1' ? DOC : { ...DOC, id, title: 'Other Doc', content: 'other' }));
+  let navigate;
+  const Outside = () => { navigate = useNavigate(); return <Where />; };
+  const user = userEvent.setup();
+  render(<MemoryRouter initialEntries={['/digital-twin/documents?doc=doc-2', '/digital-twin/documents?doc=doc-1']}><DocumentsTab onRefresh={vi.fn()} /><Outside /></MemoryRouter>);
+  const editor = await screen.findByLabelText('Soul document');
+  await user.type(editor, ' edited');
+  for (const leave of [() => navigate(-1), () => navigate('/digital-twin/documents?doc=doc-2')]) {
+    act(leave);
+    await user.click(await screen.findByRole('button', { name: 'Keep editing' }));
+    expect(editor).toHaveValue('original edited');
+    expect(screen.getByTestId('where')).toHaveTextContent('doc=doc-1');
+  }
+});
+
+it('deletes a document with unsaved edits without a second question', async () => {
+  getDigitalTwinDocuments.mockResolvedValue([DOC]);
+  getDigitalTwinDocument.mockResolvedValue(DOC);
+  deleteDigitalTwinDocument.mockResolvedValue({});
+  const user = userEvent.setup();
+  renderTab(vi.fn(), '/digital-twin/documents?doc=doc-1');
+  await user.type(await screen.findByLabelText('Soul document'), ' edited');
+  await user.click(screen.getByRole('button', { name: 'Delete' }));
+  await user.click(screen.getByRole('button', { name: /^(Yes|Confirm|Delete)$/ }));
+  await waitFor(() => expect(screen.getByTestId('where')).toHaveTextContent(''));
+  await waitFor(() => expect(screen.queryByLabelText('Soul document')).toBeNull());
+  expect(screen.queryByRole('button', { name: 'Keep editing' })).toBeNull();
 });

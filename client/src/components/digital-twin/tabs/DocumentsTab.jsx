@@ -63,8 +63,6 @@ export default function DocumentsTab({ onRefresh }) {
   const [titleDraft, setTitleDraft] = useState(null);
   const titleRef = useSwapFocus(titleDraft !== null);
   const [removingId, setRemovingId] = useState(null);
-  // Selection target parked behind the discard confirm: { id } (id null = back to the list).
-  const [pendingSelect, setPendingSelect] = useState(null);
   const [mutating, setMutating] = useState(false);
   // The weight being dragged or saved, tagged with its document: { id, weight }.
   const [weightEdit, setWeightEdit] = useState(null);
@@ -84,14 +82,17 @@ export default function DocumentsTab({ onRefresh }) {
   // Side by side, the list stays on screen and keeps this ref, so the editor must not take it over.
   const viewRef = useSwapFocus(view);
   const newDocDirty = showCreate && !saving && [newDoc.filename, newDoc.title, newDoc.content].some((text) => text.trim() !== '');
-  const leaveGuard = useUnsavedChangesGuard(unsaved || newDocDirty);
+  const leaveGuard = useUnsavedChangesGuard(unsaved || newDocDirty, { searchParam: 'doc' });
   const closeCreate = () => {
     setShowCreate(false);
     setNewDoc(EMPTY_DOC);
   };
-  const discardAndLeave = () => {
-    if (dirty) setEditContent(selectedDoc.content);
+  const dropEdits = () => {
+    if (selectedDoc) setEditContent(selectedDoc.content);
     setTitleDraft(null);
+  };
+  const discardAndLeave = () => {
+    dropEdits();
     closeCreate();
     leaveGuard.proceed();
   };
@@ -122,19 +123,6 @@ export default function DocumentsTab({ onRefresh }) {
 
   const selectDoc = (id) => setSearchParams(id ? { doc: id } : {}, { replace: !id });
 
-  // Unsaved edits are never dropped silently: park the navigation behind an inline confirm.
-  const requestSelect = (id) => {
-    if (unsaved && id !== docId) setPendingSelect({ id });
-    else selectDoc(id);
-  };
-  const confirmDiscard = () => {
-    const target = pendingSelect?.id ?? null;
-    setPendingSelect(null);
-    selectDoc(target);
-  };
-
-  // Saving or reverting the edits settles the parked navigation: nothing is left to discard.
-  useEffect(() => { if (!unsaved) setPendingSelect(null); }, [unsaved]);
   useEffect(() => { if (!dirty) setChangedElsewhere(false); }, [dirty]);
 
   // Behavioral tests never reach a prompt, so the switch and weight have nothing to change.
@@ -149,7 +137,6 @@ export default function DocumentsTab({ onRefresh }) {
   useEffect(() => {
     setConfirmingDelete(false);
     setTitleDraft(null);
-    setPendingSelect(null);
     setChangedElsewhere(false);
     if (!docId) { setSelectedDoc(null); return undefined; }
     setLastDocId(docId);
@@ -303,7 +290,10 @@ export default function DocumentsTab({ onRefresh }) {
     const index = shown.findIndex((doc) => doc.id === id);
     setLastDocId((shown[index + 1] ?? shown[index - 1])?.id ?? null);
     setRemovingId(id);
-    if (selectedDoc?.id === id) selectDoc(null);
+    if (selectedDoc?.id === id) {
+      dropEdits();
+      selectDoc(null);
+    }
     onRefresh();
   });
 
@@ -376,7 +366,7 @@ export default function DocumentsTab({ onRefresh }) {
                     >
                     <button
                       ref={doc.id === lastDocId ? viewRef : undefined}
-                      onClick={() => requestSelect(doc.id)}
+                      onClick={() => selectDoc(doc.id)}
                       onFocus={() => setLastDocId(doc.id)}
                       tabIndex={wide && doc.id !== tabStop ? -1 : 0}
                       aria-current={selectedDoc?.id === doc.id ? 'true' : undefined}
@@ -430,7 +420,7 @@ export default function DocumentsTab({ onRefresh }) {
                   {/* Back button for mobile */}
                   <button
                     ref={wide ? undefined : viewRef}
-                    onClick={() => requestSelect(null)}
+                    onClick={() => selectDoc(null)}
                     className="pointer-coarse:min-h-11 pointer-coarse:min-w-11 lg:hidden p-2 min-h-[40px] min-w-[40px] flex items-center justify-center text-gray-400 hover:text-white transition-colors"
                     title="Back to list" aria-label="Back to list"
                   >
@@ -560,20 +550,6 @@ export default function DocumentsTab({ onRefresh }) {
                 </div>
               )}
             </div>
-
-            {unsaved && pendingSelect && (
-              <InlineConfirmRow
-                variant="separator"
-                tone="warning"
-                question="You have unsaved changes. Discard edits?"
-                confirmText="Discard & switch"
-                cancelText="Keep editing"
-                onConfirm={confirmDiscard}
-                onCancel={() => setPendingSelect(null)}
-                autoFocus
-                aria-label="Discard unsaved document edits"
-              />
-            )}
 
             {dirty && changedElsewhere && (
               <div role="status" className="px-3 py-2 text-sm text-port-warning border-b border-port-border">
