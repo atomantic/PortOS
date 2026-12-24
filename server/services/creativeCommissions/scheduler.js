@@ -297,8 +297,8 @@ async function resolveMusicTasteRecipe(commission) {
  * config every fire; gates on execute-mode + budget; then mints a
  * directive-driven CD project and nudges the advance loop (which runs each plan
  * step through the gated `dispatchCreativeTool`). Every path except a scheduled
- * Synth tick with nothing to do records a run (tagged with its trigger) and
- * returns an outcome:
+ * tick whose sketch set is still being written records a run (tagged with its
+ * trigger). Every path returns an outcome:
  *   { status: 'started', projectId, run }
  *   { status: 'skipped', reason, run }
  *   { status: 'failed',  error, run }
