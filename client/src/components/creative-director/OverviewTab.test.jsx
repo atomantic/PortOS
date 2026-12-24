@@ -12,6 +12,7 @@ vi.mock('../../services/apiCreativeDirector.js', () => ({
   applyCreativeDirectorAutoCast: vi.fn(),
 }));
 vi.mock('../ui/Toast');
+vi.mock('../media/VideoGifExport.jsx', () => ({ default: () => null }));
 
 import OverviewTab from './OverviewTab.jsx';
 import { applyCreativeDirectorAutoCast } from '../../services/apiCreativeDirector.js';
