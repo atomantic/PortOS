@@ -799,6 +799,19 @@ describe('moving the cut before a shot', () => {
     await boardEdits.moveProjectSceneStart(p.id, b.sceneId, { startSec: 1.5 });
     expect((await projects.getProject(p.id)).scenes.map((scene) => [scene.startSec, scene.endSec])).toEqual([[0, 1.5], [1.5, 4]]);
   });
+
+  it('moves the song shots around a cold-open shot and leaves that shot alone', async () => {
+    const p = await projects.createProject({ name: 'Cold open', lyricCues: [{ text: 'early line', startSec: 0.2, endSec: 0.9 }] });
+    const { scenes: [a, cold, b] } = await projects.addProjectScenes(p.id, [
+      { startSec: 0, endSec: 4 }, { lyricText: 'My note', preMusic: { durationSec: 2, clipVolume: null, layers: [] } }, { startSec: 4, endSec: 8 },
+    ].map((scene) => ({ prompt: '', ...scene }))).then(({ project }) => project);
+    await projects.mutateProjectRecord(p.id, (current) => ({ project: { ...current, scenes: [a, { ...cold, order: 1 }, { ...b, order: 2 }] } }));
+    await boardEdits.moveProjectSceneEnd(p.id, a.sceneId, { endSec: 6 });
+    await boardEdits.moveProjectSceneStart(p.id, b.sceneId, { startSec: 5 });
+    const { scenes } = await projects.getProject(p.id);
+    expect(scenes.map((scene) => [scene.startSec, scene.endSec])).toEqual([[0, 5], [null, null], [5, 8]]);
+    expect(scenes[1].lyricText).toBe('My note');
+  });
 });
 
 describe('anchoring shots to the sung lyrics', () => {
