@@ -100,6 +100,7 @@ describe('GoalProgressWidget stalled goals', () => {
           phoneGoal('later', { deferredUntil: '2999-01-01' }),
           phoneGoal('b', { checkIns: [{ date: '2020-02-01', progressPct: 10 }] }),
           phoneGoal('c', { checkIns: [{ date: new Date().toISOString().slice(0, 10), progressPct: 10 }] }),
+          phoneGoal('d', { progressLog: [{ id: 'prog-1', date: new Date().toISOString().slice(0, 10), note: 'Two hours' }] }),
         ],
       },
     };

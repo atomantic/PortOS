@@ -324,6 +324,7 @@ describe('proactive alert sources — stalled goals', () => {
       progressHistory: [], checkIns: [{ date, progressPct: 10 }],
     });
     mock.goals = [goal('a', '2020-02-01'), goal('b', '2020-03-01'), goal('c', recent),
+      { ...goal('logged', '2020-02-01'), progressLog: [{ id: 'prog-1', date: recent, note: 'Two hours' }] },
       { id: 'd', title: 'Undated', status: 'active', createdDate: 'unknown' }];
 
     const [alert, ...rest] = await stallAlerts();

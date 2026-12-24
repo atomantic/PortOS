@@ -13,7 +13,8 @@ const isDate = (value) => typeof value === 'string' && !Number.isNaN(Date.parse(
  * @returns {{ createdAt: string|null, points: {date: string, value: number}[], lastUpdateAt: string|null }}
  *   `points` holds one value per calendar day, oldest first. Undated or
  *   non-numeric entries are dropped; `null` means no usable date. `lastUpdateAt`
- *   also counts a companion-app check-in that holds a note and no number.
+ *   also counts a companion-app check-in that holds a note and no number, and
+ *   each entry of the progress log.
  */
 export function goalTimeline(goal) {
   const createdAt = [goal?.createdAt, goal?.createdDate].find(isDate) ?? null;
@@ -31,6 +32,7 @@ export function goalTimeline(goal) {
   for (const entry of goal?.progressHistory ?? []) add(entry, entry?.value);
   // PortOS's own `ci-` check-ins are its assessment of the goal, not an update of it.
   for (const entry of goal?.checkIns ?? []) add(entry, entry?.progressPct, !!entry?.note && !entry.id?.startsWith('ci-'));
+  for (const entry of goal?.progressLog ?? []) add(entry, null, true);
   const points = [...byDay.values()].sort((a, b) => Date.parse(a.date) - Date.parse(b.date));
   return { createdAt, points, lastUpdateAt };
 }

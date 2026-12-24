@@ -8,8 +8,10 @@
  */
 
 import { ServerError } from '../../lib/errorHandler.js';
+import { toUserDayKey } from '../../lib/activeDays.js';
 import { DEVELOP_TARGETS } from '../../lib/brain/developTargets.js';
 import { answersOf } from '../../lib/brain/questionAnswers.js';
+import { goalTimeline } from '../../lib/goalTimeline.js';
 import { isMusicVideoCompleted } from '../../lib/musicVideo/musicVideoSummary.js';
 import { threadRefUrl } from '../../lib/threadRefKinds.js';
 import { getPromptSuggestions } from '../autobiography.js';
@@ -19,7 +21,7 @@ import { isInstanceFeatureEnabled } from '../instanceFeatures.js';
 import { listProjectFields } from '../musicVideo/projects/projects.js';
 import { reviewEvents } from '../review.js';
 import { listReviewQueueTriage } from '../reviewQueueTriageStore.js';
-import { userLocalToday } from '../userTimezone.js';
+import { getUserTimezone, userLocalToday } from '../userTimezone.js';
 import * as brainStorage from './brainStorage.js';
 import { developIdea, undevelopIdea } from './developIdea.js';
 import { allowIdeaMatch, proposeIdeaMatches, refuseIdeaMatch } from './ideaProjects.js';
@@ -32,7 +34,6 @@ const ACTION_KEY = 'brain.question:';
 
 const kindOf = (questionId) => questionId.split(':')[0];
 const time = (value) => Date.parse(value) || 0;
-const dayOf = (value) => String(value).slice(0, 10);
 
 // Each reader resolves its kind's questions: `{ id: '<kind>:<ref>', since, title, summary, link }`.
 const KINDS = {
@@ -53,13 +54,14 @@ const KINDS = {
     link: { to: source.kind === 'brain.idea' ? threadRefUrl(source.kind, source.id) : `/catalog/idea/${encodeURIComponent(source.id)}`, label: 'Open it' },
   })),
 
-  // A creative goal with a video finished on a later day than its last check-in.
+  // A creative goal with a video finished on a later day than its last update.
   goal: async () => {
-    const [{ goals }, videos] = await Promise.all([getGoals(), listProjectFields('ideaText')]);
+    const [{ goals }, videos, timezone] = await Promise.all([getGoals(), listProjectFields('ideaText'), getUserTimezone()]);
+    const dayOf = (value) => toUserDayKey(value, timezone) ?? '';
     const finished = videos.filter(isMusicVideoCompleted).sort((a, b) => time(b.createdAt) - time(a.createdAt));
     return goals.filter((goal) => goal.status === 'active' && goal.category === 'creative').flatMap((goal) => {
-      const since = [goal.createdAt ?? goal.createdDate, ...[...(goal.checkIns || []), ...(goal.progressHistory || [])].map((entry) => entry.date ?? entry.timestamp)]
-        .filter(Boolean).map(dayOf).sort().at(-1) ?? '';
+      const { lastUpdateAt, createdAt } = goalTimeline(goal);
+      const since = dayOf(lastUpdateAt ?? createdAt);
       const [latest, ...others] = finished.filter((video) => dayOf(video.createdAt) > since);
       if (!latest) return [];
       return [{
