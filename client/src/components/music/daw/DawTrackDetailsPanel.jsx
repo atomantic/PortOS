@@ -22,6 +22,7 @@ import Field from '../../ui/FormField';
 import ListLoadError from '../../ui/ListLoadError';
 import { useConfirmDelete } from '../../../hooks/useConfirmDelete';
 import useCoalescedRead from '../../../hooks/useCoalescedRead';
+import useAsyncAction from '../../../hooks/useAsyncAction.js';
 import { useSocketEvent } from '../../../hooks/useSocketEvent';
 import { focusGroup } from '../../../lib/a11yKeyboard';
 import { formatBytes, libraryAudioName } from '../../../lib/formatters';
@@ -346,6 +347,13 @@ export default function DawTrackDetailsPanel({
     toast.success('Tracks merged');
   };
 
+  // A null import means no session is open, which is not a success; a server refusal arrives as its reason.
+  const [openTakeInDaw] = useAsyncAction(async (render) => {
+    const next = await onImportTake({ trackId: persisted.id, renderId: render.id });
+    if (!next) throw new Error('No DAW session is open to put the take in');
+    toast.success(`Opened "${persisted.title}" in the DAW`);
+  }, { errorMessage: 'Could not open the take in the DAW' });
+
   const remixRender = (render) => {
     setModalRender(null);
     remixNonceRef.current += 1;
@@ -651,7 +659,7 @@ export default function DawTrackDetailsPanel({
                   onDelete={deleteRender}
                   onAnnotate={annotateRender}
                   onSendToVideo={(rr) => rr?.audioFilename && navigate(`/media/video?mode=a2v&audioFilename=${encodeURIComponent(rr.audioFilename)}`)}
-                  onOpenInDaw={onImportTake && render.audioFilename ? (rr) => onImportTake({ trackId: persisted.id, renderId: rr.id }) : undefined}
+                  onOpenInDaw={onImportTake && render.audioFilename ? openTakeInDaw : undefined}
                 />
               ))}
             </div>

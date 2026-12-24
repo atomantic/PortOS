@@ -7,6 +7,7 @@ import {
   createTrack, deleteTrack, deleteTrackRender, getTrack, getTrackUsage, listMusicLibrary, listTrackStems, separateTrackStems, updateTrack, updateTrackRender,
 } from '../../../services/apiTracks.js';
 import { formatDateTime } from '../../../lib/formatters';
+import toast from '../../ui/Toast';
 
 vi.mock('../../../hooks/useSocketEvent', () => ({ useSocketEvent: vi.fn() }));
 vi.mock('../../../hooks/useMediaAnnotations', () => ({ useAnnotationMap: () => ({ annotations: {}, updateAnnotation: vi.fn() }) }));
@@ -145,6 +146,39 @@ describe('DawTrackDetailsPanel takes of one idea', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Merge' }));
     await waitFor(() => expect(screen.getByRole('button', { name: 'Merge into another track' })).toBeInTheDocument());
     expect(onMergeTrack).toHaveBeenLastCalledWith('track-1', 'track-2');
+  });
+});
+
+describe('DawTrackDetailsPanel Open in DAW', () => {
+  const take = { id: 'r1', audioFilename: 'one.mp3' };
+  beforeEach(() => {
+    getTrack.mockResolvedValue({ ...track, renders: [take] });
+    getTrackUsage.mockResolvedValue(noUsage);
+  });
+
+  it('says which track opened in the DAW', async () => {
+    const onImportTake = vi.fn(async () => ({ id: 'session-1', lanes: [] }));
+    renderPanel({ onImportTake });
+    fireEvent.click(await screen.findByRole('button', { name: /Open in DAW/ }));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Opened "Example Song" in the DAW'));
+    expect(onImportTake).toHaveBeenCalledWith({ trackId: 'track-1', renderId: 'r1' });
+    expect(toast.error).not.toHaveBeenCalled();
+  });
+
+  it('names the server reason when the take cannot be opened', async () => {
+    const onImportTake = vi.fn(async () => { throw new Error('Take audio is missing on disk'); });
+    renderPanel({ onImportTake });
+    fireEvent.click(await screen.findByRole('button', { name: /Open in DAW/ }));
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Take audio is missing on disk'));
+    expect(toast.success).not.toHaveBeenCalled();
+  });
+
+  it('does not report success when no session comes back', async () => {
+    const onImportTake = vi.fn(async () => null);
+    renderPanel({ onImportTake });
+    fireEvent.click(await screen.findByRole('button', { name: /Open in DAW/ }));
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('No DAW session is open to put the take in'));
+    expect(toast.success).not.toHaveBeenCalled();
   });
 });
 
