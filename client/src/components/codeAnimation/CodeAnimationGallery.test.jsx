@@ -25,7 +25,7 @@ vi.mock('../../services/apiImageVideo.js', async (importOriginal) => ({
   listMediaAnnotations: vi.fn(async () => ({ annotations: {} })),
   setMediaAnnotation: vi.fn(async (key, patch) => ({ key, entry: { own: { authorName: '', starred: false, note: '', ...patch, updatedAt: '2026-12-24T12:00:00Z' }, others: [] } })),
 }));
-import { listMediaAnnotations } from '../../services/apiImageVideo.js';
+import { listMediaAnnotations, setMediaAnnotation } from '../../services/apiImageVideo.js';
 vi.mock('../ui/Toast');
 
 const changed = (event) => socket.on.mock.calls.find(([name]) => name === 'code-animation:changed')[1](event);
@@ -92,27 +92,35 @@ describe('CodeAnimationGallery', () => {
     expect(screen.queryByText('Station boot')).toBeNull();
   });
 
-  it('drops an animation from the Good view once it is rated otherwise, and refreshes the counts', async () => {
+  it('drops an animation from the Good view once it is rated otherwise, and re-reads only after the write lands', async () => {
     const own = (rating) => ({ own: { authorName: '', starred: false, rating, note: '', updatedAt: '2026-12-24T11:00:00Z' }, others: [] });
     listMediaAnnotations.mockResolvedValue({ annotations: { 'code-animation:a': own('good'), 'code-animation:c': own('good') } });
-    listCodeAnimationJobPage.mockResolvedValue({ items: [item('a', 'Station boot'), item('c', 'Harbor lights')], nextCursor: null, counts: { running: 0, completed: 2 } });
+    const both = { items: [item('a', 'Station boot'), item('c', 'Harbor lights')], nextCursor: null, counts: { running: 0, completed: 2 } };
+    listCodeAnimationJobPage.mockResolvedValue(both);
     render(<MemoryRouter initialEntries={['/code-animation/gallery?rating=good']}><CodeAnimationGallery /></MemoryRouter>);
     expect(await screen.findByText('Station boot')).toBeInTheDocument();
     await waitFor(() => expect(screen.getByRole('button', { name: 'Good, Station boot' })).toHaveAttribute('aria-pressed', 'true'));
-    const reads = listCodeAnimationJobPage.mock.calls.length;
+
+    // The write is still pending, so the server still lists the card as good.
+    let land;
+    setMediaAnnotation.mockImplementationOnce((key, patch) => new Promise((resolve) => {
+      land = () => resolve({ key, entry: { own: { authorName: '', starred: false, note: '', ...patch, updatedAt: '2026-12-24T12:00:00Z' }, others: [] } });
+    }));
+    await userEvent.click(screen.getByRole('button', { name: 'Bad, Station boot' }));
+    expect(screen.queryByText('Station boot')).toBeNull();
+    await act(async () => {});
 
     listCodeAnimationJobPage.mockResolvedValue({ items: [item('c', 'Harbor lights')], nextCursor: null, counts: { running: 0, completed: 1 } });
-    await userEvent.click(screen.getByRole('button', { name: 'Bad, Station boot' }));
-    await waitFor(() => expect(screen.queryByText('Station boot')).toBeNull());
-    expect(screen.getByText('Harbor lights')).toBeInTheDocument();
+    await act(async () => { land(); });
     await waitFor(() => expect(screen.getByText(/1 completed/)).toBeInTheDocument());
-    expect(listCodeAnimationJobPage.mock.calls.length).toBeGreaterThan(reads);
+    expect(screen.queryByText('Station boot')).toBeNull();
+    expect(screen.getByText('Harbor lights')).toBeInTheDocument();
     expect(listCodeAnimationJobPage).toHaveBeenLastCalledWith(expect.objectContaining({ rating: 'good' }));
 
     // Clearing a rating takes the card out too.
     listCodeAnimationJobPage.mockResolvedValue({ items: [], nextCursor: null, counts: { running: 0, completed: 0 } });
     await userEvent.click(screen.getByRole('button', { name: 'Good, Harbor lights' }));
-    await waitFor(() => expect(screen.queryByText('Harbor lights')).toBeNull());
+    await waitFor(() => expect(screen.getByText('No animations rated good yet.')).toBeInTheDocument());
   });
 
   it('shows unknown counts while loading and after failure, then real zeros after Retry', async () => {

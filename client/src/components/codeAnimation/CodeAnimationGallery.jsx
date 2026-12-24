@@ -178,10 +178,11 @@ export default function CodeAnimationGallery() {
   }, [items, setItems, mounted]);
 
   const ratings = useAnnotationMap({ kinds: ANIMATION_RATING_KINDS });
-  useRatedViewReconcile({
+  const rate = useRatedViewReconcile({
     filter: ratingFilter, annotations: ratings.annotations, loaded: ratings.loaded,
-    keyOf: animationKeyOf, items, setItems, reconcile: reconcileFirst,
+    keyOf: animationKeyOf, items, setItems, reconcile: reconcileFirst, update: ratings.updateAnnotation,
   });
+  const cardRatings = { annotations: ratings.annotations, updateAnnotation: rate };
   const { isConfirming, requestDelete, cancelDelete, confirmDelete } = useConfirmDelete();
   const [canceling, setCanceling] = useState(() => new Set());
   const [deleting, setDeleting] = useState(() => new Set());
@@ -240,7 +241,7 @@ export default function CodeAnimationGallery() {
           {items.map((item) => (
             <GalleryCard key={item.id} item={item} capturing={capturing.has(item.id)}
               canceling={canceling.has(item.id)} confirming={isConfirming(item.id)} deleting={deleting.has(item.id)}
-              onCancel={handleCancel} onRequestDelete={requestDelete} onCancelDelete={cancelDelete} onConfirmDelete={handleDelete} ratings={ratings} />
+              onCancel={handleCancel} onRequestDelete={requestDelete} onCancelDelete={cancelDelete} onConfirmDelete={handleDelete} ratings={cardRatings} />
           ))}
         </div>
       )}
