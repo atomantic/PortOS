@@ -82,6 +82,33 @@ describe('Digital Twin enrichment provider admission', () => {
   });
 });
 
+describe('a generated follow-up question', () => {
+  const enabled = { ...disabledProvider, enabled: true };
+  const withAnswers = async (count) => {
+    const meta = await loadMeta();
+    meta.enrichment.answeredQuestions = { [category]: questions.map((_, i) => i) };
+    meta.enrichment.questionsAnswered[category] = count;
+    getActiveProvider.mockResolvedValue(enabled);
+  };
+
+  it.each([
+    ['before', questions.length],
+    ['after', questions.length + 1]
+  ])('rejects with the provider error %s the first follow-up answer', async (_name, count) => {
+    await withAnswers(count);
+    callProviderAI.mockResolvedValue({ error: 'Quota used up' });
+    await expect(generateEnrichmentQuestion(category)).rejects.toMatchObject({ status: 502, message: 'Quota used up' });
+  });
+
+  it('turns an empty reply into the fixed question once, then into no question', async () => {
+    callProviderAI.mockResolvedValue({ text: ' ' });
+    await withAnswers(questions.length);
+    expect(await generateEnrichmentQuestion(category)).toMatchObject({ question: expect.stringContaining('What else should your digital twin know') });
+    await withAnswers(questions.length + 1);
+    expect(await generateEnrichmentQuestion(category)).toBeNull();
+  });
+});
+
 describe('reading the list analysis reply', () => {
   const run = (reply) => {
     getProviderById.mockResolvedValue({ id: providerId, enabled: true });
