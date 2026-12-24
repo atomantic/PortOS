@@ -107,6 +107,8 @@ export default function AppearanceTab({ onRefresh }) {
       toast.error(res.error);
     } else {
       setSaved(true);
+      // The next save overwrites the document that this one wrote.
+      setResult((prev) => (prev?.suggestedDocument ? { ...prev, suggestedDocument: { ...prev.suggestedDocument, replaces: true } } : prev));
       toast.success('Saved to Appearance & Presentation document');
       onRefresh?.();
     }
@@ -226,7 +228,9 @@ export default function AppearanceTab({ onRefresh }) {
                   Identity document
                 </label>
                 <p className="text-xs text-gray-500 mb-2">
-                  Edit if needed, then save. This updates your <span className="text-gray-300">Appearance &amp; Presentation</span> core document.
+                  {result.suggestedDocument.replaces
+                    ? `Edit if needed. ${result.suggestedDocument.filename} already exists. Replace overwrites its whole text.`
+                    : 'Edit if needed, then save.'}
                 </p>
                 <textarea
                   id="appearance-doc"
@@ -245,6 +249,8 @@ export default function AppearanceTab({ onRefresh }) {
                   <><Check size={16} /> Saved</>
                 ) : saving ? (
                   <><RefreshCw size={16} className="animate-spin" /> Saving...</>
+                ) : result.suggestedDocument.replaces ? (
+                  'Replace'
                 ) : (
                   'Save as identity document'
                 )}

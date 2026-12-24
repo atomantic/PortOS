@@ -9,7 +9,7 @@ import AppearanceTab from './AppearanceTab';
 import { MemoryRouter } from '../../../lib/router/index.js';
 import { getProviders } from '../../../services/apiProviders.js';
 import { getVisionModels } from '../../../services/apiLocalLlm';
-import { analyzeIdentityImage } from '../../../services/apiDigitalTwin.js';
+import { analyzeIdentityImage, saveIdentityImageDocument } from '../../../services/apiDigitalTwin.js';
 
 const TERMINAL = { id: 'claude-code-tui', name: 'Terminal', type: 'tui', command: 'claude', enabled: true, defaultModel: 'opus', models: ['opus'] };
 const LOCAL = { id: 'ollama', name: 'Local', type: 'api', enabled: true, endpoint: 'http://127.0.0.1:11434/v1', defaultModel: 'qwen3.6:35b', models: ['qwen3.6:35b', 'example-sees:30b'] };
@@ -54,5 +54,37 @@ describe('AppearanceTab provider choice with a terminal provider as the default'
     const notice = await screen.findByText(message);
     expect(within(notice).getByRole('link')).toHaveAttribute('href', href);
     expect(analyze()).toBeDisabled();
+  });
+});
+
+describe('AppearanceTab saving the identity document (#26622)', () => {
+  const NOTICE = /APPEARANCE\.md already exists\. Replace overwrites its whole text\./;
+  const analyzed = async (suggestedDocument) => {
+    analyzeIdentityImage.mockResolvedValue({ summary: 'An example summary', suggestedDocument: { filename: 'APPEARANCE.md', title: 'Appearance & Presentation', content: '# Example', ...suggestedDocument } });
+    saveIdentityImageDocument.mockResolvedValue({ filename: 'APPEARANCE.md' });
+    await show([CLOUD]);
+    await waitFor(() => expect(analyze()).toBeEnabled());
+    fireEvent.click(analyze());
+    await screen.findByLabelText('Identity document');
+  };
+
+  beforeEach(() => vi.clearAllMocks());
+
+  it('says that the document exists and offers Replace', async () => {
+    await analyzed({ replaces: true });
+    expect(screen.getByText(NOTICE)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Replace' })).toBeEnabled();
+    expect(screen.queryByRole('button', { name: 'Save as identity document' })).toBeNull();
+  });
+
+  it('saves a first document without that notice, then asks with Replace', async () => {
+    await analyzed();
+    expect(screen.queryByText(NOTICE)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Save as identity document' }));
+
+    expect(await screen.findByRole('button', { name: 'Saved' })).toBeDisabled();
+    fireEvent.change(screen.getByLabelText('Identity document'), { target: { value: '# Edited' } });
+    expect(screen.getByText(NOTICE)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Replace' })).toBeEnabled();
   });
 });

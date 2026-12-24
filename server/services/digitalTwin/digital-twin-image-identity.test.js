@@ -7,7 +7,7 @@ vi.mock('../promptService.js', () => ({ buildPrompt: vi.fn() }));
 vi.mock('../provider/providers.js', () => ({ getProviderById: vi.fn() }));
 vi.mock('../visionTest.js', () => ({ describeImageDataUrl: vi.fn() }));
 vi.mock('./digital-twin-meta.js', () => ({ loadMeta: vi.fn() }));
-vi.mock('./digital-twin-documents.js', () => ({ createDocument: vi.fn(), updateDocument: vi.fn() }));
+vi.mock('./digital-twin-documents.js', () => ({ createDocument: vi.fn(), updateDocument: vi.fn(), findExistingDocument: vi.fn() }));
 
 import {
   analyzeIdentityImage,
@@ -18,7 +18,7 @@ import { buildPrompt } from '../promptService.js';
 import { getProviderById } from '../provider/providers.js';
 import { describeImageDataUrl } from '../visionTest.js';
 import { loadMeta } from './digital-twin-meta.js';
-import { createDocument, updateDocument } from './digital-twin-documents.js';
+import { createDocument, updateDocument, findExistingDocument } from './digital-twin-documents.js';
 
 const DATA_URL = 'data:image/jpeg;base64,QUJD';
 
@@ -82,6 +82,7 @@ describe('analyzeIdentityImage', () => {
     getProviderById.mockResolvedValue({ id: 'p1', enabled: true, type: 'api' });
     buildPrompt.mockResolvedValue('PROMPT');
     describeImageDataUrl.mockResolvedValue(VALID_JSON);
+    findExistingDocument.mockResolvedValue(null);
   });
 
   it('rejects a non-data-URL before touching the provider', async () => {
@@ -133,6 +134,15 @@ describe('analyzeIdentityImage', () => {
       expect.objectContaining({ dataUrl: DATA_URL, prompt: 'PROMPT', providerId: 'p1', model: 'm' })
     );
     expect(describeImageDataUrl.mock.calls[0][0].maxTokens).toBeGreaterThan(500);
+  });
+
+  it('says that saving replaces a document only when APPEARANCE.md exists (#26622)', async () => {
+    const analyze = async () => (await analyzeIdentityImage({ imageDataUrl: DATA_URL, providerId: 'p1', model: 'm' })).suggestedDocument;
+    expect(await analyze()).not.toHaveProperty('replaces');
+
+    findExistingDocument.mockResolvedValue({ filename: 'APPEARANCE.md', title: 'My Look' });
+    expect(await analyze()).toMatchObject({ filename: 'APPEARANCE.md', replaces: true });
+    expect(findExistingDocument).toHaveBeenLastCalledWith('APPEARANCE.md');
   });
 });
 
