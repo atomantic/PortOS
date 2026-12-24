@@ -11,6 +11,8 @@ const mockUpdateProject = vi.fn();
 const mockUpdatePlanStep = vi.fn();
 const mockAdvance = vi.fn();
 const mockAdvancePlanStep = vi.fn();
+const mockAdoptPlanStep = vi.fn();
+const mockAdoptScene = vi.fn();
 const mockListJobs = vi.fn();
 const mockCancelJob = vi.fn();
 const mockUpdateTask = vi.fn();
@@ -49,7 +51,9 @@ vi.mock('./completionHook.js', () => ({
 vi.mock('../videoGen/history.js', () => ({ getHistoryItem: async (id) => ({ id, numFrames: 362, fps: 24 }) }));
 vi.mock('./planAdvance.js', () => ({
   advanceAfterPlanStepSettled: (...args) => mockAdvancePlanStep(...args),
+  adoptPlanStepJob: (...args) => mockAdoptPlanStep(...args),
 }));
+vi.mock('./sceneRunner.js', () => ({ adoptSceneRender: (...args) => mockAdoptScene(...args) }));
 
 vi.mock('../mediaJobQueue/index.js', () => ({
   listJobs: (...args) => mockListJobs(...args),
@@ -71,6 +75,8 @@ beforeEach(() => {
   mockUpdateRun.mockReset().mockResolvedValue(undefined);
   mockAdvance.mockReset().mockResolvedValue(undefined);
   mockAdvancePlanStep.mockReset().mockResolvedValue(undefined);
+  mockAdoptPlanStep.mockReset();
+  mockAdoptScene.mockReset();
   mockListJobs.mockReset().mockReturnValue([]);
   mockCancelJob.mockReset().mockResolvedValue({ ok: true, status: 'canceled' });
   mockUpdateTask.mockReset().mockResolvedValue({ ok: true });
@@ -309,6 +315,48 @@ describe('recoverInFlightProjects', () => {
     mockListJobs.mockReturnValue([{ id: 'job-1', owner: 'creative-director:cd-1', queuedAt: '2026-01-01T00:00:01.000Z', ...job }]);
     await recoverInFlightProjects();
     expect(mockUpdatePlanStep).toHaveBeenCalledExactlyOnceWith('cd-1', 'a', expect.objectContaining(patch));
+  });
+
+  describe('a paid render that goes on after the restart (#26583)', () => {
+    const accepted = { id: 'job-1', status: 'queued', queuedAt: '2026-01-01T00:00:01.000Z', remoteSubmittedAt: '2026-01-01T00:00:02.000Z', params: { mode: 'fal' } };
+    const step = { stepId: 'a', status: 'running', startedAt: '2026-01-01T00:00:00.000Z' };
+    const scene = { sceneId: 's1', status: 'rendering', renderAttempt: { jobId: 'job-1' } };
+    const untouched = () => {
+      expect(mockCancelJob).not.toHaveBeenCalled();
+      expect(mockUpdatePlanStep).not.toHaveBeenCalled();
+      expect(mockUpdateScene).not.toHaveBeenCalled();
+      expect(mockUpdateRun).not.toHaveBeenCalled();
+    };
+
+    it.each(['rendering', 'paused'])('keeps the plan step of a %s project waiting for it', async (status) => {
+      const project = { id: 'cd-1', status, directive: { goal: 'g' }, plan: { steps: [step] }, runs: [{ runId: 'r1', kind: 'plan-step', stepId: 'a', status: 'running' }] };
+      mockListProjects.mockResolvedValue([project]);
+      mockListJobs.mockReturnValue([{ ...accepted, owner: 'creative-director:cd-1' }]);
+      await recoverInFlightProjects();
+      expect(mockAdoptPlanStep).toHaveBeenCalledExactlyOnceWith(project, 'a', 'job-1', 'r1');
+      expect(mockAdvancePlanStep).not.toHaveBeenCalled();
+      untouched();
+    });
+
+    it('keeps the scene of a paused project waiting for it', async () => {
+      const project = { id: 'cd-1', status: 'paused', treatment: { scenes: [scene] } };
+      mockListProjects.mockResolvedValue([project]);
+      mockListJobs.mockReturnValue([{ ...accepted, owner: 'cd:cd-1:s1' }]);
+      await recoverInFlightProjects();
+      expect(mockAdoptScene).toHaveBeenCalledExactlyOnceWith(project, scene, 'job-1');
+      untouched();
+    });
+
+    it('gives a Video production its listeners back once its receipts are reconciled', async () => {
+      const project = { id: 'cd-1', status: 'rendering', workspace: 'video', videoOwnerInstanceId: 'local-install', treatment: { scenes: [scene] } };
+      mockListProjects.mockResolvedValue([project]);
+      mockListJobs.mockReturnValue([{ ...accepted, owner: 'cd:cd-1:s1' }]);
+      mockReconcileVideoExecution.mockImplementation(async () => { expect(mockAdoptScene).not.toHaveBeenCalled(); });
+      await recoverInFlightProjects();
+      expect(mockReconcileVideoExecution).toHaveBeenCalledOnce();
+      expect(mockAdoptScene).toHaveBeenCalledExactlyOnceWith(project, scene, 'job-1');
+      untouched();
+    });
   });
 
   it('resumes planning-state projects (treatment task interrupted)', async () => {

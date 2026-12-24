@@ -11,7 +11,7 @@ import {
 } from './limits.js';
 import {
   queue, cloudRunning, remoteRunning, archive, videoHolds, mediaJobEvents, getRunningJob,
-  setRunningJob, runningJobs, trackOperation, trackTerminalOperation, isRemoteReconcile, isTopazUpscale, mustDispatchToCancel,
+  setRunningJob, runningJobs, trackOperation, trackTerminalOperation, continuesRemoteRequest, isRemoteReconcile, isTopazUpscale, mustDispatchToCancel,
   dispatchOperations, laneOperations,
 } from './state.js';
 import { wakeWorker, workerState } from './workerSignal.js';
@@ -160,6 +160,28 @@ function requeueRetainedReservation(entry) {
   return true;
 }
 
+/**
+ * Collect the accepted render of a failed hosted job, under the same id. Its provider never said that the render
+ * failed, so a new job would pay for it twice. Null when the job has no such render.
+ */
+export async function checkRemoteRequestAgain(jobId) {
+  const idx = archive.findIndex((entry) => entry.id === jobId);
+  const entry = archive[idx];
+  if (!entry || entry.status !== 'failed' || entry.durabilityPending || !continuesRemoteRequest(entry)) return null;
+  archive.splice(idx, 1);
+  // Persisted fields only: the row still carries the transient state of its finished run.
+  const { id, kind, owner, queuedAt, params, remoteSubmittedAt, remoteRequest } = entry;
+  const job = { id, kind, owner, queuedAt, params, remoteSubmittedAt, remoteRequest, status: 'queued', progress: 0 };
+  queue.push(job);
+  recomputeQueuePositions();
+  replaceSseEntry(id, { type: 'queued', position: job.position });
+  mediaJobEvents.emit('enqueued', job);
+  wakeWorker();
+  console.log(`🔁 media-job [${id.slice(0, 8)}] checking the submitted ${params?.mode} render again`);
+  await persist();
+  return { jobId: id, position: job.position, status: 'queued' };
+}
+
 const heldForGpuReservation = (job, lane) => lane === 'gpu'
   && job.params?.bypassGpuQuietHours !== true && gpuReservationActive();
 
@@ -286,7 +308,7 @@ function startLaneJob(job, { lane, planWakeAt, heavyClaimHold = lane === 'gpu' ?
   }
   delete job.peerHold;
   delete job.heavyClaimHold;
-  const permit = maintenance.tryAdmit('media', job.id, { reconnect: isRemoteReconcile(job) });
+  const permit = maintenance.tryAdmit('media', job.id, { reconnect: isRemoteReconcile(job) || continuesRemoteRequest(job) });
   if (!permit) return false;
   queue.splice(idx, 1);
   job.status = 'running';
@@ -549,8 +571,10 @@ async function drainLoop(enqueueJob) {
       if (Number.isFinite(deadline)) nextWakeAt = Math.min(nextWakeAt, deadline);
     };
     for (const job of candidates) {
-      if (job.status !== 'queued' || job.hold || job.admitting) continue;
-      const scheduled = jobScheduleState(job);
+      // Holds, schedules and cooldowns delay a submit. An accepted render needs none, and its result can expire.
+      const continuing = continuesRemoteRequest(job);
+      if (job.status !== 'queued' || (job.hold && !continuing) || job.admitting) continue;
+      const scheduled = continuing ? null : jobScheduleState(job);
       if (scheduled?.expired) { expired.push(job); continue; }
       if (scheduled) {
         planWakeAt(jobStopBy(job));
@@ -558,7 +582,7 @@ async function drainLoop(enqueueJob) {
         waits.push({ job, compose: (timeZone) => scheduledWaitMessage(scheduled.startAt, timeZone) });
         continue;
       }
-      const laneHeldUntil = transientHolds.get(jobSwimlane(job));
+      const laneHeldUntil = continuing ? 0 : transientHolds.get(jobSwimlane(job));
       if (laneHeldUntil) {
         planWakeAt(jobStopBy(job));
         planWakeAt(laneHeldUntil);
@@ -572,7 +596,7 @@ async function drainLoop(enqueueJob) {
       // converts a queued job into a failed one. Hold rather than fail, and say
       // when it resumes — `statusMsg` is in the persisted field whitelist, so
       // the Render Queue shows the wait across a restart too.
-      const resumeAt = quotaCooldownResumeAt(job);
+      const resumeAt = continuing ? 0 : quotaCooldownResumeAt(job);
       if (resumeAt) {
         planWakeAt(jobStopBy(job));
         planWakeAt(resumeAt);

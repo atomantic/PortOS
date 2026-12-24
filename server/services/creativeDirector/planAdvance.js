@@ -645,6 +645,11 @@ async function planJobHold(projectId, job) {
   return failedJobHold({ job, subject: 'This step' });
 }
 
+/** Listen again to a plan step's render that outlived the process that queued it (boot recovery). */
+export function adoptPlanStepJob(project, stepId, jobId, runId) {
+  armPlanJobListener(project.id, stepId, jobId, runId, project.workspace === 'video' ? project.videoWorkRevision || 0 : undefined);
+}
+
 // Register a one-shot listener that settles a long-running plan step when its
 // media job reaches a terminal state. Idempotent teardown; closes the race where
 // the job already settled between dispatch returning and the listener attaching.

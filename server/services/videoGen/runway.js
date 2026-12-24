@@ -106,7 +106,14 @@ async function runwayFrameDataUri(filePath, aspect) {
   return { ...framed, dataUri, reencoded: 'jpeg' };
 }
 
-export const generateVideo = (params) => runner.prepare(params, generateVideoPrepared);
+// Re-resolved from live settings, never threaded through persisted job params.
+async function requireApiKey({ apiKey, settings }) {
+  const resolved = apiKey || resolveRunwayApiKey(settings || await getSettings().catch(() => null));
+  if (!resolved) {
+    throw new ServerError('No Runway API key configured — set it in Settings → Credentials (or the RUNWAYML_API_SECRET env var)', { status: 400, code: 'RUNWAY_NOT_CONFIGURED' });
+  }
+  return resolved;
+}
 
 async function generateVideoPrepared({
   apiKey: providedApiKey, settings, modelId: requestedModelId,
@@ -124,12 +131,7 @@ async function generateVideoPrepared({
   const modelId = requestedModelId || RUNWAY_DEFAULT_IMAGE_VIDEO_MODEL;
   const special = getRunwaySpecialVideoModel(modelId);
   if (!special && (runwayVideoPath || runwayCharacterVideoPath)) throw new ServerError('This Runway model does not take video inputs.', { status: 400, code: 'VALIDATION_ERROR' });
-  const effectiveSettings = settings || (providedApiKey ? null : await getSettings().catch(() => null));
-  // Re-resolved from live settings, never threaded through persisted job params.
-  const apiKey = providedApiKey || resolveRunwayApiKey(effectiveSettings);
-  if (!apiKey) {
-    throw new ServerError('No Runway API key configured — set it in Settings → Credentials (or the RUNWAYML_API_SECRET env var)', { status: 400, code: 'RUNWAY_NOT_CONFIGURED' });
-  }
+  const apiKey = await requireApiKey({ apiKey: providedApiKey, settings });
   const requestSpec = {
     modelId, prompt, negativePrompt, seconds: duration, aspectRatio: frameAspect || aspectRatio, width, height, resolution,
     videoMode, targetAspectRatio, ratio, bodyControl, expressionIntensity,
@@ -177,10 +179,10 @@ async function runRunwayVideo(job, jobId, {
   uploadedTempPath = null, uploadedTempPaths = [], frameAspect = null,
   runwayVideoPath = null, runwayCharacterVideoPath = null,
 }) {
-  const { entry, finishFailure, publish, fail, markSubmitted } = runner.begin(job, createRunwayTaskEntry(apiKey), {
+  const run = runner.begin(job, createRunwayTaskEntry(apiKey), {
     inputs: [uploadedTempPath, ...(Array.isArray(uploadedTempPaths) ? uploadedTempPaths : [])],
   });
-  const deadline = Date.now() + RUNWAY_RENDER_TIMEOUT_MS;
+  const { entry, finishFailure, fail, markSubmitted } = run;
   try {
     if (entry.aborted) return finishFailure('Canceled');
     const special = getRunwaySpecialVideoModel(requestSpec.modelId);
@@ -206,25 +208,36 @@ async function runRunwayVideo(job, jobId, {
     const build = special ? buildRunwaySpecialVideoRequest : buildRunwayVideoRequest;
     const { body, endpoint } = build({ ...requestSpec, videoUri, characterVideoUri, imageUri: frame?.dataUri ?? null, endImageUri: endFrame?.dataUri ?? null, referenceImageUris: references.map((ref) => ref.dataUri) });
     if (entry.aborted) return finishFailure('Canceled');
-    entry.taskId = await submitRunwayTask({ apiKey, endpoint, body, signal: entry.controller.signal });
-    markSubmitted();
-    meta.runwayTaskId = entry.taskId;
-
-    const polled = await awaitRunwayTask({
-      entry, apiKey, deadline, timeoutMs: RUNWAY_RENDER_TIMEOUT_MS,
-      onPoll: () => videoGenEvents.emit('activity', { generationId: jobId }),
-      onStatus: (status) => (status === 'RUNNING'
-        ? emitCloudRenderStatus(job, jobId, CLOUD_RENDER_PHASE.RENDER, 'Rendering…')
-        : emitCloudRenderStatus(job, jobId, CLOUD_RENDER_PHASE.SUBMIT, status === 'THROTTLED' ? 'Waiting for a Runway slot…' : 'Queued at Runway…')),
-    });
-    if (polled.outcome === 'canceled') return finishFailure('Canceled');
-    if (polled.outcome === 'failed') return finishFailure(polled.reason);
-
-    emitCloudRenderStatus(job, jobId, CLOUD_RENDER_PHASE.FETCH, 'Downloading video…');
-    const buffer = await runner.download(entry, polled.outputUrl, { timeoutMs: RUNWAY_DOWNLOAD_TIMEOUT_MS, label: 'Runway video' });
-    if (entry.aborted) return finishFailure('Canceled');
-    if (await publish({ buffer, meta, actualSeed: body.seed ?? null })) void autoDeleteHostedCopy('runway', 'video', jobId, { apiKey });
+    const taskId = await submitRunwayTask({ apiKey, endpoint, body, signal: entry.controller.signal });
+    meta.runwayTaskId = taskId;
+    const finish = { seed: body.seed ?? null };
+    markSubmitted({ taskId }, { meta, finish });
+    await collectRunwayVideo(job, run, { meta, finish });
   } catch (err) {
     return fail(err);
   }
 }
+
+/** Wait for an accepted task, then download and publish its clip. */
+async function collectRunwayVideo(job, { entry, finishFailure, publish }, { meta, finish: { seed } }) {
+  const { id: jobId } = job;
+  const { apiKey } = entry;
+  const polled = await awaitRunwayTask({
+    entry, apiKey, deadline: Date.now() + RUNWAY_RENDER_TIMEOUT_MS, timeoutMs: RUNWAY_RENDER_TIMEOUT_MS,
+    onPoll: () => videoGenEvents.emit('activity', { generationId: jobId }),
+    onStatus: (status) => (status === 'RUNNING'
+      ? emitCloudRenderStatus(job, jobId, CLOUD_RENDER_PHASE.RENDER, 'Rendering…')
+      : emitCloudRenderStatus(job, jobId, CLOUD_RENDER_PHASE.SUBMIT, status === 'THROTTLED' ? 'Waiting for a Runway slot…' : 'Queued at Runway…')),
+  });
+  if (polled.outcome === 'canceled') return finishFailure('Canceled');
+  if (polled.outcome === 'failed') return finishFailure(polled.reason);
+
+  emitCloudRenderStatus(job, jobId, CLOUD_RENDER_PHASE.FETCH, 'Downloading video…');
+  const buffer = await runner.download(entry, polled.outputUrl, { timeoutMs: RUNWAY_DOWNLOAD_TIMEOUT_MS, label: 'Runway video' });
+  if (entry.aborted) return finishFailure('Canceled');
+  if (await publish({ buffer, meta, actualSeed: seed })) void autoDeleteHostedCopy('runway', 'video', jobId, { apiKey });
+}
+
+export const generateVideo = runner.createGenerate({
+  prepare: generateVideoPrepared, collect: collectRunwayVideo, openEntry: async (params) => createRunwayTaskEntry(await requireApiKey(params)),
+});

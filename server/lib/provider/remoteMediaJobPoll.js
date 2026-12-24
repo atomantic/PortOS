@@ -57,6 +57,9 @@ export const isUncertainRenderError = (message) => /interrupted|after restart|ti
  * paid for, so an outage (no connection, a timeout, an unreadable body, 5xx) is
  * waited out until the deadline or a local cancel. Only a permanent refusal
  * counts toward maxStatusRetries. `readTimeoutMs` is fetchStatus's own limit.
+ *
+ * `entry.outcomeUnknown` records an end without a verdict from the provider. An entry with `canCheckAgain` (its
+ * request id is saved with the queue job) is then not canceled when the last reads failed: the render may go on.
  */
 export async function pollRemoteJob({
   entry, deadline, timeoutMs, pollIntervalMs, readTimeoutMs, maxStatusRetries, providerName,
@@ -68,6 +71,11 @@ export async function pollRemoteJob({
   let failedReads = 0;
   let lastReadError = null;
   let readStartedAt;
+  const giveUp = async ({ requestGone = false } = {}) => {
+    entry.outcomeUnknown = !requestGone;
+    if (entry.canCheckAgain && !entry.aborted && lastReadError && !requestGone) maintenance.markCurrentUnsettled();
+    else await onAbandon(entry);
+  };
   const waitForNextRead = async () => {
     await waitWithAbort(pollIntervalMs, signal);
     // The provider kept rendering while the host slept, so a laptop waking past
@@ -87,8 +95,10 @@ export async function pollRemoteJob({
       lastReadError = err?.message || String(err);
       if (isPermanentReadRefusal(err)) refusals += 1;
       if (refusals > maxStatusRetries) {
-        await onAbandon(entry);
-        return { outcome: 'failed', reason: withAccountHint(`${providerName} status checks failed ${refusals} times in a row: ${lastReadError}`, entry, providerName) };
+        const requestGone = err.upstreamStatus === 404 || err.upstreamStatus === 410;
+        await giveUp({ requestGone });
+        const problem = requestGone ? `${providerName} no longer has this request` : `${providerName} status checks failed ${refusals} times in a row`;
+        return { outcome: 'failed', reason: withAccountHint(`${problem}: ${lastReadError}`, entry, providerName) };
       }
       if (failedReads === 1) console.log(`⏳ ${providerName} status is unavailable, still waiting for the render: ${lastReadError}`);
       await waitForNextRead();
@@ -113,7 +123,7 @@ export async function pollRemoteJob({
   }
 
   // This also sends cancellation when the receipt arrived after a local abort.
-  await onAbandon(entry);
+  await giveUp();
   if (entry.aborted) return { outcome: 'canceled' };
   return { outcome: 'failed', reason: withAccountHint(`${timeoutReason()}${lastReadError ? `; last status error: ${lastReadError}` : ''}`, entry, providerName) };
 }
