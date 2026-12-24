@@ -475,11 +475,18 @@ Respond in JSON format:
       && ['itemAnalysis', 'patterns', 'personalityInsights', 'suggestedDocument']
         .some((key) => key in value),
   });
-  const itemAnalysis = Array.isArray(parsed?.itemAnalysis) ? parsed.itemAnalysis : [];
-  const patterns = Array.isArray(parsed?.patterns) ? parsed.patterns : [];
-  const personalityInsights = isPlainObject(parsed?.personalityInsights) ? parsed.personalityInsights : {};
-  const suggestedDocument = typeof parsed?.suggestedDocument === 'string' ? parsed.suggestedDocument : '';
-  if (!itemAnalysis.length && !patterns.length && !Object.keys(personalityInsights).length && !suggestedDocument.trim()) {
+  // Blank and wrong-type entries are dropped before deciding whether anything was said.
+  const isText = (value) => typeof value === 'string' && value.trim().length > 0;
+  const list = (value) => (Array.isArray(value) ? value : []);
+  const itemAnalysis = list(parsed?.itemAnalysis).filter((entry) => isText(entry?.title) && isText(entry.insights));
+  const patterns = list(parsed?.patterns).filter(isText);
+  // A model may answer one insight as a list; the page shows each as one string.
+  const insights = isPlainObject(parsed?.personalityInsights) ? parsed.personalityInsights : {};
+  const personalityInsights = Object.fromEntries(Object.entries(insights)
+    .map(([key, value]) => [key, Array.isArray(value) ? value.filter(isText).join(', ') : value])
+    .filter(([, value]) => isText(value)));
+  const suggestedDocument = isText(parsed?.suggestedDocument) ? parsed.suggestedDocument : '';
+  if (!itemAnalysis.length && !patterns.length && !Object.keys(personalityInsights).length && !suggestedDocument) {
     return { error: UNREADABLE_REPLY };
   }
 

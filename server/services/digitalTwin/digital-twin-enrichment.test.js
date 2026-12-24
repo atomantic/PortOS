@@ -92,6 +92,7 @@ describe('reading the list analysis reply', () => {
     ['plain prose', { text: 'These books suggest curiosity.' }],
     ['an empty reply', { text: '' }],
     ['a reply with every field empty', { text: '{"itemAnalysis":[],"patterns":[],"suggestedDocument":""}' }],
+    ['only blank entries', { text: '{"itemAnalysis":[{}],"patterns":[""],"personalityInsights":{"valuesWorldview":" "},"suggestedDocument":" "}' }],
   ])('is an error, with no document, for %s', async (_name, reply) => {
     expect(await run(reply)).toEqual({ error: 'The reply could not be read' });
   });
