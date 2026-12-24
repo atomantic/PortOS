@@ -1,5 +1,6 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { MemoryRouter } from '../../../../lib/router/index.js';
 
 const api = {
   updateCosJob: vi.fn(),
@@ -52,7 +53,8 @@ function renderEditor(node = taskNode(), allNodes = [node]) {
       timezone="UTC"
       onClose={vi.fn()}
       onSaved={onSaved}
-    />
+    />,
+    { wrapper: MemoryRouter }
   );
   return onSaved;
 }
@@ -69,6 +71,19 @@ describe('ScheduleEditor task schedule', () => {
     expect(api.updateCosTaskInterval).toHaveBeenCalledTimes(1);
     expect(api.updateCosTaskInterval).toHaveBeenCalledWith('review', { perpetual: true }, { silent: true });
     await waitFor(() => expect(onSaved).toHaveBeenCalled());
+  });
+
+  it('says that scheduled runs wait for a provider and a model', () => {
+    const hint = /do not start until you choose a provider and a model/;
+    renderEditor({ ...taskNode(), modelChoiceMissing: true });
+    expect(screen.getByText(hint)).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Choose them on the Schedule tab' })).toHaveAttribute('href', '/cos/schedule?task=review');
+    cleanup();
+    renderEditor({ ...taskNode({ type: 'on-demand', cronExpression: null }), modelChoiceMissing: true });
+    expect(screen.queryByText(hint)).toBeNull();
+    cleanup();
+    renderEditor();
+    expect(screen.queryByText(hint)).toBeNull();
   });
 
   it('shows a saved change at once, before the graph refetch lands', async () => {
