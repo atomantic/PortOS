@@ -75,22 +75,12 @@ export default function LoomProductionPanel({ loom, episode, onSelectNode, onLoo
   const productionIdentity = `${loom.id}:${episode.id}`;
   const productionIdentityRef = useRef(productionIdentity);
   productionIdentityRef.current = productionIdentity;
-  const planInputKey = JSON.stringify({
-    loomId: loom.id,
-    episodeId: episode.id,
-    // The plan reads the protagonist, their outfit and the linked Universe/Series from the loom.
-    protagonistCharacterId: loom.protagonistCharacterId,
-    protagonistWardrobeId: loom.protagonistWardrobeId,
-    protagonistWardrobeLocked: loom.protagonistWardrobeLocked,
-    universeId: loom.universeId,
-    seriesId: loom.seriesId,
-    formatId: renderFormat.formatId,
-    imageMode,
-    imageModel,
-    videoMode,
-    videoModel,
-    effort,
-  });
+  // What the producer chose here. The plan of another choice is not shown while the new one loads.
+  const planChoiceKey = JSON.stringify([
+    loom.id, episode.id, renderFormat.formatId, imageMode, imageModel, videoMode, videoModel, effort,
+  ]);
+  // The plan reads the whole story: scenes, cast, audience role, links and every earlier episode.
+  const planInputKey = JSON.stringify([planChoiceKey, loom.updatedAt]);
   const planInputKeyRef = useRef(planInputKey);
   planInputKeyRef.current = planInputKey;
   const planRequestRef = useRef(0);
@@ -126,8 +116,9 @@ export default function LoomProductionPanel({ loom, episode, onSelectNode, onLoo
   useEffect(() => {
     setPlan(null);
     setPlanKey(null);
-    fetchPlan();
-  }, [planInputKey]);
+  }, [planChoiceKey]);
+
+  useEffect(() => { fetchPlan(); }, [planInputKey]);
 
   const { run: activeBatchRun, applyRun: setActiveBatchRun, readState, readError, retry } = useFableLoomRun({
     loomId: loom.id,
