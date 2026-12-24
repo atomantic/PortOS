@@ -24,7 +24,7 @@ Accordingly, PortOS optimizes for:
 
 1. **No real-Chromium browser suites on ordinary PRs.**
    - Server-side real-Chrome+ffmpeg suites (`scripts/lib/browserSuites.js`) run on `schedule`, `workflow_dispatch`, and `release`.
-   - Client-side real-Chromium suites (`client/src/**/*.browser.test.js`) run on `main` after each merge. A PR runs one only when it edits it. On December 24, 2026 the release was the first run of these suites in 11 hours, and two broken ones held it up. The test memo leaves a median of 3 of the 48 to run after a merge. Replayed on 40 `main` runs, 28 end no later and four end one to two minutes later.
+   - Client-side real-Chromium suites (`client/src/**/*.browser.test.js`) run on `main` after each merge. A PR runs one only when it edits it. On December 24, 2026 the release was the first run of these suites in 11 hours, and two broken ones held it up. The test memo leaves a median of 3 of the 48 to run after a merge. An edit to widely used client code repeats most of them, which is why the client tests on `main` have three runners. On two, such a run took 4 to 5 minutes longer.
    - Do **not** add new real-Chromium browser tests for UI controls, modals, tooltips, social-card/PDF previews, or layout polish when happy-dom or manual fix-forward suffices.
 2. **No native/container platform jobs on ordinary PRs.**
    - Windows native contracts, macOS launchd supervision, Linux/Docker containment live, SuperCollider native (`amd64`/`arm64`), and Node minimum compatibility run on `schedule`, `workflow_dispatch`, and `release`.
