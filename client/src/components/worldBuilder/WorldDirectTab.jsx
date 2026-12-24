@@ -1,33 +1,32 @@
 import { useState } from 'react';
 import { Link } from '../../lib/router/index.js';
 import { Clapperboard, Plus, Save, Trash2 } from '../icons';
+import CollapsibleSection from '../ui/CollapsibleSection';
 import DraftNumber from '../ui/DraftNumber.jsx';
 import FormField from '../ui/FormField';
-import LimitedTextarea, { isTextOverLimit } from '../ui/LimitedTextarea.jsx';
 import ListLoadError from '../ui/ListLoadError';
 import useAsyncAction from '../../hooks/useAsyncAction';
 import { focusGroup } from '../../lib/a11yKeyboard';
-import { isSceneBusy, runRoleProblem, sceneRunBlocker } from '../../lib/worldBuilder.js';
+import { LIGHT_MOODS, isRunActive, sceneFilmPath, worldProjectPath } from '../../lib/worldBuilder.js';
 import { inputCls, labelCls } from '../musicVideo/blender/blenderStyles.js';
-import { getWorldScene, saveWorldDirection, startWorldRun } from '../../services/apiWorldBuilder.js';
-import RoleProblem from './RoleProblem';
-import { sampleText } from './reviewSample.js';
+import { getWorldScene, saveWorldDirection } from '../../services/apiWorldBuilder.js';
+import { SceneAsk, SceneSection } from './SceneParts';
 import { useWorldScene } from './useWorldScene.js';
 
-const BRIEF_LIMIT = 2000;
-const filmPath = (filmId) => `/code-animation/production/films/${encodeURIComponent(filmId)}`;
-
-// The mood presets and shot framings the scene kit knows (server/lib/worldBuilder/sceneDirection.js).
-const PRESETS = [
-  ['daylight', 'Daylight'], ['warm_desk_lamp', 'Warm desk lamp'], ['dusk', 'Dusk'], ['noir', 'Noir'], ['studio', 'Studio'],
-];
+// The shot framings the scene kit knows (server/lib/worldBuilder/sceneDirection.js).
 const FRAMINGS = [
-  ['wide', 'Wide'], ['plan', 'Plan (from above)'], ['hero', 'Hero'], ['medium', 'Medium'],
-  ['close_up', 'Close-up'], ['over_shoulder', 'Over the shoulder'], ['dolly', 'Dolly (tracking)'],
+  ['wide', 'Wide'], ['plan', 'From above'], ['hero', 'Closer, at an angle'], ['medium', 'Medium'],
+  ['close_up', 'Close-up'], ['over_shoulder', 'Over the shoulder'], ['dolly', 'Moving alongside'],
 ];
 const SUBJECT_FRAMINGS = new Set(['medium', 'close_up', 'over_shoulder', 'dolly']);
-const MOVES = [['static', 'Static'], ['push_in', 'Push in'], ['pull_out', 'Pull out']];
-const LEVELS = [['key', 'Key'], ['fill', 'Fill'], ['rim', 'Rim']];
+const MOVES = [['static', 'Stays still'], ['push_in', 'Moves in'], ['pull_out', 'Moves out']];
+const LEVELS = [['key', 'Main light (×)'], ['fill', 'Soft light (×)'], ['rim', 'Edge light (×)']];
+// A shot looks at an item, or else at a named spot. No item's slug holds a space.
+const SPOT = 'at ';
+const looksAt = ({ subject, anchor }) => subject || (anchor ? `${SPOT}${anchor}` : '');
+const lookedAt = (value) => ({
+  subject: value && !value.startsWith(SPOT) ? value : undefined, anchor: value.startsWith(SPOT) ? value.slice(SPOT.length) : undefined,
+});
 
 /** A shot id that is not taken yet. */
 const nextShotId = (shots) => {
@@ -65,7 +64,7 @@ function NumberField({ label, value, onCommit, min, max, step = 0.1, placeholder
   );
 }
 
-/** A chosen asset or anchor that left the scene since, still shown as what it is. */
+/** A chosen item or spot that left the scene since, still shown as what it is. */
 function GoneOption({ value, ids }) {
   return value && !ids.includes(value) ? <option value={value}>{value} (no longer in the scene)</option> : null;
 }
@@ -82,15 +81,11 @@ function GoneOption({ value, ids }) {
 export default function WorldDirectTab({ project, draft, setDraft, brief, setBrief, onSaved }) {
   const { data: scene, filmId, filmDeleted, error, refetch, updateData } = useWorldScene(project);
   const [findings, setFindings] = useState([]);
-  const lastDirect = (project.runs || []).filter((run) => run.kind === 'direct').at(-1) || null;
-  const directing = lastDirect?.status === 'running' || lastDirect?.status === 'queued';
-  const sceneBusy = isSceneBusy(project);
-  const runBlocker = sceneRunBlocker(project, scene);
-  const roleBlocker = runRoleProblem(project, 'direct');
+  const directing = (project.runs || []).some((run) => run.kind === 'direct' && isRunActive(run));
   const stored = scene?.direction ?? null;
   const { lighting, shots } = draft ?? { lighting: stored?.lighting ?? null, shots: stored?.shots ?? [] };
   const dirty = draft !== null;
-  // The scene moving on under the edits (Assemble, Animate, new models) keeps them; the direction itself changing asks.
+  // The scene moving on under the edits (arranged, animated, new models) keeps them; the direction itself changing asks.
   const conflict = dirty && !sameDirection(draft.from, stored);
 
   const [save, saving] = useAsyncAction(async () => {
@@ -106,24 +101,23 @@ export default function WorldDirectTab({ project, draft, setDraft, brief, setBri
     updateData(result.scene, { reconcilePending: true });
     // Edits made since on a tab opened again meanwhile stay, now started from what was saved.
     if (result.saved) setDraft((current) => (current === draft ? null : current && { ...current, from: result.scene.direction }));
-  }, { errorMessage: 'Could not save the direction' });
-  const [direct, startingDirect] = useAsyncAction(async () => onSaved(await startWorldRun(project.id, { kind: 'direct', brief: brief.trim() }, { silent: true })),
-    { errorMessage: 'Could not start directing the scene' });
-  const locked = saving || startingDirect || directing;
+  }, { errorMessage: 'Could not save camera and light' });
+  const locked = saving || directing;
 
   if (!filmId) {
     return (
       <div className="max-w-3xl space-y-3 text-sm text-port-text-muted">
-        <p>{filmDeleted ? 'The scene film was deleted. ' : ''}You need a scene before you can set up shots and lighting.</p>
-        <Link to={`/world-builder/${encodeURIComponent(project.id)}/scene`} className="port-btn port-btn-primary">Go to scene</Link>
+        <p>{filmDeleted ? 'The scene film was deleted. ' : ''}Camera and light need a scene first.</p>
+        <Link to={worldProjectPath(project.id, 'scene')} className="port-btn port-btn-primary">Go to scene</Link>
       </div>
     );
   }
   if (!scene) return error ? <ListLoadError what="the scene" error={error} onRetry={refetch} /> : <p className="text-sm text-port-text-muted">Reading the scene…</p>;
-  if (scene.dataValid === false) return <p role="alert" className="text-sm text-port-error">The scene's world.json is missing or not valid. Fix it in the film's Files tab.</p>;
+  if (scene.dataValid === false) return <p role="alert" className="text-sm text-port-error">The scene's world.json is missing or not valid. Fix it in <Link to={sceneFilmPath(filmId)} className="underline">the film's files</Link>.</p>;
 
   const placed = (scene.assets || []).filter((asset) => asset.placement);
   const cast = placed.filter((asset) => asset.type === 'character');
+  const star = cast[0] || placed.find((asset) => asset.slug !== scene.room?.shell);
   const slugs = placed.map((asset) => asset.slug);
   const discard = () => { setDraft(null); setFindings([]); };
   // `change` gets the edits so far and returns the fields it sets.
@@ -144,72 +138,42 @@ export default function WorldDirectTab({ project, draft, setDraft, brief, setBri
   return (
     <div className="max-w-4xl min-w-0 space-y-4">
       {error && <ListLoadError what="the latest scene. What is shown may be out of date" error={error} onRetry={refetch} />}
-      <p className="text-xs text-port-text-muted">
-        How the scene is shot and lit. Saving changes only the scene film's world.json, so no model is rebuilt; render previews on the <Link to={filmPath(filmId)} className="text-port-accent hover:underline">scene film</Link>.
-      </p>
-
-      <section aria-labelledby="world-direct-agent" className="space-y-2 rounded border border-port-border p-3">
-        <h2 id="world-direct-agent" className="text-sm font-semibold text-port-text">Direct with the director</h2>
-        <FormField label="Direction" labelClassName={labelCls}>
-          <LimitedTextarea value={brief} limit={BRIEF_LIMIT} rows={2} onChange={(event) => setBrief(event.target.value)}
-            className="w-full rounded border border-port-border bg-port-bg px-2 py-1.5 text-sm text-port-text" />
-        </FormField>
-        <button type="button" className="port-btn port-btn-secondary"
-          disabled={startingDirect || sceneBusy || dirty || Boolean(runBlocker || roleBlocker) || !brief.trim() || isTextOverLimit(brief, BRIEF_LIMIT)} onClick={() => direct()}>
-          <Clapperboard size={14} aria-hidden="true" /> Direct
-        </button>
-        <RoleProblem projectId={project.id} reason={roleBlocker} />
+      <SceneSection id="world-direct-ask" title="Describe the look">
+        <SceneAsk project={project} scene={scene} kind="direct" icon={Clapperboard} brief={brief} setBrief={setBrief} onSaved={onSaved}
+          label="How should it be filmed and lit?" example={`Warm light at dusk. Start wide, then move in slowly${star ? ` on ${star.name}` : ''}.`} button="Set camera and light"
+          hold={dirty ? 'Save or undo your changes below first. This starts from what is saved.' : null} />
         <p className="text-xs text-port-text-muted">
-          {sceneBusy && !directing ? 'The scene is being assembled or animated now. The director can start when it finishes.'
-            : runBlocker || (dirty ? 'Save or undo your edits below first: the director works from the saved direction.'
-            : 'The director turns what you describe into the shots and lights below, checks them, renders a contact sheet of each shot and has the reviewer check them. It needs Blender in Trusted local mode.')}
+          Or set it yourself below. <Link to={sceneFilmPath(filmId)} className="text-port-accent hover:underline">Render the scene</Link> to see the result.
         </p>
-        {lastDirect && (
-          <p role="status" className={`text-xs ${lastDirect.status === 'failed' ? 'text-port-error' : 'text-port-text-muted'}`}>
-            {directing ? 'Directing the scene now.'
-              : lastDirect.status === 'failed' ? `The last direction failed: ${lastDirect.error}`
-                : lastDirect.status === 'canceled' ? 'The last direction was stopped.'
-                  : `Last directed ${lastDirect.verdict === 'pass' ? 'and passed review' : 'with review findings'}${sampleText(lastDirect.coverage)}.`}{' '}
-            <Link to={`/world-builder/${encodeURIComponent(project.id)}/runs`} className="text-port-accent hover:underline">See activity</Link>
-          </p>
-        )}
-      </section>
+      </SceneSection>
 
-      {/* Locked while the director or a save is writing the direction, so its result never replaces an edit made meanwhile. */}
+      {/* Locked while a run or a save is writing the direction, so its result never replaces an edit made meanwhile. */}
       <fieldset disabled={locked} className="min-w-0 space-y-4">
-      <section aria-labelledby="world-direct-lighting" className="space-y-2 rounded border border-port-border p-3">
-        <h2 id="world-direct-lighting" className="text-sm font-semibold text-port-text">Lighting</h2>
-        <FormField label="Mood" labelClassName={labelCls}>
+      <SceneSection id="world-direct-lighting" title="Light">
+        <FormField label="Mood" labelClassName={labelCls} className="sm:max-w-xs">
           <select value={lighting?.preset || ''} className={inputCls}
             onChange={(event) => edit((now) => ({ lighting: event.target.value ? { ...now.lighting, preset: event.target.value } : null }))}>
-            <option value="">The scene's first lights</option>
-            {PRESETS.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+            <option value="">Plain light</option>
+            {LIGHT_MOODS.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
           </select>
         </FormField>
         {lighting && (
           <>
-            <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
-              {LEVELS.map(([key, label]) => (
-                <NumberField key={key} label={`${label} (× preset)`} value={lighting[key]} min={0} max={4} placeholder="1" onCommit={(value) => setLight({ [key]: value })} />
-              ))}
-              <NumberField label="Key color (K)" value={lighting.colorTempK} min={1500} max={12000} step={100} placeholder="preset" onCommit={(value) => setLight({ colorTempK: value })} />
-              <NumberField label="Sky strength" value={lighting.worldStrength} min={0} max={5} placeholder="preset" onCommit={(value) => setLight({ worldStrength: value })} />
-            </div>
-            <div className="space-y-1">
-              <p className={labelCls}>Lamps on assets</p>
+            <div className="space-y-2">
+              {practicals.length > 0 && <p className={labelCls}>These items give light too:</p>}
               <ul className="space-y-1" aria-label="Lamps">
                 {practicals.map((lamp, index) => (
                   <li key={index} className="grid grid-cols-[1fr_1fr_auto] items-end gap-2 sm:grid-cols-[1fr_6rem_6rem_auto]">
-                    <FormField label="On" className="col-span-full sm:col-span-1" labelClassName={labelCls}>
+                    <FormField label="Item" className="col-span-full sm:col-span-1" labelClassName={labelCls}>
                       <select value={lamp.slug} className={inputCls}
                         onChange={(event) => setLight({ practicals: practicals.map((p, i) => (i === index ? { ...p, slug: event.target.value } : p)) })}>
                         <GoneOption value={lamp.slug} ids={slugs} />
                         {placed.map((asset) => <option key={asset.slug} value={asset.slug}>{asset.name}</option>)}
                       </select>
                     </FormField>
-                    <NumberField label="Watts" value={lamp.watts} min={0} max={2000} step={5} placeholder="preset"
+                    <NumberField label="Watts" value={lamp.watts} min={0} max={2000} step={5} placeholder="auto"
                       onCommit={(value) => setLight({ practicals: practicals.map((p, i) => (i === index ? { ...p, watts: value } : p)) })} />
-                    <NumberField label="Color (K)" value={lamp.colorTempK} min={1500} max={12000} step={100} placeholder="preset"
+                    <NumberField label="Color (K)" value={lamp.colorTempK} min={1500} max={12000} step={100} placeholder="auto"
                       onCommit={(value) => setLight({ practicals: practicals.map((p, i) => (i === index ? { ...p, colorTempK: value } : p)) })} />
                     <button type="button" className="port-btn port-btn-secondary text-xs min-w-11 pointer-fine:sm:min-w-0 pointer-coarse:min-h-11 pointer-coarse:min-w-11" aria-label={`Remove the lamp on ${placed.find((asset) => asset.slug === lamp.slug)?.name || lamp.slug}`}
                       onClick={(event) => removeAt(event, () => setLight({ practicals: practicals.filter((_, i) => i !== index) }))}>
@@ -223,50 +187,49 @@ export default function WorldDirectTab({ project, draft, setDraft, brief, setBri
                 <Plus size={12} aria-hidden="true" /> Add a lamp
               </button>
             </div>
+            <CollapsibleSection label="Fine-tune the light" size="lg" bodyClassName="grid grid-cols-2 gap-2 pt-2 sm:grid-cols-5"
+              defaultOpen={LEVELS.some(([key]) => lighting[key] !== undefined) || lighting.colorTempK !== undefined || lighting.worldStrength !== undefined}>
+              {LEVELS.map(([key, label]) => (
+                <NumberField key={key} label={label} value={lighting[key]} min={0} max={4} placeholder="1" onCommit={(value) => setLight({ [key]: value })} />
+              ))}
+              <NumberField label="Main color (K)" value={lighting.colorTempK} min={1500} max={12000} step={100} placeholder="auto" onCommit={(value) => setLight({ colorTempK: value })} />
+              <NumberField label="Sky (0 to 5)" value={lighting.worldStrength} min={0} max={5} placeholder="auto" onCommit={(value) => setLight({ worldStrength: value })} />
+            </CollapsibleSection>
           </>
         )}
-      </section>
+      </SceneSection>
 
-      <section aria-labelledby="world-direct-shots" className="space-y-2 rounded border border-port-border p-3">
-        <h2 id="world-direct-shots" className="text-sm font-semibold text-port-text">Shots</h2>
-        <p className="text-xs text-port-text-muted">
-          {shots.length ? 'Each shot lasts until the next one begins or the scene ends. A framed subject is followed as the beats move it.'
-            : 'No directed shots: the scene is shot Wide, Plan and Hero. Add shots to cut it your way.'}
+      <SceneSection id="world-direct-shots" title="Shots">
+        <p className="text-sm text-port-text-muted">
+          {shots.length ? 'Each shot lasts until the next one starts. The camera follows what it looks at.'
+            : 'The scene uses three standard shots: wide, from above and at an angle. Add your own to replace them.'}
         </p>
-        <ol className="space-y-2" aria-label="Directed shots">
+        <ol className="space-y-2" aria-label="Shots">
           {shots.map((shot, index) => (
             <li key={shot.id} className="grid grid-cols-2 gap-2 rounded border border-port-border p-2 sm:grid-cols-4">
               <FormField label="Name" labelClassName={labelCls}>
                 <input value={shot.label} placeholder={shotName(index)} maxLength={60} className={inputCls} onChange={(event) => setShot(index, { label: event.target.value })} />
               </FormField>
               <NumberField label="Starts at (s)" value={shot.start} min={0} max={3600} step={0.25} onCommit={(value) => setShot(index, { start: value ?? 0 })} />
-              <FormField label="Framing" labelClassName={labelCls}>
+              <FormField label="Camera" labelClassName={labelCls}>
                 <select value={shot.framing} className={inputCls} onChange={(event) => setShot(index, { framing: event.target.value })}>
                   {FRAMINGS.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
                 </select>
               </FormField>
-              <FormField label="Move" labelClassName={labelCls}>
+              <FormField label="Movement" labelClassName={labelCls}>
                 <select value={shot.move || 'static'} className={inputCls} onChange={(event) => setShot(index, { move: event.target.value })}>
                   {MOVES.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
                 </select>
               </FormField>
               {SUBJECT_FRAMINGS.has(shot.framing) && (
-                <>
-                  <FormField label="Subject" labelClassName={labelCls}>
-                    <select value={shot.subject || ''} className={inputCls} onChange={(event) => setShot(index, { subject: event.target.value || undefined })}>
-                      <option value="">None</option>
-                      <GoneOption value={shot.subject} ids={slugs} />
-                      {placed.map((asset) => <option key={asset.slug} value={asset.slug}>{asset.name}</option>)}
-                    </select>
-                  </FormField>
-                  <FormField label="Or an anchor" labelClassName={labelCls}>
-                    <select value={shot.anchor || ''} className={inputCls} onChange={(event) => setShot(index, { anchor: event.target.value || undefined })}>
-                      <option value="">None</option>
-                      <GoneOption value={shot.anchor} ids={(scene.anchors || []).map((anchor) => anchor.id)} />
-                      {(scene.anchors || []).map((anchor) => <option key={anchor.id} value={anchor.id}>{anchor.label}</option>)}
-                    </select>
-                  </FormField>
-                </>
+                <FormField label="Looks at" labelClassName={labelCls}>
+                  <select value={looksAt(shot)} className={inputCls} onChange={(event) => setShot(index, lookedAt(event.target.value))}>
+                    <option value="">Choose</option>
+                    <GoneOption value={looksAt(shot)} ids={[...slugs, ...(scene.anchors || []).map((anchor) => `${SPOT}${anchor.id}`)]} />
+                    <optgroup label="Items">{placed.map((asset) => <option key={asset.slug} value={asset.slug}>{asset.name}</option>)}</optgroup>
+                    {scene.anchors?.length > 0 && <optgroup label="Spots">{scene.anchors.map((anchor) => <option key={anchor.id} value={`${SPOT}${anchor.id}`}>{anchor.label}</option>)}</optgroup>}
+                  </select>
+                </FormField>
               )}
               {shot.framing === 'over_shoulder' && (
                 <FormField label="Over the shoulder of" labelClassName={labelCls}>
@@ -277,7 +240,7 @@ export default function WorldDirectTab({ project, draft, setDraft, brief, setBri
                   </select>
                 </FormField>
               )}
-              <NumberField label="Field of view (°)" value={shot.fovDeg} min={5} max={120} step={1} placeholder="framing's" onCommit={(value) => setShot(index, { fovDeg: value })} />
+              <NumberField label="Field of view (°)" value={shot.fovDeg} min={5} max={120} step={1} placeholder="auto" onCommit={(value) => setShot(index, { fovDeg: value })} />
               <div className="flex items-end">
                 <button type="button" className="port-btn port-btn-secondary text-xs" aria-label={`Remove ${shot.label || 'this shot'}`}
                   onClick={(event) => removeAt(event, () => edit((now) => ({ shots: now.shots.filter((_, i) => i !== index) })))}>
@@ -293,33 +256,33 @@ export default function WorldDirectTab({ project, draft, setDraft, brief, setBri
           }] }))}>
           <Plus size={12} aria-hidden="true" /> Add a shot
         </button>
-      </section>
+      </SceneSection>
       </fieldset>
 
       {findings.length > 0 && (
         <div role="status">
-          <p className="text-xs text-port-error">Not saved:</p>
-          <ul className="space-y-0.5 text-xs" aria-label="Direction problems">
+          <p className="text-sm text-port-error">Not saved yet. Fix this first:</p>
+          <ul className="space-y-0.5 text-sm" aria-label="Problems">
             {findings.map((f) => <li key={`${f.code}-${f.target}`} className={f.severity === 'error' ? 'text-port-error' : 'text-port-warning'}>{f.message}</li>)}
           </ul>
         </div>
       )}
       {conflict && (
-        <div role="alert" className="space-y-2 rounded border border-port-warning p-2 text-xs">
-          <p className="text-port-warning">The scene's direction was changed somewhere else while you were editing it. Your edits are not saved yet.</p>
+        <div role="alert" className="space-y-2 rounded border border-port-warning p-2 text-sm">
+          <p className="text-port-warning">Camera and light were changed somewhere else while you were editing. Your changes are not saved yet.</p>
           <div className="flex flex-wrap gap-2">
             <button type="button" className="port-btn port-btn-secondary text-xs" disabled={locked}
-              onClick={() => setDraft((current) => ({ ...current, from: stored }))}>Keep my edits</button>
-            <button type="button" className="port-btn port-btn-secondary text-xs" disabled={locked} onClick={discard}>Use the new direction</button>
+              onClick={() => setDraft((current) => ({ ...current, from: stored }))}>Keep my changes</button>
+            <button type="button" className="port-btn port-btn-secondary text-xs" disabled={locked} onClick={discard}>Use the newer version</button>
           </div>
         </div>
       )}
       <div className="flex flex-wrap gap-2">
         <button type="button" className="port-btn port-btn-primary" disabled={locked || !dirty || conflict} onClick={() => save()}>
-          <Save size={14} aria-hidden="true" /> Save direction
+          <Save size={14} aria-hidden="true" /> Save
         </button>
         <button type="button" className="port-btn port-btn-secondary" disabled={locked || !dirty} onClick={discard}>
-          Undo edits
+          Undo changes
         </button>
       </div>
     </div>

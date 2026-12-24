@@ -12,8 +12,8 @@ import { sampleText } from './reviewSample.js';
 const SEVERITY_TONE = { blocker: 'text-port-error', major: 'text-port-warning', minor: 'text-port-text-muted' };
 const STATUS_TONE = { running: 'text-port-accent', complete: 'text-port-success', failed: 'text-port-error', canceled: 'text-port-text-muted', queued: 'text-port-text-muted' };
 
-// A scene run's attempts are layouts, beat lists or directions, reviewed in rounds.
-const ATTEMPT_NOUN = { assemble: ['Layouts', 'Layout'], animate: ['Beat lists', 'Beats'], direct: ['Directions', 'Direction'] };
+// What failed, in the check's own words.
+const problems = (findings) => findings.map((f) => f.message || f.code).join(' ');
 
 function RunCard({ run, name, who, busy, improveProblem, reviewProblem, onStop, onImprove, onReviewAgain }) {
   const canImprove = run.kind === 'review' && run.status === 'complete' && run.findings?.length > 0;
@@ -31,13 +31,13 @@ function RunCard({ run, name, who, busy, improveProblem, reviewProblem, onStop, 
       {run.brief && <p className="text-xs text-port-text-muted">Request: {run.brief}</p>}
       {run.error && <p role="status" className="text-xs text-port-error">{run.error}</p>}
       {sceneRun && Array.isArray(run.attempts) && run.attempts.length > 0 && (
-        <ul className="space-y-1 text-xs" aria-label={ATTEMPT_NOUN[run.kind][0]}>{run.attempts.map((a) => (
-          <li key={`${a.round}-${a.attempt}`}>{ATTEMPT_NOUN[run.kind][1]} {a.attempt}{a.round ? ` (round ${a.round + 1})` : ''}: {a.saved ? 'passed the checks and saved' : a.changed ? 'not saved: the scene changed meanwhile, so it was asked again' : `failed the checks (${a.findings.map((f) => f.code).join(', ')})`}{a.notes ? `. ${a.notes}` : ''}</li>
+        <ul className="space-y-1 text-xs" aria-label="Tries">{run.attempts.map((a) => (
+          <li key={`${a.round}-${a.attempt}`}>Try {a.attempt}{a.round ? ` after check ${a.round}` : ''}: {a.saved ? 'saved.' : `not saved. ${a.changed ? 'The scene changed meanwhile.' : problems(a.findings)}`}{a.notes ? ` ${a.notes}` : ''}</li>
         ))}</ul>
       )}
       {sceneRun && Array.isArray(run.reviews) && run.reviews.length > 0 && (
-        <ul className="space-y-1 text-xs" aria-label="Scene reviews">{run.reviews.map((r) => (
-          <li key={r.round}>Review {r.round + 1}: {r.verdict === 'pass' ? 'passes' : 'needs work'}{sampleText(r)}
+        <ul className="space-y-1 text-xs" aria-label="Checks">{run.reviews.map((r) => (
+          <li key={r.round}>Check {r.round + 1}{sampleText(r)}: {r.findings.length ? 'has suggestions' : 'found nothing to fix'}
             {r.findings.length > 0 && (
               <ul className="ml-4 space-y-0.5">{r.findings.map((f, j) => (
                 <li key={`${r.round}-${j}`}><span className={`font-medium ${SEVERITY_TONE[f.severity]}`}>{f.severity}</span> · {f.target}: {f.summary}</li>

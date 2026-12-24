@@ -23,7 +23,7 @@ import { WORLD_BUILDER_TABS, WORLD_PROJECT_EVENTS, hasUnsentBrief, overviewEdite
 import { getWorldProject } from '../services/apiWorldBuilder.js';
 
 const ICONS = { settings: SlidersHorizontal, assets: Images, scene: Mountain, direct: Clapperboard, runs: Activity };
-const NO_BRIEFS = { concept: '', animate: '', direct: '' };
+const NO_BRIEFS = { concept: '', assemble: '', animate: '', direct: '' };
 const TABS = WORLD_BUILDER_TABS.map(({ id, label }) => ({ id, label, icon: ICONS[id] }));
 
 /** One World Project (`/world-builder/:id/:tab?`). */
@@ -92,7 +92,7 @@ function WorldProjectPage({ id }) {
           : tab === 'runs'
             ? <WorldRunsTab project={project} onSaved={saved} />
             : tab === 'scene'
-              ? <WorldSceneTab project={project} {...briefProps('animate')} onSaved={saved} />
+              ? <WorldSceneTab project={project} layout={briefProps('assemble')} action={briefProps('animate')} onSaved={saved} />
               : tab === 'direct'
                 ? <WorldDirectTab project={project} draft={direction} setDraft={setDirection} {...briefProps('direct')} onSaved={saved} />
                 : <WorldOverviewTab project={project} draft={draft} setDraft={setDraft} onSaved={saved}

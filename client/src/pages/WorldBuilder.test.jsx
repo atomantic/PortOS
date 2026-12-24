@@ -242,11 +242,10 @@ describe('World Project workspace', () => {
     expect(await screen.findByText('This world no longer exists.')).toBeInTheDocument();
   });
 
-  it('makes the scene once a concept has a model, then lists its assets, checks and anchors and updates a republished model', async () => {
+  it('makes the scene once an item has a model, then lists what is in it, its problems and what happens, and takes in new models', async () => {
     const concepts = [{ catalogId: 'desk', type: 'object', approved: true, modelBuildId: 'run-1', blenderModelId: 'bmodel-1' }];
-    api.getWorldProject.mockResolvedValue(project({ concepts, conceptItems: [{ ...concepts[0], item: { model: { id: 'bmodel-1' } } }], runs: [] }));
+    api.getWorldProject.mockResolvedValue(project({ concepts, conceptItems: [{ ...concepts[0], item: { name: 'Writing desk', model: { id: 'bmodel-1' } } }], runs: [] }));
     api.getWorldScene.mockResolvedValue({ filmId: null, assets: [], anchors: [], room: null, findings: [], dataValid: null });
-    api.createWorldScene.mockResolvedValue(project({ concepts, conceptItems: [{ ...concepts[0], item: { model: { id: 'bmodel-1' } } }], runs: [], scene: { filmId: 'film-9', createdAt: '2026-01-01T00:00:00.000Z' } }));
     const room = { widthM: 4, depthM: 3, heightM: 2.6, cameraHeightM: 1.2, fovDeg: 60, shell: null };
     const desk = { slug: 'writing-desk', catalogId: 'desk', name: 'Writing desk', type: 'object', sizeMeters: { x: 1.2, y: 0.6, z: 0.75 },
       placement: { slug: 'writing-desk', position: [0, 1, 0], rotationDeg: 0 }, copied: true, updateAvailable: true, sourceMissing: false };
@@ -254,32 +253,34 @@ describe('World Project workspace', () => {
       anchors: [{ id: 'desk_chair', label: 'Desk chair', position: [0, 0.4, 0], facingDeg: 180, slug: 'writing-desk' }],
       findings: [{ severity: 'error', code: 'FLOATING', target: 'writing-desk', message: 'Writing desk floats 0.10 m above the floor with nothing under it.' }],
       beats: [{ index: 0, kind: 'use', prop: 'writing-desk', action: 'open', start: 0, end: 1 }, { index: 1, kind: 'use', prop: 'writing-desk', action: 'open', reverse: true, start: 1, end: 2.5 }] };
+    const lamp = { catalogId: 'lamp', type: 'object', item: { name: 'Brass lamp', model: { id: 'bmodel-2', renders: {} } } };
+    api.createWorldScene.mockResolvedValue(project({ concepts, conceptItems: [{ ...concepts[0], item: { name: 'Writing desk', model: { id: 'bmodel-1' } } }, lamp], runs: [], scene: { filmId: 'film-9', createdAt: '2026-01-01T00:00:00.000Z' } }));
     renderAt(`/world-builder/${ID}/scene`);
     api.getWorldScene.mockResolvedValue(scene);
     await userEvent.click(await screen.findByRole('button', { name: 'Make scene' }));
     expect(api.createWorldScene).toHaveBeenCalledWith(ID, { silent: true });
-    expect(await screen.findByRole('link', { name: 'Open the scene film' })).toHaveAttribute('href', '/code-animation/production/films/film-9');
-    expect(await screen.findByText(/Room 4 m wide, 3 m deep, 2.6 m high, plain walls/)).toBeInTheDocument();
+    expect(await screen.findByRole('link', { name: 'Watch and render' })).toHaveAttribute('href', '/code-animation/production/films/film-9');
+    expect(await screen.findByText(/The room is 4 m wide, 3 m deep and 2.6 m high, with plain walls/)).toBeInTheDocument();
     expect(within(screen.getByRole('list', { name: 'Layout problems' })).getByText(/floats 0.10 m/)).toBeInTheDocument();
-    expect(within(screen.getByRole('list', { name: 'Scene anchors' })).getByText('desk_chair')).toBeInTheDocument();
-    expect(within(screen.getByRole('list', { name: 'Scene beats' })).getAllByRole('listitem').map((li) => li.textContent))
-      .toEqual(['0.0–1.0 s · Writing desk plays open', '1.0–2.5 s · Writing desk plays open backward']);
+    expect(within(screen.getByRole('list', { name: 'What happens, in order' })).getAllByRole('listitem').map((li) => li.textContent))
+      .toEqual(['1 0.0–1.0 s Writing desk: open', '2 1.0–2.5 s Writing desk: open, backward']);
 
     api.updateWorldSceneModel.mockResolvedValue({ ...scene, assets: [{ ...desk, updateAvailable: false }], findings: [] });
-    await userEvent.click(screen.getByRole('button', { name: 'Update model' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Use the new model' }));
     expect(api.updateWorldSceneModel).toHaveBeenCalledWith(ID, 'writing-desk', { silent: true });
-    expect(await screen.findByText(/Every asset is placed, grounded/)).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Update model' })).toBeNull();
+    await waitFor(() => expect(screen.queryByRole('list', { name: 'Layout problems' })).toBeNull());
+    expect(screen.queryByRole('button', { name: 'Use the new model' })).toBeNull();
 
-    api.addNewWorldSceneModels.mockResolvedValue({ ...scene, assets: [{ ...desk, inWorld: false }] });
-    await userEvent.click(screen.getByRole('button', { name: 'Update from assets' }));
+    // A model made since, or an item taken out of the world, waits for one click.
+    expect(screen.getByText('Not in the scene yet: Brass lamp.')).toBeInTheDocument();
+    api.addNewWorldSceneModels.mockResolvedValue({ ...scene, assets: [{ ...desk, inWorld: false }, { ...desk, slug: 'brass-lamp', catalogId: 'lamp', name: 'Brass lamp' }] });
+    await userEvent.click(screen.getByRole('button', { name: 'Update the scene' }));
     expect(api.addNewWorldSceneModels).toHaveBeenCalledWith(ID, { silent: true });
-    expect(await screen.findByText('· no longer in this world', { exact: false })).toBeInTheDocument();
-    expect(screen.getByText(/Update from assets above takes assets/)).toBeInTheDocument();
+    expect(await screen.findByText('No longer in this world: Writing desk.')).toBeInTheDocument();
 
-    // Share and export: the asset pack and film bundle download, and a song sends the scene film to Music Video.
-    expect(screen.getByRole('link', { name: 'Asset pack' })).toHaveAttribute('href', `/api/world-builder/projects/${ID}/scene/asset-pack`);
-    expect(screen.getByRole('link', { name: 'Film bundle' })).toHaveAttribute('href', '/api/code-animation/films/film-9/bundle-stream');
+    // The models with their layout and the film's files download, and a song sends the scene film to Music Video.
+    expect(screen.getByRole('link', { name: 'Models and layout' })).toHaveAttribute('href', `/api/world-builder/projects/${ID}/scene/asset-pack`);
+    expect(screen.getByRole('link', { name: 'Film project' })).toHaveAttribute('href', '/api/code-animation/films/film-9/bundle-stream');
     promoteFilm.mockResolvedValue({ project: { id: 'mv-1', name: 'Reading room' } });
     await userEvent.click(screen.getByRole('button', { name: 'Send to Music Video' }));
     expect(screen.queryByRole('button', { name: 'song No audio yet' })).toBeNull();
@@ -288,63 +289,74 @@ describe('World Project workspace', () => {
     expect(await screen.findByRole('link', { name: 'Open Reading room in Music Video' })).toHaveAttribute('href', '/music-video/mv-1');
   });
 
-  it('assembles the scene, shows its renders and reports the run on the Runs tab', async () => {
+  it('arranges the scene as the person asks, shows its pictures and reports the run on the Activity tab', async () => {
     const concepts = [{ catalogId: 'desk', type: 'object', approved: true, modelBuildId: 'run-1', blenderModelId: 'bmodel-1' }];
     const scene = { filmId: 'film-9', createdAt: '2026-01-01T00:00:00.000Z' };
-    api.getWorldProject.mockResolvedValue(project({ concepts, conceptItems: [{ ...concepts[0], item: { model: { id: 'bmodel-1' } } }], runs: [], scene }));
+    api.getWorldProject.mockResolvedValue(project({ concepts, conceptItems: [{ ...concepts[0], item: { name: 'Writing desk', model: { id: 'bmodel-1' } } }], runs: [], scene }));
     api.getWorldScene.mockResolvedValue({ filmId: 'film-9', dataValid: true, room: { widthM: 4, depthM: 3, heightM: 2.6, cameraHeightM: 1.2, fovDeg: 60, shell: null, ceiling: true,
       openings: [{ wall: 'left', kind: 'door', offsetM: 0, widthM: 0.9, heightM: 2.1, sillM: 0 }, { wall: 'back', kind: 'window', offsetM: 0, widthM: 1, heightM: 1, sillM: 1 }] },
       assets: [], anchors: [], findings: [], renders: [{ shotId: 's010', label: 'Wide', path: 's010/stills/t000000001.png' }] });
     const run = { id: 'run-a', kind: 'assemble', status: 'complete', agent: null, startedAt: null, finishedAt: null, error: null, target: null, verdict: 'pass',
-      attempts: [{ round: 0, attempt: 1, saved: false, notes: '', findings: [{ code: 'OVERLAP' }] }, { round: 0, attempt: 2, saved: false, changed: true, notes: '', findings: [] },
+      attempts: [{ round: 0, attempt: 1, saved: false, notes: '', findings: [{ code: 'OVERLAP', message: 'Lamp and desk pass through each other.' }] }, { round: 0, attempt: 2, saved: false, changed: true, notes: '', findings: [] },
         { round: 0, attempt: 3, saved: true, notes: 'Desk by the wall.', findings: [] }],
       reviews: [{ round: 0, verdict: 'pass', findings: [] }], findings: [] };
-    api.startWorldRun.mockResolvedValue(project({ concepts, conceptItems: [], runs: [{ ...run, status: 'running', verdict: undefined, attempts: [], reviews: [] }], scene }));
+    const asked = { ...run, brief: 'The desk stands by the door.', verdict: undefined, attempts: [], reviews: [] };
+    api.startWorldRun.mockResolvedValue(project({ concepts, conceptItems: [], runs: [{ ...asked, status: 'running' }], scene }));
     renderAt(`/world-builder/${ID}/scene`);
     expect(await screen.findByRole('img', { name: 'Wide render of the scene' })).toHaveAttribute('src', '/api/code-animation/films/film-9/blender/media?path=s010%2Fstills%2Ft000000001.png');
-    expect(screen.getByText(/plain walls with 1 door, 1 window, a ceiling\./)).toBeInTheDocument();
-    await userEvent.click(screen.getByRole('button', { name: 'Assemble' }));
-    expect(api.startWorldRun).toHaveBeenCalledWith(ID, { kind: 'assemble' }, { silent: true });
-    expect(await screen.findByText(/Assembling the scene now/)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Assemble' })).toBeDisabled();
+    expect(screen.getByText(/with plain walls, 1 door, 1 window, and a ceiling\./)).toBeInTheDocument();
+    // The pictures alone are enough to start from; words are optional.
+    expect(screen.getByRole('button', { name: 'Arrange the scene' })).toBeEnabled();
+    await userEvent.type(screen.getByRole('textbox', { name: 'Where should things be? (optional)' }), 'The desk stands by the door.');
+    await userEvent.click(screen.getByRole('button', { name: 'Arrange the scene' }));
+    expect(api.startWorldRun).toHaveBeenCalledWith(ID, { kind: 'assemble', brief: 'The desk stands by the door.' }, { silent: true });
+    expect(await screen.findByText(/Arranging the scene now. You can leave/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Arrange the scene' })).toBeDisabled();
+    api.cancelWorldRun.mockResolvedValue(project({ concepts, conceptItems: [], runs: [{ ...asked, status: 'canceled' }], scene }));
+    await userEvent.click(screen.getByRole('button', { name: 'Stop' }));
+    expect(api.cancelWorldRun).toHaveBeenCalledWith(ID, 'run-a', { silent: true });
+    // The words went with the run, and come back when it did not finish.
+    expect(await screen.findByText(/Arranging the scene was stopped/)).toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: 'Where should things be? (optional)' })).toHaveValue('');
+    await userEvent.click(screen.getByRole('button', { name: 'Use the same words again' }));
+    expect(screen.getByRole('textbox', { name: 'Where should things be? (optional)' })).toHaveValue('The desk stands by the door.');
 
     api.getWorldProject.mockResolvedValue(project({ concepts, conceptItems: [], runs: [run], scene }));
     renderAt(`/world-builder/${ID}/runs`);
-    const layouts = await screen.findByRole('list', { name: 'Layouts' });
-    expect(within(layouts).getByText(/Layout 1: failed the checks \(OVERLAP\)/)).toBeInTheDocument();
-    expect(within(layouts).getByText(/Layout 2: not saved: the scene changed meanwhile/)).toBeInTheDocument();
-    expect(within(layouts).getByText(/Layout 3: passed the checks and saved. Desk by the wall./)).toBeInTheDocument();
-    expect(within(screen.getByRole('list', { name: 'Scene reviews' })).getByText(/Review 1: passes/)).toBeInTheDocument();
+    expect(within(await screen.findByRole('list', { name: 'Tries' })).getAllByRole('listitem').map((li) => li.textContent)).toEqual([
+      'Try 1: not saved. Lamp and desk pass through each other.', 'Try 2: not saved. The scene changed meanwhile.', 'Try 3: saved. Desk by the wall.']);
+    expect(within(screen.getByRole('list', { name: 'Checks' })).getByText('Check 1: found nothing to fix')).toBeInTheDocument();
     expect(screen.getByText(/· the scene/)).toBeInTheDocument();
   });
 
-  it('animates the scene from a brief and reports the beat lists and reviews on the Runs tab', async () => {
+  it('animates the scene from a brief and reports its tries and reviews on the Activity tab', async () => {
     const scene = { filmId: 'film-9', createdAt: '2026-01-01T00:00:00.000Z' };
     api.getWorldProject.mockResolvedValue(project({ concepts: [], conceptItems: [], runs: [], scene }));
     api.getWorldScene.mockResolvedValue({ filmId: 'film-9', dataValid: true, room: null, assets: [], anchors: [], beats: [], findings: [], renders: [] });
     const brief = 'She walks to the desk and reads.';
     const run = { id: 'run-b', kind: 'animate', status: 'complete', brief, agent: null, startedAt: null, finishedAt: null, error: null, target: null, verdict: 'needs-work',
-      attempts: [{ round: 0, attempt: 1, saved: false, notes: '', findings: [{ code: 'BEAT_NOT_HOLDING' }] }, { round: 0, attempt: 2, saved: true, notes: 'Walks, then reads.', findings: [] }],
+      attempts: [{ round: 0, attempt: 1, saved: false, notes: '', findings: [{ code: 'BEAT_NOT_HOLDING', message: 'Beat 2: she holds nothing to read.' }] }, { round: 0, attempt: 2, saved: true, notes: 'Walks, then reads.', findings: [] }],
       reviews: [{ round: 0, verdict: 'needs-work', findings: [{ severity: 'minor', target: 'beat 2', summary: 'The book is small in frame.' }], beatsShown: [1, 3, 4, 6, 7, 9, 10, 12], beatCount: 12 }],
       coverage: { beatsShown: [1, 3, 4, 6, 7, 9, 10, 12], beatCount: 12 }, findings: [] };
     api.startWorldRun.mockResolvedValue(project({ concepts: [], conceptItems: [], runs: [{ ...run, status: 'running', verdict: undefined, attempts: [], reviews: [] }], scene }));
     renderAt(`/world-builder/${ID}/scene`);
     const animate = await screen.findByRole('button', { name: 'Animate' });
     expect(animate).toBeDisabled();
-    await userEvent.type(screen.getByRole('textbox', { name: 'What happens' }), brief);
+    await userEvent.type(screen.getByRole('textbox', { name: 'What should happen?' }), brief);
     await userEvent.click(animate);
     expect(api.startWorldRun).toHaveBeenCalledWith(ID, { kind: 'animate', brief }, { silent: true });
-    expect(await screen.findByText(/Animating the scene now/)).toBeInTheDocument();
+    expect(await screen.findByText(/Animating the scene now. You can leave/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Animate' })).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Assemble' })).toBeDisabled();
+    // One scene run at a time, and the other form says what it waits for.
+    expect(screen.getByText('Animating the scene now. You can start this when it is done.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Arrange the scene' })).toBeDisabled();
 
     api.getWorldProject.mockResolvedValue(project({ concepts: [], conceptItems: [], runs: [run], scene }));
     renderAt(`/world-builder/${ID}/runs`);
-    const lists = await screen.findByRole('list', { name: 'Beat lists' });
-    expect(within(lists).getByText(/Beats 1: failed the checks \(BEAT_NOT_HOLDING\)/)).toBeInTheDocument();
-    expect(within(lists).getByText(/Beats 2: passed the checks and saved. Walks, then reads./)).toBeInTheDocument();
-    expect(within(screen.getByRole('list', { name: 'Scene reviews' })).getByText(/beat 2: The book is small in frame./)).toBeInTheDocument();
-    expect(within(screen.getByRole('list', { name: 'Scene reviews' })).getByText(/Review 1: needs work on beats 1, 3, 4, 6, 7, 9, 10, 12 of 12/)).toBeInTheDocument();
+    expect(within(await screen.findByRole('list', { name: 'Tries' })).getAllByRole('listitem').map((li) => li.textContent))
+      .toEqual(['Try 1: not saved. Beat 2: she holds nothing to read.', 'Try 2: saved. Walks, then reads.']);
+    expect(within(screen.getByRole('list', { name: 'Checks' })).getByText(/beat 2: The book is small in frame./)).toBeInTheDocument();
+    expect(within(screen.getByRole('list', { name: 'Checks' })).getByText(/Check 1 on beats 1, 3, 4, 6, 7, 9, 10, 12 of 12: has suggestions/)).toBeInTheDocument();
     expect(screen.getByText(`Request: ${brief}`)).toBeInTheDocument();
   });
 
@@ -363,20 +375,23 @@ describe('World Project workspace', () => {
     };
     api.getWorldScene.mockResolvedValue(read);
     renderAt(`/world-builder/${ID}/direct`);
-    const save = await screen.findByRole('button', { name: 'Save direction' });
+    const save = await screen.findByRole('button', { name: 'Save' });
     expect(save).toBeDisabled();
-    expect(screen.getByText(/the scene is shot Wide, Plan and Hero/)).toBeInTheDocument();
+    expect(screen.getByText(/three standard shots/)).toBeInTheDocument();
 
     await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Mood' }), 'warm_desk_lamp');
-    await userEvent.type(screen.getByRole('spinbutton', { name: 'Key (× preset)' }), '0.5');
+    await userEvent.click(screen.getByRole('button', { name: 'Fine-tune the light' }));
+    await userEvent.type(screen.getByRole('spinbutton', { name: 'Main light (×)' }), '0.5');
     await userEvent.click(screen.getByRole('button', { name: 'Add a lamp' }));
-    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'On' }), 'desk-lamp');
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Item' }), 'desk-lamp');
     await userEvent.click(screen.getByRole('button', { name: 'Add a shot' }));
     await userEvent.click(screen.getByRole('button', { name: 'Add a shot' }));
-    const second = within(screen.getByRole('list', { name: 'Directed shots' })).getAllByRole('listitem')[1];
-    await userEvent.selectOptions(within(second).getByRole('combobox', { name: 'Framing' }), 'close_up');
-    await userEvent.selectOptions(within(second).getByRole('combobox', { name: 'Subject' }), 'reader');
-    await userEvent.selectOptions(within(second).getByRole('combobox', { name: 'Move' }), 'push_in');
+    const second = within(screen.getByRole('list', { name: 'Shots' })).getAllByRole('listitem')[1];
+    await userEvent.selectOptions(within(second).getByRole('combobox', { name: 'Camera' }), 'close_up');
+    // A shot looks at a spot or an item, never both.
+    await userEvent.selectOptions(within(second).getByRole('combobox', { name: 'Looks at' }), 'At the desk');
+    await userEvent.selectOptions(within(second).getByRole('combobox', { name: 'Looks at' }), 'Reader');
+    await userEvent.selectOptions(within(second).getByRole('combobox', { name: 'Movement' }), 'push_in');
 
     const direction = {
       lighting: { preset: 'warm_desk_lamp', key: 0.5, practicals: [{ slug: 'desk-lamp' }] },
@@ -389,23 +404,23 @@ describe('World Project workspace', () => {
     api.saveWorldDirection.mockResolvedValueOnce({ saved: false, findings: [{ severity: 'error', code: 'DIRECTION_SHOT_ORDER', target: 'shot', message: 'Shot 2 starts too soon.' }], scene: read });
     await userEvent.click(save);
     expect(api.saveWorldDirection).toHaveBeenCalledWith(ID, direction, 'rev-1', { silent: true });
-    expect(within(await screen.findByRole('list', { name: 'Direction problems' })).getByText('Shot 2 starts too soon.')).toBeInTheDocument();
+    expect(within(await screen.findByRole('list', { name: 'Problems' })).getByText('Shot 2 starts too soon.')).toBeInTheDocument();
 
     api.saveWorldDirection.mockResolvedValueOnce({ saved: true, findings: [], scene: { ...read, revision: 'rev-2', direction } });
     await userEvent.click(save);
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Save direction' })).toBeDisabled());
-    expect(screen.queryByRole('list', { name: 'Direction problems' })).toBeNull();
-    expect(within(screen.getByRole('list', { name: 'Directed shots' })).getAllByRole('listitem')).toHaveLength(2);
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled());
+    expect(screen.queryByRole('list', { name: 'Problems' })).toBeNull();
+    expect(within(screen.getByRole('list', { name: 'Shots' })).getAllByRole('listitem')).toHaveLength(2);
 
     // Back to the scene's first lights and its own shots: the direction is cleared.
     await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Mood' }), '');
     for (const remove of screen.getAllByRole('button', { name: /^Remove Shot/ })) await userEvent.click(remove);
     api.saveWorldDirection.mockResolvedValueOnce({ saved: true, findings: [], scene: { ...read, revision: 'rev-3' } });
-    await userEvent.click(screen.getByRole('button', { name: 'Save direction' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
     expect(api.saveWorldDirection).toHaveBeenLastCalledWith(ID, null, 'rev-2', { silent: true });
   });
 
-  describe('while the scene moves on under the Direct tab', () => {
+  describe('while the scene moves on under the Camera and light tab', () => {
     const film = { filmId: 'film-9', createdAt: '2026-01-01T00:00:00.000Z' };
     const read = (revision, direction = null) => ({ filmId: 'film-9', dataValid: true, revision, direction, findings: [], renders: [], beats: [], anchors: [],
       room: { widthM: 4, depthM: 3, heightM: 2.6, cameraHeightM: 1.2, fovDeg: 60, shell: null }, assets: [] });
@@ -413,7 +428,7 @@ describe('World Project workspace', () => {
     const dusk = { lighting: { preset: 'dusk' } };
     const mood = () => screen.getByRole('combobox', { name: 'Mood' });
     const shotCount = () => screen.queryAllByRole('button', { name: /^Remove Shot/ }).length;
-    const saveIt = () => userEvent.click(screen.getByRole('button', { name: 'Save direction' }));
+    const saveIt = () => userEvent.click(screen.getByRole('button', { name: 'Save' }));
     const refusal = Object.assign(new Error('The scene changed'), { code: 'WORLD_SCENE_CHANGED', status: 409 });
     const shotOne = { shots: [{ id: 'shot-1', label: 'Shot 1', start: 0, framing: 'wide' }] };
     beforeEach(async () => {
@@ -431,7 +446,7 @@ describe('World Project workspace', () => {
       api.saveWorldDirection.mockResolvedValueOnce(saved('rev-3', { ...dusk, ...shotOne }));
       await saveIt();
       expect(api.saveWorldDirection).toHaveBeenCalledWith(ID, { lighting: { preset: 'dusk', practicals: [] }, ...shotOne }, 'rev-2', { silent: true });
-      await waitFor(() => expect(screen.getByRole('button', { name: 'Save direction' })).toBeDisabled());
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled());
 
       // With nothing unsaved the tab follows the scene.
       api.getWorldScene.mockResolvedValue(read('rev-4', { lighting: { preset: 'noir' } }));
@@ -446,17 +461,17 @@ describe('World Project workspace', () => {
         await userEvent.type(await screen.findByRole('textbox', { name: box }), text);
       };
       await userEvent.click(screen.getByRole('button', { name: 'Add a shot' }));
-      await userEvent.type(screen.getByRole('textbox', { name: 'Direction' }), 'Push in at dusk.');
-      await typeBrief('Scene', 'What happens', 'She sits.');
+      await userEvent.type(screen.getByRole('textbox', { name: 'How should it be filmed and lit?' }), 'Push in at dusk.');
+      await typeBrief('Scene', 'What should happen?', 'She sits.');
       await userEvent.click(screen.getByRole('tab', { name: 'Assets' }));
       await userEvent.click(screen.getByRole('button', { name: 'Suggest cast, objects and places' }));
       await userEvent.type(screen.getByLabelText('What would you like to add?'), 'A porter.');
-      await userEvent.click(screen.getByRole('tab', { name: 'Direct' }));
+      await userEvent.click(screen.getByRole('tab', { name: 'Camera and light' }));
       expect(await screen.findByRole('button', { name: 'Remove Shot 1' })).toBeInTheDocument();
-      expect(screen.getByRole('button', { name: 'Save direction' })).toBeEnabled();
-      expect(screen.getByRole('textbox', { name: 'Direction' })).toHaveValue('Push in at dusk.');
+      expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled();
+      expect(screen.getByRole('textbox', { name: 'How should it be filmed and lit?' })).toHaveValue('Push in at dusk.');
       await userEvent.click(screen.getByRole('tab', { name: 'Scene' }));
-      expect(await screen.findByRole('textbox', { name: 'What happens' })).toHaveValue('She sits.');
+      expect(await screen.findByRole('textbox', { name: 'What should happen?' })).toHaveValue('She sits.');
       await userEvent.click(screen.getByRole('tab', { name: 'Assets' }));
       expect(await screen.findByRole('textbox', { name: 'What would you like to add?' })).toHaveValue('A porter.');
 
@@ -467,10 +482,10 @@ describe('World Project workspace', () => {
       expect(location()).toBe(`/world-builder/${ID}/assets`);
       await userEvent.click(within(leave).getByRole('button', { name: 'Discard' }));
       await userEvent.click(await screen.findByRole('link', { name: /Workshop/ }));
-      await userEvent.click(await screen.findByRole('tab', { name: 'Direct' }));
+      await userEvent.click(await screen.findByRole('tab', { name: 'Camera and light' }));
       await screen.findByRole('button', { name: 'Add a shot' });
       expect(shotCount()).toBe(0);
-      expect(screen.getByRole('textbox', { name: 'Direction' })).toHaveValue('');
+      expect(screen.getByRole('textbox', { name: 'How should it be filmed and lit?' })).toHaveValue('');
     });
 
     it('saves once more when only the rest of the scene changed since it was read', async () => {
@@ -479,18 +494,18 @@ describe('World Project workspace', () => {
       api.getWorldScene.mockResolvedValue(read('rev-2', dusk));
       await saveIt();
       expect(api.saveWorldDirection.mock.calls.map((call) => call[2])).toEqual(['rev-1', 'rev-2']);
-      await waitFor(() => expect(screen.getByRole('button', { name: 'Save direction' })).toBeDisabled());
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled());
     });
 
-    it('asks which direction to keep when the direction itself changed, and either one can be saved', async () => {
+    it('asks which version to keep when camera or light itself changed, and either one can be saved', async () => {
       await userEvent.click(screen.getByRole('button', { name: 'Add a shot' }));
       api.saveWorldDirection.mockRejectedValueOnce(refusal);
       api.getWorldScene.mockResolvedValue(read('rev-2', { lighting: { preset: 'noir' } }));
       await saveIt();
-      expect(await screen.findByText(/direction was changed somewhere else/)).toBeInTheDocument();
-      expect(screen.getByRole('button', { name: 'Save direction' })).toBeDisabled();
+      expect(await screen.findByText(/were changed somewhere else/)).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
       expect(shotCount()).toBe(1);
-      await userEvent.click(screen.getByRole('button', { name: 'Keep my edits' }));
+      await userEvent.click(screen.getByRole('button', { name: 'Keep my changes' }));
       api.saveWorldDirection.mockResolvedValueOnce(saved('rev-3', shotOne));
       await saveIt();
       expect(api.saveWorldDirection).toHaveBeenLastCalledWith(ID, { lighting: { preset: 'dusk', practicals: [] }, ...shotOne }, 'rev-2', { silent: true });
@@ -499,13 +514,13 @@ describe('World Project workspace', () => {
       await userEvent.click(screen.getByRole('button', { name: 'Add a shot' }));
       api.getWorldScene.mockResolvedValue(read('rev-4', { lighting: { preset: 'noir' } }));
       await changed();
-      await userEvent.click(await screen.findByRole('button', { name: 'Use the new direction' }));
+      await userEvent.click(await screen.findByRole('button', { name: 'Use the newer version' }));
       expect(mood()).toHaveValue('noir');
       expect(shotCount()).toBe(0);
-      expect(screen.queryByText(/direction was changed somewhere else/)).toBeNull();
+      expect(screen.queryByText(/were changed somewhere else/)).toBeNull();
       await userEvent.selectOptions(mood(), 'studio');
       // Undo goes back to the newest scene read, not the first one.
-      await userEvent.click(screen.getByRole('button', { name: 'Undo edits' }));
+      await userEvent.click(screen.getByRole('button', { name: 'Undo changes' }));
       expect(mood()).toHaveValue('noir');
       await userEvent.selectOptions(mood(), 'studio');
       api.saveWorldDirection.mockResolvedValueOnce(saved('rev-5', { lighting: { preset: 'studio' } }));
@@ -514,7 +529,7 @@ describe('World Project workspace', () => {
     });
   });
 
-  it('starts the director from an instruction once edits are saved, and reports its run on the Runs tab', async () => {
+  it('sets camera and light from an instruction once edits are saved, and reports the run on the Activity tab', async () => {
     const scene = { filmId: 'film-9', createdAt: '2026-01-01T00:00:00.000Z' };
     api.getWorldProject.mockResolvedValue(project({ concepts: [], conceptItems: [], runs: [], scene }));
     api.getWorldScene.mockResolvedValue({ filmId: 'film-9', dataValid: true, revision: 'rev-1', direction: null, findings: [], renders: [], beats: [], anchors: [],
@@ -525,29 +540,33 @@ describe('World Project workspace', () => {
       reviews: [{ round: 0, verdict: 'pass', findings: [], shotsShown: [1, 2], shotCount: 2 }], coverage: { shotsShown: [1, 2], shotCount: 2 }, findings: [] };
     api.startWorldRun.mockResolvedValue(project({ concepts: [], conceptItems: [], runs: [{ ...run, status: 'running', finishedAt: null, verdict: undefined, attempts: [], reviews: [] }], scene }));
     renderAt(`/world-builder/${ID}/direct`);
-    const go = await screen.findByRole('button', { name: 'Direct' });
-    await userEvent.type(screen.getByRole('textbox', { name: 'Direction' }), brief);
-    // Unsaved edits hold the director back: it works from the saved direction.
+    const go = await screen.findByRole('button', { name: 'Set camera and light' });
+    await userEvent.type(screen.getByRole('textbox', { name: 'How should it be filmed and lit?' }), brief);
+    // Unsaved edits hold it back: it starts from what is saved.
     await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Mood' }), 'dusk');
     expect(go).toBeDisabled();
-    expect(screen.getByText(/Save or undo your edits below first/)).toBeInTheDocument();
-    await userEvent.click(screen.getByRole('button', { name: 'Undo edits' }));
+    expect(screen.getByText(/Save or undo your changes below first/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Undo changes' }));
     expect(go).toBeEnabled();
     await userEvent.click(go);
     expect(api.startWorldRun).toHaveBeenCalledWith(ID, { kind: 'direct', brief }, { silent: true });
-    expect(await screen.findByText(/Directing the scene now/)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Direct' })).toBeDisabled();
+    expect(await screen.findByText(/Setting camera and light now/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Set camera and light' })).toBeDisabled();
     // Nothing can be edited while the director works, so its result never replaces an edit made meanwhile.
     expect(screen.getByRole('combobox', { name: 'Mood' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Add a shot' })).toBeDisabled();
 
     // Minutes later the run finishes: the tab reads the director's direction and says the review saw a sample.
-    const sampled = { ...run, coverage: { shotsShown: [1, 3], shotCount: 5 } };
+    const sampled = { ...run, coverage: { shotsShown: [1, 3], shotCount: 5 }, findings: [{ severity: 'minor', target: 'shot 2', summary: 'The desk is dark.', suggestedFix: 'Raise the main light.' }] };
     api.getWorldProject.mockResolvedValue(project({ concepts: [], conceptItems: [], runs: [sampled], scene }));
     api.getWorldScene.mockResolvedValue({ filmId: 'film-9', dataValid: true, revision: 'rev-2', direction: { lighting: { preset: 'dusk' } }, findings: [], renders: [], beats: [], anchors: [],
       room: { widthM: 4, depthM: 3, heightM: 2.6, cameraHeightM: 1.2, fovDeg: 60, shell: null }, assets: [] });
     await changed();
-    expect(await screen.findByText(/Last directed and passed review on shots 1, 3 of 5\./)).toBeInTheDocument();
+    expect(await screen.findByText(/Set\. The check on shots 1, 3 of 5 suggests:/)).toBeInTheDocument();
+    expect(within(screen.getByRole('list', { name: 'Suggestions' })).getByText('Shot 2: The desk is dark. Raise the main light.')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Use the suggestions' }));
+    expect(screen.getByRole('textbox', { name: 'How should it be filmed and lit?' })).toHaveValue('Shot 2: The desk is dark. Raise the main light.');
+    expect(screen.queryByRole('button', { name: 'Use the suggestions' })).toBeNull();
     await waitFor(() => expect(screen.getByRole('combobox', { name: 'Mood' })).toHaveValue('dusk'));
     expect(screen.getByRole('combobox', { name: 'Mood' })).toBeEnabled();
 
@@ -555,7 +574,7 @@ describe('World Project workspace', () => {
     let answer;
     api.saveWorldDirection.mockReturnValueOnce(new Promise((resolve) => { answer = resolve; }));
     await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Mood' }), 'noir');
-    await userEvent.click(screen.getByRole('button', { name: 'Save direction' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
     expect(api.saveWorldDirection).toHaveBeenLastCalledWith(ID, { lighting: { preset: 'noir', practicals: [] } }, 'rev-2', { silent: true });
     expect(screen.getByRole('combobox', { name: 'Mood' })).toBeDisabled();
     await act(async () => answer({ saved: true, findings: [], scene: { filmId: 'film-9', dataValid: true, revision: 'rev-3', direction: { lighting: { preset: 'noir' } }, findings: [], renders: [], beats: [], anchors: [],
@@ -564,39 +583,38 @@ describe('World Project workspace', () => {
 
     api.getWorldProject.mockResolvedValue(project({ concepts: [], conceptItems: [], runs: [run], scene }));
     renderAt(`/world-builder/${ID}/runs`);
-    const lists = await screen.findByRole('list', { name: 'Directions' });
-    expect(within(lists).getByText(/Direction 1: passed the checks and saved. Dusk, then a push-in./)).toBeInTheDocument();
-    expect(within(screen.getByRole('list', { name: 'Scene reviews' })).getByText(/Review 1: passes/)).toBeInTheDocument();
+    expect(within(await screen.findByRole('list', { name: 'Tries' })).getByText('Try 1: saved. Dusk, then a push-in.')).toBeInTheDocument();
+    expect(within(screen.getByRole('list', { name: 'Checks' })).getByText('Check 1: found nothing to fix')).toBeInTheDocument();
   });
 
-  it('holds Assemble and Animate while the director works on the scene, and says so', async () => {
+  it('holds arranging and animating while camera and light are being set, and says so', async () => {
     const scene = { filmId: 'film-9', createdAt: '2026-01-01T00:00:00.000Z' };
     const world = (status) => project({ concepts: [], conceptItems: [], runs: [{ id: 'run-d', kind: 'direct', status }], scene });
     api.getWorldProject.mockResolvedValue(world('running'));
     api.getWorldScene.mockResolvedValue({ filmId: 'film-9', dataValid: true, room: null, assets: [], anchors: [], findings: [], renders: [] });
     renderAt(`/world-builder/${ID}/scene`);
-    expect(await screen.findByText(/The director is working on the scene now/)).toBeInTheDocument();
-    await userEvent.type(screen.getByRole('textbox', { name: 'What happens' }), 'She sits.');
-    for (const name of ['Assemble', 'Animate']) expect(screen.getByRole('button', { name })).toBeDisabled();
+    expect(await screen.findAllByText('Setting camera and light now. You can start this when it is done.')).toHaveLength(2);
+    await userEvent.type(screen.getByRole('textbox', { name: 'What should happen?' }), 'She sits.');
+    for (const name of ['Arrange the scene', 'Animate']) expect(screen.getByRole('button', { name })).toBeDisabled();
     api.getWorldProject.mockResolvedValue(world('complete'));
     await changed();
-    await waitFor(() => expect(screen.queryByText(/The director is working/)).toBeNull());
-    for (const name of ['Assemble', 'Animate']) expect(screen.getByRole('button', { name })).toBeEnabled();
+    await waitFor(() => expect(screen.queryByText(/You can start this when it is done/)).toBeNull());
+    for (const name of ['Arrange the scene', 'Animate']) expect(screen.getByRole('button', { name })).toBeEnabled();
   });
 
-  it('says when the scene film\'s own code was edited and refreshes the starter on request', async () => {
+  it('says when the scene film\'s own code was edited and goes back to PortOS\'s version on request', async () => {
     const scene = { filmId: 'film-9', createdAt: '2026-01-01T00:00:00.000Z' };
     api.getWorldProject.mockResolvedValue(project({ concepts: [], conceptItems: [], runs: [], scene }));
     const base = { filmId: 'film-9', dataValid: true, room: null, assets: [], anchors: [], findings: [], renders: [] };
     api.getWorldScene.mockResolvedValue({ ...base, starter: { edited: ['kit/stage.py'] } });
     api.refreshWorldSceneStarter.mockResolvedValue({ ...base, starter: { edited: [] } });
     renderAt(`/world-builder/${ID}/scene`);
-    expect(await screen.findByText(/own code was edited \(kit\/stage.py\)/)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Assemble' })).toBeDisabled();
-    await userEvent.click(screen.getByRole('button', { name: 'Replace the edited files with the current starter' }));
+    expect(await screen.findByText(/edited this scene's own code \(kit\/stage.py\)/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Arrange the scene' })).toBeDisabled();
+    await userEvent.click(screen.getByRole('button', { name: 'Use PortOS\'s version' }));
     expect(api.refreshWorldSceneStarter).toHaveBeenCalledWith(ID, { silent: true });
-    await waitFor(() => expect(screen.queryByText(/own code was edited/)).toBeNull());
-    expect(screen.getByRole('button', { name: 'Assemble' })).toBeEnabled();
+    await waitFor(() => expect(screen.queryByText(/own code/)).toBeNull());
+    expect(screen.getByRole('button', { name: 'Arrange the scene' })).toBeEnabled();
   });
 
   it('asks before leaving with instructions nothing was started with, and not once they were sent', async () => {
@@ -626,22 +644,21 @@ describe('World Project workspace', () => {
     await waitFor(() => expect(location()).toBe('/world-builder'));
   });
 
-  it('holds Assemble, Animate and Direct while Blender is not ready, and says so', async () => {
+  it('holds arranging, animating and lighting while Blender is not ready, and says so', async () => {
     api.getWorldProject.mockResolvedValue(project({ concepts: [], conceptItems: [], runs: [], tool: { ready: false, reason: 'It was not checked yet.' }, scene: { filmId: 'film-9', createdAt: '2026-01-01T00:00:00.000Z' } }));
     api.getWorldScene.mockResolvedValue({ filmId: 'film-9', dataValid: true, room: null, assets: [], anchors: [], findings: [], renders: [] });
     renderAt(`/world-builder/${ID}/scene`);
-    await userEvent.type(await screen.findByRole('textbox', { name: 'What happens' }), 'She sits.');
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Update from assets' })).toBeEnabled());
-    for (const name of ['Assemble', 'Animate']) expect(screen.getByRole('button', { name })).toBeDisabled();
-    await userEvent.click(screen.getByRole('tab', { name: 'Direct' }));
-    await userEvent.type(await screen.findByRole('textbox', { name: 'Direction' }), 'Push in.');
-    expect(screen.getByRole('button', { name: 'Direct' })).toBeDisabled();
+    await userEvent.type(await screen.findByRole('textbox', { name: 'What should happen?' }), 'She sits.');
+    for (const name of ['Arrange the scene', 'Animate']) expect(screen.getByRole('button', { name })).toBeDisabled();
+    await userEvent.click(screen.getByRole('tab', { name: 'Camera and light' }));
+    await userEvent.type(await screen.findByRole('textbox', { name: 'How should it be filmed and lit?' }), 'Push in.');
+    expect(screen.getByRole('button', { name: 'Set camera and light' })).toBeDisabled();
     expect(screen.getByText(/not ready on this machine/)).toBeInTheDocument();
   });
 
   it('offers Make scene again once the scene film was deleted', async () => {
     const concepts = [{ catalogId: 'desk', blenderModelId: 'bmodel-1' }];
-    const world = (filmId) => project({ concepts, conceptItems: [{ ...concepts[0], item: { model: { id: 'bmodel-1' } } }], runs: [], scene: { filmId, createdAt: '2026-01-01T00:00:00.000Z' } });
+    const world = (filmId) => project({ concepts, conceptItems: [{ ...concepts[0], item: { name: 'Writing desk', model: { id: 'bmodel-1' } } }], runs: [], scene: { filmId, createdAt: '2026-01-01T00:00:00.000Z' } });
     api.getWorldProject.mockResolvedValue(world('film-gone'));
     api.getWorldScene.mockRejectedValue(Object.assign(new Error('The scene film was deleted. Make the scene again.'), { code: 'WORLD_SCENE_FILM_MISSING', status: 409 }));
     renderAt(`/world-builder/${ID}/direct`);
@@ -651,7 +668,7 @@ describe('World Project workspace', () => {
     api.createWorldScene.mockResolvedValue(world('film-new'));
     api.getWorldScene.mockResolvedValue({ filmId: 'film-new', dataValid: true, room: null, assets: [], anchors: [], findings: [], renders: [] });
     await userEvent.click(make);
-    expect(await screen.findByRole('link', { name: 'Open the scene film' })).toHaveAttribute('href', '/code-animation/production/films/film-new');
+    expect(await screen.findByRole('link', { name: 'Watch and render' })).toHaveAttribute('href', '/code-animation/production/films/film-new');
     await userEvent.click(screen.getByRole('tab', { name: 'Settings' }));
     await userEvent.click(await screen.findByRole('button', { name: 'Delete world' }));
     expect(screen.getByText(/its scene film stays in Productions/)).toBeInTheDocument();

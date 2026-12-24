@@ -1,228 +1,203 @@
 import { useState } from 'react';
 import { Link } from '../../lib/router/index.js';
-import { Clapperboard, Download, LayoutGrid, Mountain, Plus, RefreshCw, Send } from '../icons';
-import FormField from '../ui/FormField';
-import LimitedTextarea, { isTextOverLimit } from '../ui/LimitedTextarea.jsx';
+import { Box, Clapperboard, Download, LayoutGrid, Mountain, RefreshCw, Send } from '../icons';
 import ListLoadError from '../ui/ListLoadError';
 import useAsyncAction from '../../hooks/useAsyncAction';
-import { isSceneBusy, runRoleProblem, sceneRunBlocker } from '../../lib/worldBuilder.js';
-import {
-  addNewWorldSceneModels, createWorldScene, refreshWorldSceneStarter, startWorldRun, updateWorldSceneModel,
-} from '../../services/apiWorldBuilder.js';
+import { plural } from '../../lib/formatters';
+import { LIGHT_MOODS, isSceneBusy, sceneFilmPath, worldProjectPath } from '../../lib/worldBuilder.js';
+import { addNewWorldSceneModels, createWorldScene, refreshWorldSceneStarter, updateWorldSceneModel } from '../../services/apiWorldBuilder.js';
 import { codeAnimationFilmApi, promoteFilm } from '../../services/apiCodeAnimation.js';
 import { listTrackSummaries } from '../../services/apiTracks.js';
 import AlbumTrackPicker from '../music/AlbumTrackPicker';
-import RoleProblem from './RoleProblem';
-import { sampleText } from './reviewSample.js';
+import { SceneAsk, SceneRunStatus, SceneSection } from './SceneParts';
 import { useWorldScene } from './useWorldScene.js';
 
-const filmPath = (filmId) => `/code-animation/production/films/${encodeURIComponent(filmId)}`;
-const meters = (n) => `${Number(n.toFixed(2))} m`;
-const sizeText = (s) => `${meters(s.x)} × ${meters(s.y)} × ${meters(s.z)}`;
-const count = (n, noun) => `${n} ${noun}${n === 1 ? '' : 's'}`;
-const plainShell = (room) => {
-  const openings = room.openings || [];
-  const doors = openings.filter((o) => o.kind === 'door').length;
-  const parts = [doors && count(doors, 'door'), openings.length - doors && count(openings.length - doors, 'window'), room.ceiling && 'a ceiling'].filter(Boolean);
-  return parts.length ? ` with ${parts.join(', ')}` : '';
-};
-const BRIEF_LIMIT = 2000;
-// A review of a long scene sees a sample of its beats; say which.
-const placeText = (p) => (p ? `at ${p.position.map((n) => Number(n.toFixed(2))).join(', ')}${p.rotationDeg ? `, turned ${p.rotationDeg}°` : ''}` : 'not placed');
+const fixed = (n) => Number(n.toFixed(2));
+const list = (words) => new Intl.ListFormat('en').format(words);
+const sizeText = (s) => `${fixed(s.x)} × ${fixed(s.y)} × ${fixed(s.z)} m`;
 
 /**
- * The world's scene (#25621): a Code Animation film made from the world
- * starter, holding each built concept's model, the room and the named anchors
- * in its world.json. Renders, Blender and the files live on the film's page.
+ * The world's scene (#25621): its pictures, how the models are arranged and what happens. It is a
+ * Code Animation film made from the world starter; its page renders it and holds its files.
+ * `layout` and `action` hold the words typed for each (`{ brief, setBrief }`).
  */
-export default function WorldSceneTab({ project, brief, setBrief, onSaved }) {
+export default function WorldSceneTab({ project, layout, action, onSaved }) {
   const { data: scene, filmId, filmDeleted, error, refetch, updateData } = useWorldScene(project);
-  const builtCount = (project.conceptItems || []).filter((c) => c.item?.model).length;
-
   const [act, busy] = useAsyncAction(async (call) => updateData(await call(), { reconcilePending: true }), { errorMessage: 'Could not change the scene' });
   const [make, making] = useAsyncAction(async () => onSaved(await createWorldScene(project.id, { silent: true })), { errorMessage: 'Could not make the scene' });
-  const [assemble, starting] = useAsyncAction(async () => onSaved(await startWorldRun(project.id, { kind: 'assemble' }, { silent: true })),
-    { errorMessage: 'Could not start assembling the scene' });
-  const lastAssemble = (project.runs || []).filter((run) => run.kind === 'assemble').at(-1) || null;
-  const [animate, startingAnimate] = useAsyncAction(async () => onSaved(await startWorldRun(project.id, { kind: 'animate', brief: brief.trim() }, { silent: true })),
-    { errorMessage: 'Could not start animating the scene' });
-  const lastAnimate = (project.runs || []).filter((run) => run.kind === 'animate').at(-1) || null;
-  const animating = lastAnimate?.status === 'running' || lastAnimate?.status === 'queued';
-  const assembling = lastAssemble?.status === 'running' || lastAssemble?.status === 'queued';
-  const sceneBusy = isSceneBusy(project);
-  const sceneReady = scene?.dataValid === true;
-  const runBlocker = sceneRunBlocker(project, scene);
-  const assembleRole = runRoleProblem(project, 'assemble');
-  const animateRole = runRoleProblem(project, 'animate');
-  const runsPath = `/world-builder/${encodeURIComponent(project.id)}/runs`;
-  const names = new Map((scene?.assets || []).map((a) => [a.slug, a.name]));
 
+  const items = project.conceptItems || [];
   if (!filmId) {
+    const ready = items.some((c) => c.item?.model);
     return (
       <div className="max-w-3xl space-y-3">
         {filmDeleted && <p role="status" className="text-sm text-port-warning">The scene film was deleted. Make the scene again to go on.</p>}
         <p className="text-sm text-port-text-muted">
-          {builtCount ? 'Bring the models together in a scene. You can arrange them and decide what happens next.'
+          {ready ? 'Bring the models together in a scene. You can arrange them and decide what happens next.'
             : 'A scene needs at least one finished model. Start with a cast member, object or place.'}
         </p>
-        {builtCount ? <button type="button" className="port-btn port-btn-primary" disabled={making} onClick={() => make()}>
+        {ready ? <button type="button" className="port-btn port-btn-primary" disabled={making} onClick={() => make()}>
           <Mountain size={14} aria-hidden="true" /> Make scene
-        </button> : <Link to={`/world-builder/${encodeURIComponent(project.id)}/assets`} className="port-btn port-btn-primary">Go to assets</Link>}
+        </button> : <Link to={worldProjectPath(project.id, 'assets')} className="port-btn port-btn-primary">Go to assets</Link>}
       </div>
     );
   }
 
   const assets = scene?.assets || [];
+  const renders = scene?.renders || [];
+  const findings = scene?.findings || [];
+  const beats = scene?.beats || [];
+  const names = new Map([...assets.map((a) => [a.slug, a.name]), ...(scene?.anchors || []).map((a) => [`at ${a.id}`, a.label])]);
+  const arranged = (scene?.anchors || []).length > 0;
+  const added = scene?.dataValid ? items.filter((c) => c.item?.model && !assets.some((a) => a.catalogId === c.catalogId)).map((c) => c.item.name) : [];
+  const removed = assets.filter((a) => a.inWorld === false).map((a) => a.name);
+  const moving = assets.filter((a) => a.actions?.length);
+  // The examples in the empty fields speak of this scene's own items.
+  const placeable = assets.filter((a) => a.slug !== scene.room?.shell);
+  const walker = placeable.find((a) => a.type === 'character' && a.actions?.includes('walk'));
+  const other = placeable.find((a) => a !== walker);
+  const editedFiles = scene?.starter?.edited || [];
+  const locked = isSceneBusy(project) || scene?.dataValid !== true;
+  const ask = { project, scene, onSaved };
+
   return (
     <div className="max-w-4xl min-w-0 space-y-4">
-      <div className="flex flex-wrap items-center gap-2">
-        <Link to={filmPath(filmId)} className="port-btn port-btn-primary">Open the scene film</Link>
-        <button type="button" className="port-btn port-btn-secondary" disabled={starting || sceneBusy || !sceneReady || Boolean(runBlocker || assembleRole)} title={runBlocker || assembleRole || undefined}
-          onClick={() => assemble()}>
-          <LayoutGrid size={14} aria-hidden="true" /> Assemble
-        </button>
-        <button type="button" className="port-btn port-btn-secondary" disabled={busy || sceneBusy || !sceneReady}
-          onClick={() => act(() => addNewWorldSceneModels(project.id, { silent: true }))}>
-          <Plus size={14} aria-hidden="true" /> Update from assets
-        </button>
-      </div>
-      <RoleProblem projectId={project.id} reason={assembleRole} />
-      <p className="text-xs text-port-text-muted">
-        Update from assets adds newly built models and removes items that left the world.
-      </p>
-      <p className="text-xs text-port-text-muted">
-        Assemble arranges the room, names points of interest and checks the result against the pictures of the place. It needs Blender in Trusted local mode.
-      </p>
-      {scene?.starter?.edited?.length > 0 && (
-        <div role="status" className="space-y-1 rounded border border-port-warning p-2 text-xs">
+      {error && <ListLoadError what="the scene" error={error} onRetry={refetch} />}
+      {scene?.dataValid === false && (
+        <p role="alert" className="text-sm text-port-error">The scene's world.json is missing or not valid. Fix it in <Link to={sceneFilmPath(filmId)} className="underline">the film's files</Link>.</p>
+      )}
+      {editedFiles.length > 0 && (
+        <div role="status" className="space-y-2 rounded border border-port-warning p-3 text-sm">
           <p className="text-port-warning">
-            The scene film's own code was edited ({scene.starter.edited.join(', ')}), so it may not build everything in world.json, such as doors, windows and the ceiling. Assemble, Animate and Direct wait until the starter is refreshed, which discards those edits.
+            Someone edited this scene's own code ({editedFiles.join(', ')}), so it may leave out parts of your scene. Go on with PortOS's version to arrange, animate or light it. That discards the edits.
           </p>
-          <button type="button" className="port-btn port-btn-secondary text-xs" disabled={busy || sceneBusy}
+          <button type="button" className="port-btn port-btn-secondary" disabled={busy || isSceneBusy(project)}
             onClick={() => act(() => refreshWorldSceneStarter(project.id, { silent: true }))}>
-            Replace the edited files with the current starter
+            Use PortOS's version
           </button>
         </div>
       )}
-      {sceneBusy && !assembling && !animating && (
-        <p role="status" className="text-xs text-port-text-muted">
-          The director is working on the scene now.{' '}
-          <Link to={runsPath} className="text-port-accent hover:underline">See activity</Link>
-        </p>
-      )}
-      {lastAssemble && (
-        <p role="status" className={`text-xs ${lastAssemble.status === 'failed' ? 'text-port-error' : 'text-port-text-muted'}`}>
-          {assembling ? 'Assembling the scene now.'
-            : lastAssemble.status === 'failed' ? `The last assembly failed: ${lastAssemble.error}`
-              : lastAssemble.status === 'canceled' ? 'The last assembly was stopped.'
-                : `Last assembled ${lastAssemble.verdict === 'pass' ? 'and passed review' : 'with review findings'}.`}{' '}
-          <Link to={runsPath} className="text-port-accent hover:underline">See activity</Link>
-        </p>
-      )}
-      {(scene?.renders || []).length > 0 && (
-        <section aria-labelledby="world-scene-renders" className="space-y-1">
-          <h2 id="world-scene-renders" className="text-sm font-semibold text-port-text">Renders</h2>
-          <ul className="grid grid-cols-1 gap-2 sm:grid-cols-3" aria-label="Scene renders">
-            {scene.renders.map((still) => (
-              <li key={still.shotId} className="space-y-1">
+
+      <section aria-label="Pictures of the scene" className="space-y-3">
+        {renders.length > 0 ? (
+          <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            {renders.map((still) => (
+              <li key={still.shotId} className="min-w-0 space-y-1">
                 <img src={codeAnimationFilmApi.musicVideoBlenderMediaUrl(filmId, still.path)} alt={`${still.label} render of the scene`} className="w-full rounded border border-port-border" loading="lazy" />
-                <p className="text-xs text-port-text-muted">{still.label}</p>
+                <p className="break-words text-xs text-port-text-muted">{still.label}</p>
               </li>
             ))}
           </ul>
-        </section>
-      )}
-      {error && <ListLoadError what="the scene" error={error} onRetry={refetch} />}
-      {scene?.dataValid === false && (
-        <p role="alert" className="text-sm text-port-error">The scene's world.json is missing or not valid. Fix it in the film's Files tab.</p>
-      )}
-      {scene?.room && (
-        <p className="text-xs text-port-text-muted">
-          Room {meters(scene.room.widthM)} wide, {meters(scene.room.depthM)} deep, {meters(scene.room.heightM)} high{scene.room.shell ? ', using the place model' : `, plain walls${plainShell(scene.room)}`}. Wide camera at {meters(scene.room.cameraHeightM)}, {scene.room.fovDeg}° field of view.
-        </p>
-      )}
-      {scene?.dataValid && (
-        <section aria-labelledby="world-scene-checks" className="space-y-1">
-          <h2 id="world-scene-checks" className="text-sm font-semibold text-port-text">Layout checks</h2>
-          {scene.findings.length === 0
-            ? <p className="text-xs text-port-success">Every asset is placed, grounded, inside the room and clear of the others.</p>
-            : <div role="status"><ul className="space-y-1 text-xs" aria-label="Layout problems">{scene.findings.map((f) => (
-                <li key={`${f.code}-${f.target}`} className={f.severity === 'error' ? 'text-port-error' : 'text-port-warning'}>{f.message}</li>
-              ))}</ul>
-              <p className="text-xs text-port-text-muted">Assemble again, or fix the layout in world.json from the film's Files tab.</p></div>}
-        </section>
-      )}
-      <section aria-labelledby="world-scene-assets" className="space-y-1">
-        <h2 id="world-scene-assets" className="text-sm font-semibold text-port-text">Assets</h2>
-        {assets.some((a) => a.inWorld === false) && (
-          <p role="status" className="text-xs text-port-warning">Update from assets above takes assets that are no longer in this world out of the scene.</p>
-        )}
-        {assets.length === 0 ? <p className="text-xs text-port-text-muted">No assets yet.</p> : (
-          <ul className="space-y-1" aria-label="Scene assets">
-            {assets.map((asset) => (
-              <li key={asset.slug} className="flex flex-wrap items-center justify-between gap-2 rounded border border-port-border p-2 text-sm">
-                <div className="min-w-0">
-                  <p className="text-port-text">{asset.name}</p>
-                  <p className="text-xs text-port-text-muted">{sizeText(asset.sizeMeters)} · {placeText(asset.placement)}{asset.sourceMissing ? ' · its model is gone from the library' : ''}{asset.inWorld === false ? <span className="text-port-warning"> · no longer in this world</span> : ''}</p>
-                </div>
-                {asset.updateAvailable && (
-                  <button type="button" className="port-btn port-btn-secondary text-xs" disabled={busy || sceneBusy}
-                    onClick={() => act(() => updateWorldSceneModel(project.id, asset.slug, { silent: true }))}>
-                    <RefreshCw size={12} aria-hidden="true" /> Update model
-                  </button>
-                )}
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
-      <section aria-labelledby="world-scene-anchors" className="space-y-1">
-        <h2 id="world-scene-anchors" className="text-sm font-semibold text-port-text">Anchors</h2>
-        {(scene?.anchors || []).length === 0
-          ? <p className="text-xs text-port-text-muted">No named positions yet. Assemble names them, such as a chair a figure sits in or the spot in front of a shelf, or add them to world.json.</p>
-          : <ul className="space-y-0.5 text-xs" aria-label="Scene anchors">{scene.anchors.map((a) => (
-              <li key={a.id}><span className="font-mono text-port-text">{a.id}</span> · {a.label} · {placeText({ position: a.position, rotationDeg: 0 })}, facing {a.facingDeg}°</li>
-            ))}</ul>}
-      </section>
-      <section aria-labelledby="world-scene-beats" className="space-y-1">
-        <h2 id="world-scene-beats" className="text-sm font-semibold text-port-text">Beats</h2>
-        {(scene?.beats || []).length === 0
-          ? <p className="text-xs text-port-text-muted">Choose Make it move under More in Assets. Then describe what happens below, such as walking to a desk or opening a book.</p>
-          : <ul className="space-y-0.5 text-xs" aria-label="Scene beats">{scene.beats.map((b) => (
-              <li key={b.index}><span className="font-mono text-port-text-muted">{b.start.toFixed(1)}–{b.end.toFixed(1)} s</span> · {beatText(b, names)}</li>
-            ))}</ul>}
-        <FormField label="What happens" labelClassName="block text-xs text-port-text-muted mb-1">
-          <LimitedTextarea value={brief} limit={BRIEF_LIMIT} rows={2} onChange={(event) => setBrief(event.target.value)}
-            className="w-full rounded border border-port-border bg-port-bg px-2 py-1.5 text-sm text-port-text" />
-        </FormField>
-        <button type="button" className="port-btn port-btn-secondary"
-          disabled={startingAnimate || sceneBusy || !brief.trim() || isTextOverLimit(brief, BRIEF_LIMIT) || !sceneReady || Boolean(runBlocker || animateRole)} title={runBlocker || animateRole || undefined}
-          onClick={() => animate()}>
-          <Clapperboard size={14} aria-hidden="true" /> Animate
-        </button>
-        <RoleProblem projectId={project.id} reason={animateRole} />
-        <p className="text-xs text-port-text-muted">
-          Animate has the animator write the beats from what you describe, checks that they play, renders a contact sheet of each beat (its start, middle and end), and has the reviewer check them. It replaces the beats above and needs Blender in Trusted local mode.
-        </p>
-        {lastAnimate && (
-          <p role="status" className={`text-xs ${lastAnimate.status === 'failed' ? 'text-port-error' : 'text-port-text-muted'}`}>
-            {animating ? 'Animating the scene now.'
-              : lastAnimate.status === 'failed' ? `The last animation failed: ${lastAnimate.error}`
-                : lastAnimate.status === 'canceled' ? 'The last animation was stopped.'
-                  : `Last animated ${lastAnimate.verdict === 'pass' ? 'and passed review' : 'with review findings'}${sampleText(lastAnimate.coverage)}.`}{' '}
-            <Link to={runsPath} className="text-port-accent hover:underline">See activity</Link>
-          </p>
-        )}
+        ) : <p className="text-sm text-port-text-muted">{arranged ? 'Render the scene to see it here.' : 'Pictures of the scene appear here once it is arranged.'}</p>}
+        <Link to={sceneFilmPath(filmId)} className={`port-btn port-btn-${arranged ? 'primary' : 'secondary'}`}>Watch and render</Link>
       </section>
 
-      <ShareScene project={project} filmId={filmId} sceneReady={sceneReady} />
+      <SceneSection id="world-scene-layout" title="Where everything is">
+        {!arranged && <p className="text-sm text-port-text-muted">The models only stand side by side for now. PortOS can arrange them the way your pictures show, look at the result and correct it.</p>}
+        <ul className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,13rem),1fr))] gap-2" aria-label="In the scene">
+          {assets.map((asset) => {
+            const picture = items.find((c) => c.catalogId === asset.catalogId)?.item?.model?.renders?.['three-quarter'];
+            return (
+              <li key={asset.slug} className="flex min-w-0 items-center gap-3 rounded border border-port-border p-2 text-sm">
+                {picture ? <img src={picture} alt="" className="h-12 w-12 shrink-0 object-contain" loading="lazy" /> : <Box size={24} aria-hidden="true" className="mx-3 shrink-0 text-port-text-muted" />}
+                <div className="min-w-0 space-y-1">
+                  <p className="break-words text-port-text">{asset.name}</p>
+                  {asset.sourceMissing && <p className="text-xs text-port-warning">Its model is gone from the library.</p>}
+                  {asset.updateAvailable && (
+                    <button type="button" className="port-btn port-btn-secondary text-xs" disabled={busy || isSceneBusy(project)}
+                      onClick={() => act(() => updateWorldSceneModel(project.id, asset.slug, { silent: true }))}>
+                      <RefreshCw size={12} aria-hidden="true" /> Use the new model
+                    </button>
+                  )}
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+        {(added.length > 0 || removed.length > 0) && (
+          <div role="status" className="flex flex-wrap items-center gap-3 text-sm">
+            <p>{[added.length && `Not in the scene yet: ${list(added)}.`, removed.length && `No longer in this world: ${list(removed)}.`].filter(Boolean).join(' ')}</p>
+            <button type="button" className="port-btn port-btn-secondary" disabled={busy || locked}
+              onClick={() => act(() => addNewWorldSceneModels(project.id, { silent: true }))}>Update the scene</button>
+          </div>
+        )}
+        {findings.length > 0 && (
+          <div className="space-y-1 text-sm">
+            <ul className="space-y-1" aria-label="Layout problems">{findings.map((f) => (
+              <li key={`${f.code}-${f.target}`} className={f.severity === 'error' ? 'text-port-error' : 'text-port-warning'}>{f.message}</li>
+            ))}</ul>
+            <p className="text-xs text-port-text-muted">Arrange the scene{arranged ? ' again' : ''} to fix this.</p>
+          </div>
+        )}
+        <SceneAsk {...ask} {...layout} kind="assemble" icon={LayoutGrid} optional tone={arranged ? 'secondary' : 'primary'}
+          label={arranged ? 'What should change? (optional)' : 'Where should things be? (optional)'} example={placeable.length > 1 ? `${placeable[0].name} is next to ${placeable[1].name} and faces the camera.` : 'In the middle, facing the camera.'}
+          button={arranged ? 'Arrange again' : 'Arrange the scene'} />
+      </SceneSection>
+
+      <SceneSection id="world-scene-action" title="What happens">
+        {beats.length > 0 && (
+          <ol className="space-y-1 text-sm" aria-label="What happens, in order">{beats.map((b) => (
+            <li key={b.index} className="grid grid-cols-[1.5rem_6rem_1fr] gap-2">
+              <span className="tabular-nums text-port-text-muted">{b.index + 1}</span>{' '}
+              <span className="tabular-nums text-port-text-muted">{b.start.toFixed(1)}–{b.end.toFixed(1)} s</span>{' '}
+              <span className="min-w-0 break-words">{beatText(b, names)}</span>
+            </li>
+          ))}</ol>
+        )}
+        <p className="text-sm text-port-text-muted">
+          {moving.length ? moving.map((a) => `${a.name} can ${list(a.actions)}.`).join(' ')
+            : <>Nothing in the scene can move yet. Open <Link to={worldProjectPath(project.id, 'assets')} className="text-port-accent hover:underline">Assets</Link>, choose More on an item, then Make it move.</>}
+        </p>
+        <SceneAsk {...ask} {...action} kind="animate" icon={Clapperboard} label={beats.length ? 'What should change?' : 'What should happen?'}
+          example={walker && other ? `${walker.name} waits a moment, then goes to ${other.name}.` : 'She walks to the desk, sits down and opens the book.'} button="Animate" />
+      </SceneSection>
+
+      <SceneSection id="world-scene-look" title="Camera and light">
+        <p className="text-sm text-port-text-muted">{lookText(scene?.direction)}</p>
+        <Link to={worldProjectPath(project.id, 'direct')} className="port-btn port-btn-secondary">Set camera and light</Link>
+        <SceneRunStatus project={project} kind="direct" />
+      </SceneSection>
+
+      <ShareScene project={project} filmId={filmId} sceneReady={scene?.dataValid === true} />
+      {scene?.room && <Measurements scene={scene} />}
     </div>
   );
 }
 
+const lookText = (direction) => {
+  const shots = direction?.shots?.length;
+  const mood = LIGHT_MOODS.find(([id]) => id === direction?.lighting?.preset)?.[1];
+  return `${shots ? plural(shots, 'shot') : 'Three standard shots: wide, from above and at an angle'}. ${mood ? `Light: ${mood}` : 'Plain light'}.`;
+};
+
+/** Where things stand in numbers, for someone who edits world.json or checks a size. */
+function Measurements({ scene: { room, assets, anchors } }) {
+  const openings = room.openings || [];
+  const doors = openings.filter((o) => o.kind === 'door').length;
+  const plain = [doors && plural(doors, 'door'), openings.length - doors && plural(openings.length - doors, 'window'), room.ceiling && 'a ceiling'].filter(Boolean);
+  const spot = (position) => position.map(fixed).join(', ');
+  return (
+    <details className="text-xs text-port-text-muted">
+      <summary className="cursor-pointer py-1">Measurements</summary>
+      <div className="space-y-2 py-1">
+        <p>
+          The room is {fixed(room.widthM)} m wide, {fixed(room.depthM)} m deep and {fixed(room.heightM)} m high, {room.shell ? 'made from the place model' : `with plain walls${plain.length ? `, ${list(plain)}` : ''}`}. The wide camera is {fixed(room.cameraHeightM)} m up and sees {room.fovDeg}°.
+        </p>
+        <ul className="space-y-0.5" aria-label="Sizes and positions">{assets.map((a) => (
+          <li key={a.slug}>{a.name}: {sizeText(a.sizeMeters)}, {a.placement ? `at ${spot(a.placement.position)}${a.placement.rotationDeg ? `, turned ${a.placement.rotationDeg}°` : ''}` : 'not placed'}</li>
+        ))}</ul>
+        {anchors.length > 0 && <ul className="space-y-0.5" aria-label="Named spots">{anchors.map((a) => (
+          <li key={a.id}>{a.label} ({a.id}): at {spot(a.position)}, facing {a.facingDeg}°</li>
+        ))}</ul>}
+        <p>These numbers are in world.json among the film's files. Meters, from the center of the room: right, back, up.</p>
+      </div>
+    </details>
+  );
+}
+
 /**
- * Take the scene elsewhere (#25624): a game / asset pack, the film's own bundle, or a Music Video
- * made from the scene film with a chosen song. The film itself is already a Code Animation film.
+ * Take the scene elsewhere (#25624): a Music Video made from the scene film with a chosen song, a
+ * game / asset pack, or the film's own bundle. The film itself is already a Code Animation film.
  */
 function ShareScene({ project, filmId, sceneReady }) {
   const [tracks, setTracks] = useState(null);
@@ -236,21 +211,20 @@ function ShareScene({ project, filmId, sceneReady }) {
     setPromotion(await promoteFilm(filmId, { trackId }, { silent: true }));
   }, { errorMessage: 'Could not send the scene to Music Video' });
   return (
-    <section aria-labelledby="world-scene-share" className="space-y-2 rounded border border-port-border p-3">
-      <h2 id="world-scene-share" className="text-sm font-semibold text-port-text">Share and export</h2>
+    <SceneSection id="world-scene-share" title="Use the scene elsewhere">
       <div className="flex flex-wrap items-center gap-2">
-        <a href={sceneReady ? `/api/world-builder/projects/${encodeURIComponent(project.id)}/scene/asset-pack` : undefined} aria-disabled={!sceneReady} download className="port-btn port-btn-secondary">
-          <Download size={14} aria-hidden="true" /> Asset pack
-        </a>
-        <a href={`/api/code-animation/films/${encodeURIComponent(filmId)}/bundle-stream`} download className="port-btn port-btn-secondary">
-          <Download size={14} aria-hidden="true" /> Film bundle
-        </a>
         <button type="button" className="port-btn port-btn-secondary" disabled={picking || promoting} onClick={() => pickTrack()}>
           <Send size={14} aria-hidden="true" /> Send to Music Video
         </button>
+        <a href={sceneReady ? `/api/world-builder/projects/${encodeURIComponent(project.id)}/scene/asset-pack` : undefined} aria-disabled={!sceneReady} download className="port-btn port-btn-secondary">
+          <Download size={14} aria-hidden="true" /> Models and layout
+        </a>
+        <a href={`/api/code-animation/films/${encodeURIComponent(filmId)}/bundle-stream`} download className="port-btn port-btn-secondary">
+          <Download size={14} aria-hidden="true" /> Film project
+        </a>
       </div>
       <p className="text-xs text-port-text-muted">
-        The asset pack is world-manifest.json (the room, each model's size and actions, placements, anchors, beats, shots and lights, in meters with +Z up) and each model as a GLB, for a game engine or another 3D tool.
+        Models and layout is for a game engine or another 3D tool: each model as a GLB file, and world-manifest.json with where it stands and what it does.
       </p>
       {promotion && (
         <p role="status" className="text-xs text-port-text-muted">
@@ -259,17 +233,19 @@ function ShareScene({ project, filmId, sceneReady }) {
       )}
       <AlbumTrackPicker open={Boolean(tracks)} tracks={tracks || []} single title="Send to Music Video"
         onClose={() => setTracks(null)} onAdd={(selected) => promote(selected[0].id)} />
-    </section>
+    </SceneSection>
   );
 }
 
-const BEAT_VERBS = { walk_to: 'walks to', sit: 'sits', stand: 'stands up', pick_up: 'picks up', place_on: 'puts down', read: 'reads', use: 'plays', act: 'plays' };
+const BEAT_VERBS = { walk_to: 'goes to', sit: 'sits', stand: 'stands up', pick_up: 'picks up', place_on: 'puts down', read: 'reads' };
 
-/** One beat in a sentence, with each asset's name. */
+/** One beat in a sentence, with each asset's name and each spot's label (`names` holds a spot as "at <id>"). */
 function beatText(beat, names) {
   const who = names.get(beat.actor ?? beat.prop) || beat.actor || beat.prop;
-  const what = beat.action && beat.kind !== 'read' ? `${beat.action}${beat.repeat > 1 ? ` ${beat.repeat} times` : ''}${beat.reverse ? ' backward' : ''}`
-    : beat.prop ? names.get(beat.prop) || beat.prop : '';
-  const where = beat.anchor ? `${beat.kind === 'walk_to' ? '' : 'at '}${beat.anchor}` : '';
-  return [who, BEAT_VERBS[beat.kind], what, where].filter(Boolean).join(' ');
+  if (beat.kind === 'use' || beat.kind === 'act') {
+    return `${who}: ${beat.action}${beat.repeat > 1 ? `, ${beat.repeat} times` : ''}${beat.reverse ? ', backward' : ''}`;
+  }
+  const what = beat.prop ? names.get(beat.prop) || beat.prop : '';
+  const spot = beat.anchor && (names.get(`at ${beat.anchor}`) || beat.anchor);
+  return [who, BEAT_VERBS[beat.kind], what, beat.kind !== 'walk_to' && spot ? `at ${spot}` : spot].filter(Boolean).join(' ');
 }

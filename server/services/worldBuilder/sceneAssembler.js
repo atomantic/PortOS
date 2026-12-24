@@ -38,9 +38,10 @@ export async function sceneItems(data) {
 /**
  * What the assembler works from: the world, the scene's data, each asset's
  * description, and the images in order: the environment's views and depth
- * map, then each asset's front view. `revision` is the world.json the layout is made from.
+ * map, then each asset's front view. `revision` is the world.json the layout is made from,
+ * `brief` what the person asked for, if anything.
  */
-export async function assemblerContext(projectId) {
+export async function assemblerContext(projectId, brief) {
   const { project, owner, data, revision } = await readWorldScene(projectId);
   const items = await sceneItems(data);
   const images = [];
@@ -57,7 +58,7 @@ export async function assemblerContext(projectId) {
     const path = front ? resolveImageInputPath(front.mediaKey) : null;
     if (path) images.push({ label: `${asset.slug} front view`, mediaKey: front.mediaKey, path });
   }
-  return { project, owner, data, revision, items, images };
+  return { project, owner, data, revision, items, images, brief };
 }
 
 const imageList = (images) => images.map((image, i) => `Image ${i + 1}: ${image.label}`).join('\n');
@@ -108,6 +109,8 @@ export function buildAssemblerPrompt(context, { layoutFindings = [], reviewFindi
     ]),
     ...(layoutFindings.length ? ['', 'Your last layout failed these checks; fix every one:', ...layoutFindings.map((f) => `- ${f.message}`)] : []),
     ...(reviewFindings.length ? ['', 'A reviewer looked at renders of the last layout and found:', findingsBrief(reviewFindings)] : []),
+    ...(context.brief ? ['', `The brief: ${context.brief}`] : []),
+    ...(context.brief && context.data.anchors.length ? ['Keep what neither the brief nor a finding asks to change.'] : []),
     '',
     `Answer with JSON only: {"placements":[{"slug":"…","position":[x,y,z],"rotationDeg":0}],"anchors":[{"id":"…","label":"…","position":[x,y,z],"facingDeg":0,"slug":"…"|null}],"camera":{"cameraHeightM":0,"fovDeg":0},${context.data.room.shell ? '' : '"openings":[{"wall":"back"|"left"|"right","kind":"door"|"window","offsetM":0,"widthM":0,"heightM":0,"sillM":0}],"ceiling":true,'}"notes":"<one or two sentences on the arrangement>"}. Omit camera${context.data.room.shell ? '' : ', openings or ceiling'} to keep it as it is.`,
   ].join('\n');
@@ -118,6 +121,7 @@ export function buildSceneReviewPrompt(context, references, stills) {
   return [
     'You are reviewing the layout of a 3D scene built in Blender.',
     ...sceneLines(context),
+    ...(context.brief ? ['', `The brief, which goes before the references: ${context.brief}`] : []),
     '',
     'The attached images, in order:',
     imageList([...references, ...stills]),
@@ -215,8 +219,8 @@ export async function runSceneAssembly({ projectId, context, ask, review, record
     if (!savedRevision) {
       if (saved) break;
       throw new Error(layoutFindings.length
-        ? `The assembler's layouts kept failing the checks: ${layoutFindings.map((f) => f.message).join(' ')}`.slice(0, 1500)
-        : 'The scene kept changing while the assembler worked. Assemble again once it is settled.');
+        ? `Every arrangement failed the checks: ${layoutFindings.map((f) => f.message).join(' ')}`.slice(0, 1500)
+        : 'The scene kept changing while it was being arranged. Arrange it again when nothing else changes it.');
     }
     saved = true;
     signal.throwIfAborted();
@@ -224,7 +228,7 @@ export async function runSceneAssembly({ projectId, context, ask, review, record
     current = { ...context, ...(await readWorldScene(projectId)) };
     const unchanged = () => {
       if (current.revision !== savedRevision) {
-        throw new Error('The scene changed while its layout was rendered or reviewed, so the review would not match it. Assemble again.');
+        throw new Error('The scene changed while its pictures were made or checked, so the check would not match it. Arrange it again.');
       }
     };
     unchanged();

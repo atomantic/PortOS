@@ -68,6 +68,7 @@ export function buildAnimatorPrompt(context, { beatFindings = [], reviewFindings
     ...(current.length ? ['', 'The scene\'s beats now:', ...current.map(beatLine)] : ['', 'The scene has no beats yet.']),
     '',
     `The brief: ${context.brief}`,
+    ...(current.length ? ['Keep what neither the brief nor a finding asks to change.'] : []),
     ...(beatFindings.length ? ['', 'Your last beats failed these checks; fix every one:', ...beatFindings.map((f) => `- ${f.message}`)] : []),
     ...(reviewFindings.length ? ['', 'A reviewer looked at contact sheets of the last beats and found:', findingsBrief(reviewFindings)] : []),
     '',
@@ -113,7 +114,6 @@ const beatItem = (beat) => ({
 export function runSceneAnimation({ projectId, context, ask, review, record, signal, render }) {
   return runSceneReviewLoop({
     projectId, context, ask, review, record, signal, render,
-    words: { agent: 'animator', things: 'beats', verb: 'Animate' },
     prompt: (current, { findings, reviewFindings }) => buildAnimatorPrompt(current, { beatFindings: findings, reviewFindings }),
     save: (answer, options) => saveWorldBeats(projectId, answer.beats, options),
     reviewItems: (current) => {

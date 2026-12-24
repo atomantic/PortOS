@@ -10,22 +10,30 @@ export const WORLD_PROJECT_EVENTS = ['world-project:changed'];
 export const WORLD_BUILDER_TABS = [
   { id: 'assets', label: 'Assets' },
   { id: 'scene', label: 'Scene' },
-  { id: 'direct', label: 'Direct' },
+  { id: 'direct', label: 'Camera and light' },
   { id: 'runs', label: 'Activity' },
   { id: 'settings', label: 'Settings' },
 ];
 
 // Runs that rewrite the scene's world.json and render its film: the server runs one at a time per world.
 export const SCENE_RUN_KINDS = new Set(['assemble', 'animate', 'direct']);
-const activeRun = (run) => run.status === 'running' || run.status === 'queued';
+export const isRunActive = (run) => run.status === 'running' || run.status === 'queued';
 /** Whether a run is assembling, animating or directing the world's scene. */
-export const isSceneBusy = (project) => (project.runs || []).some((run) => SCENE_RUN_KINDS.has(run.kind) && activeRun(run));
+export const isSceneBusy = (project) => (project.runs || []).some((run) => SCENE_RUN_KINDS.has(run.kind) && isRunActive(run));
 
 /** Why Assemble, Animate and Direct cannot start on this scene whatever else runs, or null. */
 export const sceneRunBlocker = (project, scene) => {
-  if (!project.tool?.ready) return 'This needs Blender in Trusted local mode, which is not ready on this machine.';
-  return scene?.starter?.edited?.length ? 'The scene film\'s own code was edited. Refresh its starter on the Scene tab first.' : null;
+  if (!project.tool?.ready) return 'Blender is not ready on this machine.';
+  return scene?.starter?.edited?.length ? 'Someone edited the scene\'s own code. Choose PortOS\'s version on the Scene tab first.' : null;
 };
+
+/** The scene film's page: its renders, player and files. */
+export const sceneFilmPath = (filmId) => `/code-animation/production/films/${encodeURIComponent(filmId)}`;
+
+/** The light presets the scene kit knows (server/lib/worldBuilder/sceneDirection.js). */
+export const LIGHT_MOODS = [
+  ['daylight', 'Daylight'], ['warm_desk_lamp', 'Warm desk lamp'], ['dusk', 'Dusk'], ['noir', 'Noir'], ['studio', 'Studio'],
+];
 
 export const worldProjectPath = (id, tab) => `/world-builder/${encodeURIComponent(id)}${tab ? `/${tab}` : ''}`;
 

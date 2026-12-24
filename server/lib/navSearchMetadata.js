@@ -76,7 +76,7 @@ export const NAV_SEARCH_METADATA = Object.freeze({
   'nav.create.world-builder': { aliases: ['world-builder', 'worldbuilder', 'world builder', '3d-world-builder', 'world-projects'], keywords: ['3d world', 'environment', 'blender scene', 'set', 'room', 'characters', 'props', 'agents'] },
   'nav.create.world-builder.assets': { aliases: ['world-builder-concepts', 'world-concepts', 'world-builder-assets', 'world-assets'], keywords: ['concept art', 'turnaround', 'depth map', 'props', 'actors', 'architecture', 'blender model'] },
   'nav.create.world-builder.scene': { aliases: ['world-builder-scene', 'world-scene'], keywords: ['environment', 'assembly', 'anchors', 'blender scene'] },
-  'nav.create.world-builder.direct': { aliases: ['world-builder-direct', 'world-builder-direction'], keywords: ['shots', 'camera', 'lighting', 'choreography'] },
+  'nav.create.world-builder.direct': { aliases: ['world-builder-direct', 'world-builder-direction', 'world-builder-camera'], keywords: ['shots', 'camera', 'lighting', 'choreography'] },
   'nav.create.world-builder.runs': { aliases: ['world-builder-activity', 'world-builder-runs'], keywords: ['agent runs', 'review', 'history'] },
   'nav.create.world-builder.settings': { aliases: ['world-builder-settings', 'world-builder-overview'], keywords: ['world project', 'style', 'universe', 'mood board', 'rename'] },
   'nav.create.authors': { aliases: ['authors', 'author', 'byline', 'author-persona', 'writer-persona'], keywords: ['author', 'byline', 'pen name', 'persona', 'writing style', 'bio', 'headshot', 'cover', 'book author'] },
