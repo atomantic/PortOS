@@ -13,7 +13,7 @@ import { tasteSectionAppearance } from './tasteSectionAppearance';
 export default function TasteOverview({
   profile, profileError, providersResource, providers, selectedProvider,
   expandedSummary, onToggleSummary, onRetry, onStartSection, onReviewSection,
-  onProviderChange,
+  onProviderChange, lastSection, cardRef, reviewButtonRef,
 }) {
   return (
     <div className="space-y-6">
@@ -72,6 +72,7 @@ export default function TasteOverview({
               }`}
             >
               <button
+                ref={section.id === lastSection ? cardRef : undefined}
                 onClick={() => onStartSection(section.id)}
                 className="w-full p-4 min-h-[120px] text-left hover:bg-port-border/20 rounded-t-lg transition-colors"
               >
@@ -114,6 +115,7 @@ export default function TasteOverview({
               {(section.progress?.coreAnswered > 0 || section.progress?.followUpsAnswered > 0) && (
                 <div className="px-4 pb-3 flex gap-2">
                   <button
+                    ref={section.id === lastSection ? reviewButtonRef : undefined}
                     onClick={() => onReviewSection(section.id)}
                     className="text-xs text-gray-400 flex items-center gap-1 px-2 py-1 min-h-[36px] pointer-coarse:min-h-11 border border-port-border rounded-lg hover:text-white hover:border-port-accent focus-visible:border-port-accent"
                   >

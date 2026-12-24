@@ -23,6 +23,7 @@ import { analyzeDigitalTwinImport, getDigitalTwinImportSources, importDigitalTwi
 import { getProviders } from '../../../services/apiProviders.js';
 import toast from '../../ui/Toast';
 import { MAX_IMPORT_DATA_CHARS } from '../../../../../server/lib/digitalTwin/inputLimits.js';
+import { pressControl } from '../../../test/pressControl.js';
 
 const SOURCE = { id: 'spotify', name: 'Spotify', format: 'zip', description: 'Listening history', sends: 'your most played artists' };
 const PROVIDER = { id: 'example-provider', enabled: true, defaultModel: 'example-model' };
@@ -153,4 +154,25 @@ describe('ImportTab failed analysis', () => {
     expect(importDigitalTwinSpotifyBrowser).toHaveBeenCalledTimes(2);
     expect(analyzeDigitalTwinImport).not.toHaveBeenCalled();
   });
+});
+
+it('moves keyboard focus to the upload panel, back to the source, to the result and to the list', async () => {
+  const doc = { filename: 'BOOKS.md', title: 'Books', content: '# Books' };
+  getDigitalTwinImportSources.mockResolvedValue({ sources: [SOURCE, { ...SOURCE, id: 'goodreads', name: 'Goodreads', format: 'CSV' }] });
+  getProviders.mockResolvedValue({ providers: [PROVIDER] });
+  analyzeDigitalTwinImport.mockResolvedValue({ itemCount: 1, suggestedDocuments: [doc] });
+  const user = userEvent.setup();
+  render(<ImportTab />);
+  await pressControl(user, await screen.findByRole('button', { name: /Goodreads/ }));
+  expect(screen.getByRole('group', { name: 'Goodreads' })).toHaveFocus();
+  await pressControl(user, screen.getByRole('button', { name: 'Change Source' }));
+  expect(screen.getByRole('button', { name: /Goodreads/ })).toHaveFocus();
+  await user.keyboard('{Enter}');
+
+  await user.upload(document.querySelector('input[type="file"]'), new File(['Title'], 'books.csv', { type: 'text/csv' }));
+  await screen.findByText(/File loaded \(/);
+  await pressControl(user, screen.getByRole('button', { name: 'Analyze Data' }));
+  expect(await screen.findByRole('group', { name: 'Analysis Complete' })).toHaveFocus();
+  await pressControl(user, screen.getByRole('button', { name: 'Start Over' }));
+  expect(screen.getByRole('group', { name: 'Import sources' })).toHaveFocus();
 });

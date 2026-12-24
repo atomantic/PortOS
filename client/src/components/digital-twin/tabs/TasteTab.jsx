@@ -13,6 +13,7 @@ import {
 import socket from '../../../services/socket';
 import toast from '../../ui/Toast';
 import useProviderList from '../../../hooks/useProviderList';
+import useSwapFocus from '../../../hooks/useSwapFocus.js';
 import { startingSelection } from '../../../lib/providers/providerModels.js';
 import { isApiProvider } from '../../../lib/providers/providerTypes';
 import TasteOverview from './TasteOverview';
@@ -96,6 +97,15 @@ export default function TasteTab({ onRefresh }) {
   // Expanded summaries
   const [expandedSummary, setExpandedSummary] = useState(null);
 
+  // The section whose card gets focus back on the overview.
+  const [lastSection, setLastSection] = useState(null);
+  // A closed review goes back to its Review button, or where there is none to the view's own target.
+  const reviewButtonRef = useSwapFocus(!!reviewSection);
+  let view = 'overview';
+  if (reviewSection) view = `review ${loadingReview}`;
+  else if (activeSection) view = loadingQuestion || loadingPersonalized ? 'loading' : currentQuestion?.questionId ?? 'done';
+  const viewRef = useSwapFocus(view);
+
   const loadProfile = useCallback(async () => {
     setProfileError(null);
     try {
@@ -120,6 +130,7 @@ export default function TasteTab({ onRefresh }) {
 
   const startSection = async (sectionId) => {
     const request = ++questionRequestRef.current;
+    setLastSection(sectionId);
     setActiveSection(sectionId);
     setCurrentQuestion(null);
     setAnswer('');
@@ -247,6 +258,7 @@ export default function TasteTab({ onRefresh }) {
     const request = ++reviewRequestRef.current;
     setConfirmingReset(null);
     setReviewSection(sectionId);
+    setLastSection(sectionId);
     setLoadingReview(true);
     setReviewError(null);
     setReviewResponses([]);
@@ -308,6 +320,7 @@ export default function TasteTab({ onRefresh }) {
     const section = profile?.sections?.find(s => s.id === reviewSection);
     return (
       <TasteReviewView
+        ref={viewRef}
         section={section}
         reviewResponses={reviewResponses}
         loadingReview={loadingReview}
@@ -331,6 +344,8 @@ export default function TasteTab({ onRefresh }) {
     const section = profile?.sections?.find(s => s.id === activeSection);
     return (
       <TasteQuestionSession
+        ref={viewRef}
+        reviewButtonRef={reviewButtonRef}
         section={section}
         currentQuestion={currentQuestion}
         answer={answer}
@@ -359,6 +374,9 @@ export default function TasteTab({ onRefresh }) {
 
   return (
     <TasteOverview
+      lastSection={lastSection}
+      cardRef={viewRef}
+      reviewButtonRef={reviewButtonRef}
       profile={profile}
       profileError={profileError}
       providersResource={providersResource}
