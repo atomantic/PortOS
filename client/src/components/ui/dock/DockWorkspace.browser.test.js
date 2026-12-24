@@ -496,6 +496,27 @@ describe.skipIf(!chrome)('DockWorkspace browser geometry, drag, resize and theme
     }
   }, 30000);
 
+  // #26144: 640×360 is a 1280×720 window at 200% zoom.
+  it.each([[1280, 800, false], [640, 360, true]])('gives the DAW panels the window at %d×%d', async (width, height, scrolls) => {
+    const page = await fixture.browser.newPage({ viewport: { width, height }, reducedMotion: 'reduce' });
+    try {
+      await wireRoutes(page);
+      await page.goto(`${fixture.origin}dock-test?route=/music/daw/daw-demo&theme=classic-midnight`);
+      const laneHeader = page.locator('[data-daw-lane] > div').first();
+      await laneHeader.waitFor();
+      const overflow = await page.locator('.port-studio-bar').evaluate((bar) => bar.parentElement.scrollHeight - bar.parentElement.clientHeight);
+      expect(overflow > 0).toBe(scrolls);
+      await page.locator('.port-studio-bar').hover({ position: { x: 5, y: 5 } });
+      await page.mouse.wheel(0, 1000);
+      await expect.poll(async () => {
+        const lane = await laneHeader.boundingBox();
+        return lane.y >= 0 && lane.y + lane.height <= height;
+      }).toBe(true);
+    } finally {
+      await page.close();
+    }
+  }, 30000);
+
   it('renders DashboardDockView with reusable split panes and zero overflow', async () => {
     const page = await fixture.browser.newPage({ viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' });
     try {
