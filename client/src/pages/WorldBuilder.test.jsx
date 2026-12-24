@@ -12,6 +12,7 @@ const socketHandlers = vi.hoisted(() => new Map());
 vi.mock('../services/socket', () => ({ default: {
   on: (event, fn) => { if (!socketHandlers.has(event)) socketHandlers.set(event, new Set()); socketHandlers.get(event).add(fn); },
   off: (event, fn) => socketHandlers.get(event)?.delete(fn),
+  emit: vi.fn(),
 } }));
 vi.mock('../services/apiWorldBuilder.js', () => ({
   listWorldProjects: vi.fn(), createWorldProject: vi.fn(), getWorldProject: vi.fn(), updateWorldProject: vi.fn(), deleteWorldProject: vi.fn(),
@@ -35,10 +36,13 @@ vi.mock('../services/apiTracks.js', () => ({ listTrackSummaries: vi.fn(async () 
 ]) }));
 vi.mock('../components/music/AlbumTrackPicker', () => ({ default: ({ open, tracks, onAdd }) => (open
   ? <div>{tracks.map((track) => <button key={track.id} type="button" onClick={() => onAdd([track])}>song {track.title}</button>)}</div> : null) }));
-vi.mock('../services/apiCodeAnimation.js', async (original) => ({
-  ...await original(), promoteFilm: vi.fn(),
-  getCodeAnimationExecution: vi.fn(), findCodeAnimationBlender: vi.fn(), updateCodeAnimationExecutionTools: vi.fn(), probeCodeAnimationExecution: vi.fn(),
-}));
+vi.mock('../services/apiCodeAnimation.js', async (original) => {
+  const real = await original();
+  return {
+    ...real, promoteFilm: vi.fn(), codeAnimationFilmApi: { ...real.codeAnimationFilmApi, getMusicVideoBlender: vi.fn() },
+    getCodeAnimationExecution: vi.fn(), findCodeAnimationBlender: vi.fn(), updateCodeAnimationExecutionTools: vi.fn(), probeCodeAnimationExecution: vi.fn(),
+  };
+});
 vi.mock('../hooks/useImageRenderSettings', () => ({ default: () => ({
   backends: [{ id: 'codex', label: 'Codex' }, { id: 'gemini', label: 'Gemini' }], imageCfg: { mode: 'codex' },
 }) }));
@@ -48,7 +52,7 @@ vi.mock('../services/apiUniverseBuilder.js', () => ({
 vi.mock('../services/apiMoodBoard.js', () => ({ listMoodBoardNames: vi.fn(async () => [{ id: 'b1', name: 'Dusk' }]) }));
 import { listCatalogIngredients } from '../services/apiCatalog';
 import * as api from '../services/apiWorldBuilder.js';
-import { findCodeAnimationBlender, getCodeAnimationExecution, probeCodeAnimationExecution, promoteFilm, updateCodeAnimationExecutionTools } from '../services/apiCodeAnimation.js';
+import { codeAnimationFilmApi, findCodeAnimationBlender, getCodeAnimationExecution, probeCodeAnimationExecution, promoteFilm, updateCodeAnimationExecutionTools } from '../services/apiCodeAnimation.js';
 import { getProviderCatalog } from '../services/apiProviders.js';
 import { __resetProviderCatalogCache } from '../hooks/useProviderCatalog';
 import WorldBuilderRoutes from '../routes/WorldBuilderRoutes';
@@ -67,7 +71,14 @@ const worldItem = (item, runs = []) => {
   const full = { imageKey: null, description: '', pictures: {}, maps: [], views: [], dimensions: null, ...item };
   return { ...full, path: itemPath(full, runs) };
 };
-const changed = () => act(async () => { for (const fn of socketHandlers.get('world-project:changed') || []) fn({ id: ID }); });
+const says = (event, payload) => act(async () => { for (const fn of socketHandlers.get(event) || []) fn(payload); });
+const changed = () => says('world-project:changed', { id: ID });
+/** The scene film as its own page's server describes it: two shots, and what is rendered of them. */
+const filmState = (extra = {}) => ({
+  settings: { fps: 24 }, timeline: { durationSec: 4 }, audioUrl: null, renders: {}, jobs: [], finalStale: null, acceptedOutput: null,
+  manifest: { shots: [{ id: 's010', label: 'Wide', start: 0, end: 2, frames: 48 }, { id: 's020', label: 'Reader', start: 2, end: 4, frames: 48 }] }, ...extra,
+});
+const rendered = (quality, ids = ['s010', 's020']) => Object.fromEntries(ids.map((id) => [id, { [quality]: { complete: true, stale: false, file: `${id}/${quality}.mp4`, finishedAt: '2026-01-01T00:00:00.000Z' } }]));
 
 function Probe() {
   return <output aria-label="Current location">{useLocation().pathname}</output>;
@@ -90,6 +101,7 @@ beforeEach(() => {
   api.getWorldProject.mockResolvedValue(project());
   api.updateWorldProject.mockImplementation(async (_id, patch) => project(patch));
   api.getWorldScene.mockResolvedValue({ filmId: null, assets: [], anchors: [], room: null, findings: [], dataValid: null });
+  codeAnimationFilmApi.getMusicVideoBlender.mockResolvedValue(filmState());
 });
 
 describe('World Builder list', () => {
@@ -286,7 +298,7 @@ describe('World Project workspace', () => {
     api.getWorldScene.mockResolvedValue(scene);
     await userEvent.click(await screen.findByRole('button', { name: 'Make scene' }));
     expect(api.createWorldScene).toHaveBeenCalledWith(ID, { silent: true });
-    expect(await screen.findByRole('link', { name: 'Watch and render' })).toHaveAttribute('href', '/code-animation/production/films/film-9');
+    expect(await screen.findByRole('link', { name: 'the film\'s own page' })).toHaveAttribute('href', '/code-animation/production/films/film-9');
     expect(await screen.findByText(/The room is 4 m wide, 3 m deep and 2.6 m high, with plain walls/)).toBeInTheDocument();
     expect(screen.getByText('Writing desk: 1.2 × 0.6 × 0.75 m, at 0, 1, 0, turned 30°, lying on its back')).toBeInTheDocument();
     expect(within(screen.getByRole('list', { name: 'Layout problems' })).getByText(/floats 0.10 m/)).toBeInTheDocument();
@@ -356,6 +368,72 @@ describe('World Project workspace', () => {
     expect(screen.getByText(/· the scene/)).toBeInTheDocument();
   });
 
+  describe('the film of the scene', () => {
+    const still = { shotId: 's010', label: 'Wide', path: 's010/stills/t000000001.png', stale: false };
+    const world = (run) => project({ concepts: [], conceptItems: [], runs: run ? [{ id: 'run-f', kind: 'film', agent: null, target: null, error: null, ...run }] : [], scene: { filmId: 'film-9', createdAt: '2026-01-01T00:00:00.000Z' } });
+    /** The server's news: the film's state, then the world's. */
+    const now = async (film, run) => {
+      codeAnimationFilmApi.getMusicVideoBlender.mockResolvedValue(filmState(film));
+      api.getWorldProject.mockResolvedValue(world(run));
+      await says('code-animation:film', { projectId: 'film-9', kind: 'state' });
+      await changed();
+    };
+    const open = async (film, run) => {
+      codeAnimationFilmApi.getMusicVideoBlender.mockResolvedValue(filmState(film));
+      api.getWorldProject.mockResolvedValue(world(run));
+      renderAt(`/world-builder/${ID}/scene`);
+      return within(await screen.findByRole('region', { name: 'The film' }));
+    };
+    beforeEach(() => api.getWorldScene.mockResolvedValue({ filmId: 'film-9', dataValid: true, room: null, assets: [], findings: [], renders: [still],
+      anchors: [{ id: 'chair', label: 'Chair', position: [0, 0, 0], facingDeg: 0, slug: null }] }));
+
+    it('is previewed with one click, says how far it is, plays where the pictures were, and becomes a video to download', async () => {
+      const film = await open();
+      expect(film.getByRole('img', { name: 'Wide render of the scene' })).toBeInTheDocument();
+      api.startWorldRun.mockResolvedValue(world({ status: 'running' }));
+      await userEvent.click(film.getByRole('button', { name: 'Make a preview' }));
+      expect(api.startWorldRun).toHaveBeenCalledWith(ID, { kind: 'film' }, { silent: true });
+      await now({ renders: rendered('preview', ['s010']) }, { status: 'running' });
+      await says('code-animation:film', { projectId: 'film-9', kind: 'job', job: { id: 'j', kind: 'render', shotId: 's020', quality: 'preview', status: 'running', index: 24, total: 48 } });
+      expect(film.getByText('Making a preview: 1 of 2 shots done. You can leave this page.')).toBeInTheDocument();
+      expect(film.getByRole('progressbar', { name: 'Film progress' })).toHaveAttribute('aria-valuenow', '75');
+      expect(screen.getAllByText('Making the film now. You can start this when it is done.')).toHaveLength(2);
+
+      await now({ renders: rendered('preview') }, { status: 'complete' });
+      expect(await film.findByRole('button', { name: 'Play film' })).toBeInTheDocument();
+      expect(film.queryByRole('img')).toBeNull();
+      expect(film.queryByRole('button', { name: 'Make a preview' })).toBeNull();
+
+      api.startWorldRun.mockResolvedValue(world({ status: 'running', final: true }));
+      await userEvent.click(film.getByRole('button', { name: 'Make the final video' }));
+      expect(api.startWorldRun).toHaveBeenLastCalledWith(ID, { kind: 'film', final: true }, { silent: true });
+      const video = { finalStale: false, acceptedOutput: { path: '/data/videos/film-1.mp4' } };
+      await now({ renders: rendered('final'), ...video }, { status: 'complete', final: true });
+      expect(await film.findByRole('link', { name: 'Download the video' })).toHaveAttribute('href', '/data/videos/film-1.mp4');
+      expect(film.queryByRole('button', { name: /^Make/ })).toBeNull();
+    });
+
+    it('is not shown once the scene has changed, and says what stopped it from being made', async () => {
+      const old = { s010: { preview: { complete: true, stale: true, file: 's010/preview.mp4' } }, s020: { preview: { complete: true, stale: false, file: 's020/preview.mp4' } } };
+      const film = await open({ renders: old, finalStale: true, acceptedOutput: { path: '/data/videos/film-1.mp4' } }, { status: 'failed', error: 'Blender ran out of memory.' });
+      expect(film.getByText('Making the preview failed: Blender ran out of memory.')).toBeInTheDocument();
+      expect(film.queryByRole('button', { name: 'Play film' })).toBeNull();
+      for (const name of ['Make a preview', 'Make the final video']) expect(film.getByRole('button', { name })).toBeEnabled();
+      // Its own page can render it as well.
+      await now({ renders: old, jobs: [{ id: 'j', kind: 'render', shotId: 's010', quality: 'preview', status: 'running' }] });
+      expect(await film.findByText('Making the film now. You can start this when it is done.')).toBeInTheDocument();
+      for (const name of ['Make a preview', 'Make the final video']) expect(film.getByRole('button', { name })).toBeDisabled();
+
+      await now({ renders: old }, { status: 'running', final: true });
+      api.cancelWorldRun.mockResolvedValue(world({ status: 'canceled', final: true }));
+      await userEvent.click(film.getByRole('button', { name: 'Stop' }));
+      expect(api.cancelWorldRun).toHaveBeenCalledWith(ID, 'run-f', { silent: true });
+      expect(await film.findByRole('button', { name: 'Make a preview' })).toBeEnabled();
+      await userEvent.click(screen.getByRole('tab', { name: 'Activity' }));
+      expect(await screen.findByText(/^Final video · the scene/)).toBeInTheDocument();
+    });
+  });
+
   it('turns a room into an outdoor scene with one click, and says that the pictures are older than the change', async () => {
     api.getWorldProject.mockResolvedValue(project({ concepts: [], conceptItems: [], runs: [], scene: { filmId: 'film-9', createdAt: '2026-01-01T00:00:00.000Z' } }));
     const room = { widthM: 40, depthM: 30, heightM: 5, cameraHeightM: 1.2, fovDeg: 60, shell: 'beach' };
@@ -370,7 +448,7 @@ describe('World Project workspace', () => {
     await userEvent.click(outdoors);
     expect(api.setWorldSceneOutdoors).toHaveBeenCalledWith(ID, true, { silent: true });
     await waitFor(() => expect(outdoors).toBeChecked());
-    expect(screen.getByText('The scene has changed since these pictures. Render it to see how it looks now.')).toBeInTheDocument();
+    expect(screen.getByText('The scene has changed since these pictures. Make a preview to see how it looks now.')).toBeInTheDocument();
     expect(screen.getByText(/The scene is outdoors, on the place model, 40 m wide and 30 m deep/)).toBeInTheDocument();
   });
 
@@ -394,9 +472,9 @@ describe('World Project workspace', () => {
     expect(api.startWorldRun).toHaveBeenCalledWith(ID, { kind: 'animate', brief }, { silent: true });
     expect(await screen.findByText(/Animating the scene now. You can leave/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Animate' })).toBeDisabled();
-    // One scene run at a time, and the other form says what it waits for.
-    expect(screen.getByText('Animating the scene now. You can start this when it is done.')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Arrange the scene' })).toBeDisabled();
+    // One scene run at a time, and the others say what they wait for.
+    expect(screen.getAllByText('Animating the scene now. You can start this when it is done.')).toHaveLength(2);
+    for (const name of ['Arrange the scene', 'Make a preview']) expect(screen.getByRole('button', { name })).toBeDisabled();
 
     api.getWorldProject.mockResolvedValue(project({ concepts: [], conceptItems: [], runs: [run], scene }));
     renderAt(`/world-builder/${ID}/runs`);
@@ -690,7 +768,7 @@ describe('World Project workspace', () => {
     api.getWorldProject.mockResolvedValue(world('running'));
     api.getWorldScene.mockResolvedValue({ filmId: 'film-9', dataValid: true, room: null, assets: [{ slug: 'reader', catalogId: 'reader', name: 'Reader', type: 'character', actions: ['walk', 'sit'] }], anchors: [], findings: [], renders: [] });
     renderAt(`/world-builder/${ID}/scene`);
-    expect(await screen.findAllByText('Setting camera and light now. You can start this when it is done.')).toHaveLength(2);
+    await waitFor(() => expect(screen.getAllByText('Setting camera and light now. You can start this when it is done.')).toHaveLength(3));
     await userEvent.type(screen.getByRole('textbox', { name: 'What should happen?' }), 'She sits.');
     for (const name of ['Arrange the scene', 'Animate']) expect(screen.getByRole('button', { name })).toBeDisabled();
     api.getWorldProject.mockResolvedValue(world('complete'));
@@ -765,7 +843,7 @@ describe('World Project workspace', () => {
     api.createWorldScene.mockResolvedValue(world('film-new'));
     api.getWorldScene.mockResolvedValue({ filmId: 'film-new', dataValid: true, room: null, assets: [], anchors: [], findings: [], renders: [] });
     await userEvent.click(make);
-    expect(await screen.findByRole('link', { name: 'Watch and render' })).toHaveAttribute('href', '/code-animation/production/films/film-new');
+    expect(await screen.findByRole('link', { name: 'the film\'s own page' })).toHaveAttribute('href', '/code-animation/production/films/film-new');
     await userEvent.click(screen.getByRole('tab', { name: 'Settings' }));
     await userEvent.click(await screen.findByRole('button', { name: 'Delete world' }));
     expect(screen.getByText(/its scene film stays in Productions/)).toBeInTheDocument();

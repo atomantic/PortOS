@@ -6,11 +6,12 @@ import useAsyncAction from '../../hooks/useAsyncAction';
 import { plural } from '../../lib/formatters';
 import { LIGHT_MOODS, actionList, actionWords, isSceneBusy, runRoleProblem, sceneFilmPath, worldProjectPath } from '../../lib/worldBuilder.js';
 import { addNewWorldSceneModels, cancelWorldRun, createWorldScene, refreshWorldSceneStarter, setWorldSceneOutdoors, startWorldRun, updateWorldSceneModel } from '../../services/apiWorldBuilder.js';
-import { codeAnimationFilmApi, promoteFilm } from '../../services/apiCodeAnimation.js';
+import { promoteFilm } from '../../services/apiCodeAnimation.js';
 import { listTrackSummaries } from '../../services/apiTracks.js';
 import AlbumTrackPicker from '../music/AlbumTrackPicker';
 import RoleProblem from './RoleProblem';
 import { SceneAsk, SceneRunStatus, SceneSection } from './SceneParts';
+import WorldSceneFilm from './WorldSceneFilm';
 import { useWorldScene } from './useWorldScene.js';
 
 const fixed = (n) => Number(n.toFixed(2));
@@ -46,7 +47,6 @@ export default function WorldSceneTab({ project, layout, action, onSaved }) {
   }
 
   const assets = scene?.assets || [];
-  const renders = scene?.renders || [];
   const findings = scene?.findings || [];
   const beats = scene?.beats || [];
   const names = new Map([...assets.map((a) => [a.slug, a.name]), ...(scene?.anchors || []).map((a) => [`at ${a.id}`, a.label])]);
@@ -84,20 +84,7 @@ export default function WorldSceneTab({ project, layout, action, onSaved }) {
         </div>
       )}
 
-      <section aria-label="Pictures of the scene" className="space-y-3">
-        {renders.length > 0 ? (
-          <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            {renders.map((still) => (
-              <li key={still.shotId} className="min-w-0 space-y-1">
-                <img src={codeAnimationFilmApi.musicVideoBlenderMediaUrl(filmId, still.path)} alt={`${still.label} render of the scene`} className="w-full rounded border border-port-border" loading="lazy" />
-                <p className="break-words text-xs text-port-text-muted">{still.label}</p>
-              </li>
-            ))}
-          </ul>
-        ) : <p className="text-sm text-port-text-muted">{arranged ? 'Render the scene to see it here.' : 'Pictures of the scene appear here once it is arranged.'}</p>}
-        {renders.some((still) => still.stale) && <p className="text-sm text-port-text-muted">The scene has changed since these pictures. Render it to see how it looks now.</p>}
-        <Link to={sceneFilmPath(filmId)} className={`port-btn port-btn-${arranged ? 'primary' : 'secondary'}`}>Watch and render</Link>
-      </section>
+      <WorldSceneFilm project={project} scene={scene} filmId={filmId} arranged={arranged} onSaved={onSaved} />
 
       <SceneSection id="world-scene-layout" title="Where everything is">
         {!arranged && <p className="text-sm text-port-text-muted">The models only stand side by side for now. PortOS can arrange them the way your pictures show, look at the result and correct it.</p>}

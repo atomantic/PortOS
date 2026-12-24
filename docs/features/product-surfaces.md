@@ -79,13 +79,20 @@ actions of its own, such as talk. Create › 3D lists the worlds using a model.
 
 **Scene** brings the models together in a Code Animation film. Say where things
 should be and choose **Arrange the scene**, then say what should happen and
-choose **Animate**. **Camera and light** takes a description too, or set the
-shots and lamps yourself. A shot of someone or something finds a side with a
-clear view, stays on it while they move, and fills the frame whatever their
-size. After each step PortOS renders the scene, checks the pictures and corrects
-what it can. **Use the suggestions** puts what is left into the field for the
-next try. **Watch and render** opens the film. Share an asset pack ZIP
-(`world-manifest.json` and GLBs), a film bundle or a Music Video.
+choose **Animate**. Things can lie, lean or stand upside down, and cast can lie
+down and get up. After each step PortOS renders the scene, checks the pictures
+and corrects what it can. **Use the suggestions** puts what is left into the
+field for the next try.
+
+The film follows what happens by itself: it opens wide, stays with whoever does
+something and closes in on whoever talks. **Camera and light** lists those shots
+to change, takes a description too, and has the light and lamps. A shot of
+someone or something finds a side with a clear view, stays on it while they
+move, and fills the frame whatever their size. **Make a preview** renders the
+film and plays it on the Scene page. **Make the final video** renders it in full
+size as one video to download, which Media History keeps too. The film's own
+page adds sound. Share an asset pack ZIP (`world-manifest.json` and GLBs), a
+film bundle or a Music Video.
 
 A scene is a room, or it is **Outdoors**: open sky, and land that carries on the
 edge of the place model out to the horizon. The first arrangement decides from

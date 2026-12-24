@@ -8,7 +8,7 @@ import { ServerError, asyncHandler } from '../../lib/errorHandler.js';
 import { validateRequest } from '../../lib/validateRequest.js';
 import {
   addWorldConceptSchema, buildAllWorldConceptsSchema, createWorldProjectSchema, editWorldItemSchema, followUpWorldRunSchema, patchWorldConceptSchema, patchWorldProjectSchema, setWorldConceptModelSchema,
-  patchWorldSceneRoomSchema, putWorldDirectionSchema, putWorldRolesSchema, startWorldRunSchema, worldSceneActionSchema,
+  composeWorldRunSchema, patchWorldSceneRoomSchema, putWorldDirectionSchema, putWorldRolesSchema, startWorldRunSchema, worldSceneActionSchema,
 } from '../../lib/worldBuilder/worldBuilderValidation.js';
 
 const router = Router();
@@ -83,7 +83,7 @@ router.put('/projects/:id/roles', asyncHandler(async (req, res) => {
 }));
 
 router.post('/projects/:id/runs/compose', asyncHandler(async (req, res) => {
-  const input = validateRequest(startWorldRunSchema, req.body ?? {});
+  const input = validateRequest(composeWorldRunSchema, req.body ?? {});
   res.json(await (await orchestrator()).composeWorldRun(req.params.id, input));
 }));
 
