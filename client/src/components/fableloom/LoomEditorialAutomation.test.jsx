@@ -264,10 +264,10 @@ const editorialRun = (patch = {}) => ({
 });
 
 it('renders snapshots without timer reads and reconciles reconnect/reshow once', async () => {
-  const onLoomUpdate = vi.fn();
+  const onStoryRefresh = vi.fn();
   getLoom.mockResolvedValue(loom);
   getLoomEditorialAutopilotStatus.mockResolvedValue({ run: editorialRun() });
-  renderPanel({ onLoomUpdate });
+  renderPanel({ onStoryRefresh });
   await screen.findAllByText('Editor running');
   vi.useFakeTimers();
   await act(async () => { await vi.advanceTimersByTimeAsync(10000); });
@@ -280,7 +280,7 @@ it('renders snapshots without timer reads and reconciles reconnect/reshow once',
   const completed = editorialRun({ status: 'completed', revision: 3, message: 'Review finished' });
   getLoomEditorialAutopilotStatus.mockResolvedValue({ run: completed });
   await act(async () => { editorialEvent(completed); editorialEvent({ ...completed, revision: 4 }); });
-  expect(onLoomUpdate).toHaveBeenCalledTimes(1);
+  expect(onStoryRefresh).toHaveBeenCalledTimes(1);
   await act(async () => reconnect());
   expect(getLoomEditorialAutopilotStatus).toHaveBeenCalledTimes(2);
   const original = Object.getOwnPropertyDescriptor(document, 'visibilityState');
@@ -294,7 +294,7 @@ it('renders snapshots without timer reads and reconciles reconnect/reshow once',
   if (original) Object.defineProperty(document, 'visibilityState', original);
   else delete document.visibilityState;
   expect(getLoomEditorialAutopilotStatus).toHaveBeenCalledTimes(3);
-  expect(onLoomUpdate).toHaveBeenCalledTimes(1);
+  expect(onStoryRefresh).toHaveBeenCalledTimes(1);
 });
 
 it('drops late initial reads, retired-run events and old-loom terminal refreshes', async () => {
@@ -302,8 +302,8 @@ it('drops late initial reads, retired-run events and old-loom terminal refreshes
   let resolveLoom;
   getLoomEditorialAutopilotStatus.mockReturnValueOnce(new Promise(resolve => { resolveRead = resolve; }));
   getLoom.mockReturnValueOnce(new Promise(resolve => { resolveLoom = resolve; }));
-  const onLoomUpdate = vi.fn();
-  const panel = renderPanel({ onLoomUpdate });
+  const onStoryRefresh = vi.fn();
+  const panel = renderPanel({ onStoryRefresh });
   await waitFor(() => expect(resolveRead).toBeTypeOf('function'));
   await act(async () => editorialEvent(editorialRun({ revision: 2, message: 'New progress' })));
   await act(async () => resolveRead({ run: editorialRun({ message: 'Stale read' }) }));
@@ -312,8 +312,8 @@ it('drops late initial reads, retired-run events and old-loom terminal refreshes
   await act(async () => editorialEvent(editorialRun({ revision: 9, status: 'failed', message: 'Retired run' })));
   expect(screen.getAllByText('New run')[0]).toBeInTheDocument();
   await act(async () => editorialEvent(editorialRun({ id: 'run-2', createdAt: '2026-01-02T00:00:00Z', revision: 2, status: 'completed' })));
-  panel.rerender(<MemoryRouter><LoomEditorialAutomation loom={{ ...loom, id: 'loom-2' }} dirty={false} onLoomUpdate={onLoomUpdate} /></MemoryRouter>);
+  panel.rerender(<MemoryRouter><LoomEditorialAutomation loom={{ ...loom, id: 'loom-2' }} dirty={false} onStoryRefresh={onStoryRefresh} /></MemoryRouter>);
   await act(async () => resolveLoom(loom));
-  expect(onLoomUpdate).not.toHaveBeenCalled();
+  expect(onStoryRefresh).not.toHaveBeenCalled();
   expect(screen.queryByText('New run')).not.toBeInTheDocument();
 });

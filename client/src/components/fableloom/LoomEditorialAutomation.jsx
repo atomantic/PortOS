@@ -12,8 +12,8 @@ const statusClass = (status) => {
 };
 
 /** Whole-series one-pass editor, bounded editor/reviewer autopilot, and playthrough QA. */
-export default function LoomEditorialAutomation({ loom, dirty, onLoomUpdate }) {
-  const { settings, actions, autopilotRun, autopilotActive, shownRun, result, readState, readError, retry } = useLoomEditorialAutopilot({ loom, onLoomUpdate });
+export default function LoomEditorialAutomation({ loom, dirty, onLoomUpdate, onStoryRefresh }) {
+  const { settings, actions, autopilotRun, autopilotActive, shownRun, result, readState, readError, retry } = useLoomEditorialAutopilot({ loom, onLoomUpdate, onStoryRefresh });
 
   return (
     <section

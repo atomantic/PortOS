@@ -8,18 +8,18 @@
 import { useState } from 'react';
 import { canonicalStringify, isPlainObject } from '../../../../server/lib/objects.js';
 
-const same = (a, b) => canonicalStringify(a) === canonicalStringify(b);
-const rowKey = (row) => row?.id ?? row?.characterId;
+export const sameValues = (a, b) => canonicalStringify(a) === canonicalStringify(b);
+const rowKey = (row) => row?.id ?? row?.characterId ?? row?.key;
 const isRowList = (value) => Array.isArray(value) && value.every((row) => rowKey(row) != null);
 const byKey = (rows) => new Map(rows.map((row) => [rowKey(row), row]));
 
 // Three-way merge of the form with a record that moved from `base` to `next`.
-function follow(form, base, next) {
-  if (same(form, base)) return next;
-  if (same(base, next)) return form;
+export function followRecord(form, base, next) {
+  if (sameValues(form, base)) return next;
+  if (sameValues(base, next)) return form;
   if ([form, base, next].every(isPlainObject)) {
     return Object.fromEntries(Object.keys({ ...form, ...next })
-      .map((key) => [key, follow(form[key], base[key], next[key])]));
+      .map((key) => [key, followRecord(form[key], base[key], next[key])]));
   }
   if (![form, base, next].every(isRowList)) return form;
   const mine = byKey(form);
@@ -27,7 +27,7 @@ function follow(form, base, next) {
   const theirs = byKey(next);
   const rows = next.flatMap((row) => {
     const key = rowKey(row);
-    if (mine.has(key)) return [follow(mine.get(key), seen.get(key), row)];
+    if (mine.has(key)) return [followRecord(mine.get(key), seen.get(key), row)];
     return seen.has(key) ? [] : [row]; // removed here, or new on the record
   });
   // Rows added here that the record does not hold yet.
@@ -51,8 +51,8 @@ export default function useRecordForm(recordKey, values) {
   // Adjusted during render, so a stale value is never painted or blurred back.
   if (state.key !== recordKey) {
     setState({ key: recordKey, base: values, form: values });
-  } else if (!same(state.base, values)) {
-    setState((current) => ({ ...current, base: values, form: follow(current.form, current.base, values) }));
+  } else if (!sameValues(state.base, values)) {
+    setState((current) => ({ ...current, base: values, form: followRecord(current.form, current.base, values) }));
   }
 
   const setForm = (update) => setState((current) => ({
@@ -66,7 +66,7 @@ export default function useRecordForm(recordKey, values) {
   const settle = (sent, saved) => setState((current) => {
     const base = { ...current.base };
     for (const [key, value] of Object.entries(sent)) base[key] = overlay(base[key], value);
-    return { ...current, base: saved, form: follow(current.form, base, saved) };
+    return { ...current, base: saved, form: followRecord(current.form, base, saved) };
   });
 
   return [state.form, setForm, settle];
