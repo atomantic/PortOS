@@ -131,6 +131,8 @@ function MemoryPracticeRunner({ item, mode, onSelectMode, onExitMode, onBack, on
   const inputRef = useRef(null);
   const verdictRef = useRef(null);
   const spacedSavesRef = useRef([]);
+  // Each spaced chunk is saved as its own practice entry, so each is timed on its own.
+  const chunkStartRef = useRef(startTime);
   const [mastery, setMastery] = useState(item.mastery || { overallPct: 0, chunks: {}, elements: {}, retention: { status: 'learning' } });
   const [attestConfirming, setAttestConfirming] = useState(false);
   const [attesting, setAttesting] = useState(false);
@@ -888,8 +890,9 @@ function MemoryPracticeRunner({ item, mode, onSelectMode, onExitMode, onBack, on
             answered: r.answered,
             ...(r.hintUsed ? { hintUsed: true } : {}),
           })),
-          totalMs: Date.now() - startTime,
+          totalMs: Date.now() - chunkStartRef.current,
         };
+        chunkStartRef.current = Date.now();
         spacedSavesRef.current.push(startRetryableSave(
           () => submitMemoryPractice(item.id, payload),
           error => setChunkSaveError(error?.message || 'Could not save this chunk'),
