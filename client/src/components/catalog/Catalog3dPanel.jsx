@@ -34,10 +34,12 @@ function sizeText(record) {
   return typeof payload.size === 'string' ? payload.size.trim() : '';
 }
 
-function MapTile({ m, missing, onDetach, armedDetach, onArmDetach }) {
+// A failed candidate says why in full and offers to make another of the same view and type.
+function MapTile({ m, missing, onDetach, armedDetach, onArmDetach, onRemake, remakeLabel, disabled = false }) {
   const map = m.library?.map || {};
   const check = map.check;
-  const source = [map.source?.model || map.source?.mode].filter(Boolean).join('');
+  const source = map.source?.model || map.source?.mode || '';
+  const failed = check && !check.ok;
   const badge = check ? (
     <span title={check.ok ? 'Passes the format check (size, encoding, range). It is not proof the map lines up with the outline.' : check.reasons.join(' ')}
       className={`absolute top-1 left-1 inline-flex items-center gap-0.5 text-[9px] px-1 py-0.5 rounded border ${check.ok
@@ -48,7 +50,12 @@ function MapTile({ m, missing, onDetach, armedDetach, onArmDetach }) {
   return (
     <CatalogMediaTile m={m} missing={missing} label={source || null} badge={badge}
       onDetach={onDetach} armedDetach={armedDetach} onArmDetach={onArmDetach}
-      extraContent={check && !check.ok ? <p className="px-2 pb-1 text-[10px] text-port-error line-clamp-3">{check.reasons.join(' ')}</p> : null} />
+      extraContent={failed ? (
+        <div className="px-2 pb-2 space-y-1">
+          <p className="text-[11px] text-port-error break-words">{check.reasons.join(' ')}</p>
+          {onRemake && <button type="button" onClick={onRemake} disabled={disabled} className="port-btn port-btn-secondary w-full justify-center text-[11px] px-2">{remakeLabel}</button>}
+        </div>
+      ) : null} />
   );
 }
 
@@ -137,6 +144,19 @@ export default function Catalog3dPanel({ record, media, missingMedia, readOnly, 
     toast.success(body.slot ? `${SLOT_LABELS[body.slot]} queued. It fills the slot when rendered, if the slot is still empty.`
       : body.mode === LOCAL_SURFACE_MAP_MODE ? 'Making the depth map on this machine. It appears here when done.'
         : `${SURFACE_MAP_LABELS[body.type]} queued. It appears here when rendered.`);
+  };
+  // The one-tap fix for a failed candidate: another of the same view and type from the view image
+  // as it is now, by the model that made it when that model is still enabled, else the chosen one.
+  // An image-model map is previewed before it is sent, like Make; local depth runs straight away.
+  const remakeFor = (image, type, m) => {
+    const made = m.library?.map?.source?.mode;
+    if (made === LOCAL_SURFACE_MAP_MODE && type === 'depth') {
+      return { label: 'Make another with Depth Anything', run: () => send({ mediaKey: image.mediaKey, kind: image.kind, type, mode: LOCAL_SURFACE_MAP_MODE }) };
+    }
+    const mode = enabledModes.has(made) ? made : chosenMode;
+    if (!mode) return null;
+    const label = backends.find((b) => b.id === mode)?.label || mode;
+    return { label: `Make another with ${label}`, run: () => setPending({ source: image, type, mode }) };
   };
   // Resolves true once the image is a candidate (already one counts), false when filing failed, so the picker can offer it again.
   const fileExistingMap = async ({ filename }) => {
@@ -246,9 +266,13 @@ export default function Catalog3dPanel({ record, media, missingMedia, readOnly, 
                         </div>
                         {isPending && pending.mode !== LOCAL_SURFACE_MAP_MODE && sendBar(working)}
                         {maps.length > 0 && (
-                          <div className="grid grid-cols-3 gap-1">
-                            {maps.map((m) => <MapTile key={m.mediaKey} m={m} missing={missingMedia?.has?.(m.mediaKey)}
-                              onDetach={readOnly ? undefined : onDetach} armedDetach={armedDetach} onArmDetach={setArmedDetach} />)}
+                          <div className="grid grid-cols-2 gap-1">
+                            {maps.map((m) => {
+                              const remake = readOnly ? null : remakeFor(image, type, m);
+                              return <MapTile key={m.mediaKey} m={m} missing={missingMedia?.has?.(m.mediaKey)}
+                                onDetach={readOnly ? undefined : onDetach} armedDetach={armedDetach} onArmDetach={setArmedDetach}
+                                onRemake={remake?.run} remakeLabel={remake?.label} disabled={busy !== null} />;
+                            })}
                           </div>
                         )}
                       </div>
@@ -297,7 +321,7 @@ export default function Catalog3dPanel({ record, media, missingMedia, readOnly, 
         <div className="space-y-1">
           <h3 className="text-xs uppercase tracking-wider text-port-warning">Out of date</h3>
           <p className="text-xs text-port-text-muted">These maps were made from an image that is no longer in a view slot.</p>
-          <div className="grid grid-cols-3 sm:grid-cols-6 gap-1">
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-1">
             {stale.map((m) => <MapTile key={m.mediaKey} m={m} missing={missingMedia?.has?.(m.mediaKey)}
               onDetach={readOnly ? undefined : onDetach} armedDetach={armedDetach} onArmDetach={setArmedDetach} />)}
           </div>

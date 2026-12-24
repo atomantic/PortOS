@@ -13,6 +13,8 @@ import { frameSize } from '../../lib/film/filmFrame.js';
 import { mapWithConcurrency } from '../../lib/mapWithConcurrency.js';
 import { probeVideoDuration } from '../../lib/ffmpeg.js';
 import { historySourceDuration } from '../../lib/video/videoTimelineSourceSpans.js';
+import { filmCutName } from '../../lib/video/filmCutNames.js';
+import { lastRenderOf, latestTimelineRenders } from '../../lib/video/timelineRenders.js';
 import { validateSegments, validateAudio, segmentDuration, MAX_HOLD_SEC } from '../videoTimeline/segments.js';
 
 const invalid = (message, status = 422, context) => new ServerError(message, { status, code: 'FILM_CHAPTER_CUT', ...(context ? { context } : {}) });
@@ -125,13 +127,14 @@ export function filmChapterCutPlan(work, body, input, history, soundtrack = null
   if (shorts.length) throw shortClipRefusal(shorts);
   const start = shots[0].startSec;
   const end = shots.at(-1).endSec;
-  // One audio track per soundtrack track or cue that sounds inside the cut, in lane order; `audioNames` names each the same way.
+  // One audio track per soundtrack track or cue that sounds inside the cut, in lane order, named by its role.
   const placed = resolveSoundtrackCues(plan, input.range ? [] : soundtrack ?? active.soundtrack?.tracks).flatMap(track => {
     const window = cueWindow(track, start, end);
     return window ? [{ track, window }] : [];
   });
-  const tracks = placed.map(({ track, window }) => ({
-    assetKind: 'music', assetFile: track.filename, offsetSec: rounded(window.mediaOffsetSec),
+  const audioNames = placed.map(({ track }) => (track.role ? `${track.role[0].toUpperCase()}${track.role.slice(1)}` : track.label || 'Music'));
+  const tracks = placed.map(({ track, window }, index) => ({
+    assetKind: 'music', assetFile: track.filename, label: audioNames[index], offsetSec: rounded(window.mediaOffsetSec),
     startSec: rounded(window.startSec - start), durationSec: rounded(window.durationSec), volume: track.gain,
     ...(window.fadeOutSec ? { fadeOutSec: rounded(window.fadeOutSec) } : {}),
   }));
@@ -141,7 +144,6 @@ export function filmChapterCutPlan(work, body, input, history, soundtrack = null
       ? plan.chapters.filter(part => part.id === shot.chapterId).map(part => ({ label: part.title, shotIndex })) : []),
     { label: shot.sceneId, shotIndex },
   ]);
-  const suffix = chapter ? ` · ${chapter.title}` : ' · Full film';
   const finishing = input.range ? null : cutFinishing(active.finishing);
   return {
     markers,
@@ -149,8 +151,11 @@ export function filmChapterCutPlan(work, body, input, history, soundtrack = null
     shotIds: shots.map(shot => shot.sceneId), held,
     // One name per soundtrack track that made the cut, in lane order.
     generatedAudio: placed.map(({ track }) => !!track.runwayCue),
-    audioNames: placed.map(({ track }) => (track.role ? `${track.role[0].toUpperCase()}${track.role.slice(1)}` : track.label || 'Music')),
-    name: `${work.title.slice(0, 200 - suffix.length)}${suffix}`, segments: validateSegments(segments), audio: validateAudio({ tracks }),
+    audioNames,
+    name: filmCutName(work.title, active.label, chapter?.title),
+    // The name a cut got before it named its version.
+    unversionedName: filmCutName(work.title, chapter ? chapter.title : 'Full film'),
+    segments: validateSegments(segments), audio: validateAudio({ tracks }),
     ...(finishing ? { finishing } : {}),
     // The film's frame is the cut's canvas, so it never depends on which clip comes first.
     canvas: frameSize(active.finishing?.frame),
@@ -171,7 +176,7 @@ export async function resolveFilmCut(workId, input, { pictureInputOptions } = {}
     const { playedSoundtrack } = await import('./film/followShotsBuild.js');
     planned = filmChapterCutPlan(manifest, body, input, history, await playedSoundtrack(active, body));
   }
-  const { markers, audioNames, generatedAudio, shotIds, held, ...lanes } = planned;
+  const { markers, audioNames, generatedAudio, shotIds, held, unversionedName, ...lanes } = planned;
   const resolved = input.range ? await resolveTimeline(lanes, { pictureOnly: true }).catch(error => {
     if (error.code !== 'MISSING_CLIPS') throw error;
     const missing = lanes.segments.flatMap((segment, index) => (
@@ -203,7 +208,7 @@ export async function resolveFilmCut(workId, input, { pictureInputOptions } = {}
     }
   }
   if (shorts.length) throw shortClipRefusal(shorts);
-  return { lanes, resolved, durations, markers, audioNames, generatedAudio };
+  return { lanes, resolved, durations, markers, audioNames, generatedAudio, unversionedName };
 }
 
 const filmCutSource = (workId, input) => ({
@@ -222,9 +227,10 @@ const STALE_WRITE = 'This timeline was edited in Video Timeline after the cut li
 
 /**
  * Re-prepare a stale cut in its own timeline. Film replaces what it owns (shots, finishing, canvas and its
- * soundtrack tracks); overlays, other audio tracks and the name stay. Video Timeline stores no name on an audio
- * track, so a Film track is a music track whose file is in the new soundtrack or the soundtrack of the draft the
- * cut came from, takes that no longer play included, or a file built for Follow shots. Overlays keep their absolute times and the ones now past the end are returned.
+ * soundtrack tracks); overlays and other audio tracks stay. A Film track is a music track whose file is in the
+ * new soundtrack or the soundtrack of the draft the cut came from, takes that no longer play included, or a file
+ * built for Follow shots. Overlays keep their absolute times and the ones now past the end are returned. A name Film
+ * gave the cut follows it to the new version; a name the user typed stays.
  */
 export async function updateFilmChapterCut(workId, projectId, { expectedUpdatedAt, ...snapshot }) {
   const { getProject, updateProject } = await import('../videoTimeline/local.js');
@@ -233,17 +239,19 @@ export async function updateFilmChapterCut(workId, projectId, { expectedUpdatedA
   if (source?.kind !== 'film' || source.workId !== workId) throw invalid('This cut is not part of this film.', 404);
   if (existing.updatedAt !== expectedUpdatedAt) throw invalid(STALE_WRITE, 409);
   const input = { ...snapshot, target: source.chapterId ? 'chapter' : 'film', ...(source.chapterId ? { chapterId: source.chapterId } : {}) };
-  const [{ lanes }, { getWorkWithBody }] = await Promise.all([resolveFilmCut(workId, input), import('./local.js')]);
-  const { manifest } = await getWorkWithBody(workId);
+  const [{ lanes, unversionedName }, { getWork }] = await Promise.all([resolveFilmCut(workId, input), import('./workManifest.js')]);
+  const { drafts } = await getWork(workId);
   const owned = new Set([
     ...lanes.audio.tracks.map(track => track.assetFile),
-    ...(manifest.drafts.find(draft => draft.id === source.draftId)?.soundtrack?.tracks ?? []).flatMap(trackFilenames),
+    ...(drafts.find(draft => draft.id === source.draftId)?.soundtrack?.tracks ?? []).flatMap(trackFilenames),
   ]);
+  const namedByFilm = source.namedByFilm ?? existing.name === unversionedName;
   const extraAudio = existing.audio.tracks.filter(track => !(track.assetKind === 'music' && (owned.has(track.assetFile) || isFollowShotsFile(track.assetFile))));
   const patch = {
     segments: lanes.segments, finishing: lanes.finishing ?? null, canvas: lanes.canvas,
     audio: { clipVolume: existing.audio.clipVolume, tracks: [...lanes.audio.tracks, ...extraAudio] },
-    source: filmCutSource(workId, input),
+    source: { ...filmCutSource(workId, input), namedByFilm },
+    ...(namedByFilm ? { name: lanes.name } : {}),
   };
   const project = await updateProject(projectId, patch, expectedUpdatedAt).catch(error => {
     throw error?.code === 'CONFLICT' ? invalid(STALE_WRITE, 409) : error;
@@ -261,15 +269,10 @@ export async function listFilmCuts(workId) {
   ]);
   await getWorkWithBody(workId);
   const [projects, history] = await Promise.all([listProjects(), loadHistory()]);
-  const lastRender = new Map();
-  for (const entry of Array.isArray(history) ? history : []) {
-    if (!entry?.timelineProjectId || !entry.id) continue;
-    const seen = lastRender.get(entry.timelineProjectId);
-    if (!seen || String(entry.createdAt) > String(seen.at)) lastRender.set(entry.timelineProjectId, { historyId: entry.id, at: entry.createdAt });
-  }
+  const renders = latestTimelineRenders(history);
   const cuts = projects.filter(project => project.source?.kind === 'film' && project.source.workId === workId);
   // The latest export review of each cut's latest render, so the cut list shows what is still open.
-  const rendered = cuts.flatMap(project => (lastRender.has(project.id) ? [lastRender.get(project.id).historyId] : []));
+  const rendered = cuts.flatMap(project => renders.get(project.id)?.id ?? []);
   const reviews = rendered.length
     ? await import('../exportReview/exportReviewService.js').then(({ exportReviewBadges }) => exportReviewBadges(rendered)).catch((error) => {
       console.warn(`⚠️ Film cut list: export reviews unreadable: ${error.message}`);
@@ -282,7 +285,7 @@ export async function listFilmCuts(workId) {
     ...(project.source.soundtrackRevision !== undefined ? { soundtrackRevision: project.source.soundtrackRevision } : {}),
     ...(project.source.finishingRevision !== undefined ? { finishingRevision: project.source.finishingRevision } : {}),
     createdAt: project.createdAt, updatedAt: project.updatedAt,
-    ...(lastRender.has(project.id) ? { lastRender: lastRender.get(project.id) } : {}),
-    ...(reviews.has(lastRender.get(project.id)?.historyId) ? { review: reviews.get(lastRender.get(project.id).historyId) } : {}),
+    ...lastRenderOf(renders.get(project.id)),
+    ...(reviews.has(renders.get(project.id)?.id) ? { review: reviews.get(renders.get(project.id).id) } : {}),
   }));
 }

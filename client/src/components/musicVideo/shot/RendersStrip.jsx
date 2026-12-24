@@ -81,9 +81,9 @@ export default function RendersStrip({ project, renders, submitting = 0, onRende
   ].filter(Boolean).join(' · ');
 
   return (
-    <div role="status" aria-label="Renders" className="flex w-full min-w-0 flex-col gap-1 text-xs text-port-text-muted">
+    <div className="flex w-full min-w-0 flex-col gap-1 text-xs text-port-text-muted">
       <div className="flex min-w-0 flex-wrap items-center gap-2">
-        <span className="min-w-0 break-words">Renders: {summary}</span>
+        <span role="status" aria-label="Renders" className="min-w-0 break-words">Renders: {summary}</span>
         {failed.length > 0 && (
           <button type="button" onClick={() => setOpen((v) => !v)} aria-expanded={open} className={`${buttonCls} !py-1`}>
             {open ? <ChevronDown size={13} aria-hidden="true" /> : <ChevronRight size={13} aria-hidden="true" />} Failed shots
@@ -109,13 +109,13 @@ export default function RendersStrip({ project, renders, submitting = 0, onRende
       </div>
       {holds.map((hold) => (
         <div key={hold.holdId} className="flex min-w-0 flex-wrap items-center gap-2 text-port-warning">
-          <span className="min-w-0 break-words">Held: {hold.cause}</span>
+          <span role="status" className="min-w-0 break-words">Held: {hold.cause}</span>
           <button type="button" onClick={() => resumeHold(hold.holdId)} disabled={busy !== null} className={`${buttonCls} !py-1`}>
             {busy === `resume:${hold.holdId}` ? 'Resuming…' : 'Resume'}
           </button>
         </div>
       ))}
-      {nextTryAt && <div>Provider busy: next try at {formatTimeOfDay(nextTryAt)}</div>}
+      {nextTryAt && <div role="status">Provider busy: next try at {formatTimeOfDay(nextTryAt)}</div>}
       {open && failed.length > 0 && (
         <ul className="flex flex-col gap-1">
           {failed.map((job) => (

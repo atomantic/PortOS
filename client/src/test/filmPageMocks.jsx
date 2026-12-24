@@ -208,8 +208,12 @@ export const newVersionButton = () => header().getByRole('button', { name: 'New 
 export const rehearseButton = () => header().getByRole('button', { name: 'Rehearse' });
 export const allDraftsLink = () => header().getByRole('link', { name: /All drafts/ });
 export const savedStatus = () => header().getByText('Saved in Writers Room');
-export const activeVersion = () => header().getByLabelText('Active version');
-export const switchVersion = (id) => fireEvent.change(activeVersion(), { target: { value: id } });
+// The Project popover's version switcher: the button names the active version and opens the list.
+export const activeVersion = () => header().getByRole('button', { name: /^Active version/ });
+export const switchVersion = (label) => {
+  if (activeVersion().getAttribute('aria-expanded') !== 'true') fireEvent.click(activeVersion());
+  fireEvent.click(within(header().getByRole('list', { name: 'Versions' })).getByRole('button', { name: new RegExp(label) }));
+};
 export const openProjectMenu = async () => fireEvent.click(await screen.findByText('Project', { selector: 'summary' }));
 export const openChapters = async (work, path = '/film/example/script') => {
   if (work) open(path, work);
@@ -251,7 +255,7 @@ const STEPS = { next: 'Next shot', previous: 'Previous shot' };
 export const stepShot = (direction) => fireEvent.click(panel('shots').getByRole('button', { name: STEPS[direction] }));
 export const stillsButton = (count) => panel('shots').getByRole('button', { name: `Stills for shots without a picture (${count})` });
 export const stillsBatch = () => within(panel('shots').getByRole('region', { name: 'Render stills' }));
-export const queueStrip = (noun) => within(panel('shots').getByRole('status', { name: `${noun} in the queue` }));
+export const queueStrip = (noun) => within(panel('shots').getByRole('status', { name: `${noun} in the queue` }).parentElement);
 export const retryFailed = (strip) => fireEvent.click(strip.getByRole('button', { name: 'Retry failed' }));
 export const cancelQueued = (strip) => {
   fireEvent.click(strip.getByRole('button', { name: 'Cancel queued' }));

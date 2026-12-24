@@ -34,6 +34,7 @@ import { STAGE_LABEL } from './constants';
 import { clickableProps, onActivateKeyDown } from '../../../lib/a11yKeyboard';
 import { safeReadStorage, safeWriteStorage } from '../../../lib/safeStorage';
 import useMounted from '../../../hooks/useMounted';
+import useSwapFocus from '../../../hooks/useSwapFocus.js';
 
 const NARRATOR_VOICE_KEY = 'portos.manuscript.narratorVoice';
 const initialVoice = () => safeReadStorage(NARRATOR_VOICE_KEY) || '';
@@ -42,6 +43,7 @@ export default function ManuscriptReadAloud({ open, onClose, section }) {
   const content = section?.content || '';
   const [voiceId, setVoiceId] = useState(initialVoice);
   const [segments, setSegments] = useState(null); // null = not synthesized yet
+  const swapRef = useSwapFocus(!!segments);
   const [loading, setLoading] = useState(false);
   // -1 = idle/no highlight; otherwise the segment currently cued.
   const [currentIndex, setCurrentIndex] = useState(-1);
@@ -329,6 +331,7 @@ export default function ManuscriptReadAloud({ open, onClose, section }) {
             <div className="flex items-center gap-2">
               {!segments ? (
                 <button
+                  ref={swapRef}
                   type="button"
                   onClick={runNarration}
                   disabled={loading || !content.trim()}
@@ -340,6 +343,7 @@ export default function ManuscriptReadAloud({ open, onClose, section }) {
               ) : (
                 <>
                   <button
+                    ref={swapRef}
                     type="button"
                     onClick={togglePlay}
                     className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded text-sm font-medium border bg-port-bg text-port-accent border-port-border hover:border-port-accent/40"

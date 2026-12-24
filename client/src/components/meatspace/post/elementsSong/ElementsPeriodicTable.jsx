@@ -266,7 +266,7 @@ export function ElementsSongMain({ item, mastery, onSelectMode, onBack, onAttest
                     onBlur={closeTooltip}
                     onClick={toggleSelected}
                   >
-                    {atomicNum && <span aria-hidden="true" className="text-[7px] leading-none opacity-50 absolute top-0.5 left-1">{atomicNum}</span>}
+                    {atomicNum && <span aria-hidden="true" className="text-[7px] leading-none absolute top-0.5 left-1">{atomicNum}</span>}
                     <span aria-hidden="true" className="text-[10px] leading-none font-semibold">{sym}</span>
                   </button>
                 );

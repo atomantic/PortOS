@@ -187,6 +187,8 @@ export const writersRoomDraftSaveSchema = z.object({
   referencedIngredientIds: z.array(z.string().trim().min(1).max(128)).max(500).optional(),
 }).strict();
 
+export const filmVersionChangesQuerySchema = z.object({ since: z.string().min(1).max(100).optional() }).strict();
+
 export const writersRoomSnapshotSchema = z.object({
   baseDraft,
   label: z.string().trim().min(1).max(100).optional()

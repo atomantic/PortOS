@@ -7,7 +7,7 @@
  * `relabelAnalysisSections`, `deliveryNotesWithin`. Pure.
  *
  * A lyric sheet carries more than sung text. `[Verse 1]`, `[Chorus]` and
- * `[Bridge — stripped groove]` name the song's structure, and directions like
+ * `[Bridge — stripped groove]` (or `[0:08 — Chorus | big drop]`) name the song's structure, and directions like
  * `[Spoken, close]`, `[Whispered spoken]`, `[Shouts]` or `[Stop — silence]`
  * say how a line is delivered. The cue importer drops those lines from the
  * sung text; this module keeps them as `lyricMarkers` on the project, each
@@ -87,7 +87,7 @@ const clean = (text) => trimTo(String(text || '').replace(/\s+/g, ' ').trim(), L
 function markersForTag(content, line) {
   const text = clean(content);
   if (!text) return [];
-  const [head, ...rest] = text.split(/\s+[—–-]\s+|\s*:\s+/);
+  const [head, ...rest] = text.split(/\s+[—–-]\s+|\s*:\s+|\s*\|\s*/);
   const kind = sectionKind(head);
   if (!kind) return [{ type: 'direction', label: text, kind: deliveryKind(text), line }];
   const out = [{ type: 'section', label: clean(head), kind, line }];
@@ -113,6 +113,10 @@ function voiceName(text) {
   return name;
 }
 
+// Where the writer wanted the section (`[0:08 — Chorus]`), not where the audio
+// has it, so it is dropped rather than stored.
+const TAG_TIME = /^\s*\d{1,3}:\d{1,2}(?::\d{1,2})?(?:\.\d{1,3})?(?=[\s—–|-]|$)\s*[—–|-]?\s*/;
+
 const WHOLE_BRACKET = /^\[([^\]]*)\]$/;
 const WHOLE_PAREN = /^\(([^)]*)\)$/;
 const WHOLE_STAR = /^\*([^*]+)\*$/;
@@ -135,9 +139,10 @@ export function parseLyricSheet(text) {
     if (!line) continue;
     const bracket = line.match(WHOLE_BRACKET) || line.match(WHOLE_STAR);
     if (bracket) {
-      const tag = voiceName(bracket[1]);
+      const content = bracket[1].replace(TAG_TIME, '');
+      const tag = voiceName(content);
       if (tag) { tagged = tag; continue; }
-      markers.push(...markersForTag(bracket[1], cues.length));
+      markers.push(...markersForTag(content, cues.length));
       continue;
     }
     const paren = line.match(WHOLE_PAREN);

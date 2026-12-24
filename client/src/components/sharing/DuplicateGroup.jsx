@@ -10,6 +10,7 @@ import { GitMerge, Pencil, Check, X, Copy } from '../icons';
 import toast from '../ui/Toast';
 import { updateUniverse } from '../../services/apiUniverseBuilder.js';
 import { updatePipelineSeries } from '../../services/apiPipeline.js';
+import useSwapFocus from '../../hooks/useSwapFocus.js';
 
 export default function DuplicateGroup({ kind, label, group, onMerge, onRenamed, onKeepBoth }) {
   return (
@@ -39,6 +40,7 @@ export default function DuplicateGroup({ kind, label, group, onMerge, onRenamed,
 
 function RecordRow({ kind, record, onRenamed }) {
   const [editing, setEditing] = useState(false);
+  const renameRef = useSwapFocus(editing);
   const [name, setName] = useState(record.name);
   const [busy, setBusy] = useState(false);
 
@@ -75,7 +77,7 @@ function RecordRow({ kind, record, onRenamed }) {
         ) : (
           <div className="flex items-center gap-2">
             <span className="text-white truncate">{record.name}</span>
-            <button type="button" onClick={() => setEditing(true)} aria-label="Rename" className="port-hit-target-24 pointer-coarse:min-h-11 pointer-coarse:min-w-11 text-gray-500 hover:text-white" title="Rename"><Pencil size={12} /></button>
+            <button ref={renameRef} type="button" onClick={() => setEditing(true)} aria-label="Rename" className="port-hit-target-24 pointer-coarse:min-h-11 pointer-coarse:min-w-11 text-gray-500 hover:text-white" title="Rename"><Pencil size={12} /></button>
           </div>
         )}
         <div className="text-gray-500 mt-0.5 font-mono truncate">{record.id}</div>

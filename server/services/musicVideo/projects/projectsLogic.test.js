@@ -939,6 +939,13 @@ describe('sanitizeProjectForSync (#1770 federation)', () => {
 });
 
 describe('mergeProjectRecord (#1770 LWW)', () => {
+  it('keeps a pending render resume on this install only, until another install takes the render mark', () => {
+    const local = { id: 'mv-1', updatedAt: '2026-01-01T00:00:00Z', renderingOn: 'inst-self', renderResume: { attempt: 1 } };
+    const remote = { id: 'mv-1', updatedAt: '2026-01-05T00:00:00Z', renderingOn: 'inst-self' };
+    expect(mergeProjectRecord(null, { ...remote, renderResume: { attempt: 0 } }).next).not.toHaveProperty('renderResume');
+    expect(mergeProjectRecord(local, remote).next.renderResume).toEqual({ attempt: 1 });
+    expect(mergeProjectRecord(local, { ...remote, renderingOn: null }).next).not.toHaveProperty('renderResume');
+  });
   it('drops a malformed remote', () => {
     expect(mergeProjectRecord(null, {}).next).toBeNull();
   });

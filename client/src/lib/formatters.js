@@ -271,6 +271,15 @@ export function timeAgo(dateStr, fallback = 'never') {
 }
 
 /**
+ * Age of the newest complete backup. `null` means no run has succeeded;
+ * `undefined` means the backup status was never read.
+ */
+export function formatLastSuccessfulRun(value) {
+  if (value === undefined) return 'Unavailable';
+  return value === null ? 'None yet' : timeAgo(value, 'Unavailable');
+}
+
+/**
  * Age in whole DAYS ("today", "1 day ago", "412 days ago"); `timeAgo` collapses anything past a month into buckets.
  * @param {string|number|Date|null} value - ISO timestamp, epoch ms, or Date
  * @param {string} fallback - Text for null/missing/unparseable values

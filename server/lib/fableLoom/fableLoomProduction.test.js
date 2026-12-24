@@ -5,7 +5,6 @@ import {
   buildEpisodeProductionPlan,
   computeTopologicalNodeOrder,
   inspectEpisodeProductionOrder,
-  verifyExactInputProvenance,
 } from './fableLoomProduction.js';
 
 describe('fableLoomProduction', () => {
@@ -138,10 +137,8 @@ describe('fableLoomProduction', () => {
     const plan = buildEpisodeProductionPlan({
       episode: sampleEpisode,
       loom: { id: 'loom-1' },
-      mode: 'current_canon',
     });
 
-    expect(plan.mode).toBe('current_canon');
     expect(plan.totalNodes).toBe(5);
     expect(plan.reachableNodeCount).toBe(4);
     expect(plan.unreachableNodeCount).toBe(1);
@@ -204,13 +201,13 @@ describe('fableLoomProduction', () => {
       entryVideoHistoryId: null, holdLoopVideoHistoryIds: [], exitByTransition: {},
     };
     const plan = (episode, options = {}) => buildEpisodeProductionPlan({
-      loom: { id: 'loom-1' }, mode: 'current_canon', episode, ...options,
+      loom: { id: 'loom-1' }, episode, ...options,
     });
     const sceneStatuses = (result) => Object.fromEntries(result.plannedAssets
       .filter((asset) => asset.nodeId === 'scene')
       .map((asset) => [asset.role, [asset.status, asset.readiness.ready, asset.readiness.reasons]]));
 
-    it('reuses every existing asset in current canon and counts them as already rendered', () => {
+    it('reuses every existing asset and counts them as already rendered', () => {
       const result = plan(sceneEpisode());
       expect(sceneStatuses(result)).toEqual({
         image: ['already_rendered', true, []],
@@ -220,17 +217,6 @@ describe('fableLoomProduction', () => {
       });
       expect(result.plannedAssets.filter((asset) => asset.status === 'already_rendered')).toHaveLength(4);
       expect(result.isFullyReady).toBe(true);
-    });
-
-    it('regenerates existing assets in exact_inputs mode instead of reusing them', () => {
-      const result = plan(sceneEpisode(), { mode: 'exact_inputs' });
-      expect(sceneStatuses(result)).toEqual({
-        image: ['ready', true, []],
-        entry: ['ready', true, []],
-        hold: ['ready', true, []],
-        exit: ['ready', true, []],
-      });
-      expect(result.plannedAssets.some((asset) => asset.status === 'already_rendered')).toBe(false);
     });
 
     it('keeps an existing still, entry and hold reusable without prompts but not an exit', () => {
@@ -366,162 +352,6 @@ describe('fableLoomProduction', () => {
     expect(new Set(reasons).size).toBe(reasons.length);
   });
 
-  it('refuses exact-input planning when a node has no recorded provenance', () => {
-    const plan = buildEpisodeProductionPlan({
-      episode: sampleEpisode,
-      mode: 'exact_inputs',
-    });
-
-    expect(plan.isFullyReady).toBe(false);
-    expect(plan.exactInputIssues.length).toBe(4);
-    expect(plan.exactInputIssues[0].errors[0]).toContain('No recorded provenance');
-  });
-
-  it('verifies exact input provenance matching without silent substitution', () => {
-    const validProvenance = {
-      version: 1,
-      characters: [
-        {
-          characterId: 'char-1',
-          lora: { filename: 'char-1-flux.safetensors', sha256: 'abc123sha' },
-          voice: {
-            profileId: 'vp-1', profileVersion: 2, engine: 'kokoro', modelRevision: 'rev-1',
-          },
-        },
-      ],
-    };
-
-    const universe = { characters: [{ id: 'char-1', name: 'Hero' }] };
-    const localVoiceProfiles = [{ id: 'vp-1', version: 2, engine: 'kokoro', modelRevision: 'rev-1' }];
-    const localLoras = [{ filename: 'char-1-flux.safetensors', sha256: 'abc123sha' }];
-
-    const result = verifyExactInputProvenance(validProvenance, {
-      universe,
-      localVoiceProfiles,
-      localLoras,
-    });
-    expect(result.valid).toBe(true);
-    expect(result.errors).toHaveLength(0);
-
-    // Mismatched LoRA hash
-    const mismatchedLora = verifyExactInputProvenance(validProvenance, {
-      universe,
-      localVoiceProfiles,
-      localLoras: [{ filename: 'char-1-flux.safetensors', sha256: 'different-hash' }],
-    });
-    expect(mismatchedLora.valid).toBe(false);
-    expect(mismatchedLora.errors[0]).toContain('checksum mismatch');
-
-    // Mismatched Voice Profile version
-    const mismatchedVoice = verifyExactInputProvenance(validProvenance, {
-      universe,
-      localVoiceProfiles: [{ id: 'vp-1', version: 3, engine: 'kokoro', modelRevision: 'rev-1' }],
-      localLoras,
-    });
-    expect(mismatchedVoice.valid).toBe(false);
-    expect(mismatchedVoice.errors[0]).toContain('version mismatch');
-
-    const missingModelRevision = verifyExactInputProvenance(validProvenance, {
-      universe,
-      localVoiceProfiles: [{ id: 'vp-1', version: 2, engine: 'kokoro' }],
-      localLoras,
-    });
-    expect(missingModelRevision.valid).toBe(false);
-    expect(missingModelRevision.errors.some((error) => error.includes('model revision mismatch'))).toBe(true);
-  });
-
-  it('reports checksum defects consistently for both recorded file envelopes', () => {
-    const envelopes = [
-      {
-        label: 'adapter',
-        provenance: (file) => ({
-          version: 1,
-          compilerVersion: 'visual-v1',
-          status: 'locked',
-          capability: { kind: 'image', backend: 'cloud', modelId: 'model-v1' },
-          bindings: {}, assets: [], adapters: [file], omitted: [], warnings: [],
-        }),
-      },
-      {
-        label: 'LoRA',
-        provenance: (file) => ({ version: 1, characters: [{ characterId: 'char-1', lora: file }] }),
-      },
-    ];
-    const defectCases = [
-      { recorded: { filename: 'adapter.safetensors' }, installed: [], message: 'has no checksum to verify exact inputs' },
-      { recorded: { filename: 'adapter.safetensors', sha256: 'expected' }, installed: [], message: 'is not installed locally' },
-      { recorded: { filename: 'adapter.safetensors', sha256: 'expected' }, installed: [{ filename: 'adapter.safetensors' }], message: 'has no checksum to verify exact inputs' },
-      { recorded: { filename: 'adapter.safetensors', sha256: 'expected' }, installed: [{ filename: 'adapter.safetensors', sha256: 'found' }], message: 'checksum mismatch (expected expected, found found)' },
-    ];
-
-    for (const envelope of envelopes) {
-      for (const defect of defectCases) {
-        const result = verifyExactInputProvenance(envelope.provenance(defect.recorded), {
-          localLoras: defect.installed,
-        });
-        expect(result.errors.some((error) => error.includes(defect.message)),
-          `${envelope.label}: ${defect.message}`).toBe(true);
-      }
-    }
-  });
-
-  it('refuses exact visual reproduction when local inputs are empty, missing, or revised', () => {
-    const visualProvenance = {
-      version: 1,
-      compilerVersion: 'visual-v1',
-      status: 'locked',
-      universeId: 'univ-1',
-      capability: {
-        kind: 'image',
-        backend: 'local',
-        modelId: 'image-model',
-        modelRevision: 'revision-1',
-      },
-      bindings: { inferred: false, characterAppearances: [], objectIds: [] },
-      assets: [{ role: 'environment', required: true, filename: 'environment.png' }],
-      adapters: [],
-      omitted: [],
-      warnings: [],
-      render: {
-        parameters: {
-          width: 1024,
-          height: 576,
-          aspectRatio: '16:9',
-          steps: 28,
-          guidance: 3.5,
-          quantize: '8',
-          seed: 42,
-        },
-      },
-    };
-    const baseOptions = {
-      universe: { id: 'univ-1', characters: [], places: [], objects: [] },
-      availableImageModels: [{ id: 'image-model', revision: 'revision-1' }],
-      resolveAsset: () => '/safe/environment.png',
-    };
-
-    expect(verifyExactInputProvenance(visualProvenance, baseOptions).valid).toBe(true);
-    const missingRenderTuple = structuredClone(visualProvenance);
-    delete missingRenderTuple.render.parameters.seed;
-    expect(verifyExactInputProvenance(missingRenderTuple, baseOptions).errors)
-      .toContain('Recorded image render parameter "seed" is missing or invalid.');
-    expect(verifyExactInputProvenance(visualProvenance, {
-      ...baseOptions,
-      availableImageModels: [],
-    }).errors).toContain('Recorded image model "image-model" is not available locally.');
-    expect(verifyExactInputProvenance(visualProvenance, {
-      ...baseOptions,
-      availableImageModels: [{ id: 'image-model', revision: 'revision-2' }],
-    }).errors.some((error) => error.includes('revision mismatch'))).toBe(true);
-    const unpinned = structuredClone(visualProvenance);
-    delete unpinned.capability.modelRevision;
-    expect(verifyExactInputProvenance(unpinned, baseOptions).errors.some((error) => error.includes('immutable model revision'))).toBe(true);
-    expect(verifyExactInputProvenance(visualProvenance, {
-      ...baseOptions,
-      resolveAsset: () => null,
-    }).errors).toContain('Recorded visual conditioning asset "environment.png" is unavailable locally.');
-  });
-
   describe('episode-wide blockers and convergence', () => {
     const lockedCanon = (extra = {}) => ({ mode: 'locked', storyboardImageApproved: false, ...extra });
     const convergentEpisode = {
@@ -635,65 +465,5 @@ describe('fableLoomProduction', () => {
       withVideos.nodes[0].visualCanon.storyboardImageApproved = true;
       expect(reasons(buildEpisodeProductionPlan({ episode: withVideos, universe }), 'video_exit')).toEqual([[], []]);
     });
-
-    it('deduplicates identical exact-input manifests across a node and its per-asset conditioning', () => {
-      const manifest = { assetId: 'asset-n-still', version: 1, status: 'locked' };
-      const episode = {
-        id: 'ep-dedupe',
-        startNodeId: 'n',
-        nodes: [{
-          id: 'n',
-          prose: 'N.',
-          isEnding: true,
-          visualConditioning: manifest,
-          playbackAssets: { visualConditioningByAsset: { one: { ...manifest }, two: { assetId: 'asset-n-video', version: 1 } } },
-          transitions: [],
-        }],
-      };
-      const plan = buildEpisodeProductionPlan({ episode, mode: 'exact_inputs' });
-      expect(plan.exactInputIssues.map((issue) => issue.nodeId)).toEqual(['n', 'n']);
-      expect(plan.isFullyReady).toBe(false);
-    });
-  });
-
-  it('reports each stale visual binding reference once in recorded provenance', () => {
-    const manifest = {
-      version: 1,
-      compilerVersion: '1',
-      status: 'locked',
-      universeId: 'u-1',
-      capability: { backend: 'cloud', modelId: 'm', kind: 'image' },
-      bindings: {
-        characterAppearances: [
-          { characterId: 'ghost' },
-          { characterId: 'hero', wardrobeId: 'cloak' },
-          { characterId: 'hero', wardrobeId: 'gone' },
-        ],
-        placeId: 'nowhere',
-        objectIds: ['lamp', 'missing-object'],
-      },
-      assets: [],
-      adapters: [],
-      omitted: [],
-      warnings: [],
-      render: { kind: 'image', backend: 'cloud', parameters: {} },
-    };
-    const universe = {
-      id: 'u-1',
-      characters: [{ id: 'hero', wardrobes: [{ id: 'cloak' }] }],
-      places: [{ id: 'home' }],
-      objects: [{ id: 'lamp' }],
-    };
-    const errors = verifyExactInputProvenance(manifest, { universe }).errors
-      .filter((error) => error.includes('recorded visual bindings'));
-    expect(errors).toEqual([
-      'Character "ghost" in recorded visual bindings no longer exists in Universe.',
-      'Wardrobe "gone" in recorded visual bindings is not present on character "hero".',
-      'Place "nowhere" in recorded visual bindings no longer exists in Universe.',
-      'Object "missing-object" in recorded visual bindings no longer exists in Universe.',
-    ]);
-    const noBindings = { ...manifest, bindings: null };
-    expect(verifyExactInputProvenance(noBindings, { universe }).errors)
-      .toContain('Recorded visual conditioning has no scene bindings.');
   });
 });

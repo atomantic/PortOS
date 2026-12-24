@@ -13,7 +13,7 @@ export const listSketches = (filters = {}, options = {}) => request(`/creative-s
 // The full row, with the exact prompt that was sent.
 export const getSketch = (id, options = {}) => request(sketchPath(id), options);
 
-// `{ rating: 'good' | 'bad' | null, note }`; an omitted field keeps its value.
+// `{ rating: 'good' | 'bad' | null, note, tags }`; an omitted field keeps its value.
 export const rateSketch = (id, body, options = {}) => request(sketchPath(id, '/rating'), {
   method: 'POST', body: JSON.stringify(body), ...options,
 });

@@ -640,6 +640,33 @@ describe('BackupWidget status read states (#24036)', () => {
   });
 });
 
+describe('BackupWidget last successful run', () => {
+  const hoursAgo = (hours) => new Date(Date.now() - hours * 3_600_000).toISOString();
+
+  it.each(['error', 'degraded'])('separates a %s attempt from the last successful run', async (state) => {
+    mockGetBackupStatus.mockResolvedValue({ status: state, lastRun: hoursAgo(2), lastSuccessfulRun: hoursAgo(26) });
+    renderWidget();
+    expect(await screen.findByText('Last attempt')).toBeInTheDocument();
+    expect(screen.getByText('2h ago')).toBeInTheDocument();
+    expect(screen.getByText('1d ago').parentElement).toHaveTextContent('Last successful run: 1d ago');
+  });
+
+  it('says none yet when every run failed', async () => {
+    mockGetBackupStatus.mockResolvedValue({ status: 'error', lastRun: hoursAgo(2), lastSuccessfulRun: null });
+    renderWidget();
+    expect((await screen.findByText('None yet')).parentElement).toHaveTextContent('Last successful run: None yet');
+  });
+
+  it('drops the extra line once a manual run succeeds', async () => {
+    mockGetBackupStatus.mockResolvedValue({ status: 'error', lastRun: hoursAgo(2), lastSuccessfulRun: null });
+    mockTriggerBackup.mockResolvedValue({ status: 'ok', lastRun: new Date().toISOString(), filesChanged: 1 });
+    renderWidget();
+    fireEvent.click(await screen.findByRole('button', { name: 'Backup Now' }));
+    expect(await screen.findByText('Last backup')).toBeInTheDocument();
+    expect(screen.queryByText(/Last successful run/)).not.toBeInTheDocument();
+  });
+});
+
 describe('BackupWidget destination', () => {
   const status = { status: 'ok', lastRun: '2026-08-25T11:00:00Z' };
 

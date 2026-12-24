@@ -34,6 +34,7 @@ import { filmCameraMarkers, filmCameraRows } from '../../../../server/lib/film/c
 import { filmShotCamera } from '../../../../server/lib/film/camera/filmCameraSetups.js';
 import FilmScriptEditor from './FilmScriptEditor';
 import useFilmPlayback from './useFilmPlayback';
+import { filmChangeRanges } from './versions/filmVersionText.js';
 import { filmCuePictureStale } from '../../../../server/lib/film/soundtrack/cuePicture.js';
 import FilmSoundtrackPanel from './FilmSoundtrackPanel';
 import FilmPrevizPanel from './FilmPrevizPanel.jsx';
@@ -48,7 +49,7 @@ import { FilmTakesPromptPanel, filmTakeTravelEntries } from './FilmShotPrompt.js
 import { FilmShotsPanel } from './FilmShotsPanel.jsx';
 import { FilmGuidePanel, FilmStagePanel } from './FilmStagePanel.jsx';
 import { shotChoices, shotPosters } from './filmTakes.js';
-import { chooseFilmTake, followShotsTrack, hasUsableFilmClip, stableFilmShotIds, filmScript, filmSpeakers, filmSrt, filmVoiceLinesStatus, filmVoiceSource, insertFilmNote, insertFilmShotAfter, insertFilmTake, lengthenFilmShot, moveFilmShotCut, moveFilmTakeFirst, removeFilmNote, removeFilmTake, reorderFilmShot, resolveSoundtrackCues, selectTrackTake, setFilmTakeReview, soundtrackTrackKey, splitFilmShot } from '../../lib/filmScript.js';
+import { chooseFilmTake, followShotsTrack, hasUsableFilmClip, stableFilmShotIds, filmScript, filmSpeakers, filmSrt, filmVoiceLinesStatus, filmVoiceSource, insertFilmNote, insertFilmShotAfter, insertFilmTake, lengthenFilmShot, mergeFilmShot, removeFilmShot, moveFilmShotCut, moveFilmTakeFirst, removeFilmNote, removeFilmTake, reorderFilmShot, resolveSoundtrackCues, selectTrackTake, setFilmTakeReview, soundtrackTrackKey, splitFilmShot } from '../../lib/filmScript.js';
 import { staleShotFinishingIds } from '../../../../server/lib/film/shotFinishing.js';
 import { takeRepairNeighbors } from '../../../../server/lib/film/takeRepair/takeRepairPin.js';
 
@@ -109,16 +110,19 @@ function FilmCastPane({ workId, title, universeId, loaded, onLoad, onChange }) {
 // Both take the edit's undo label as a second argument; the script editor's typing passes none and is not undoable here.
 export default function FilmWorkspace({
   workId, posterFile = '', onSetPoster = null, title, moodBoardId = null, universeId = null, body, plan, shotId, reading, scriptEditReset, onChange, onReplaceBody, onSave, saving, onView, onGenerate, generateBlocked = false, worldStyle = '', imageStyle, onStyleChange,
-  disabled, dirty, missing, playingShotRef, soundtrack, finishing = EMPTY_FINISHING, previz = EMPTY_PREVIZ,
+  disabled, dirty, missing, playingShotRef, changeRequest = null, onChangeRequestTaken, soundtrack, finishing = EMPTY_FINISHING, previz = EMPTY_PREVIZ,
   development = EMPTY_DEVELOPMENT, drafts = [], activeDraftId = null, stillJobs = NO_STILL_JOBS, clipJobs = NO_CLIP_JOBS,
   dockLayout, panelRequest = null, onDockLayoutChange, castLoaded, onLoadCast, takes, setTakes, recording, setRecording,
 }) {
   const [editRequest, setEditRequest] = useState(null);
-  useEffect(() => { if (!reading) setEditRequest(null); }, [reading]);
+  // Cleared on leaving the script. Clearing while it is closed would also drop an Edit shot click made as the page shows.
+  useEffect(() => (reading ? () => setEditRequest(null) : undefined), [reading]);
   const [studying, setStudying] = useState(false);
   const studyShots = useMemo(() => linkableShots(plan), [plan]);
   const startStudy = () => setStudying(true);
   const [reviewing, setReviewing] = useState(false);
+  // The version comparison the shot editor was opened for, if any (#25769).
+  const [versionCompare, setVersionCompare] = useState(null);
   // The saved clip take Refine clip is open for (#25120).
   const [refining, setRefining] = useState(null);
   // The default clip's own length, read from the stage player once its metadata loads; null until then (or when it reports none).
@@ -317,6 +321,26 @@ export default function FilmWorkspace({
     select(item);
     setReviewing(true);
   };
+  useEffect(() => {
+    if (!changeRequest || reading || !ready) return;
+    onChangeRequestTaken();
+    openPanel('stage');
+    if (changeRequest.type === 'play') {
+      setAudition(null);
+      setStage3d(false);
+      setReviewing(false);
+      playback.playRanges(filmChangeRanges(plan.scenes, plan.duration, changeRequest.shotIds));
+      return;
+    }
+    const target = plan.scenes.find((item) => item.sceneId === changeRequest.shotId);
+    if (!target) {
+      toast.error(`Shot ${changeRequest.shotId} is not in the script.`);
+      return;
+    }
+    setVersionCompare(changeRequest);
+    reviewShot(target);
+  });
+  const shotCompare = versionCompare && versionCompare.shotId === shot?.sceneId ? versionCompare : null;
   const changeTakes = (list) => {
     if (!shot) return;
     playback.preview(shot.startSec);
@@ -550,6 +574,30 @@ export default function FilmWorkspace({
     onReplaceBody(added.body, 'Add shot');
     editShot(added.sceneId);
   };
+  // Merging removes the other shot's SHOT note: its script text joins this shot and its takes become this shot's
+  // alternate takes, so the default take and every later shot's time hold. An ordinary undoable script edit.
+  const mergeShot = (sceneId, side) => {
+    const merged = mergeFilmShot(bodyRef.current, sceneId, side);
+    if (merged === null) {
+      toast.error(`Could not merge shot ${sceneId}. Check its [[SHOT]] notes in Script.`);
+      return;
+    }
+    onReplaceBody(merged.body, side === 'next' ? 'Merge with next shot' : 'Merge with previous shot');
+    toast.success(`Shot ${merged.removedId} merged into ${sceneId}. Save script to keep it.`);
+  };
+  // Removing deletes the shot's note, takes and text (the files stay in the gallery); later shots move up. Undoable.
+  const removeShot = (sceneId) => {
+    const at = plan.scenes.findIndex((item) => item.sceneId === sceneId);
+    const next = removeFilmShot(bodyRef.current, sceneId);
+    if (next === null) {
+      toast.error(`Could not remove shot ${sceneId}. It needs its own [[SHOT]] note, and the film keeps at least one shot.`);
+      return;
+    }
+    onReplaceBody(next, 'Remove shot');
+    const remaining = filmScript(next).scenes;
+    const neighbour = remaining[Math.min(at, remaining.length - 1)];
+    if (neighbour) select(neighbour);
+  };
   const openPanel = (id) => onDockLayoutChange((prev) => focusDockPanel(prev, id));
   const openEffects = () => onDockLayoutChange((prev) => focusDockPanel(prev, 'effects'));
 
@@ -655,6 +703,8 @@ export default function FilmWorkspace({
           posters={posters}
           onEdit={editShot}
           onAdd={disabled ? null : addShot}
+          onMerge={disabled ? null : mergeShot}
+          onRemove={disabled ? null : removeShot}
           onOpenEditor={reviewShot}
           onStudy={development.library && studyShots.length ? startStudy : null}
           rendering={stillJobs.rendering}
@@ -1000,8 +1050,8 @@ export default function FilmWorkspace({
           onClose={() => setStudying(false)} blocked={dirty || saving || disabled} />
       </Suspense>}
       {reviewing && shot && !reading && (
-        <FilmShotEditor key={shot.sceneId} workId={workId} frameAspect={finishing.frame?.aspect} shot={shot} scenes={filmProject.scenes} choices={choices} shortfalls={shortfalls} travel={travel}
-          onClose={() => setReviewing(false)} onSelect={select} onChoose={choose} onTryFiles={onTryFiles}
+        <FilmShotEditor key={`${shot.sceneId}:${shotCompare?.before.filename ?? ''}`} versionCompare={shotCompare} workId={workId} frameAspect={finishing.frame?.aspect} shot={shot} scenes={filmProject.scenes} choices={choices} shortfalls={shortfalls} travel={travel}
+          onClose={() => { setReviewing(false); setVersionCompare(null); }} onSelect={select} onChoose={choose} onTryFiles={onTryFiles}
           onKeep={disabled || keeping ? null : keepTake}
           onReview={disabled ? null : reviewTake}
           onRemove={disabled || saving ? null : removeTake}

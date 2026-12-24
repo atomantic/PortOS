@@ -1,4 +1,5 @@
 import LimitedTextarea, { isTextOverLimit } from '../../ui/LimitedTextarea.jsx';
+import JobProgress from '../../ui/JobProgress.jsx';
 import { useRef, useState } from 'react';
 import { DefaultModelRunsOn } from '../../models/DefaultModelWidget';
 import SentPromptPanel from '../../media/SentPromptPanel.jsx';
@@ -204,10 +205,8 @@ export default function ShotSheetAi({ project, rows, disabled, onApply, onApplyi
         <button type="button" className={button} disabled={busy || instructionOverLimit || !promptRows.length} onClick={() => preview('to-prompts')}>Preview shot prompt</button>
         <button type="button" className={button} disabled={busy || instructionOverLimit || !tightenRows.length} onClick={() => preview('tighten')}>Preview tighten prompt</button>
         {busy && progress && (
-          <>
-            <span role="status" className="text-xs text-port-text-muted">{progress}</span>
-            <button type="button" className={button} onClick={() => { stop.current = true; }}>Stop after this batch</button>
-          </>
+          <JobProgress className="text-xs text-port-text-muted" icon={null} label="Writing proposals…" detail={progress}
+            onCancel={() => { stop.current = true; }} cancelLabel="Stop after this batch" cancelClassName={button} />
         )}
       </div>
       {error && <p role="alert" className="text-xs text-port-error">{error}</p>}

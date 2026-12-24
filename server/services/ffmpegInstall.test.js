@@ -53,9 +53,15 @@ describe('getFfmpegStatus', () => {
     expect(await getFfmpegStatus()).toMatchObject({ installed: false, canInstall: true, blockedReason: null });
   });
 
+  it('offers the install on Windows with winget', async () => {
+    onPlatform('win32');
+    mocks.commands.add('winget');
+    expect(await getFfmpegStatus()).toMatchObject({ installed: false, canInstall: true, blockedReason: null });
+  });
+
   it.each([
     ['darwin', [], /Homebrew, which is not installed/],
-    ['win32', [], /ffmpeg\.org\/download/],
+    ['win32', [], /winget, which is not installed/],
     ['linux', ['sudo', 'apt-get'], /sudo needs a password/],
     ['linux', ['apt-get'], /without root or sudo/],
   ])('says why it cannot install on %s with %j', async (os, commands, reason) => {

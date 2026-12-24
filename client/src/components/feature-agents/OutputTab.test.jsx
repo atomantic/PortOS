@@ -151,7 +151,7 @@ describe('OutputTab live socket output', () => {
       handler({ agentId: 'run-1', line: 'line 1' });
     });
 
-    expect(screen.getByText(/line 1/).textContent).toBe('initial\nline 1\n');
+    expect(screen.getByText(/line 1/).parentElement.textContent).toBe('initial\nline 1\n');
 
     // Emit another line
     await act(async () => {
@@ -195,9 +195,31 @@ describe('OutputTab live socket output', () => {
       }
     });
 
-    const text = screen.getByText(/line 509/).textContent;
+    const text = screen.getByText(/line 509/).parentElement.textContent;
     expect(text.split('\n').filter(Boolean)).toHaveLength(500);
     expect(text).not.toMatch(/line 9\n/);
+  });
+
+  it('leaves a reader who scrolled back where they are, and follows again at the bottom (#26052)', async () => {
+    getFeatureAgentOutput.mockResolvedValue({ output: 'line\n'.repeat(30), agentId: 'run-1' });
+    render(<OutputTab agent={{ id: 'agent-a', currentAgentId: 'run-1' }} />);
+    await act(async () => {});
+    const handler = mockSocketOn.mock.calls.find(call => call[0] === 'cos:agent:output')?.[1];
+    const pane = screen.getAllByText('line')[0].parentElement;
+    // The test DOM has no layout: every line is 20px high in a 200px pane.
+    Object.defineProperty(pane, 'clientHeight', { value: 200 });
+    Object.defineProperty(pane, 'scrollHeight', { get: () => pane.childElementCount * 20 });
+    const write = () => act(async () => handler({ agentId: 'run-1', line: 'new' }));
+    const scrollTo = (top) => { pane.scrollTop = top; fireEvent.scroll(pane); };
+
+    await write();
+    expect(pane.scrollTop).toBe(620);
+    scrollTo(100);
+    await write();
+    expect(pane.scrollTop).toBe(100);
+    scrollTo(440);
+    await write();
+    expect(pane.scrollTop).toBe(660);
   });
 
   it('unsubscribes from socket when component unmounts', async () => {

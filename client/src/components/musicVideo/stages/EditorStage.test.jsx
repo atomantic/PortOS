@@ -412,6 +412,10 @@ describe('MusicVideo editor page', () => {
         expect(inertAround(songClock(container))).not.toBeNull();
         expect(inertAround(timeline.getByRole('slider', { name: 'Seek' }))).not.toBeNull();
         expect(screen.getByRole('button', { name: 'Stop recording' })).toBeEnabled();
+        const announced = await screen.findByText('Recording', { selector: '[role="status"]' });
+        song.currentTime = 4.325;
+        await screen.findByText('1.2s');
+        expect(announced).toHaveTextContent(/^Recording$/);
         fireEvent.click(stopRecording);
         expect(start).toHaveBeenCalledWith(true, false);
         expect(stop).toHaveBeenCalled();

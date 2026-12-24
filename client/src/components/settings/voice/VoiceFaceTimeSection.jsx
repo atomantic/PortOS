@@ -1,9 +1,14 @@
-import { useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Link } from '../../../lib/router/index.js';
-import { getFaceTimeStatus, controlFaceTime } from '../../../services/apiVoice';
+import { useSocketEvent } from '../../../hooks/useSocketEvent';
+import { appendSoftwareJobLine, mergeSoftwareJobLines } from '../../../lib/softwareJobLines.js';
+import {
+  getFaceTimeStatus, controlFaceTime, getFaceTimeSoftware, installFaceTimeHelper, installFaceTimeCallAudio,
+} from '../../../services/apiVoice';
 import FormField from '../../ui/FormField';
 
 const trimmed = (v) => (v || '').trim();
+const TERMINAL = new Set(['complete', 'error']);
 
 export default function VoiceFaceTimeSection({ facetime, savedFacetime, saving, patch, inputCls }) {
   const [facetimeStatus, setFacetimeStatus] = useState(null);
@@ -14,9 +19,35 @@ export default function VoiceFaceTimeSection({ facetime, savedFacetime, saving, 
     || trimmed(facetime.targetHandle) !== trimmed(savedFacetime.targetHandle)
     || trimmed(facetime.targetName) !== trimmed(savedFacetime.targetName);
 
-  const refreshFaceTime = () => getFaceTimeStatus({ silent: true })
+  const refreshFaceTime = useCallback(() => getFaceTimeStatus({ silent: true })
     .then(setFacetimeStatus)
-    .catch(() => setFacetimeStatus(null));
+    .catch(() => setFacetimeStatus(null)), []);
+
+  // PortOS installs the helper and call audio itself; this streams the job's output.
+  const [softwareRunning, setSoftwareRunning] = useState(false);
+  const [softwareLines, setSoftwareLines] = useState([]);
+  const loadSoftware = useCallback(() => getFaceTimeSoftware({ silent: true })
+    .then(({ job, lastJob }) => {
+      setSoftwareRunning(Boolean(job));
+      setSoftwareLines((live) => mergeSoftwareJobLines((job ?? lastJob)?.lines ?? [], live, 3));
+    })
+    .catch(() => null), []);
+  useEffect(() => { loadSoftware(); }, [loadSoftware]);
+  useSocketEvent('software:facetime', (frame) => {
+    setSoftwareLines((current) => appendSoftwareJobLine(current, frame).slice(-3));
+    setSoftwareRunning(!TERMINAL.has(frame?.event));
+    if (TERMINAL.has(frame?.event)) refreshFaceTime();
+  }, { reconcile: loadSoftware });
+
+  const startSoftware = async (install) => {
+    setSoftwareRunning(true);
+    // Not silent: a refusal (feature off, another job running) toasts.
+    await install().catch(() => null);
+    loadSoftware();
+  };
+  const offers = (action) => Object.values(facetimeStatus || {}).some((fact) => fact?.action === action);
+  const helperMissing = offers('install-helper');
+  const callAudioMissing = offers('install-call-audio');
 
   const handleFaceTimeAction = async (action) => {
     setFacetimeAction(action);
@@ -47,7 +78,15 @@ export default function VoiceFaceTimeSection({ facetime, savedFacetime, saving, 
       <div className="flex flex-wrap gap-2">
         {['probe', 'call', 'hangup'].map((action) => <button key={action} type="button" onClick={() => handleFaceTimeAction(action)} disabled={saving || faceTimeDirty || facetimeAction !== null} className="px-3 py-2 rounded bg-port-border text-sm text-white disabled:opacity-50">{facetimeAction === action ? 'Working…' : action === 'call' ? 'Test call' : action[0].toUpperCase() + action.slice(1)}</button>)}
         <button type="button" onClick={refreshFaceTime} className="px-3 py-2 rounded bg-port-bg border border-port-border text-sm text-white">Check setup</button>
+        {helperMissing && <button type="button" onClick={() => startSoftware(installFaceTimeHelper)} disabled={softwareRunning} className="px-3 py-2 rounded bg-port-border text-sm text-white disabled:opacity-50">Install helper</button>}
+        {callAudioMissing && <button type="button" onClick={() => startSoftware(installFaceTimeCallAudio)} disabled={softwareRunning} className="px-3 py-2 rounded bg-port-border text-sm text-white disabled:opacity-50">Install call audio</button>}
       </div>
+      {callAudioMissing && <p className="text-xs text-gray-500">Call audio uses BlackHole from Homebrew. macOS asks for your Mac password to finish, so press it while you are at this Mac.</p>}
+      {softwareLines.length > 0 && (
+        <ul className="text-xs text-gray-400" aria-live="polite">
+          {softwareLines.map((line) => <li key={`${line.jobId}-${line.sequence}`} className={line.event === 'error' ? 'text-port-error' : undefined}>{line.message}</li>)}
+        </ul>
+      )}
       <div className="border-t border-port-border pt-3 space-y-2">
         <h4 className="text-sm font-semibold text-white">Answer my calls</h4>
         <label className="flex items-start gap-3 cursor-pointer">
