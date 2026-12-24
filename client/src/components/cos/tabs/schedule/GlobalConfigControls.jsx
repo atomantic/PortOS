@@ -24,6 +24,9 @@ import IssueFilterSection from './IssueFilterSection';
 import ReviewerPolicySection from './ReviewerPolicySection';
 import SwarmAndAgentOptionsSection from './SwarmAndAgentOptionsSection';
 import TaskOverrides from './TaskOverrides';
+import TaskSettingSelect from './TaskSettingSelect';
+import BibleTaskSettings from './BibleTaskSettings';
+import BenchmarkTaskSettings from './BenchmarkTaskSettings';
 import { pipelineStages, IMPROVEMENT_DISABLED_TITLE, SAVING_TITLE, MODEL_CHOICE_TITLE, MODEL_CHOICE_SCHEDULE_HINT, managedAgentOptionsFor } from './scheduleConstants';
 
 export default function GlobalConfigControls({ taskType, config: savedConfig, onUpdate, onTrigger, category: _category, providers, providersLoaded = true, activeProviderId, apps, appsStatus, setUpdating, allTaskTypes, improvementDisabled, dataInputCatalog, onDirtyChange }) {
@@ -40,6 +43,7 @@ export default function GlobalConfigControls({ taskType, config: savedConfig, on
 
   const [editingPrompt, setEditingPrompt] = useState(false);
   const [savingPrompt, setSavingPrompt] = useState(false);
+  const [ownSettingsDirty, setOwnSettingsDirty] = useState(false);
   // The list payload omits prompt bodies; they load when the drawer opens.
   // `null` = not loaded yet (distinct from a loaded, empty prompt).
   const { detail: promptDetail, error: promptError, setPrompt: setLoadedPrompt } = useTaskPrompt(taskType, config.hasCustomPrompt);
@@ -87,7 +91,7 @@ export default function GlobalConfigControls({ taskType, config: savedConfig, on
   const invocationDescription = config.invocation?.description || 'Runs as part of another automation and is not directly invokable.';
 
   const hasUnsavedPrompt = editingPrompt && promptValue !== loadedPrompt;
-  const dirty = Boolean(hasUnsavedPrompt || edit.hasUnsavedSchedule || labelsDraft.isDirty || descriptionDraft.isDirty);
+  const dirty = Boolean(hasUnsavedPrompt || edit.hasUnsavedSchedule || labelsDraft.isDirty || descriptionDraft.isDirty || ownSettingsDirty);
   // Report unsaved drafts to the drawer; clear on unmount so the flag can't stick.
   useEffect(() => {
     onDirtyChange?.(dirty);
@@ -132,6 +136,11 @@ export default function GlobalConfigControls({ taskType, config: savedConfig, on
         onChange={(field, value) => editMetadata((metadata) => ({
           ...metadata, qualityAuditBatch: { ...QUALITY_BATCH_DEFAULTS, ...metadata.qualityAuditBatch, [field]: value },
         }))} />}
+      {BIBLE_TASK_TYPES.has(taskType) && <BibleTaskSettings taskType={taskType} metadata={config.taskMetadata}
+        onChange={writeMetadataField} onDirtyChange={setOwnSettingsDirty} />}
+      {taskType === 'code-animation-benchmark' && <BenchmarkTaskSettings
+        settings={config.taskMetadata?.codeAnimationBenchmark} providerId={config.providerId}
+        onChange={(edit) => editMetadata((metadata) => ({ ...metadata, codeAnimationBenchmark: edit(metadata.codeAnimationBenchmark || {}) }))} />}
       <div className="flex gap-2">
         {userInvokable ? (
           <RunTaskButton
@@ -248,24 +257,18 @@ export default function GlobalConfigControls({ taskType, config: savedConfig, on
   );
 }
 
+const BIBLE_TASK_TYPES = new Set(['universe-bible-describe', 'universe-bible-images']);
 const QUALITY_BATCH_DEFAULTS = { appId: PORTOS_APP_ID, selection: 'all', mode: 'file-issues', auditDepth: 'deep', prCompletion: 'inherit' };
 
 function QualityBatchSettings({ settings, apps, onChange }) {
   const values = { ...QUALITY_BATCH_DEFAULTS, ...settings };
-  const select = (label, field, options) => (
-    <label htmlFor={`quality-batch-${field}`} className="block text-sm">
-      {label}
-      <select id={`quality-batch-${field}`} value={values[field]}
-        onChange={event => onChange(field, event.target.value)}
-        className="block w-full bg-port-bg border border-port-border rounded p-2">
-        {options.map(([value, text]) => <option key={value} value={value}>{text}</option>)}
-      </select>
-    </label>
+  const select = (label, field, options, missingText) => (
+    <TaskSettingSelect id={`quality-batch-${field}`} label={label} value={values[field]} options={options}
+      missingText={missingText} onChange={(value) => onChange(field, value)} />
   );
   const targets = apps.filter(app => app.repoPath).map(app => [app.id, app.name]);
-  if (values.appId !== 'all' && !targets.some(([id]) => id === values.appId)) targets.push([values.appId, 'Saved repository (unavailable)']);
   return <section aria-label="Quality batch settings" className="space-y-3">
-    {select('Repository', 'appId', [['all', 'All active repositories'], ...targets])}
+    {select('Repository', 'appId', [['all', 'All active repositories'], ...targets], 'Saved repository (unavailable)')}
     {select('Checks', 'selection', [
       ['all', 'All applicable categories'],
       ['missing', 'Missing or outdated evidence'],

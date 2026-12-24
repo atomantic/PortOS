@@ -15,6 +15,7 @@ import { normalizeCodeAnimationBenchmarkParams } from '../codeAnimation/benchmar
 import { PUBLIC_REVIEW_EXECUTION_PROFILES } from '../agent/agentExecutionProfiles.js';
 import { ACTIVE_AUDIT_DOMAIN_IDS, QUALITY_BATCH_SELECTIONS } from '../auditDomains.js';
 import { PORTOS_APP_ID } from '../appIdentity.js';
+import { BIBLE_DESCRIBE_DEPTHS, BIBLE_DESCRIBE_SCOPES, BIBLE_ENTRY_BOUNDS, BIBLE_IMAGE_SCOPES } from './bibleTaskOptions.js';
 import { DEPFREE_MODES } from '../auditCatalog.js';
 import { emptyToUndefined } from '../zodCompat.js';
 import {
@@ -186,11 +187,6 @@ const ALLOWED_BOOLEAN_METADATA_KEYS = [
   'stallNudge',
 ];
 
-const BIBLE_HANDLER_SCOPES = ['all', 'characters', 'places', 'objects', 'variations', 'canon', 'sheets'];
-const BIBLE_HANDLER_DEPTHS = ['core', 'full'];
-// Mirrors ENTRY_BOUNDS in services/scheduledHandlers/universeBacklog.js, which
-// the universe backlog handlers clamp to. Both bound the same batch.
-const BIBLE_HANDLER_MAX_ENTRIES = { min: 1, max: 50 };
 const UNIVERSE_ID_PATTERN = /^[A-Za-z0-9_-]{1,128}$/;
 const isBibleUniverseId = (value) =>
   value === 'all' || (typeof value === 'string' && UNIVERSE_ID_PATTERN.test(value));
@@ -253,8 +249,8 @@ const ENUM_METADATA_RULES = [
   ['verifyMode', REPO_SYNC_VERIFY_MODES],
   ['depfreeMode', DEPFREE_MODES],
   ['issueAuthorFilter', ISSUE_AUTHOR_FILTERS],
-  ['scope', BIBLE_HANDLER_SCOPES],
-  ['depth', BIBLE_HANDLER_DEPTHS],
+  ['scope', [...BIBLE_DESCRIBE_SCOPES, ...BIBLE_IMAGE_SCOPES]],
+  ['depth', BIBLE_DESCRIBE_DEPTHS],
   ['mode', QUEUEABLE_IMAGE_MODES],
 ];
 
@@ -265,7 +261,7 @@ const BOUNDED_INT_METADATA_RULES = [
   ['swarmCount', (n) => n === 0 || inRange({ min: SWARM_COUNT_MIN, max: SWARM_COUNT_MAX })(n)],
   ['branchesPerAgent', inRange({ min: BRANCHES_PER_AGENT_MIN, max: BRANCHES_PER_AGENT_MAX })],
   ...Object.entries(ERROR_LOG_TRIAGE_LIMITS).map(([key, limits]) => [key, inRange(limits)]),
-  ['maxEntries', inRange(BIBLE_HANDLER_MAX_ENTRIES)],
+  ['maxEntries', inRange(BIBLE_ENTRY_BOUNDS)],
 ];
 
 /**
