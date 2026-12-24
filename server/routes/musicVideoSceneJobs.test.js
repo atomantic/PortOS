@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import express from '../lib/http/index.js';
 import { request } from '../lib/testHelper.js';
 import { errorMiddleware } from '../lib/errorHandler.js';
+import { captureTakeDependencies } from '../lib/musicVideo/musicVideoDependencies.js';
 
 // The Music Video board's project-scoped render list and bulk actions (#24583)
 // through the real router, the real sceneJobs/sceneJobBatch services and the
@@ -154,6 +155,13 @@ describe('a paid clip that never arrived (#26730)', () => {
     expect(submitVideoGenJob).not.toHaveBeenCalled();
     expect((await clip('s2', BATCH)).body).toMatchObject({ jobId: 'new-clip' });
     expect(submitVideoGenJob).toHaveBeenCalledOnce();
+  });
+
+  it('is not fetched as the clip of its shot when it is an extension or a refined copy', async () => {
+    paid('extension', 's1', { musicVideoExtend: true });
+    paid('refined', 's1', { refinement: { sourceId: 'clip-1' } });
+    expect((await clip('s1', { collect: 'only' })).body.code).toBe('CLIP_NOT_COLLECTABLE');
+    expect((await clip('s1', BATCH)).body).toMatchObject({ jobId: 'new-clip' });
   });
 
   it('is never paid for by a request that only fetches', async () => {
@@ -349,6 +357,20 @@ describe('retrying a Music Video render re-checks its shot (#24694)', () => {
     clip({ sceneId: 'gone' });
     expect((await retryFailed()).body.skipped).toBe(1);
     expect(enqueueJob).not.toHaveBeenCalled();
+  });
+
+  it('refuses a clip after its start frame was replaced or its shot became a lip-sync shot', async () => {
+    const [scene] = store.project.scenes;
+    scene.referenceImageId = 'old.png';
+    clip({}, { musicVideoDependencies: captureTakeDependencies(scene, 'old.png') });
+    scene.referenceImageId = 'new.png';
+    expect((await retryFailed()).body.failed).toBe(1);
+    scene.referenceImageId = 'old.png';
+    scene.shotMode = 'performance';
+    expect((await retryFailed()).body.failed).toBe(1);
+    expect(enqueueJob).not.toHaveBeenCalled();
+    delete scene.shotMode;
+    expect((await retryFailed()).body).toEqual({ retried: 1, skipped: 0, failed: 0 });
   });
 
   it('refuses a clip when the project no longer allows generated video', async () => {

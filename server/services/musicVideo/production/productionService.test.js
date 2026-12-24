@@ -875,6 +875,20 @@ const { rebaseProductionAfterCheckin } = await import('./productionRun.js');
     expect(theRun().steps).toHaveLength(1);
   });
 
+  it('Resume right after a Stop waits for the submission still on its way instead of paying for that shot again', async () => {
+    seedProject();
+    const { held, reached, release } = holdAt();
+    dispatch.mockImplementationOnce(async (args) => { await held(); return enqueueing(args); });
+    const { run } = await service.startProduction('mv-example', { pool: POOL, limits: LIMITS });
+    await reached;
+    await service.stopProduction('mv-example', run.id);
+    await service.resumeProduction('mv-example', run.id);
+    release();
+    await settle();
+    expect(dispatch.mock.calls.map(([a]) => a.scene.sceneId)).toEqual(['mvs-a', 'mvs-b']);
+    expect(theRun().usage.generations).toBe(2);
+  });
+
   it('stops at the generation limit instead of paying for the next job', async () => {
     seedProject();
     await start({ limits: { maxGenerations: 1, maxReviewAttempts: 1 } });
