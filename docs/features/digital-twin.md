@@ -19,6 +19,12 @@ The Import tab accepts Goodreads CSV, Spotify extended history, Letterboxd expor
 
 When a model you chose gives no reply PortOS can read, the action reports a failure and keeps your input. It does not show an empty result or a local estimate in its place.
 
+## Life stories and the Legacy Bundle
+
+**Weave** in **Autobiography** writes one narrative from a chain of stories and saves it with the chain. PortOS marks it as out of date when you edit or add a story, and deletes it with a story it was made from.
+
+**Legacy** makes a zip of your identity, personas, social accounts, life stories, Brain, goals, decisions and health summary as Markdown and JSON. Its `README.md` lists what the bundle holds and what it leaves out.
+
 ## Use your voice and taste in prompts
 
 Ask Yourself uses your active persona and enabled Soul documents. Writers Room continuations, revisions and script work, Series Pipeline text stages, Creative Director treatments and plans, and Music Video briefs, treatments, cast direction and shot plans use a bounded briefing that prioritizes creative documents such as Aesthetic Preferences.
