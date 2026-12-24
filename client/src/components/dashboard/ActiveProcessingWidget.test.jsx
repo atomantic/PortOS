@@ -409,7 +409,7 @@ describe('ActiveProcessingWidget — RenderPracticeOffer', () => {
     const url = new URL(link.getAttribute('href'), 'http://localhost');
     expect(url.pathname).toBe('/post/launcher');
     expect(Object.fromEntries(url.searchParams)).toEqual({ start: 'one', from: 'render', returnTo: '/' });
-    expect(mockReportPostFunnelStep).toHaveBeenCalledWith('shown', 'render');
+    await waitFor(() => expect(mockReportPostFunnelStep).toHaveBeenCalledWith('shown', 'render'));
   });
 
   it.each([

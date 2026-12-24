@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest';
 import { MemoryRouter } from '../../lib/router/index.js';
 import { __resetInstanceFeatureCache } from '../../hooks/useInstanceFeatures.js';
@@ -111,7 +111,7 @@ describe('RenderStatusCard — RenderPracticeOffer', () => {
     const url = new URL(link.getAttribute('href'), 'http://localhost');
     expect(url.pathname).toBe('/post/launcher');
     expect(Object.fromEntries(url.searchParams)).toEqual({ start: 'one', from: 'render', returnTo: '/media/video' });
-    expect(postMock.reportPostFunnelStep).toHaveBeenCalledWith('shown', 'render');
+    await waitFor(() => expect(postMock.reportPostFunnelStep).toHaveBeenCalledWith('shown', 'render'));
 
     rerender(
       <MemoryRouter initialEntries={['/media/video']}>

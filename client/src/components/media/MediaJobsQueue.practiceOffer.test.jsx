@@ -1,6 +1,6 @@
 import { getGpuQuietHours } from './MediaJobsQueue.testFixtures.jsx';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from '../../lib/router/index.js';
 import { __resetInstanceFeatureCache } from '../../hooks/useInstanceFeatures.js';
 
@@ -104,7 +104,7 @@ describe('MediaJobsQueue — RenderPracticeOffer', () => {
     const url = new URL(link.getAttribute('href'), 'http://localhost');
     expect(url.pathname).toBe('/post/launcher');
     expect(Object.fromEntries(url.searchParams)).toEqual({ start: 'one', from: 'render', returnTo: '/media/image' });
-    expect(postMock.reportPostFunnelStep).toHaveBeenCalledWith('shown', 'render');
+    await waitFor(() => expect(postMock.reportPostFunnelStep).toHaveBeenCalledWith('shown', 'render'));
   });
 
   it('hides RenderPracticeOffer when practiceOffer is enabled but only queued jobs exist', async () => {

@@ -555,7 +555,7 @@ describe('Media3D — RenderPracticeOffer', () => {
     const url = new URL(link.getAttribute('href'), 'http://localhost');
     expect(url.pathname).toBe('/post/launcher');
     expect(Object.fromEntries(url.searchParams)).toEqual({ start: 'one', from: 'render', returnTo: '/3d?image=example-robot.png&target=trellis2' });
-    expect(postMock.reportPostFunnelStep).toHaveBeenCalledWith('shown', 'render');
+    await waitFor(() => expect(postMock.reportPostFunnelStep).toHaveBeenCalledWith('shown', 'render'));
 
     getImageTo3dModel.mockResolvedValue({ id: 'm-active', status: 'ready' });
     await emitModel('image-to-3d:changed', { id: 'm-active', status: 'ready' });
