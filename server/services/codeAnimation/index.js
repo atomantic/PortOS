@@ -27,6 +27,7 @@ import { normalizeWaveSketch } from '../../lib/waveSketch.js';
 import { withBackupAssetPublication } from '../../lib/backupSnapshotBoundary.js';
 import { FINISHED_OUTPUT_ADMISSION_MS } from '../../lib/backupPublicationWait.js';
 import { SUPPORTED_AUDIO_EXTENSIONS } from '../pipeline/musicLibrary.js';
+import { CREATIVE_ANNOTATION_KINDS } from '../../lib/mediaItemKey.js';
 import { resolveMoodBoardStyleSource as resolveMoodBoard, resolveUniverseStyleSource as resolveUniverse } from '../creativeStyleSources.js';
 import {
   codeAnimationJobFiles,
@@ -448,9 +449,20 @@ function decodeJobCursor(value) {
   return { createdAt, id };
 }
 
-export async function pageCodeAnimationJobs({ limit = JOB_PAGE_SIZE, cursor } = {}) {
+/** Ids of the generations the local author rated `rating`. */
+async function codeAnimationIdsRated(rating) {
+  const { listAnnotations } = await import('../mediaAnnotations.js');
+  const prefix = `${CREATIVE_ANNOTATION_KINDS.codeAnimation}:`;
+  return Object.entries(await listAnnotations({ kind: CREATIVE_ANNOTATION_KINDS.codeAnimation }))
+    .filter(([, entry]) => entry.own?.rating === rating)
+    .map(([key]) => key.slice(prefix.length))
+    .filter(isCodeAnimationJobId);
+}
+
+export async function pageCodeAnimationJobs({ limit = JOB_PAGE_SIZE, cursor, rating } = {}) {
   const size = Math.min(limit, JOB_PAGE_MAX);
   const after = decodeJobCursor(cursor);
+  const ids = rating ? await codeAnimationIdsRated(rating) : null;
   // Reconcile only the small running subset before counting or reading a page.
   const runningIds = await listRunningCodeAnimationJobIds();
   await Promise.all(runningIds.filter((id) => !activeJobs.has(id)).map(async (id) => {
@@ -458,8 +470,8 @@ export async function pageCodeAnimationJobs({ limit = JOB_PAGE_SIZE, cursor } = 
     if (record) await reconcileJob(record);
   }));
   const [rows, counts] = await Promise.all([
-    listCodeAnimationJobPage({ limit: size, cursor: after }),
-    countCodeAnimationJobs(),
+    ids?.length === 0 ? [] : listCodeAnimationJobPage({ limit: size, cursor: after, ...(ids ? { ids } : {}) }),
+    ids?.length === 0 ? { total: 0, running: 0, completed: 0 } : countCodeAnimationJobs(ids ? { ids } : undefined),
   ]);
   const page = rows.slice(0, size);
   const posters = await codeAnimationPosterVersions(page.filter((job) => job.status === 'completed').map((job) => job.id));

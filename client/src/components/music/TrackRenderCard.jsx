@@ -46,7 +46,7 @@ export default function TrackRenderCard({
           {isUpload
             ? <Upload size={13} className="text-gray-500 shrink-0" aria-hidden="true" />
             : <Music2 size={13} className="text-port-accent shrink-0" aria-hidden="true" />}
-          <span className="text-[11px] text-gray-500 truncate" title={audioFilename}>
+          <span className="text-[11px] text-port-text-muted truncate" title={audioFilename}>
             {render.title ? <span className="text-port-text">{render.title} · </span> : null}
             {createdAt ? timeAgo(createdAt) : audioFilename}
           </span>

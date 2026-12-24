@@ -22,20 +22,28 @@ const { codeAnimationRecords, codeAnimationHtml, codeAnimationPosters, productio
 
 vi.mock('../lib/paths.js', async (importOriginal) =>
   makePathsProxy(await importOriginal(), { dataRoot: () => lazyTempDataRoot('portos-code-animation-') }));
+const ratedAnimations = vi.hoisted(() => new Map());
+vi.mock('../services/mediaAnnotations.js', () => ({
+  listAnnotations: vi.fn(async ({ kind } = {}) => Object.fromEntries([...ratedAnimations].filter(([key]) => !kind || key.startsWith(`${kind}:`)))),
+}));
 vi.mock('../services/codeAnimation/jobStore.js', () => ({
   getCodeAnimationJobRecord: vi.fn(async (id) => codeAnimationRecords.get(id) ?? null),
   isCodeAnimationJobId: (id) => /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id),
   listCodeAnimationJobRecords: vi.fn(async () => [...codeAnimationRecords.values()]),
   listRunningCodeAnimationJobIds: vi.fn(async () => [...codeAnimationRecords.values()].filter((job) => job.status === 'running').map((job) => job.id)),
-  listCodeAnimationJobPage: vi.fn(async ({ limit, cursor }) => [...codeAnimationRecords.values()]
+  listCodeAnimationJobPage: vi.fn(async ({ limit, cursor, ids }) => [...codeAnimationRecords.values()]
+    .filter((job) => !ids || ids.includes(job.id))
     .filter((job) => !cursor || job.createdAt < cursor.createdAt || (job.createdAt === cursor.createdAt && job.id < cursor.id))
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id))
     .slice(0, limit + 1).map(({ id, status, title, providerId, model, createdAt }) => ({ id, status, title, providerId, model, createdAt }))),
-  countCodeAnimationJobs: vi.fn(async () => ({
-    total: codeAnimationRecords.size,
-    running: [...codeAnimationRecords.values()].filter((job) => job.status === 'running').length,
-    completed: [...codeAnimationRecords.values()].filter((job) => job.status === 'completed').length,
-  })),
+  countCodeAnimationJobs: vi.fn(async ({ ids } = {}) => {
+    const jobs = [...codeAnimationRecords.values()].filter((job) => !ids || ids.includes(job.id));
+    return {
+      total: jobs.length,
+      running: jobs.filter((job) => job.status === 'running').length,
+      completed: jobs.filter((job) => job.status === 'completed').length,
+    };
+  }),
   readCodeAnimationHtml: vi.fn(async (id) => codeAnimationHtml.get(id)),
   saveCodeAnimationHtml: vi.fn(async (id, html) => codeAnimationHtml.set(id, html)),
   saveCodeAnimationJobRecord: vi.fn(async (job) => codeAnimationRecords.set(job.id, job)),
@@ -631,6 +639,34 @@ describe('GET /api/code-animation/jobs', () => {
     expect(capped.body.items).toHaveLength(100);
     expect(listCodeAnimationJobPage).toHaveBeenLastCalledWith({ limit: 100, cursor: null });
     expect((await request(app).get('/api/code-animation/jobs?cursor=garbage')).status).toBe(400);
+  });
+});
+
+describe('GET /api/code-animation/jobs?rating', () => {
+  it('pages and counts only the generations rated good or bad', async () => {
+    const jobs = ['a', 'b', 'c'].map((n, i) => ({ id: `00000000-0000-4000-8000-00000000000${i + 1}`, status: 'completed', title: n,
+      concept: 'x', createdAt: `2026-01-0${i + 1}T00:00:00.000Z` }));
+    for (const job of jobs) codeAnimationRecords.set(job.id, job);
+    const rate = (job, rating) => ratedAnimations.set(`code-animation:${job.id}`, { own: { rating }, others: [] });
+    rate(jobs[0], 'good');
+    rate(jobs[2], 'good');
+    rate(jobs[1], 'bad');
+    // Another machine's rating is theirs, not this user's view here.
+    ratedAnimations.set('code-animation:00000000-0000-4000-8000-000000000009', { own: null, others: [{ rating: 'good' }] });
+    const app = makeApp();
+    const good = await request(app).get('/api/code-animation/jobs?limit=1&rating=good');
+    expect(good.status).toBe(200);
+    expect(good.body.items.map(({ title }) => title)).toEqual(['c']);
+    expect(good.body.total).toBe(2);
+    expect(good.body.counts).toEqual({ running: 0, completed: 2 });
+    const next = await request(app).get(`/api/code-animation/jobs?limit=1&rating=good&cursor=${encodeURIComponent(good.body.nextCursor)}`);
+    expect(next.body.items.map(({ title }) => title)).toEqual(['a']);
+    expect(next.body.nextCursor).toBeNull();
+    expect((await request(app).get('/api/code-animation/jobs?limit=5&rating=bad')).body.items.map(({ title }) => title)).toEqual(['b']);
+    ratedAnimations.delete(`code-animation:${jobs[1].id}`);
+    const none = await request(app).get('/api/code-animation/jobs?limit=5&rating=bad');
+    expect(none.body).toMatchObject({ items: [], total: 0, nextCursor: null });
+    expect((await request(app).get('/api/code-animation/jobs?rating=meh')).status).toBe(400);
   });
 });
 

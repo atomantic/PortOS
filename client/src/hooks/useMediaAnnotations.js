@@ -62,15 +62,19 @@ function buildOptimisticEntry(prior, patch, now) {
 const ANNOTATION_EVENTS = [];
 const EMPTY_ANNOTATIONS = {};
 
-export function useMediaAnnotations() {
+/**
+ * The annotation map and its writers, without the gallery-only holders and usages.
+ * `kinds` (a stable, module-level array) narrows the read and the live updates to
+ * those annotation kinds, e.g. the tracks and takes a music view rates.
+ */
+export function useAnnotationMap({ kinds = null } = {}) {
   const { data, refetch, updateData } = useSocketResource(
-    async () => enrichAll((await listMediaAnnotations())?.annotations),
-    { events: ANNOTATION_EVENTS }
+    async () => enrichAll((await listMediaAnnotations(kinds ? { kinds } : {}))?.annotations),
+    { events: ANNOTATION_EVENTS, resourceKey: kinds ? kinds.join(',') : null }
   );
+  const inScope = useCallback((key) => !kinds || kinds.some((kind) => key.startsWith(`${kind}:`)), [kinds]);
   const annotations = data || EMPTY_ANNOTATIONS;
   const setAnnotations = useCallback(update => updateData(previous => update(previous || EMPTY_ANNOTATIONS)), [updateData]);
-  const holders = useMediaHolders();
-  const usages = useMediaUsages();
   // Mirror the latest annotations in a ref so toggleStar can read prior state
   // without using setAnnotations as a side-channel. Calling setState with a
   // side effect inside the updater function is unsafe under StrictMode /
@@ -83,7 +87,7 @@ export function useMediaAnnotations() {
   // consumer. The originator also receives this; the server entry is
   // authoritative and overrides the optimistic merge.
   useSocketEvent('media:annotation:updated', ({ key, entry }) => {
-    if (!key) return;
+    if (!key || !inScope(key)) return;
     if (data === null) void refetch();
     setAnnotations((prev) => {
       const enriched = enrich(entry);
@@ -105,7 +109,7 @@ export function useMediaAnnotations() {
 
   useSocketEvent('media:annotations:bulk-updated', ({ entries } = {}) => {
     if (!entries || typeof entries !== 'object') return;
-    const pairs = Object.entries(entries);
+    const pairs = Object.entries(entries).filter(([key]) => key && inScope(key));
     if (pairs.length === 0) return;
     if (data === null) void refetch();
     setAnnotations((prev) => {
@@ -216,6 +220,14 @@ export function useMediaAnnotations() {
     };
   }, [setAnnotations]);
 
+  return { annotations, loaded: data !== null, annotationsRef, updateAnnotation, updateAnnotationsBulk };
+}
+
+export function useMediaAnnotations() {
+  const { annotations, annotationsRef, updateAnnotation, updateAnnotationsBulk } = useAnnotationMap();
+  const holders = useMediaHolders();
+  const usages = useMediaUsages();
+
   // Reads prior starred state from the ref so the callback's identity stays
   // stable across annotations updates (otherwise every MediaCard receives a
   // new `onToggleStar` prop after each star flip). The ref pattern replaces
@@ -226,7 +238,7 @@ export function useMediaAnnotations() {
     if (!item?.key) return;
     const priorStarred = !!annotationsRef.current[item.key]?.own?.starred;
     updateAnnotation(item.key, { starred: !priorStarred });
-  }, [updateAnnotation]);
+  }, [updateAnnotation, annotationsRef]);
 
   // Shortcut for the `{ starred, rating, hasNote, onToggleStar }` props that every
   // <MediaCard> consumer reads from this hook. Callers spread it onto the card

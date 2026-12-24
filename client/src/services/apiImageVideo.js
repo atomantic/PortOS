@@ -675,7 +675,11 @@ export const removeMediaCollectionItem = (id, key, { silent = false } = {}) => r
 // GET returns `{ annotations: { [key]: { starred, note, updatedAt } } }`.
 // PATCH partial-merges; the entry is removed entirely when both fields end
 // up empty — `entry` in the response is `null` to signal that.
-export const listMediaAnnotations = () => request('/media/annotations');
+// `kinds` narrows the read to those annotation kinds (all kinds when omitted).
+export const listMediaAnnotations = ({ kinds, ...options } = {}) => {
+  const query = new URLSearchParams((kinds || []).map((kind) => ['kind', kind])).toString();
+  return request(`/media/annotations${query ? `?${query}` : ''}`, options);
+};
 export const setMediaAnnotation = (key, patch, options = {}) => request(`/media/annotations/${encodeURIComponent(key)}`, {
   method: 'PATCH',
   body: JSON.stringify(patch),
