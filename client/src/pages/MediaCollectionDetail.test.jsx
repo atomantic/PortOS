@@ -113,6 +113,7 @@ vi.mock('../components/media/MediaPreview', () => ({
   ),
 }));
 vi.mock('../components/media/VideoUpscaleDrawer', () => ({ default: () => null }));
+vi.mock('../components/media/MediaJobsQueue', () => ({ default: ({ kind }) => <div data-testid="queue">{kind}</div> }));
 // The page logic under test, not the row window (MediaLibraryGrid.test covers it).
 vi.mock('../components/media/MediaHistoryGrid', () => ({ default: ({ items, children }) => <div>{items.map(children)}</div> }));
 
@@ -382,6 +383,23 @@ describe('MediaCollectionDetail — regular collection view', () => {
     await act(async () => socketHandler('media-collection:changed')({ id: REAL_COLLECTION.id }));
     expect(await screen.findByText('b.png')).toBeInTheDocument();
     expect(screen.getByText('a.png')).toBe(card);
+  });
+
+  it('shows upscale and erase jobs above the items', async () => {
+    renderReal();
+    const card = await screen.findByText('a.png');
+    const queues = screen.getAllByTestId('queue');
+    expect(queues.map((queue) => queue.textContent)).toEqual(['video-upscale', 'video-erase']);
+    for (const queue of queues) expect(queue.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('starts a rename from the current name after a rename elsewhere', async () => {
+    renderReal();
+    await screen.findByRole('button', { name: 'My Collection' });
+    mockGetMediaCollection.mockResolvedValue({ ...REAL_COLLECTION, name: 'Renamed Collection' });
+    await act(async () => socketHandler('media-collection:changed')({ id: REAL_COLLECTION.id }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Renamed Collection' }));
+    expect(screen.getByRole('textbox', { name: 'Collection name' })).toHaveValue('Renamed Collection');
   });
 
   it('removes the card of an image deleted elsewhere', async () => {

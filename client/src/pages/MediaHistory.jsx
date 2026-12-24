@@ -6,7 +6,7 @@
  *
  * Also serves /media/gallery: the same list with the Gallery view on, shown as
  * a full-bleed tile grid with the History-only tools (stitch, verify, hosting,
- * import, jobs queue) hidden so the viewport is dedicated to browsing.
+ * import) hidden so the viewport is dedicated to browsing.
  */
 
 import { useState, useId, useCallback, useEffect, useMemo, useRef } from 'react';
@@ -555,6 +555,9 @@ export default function MediaHistory({ galleryRoute = false }) {
         refresh();
       }} />}
 
+      <MediaJobsQueue kind="video-upscale" allowClearFailed hideWhenEmpty />
+      <MediaJobsQueue kind="video-erase" allowClearFailed hideWhenEmpty />
+
       {loading && items.length === 0 ? (
         <PageSkeleton header="none" label="Loading media" layout="grid" cards={galleryView ? 18 : 10} gridColsClass={galleryView ? density.gridClassName : 'grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5'} />
       ) : items.length === 0 && page.error ? (
@@ -640,8 +643,6 @@ export default function MediaHistory({ galleryRoute = false }) {
         {...actions.previewActions}
       />
       <VideoUpscaleDrawer {...actions.upscaleDrawer} />
-      {showTools && <MediaJobsQueue kind="video-upscale" />}
-      {showTools && <MediaJobsQueue kind="video-erase" allowClearFailed />}
     </div>
   );
 }

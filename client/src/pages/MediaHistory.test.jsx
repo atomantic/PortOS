@@ -40,7 +40,7 @@ vi.mock('../hooks/useMediaCompletionRefresh', () => ({ useMediaCompletionRefresh
 vi.mock('../hooks/useMediaAnnotations', () => ({ useMediaAnnotations: () => ({ annotations: {}, updateAnnotation: saveAnnotation, getCardProps: () => ({}) }) }));
 vi.mock('../hooks/useMediaPreviewActions', () => ({ default: () => ({}) }));
 vi.mock('../components/media/VideoUpscaleDrawer', () => ({ default: () => null }));
-vi.mock('../components/media/MediaJobsQueue', () => ({ default: () => null }));
+vi.mock('../components/media/MediaJobsQueue', () => ({ default: ({ kind, hideWhenEmpty, allowClearFailed }) => <div data-testid="queue">{JSON.stringify({ kind, hideWhenEmpty, allowClearFailed })}</div> }));
 vi.mock('../components/media/MediaPreview', () => ({ default: ({ preview, onDelete }) => preview ? <div role="dialog">{preview.prompt}{preview.detailError && ' [details unavailable]'}<button type="button" onClick={() => onDelete(preview)}>Delete from preview</button></div> : null }));
 vi.mock('../components/media/MediaCard', () => ({ default: ({ item, onDelete, onToggleStar, onPreview, onClick, onCancelPendingDelete, pendingPeerName }) => <div>{onClick && <button type="button" onClick={() => onClick(item)}>Pick {item.filename}</button>}<button type="button" onClick={() => onPreview(item)}>{item.prompt}</button><button type="button" onClick={() => onToggleStar(item)}>Favorite {item.filename}</button><button type="button" onClick={() => onDelete(item)}>Delete {item.filename}</button>{item.pendingDelete && <button type="button" onClick={() => onCancelPendingDelete(item)}>Cancel {item.filename} pending on {pendingPeerName}</button>}</div> }));
 vi.mock('../components/media/MediaHistoryGrid', () => ({ default: ({ items, gap, estimateExtra, children }) => <div data-testid="grid" data-gap={gap} data-estimate-extra={estimateExtra}>{items.map(children)}</div> }));
@@ -137,6 +137,17 @@ describe('URL-backed media filters', () => {
     expect(screen.getByRole('combobox', { name: 'Video file size' })).toHaveValue('');
     expect(await screen.findByRole('dialog')).toHaveTextContent('Picture 0');
   });
+});
+
+// The list grows as its end comes into view, so nothing below it can be reached (#26300).
+it.each([['/media/history', false], ['/media/gallery', true]])('shows upscale and erase jobs above the list on %s', async (path, galleryRoute) => {
+  open(path, { galleryRoute });
+  const grid = await screen.findByTestId('grid');
+  const queues = screen.getAllByTestId('queue');
+  expect(queues.map((queue) => JSON.parse(queue.textContent))).toEqual(
+    ['video-upscale', 'video-erase'].map((kind) => ({ kind, hideWhenEmpty: true, allowClearFailed: true })),
+  );
+  for (const queue of queues) expect(queue.compareDocumentPosition(grid) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 });
 
 describe('a link to one item', () => {
