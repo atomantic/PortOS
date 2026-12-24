@@ -252,7 +252,7 @@ out = {}
 for name, room, place in (("room", {}, None), ("low", {}, low), ("out", {"outdoors": True}, None), ("hill", {"outdoors": True}, low)):
     scene = {**data, "room": {**data["room"], "widthM": 60, "depthM": 40, **room}}
     cams = {}
-    for kind in ("wide", "plan", "hero", "medium", "over_shoulder"):
+    for kind in ("establishing", "wide", "plan", "hero", "medium", "over_shoulder"):
         entry = {"kind": kind, "start": 0.0, "end": 4.0, "move": "static", "subject": "reader", "over": "reader"}
         cams[kind] = layout.camera(scene, entry, 0.0, 16 / 9, actions.state_at(scene, timeline, 0.0), place)
     out[name] = {"area": layout.stage_area(scene), "cams": cams, "lights": layout.lights(scene, place)["lights"]}
@@ -274,6 +274,17 @@ it('frames the open air around what stands there, and holds every camera and lam
   }
   // Out there the land goes on for kilometers, so the cameras have to see that far.
   expect(out.out.cams.wide.clipEnd).toBeGreaterThan(5000);
+  // An establishing shot holds the whole place from side to side, with the horizon and its middle in the frame. In a room it is the wide shot.
+  expect(out.room.cams.establishing).toEqual(out.room.cams.wide);
+  for (const name of ['out', 'hill']) {
+    const { location: [x, y, z], target, lens } = out[name].cams.establishing;
+    const [away, half] = [Math.hypot(x, y), Math.atan(18 / lens / (16 / 9))];
+    const [down, middle] = [Math.atan2(z - target[2], away), Math.atan2(z - (name === 'hill' ? 2 : 0), away)];
+    expect((2 * away * 18) / lens, name).toBeCloseTo(60, 6);
+    expect(down, name).toBeLessThan(half);
+    expect(middle - down, name).toBeLessThan(half);
+    expect(z, name).toBeGreaterThan(out[name].cams.wide.location[2]);
+  }
   const hill = (x) => 2 + 0.1 * x;
   for (const [kind, { location: [x, y, z] }] of Object.entries(out.hill.cams)) {
     expect(z - hill(x), kind).toBeGreaterThan(0.19);
@@ -321,8 +332,9 @@ for name, case in json.loads(sys.argv[3]).items():
     if "seen" in case: place.seen = lambda slug: case["seen"]
     kept = view.choose(data, entry, 16 / 9, at, place)
     times = [i / 8.0 for i in range(32)]
+    headings = [((at(t) or {}).get("actors") or {}).get(entry.get("subject"), {}).get("heading") for t in times]
     shots = {which: [layout.camera(data, e, t, 16 / 9, at(t), place) for t in times] for which, e in (("asked", entry), ("kept", kept))}
-    out[name] = {"view": kept.get("view"), "same": kept == view.choose(data, entry, 16 / 9, at, place), **shots,
+    out[name] = {"headings": headings, "view": kept.get("view"), "same": kept == view.choose(data, entry, 16 / 9, at, place), **shots,
                  "sees": {which: all(place.clear(cam["target"], cam["location"]) for cam in cams) for which, cams in shots.items()}}
 print(json.dumps(out))
 `;
@@ -332,6 +344,9 @@ it('finds a side of its subject with a clear view and keeps it through the shot'
   const field = { ...scene, room: { ...scene.room, outdoors: true }, beats: [] };
   const giant = { slug: 'giant', catalogId: 'cast-2', name: 'Giant', type: 'character', sizeMeters: { x: 6, y: 18, z: 11 } };
   const withGiant = { ...field, assets: [...field.assets, giant], placements: [...field.placements, { slug: 'giant', position: [20, 0, 0], rotationDeg: 0 }] };
+  // A fish as tall as its fin, with its face low.
+  const fish = { slug: 'fish', catalogId: 'cast-3', name: 'Fish', type: 'character', sizeMeters: { x: 1, y: 1.8, z: 1.14 } };
+  const withFish = { ...field, assets: [...field.assets, fish], placements: [...field.placements, { slug: 'fish', position: [0, -3, 0], rotationDeg: 0 }] };
   // The reader stands at (-2, -1) and faces -Y: something tall right in front of them, and to one side of the scene.
   const shelf = [[-3, -2.2, 0], [-1, -1.4, 3]];
   const reader = (kind) => ({ kind, subject: 'reader' });
@@ -346,11 +361,16 @@ it('finds a side of its subject with a clear view and keeps it through the shot'
     lyingDown: { data: { ...field, beats: [{ kind: 'lie', actor: 'reader', start: 0.5 }] }, entry: reader('medium') },
     shelf: { data: field, entry: reader('medium'), boxes: [shelf] },
     shelfClose: { data: field, entry: reader('close_up'), boxes: [shelf] },
+    fin: { data: withFish, entry: { kind: 'medium', subject: 'fish' }, faces: { fish: [0, -0.8, 0.5, 0.5] } },
+    fishLyingDown: { data: { ...withFish, beats: [{ kind: 'lie', actor: 'fish', toward: 'right', start: 0.5 }] }, entry: { kind: 'full', subject: 'fish' } },
+    alongside: { data: { ...field, beats: [{ kind: 'walk_to', actor: 'reader', anchor: 'book_spot', start: 0 }] }, entry: reader('dolly') },
     turning: { data: { ...field, beats: [{ kind: 'walk_to', actor: 'reader', anchor: 'book_spot', start: 0 }] }, entry: reader('medium') },
     over: { data: field, entry: { kind: 'over_shoulder', subject: 'chair', over: 'reader' }, boxes: [[[-2.2, -1.6, 0], [-1.6, -1.2, 3]]] },
     hero: { data: field, entry: { kind: 'hero' }, boxes: [[[-6, -6, 0], [-3.2, 6, 4]]] },
     // A low wall right across the front of the scene.
     wide: { data: field, entry: { kind: 'wide' }, boxes: [[[-9, -4, 0], [9, -3.8, 1.9]]] },
+    // Something that hides nothing but the book.
+    wideBook: { data: field, entry: { kind: 'wide' }, boxes: [[[0.7, 1.2, 0], [1.3, 1.3, 0.2]]] },
     wideRoom: { data: { ...scene, beats: [] }, entry: { kind: 'wide' }, boxes: [[[-9, -4, 0], [9, -3.8, 1.9]]] },
     giant: { data: withGiant, entry: { kind: 'medium', subject: 'giant' } },
     giantFace: { data: withGiant, entry: { kind: 'close_up', subject: 'giant' }, faces: { giant: [0, -8.4, 10.6, 1.6] } },
@@ -373,10 +393,23 @@ it('finds a side of its subject with a clear view and keeps it through the shot'
   // The whole scene is still seen from the front, only from higher up; a room is seen through its open front, as it is.
   expect(out.wide.kept[0].location[0]).toBeCloseTo(out.wide.asked[0].location[0], 6);
   expect(out.wideRoom.view).toBeNull();
+  // One small thing out of sight is no reason to stand elsewhere.
+  expect(apart(out.wideBook.kept[0].location, out.wideBook.asked[0].location)).toBeLessThan(1e-9);
   // As the reader walks and turns, it stays on its side of them instead of swinging round.
   const swing = (cams) => Math.max(...cams.map((cam) => apart(from(cam), from(cams[0]))));
   expect(swing(out.turning.asked)).toBeGreaterThan(1);
   expect(swing(out.turning.kept)).toBeLessThan(1e-6);
+  // Alongside somebody who turns as they walk, it is on the side they turn to, never behind them.
+  const off = ({ kept, headings }) => kept.map((cam, i) => {
+    const [dx, dy] = from(cam);
+    return Math.abs((((Math.atan2(dx, -dy) * 180) / Math.PI - headings[i] + 540) % 360) - 180);
+  });
+  expect(Math.max(...off(out.alongside))).toBeLessThan(95);
+  // A shot aimed at the chest looks higher where something stands on top of the body, and keeps the face.
+  const fin = out.fin.kept[0];
+  const finHalf = (apart(fin.location, fin.target) * 36) / (16 / 9) / 2 / fin.lens;
+  expect(fin.target[2] + finHalf).toBeGreaterThan(1.14);
+  expect(fin.target[2] - finHalf).toBeLessThan(0.3);
 
   // A giant is framed as large as a person would be, from outside its body, and its close-up is of its face.
   for (const name of ['giant', 'giantFace']) {
@@ -408,10 +441,15 @@ it('finds a side of its subject with a clear view and keeps it through the shot'
   expect(from(body)[2]).toBeGreaterThan(0.3);
   expect(body.target[2]).toBeCloseTo(0.15, 6);
   expect(face.target[1] - body.target[1]).toBeGreaterThan(0.3);
-  // As they lie down (in a second, looked at eight times) the camera goes up with it, not all at once.
-  const rises = out.lyingDown.kept.map((cam) => (Math.asin(from(cam)[2] / Math.hypot(...from(cam))) * 180) / Math.PI);
-  expect(rises.at(-1) - rises[0]).toBeGreaterThan(15);
-  expect(Math.max(...rises.slice(1).map((rise, i) => Math.abs(rise - rises[i])))).toBeLessThan(7);
+  // As they lie down (in a second, looked at eight times) the camera looks down after them and does not rise.
+  const rises = ({ kept }) => kept.map((cam) => (Math.asin(from(cam)[2] / Math.hypot(...from(cam))) * 180) / Math.PI);
+  const steps = (values) => values.slice(1).map((value, i) => value - values[i]);
+  expect(rises(out.lyingDown).at(-1)).toBeGreaterThan(15);
+  expect(Math.max(...steps(rises(out.lyingDown)).map(Math.abs))).toBeLessThan(7);
+  const heights = ({ kept }) => kept.map((cam) => cam.location[2]);
+  expect(Math.max(...steps(heights(out.lyingDown)))).toBeLessThan(0.02);
+  // Somebody low is looked down at from the first moment on, from where a person has their eyes.
+  for (const height of heights(out.fishLyingDown)) expect(height).toBeCloseTo(1.5, 6);
   // A chair on its side is looked at where its middle is now, half its width off the ground.
   expect(out.fallen.kept[0].target).toEqual([2, 0.5, 0.25]);
   // No shoulder to look over: the wide view, as before.

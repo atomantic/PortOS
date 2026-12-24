@@ -508,7 +508,8 @@ describe('World Builder scene', () => {
     project().concepts[0].blenderModelId = 'bmodel-study';
     await request(app).post(`${BASE}/scene`).send({});
     const api = { providerId: 'api', model: null, effort: null };
-    project().roles = { assembler: api, reviewer: api };
+    project().roles = { assembler: api, reviewer: api, director: api };
+    const directing = async () => (await request(app).post(`${BASE}/runs/compose`).send({ kind: 'direct', brief: 'Start with the whole bay.' })).body.prompt;
     // The lamp stands well past the place's own edge.
     const placements = [
       { slug: 'study', position: [0, 0, 0], rotationDeg: 0 }, { slug: 'writing-desk', position: [0, 0, 0], rotationDeg: 0 }, { slug: 'desk-lamp', position: [30, 5, 0], rotationDeg: 0 },
@@ -528,10 +529,13 @@ describe('World Builder scene', () => {
     const { prompt } = (await request(app).post(`${BASE}/runs/compose`).send({ kind: 'assemble' })).body;
     expect(prompt).toContain('under an open sky');
     expect(prompt).not.toContain('First decide');
+    // Out there the whole place is a shot of its own.
+    expect(await directing()).toContain('establishing shows the whole place from afar');
 
     // The person turns it back into a room: the lamp is outside its walls now, and the pictures show the scene as it was.
     scene = (await request(app).patch(`${BASE}/scene/room`).send({ outdoors: false })).body;
     expect(scene.room.outdoors).toBe(false);
+    expect(await directing()).toContain('hero frame the whole room');
     expect(scene.findings.map((f) => `${f.code}:${f.target}`)).toEqual(['OUT_OF_ROOM:desk-lamp']);
     expect(scene.renders.map((still) => still.stale)).toEqual([true, true, true]);
     expect((await request(app).patch(`${BASE}/scene/room`).send({ widthM: 9 })).status).toBe(400);

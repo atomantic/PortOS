@@ -17,8 +17,8 @@ import { z } from '../schema/index.js';
 import { sceneAnchorId, sceneSlug } from './sceneBeats.js';
 
 export const LIGHTING_PRESETS = Object.freeze(['daylight', 'warm_desk_lamp', 'dusk', 'noir', 'studio']);
-// wide, plan and hero frame the whole room; the rest frame a subject or anchor.
-export const SHOT_FRAMINGS = Object.freeze(['wide', 'plan', 'hero', 'full', 'medium', 'close_up', 'over_shoulder', 'dolly']);
+// The first four frame the whole scene; the rest frame a subject or anchor.
+export const SHOT_FRAMINGS = Object.freeze(['establishing', 'wide', 'plan', 'hero', 'full', 'medium', 'close_up', 'over_shoulder', 'dolly']);
 export const SUBJECT_FRAMINGS = Object.freeze(['full', 'medium', 'close_up', 'over_shoulder', 'dolly']);
 export const CAMERA_MOVES = Object.freeze(['static', 'push_in', 'pull_out']);
 export const MAX_DIRECTED_SHOTS = 40;

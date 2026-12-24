@@ -33,6 +33,7 @@ from kit import layout, view
 current = {}
 
 SUMMARIES = {
+    "establishing": "The whole place from afar, out to the horizon in the open air.",
     "wide": "The whole scene from the front, at the environment's camera height and field of view.",
     "plan": "Straight down on the scene, every asset and anchor in view.",
     "hero": "A slow three-quarter push across the scene toward its center.",

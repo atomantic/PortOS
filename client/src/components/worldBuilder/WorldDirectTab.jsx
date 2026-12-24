@@ -15,7 +15,7 @@ import { useWorldScene } from './useWorldScene.js';
 
 // The shot framings the scene kit knows (server/lib/worldBuilder/sceneDirection.js).
 const FRAMINGS = [
-  ['wide', 'Wide'], ['plan', 'From above'], ['hero', 'Closer, at an angle'], ['full', 'All of it'], ['medium', 'Medium'],
+  ['establishing', 'The whole place, from afar'], ['wide', 'Wide'], ['plan', 'From above'], ['hero', 'Closer, at an angle'], ['full', 'All of it'], ['medium', 'Medium'],
   ['close_up', 'Close-up'], ['over_shoulder', 'Over the shoulder'], ['dolly', 'Moving alongside'],
 ];
 const SUBJECT_FRAMINGS = new Set(['full', 'medium', 'close_up', 'over_shoulder', 'dolly']);
