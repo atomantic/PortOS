@@ -31,6 +31,10 @@ const MONITOR_WORKFLOW = '.github/workflows/main-health.yml';
 const MONITOR_JOB = 'Update the main-is-red issue';
 const CI_EVENTS = new Set(['push', 'schedule']);
 const RECOVERY_LINE = /^Green again at `([0-9a-f]{7,40})`: https:\/\/([a-z0-9.-]+)\/([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)\/actions\/runs\/([1-9]\d{0,19})$/;
+const RECOVERY_TIER_LINE = /^Required recovery tier:\s*(full|push)$/;
+const FULL_CI_GATE_JOB = 'Full CI Gate';
+const PUSH_EVIDENCE_JOB = /^Server tests \(/;
+const MAX_CI_JOB_PAGES = 5;
 // Written by `run-name` in main-health.yml; earlier monitor runs have no such title.
 const MONITOR_TITLE = /^Main health for CI run ([1-9]\d{0,19})$/;
 const FULL_SHA = /^[a-f0-9]{40,64}$/i;
@@ -53,6 +57,44 @@ function recoveryPointer(body, target) {
   if (!match || !sameText(match[2], target.webHost) || !sameText(match[3], target.fullName)) return null;
   const runId = Number(match[4]);
   return Number.isSafeInteger(runId) ? { shortSha: match[1].toLowerCase(), runId } : null;
+}
+
+/**
+ * Required recovery tier from the issue body; fails closed to `full` when the
+ * marker is absent (legacy issues) or ambiguous.
+ */
+function requiredRecoveryTier(body) {
+  const matches = String(body ?? '')
+    .split('\n')
+    .map(line => RECOVERY_TIER_LINE.exec(line.trim()))
+    .filter(Boolean);
+  if (matches.length !== 1) return 'full';
+  return matches[0][1];
+}
+
+/** Read all jobs across attempts for a verified CI run; fails closed on unreadable or truncated pages. */
+async function readVerifiedCiJobs(repo, ci, read) {
+  const all = [];
+  let totalCount = null;
+  for (let page = 1; page <= MAX_CI_JOB_PAGES; page += 1) {
+    const suffix = page === 1 ? '' : `&page=${page}`;
+    const payload = await read(`${repo}/actions/runs/${ci.id}/jobs?filter=all&per_page=100${suffix}`);
+    if (!Array.isArray(payload?.jobs) || !Number.isSafeInteger(payload.total_count)) return null;
+    if (totalCount === null) totalCount = payload.total_count;
+    else if (payload.total_count !== totalCount) return null;
+    all.push(...payload.jobs);
+    if (all.length >= totalCount) break;
+    if (payload.jobs.length === 0) return null;
+  }
+  if (totalCount === null || all.length !== totalCount) return null;
+  return all.filter(job => job?.run_id === ci.id && sameText(job.head_sha, ci.head_sha)
+    && job.status === 'completed' && job.conclusion === 'success');
+}
+
+function satisfiesRecoveryTier(verifiedJobs, requiredTier) {
+  if (verifiedJobs.some(job => job.name === FULL_CI_GATE_JOB)) return true;
+  if (requiredTier === 'push') return verifiedJobs.some(job => PUSH_EVIDENCE_JOB.test(job.name || ''));
+  return false;
 }
 
 /**
@@ -88,6 +130,11 @@ export async function verifyMainHealthClosure({ number, target, run, closed, def
     || !inRepository(ci, target.fullName, defaultBranch) || !ci.head_sha.toLowerCase().startsWith(pointer.shortSha)
     || ci.status !== 'completed' || ci.conclusion !== 'success' || !(time(ci.run_started_at) <= closedAt)) {
     return refuse('main-health-ci-run-unverified');
+  }
+  const requiredTier = requiredRecoveryTier(issue.body);
+  const verifiedCiJobs = await readVerifiedCiJobs(repo, ci, read);
+  if (!verifiedCiJobs || !satisfiesRecoveryTier(verifiedCiJobs, requiredTier)) {
+    return refuse('main-health-ci-tier-unverified');
   }
   // A green run of a commit later force-pushed away proves nothing about main.
   const contained = await read(`${repo}/compare/${ci.head_sha}...${defaultCommit}`);

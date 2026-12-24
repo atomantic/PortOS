@@ -147,6 +147,7 @@ describe('reportMainHealth', () => {
   const runsRoute = (runs) => ({ '/actions/workflows/ci.yml/runs': { workflow_runs: runs } });
   const redRoutes = (issues, current = run(), otherRuns = [EARLIER_GREEN]) => ({
     [`/actions/runs/500/attempts/${current.run_attempt}/jobs`]: RUN_JOBS,
+    '/actions/runs/490/attempts/1/jobs': FULL_GREEN_JOBS,
     ...runsRoute([current, ...otherRuns]),
     [`/compare/${BASE}...${HEAD}`]: {
       total_commits: 2,
@@ -155,24 +156,31 @@ describe('reportMainHealth', () => {
     '/issues?': issues,
   });
   const OPEN_ISSUE = { number: 77, title: 'main is red' };
+  const PUSH_TIER_BODY = 'Required recovery tier: push';
+  const FULL_TIER_BODY = 'Required recovery tier: full';
+  const PUSH_GREEN_JOBS = { jobs: [
+    { name: 'Server tests (1/4)', conclusion: 'success', steps: [] },
+    { name: 'CI Gate', conclusion: 'success', steps: [] },
+  ] };
   const FULL_GREEN_JOBS = { jobs: [
     { name: 'Server tests (1/4)', conclusion: 'success', steps: [] },
     { name: 'CI Gate', conclusion: 'success', steps: [] },
+    { name: 'Full CI Gate', conclusion: 'success', steps: [] },
   ] };
   const SCOPED_GREEN_JOBS = { jobs: [
     { name: 'Impact', conclusion: 'success', steps: [] },
     { name: 'Server tests (1/4)', conclusion: 'skipped', steps: [] },
     { name: 'CI Gate', conclusion: 'success', steps: [] },
   ] };
-  const greenRoutes = (issues, jobs = FULL_GREEN_JOBS, firstJobs = RUN_JOBS) => ({
-    ...runsRoute([run({ run_attempt: 2, conclusion: 'success' })]),
-    '/actions/runs/500/attempts/2/jobs': jobs,
+  const greenRoutes = (issues, jobs = PUSH_GREEN_JOBS, firstJobs = RUN_JOBS, currentRun = run({ run_attempt: 2, conclusion: 'success' })) => ({
+    ...runsRoute([currentRun]),
+    [`/actions/runs/500/attempts/${currentRun.run_attempt}/jobs`]: jobs,
     '/actions/runs/500/attempts/1/jobs': firstJobs,
     '/issues?': issues,
   });
 
   it('does not close the alert on a scoped green run that skipped the server suite (#18457)', async () => {
-    const { fetchImpl, writes } = stubFetch(greenRoutes([{ ...OPEN_ISSUE, body: 'red' }], SCOPED_GREEN_JOBS, SCOPED_GREEN_JOBS));
+    const { fetchImpl, writes } = stubFetch(greenRoutes([{ ...OPEN_ISSUE, body: `red\n${PUSH_TIER_BODY}` }], SCOPED_GREEN_JOBS, SCOPED_GREEN_JOBS));
     const result = await reportMainHealth({
       env: GREEN_RETRY, logger, writeSummary: vi.fn(), fetchImpl,
     });
@@ -207,7 +215,10 @@ describe('reportMainHealth', () => {
 
   it('ignores a delayed red event after a newer run goes green', async () => {
     const newerGreen = run({ id: 501, run_number: 11, head_sha: BASE, conclusion: 'success' });
-    const { fetchImpl, calls, writes } = stubFetch(redRoutes([], run(), [EARLIER_GREEN, newerGreen]));
+    const { fetchImpl, calls, writes } = stubFetch({
+      ...redRoutes([], run(), [EARLIER_GREEN, newerGreen]),
+      '/actions/runs/501/attempts/1/jobs': PUSH_GREEN_JOBS,
+    });
     const result = await reportMainHealth({ env: ENV, logger, writeSummary: vi.fn(), fetchImpl });
     expect(result).toMatchObject({ action: 'none', syncFailed: false });
     expect(result.report).toContain('Last green run: #490');
@@ -316,12 +327,12 @@ describe('reportMainHealth', () => {
     expect(writes()).toEqual([]);
   });
 
-  it('lets a newer green push close an alert from an older red run', async () => {
+  it('lets a newer green push close a push-tier alert from an older red run', async () => {
     const olderRed = run({ id: 499, run_number: 9, head_sha: BASE });
     const { fetchImpl, writes } = stubFetch({
       ...runsRoute([olderRed, run({ conclusion: 'success' })]),
-      '/actions/runs/500/attempts/1/jobs': FULL_GREEN_JOBS,
-      '/issues?': [{ ...OPEN_ISSUE, body: 'Run: https://github.com/example/repo/actions/runs/499' }],
+      '/actions/runs/500/attempts/1/jobs': PUSH_GREEN_JOBS,
+      '/issues?': [{ ...OPEN_ISSUE, body: `Run: https://github.com/example/repo/actions/runs/499\n${PUSH_TIER_BODY}` }],
     });
     const result = await reportMainHealth({
       env: { ...ENV, CI_RUN_CONCLUSION: 'success' }, logger, writeSummary: vi.fn(), fetchImpl,
@@ -330,9 +341,167 @@ describe('reportMainHealth', () => {
     expect(writes()).toHaveLength(1);
   });
 
+  it('does not let a green push run with Server tests close an open full-tier or unmarked alert', async () => {
+    for (const body of [`Run: https://github.com/example/repo/actions/runs/499\n${FULL_TIER_BODY}`, 'Run: https://github.com/example/repo/actions/runs/499']) {
+      const { fetchImpl, writes } = stubFetch({
+        ...runsRoute([run({ conclusion: 'success' })]),
+        '/actions/runs/500/attempts/1/jobs': PUSH_GREEN_JOBS,
+        '/issues?': [{ ...OPEN_ISSUE, body }],
+      });
+      const result = await reportMainHealth({
+        env: { ...ENV, CI_RUN_CONCLUSION: 'success' }, logger, writeSummary: vi.fn(), fetchImpl,
+      });
+      expect(result).toMatchObject({ action: 'none', syncFailed: false });
+      expect(writes()).toEqual([]);
+    }
+  });
+
+  it('does not let a newer green push run supersede a red schedule run', async () => {
+    const newerGreenPush = run({ id: 501, run_number: 11, head_sha: BASE, event: 'push', conclusion: 'success' });
+    const scheduleRed = run({ run_attempt: 2, event: 'schedule' });
+    const { fetchImpl, writes } = stubFetch({
+      ...redRoutes([], scheduleRed, [EARLIER_GREEN, newerGreenPush]),
+      '/actions/runs/490/attempts/1/jobs': FULL_GREEN_JOBS,
+    });
+    const result = await reportMainHealth({
+      env: { ...RETRY, CI_RUN_EVENT: 'schedule' }, logger, writeSummary: vi.fn(), fetchImpl,
+    });
+    expect(result).toMatchObject({ action: 'created', syncFailed: false });
+    expect(writes()).toHaveLength(1);
+    expect(writes()[0].body.body).toContain(FULL_TIER_BODY);
+  });
+
+  it('chooses the last green schedule run with Full CI Gate as bisect base for a red schedule run, skipping intervening green push runs', async () => {
+    const interveningPush = run({ id: 495, run_number: 9, head_sha: 'c'.repeat(40), event: 'push', conclusion: 'success' });
+    const scheduleWithoutFullGate = run({ id: 492, run_number: 8, head_sha: 'd'.repeat(40), event: 'schedule', conclusion: 'success' });
+    const lastFullGreen = run({ id: 490, run_number: 7, head_sha: BASE, event: 'schedule', conclusion: 'success' });
+    const scheduleRed = run({ run_attempt: 2, event: 'schedule' });
+    const { fetchImpl, writes } = stubFetch({
+      ...redRoutes([], scheduleRed, [interveningPush, scheduleWithoutFullGate, lastFullGreen]),
+      '/actions/runs/492/attempts/1/jobs': PUSH_GREEN_JOBS,
+      '/actions/runs/490/attempts/1/jobs': FULL_GREEN_JOBS,
+    });
+    const result = await reportMainHealth({
+      env: { ...RETRY, CI_RUN_EVENT: 'schedule' }, logger, writeSummary: vi.fn(), fetchImpl,
+    });
+    expect(result).toMatchObject({ action: 'created', syncFailed: false });
+    expect(result.report).toContain('Last green run: #490');
+    expect(writes()[0].body.body).toContain(`${BASE}...${HEAD}`);
+    expect(writes()[0].body.body).toContain(FULL_TIER_BODY);
+  });
+
+  it('skips an earlier green scoped push when finding the bisect base for a red push, and fails closed if unreadable', async () => {
+    const scopedGreenPush = run({ id: 495, run_number: 9, head_sha: 'c'.repeat(40), event: 'push', conclusion: 'success' });
+    const earlierPushGreen = run({ id: 490, run_number: 8, head_sha: BASE, event: 'push', conclusion: 'success' });
+    const redPush = run({ run_attempt: 2, event: 'push' });
+    const { fetchImpl, writes } = stubFetch({
+      ...redRoutes([], redPush, [scopedGreenPush, earlierPushGreen]),
+      '/actions/runs/495/attempts/1/jobs': SCOPED_GREEN_JOBS,
+      '/actions/runs/490/attempts/1/jobs': PUSH_GREEN_JOBS,
+    });
+    const result = await reportMainHealth({ env: RETRY, logger, writeSummary: vi.fn(), fetchImpl });
+    expect(result).toMatchObject({ action: 'created', syncFailed: false });
+    expect(result.report).toContain('Last green run: #490');
+    expect(writes()[0].body.body).toContain(`${BASE}...${HEAD}`);
+    expect(writes()[0].body.body).not.toContain('c'.repeat(40));
+
+    // Unreadable jobs on the intervening green push must fail closed (unknown range), not skip past it.
+    const { fetchImpl: unreadableFetch, writes: unreadableWrites } = stubFetch({
+      ...redRoutes([], redPush, [scopedGreenPush, earlierPushGreen]),
+      '/actions/runs/495/attempts/1/jobs': null,
+      '/actions/runs/490/attempts/1/jobs': PUSH_GREEN_JOBS,
+    });
+    const unreadableResult = await reportMainHealth({ env: RETRY, logger, writeSummary: vi.fn(), fetchImpl: unreadableFetch });
+    expect(unreadableResult).toMatchObject({ action: 'created', syncFailed: false });
+    expect(unreadableResult.report).toContain('suspect range is unknown');
+    expect(unreadableWrites()[0].body.body).toContain('Commit range: unknown');
+  });
+
+  it('does not let a newer green scoped push suppress a red push, and fails closed if its jobs are unreadable', async () => {
+    const newerScopedPush = run({ id: 501, run_number: 11, head_sha: 'c'.repeat(40), event: 'push', conclusion: 'success' });
+    const redPush = run({ run_attempt: 2, event: 'push' });
+    const { fetchImpl, writes } = stubFetch({
+      ...redRoutes([], redPush, [EARLIER_GREEN, newerScopedPush]),
+      '/actions/runs/501/attempts/1/jobs': SCOPED_GREEN_JOBS,
+    });
+    const result = await reportMainHealth({ env: RETRY, logger, writeSummary: vi.fn(), fetchImpl });
+    expect(result).toMatchObject({ action: 'created', syncFailed: false });
+    expect(writes()).toHaveLength(1);
+    expect(writes()[0].body.body).toContain(PUSH_TIER_BODY);
+
+    // Unreadable jobs on the newer green push must fail closed rather than suppressing or proceeding blindly.
+    const { fetchImpl: unreadableFetch, writes: unreadableWrites } = stubFetch({
+      ...redRoutes([], redPush, [EARLIER_GREEN, newerScopedPush]),
+      '/actions/runs/501/attempts/1/jobs': null,
+    });
+    const unreadableResult = await reportMainHealth({ env: RETRY, logger, writeSummary: vi.fn(), fetchImpl: unreadableFetch });
+    expect(unreadableResult).toMatchObject({ action: 'none', syncFailed: true });
+    expect(unreadableWrites()).toEqual([]);
+  });
+
+  it('preserves sticky full recovery tier and original full-tier evidence when red pushes update a full-tier issue, and closes on green schedule with Full CI Gate', async () => {
+    const fullBase = 'd'.repeat(40);
+    const fullHead = 'c'.repeat(40);
+    const originalFullBody = buildMainRedIssueBody({
+      failedJobs: [{ name: 'macOS native release-agent supervision', steps: ['Run macOS tests'] }],
+      base: { sha: fullBase, runId: 480 },
+      head: fullHead,
+      runUrl: 'https://github.com/example/repo/actions/runs/499',
+      compareBase: 'https://github.com/example/repo/compare',
+      requiredTier: 'full',
+    });
+    const openFull = { ...OPEN_ISSUE, body: originalFullBody };
+    const { fetchImpl: redFetch, writes: redWrites } = stubFetch(redRoutes([openFull], run(), [EARLIER_GREEN]));
+    const redResult = await reportMainHealth({ env: ENV, logger, writeSummary: vi.fn(), fetchImpl: redFetch });
+    expect(redResult).toMatchObject({ action: 'updated', syncFailed: false });
+    const updatedBody = redWrites()[0].body.body;
+    expect(updatedBody.match(/^Required recovery tier: full$/gm)).toHaveLength(1);
+    // Original full-tier failure and bisect range remain intact.
+    expect(updatedBody).toContain('https://github.com/example/repo/actions/runs/499');
+    expect(updatedBody).toContain('macOS native release-agent supervision — failed step: Run macOS tests');
+    expect(updatedBody).toContain(`${fullBase}...${fullHead}`);
+    // Latest push failure is recorded separately underneath.
+    expect(updatedBody).toContain('### Latest push CI failure');
+    expect(updatedBody).toContain('https://github.com/example/repo/actions/runs/500');
+    expect(updatedBody).toContain(`${BASE}...${HEAD}`);
+
+    // A second red push replaces only the latest push section, still preserving the original full-tier evidence.
+    const secondHead = 'e'.repeat(40);
+    const secondPush = run({ id: 501, run_number: 11, head_sha: secondHead });
+    const { fetchImpl: redFetch2, writes: redWrites2 } = stubFetch({
+      ...redRoutes([{ ...OPEN_ISSUE, body: updatedBody }], secondPush, [EARLIER_GREEN]),
+      '/actions/runs/501/attempts/1/jobs': RUN_JOBS,
+      [`/compare/${BASE}...${secondHead}`]: { total_commits: 1, commits: [] },
+    });
+    const redResult2 = await reportMainHealth({
+      env: { ...ENV, CI_RUN_ID: '501', CI_RUN_SHA: secondHead }, logger, writeSummary: vi.fn(), fetchImpl: redFetch2,
+    });
+    expect(redResult2).toMatchObject({ action: 'updated', syncFailed: false });
+    const updatedBody2 = redWrites2()[0].body.body;
+    expect(updatedBody2.match(/^Required recovery tier: full$/gm)).toHaveLength(1);
+    expect(updatedBody2.match(/^### Latest push CI failure$/gm)).toHaveLength(1);
+    expect(updatedBody2).toContain(`${fullBase}...${fullHead}`);
+    expect(updatedBody2).toContain('https://github.com/example/repo/actions/runs/501');
+    expect(updatedBody2).not.toContain('https://github.com/example/repo/actions/runs/500');
+
+    const { fetchImpl: greenFetch, writes: greenWrites } = stubFetch({
+      ...runsRoute([run({ id: 502, run_number: 12, event: 'schedule', conclusion: 'success' })]),
+      '/actions/runs/502/attempts/1/jobs': FULL_GREEN_JOBS,
+      '/issues?': [{ ...OPEN_ISSUE, body: updatedBody2 }],
+    });
+    const greenResult = await reportMainHealth({
+      env: { ...ENV, CI_RUN_ID: '502', CI_RUN_EVENT: 'schedule', CI_RUN_CONCLUSION: 'success' },
+      logger, writeSummary: vi.fn(), fetchImpl: greenFetch,
+    });
+    expect(greenResult).toMatchObject({ action: 'closed', syncFailed: false });
+    expect(greenWrites()).toHaveLength(1);
+    expect(greenWrites()[0].body.body).toContain(mainHealthRecoveryLine(HEAD, 'https://github.com/example/repo/actions/runs/502'));
+  });
+
   it('ignores an old rerun outside the recent run list when there is a newer verdict', async () => {
     const { fetchImpl, writes } = stubFetch({
       ...runsRoute([run({ id: 501, run_number: 11, conclusion: 'success' })]),
+      '/actions/runs/501/attempts/1/jobs': PUSH_GREEN_JOBS,
       '/jobs?': { jobs: [] },
       '/actions/runs/500': run({ path: '.github/workflows/ci.yml' }),
     });
@@ -474,7 +643,7 @@ describe('reportMainHealth', () => {
   });
 
   it('closes the same run’s red alert after its retry goes green and records the recovery', async () => {
-    const redBody = 'Failed jobs: Windows server unit tests\n\nCommit range: unknown';
+    const redBody = `Failed jobs: Windows server unit tests\n${PUSH_TIER_BODY}\n\nCommit range: unknown`;
     const { fetchImpl, writes } = stubFetch(greenRoutes([{ ...OPEN_ISSUE, body: redBody }], { jobs: [
       { name: 'Windows server unit tests (1/3)', conclusion: 'success', steps: [] },
     ] }));
@@ -494,9 +663,10 @@ describe('reportMainHealth', () => {
   });
 
   it('reports a sync failure when the green close update fails', async () => {
-    const { fetchImpl, writes } = stubFetch(greenRoutes([{ ...OPEN_ISSUE, body: null }]), { writeStatus: 503 });
+    const scheduleRun = run({ run_attempt: 2, event: 'schedule', conclusion: 'success' });
+    const { fetchImpl, writes } = stubFetch(greenRoutes([{ ...OPEN_ISSUE, body: null }], FULL_GREEN_JOBS, RUN_JOBS, scheduleRun), { writeStatus: 503 });
     const result = await reportMainHealth({
-      env: GREEN_RETRY, logger, writeSummary: vi.fn(), fetchImpl,
+      env: { ...GREEN_RETRY, CI_RUN_EVENT: 'schedule' }, logger, writeSummary: vi.fn(), fetchImpl,
     });
     expect(result).toMatchObject({ action: 'closed', syncFailed: true });
     expect(writes().map(({ method }) => method)).toEqual(['PATCH']);
