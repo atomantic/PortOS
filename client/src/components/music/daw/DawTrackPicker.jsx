@@ -5,7 +5,7 @@
 import { useEffect, useState } from 'react';
 import { getTrack, listMusicLibrary, searchTrackSummaries } from '../../../services/apiTracks.js';
 import { focusGroup } from '../../../lib/a11yKeyboard';
-import { formatTimecode } from '../../../lib/formatters';
+import { formatTimecode, libraryAudioName } from '../../../lib/formatters';
 import { Plus } from '../../icons';
 import LoadFailedState from '../../ui/LoadFailedState';
 import { FIELD_CLASS, GHOST_BTN } from '../designerStyles';
@@ -37,17 +37,18 @@ function LibraryFiles({ onImport, busy }) {
   }, [attempt]);
   if (state.status === 'error') return <LoadFailedState title="Could not load audio files" hint={state.error} onRetry={() => setAttempt((n) => n + 1)} />;
   const needle = query.trim().toLowerCase();
-  const files = state.files.filter(({ label, filename }) => `${label || ''} ${filename}`.toLowerCase().includes(needle));
+  const files = state.files.map((file) => ({ ...file, name: libraryAudioName(file) }))
+    .filter(({ name, label, filename }) => `${name} ${label || ''} ${filename}`.toLowerCase().includes(needle));
   return (
     <div className="space-y-2">
       <input className={FIELD_CLASS} aria-label="Search audio files" placeholder="Search audio files" value={query} onChange={(event) => setQuery(event.target.value)} />
       {state.status === 'loading' ? <p role="status" className="text-xs text-gray-500">Loading audio files…</p>
         : !files.length ? <p className="text-xs text-gray-500">No supported audio files match.</p> : (
           <ul className="max-h-80 space-y-1 overflow-y-auto">
-            {files.map(({ label, filename }) => (
+            {files.map(({ name, filename }) => (
               <li key={filename} className="flex items-center justify-between gap-2 text-xs text-gray-300">
-                <span className="min-w-0 truncate" title={filename}>{label || filename}</span>
-                <button type="button" className={GHOST_BTN} disabled={busy} aria-label={`Add audio file ${filename}`}
+                <span className="min-w-0 truncate" title={filename}>{name}</span>
+                <button type="button" className={GHOST_BTN} disabled={busy} aria-label={`Add audio file ${name}`}
                   onClick={() => onImport({ libraryFilename: filename })}>
                   <Plus className="h-4 w-4" /> Add
                 </button>
