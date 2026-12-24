@@ -19,6 +19,7 @@ import { renderTimingFields } from '../../lib/renderTiming.js';
 import { sanitizeContinuation } from '../../lib/video/videoContinuationProvenance.js';
 import { loadHistory, mutateVideoHistory } from './history.js';
 import { videoGenEvents } from './events.js';
+import { requireFfmpeg } from '../../lib/ffmpeg/missing.js';
 
 // Wall-clock render timing (#5878) for a CHAINED render's stitched entry. A
 // chain writes its chunk rows `hidden: true`, so this is the only row the user
@@ -116,7 +117,7 @@ export async function stitchVideos(videoIds, opts = {}) {
   } catch (err) {
     throw new ServerError(err.message, { status: 500, code: err.code || 'FFMPEG_FAILED' });
   }
-  if (!ffmpeg) throw new ServerError('ffmpeg not found on PATH', { status: 500, code: 'FFMPEG_MISSING' });
+  requireFfmpeg(ffmpeg);
 
   const history = await loadHistory();
   const videos = videoIds.map((vid) => history.find((h) => h.id === vid)).filter(Boolean);

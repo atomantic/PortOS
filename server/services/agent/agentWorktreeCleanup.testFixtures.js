@@ -101,9 +101,6 @@ vi.mock('../memory/memoryRetriever.js', () => ({
   getMemorySection: vi.fn()
 }));
 
-vi.mock('../memory/memoryExtractor.js', () => ({
-  extractAndStoreMemories: vi.fn()
-}));
 
 vi.mock('../digitalTwin/digital-twin.js', () => ({
   getDigitalTwinForPrompt: vi.fn()

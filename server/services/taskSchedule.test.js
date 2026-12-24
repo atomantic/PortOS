@@ -1,6 +1,6 @@
 import { mockSchedule, PAUSED_SHIPPED_DRAINS, cronDueNow, installScheduleHooks } from './taskSchedule.test.fixture.js';
 import { getDefaultTaskPrompt } from './taskPromptDefaults/prompts.js';
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import {
   INTERVAL_TYPES,
   INSTALL_WIDE_TASK_TYPES,
@@ -176,16 +176,37 @@ describe('taskSchedule', () => {
   })
 
   describe('user-action-review (operator-ledger automation proposals)', () => {
-    it('is registered install-wide with an on-demand + enabled default and a v2 prompt', () => {
+    it('is registered install-wide with an on-demand + enabled default and a v4 prompt', () => {
       expect(SELF_IMPROVEMENT_TASK_TYPES).toContain('user-action-review');
       expect(INSTALL_WIDE_TASK_TYPES.has('user-action-review')).toBe(true);
       expect(TASK_TYPE_DESCRIPTIONS['user-action-review']).toContain('propose automations');
       expect(DEFAULT_TASK_INTERVALS['user-action-review']).toMatchObject({ type: INTERVAL_TYPES.ON_DEMAND, enabled: true });
-      expect(PROMPT_VERSIONS['user-action-review']).toBe(3);
+      expect(PROMPT_VERSIONS['user-action-review']).toBe(4);
       expect(DEFAULT_TASK_PROMPTS['user-action-review']).toContain('{userActionDelivery}');
       expect(DEFAULT_TASK_PROMPTS['user-action-review']).toContain('{userActionDetectors}');
       // The prompt proposes; it must never instruct the agent to enact.
       expect(DEFAULT_TASK_PROMPTS['user-action-review']).toContain('NEVER change settings');
+    });
+
+    it('moves a stored v3 default to the current prompt and keeps a customized one', async () => {
+      // The schedule fixture mocks `fs`, so read the prompt fixture through the real module.
+      const { readFileSync } = await vi.importActual('fs');
+      const v3 = readFileSync(new URL('../test/fixtures/user-action-review-v3.txt', import.meta.url), 'utf8');
+      const loadStored = async (stored) => {
+        mockSchedule({
+          tasks: { 'user-action-review': { type: 'on-demand', enabled: true, providerId: null, model: null, promptVersion: 3, ...stored } }
+        });
+        return (await loadSchedule()).tasks['user-action-review'];
+      };
+
+      expect(await loadStored({ prompt: v3 })).toMatchObject({
+        prompt: DEFAULT_TASK_PROMPTS['user-action-review'], promptVersion: 4
+      });
+
+      const custom = `${v3}\nAlso review the example queue.`;
+      expect(await loadStored({ prompt: custom, promptCustomized: true })).toMatchObject({
+        prompt: custom, promptCustomized: true
+      });
     });
 
     it('defaults to file-issues with the no-code posture', () => {
@@ -263,38 +284,17 @@ describe('taskSchedule', () => {
     });
   });
 
-  describe('layered-intelligence (programmatic-I/O agent task)', () => {
-    it('is registered as a self-improvement task with a description and an on-demand default', () => {
-      expect(SELF_IMPROVEMENT_TASK_TYPES).toContain('layered-intelligence');
-      expect(TASK_TYPE_DESCRIPTIONS['layered-intelligence']).toContain('performance metrics');
-      expect(TASK_TYPE_DESCRIPTIONS['layered-intelligence']).toContain('visibility gap');
-      expect(DEFAULT_TASK_INTERVALS['layered-intelligence']).toMatchObject({ type: INTERVAL_TYPES.ON_DEMAND, enabled: true });
-    });
-
-    it('has NO default prompt — the buildTaskInput hook renders it', () => {
-      // LI runs as a normal reasoning agent with buildTaskInput/processTaskOutput
-      // hooks (taskTypeHooks.js); the handler-backed dispatch was removed entirely.
-      // The buildTaskInput hook renders the prompt, so there is no
-      // DEFAULT_TASK_PROMPTS entry.
-      expect(DEFAULT_TASK_PROMPTS['layered-intelligence']).toBeUndefined();
-    });
-
-    it('pins the throwaway-worktree posture so the reasoning agent can not land code', () => {
-      expect(DEFAULT_TASK_INTERVALS['layered-intelligence'].taskMetadata).toMatchObject({
-        useWorktree: true, openPR: false, discardWorktree: true
-      });
-    });
-
+  describe('per-app cadence overrides', () => {
     it('decodes a legacy per-app custom+intervalMs override into an hourly cron', async () => {
       const { getAppTaskTypeInterval, getAppTaskTypeIntervalMs } = await import('./apps.js');
       cronDueNow();
       mockSchedule({
-        tasks: { 'layered-intelligence': { type: 'on-demand', enabled: true, providerId: null, model: null, prompt: null } },
-        executions: { 'task:layered-intelligence': { lastRun: new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString(), count: 1, perApp: { 'app-1': { lastRun: new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString(), count: 1 } } } }
+        tasks: { 'media-render-research': { type: 'on-demand', enabled: true, providerId: null, model: null, prompt: null } },
+        executions: { 'task:media-render-research': { lastRun: new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString(), count: 1, perApp: { 'app-1': { lastRun: new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString(), count: 1 } } } }
       });
       getAppTaskTypeInterval.mockResolvedValue('custom');
       getAppTaskTypeIntervalMs.mockResolvedValue(60 * 60 * 1000);
-      const res = await shouldRunTask('layered-intelligence', 'app-1');
+      const res = await shouldRunTask('media-render-research', 'app-1');
       expect(res).toMatchObject({ shouldRun: true, reason: 'cron-due', cronExpression: '0 * * * *' });
       getAppTaskTypeInterval.mockResolvedValue(null);
       getAppTaskTypeIntervalMs.mockResolvedValue(null);
@@ -304,10 +304,10 @@ describe('taskSchedule', () => {
       const { getAppTaskTypeInterval } = await import('./apps.js');
       cronDueNow();
       mockSchedule({
-        tasks: { 'layered-intelligence': { type: 'on-demand', enabled: true, providerId: null, model: null, prompt: null } }
+        tasks: { 'media-render-research': { type: 'on-demand', enabled: true, providerId: null, model: null, prompt: null } }
       });
       getAppTaskTypeInterval.mockResolvedValue('*/30 * * * *');
-      const res = await shouldRunTask('layered-intelligence', 'app-1');
+      const res = await shouldRunTask('media-render-research', 'app-1');
       expect(res).toMatchObject({ shouldRun: true, cronExpression: '*/30 * * * *' });
       getAppTaskTypeInterval.mockResolvedValue(null);
     });
@@ -1069,16 +1069,15 @@ describe('taskSchedule', () => {
       const apps = await import('./apps.js')
       apps.getActiveApps.mockResolvedValueOnce([{ id: 'app-1', name: 'Acme' }])
       apps.getAppTaskTypeOverrides.mockResolvedValue({
-        'layered-intelligence': { enabled: true, providerId: 'claude-ollama-tui', model: 'qwen-b' },
+        'feature-ideas': { enabled: true, providerId: 'claude-ollama-tui', model: 'qwen-b' },
         security: { enabled: true }
       })
       const status = await getScheduleStatus()
-      expect(status.tasks['layered-intelligence'].appOverrides['app-1']).toMatchObject({
+      expect(status.tasks['feature-ideas'].appOverrides['app-1']).toMatchObject({
         providerId: 'claude-ollama-tui',
         model: 'qwen-b'
       })
-      // A non-LI type surfaces the SAME pin — the capability flag is gone.
-      expect(status.tasks['layered-intelligence']).not.toHaveProperty('providerOverrideCapable')
+      expect(status.tasks['feature-ideas']).not.toHaveProperty('providerOverrideCapable')
       expect(status.tasks['security']).not.toHaveProperty('providerOverrideCapable')
       // An app that pinned nothing carries no provider keys at all — absent must
       // stay distinguishable from "explicitly pinned".

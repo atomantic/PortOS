@@ -215,7 +215,14 @@ export const switchVersion = (label) => {
   if (activeVersion().getAttribute('aria-expanded') !== 'true') fireEvent.click(activeVersion());
   fireEvent.click(within(header().getByRole('list', { name: 'Versions' })).getByRole('button', { name: new RegExp(label) }));
 };
-export const openProjectMenu = async () => fireEvent.click(await screen.findByText('Project', { selector: 'summary' }));
+// Each label below is written once here; the suites and the helpers share it.
+export const projectSummary = (scope = screen) => scope.getByText('Project', { selector: 'summary' });
+export const openProjectMenu = async () => fireEvent.click(await waitFor(() => projectSummary()));
+export const workspaceLayoutButton = (scope = screen) => scope.getByRole('button', { name: 'Film workspace layout' });
+export const exportBundleSummary = (scope = screen) => scope.getByText('Export bundle', { selector: 'summary' });
+// The review drawer's title. Its stand-in in Film.test.jsx reads it at render time, so the mock can use it.
+export const REQUEST_REVIEW = 'Request review';
+export const requestReviewButton = (scope = screen) => scope.getByRole('button', { name: REQUEST_REVIEW });
 export const openChapters = async (work, path = '/film/example/script') => {
   if (work) open(path, work);
   fireEvent.click(await screen.findByText('Chapters', { selector: 'summary' }));

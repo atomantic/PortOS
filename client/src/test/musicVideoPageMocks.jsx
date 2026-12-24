@@ -77,6 +77,7 @@ vi.mock('../services/apiMusicVideo.js', async (importOriginal) => ({
   // The in-test project store the suites seed; the real module exports no such function (see the mock guard).
   listMusicVideoProjects: vi.fn(async () => []),
   ...await mockApi(importOriginal, {
+    listMusicVideoCuts: vi.fn(async () => ({ cuts: [] })),
     // The dock asks before it plays a document; these projects stay in the isolated worker.
     getMusicVideoCompositionPlayback: vi.fn(async () => ({ native: false })),
     mixMusicVideoColdOpenAudio: vi.fn(async () => ({})),
@@ -458,7 +459,7 @@ export const aiPlanButton = locator('Role', 'button', { name: /AI Plan/i });
 export const autonomousRunRegion = locator('Role', 'region', { name: 'Autonomous run' });
 export const collapsePreviewButton = locator('Role', 'button', { name: 'Collapse preview' });
 export const createDialog = locator('Role', 'dialog', { name: 'New music video' });
-export const deleteRegion = locator('Role', 'region', { name: 'Versions and delete' });
+export const deleteRegion = locator('Role', 'region', { name: 'Fork and delete' });
 export const designAndCompositionMediaField = locator('LabelText', 'Design and composition media');
 export const dontSendPierButton = locator('Role', 'button', { name: "Don't send Pier" });
 export const downloadBundleLink = locator('Role', 'link', { name: 'Download bundle' });

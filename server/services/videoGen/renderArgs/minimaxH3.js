@@ -23,6 +23,7 @@ import {
   assertByovRuntimeInstalled,
 } from '../runtimes.js';
 import { assertRenderModeContract } from '../modeContract.js';
+import { requireFfmpeg } from '../../../lib/ffmpeg/missing.js';
 
 // Everything every H3 builder must clear before it starts assembling argv:
 // the venv is installed, the mode/source combination is legal, H3's fixed
@@ -287,12 +288,7 @@ export const buildMiniMaxH3Ref2vaArgs = async ({
       { status: 400, code: 'MINIMAX_H3_REF2VA_MODEL_NOT_CACHED' },
     );
   }
-  if (!ffmpegPath || !ffprobePath) {
-    throw new ServerError(
-      'ffmpeg and ffprobe are required for arbitrary-length MiniMax H3 Ref2VA rendering.',
-      { status: 400, code: 'MINIMAX_H3_REF2VA_FFMPEG_REQUIRED' },
-    );
-  }
+  requireFfmpeg(ffmpegPath && ffprobePath);
   const args = [
     MINIMAX_H3_REF2VA_HELPER_SCRIPT,
     '--runtime-bin', MERE_RUN_BIN,

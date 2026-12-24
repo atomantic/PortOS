@@ -26,6 +26,7 @@ import {
 } from '../../lib/ffmpeg.js';
 import { continuationContract, planExtendSplice } from '../../lib/video/videoContinuity.js';
 import { extendMasterPath } from './extendMaster.js';
+import { FFMPEG_MISSING_MESSAGE } from '../../lib/ffmpeg/missing.js';
 
 /** Linear crossfade at the source/generated audio seam (~one 25 Hz audio token). */
 export const SEAM_CROSSFADE_SEC = 0.04;
@@ -144,7 +145,7 @@ export async function spliceExtendSource({ runtime, sourcePath, outputPath, exte
   } catch (err) {
     return skip(err.message);
   }
-  if (!ffmpeg) return skip('ffmpeg not found');
+  if (!ffmpeg) return skip(FFMPEG_MISSING_MESSAGE);
   // A relaunched render rewrites outputPath, so a master left by an earlier
   // attempt no longer describes it.
   if (masterPath) await unlinkGuarded(masterPath).catch(() => {});

@@ -36,7 +36,7 @@ import {
   COMMISSION_RENDER_BACKEND_AUTO,
   resolvedDefault,
 } from '../../lib/creative/creativeCommissionSpec.js';
-import { VIDEO_GEN_MODE } from '../videoGen/modes.js';
+import { CLOUD_VIDEO_GEN_MODES, VIDEO_GEN_MODE } from '../../lib/generationModes.js';
 import { buildVideoPromptGuidance } from './videoPromptGuidance.js';
 import { isStr } from '../../lib/textUtils.js';
 
@@ -135,7 +135,7 @@ function videoPromptGuidanceFor(commission, {
   defaultVideoModelId, effectiveVideoMode, effectiveVideoModelId,
 } = {}) {
   const generation = commission?.generation;
-  const isCloudVideo = (effectiveVideoMode || generation?.videoMode) === VIDEO_GEN_MODE.GROK;
+  const isCloudVideo = CLOUD_VIDEO_GEN_MODES.includes(effectiveVideoMode || generation?.videoMode);
   const hasExplicitLocalModel = generation?.videoMode === VIDEO_GEN_MODE.LOCAL && generation?.videoModelId;
   const modelId = isCloudVideo ? undefined : (
     (hasExplicitLocalModel ? generation.videoModelId : undefined)

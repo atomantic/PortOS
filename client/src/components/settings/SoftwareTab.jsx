@@ -242,8 +242,8 @@ export default function SoftwareTab() {
     const outcome = job.error !== undefined ? 'error' : 'ok';
     if (!quiet) {
       if (job.errorCode === 'SYSTEM_BUSY') setBusyPrompt({ id: job.id, message: job.error });
-      else if (outcome === 'error') toast.error(`${job.name} update failed${job.error ? `: ${job.error}` : ''}`);
-      else if (!job.quiet) toast.success(job.success || `${job.name} updated`);
+      else if (outcome === 'error') toast.error(`${job.name} ${job.firstInstall ? 'install' : 'update'} failed${job.error ? `: ${job.error}` : ''}`);
+      else if (!job.quiet) toast.success(job.success || `${job.name} ${job.firstInstall ? 'installed' : 'updated'}`);
     }
     job.onSettled?.(quiet ? 'error' : outcome);
   };
@@ -330,9 +330,10 @@ export default function SoftwareTab() {
     const runtimeAction = row.action.kind === 'managed-local-runtime';
     const harnessUpdate = row.action.kind === 'harness-update';
     const spec = BACKGROUND_JOBS[row.action.kind];
+    const firstInstall = row.state === 'missing';
     const success = runtimeAction ? `${row.name} ${{ install: 'installed', upgrade: 'updated', start: 'started', stop: 'stopped' }[row.action.verb]}` : null;
     const job = spec || runtimeAction ? {
-      id: row.id, name: row.name, spec, success, quiet: fromBatch,
+      id: row.id, name: row.name, spec, success, firstInstall, quiet: fromBatch,
       runtime: runtimeAction ? row.action.runtime : null, terminals: new Map(),
     } : null;
     jobRef.current = job;
@@ -344,7 +345,7 @@ export default function SoftwareTab() {
       if (err?.name === 'AbortError' || signal?.aborted) return 'cancelled';
       // The busy guard warns; the owner decides whether to go ahead anyway.
       if (err?.code === 'SYSTEM_BUSY') setBusyPrompt({ id: row.id, message: err.message });
-      else toast.error(err?.message || `${row.name} update failed`);
+      else toast.error(err?.message || `${row.name} ${firstInstall ? 'install' : 'update'} failed`);
       return null;
     });
     if (result === 'cancelled') {
@@ -370,7 +371,7 @@ export default function SoftwareTab() {
     } else {
       if (job && jobRef.current === job) jobRef.current = null;
       if (result && !row.action.restarts && !fromBatch && !harnessUpdate) {
-        toast.success(CHECKS[row.action.kind] || `${row.name} updated`);
+        toast.success(CHECKS[row.action.kind] || `${row.name} ${firstInstall ? 'installed' : 'updated'}`);
       }
     }
     // A forced check and a finished harness update both leave the inventory

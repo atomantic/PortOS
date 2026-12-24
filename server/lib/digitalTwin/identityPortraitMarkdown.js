@@ -31,25 +31,42 @@ export function traitCount(traits) {
   return bigFive + values;
 }
 
+const bigFiveRows = (traits) => Object.entries(BIG_FIVE_NAMES)
+  .filter(([key]) => isScore(traits?.bigFive?.[key]))
+  .map(([key, name]) => [name, `${Math.round(traits.bigFive[key] * 100)}/100`]);
+
+const rankedValues = (traits) => (Array.isArray(traits?.valuesHierarchy) ? traits.valuesHierarchy : [])
+  .filter(v => v?.value)
+  .sort((a, b) => (a.priority ?? Infinity) - (b.priority ?? Infinity));
+
+const communicationRows = (cp, redact = identity) => [
+  ['Formality', isScore(cp?.formality) && `${cp.formality}/10`],
+  ['Verbosity', isScore(cp?.verbosity) && `${cp.verbosity}/10`],
+  ['Preferred tone', cp?.preferredTone && redact(cp.preferredTone)],
+  ['Emoji usage', cp?.emojiUsage],
+].filter(([, value]) => value);
+
+/** Stored traits as `[name, text]` rows in reading order. Equal rows mean the reader sees the same traits. */
+export function traitRows(traits) {
+  const cp = traits?.communicationProfile;
+  return [
+    ...bigFiveRows(traits),
+    ...communicationRows(cp),
+    ['Average sentence length', isScore(cp?.avgSentenceLength) && `${cp.avgSentenceLength} words`],
+    ['Distinctive markers', Array.isArray(cp?.distinctiveMarkers) && cp.distinctiveMarkers.join(', ')],
+    ['Values in order', rankedValues(traits).map(v => v.value).join(', ')],
+  ].filter(([, value]) => value);
+}
+
 export function traitsMd(traits, { redact = identity } = {}) {
   const blocks = [];
-  const bigFive = Object.entries(BIG_FIVE_NAMES)
-    .filter(([key]) => isScore(traits?.bigFive?.[key]))
-    .map(([key, name]) => `- **${name}**: ${Math.round(traits.bigFive[key] * 100)}/100`);
+  const bigFive = bigFiveRows(traits).map(([name, score]) => `- **${name}**: ${score}`);
   if (bigFive.length) blocks.push(bigFive.join('\n'));
 
-  const values = (Array.isArray(traits?.valuesHierarchy) ? traits.valuesHierarchy : [])
-    .filter(v => v?.value)
-    .sort((a, b) => (a.priority ?? Infinity) - (b.priority ?? Infinity))
-    .map(v => `- ${redact(v.value)}${v.description ? `: ${redact(v.description)}` : ''}`);
+  const values = rankedValues(traits).map(v => `- ${redact(v.value)}${v.description ? `: ${redact(v.description)}` : ''}`);
   if (values.length) blocks.push(`**Values, in priority order**\n\n${values.join('\n')}`);
 
-  const cp = traits?.communicationProfile;
-  const comm = [];
-  if (isScore(cp?.formality)) comm.push(`- Formality: ${cp.formality}/10`);
-  if (isScore(cp?.verbosity)) comm.push(`- Verbosity: ${cp.verbosity}/10`);
-  if (cp?.preferredTone) comm.push(`- Preferred tone: ${redact(cp.preferredTone)}`);
-  if (cp?.emojiUsage) comm.push(`- Emoji usage: ${cp.emojiUsage}`);
+  const comm = communicationRows(traits?.communicationProfile, redact).map(([name, value]) => `- ${name}: ${value}`);
   if (comm.length) blocks.push(`**Communication style**\n\n${comm.join('\n')}`);
   return blocks;
 }

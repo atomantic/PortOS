@@ -71,7 +71,6 @@ vi.mock('./agentRunTracking.js', () => ({
 }));
 vi.mock('./agentFinalization.js', () => ({
   finalizeAgent: vi.fn().mockResolvedValue(undefined),
-  stampLiExecutionVerdict: vi.fn(async (update) => update),
 }));
 vi.mock('../cos/cosEvents.js', () => ({
   emitLog: vi.fn(),

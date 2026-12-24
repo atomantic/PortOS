@@ -1,7 +1,7 @@
 /**
  * CoS Agent Feedback Module
  *
- * Per-agent feedback capture + aggregation.
+ * Optional per-agent run rating. Nothing asks for one, counts it or lists it as due.
  * Extracted from the former monolithic cosAgents.js (issue #2530).
  *
  * The `cosAgents.js` barrel that used to re-export this module is retired
@@ -14,243 +14,23 @@ import { cosEvents, emitLog } from './cosEvents.js';
 import { loadState, saveState, withStateLock } from './cosState.js';
 import { safeJSONParse } from '../../lib/fileUtils.js';
 import { loadAgentIndex, getAgentDir, writeArchivedAgentMetadata } from './cosAgentIndex.js';
-import {
-  loadCompletionOrderIndex,
-  markCompletionFeedbackResolved,
-  projectArchivedAgent,
-  recordArchivedCompletions,
-} from './cosAgentCompletionIndex.js';
-import { agentMatchesHistorySearch } from '../../lib/cos/cosAgentListProjection.js';
 import { ServerError } from '../../lib/errorHandler.js';
-import { bucketFor } from '../../lib/objects.js';
+import { extractTaskType } from '../../lib/taskTypeBucket.js';
 import { recordUserAction } from '../userActions.js';
 import {
   FEEDBACK_RATINGS,
   feedbackArchiveDate,
-  hasValidAgentFeedback,
-  isAgentFeedbackEligible,
-  isAgentFeedbackTarget,
   isAgentFeedbackUpdateTarget,
   isFeedbackRating,
 } from '../../lib/cos/cosAgentFeedback.js';
-import {
-  listPendingAgentFeedbackRefs,
-  removePendingAgentFeedbackRef,
-  upsertPendingAgentFeedbackRef,
-} from './cosAgentFeedbackStore.js';
-import { feedbackTaskType, scanArchivedAgents } from './cosArchivedAgentScan.js';
 
-const hasValidFeedback = hasValidAgentFeedback;
-
+/** The archived record and its path, or null when it is absent or unreadable. */
 async function readArchivedAgent(agentId, dateBucket) {
   const metadataPath = join(getAgentDir(agentId, dateBucket), 'metadata.json');
-  const read = await readFile(metadataPath, 'utf8').then(
-    (content) => ({ content }),
-    (error) => ({ error }),
-  );
-  if (read.error) {
-    return { kind: read.error.code === 'ENOENT' ? 'missing' : 'read-failed', metadataPath };
-  }
-  const { content } = read;
-  const raw = safeJSONParse(content, null, { allowArray: false });
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
-    return { kind: 'read-failed', metadataPath };
-  }
-  return {
-    kind: 'found',
-    metadataPath,
-    agent: { ...raw, id: raw.id || raw.agentId || agentId },
-  };
-}
-
-function unavailableFeedbackRef(ref, reason) {
-  return {
-    id: ref.agentId,
-    agentId: ref.agentId,
-    archiveDate: ref.archiveDate || null,
-    availability: 'unavailable',
-    unavailableReason: reason,
-  };
-}
-
-/**
- * The durable references to consider, paired with live state.
- *
- * Enrollment happens here rather than only on the `agent:completed` event so a
- * live completion stays discoverable when the event arrived during a restart
- * window or before the migration ran — every reader of the pending set needs
- * that, so it belongs on the one path all of them take.
- */
-async function collectPendingFeedbackRefs() {
-  const state = await loadState();
-  const refs = await listPendingAgentFeedbackRefs();
-  const refsById = new Map(refs.map((ref) => [ref.agentId, ref]));
-  const liveById = new Map(Object.entries(state?.agents || {}).map(([id, agent]) => [agent.id || id, agent]));
-
-  for (const [agentId, agent] of liveById) {
-    if (!isAgentFeedbackEligible(agent)) continue;
-    const ref = { agentId, archiveDate: feedbackArchiveDate(agent) };
-    const stored = refsById.get(agentId);
-    refsById.set(agentId, ref);
-    // Every Review Queue build reads here, so only a new or moved reference is a write.
-    if (!stored || stored.archiveDate !== (ref.archiveDate || null)) await upsertPendingAgentFeedbackRef(ref);
-  }
-
-  return { refsById, liveById };
-}
-
-/**
- * Reconcile the durable references with live state and indexed archive records.
- * The only broad read here is live state plus the referenced archive files; it
- * never scans the historical archive looking for work.
- */
-export async function getPendingAgentFeedback({ includeUnavailable = false } = {}) {
-  const { refsById, liveById } = await collectPendingFeedbackRefs();
-
-  const idx = refsById.size > 0 ? await loadAgentIndex() : new Map();
-  const agents = [];
-  const unavailable = [];
-  // This path already paid for the archive read, so hand what it learned to the
-  // eligibility projection the scalar/paged readers answer from.
-  const learned = [];
-
-  for (const ref of refsById.values()) {
-    const live = liveById.get(ref.agentId);
-    if (live) {
-      if (isAgentFeedbackEligible(live)) {
-        agents.push(live);
-        continue;
-      }
-
-      // A rated live record is not actionable, but retain its reference until
-      // the same rating is durable in the archive. This prevents archive
-      // eviction from resurrecting a rating obligation after a partial write.
-      if (isAgentFeedbackTarget(live) && hasValidFeedback(live)) {
-        const archived = await readArchivedAgent(ref.agentId, idx.get(ref.agentId) || ref.archiveDate);
-        if (archived.kind === 'found' && hasValidFeedback(archived.agent)) {
-          await removePendingAgentFeedbackRef(ref.agentId);
-        }
-        continue;
-      }
-
-      await removePendingAgentFeedbackRef(ref.agentId);
-      continue;
-    }
-
-    const archiveDate = idx.get(ref.agentId) || ref.archiveDate;
-    if (!archiveDate) {
-      if (includeUnavailable) unavailable.push(unavailableFeedbackRef(ref, 'deleted'));
-      continue;
-    }
-
-    const archived = await readArchivedAgent(ref.agentId, archiveDate);
-    if (archived.kind === 'read-failed') {
-      // An indexed reference with an unreadable metadata file is not proof that
-      // the run was deleted. Keep it pending and let History show the failure.
-      if (includeUnavailable) unavailable.push(unavailableFeedbackRef({ ...ref, archiveDate }, 'read-failed'));
-      continue;
-    }
-    if (archived.kind === 'missing') {
-      if (includeUnavailable) unavailable.push(unavailableFeedbackRef({ ...ref, archiveDate }, 'deleted'));
-      continue;
-    }
-    if (idx.has(ref.agentId)) learned.push([ref.agentId, projectArchivedAgent(archived.agent)]);
-    if (!isAgentFeedbackTarget(archived.agent) || hasValidFeedback(archived.agent)) {
-      await removePendingAgentFeedbackRef(ref.agentId);
-      continue;
-    }
-    agents.push(archived.agent);
-  }
-
-  if (learned.length > 0) await recordArchivedCompletions(learned);
-  return { agents, unavailable, count: agents.length };
-}
-
-/**
- * Which pending references are still actionable, resolved WITHOUT reading the
- * archive: a live record answers from state, an archived one from the
- * completion-order projection. Only a reference the projection has never seen —
- * a fresh federation import, or an install that has not run the backfill — costs
- * one metadata read, and that read teaches the projection so the next call is
- * free. Deliberately read-only apart from live enrollment: the scalar badge and
- * the paged list must not reconcile the durable store, which
- * `getPendingAgentFeedback` owns.
- */
-async function resolveEligiblePendingFeedback() {
-  const { refsById, liveById } = await collectPendingFeedbackRefs();
-  if (refsById.size === 0) return [];
-  const idx = await loadAgentIndex();
-  const order = await loadCompletionOrderIndex();
-  const eligible = [];
-  const learned = [];
-
-  for (const ref of refsById.values()) {
-    const live = liveById.get(ref.agentId);
-    if (live) {
-      if (isAgentFeedbackEligible(live)) eligible.push({ agentId: ref.agentId, agent: live });
-      continue;
-    }
-
-    const archiveDate = idx.get(ref.agentId) || ref.archiveDate;
-    if (!archiveDate) continue;
-
-    // The projection's keyspace is the index's, so consult it only for an id the
-    // index still owns — anything else would be learned and immediately pruned.
-    const indexed = idx.has(ref.agentId);
-    const projected = indexed ? order.get(ref.agentId) : null;
-    if (projected) {
-      if (projected.feedbackEligible) eligible.push({ agentId: ref.agentId, archiveDate });
-      continue;
-    }
-
-    const archived = await readArchivedAgent(ref.agentId, archiveDate);
-    if (archived.kind !== 'found') continue;
-    if (indexed) learned.push([ref.agentId, projectArchivedAgent(archived.agent)]);
-    if (isAgentFeedbackTarget(archived.agent) && !hasValidFeedback(archived.agent)) {
-      eligible.push({ agentId: ref.agentId, archiveDate, agent: archived.agent });
-    }
-  }
-
-  if (learned.length > 0) await recordArchivedCompletions(learned);
-  return eligible;
-}
-
-export async function getPendingAgentFeedbackCount() {
-  return (await resolveEligiblePendingFeedback()).length;
-}
-
-/**
- * One bounded page of pending feedback, newest agent id first — the same order
- * and cursor the route used when it sliced the fully-hydrated list. An
- * unfiltered page only reads the rows it returns.
- */
-export async function getPendingAgentFeedbackPage({ limit = 25, cursor, q } = {}) {
-  let eligible = await resolveEligiblePendingFeedback();
-  const query = q?.trim().toLowerCase();
-  if (query) {
-    const matches = [];
-    for (const entry of eligible) {
-      const agent = entry.agent ?? (await readArchivedAgent(entry.agentId, entry.archiveDate)).agent;
-      if (agent && agentMatchesHistorySearch(agent, query)) matches.push({ ...entry, agent });
-    }
-    eligible = matches;
-  }
-  const remaining = eligible
-    .filter((entry) => !cursor || entry.agentId < cursor)
-    .sort((a, b) => (a.agentId < b.agentId ? 1 : a.agentId > b.agentId ? -1 : 0));
-
-  const items = [];
-  for (const entry of remaining.slice(0, limit)) {
-    if (entry.agent) { items.push(entry.agent); continue; }
-    const archived = await readArchivedAgent(entry.agentId, entry.archiveDate);
-    if (archived.kind === 'found') items.push(archived.agent);
-  }
-
-  return {
-    items,
-    total: eligible.length,
-    nextCursor: remaining.length > limit ? remaining[limit - 1].agentId : null,
-  };
+  const content = await readFile(metadataPath, 'utf8').catch(() => null);
+  const raw = content === null ? null : safeJSONParse(content, null, { allowArray: false });
+  if (!raw || typeof raw !== 'object') return null;
+  return { metadataPath, agent: { ...raw, id: raw.id || raw.agentId || agentId } };
 }
 
 // Submit feedback for a completed agent.
@@ -272,9 +52,6 @@ export async function submitAgentFeedback(agentId, feedback) {
   // lock so a cut cannot invert admission/state-lock order during first access.
   const idx = await loadAgentIndex();
 
-  // The durable reference is removed only after the source metadata write. Keep
-  // that small store mutation outside the CoS state lock so a database/file I/O
-  // round trip never serializes unrelated agent state updates.
   const result = await withStateLock(async () => {
     const state = await loadState();
     const feedbackData = {
@@ -292,17 +69,15 @@ export async function submitAgentFeedback(agentId, feedback) {
       state.agents[agentId] = { ...agent, feedback: feedbackData };
       await saveState(state);
 
-      // Also update on-disk metadata. The live state write is authoritative for
-      // the current card, but the pending reference is cleared only after the
-      // source archive carries the same rating, so eviction cannot resurrect it.
+      // Also update on-disk metadata, so the rating survives state eviction.
       const dateBucket = feedbackArchiveDate(agent);
       const archived = await readArchivedAgent(agentId, dateBucket);
-      if (archived.kind === 'found') {
+      if (archived) {
         await writeArchivedAgentMetadata(dirname(archived.metadataPath), { ...archived.agent, feedback: feedbackData });
       }
 
       emitLog('info', `Feedback received for agent ${agentId}: ${feedback.rating}`, { agentId, rating: feedback.rating });
-      return { success: true, agent: state.agents[agentId], feedbackData, clearPendingRef: archived.kind === 'found' };
+      return { success: true, agent: state.agents[agentId], feedbackData };
     }
 
     // Agent not in state — look up from disk via the preloaded index
@@ -310,7 +85,7 @@ export async function submitAgentFeedback(agentId, feedback) {
     if (!dateStr) throw new ServerError('Agent not found', { status: 404, code: 'NOT_FOUND' });
 
     const archived = await readArchivedAgent(agentId, dateStr);
-    if (archived.kind !== 'found') throw new ServerError('Agent not found', { status: 404, code: 'NOT_FOUND' });
+    if (!archived) throw new ServerError('Agent not found', { status: 404, code: 'NOT_FOUND' });
     if (!isAgentFeedbackUpdateTarget(archived.agent)) {
       throw new ServerError('Can only submit feedback for completed agents', { status: 400, code: 'INVALID_STATE' });
     }
@@ -319,14 +94,10 @@ export async function submitAgentFeedback(agentId, feedback) {
     await writeArchivedAgentMetadata(dirname(archived.metadataPath), updated);
 
     emitLog('info', `Feedback received for agent ${agentId}: ${feedback.rating}`, { agentId, rating: feedback.rating });
-    return { success: true, agent: { ...updated, id: agentId }, feedbackData, clearPendingRef: true };
+    return { success: true, agent: { ...updated, id: agentId }, feedbackData };
   }, 'submitAgentFeedback');
 
-  const { feedbackData, clearPendingRef, ...response } = result;
-  if (clearPendingRef) await removePendingAgentFeedbackRef(agentId);
-  // A rated archive is no longer an eligible target; clearing the projected bit
-  // keeps the scalar badge correct without re-reading the record.
-  await markCompletionFeedbackResolved(agentId);
+  const { feedbackData, ...response } = result;
   cosEvents.emit('agent:feedback', { agentId, feedback: feedbackData });
   await recordUserAction({
     type: 'cos.agent.feedback',
@@ -338,7 +109,11 @@ export async function submitAgentFeedback(agentId, feedback) {
       taskId: response.agent?.taskId ?? null,
       rating: feedbackData.rating,
       comment: feedbackData.comment,
-      taskType: feedbackTaskType(response.agent),
+      taskType: extractTaskType({
+        description: response.agent?.metadata?.taskDescription,
+        metadata: response.agent?.metadata,
+        taskType: response.agent?.metadata?.taskType,
+      }),
     },
     source: { service: 'cosAgentFeedback', fn: 'submitAgentFeedback' },
     happenedAt: feedbackData.submittedAt,
@@ -346,81 +121,3 @@ export async function submitAgentFeedback(agentId, feedback) {
   });
   return response;
 }
-
-// Get aggregated feedback statistics
-export async function getFeedbackStats() {
-  const state = await loadState();
-  // Completed agents age out of live state into the dated archive, so the stats
-  // read both and de-duplicate by agent id; state alone would drop historical ratings.
-  const { byId: archived } = await scanArchivedAgents();
-  const byAgentId = new Map();
-  for (const { feedbackAgent } of archived.values()) if (feedbackAgent) byAgentId.set(feedbackAgent.id, feedbackAgent);
-
-  // Live state is freshest, but only overwrite an archived rating when the live
-  // record actually carries valid feedback. This preserves a durable rating if
-  // a prior best-effort live-state update did not make it into both stores.
-  for (const [agentId, agent] of Object.entries(state.agents)) {
-    if (hasValidFeedback(agent)) byAgentId.set(agent.id || agentId, agent);
-  }
-
-  const withFeedback = [...byAgentId.values()];
-  const positive = withFeedback.filter(a => a.feedback.rating === 'positive').length;
-  const negative = withFeedback.filter(a => a.feedback.rating === 'negative').length;
-  const neutral = withFeedback.filter(a => a.feedback.rating === 'neutral').length;
-
-  // Group by task type
-  const byTaskType = {};
-  withFeedback.forEach(a => {
-    // Archived projections carry their type precomputed; live records are classified here.
-    const taskType = a.feedbackTaskType ?? feedbackTaskType(a);
-    const bucket = bucketFor(byTaskType, taskType, () => ({ positive: 0, negative: 0, neutral: 0, total: 0 }));
-    if (!bucket) return;
-    bucket[a.feedback.rating]++;
-    bucket.total++;
-  });
-
-  // Recent feedback (last 10 with comments)
-  const recentWithComments = withFeedback
-    .filter(a => a.feedback.comment)
-    .sort((a, b) => new Date(b.feedback.submittedAt) - new Date(a.feedback.submittedAt))
-    .slice(0, 10)
-    .map(a => ({
-      agentId: a.id,
-      taskDescription: a.metadata?.taskDescription,
-      rating: a.feedback.rating,
-      comment: a.feedback.comment,
-      submittedAt: a.feedback.submittedAt
-    }));
-
-  const satisfactionRate = withFeedback.length > 0
-    ? Math.round((positive / withFeedback.length) * 100)
-    : null;
-
-  return {
-    total: withFeedback.length,
-    positive,
-    negative,
-    neutral,
-    satisfactionRate,
-    byTaskType,
-    recentWithComments
-  };
-}
-
-let feedbackEventsInitialized = false;
-
-/** Register future-completion enrollment without doing any cold-start provider work. */
-export function initializeAgentFeedback() {
-  if (feedbackEventsInitialized) return;
-  feedbackEventsInitialized = true;
-  cosEvents.on('agent:completed', (agent) => {
-    if (!isAgentFeedbackEligible(agent)) return;
-    upsertPendingAgentFeedbackRef({
-      agentId: agent.id,
-      archiveDate: feedbackArchiveDate(agent),
-    }).catch((err) => {
-      console.error(`❌ Failed to enroll CoS feedback for ${agent.id}: ${err.message}`);
-    });
-  });
-}
-

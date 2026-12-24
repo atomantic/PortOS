@@ -16,6 +16,7 @@ const effects = vi.hoisted(() => Object.fromEntries([
   'runMultiTurnTests', 'polishAvatarBio', 'analyzeImportedData', 'getPersonaById',
   'saveEnrichmentListDocument', 'createDocument', 'updateTraits',
   'saveImportAsDocument', 'analyzeIdentityImage', 'getTestHistory',
+  'addTestsToSuite',
 ].map(name => [name, vi.fn(async () => ({ id: 'example-record' }))])));
 const privateReads = vi.hoisted(() => ({
   status: vi.fn(async () => ({})),
@@ -107,6 +108,7 @@ const mounts = [[
 const writes = [
   ['enrich/save-list', { category: 'favorite_books', content: 'Example content', items }, effects.saveEnrichmentListDocument, 200, 'post'],
   ['documents', { filename: 'EXAMPLE.md', title: 'Example document', category: 'core', content: 'Example reference' }, effects.createDocument, 201, 'post'],
+  ['tests', { tests: [{ testName: 'Example', prompt: 'Example?', expectedBehavior: 'Example', failureSignals: 'Example' }] }, effects.addTestsToSuite, 201, 'post'],
   ['traits', { bigFive: { O: 0.5 } }, effects.updateTraits, 200, 'put'],
   ['import/save', { source: 'goodreads', suggestedDoc: { filename: 'EXAMPLE.md', content: 'Example reference' } }, effects.saveImportAsDocument, 200, 'post'],
   ['twin-evidence/recompute', {}, evidence.aggregateTwinEvidence, 200, 'post'],

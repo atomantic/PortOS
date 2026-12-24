@@ -40,6 +40,7 @@ import { isGatedRepoError, extractGatedRepo } from '../lib/hfErrors.js';
 import { resolveMuscriptorPython, isMuscriptorRuntimeReady, invalidateMuscriptorPython } from '../lib/pythonSetup.js';
 import { runSidecarProcess, parseSidecarResult } from '../lib/sidecarProcess.js';
 import { ServerError } from '../lib/errorHandler.js';
+import { requireFfmpeg } from '../lib/ffmpeg/missing.js';
 
 const __dirname = import.meta.dirname;
 // The sidecar lives at the repo root — resolve module-relative so the path is
@@ -102,9 +103,7 @@ async function decodeMidiAudio(audioPath, wavPath, signal) {
   const { findFfmpeg, runFfmpegProcess, FFMPEG_SCAN_TIMEOUT_MS } = await import('../lib/ffmpeg.js');
   const bin = await findFfmpeg();
   if (signal.aborted) return;
-  if (!bin) {
-    throw new ServerError('Install FFmpeg to decode this audio format, then retry MIDI transcription.', { code: 'MIDI_FFMPEG_MISSING' });
-  }
+  requireFfmpeg(bin);
   const result = await runFfmpegProcess({
     bin, signal, timeoutMs: FFMPEG_SCAN_TIMEOUT_MS,
     // Only self-contained media containers are allowed. In particular, do not

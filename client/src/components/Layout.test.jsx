@@ -23,7 +23,7 @@ import { CMD_K_SEARCH_OPEN_EVENT } from '../hooks/useCmdKSearch.js';
 //     dropdown with a nonzero unread count. ---
 vi.mock('./useErrorNotifications', () => ({ useErrorNotifications: () => {} }));
 vi.mock('./useSharingNotifications', () => ({ useSharingNotifications: () => {} }));
-vi.mock('./useAgentFeedbackToast', () => ({ useAgentFeedbackToast: () => {} }));
+vi.mock('./useAgentCompletionToast', () => ({ useAgentCompletionToast: () => {} }));
 vi.mock('./useAIStatusNotifications', () => ({ useAIStatusNotifications: () => {} }));
 vi.mock('./UpdateBanners', () => ({ default: () => null }));
 vi.mock('./SetupBanner', () => ({ default: () => null }));

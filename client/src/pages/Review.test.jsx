@@ -1,23 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 
-const FEEDBACK_ITEM = {
-  id: 'feedback:agent-example',
-  source: 'feedback',
-  sourceRef: 'agent-example',
-  sourceLabel: 'CoS run feedback',
-  title: 'Rate completed CoS run',
-  summary: 'Review an example change',
-  timestamp: '2026-08-01T12:00:00.000Z',
-  drillTo: '/cos/agents/agent-example?feedback=needs-feedback',
-  operations: [{
-    id: 'rate',
-    label: 'Rate',
-    available: true,
-    input: { type: 'rating', required: true, options: ['positive', 'negative', 'neutral'] },
-  }],
-};
-
 const TRIAGE_RECOMMENDATION = {
   id: 'ask:conversation-example',
   source: 'ask',
@@ -33,8 +16,6 @@ const TRIAGE_RECOMMENDATION = {
 vi.mock('../services/apiAgents.js', () => ({
   getCosLatestBriefing: vi.fn(() => Promise.resolve(null)),
   addCosTask: vi.fn(() => Promise.resolve({ id: 'task-1' })),
-  getCosAgent: vi.fn(),
-  submitCosAgentFeedback: vi.fn(),
 }));
 vi.mock('../services/apiBrainThreads.js', () => ({
   createThread: vi.fn(() => Promise.resolve({ id: 'thread-1', title: 'New action' })),
@@ -100,7 +81,7 @@ import {
   getGitHubDeploymentReview,
   reviewGitHubDeployment,
 } from '../services/apiGithub.js';
-import { addCosTask, getCosAgent, getCosLatestBriefing, submitCosAgentFeedback } from '../services/apiAgents.js';
+import { addCosTask, getCosLatestBriefing } from '../services/apiAgents.js';
 import { createThread, getThread, updateThread } from '../services/apiBrainThreads.js';
 import socket from '../services/socket';
 import toast, { Toaster } from '../components/ui/Toast';
@@ -523,58 +504,6 @@ describe('Review queue-card actions', () => {
       { operation: 'dismiss' },
     ));
   });
-
-  it('renders the agent run card inline in the queue and submits feedback without opening the drawer', async () => {
-    getReviewQueue.mockResolvedValueOnce({ items: [FEEDBACK_ITEM], sources: {}, partial: false });
-    getCosAgent.mockResolvedValue({
-      id: 'agent-example', status: 'completed', taskId: 'user-example',
-      startedAt: '2026-08-01T11:00:00Z', completedAt: '2026-08-01T12:00:00Z',
-      metadata: { taskDescription: 'Full example task context', taskType: 'user' },
-      output: [{ line: 'Example diagnostic output', timestamp: '2026-08-01T12:00:00Z' }],
-    });
-    submitCosAgentFeedback.mockResolvedValue({ success: true, agent: { id: 'agent-example', feedback: { rating: 'positive' } } });
-    render(<Review />);
-    expect(await screen.findByText('Full example task context')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Review run and give feedback' })).not.toBeInTheDocument();
-    fireEvent.click(await screen.findByRole('button', { name: 'Mark as helpful: agent-example' }));
-    await waitFor(() => expect(submitCosAgentFeedback).toHaveBeenCalledWith('agent-example', { rating: 'positive', comment: undefined }, { silent: true }));
-    expect(routerState.navigate).not.toHaveBeenCalled();
-  });
-
-  it.each([['positive', 'Mark as helpful'], ['negative', 'Mark as not helpful']])('reviews the completed run and submits %s feedback using the shared agent card', async (rating, label) => {
-    routerState.actionId = FEEDBACK_ITEM.id;
-    getReviewQueue.mockResolvedValueOnce({ items: [FEEDBACK_ITEM], sources: {}, partial: false });
-    getCosAgent.mockResolvedValue({
-      id: 'agent-example', status: 'completed', taskId: 'user-example',
-      startedAt: '2026-08-01T11:00:00Z', completedAt: '2026-08-01T12:00:00Z',
-      metadata: { taskDescription: 'Full example task context', taskType: 'user' },
-      output: [{ line: 'Example diagnostic output', timestamp: '2026-08-01T12:00:00Z' }],
-    });
-    submitCosAgentFeedback.mockResolvedValue({ success: true, agent: { id: 'agent-example', feedback: { rating } } });
-    render(<Review />);
-    expect(await screen.findByText('Full example task context')).toBeInTheDocument();
-    expect(await screen.findByText('No completion summary was saved. The runner transcript is available separately.')).toBeInTheDocument();
-    expect(screen.queryByText('Example diagnostic output')).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Show full transcript' }));
-    expect(await screen.findByText('Example diagnostic output')).toBeInTheDocument();
-    fireEvent.click(await screen.findByRole('button', { name: `${label}: agent-example` }));
-    await waitFor(() => expect(submitCosAgentFeedback).toHaveBeenCalledWith('agent-example', { rating, comment: undefined }, { silent: true }));
-    await waitFor(() => expect(routerState.navigate).toHaveBeenCalledWith('/review?view=today', { replace: true }));
-    expect(resolveReviewQueueItem).not.toHaveBeenCalled();
-  });
-
-  it('keeps failed run loads retryable without exposing a separate rating form', async () => {
-    routerState.actionId = FEEDBACK_ITEM.id;
-    getReviewQueue.mockResolvedValueOnce({ items: [FEEDBACK_ITEM], sources: {}, partial: false });
-    getCosAgent.mockRejectedValueOnce(new Error('Unavailable'));
-    render(<Review />);
-    expect(await screen.findByRole('alert')).toHaveTextContent('Could not load this agent run');
-    expect(screen.queryByRole('button', { name: 'Mark as helpful: agent-example' })).not.toBeInTheDocument();
-    getCosAgent.mockResolvedValue({ id: 'agent-example', status: 'completed', metadata: { taskType: 'user' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
-    expect(await screen.findByRole('button', { name: 'Mark as helpful: agent-example' })).toBeInTheDocument();
-  });
-
 });
 
 it('offers a return from a stale action link after the queue loads', async () => {

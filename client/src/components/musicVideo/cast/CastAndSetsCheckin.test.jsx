@@ -85,6 +85,16 @@ it('selects a history take and a gallery image from the check-in and applies eac
   await waitFor(() => expect(card('Keeper').getByRole('img', { name: 'Keeper — generated reference' }).getAttribute('src')).toContain('gallery-choice.webp'));
 });
 
+it('says the check-in waits for maintenance while the server holds its work, then shows progress again (#26150)', async () => {
+  const initial = project({}, { status: 'directing' });
+  render(<Harness initial={initial} />);
+  await stage(project({}, { status: 'directing', waitingForMaintenance: true }));
+  expect(screen.getByText('Waiting for maintenance to end…')).toBeInTheDocument();
+  await stage(project({}, { status: 'directing' }));
+  expect(screen.queryByText('Waiting for maintenance to end…')).not.toBeInTheDocument();
+  expect(screen.getByText(/writing the creative direction/)).toBeInTheDocument();
+});
+
 describe('optional greybox references on Look', () => {
   const sets = [{ id: 'lab', name: 'Lamp room' }, { id: 'harbor', name: 'Harbor' }];
   const review = (concept, extra = {}) => ({ id: 'example-project', concept, castAndSets: {

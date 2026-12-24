@@ -441,6 +441,8 @@ const saveSettingsPatch = async (body, slicePatch) => {
     usageNativeAccountSelections: _ignoredNativeAccountSelections,
     // Retired with the Calendar sync AI assignment (#23796): calendar sync runs on the Google/Outlook API and needs no provider pin.
     calendarSync: _ignoredCalendarSync,
+    // Retired with the memory scan of agent transcripts (#25801).
+    memoryClassifier: _ignoredMemoryClassifier,
     // Retired with the setup guide (#25928): a client that sends its whole settings form back must not write it.
     onboarding: _ignoredOnboarding,
     subscriptionCosts: subscriptionCostsPatch,
@@ -543,7 +545,7 @@ const saveSettingsPatch = async (body, slicePatch) => {
 };
 
 // Keys a PUT may still carry but never writes: `saveSettingsPatch` strips them, so a legacy client or restore dump that echoes one is tolerated.
-const STRIPPED_PUT_KEYS = new Set(['secrets', 'passwordRiskRevision', 'gpuQuietHours', 'catalogUserTypes', 'usageNativeAccountSelections', 'calendarSync', 'onboarding']);
+const STRIPPED_PUT_KEYS = new Set(['secrets', 'passwordRiskRevision', 'gpuQuietHours', 'catalogUserTypes', 'usageNativeAccountSelections', 'calendarSync', 'memoryClassifier', 'onboarding']);
 
 // PUT writes top-level keys. A key whose stored value is an object is merged one level, exactly as the slice PATCH merges (see mergeSlices), and
 // every slice is validated through the same table. A key no validator owns is refused rather than stored unchecked.

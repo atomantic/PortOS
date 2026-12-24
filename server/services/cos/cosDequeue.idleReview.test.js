@@ -158,6 +158,7 @@ vi.mock('../featureAgents.js', async (importActual) => ({
 
 const { dequeueNextTask, init } = await import('./cos.js');
 const { cosEvents } = await import('./cosEvents.js');
+const { maintenance } = await import('../../lib/maintenanceAdmission.js');
 
 const readyTasks = () => mocks.emit.mock.calls.filter(([event]) => event === 'task:ready').map(([, task]) => task);
 const app = (id = 'example-app') => ({ id, name: 'Example App' });
@@ -214,6 +215,18 @@ describe('dequeueNextTask idle admission public boundary', () => {
     expect(mocks.preflightInputs).toEqual([{ target: originalRequest.targetPullRequest, progress: { cardId: 'preflight-demand-1' } }]);
     expect(mocks.requests).toEqual([]);
     expect(mocks.cards['preflight-demand-1']).toEqual({ outcome: 'handed-off', taskId: task.id });
+    await run();
+    expect(readyTasks()).toHaveLength(1);
+  });
+
+  it('dispatches nothing and keeps the request while the agent disk is low', async () => {
+    mocks.requests = [request()];
+    vi.spyOn(maintenance, 'agentDiskPressure').mockReturnValueOnce('low');
+    await run();
+    expect(readyTasks()).toEqual([]);
+    expect(mocks.requests).toEqual([request()]);
+    expect(mocks.executions).toEqual([]);
+
     await run();
     expect(readyTasks()).toHaveLength(1);
   });

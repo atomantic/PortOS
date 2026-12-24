@@ -29,7 +29,7 @@ import { query, withTransaction } from '../../lib/db.js';
 import { UUID_RE } from '../../lib/fileCore.js';
 import { cosEvents } from '../cos/cosEvents.js';
 import * as notifications from '../notifications.js';
-import { generateSummary, decrementAgentPendingApproval } from './memoryConfig.js';
+import { generateSummary } from './memoryConfig.js';
 import { getInstanceId } from '../instanceIdentity.js';
 import { finishMemoryPurge } from './purgeEffects.js';
 import { canFederate, lockPurgeMarkers, recordDeletions } from './federatedPurge.js';
@@ -52,7 +52,6 @@ export {
   peekMemories,
   peekMemory,
   recordMemoryAccess,
-  withPendingMemories,
 } from './memoryReadDB.js';
 export {
   hybridSearchMemories,
@@ -335,7 +334,7 @@ async function retireMemory(id, { reason, supersededBy, authority }, expectedSta
         [supersededBy, id, reason ?? null]
       );
     }
-    return { success: true, sourceAgentId: row.source_agent_id };
+    return { success: true };
   });
 }
 
@@ -390,7 +389,6 @@ export async function approveMemory(id) {
   cosEvents.emit('memory:approved', { id, memory });
 
   await notifications.removeByMetadata('memoryId', id);
-  await decrementAgentPendingApproval(row.source_agent_id);
 
   return { success: true, memory };
 }
@@ -401,13 +399,11 @@ export async function approveMemory(id) {
 export async function rejectMemory(id, options = {}) {
   const result = await retireMemory(id, { ...options, reason: options.reason ?? 'Rejected' }, 'pending_approval');
   if (!result.success) return result;
-  const { sourceAgentId } = result;
 
   console.log(`🧠 Memory rejected: ${id}`);
   cosEvents.emit('memory:rejected', { id });
 
   await notifications.removeByMetadata('memoryId', id);
-  await decrementAgentPendingApproval(sourceAgentId);
 
   return { success: true, id };
 }

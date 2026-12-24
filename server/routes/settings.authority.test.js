@@ -279,8 +279,8 @@ describe('Settings routes — saved film looks', () => {
 describe('Settings routes — declarative slice validation', () => {
   beforeEach(() => { store = {}; vi.clearAllMocks(); });
 
-  it.each([null, false, ''])('rejects layeredIntelligence: %j with 400 instead of bypassing the schema', async (value) => {
-    const res = await request(buildApp()).put('/api/settings').send({ layeredIntelligence: value });
+  it.each([null, false, ''])('rejects backup: %j with 400 instead of bypassing the schema', async (value) => {
+    const res = await request(buildApp()).put('/api/settings').send({ backup: value });
     expect(res.status).toBe(400);
   });
 

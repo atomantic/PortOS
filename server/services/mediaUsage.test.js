@@ -266,7 +266,7 @@ describe('a synced script whose text is still on its way', () => {
 });
 
 describe('partitioned source cache and bounded-parallel rebuilds', () => {
-  const fullStamps = () => Array.from({ length: 17 }, (_, i) => `s${i}-v1`);
+  const fullStamps = () => Array.from({ length: 18 }, (_, i) => `s${i}-v1`);
   const queryWithStamps = (stamps) => (sql) => {
     if (sql.includes('UNION ALL')) return { rows: stamps.map((f, i) => ({ i, f })) };
     return fakeQuery(sql);
@@ -359,8 +359,8 @@ describe('partitioned source cache and bounded-parallel rebuilds', () => {
     videoHistory.entries = [...videoHistory.entries, { id: 'vid-4', filename: 'clip-4.mp4' }];
 
     await getMediaUsageIndex();
-    // 1 fingerprint + 15 SQL USAGE_SOURCES + 1 catalog_ingredient_media = 17 SQL queries
-    expect(db.query.mock.calls).toHaveLength(17);
+    // 1 fingerprint + 16 SQL USAGE_SOURCES + 1 catalog_ingredient_media = 18 SQL queries
+    expect(db.query.mock.calls).toHaveLength(18);
     expect(videoHistory.loadHistory).toHaveBeenCalledTimes(1);
     expect(film.listFilmTakeUsageRows).toHaveBeenCalledTimes(1);
     expect(timeline.listProjects).toHaveBeenCalledTimes(1);

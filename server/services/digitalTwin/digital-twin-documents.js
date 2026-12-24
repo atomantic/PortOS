@@ -63,6 +63,15 @@ export const createDocument = (data, { operatorAuthored = false } = {}) =>
   withBackupAssetPublication(() => withMetaLock(() => createDocumentLeased(data, operatorAuthored)));
 export const updateDocument = (id, updates, { operatorAuthored = false } = {}) =>
   withBackupAssetPublication(() => withMetaLock(() => updateDocumentLeased(id, updates, operatorAuthored)));
+// One read-modify-write of a document by filename, so two overlapping edits both land. `edit(content)`
+// returns the new content and gets '' when there is no file yet; `fields` name a document it creates.
+export const editDocument = (filename, fields, edit) => withBackupAssetPublication(() => withMetaLock(async () => {
+  const doc = documentRecords(await loadMeta()).find(d => d?.filename === filename);
+  const current = await readFile(documentWritePath(filename), 'utf-8')
+    .catch((err) => { if (err.code === 'ENOENT') return ''; throw err; });
+  const content = edit(current);
+  return doc ? updateDocumentLeased(doc.id, { content }, false) : createDocumentLeased({ ...fields, filename, content }, false);
+}));
 export const deleteDocument = (id) => withBackupAssetPublication(() => withMetaLock(() => deleteDocumentLeased(id)));
 
 function documentWritePath(filename) {

@@ -55,7 +55,7 @@ describe('resolveYtDlpBinaries', () => {
 
   it('throws FFMPEG_MISSING when ffmpeg is absent', async () => {
     findFfmpeg.mockResolvedValue(null);
-    await expect(resolveYtDlpBinaries()).rejects.toMatchObject({ status: 500, code: 'FFMPEG_MISSING' });
+    await expect(resolveYtDlpBinaries()).rejects.toMatchObject({ status: 503, code: 'FFMPEG_MISSING' });
   });
 });
 

@@ -17,6 +17,7 @@ import { ExternalLink, TriangleAlert } from '../icons';
 import { Link } from '../../lib/router/index.js';
 
 import toast from '../ui/Toast';
+import RunReason, { reasonPage } from './RunReason.jsx';
 
 // Long enough to read two lines and click the link, matching the app's other
 // actionable render-prop toasts.
@@ -28,6 +29,16 @@ const WARNING_LABEL = 'Run history not saved';
 function failureSummary(result) {
   if (result?.status === 'skipped') return `Run skipped: ${result.reason}`;
   return `Run failed: ${result?.error || 'unknown error'}`;
+}
+
+/** A run that made nothing, with a link when its reason names the page that changes it. */
+function toastProblem(result) {
+  const summary = failureSummary(result);
+  if (!reasonPage(summary)) {
+    toast.error(summary);
+    return;
+  }
+  toast.error((t) => <span><RunReason reason={summary} onFollow={() => toast.dismiss(t.id)} /></span>, { duration: WARNING_DURATION_MS, copyText: summary });
 }
 
 const sketchSummary = (count) => `${count} new ${count === 1 ? 'sketch' : 'sketches'}. Renders finish on their own`;
@@ -79,11 +90,11 @@ export function toastRunOutcome(result, startedMessage) {
   if (!warning) {
     if (result?.status === 'completed') toast.success(sketchSummary(result.sketchIds.length));
     else if (result?.status === 'started') toast.success(startedMessage);
-    else toast.error(failureSummary(result));
+    else toastProblem(result);
     return;
   }
   // The reason a skip/fail happened is not what the ledger lost — keep it.
-  if (result?.status !== 'started' && result?.status !== 'completed') toast.error(failureSummary(result));
+  if (result?.status !== 'started' && result?.status !== 'completed') toastProblem(result);
   toast((t) => (
     <HistoryWarningToast
       t={t}

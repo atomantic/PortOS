@@ -4,7 +4,6 @@ const mocks = vi.hoisted(() => ({
   scanArchivedAgents: vi.fn(),
   loadState: vi.fn(),
   loadConfig: vi.fn(),
-  loadAllResult: vi.fn(),
   readPersistentMindHistory: vi.fn(),
   listSketchVerdicts: vi.fn(),
   listAssetStampsSince: vi.fn(),
@@ -16,7 +15,6 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock('../cos/cosArchivedAgentScan.js', () => ({ scanArchivedAgents: mocks.scanArchivedAgents }));
 vi.mock('../cos/cosState.js', () => ({ loadState: mocks.loadState, loadConfig: mocks.loadConfig }));
-vi.mock('../layeredIntelligenceOutcomes.js', () => ({ outcomesStore: () => ({ loadAllResult: mocks.loadAllResult }) }));
 vi.mock('../agent/agentRunEventLog.js', () => ({ readPersistentMindHistory: mocks.readPersistentMindHistory }));
 vi.mock('../creativeSketches/store.js', () => ({ listSketchVerdicts: mocks.listSketchVerdicts }));
 vi.mock('../mediaAssetIndex/db.js', () => ({ listAssetStampsSince: mocks.listAssetStampsSince }));
@@ -32,7 +30,6 @@ vi.mock('../mediaAnnotations.js', () => ({ listAnnotations: mocks.listAnnotation
 const {
   getOutputMetrics,
   summarizeCosAgentRuns,
-  summarizeCosProposals,
   summarizeCreativeDirector,
   summarizeMediaGen,
   summarizeOutputItems,
@@ -64,29 +61,25 @@ describe('summarizeOutputItems', () => {
 });
 
 describe('source summarizers', () => {
-  it('rates user-task agent runs, keeping an archived rating the live record lacks', () => {
+  it('counts user-task agent runs made and succeeded, never ratings', () => {
     const result = summarizeCosAgentRuns({
-      archived: [{ id: 'a', completedAt: at(29), feedback: { rating: 'positive', submittedAt: at(29, 13) } }],
+      archived: [
+        { id: 'a', completedAt: at(29), succeeded: true },
+        { id: 'old', completedAt: at(10), succeeded: true },
+      ],
       live: [
-        run('a', at(29)),
-        run('b', at(29), { feedback: { rating: 'neutral', submittedAt: at(29, 15) } }),
-        run('sys-c', at(29), { taskId: 'sys-c' }),
+        run('a', at(29), { result: { success: true }, feedback: { rating: 'negative' } }),
+        run('b', at(29), { result: { success: false } }),
+        run('handoff', at(29), { result: { success: false, resumed: true } }),
+        run('sys-c', at(29), { taskId: 'sys-c', result: { success: true } }),
       ],
       now,
     });
-    expect(result.last7).toEqual({ produced: 2, rated: 2, approvalRatePct: 50, medianFeedbackHours: 2 });
-  });
-
-  it('treats a merged proposal as approved and ignores observed close times', () => {
-    const result = summarizeCosProposals({
-      records: [
-        { filedAt: at(28), outcome: 'merged', outcomeAt: at(29) },
-        { filedAt: at(28), outcome: 'abandoned', outcomeAt: at(30), outcomeAtSource: 'observed' },
-        { filedAt: at(28), outcome: null },
-      ],
-      now,
+    expect(result).toEqual({
+      status: 'ok',
+      last7: { produced: 2, succeeded: 1 },
+      last30: { produced: 3, succeeded: 2 },
     });
-    expect(result.last7).toEqual({ produced: 3, rated: 2, approvalRatePct: 50, medianFeedbackHours: 24 });
   });
 
   it('joins owner thumbs to Mind wakes and counts each Mind sketch with its own rating', () => {
@@ -149,7 +142,6 @@ describe('getOutputMetrics', () => {
     mocks.scanArchivedAgents.mockResolvedValue({ byId: new Map(), unreadable: 0 });
     mocks.loadState.mockResolvedValue({ agents: {} });
     mocks.loadConfig.mockResolvedValue({ persistentMindProfile: { enabled: true } });
-    mocks.loadAllResult.mockResolvedValue({ records: [], failedIds: [] });
     mocks.readPersistentMindHistory.mockResolvedValue([]);
     mocks.listSketchVerdicts.mockResolvedValue([]);
     mocks.listAssetStampsSince.mockResolvedValue([
@@ -172,13 +164,12 @@ describe('getOutputMetrics', () => {
   });
 
   it('marks only the failed source unavailable, including a partial read', async () => {
-    mocks.loadAllResult.mockResolvedValue({ records: [], failedIds: ['bad'] });
+    mocks.scanArchivedAgents.mockResolvedValue({ byId: new Map(), unreadable: 1 });
     mocks.listAssetStampsSince.mockRejectedValue(new Error('db down'));
     const outputs = await getOutputMetrics({ now });
-    expect(outputs.cosProposals).toEqual({ status: 'unavailable', reason: 'cosProposals-read-failed' });
+    expect(outputs.cosAgentRuns).toEqual({ status: 'unavailable', reason: 'cosAgentRuns-read-failed' });
     expect(outputs.mediaGen.status).toBe('unavailable');
     expect(outputs.creativeDirector.status).toBe('unavailable');
-    expect(outputs.cosAgentRuns.status).toBe('ok');
     expect(outputs.persistentMind.status).toBe('ok');
   });
 

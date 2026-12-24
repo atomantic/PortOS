@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Plus, RefreshCw } from '../icons';
 import toast from '../ui/Toast';
 import GitHubSignIn from './GitHubSignIn';
+import GitHubAccountSwitch from './GitHubAccountSwitch';
 import Pill from '../ui/Pill';
 import InlineConfirmRow from '../ui/InlineConfirmRow';
 import LoadFailedState from '../ui/LoadFailedState';
@@ -182,6 +183,11 @@ function AccountStatus({ status, onRecheck }) {
         </button>
       </div>
       {status.remedy && <p className="text-xs text-gray-400 break-words">{status.remedy}</p>}
+      {status.status === 'wrong-account' && (
+        <div className="max-w-xs rounded border border-port-border">
+          <GitHubAccountSwitch host={status.host} onSwitched={onRecheck} />
+        </div>
+      )}
       {status.canSignIn && <GitHubSignIn host={status.host} onSignedIn={onRecheck} className="port-studio-btn port-studio-btn-primary inline-block" />}
     </div>
   );

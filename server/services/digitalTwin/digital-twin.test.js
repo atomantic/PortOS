@@ -1909,12 +1909,13 @@ Forgets the budget and recommends lodging that exceeds it.
       expect(ids).toContain('ical');
     });
 
-    it('should include instructions for each source', () => {
+    it('should include instructions and what the analysis sends for each source', () => {
       const sources = getImportSources();
       sources.forEach(s => {
         expect(s).toHaveProperty('name');
         expect(s).toHaveProperty('format');
         expect(s).toHaveProperty('instructions');
+        expect(s.sends).toEqual(expect.any(String));
       });
     });
   });

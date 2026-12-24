@@ -8,7 +8,7 @@
 
 import { musicVideoRenderDependencyState, presentMusicVideoDependencies } from '../../../lib/musicVideo/musicVideoDependencies.js';
 import { productionReadiness } from '../productionReview.js';
-import { presentProjectAutonomousRun, presentProjectCastAndSets, presentProjectProductionRuns } from '../processPins.js';
+import { presentProjectAutonomousRun, presentProjectAutoReviews, presentProjectCastAndSets, presentProjectProductionRuns } from '../processPins.js';
 
 import { withCatalogCheckin } from '../catalogCheckin.js';
 import { musicVideoCompletionOverride } from '../../../lib/musicVideo/musicVideoCompletion.js';
@@ -69,7 +69,7 @@ export function presentProjectRecord(project, { film = null, songAudioChange = n
   // `renderSpend` and `boardUndo` are read-time like `blenderShots`: machine-local, never stored or synced.
   // Run views are judged on the stored record's own evidence, then laid over the presented one.
   const { productionRuns } = presentProjectProductionRuns(current);
-  return { ...presented, ...(productionRuns ? { productionRuns } : {}), productionReadiness: productionReadiness(presented), songAudioChange, ...(renderSpend ? { renderSpend } : {}), ...(boardUndo ? { boardUndo } : {}) };
+  return { ...presentProjectAutoReviews(presented), ...(productionRuns ? { productionRuns } : {}), productionReadiness: productionReadiness(presented), songAudioChange, ...(renderSpend ? { renderSpend } : {}), ...(boardUndo ? { boardUndo } : {}) };
 }
 
 // Approvals decide stage completion and only the server computes them (#10136), so the read

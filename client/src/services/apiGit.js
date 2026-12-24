@@ -105,9 +105,9 @@ export const getSubmodules = (repoPath, options = {}) => request(
   `/git/submodules/status${repoPath ? `?${new URLSearchParams({ repoPath })}` : ''}`,
   options
 );
-export const updateSubmodule = (path, { repoPath, commit, ...options } = {}) => request('/git/submodules/update', {
+export const updateSubmodule = (path, { repoPath, commit, commitOnly, ...options } = {}) => request('/git/submodules/update', {
   method: 'POST',
-  body: JSON.stringify({ path, repoPath, commit }),
+  body: JSON.stringify({ path, repoPath, commit, commitOnly }),
   ...options
 });
 

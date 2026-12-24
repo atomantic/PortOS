@@ -39,7 +39,8 @@ const tracks = await import('../services/tracks/index.js');
 const albums = await import('../services/albums/index.js');
 const { createAlbumWithTracks } = await import('../services/trackAlbumMembership.js');
 const { createDawSession, getDawSession, patchDawSession } = await import('../services/dawSessions/index.js');
-const { createProject } = await import('../services/musicVideo/projects/projects.js');
+const { createProject, updateProject } = await import('../services/musicVideo/projects/projects.js');
+const { saveCut } = await import('../services/musicVideo/cuts/cuts.js');
 const { writeRaw } = await import('../services/games/store.js');
 const brainStorage = await import('../services/brain/brainStorage.js');
 const intelStore = await import('../services/trackAudioIntel/file.js');
@@ -183,6 +184,19 @@ describe('POST /api/tracks/:id/merge', () => {
     expect(await intelStore.read(kept.id, 'orchard-2.mp3')).toMatchObject({ lyricCues: { cues: [] } });
     await expect(access(join(PATHS.music, 'orchard-2.mp3'))).resolves.toBeUndefined();
     expect((await merge(extra.id, kept.id)).status).toBe(404);
+  });
+
+  it('keeps a track that only a saved cut of a Music Video still plays', async () => {
+    const [old, current, other] = await Promise.all(['Old', 'Current', 'Other'].map((title) => makeTrack(title, [take(`render-${title}`, `${title}.mp3`)])));
+    const project = await createProject({ name: 'Night Drive', trackId: old.id });
+    await saveCut(project.id, { label: 'First song' });
+    await updateProject(project.id, { trackId: current.id });
+
+    const res = await merge(old.id, other.id);
+
+    expect(res.status).toBe(409);
+    expect(res.body.error).toContain('saved cut of Music Video "Night Drive"');
+    expect(await tracks.getTrack(old.id)).not.toBeNull();
   });
 
   it('keeps the links an idea and a song sheet have to the merged track', async () => {

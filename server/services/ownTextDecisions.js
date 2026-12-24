@@ -7,11 +7,8 @@
  * verdict is never an authorization: a caller uses it as a second opinion or
  * as a pre-selected control the operator can change.
  *
- * One premise is not only the operator's text: the memory extraction gate also
- * sends an agent's report of its run, which can quote text from outside the
- * install. It stays unscreened for the same reason, stated where it is asked
- * (`memory/memoryClassifier.js`): that verdict can only avoid a chat call.
- * The tail of a failed agent run can quote outside text too, and its verdict
+ * One premise is not only the operator's text: the tail of a failed agent run
+ * can quote text from outside the install, and its verdict
  * can change whether the task is retried, so its caller screens it with Prompt
  * Guard before it reaches this rung (`agent/agentFailureClass.js`).
  *

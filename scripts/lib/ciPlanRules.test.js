@@ -1292,8 +1292,9 @@ describe('CI test impact planner', () => {
   it.each([
     'update.sh', 'update.ps1', 'scripts/update.mjs', 'scripts/deferred-update.mjs',
     'scripts/lib/updateHeadlessFixtures.js', 'scripts/update-headless-recovery.test.js', 'scripts/update-headless-checkout.test.js',
-  ])('runs both headless updater contracts on Windows for %s', source => {
-    const contracts = ['scripts/update-headless-recovery.test.js', 'scripts/update-headless-checkout.test.js'];
+    'scripts/update-headless-revision.test.js',
+  ])('runs every headless updater contract on Windows for %s', source => {
+    const contracts = ['recovery', 'checkout', 'revision'].map(name => `scripts/update-headless-${name}.test.js`);
     const plan = buildCiTestPlan([source], { trackedFiles: [...TRACKED, source, ...contracts] });
     expect(plan.windows).toBe(true);
     expect(plan.windowsFiles).toEqual(expect.arrayContaining(contracts));

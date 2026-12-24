@@ -52,6 +52,16 @@ export const setMusicVideoCharacterStyleReference = (id, imageId, options = {}) 
   method: 'PUT', body: JSON.stringify({ imageId }), ...options,
 });
 
+// Named cuts of a project's edit. A restore answers the project with the cut on the board, and the cut
+// (`before`) it saved of the edit that was there.
+export const listMusicVideoCuts = (id, options = {}) => request(`/music-video/${encodeURIComponent(id)}/cuts`, options);
+export const saveMusicVideoCut = (id, data, options = {}) => request(`/music-video/${encodeURIComponent(id)}/cuts`, {
+  method: 'POST', body: JSON.stringify(data), ...options,
+});
+export const saveMusicVideoCutBeforeSongChange = (id, options = {}) => saveMusicVideoCut(id, { label: 'Before changing the song' }, options);
+export const restoreMusicVideoCut = (id, cutId, options = {}) => request(`/music-video/${encodeURIComponent(id)}/cuts/${encodeURIComponent(cutId)}/restore`, { method: 'POST', ...options });
+export const deleteMusicVideoCut = (id, cutId, options = {}) => request(`/music-video/${encodeURIComponent(id)}/cuts/${encodeURIComponent(cutId)}`, { method: 'DELETE', ...options });
+
 export const createMusicVideoProject = (data, options = {}) => request('/music-video', {
   method: 'POST', body: JSON.stringify(data), ...options,
 });

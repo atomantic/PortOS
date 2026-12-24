@@ -11,6 +11,7 @@ import { isPathInsideDir } from '../../lib/pathSafety.js';
 import { FABLELOOM_EXPORT_LIMITS } from '../../lib/fableLoom/fableLoomExport.js';
 import { FABLELOOM_MEDIA_PROFILES } from '../../lib/fableLoom/fableLoomMediaProfiles.js';
 import { ServerError } from '../../lib/errorHandler.js';
+import { requireFfmpeg } from '../../lib/ffmpeg/missing.js';
 
 const execFileAsync = promisify(execFile);
 const refusal = (code, message) => new ServerError(message, { status: 422, code });
@@ -52,8 +53,7 @@ export function checkExportCancelled(signal) {
 }
 
 async function probe(path, format = 'mov') {
-  const bin = await findFfprobe();
-  if (!bin) throw refusal('EXPORT_FFMPEG_REQUIRED', 'Install ffmpeg and ffprobe before exporting video.');
+  const bin = requireFfmpeg(await findFfprobe());
   const { stdout } = await execFileAsync(bin, [
     '-v', 'error', '-protocol_whitelist', 'file', '-f', format, '-i', path,
     '-show_entries', 'stream=codec_type,codec_name,pix_fmt,width,height,start_time,duration:format=duration', '-of', 'json',
@@ -91,8 +91,7 @@ export async function fableLoomExportEncoder(kind) {
   const image = { sharp: sharp.versions.sharp, vips: sharp.versions.vips,
     imageBuildHash: createHash('sha256').update(JSON.stringify(sharp.versions)).digest('hex') };
   if (kind === 'image') return image;
-  const bin = await findFfmpeg();
-  if (!bin) throw refusal('EXPORT_FFMPEG_REQUIRED', 'Install ffmpeg and ffprobe before exporting video.');
+  const bin = requireFfmpeg(await findFfmpeg());
   const { stdout } = await execFileAsync(bin, ['-version'], safeChildProcessOptions({ timeout: 10_000, maxBuffer: 64 * 1024 }));
   return { ffmpeg: stdout.match(/^ffmpeg version ([A-Za-z0-9._-]+)/)?.[1] || 'unknown',
     buildHash: createHash('sha256').update(stdout).digest('hex'), ...image };
@@ -157,8 +156,7 @@ export async function prepareFableLoomExportMedia(bytes, kind, directory, option
   const output = join(directory, 'clean.mp4');
   await atomicWrite(input, bytes);
   const source = await probe(input);
-  const bin = await findFfmpeg();
-  if (!bin) throw refusal('EXPORT_FFMPEG_REQUIRED', 'Install ffmpeg and ffprobe before exporting video.');
+  const bin = requireFfmpeg(await findFfmpeg());
   const inputArgs = ['-protocol_whitelist', 'file', '-f', 'mov', '-i', input];
   const common = ['-v', 'error', ...inputArgs, '-map', '0:v:0', '-map', '0:a:0?', ...STRIP_METADATA_ARGS];
   let encoding;

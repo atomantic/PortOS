@@ -29,11 +29,10 @@ import { harnessSettingsSchema, credentialBootstrapsSettingsSchema } from './pro
 import { backupConfigSchema } from './backupValidation.js';
 import { sharingSettingsPatchSchema } from './sharingValidation.js';
 import {
-  locationSettingsSchema, hideFirstRunCardSchema, networkSetupPreferenceSchema, settingsEmbeddingsSchema, memoryClassifierSettingsSchema, defaultModelSettingsSchema,
+  locationSettingsSchema, hideFirstRunCardSchema, networkSetupPreferenceSchema, settingsEmbeddingsSchema, defaultModelSettingsSchema,
   apiAccessSettingsSchema, instanceFeatureSettingsSchema, instanceFeatureGroupSettingsSchema,
 } from './instanceSettingsValidation.js';
 import { featurePrioritySettingsSchema } from './featurePriorityValidation.js';
-import { layeredIntelligenceSettingsSchema } from './appValidation.js';
 import { subscriptionCostsMapSchema, subscriptionPlanTiersMapSchema, usageApiBilledInstanceIdsSchema } from './usageValidation.js';
 import { untrustedContentSettingsSchema } from './untrustedContent.js';
 import { decisionClassifierSettingsSchema } from './decisionEngineSettings.js';
@@ -65,7 +64,6 @@ export const SETTINGS_SLICE_VALIDATORS = [
   ['networkSetupPreference', networkSetupPreferenceSchema],
   ['hideFirstRunCard', hideFirstRunCardSchema],
   ['embeddings', settingsEmbeddingsSchema.partial()],
-  ['memoryClassifier', memoryClassifierSettingsSchema],
   ['defaultModel', defaultModelSettingsSchema],
   ['localLlm', localLlmSettingsSchema],
   ['imessage', imessageConfigSchema.partial()],
@@ -92,7 +90,6 @@ export const SETTINGS_SLICE_VALIDATORS = [
   ['imageGen.gemini', imageGenGeminiSettingsSchema.partial()],
   ['renderDefaults', renderDefaultsSettingsSchema],
   ['videoGen', videoGenSettingsSchema],
-  ['layeredIntelligence', layeredIntelligenceSettingsSchema.partial()],
   ['subscriptionCosts', subscriptionCostsMapSchema],
   ['subscriptionPlanTiers', subscriptionPlanTiersMapSchema],
   ['usageApiBilledInstanceIds', usageApiBilledInstanceIdsSchema],

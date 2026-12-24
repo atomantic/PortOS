@@ -3,7 +3,7 @@
  *
  * The on-disk home and in-process cache for the archive's completion-order
  * projection (`data/cos/agents/index.order.json`). The wire format, the
- * projection rule, and what "still needs feedback" means live in the pure
+ * and projection rule live in the pure
  * `lib/cos/cosAgentCompletionOrder.js` so the one-shot backfill migration cannot
  * drift from the runtime.
  *
@@ -85,16 +85,6 @@ export async function recordArchivedCompletions(pairs) {
   }
   if (changed > 0) await flush();
   return changed;
-}
-
-/** Clear the eligibility bit once a run has been rated. No-op for an unknown id. */
-export async function markCompletionFeedbackResolved(agentId) {
-  const index = await loadCompletionOrderIndex();
-  const entry = index.get(agentId);
-  if (!entry?.feedbackEligible) return false;
-  index.set(agentId, { ...entry, feedbackEligible: false });
-  await flush();
-  return true;
 }
 
 /**

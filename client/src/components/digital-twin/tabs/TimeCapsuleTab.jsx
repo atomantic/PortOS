@@ -26,6 +26,7 @@ import FormField from '../../ui/FormField';
 import ListLoadError from '../../ui/ListLoadError';
 import useListResource from '../../../hooks/useListResource';
 import { formatBytes, formatDateTime, timeAgo } from '../../../lib/formatters';
+import { traitRows } from '../../../../../server/lib/digitalTwin/identityPortraitMarkdown.js';
 
 // Silent: a failed read renders <ListLoadError>, so a toast would double up.
 const fetchSnapshots = () => listTimeCapsuleSnapshots({ silent: true });
@@ -103,6 +104,8 @@ export default function TimeCapsuleTab({ onRefresh: _onRefresh }) {
     setComparing(false);
     if (result) setCompareResult(result);
   };
+
+  const viewingTraits = traitRows(viewingSnapshot?.summary?.traits);
 
   if (loading) {
     return (
@@ -249,19 +252,17 @@ export default function TimeCapsuleTab({ onRefresh: _onRefresh }) {
           ) : (
             <div className="space-y-2">
               {compareResult.changes.map((change, i) => (
-                <div key={i} className="flex items-start gap-3 p-2 bg-port-bg rounded-lg text-sm">
-                  <span className="text-gray-400 font-medium min-w-[140px] shrink-0">{change.field}</span>
-                  {change.before !== undefined && change.after !== undefined ? (
-                    <span className="text-gray-300">
-                      <span className="text-port-error">{JSON.stringify(change.before)}</span>
-                      {' → '}
-                      <span className="text-port-success">{JSON.stringify(change.after)}</span>
-                    </span>
-                  ) : (
-                    <span className="text-gray-300">
-                      {Array.isArray(change.value) ? change.value.join(', ') : JSON.stringify(change.value)}
-                    </span>
-                  )}
+                <div key={i} className="flex flex-col sm:flex-row sm:items-start gap-x-3 p-2 bg-port-bg rounded-lg text-sm">
+                  <span className="text-port-text-muted font-medium sm:w-48 shrink-0">{change.field}</span>
+                  <span className="text-port-text min-w-0 break-words">
+                    {change.value ? change.value.join(', ') : (
+                      <>
+                        <span className="text-port-error">{change.before ?? 'not set'}</span>
+                        {' → '}
+                        <span className="text-port-success">{change.after ?? 'not set'}</span>
+                      </>
+                    )}
+                  </span>
                 </div>
               ))}
             </div>
@@ -434,14 +435,14 @@ export default function TimeCapsuleTab({ onRefresh: _onRefresh }) {
                     )}
 
                     {/* Traits snapshot */}
-                    {viewingSnapshot.summary?.traits && (
+                    {viewingTraits.length > 0 && (
                       <div className="mt-4">
-                        <h4 className="text-xs text-gray-500 uppercase tracking-wider mb-2">Personality Traits (at time of snapshot)</h4>
+                        <h4 className="text-xs text-port-text-muted uppercase tracking-wider mb-2">Personality Traits (at time of snapshot)</h4>
                         <div className="flex flex-wrap gap-2">
-                          {Object.entries(viewingSnapshot.summary.traits).filter(([, v]) => typeof v === 'number').map(([key, val]) => (
-                            <div key={key} className="bg-port-card border border-port-border rounded px-2 py-1 text-xs">
-                              <span className="text-gray-500">{key}:</span>{' '}
-                              <span className="text-gray-300">{typeof val === 'number' ? val.toFixed(1) : val}</span>
+                          {viewingTraits.map(([name, value]) => (
+                            <div key={name} className="bg-port-card border border-port-border rounded px-2 py-1 text-xs break-words min-w-0">
+                              <span className="text-port-text-muted">{name}:</span>{' '}
+                              <span className="text-port-text">{value}</span>
                             </div>
                           ))}
                         </div>

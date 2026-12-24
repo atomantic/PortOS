@@ -424,6 +424,10 @@ export async function deleteProject(id, { requireArchived = false } = {}) {
   // Its cached shot segments are regenerable, and only this machine's. The leaf loads only on this
   // rare path, keeping it out of the boot closure (importScoping.test.js).
   await import('../boardUndo.js').then(({ clearBoardUndo }) => clearBoardUndo(id)).catch(() => {});
+  // Its cuts belong to this machine only. One that fails to go leaves with the tombstone (foreign-key cascade).
+  await import('../cuts/cutStore.js').then(({ deleteProjectCuts }) => deleteProjectCuts(id)).catch((err) => {
+    console.error(`❌ Music Video ${id.slice(0, 8)}: could not delete its saved cuts: ${err.message}`);
+  });
   await import('../render/shotSegmentPaths.js').then(({ removeProjectSegments }) => removeProjectSegments(id)).catch((err) => {
     console.warn(`⚠️ Music Video ${id.slice(0, 8)}: could not remove its cached shot segments: ${err.message}`);
   });

@@ -14,7 +14,7 @@ const tiers = {
 };
 
 // No longer shipped, but an older install still has them when this migration runs.
-const RETIRED_STAGES = ['brain-daily-digest', 'brain-weekly-review'];
+const RETIRED_STAGES = ['memory-evaluate', 'brain-daily-digest', 'brain-weekly-review'];
 
 describe('Brain and Memory stage tier migration', () => {
   let rootDir;

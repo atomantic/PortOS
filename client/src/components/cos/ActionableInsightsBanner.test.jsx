@@ -11,7 +11,7 @@ import { insightProvenance } from './ActionableInsightsBanner';
 // regress back to a single hardcoded level.
 describe('ActionableInsightsBanner insightProvenance', () => {
   it('marks direct-count insight types as data-backed', () => {
-    for (const type of ['approval', 'blocked', 'health', 'agent-feedback', 'briefing', 'tasks']) {
+    for (const type of ['approval', 'blocked', 'health', 'briefing', 'tasks']) {
       expect(insightProvenance(type).level).toBe('data-backed');
     }
   });
@@ -119,16 +119,16 @@ describe('ActionableInsightsBanner (presentational)', () => {
     expect(container).toBeTruthy();
   });
 
-  it('navigates feedback reminders to the URL-backed review queue', () => {
+  it('navigates to a URL-backed insight route', () => {
     renderBanner({
       insights: [{
-        type: 'agent-feedback', priority: 'medium', icon: 'MessageSquare', title: '1 completed run needs feedback',
-        action: { label: 'Review runs', route: '/cos/agents?feedback=needs-feedback' },
+        type: 'leftover-branches', priority: 'medium', icon: 'AlertTriangle', title: '1 leftover branch on Acme',
+        action: { label: 'Run Now', route: '/cos/schedule?task=branch-reconcile' },
       }],
     }, { withLocation: true });
 
-    fireEvent.click(screen.getByRole('button', { name: 'Review runs' }));
-    expect(screen.getByTestId('location')).toHaveTextContent('/cos/agents?feedback=needs-feedback');
+    fireEvent.click(screen.getByRole('button', { name: 'Run Now' }));
+    expect(screen.getByTestId('location')).toHaveTextContent('/cos/schedule?task=branch-reconcile');
   });
 
   it('renders unavailable health as an observation failure with a Health retry link', () => {

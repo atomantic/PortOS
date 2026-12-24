@@ -1870,14 +1870,12 @@ describe.skipIf(!runDb)('GitHub notifications inbox against Postgres', () => {
   });
   // Runs `beforeCall` the first time `gh` is asked for `endpoint`, to land a
   // write in the middle of a pass that already read its rows.
+  // Every call under `endpoint` waits for `beforeCall`, so none can finish and free a slot before it is saved.
   function interleaveAt(endpoint, beforeCall) {
     const base = vi.mocked(execGh).getMockImplementation();
-    let fired = false;
+    let interleaved;
     vi.mocked(execGh).mockImplementation(async (args, ...rest) => {
-      if (!fired && args.includes(endpoint)) {
-        fired = true;
-        await beforeCall();
-      }
+      if (args.some((arg) => arg.startsWith(endpoint))) await (interleaved ??= beforeCall());
       return base(args, ...rest);
     });
   }
@@ -1990,7 +1988,7 @@ describe.skipIf(!runDb)('GitHub notifications inbox against Postgres', () => {
     await syncAccountNotifications(account.id);
     await updateAccount(account.id, { mode: 'assist' });
     vi.mocked(runUntrustedContentAnalysis).mockResolvedValue({ ok: true, value: { verdict: 'done' } });
-    interleaveAt('notifications/threads/3301', () => handOffRow('3306'));
+    interleaveAt('notifications/threads/', () => handOffRow('3306'));
     await syncAccountNotifications(account.id);
     expect(actions.map(([, path]) => path).sort()).toEqual(ids.slice(0, 5).map((id) => `notifications/threads/${id}`));
     expect(await getNotification(account.id, '3306')).toMatchObject({ decision: 'handed-off', state: 'open' });

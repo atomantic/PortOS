@@ -7,7 +7,6 @@ import { assertMemoryWritable } from '../lib/persistent/persistentMindMemory.js'
 import * as memory from '../services/memory/memoryBackend.js';
 import { ensureBackend } from '../services/memory/memoryBackend.js';
 import * as embeddings from '../services/memory/memoryEmbeddings.js';
-import { getClassifierAvailability } from '../services/memory/memoryClassifier.js';
 import * as memorySync from '../services/memory/memorySync.js';
 import { findRecentRunsUsingMemory } from '../services/memory/memoryRunUsage.js';
 import { checkHealth } from '../lib/db.js';
@@ -71,13 +70,9 @@ router.get('/sync', asyncHandler(async (req, res) => {
   res.json(result);
 }));
 
-// GET /api/memory/embeddings/status - Check embedding and extraction model status
+// GET /api/memory/embeddings/status - Check embedding model status
 router.get('/embeddings/status', asyncHandler(async (_req, res) => {
-  const [status, classifier] = await Promise.all([
-    embeddings.checkAvailability(),
-    getClassifierAvailability().catch(() => ({ available: false, disabled: false })),
-  ]);
-  res.json({ ...status, classifier });
+  res.json(await embeddings.checkAvailability());
 }));
 
 // GET /api/memory/embeddings/config - The resolved embedding backend (no probe):
