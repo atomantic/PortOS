@@ -56,6 +56,7 @@ export default function EnrichTab({ onRefresh }) {
   // Only the newest question request may apply: a retry or another category
   // started while one is in flight supersedes it.
   const questionRequestRef = useRef(0);
+  // Questions skipped since the category was opened. They come back when it is opened again.
   const [skippedIndices, setSkippedIndices] = useState([]);
 
   // Writing sample analysis.
@@ -186,6 +187,7 @@ export default function EnrichTab({ onRefresh }) {
   const startCategory = useCallback(async (categoryId) => {
     const config = ENRICHMENT_CATEGORIES[categoryId];
     sessionRef.current += 1;
+    setSkippedIndices([]);
     setActiveCategory(categoryId);
     // Only load question for non-list-based categories
     if (!config?.listBased) {
@@ -240,11 +242,10 @@ export default function EnrichTab({ onRefresh }) {
     }
 
     toast.success(isScale ? 'Rating saved' : 'Answer saved');
-    if (session === sessionRef.current) setSkippedIndices([]);
     await loadData({ background: true });
 
     // Load next question, unless the user left this session meanwhile
-    if (session === sessionRef.current) await loadQuestion(activeCategory);
+    if (session === sessionRef.current) await loadQuestion(activeCategory, skippedIndices);
     setSubmitting(false);
     onRefresh?.();
   };
@@ -270,7 +271,6 @@ export default function EnrichTab({ onRefresh }) {
     setQuestionError(null);
     setAnswer('');
     setScaleValue(null);
-    setSkippedIndices([]);
   };
 
   if (loading) {
@@ -342,7 +342,11 @@ export default function EnrichTab({ onRefresh }) {
           <div className="p-4 bg-port-success/10 border border-port-success/30 rounded-lg">
             <div className="flex items-center gap-3">
               <Check className="w-5 h-5 text-port-success" />
-              <span className="text-port-success">All questions for this category have been answered. Great job!</span>
+              <span className="text-port-success">
+                {skippedIndices.length > 0
+                  ? 'No more questions for now. The ones you skipped come back when you open this category again.'
+                  : 'All questions for this category have been answered. Great job!'}
+              </span>
             </div>
           </div>
         )}

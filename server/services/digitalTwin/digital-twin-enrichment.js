@@ -7,6 +7,7 @@ import { getActiveProvider } from '../provider/providers.js';
 import { requireEnabledProvider } from './digitalTwinProvider.js';
 import { buildPrompt } from '../promptService.js';
 import { extractJson } from '../../lib/jsonExtract.js';
+import { answeredQuestionIndexes } from '../../lib/digitalTwin/enrichmentQuestions.js';
 import { ENRICHMENT_CATEGORIES, SCALE_QUESTIONS, SCALE_WEIGHT, CONFIDENCE_BOOST } from './digital-twin-constants.js';
 import { DIGITAL_TWIN_DIR, generateId, now, ensureSoulDir, callProviderAI, ensureDocumentInMeta } from './digital-twin-helpers.js';
 import { loadMeta, saveMeta, withMetaLock, digitalTwinEvents } from './digital-twin-meta.js';
@@ -28,38 +29,32 @@ export async function generateEnrichmentQuestion(category, providerOverride, mod
     throw new Error(`Unknown enrichment category: ${category}`);
   }
 
-  const meta = await loadMeta();
-  const questionsAnswered = meta.enrichment.questionsAnswered?.[category] || 0;
+  const { enrichment } = await loadMeta();
+  const questionsAnswered = enrichment.questionsAnswered?.[category] || 0;
   const skipped = new Set(skipIndices);
 
-  // Use predefined questions first
-  if (questionsAnswered < config.questions.length) {
-    // Find the next non-skipped predefined question
-    let idx = questionsAnswered;
-    while (idx < config.questions.length && skipped.has(idx)) idx++;
-    if (idx < config.questions.length) {
-      return {
-        questionId: generateId(),
-        category,
-        question: config.questions[idx],
-        questionIndex: idx,
-        isGenerated: false,
-        questionNumber: questionsAnswered + 1,
-        totalQuestions: config.questions.length
-      };
-    }
-    // All remaining predefined questions were skipped — fall through to scale/AI
+  // Predefined questions first, in order. A skipped one stays open for the next session.
+  const answeredIndexes = answeredQuestionIndexes(enrichment, category);
+  const questionIndex = config.questions.findIndex((_, i) => !answeredIndexes.includes(i) && !skipped.has(i));
+  if (questionIndex !== -1) {
+    return {
+      questionId: generateId(),
+      category,
+      question: config.questions[questionIndex],
+      questionIndex,
+      isGenerated: false,
+      questionNumber: answeredIndexes.length + 1,
+      totalQuestions: config.questions.length
+    };
   }
 
-  // Serve unanswered scale questions for this category
-  const answered = meta.enrichment.scaleQuestionsAnswered || {};
-  const categoryScaleQuestions = SCALE_QUESTIONS.filter(q => q.category === category);
-  const unanswered = categoryScaleQuestions.filter(q => !(q.id in answered));
-  // Filter out skipped scale questions (stored as negative indices: -(scaleIndex+1))
-  const available = unanswered.filter((_, i) => !skipped.has(-(i + 1)));
-  if (available.length > 0) {
-    const sq = available[0];
-    const scaleIndex = unanswered.indexOf(sq);
+  // Then the category's unanswered scale questions. Skipped ones arrive as negative indices: -(scaleIndex+1)
+  const ratings = enrichment.scaleQuestionsAnswered || {};
+  const scaleQuestions = SCALE_QUESTIONS.filter(q => q.category === category);
+  const structuredAnswered = answeredIndexes.length + scaleQuestions.filter(q => q.id in ratings).length;
+  const scaleIndex = scaleQuestions.findIndex((q, i) => !(q.id in ratings) && !skipped.has(-(i + 1)));
+  if (scaleIndex !== -1) {
+    const sq = scaleQuestions[scaleIndex];
     return {
       questionId: generateId(),
       category,
@@ -70,8 +65,8 @@ export async function generateEnrichmentQuestion(category, providerOverride, mod
       scaleQuestionId: sq.id,
       scaleIndex,
       isGenerated: false,
-      questionNumber: questionsAnswered + 1,
-      totalQuestions: config.questions.length + categoryScaleQuestions.length
+      questionNumber: structuredAnswered + 1,
+      totalQuestions: config.questions.length + scaleQuestions.length
     };
   }
 
@@ -79,9 +74,8 @@ export async function generateEnrichmentQuestion(category, providerOverride, mod
   // user has to ask for (#14445).
   if (structuredOnly) return { category, exhausted: true };
 
-  // Check if fallback was already served (all structured questions exhausted + at least one AI/fallback answered)
-  const structuredTotal = config.questions.length + categoryScaleQuestions.length;
-  const fallbackAlreadyAnswered = questionsAnswered > structuredTotal;
+  // More answers than structured ones: at least one AI/fallback question was answered
+  const fallbackAlreadyAnswered = questionsAnswered > structuredAnswered;
 
   // Generate follow-up question using AI
   const { content: existingSoul, ...context } = await getDigitalTwinContextWithDocs({ maxTokens: 2000, includePrivacyContext: false });
@@ -140,6 +134,23 @@ export async function generateEnrichmentQuestion(category, providerOverride, mod
     totalQuestions: null, // Unlimited for generated questions
     context
   };
+}
+
+// Count one answer and remember which predefined question it was for. Every answer writes the
+// list, so a count from an older version is read as answered text questions only once.
+function recordAnswer(enrichment, category, questionIndex = -1) {
+  const answered = new Set(answeredQuestionIndexes(enrichment, category));
+  if (questionIndex !== -1) answered.add(questionIndex);
+  enrichment.answeredQuestions = { ...enrichment.answeredQuestions, [category]: [...answered].sort((a, b) => a - b) };
+
+  const count = (enrichment.questionsAnswered?.[category] || 0) + 1;
+  enrichment.questionsAnswered = { ...enrichment.questionsAnswered, [category]: count };
+  enrichment.lastSession = now();
+
+  // 3+ answers complete a category
+  if (count >= 3 && !enrichment.completedCategories.includes(category)) {
+    enrichment.completedCategories.push(category);
+  }
 }
 
 // File append + meta update share withMetaLock so overlapping answers cannot
@@ -240,19 +251,9 @@ async function processScaleAnswerLeased(data) {
   // Boost confidence for the dimension
   boostConfidenceDimension(meta, scaleDef.dimension);
 
-  // Record scale answer
-  if (!meta.enrichment.scaleQuestionsAnswered) meta.enrichment.scaleQuestionsAnswered = {};
-  meta.enrichment.scaleQuestionsAnswered[scaleQuestionId] = scaleValue;
-
-  // Increment questions answered for the category
-  if (!meta.enrichment.questionsAnswered) meta.enrichment.questionsAnswered = {};
-  meta.enrichment.questionsAnswered[category] = (meta.enrichment.questionsAnswered[category] || 0) + 1;
-  meta.enrichment.lastSession = now();
-
-  if (meta.enrichment.questionsAnswered[category] >= 3 &&
-      !meta.enrichment.completedCategories.includes(category)) {
-    meta.enrichment.completedCategories.push(category);
-  }
+  // Before the rating is stored: a count without a list is split by the ratings it holds.
+  recordAnswer(meta.enrichment, category);
+  meta.enrichment.scaleQuestionsAnswered = { ...meta.enrichment.scaleQuestionsAnswered, [scaleQuestionId]: scaleValue };
 
   ensureDocumentInMeta(meta, config.targetDoc, config.label, config.targetCategory || 'enrichment');
 
@@ -308,10 +309,10 @@ export async function processEnrichmentAnswer(data) {
   }
 
   // Provider work finishes before admission; only the durable publication drains.
-  return withBackupAssetPublication(() => withMetaLock(() => persistEnrichmentAnswer(category, config, formattedContent)));
+  return withBackupAssetPublication(() => withMetaLock(() => persistEnrichmentAnswer(category, config, question, formattedContent)));
 }
 
-async function persistEnrichmentAnswer(category, config, formattedContent) {
+async function persistEnrichmentAnswer(category, config, question, formattedContent) {
   const target = await readTargetForAppend(config, formattedContent);
   if (target.duplicate) {
     // Same answer already applied: no second block, no counter bump.
@@ -319,18 +320,7 @@ async function persistEnrichmentAnswer(category, config, formattedContent) {
   }
 
   const meta = structuredClone(await loadMeta());
-  if (!meta.enrichment.questionsAnswered) {
-    meta.enrichment.questionsAnswered = {};
-  }
-  meta.enrichment.questionsAnswered[category] =
-    (meta.enrichment.questionsAnswered[category] || 0) + 1;
-  meta.enrichment.lastSession = now();
-
-  // Check if we've completed a category (3+ questions answered)
-  if (meta.enrichment.questionsAnswered[category] >= 3 &&
-      !meta.enrichment.completedCategories.includes(category)) {
-    meta.enrichment.completedCategories.push(category);
-  }
+  recordAnswer(meta.enrichment, category, config.questions.indexOf(question));
 
   ensureDocumentInMeta(meta, config.targetDoc, config.label, config.targetCategory || 'enrichment');
 
