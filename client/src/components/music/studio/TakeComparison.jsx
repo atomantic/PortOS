@@ -4,6 +4,7 @@ import { formatDateTime } from '../../../lib/formatters';
 import { FIELD_CLASS, GHOST_BTN } from '../designerStyles';
 import { describeDifference, describeMix } from './mixMeasurements';
 import useMounted from '../../../hooks/useMounted';
+import useSwapFocus from '../../../hooks/useSwapFocus';
 
 async function inspect(bytes) {
   const decoded = await new OfflineAudioContext(2, 1, 48000).decodeAudioData(bytes);
@@ -27,6 +28,7 @@ export default function TakeComparison({ trackId, controls, transportPlaying }) 
   const [error, setError] = useState('');
   const [playing, setPlaying] = useState('');
   const player = useRef(null);
+  const listenRef = useSwapFocus(!!playing); // "Stop comparison" goes away when it is pressed and when the takes end.
   const mounted = useMounted();
   const stop = () => {
     player.current?.context.close().catch(() => {});
@@ -112,7 +114,7 @@ export default function TakeComparison({ trackId, controls, transportPlaying }) 
         {['A', 'B'].map((key) => <button key={key} type="button" className={GHOST_BTN} onClick={() => capture(key, take)}>Load {key}</button>)}
       </div>)}
       {['A', 'B'].map((key) => <div key={key} className="flex flex-wrap items-center gap-2">
-        <button type="button" aria-pressed={key === playing} className={GHOST_BTN} disabled={a?.report.lufs == null || b?.report.lufs == null} onClick={() => play(key)}>Listen {key}</button>
+        <button ref={key === 'A' ? listenRef : undefined} type="button" aria-pressed={key === playing} className={GHOST_BTN} disabled={a?.report.lufs == null || b?.report.lufs == null} onClick={() => play(key)}>Listen {key}</button>
       </div>)}
       <label className="block">Local reference for B<input type="file" className={FIELD_CLASS} accept="audio/*,video/mp4" onChange={(e) => {
         const file = e.target.files[0];
