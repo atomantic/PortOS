@@ -66,6 +66,17 @@ describe('Music Video supplied-audio submission integration', () => {
     expect(params.remoteMedia.inputAssets).toContainEqual({ role: 'sourceAudio', path: audio.audioFilePath });
     expect(m.discard).not.toHaveBeenCalled();
   });
+  it('sends the peer the composed shot text and the length its song slice was cut for', async () => {
+    m.project.concept = { style: 'grainy 16mm' };
+    m.project.scenes[0].camera = { move: 'fast-dolly-in', speed: 'fast' };
+    const { numFrames: _numFrames, fps: _fps, ...unsized } = body();
+    await submitVideoGenJob({ ...unsized, musicVideo: { ...unsized.musicVideo, compose: true } }, {});
+    const { params } = m.enqueue.mock.calls[0][0];
+    const { numFrames, fps } = m.slice.mock.calls[0][0];
+    expect(params.prompt).toContain('grainy 16mm');
+    expect(numFrames).toBeGreaterThan(0);
+    expect(params.remoteMedia.request).toMatchObject({ prompt: params.prompt, numFrames, fps });
+  });
   it('releases the owned slice when a revision closes before the queue write', async () => {
     m.revision.mockRejectedValueOnce(Object.assign(new Error('Revision closed'), { code: 'REVISION_CLOSED' }));
     await expect(submitVideoGenJob(body(), {})).rejects.toMatchObject({ code: 'REVISION_CLOSED' });
