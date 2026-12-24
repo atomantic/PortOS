@@ -64,6 +64,7 @@ export default function LoomSceneMedia({
   onAutomateFalVideo,
   onAttachVideo,
   onCancelFalVideo,
+  imageProvider = null,
   clipLabel = null,
   videoProvider = null,
   compact = false,
@@ -151,6 +152,7 @@ export default function LoomSceneMedia({
         generationDisabledReason={generationDisabledReason}
         onGenerateImage={onGenerateImage}
         onGenerateVideo={onGenerateVideo}
+        imageProvider={imageProvider}
         clipLabel={clipLabel}
         videoProvider={videoProvider}
         onAutomateFalVideo={onAutomateFalVideo}
@@ -162,6 +164,7 @@ export default function LoomSceneMedia({
         setVideoPickerOpen={setVideoPickerOpen}
       />
 
+      {!compact && imageProvider && <p className="text-xs text-port-text-muted">Generate image: on {imageProvider}</p>}
       {!compact && clipLabel && <p className="text-xs text-port-text-muted">Generate video: {clipLabel}</p>}
 
       <SceneMediaNotices
@@ -203,7 +206,7 @@ function SceneMediaPreviewStatus({ compact, activeLabel, noticeJob, noticeLabel,
 
 function SceneMediaActions({
   node, hasVideo, compact, imageActive, videoActive, videoJob, generationDisabled,
-  generationDisabledReason, onGenerateImage, onGenerateVideo, clipLabel, videoProvider, onAutomateFalVideo, falActive,
+  generationDisabledReason, onGenerateImage, onGenerateVideo, imageProvider, clipLabel, videoProvider, onAutomateFalVideo, falActive,
   freeToolDisabled, freeToolDisabledReason, onCancelFalVideo, onAttachVideo,
   setVideoPickerOpen,
 }) {
@@ -225,11 +228,13 @@ function SceneMediaActions({
         type="button"
         onClick={() => onGenerateImage?.(node)}
         disabled={imageActive || generationDisabled || !onGenerateImage}
-        title={generationDisabledReason || (node.image ? 'Regenerate scene image' : 'Generate scene image')}
+        title={generationDisabledReason || `${node.image ? 'Regenerate scene image' : 'Generate scene image'}${imageProvider ? ` on ${imageProvider}` : ''}`}
         className={buttonClass}
       >
         {imageActive ? <Loader2 size={compact ? 13 : 12} className="animate-spin" /> : <ImagePlus size={compact ? 13 : 12} />}
         <span className={labelClass}>{imageActive ? 'Generating image' : node.image ? 'Regenerate image' : 'Generate image'}</span>
+        {/* A provider may be a paid one, so an icon alone is not enough here. */}
+        {compact && imageProvider && !imageActive && <span className="ml-1 truncate">{imageProvider}</span>}
       </button>
       <button
         type="button"
@@ -240,7 +245,6 @@ function SceneMediaActions({
       >
         {videoActive ? <Loader2 size={compact ? 13 : 12} className="animate-spin" /> : <Video size={compact ? 13 : 12} />}
         <span className={labelClass}>{videoActive ? 'Generating video' : hasVideo ? 'Regenerate video' : 'Generate video'}</span>
-        {/* The provider may be a paid one, so an icon alone is not enough here. */}
         {compact && videoProvider && !videoActive && <span className="ml-1 truncate">{videoProvider}</span>}
       </button>
       <button

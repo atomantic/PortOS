@@ -46,6 +46,7 @@ import LoomEpisodeOutline from '../components/fableloom/LoomEpisodeOutline';
 import LoomEpisodeFeedback from '../components/fableloom/LoomEpisodeFeedback';
 import LoomMediaJobWatchers from '../components/fableloom/LoomMediaJobWatchers';
 import LoomNodeEditor from '../components/fableloom/LoomNodeEditor';
+import useSceneImage from '../components/fableloom/useSceneImage';
 import useSceneVideo from '../components/fableloom/useSceneVideo';
 import useRecordForm from '../components/fableloom/useRecordForm';
 import LoomValidationPanel from '../components/fableloom/LoomValidationPanel';
@@ -115,6 +116,7 @@ export default function FableLoomStory({ view = 'graph' }) {
   const [searchParams, setSearchParams] = useSearchParams();
   const [loom, setLoom] = useState(null);
   const { backend: videoBackend, provider: videoProvider, clipLabel, retry: retryVideoBackend } = useSceneVideo(loom);
+  const { backend: imageBackend, provider: imageProvider, retry: retryImageBackend } = useSceneImage(loom);
   useRecordTitle(loom && loom.id === loomId ? loom.name : null);
   // The series this loom is soft-linked to, resolved for the header backlink.
   // `seriesId` is a soft ref: deleting the series is allowed and leaves the id
@@ -409,8 +411,13 @@ export default function FableLoomStory({ view = 'graph' }) {
   }, [applyLoomUpdate, applySceneMedia, episode, episodeId, generationDisabledReason, loom, mediaReadiness.reason, mediaWorkflowBlocked, scopeMediaJob, styleContextLoading, styleContextUnavailable]);
 
   const queueSceneImage = useCallback((targetNode) => {
+    if (!imageBackend) {
+      retryImageBackend();
+      toast.error('Still reading which image provider Auto uses. Try again in a moment, or choose a provider in Story settings.');
+      return;
+    }
     setImageComposer({ loomId, episodeId, node: targetNode });
-  }, [loomId, episodeId]);
+  }, [loomId, episodeId, imageBackend, retryImageBackend]);
 
   const queueSceneVideo = useCallback(async (targetNode) => {
     const targetLoomId = loom.id;
@@ -851,6 +858,7 @@ export default function FableLoomStory({ view = 'graph' }) {
                 mediaJobs={mediaJobs}
                 onGenerateImage={queueSceneImage}
                 onGenerateVideo={queueSceneVideo}
+                imageProvider={imageProvider}
                 clipLabel={clipLabel}
                 videoProvider={videoProvider}
                 onAutomateFalVideo={automateFalSceneVideo}
@@ -930,6 +938,7 @@ export default function FableLoomStory({ view = 'graph' }) {
                   mediaJobs={mediaJobs[node.id]}
                   onGenerateImage={queueSceneImage}
                   onGenerateVideo={queueSceneVideo}
+                  imageProvider={imageProvider}
                   clipLabel={clipLabel}
                   onAutomateFalVideo={automateFalSceneVideo}
                   onCancelFalVideo={cancelFalSceneVideo}
@@ -984,7 +993,7 @@ export default function FableLoomStory({ view = 'graph' }) {
           key={`${loom.id}:${episode.id}:${imageComposer.node.id}`}
           loom={loom} episode={episode}
           node={{ ...(episode.nodes.find(item => item.id === imageComposer.node.id) || imageComposer.node), imagePrompt: imageComposer.node.imagePrompt }}
-          universe={linkedUniverse} series={linkedSeries}
+          universe={linkedUniverse} series={linkedSeries} backend={imageBackend} provider={imageProvider}
           onRender={submitSceneImage} onClose={() => setImageComposer(null)}
           disabled={mediaWorkflowBlocked || styleContextLoading || styleContextUnavailable}
           disabledReason={mediaGenerationDisabledReason}

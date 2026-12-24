@@ -49,6 +49,9 @@ vi.mock('../services/apiImageVideo.js', () => ({
   generateVideo: vi.fn(),
   getVideoGenModelContext: vi.fn(async () => ({ models: [], defaultBackend: 'vivix' })),
 }));
+vi.mock('../services/apiSystem.js', () => ({
+  getSettings: vi.fn(async () => ({ imageGen: { mode: 'external', external: { sdapiUrl: 'http://127.0.0.1:7860' }, codex: { enabled: true } } })),
+}));
 vi.mock('../services/apiPipeline.js', () => ({
   getPipelineSeries: vi.fn(),
 }));
@@ -844,6 +847,7 @@ describe('FableLoomStory scene media lifecycle', () => {
     expect(screen.getByText(/Universe style: painted ink.*Motivated window light./)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Copy full prompt' })).toBeInTheDocument();
     expect(screen.getByLabelText('Scene image prompt')).toHaveValue('an ancient gate in alien grass');
+    expect(screen.getByText('Renders on Codex')).toBeInTheDocument();
     expect(screen.getByText('example-canon.png')).toBeInTheDocument();
     await user.click(await findEnabledByRole('button', { name: 'Render', exact: true }));
 
@@ -852,6 +856,7 @@ describe('FableLoomStory scene media lifecycle', () => {
       // The server's compiler adds the universe style ("painted ink") and its avoid list.
       prompt: 'an ancient gate in alien grass\n\nStyle: blue dusk lighting',
       promptAdditions: [{ id: 'loom-style', label: 'Loom style', text: 'Style: blue dusk lighting' }],
+      mode: 'codex',
       width: 1024,
       height: 576,
       fableLoom: { loomId: 'loom-1', episodeId: 'ep-1', nodeId: 'node-1' },
@@ -944,6 +949,7 @@ describe('FableLoomStory scene media lifecycle', () => {
 
     await waitFor(() => expect(generateImage).toHaveBeenCalledWith({
       prompt: 'the same scout crosses into the observatory',
+      mode: 'codex',
       width: 1024,
       height: 576,
       fableLoom: { loomId: 'loom-1', episodeId: 'ep-1', nodeId: 'node-2' },
@@ -979,6 +985,7 @@ describe('FableLoomStory scene media lifecycle', () => {
     await waitFor(() => expect(generateImage).toHaveBeenCalledTimes(1));
     expect(generateImage.mock.calls[0]).toEqual([{
       prompt: 'the scout enters the observatory',
+      mode: 'codex',
       width: 1024,
       height: 576,
       fableLoom: { loomId: 'loom-1', episodeId: 'ep-1', nodeId: 'node-2' },

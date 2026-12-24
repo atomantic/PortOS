@@ -8,10 +8,10 @@ import { buildFableLoomImageRequest } from './sceneMediaRequests';
 import { fieldClass, labelClass } from './fieldStyles';
 
 export default function LoomImageComposer({
-  loom, episode, node, universe, series, onRender, onClose, disabled = false, disabledReason = '',
+  loom, episode, node, universe, series, backend, provider, onRender, onClose, disabled = false, disabledReason = '',
 }) {
   const [prompt, setPrompt] = useState(node.imagePrompt || node.prose || '');
-  const request = buildFableLoomImageRequest({ loom, episodeId: episode.id, node: { ...node, imagePrompt: prompt } });
+  const request = buildFableLoomImageRequest({ loom, episodeId: episode.id, node: { ...node, imagePrompt: prompt }, backend });
   const preview = useModelInputPreview(previewImagePrompt, request, {
     revision: JSON.stringify([loom, episode, universe, series]),
   });
@@ -24,7 +24,10 @@ export default function LoomImageComposer({
   return (
     <Modal open onClose={onClose} size="lg" ariaLabel="Render scene image" panelClassName="bg-port-card border border-port-border rounded-xl shadow-2xl">
       <div className="space-y-4 p-4">
-        <h2 className="text-lg font-semibold">Render scene image</h2>
+        <div>
+          <h2 className="text-lg font-semibold">Render scene image</h2>
+          <p className="text-xs text-port-text-muted">Renders on {provider}</p>
+        </div>
         <label htmlFor="loom-image-composer-prompt" className={labelClass}>Scene image prompt</label>
         <textarea id="loom-image-composer-prompt" className={fieldClass} rows={4}
           value={prompt} onChange={event => setPrompt(event.target.value)} disabled={rendering} />

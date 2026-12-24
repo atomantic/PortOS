@@ -623,9 +623,9 @@ describe('fableLoom production service', () => {
       settingsMocks.getSettings.mockResolvedValue(usable('vivix'));
       const noChoice = { imageMode: null, imageModel: null, videoMode: null, videoModel: null, effort: null };
       expect((await planEpisodeProduction('loom-1', 'ep-1')).renderOptions).toMatchObject(saved);
-      expect((await planEpisodeProduction('loom-1', 'ep-1', noChoice)).renderOptions).toMatchObject({ ...noChoice, videoMode: 'vivix' });
+      expect((await planEpisodeProduction('loom-1', 'ep-1', noChoice)).renderOptions).toMatchObject({ ...noChoice, imageMode: 'grok', videoMode: 'vivix' });
       expect((await planEpisodeProduction('loom-1', 'ep-1', { ...noChoice, imageModel: 'image-model' })).renderOptions)
-        .toMatchObject({ imageMode: null, imageModel: 'image-model' });
+        .toMatchObject({ imageMode: 'local', imageModel: 'image-model' });
     });
 
     it('renders locally when the run names a local model but no provider', async () => {

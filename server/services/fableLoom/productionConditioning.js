@@ -1,7 +1,7 @@
 /** Resolves FableLoom render backends and compiles each asset's visual conditioning. */
 
 import { ServerError } from '../../lib/errorHandler.js';
-import { IMAGE_GEN_MODE, QUEUEABLE_IMAGE_MODES, resolveQueueImageMode } from '../imageGen/modes.js';
+import { IMAGE_GEN_MODE, QUEUEABLE_IMAGE_MODES } from '../imageGen/modes.js';
 import { resolveRenderTargetConfig } from '../imageGen/cloudProviderConfig.js';
 import { RENDER_TARGET } from '../../lib/renderTargets.js';
 import { assertVideoBackendUsable } from '../videoGen/backendPin.js';
@@ -10,6 +10,7 @@ import { VIDEO_GEN_MODE, VIDEO_GEN_MODES, defaultVideoMode } from '../videoGen/m
 import { canCheckAgain, listJobs, listQueueJobs } from '../mediaJobQueue/index.js';
 import { fableLoomSceneImagesAttached } from '../fableLoomSceneImageHook.js';
 import { fableLoomSceneVideosAttached } from '../fableLoomSceneVideoHook.js';
+import { fableLoomImageMode } from '../../lib/fableLoom/fableLoomImageMode.js';
 import { productionAssetId } from '../../lib/fableLoom/fableLoomClips.js';
 import { compileFableLoomVisualRequest } from './visualConditioning.js';
 import { getLoom } from './records.js';
@@ -145,17 +146,13 @@ export async function loadRunLoom(run) {
   };
 }
 
-/** The image backend for one FableLoom render: the requested one, else the install ladder. */
+/** The image backend for one FableLoom render, or a refusal when it is switched off. */
 export function resolveImageBackend(settings, render) {
-  const queueOptions = { needsInputImages: RENDER_NEEDS_INPUT_IMAGES };
-  const requested = render.imageMode || (render.imageModel ? IMAGE_GEN_MODE.LOCAL : null);
-  const mode = resolveQueueImageMode(requested || null, settings, queueOptions);
-  if (requested && mode !== requested) {
-    const requestedCloud = resolveRenderTargetConfig(settings, RENDER_TARGET.FABLELOOM_PRODUCTION, {
-      mode: requested, needsInputImages: RENDER_NEEDS_INPUT_IMAGES,
-    }).cloud;
-    if (requestedCloud?.disabledError) throw requestedCloud.disabledError;
-  }
+  const mode = fableLoomImageMode(settings, render);
+  const { cloud } = resolveRenderTargetConfig(settings, RENDER_TARGET.FABLELOOM_PRODUCTION, {
+    mode, needsInputImages: RENDER_NEEDS_INPUT_IMAGES,
+  });
+  if (cloud && !cloud.enabled) throw cloud.disabledError;
   return mode;
 }
 

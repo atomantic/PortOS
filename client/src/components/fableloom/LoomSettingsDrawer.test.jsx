@@ -320,6 +320,12 @@ describe('LoomSettingsDrawer rendering defaults', () => {
     expect(within(picker).getAllByRole('button').map((chip) => chip.textContent)).toEqual(['Auto', 'Local', 'fal.ai']);
   });
 
+  it('names the image provider that Auto stands for, which is not External', async () => {
+    getSettings.mockResolvedValueOnce({ imageGen: { mode: 'external', external: { sdapiUrl: 'http://127.0.0.1:7860' }, codex: { enabled: true } } });
+    await renderDrawer(makeLoom([]));
+    expect(screen.getByText('Auto renders on Codex, as set up in Media Gen Settings.')).toBeInTheDocument();
+  });
+
   it('shows an error with Retry when the image provider read fails', async () => {
     getSettings.mockRejectedValueOnce(new Error('Settings unavailable'));
     await renderDrawer(makeLoom([]));
