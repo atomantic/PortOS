@@ -96,6 +96,7 @@ import {
   challengeTask,
   resolveTaskChallenge,
   resolveTaskChallengeWithRecheck,
+  queueChallengeInvestigation,
   blockedFailureAgeMs,
   isReapableBlockedFailure,
   isReapableInvestigation,
@@ -184,4 +185,5 @@ export {
   challengeTask,
   resolveTaskChallenge,
   resolveTaskChallengeWithRecheck,
+  queueChallengeInvestigation,
 };

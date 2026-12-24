@@ -9,6 +9,7 @@ import {
   updateCosTaskSchema,
   challengeTaskSchema,
   resolveChallengeSchema,
+  challengeInvestigationSchema,
   cosTaskDeleteQuerySchema,
   cosTaskReorderBodySchema,
   cosTaskSpawnBodySchema,
@@ -19,7 +20,7 @@ import {
 } from '../lib/cos/cosValidation.js';
 import { existsSync } from 'node:fs';
 import { isRepo, notGitRepoMessage } from '../services/git/status.js';
-import { addTask, approveTask, challengeTask, deleteTask, findTaskWithSource, getAllTasks, getTaskById, getTaskView, reorderTasks, resolveTaskChallenge, resolveTaskChallengeWithRecheck, updateTask } from '../services/cos/cosTaskStore.js';
+import { addTask, approveTask, challengeTask, deleteTask, findTaskWithSource, getAllTasks, getTaskById, getTaskView, reorderTasks, resolveTaskChallenge, resolveTaskChallengeWithRecheck, queueChallengeInvestigation, updateTask } from '../services/cos/cosTaskStore.js';
 import { evaluateTasks } from '../services/cos/cosTaskGenerator.js';
 import { forceSpawnTask, isPaused, isRunning } from '../services/cos/cos.js';
 import { getAgents } from '../services/cos/cosAgentLifecycle.js';
@@ -592,7 +593,7 @@ router.post('/tasks/:id/approve', asyncHandler(async (req, res) => {
   const result = await approveTask(id);
   if (result?.error) {
     const status = result.code === 'NOT_FOUND' ? 404
-      : result.code === 'APPROVAL_NOT_REQUIRED' ? 409
+      : ['APPROVAL_NOT_REQUIRED', 'NOT_CHALLENGED', 'TASK_OWNER_ACTIVE'].includes(result.code) ? 409
       : 400;
     throw new ServerError(result.error, { status, code: result.code || 'BAD_REQUEST' });
   }
@@ -641,6 +642,14 @@ router.post('/tasks/:id/challenge/resolve', asyncHandler(async (req, res) => {
       : result.code === 'RECHECK_FAILED' ? 502 : 400;
     throw new ServerError(result.error, { status, code: result.code || 'RESOLVE_FAILED' });
   }
+  res.json(result);
+}));
+
+// Operator requests an agent to resolve a particular escalated dispute.
+router.post('/tasks/:id/challenge/investigate', asyncHandler(async (req, res) => {
+  const input = validateRequest(challengeInvestigationSchema, req.body);
+  const result = await queueChallengeInvestigation(req.params.id, input);
+  if (result?.error) throw new ServerError(result.error, { status: result.code === 'NOT_FOUND' ? 404 : 409, code: result.code || 'INVESTIGATION_FAILED' });
   res.json(result);
 }));
 

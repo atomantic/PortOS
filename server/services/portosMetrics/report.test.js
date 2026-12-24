@@ -18,9 +18,9 @@ const okPost = { status: 'ok', today, completedToday: true, activeDaysLast30: 2,
 const creative = { status: 'ok', unreviewedRenders: 1 };
 
 describe('summarizeDomainTrends', () => {
-  it('compares the last two weeks with the two before and keeps idle domains visible', () => {
+  it('compares the last two weeks with the two before, keeps idle built-in domains visible, and drops unknown domains', () => {
     const trends = summarizeDomainTrends({
-      math: [
+      'mental-math': [
         { date: '2026-08-10', score: 60 },
         { date: '2026-08-12', score: 70 },
         { date: '2026-08-25', score: 80 },
@@ -28,16 +28,17 @@ describe('summarizeDomainTrends', () => {
       ],
       memory: [{ date: '2026-08-01', score: 50 }],
       undefined: [{ date: '2026-08-30', score: 10 }],
+      'private-custom-domain': [{ date: '2026-08-30', score: 99 }],
     }, today);
     expect(trends).toEqual([
-      { domain: 'math', recentScore: 85, priorScore: 65, change: 20, recentDays: 2 },
       { domain: 'memory', recentScore: null, priorScore: null, change: null, recentDays: 0 },
+      { domain: 'mental-math', recentScore: 85, priorScore: 65, change: 20, recentDays: 2 },
     ]);
   });
 });
 
 describe('summarizeDrillTrends', () => {
-  it('summarizes built-in drill enums over 14-day windows and drops non-enum keys', () => {
+  it('summarizes built-in drill enums including memory-spaced over 14-day windows and drops non-enum keys', () => {
     const trends = summarizeDrillTrends({
       multiplication: [
         { date: '2026-08-10', score: 70 },
@@ -45,9 +46,11 @@ describe('summarizeDrillTrends', () => {
         { date: '2026-08-30', score: 90 },
       ],
       'n-back': [{ date: '2026-08-01', score: 60 }],
+      'memory-spaced': [{ date: '2026-08-28', score: 88 }],
       'private-user-drill-name': [{ date: '2026-08-30', score: 100 }],
     }, today);
     expect(trends).toEqual([
+      { drill: 'memory-spaced', recentScore: 88, priorScore: null, change: null, recentDays: 1 },
       { drill: 'multiplication', recentScore: 85, priorScore: 70, change: 15, recentDays: 2 },
       { drill: 'n-back', recentScore: null, priorScore: null, change: null, recentDays: 0 },
     ]);
@@ -88,6 +91,160 @@ describe('summarizeDifficulty', () => {
       appliedNumeracy: { level: null, floorLevel: null },
       mathLadders: {},
       cognitive: {},
+    });
+  });
+
+  it('marks disabled drills and modules as disabled, enabled level-0 drills as ok, and unreadable config as unavailable', () => {
+    const mastery = {
+      multiplication: { level: 0, floorLevel: 0 },
+      powers: { level: 1, floorLevel: 0 },
+      appliedNumeracy: { level: 0, floorLevel: 0 },
+      mathLadders: {
+        'doubling-chain': { level: 0, floorLevel: 0 },
+        estimation: { level: 1, floorLevel: 0 },
+      },
+      cognitive: {
+        'n-back': { level: 0, floorLevel: 0 },
+        'task-switching': { level: 0, floorLevel: 0 },
+        'go-no-go': { level: 0, floorLevel: 0 },
+        flanker: { level: 0, floorLevel: 0 },
+      },
+    };
+    const postConfig = {
+      mentalMath: {
+        enabled: true,
+        drillTypes: {
+          multiplication: { enabled: true },
+          powers: { enabled: false },
+          'applied-numeracy': { enabled: true },
+          'doubling-chain': { enabled: true },
+          estimation: { enabled: false },
+        },
+      },
+      cognitive: {
+        enabled: true,
+        drillTypes: {
+          'n-back': { enabled: true },
+          'task-switching': { enabled: false },
+          'go-no-go': { enabled: false },
+          flanker: { enabled: false },
+        },
+      },
+    };
+    expect(summarizeDifficulty(mastery, postConfig)).toEqual({
+      multiplication: { status: 'ok', level: 0, floorLevel: 0 },
+      powers: { status: 'disabled', level: 1, floorLevel: 0 },
+      appliedNumeracy: { status: 'ok', level: 0, floorLevel: 0 },
+      mathLadders: {
+        'doubling-chain': { status: 'ok', level: 0, floorLevel: 0 },
+        estimation: { status: 'disabled', level: 1, floorLevel: 0 },
+      },
+      cognitive: {
+        flanker: { status: 'disabled', level: 0, floorLevel: 0 },
+        'go-no-go': { status: 'disabled', level: 0, floorLevel: 0 },
+        'n-back': { status: 'ok', level: 0, floorLevel: 0 },
+        'task-switching': { status: 'disabled', level: 0, floorLevel: 0 },
+      },
+    });
+
+    expect(summarizeDifficulty(mastery, { status: 'unavailable', reason: 'post-config-read-failed' })).toEqual({
+      multiplication: { status: 'unavailable', reason: 'post-config-read-failed', level: 0, floorLevel: 0 },
+      powers: { status: 'unavailable', reason: 'post-config-read-failed', level: 1, floorLevel: 0 },
+      appliedNumeracy: { status: 'unavailable', reason: 'post-config-read-failed', level: 0, floorLevel: 0 },
+      mathLadders: {
+        'doubling-chain': { status: 'unavailable', reason: 'post-config-read-failed', level: 0, floorLevel: 0 },
+        estimation: { status: 'unavailable', reason: 'post-config-read-failed', level: 1, floorLevel: 0 },
+      },
+      cognitive: {
+        flanker: { status: 'unavailable', reason: 'post-config-read-failed', level: 0, floorLevel: 0 },
+        'go-no-go': { status: 'unavailable', reason: 'post-config-read-failed', level: 0, floorLevel: 0 },
+        'n-back': { status: 'unavailable', reason: 'post-config-read-failed', level: 0, floorLevel: 0 },
+        'task-switching': { status: 'unavailable', reason: 'post-config-read-failed', level: 0, floorLevel: 0 },
+      },
+    });
+  });
+
+  it('marks ladders disabled when practice topics are off or progressive is off while retaining level data', () => {
+    const mastery = {
+      multiplication: { level: 4, floorLevel: 3 },
+      powers: { level: 2, floorLevel: 1 },
+      appliedNumeracy: { level: 3, floorLevel: 2 },
+      mathLadders: {
+        'doubling-chain': { level: 2, floorLevel: 1 },
+        estimation: { level: 3, floorLevel: 2 },
+      },
+      cognitive: {
+        'n-back': { level: 5, floorLevel: 4 },
+        stroop: { level: 2, floorLevel: 1 },
+      },
+    };
+
+    // Topics switched off in Practice Plan even though module/drill flags remain true.
+    expect(summarizeDifficulty(mastery, {
+      topics: { math: { enabled: false }, cognitive: { enabled: false } },
+      mentalMath: {
+        enabled: true,
+        drillTypes: {
+          multiplication: { enabled: true, progressive: true },
+          powers: { enabled: true, progressive: true },
+          'applied-numeracy': { enabled: true, progressive: true },
+          'doubling-chain': { enabled: true, progressive: true },
+          estimation: { enabled: true, progressive: true },
+        },
+      },
+      cognitive: {
+        enabled: true,
+        drillTypes: {
+          'n-back': { enabled: true, progressive: true },
+          stroop: { enabled: true, progressive: true },
+        },
+      },
+    })).toEqual({
+      multiplication: { status: 'disabled', level: 4, floorLevel: 3 },
+      powers: { status: 'disabled', level: 2, floorLevel: 1 },
+      appliedNumeracy: { status: 'disabled', level: 3, floorLevel: 2 },
+      mathLadders: {
+        'doubling-chain': { status: 'disabled', level: 2, floorLevel: 1 },
+        estimation: { status: 'disabled', level: 3, floorLevel: 2 },
+      },
+      cognitive: {
+        'n-back': { status: 'disabled', level: 5, floorLevel: 4 },
+        stroop: { status: 'disabled', level: 2, floorLevel: 1 },
+      },
+    });
+
+    // Per-drill progressive switch turned off while topics and drill enabled flags stay on.
+    expect(summarizeDifficulty(mastery, {
+      topics: { math: { enabled: true }, cognitive: { enabled: true } },
+      mentalMath: {
+        enabled: true,
+        drillTypes: {
+          multiplication: { enabled: true, progressive: false },
+          powers: { enabled: true, progressive: true },
+          'applied-numeracy': { enabled: true, progressive: false },
+          'doubling-chain': { enabled: true, progressive: true },
+          estimation: { enabled: true, progressive: false },
+        },
+      },
+      cognitive: {
+        enabled: true,
+        drillTypes: {
+          'n-back': { enabled: true, progressive: false },
+          stroop: { enabled: true, progressive: true },
+        },
+      },
+    })).toEqual({
+      multiplication: { status: 'disabled', level: 4, floorLevel: 3 },
+      powers: { status: 'ok', level: 2, floorLevel: 1 },
+      appliedNumeracy: { status: 'disabled', level: 3, floorLevel: 2 },
+      mathLadders: {
+        'doubling-chain': { status: 'ok', level: 2, floorLevel: 1 },
+        estimation: { status: 'disabled', level: 3, floorLevel: 2 },
+      },
+      cognitive: {
+        'n-back': { status: 'disabled', level: 5, floorLevel: 4 },
+        stroop: { status: 'ok', level: 2, floorLevel: 1 },
+      },
     });
   });
 });
@@ -234,11 +391,14 @@ describe('summarizeSkillRetention', () => {
 });
 
 describe('buildDailySeries', () => {
-  it('fills every day in the window, oldest first', () => {
-    const series = buildDailySeries([{ date: today, score: 72, minutes: 9, sessions: 1 }], today, 3);
+  it('fills every day in the window, oldest first, and marks sub-30s training-only days active', () => {
+    const series = buildDailySeries([
+      { date: '2026-08-29', score: null, minutes: 0, sessions: 0, trainingEntries: 1 },
+      { date: today, score: 72, minutes: 9, sessions: 1, trainingEntries: 0 },
+    ], today, 3);
     expect(series).toEqual([
       { date: '2026-08-28', postActive: false, postScore: null, postMinutes: 0 },
-      { date: '2026-08-29', postActive: false, postScore: null, postMinutes: 0 },
+      { date: '2026-08-29', postActive: true, postScore: null, postMinutes: 0 },
       { date: today, postActive: true, postScore: 72, postMinutes: 9 },
     ]);
   });
@@ -397,25 +557,78 @@ describe('buildPortosMetricsReport', () => {
     expect(reviewsFailed.daily).toHaveLength(30);
   });
 
-  it('keeps disabled and failed reads distinct from empty history', () => {
+  it('keeps disabled and failed reads distinct from empty history and emits dailyStatus', () => {
     const disabled = buildPortosMetricsReport({
       engagement: { today, post: { status: 'disabled' }, creativeCommissions: creative },
       progress: null,
     });
     expect(disabled.post).toEqual({ status: 'disabled' });
     expect(disabled.daily).toEqual([]);
+    expect(disabled.dailyStatus).toEqual({ status: 'disabled' });
 
     const learningFailed = buildPortosMetricsReport({
       engagement: { today, post: okPost, creativeCommissions: creative },
       progress: null,
     });
     expect(learningFailed.post.learning).toEqual({ status: 'unavailable', reason: 'post-progress-read-failed' });
+    expect(learningFailed.daily).toEqual([]);
+    expect(learningFailed.dailyStatus).toEqual({ status: 'unavailable', reason: 'post-progress-read-failed' });
 
     const unreadable = buildPortosMetricsReport({
       engagement: { today, post: { status: 'unavailable', reason: 'post-read-failed' }, creativeCommissions: creative },
       progress: null,
     });
     expect(unreadable.post).toEqual({ status: 'unavailable', reason: 'post-read-failed' });
+    expect(unreadable.daily).toEqual([]);
+    expect(unreadable.dailyStatus).toEqual({ status: 'unavailable', reason: 'post-read-failed' });
+  });
+
+  it('marks disabled memory and learn modules or practice topics as disabled across summaries and recall horizons', () => {
+    const moduleDisabled = buildPortosMetricsReport({
+      engagement: { today, post: okPost, creativeCommissions: creative },
+      progress,
+      postConfig: {
+        mentalMath: { enabled: true, drillTypes: {} },
+        cognitive: { enabled: true, drillTypes: { 'n-back': { enabled: true } } },
+        memory: { enabled: false },
+        learn: { enabled: false },
+      },
+    });
+    expect(moduleDisabled.dailyStatus).toEqual({ status: 'ok' });
+    expect(moduleDisabled.post.learning.memory).toEqual({ status: 'disabled' });
+    expect(moduleDisabled.post.learning.newMaterial).toEqual({ status: 'disabled' });
+    expect(moduleDisabled.post.learning.recallHorizons.memory).toEqual({ status: 'disabled' });
+    expect(moduleDisabled.post.learning.recallHorizons.learn).toEqual({ status: 'disabled' });
+    expect(moduleDisabled.post.learning.recallHorizons.skills.status).toBe('ok');
+
+    // Practice Plan topic switches turned off while module blocks stay enabled and historical data is retained.
+    const topicDisabled = buildPortosMetricsReport({
+      engagement: { today, post: okPost, creativeCommissions: creative },
+      progress,
+      postConfig: {
+        topics: { memory: { enabled: false }, learn: { enabled: false } },
+        mentalMath: { enabled: true, drillTypes: {} },
+        cognitive: { enabled: true, drillTypes: { 'n-back': { enabled: true } } },
+        memory: { enabled: true },
+        learn: { enabled: true, drillTypes: { 'learn-cards': { enabled: true } } },
+      },
+    });
+    expect(topicDisabled.post.learning.memory).toEqual({ status: 'disabled' });
+    expect(topicDisabled.post.learning.newMaterial).toEqual({ status: 'disabled' });
+    expect(topicDisabled.post.learning.recallHorizons.memory).toEqual({ status: 'disabled' });
+    expect(topicDisabled.post.learning.recallHorizons.learn).toEqual({ status: 'disabled' });
+
+    // Learn drill-type switch turned off while topic and module remain enabled.
+    const learnDrillDisabled = buildPortosMetricsReport({
+      engagement: { today, post: okPost, creativeCommissions: creative },
+      progress,
+      postConfig: {
+        topics: { learn: { enabled: true } },
+        learn: { enabled: true, drillTypes: { 'learn-cards': { enabled: false } } },
+      },
+    });
+    expect(learnDrillDisabled.post.learning.newMaterial).toEqual({ status: 'disabled' });
+    expect(learnDrillDisabled.post.learning.recallHorizons.learn).toEqual({ status: 'disabled' });
   });
 
   it('keeps partial unavailable sub-stores consistent across summary fields and recall horizons, while preserving real zeros', () => {

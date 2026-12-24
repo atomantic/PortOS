@@ -3,7 +3,8 @@ import { Target } from '../../icons';
 import { getPostReviewReps, getPostBenchmarkProtocol, updatePostConfig } from '../../../services/apiMeatspace.js';
 import ListLoadError from '../../ui/ListLoadError';
 import toast from '../../ui/Toast';
-import { DOMAINS, DRILL_TO_DOMAIN } from './constants';
+import { DOMAINS, DRILL_TO_DOMAIN, EXECUTIVE_CONTROL_TYPES } from './constants';
+import useMounted from '../../../hooks/useMounted.js';
 import {
   CognitiveDrillTutorialPreview, hasDrillTutorial, hasSeenDrillTutorial, markDrillTutorialSeen,
 } from './CognitiveDrillTutorial';
@@ -54,6 +55,7 @@ function StartOneDrill({ pick, onReady }) {
 
 export default function PostSessionLauncher({
   config,
+  onConfigChange,
   recentSessions,
   stats,
   statsWeek,
@@ -75,7 +77,9 @@ export default function PostSessionLauncher({
   // `conditions` lives above it, so collapsing never discards typed values.
   const [showConditions, setShowConditions] = useState(false);
   const [mode, setMode] = useState('test'); // 'test' | 'train'
+  const mountedRef = useMounted();
   const [quickDurationSaveState, setQuickDurationSaveState] = useState('idle');
+  const [enablingExecutiveControl, setEnablingExecutiveControl] = useState(false);
   const [benchmarkState, setBenchmarkState] = useState('idle');
   const [benchmarkError, setBenchmarkError] = useState(null);
   // Drill TYPE whose how-to card is open, or null (issue #4732) — same shape as
@@ -85,7 +89,7 @@ export default function PostSessionLauncher({
   const [howItWorksType, setHowItWorksType] = useState(null);
   const {
     quickDurationMin, setQuickDurationMin, providers, reviewReps, reviewRepsError, loadReviewReps,
-    recommendations, recommendationsLoaded, recentPractice, morseWpm, todayMinutesTotal,
+    recommendations, recommendationsLoaded, loadRecommendations, recentPractice, morseWpm, todayMinutesTotal,
     memoryItemsState, learnDecksState, cognitiveProgress, drillSourcesSettled,
   } = usePostLauncherData(config, timezone);
 
@@ -110,6 +114,25 @@ export default function PostSessionLauncher({
   function handleStart() {
     const drillConfigs = buildFullSessionDrills({ ...drillCatalog, allowedReviewReps });
     onStart({ drills: drillConfigs, conditions: buildCleanConditions(conditions), training: mode === 'train' });
+  }
+
+  function handleEnableExecutiveControlPack() {
+    if (enablingExecutiveControl) return;
+    setEnablingExecutiveControl(true);
+    const drillTypes = Object.fromEntries(EXECUTIVE_CONTROL_TYPES.map(type => [type, { enabled: true }]));
+    updatePostConfig({ cognitive: { drillTypes } }, { silent: true })
+      .then((updated) => {
+        if (!mountedRef.current) return;
+        if (updated) onConfigChange?.(updated);
+        loadRecommendations();
+      })
+      .catch((error) => {
+        if (!mountedRef.current) return;
+        toast.error(`Could not enable executive-control drills: ${error.message || 'Unknown error'}`);
+      })
+      .finally(() => {
+        if (mountedRef.current) setEnablingExecutiveControl(false);
+      });
   }
 
   function handleQuickDurationChange(event) {
@@ -343,6 +366,8 @@ export default function PostSessionLauncher({
           providers={providers}
           recentSessions={recentSessions}
           setHowItWorksType={setHowItWorksType}
+          onEnableExecutiveControlPack={handleEnableExecutiveControlPack}
+          enablingExecutiveControl={enablingExecutiveControl}
         />
       </div>
 

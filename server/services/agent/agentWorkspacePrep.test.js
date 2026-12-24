@@ -236,6 +236,13 @@ describe('prepareAgentWorkspace', () => {
     expect(createWorktree).toHaveBeenCalled();
   });
 
+  it.each(['review-then-merge', 'leave-open'])('retains an explicit investigation completion policy (%s) at launch', async prCompletion => {
+    createWorktree.mockResolvedValue({ worktreePath: '/mock/worktrees/investigation', branchName: 'cos/investigation', baseBranch: 'main' });
+    const task = { id: 'sys-supervised', taskType: 'internal', metadata: { isInvestigation: true, prCompletion } };
+    expect(await prepareAgentWorkspace({ agentId: 'agent-supervised', task })).toMatchObject({ outcome: 'ready' });
+    expect(task.metadata).toMatchObject({ useWorktree: true, openPR: true, prCompletion });
+  });
+
   describe('a pinned forge claim whose prompt omits the checkout phase (#15517)', () => {
     const claimTask = () => ({ id: 't-claim', taskType: 'user', metadata: { claimFlow: true, claimTarget: '42', claimServerCheckout: true } });
 

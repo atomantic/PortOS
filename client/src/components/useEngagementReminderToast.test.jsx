@@ -53,11 +53,11 @@ describe('useEngagementReminderToast', () => {
     cleanup();
   });
 
-  it('links the POST reminder CTA directly to a one-tap drill and offers a per-instance disable button', async () => {
-    render(<MemoryRouter><Harness /><Toaster /></MemoryRouter>);
+  it('links the POST reminder CTA directly to a one-tap drill with returnTo and offers a per-instance disable button', async () => {
+    render(<MemoryRouter initialEntries={['/cos/tasks?tab=active']}><Harness /><Toaster /></MemoryRouter>);
 
     const link = await screen.findByRole('link', { name: 'Open action' });
-    expect(link).toHaveAttribute('href', '/post/launcher?start=one&from=reminder');
+    expect(link).toHaveAttribute('href', '/post/launcher?start=one&from=reminder&returnTo=%2Fcos%2Ftasks%3Ftab%3Dactive');
     expect(screen.getByRole('button', { name: 'Disable on this instance' })).toBeInTheDocument();
   });
 

@@ -28,7 +28,8 @@ import {
 import { getPostStats } from './meatspacePostStats.js';
 import { orderByRecencyRotation, shuffleForDay } from '../../lib/post/postRotation.js';
 import { MASTERY_DEFAULTS } from '../../lib/post/postMultiplicationLadder.js';
-import { POST_TOPICS, isMemoryItemEnabled } from '../../lib/post/postTopics.js';
+import { EXECUTIVE_CONTROL_TYPES } from '../../lib/post/postDrillTypes.js';
+import { POST_TOPICS, isMemoryItemEnabled, isTopicEnabled } from '../../lib/post/postTopics.js';
 import { getDueMemoryItems, getMemoryItems, isMemoryItemDue } from './meatspacePostMemory.js';
 import { listLearnDecks } from './meatspacePostLearn.js';
 import { getDueReviews } from './meatspacePostReview.js';
@@ -141,6 +142,11 @@ export async function getPostRecommendations({ limit = RECOMMENDATION_LIMIT, his
     ? learnDecks.reduce((sum, deck) => sum + deck.dueCount, 0)
     : 0;
   const showLearnSetup = learnEnabled && learnInSession && learnDecksLoaded && learnDecks.length === 0;
+  const cognitiveInSession = !Array.isArray(config?.sessionModules) || config.sessionModules.includes('cognitive');
+  const showExecutiveControlOptIn = config?.cognitive?.enabled !== false
+    && cognitiveInSession
+    && isTopicEnabled(config, 'cognitive')
+    && EXECUTIVE_CONTROL_TYPES.every((type) => config?.cognitive?.drillTypes?.[type]?.enabled === false);
   const dailyPool = POST_TOPICS.filter(topic => !['memory', 'learn'].includes(topic.module)).flatMap(topic =>
     topic.drillTypes.filter(type => isRecDrillRunnable(config, topic.module || topic.id, type)).map(type => ({
       id: `daily:${type}`, kind: 'daily-mix',
@@ -165,10 +171,14 @@ export async function getPostRecommendations({ limit = RECOMMENDATION_LIMIT, his
     });
   }
   const effectiveLimit = Math.max(1, limit);
-  // Reserve the final slot for the optional Learn setup prompt when zero decks
-  // are confirmed, keeping runnable daily challenges ahead of it.
-  const dailyMixLimit = showLearnSetup && effectiveLimit > 1
-    ? Math.min(RECOMMENDATION_LIMIT, effectiveLimit) - 1
+  // Reserve trailing slots for optional setup prompts behind runnable daily
+  // challenges, never displacing the top runnable drill when limit is 1.
+  const reserveLearnSetup = showLearnSetup && effectiveLimit > 1;
+  const reserveExecutiveControlOptIn = showExecutiveControlOptIn
+    && (effectiveLimit > 2 || (effectiveLimit > 1 && !showLearnSetup));
+  const reservedSetupSlots = Number(reserveLearnSetup) + Number(reserveExecutiveControlOptIn);
+  const dailyMixLimit = reservedSetupSlots > 0
+    ? Math.min(RECOMMENDATION_LIMIT, effectiveLimit) - reservedSetupSlots
     : RECOMMENDATION_LIMIT;
   const dailyMix = shuffleForDay(dailyPool.sort((a, b) => a.id.localeCompare(b.id)), todayStr)
     .slice(0, dailyMixLimit)
@@ -181,6 +191,17 @@ export async function getPostRecommendations({ limit = RECOMMENDATION_LIMIT, his
       detail: 'Pick a starter deck or add your own cards',
       drillType: null,
       deepLink: '/post/learn',
+      practicedToday: false,
+    });
+  }
+  if (showExecutiveControlOptIn) {
+    dailyMix.push({
+      id: 'daily:executive-control-setup',
+      kind: 'executive-control-setup',
+      title: 'Enable executive-control drills',
+      detail: 'Add Task Switching, Go / No-Go, and Flanker to cognitive practice',
+      drillType: null,
+      deepLink: '/post/config',
       practicedToday: false,
     });
   }
