@@ -342,16 +342,16 @@ describe('SlashDoRunDrawer', () => {
     expect(settings.reviewers).toBeUndefined();
   });
 
-  it('keeps the reviewer picker for merge-then-review and sends the edited reviewers with it', async () => {
+  it.each(['merge-then-review', 'leave-open'])('keeps the reviewer picker for %s and sends the edited reviewers with it', async (policy) => {
     renderDrawer();
     await waitFor(() => expect(screen.getByText('Add local / CLI')).toBeInTheDocument());
-    await userEvent.selectOptions(screen.getByLabelText('After opening PR'), 'merge-then-review');
+    await userEvent.selectOptions(screen.getByLabelText('After opening PR'), policy);
     await userEvent.click(screen.getByRole('button', { name: /Remove Copilot/ }));
     await userEvent.click(screen.getByRole('button', { name: /Queue \/do:next/ }));
 
     await waitFor(() => expect(api.createSlashdoTask).toHaveBeenCalled());
     const [, , settings] = api.createSlashdoTask.mock.calls.at(-1);
-    expect(settings.prCompletion).toBe('merge-then-review');
+    expect(settings.prCompletion).toBe(policy);
     expect(settings.reviewers).toEqual([]);
   });
 

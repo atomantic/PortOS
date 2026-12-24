@@ -1,7 +1,8 @@
 import LimitedTextarea, { isTextOverLimit } from '../../ui/LimitedTextarea.jsx';
 import { useEffect, useId, useState } from 'react';
 import { Bot } from '../../icons';
-import { DEFAULT_PR_COMPLETION, PR_COMPLETION_OPTIONS, prCompletionOption, prCompletionReviews } from '../../cos/constants';
+import { CLAIM_PR_COMPLETION_OPTIONS, DEFAULT_PR_COMPLETION, prCompletionOption, prCompletionReviews } from '../../cos/constants';
+import PrCompletionField from '../../cos/PrCompletionField';
 import ProviderModelSelector from '../../ProviderModelSelector';
 import useRunWithPicker from '../../../hooks/useRunWithPicker';
 import useClaimReviewers from '../../../hooks/useClaimReviewers';
@@ -93,7 +94,6 @@ export default function IssueRunSettingsBar({ settings }) {
     setShowReviewOverride, setShowSettings, settingsForcedOpen, settingsOpen
   } = settings;
   const runSettingsId = useId();
-  const prCompletionId = useId();
   const overrideContextId = useId();
   const providersList = reviewerModelOptions?.providers?.length
     ? reviewerModelOptions.providers
@@ -151,20 +151,13 @@ export default function IssueRunSettingsBar({ settings }) {
               compact
             />
           </div>
-          <div className="space-y-1">
-            <label htmlFor={prCompletionId} className={RUN_FIELD_LABEL}>After PR</label>
-            <select
-              id={prCompletionId}
-              value={prCompletion}
-              title={prCompletionOption(prCompletion)?.description}
-              onChange={e => { setPrCompletion(e.target.value); setPrCompletionTouched(true); }}
-              className="w-full sm:w-auto min-h-9 px-2.5 bg-port-bg border border-port-border rounded-lg text-xs text-white focus:border-port-accent focus:outline-hidden"
-            >
-              {PR_COMPLETION_OPTIONS.map(opt => (
-                <option key={opt.value} value={opt.value}>{opt.label}</option>
-              ))}
-            </select>
-          </div>
+          <PrCompletionField
+            value={prCompletion}
+            options={CLAIM_PR_COMPLETION_OPTIONS}
+            onChange={value => { setPrCompletion(value); setPrCompletionTouched(true); }}
+            labelClassName={RUN_FIELD_LABEL}
+            selectClassName="w-full sm:w-auto min-h-9 px-2.5 bg-port-bg border border-port-border rounded-lg text-xs text-port-text focus:border-port-accent focus:outline-hidden"
+          />
           {reviewsEnabled && (
             <div className="space-y-1">
               <div className="flex items-center gap-2">

@@ -108,7 +108,7 @@ describe('AppOverrideRow — After opening PR override', () => {
   it('names the inherited policy on the Inherit option', () => {
     renderRow({ globalTaskMetadata: { openPR: true, prCompletion: 'merge-on-green' } });
     expect(prSelect()).toHaveValue('');
-    expect(screen.getByRole('option', { name: 'Inherit (Merge on green CI)' })).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: 'Inherit (Merge without review)' })).toBeInTheDocument();
   });
 
   it('falls back to "app default" when the global config pins nothing', () => {
@@ -418,7 +418,7 @@ it('offers the review after the merge to a claim only', () => {
 
 it.each([
   [{ id: 'portos-default' }, 'Merge, then review'],
-  [{}, 'Review then merge'],
+  [{}, 'Review, then merge'],
   [{ defaultPrCompletion: 'leave-open' }, 'Leave PR open'],
 ])('names the policy a claim on %o inherits', (app, label) => {
   renderRow({ taskType: 'claim-issue', app: { ...APP, ...app }, globalTaskMetadata: { claimFlow: true, openPR: false } });

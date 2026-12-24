@@ -259,7 +259,7 @@ function ConfigForm({ agent, isCreate, apps, onSave }) {
 
       <div className="bg-port-card border border-port-border rounded-xl p-5">
         <h2 className="text-sm font-medium text-gray-400 uppercase tracking-wider">Code Review</h2>
-        <p className="text-xs text-gray-500 mt-1">Choose "Merge on green CI" to skip review, or pick which reviewers check this agent's PRs. Unset fields use the app's default and the Code Review Defaults.</p>
+        <p className="text-xs text-gray-500 mt-1">Choose "Merge without review" to skip review, or pick which reviewers check this agent's PRs. Unset fields use the app's default and the Code Review Defaults.</p>
         <ReviewerPolicySection taskType="feature-agent" config={reviewConfig} updating={saving} editMetadata={editReview} />
       </div>
 

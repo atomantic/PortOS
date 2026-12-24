@@ -1,8 +1,8 @@
 import { useMemo } from 'react';
 import { RotateCcw } from '../../../icons';
+import PrCompletionField from '../../PrCompletionField';
 import ReviewerPicker from '../../ReviewerPicker';
-import { FormField } from '../../../ui/FormField';
-import { DEFAULT_REVIEW_STOP_MODE, IMPLICIT_PR_COMPLETION, ISSUE_AUTHOR_FILTER_TASK_TYPES, PR_COMPLETION_OPTIONS, TASK_PR_COMPLETION_OPTIONS, pinnedPrCompletion, prCompletionOption, REVIEWER_OVERRIDE_KEYS as REVIEW_CONFIG_KEYS } from '../../constants';
+import { CLAIM_PR_COMPLETION_OPTIONS, DEFAULT_REVIEW_STOP_MODE, IMPLICIT_PR_COMPLETION, ISSUE_AUTHOR_FILTER_TASK_TYPES, TASK_PR_COMPLETION_OPTIONS, pinnedPrCompletion, prCompletionOption, prCompletionReviews, REVIEWER_OVERRIDE_KEYS as REVIEW_CONFIG_KEYS } from '../../constants';
 import { useCodeReviewDefaults } from '../../../../hooks/useCodeReviewDefaults';
 import useReviewerModelOptions from '../../../../hooks/useReviewerModelOptions';
 import { reviewerModelsFromDefaults, reviewerEffortsFromDefaults } from '../../../../lib/reviewerModels';
@@ -14,15 +14,16 @@ import { filesIssuesOnly } from './scheduleConstants';
 // Shown for the unpinned ('' → inherit) choice: the task type is global, so the
 // policy is whatever each target app configured, and PortOS's own self-improvement
 // runs (no app) land on the server-side fallback.
-const inheritHint = (fallback) => `Uses the target app's "After opening PR" default (Apps → Edit App), or ${fallback} when it has none.`;
-const PR_COMPLETION_INHERIT_HINT = inheritHint(`"${prCompletionOption(IMPLICIT_PR_COMPLETION)?.label}"`);
-
-// A claim runs its reviewers itself, so these policies read differently on it.
-const CLAIM_PR_COMPLETION_HINTS = {
-  '': inheritHint(`"${prCompletionOption(IMPLICIT_PR_COMPLETION)?.label}" ("${prCompletionOption('merge-then-review')?.label}" on PortOS itself)`),
-  'review-then-merge': 'Configured reviews and CI still run. Automatic merge after reviews and CI pass.',
-  'leave-open': 'Configured reviews and CI still run. Leave open hands the PR to you for further review without merging or closing the issue.',
-};
+const quotedLabel = (value) => `"${prCompletionOption(value).label}"`;
+const inheritOption = (fallback) => ({
+  value: '', label: 'App default',
+  description: `Uses the target app's "Default PR completion" (Apps → Edit App → Workflow), or ${fallback} when it has none.`,
+});
+const TASK_CHOICES = [inheritOption(quotedLabel(IMPLICIT_PR_COMPLETION)), ...TASK_PR_COMPLETION_OPTIONS];
+const CLAIM_CHOICES = [
+  inheritOption(`${quotedLabel(IMPLICIT_PR_COMPLETION)} (${quotedLabel('merge-then-review')} on PortOS itself)`),
+  ...CLAIM_PR_COMPLETION_OPTIONS,
+];
 
 // The task-local reviewer-loop override is REVIEWER_OVERRIDE_KEYS (imported as
 // REVIEW_CONFIG_KEYS above). Removing those keys lets the picker and the server
@@ -64,7 +65,7 @@ export default function ReviewerPolicySection({ taskType, config, updating, edit
   // every claim obeys with no control anywhere that can clear it.
   const opensPR = !!config.taskMetadata?.openPR && !filesIssuesOnly(config);
   const reviewersApply = claimFlow
-    ? prCompletion !== 'merge-on-green'
+    ? prCompletionReviews(prCompletion)
     : opensPR
       ? prCompletion === '' || prCompletion === 'review-then-merge'
       : !!config.taskMetadata?.reviewLoop;
@@ -90,23 +91,15 @@ export default function ReviewerPolicySection({ taskType, config, updating, edit
     <TaskOverrides label="PR policy & reviewer overrides"
       activeCount={Number(Boolean(prCompletion)) + (reviewersApply ? REVIEW_CONFIG_KEYS.filter((key) => key in (config.taskMetadata || {})).length : 0)}>
       {(opensPR || claimFlow) && (
-        <FormField label="After opening PR" className="mt-3" labelClassName="text-sm text-gray-400 block mb-2">
-          <select
-            value={prCompletion}
-            onChange={(e) => handlePrCompletionChange(e.target.value)}
-            disabled={updating}
-            className="w-full bg-port-card border border-port-border rounded px-3 py-2 text-white text-sm"
-          >
-            <option value="">App default</option>
-            {(claimFlow ? PR_COMPLETION_OPTIONS : TASK_PR_COMPLETION_OPTIONS).map(option => (
-              <option key={option.value} value={option.value}>{option.label}</option>
-            ))}
-          </select>
-          <p className="text-xs text-gray-500 mt-1">
-            {(claimFlow && CLAIM_PR_COMPLETION_HINTS[prCompletion])
-              || prCompletionOption(prCompletion)?.description || PR_COMPLETION_INHERIT_HINT}
-          </p>
-        </FormField>
+        <PrCompletionField
+          value={prCompletion}
+          options={claimFlow ? CLAIM_CHOICES : TASK_CHOICES}
+          onChange={handlePrCompletionChange}
+          disabled={updating}
+          className="mt-3"
+          labelClassName="text-sm text-port-text-muted"
+          selectClassName="w-full bg-port-card border border-port-border rounded px-3 py-2 text-port-text text-sm"
+        />
       )}
       {reviewersApply && (
         <div className="mt-3 pl-2">

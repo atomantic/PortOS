@@ -1164,8 +1164,9 @@ describe('IssuesTab replan', () => {
     expect(await screen.findByText('Reviewers')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Edit reviewers' })).toBeInTheDocument();
 
-    fireEvent.change(screen.getByLabelText('After PR'), { target: { value: 'merge-on-green' } });
+    fireEvent.change(screen.getByLabelText('After opening PR'), { target: { value: 'merge-on-green' } });
 
+    expect(screen.getByText(/No reviewer reads it, before or after the merge/)).toBeInTheDocument();
     expect(screen.queryByText('Reviewers')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Edit reviewers' })).not.toBeInTheDocument();
 
@@ -1177,11 +1178,12 @@ describe('IssuesTab replan', () => {
     expect(payload.reviewers).toBeUndefined();
   });
 
-  it('keeps the reviewers of a claim that reviews after its merge', async () => {
+  // A claim runs its reviewers on a PR that stays open as well.
+  it.each(['merge-then-review', 'leave-open', 'draft'])('keeps the reviewers of a %s claim', async (policy) => {
     await renderTab({ open: true });
     fireEvent.click(await screen.findByRole('button', { name: 'Edit reviewers' }));
-    fireEvent.change(screen.getByLabelText('After PR'), { target: { value: 'merge-then-review' } });
-    // Without a reviewer this policy has nothing to run, so the claim stays blocked as it is for review-then-merge.
+    fireEvent.change(screen.getByLabelText('After opening PR'), { target: { value: policy } });
+    // Without a reviewer these policies have nothing to run, so the claim stays blocked as it is for review-then-merge.
     fireEvent.click(await screen.findByRole('button', { name: /Remove Antigravity/i }));
     expect(screen.getByRole('button', { name: /Claim/ })).toBeDisabled();
   });
@@ -1193,7 +1195,7 @@ describe('IssuesTab replan', () => {
     fireEvent.click(await screen.findByRole('button', { name: /Remove Antigravity/i }));
     expect(screen.getByRole('button', { name: /Claim/ })).toBeDisabled();
 
-    fireEvent.change(screen.getByLabelText('After PR'), { target: { value: 'merge-on-green' } });
+    fireEvent.change(screen.getByLabelText('After opening PR'), { target: { value: 'merge-on-green' } });
     expect(screen.getByRole('button', { name: /Claim/ })).toBeEnabled();
 
     fireEvent.click(screen.getByRole('button', { name: /Claim/ }));
