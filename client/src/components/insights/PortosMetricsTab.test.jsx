@@ -306,3 +306,55 @@ it('retains zero counts for real empty memory and supports older reports without
   expect(statCard('Skill retention')).toEqual({ value: '82%', hint: null });
   expect(screen.queryByText(/could not be read/)).toBeNull();
 });
+
+it('renders disabled labels for disabled ladders/modules and an unavailable warning for dailyStatus', async () => {
+  const statCard = (label) => {
+    const labelEl = screen.getByText(label);
+    return {
+      value: labelEl.nextSibling?.textContent,
+      hint: labelEl.nextSibling?.nextSibling?.textContent ?? null,
+    };
+  };
+
+  getPortosMetrics.mockResolvedValue({
+    ...report({
+      status: 'ok',
+      completedToday: true,
+      learning: {
+        status: 'ok',
+        minutesLast30: 15,
+        domains: [],
+        drills: [],
+        difficulty: {
+          multiplication: { status: 'ok', level: 0, floorLevel: 0 },
+          powers: null,
+          appliedNumeracy: null,
+          cognitive: {
+            'n-back': { status: 'ok', level: 0, floorLevel: 0 },
+            flanker: { status: 'disabled', level: 0, floorLevel: 0 },
+          },
+        },
+        memory: { status: 'disabled' },
+        newMaterial: { status: 'disabled' },
+        skillRetention: { status: 'ok', retentionPct: null },
+        skillRetentionPct: null,
+        recallHorizons: {
+          skills: { status: 'ok', windowDays: 90, trackedCount: 0, dueCount: 0, retentionPct: null, states: {}, stages: [] },
+          learn: { status: 'disabled' },
+          memory: { status: 'disabled' },
+        },
+      },
+    }),
+    daily: [],
+    dailyStatus: { status: 'unavailable', reason: 'post-progress-read-failed' },
+  });
+
+  renderTab();
+  expect(await screen.findByText(/Daily activity strip could not be read \(post-progress-read-failed\)/)).toBeTruthy();
+  expect(statCard('flanker')).toEqual({ value: 'Disabled', hint: 'Off in POST config' });
+  expect(statCard('n-back')).toEqual({ value: 'L0', hint: 'Floor L0' });
+  expect(statCard('Memory items')).toEqual({ value: 'Disabled', hint: 'Off in POST config' });
+  expect(screen.getByText('Learn recall horizons: Disabled in POST config.')).toBeTruthy();
+  expect(screen.getByText('Memory recall checks: Disabled in POST config.')).toBeTruthy();
+  expect(screen.getByText('Disabled in POST config.')).toBeTruthy();
+});
