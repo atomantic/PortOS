@@ -68,9 +68,9 @@ Declare a control for every part that moves; never animate or add bones yourself
 - Ids are 1–48 letters, digits, `.`, `_` or `-`. A hinge spans at most 360°, a wheel 720°. `dependsOn` limits are 0–1.
 - PortOS builds one bone and one linear one-second `control:<id>` clip per control (`action:<id>` per action), then
   sweeps: every control in 0.05 steps, related pairs in a 0.1 grid, every action frame. Parts that pass through each
-  other are `sweep-overlap` errors with the pose that shows it. Fix the axis, clearance or range; use `allowContact`
-  only for real contact. Leave a hair of clearance between parts as built: a pair that touches as built is not checked
-  (`sweep-rest-overlap`).
+  other are `sweep-overlap` errors with the pose that shows it, or a warning if only a pair does that and no action.
+  Fix the axis, clearance or range; use `allowContact` only for real contact. Leave a hair of clearance between parts
+  as built: a pair that touches as built is not checked (`sweep-rest-overlap`).
 
 - Optional `bake`: `{"size": 1024|2048|4096, "samples": N, "sets": [{"id", "partIds": [...]}]}` (see Baking below).
 

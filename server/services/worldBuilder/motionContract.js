@@ -7,7 +7,7 @@ export const MOTION_CONTRACT = [
   '  A hinge turns its part and the part\'s children about the axis through origin, in degrees; a slide moves them along the axis, in meters; a wheel spins, in degrees. Origin and axis are in model space as built. The model is built with every control at its default.',
   '- describe(ctx) also returns "actions": [{"id", "label", "seconds"}], and the script defines def pose(ctx, action, t) -> {control id: value}: t runs 0 to 1 over the action, each value is 0 to 1 over the control\'s min to max, and a control left out stays at its default.',
   '- "allowContact": [[part id, part id]] lists parts that may touch while moving, such as the two sides of a joint.',
-  '- A part that moves is its own part, parented down the chain it moves with (upper arm, forearm, hand), so split a part where a joint bends. PortOS checks every pose for parts passing through each other.',
+  '- A part that moves is its own part, parented down the chain it moves with (upper arm, forearm, hand), so split a part where a joint bends. PortOS checks each control over its whole range and every moment of every action for parts passing through each other.',
   '- Keep the look and the size: sizeMeters and the shape stay as they are. An action moves parts, never the whole model; the scene moves the model.',
 ].join('\n');
 
