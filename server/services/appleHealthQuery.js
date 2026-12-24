@@ -5,9 +5,7 @@
  * at data/health/YYYY-MM-DD.json.
  */
 
-import { readdir } from 'node:fs/promises';
-import { PATHS } from '../lib/fileUtils.js';
-import { readDayFile } from './appleHealthIngest.js';
+import { listDayFiles, readDayFile } from './appleHealthIngest.js';
 import { healthPointOrigin } from '../lib/appleHealthPoints.js';
 import { getDailyAlcohol } from './meatspace/meatspaceAlcohol.js';
 import { getDailyNicotine } from './meatspace/meatspaceNicotine.js';
@@ -30,21 +28,6 @@ const SUM_METRICS = new Set([
   'apple_exercise_time', 'apple_stand_time', 'walking_running_distance',
   'distance_cycling', 'time_in_daylight'
 ]);
-
-// === Directory Listing ===
-
-/**
- * List all available day files in the health data directory.
- *
- * @returns {Promise<string[]>} Sorted array of date strings (YYYY-MM-DD)
- */
-export async function listDayFiles() {
-  const files = await readdir(PATHS.health).catch(() => []);
-  return files
-    .filter(f => /^\d{4}-\d{2}-\d{2}\.json$/.test(f))
-    .map(f => f.replace('.json', ''))
-    .sort();
-}
 
 // === Aggregation Helpers ===
 

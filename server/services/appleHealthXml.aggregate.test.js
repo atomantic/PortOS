@@ -208,3 +208,66 @@ describe('metric names from a real export', () => {
     expect(await total('sleep_analysis')).toBe(7.2);
   });
 });
+
+describe('the day of a night (#26573)', () => {
+  const evening = '2026-01-01';
+  const sample = (start, end, { src = 'Watch', value = 'AsleepCore' } = {}) =>
+    `<Record type="HKCategoryTypeIdentifierSleepAnalysis" sourceName="${src}" startDate="${start}" endDate="${end}" value="HKCategoryValueSleepAnalysis${value}"/>`;
+  // 23:00 to 07:00 in stages, with a sample that ends at midnight and a short time awake.
+  const night = (src, offset = '-0800') => [
+    sample(`${day} 03:30:00 ${offset}`, `${day} 07:00:00 ${offset}`, { src }),
+    sample(`${evening} 23:00:00 ${offset}`, `${day} 00:00:00 ${offset}`, { src }),
+    sample(`${day} 00:00:00 ${offset}`, `${day} 03:30:00 ${offset}`, { src, value: 'AsleepDeep' }),
+  ].join('\n');
+  const sleepByDay = async () => (await getDailyAggregates('sleep_analysis', '2025-12-01', '2026-02-01')).map(({ date, value }) => [date, value]);
+  const oldPart = (date, totalSleep, src) => ({ date, totalSleep, deep: 0, rem: 0, core: totalSleep, awake: 0, inBed: 0, asleep: 0, src, origin: 'xml' });
+
+  it('files a night from 23:00 to 07:00 as eight hours on the day of waking, also from two sources', async () => {
+    await importXml(night('Watch'));
+    expect(await sleepByDay()).toEqual([[day, 8]]);
+    await importXml(`${night('Watch')}\n${night('Phone')}`);
+    expect(await sleepByDay()).toEqual([[day, 8]]);
+    expect((await readDayFile(day)).metrics.sleep_analysis).toHaveLength(2);
+  });
+
+  it('uses the offset of the sample, whatever the zone of the server', async () => {
+    await importXml(night('Watch', '+1300'));
+    expect(await sleepByDay()).toEqual([[day, 8]]);
+  });
+
+  it('counts an afternoon nap on its own day', async () => {
+    await importXml([night('Watch'), sample(`${evening} 14:00:00 -0800`, `${evening} 15:30:00 -0800`)].join('\n'));
+    expect(await sleepByDay()).toEqual([[evening, 1.5], [day, 8]]);
+  });
+
+  it('gives the result of a first import when it is repeated and over days filed by the old rule', async () => {
+    const body = `${night('Watch')}\n${night('Phone')}`;
+    await importXml(body);
+    const first = [await readDayFile(evening), await readDayFile(day)].map(({ metrics }) => metrics);
+    await importXml(body);
+    expect([await readDayFile(evening), await readDayFile(day)].map(({ metrics }) => metrics)).toEqual(first);
+
+    const hae = { date: `${evening} 00:00:00 -0800`, totalSleep: 6.5, origin: 'hae' };
+    await writeDayFile(evening, { date: evening, metrics: {
+      step_count: [{ date: `${evening} 09:00:00 -0800`, qty: 500, src: 'Watch', origin: 'xml' }],
+      sleep_analysis: [oldPart(`${evening} 23:00:00 -0800`, 1, 'Watch'), oldPart(`${evening} 23:00:00 -0800`, 1, 'Phone'), hae],
+    } });
+    await writeDayFile(day, { date: day, metrics: { sleep_analysis: [oldPart(`${day} 00:00:00 -0800`, 7, 'Watch')] } });
+    // Nights that are stored by the old rule stay readable until the next import.
+    expect(await sleepByDay()).toEqual([[evening, 6.5], [day, 7]]);
+
+    await importXml(body);
+    expect((await readDayFile(day)).metrics).toEqual(first[1]);
+    // Other metrics and points of another origin stay.
+    expect((await readDayFile(evening)).metrics).toEqual({ step_count: [expect.objectContaining({ qty: 500 })], sleep_analysis: [hae] });
+  });
+
+  it('files a night of Health Auto Export by its end and drops the copy under the evening', async () => {
+    const point = { date: `${evening} 23:00:00 -0800`, totalSleep: 7.5, deep: 1, rem: 1, core: 5.5, sleepStart: `${evening} 23:00:00 -0800`, sleepEnd: `${day} 07:00:00 -0800` };
+    await writeDayFile(evening, { date: evening, metrics: { sleep_analysis: [{ ...point, origin: 'hae' }] } });
+    const send = () => ingestHealthData({ data: { metrics: [{ name: 'sleep_analysis', data: [point] }] } });
+    await send();
+    expect(await sleepByDay()).toEqual([[day, 7.5]]);
+    expect(await send()).toMatchObject({ recordsIngested: 0, daysAffected: 0 });
+  });
+});
