@@ -119,7 +119,7 @@ function assetState(asset) {
     depth: asset.depth,
     stageIndex: asset.stageIndex,
     prompt: asset.prompt || '',
-    cameraMovement: asset.cameraMovement || null,
+    promptAdditions: asset.promptAdditions || [],
     temporalSourceNodeId: asset.temporalSourceNodeId || null,
     dependencies: Array.isArray(asset.dependencies) ? [...asset.dependencies] : [],
     existingAssetId: asset.existingAssetId || null,

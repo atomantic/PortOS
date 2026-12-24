@@ -259,6 +259,20 @@ describe('fableLoomProduction', () => {
       });
     });
 
+    it('keeps a scene without its own text blocked when the story has style notes', () => {
+      const result = plan(sceneEpisode({
+        node: { imagePrompt: '', videoPrompt: '', image: null, cameraMovement: 'slow-dolly-in' },
+        assets: noExisting,
+        transition: { description: '' },
+      }), { loom: { id: 'loom-1', styleNotes: 'Muted watercolor.' } });
+      expect(sceneStatuses(result)).toEqual({
+        image: ['blocked', false, ['Scene has neither imagePrompt nor prose.']],
+        entry: ['blocked', false, [NO_VIDEO_PROMPT]],
+        hold: ['blocked', false, [NO_VIDEO_PROMPT]],
+        exit: ['blocked', false, [NO_EXIT_PROMPT]],
+      });
+    });
+
     it('blocks every existing asset on a blocker common to the scene', () => {
       const result = plan(sceneEpisode(), {
         loom: { id: 'loom-1', protagonistCharacterId: 'char-x' },

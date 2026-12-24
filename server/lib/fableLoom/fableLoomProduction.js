@@ -11,6 +11,7 @@ import { computeGraphLayers, computeIncomingScenes, resolveContinuitySources } f
 import { EFFORT_LEVELS } from '../provider/providerModels.js';
 import { validateAudioOccupancy } from './fableLoomPlayback.js';
 import { resolveSceneClips, sceneClipSlots } from './fableLoomClips.js';
+import { composeFableLoomPrompt } from './fableLoomPromptAdditions.js';
 import { QUEUEABLE_IMAGE_MODES, VIDEO_GEN_MODES } from '../generationModes.js';
 import { isNonBlankStr } from '../textUtils.js';
 import { isPlainObject } from '../objects.js';
@@ -387,7 +388,7 @@ function collectLiveInteractionBlockers({
 }
 
 function buildNodePlannedAssets({
-  node, depth, temporalSourceNodeId, nodeBlockers,
+  loom, node, depth, temporalSourceNodeId, nodeBlockers,
 }) {
   const planned = [];
   const nodeBase = { nodeId: node.id, nodeTitle: node.title || node.id };
@@ -396,7 +397,9 @@ function buildNodePlannedAssets({
   // 1. Image still asset
   const imageAssetId = productionAssetId({ nodeId: node.id, role: 'image' });
   const imageDependencies = temporalSourceNodeId ? [productionAssetId({ nodeId: temporalSourceNodeId, role: 'image' })] : [];
-  const imageHasPrompt = Boolean(node.imagePrompt || node.prose);
+  // Readiness reads the authored text: style notes alone never make an empty scene ready.
+  const imagePrompt = node.imagePrompt || node.prose || '';
+  const imageHasPrompt = Boolean(imagePrompt);
   const imageReady = imageHasPrompt && nodeBlockers.length === 0;
   const imageBlockers = [...nodeBlockers];
   if (!imageHasPrompt) imageBlockers.push('Scene has neither imagePrompt nor prose.');
@@ -407,7 +410,7 @@ function buildNodePlannedAssets({
     depth,
     type: 'image',
     role: 'image',
-    prompt: node.imagePrompt || node.prose || '',
+    ...composeFableLoomPrompt(imagePrompt, { loom }),
     temporalSourceNodeId,
     dependencies: imageDependencies,
     existingAssetId: existingStill,
@@ -436,11 +439,11 @@ function buildNodePlannedAssets({
     planned.push({
       id: productionAssetId({ nodeId: node.id, role, transitionId: transition?.id }),
       ...nodeBase,
-      ...(transition ? { transitionId: transition.id, intent: transition.intent || '' } : { cameraMovement: node.cameraMovement || null }),
+      ...(transition ? { transitionId: transition.id, intent: transition.intent || '' } : {}),
       depth,
       type: `video_${role}`,
       role,
-      prompt,
+      ...composeFableLoomPrompt(prompt, { loom, cameraMovement: transition ? null : node.cameraMovement }),
       dependencies: [imageAssetId],
       existingAssetId: videoHistoryId,
       status: plannedMediaAssetStatus({
@@ -560,6 +563,7 @@ export function buildEpisodeProductionPlan({
     }
 
     plannedAssets.push(...buildNodePlannedAssets({
+      loom,
       node,
       depth: depthById.get(node.id) ?? 0,
       temporalSourceNodeId,
