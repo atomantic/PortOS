@@ -114,8 +114,8 @@ router.post('/taste/:section/skip', asyncHandler(async (req, res) => {
 router.post('/taste/answer', asyncHandler(async (req, res) => {
   const { section, questionId, answer, source, generatedQuestion, identityContextUsed } = validateRequest(tasteAnswerInputSchema, req.body);
   const result = await tasteService.submitAnswer(section, questionId, answer, { source, generatedQuestion, identityContextUsed });
-  await refreshEstimate();
   res.json(result);
+  await refreshEstimate();
 }));
 
 /**
@@ -176,8 +176,8 @@ router.delete('/taste/:section', asyncHandler(async (req, res) => {
     });
   }
   const result = await tasteService.resetSection(parsed.data);
-  await refreshEstimate();
   res.json(result);
+  await refreshEstimate();
 }));
 
 export default router;
