@@ -11,6 +11,7 @@ import { safeChildProcessEnv, safeChildProcessOptions } from '../processEnv.js';
 import { bufferedSpawn } from '../bufferedSpawn.js';
 import { findFfmpeg, findFfprobe } from './discovery.js';
 import { FFMPEG_SCAN_TIMEOUT_MS, runFfmpegProcess } from './process.js';
+import { FFMPEG_MISSING_MESSAGE } from './missing.js';
 
 const execFileAsync = promisify(execFile);
 
@@ -313,7 +314,7 @@ const MASTER_FINGERPRINT_TAG = 'portos_clip_audio_md5';
 /** Copy a lossless audio master to `outPath`, stamping the clip-audio fingerprint it was mixed for. */
 export const sealAudioMaster = async ({ inPath, outPath, fingerprint }) => {
   const ffmpeg = await findFfmpeg();
-  if (!ffmpeg) return { ok: false, reason: 'ffmpeg not found' };
+  if (!ffmpeg) return { ok: false, reason: FFMPEG_MISSING_MESSAGE };
   return runFfmpegProcess({
     bin: ffmpeg,
     args: ['-i', inPath, '-map', '0:a:0', '-c:a', 'copy', '-metadata', `${MASTER_FINGERPRINT_TAG}=${fingerprint}`, '-y', outPath],

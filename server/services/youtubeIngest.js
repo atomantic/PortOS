@@ -94,6 +94,7 @@ import { trackedRenderMap } from './renderActivity.js';
 // cos.js listens on to spawn, so queueing behaves identically either way.
 import { addTask } from './cos/cosTaskStore.js';
 import { resolveTrackerFilingBlock } from '../lib/workTracker.js';
+import { requireFfmpeg } from '../lib/ffmpeg/missing.js';
 
 // The accept rule and its validator are canonical in `lib/youtubeUrl.js` (#6014);
 // these aliases keep the ingest's established names for existing importers.
@@ -450,10 +451,7 @@ export async function startYoutubeIngest({
   if (!ytDlp) throw new ServerError('yt-dlp not found on PATH', { status: 500, code: 'YTDLP_MISSING' });
   // ffmpeg is only needed to merge video / transcode audio — a transcript-only
   // ingest must not fail on a machine that has yt-dlp but no ffmpeg.
-  const ffmpeg = (downloadVideo || ingestAudio) ? await findFfmpeg() : null;
-  if ((downloadVideo || ingestAudio) && !ffmpeg) {
-    throw new ServerError('ffmpeg not found on PATH', { status: 500, code: 'FFMPEG_MISSING' });
-  }
+  const ffmpeg = (downloadVideo || ingestAudio) ? requireFfmpeg(await findFfmpeg()) : null;
 
   const jobId = randomUUID();
   const job = { id: jobId, videoId, status: 'running', clients: [], process: null, canceled: false };

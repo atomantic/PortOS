@@ -45,6 +45,7 @@ import { realesrganArgs, resolveRealesrganInvocation } from './realesrganRuntime
 import {
   DEFAULT_REALESRGAN_MODEL, LTX_UPSCALE_JOB_KIND, REALESRGAN_JOB_MODE, REALESRGAN_MODELS, REALESRGAN_RUNTIME_ID,
 } from './upscalePlan.js';
+import { requireFfmpeg } from '../../lib/ffmpeg/missing.js';
 
 // Frames per Real-ESRGAN invocation. Small enough that a 4x batch of 1080p
 // frames stays in the low gigabytes of scratch, large enough that the model
@@ -203,8 +204,7 @@ async function upscaleVideo({
     if (!model) throw new ServerError(`Unknown Real-ESRGAN weights '${realesrganModel}'`, { status: 400, code: 'VALIDATION_ERROR' });
     const { item, sourcePath } = await resolveQueuedUpscaleSource(historyId, sourceFilename);
     const invocation = await resolveRealesrganInvocation(model.id);
-    const ffmpeg = await findFfmpeg({ requiredEncoder: 'libx264' });
-    if (!ffmpeg) throw new ServerError('ffmpeg not found', { status: 500, code: 'FFMPEG_MISSING' });
+    const ffmpeg = requireFfmpeg(await findFfmpeg({ requiredEncoder: 'libx264' }));
     const fps = frameRateArg(source?.fps);
     if (!fps || !(target?.width > 0) || !(target?.height > 0)) {
       throw new ServerError('The queued upscale has no measured frame rate or target size.', { status: 400, code: 'UPSCALE_SOURCE_UNMEASURED' });

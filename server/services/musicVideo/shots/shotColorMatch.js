@@ -24,6 +24,7 @@ import {
 import { getHistoryItem } from '../../videoGen/history.js';
 import { getStoredProjectRecord, mutateProjectRecord } from '../projects/projects.js';
 import { ensureSceneTakes } from '../takes.js';
+import { requireFfmpeg } from '../../../lib/ffmpeg/missing.js';
 
 const measurementReaders = createConcurrencyGate(3);
 const measuringProjects = new Set();
@@ -110,8 +111,7 @@ export async function _collectColorMatchMeasurements(project, {
     if (readVideo) return readVideo(path);
     videoBin ??= ffmpeg || findFfmpeg();
     const bin = await videoBin;
-    if (!bin) throw new ServerError('ffmpeg is not available, so shots cannot be measured', { status: 503, code: 'FFMPEG_UNAVAILABLE' });
-    return readVideoStats(path, bin);
+    return readVideoStats(path, requireFfmpeg(bin));
   };
   // Drain readers even on error before allowing a retry for this project.
   const results = await Promise.allSettled(targets.map(target => measurementReaders.run(() => read(target))));

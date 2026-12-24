@@ -81,6 +81,7 @@ import {
 } from './autoReviewJudge.js';
 
 import { encodeFileContactSheetAtTimes } from '../../htmlComposition/encode.js';
+import { FFMPEG_MISSING_MESSAGE } from '../../../lib/ffmpeg/missing.js';
 const execFileAsync = promisify(execFile);
 // A run takes at most this many steps per advance before yielding — a guard
 // against a step that fails to change the record looping forever.
@@ -143,7 +144,7 @@ async function halt(projectId, runId, { status, reason, error = null }) {
 /** Analyse the encoded excerpt end to end: A/V stream parity and footage freezes. */
 async function analyzeContinuousExcerpt(excerptPath, spanSec, sections) {
   const [ffmpeg, ffprobe] = await Promise.all([findFfmpeg(), findFfprobe()]);
-  if (!ffmpeg || !ffprobe) return { ok: false, error: 'ffmpeg/ffprobe not found' };
+  if (!ffmpeg || !ffprobe) return { ok: false, error: FFMPEG_MISSING_MESSAGE };
   const { stdout } = await execFileAsync(ffprobe, ['-v', 'error', '-show_entries', 'stream=codec_type,duration', '-of', 'csv=p=0', excerptPath],
     safeChildProcessOptions({ timeout: 15_000 }));
   const durations = parseStreamDurations(stdout);
