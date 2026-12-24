@@ -91,6 +91,7 @@ export function RunFeedback({ runId, name = null, current, onRate, tasteAware = 
           ))}
         </div>
       )}
+      {tasteAware && !rating && tags.length > 0 && <p role="status" className="text-xs text-port-warning">Like or dislike it to save this choice.</p>}
       <div className="flex items-center gap-1.5">
       <button
         type="button"

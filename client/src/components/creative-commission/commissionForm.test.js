@@ -17,6 +17,13 @@ describe('commissionForm helpers', () => {
     expect(validateForm(form)).toBe('Use up to 20 notes of 500 characters each');
   });
 
+  it('checks a fixed length only when the form shows and sends it', () => {
+    const form = toForm({ name: 'Example', brief: { intent: 'x' }, generation: { durationMode: 'manual', targetDurationSeconds: '' } });
+    form.generation.targetDurationSeconds = '';
+    expect(validateForm(form)).toMatch(/^Duration \(sec\) must be/u);
+    expect(validateForm(patchFormState(form, ['generation', 'durationMode'], 'auto'))).toBeNull();
+  });
+
   it('loads, saves and clears the catalog entries', () => {
     const form = toForm({ brief: { intent: 'x', seedRefs: ['ing-a', 'ing-b'] } });
     expect(toPayload(patchFormState(form, ['name'], 'Renamed')).brief.seedRefs).toEqual(['ing-a', 'ing-b']);

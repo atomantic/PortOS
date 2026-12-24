@@ -484,6 +484,7 @@ export function validateForm(form) {
   const fields = GENERATION_FIELDS_BY_ABILITY[abilityOr(form.targetAbility)] || [];
   for (const field of fields) {
     if (field.type !== 'number') continue;
+    if (field.key === 'targetDurationSeconds' && form.generation?.durationMode === 'auto') continue; // Hidden and not sent.
     const raw = form.generation?.[field.key];
     const n = Number(raw);
     if (raw === '' || raw === null || raw === undefined || !Number.isInteger(n) || n < field.min || n > field.max) {

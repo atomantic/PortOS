@@ -42,6 +42,7 @@ describe('RenderHistory taste-aware runs', () => {
     fireEvent.click(screen.getByRole('button', { name: 'More familiar' }));
     fireEvent.click(screen.getByRole('button', { name: 'More experimental' }));
     expect(screen.getByRole('button', { name: 'More familiar' })).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.getByRole('status')).toHaveTextContent('Like or dislike it to save this choice.');
     fireEvent.click(screen.getByRole('button', { name: 'Like this result' }));
     await waitFor(() => expect(onRate).toHaveBeenCalledWith('run-example', 'up', '', ['more-experimental']));
   });
@@ -67,6 +68,12 @@ describe('RenderHistory finished tune', () => {
     fireEvent.click(screen.getByRole('button', { name: 'More experimental' }));
     fireEvent.click(screen.getByRole('button', { name: 'Save feedback for Slow bell' }));
     await waitFor(() => expect(onRateSketch).toHaveBeenCalledWith('s-tune', 'up', '', ['keep-anchors', 'more-experimental']));
+  });
+
+  it('stops asking for a like once there is one', () => {
+    mount({ tasteRecipe: recipe });
+    expect(screen.getByRole('button', { name: 'Keep anchors' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.queryByText('Like or dislike it to save this choice.')).toBeNull();
   });
 
   it('offers no steering on a run without a taste recipe', () => {
