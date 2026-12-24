@@ -189,6 +189,7 @@ async function retireOldFinals(projectId, replacementId) {
  * - `label`: names a seeked mode in logs and failure reasons; absent for footage.
  * - `modelId`: the history entry's model (default `music-video`).
  * - `totalDuration`: seconds, for the job record.
+ * - `endSec`: where the film ends on the song's clock, ending included; voice-over lines before it get their voices first.
  * - `summary`: what the start log line says about the plan.
  * - `mark`: extra fields for the `rendering` mark (a resumable render's `renderResume`).
  * - `stage()`: optional; writes what the encode reads from disk and resolves to what
@@ -222,6 +223,10 @@ export async function runFinalRenderJob({ projectId, project, options = {}, perm
   let staged;
   try {
     pipeline = await prepare({ jobId, outputPath });
+    if (project.voiceOverLines?.length) {
+      const { prepareProjectVoices } = await import('../../pipeline/projectVoiceOver.js');
+      await prepareProjectVoices(project.voiceOverLines, { endSec: pipeline.endSec });
+    }
     await ensureDir(PATHS.videos);
     await ensureDir(PATHS.videoThumbnails);
     renderingOn = await ensureInstanceId();

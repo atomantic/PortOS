@@ -92,6 +92,7 @@ async function seekedPipeline(projectId, project, renderer, { jobId, outputPath 
     label: renderer.label,
     modelId: renderer.modelId,
     totalDuration: plan.durationSec,
+    endSec: plan.durationSec - (plan.leadSec ?? 0) + endingSeconds(project),
     summary: `frames=${Math.round(plan.durationSec * plan.fps)} footage=off`,
     encode: async ({ signal, onProgress, checkApproval }) => {
       await checkApproval();
@@ -154,6 +155,7 @@ async function composedPipeline(project, options, { jobId, outputPath }) {
   const cached = all.filter((segment) => existsSync(segment.path)).length;
   return {
     totalDuration: plan.songSec,
+    endSec: plan.songSec + (plan.outro?.durationSec ?? 0),
     summary: `segments=${all.length} cached=${cached} duration=${plan.songSec.toFixed(2)}s`,
     // The mark boot recovery reads to start this render again after a restart:
     // the shots it finished are cached, so the rerun picks up where it stopped.
@@ -241,6 +243,7 @@ async function footagePipeline(project, { jobId, outputPath }) {
   const outroSec = endingSeconds(project);
   return {
     totalDuration,
+    endSec: totalDuration + outroSec,
     summary: `clips=${clips.length} duration=${totalDuration.toFixed(2)}s`,
     // A long filter graph goes to ffmpeg in this file, removed once ffmpeg exits.
     stage: () => filterGraphViaFile(ffmpeg, args, join(tmpdir(), `portos-music-video-${jobId}.filtergraph`)),

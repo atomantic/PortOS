@@ -185,6 +185,10 @@ async function applyAssemblyPostAudio(project, entry, { hasDialogue, issueLines 
 
 async function renderAssemblyTimelineCut({ project, history, segments, posterSec, issueLines, hasDialogue, contentRevision, session }) {
   await session.save({ status: 'stitching', failureReason: null });
+  if (project.voiceOverLines?.length && project.videoExecution.choices.audio.mode !== 'silent') {
+    const { prepareProjectVoices } = await import('../pipeline/projectVoiceOver.js');
+    await prepareProjectVoices(project.voiceOverLines, { endSec: project.targetDurationSeconds });
+  }
   const { prepareVideoSoundtrack } = await import('./videoAudio.js');
   const soundtrack = await prepareVideoSoundtrack(project, session.isCurrent);
   if (!await session.isCurrent()) return null;

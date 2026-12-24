@@ -24,7 +24,8 @@ import { blenderTitleCardPlan, withBlenderTitleCard } from './titleCard.js';
 import { mutateProjectRecord } from '../projects/projects.js';
 /** The final render's plan; refuses (409) until every shot has a complete, current final render. */
 export async function prepareBlenderFinal(project) {
-  return planBlenderFinal(await readBlenderFilm(project));
+  const film = await readBlenderFilm(project);
+  return { ...planBlenderFinal(film), leadSec: blenderLeadSec(film.shots) };
 }
 
 /** Join the final shot videos with the master song into `outputPath`. */
