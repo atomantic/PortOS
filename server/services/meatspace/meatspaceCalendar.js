@@ -370,13 +370,33 @@ function resolveActivityIndex(activities, index, { id, name } = {}) {
   return index >= 0 && index < activities.length ? index : -1;
 }
 
+// Goals link an activity by its name, so the links follow a rename. Another activity can still have the old name.
+async function renameInGoals(from, to, activities) {
+  if (from === to || activities.some(({ name }) => name === from)) return;
+  // Lazy: only a rename needs the goals store.
+  const { mutateGoals } = await import('../identity/store.js');
+  await mutateGoals((data) => {
+    for (const goal of data.goals) {
+      const links = goal.linkedActivities ?? [];
+      if (!links.some(({ activityName }) => activityName === from)) continue;
+      goal.linkedActivities = links.some(({ activityName }) => activityName === to)
+        ? links.filter(({ activityName }) => activityName !== from)
+        : links.map((link) => (link.activityName === from ? { ...link, activityName: to } : link));
+      goal.updatedAt = data.updatedAt = new Date().toISOString();
+    }
+    return data;
+  });
+}
+
 export function updateActivity(index, updates, expected) {
   return queueActivitiesWrite(async () => {
     const data = await loadActivitiesForWrite();
     const at = resolveActivityIndex(data.activities, index, expected);
     if (at === -1) return null;
+    const { name } = data.activities[at];
     data.activities[at] = { ...data.activities[at], ...updates, id: data.activities[at].id };
     await saveActivities(data);
+    await renameInGoals(name, data.activities[at].name, data.activities);
     return data.activities;
   });
 }

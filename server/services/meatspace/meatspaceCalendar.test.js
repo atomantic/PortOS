@@ -14,7 +14,7 @@ vi.mock('./meatspace.js', () => ({ getDeathClock: async () => ({ error: 'no birt
 import { PATHS } from '../../lib/fileUtils.js';
 import meatspaceCalendarRoutes from '../../routes/meatspaceCalendarRoutes.js';
 import {
-  addActivity, getActivities, getLifeEvents, removeActivity, removeLifeEvent, addLifeEvent, updateLifeEvent, computeLifeGrid,
+  addActivity, getActivities, getLifeEvents, removeActivity, removeLifeEvent, addLifeEvent, updateActivity, updateLifeEvent, computeLifeGrid,
 } from './meatspaceCalendar.js';
 
 function makeApp() {
@@ -50,6 +50,25 @@ describe('Life Calendar defaults vs deliberately emptied lists', () => {
     await addActivity({ name: 'Mine', cadence: 'day', frequency: 1, icon: 'coffee' });
     expect(await getActivities()).toHaveLength(1);
   });
+});
+
+it('keeps the goals that link an activity linked when it is renamed', async () => {
+  const goalsFile = join(PATHS.digitalTwin, 'goals.json');
+  const goal = (id, ...links) => ({ id, title: 'Example', status: 'active', linkedActivities: links });
+  await mkdir(PATHS.digitalTwin, { recursive: true });
+  await writeFile(goalsFile, JSON.stringify({ goals: [
+    goal('g1', { activityName: 'Workouts', requiredFrequency: 5, note: 'Legs' }),
+    goal('g2', { activityName: 'Workouts' }, { activityName: 'Training', note: 'Kept' }),
+    goal('g3', { activityName: 'Books' }),
+  ] }));
+  const at = (await getActivities()).findIndex(({ name }) => name === 'Workouts');
+  await updateActivity(at, { name: 'Training' });
+  const { goals } = JSON.parse(await readFile(goalsFile, 'utf8'));
+  expect(goals.map(({ linkedActivities }) => linkedActivities)).toEqual([
+    [{ activityName: 'Training', requiredFrequency: 5, note: 'Legs' }],
+    [{ activityName: 'Training', note: 'Kept' }],
+    [{ activityName: 'Books' }],
+  ]);
 });
 
 describe('computeLifeGrid', () => {
