@@ -65,10 +65,10 @@ export const INTERACTIVE_PM2_READ_TIMEOUT_MS = 3_500;
  * `appProcessStatus.js` for the same absent-vs-empty distinction.
  *
  * @param {Array<object>} apps - raw app records (e.g. from `getAllApps()`)
- * @param {{ timeoutMs?: number }} [options] - optional PM2 read timeout budget
+ * @param {{ timeoutMs?: number }} [options] - optional PM2 read timeout budget (defaults to `JLIST_TIMEOUT_MS` in `pm2.js`)
  * @returns {Promise<Array<object>>} PM2-status-enriched app records
  */
-export async function enrichAppsWithPm2Status(apps, { timeoutMs = INTERACTIVE_PM2_READ_TIMEOUT_MS } = {}) {
+export async function enrichAppsWithPm2Status(apps, { timeoutMs } = {}) {
   const { procMaps: pm2Maps, failedHomes } = await readPm2HomeMaps(apps.filter(usesAppPm2), { timeoutMs });
 
   return Promise.all(apps.map(async (app) => {

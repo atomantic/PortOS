@@ -251,6 +251,43 @@ describe('ApiExplorer', () => {
     expect(api.getApiCatalog).toHaveBeenCalledTimes(1);
   });
 
+  it('recovers cleanly when an initial catalog read fails off-tab and ignores stale overlapping failures', async () => {
+    let failInitial;
+    let failFirstPublic;
+    let resolveSecondPublic;
+    api.getApiCatalog
+      .mockImplementationOnce(() => new Promise((_resolve, reject) => { failInitial = reject; }))
+      .mockResolvedValueOnce(catalog);
+    api.getOpenApiSpec
+      .mockImplementationOnce(() => new Promise((_resolve, reject) => { failFirstPublic = reject; }))
+      .mockImplementationOnce(() => new Promise((resolve) => { resolveSecondPublic = resolve; }));
+
+    renderPage('/api-reference/catalog');
+    expect(api.getApiCatalog).toHaveBeenCalledTimes(1);
+
+    // Leave Catalog before the initial read rejects, then fail while off-tab.
+    fireEvent.click(screen.getByRole('tab', { name: 'Event API' }));
+    expect(await screen.findByText('cos:mind:event')).toBeInTheDocument();
+    await act(async () => { failInitial(new Error('Off-tab failure')); });
+
+    // Returning to Catalog should perform a single fresh fetch and succeed.
+    fireEvent.click(screen.getByRole('tab', { name: 'API Catalog' }));
+    expect(await screen.findByText('/api/cos/mind/tools')).toBeInTheDocument();
+    expect(api.getApiCatalog).toHaveBeenCalledTimes(2);
+
+    // Overlapping Exposed OpenAPI spec requests: second succeeds, first fails late.
+    fireEvent.click(screen.getByRole('tab', { name: 'REST Reference' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Exposed' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Internal' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Exposed' }));
+    await act(async () => { resolveSecondPublic(publicSpec); });
+    expect(await screen.findByText('/api/voice/public/synthesize')).toBeInTheDocument();
+
+    await act(async () => { failFirstPublic(new Error('Stale public failure')); });
+    expect(screen.getByText('/api/voice/public/synthesize')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+
   it('recovers both internal and exposed REST reference surfaces after load failures', async () => {
     api.getApiCatalog
       .mockRejectedValueOnce(new Error('Internal catalog down'))

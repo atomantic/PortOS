@@ -43,6 +43,7 @@ import { request } from '../../lib/testHelper.js';
 import { errorEvents } from '../../lib/errorHandler.js';
 import crudRoutes from './crud.js';
 import { enrichAppsWithQuality, getAppQualityHistory } from '../../services/appQuality.js';
+import { INTERACTIVE_PM2_READ_TIMEOUT_MS } from '../../services/appListEnrichment.js';
 import { publishAppQualitySnapshot } from '../../services/appQualitySnapshotFile.js';
 import { getAppLaneHealth } from '../../services/appLaneHealth.js';
 
@@ -502,6 +503,7 @@ describe('Apps CRUD Routes', () => {
       const response = await request(app).get('/api/apps');
 
       expect(response.status).toBe(200);
+      expect(pm2Service.listProcessesStrict).toHaveBeenCalledWith(null, { timeoutMs: INTERACTIVE_PM2_READ_TIMEOUT_MS });
       expect(response.body[0].overallStatus).toBe('unknown');
       expect(response.body[0].degraded).toBe(true);
       expect(response.body[0].pm2Status['test-app'].status).toBe('unknown');

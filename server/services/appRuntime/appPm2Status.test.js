@@ -80,11 +80,20 @@ describe('overall app status derivation', () => {
     });
   });
 
-  it('threads the interactive PM2 read timeout budget from enrichAppsWithPm2Status', async () => {
+  it('preserves the default PM2 read budget when enrichAppsWithPm2Status is called without options', async () => {
+    listProcessesStrict.mockClear();
+    mocks.processes = [{ name: 'api', status: 'online' }];
+
+    const enriched = await enrichAppsWithPm2Status([app]);
+    expect(listProcessesStrict).toHaveBeenCalledWith(null);
+    expect(enriched[0].overallStatus).toBe('online');
+  });
+
+  it('threads an explicit interactive PM2 read timeout budget from enrichAppsWithPm2Status', async () => {
     listProcessesStrict.mockClear();
     mocks.processes = null;
 
-    const enriched = await enrichAppsWithPm2Status([app]);
+    const enriched = await enrichAppsWithPm2Status([app], { timeoutMs: INTERACTIVE_PM2_READ_TIMEOUT_MS });
     expect(INTERACTIVE_PM2_READ_TIMEOUT_MS).toBeLessThanOrEqual(4_000);
     expect(listProcessesStrict).toHaveBeenCalledWith(null, { timeoutMs: INTERACTIVE_PM2_READ_TIMEOUT_MS });
     expect(enriched).toEqual([expect.objectContaining({ overallStatus: 'unknown', degraded: true })]);

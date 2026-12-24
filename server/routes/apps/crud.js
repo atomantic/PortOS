@@ -33,7 +33,7 @@ import { hasDeployScript } from '../../services/appDeployer.js';
 import { checkScripts } from '../../services/xcodeScripts.js';
 import { applyEcosystemPortEdits } from '../../services/appPortConfig.js';
 import { isRepo } from '../../services/git/status.js';
-import { enrichAppsWithPm2Status } from '../../services/appListEnrichment.js';
+import { enrichAppsWithPm2Status, INTERACTIVE_PM2_READ_TIMEOUT_MS } from '../../services/appListEnrichment.js';
 import { loadApp, pathExists, deriveAppPorts } from './shared.js';
 import { computeOverallStatus, readPm2HomeMaps, deriveProcessStatuses } from '../../services/appRuntime/appPm2Status.js';
 import { EIDOVERSE_PROCESS_NAME } from '../../lib/eidoverse/eidoversePort.js';
@@ -99,7 +99,7 @@ router.get('/', asyncHandler(async (req, res) => {
     return;
   }
 
-  const pm2Apps = await enrichAppsWithPm2Status(rawApps);
+  const pm2Apps = await enrichAppsWithPm2Status(rawApps, { timeoutMs: INTERACTIVE_PM2_READ_TIMEOUT_MS });
   if (view === 'probe') {
     // The probe projection drops isGitRepo, so skip the per-checkout Git calls.
     res.json(pm2Apps.map(({ id, name, icon, overallStatus, uiPort, apiPort, type, pm2ProcessNames }) => ({
