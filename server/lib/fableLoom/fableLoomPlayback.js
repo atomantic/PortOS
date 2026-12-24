@@ -395,47 +395,6 @@ export function evaluateFableLoomLiveInput({ node, phase, asset } = {}) {
 }
 
 /**
- * Sanitize asset provenance envelope.
- */
-export function sanitizeProvenance(raw) {
-  if (!raw || typeof raw !== 'object') return null;
-  return {
-    version: Number.isFinite(raw.version) ? Math.max(1, Math.round(raw.version)) : 1,
-    loomId: isNonBlankStr(raw.loomId) ? trimTo(raw.loomId, 80) : null,
-    episodeId: isNonBlankStr(raw.episodeId) ? trimTo(raw.episodeId, 80) : null,
-    nodeId: isNonBlankStr(raw.nodeId) ? trimTo(raw.nodeId, 80) : null,
-    universeId: isNonBlankStr(raw.universeId) ? trimTo(raw.universeId, 80) : null,
-    characters: (Array.isArray(raw.characters) ? raw.characters : [])
-      .filter((c) => c && typeof c === 'object' && isNonBlankStr(c.characterId))
-      .slice(0, LOOM_LIMITS.PROVENANCE_CHARACTERS_MAX || 12)
-      .map((c) => ({
-        characterId: trimTo(c.characterId, 80),
-        wardrobeId: isNonBlankStr(c.wardrobeId) ? trimTo(c.wardrobeId, 80) : null,
-        identityAssets: Array.isArray(c.identityAssets) ? c.identityAssets.filter(isNonBlankStr).slice(0, 5) : [],
-        lora: c.lora && typeof c.lora === 'object' ? {
-          filename: trimTo(c.lora.filename, 200),
-          sha256: trimTo(c.lora.sha256, 128),
-          scale: Number.isFinite(c.lora.scale) ? c.lora.scale : 1.0,
-        } : null,
-        voice: c.voice && typeof c.voice === 'object' ? {
-          profileId: trimTo(c.voice.profileId, 80),
-          profileVersion: Number.isFinite(c.voice.profileVersion) ? Math.round(c.voice.profileVersion) : 1,
-          engine: trimTo(c.voice.engine, 80),
-          modelRevision: trimTo(c.voice.modelRevision, 120),
-          pronunciationRevision: Number.isFinite(c.voice.pronunciationRevision)
-            ? Math.max(1, Math.round(c.voice.pronunciationRevision))
-            : null,
-        } : null,
-      })),
-    visualConditioningVersion: Number.isFinite(raw.visualConditioningVersion) ? raw.visualConditioningVersion : 1,
-    promptCompilerVersion: Number.isFinite(raw.promptCompilerVersion) ? raw.promptCompilerVersion : 1,
-    audioMixVersion: Number.isFinite(raw.audioMixVersion) ? raw.audioMixVersion : 1,
-    omitted: Array.isArray(raw.omitted) ? raw.omitted.filter(isNonBlankStr).slice(0, 20) : [],
-    warnings: Array.isArray(raw.warnings) ? raw.warnings.filter(isNonBlankStr).slice(0, 20) : [],
-  };
-}
-
-/**
  * Sanitize playbackAssets node field.
  */
 export function sanitizePlaybackAssets(raw) {
@@ -467,7 +426,6 @@ export function sanitizePlaybackAssets(raw) {
     }
   }
 
-  const provenance = sanitizeProvenance(raw.provenance);
   const visualConditioningByAsset = {};
   if (raw.visualConditioningByAsset && typeof raw.visualConditioningByAsset === 'object') {
     for (const [assetId, manifest] of Object.entries(raw.visualConditioningByAsset)) {
@@ -482,7 +440,6 @@ export function sanitizePlaybackAssets(raw) {
     && !holdLoopVideoHistoryIds.length
     && !Object.keys(exitByTransition).length
     && !Object.keys(audioOccupancy).length
-    && !provenance
     && !Object.keys(visualConditioningByAsset).length) {
     return null;
   }
@@ -492,7 +449,6 @@ export function sanitizePlaybackAssets(raw) {
     holdLoopVideoHistoryIds,
     exitByTransition,
     audioOccupancy,
-    ...(provenance ? { provenance } : {}),
     ...(Object.keys(visualConditioningByAsset).length ? { visualConditioningByAsset } : {}),
   };
 }

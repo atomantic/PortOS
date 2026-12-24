@@ -513,7 +513,7 @@ export async function attachNodeVideo(loomId, episodeId, nodeId, { videoHistoryI
 
 /**
  * Attach a typed playback asset (entry clip, hold loop, or transition exit) onto
- * a node with optional audio occupancy manifest and provenance.
+ * a node with an optional audio occupancy manifest.
  */
 export async function attachNodePlaybackAsset(loomId, episodeId, nodeId, clip = {}) {
   if (!isValidLoomId(loomId) || !isSafeVideoHistoryId(clip.videoHistoryId)) return null;

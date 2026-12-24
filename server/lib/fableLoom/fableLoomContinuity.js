@@ -2,12 +2,12 @@
  * FableLoom episodic continuity review.
  *
  * FableLoom episodic continuity review: multi-vector deterministic checks for visual entity bindings,
- * convergence clarity, voice profile consistency/drift, pronunciation anchors, and playback safety.
+ * convergence clarity, voice profile approval, pronunciation anchors, and playback safety.
  *
  * Deterministic, multi-vector continuity checks across an episode graph:
  * - Visual entity bindings (characters, wardrobes, places, objects)
  * - Graph convergence & temporal continuity source unambiguousness
- * - Voice profile consistency & revision drift detection
+ * - Voice profile approval for live interaction
  * - Pronunciation anchor coverage for Universe terminology
  * - Audio occupancy safety (no dialogue on hold loops, blocking effects)
  * - Live interaction window readiness & protagonist presence safety
@@ -38,8 +38,6 @@ export const CONTINUITY_CODES = Object.freeze({
   PROTAGONIST_VISUAL_BINDING_WHILE_OFFSCREEN: 'PROTAGONIST_VISUAL_BINDING_WHILE_OFFSCREEN',
   CANONICAL_WARDROBE_DRIFT: 'CANONICAL_WARDROBE_DRIFT',
   AMBIGUOUS_CONVERGENCE: 'AMBIGUOUS_CONVERGENCE',
-  VOICE_PROFILE_REVISION_DRIFT: 'VOICE_PROFILE_REVISION_DRIFT',
-  VOICE_ENGINE_DRIFT: 'VOICE_ENGINE_DRIFT',
   NO_APPROVED_VOICE_PROFILE: 'NO_APPROVED_VOICE_PROFILE',
   MISSING_PRONUNCIATION_ANCHOR: 'MISSING_PRONUNCIATION_ANCHOR',
   HOLD_LOOP_HAS_DIALOGUE: 'HOLD_LOOP_HAS_DIALOGUE',
@@ -49,9 +47,6 @@ export const CONTINUITY_CODES = Object.freeze({
   INTERACTION_ON_ENDING_OR_CUT: 'INTERACTION_ON_ENDING_OR_CUT',
   DISCONNECTED_INTERACTION_CHANNEL: 'DISCONNECTED_INTERACTION_CHANNEL',
   UNREACHABLE_SCENE_CONTINUITY: 'UNREACHABLE_SCENE_CONTINUITY',
-  VOICE_MODEL_REVISION_DRIFT: 'VOICE_MODEL_REVISION_DRIFT',
-  VOICE_PROFILE_BINDING_MISMATCH: 'VOICE_PROFILE_BINDING_MISMATCH',
-  PRONUNCIATION_REVISION_DRIFT: 'PRONUNCIATION_REVISION_DRIFT',
 });
 
 const asArray = (value) => (Array.isArray(value) ? value : []);
@@ -313,131 +308,10 @@ function evaluatePredecessorWardrobeContinuity({ node, visualCanon, continuityBy
   }
 }
 
-/** Drift between one asset's recorded voice and the installed local voice profile. */
-function evaluateInstalledProfileDrift({ node, charId, voiceInfo, matchingProfile, push }) {
-  if (matchingProfile.binding?.characterId && matchingProfile.binding.characterId !== charId) {
-    push({
-      category: 'voice',
-      severity: 'error',
-      code: CONTINUITY_CODES.VOICE_PROFILE_BINDING_MISMATCH,
-      message: `Voice profile "${voiceInfo.profileId}" is bound to a different character than scene provenance expects.`,
-      remediation: 'Select the voice profile bound to this scene character and re-render the dialogue asset.',
-      nodeId: node.id,
-      characterId: charId,
-    });
-  }
-  if (Number.isFinite(voiceInfo.profileVersion) && matchingProfile.version !== voiceInfo.profileVersion) {
-    push({
-      category: 'voice',
-      severity: 'warning',
-      code: CONTINUITY_CODES.VOICE_PROFILE_REVISION_DRIFT,
-      message: `Character "${charId}" audio uses voice profile revision ${voiceInfo.profileVersion}, while the installed profile is revision ${matchingProfile.version}.`,
-      remediation: 'Re-render dialogue assets with the installed approved voice profile revision.',
-      nodeId: node.id,
-      characterId: charId,
-    });
-  }
-  if (voiceInfo.engine && matchingProfile.engine && voiceInfo.engine !== matchingProfile.engine) {
-    push({
-      category: 'voice',
-      severity: 'warning',
-      code: CONTINUITY_CODES.VOICE_ENGINE_DRIFT,
-      message: `Character "${charId}" audio uses engine "${voiceInfo.engine}", while the installed profile uses "${matchingProfile.engine}".`,
-      remediation: 'Re-render dialogue with the approved profile engine.',
-      nodeId: node.id,
-      characterId: charId,
-    });
-  }
-  if (voiceInfo.modelRevision && matchingProfile.modelRevision
-    && voiceInfo.modelRevision !== matchingProfile.modelRevision) {
-    push({
-      category: 'voice',
-      severity: 'warning',
-      code: CONTINUITY_CODES.VOICE_MODEL_REVISION_DRIFT,
-      message: `Character "${charId}" audio uses model revision "${voiceInfo.modelRevision}", while the installed profile uses "${matchingProfile.modelRevision}".`,
-      remediation: 'Re-render dialogue with the model revision recorded by the approved profile.',
-      nodeId: node.id,
-      characterId: charId,
-    });
-  }
-}
-
-/**
- * Records one asset's voice revision for the episode-wide drift check. The
- * label is display-only (it appears verbatim in drift messages); drift is
- * decided from the structured fields.
- */
-function recordVoiceRevision(characterVoiceRevisions, charId, voiceInfo) {
-  const profileRevision = `${voiceInfo.profileId || 'default'}@v${voiceInfo.profileVersion || 1}`;
-  const engine = voiceInfo.engine || 'preset';
-  const modelRevision = voiceInfo.modelRevision || 'unknown';
-  const label = `${profileRevision} (${engine}:${modelRevision})`;
-  if (!characterVoiceRevisions.has(charId)) characterVoiceRevisions.set(charId, new Map());
-  characterVoiceRevisions.get(charId).set(label, { label, profileRevision, engine, modelRevision });
-}
-
-function evaluateCharacterVoiceProvenance({
-  node, universe, localVoiceProfiles, visualCharacterIds, charProv, characterVoiceRevisions, push,
-}) {
-  const charId = charProv.characterId;
-  const voiceInfo = charProv.voice;
-  if (charId && visualCharacterIds.size > 0 && !visualCharacterIds.has(charId)) {
-    push({
-      category: 'voice',
-      severity: 'error',
-      code: CONTINUITY_CODES.VOICE_PROFILE_BINDING_MISMATCH,
-      message: `Voice provenance for character "${charId}" is not bound to a character visible in scene "${node.title || node.id}".`,
-      remediation: 'Re-render the asset with the scene character binding or correct the voice binding.',
-      nodeId: node.id,
-      characterId: charId,
-    });
-  }
-  if (!charId || !voiceInfo) return;
-
-  recordVoiceRevision(characterVoiceRevisions, charId, voiceInfo);
-
-  const canonCharacter = universe?.characters?.find((character) => character.id === charId);
-  const pronunciationRevision = Number.isFinite(voiceInfo.pronunciationRevision)
-    ? voiceInfo.pronunciationRevision
-    : null;
-  if (pronunciationRevision !== null
-    && Number.isFinite(canonCharacter?.voiceCanon?.version)
-    && pronunciationRevision !== canonCharacter.voiceCanon.version) {
-    push({
-      category: 'voice',
-      severity: 'warning',
-      code: CONTINUITY_CODES.PRONUNCIATION_REVISION_DRIFT,
-      message: `Character "${charId}" audio uses pronunciation revision ${pronunciationRevision}, but the current Universe voice canon is revision ${canonCharacter.voiceCanon.version}.`,
-      remediation: 'Re-render dialogue after confirming the current pronunciation anchors.',
-      nodeId: node.id,
-      characterId: charId,
-    });
-  }
-
-  const matchingProfile = localVoiceProfiles?.find((profile) => profile.id === voiceInfo.profileId);
-  if (matchingProfile) {
-    evaluateInstalledProfileDrift({ node, charId, voiceInfo, matchingProfile, push });
-  }
-}
-
-/** Voice provenance, Voice Lab approval for live interaction, and pronunciation anchors in prose. */
+/** Voice Lab approval for live interaction, and pronunciation anchors in prose. */
 function evaluateNodeVoiceContinuity({
-  node, universe, localVoiceProfiles, visualCanon, interaction, assets,
-  universeTerms, definedPronunciations, characterVoiceRevisions, push,
+  node, localVoiceProfiles, interaction, universeTerms, definedPronunciations, push,
 }) {
-  if (Array.isArray(assets?.provenance?.characters)) {
-    const visualCharacterIds = new Set(
-      asArray(visualCanon.characterAppearances)
-        .map((appearance) => appearance.characterId)
-        .filter(Boolean),
-    );
-    for (const charProv of assets.provenance.characters) {
-      evaluateCharacterVoiceProvenance({
-        node, universe, localVoiceProfiles, visualCharacterIds, charProv, characterVoiceRevisions, push,
-      });
-    }
-  }
-
   if (interaction.enabled && interaction.protagonistCharacterId) {
     const charId = interaction.protagonistCharacterId;
     const approvedProfile = localVoiceProfiles?.find(
@@ -551,46 +425,6 @@ function evaluateNodePlaybackContinuity({ node, loom, interaction, assets, push 
   evaluateLiveInteractionSafety({ node, loom, interaction, push });
 }
 
-/** Cross-scene drift: one character rendered with several profile revisions, engines or model revisions. */
-function evaluateEpisodeVoiceDrift(characterVoiceRevisions, push) {
-  for (const [charId, revMap] of characterVoiceRevisions.entries()) {
-    const records = Array.from(revMap.values());
-    const profileRevisions = new Set(records.map((record) => record.profileRevision));
-    const engines = new Set(records.map((record) => record.engine));
-    const modelRevisions = new Set(records.map((record) => record.modelRevision));
-    if (profileRevisions.size > 1) {
-      push({
-        category: 'voice',
-        severity: 'warning',
-        code: CONTINUITY_CODES.VOICE_PROFILE_REVISION_DRIFT,
-        message: `Character "${charId}" has assets rendered with different voice profile revisions across scenes (${records.map((record) => record.label).join(', ')}).`,
-        remediation: 'Re-render dialogue assets with the latest approved voice profile for consistent character voice.',
-        characterId: charId,
-      });
-    }
-    if (engines.size > 1) {
-      push({
-        category: 'voice',
-        severity: 'warning',
-        code: CONTINUITY_CODES.VOICE_ENGINE_DRIFT,
-        message: `Character "${charId}" has assets rendered with different voice engines across scenes (${Array.from(engines).join(', ')}).`,
-        remediation: 'Re-render dialogue assets with one approved voice engine for the episode.',
-        characterId: charId,
-      });
-    }
-    if (modelRevisions.size > 1) {
-      push({
-        category: 'voice',
-        severity: 'warning',
-        code: CONTINUITY_CODES.VOICE_MODEL_REVISION_DRIFT,
-        message: `Character "${charId}" has assets rendered with different voice model revisions across scenes (${Array.from(modelRevisions).join(', ')}).`,
-        remediation: 'Re-render dialogue assets with one recorded model revision for the episode.',
-        characterId: charId,
-      });
-    }
-  }
-}
-
 /**
  * Run comprehensive episodic continuity review.
  * Pure deterministic rule evaluation — NO unsolicited AI calls.
@@ -628,8 +462,6 @@ export function analyzeEpisodeContinuity({
   } = computeTopologicalNodeOrder(episode);
   const continuityByNodeId = resolveContinuitySources(episode);
 
-  // characterId -> Map<label, structured voice revision> seen across the episode
-  const characterVoiceRevisions = new Map();
   const { universeTerms, definedPronunciations } = collectUniversePronunciationLexicon(universe);
 
   const canonicalProtagonistId = isNonBlankStr(loom?.protagonistCharacterId)
@@ -663,13 +495,10 @@ export function analyzeEpisodeContinuity({
     }
     evaluatePredecessorWardrobeContinuity({ node, visualCanon, continuityByNodeId, push });
     evaluateNodeVoiceContinuity({
-      node, universe, localVoiceProfiles, visualCanon, interaction, assets,
-      universeTerms, definedPronunciations, characterVoiceRevisions, push,
+      node, localVoiceProfiles, interaction, universeTerms, definedPronunciations, push,
     });
     evaluateNodePlaybackContinuity({ node, loom, interaction, assets, push });
   }
-
-  evaluateEpisodeVoiceDrift(characterVoiceRevisions, push);
 
   const errorCount = findings.filter((f) => f.severity === 'error').length;
   const warningCount = findings.filter((f) => f.severity === 'warning').length;

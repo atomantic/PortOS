@@ -55,59 +55,6 @@ describe('fableLoomContinuity', () => {
     expect(codes).toContain(CONTINUITY_CODES.MISSING_UNIVERSE_OBJECT);
   });
 
-  it('detects voice profile revision drift across scenes in the same episode', () => {
-    const episode = {
-      id: 'ep-1',
-      startNodeId: 'node-1',
-      nodes: [
-        {
-          id: 'node-1',
-          title: 'Scene 1',
-          prose: 'Hello world.',
-          playbackAssets: {
-            provenance: {
-              characters: [
-                {
-                  characterId: 'char-elena',
-                  voice: { profileId: 'vp-elena', profileVersion: 1, engine: 'kokoro' },
-                },
-              ],
-            },
-          },
-          transitions: [{ id: 'tr-1', targetNodeId: 'node-2', intent: 'Next' }],
-        },
-        {
-          id: 'node-2',
-          title: 'Scene 2',
-          prose: 'Good morning.',
-          playbackAssets: {
-            provenance: {
-              characters: [
-                {
-                  characterId: 'char-elena',
-                  voice: { profileId: 'vp-elena', profileVersion: 2, engine: 'kokoro' },
-                },
-              ],
-            },
-          },
-          transitions: [],
-        },
-      ],
-    };
-
-    const review = analyzeEpisodeContinuity({
-      episode,
-      universe: sampleUniverse,
-    });
-
-    const driftFinding = review.findings.find(
-      (f) => f.code === CONTINUITY_CODES.VOICE_PROFILE_REVISION_DRIFT,
-    );
-    expect(driftFinding).toBeDefined();
-    expect(driftFinding.characterId).toBe('char-elena');
-    expect(driftFinding.severity).toBe('warning');
-  });
-
   it('detects unsafe hold loop audio occupancy and interaction misconfigurations', () => {
     const episode = {
       id: 'ep-1',
@@ -150,7 +97,7 @@ describe('fableLoomContinuity', () => {
     expect(codes).toContain(CONTINUITY_CODES.PROTAGONIST_ONSCREEN_INTERACTION);
   });
 
-  it('detects clipped hold audio and voice engine, model, and pronunciation drift', () => {
+  it('detects clipped hold audio', () => {
     const episode = {
       id: 'ep-1',
       startNodeId: 'node-1',
@@ -162,47 +109,14 @@ describe('fableLoomContinuity', () => {
           playbackAssets: {
             holdLoopVideoHistoryIds: ['hold-1'],
             audioOccupancy: { 'hold-1': { durationMs: 2000, clippingDetected: true } },
-            provenance: {
-              characters: [{
-                characterId: 'char-elena',
-                voice: {
-                  profileId: 'vp-elena', profileVersion: 1, engine: 'kokoro',
-                  modelRevision: 'model-a', pronunciationRevision: 1,
-                },
-              }],
-            },
-          },
-          transitions: [{ id: 'tr-1', targetNodeId: 'node-2', intent: 'Next' }],
-        },
-        {
-          id: 'node-2',
-          title: 'Second scene',
-          prose: 'The hero answers.',
-          playbackAssets: {
-            provenance: {
-              characters: [{
-                characterId: 'char-elena',
-                voice: {
-                  profileId: 'vp-elena', profileVersion: 1, engine: 'piper',
-                  modelRevision: 'model-b', pronunciationRevision: 2,
-                },
-              }],
-            },
           },
           transitions: [],
         },
       ],
     };
 
-    const review = analyzeEpisodeContinuity({ episode, universe: {
-      characters: [{ ...sampleUniverse.characters[0], voiceCanon: { version: 3 } }],
-    } });
-    const codes = review.findings.map((finding) => finding.code);
-
-    expect(codes).toContain(CONTINUITY_CODES.HOLD_LOOP_HAS_CLIPPING);
-    expect(codes).toContain(CONTINUITY_CODES.VOICE_ENGINE_DRIFT);
-    expect(codes).toContain(CONTINUITY_CODES.VOICE_MODEL_REVISION_DRIFT);
-    expect(codes).toContain(CONTINUITY_CODES.PRONUNCIATION_REVISION_DRIFT);
+    const review = analyzeEpisodeContinuity({ episode, universe: sampleUniverse });
+    expect(review.findings.map((finding) => finding.code)).toContain(CONTINUITY_CODES.HOLD_LOOP_HAS_CLIPPING);
   });
 
   it('checks canonical protagonist wardrobe and off-screen visual bindings', () => {
@@ -343,10 +257,7 @@ describe('fableLoomContinuity', () => {
     it('keeps finding order, ids, and category counts stable across domains', () => {
       const review = analyzeEpisodeContinuity({
         loom: { participationMode: 'helper', protagonistCharacterId: 'char-elena' },
-        localVoiceProfiles: [{
-          id: 'vp-elena', version: 3, engine: 'piper', modelRevision: 'model-z',
-          binding: { characterId: 'char-other' },
-        }],
+        localVoiceProfiles: [{ id: 'vp-elena', binding: { characterId: 'char-other' }, approval: { status: 'approved' } }],
         universe: graphUniverse,
         episode: {
           id: 'ep-1',
@@ -359,12 +270,6 @@ describe('fableLoomContinuity', () => {
               visualCanon: {
                 characterAppearances: [{ characterId: 'char-elena', wardrobeId: 'wardrobe-explorer' }],
               },
-              playbackAssets: {
-                provenance: { characters: [{
-                  characterId: 'char-elena',
-                  voice: { profileId: 'vp-elena', profileVersion: 1, engine: 'kokoro', modelRevision: 'model-a' },
-                }] },
-              },
               transitions: [edge('t1', 'b')],
             },
             {
@@ -376,12 +281,6 @@ describe('fableLoomContinuity', () => {
               visualCanon: {
                 characterAppearances: [{ characterId: 'char-elena', wardrobeId: 'wardrobe-gala' }],
               },
-              playbackAssets: {
-                provenance: { characters: [{
-                  characterId: 'char-elena',
-                  voice: { profileId: 'vp-elena', profileVersion: 2, engine: 'piper', modelRevision: 'model-b' },
-                }] },
-              },
               transitions: [],
             },
           ],
@@ -390,32 +289,16 @@ describe('fableLoomContinuity', () => {
 
       expect(review.findings.map((f) => [f.id, f.category, f.severity, f.code, f.nodeId ?? null])).toEqual([
         ['finding-1', 'visual', 'warning', 'CANONICAL_IDENTITY_PACK_NOT_READY', null],
-        ['finding-2', 'voice', 'error', 'VOICE_PROFILE_BINDING_MISMATCH', 'a'],
-        ['finding-3', 'voice', 'warning', 'VOICE_PROFILE_REVISION_DRIFT', 'a'],
-        ['finding-4', 'voice', 'warning', 'VOICE_ENGINE_DRIFT', 'a'],
-        ['finding-5', 'voice', 'warning', 'VOICE_MODEL_REVISION_DRIFT', 'a'],
-        ['finding-6', 'voice', 'info', 'MISSING_PRONUNCIATION_ANCHOR', 'a'],
-        ['finding-7', 'visual', 'info', 'WARDROBE_DRIFT', 'b'],
-        ['finding-8', 'voice', 'error', 'VOICE_PROFILE_BINDING_MISMATCH', 'b'],
-        ['finding-9', 'voice', 'warning', 'VOICE_PROFILE_REVISION_DRIFT', 'b'],
-        ['finding-10', 'voice', 'warning', 'VOICE_MODEL_REVISION_DRIFT', 'b'],
-        ['finding-11', 'voice', 'warning', 'NO_APPROVED_VOICE_PROFILE', 'b'],
-        ['finding-12', 'playback', 'error', 'INTERACTION_ON_ENDING_OR_CUT', 'b'],
-        ['finding-13', 'playback', 'error', 'DISCONNECTED_INTERACTION_CHANNEL', 'b'],
-        ['finding-14', 'voice', 'warning', 'VOICE_PROFILE_REVISION_DRIFT', null],
-        ['finding-15', 'voice', 'warning', 'VOICE_ENGINE_DRIFT', null],
-        ['finding-16', 'voice', 'warning', 'VOICE_MODEL_REVISION_DRIFT', null],
+        ['finding-2', 'voice', 'info', 'MISSING_PRONUNCIATION_ANCHOR', 'a'],
+        ['finding-3', 'visual', 'info', 'WARDROBE_DRIFT', 'b'],
+        ['finding-4', 'voice', 'warning', 'NO_APPROVED_VOICE_PROFILE', 'b'],
+        ['finding-5', 'playback', 'error', 'INTERACTION_ON_ENDING_OR_CUT', 'b'],
+        ['finding-6', 'playback', 'error', 'DISCONNECTED_INTERACTION_CHANNEL', 'b'],
       ]);
       expect(review.summary).toEqual({
-        totalFindings: 16, errors: 4, warnings: 10, info: 2,
-        categoryCounts: { visual: 2, voice: 12, playback: 2, graph: 0 },
+        totalFindings: 6, errors: 2, warnings: 2, info: 2,
+        categoryCounts: { visual: 2, voice: 2, playback: 2, graph: 0 },
       });
-      const episodeDrift = review.findings.slice(-3);
-      expect(episodeDrift.map((f) => f.message)).toEqual([
-        'Character "char-elena" has assets rendered with different voice profile revisions across scenes (vp-elena@v1 (kokoro:model-a), vp-elena@v2 (piper:model-b)).',
-        'Character "char-elena" has assets rendered with different voice engines across scenes (kokoro, piper).',
-        'Character "char-elena" has assets rendered with different voice model revisions across scenes (model-a, model-b).',
-      ]);
     });
   });
 });
