@@ -17,6 +17,7 @@ vi.mock('../lib/fileUtils.js', async (importOriginal) => {
     PATHS: { ...actual.PATHS, digitalTwin: '/tw', data: '/tw' },
     ensureDir: vi.fn(async () => {}),
     readJSONFile: vi.fn(async (p, fallback) => (ioState.files.has(p) ? structuredClone(ioState.files.get(p)) : fallback)),
+    readJSONFileStrict: vi.fn(async (p, fallback) => ({ ok: true, value: ioState.files.has(p) ? structuredClone(ioState.files.get(p)) : fallback })),
     atomicWrite: vi.fn(async (p, value) => {
       ioState.files.set(p, structuredClone(value));
     }),

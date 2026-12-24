@@ -295,6 +295,15 @@ describe('genome capture', () => {
     expect(raw).not.toContain('rs1333049');
   });
 
+  it('captures a chronotype stored with the old CRY1 sign as it is now (#26793)', async () => {
+    writeTwinJson('chronotype.json', {
+      type: 'morning', confidence: 0.1, scores: { genetic: -1 }, derivedAt: '2026-01-01T00:00:00.000Z',
+      geneticMarkers: { cry1: { rsid: 'rs2287161', genotype: 'GG', status: 'concern', signal: -1 } },
+    });
+    const { id } = await createSnapshot('old sign');
+    expect((await getSnapshot(id)).data['chronotype.json']).toMatchObject({ type: 'evening', scores: { genetic: 1 } });
+  });
+
   it('records zero genome markers when no genome file exists', async () => {
     const snapshot = await createSnapshot('no genome');
 

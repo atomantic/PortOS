@@ -163,6 +163,8 @@ async function collectTwinData() {
     { key: 'genome.json', path: join(PATHS.meatspace, 'genome.json') },
     { key: 'autobiography/stories.json', path: join(DIGITAL_TWIN_DIR, 'autobiography', 'stories.json') }
   ];
+  // Its read corrects a record that an earlier version derived.
+  await (await import('./identity/chronotype.js')).readChronotype();
   await Promise.all(jsonTargets.map(async ({ key, path }) => {
     const { ok, value: parsed } = await readJSONFileStrict(path, null, { logError: false });
     if (!ok) console.warn(`⚠️ Time capsule skipped unreadable input: ${key}`);
