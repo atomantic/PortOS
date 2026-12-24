@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, it, expect } from 'vitest';
 import { mkdtempSync, rmSync } from 'fs';
 import { tmpdir } from 'os';
 import { basename, delimiter, dirname, join } from 'path';
+import { CREDENTIALS } from './credentialRegistry.js';
 import { adoptPathDirs, buildSafeCliBaseEnv, cliProbeEnv, serverSecretEnvKeys, withoutServerSecretsEnv, findCommandOnPath, safeChildProcessEnv, softwareInstallerEnv, stripDebugMallocEnv, whichFirst } from './processEnv.js';
 
 describe('cliProbeEnv', () => {
@@ -248,6 +249,12 @@ describe('withoutServerSecretsEnv', () => {
       PATH: '/usr/bin', HOME: '/home/example', NODE_ENV: 'production', PORT: '5555',
       DATABASE_URL: 'app-owned', STRIPE_KEY: 'app-owned', PGP_NOTE: 'not a libpq var',
     });
+  });
+
+  it('drops the variable of every credential PortOS keeps in its private store', () => {
+    const names = CREDENTIALS.filter((credential) => credential.privateStore).flatMap((credential) => credential.envVars);
+    expect(names).toEqual(expect.arrayContaining(['TOPAZ_API_KEY', 'TELEGRAM_BOT_TOKEN', 'STITCH_API_KEY']));
+    expect(withoutServerSecretsEnv(Object.fromEntries(names.map((name) => [name, 'value'])))).toEqual({});
   });
 
   it('lets a child keep the credentials it needs by design', () => {

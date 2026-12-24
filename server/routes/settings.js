@@ -29,10 +29,10 @@ import { ensureEidoverseHost } from '../services/eidoverse/eidoverseHost.js';
 import { asyncHandler, ServerError } from '../lib/errorHandler.js';
 import { isAllowedPython } from '../lib/pythonSetup.js';
 import { CLOUD_IMAGE_GEN_MODES, CLOUD_VIDEO_GEN_MODES, HOSTED_MEDIA_BACKENDS, IMAGE_GEN_MODE } from '../lib/generationModes.js';
-import { isPlainObject } from '../lib/objects.js';
+import { isPlainObject, withoutPath } from '../lib/objects.js';
 import { resolveBackupConfig } from '../lib/backupConfig.js';
 import { requestHasHostControl } from '../lib/requestOrigin.js';
-import { projectVoiceClientConfig } from '../lib/voice/clientConfig.js';
+import { openSettings } from '../lib/settings/readAccess.js';
 import { storableAutoUpdateConfig, storableSoftwareAutoMaintenanceConfig } from '../lib/sharedSchemas.js';
 import { DEFAULT_UNTRUSTED_CONTENT_POLICY } from '../lib/untrustedContent.js';
 import { validateRequest } from '../lib/validateRequest.js';
@@ -102,14 +102,6 @@ const decorateBounds = (settings) => ({
   },
   ...(settings.videoGen ? { videoGen: withParallelBounds(settings.videoGen, CLOUD_VIDEO_GEN_MODES) } : {}),
 });
-
-// `object` without the value at a key path. A parent that is not a plain object (a malformed legacy value) is returned as is.
-const withoutPath = (object, [key, ...rest]) => {
-  if (!isPlainObject(object) || !Object.hasOwn(object, key)) return object;
-  if (rest.length) return { ...object, [key]: withoutPath(object[key], rest) };
-  const { [key]: _removed, ...kept } = object;
-  return kept;
-};
 
 // Every read of the settings fills in the saved private keys (`hydratePrivateKeys`), so every response takes them out
 // again by the same registry (#1821, #8997). The client learns only whether a key is saved, from
@@ -182,56 +174,10 @@ const sanitizeSettingsForResponse = (settings) => {
   return projectEffectiveSoftwareAutoMaintenance(projectEffectiveAutoUpdate(projectEffectiveBackup(decorateBounds(withoutPrivateKeys(safe)))));
 };
 
-// Fields a password-free remote caller must not read (#23950): the home location,
-// the private Telegram chat, host filesystem paths (backup, skills, image-gen
-// CLIs, the local-LLM launch lines, the MortalLoom store), host commands (provider
-// credential bootstraps, the autofixer verify command), the operator's message
-// templates, the Privacy Center recheck posture, and private repo/cloud-project
-// identifiers (#24422). The operator's own UI reads them in full.
-const omitKeys = (object, keys) => Object.fromEntries(Object.entries(object).filter(([key]) => !keys.includes(key)));
-const LOCAL_LLM_LAUNCH_PATH_KEYS = ['model', 'draftModel', 'projector'];
-
-const withoutHostDetails = (safe) => {
-  const next = { ...safe };
-  delete next.location;
-  delete next.credentialBootstraps;
-  delete next.privacy;
-  if (isPlainObject(next.mortalloom)) next.mortalloom = omitKeys(next.mortalloom, ['path']);
-  if (isPlainObject(next.autofixer)) next.autofixer = omitKeys(next.autofixer, ['verifyCommand']);
-  if (isPlainObject(next.messages)) next.messages = omitKeys(next.messages, ['replyTemplate', 'forwardTemplate']);
-  if (isPlainObject(next.videoGen?.google)) next.videoGen = { ...next.videoGen, google: omitKeys(next.videoGen.google, ['projectId']) };
-  if (isPlainObject(next.instanceFeatures?.eidoverse)) {
-    next.instanceFeatures = { ...next.instanceFeatures, eidoverse: omitKeys(next.instanceFeatures.eidoverse, ['worldsRepoUrl']) };
-  }
-  if (isPlainObject(next.telegram)) next.telegram = omitKeys(next.telegram, ['chatId']);
-  if (isPlainObject(next.backup)) next.backup = omitKeys(next.backup, ['destPath', 'excludePaths']);
-  if (isPlainObject(next.skills)) next.skills = omitKeys(next.skills, ['externalDirs']);
-  if (isPlainObject(next.imageGen)) {
-    const imageGen = { ...next.imageGen };
-    if (isPlainObject(imageGen.local)) imageGen.local = omitKeys(imageGen.local, ['pythonPath']);
-    if (isPlainObject(imageGen.codex)) imageGen.codex = omitKeys(imageGen.codex, ['codexPath']);
-    if (isPlainObject(imageGen.grok)) imageGen.grok = omitKeys(imageGen.grok, ['grokPath']);
-    if (isPlainObject(imageGen.agy)) imageGen.agy = omitKeys(imageGen.agy, ['agyPath']);
-    next.imageGen = imageGen;
-  }
-  if (isPlainObject(next.localLlm)) {
-    const localLlm = { ...next.localLlm };
-    for (const runtime of ['llama', 'mtplx', 'slotstream']) {
-      if (isPlainObject(localLlm[runtime]?.launch)) {
-        localLlm[runtime] = { ...localLlm[runtime], launch: omitKeys(localLlm[runtime].launch, LOCAL_LLM_LAUNCH_PATH_KEYS) };
-      }
-    }
-    next.localLlm = localLlm;
-  }
-  if (next.voice != null) next.voice = projectVoiceClientConfig(next.voice);
-  return next;
-};
-
 // GET /api/settings
 router.get('/', asyncHandler(async (req, res) => {
-  let safe = sanitizeSettingsForResponse(await getSettings());
-  if (!requestHasHostControl(req)) safe = withoutHostDetails(safe);
-  res.set('Cache-Control', 'private, no-store').json(safe);
+  const safe = sanitizeSettingsForResponse(await getSettings());
+  res.set('Cache-Control', 'private, no-store').json(requestHasHostControl(req) ? safe : openSettings(safe));
 }));
 
 // GET /api/settings/media-share-candidates
