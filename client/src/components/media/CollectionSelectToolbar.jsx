@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { Copy, FolderInput, FolderPlus, ShieldCheck, Star, StarOff, Trash2, X } from '../icons';
 import ShareToButton from '../sharing/ShareToButton';
 import ConfirmButtonPair from '../ui/ConfirmButtonPair';
@@ -12,12 +12,16 @@ export default function CollectionSelectToolbar({
   items, hasMore, selected, setSelected, selectedItems, isUnsorted, collectionId,
   pickerMode, setPickerMode, collections, collectionsError, retryCollections,
   bulkBusy, bulkStar, bulkRemove, bulkVerify, bulkMoveOrCopy, exitSelectMode,
-  verifying, verifyProgress, cancelVerify,
+  verifying, verifyProgress, cancelVerify, ref,
 }) {
   const moveBtnRef = useRef(null);
   const copyBtnRef = useRef(null);
   const [removalSelection, setRemovalSelection] = useState(null);
   const stickyBarRef = useStickyTopOffset();
+  const setBarRef = useCallback((node) => {
+    stickyBarRef(node);
+    if (ref) ref.current = node;
+  }, [stickyBarRef, ref]);
   const hasSource = Boolean(collectionId);
   const togglePicker = (mode) => {
     setRemovalSelection(null);
@@ -25,7 +29,7 @@ export default function CollectionSelectToolbar({
   };
 
   return (
-    <div ref={stickyBarRef} className="bg-port-card border border-port-border rounded-lg px-3 py-2 flex flex-wrap items-center gap-2 sticky top-0 z-30">
+    <div ref={setBarRef} role="group" aria-label="Selection" className="bg-port-card border border-port-border rounded-lg px-3 py-2 flex flex-wrap items-center gap-2 sticky top-0 z-30">
       <span className="text-xs text-gray-300">
         <span className="text-white font-medium">{selected.size}</span> {hasSource && `of ${items.length} `}selected
       </span>

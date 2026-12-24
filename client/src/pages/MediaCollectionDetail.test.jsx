@@ -1016,3 +1016,15 @@ it('tells the viewer where the loaded rows end, before the ones held on another 
   renderReal();
   await waitFor(() => expect(screen.getByTestId('viewer-paging')).toHaveTextContent('image:peer.png image:img-59.png true'));
 });
+
+it('keeps the keyboard at the selection bar in Select mode, and at Select after it', async () => {
+  const user = userEvent.setup();
+  renderReal();
+  const select = await screen.findByRole('button', { name: 'Select' });
+  act(() => select.focus());
+  await user.keyboard('{Enter}');
+  expect(screen.getByRole('group', { name: 'Selection' })).toHaveFocus();
+  act(() => screen.getByRole('button', { name: 'Exit select mode' }).focus());
+  await user.keyboard('{Enter}');
+  expect(screen.getByRole('button', { name: 'Select' })).toHaveFocus();
+});
