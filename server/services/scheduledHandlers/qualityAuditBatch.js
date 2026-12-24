@@ -35,8 +35,13 @@ export async function run({ params, job } = {}) {
   })));
   const started = results.filter(result => result.status === 'fulfilled');
   const failures = results.filter(result => result.status === 'rejected').map(result => result.reason.message);
+  if (!started.length) {
+    // One provider refuses every repository alike. No full stop: the toast adds it.
+    const reasons = [...new Set(failures)].join(', ').replace(/\.$/, '');
+    return { dispatched: false, reason: `Could not start ${failures.length} quality ${failures.length === 1 ? 'batch' : 'batches'}: ${reasons}` };
+  }
   return {
-    dispatched: started.length > 0,
+    dispatched: true,
     summary: `Started ${started.length} quality ${started.length === 1 ? 'batch' : 'batches'}${failures.length ? `; ${failures.length} could not start: ${failures.join(', ')}` : ''}`,
   };
 }
