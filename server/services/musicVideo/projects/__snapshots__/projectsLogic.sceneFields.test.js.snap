@@ -522,9 +522,6 @@ exports[`shot field survival (#21614 characterisation) > split of a fully set fo
     "codeClip": true,
     "codeOverlay": true,
     "coverage": "sequence",
-    "cutEffect": {
-      "style": "dissolve",
-    },
     "direction": {
       "note": "keep",
     },
@@ -733,7 +730,6 @@ exports[`shot field survival (#21614 characterisation) > split of a fully set fo
     },
     "textZone": "upper-left",
     "transitionIn": "vhs-glitch",
-    "transitionOut": "vhs-glitch",
     "videoHistoryId": "vh-1",
     "visualIntent": "calm",
     "visualLayer": "footage",
@@ -742,9 +738,6 @@ exports[`shot field survival (#21614 characterisation) > split of a fully set fo
       "color": "#ff00aa",
       "lengthSec": 0.5,
       "style": "iris",
-    },
-    "wipeOut": {
-      "style": "push-left",
     },
   },
   {
@@ -756,6 +749,9 @@ exports[`shot field survival (#21614 characterisation) > split of a fully set fo
     "cardColor": "#112233",
     "cardText": "Card",
     "coverage": "sequence",
+    "cutEffect": {
+      "style": "dissolve",
+    },
     "direction": {
       "note": "keep",
     },
@@ -896,9 +892,13 @@ exports[`shot field survival (#21614 characterisation) > split of a fully set fo
       },
     ],
     "textZone": "upper-left",
+    "transitionOut": "vhs-glitch",
     "videoHistoryId": null,
     "visualIntent": "calm",
     "visualLayer": "footage",
+    "wipeOut": {
+      "style": "push-left",
+    },
   },
 ]
 `;
@@ -932,9 +932,6 @@ exports[`shot field survival (#21614 characterisation) > split of a fully set st
     "codeClip": true,
     "codeOverlay": true,
     "coverage": "sequence",
-    "cutEffect": {
-      "style": "dissolve",
-    },
     "direction": {
       "note": "keep",
     },
@@ -1143,7 +1140,6 @@ exports[`shot field survival (#21614 characterisation) > split of a fully set st
     },
     "textZone": "upper-left",
     "transitionIn": "vhs-glitch",
-    "transitionOut": "vhs-glitch",
     "videoHistoryId": "vh-1",
     "visualIntent": "calm",
     "visualLayer": "still",
@@ -1152,9 +1148,6 @@ exports[`shot field survival (#21614 characterisation) > split of a fully set st
       "color": "#ff00aa",
       "lengthSec": 0.5,
       "style": "iris",
-    },
-    "wipeOut": {
-      "style": "push-left",
     },
   },
   {
@@ -1165,6 +1158,9 @@ exports[`shot field survival (#21614 characterisation) > split of a fully set st
     "cardColor": "#112233",
     "cardText": "Card",
     "coverage": "sequence",
+    "cutEffect": {
+      "style": "dissolve",
+    },
     "direction": {
       "note": "keep",
     },
@@ -1328,9 +1324,13 @@ exports[`shot field survival (#21614 characterisation) > split of a fully set st
       },
     ],
     "textZone": "upper-left",
+    "transitionOut": "vhs-glitch",
     "videoHistoryId": null,
     "visualIntent": "calm",
     "visualLayer": "still",
+    "wipeOut": {
+      "style": "push-left",
+    },
   },
 ]
 `;

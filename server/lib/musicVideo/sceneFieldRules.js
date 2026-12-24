@@ -11,7 +11,8 @@
  *            'with:<key>' carried (or not) by <key>'s function rule
  *            fn(prior) -> patch merged over the planner's shot
  *  - split:  (applies to the pieces built after the first; the first piece IS the original shot,
- *            trimmed to its span, so it keeps every field)
+ *            trimmed to its span, so it keeps every field; `applySceneSplit` then moves the effect
+ *            on the cut out to the last piece and each glitch to the piece it plays in)
  *            'copy-with:<key>' like 'copy', but only while <key> is set
  *            'copy'  goes through the create schema and buildScene onto each cut piece
  *                    (only when set), so the piece starts from the shot's values
