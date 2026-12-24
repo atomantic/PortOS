@@ -5,6 +5,7 @@ import { mkdir, readFile, rm, stat, symlink, truncate, writeFile } from 'node:fs
 import { join } from 'node:path';
 import express from '../../lib/http/index.js';
 import sharp from 'sharp';
+import { withMainClip } from '../../lib/fableLoom/fableLoomClips.js';
 import { cleanupTempDataRoots, lazyTempDataRoot, makePathsProxy, ownTestBodies } from '../../lib/mockPathsDataRoot.js';
 import { request } from '../../lib/testHelper.js';
 import { errorMiddleware, ServerError } from '../../lib/errorHandler.js';
@@ -606,7 +607,7 @@ describe('portable FableLoom export boundary', () => {
       startNodeId: 'a',
       nodes: [
         { id: 'a', visualCanon: { characterAppearances: [{ characterId: 'hero' }, { characterId: 'on-stage' }] },
-          interactionWindow: { protagonistCharacterId: 'speaker' },
+          interactionWindow: { enabled: true, protagonistCharacterId: 'speaker' },
           transitions: [{ targetNodeId: 'b' }] },
         { id: 'b', transitions: [] },
         { id: 'orphan', visualCanon: { characterAppearances: [{ characterId: 'secret-extra' }] }, transitions: [] },
@@ -1088,6 +1089,15 @@ describe('portable FableLoom export boundary', () => {
       await rm(pipe);
     }
   });
+});
+
+// Its scene has an exit clip from a batch and gets a new main clip from the scene button.
+it('knows the render record of a main clip that is not filed under it yet', async () => {
+  const [node] = loom.episodes[0].nodes;
+  const { entryVideoHistoryId: _entry, holdLoopVideoHistoryIds: _holds, ...exitOnly } = node.playbackAssets;
+  Object.assign(node, withMainClip({ ...node, playbackAssets: exitOnly }, 'new-record', conditioning('video')));
+  const { findings } = await preflightFableLoomExport(loom.id, {});
+  expect(findings.filter(({ code }) => code === 'EXPORT_ASSET_DRAFT')).toEqual([]);
 });
 
 it('preflights a loom whose linked universe was deleted, but answers 503 for a database outage', async () => {
